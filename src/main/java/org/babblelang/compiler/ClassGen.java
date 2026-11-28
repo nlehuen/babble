@@ -769,14 +769,44 @@ final class ClassGen {
                     && overloadAltIdx == null) {
                 continue;
             }
+            BridgeHelpers.AncestorMethod babbleAnc = null;
+            for (BridgeHelpers.AncestorMethod anc : babbleAncestors.values()) {
+                if (anc.memberName().equals(mName) && anc.overloadIndex() < 0) {
+                    babbleAnc = anc;
+                    break;
+                }
+            }
             emitJavaMethodBridge(
-                    jm,
-                    ownMethod,
-                    ownOverload,
-                    overloadAltIdx,
-                    inheritedBabbleDefault,
-                    babbleAncestors.get(mName));
+                    jm, ownMethod, ownOverload, overloadAltIdx, inheritedBabbleDefault, babbleAnc);
         }
+    }
+
+    private static String[] paramCheckedDescs(HirFunction fn, int count) {
+        if (fn == null) {
+            return null;
+        }
+        String[] descs = new String[count];
+        List<HirParam> params = fn.params();
+        for (int i = 0; i < count && i < params.size(); i++) {
+            if (i == fn.restIndex()) {
+                continue;
+            }
+            descs[i] = params.get(i).checkedType();
+        }
+        return descs;
+    }
+
+    private HirFunction inheritedInterfaceDefaultFunction(String providerId, String memberName) {
+        if (providerId == null) {
+            return null;
+        }
+        for (org.babblelang.ir.hir.HirInterface iface : emitter.module.interfaces().values()) {
+            if (providerId.equals(iface.typeId())) {
+                Integer fnId = iface.defaultFunctionIds().get(memberName);
+                return fnId != null ? emitter.module.functions().get(fnId) : null;
+            }
+        }
+        return null;
     }
 
     private static boolean hasActiveJavaDefault(List<Method> candidates) {
@@ -945,7 +975,11 @@ final class ClassGen {
                             INVOKEVIRTUAL, name, jvmMethod, methodDirectDescriptor(fn), false);
                     emitReturnToJava(m, PrimitiveKind.NONE, retType, descText, rtSlot);
                 } else {
-                    emitPackJavaBridgeArgs(m, paramTypes, javaParamSlots);
+                    emitPackJavaBridgeArgs(
+                            m,
+                            paramTypes,
+                            javaParamSlots,
+                            paramCheckedDescs(fn, paramTypes.length));
                     if (jm.isVarArgs()
                             && fn.restIndex() == paramTypes.length - 1
                             && paramTypes.length > 0) {
@@ -995,22 +1029,35 @@ final class ClassGen {
                 && babbleAnc != null
                 && !inheritedBabbleDefault.providerSpec().isOverloaded()
                 && babbleAnc.signature().parameterKinds().length == paramTypes.length) {
-            LoweringTargets.FunctionSignature ancSig = babbleAnc.signature();
-            m.visitVarInsn(ALOAD, 0);
-            m.visitVarInsn(ALOAD, rtSlot);
-            for (int i = 0; i < paramTypes.length; i++) {
-                emitLoadJavaBridgeArg(
-                        m, paramTypes[i], javaParamSlots[i], ancSig.parameterKinds()[i], -1, null);
+            HirFunction provFn =
+                    inheritedInterfaceDefaultFunction(inheritedBabbleDefault.providerId(), mName);
+            if (provFn != null && provFn.params().size() == paramTypes.length) {
+                LoweringTargets.FunctionSignature ancSig = babbleAnc.signature();
+                m.visitVarInsn(ALOAD, 0);
+                m.visitVarInsn(ALOAD, rtSlot);
+                for (int i = 0; i < paramTypes.length; i++) {
+                    emitLoadJavaBridgeArg(
+                            m,
+                            paramTypes[i],
+                            javaParamSlots[i],
+                            ancSig.parameterKinds()[i],
+                            -1,
+                            provFn.params().get(i).checkedType());
+                }
+                if (ancSig.hasOptionalMask()) {
+                    m.visitInsn(ICONST_0);
+                }
+                m.visitMethodInsn(
+                        INVOKEVIRTUAL,
+                        name,
+                        bridgeMethodName(mName),
+                        babbleAnc.descriptor(),
+                        false);
+                emitReturnToJava(m, ancSig.returnKind(), retType, descText, rtSlot);
+                m.visitMaxs(0, 0);
+                m.visitEnd();
+                return;
             }
-            if (ancSig.hasOptionalMask()) {
-                m.visitInsn(ICONST_0);
-            }
-            m.visitMethodInsn(
-                    INVOKEVIRTUAL, name, bridgeMethodName(mName), babbleAnc.descriptor(), false);
-            emitReturnToJava(m, ancSig.returnKind(), retType, descText, rtSlot);
-            m.visitMaxs(0, 0);
-            m.visitEnd();
-            return;
         }
 
         m.visitVarInsn(ALOAD, 0);
@@ -1039,8 +1086,14 @@ final class ClassGen {
                     "(Ljava/lang/Object;L" + CALL_SITE + ";)L" + CALLABLE + ";",
                     false);
         }
+        HirFunction fallbackFn =
+                !ownMethod && inheritedBabbleDefault != null
+                        ? inheritedInterfaceDefaultFunction(
+                                inheritedBabbleDefault.providerId(), mName)
+                        : null;
         m.visitVarInsn(ALOAD, rtSlot);
-        emitPackJavaBridgeArgs(m, paramTypes, javaParamSlots);
+        emitPackJavaBridgeArgs(
+                m, paramTypes, javaParamSlots, paramCheckedDescs(fallbackFn, paramTypes.length));
         m.visitInsn(ACONST_NULL);
         emitter.constantPool.emitJavaCallSite(m, mName, paramTypes.length);
         m.visitMethodInsn(

@@ -362,6 +362,20 @@ public final class WasmPortabilityChecker {
         }
     }
 
+    private static boolean isLiteralSplitCall(HirExpr.JavaMethodCall c) {
+        if (c.args().isEmpty()
+                || !(c.args().get(0) instanceof HirExpr.Const cst)
+                || !(cst.value() instanceof String delim)) {
+            return false;
+        }
+        for (int i = 0; i < delim.length(); i++) {
+            if (".$|()[{^?*+\\".indexOf(delim.charAt(i)) >= 0) {
+                return false;
+            }
+        }
+        return true;
+    }
+
     private static void checkList(
             List<HirExpr> list,
             CompilationTarget target,
@@ -447,6 +461,10 @@ public final class WasmPortabilityChecker {
                                     c.target().method().getDeclaringClass().getName()
                                             + "."
                                             + c.target().method().getName()));
+                } else if (c.target().method().getDeclaringClass() == String.class
+                        && "split".equals(c.target().method().getName())
+                        && !isLiteralSplitCall(c)) {
+                    out.add(new Diagnostic(line, "java.lang.String.split (regex)"));
                 }
                 if (!c.pureStaticReceiver()) {
                     checkExpr(c.receiver(), target, topLevelDefined, out);

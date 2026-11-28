@@ -1424,8 +1424,7 @@ final class MatchTyper {
             checker.warn("Cannot test 'frozen' with 'is'", simple);
             return false;
         }
-        if (!hasArgs
-                && simple.OF() != null
+        if (simple.OF() != null
                 && !"array".equals(name)
                 && !checker.annotator().resolvesToArrayAlias(simple, scope)) {
             checker.warn(
@@ -1451,16 +1450,12 @@ final class MatchTyper {
             checker.warn("Cannot test a function type with 'is'", at);
             return false;
         }
-        if (!hasArgs) {
-            String erasedGeneric = TypeCheckDiagnostics.findErasedGenericName(target);
-            if (erasedGeneric != null) {
-                checker.warn(
-                        "Cannot test erased type arguments with 'is' : use 'is "
-                                + erasedGeneric
-                                + "'",
-                        at);
-                return false;
-            }
+        String erasedGeneric = TypeCheckDiagnostics.findErasedGenericName(target);
+        if (erasedGeneric != null) {
+            checker.warn(
+                    "Cannot test erased type arguments with 'is' : use 'is " + erasedGeneric + "'",
+                    at);
+            return false;
         }
         return true;
     }

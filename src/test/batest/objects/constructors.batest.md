@@ -149,13 +149,15 @@ assert(x.a == 3 and x.b == 6 and y.a == 10 and y.b == 1)
 ```babble
 def TryInit = class (fail: bool) (
     var c: int
+    var done: bool
     init (
         try (if fail then (throw exception("boom")); this.c = 1)
         catch e then (this.c = 2)
-        finally (this.c += 10)
+        finally (this.done = true)
+        this.c += 10
     )
 )
-assert(TryInit(false).c == 11 and TryInit(true).c == 12)
+assert(TryInit(false).c == 11 and TryInit(true).c == 12 and TryInit(true).done)
 ```
 
 ## Post-initialization method call and compound assignment on initialized var in init

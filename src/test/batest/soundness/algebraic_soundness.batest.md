@@ -1,6 +1,6 @@
 # Soundness regressions : `verifiers` (`A1`, `A2`) algebraic properties & floating-point monotonicity
 
-Promoted from `BIP032` quarantine (`verifiers_a2_monotone_double_zero_mul.batest.md`, `verifiers_a1_forward_mut_call_ignores_args.batest.md`, `verifiers_a2_monotone_double_neg_and_add.batest.md`) and sister vectors covering `AlgebraicVerifier` and `EffectAstExtractors`.
+Promoted from `BIP032` quarantine (`verifiers_a2_monotone_double_zero_mul.batest.md`, `verifiers_a1_forward_mut_call_ignores_args.batest.md`, `verifiers_a2_monotone_double_neg_and_add.batest.md`, `verifiers_a1_extractors_return_and_nested_var.batest.md`, `verifiers_a1_throwing_idempotent_absorption.batest.md`, `verifiers_a2_injective_receiver_and_secondary_init.batest.md`) and sister vectors covering `AlgebraicVerifier`, `EffectAstExtractors`, and `HirEGraphCodec`.
 
 ## Double multiplication by -0.0 must not be certified monotone
 
@@ -119,4 +119,77 @@ def f = fn monotone (x: double): double -> (x + inf)
 
 ```error
 Function f declared monotone violates monotone guarantee
+```
+
+## Non-tail return in subexpression must not be certified idempotent
+
+```babble
+def badIdem = fn idempotent (x: int): int -> (
+    def t = (if x == 1 then (return 2) else (0))
+    1
+)
+def run = fn (x: int): int -> (badIdem(badIdem(x)))
+assert(run(0) == 2)
+```
+
+```error
+Function badIdem declared idempotent violates idempotent guarantee
+```
+
+## Nested block reassigning outer var must not be certified idempotent
+
+```babble
+def badIdem = fn idempotent (x: int): int -> (
+    var r = 1
+    def _ = (r = x + 1; 0)
+    r
+)
+def run = fn (x: int): int -> (badIdem(badIdem(x)))
+assert(run(0) == 2)
+```
+
+```error
+Function badIdem declared idempotent violates idempotent guarantee
+```
+
+## Throwing function must not be certified idempotent by exception-dropping absorption
+
+```babble
+def f = fn idempotent (x: int): int -> (0 * (10 // x))
+def run = fn (x: int): int -> (f(f(x)))
+println(run(1))
+```
+
+```error
+Function f declared idempotent violates idempotent guarantee
+```
+
+## Instance method injective in parameter must not certify receiver as injective
+
+```babble
+def Box = record (v: int) (
+    def f = fn injective (y: int): int -> (y + 1)
+)
+def bad = fn injective (x: int): int -> (Box(x).f(0))
+def check = fn (a: int, b: int): bool -> (bad(a) == bad(b))
+assert(check(1, 2))
+```
+
+```error
+Function bad declared injective violates injective guarantee
+```
+
+## Secondary record init constructor must not be certified injective
+
+```babble
+def Box = record (tag: string) (
+    init (x: int) -> (this("const"))
+)
+def bad = fn injective (x: int): Box -> (Box(x))
+def check = fn (a: int, b: int): bool -> (bad(a) == bad(b))
+assert(check(1, 2))
+```
+
+```error
+Function bad declared injective violates injective guarantee
 ```

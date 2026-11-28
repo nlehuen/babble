@@ -1,6 +1,6 @@
 # Soundness regressions : `types` (`T1`, `T2`, `T3`, `T5`, `T6`) generic & array variance, flow narrowing, erased aliases & field init
 
-Promoted from `BIP032` quarantine (`types_t1_record_covariance_mutable_field.batest.md`, `types_t1_borrow_covariance_contravariant_method.batest.md`, `types_t3_flow_narrowing_shortcircuit_reassign.batest.md`, `types_t2_array_covariance_erased_generic_element.batest.md`, `types_t5_variadic_join_drops_rest.batest.md`, `types_t1_erased_generic_is_type_alias.batest.md`, `types_t3_join_branches_stale_narrowing.batest.md`, `types_t6_field_init_shortcircuit_and.batest.md`) and sister vectors covering `TypeVariance`, `TypeAlgebra`, `Narrowing`, `TypeEnv`, `TypeCheckDiagnostics`, `MatchTyper`, `FieldInitAnalysis`, and `ExpressionTyper`.
+Promoted from `BIP032` quarantine (`types_t1_record_covariance_mutable_field.batest.md`, `types_t1_borrow_covariance_contravariant_method.batest.md`, `types_t3_flow_narrowing_shortcircuit_reassign.batest.md`, `types_t2_array_covariance_erased_generic_element.batest.md`, `types_t5_variadic_join_drops_rest.batest.md`, `types_t1_erased_generic_is_type_alias.batest.md`, `types_t3_join_branches_stale_narrowing.batest.md`, `types_t6_field_init_shortcircuit_and.batest.md`, `types_t1_match_alias_erased_generic.batest.md`, `types_t1_catch_alias_erased_generic.batest.md`, `types_t1_map_entry_owned_covariant.batest.md`, `types_t2_nested_array_covariance.batest.md`, `types_t5_callable_value_signature_bypass.batest.md`, `types_t6_field_init_try_finally.batest.md`) and sister vectors covering `TypeVariance`, `TypeAlgebra`, `Narrowing`, `TypeEnv`, `TypeCheckDiagnostics`, `MatchTyper`, `ExceptionTyper`, `FieldInitAnalysis`, and `ExpressionTyper`.
 
 ```babble
 ;; babble preamble
@@ -346,4 +346,136 @@ println(InitBox(false).x.length())
 
 ```error
 Field may not be initialized by init : x
+```
+
+## Type alias to parameterized record must not bypass erased generic match destructuring
+
+```babble
+def Wrap of T = record (v: T) ()
+def StrWrap = type (Wrap of string)
+def x: any = Wrap of int (42)
+match x
+case is StrWrap (def s) then (println(s.length()))
+else (println(0))
+```
+
+```error
+Cannot test erased type arguments with 'is' : use 'is Wrap'
+```
+
+## Type alias to parameterized class must not bypass erased generic catch check
+
+```babble
+def StrCell = type (Cell of string)
+try (
+    throw Cell of int (42)
+) catch e: StrCell then (
+    println(e.v.length())
+)
+```
+
+```error
+Cannot catch erased type arguments : use Cell
+```
+
+## Owned Map.Entry must not widen covariantly because setValue mutates value
+
+```babble
+def m = map of (string, string) (entry("a", "hi"))
+def e = m.entrySet().iterator().next()
+def e2: java.util.Map.Entry of (string, any) = e
+e2.setValue(42)
+def s: string = m.get("a")!
+println(s.length())
+```
+
+```error
+Type error : expected entry(string, any), got entry(string, string)
+```
+
+## Nested array of non-null string must not widen covariantly to array of any
+
+```babble
+def a = array.of(array.of("hi"))
+def b: array of any = a
+def evil = (array of string?).of(null)
+b.set(0, evil)
+def s: string = a.get(0).get(0)
+println(s.length())
+```
+
+```error
+Type error : expected array of any, got array of (array of string)
+```
+
+## Nested array of union must not widen covariantly to array of any
+
+```babble
+def a = array.of((array of (string | int)).of("x"))
+def b: array of any = a
+b.set(0, (array of any).of(true))
+def v: string | int = a.get(0).get(0)
+if v is string then (println(v.length())) else (println(v + 1))
+```
+
+```error
+Type error : expected array of any, got array of (array of (string | int))
+```
+
+## Bound JavaMethod must check signature when assigned to Function type
+
+```babble
+def f: fn (): string = "hello".length
+def s: string = f()
+println(s.length())
+```
+
+```error
+Type error : expected () : string, got java.lang.String.length
+```
+
+## ClassValue constructor must check signature when assigned to Function type
+
+```babble
+def IntBox = class (def x: int) ()
+def f: fn (x: int): string = IntBox
+println(f(1).length())
+```
+
+```error
+Type error : expected (x : int) : string, got class IntBox
+```
+
+## Bound JavaMethod must check signature when assigned to Java SAM interface
+
+```babble
+def sup: java.util.function.Supplier of string = "hello".length
+println(sup.get().length())
+```
+
+```error
+Type error : expected java.util.function.Supplier(string), got java.lang.String.length
+```
+
+## Constructor finally must not see def field assigned inside try as initialized
+
+```babble
+def C = class () (
+    def s: string
+    init (mut sink: list of C, fail: bool) -> (
+        try (
+            if fail then (throw exception("boom"))
+            this.s = "ok"
+        ) finally (
+            sink.add(this)
+        )
+    )
+)
+def sink = list of C ()
+try (C(sink, true)) catch e then ()
+println(sink.get(0).s.length())
+```
+
+```error
+Cannot use this before all fields are initialized
 ```

@@ -48,10 +48,7 @@ final class TypeVariance {
     private record Key(Object owner, int paramIndex, boolean readOnly) {}
 
     private static final Set<Class<?>> OWNED_COVARIANT_JAVA =
-            Set.of(
-                    java.util.Optional.class,
-                    java.util.Map.Entry.class,
-                    org.babblelang.runtime.Range.class);
+            Set.of(java.util.Optional.class, org.babblelang.runtime.Range.class);
 
     /**
      * Core JDK collection protocols and standard concrete collections whose read-only ({@code

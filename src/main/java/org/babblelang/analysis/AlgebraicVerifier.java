@@ -4,6 +4,7 @@ import java.util.ArrayList;
 import java.util.BitSet;
 import java.util.EnumSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.function.BiPredicate;
 import org.babblelang.effects.Effect;
@@ -54,8 +55,58 @@ final class AlgebraicVerifier {
             EffectSet calleeEffects,
             EGraph.CallProps props,
             Type type,
-            PrimitiveKind kind)
-            implements Term {}
+            PrimitiveKind kind,
+            boolean hasReceiver)
+            implements Term {
+        Call(
+                String symbol,
+                List<Term> args,
+                EffectSet calleeEffects,
+                EGraph.CallProps props,
+                Type type,
+                PrimitiveKind kind) {
+            this(symbol, args, calleeEffects, props, type, kind, false);
+        }
+
+        int firstParamIndex() {
+            return hasReceiver ? 1 : 0;
+        }
+    }
+
+    static String negateComparisonOp(String op) {
+        return switch (op) {
+            case "<" -> ">=";
+            case "<=" -> ">";
+            case ">" -> "<=";
+            case ">=" -> "<";
+            case "==" -> "!=";
+            case "!=", "<>" -> "==";
+            default -> null;
+        };
+    }
+
+    static String flipComparisonOp(String op) {
+        return switch (op) {
+            case "<" -> ">";
+            case "<=" -> ">=";
+            case ">" -> "<";
+            case ">=" -> "<=";
+            case "==", "!=", "<>" -> op;
+            default -> null;
+        };
+    }
+
+    static boolean mutatesOuterLocals(
+            Map<?, Term> outer, Map<?, Term> inner, Map<?, Integer> paramIndex) {
+        for (Map.Entry<?, Term> e : inner.entrySet()) {
+            Object k = e.getKey();
+            if ((outer.containsKey(k) && outer.get(k) != e.getValue())
+                    || (!outer.containsKey(k) && paramIndex.containsKey(k))) {
+                return true;
+            }
+        }
+        return false;
+    }
 
     record Ite(Term cond, Term thenBranch, Term elseBranch, Type type, PrimitiveKind kind)
             implements Term {}
@@ -200,6 +251,16 @@ final class AlgebraicVerifier {
             Type result,
             BiPredicate<Type, Type> sameDomain,
             EnumSet<Effect> out) {
+        verifyPureProperties(body, params, result, sameDomain, true, out);
+    }
+
+    static void verifyPureProperties(
+            Term body,
+            List<Type.Parameter> params,
+            Type result,
+            BiPredicate<Type, Type> sameDomain,
+            boolean nothrow,
+            EnumSet<Effect> out) {
         if (body == null || params.isEmpty()) {
             return;
         }
@@ -210,8 +271,11 @@ final class AlgebraicVerifier {
         if (isInjective(body, params, result)) {
             out.add(Effect.INJECTIVE);
         }
-        // 2. Binary equational laws via bounded E-graph equivalence saturation.
-        if (params.size() == 2 && sameDomain.test(params.get(0).type(), params.get(1).type())) {
+        // 2. Binary equational laws via bounded E-graph equivalence saturation (requires nothrow
+        // so absorbing rewrites like 0 * e -> 0 cannot drop exceptions).
+        if (nothrow
+                && params.size() == 2
+                && sameDomain.test(params.get(0).type(), params.get(1).type())) {
             PrimitiveKind pk = primitiveKindOf(params.get(0).type());
             if (checkCommutative(body, pk)) {
                 out.add(Effect.COMMUTATIVE);
@@ -223,18 +287,36 @@ final class AlgebraicVerifier {
                 out.add(Effect.ASSOCIATIVE);
             }
         }
-        // 3. Unary idempotence via bounded E-graph equivalence saturation.
+        // 3. Unary idempotence: direct 1-call delegation to an idempotent callee is always sound;
+        // E-graph saturation requires nothrow.
         if (params.size() == 1
                 && sameDomain.test(params.get(0).type(), result)
                 && result != Type.NULL) {
-            PrimitiveKind pk = primitiveKindOf(params.get(0).type());
-            if (checkIdempotent(body, pk)) {
+            if (isDirectIdempotentDelegation(body)) {
                 out.add(Effect.IDEMPOTENT);
+            } else if (nothrow) {
+                PrimitiveKind pk = primitiveKindOf(params.get(0).type());
+                if (checkIdempotent(body, pk)) {
+                    out.add(Effect.IDEMPOTENT);
+                }
             }
         }
     }
 
+    private static boolean isDirectIdempotentDelegation(Term body) {
+        return body instanceof Call c
+                && c.props() != null
+                && c.props().idempotent()
+                && c.args().size() == 1
+                && c.args().get(0) instanceof Param p
+                && p.index() == 0;
+    }
+
     static void verifyMutProperties(MutBody body, EnumSet<Effect> out) {
+        verifyMutProperties(body, true, out);
+    }
+
+    static void verifyMutProperties(MutBody body, boolean nothrow, EnumSet<Effect> out) {
         if (body == null) {
             return;
         }
@@ -248,6 +330,9 @@ final class AlgebraicVerifier {
                     out.add(Effect.COMMUTATIVE);
                 }
             }
+            return;
+        }
+        if (!nothrow) {
             return;
         }
         FieldTransition ft = (FieldTransition) body;
@@ -745,11 +830,12 @@ final class AlgebraicVerifier {
         if (fx == null || !fx.isPure() || !fx.isDeterministic()) {
             return RelVal.TOP;
         }
+        int firstParam = call.firstParamIndex();
         Sign monoSign = Sign.TOP;
-        if (fx.has(Effect.MONOTONE)) {
+        if (fx.has(Effect.MONOTONE) && (!call.hasReceiver() || argRels[0].sign() == Sign.CONST)) {
             Sign combined = Sign.CONST;
-            for (RelVal ar : argRels) {
-                combined = Sign.join(combined, ar.sign());
+            for (int i = firstParam; i < argRels.length; i++) {
+                combined = Sign.join(combined, argRels[i].sign());
             }
             boolean isFloat =
                     call.kind() == PrimitiveKind.FLOAT || call.kind() == PrimitiveKind.DOUBLE;
@@ -760,8 +846,8 @@ final class AlgebraicVerifier {
         boolean inj =
                 fx.has(Effect.INJECTIVE)
                         && nonConstCount == 1
-                        && singleNonConst == 0
-                        && argRels[0].injective();
+                        && singleNonConst == firstParam
+                        && argRels[firstParam].injective();
         return new RelVal(monoSign, inj);
     }
 

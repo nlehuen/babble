@@ -951,6 +951,17 @@ final class HirConstFolder {
                     }
                     step = sn.longValue();
                 }
+                if (scrutVal instanceof Number vn
+                        && loC.value() instanceof Number ln
+                        && hiC.value() instanceof Number hn
+                        && (isFloatOrDouble(vn) || isFloatOrDouble(ln) || isFloatOrDouble(hn))) {
+                    double v = vn.doubleValue();
+                    double l = ln.doubleValue();
+                    double h = hn.doubleValue();
+                    yield (v >= l && (rt.inclusive() ? v <= h : v < h))
+                            ? ConstMatch.YES
+                            : ConstMatch.NO;
+                }
                 Integer cLo = compareConstScalars(scrutVal, loC.value());
                 Integer cHi = compareConstScalars(scrutVal, hiC.value());
                 if (cLo == null || cHi == null) {
@@ -964,7 +975,7 @@ final class HirConstFolder {
                     yield ConstMatch.YES;
                 }
                 if (scrutVal instanceof Number vn && loC.value() instanceof Number ln) {
-                    yield ((vn.longValue() - ln.longValue()) % step == 0L)
+                    yield (Long.remainderUnsigned(vn.longValue() - ln.longValue(), step) == 0L)
                             ? ConstMatch.YES
                             : ConstMatch.NO;
                 }
@@ -975,5 +986,9 @@ final class HirConstFolder {
             }
             default -> ConstMatch.UNKNOWN;
         };
+    }
+
+    private static boolean isFloatOrDouble(Object v) {
+        return v instanceof Double || v instanceof Float;
     }
 }

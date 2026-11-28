@@ -36,7 +36,7 @@ addFn(null)
 Ambiguous call to java.lang.StringBuilder.append for (null) : candidates are (java.lang.StringBuffer), (java.lang.CharSequence), (char[]), (java.lang.String), (java.lang.Object)
 ```
 
-## Error : No applicable overload of java.lang.StringBuilder.append for (null, j...
+## Error : Type error assigning incompatible 3-arg signature to java.lang.StringBuilder.append
 
 ```babble
 def sb = java.lang.StringBuilder()
@@ -45,7 +45,7 @@ appFn(null, "bad", 1)
 ```
 
 ```error
-No applicable overload of java.lang.StringBuilder.append for (null, java.lang.String, java.lang.Integer) : candidates are (java.lang.StringBuffer), (java.lang.CharSequence), (java.lang.CharSequence, int, int), (char[]), (java.lang.String), (java.lang.Object), (char), (int), (long), (float), (double), (boolean), (char[], int, int)
+Type error : expected io (shared a : any?, shared b : any?, shared c : any?) : any?, got java.lang.StringBuilder.append
 ```
 
 ## JavaLinker.fail on fast-path exception (parseInt fails on 3rd call)
@@ -220,10 +220,10 @@ def R = class () implements java.lang.Runnable (
 )
 def xs : ju.List of any? = ju.ArrayList()
 xs.add("a") ; xs.add(null) ; xs.add(java.lang.StringBuilder("z")) ; xs.add(R())
-def ts : fn io (shared o : any?, d : string) : string = ju.Objects.toString
-var acc = ""
-for x in xs then ( acc += ts(x, "nil") + ";" )
-assert(acc == "a;nil;z;R;")
+def ts : fn io (shared o : any?, d : string) : string? = ju.Objects.toString
+var a = ""
+for x in xs then ( a += "" + ts(x, "nil") + ";" )
+assert(a == "a;nil;z;R;")
 ```
 
 ## Values.hash via record with null, int, 2.0, Double.MAX_VALUE

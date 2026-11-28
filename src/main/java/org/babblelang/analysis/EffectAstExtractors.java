@@ -61,15 +61,16 @@ final class EffectAstExtractors {
         List<Type.Parameter> params = tf.parameters();
         Type result = tf.result();
         boolean anyMut = mutThis || EffectChecker.anyTrue(mutParams);
+        boolean nothrow = effs.contains(Effect.NOTHROW);
         if (!anyMut && effs.contains(Effect.PURE) && effs.contains(Effect.DETERMINISTIC)) {
             AlgebraicVerifier.Term body =
                     extractPureBlock(fn.functionBlock, paramDecls, null, -1, null);
             AlgebraicVerifier.verifyPureProperties(
-                    body, params, result, this::sameDomainType, effs);
+                    body, params, result, this::sameDomainType, nothrow, effs);
         } else if (anyMut && effs.contains(Effect.HERMETIC)) {
             AlgebraicVerifier.MutBody mutBody =
                     extractMutBody(fn.functionBlock, paramDecls, params, mutParams, mutThis);
-            AlgebraicVerifier.verifyMutProperties(mutBody, effs);
+            AlgebraicVerifier.verifyMutProperties(mutBody, nothrow, effs);
         }
     }
 
@@ -110,7 +111,8 @@ final class EffectAstExtractors {
         Map<ParserRuleContext, AlgebraicVerifier.Term> locals =
                 seedLocals != null ? new IdentityHashMap<>(seedLocals) : new IdentityHashMap<>();
         int[] budget = {budgetOverride > 0 ? budgetOverride : MAX_TERM_NODES};
-        return extractStatements(block.expression(), 0, paramIndex, locals, stateField, budget);
+        return extractStatements(
+                block.expression(), 0, paramIndex, locals, stateField, budget, true);
     }
 
     private AlgebraicVerifier.Term extractStatements(
@@ -119,7 +121,8 @@ final class EffectAstExtractors {
             Map<ParserRuleContext, Integer> paramIndex,
             Map<ParserRuleContext, AlgebraicVerifier.Term> locals,
             StateField stateField,
-            int[] budget) {
+            int[] budget,
+            boolean allowReturn) {
         if (startIdx >= stmts.size()) {
             return null;
         }
@@ -127,6 +130,9 @@ final class EffectAstExtractors {
             BabbleParser.ExpressionContext stmt = EffectBodyWalker.unwrapParens(stmts.get(i));
             boolean isLast = (i == stmts.size() - 1);
             if (stmt instanceof BabbleParser.ReturnExpressionContext ret) {
+                if (!allowReturn) {
+                    return null;
+                }
                 if (ret.expression() == null) {
                     return new AlgebraicVerifier.Const(null, Type.NULL, PrimitiveKind.NONE);
                 }
@@ -180,7 +186,7 @@ final class EffectAstExtractors {
                 }
                 continue;
             }
-            if (!isLast && stmt instanceof BabbleParser.IfExpressionContext ie) {
+            if (!isLast && allowReturn && stmt instanceof BabbleParser.IfExpressionContext ie) {
                 AlgebraicVerifier.Term early =
                         tryExtractEarlyReturnIf(
                                 ie.ifExpr(), stmts, i + 1, paramIndex, locals, stateField, budget);
@@ -224,13 +230,14 @@ final class EffectAstExtractors {
         }
         Map<ParserRuleContext, AlgebraicVerifier.Term> thenLocals = new IdentityHashMap<>(locals);
         AlgebraicVerifier.Term thenTerm =
-                extractStatements(thenStmts, 0, paramIndex, thenLocals, stateField, budget);
+                extractStatements(thenStmts, 0, paramIndex, thenLocals, stateField, budget, true);
         if (thenTerm == null) {
             return null;
         }
         Map<ParserRuleContext, AlgebraicVerifier.Term> elseLocals = new IdentityHashMap<>(locals);
         AlgebraicVerifier.Term elseTerm =
-                extractStatements(outerStmts, nextIdx, paramIndex, elseLocals, stateField, budget);
+                extractStatements(
+                        outerStmts, nextIdx, paramIndex, elseLocals, stateField, budget, true);
         if (elseTerm == null) {
             return null;
         }
@@ -257,13 +264,19 @@ final class EffectAstExtractors {
 
         if (expr instanceof BabbleParser.BlockExpressionContext be) {
             Map<ParserRuleContext, AlgebraicVerifier.Term> nested = new IdentityHashMap<>(locals);
-            return extractStatements(
-                    be.block().expression(), 0, paramIndex, nested, stateField, budget);
-        }
-        if (expr instanceof BabbleParser.ReturnExpressionContext ret) {
-            return ret.expression() != null
-                    ? extractExpr(ret.expression(), paramIndex, locals, stateField, budget)
-                    : new AlgebraicVerifier.Const(null, Type.NULL, PrimitiveKind.NONE);
+            AlgebraicVerifier.Term term =
+                    extractStatements(
+                            be.block().expression(),
+                            0,
+                            paramIndex,
+                            nested,
+                            stateField,
+                            budget,
+                            false);
+            return (term == null
+                            || AlgebraicVerifier.mutatesOuterLocals(locals, nested, paramIndex))
+                    ? null
+                    : term;
         }
         if (expr instanceof BabbleParser.NullContext) {
             return new AlgebraicVerifier.Const(null, Type.NULL, PrimitiveKind.NONE);
@@ -434,8 +447,10 @@ final class EffectAstExtractors {
                         paramIndex,
                         thenLocals,
                         stateField,
-                        budget);
-        if (thenTerm == null) {
+                        budget,
+                        false);
+        if (thenTerm == null
+                || AlgebraicVerifier.mutatesOuterLocals(locals, thenLocals, paramIndex)) {
             return null;
         }
         AlgebraicVerifier.Term elseTerm;
@@ -451,7 +466,11 @@ final class EffectAstExtractors {
                             paramIndex,
                             elseLocals,
                             stateField,
-                            budget);
+                            budget,
+                            false);
+            if (AlgebraicVerifier.mutatesOuterLocals(locals, elseLocals, paramIndex)) {
+                return null;
+            }
         } else {
             elseTerm = new AlgebraicVerifier.Const(null, Type.NULL, PrimitiveKind.NONE);
         }
@@ -505,16 +524,21 @@ final class EffectAstExtractors {
             if (args == null) {
                 return null;
             }
-            EffectChecker.CallableSummary cs = ec.constructorSummary(cv.node());
+            int ctorIdx = ec.checker.resolvedConstructorIndexForEffects(call);
+            EffectChecker.CallableSummary cs = ec.constructorSummary(cv.node(), ctorIdx);
             boolean isVal = cv.node().kind == ClassShape.Kind.VALUE_CLASS;
             boolean inj =
                     isVal
+                            && ctorIdx == 0
                             && cs != null
                             && cs.effects().isPure()
                             && cs.effects().isDeterministic()
                             && !cv.node().parameters.isEmpty();
             return new AlgebraicVerifier.Ctor(
-                    "babble:ctor@" + System.identityHashCode(cv.node()), args, inj, resType);
+                    "babble:ctor@" + System.identityHashCode(cv.node()) + "#" + ctorIdx,
+                    args,
+                    inj,
+                    resType);
         }
 
         EffectSet fx = calleeIntrinsicOrResolvedEffects(call);
@@ -526,6 +550,7 @@ final class EffectAstExtractors {
             return null;
         }
         List<AlgebraicVerifier.Term> allArgs = new ArrayList<>(argParams.size() + 1);
+        boolean hasReceiver = false;
         BabbleParser.ExpressionContext unwrappedCallee =
                 call.expression() instanceof BabbleParser.TypeApplyContext ta
                         ? ta.expression()
@@ -543,6 +568,7 @@ final class EffectAstExtractors {
                     return null;
                 }
                 allArgs.add(recvTerm);
+                hasReceiver = true;
             }
         }
         List<AlgebraicVerifier.Term> explicitArgs =
@@ -560,7 +586,7 @@ final class EffectAstExtractors {
                         fx.has(Effect.MONOTONE),
                         fx.has(Effect.INJECTIVE));
         return new AlgebraicVerifier.Call(
-                symbol, List.copyOf(allArgs), fx, props, resType, resKind);
+                symbol, List.copyOf(allArgs), fx, props, resType, resKind, hasReceiver);
     }
 
     private List<AlgebraicVerifier.Term> extractArgTerms(
@@ -1329,7 +1355,7 @@ final class EffectAstExtractors {
             BabbleParser.AtomicPatternContext atom = pat.atomicPattern(0);
             if (atom instanceof BabbleParser.RelationalPatternContext rp) {
                 Long c = evalIntConst(rp.rhs);
-                String neg = negateComparisonOp(rp.op.getText());
+                String neg = AlgebraicVerifier.negateComparisonOp(rp.op.getText());
                 if (c != null && neg != null) {
                     return refineBound(env, paramIdx, neg, c);
                 }
@@ -1407,7 +1433,10 @@ final class EffectAstExtractors {
                 String baseOp = Operators.compound(assign.op.getText());
                 String opMethod = baseOp != null ? Operators.method(baseOp) : null;
                 if (opMethod != null
-                        && typeOperatorMethodInComponent(ec.checker.rawTypeOf(assign), opMethod)) {
+                        && (typeOperatorMethodInComponent(
+                                        ec.compoundAssignLhsType(assign), opMethod)
+                                || typeOperatorMethodInComponent(
+                                        ec.checker.rawTypeOf(assign), opMethod))) {
                     return false;
                 }
             }
@@ -1682,7 +1711,7 @@ final class EffectAstExtractors {
             if (cond instanceof BabbleParser.BinaryOpContext bin) {
                 String op = bin.op.getText();
                 if (!truth) {
-                    op = negateComparisonOp(op);
+                    op = AlgebraicVerifier.negateComparisonOp(op);
                     if (op == null) {
                         return env;
                     }
@@ -1701,7 +1730,7 @@ final class EffectAstExtractors {
                         && rp.isInt()
                         && rp.rel() == SizeChangeTermination.Relation.SAME
                         && lc != null) {
-                    String flipped = flipComparisonOp(op);
+                    String flipped = AlgebraicVerifier.flipComparisonOp(op);
                     if (flipped != null) {
                         return refineBound(env, rp.paramIdx(), flipped, lc);
                     }
@@ -1837,18 +1866,10 @@ final class EffectAstExtractors {
         }
 
         private boolean typeToStringInComponent(Type type) {
-            if (type == null) {
-                return false;
-            }
-            for (Type m : Type.membersOf(type)) {
-                if (m instanceof Type.Instance inst) {
-                    TypeNode.Member ts = ec.checker.findMemberOnNode(inst.node(), "toString");
-                    if (ts != null && ts.function != null && compIds.containsKey(ts.function)) {
-                        return true;
-                    }
-                }
-            }
-            return false;
+            Set<ParserRuleContext> hit =
+                    java.util.Collections.newSetFromMap(new IdentityHashMap<>());
+            ec.addToStringTargets(type, compIds.keySet(), hit);
+            return !hit.isEmpty();
         }
 
         private boolean treeReferencesComponent(org.antlr.v4.runtime.tree.ParseTree tree) {
@@ -1963,28 +1984,5 @@ final class EffectAstExtractors {
             }
         }
         return null;
-    }
-
-    private static String negateComparisonOp(String op) {
-        return switch (op) {
-            case "<" -> ">=";
-            case "<=" -> ">";
-            case ">" -> "<=";
-            case ">=" -> "<";
-            case "==" -> "!=";
-            case "!=", "<>" -> "==";
-            default -> null;
-        };
-    }
-
-    private static String flipComparisonOp(String op) {
-        return switch (op) {
-            case "<" -> ">";
-            case "<=" -> ">=";
-            case ">" -> "<";
-            case ">=" -> "<=";
-            case "==", "!=", "<>" -> op;
-            default -> null;
-        };
     }
 }

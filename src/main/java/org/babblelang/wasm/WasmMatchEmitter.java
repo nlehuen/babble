@@ -930,7 +930,7 @@ final class WasmMatchEmitter {
                         .op(WasmInstr.SimpleOp.I32_LE_S)
                         .op(WasmInstr.SimpleOp.I32_AND)
                         .if_(WasmValType.I32);
-                c.localGet(valBox).call(rt.fnNumAsLong).localSet(vL);
+                c.localGet(valBox).refAsNonNull().call(rt.fnNumAsLong).localSet(vL);
                 emitLongRangeCheck(vL, loL, hiL, stL, rp.inclusive());
                 c.else_().i32Const(0).end();
             }
@@ -970,7 +970,7 @@ final class WasmMatchEmitter {
                     .op(WasmInstr.SimpleOp.I32_LE_S)
                     .op(WasmInstr.SimpleOp.I32_AND)
                     .if_(WasmValType.I32);
-            c.localGet(valBox).call(rt.fnNumAsLong).localSet(vL);
+            c.localGet(valBox).refAsNonNull().call(rt.fnNumAsLong).localSet(vL);
             emitLongRangeCheck(vL, lo, hi, step, rp.inclusive());
             c.else_().i32Const(0).end();
             return;
@@ -1003,7 +1003,7 @@ final class WasmMatchEmitter {
                     .i32Const(0)
                     .op(WasmInstr.SimpleOp.I32_GE_S)
                     .if_(WasmValType.I32);
-            c.localGet(valBox).call(rt.fnNumAsDouble).localSet(vD);
+            c.localGet(valBox).refAsNonNull().call(rt.fnNumAsDouble).localSet(vD);
             c.localGet(vD)
                     .localGet(lo)
                     .op(WasmInstr.SimpleOp.F64_GE)

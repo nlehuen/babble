@@ -655,14 +655,16 @@ public final class HirSccpPass implements HirPass {
             loops.pop();
 
             boolean alwaysTrue = nc.lat().isConst() && Truth.test(nc.lat().value());
+            boolean alwaysFalse = nc.lat().isConst() && !Truth.test(nc.lat().value());
             flow.copyFrom(alwaysTrue ? lctx.breakFlow : Flow.join(afterCond, lctx.breakFlow));
+            Lat normalLat =
+                    alwaysFalse
+                            ? Lat.ofConst(null, PrimitiveKind.NONE)
+                            : Lat.meet(Lat.ofConst(null, PrimitiveKind.NONE), nb.lat());
             Lat resLat =
                     lctx.breakFlow.reachable
-                            ? (alwaysTrue
-                                    ? lctx.breakVal
-                                    : Lat.meet(
-                                            Lat.ofConst(null, PrimitiveKind.NONE), lctx.breakVal))
-                            : Lat.ofConst(null, PrimitiveKind.NONE);
+                            ? (alwaysTrue ? lctx.breakVal : Lat.meet(normalLat, lctx.breakVal))
+                            : normalLat;
             HirExpr.While rebuilt =
                     (rewriting && (nc.expr() != w.cond() || nb.expr() != w.body()))
                             ? new HirExpr.While(nc.expr(), nb.expr(), w.meta())

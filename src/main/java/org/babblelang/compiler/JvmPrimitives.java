@@ -807,7 +807,7 @@ final class JvmPrimitives {
     }
 
     static void emitPackJavaBridgeArgs(
-            MethodVisitor m, Class<?>[] paramTypes, int[] javaParamSlots) {
+            MethodVisitor m, Class<?>[] paramTypes, int[] javaParamSlots, String[] checkedDescs) {
         if (paramTypes.length == 0) {
             m.visitFieldInsn(GETSTATIC, ARGUMENTS, "NONE", "[Ljava/lang/Object;");
             return;
@@ -817,8 +817,10 @@ final class JvmPrimitives {
         for (int i = 0; i < paramTypes.length; i++) {
             m.visitInsn(DUP);
             ConstantPool.pushInt(m, i);
+            String checked =
+                    checkedDescs != null && i < checkedDescs.length ? checkedDescs[i] : null;
             emitLoadJavaBridgeArg(
-                    m, paramTypes[i], javaParamSlots[i], PrimitiveKind.NONE, -1, null);
+                    m, paramTypes[i], javaParamSlots[i], PrimitiveKind.NONE, -1, checked);
             m.visitInsn(AASTORE);
         }
     }

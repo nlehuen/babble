@@ -1,6 +1,6 @@
 # Soundness regressions : `opt` (`R3`, `R4`, `R5`) const-folding, numeric parity, LICM, SCCP, AEGraph, pipeline rewrites, tail calls & Wasm parity
 
-Promoted from `BIP032` quarantine (`opt_r4_licm_for_iterable_verify_error.batest.md`, `opt_r5_o2_sccp_compound_assign_order.batest.md`, `opt_r5_o2_sccp_loop_fixpoint_cap.batest.md`, `opt_r5_aegraph_unique_param_mut_rle.batest.md`, `opt_r5_wasm_o2_byte_range_error_message.batest.md`, `opt_r3_double_range_contains_order_divergence.batest.md`, `opt_r3_mixed_int_float_comparison_parity.batest.md`, `opt_r4_licm_early_exit_null_guard_hoist.batest.md`, `opt_r5_tail_calls_reassigned_var_method.batest.md`, `opt_r4_range_clamp_loop_variant_bound.batest.md`, `opt_r5_wasm_undeclared_assignment_error.batest.md`) and sister optimizer vectors covering `HirConstFolder`, `HirConvertMaterializer`, `HirLicmPass`, `HirSccpPass`, `HirLiveness`, `HirEffectAnalysis`, `TailCalls`, `AeGraphBuilder`, `HirPipelineLifter`, and `WasmVarAndDefEmitter`.
+Promoted from `BIP032` quarantine (`opt_r4_licm_for_iterable_verify_error.batest.md`, `opt_r5_o2_sccp_compound_assign_order.batest.md`, `opt_r5_o2_sccp_loop_fixpoint_cap.batest.md`, `opt_r5_aegraph_unique_param_mut_rle.batest.md`, `opt_r5_wasm_o2_byte_range_error_message.batest.md`, `opt_r3_double_range_contains_order_divergence.batest.md`, `opt_r3_mixed_int_float_comparison_parity.batest.md`, `opt_r4_licm_early_exit_null_guard_hoist.batest.md`, `opt_r5_tail_calls_reassigned_var_method.batest.md`, `opt_r4_range_clamp_loop_variant_bound.batest.md`, `opt_r5_wasm_undeclared_assignment_error.batest.md`, `opt_r3_match_range_numeric_parity.batest.md`, `opt_r5_sccp_while_result_null.batest.md`, `opt_r5_aegraph_drops_assign_in_cancel.batest.md`, `opt_r5_pipeline_rewrite_heap_bound_and_value_for.batest.md`, `opt_r5_wasm_string_isblank_split_parity.batest.md`) and sister optimizer vectors covering `HirConstFolder`, `HirConvertMaterializer`, `HirLicmPass`, `HirSccpPass`, `HirLiveness`, `HirEffectAnalysis`, `TailCalls`, `AeGraphBuilder`, `HirPipelineLifter`, `MatchEmitter`, `MatchSupport`, `WasmStringOpsGen`, `WasmPortabilityChecker`, and `WasmVarAndDefEmitter`.
 
 ## For-loop with mutating iterable and loop-invariant body arithmetic verifies and matches interpret
 
@@ -525,4 +525,132 @@ println(g(zz = 3))
 
 ```error
 No such name : zz
+```
+
+## Match double range pattern agrees across all modes on -0.0 and NaN
+
+```babble
+def f = fn (x: double, hi: double): int -> (match x case 0.0..hi then (1) else (0))
+assert(f(-0.0, 1.0) == 1 and f(0.0 / 0.0, 0.0 / 0.0) == 0)
+assert((match -0.0 case 0.0..1.0 then (1) else (0)) == 1)
+assert((match 1.0 case 0.0..<1.0 then (1) else (0)) == 0)
+assert((match 0.0 / 0.0 case 0.0..1.0 then (1) else (0)) == 0)
+assert((match -0.0f case 0.0f..1.0f then (1) else (0)) == 1)
+```
+
+## Constant match folding parity across nulls, float/double ranges, and char stepped ranges
+
+```babble
+def z: int? = null
+def c = match z case < 5 then (1) case 0..5 then (2) else (3)
+def h = match 'c' case ('a'..'e').step(2) then (1) else (0)
+def h2 = match 'b' case ('a'..'e').step(2) then (1) else (0)
+def o = match 2.0 case 0.0..1.0 then (1) else (0)
+assert(c + h + h2 + o == 4)
+```
+
+## Constant match folding parity with non-const pattern bounds and steps
+
+```babble
+def g = fn (k: int): int -> (
+    def a = match 1 case k | 2 then (1) else (0)
+    def b = match 1 case < k then (1) else (0)
+    def d = match 1 case 0..k then (1) else (0)
+    def e = match 1 case (0..10).step(k) then (1) else (0)
+    a + b + d + e
+)
+assert(g(2) == 2)
+```
+
+## Match stepped int and long range patterns handle full-span widths without overflow
+
+```babble
+def checkInt = fn (x: int): int -> (
+    match x
+        case ((-2147483647 - 1)..2147483647).step(3) then (1)
+        else (0)
+)
+def checkLong = fn (x: long): int -> (
+    match x
+        case ((-9223372036854775807L - 1L)..9223372036854775807L).step(3L) then (1)
+        else (0)
+)
+assert(checkInt(2147483647) == 1)
+assert(checkLong(9223372036854775807L) == 1)
+```
+
+## Value-returning while loop without break must not fold to null at -O2
+
+```babble
+def Pt = record (x: int, y: string) ()
+def test = fn (n: int): any? -> (
+    var p = Pt(0, "init")
+    var i = 0
+    def r = while i < n then (
+        i += 1
+        def z = p.x
+        p = Pt(i + z, "hi")
+    )
+    r
+)
+def r = test(3)
+assert(r is Pt)
+```
+
+## Injective comparison cancellation must preserve side-effecting assignments in operands
+
+```babble
+def bump = fn injective (x: int): int -> (x + 1)
+def test = fn (a: int, b: int): int -> (
+    var s = 0
+    var t = 0
+    def eq = (s = bump(a)) == (t = bump(b))
+    s * 100 + t * 10 + (if eq then (1) else (0))
+)
+assert(test(2, 3) == 340)
+```
+
+## Range clamping must not hoist heap-reading pure bound mutated in loop body
+
+```babble
+def Box = class (var lim: int) ()
+def getLim = fn (b: Box): int -> (b.lim)
+def test = fn (n: int): int -> (
+    def b = Box(2)
+    var acc = 0
+    for x in 0..n then (
+        if x <= getLim(b) then (
+            acc += x
+            b.lim += 1
+        )
+    )
+    acc
+)
+assert(test(10) == 55)
+```
+
+## PipelineRewrite must not clamp a value-returning for loop
+
+```babble
+def f = fn (n: int): string? -> (
+    for x in 0..n then (
+        if x <= 3 then ("v" + x)
+    )
+)
+assert(f(5) == null)
+```
+
+## String.isBlank matches Java Character.isWhitespace across JVM and Wasm
+
+```babble
+def nul = "" + char(0)
+def emSpace = "" + char(8195)
+assert(not nul.isBlank())
+assert(emSpace.isBlank())
+```
+
+## String.split matches Java regex semantics across JVM and Wasm
+
+```babble
+assert("a.b".split(".").size() == 0)
 ```

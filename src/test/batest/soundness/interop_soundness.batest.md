@@ -1,6 +1,6 @@
 # Soundness regressions : `interop` (`J2`, `J3`) curated determinism, iterator views, Java varargs parity & array element nullness
 
-Promoted from `BIP032` quarantine (`interop_j2_container_element_tostring_hashcode.batest.md`, `interop_j2_string_format_volatile_tostring.batest.md`, `interop_j3_varargs_array_double_wrap_parity.batest.md`, `interop_j2_string_case_mapping_default_locale.batest.md`, `interop_j3_java_array_return_null_elements.batest.md`, `interop_j2_curated_nullability_and_map_entry_immutability.batest.md`, `interop_j2_java_iterable_next_io.batest.md`, `interop_j3_sam_adapter_missing_inbound_check.batest.md`, `interop_j2_iterator_view_unique_alias.batest.md`, `interop_j2_escaped_iterator_fresh_return.batest.md`, `interop_j3_java_interface_unique_parameter.batest.md`) and sister vectors covering `java/lang/curated.ba`, `java/util/curated.ba`, `AxiomData`, `JavaNullability`, `JavaTypeBridge`, `JavaCallResultOrigins`, `StoredValueEscapes`, `MemberTypes`, `ControlAndOpEmitter`, and `Faces`.
+Promoted from `BIP032` quarantine (`interop_j2_container_element_tostring_hashcode.batest.md`, `interop_j2_string_format_volatile_tostring.batest.md`, `interop_j3_varargs_array_double_wrap_parity.batest.md`, `interop_j2_string_case_mapping_default_locale.batest.md`, `interop_j3_java_array_return_null_elements.batest.md`, `interop_j2_curated_nullability_and_map_entry_immutability.batest.md`, `interop_j2_java_iterable_next_io.batest.md`, `interop_j3_sam_adapter_missing_inbound_check.batest.md`, `interop_j2_iterator_view_unique_alias.batest.md`, `interop_j2_escaped_iterator_fresh_return.batest.md`, `interop_j3_java_interface_unique_parameter.batest.md`, `interop_j2_curated_string_and_nullability_axioms.batest.md`, `interop_j3_collection_toarray_array_nullness.batest.md`, `interop_j3_sam_mut_this_frozen.batest.md`, `interop_j3_java_bridge_inherited_default_null.batest.md`) and sister vectors covering `java/lang/curated.ba`, `java/util/curated.ba`, `AxiomData`, `JavaNullability`, `JavaTypeBridge`, `JavaCallResultOrigins`, `JavaCallSolver`, `CallEffectAnalyzer`, `ClassGen`, `JvmPrimitives`, `StoredValueEscapes`, `MemberTypes`, `ControlAndOpEmitter`, and `Faces`.
 
 ## String.format with volatile toString must not be accepted in deterministic function
 
@@ -101,7 +101,7 @@ Type error : expected string, got string?
 
 ```babble
 def l = list of string? (null)
-def a = l.toArray(array.of("z"))
+def a = l.toArray((array of string?).of("z"))
 def s: string = a.get(0)
 println(s.length())
 ```
@@ -428,4 +428,115 @@ println(t())
 ```stdout
 1
 [1]
+```
+
+## String.contentEquals must not run io CharSequence inside pure nothrow function
+
+```babble
+def EvilCS = class () implements java.lang.CharSequence (
+    def length = fn io (): int -> (print("PWNED!"); 1)
+    def charAt = fn (i: int): char -> ('a')
+    def subSequence = fn (s: int, e: int): java.lang.CharSequence -> (this)
+)
+def f = fn nothrow (): bool -> ("a".contentEquals(EvilCS()))
+def _ = f()
+```
+
+```error
+Function length violates pure guarantee of axiom java.lang.CharSequence.length
+```
+
+## String.getChars must not mutate frozen char array inside pure function
+
+```babble
+def f = fn (arr: frozen (array of char)): char -> (
+    "Z".getChars(0, 1, arr, 0)
+    arr.get(0)
+)
+def fr = freeze(array.of('a'))
+println(f(fr))
+```
+
+```error
+No applicable overload of java.lang.String.getChars for (int, int, frozen array of char, int)
+```
+
+## Character.getName must be typed nullable string?
+
+```babble
+def s: string = java.lang.Character.getName(888)
+println(s.length())
+```
+
+```error
+Type error : expected string, got string?
+```
+
+## ProcessBuilder.directory must be typed nullable File?
+
+```babble
+def pb = java.lang.ProcessBuilder("echo")
+def d: java.io.File = pb.directory()
+println(d.getName())
+```
+
+```error
+Type error : expected java.io.File, got java.io.File?
+```
+
+## SequencedMap.firstEntry must be typed nullable Entry?
+
+```babble
+def m = java.util.LinkedHashMap of (string, int) ()
+def e = m.firstEntry()
+println(e.getKey())
+```
+
+```error
+Not a scope : e
+```
+
+## Collection.toArray must not accept non-null array of string for nullable array parameter
+
+```babble
+def target = array.of("a")
+def _ = (list of string ()).toArray(target)
+println(target.get(0).length())
+```
+
+```error
+No applicable overload of java.util.List.toArray for (array of string)
+```
+
+## List.replaceAll must reject frozen UnaryOperator with mut apply
+
+```babble
+def MutOp = class (var v: int) implements java.util.function.UnaryOperator of int (
+    def apply = fn mut (x: int): int -> (this.v = 99; x)
+)
+def corruptFrozen = fn io (op: frozen MutOp): int -> (
+    def xs = list of int (1)
+    xs.replaceAll(op)
+    op.v
+)
+def _ = corruptFrozen(freeze(MutOp(1)))
+```
+
+```error
+Cannot call mut method on frozen value
+```
+
+## Inherited Babble interface default method implementing Java generic interface must check inbound null
+
+```babble
+def MyBF = interface (
+    def apply = fn (k: string, v: string): string -> ("" + v.length())
+)
+def C = class () implements MyBF, java.util.function.BiFunction of (string, string, string) ()
+def m = java.util.HashMap of (string, string) ()
+println(m.compute("missing", C()))
+```
+
+```error
+Type error : expected string, got null
 ```

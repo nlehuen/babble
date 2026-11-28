@@ -144,14 +144,18 @@ public final class Values {
     }
 
     /**
-     * A function, a bound method or a class value : what converts to a Java functional interface.
+     * A function, a bound method, a Java method, or a class value : what converts to a Java
+     * functional interface.
      */
     public static boolean isBabbleCallable(Object value) {
         return value instanceof BabbleFunction
                 || value instanceof BoundMethod
                 || value instanceof OverloadSet
-                || value instanceof BabbleClass babbleClass
-                        && babbleClass.shape().kind() != ClassShape.Kind.OBJECT;
+                || (value instanceof BabbleClass babbleClass
+                        && babbleClass.shape().kind() != ClassShape.Kind.OBJECT)
+                || (value instanceof Callable
+                        && !(value instanceof JavaType)
+                        && !(value instanceof BabbleClass));
     }
 
     /** Unwraps a {@link JavaValue} wrapper to its underlying Java object, if wrapped. */

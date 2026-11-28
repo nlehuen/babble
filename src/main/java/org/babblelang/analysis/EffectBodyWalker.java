@@ -845,6 +845,7 @@ final class EffectBodyWalker {
             ScopeNode occScope = ec.checker.occurrenceScopeOf(assign);
             Object resolved = ec.checker.resolveNameForEffects(assignedName, occScope);
             MatchEffectAnalyzer.checkCaseVarAssign(this, resolved, assignedName, assign);
+            Reachability.Origin assignedVal = rhs;
             if (compoundOp != null) {
                 Reachability.Origin lhsOrig =
                         resolved instanceof ParserRuleContext d
@@ -854,7 +855,7 @@ final class EffectBodyWalker {
                         resolved instanceof ParserRuleContext d
                                 ? ec.checker.typeOfDeclarationForEffects(d)
                                 : ec.checker.rawTypeOf(assign);
-                checkCompoundAssignEffects(compoundOp, lhsType, lhsOrig, rhs, assign);
+                assignedVal = checkCompoundAssignEffects(compoundOp, lhsType, lhsOrig, rhs, assign);
             }
             if (resolved instanceof ParserRuleContext decl) {
                 if (compoundOp != null) {
@@ -867,10 +868,7 @@ final class EffectBodyWalker {
                     // Local parameter variable reassignment (rebinds local slot, does NOT mutate
                     // caller's object!).
                     Type pType = ec.checker.typeOfDeclarationForEffects(decl);
-                    Reachability.Origin merged =
-                            compoundOp != null
-                                    ? Reachability.Origin.IMMUTABLE
-                                    : bindLocalOrigin(decl, rhs, pType);
+                    Reachability.Origin merged = bindLocalOrigin(decl, assignedVal, pType);
                     env.put(decl, merged);
                     return merged;
                 }
@@ -883,12 +881,10 @@ final class EffectBodyWalker {
                 if (isOwnedScopeLocal(decl, declScope, dKind)) {
                     Type dType = ec.checker.typeOfDeclarationForEffects(decl);
                     Reachability.Origin next =
-                            compoundOp != null
-                                    ? Reachability.Origin.IMMUTABLE
-                                    : ((owner instanceof BabbleParser.FunctionLiteralContext
-                                                    || !casePureStack.isEmpty())
-                                            ? bindLocalOrigin(decl, rhs, dType)
-                                            : withLocalAliasKey(rhs, decl, dType));
+                            (owner instanceof BabbleParser.FunctionLiteralContext
+                                            || !casePureStack.isEmpty())
+                                    ? bindLocalOrigin(decl, assignedVal, dType)
+                                    : withLocalAliasKey(assignedVal, decl, dType);
                     env.put(decl, next);
                     return next;
                 }
@@ -898,22 +894,22 @@ final class EffectBodyWalker {
                     // Frame-local (`borrow`) helper closure reassigning enclosing F's unescaped
                     // local `def` (§4.5)!
                     frameWriteOwners.add(declFn);
-                    if (rhs.unique && rhs.uniqueOwner != null) {
-                        demoteUniqueOwner(rhs.uniqueOwner, Reachability.Origin.IMMUTABLE);
+                    if (assignedVal.unique && assignedVal.uniqueOwner != null) {
+                        demoteUniqueOwner(assignedVal.uniqueOwner, Reachability.Origin.IMMUTABLE);
                     }
-                    markStoredOrigin(rhs, "outer variable " + assignedName, assign);
-                    return rhs;
+                    markStoredOrigin(assignedVal, "outer variable " + assignedName, assign);
+                    return assignedVal;
                 }
                 // Outer / package / file / static variable write -> breaks hermetic/pure!
                 hermetic = false;
-                if (rhs.unique && rhs.uniqueOwner != null) {
-                    demoteUniqueOwner(rhs.uniqueOwner, Reachability.Origin.IMMUTABLE);
+                if (assignedVal.unique && assignedVal.uniqueOwner != null) {
+                    demoteUniqueOwner(assignedVal.uniqueOwner, Reachability.Origin.IMMUTABLE);
                 }
-                markStoredOrigin(rhs, "outer variable " + assignedName, assign);
-                return rhs;
+                markStoredOrigin(assignedVal, "outer variable " + assignedName, assign);
+                return assignedVal;
             }
             hermetic = false;
-            return rhs;
+            return assignedVal;
         }
 
         // Member assignment: `receiver.field = value` (or compound `+=`, etc.)
@@ -924,7 +920,7 @@ final class EffectBodyWalker {
             Type lhsType = memberTypeForCompoundAssign(recvType, assignedName, assign);
             Reachability.Origin lhsOrig =
                     recvOrig.deriveMember(assignedName, ec.javaResolver.isDeeplyImmutable(lhsType));
-            checkCompoundAssignEffects(compoundOp, lhsType, lhsOrig, rhs, assign);
+            rhs = checkCompoundAssignEffects(compoundOp, lhsType, lhsOrig, rhs, assign);
         }
         if (recvType == Type.ERROR
                 || recvType == Type.ANY
@@ -975,7 +971,7 @@ final class EffectBodyWalker {
         return ec.checker.rawTypeOf(assign);
     }
 
-    void checkCompoundAssignEffects(
+    Reachability.Origin checkCompoundAssignEffects(
             String op,
             Type lhsType,
             Reachability.Origin lhsOrig,
@@ -983,23 +979,24 @@ final class EffectBodyWalker {
             BabbleParser.AssignExpressionContext assign) {
         Type resType = ec.checker.rawTypeOf(assign);
         if (resType == Type.ERROR || lhsType == Type.ERROR || hasPriorDiagnostic(assign)) {
-            return;
+            return Reachability.Origin.IMMUTABLE;
         }
         String opMethod = Operators.method(op);
         BabbleParser.ExpressionContext recv = ScopeAnalysis.assignReceiver(assign);
-        if (opMethod != null
-                && lhsType != null
-                && OperatorAndLoopEffectAnalyzer.applyOperatorMethodEffects(
-                                this,
-                                assign,
-                                opMethod,
-                                recv != null ? recv : assign,
-                                lhsOrig,
-                                lhsType,
-                                assign.value,
-                                rhsOrig)
-                        != null) {
-            return;
+        if (opMethod != null && lhsType != null) {
+            Reachability.Origin opOrig =
+                    OperatorAndLoopEffectAnalyzer.applyOperatorMethodEffects(
+                            this,
+                            assign,
+                            opMethod,
+                            recv != null ? recv : assign,
+                            lhsOrig,
+                            lhsType,
+                            assign.value,
+                            rhsOrig);
+            if (opOrig != null) {
+                return opOrig;
+            }
         }
         if ("+".equals(op) && resType == Type.STRING) {
             Type rhsType = effectiveType(assign.value);
@@ -1012,6 +1009,7 @@ final class EffectBodyWalker {
                 && !isNonZeroIntegerConstant(assign.value)) {
             nothrow = false;
         }
+        return Reachability.Origin.IMMUTABLE;
     }
 
     Reachability.Origin evalSelector(BabbleParser.SelectorContext sel) {

@@ -209,7 +209,7 @@ assert(xs.get(0) == "x")
 assert(xs.get(1) == "y")
 ```
 
-## Error : No applicable overload of java.util.Collections.addAll for () : candi...
+## Error : Type error assigning 0-arg signature to java.util.Collections.addAll
 
 ```babble
 def addBad: fn io (): bool = java.util.Collections.addAll
@@ -217,5 +217,5 @@ addBad()
 ```
 
 ```error
-No applicable overload of java.util.Collections.addAll for () : candidates are (java.util.Collection, java.lang.Object[])
+Type error : expected io () : bool, got java.util.Collections.addAll
 ```

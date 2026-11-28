@@ -298,6 +298,11 @@ final class TypeChecker {
                         }
 
                         @Override
+                        public List<Type.Function> callableSignatures(Type from) {
+                            return TypeChecker.this.callableSignatures(from);
+                        }
+
+                        @Override
                         public boolean isDeeplyImmutable(Type type) {
                             return TypeChecker.this.isDeeplyImmutable(type);
                         }
@@ -323,6 +328,95 @@ final class TypeChecker {
                             return variance.isJavaParamCovariant(raw, paramIndex, readOnly);
                         }
                     });
+
+    private List<Type.Function> callableSignatures(Type from) {
+        if (from instanceof Type.JavaMethod jm) {
+            Map<java.lang.reflect.TypeVariable<?>, Type> ownerEnv =
+                    JavaTypeBridge.javaTypeEnv(jm.owner(), jm.typeArguments());
+            List<java.lang.reflect.Method> methods =
+                    org.babblelang.runtime.JavaTypes.methods(jm.owner(), jm.name());
+            List<Type.Function> sigs = new ArrayList<>(methods.size());
+            for (java.lang.reflect.Method m : methods) {
+                if (!org.babblelang.runtime.JavaTypes.isAccessible(m.getDeclaringClass())
+                        && org.babblelang.runtime.JavaTypes.accessible(m) == null) {
+                    continue;
+                }
+                java.lang.reflect.TypeVariable<?>[] mTypeParams = m.getTypeParameters();
+                Map<java.lang.reflect.TypeVariable<?>, Type> mEnv = ownerEnv;
+                List<Type.TypeVar> tvList = List.of();
+                if (mTypeParams.length > 0) {
+                    mEnv = new HashMap<>(ownerEnv);
+                    tvList = new ArrayList<>(mTypeParams.length);
+                    Type.SymbolId sym = new Type.SymbolId(m.toString());
+                    for (int tIdx = 0; tIdx < mTypeParams.length; tIdx++) {
+                        java.lang.reflect.TypeVariable<?> tv = mTypeParams[tIdx];
+                        Type.TypeVar btv = new Type.TypeVar(sym, tv.getName(), tIdx);
+                        tvList.add(btv);
+                        mEnv.put(tv, btv);
+                    }
+                }
+                Type.Function raw = JavaTypeBridge.javaMethodFunctionType(m, mEnv);
+                sigs.add(
+                        tvList.isEmpty()
+                                ? raw
+                                : new Type.Function(tvList, raw.parameters(), raw.result()));
+                if (m.isVarArgs() && !raw.parameters().isEmpty()) {
+                    int last = raw.parameters().size() - 1;
+                    List<Type.Parameter> vaParams = new ArrayList<>(raw.parameters());
+                    Type elem = JavaTypeBridge.javaVarArgParamType(m, last, mEnv);
+                    vaParams.set(
+                            last,
+                            new Type.Parameter(
+                                    "p" + last,
+                                    elem,
+                                    false,
+                                    false,
+                                    true,
+                                    false,
+                                    false,
+                                    false,
+                                    false));
+                    sigs.add(new Type.Function(tvList, vaParams, raw.result()));
+                }
+            }
+            return sigs;
+        }
+        if (from instanceof Type.ClassValue cv) {
+            TypeNode node = cv.node();
+            if (node.isInterface()) {
+                return List.of();
+            }
+            List<Type.TypeVar> classVars = annotator.typeVarsOf(node);
+            int count = constructorCount(node);
+            List<Type.Function> sigs = new ArrayList<>(count);
+            for (int ctorIdx = 0; ctorIdx < count; ctorIdx++) {
+                List<Type.Parameter> params = constructorParameters(node, ctorIdx);
+                if (!cv.typeArguments().isEmpty()) {
+                    Map<Type.TypeVar, Type> env = new HashMap<>();
+                    for (int i = 0; i < cv.typeArguments().size() && i < classVars.size(); i++) {
+                        env.put(classVars.get(i), cv.typeArguments().get(i));
+                    }
+                    List<Type.Parameter> subParams = new ArrayList<>(params.size());
+                    for (Type.Parameter p : params) {
+                        subParams.add(p.withType(algebra.substitute(p.type(), env)));
+                    }
+                    sigs.add(
+                            new Type.Function(
+                                    subParams, new Type.Instance(node, cv.typeArguments())));
+                } else if (!classVars.isEmpty()) {
+                    sigs.add(
+                            new Type.Function(
+                                    classVars,
+                                    params,
+                                    new Type.Instance(node, List.copyOf(classVars))));
+                } else {
+                    sigs.add(new Type.Function(params, new Type.Instance(node)));
+                }
+            }
+            return sigs;
+        }
+        return null;
+    }
 
     private Type varianceMemberType(TypeNode owner, TypeNode.Member member) {
         if (!isLocal(member.declaration)) {

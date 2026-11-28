@@ -846,19 +846,32 @@ final class EffectChecker {
 
     private boolean isBorrowCallSlot(
             BabbleParser.CallContext call, BabbleParser.CallParameterContext cp) {
+        return isBorrowCallSlot(call, cp, Collections.newSetFromMap(new IdentityHashMap<>()));
+    }
+
+    private boolean isBorrowCallSlot(
+            BabbleParser.CallContext call,
+            BabbleParser.CallParameterContext cp,
+            Set<ParserRuleContext> visited) {
         Type callee = checker.rawTypeOf(call.expression());
         if (callee instanceof Type.Function fn) {
             int paramIdx =
                     checker.parameterIndexForArg(
                             fn.parameters(), call.callParameters().callParameter(), cp);
             if (paramIdx >= 0 && paramIdx < fn.parameters().size()) {
-                if (fn.parameters().get(paramIdx).borrow()) {
+                if (fn.forwardedEffectParams().contains(paramIdx)) {
                     return true;
                 }
                 BabbleParser.FunctionLiteralContext targetLit = checker.literalOf(fn);
                 if (targetLit != null && checker.inFile(targetLit)) {
-                    // Check whether targetLit itself never lets parameter `paramIdx` escape!
-                    return parameterNeverEscapesSyntactically(targetLit, paramIdx);
+                    // A `borrow` parameter can still escape through return-through-borrow
+                    // (BIP016-D10), so verify the callee only invokes or non-escapingly forwards
+                    // it.
+                    return parameterNeverEscapesSyntactically(targetLit, paramIdx, visited);
+                }
+                if (fn.parameters().get(paramIdx).borrow()) {
+                    Type res = Type.withoutNull(fn.result());
+                    return Type.isCoreScalar(res) || res == Type.NULL || res == Type.NOTHING;
                 }
             }
         }
@@ -866,18 +879,28 @@ final class EffectChecker {
     }
 
     private boolean parameterNeverEscapesSyntactically(
-            BabbleParser.FunctionLiteralContext lit, int paramIdx) {
+            BabbleParser.FunctionLiteralContext lit, int paramIdx, Set<ParserRuleContext> visited) {
         List<BabbleParser.FnParamContext> params = lit.fnParameters().fnParam();
         if (paramIdx < 0 || paramIdx >= params.size()) {
             return false;
         }
         BabbleParser.FnParamContext targetParam = params.get(paramIdx);
+        if (!visited.add(targetParam)) {
+            return false;
+        }
         for (BlockScopes.Occurrence occ : pass.occurrences) {
             if (checker.resolveNameForEffects(occ.name(), occ.scope()) == targetParam) {
-                if (!(occ.ctx().getParent() instanceof BabbleParser.CallContext c
-                        && c.expression() == occ.ctx())) {
-                    return false;
+                ParserRuleContext parent = occ.ctx().getParent();
+                if (parent instanceof BabbleParser.CallContext c && c.expression() == occ.ctx()) {
+                    continue;
                 }
+                if (parent instanceof BabbleParser.CallParameterContext cp
+                        && cp.getParent() instanceof BabbleParser.CallParametersContext cps
+                        && cps.getParent() instanceof BabbleParser.CallContext c
+                        && isBorrowCallSlot(c, cp, visited)) {
+                    continue;
+                }
+                return false;
             }
         }
         return true;
@@ -1143,6 +1166,7 @@ final class EffectChecker {
             String baseOp = Operators.compound(assign.op.getText());
             String opMethod = baseOp != null ? Operators.method(baseOp) : null;
             if (opMethod != null) {
+                addOperatorTargets(compoundAssignLhsType(assign), opMethod, callableSet, out);
                 addOperatorTargets(checker.rawTypeOf(assign), opMethod, callableSet, out);
             }
         }
@@ -1186,9 +1210,57 @@ final class EffectChecker {
         }
     }
 
+    Type compoundAssignLhsType(BabbleParser.AssignExpressionContext assign) {
+        BabbleParser.ExpressionContext recv = ScopeAnalysis.assignReceiver(assign);
+        String name = ScopeAnalysis.assignName(assign);
+        if (recv == null) {
+            Object resolved =
+                    checker.resolveNameForEffects(name, checker.occurrenceScopeOf(assign));
+            return resolved instanceof ParserRuleContext decl
+                    ? checker.typeOfDeclarationForEffects(decl)
+                    : checker.rawTypeOf(assign);
+        }
+        Type recvType = TypeAlgebra.unwrapFrozen(checker.rawTypeOf(recv));
+        List<Type> memberTypes = new ArrayList<>();
+        for (Type m : Type.membersOf(recvType)) {
+            if (m instanceof Type.Instance inst) {
+                TypeNode.Member member = checker.findMemberOnNode(inst.node(), name);
+                if (member != null) {
+                    memberTypes.add(checker.memberTypeForEffects(inst.node(), member));
+                }
+            }
+        }
+        if (!memberTypes.isEmpty()) {
+            return memberTypes.size() == 1 ? memberTypes.get(0) : Type.union(memberTypes);
+        }
+        return checker.rawTypeOf(assign);
+    }
+
+    void addToStringTargets(
+            Type type, Set<? extends ParserRuleContext> callableSet, Set<ParserRuleContext> out) {
+        addToStringTargets(type, callableSet, out, new java.util.HashSet<>());
+    }
+
     private void addToStringTargets(
-            Type type, Set<ParserRuleContext> callableSet, Set<ParserRuleContext> out) {
-        if (type == null) {
+            Type type,
+            Set<? extends ParserRuleContext> callableSet,
+            Set<ParserRuleContext> out,
+            Set<Type> visited) {
+        if (type == null || !visited.add(type)) {
+            return;
+        }
+        if (type instanceof Type.Frozen f) {
+            addToStringTargets(f.of(), callableSet, out, visited);
+            return;
+        }
+        if (type instanceof Type.Array arr) {
+            addToStringTargets(arr.element(), callableSet, out, visited);
+            return;
+        }
+        if (type instanceof Type.Intersection inter) {
+            for (Type m : inter.members()) {
+                addToStringTargets(m, callableSet, out, visited);
+            }
             return;
         }
         for (Type m : Type.membersOf(type)) {
@@ -1196,7 +1268,23 @@ final class EffectChecker {
                 TypeNode.Member ts = checker.findMemberOnNode(inst.node(), "toString");
                 if (ts != null && ts.function != null && callableSet.contains(ts.function)) {
                     out.add(ts.function);
+                } else if (ts == null && inst.node().kind == ClassShape.Kind.VALUE_CLASS) {
+                    for (TypeNode.Member field : inst.node().members.values()) {
+                        if (!field.isMethod()) {
+                            addToStringTargets(
+                                    checker.memberTypeForEffects(inst.node(), field),
+                                    callableSet,
+                                    out,
+                                    visited);
+                        }
+                    }
                 }
+            } else if (m instanceof Type.JavaInstance ji) {
+                for (Type arg : ji.typeArguments()) {
+                    addToStringTargets(arg, callableSet, out, visited);
+                }
+            } else if (m != type) {
+                addToStringTargets(m, callableSet, out, visited);
             }
         }
     }
@@ -1255,9 +1343,11 @@ final class EffectChecker {
                         verifyCasePurity);
 
         // Parameter defaults execute when omitted at call sites.
-        for (BabbleParser.FnParamContext p : params) {
+        for (int i = 0; i < params.size(); i++) {
+            BabbleParser.FnParamContext p = params.get(i);
             if (p.defaultValue != null) {
-                analyzer.eval(p.defaultValue);
+                InitEffectAnalyzer.bindDefaultParam(
+                        analyzer, p, i, p.defaultValue, p.ID().getText());
             }
         }
         Reachability.Origin bodyResult = analyzer.evalBlock(fn.functionBlock, true);
@@ -1386,7 +1476,8 @@ final class EffectChecker {
         for (int i = 0; i < params.size(); i++) {
             BabbleParser.ClassParamContext p = params.get(i);
             if (p.defaultValue != null) {
-                analyzer.eval(p.defaultValue);
+                InitEffectAnalyzer.bindDefaultParam(
+                        analyzer, p, i, p.defaultValue, p.ID().getText());
             }
             if ((isValue || ScopeAnalysis.paramIsMember(p))
                     && !current.uniqueParams()[i]

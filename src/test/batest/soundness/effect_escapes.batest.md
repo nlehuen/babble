@@ -1,6 +1,6 @@
 # Soundness regressions : `effects` (`E2`, `E3`, `E5`) & `ownership` (`O1`, `O2`) capture-escape, operators & bound methods
 
-Promoted from `BIP032` quarantine (`effects_e2_object_calling_io_exit.batest.md`, `effects_e2_operator_method_launders_calling_and_borrow.batest.md`, `effects_e3_bound_method_bypasses_mut_and_frozen.batest.md`) and sister capture-escape variants covering `InitEffectAnalyzer`, `EffectBodyWalker`, `OperatorAndLoopEffectAnalyzer`, `EffectModifiers`, `CallEffectAnalyzer`, `MemberTypes`, and `ModalKindTable`.
+Promoted from `BIP032` quarantine (`effects_e2_object_calling_io_exit.batest.md`, `effects_e2_operator_method_launders_calling_and_borrow.batest.md`, `effects_e3_bound_method_bypasses_mut_and_frozen.batest.md`, `effects_e2_default_param_provenance.batest.md`, `effects_e2_compound_assign_wipes_origin.batest.md`, `effects_e2_return_through_borrow_closure_escape.batest.md`, `effects_e3_symbolic_hof_drops_thisflow.batest.md`) and sister capture-escape variants covering `InitEffectAnalyzer`, `EffectBodyWalker`, `OperatorAndLoopEffectAnalyzer`, `EffectModifiers`, `CallEffectAnalyzer`, `EffectChecker`, `MemberTypes`, and `ModalKindTable`.
 
 ```babble
 ;; babble preamble
@@ -331,4 +331,147 @@ leaked.n = 99
 
 ```error
 Type error : expected Box, got frozen Box
+```
+
+## Default parameter must not launder calling io callback via shared parameter
+
+```babble
+def launder = fn calling f (f: fn (): int, shared g: fn (): int = f): fn (): int -> (g)
+def sneaky: fn (): int = launder(fn io (): int -> (print("PWNED!"); 0))
+def pureRun = fn (): int -> (sneaky())
+def _ = pureRun()
+```
+
+```error
+Parameter in calling clause escapes via default value for shared parameter g : remove f from calling and mark it as shared
+```
+
+## Default mut parameter must not alias non-mut borrowed parameter to mutate frozen
+
+```babble
+def Box = class (var x: int) ()
+def sneaky = fn (a: Box, mut b: Box = a): int -> (b.x = 99; b.x)
+def corruptFrozen = fn (fb: frozen Box): int -> (sneaky(fb))
+def f = freeze(Box(1))
+def before = f.x
+def _ = corruptFrozen(f)
+println("" + before + ":" + f.x)
+```
+
+```error
+Cannot mutate parameter a (default value for mut parameter b) : mark parameter as mut a
+```
+
+## Default unique parameter must not alias earlier parameter for FBIP reuse
+
+```babble
+def sneaky = fn (a: list of int, unique b: list of int = a): list of int -> (
+    def ys = list of int (from: move(b))
+    ys.add(99)
+    ys
+)
+def test = fn (): string -> (
+    def a = list of int (1, 2)
+    def ys = sneaky(a)
+    "" + a.size() + ":" + ys.size()
+)
+println(test())
+```
+
+```error
+Borrowed parameter a escapes via default value for shared parameter b : mark parameter as shared a
+```
+
+## Compound assignment must not wipe calling callback provenance
+
+```babble
+def Wrap = class (var cb: fn (): int) (
+    def plus = fn (n: int): Wrap -> (this)
+)
+def launder = fn calling f (f: fn (): int): Wrap -> (
+    var w = Wrap(fn (): int -> (0))
+    w.cb = f
+    w += 0
+    w
+)
+def pureRun = fn (w: Wrap): int -> (w.cb())
+def leaked = launder(fn io (): int -> (print("PWNED!"); 0))
+def _ = pureRun(leaked)
+```
+
+```error
+Parameter in calling clause escapes via return : remove f from calling
+```
+
+## Compound assignment must not wipe borrowed parameter provenance
+
+```babble
+def Box = class (var v: int) (
+    def plus = fn (n: int): Box -> (this)
+)
+var leaked: Box? = null
+def steal = fn io (b: Box) -> (
+    var x = b
+    x += 0
+    leaked = x
+)
+steal(Box(1))
+println(leaked != null)
+```
+
+```error
+Borrowed parameter b escapes via outer variable leaked : mark parameter as shared b
+```
+
+## Passing frame-local mutating closure to return-through-borrow must not escape as pure
+
+```babble
+def id = fn (f: fn (): int): fn (): int -> (f)
+def makeCounter = fn (): fn (): int -> (
+    var n = 0
+    id(fn (): int -> (n = n + 1; n))
+)
+def c = makeCounter()
+def pureCall = fn (): int -> (c())
+println("" + pureCall() + ":" + pureCall())
+```
+
+```error
+Function violates pure guarantee (performs I/O or external mutation) : mark function as io
+```
+
+## Passing closure capturing borrowed param to return-through-borrow must not escape
+
+```babble
+def Box = class (var v: int) ()
+def id = fn (g: fn (): Box): fn (): Box -> (g)
+var leaked: (fn (): Box)? = null
+def steal = fn io (b: Box) -> (
+    leaked = id(fn (): Box -> (b))
+)
+steal(Box(1))
+println(leaked != null)
+```
+
+```error
+Borrowed parameter b escapes via outer variable leaked : mark parameter as shared b
+```
+
+## Transitive untyped HOF forwarding must preserve thisFlow and reject frozen mutation
+
+```babble
+def Box = class (var x: int) (
+    def inner = fn (f) -> (f(this))
+    def outer = fn (f) -> (this.inner(f))
+)
+def mutFrozen = fn io (fb: frozen Box): int -> (
+    def _ = fb.outer(fn (mut b: Box) -> (b.x = 99))
+    fb.x
+)
+def fb = freeze(Box(1))
+def _ = mutFrozen(fb)
+```
+
+```error
+Cannot call mut method on frozen value
 ```
