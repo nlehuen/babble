@@ -544,27 +544,104 @@ PROBES : 1/2 reached
 
 ### 9.5 Request lifecycle
 
+The coordinator JVM holds the HTTP server, the ASM resolver, the worker pool that drives each child JVM over its stdin/stdout IPC channel, and one JDI `CribDebugSession` per worker. Each worker JVM runs the JDWP agent (which sits on JVMTI inside HotSpot), the evaluator, and its per-`(case, mode)` trial threads.
+
+- **Steps 1–7** happen once per worker : the reverse connection and its nonce check (`BIP041-D10`).
+- **Steps 8–19 :** a request with probes is resolved (8–13), or rejected with `400` (11–12). It is then armed with the two marker breakpoints (14–18) before the trial is dispatched (19).
+- **Steps 20–27 :** each `(case, mode)` window pays a single suspension, at its open marker, to create its thread-filtered probe requests. A probed class loaded for the first time adds one more (29–31).
+- **Steps 32–43 :** probe hits (32–36), branch arms (37–40) and the close marker (41–43) are reported without pausing the trial thread.
+- **Steps 45–54 :** the response waits for every window's close event (47), or for a killed worker's disconnect (49), so no hit still in flight is lost.
+
 ```mermaid
 sequenceDiagram
+    autonumber
     participant C as Client
-    participant S as CribServer + CribProbeResolver
-    participant D as CribDebugSession (JDI, coordinator)
-    participant W as Worker JVM (JDWP agent, suspend=n)
-
-    Note over D,W: At spawn : worker connects out to the single-use loopback listener, nonce checked (BIP041-D10)
-    C->>S: POST /crib?probe=HirPurity:840 (.batest.md)
-    S->>S: Resolve probes with ASM (400 if invalid)
-    S->>D: Arm marker breakpoints (probeWindowOpen / probeWindowClose)
-    S->>W: Dispatch TrialRequest (unchanged IPC)
-    loop For each (case, mode)
-        W-->>D: probeWindowOpen(case, mode) : exec thread suspended (SUSPEND_EVENT_THREAD)
-        D->>W: Create probe requests (SUSPEND_NONE, count filter 1, thread filter) + ClassPrepare for unloaded classes, resume
-        W--)D: Probe hit event, thread keeps running : record (location, case, mode), delete expired request
-        W--)D: probeWindowClose() event, not suspending : delete the window's unfired requests
+    box Coordinator JVM (babble.jar -crib)
+        participant S as CribServer (HTTP)
+        participant R as CribProbeResolver (ASM)
+        participant P as CribWorkerPool (child JVM driver)
+        participant D as CribDebugSession (JDI)
     end
-    W-->>S: TrialResponse (lists the windows run)
-    S->>D: Wait for each listed window's close event (or VMDisconnect), disarm markers
-    S-->>C: HTTP 200 JSON verdict + probes
+    box Worker JVM (CribWorkerMain)
+        participant J as JDWP agent (over JVMTI)
+        participant E as CribEvaluator
+        participant T as Trial thread
+    end
+
+    rect rgb(235, 242, 252)
+        Note over P,J: Worker spawn, once per worker JVM (BIP041-D10)
+        P->>D: Open a single-use SocketListen connector on 127.0.0.1, ephemeral port
+        P->>E: Launch java -agentlib:jdwp=transport=dt_socket,server=n,suspend=n,address=port ... CribWorkerMain nonce
+        J->>D: Connect out over loopback, JDWP handshake
+        D->>D: Close the listener, no further connection accepted
+        D->>J: ReferenceType.getValue(CribWorkerMain nonce field)
+        J-->>D: Nonce, compared with the one passed at launch
+        E-->>P: Ready line on the stdout IPC channel, after pre-warm
+    end
+
+    C->>S: POST /crib?probe=Class:line, probe=Class:line:br, .batest.md body
+    S->>R: Resolve the probe specs
+    R->>R: Read class files from the worker class path, map lines to (method, bci), list branch arms
+    alt Invalid probe
+        R-->>S: Unknown class, line without code, ambiguous source file
+        S-->>C: HTTP 400 with the reason
+    else All probes resolved
+        R-->>S: Resolved locations
+        S->>P: Dispatch the trial with its resolved locations
+        P->>D: Arm the trial
+        D->>J: Breakpoint on probeWindowOpen, SUSPEND_EVENT_THREAD
+        D->>J: Breakpoint on probeWindowClose, SUSPEND_NONE
+        J-->>D: Request ids, synchronous replies
+        P->>E: TrialRequest frame on the stdin IPC channel, unchanged
+    end
+
+    loop Each (case, mode) window
+        E->>T: Start the trial thread (crib-exec-mode, or the evaluator thread for wasm modes)
+        T->>J: probeWindowOpen(case, mode) hits its breakpoint
+        J-)D: BreakpointEvent, trial thread suspended
+        D->>J: StackFrame.getArgumentValues()
+        J-->>D: Case index and mode
+        D->>J: Probe breakpoints with SUSPEND_NONE, count filter 1, thread filter on this thread
+        D->>J: ClassPrepareRequest for probed classes not loaded yet
+        D->>J: Resume the trial thread
+        T->>T: Analyse, compile and run the case
+        opt Probed class prepared for the first time
+            T->>J: Class prepared
+            J-)D: ClassPrepareEvent, trial thread suspended
+            D->>J: Create that class's probe breakpoints, then resume
+        end
+        opt Probe location executed
+            T->>J: Breakpoint hit, the thread keeps running
+            J->>J: Count filter expires the request after this report
+            J-)D: BreakpointEvent, SUSPEND_NONE
+            D->>D: Record (location, case, mode)
+            D-)J: Delete the expired request, asynchronously
+        end
+        opt Branch probe, Class:line:br
+            T->>J: Branch-site hit, then the entry of the arm taken
+            J-)D: Two BreakpointEvents, in execution order
+            D->>D: The event after the branch site names the arm, count it against the budget
+            D-)J: Delete seen arms' entry requests, and the branch site once all arms are seen
+        end
+        T->>J: probeWindowClose() hits its breakpoint
+        J-)D: BreakpointEvent, not suspending
+        D-)J: Delete the window's unfired requests (unreached)
+        T-->>E: Mode verdict, then poison audit
+    end
+
+    alt Trial completes
+        E-->>P: TrialResponse frame listing the windows run
+        P->>D: Collect the trial's probe hits
+        D->>D: Wait for the close event of every listed window
+    else Worker killed mid-trial (timeout, System.exit, crash)
+        P->>E: destroyForcibly(), or EOF on the IPC channel
+        J-)D: Events still buffered on the socket, then VMDisconnectEvent
+        P->>P: Spawn a replacement worker with a new CribDebugSession
+    end
+    D->>J: Delete the marker breakpoints (if the worker is still alive)
+    D-->>P: Hits per (location, case, mode)
+    P-->>S: Verdict and probe hits
+    S-->>C: HTTP 200 JSON with the probes array
 ```
 
 A probe on a class the worker has not loaded yet is armed through a `ClassPrepareRequest` (class filter on the outer class name plus `$*`). That request does suspend the preparing thread (`SUSPEND_EVENT_THREAD`), once per class per worker JVM, so its breakpoints are in place before any of its code runs. Each worker has its own `CribDebugSession` and one JDI event-loop thread (`crib-worker-jdwp`); a recycled or `fresh=true` worker gets a new one. The JDWP agent's own threads live in the JVM's `system` thread group, outside the per-trial `ThreadGroup`s the poison auditor enumerates (§4.2).
