@@ -411,7 +411,7 @@ Warning : try block cannot throw; catch clause is unreachable
 fn run () -> int {nothrow unique}
   (def a (call name(Box) 4:int))
   (def b (move var(a)))
-  (get-this-field v)
+  (get-field var(b).v)
 ```
 
 ```hir
@@ -419,7 +419,7 @@ fn run () -> int {nothrow unique}
 fn run () -> int {nothrow unique}
   (def a (call name(Box) 4:int))
   (def b (move var(a)))
-  (get-this-field v)
+  (get-field var(b).v)
 ```
 
 ## resolveBabbleJvmName for Babble interface array, function-local class array, and union array
@@ -441,7 +441,7 @@ assert(ia.size() == 2 and ua.get(1) == "a" and mkLocal() == 7)
 fn mkLocal () -> int {pure unique}
   (def L (class-ref L))
   (def la (array-new OF (call var(L) 3:int) (call var(L) 4:int)))
-  (+:int (get-this-field v) (get-this-field v))
+  (+:int (get-field (array-op GET var(la) 0:int).v) (get-field (array-op GET var(la) 1:int).v))
 ```
 
 ```hir
@@ -449,7 +449,7 @@ fn mkLocal () -> int {pure unique}
 fn mkLocal () -> int {pure unique}
   (def L (class-ref L))
   (def la (array-new OF (call var(L) 3:int) (call var(L) 4:int)))
-  (+:int (get-this-field v) (get-this-field v))
+  (+:int (get-field (array-op GET var(la) 0:int).v) (get-field (array-op GET var(la) 1:int).v))
 ```
 
 ## Nested else-if widening and typed rest without reorder plus reordered named args

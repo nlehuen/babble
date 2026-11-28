@@ -219,7 +219,7 @@ fn run (n:int, vr:obj, vi:obj) -> int {volatile nothrow unique}
   (def a 0:int)
   (def i 0:int)
   (block
-    (def $licm0 (get-this-field k))
+    (def $licm0 (get-field var(vr).k))
     (while (<:bool var(i) var(n#1))
       (block
         (set a += (+:int (block
@@ -238,7 +238,7 @@ fn run (n:int, vr:obj, vi:obj) -> int {volatile nothrow unique}
   (def a 0:int)
   (def i 0:int)
   (block
-    (def $licm0 (get-this-field k))
+    (def $licm0 (get-field var(vr).k))
     (while (<:bool var(i) var(n#1))
       (block
         (set a += (+:int (block

@@ -303,9 +303,9 @@ fn run (k:int) -> int {pure}
     (block
       (if (==:bool var(k) 1:int) (block (throw (call name(TopErrA) 11:int))) (if (==:bool var(k) 2:int) (block (throw (call name(TopErrB) 22:int))) (block (throw (jnew IOException "x"))))))
     (catch a:babble|TopErrA
-      (get-this-field code))
+      (get-field var(a).code))
     (catch b:babble|TopErrB
-      (get-this-field code))
+      (get-field var(b).code))
     (catch _:java|java.io.IOException|java.io.IOException
       (def r 33:int)
       var(r)))
@@ -318,9 +318,9 @@ fn run (k:int) -> int {pure}
     (block
       (if (==:bool var(k) 1:int) (throw (call name(TopErrA) 11:int)) (if (==:bool var(k) 2:int) (throw (call name(TopErrB) 22:int)) (throw (jnew IOException "x")))))
     (catch a:babble|TopErrA
-      (get-this-field code))
+      (get-field var(a).code))
     (catch b:babble|TopErrB
-      (get-this-field code))
+      (get-field var(b).code))
     (catch _:java|java.io.IOException|java.io.IOException
       33:int))
 ```
@@ -332,9 +332,9 @@ fn run (k:int) -> int {pure}
     (block
       (if (==:bool var(k) 1:int) (throw (call name(TopErrA) 11:int)) (if (==:bool var(k) 2:int) (throw (call name(TopErrB) 22:int)) (throw (jnew IOException "x")))))
     (catch a:babble|TopErrA
-      (get-this-field code))
+      (get-field var(a).code))
     (catch b:babble|TopErrB
-      (get-this-field code))
+      (get-field var(b).code))
     (catch _:java|java.io.IOException|java.io.IOException
       33:int))
 ```
@@ -362,9 +362,9 @@ fn run (flag:bool) -> obj {pure}
     (block
       (if var(flag) (block (throw (call var(LocalA) "a"))) (block (throw (call var(LocalB) "b")))))
     (catch e#1:babble|LocalA
-      (get-this-field msg))
+      (get-field var(e#1).msg))
     (catch e#2:babble|LocalB
-      (get-this-field msg)))
+      (get-field var(e#2).msg)))
 ```
 
 ```hir
@@ -376,9 +376,9 @@ fn run (flag:bool) -> obj {pure}
     (block
       (if var(flag) (throw (call var(LocalA) "a")) (throw (call var(LocalB) "b"))))
     (catch e#1:babble|LocalA
-      (get-this-field msg))
+      (get-field var(e#1).msg))
     (catch e#2:babble|LocalB
-      (get-this-field msg)))
+      (get-field var(e#2).msg)))
 ```
 
 ```hir
@@ -390,9 +390,9 @@ fn run (flag:bool) -> obj {pure}
     (block
       (if var(flag) (throw (call var(LocalA) "a")) (throw (call var(LocalB) "b"))))
     (catch e#1:babble|LocalA
-      (get-this-field msg))
+      (get-field var(e#1).msg))
     (catch e#2:babble|LocalB
-      (get-this-field msg)))
+      (get-field var(e#2).msg)))
 ```
 
 ## Java boolean, long-from-int, and float-from-int instance field assignments
@@ -502,7 +502,7 @@ top-level:
   (def TopErrB (class-ref TopErrB))
   (def m (call name(import) "ext_rec.ba"))
   (def p (record-new ext_rec$ba$C0$Pt 3:int 4:int))
-  (call name(assert) (and (==:bool (get-this-field x) 3:int) (==:bool (get-this-field y) 4:int)))
+  (call name(assert) (and (==:bool (get-field name(p).x) 3:int) (==:bool (get-field name(p).y) 4:int)))
   (call name(assert) (==:bool (array-op TO_STRING (array-new OF 1:int 2:int 3:int)) "[1, 2, 3]"))
   (def ops (array-new OF (java-sam IntUnaryOperator (fn-ref <anon#0>))))
   (array-op SET name(ops) 0:int (java-sam IntUnaryOperator (fn-ref <anon#1>)))
@@ -516,7 +516,7 @@ top-level:
   (def TopErrB (class-ref TopErrB))
   (def m (call name(import) "ext_rec.ba"))
   (def p (record-new ext_rec$ba$C0$Pt 3:int 4:int))
-  (call name(assert) (and (==:bool (get-this-field x) 3:int) (==:bool (get-this-field y) 4:int)))
+  (call name(assert) (and (==:bool (get-field name(p).x) 3:int) (==:bool (get-field name(p).y) 4:int)))
   (call name(assert) (==:bool (array-op TO_STRING (array-new OF 1:int 2:int 3:int)) "[1, 2, 3]"))
   (def ops (array-new OF (java-sam IntUnaryOperator (fn-ref <anon#0>))))
   (array-op SET name(ops) 0:int (java-sam IntUnaryOperator (fn-ref <anon#1>)))

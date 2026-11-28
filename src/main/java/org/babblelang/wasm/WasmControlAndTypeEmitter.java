@@ -562,7 +562,9 @@ final class WasmControlAndTypeEmitter {
         WasmFuncEmitter.EmitCtx ctx = fn.ctx();
         WasmCodeBuilder c = ctx.code;
         if (r.value() != null) {
-            fn.emitAs(r.value(), ctx.fnReturnKind);
+            fn.emitAndWiden(r.value());
+            fn.widenStackRank(r.meta().wideningRank(), r.meta().line());
+            fn.convertStack(ctx.stackKind, ctx.fnReturnKind, r.meta().line());
         } else {
             ts.emitDefaultValue(c, ts.valTypeFor(ctx.fnReturnKind));
         }

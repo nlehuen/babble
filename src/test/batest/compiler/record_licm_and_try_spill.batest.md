@@ -47,7 +47,7 @@ fn run (m:obj, b:obj, n:int) -> int {nothrow unique}
   (def s 0:int)
   (while (<:bool var(i) var(n))
     (block
-      (set s (+:int (+:int (+:int var(s) (call-iface var(m).score)) (get-this-field v)) var(i)))
+      (set s (+:int (+:int (+:int var(s) (call-iface var(m).score)) (get-field var(b).v)) var(i)))
       (set i (+:int var(i) 1:int))))
   var(s)
 ```
@@ -59,7 +59,7 @@ fn run (m:obj, b:obj, n:int) -> int {nothrow unique}
   (def s 0:int)
   (block
     (def $licm0 (call-iface var(m).score))
-    (def $licm1 (get-this-field v))
+    (def $licm1 (get-field var(b).v))
     (while (<:bool var(i) var(n))
       (block
         (set s (+:int (+:int (+:int var(s) var($licm0)) var($licm1)) var(i)))
@@ -74,7 +74,7 @@ fn run (m:obj, b:obj, n:int) -> int {nothrow unique}
   (def s 0:int)
   (block
     (def $licm0 (call-iface var(m).score))
-    (def $licm1 (get-this-field v))
+    (def $licm1 (get-field var(b).v))
     (while (<:bool var(i) var(n))
       (block
         (set s (+:int (+:int (+:int var(s) var($licm0)) var($licm1)) var(i)))
@@ -164,7 +164,7 @@ fn r () -> int {nothrow unique}
   (def i 0:int)
   (while (<:bool var(i) 3:int)
     (block
-      (set s (+:int var(s) (get-this-field v)))
+      (set s (+:int var(s) (get-field var(f).v)))
       (set i (+:int var(i) 1:int))))
   var(s)
 ```
@@ -176,7 +176,7 @@ fn r () -> int {nothrow unique}
   (def s 0:int)
   (def i 0:int)
   (block
-    (def $licm0 (get-this-field v))
+    (def $licm0 (get-field var(f).v))
     (while (<:bool var(i) 3:int)
       (block
         (set s (+:int var(s) var($licm0)))
@@ -191,7 +191,7 @@ fn r () -> int {nothrow unique}
   (def s 0:int)
   (def i 0:int)
   (block
-    (def $licm0 (get-this-field v))
+    (def $licm0 (get-field var(f).v))
     (while (<:bool var(i) 3:int)
       (block
         (set s (+:int var(s) var($licm0)))
@@ -261,7 +261,7 @@ fn run (x:int) -> double {pure unique}
   (while (<:bool var(i) 3:int)
     (block
       (def v (freeze (record-new Vec3 (call name(double) var(x)) 1.0:double 0.0:double)))
-      (set s (+:double (+:double (+:double var(s) (call name(double) name(TOP_K))) (block (as var(x) double|double|))) (get-this-field x)))
+      (set s (+:double (+:double (+:double var(s) (call name(double) name(TOP_K))) (block (as var(x) double|double|))) (get-field var(v).x)))
       (set i (+:int var(i) 1:int))))
   var(s)
 ```
@@ -314,12 +314,12 @@ assert(r(false) == 7.0 and r(true) == 17.0)
 fn bump (h:obj, fl:bool) -> obj {nothrow}
   (block
     (def $try0 name(Holder))
-    (def $try1 (get-this-field items))
+    (def $try1 (get-field var(h).items))
     (def $try2
       (try
         (block
           (if var(fl) (box (block (call name(assert) false:bool))))
-          (+:int (get-this-field count) 1:int))
+          (+:int (get-field var(h).count) 1:int))
         (catch e
           9:int)))
     (record-new Holder var($try1) var($try2)))
@@ -330,12 +330,12 @@ fn bump (h:obj, fl:bool) -> obj {nothrow}
 fn bump (h:obj, fl:bool) -> obj {nothrow}
   (block
     (def $try0 var(h))
-    (def $try1 (get-this-field items))
+    (def $try1 (get-field var(h).items))
     (def $try2
       (try
         (block
           (if var(fl) (box (call name(assert) false:bool)))
-          (+:int (get-this-field count) 1:int))
+          (+:int (get-field var(h).count) 1:int))
         (catch e
           9:int)))
     (record-reuse var($try0) Holder var($try1) var($try2)))
@@ -346,12 +346,12 @@ fn bump (h:obj, fl:bool) -> obj {nothrow}
 fn bump (h:obj, fl:bool) -> obj {nothrow}
   (block
     (def $try0 var(h))
-    (def $try1 (get-this-field items))
+    (def $try1 (get-field var(h).items))
     (def $try2
       (try
         (block
           (if var(fl) (box (call name(assert) false:bool)))
-          (+:int (get-this-field count) 1:int))
+          (+:int (get-field var(h).count) 1:int))
         (catch e
           9:int)))
     (record-reuse var($try0) Holder var($try1) var($try2)))
@@ -398,7 +398,7 @@ fn r (fl:bool) -> int {nothrow unique}
           2:int)
         (catch e
           3:int)))
-    (+:int (get-this-field v) var(n)))
+    (+:int (get-field var(b).v) var(n)))
 ```
 
 ```hir
@@ -414,7 +414,7 @@ fn r (fl:bool) -> int {nothrow unique}
           2:int)
         (catch e
           3:int)))
-    (+:int (get-this-field v) var(n)))
+    (+:int (get-field var(b).v) var(n)))
 ```
 
 ## Try expression inside top-level NameAssign

@@ -368,9 +368,27 @@ public final class WasmFuncEmitter {
                 }
             }
 
-            // 2. Evaluate optional parameter defaults and immediately wrap cell-captured parameters
-            // so
-            //    closures created in subsequent parameter defaults share the same capture cell.
+            // 2. Pre-allocate cells for all cell-captured parameters so closures in earlier
+            //    parameter defaults can capture a later parameter's cell (matching JVM).
+            for (HirParam p : hf.params()) {
+                HirVar pv = p.var();
+                if (pv != null && pv.cell()) {
+                    int cellType = ts.cellTypeFor(pv.primitiveKind());
+                    int cellLocal = ctx.newLocal("cell_" + pv.name(), WasmValType.ref(cellType));
+                    if (pv.primitiveKind().isPrimitive()) {
+                        ts.emitDefaultValue(c, ts.valTypeFor(pv.primitiveKind()));
+                        c.i32Const(0);
+                    } else {
+                        c.globalGet(rt.gUndefined);
+                    }
+                    c.structNew(cellType).localSet(cellLocal);
+                    ctx.vars.put(
+                            pv.id(),
+                            new VarSlot(cellLocal, pv.primitiveKind(), true, cellType, false, -1));
+                }
+            }
+
+            // 3. Evaluate optional parameter defaults and initialize each parameter's slot/cell.
             int optBit = 0;
             for (int i = 0; i < hf.params().size(); i++) {
                 HirParam p = hf.params().get(i);
@@ -416,17 +434,15 @@ public final class WasmFuncEmitter {
                 bindParamSlotIfUnbound(p, valLocal, false);
                 HirVar pv = p.var();
                 if (pv != null && pv.cell()) {
-                    int cellType = ts.cellTypeFor(pv.primitiveKind());
-                    int cellLocal = ctx.newLocal("cell_" + pv.name(), WasmValType.ref(cellType));
-                    c.localGet(valLocal);
+                    VarSlot cellSlot = ctx.vars.get(pv.id());
+                    int cellLocal = cellSlot.localIdx();
+                    int cellType = cellSlot.cellTypeIdx();
+                    c.localGet(cellLocal).localGet(valLocal);
                     convertRawValue(p.kind(), pv.primitiveKind(), hf.line());
+                    c.structSet(cellType, 0);
                     if (pv.primitiveKind().isPrimitive()) {
-                        c.i32Const(1);
+                        c.localGet(cellLocal).i32Const(1).structSet(cellType, 1);
                     }
-                    c.structNew(cellType).localSet(cellLocal);
-                    ctx.vars.put(
-                            pv.id(),
-                            new VarSlot(cellLocal, pv.primitiveKind(), true, cellType, false, -1));
                 }
             }
 
@@ -468,7 +484,16 @@ public final class WasmFuncEmitter {
             }
 
             // 5. Emit body producing fnReturnKind
-            emitStmtList(hf.body(), hf.returnKind());
+            if (hf.bodyWideningRank() >= 0 && !hf.body().isEmpty()) {
+                for (int i = 0; i < hf.body().size() - 1; i++) {
+                    emitVoid(hf.body().get(i));
+                }
+                emitAndWiden(hf.body().get(hf.body().size() - 1));
+                widenStackRank(hf.bodyWideningRank(), hf.line());
+                convertStack(ctx.stackKind, hf.returnKind(), hf.line());
+            } else {
+                emitStmtList(hf.body(), hf.returnKind());
+            }
         } finally {
             this.ctx = prev;
         }

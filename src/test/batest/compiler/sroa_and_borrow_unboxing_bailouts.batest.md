@@ -41,9 +41,9 @@ assert(run(3, 4) == 11.5)
 ```hir
 ;; hir -O0 fn=run
 fn run (n:int, k:int) -> double {pure unique}
-  (def w1 (get-this-field b))
-  (def w2 (+:double (convert[double] (get-this-field a)) 1.5:double))
-  (def bx (get-this-field v))
+  (def w1 (get-field (record-new P var(n) (widen[double] var(k))).b))
+  (def w2 (+:double (convert[double] (get-field (record-new P var(n) (widen[double] var(k))).a)) 1.5:double))
+  (def bx (get-field (record-new AnyBox (box var(n))).v))
   (+:double (+:double var(w1) var(w2)) (call name(double) (as var(bx) int|int|)))
 ```
 
@@ -85,12 +85,12 @@ assert(run() == 19.0)
 ;; hir -O0 fn=run
 fn run () -> double {io}
   (def log (jnew StringBuilder))
-  (def a (get-this-field y))
+  (def a (get-field (record-new Vec3 1.0:double 2.0:double 3.0:double).y))
   (def v (record-new Vec3 4.0:double 5.0:double 6.0:double))
   (def R (class-ref R))
-  (def c (get-this-field x))
+  (def c (get-field (record-new class 10:int 20:int).x))
   (call name(assert) (==:bool (jcall StringBuilder.toString var(log)) "CS"))
-  (+:double (+:double var(a) (get-this-field x)) (call name(double) (+:int (get-this-field k) var(c))))
+  (+:double (+:double var(a) (get-field var(v).x)) (call name(double) (+:int (get-field (record-new R 3:int).k) var(c))))
 ```
 
 ```hir
@@ -153,8 +153,8 @@ assert(run() == 7.0)
 fn run () -> double {io}
   (def log (jnew StringBuilder))
   (def lm name(m))
-  (def a (get-this-field x))
-  (def b (get-this-field y))
+  (def a (get-field (record-new ext_rec$ba$C0$ExtVec 2.0:double 3.0:double).x))
+  (def b (get-field (record-new ext_rec$ba$C0$ExtVec 4.0:double 5.0:double).y))
   (call name(assert) (==:bool (jcall StringBuilder.toString var(log)) "M"))
   (+:double var(a) var(b))
 ```
@@ -216,7 +216,7 @@ fn run () -> int {pure}
   (def f
     (block
       (def $this (record-new Empty))
-      (get-this-field one)))
+      (get-field var($this).one)))
   (if (==:bool var(e) (record-new Empty)) (call var(f)) 0:int)
 ```
 
@@ -227,7 +227,7 @@ fn run () -> int {pure}
   (def f
     (block
       (def $this (record-new Empty))
-      (get-this-field one)))
+      (get-field var($this).one)))
   (if (==:bool var(e) (record-new Empty)) (call var(f)) 0:int)
 ```
 
@@ -260,18 +260,18 @@ fn run () -> int {pure unique}
 ;; hir -O1 fn=run
 fn run () -> int {pure unique}
   (def v (record-new Box 5:int))
-  (+:int (+:int (call (get-this-field inc)) (call (block
+  (+:int (+:int (call (get-field var(v).inc)) (call (block
           (def $this (record-new Box 3:int))
-          (get-this-field inc)))) (call-fn useB$unboxed var(v) 2:int))
+          (get-field var($this).inc)))) (call-fn useB$unboxed var(v) 2:int))
 ```
 
 ```hir
 ;; hir -O2 fn=run
 fn run () -> int {pure unique}
   (def v (record-new Box 5:int))
-  (+:int (+:int (call (get-this-field inc)) (call (block
+  (+:int (+:int (call (get-field var(v).inc)) (call (block
           (def $this (record-new Box 3:int))
-          (get-this-field inc)))) (call-fn useB$unboxed var(v) 2:int))
+          (get-field var($this).inc)))) (call-fn useB$unboxed var(v) 2:int))
 ```
 
 ## Unboxed borrow call rewrite inside a function alongside non-unboxed and non-qualifying calls
@@ -300,7 +300,7 @@ fn run (a:obj, b:obj) -> double {io}
 ;; hir -O1 fn=run
 fn run (a:obj, b:obj) -> double {io}
   (def lg (jnew StringBuilder))
-  (def r (+:double (+:double (+:double (call-fn id (call-fn heavy$unboxed (get-this-field x) (get-this-field y) (get-this-field z) (get-this-field x) (get-this-field y) (get-this-field z))) (call-fn heavy var(b) var(a))) (call-fn heavy (record-new Vec3 3.0:double 1.0:double 2.0:double) var(b))) (call-fn heavy (record-new Vec3 1.0:double 2.0:double 3.0:double) var(b))))
+  (def r (+:double (+:double (+:double (call-fn id (call-fn heavy$unboxed (get-field var(a).x) (get-field var(a).y) (get-field var(a).z) (get-field var(b).x) (get-field var(b).y) (get-field var(b).z))) (call-fn heavy var(b) var(a))) (call-fn heavy (record-new Vec3 3.0:double 1.0:double 2.0:double) var(b))) (call-fn heavy (record-new Vec3 1.0:double 2.0:double 3.0:double) var(b))))
   (call name(assert) (==:bool (jcall StringBuilder.toString var(lg)) "U"))
   var(r)
 ```
@@ -309,7 +309,7 @@ fn run (a:obj, b:obj) -> double {io}
 ;; hir -O2 fn=run
 fn run (a:obj, b:obj) -> double {io}
   (def lg (jnew StringBuilder))
-  (def r (+:double (+:double (+:double (call-fn id (call-fn heavy$unboxed (get-this-field x) (get-this-field y) (get-this-field z) (get-this-field x) (get-this-field y) (get-this-field z))) (call-fn heavy var(b) var(a))) (call-fn heavy (record-new Vec3 3.0:double 1.0:double 2.0:double) var(b))) (call-fn heavy (record-new Vec3 1.0:double 2.0:double 3.0:double) var(b))))
+  (def r (+:double (+:double (+:double (call-fn id (call-fn heavy$unboxed (get-field var(a).x) (get-field var(a).y) (get-field var(a).z) (get-field var(b).x) (get-field var(b).y) (get-field var(b).z))) (call-fn heavy var(b) var(a))) (call-fn heavy (record-new Vec3 3.0:double 1.0:double 2.0:double) var(b))) (call-fn heavy (record-new Vec3 1.0:double 2.0:double 3.0:double) var(b))))
   (call name(assert) (==:bool (jcall StringBuilder.toString var(lg)) "U"))
   var(r)
 ```
@@ -380,41 +380,41 @@ assert(capP(v, v) == 3.0 and reas(v, v) == 2.0)
 ```hir
 ;; hir -O0 fn=capP
 fn capP (a:obj, b:obj) -> double {nothrow unique}
-  (if (<:bool (get-this-field x) -999.0:double) (block (return 0.0:double)))
+  (if (<:bool (get-field var(a).x) -999.0:double) (block (return 0.0:double)))
   (def g (fn-ref g))
-  (+:double (call-fn g) (get-this-field y))
+  (+:double (call-fn g) (get-field var(b).y))
 ```
 
 ```hir
 ;; hir -O1 fn=capP
 fn capP (a:obj, b:obj) -> double {nothrow unique}
-  (if (<:bool (get-this-field x) -999.0:double) (return 0.0:double))
+  (if (<:bool (get-field var(a).x) -999.0:double) (return 0.0:double))
   (def g (fn-ref g))
-  (+:double (call-fn g) (get-this-field y))
+  (+:double (call-fn g) (get-field var(b).y))
 ```
 
 ```hir
 ;; hir -O0 fn=reas
 fn reas (a:obj, b:obj) -> double {nothrow unique}
-  (if (<:bool (get-this-field x) -999.0:double) (block (return 0.0:double)))
+  (if (<:bool (get-field var(a).x) -999.0:double) (block (return 0.0:double)))
   (set a (record-new Vec3 0.0:double 0.0:double 0.0:double))
-  (+:double (get-this-field x) (get-this-field y))
+  (+:double (get-field var(a).x) (get-field var(b).y))
 ```
 
 ```hir
 ;; hir -O1 fn=reas
 fn reas (a:obj, b:obj) -> double {nothrow unique}
-  (if (<:bool (get-this-field x) -999.0:double) (return 0.0:double))
+  (if (<:bool (get-field var(a).x) -999.0:double) (return 0.0:double))
   (set a (record-new Vec3 0.0:double 0.0:double 0.0:double))
-  (+:double (get-this-field x) (get-this-field y))
+  (+:double (get-field var(a).x) (get-field var(b).y))
 ```
 
 ```hir
 ;; hir -O2 fn=reas
 fn reas (a:obj, b:obj) -> double {nothrow unique}
-  (if (<:bool (get-this-field x) -999.0:double) (return 0.0:double))
+  (if (<:bool (get-field var(a).x) -999.0:double) (return 0.0:double))
   (set a (record-new Vec3 0.0:double 0.0:double 0.0:double))
-  (+:double (get-this-field x) (get-this-field y))
+  (+:double (get-field var(a).x) (get-field var(b).y))
 ```
 
 ## Anonymous borrow function unboxing and >8 flattened-field limit bailout
@@ -461,7 +461,7 @@ top-level:
     (block
       (def a name(v))
       (def b name(v))
-      (call-fn <anon#0> (get-this-field x) (get-this-field y) (get-this-field z) (get-this-field x) (get-this-field y) (get-this-field z))))
+      (call-fn <anon#0> (get-field var(a).x) (get-field var(a).y) (get-field var(a).z) (get-field var(b).x) (get-field var(b).y) (get-field var(b).z))))
   (call name(assert) (and (==:bool name(r) 3.0:double) (==:bool (call-fn wide name(v) name(v) name(v)) 6.0:double)))
 ```
 
@@ -479,9 +479,9 @@ top-level:
   (def r
     (block
       (def a name(v))
-      (def $cse0 (get-this-field x))
-      (def $cse1 (get-this-field y))
-      (def $cse2 (get-this-field z))
+      (def $cse0 (get-field var(a).x))
+      (def $cse1 (get-field var(a).y))
+      (def $cse2 (get-field var(a).z))
       (call-fn <anon#0> var($cse0) var($cse1) var($cse2) var($cse0) var($cse1) var($cse2))))
   (call name(assert) (and (==:bool name(r) 3.0:double) (==:bool (call-fn wide name(v) name(v) name(v)) 6.0:double)))
 ```
@@ -504,12 +504,12 @@ assert(work(Vec3(1.0, 2.0, 3.0), Vec3(4.0, 5.0, 6.0)) == 9.0)
 ```hir
 ;; hir -O0 fn=work
 fn work (a:obj, b:obj) -> double {nothrow unique}
-  (if (<:bool (get-this-field x) -999.0:double) (block (return 0.0:double)))
+  (if (<:bool (get-field var(a).x) -999.0:double) (block (return 0.0:double)))
   (def tmp null)
   (def xs (core-new list var(a)))
   (def h (record-new Holder (core-new list 1:int) 2:int))
   (def h2 (move var(h)))
-  (set tmp (box (+:double (+:double (get-this-field x) (get-this-field y)) (call name(double) (+:int (get-this-field count) (jcall List.size var(xs)))))))
+  (set tmp (box (+:double (+:double (get-field var(a).x) (get-field var(b).y)) (call name(double) (+:int (get-field var(h2).count) (jcall List.size var(xs)))))))
   (try
     (block
       (if (<:bool (nonnull var(tmp)) 0.0:double) (box (block (call name(assert) false:bool))))
@@ -521,13 +521,13 @@ fn work (a:obj, b:obj) -> double {nothrow unique}
 ```hir
 ;; hir -O1 fn=work
 fn work (a:obj, b:obj) -> double {nothrow unique}
-  (if (<:bool (get-this-field x) -999.0:double) (return 0.0:double))
+  (if (<:bool (get-field var(a).x) -999.0:double) (return 0.0:double))
   (def xs (core-new list var(a)))
   (block
     (core-new list 1:int)
     (def $sr_h_1 2:int))
   (block (def $sr_h2_1 var($sr_h_1)))
-  (set tmp (box (+:double (+:double (get-this-field x) (get-this-field y)) (call name(double) (+:int var($sr_h2_1) (jcall List.size var(xs)))))))
+  (set tmp (box (+:double (+:double (get-field var(a).x) (get-field var(b).y)) (call name(double) (+:int var($sr_h2_1) (jcall List.size var(xs)))))))
   (try
     (block
       (if (<:bool (nonnull var(tmp)) 0.0:double) (box (call name(assert) false:bool)))
@@ -540,13 +540,13 @@ fn work (a:obj, b:obj) -> double {nothrow unique}
 ;; hir -O2 fn=work
 fn work (a:obj, b:obj) -> double {nothrow unique}
   (block
-    (def $cse0 (get-this-field x))
+    (def $cse0 (get-field var(a).x))
     (if (<:bool var($cse0) -999.0:double) (return 0.0:double))
     (def xs (core-new list var(a)))
     (block
       (core-new list 1:int)
       (def $sr_h_1 2:int))
-    (set tmp (box (+:double (+:double var($cse0) (get-this-field y)) (call name(double) (+:int 2:int (jcall List.size var(xs))))))))
+    (set tmp (box (+:double (+:double var($cse0) (get-field var(b).y)) (call name(double) (+:int 2:int (jcall List.size var(xs))))))))
   (try
     (block
       (if (<:bool (nonnull var(tmp)) 0.0:double) (box (call name(assert) false:bool)))

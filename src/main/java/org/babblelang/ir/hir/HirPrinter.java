@@ -181,7 +181,12 @@ public final class HirPrinter {
                 sb.append(')');
             }
             case HirExpr.ThisFieldAssign a -> {
-                sb.append("(set-this-field ").append(a.memberName());
+                sb.append("(set-this-field ");
+                if (!(a.receiver() instanceof HirExpr.ThisRef)) {
+                    printExpr(sb, a.receiver(), depth + 1);
+                    sb.append('.');
+                }
+                sb.append(a.memberName());
                 if (a.operator() != null) sb.append(' ').append(a.operator()).append('=');
                 sb.append(' ');
                 printExpr(sb, a.value(), depth + 1);
@@ -201,8 +206,15 @@ public final class HirPrinter {
                 printExpr(sb, a.value(), depth + 1);
                 sb.append(')');
             }
-            case HirExpr.ThisFieldGet g ->
+            case HirExpr.ThisFieldGet g -> {
+                if (g.receiver() instanceof HirExpr.ThisRef) {
                     sb.append("(get-this-field ").append(g.memberName()).append(')');
+                } else {
+                    sb.append("(get-field ");
+                    printExpr(sb, g.receiver(), depth + 1);
+                    sb.append('.').append(g.memberName()).append(')');
+                }
+            }
             case HirExpr.JavaFieldGet g -> {
                 sb.append("(get-jfield ")
                         .append(g.target().field().getDeclaringClass().getSimpleName())

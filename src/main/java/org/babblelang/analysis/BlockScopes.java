@@ -1479,6 +1479,9 @@ public final class BlockScopes extends BabbleBaseVisitor<Void> {
         if (returnTarget == ReturnTarget.INIT_BODY) {
             throw error("recurse cannot be used in an init constructor", ctx);
         }
+        if (returnTarget != ReturnTarget.FUNCTION) {
+            throw error("recurse outside of a function", ctx);
+        }
         occurrences.add(new Occurrence(ctx, "$recurse", current()));
         return null;
     }

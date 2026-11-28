@@ -405,7 +405,9 @@ public final class WasmMemberEmitter {
                 && ctx.stagedFieldLocals[a.memberIndex()] >= 0) {
             int stagedLocal = ctx.stagedFieldLocals[a.memberIndex()];
             if (a.operator() == null || "=".equals(a.operator())) {
-                fe.emitAs(a.value(), fk);
+                fe.emitAndWiden(a.value());
+                fe.widenStackRank(a.meta().wideningRank(), a.meta().line());
+                fe.convertStack(ctx.stackKind, fk, a.meta().line());
             } else {
                 fe.emitCompoundValue(
                         fk,
@@ -418,6 +420,7 @@ public final class WasmMemberEmitter {
                         a.targetText(),
                         a.valueText(),
                         a.meta().line());
+                fe.widenStackRank(a.meta().wideningRank(), a.meta().line());
                 fe.convertStack(ctx.stackKind, fk, a.meta().line());
             }
             c.localTee(stagedLocal);
@@ -472,7 +475,9 @@ public final class WasmMemberEmitter {
         }
 
         if (a.operator() == null || "=".equals(a.operator())) {
-            fe.emitAs(a.value(), fk);
+            fe.emitAndWiden(a.value());
+            fe.widenStackRank(a.meta().wideningRank(), a.meta().line());
+            fe.convertStack(ctx.stackKind, fk, a.meta().line());
         } else {
             fe.emitCompoundValue(
                     fk,
@@ -485,6 +490,7 @@ public final class WasmMemberEmitter {
                     a.targetText(),
                     a.valueText(),
                     a.meta().line());
+            fe.widenStackRank(a.meta().wideningRank(), a.meta().line());
             fe.convertStack(ctx.stackKind, fk, a.meta().line());
         }
         int valTmp = ctx.newLocal("$tfVal", ts.valTypeFor(fk));
@@ -1239,7 +1245,9 @@ public final class WasmMemberEmitter {
         c.localSet(recv);
 
         if (a.operator() == null || "=".equals(a.operator())) {
-            fe.emitBoxed(a.value());
+            fe.emitAndWiden(a.value());
+            fe.widenStackRank(a.meta().wideningRank(), a.meta().line());
+            fe.convertStack(ctx.stackKind, PrimitiveKind.NONE, a.meta().line());
         } else {
             fe.emitCompoundValue(
                     PrimitiveKind.NONE,
@@ -1252,6 +1260,7 @@ public final class WasmMemberEmitter {
                     a.targetText(),
                     a.valueText(),
                     a.meta().line());
+            fe.widenStackRank(a.meta().wideningRank(), a.meta().line());
             fe.convertStack(ctx.stackKind, PrimitiveKind.NONE, a.meta().line());
         }
         int val = ctx.newLocal("$dfVal", ts.anyRef());

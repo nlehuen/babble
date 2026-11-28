@@ -41,25 +41,25 @@ assert(res.count == 10 and Plain(7).k == 7)
 ```hir
 ;; hir -O0 fn=merge
 fn merge (a:obj, b:obj, v:obj) -> obj {pure}
-  (def c (+:int (+:int (get-this-field count) (get-this-field count)) (call name(int) (get-this-field x))))
+  (def c (+:int (+:int (get-field var(a).count) (get-field var(b).count)) (call name(int) (get-field var(v).x))))
   (set c (+:int var(c) 1:int))
-  (record-new Holder (get-this-field items) var(c))
+  (record-new Holder (get-field var(a).items) var(c))
 ```
 
 ```hir
 ;; hir -O1 fn=merge
 fn merge (a:obj, b:obj, v:obj) -> obj {pure}
-  (def c (+:int (+:int (get-this-field count) (get-this-field count)) (call name(int) (get-this-field x))))
+  (def c (+:int (+:int (get-field var(a).count) (get-field var(b).count)) (call name(int) (get-field var(v).x))))
   (set c (+:int var(c) 1:int))
-  (record-reuse var(a) Holder (get-this-field items) var(c))
+  (record-reuse var(a) Holder (get-field var(a).items) var(c))
 ```
 
 ```hir
 ;; hir -O2 fn=merge
 fn merge (a:obj, b:obj, v:obj) -> obj {pure}
-  (def c (+:int (+:int (get-this-field count) (get-this-field count)) (call name(int) (get-this-field x))))
+  (def c (+:int (+:int (get-field var(a).count) (get-field var(b).count)) (call name(int) (get-field var(v).x))))
   (set c (+:int var(c) 1:int))
-  (record-reuse var(a) Holder (get-this-field items) var(c))
+  (record-reuse var(a) Holder (get-field var(a).items) var(c))
 ```
 
 ## FBIP record reuse tail shapes : one-armed if and empty block else
@@ -77,31 +77,31 @@ assert(oneArm(Holder(list(1), 1), true)!.count == 2 and emptyElse(Holder(list(1)
 ```hir
 ;; hir -O0 fn=oneArm
 fn oneArm (h:obj, fl:bool) -> obj {nothrow}
-  (if var(fl) (block (record-new Holder (get-this-field items) (+:int (get-this-field count) 1:int))))
+  (if var(fl) (block (record-new Holder (get-field var(h).items) (+:int (get-field var(h).count) 1:int))))
 ```
 
 ```hir
 ;; hir -O1 fn=oneArm
 fn oneArm (h:obj, fl:bool) -> obj {nothrow}
-  (if var(fl) (record-reuse var(h) Holder (get-this-field items) (+:int (get-this-field count) 1:int)))
+  (if var(fl) (record-reuse var(h) Holder (get-field var(h).items) (+:int (get-field var(h).count) 1:int)))
 ```
 
 ```hir
 ;; hir -O0 fn=emptyElse
 fn emptyElse (h:obj, fl:bool) -> obj {nothrow}
-  (if var(fl) (block (record-new Holder (get-this-field items) (+:int (get-this-field count) 1:int))) (block))
+  (if var(fl) (block (record-new Holder (get-field var(h).items) (+:int (get-field var(h).count) 1:int))) (block))
 ```
 
 ```hir
 ;; hir -O1 fn=emptyElse
 fn emptyElse (h:obj, fl:bool) -> obj {nothrow}
-  (if var(fl) (record-reuse var(h) Holder (get-this-field items) (+:int (get-this-field count) 1:int)) (block))
+  (if var(fl) (record-reuse var(h) Holder (get-field var(h).items) (+:int (get-field var(h).count) 1:int)) (block))
 ```
 
 ```hir
 ;; hir -O2 fn=emptyElse
 fn emptyElse (h:obj, fl:bool) -> obj {nothrow}
-  (if var(fl) (record-reuse var(h) Holder (get-this-field items) (+:int (get-this-field count) 1:int)) (block))
+  (if var(fl) (record-reuse var(h) Holder (get-field var(h).items) (+:int (get-field var(h).count) 1:int)) (block))
 ```
 
 ## FBIP record reuse tail shapes : else-only reuse branch
@@ -116,19 +116,19 @@ assert(onlyElse(Holder(list(1), 1), false)!.count == 3 and onlyElse(Holder(list(
 ```hir
 ;; hir -O0 fn=onlyElse
 fn onlyElse (h:obj, fl:bool) -> obj {nothrow}
-  (if var(fl) (block null) (block (record-new Holder (get-this-field items) (+:int (get-this-field count) 2:int))))
+  (if var(fl) (block null) (block (record-new Holder (get-field var(h).items) (+:int (get-field var(h).count) 2:int))))
 ```
 
 ```hir
 ;; hir -O1 fn=onlyElse
 fn onlyElse (h:obj, fl:bool) -> obj {nothrow}
-  (if var(fl) null (record-reuse var(h) Holder (get-this-field items) (+:int (get-this-field count) 2:int)))
+  (if var(fl) null (record-reuse var(h) Holder (get-field var(h).items) (+:int (get-field var(h).count) 2:int)))
 ```
 
 ```hir
 ;; hir -O2 fn=onlyElse
 fn onlyElse (h:obj, fl:bool) -> obj {nothrow}
-  (if var(fl) null (record-reuse var(h) Holder (get-this-field items) (+:int (get-this-field count) 2:int)))
+  (if var(fl) null (record-reuse var(h) Holder (get-field var(h).items) (+:int (get-field var(h).count) 2:int)))
 ```
 
 ## FBIP record reuse disqualifiers : captured unique param and cross-module mutable record
@@ -150,19 +150,19 @@ assert(toExt(Holder(list(1), 4)).count == 5)
 ;; hir -O0,-O1 fn=capH
 fn capH (h:obj) -> obj {nothrow}
   (def g (fn-ref g))
-  (record-new Holder (get-this-field items) (+:int (call-fn g) 1:int))
+  (record-new Holder (get-field var(h).items) (+:int (call-fn g) 1:int))
 ```
 
 ```hir
 ;; hir -O0,-O1 fn=toExt
 fn toExt (h:obj) -> obj {nothrow}
-  (record-new ext_rec$ba$C1$ExtHolder (get-this-field items) (+:int (get-this-field count) 1:int))
+  (record-new ext_rec$ba$C1$ExtHolder (get-field var(h).items) (+:int (get-field var(h).count) 1:int))
 ```
 
 ```hir
 ;; hir -O2 fn=toExt
 fn toExt (h:obj) -> obj {nothrow}
-  (record-new ext_rec$ba$C1$ExtHolder (get-this-field items) (+:int (get-this-field count) 1:int))
+  (record-new ext_rec$ba$C1$ExtHolder (get-field var(h).items) (+:int (get-field var(h).count) 1:int))
 ```
 
 ## FBIP record reuse classRef purity : local alias reuses while mutable alias bails out
@@ -178,25 +178,25 @@ assert(pureLocal(Holder(list(1), 1)).count == 2 and nonInitRef(Holder(list(1), 1
 ;; hir -O0 fn=pureLocal
 fn pureLocal (h:obj) -> obj {nothrow}
   (def H name(Holder))
-  (record-new Holder (get-this-field items) (+:int (get-this-field count) 1:int))
+  (record-new Holder (get-field var(h).items) (+:int (get-field var(h).count) 1:int))
 ```
 
 ```hir
 ;; hir -O1 fn=pureLocal
 fn pureLocal (h:obj) -> obj {nothrow}
-  (record-reuse var(h) Holder (get-this-field items) (+:int (get-this-field count) 1:int))
+  (record-reuse var(h) Holder (get-field var(h).items) (+:int (get-field var(h).count) 1:int))
 ```
 
 ```hir
 ;; hir -O0,-O1 fn=nonInitRef
 fn nonInitRef (h:obj) -> obj {volatile nothrow}
-  (record-new Holder (get-this-field items) (+:int (get-this-field count) 2:int))
+  (record-new Holder (get-field var(h).items) (+:int (get-field var(h).count) 2:int))
 ```
 
 ```hir
 ;; hir -O2 fn=nonInitRef
 fn nonInitRef (h:obj) -> obj {volatile nothrow}
-  (record-new Holder (get-this-field items) (+:int (get-this-field count) 2:int))
+  (record-new Holder (get-field var(h).items) (+:int (get-field var(h).count) 2:int))
 ```
 
 ## FBIP record reuse classRef purity : impure block classRef bails out
@@ -212,11 +212,11 @@ assert(impureRef(Holder(list(1), 1)).count == 4 and log.toString() == "H")
 ```hir
 ;; hir -O0,-O1 fn=impureRef
 fn impureRef (h:obj) -> obj {io}
-  (record-new Holder (get-this-field items) (+:int (get-this-field count) 3:int))
+  (record-new Holder (get-field var(h).items) (+:int (get-field var(h).count) 3:int))
 ```
 
 ```hir
 ;; hir -O2 fn=impureRef
 fn impureRef (h:obj) -> obj {io}
-  (record-new Holder (get-this-field items) (+:int (get-this-field count) 3:int))
+  (record-new Holder (get-field var(h).items) (+:int (get-field var(h).count) 3:int))
 ```

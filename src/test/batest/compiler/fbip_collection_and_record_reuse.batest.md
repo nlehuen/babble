@@ -161,25 +161,25 @@ assert(run())
 ```hir
 ;; hir -O0 fn=bumpH
 fn bumpH (h:obj, f:bool) -> obj {nothrow}
-  (if var(f) (block (record-new Holder (get-this-field items) (+:int (get-this-field count) 1:int))) (block (record-new Holder (get-this-field items) (+:int (get-this-field count) 2:int))))
+  (if var(f) (block (record-new Holder (get-field var(h).items) (+:int (get-field var(h).count) 1:int))) (block (record-new Holder (get-field var(h).items) (+:int (get-field var(h).count) 2:int))))
 ```
 
 ```hir
 ;; hir -O1 fn=bumpH
 fn bumpH (h:obj, f:bool) -> obj {nothrow}
-  (if var(f) (record-reuse var(h) Holder (get-this-field items) (+:int (get-this-field count) 1:int)) (record-reuse var(h) Holder (get-this-field items) (+:int (get-this-field count) 2:int)))
+  (if var(f) (record-reuse var(h) Holder (get-field var(h).items) (+:int (get-field var(h).count) 1:int)) (record-reuse var(h) Holder (get-field var(h).items) (+:int (get-field var(h).count) 2:int)))
 ```
 
 ```hir
 ;; hir -O1 fn=bumpV
 fn bumpV (v:obj) -> obj {nothrow unique}
-  (record-new Vec3 (+:double (get-this-field x) 1.0:double) (get-this-field y) (get-this-field z))
+  (record-new Vec3 (+:double (get-field var(v).x) 1.0:double) (get-field var(v).y) (get-field var(v).z))
 ```
 
 ```hir
 ;; hir -O2 fn=bumpV
 fn bumpV (v:obj) -> obj {nothrow unique}
-  (record-new Vec3 (+:double (get-this-field x) 1.0:double) (get-this-field y) (get-this-field z))
+  (record-new Vec3 (+:double (get-field var(v).x) 1.0:double) (get-field var(v).y) (get-field var(v).z))
 ```
 
 ## FBIP record reuse via explicit return and block tail
@@ -193,34 +193,34 @@ assert(bumpRet(Holder(list(1), 1)).count == 2 and bumpBlk(Holder(list(1), 1)).co
 ```hir
 ;; hir -O0 fn=bumpRet
 fn bumpRet (h:obj) -> obj {nothrow}
-  (return (record-new Holder (get-this-field items) (+:int (get-this-field count) 1:int)))
+  (return (record-new Holder (get-field var(h).items) (+:int (get-field var(h).count) 1:int)))
 ```
 
 ```hir
 ;; hir -O1 fn=bumpRet
 fn bumpRet (h:obj) -> obj {nothrow}
-  (return (record-reuse var(h) Holder (get-this-field items) (+:int (get-this-field count) 1:int)))
+  (return (record-reuse var(h) Holder (get-field var(h).items) (+:int (get-field var(h).count) 1:int)))
 ```
 
 ```hir
 ;; hir -O0 fn=bumpBlk
 fn bumpBlk (h:obj) -> obj {nothrow}
-  (def n (+:int (get-this-field count) 2:int))
-  (record-new Holder (get-this-field items) var(n))
+  (def n (+:int (get-field var(h).count) 2:int))
+  (record-new Holder (get-field var(h).items) var(n))
 ```
 
 ```hir
 ;; hir -O1 fn=bumpBlk
 fn bumpBlk (h:obj) -> obj {nothrow}
-  (def n (+:int (get-this-field count) 2:int))
-  (record-reuse var(h) Holder (get-this-field items) var(n))
+  (def n (+:int (get-field var(h).count) 2:int))
+  (record-reuse var(h) Holder (get-field var(h).items) var(n))
 ```
 
 ```hir
 ;; hir -O2 fn=bumpBlk
 fn bumpBlk (h:obj) -> obj {nothrow}
-  (def n (+:int (get-this-field count) 2:int))
-  (record-reuse var(h) Holder (get-this-field items) var(n))
+  (def n (+:int (get-field var(h).count) 2:int))
+  (record-reuse var(h) Holder (get-field var(h).items) var(n))
 ```
 
 ## FBIP record reuse disqualifier when unique parameter escapes before tail construction
@@ -234,14 +234,14 @@ assert(esc(Holder(list(1), 9)).count == 10)
 ;; hir -O0,-O1 fn=esc
 fn esc (h:obj) -> obj {pure}
   (def xs (core-new list var(h)))
-  (record-new Holder (get-this-field items) (+:int (get-this-field count) 1:int))
+  (record-new Holder (get-field (jcall List.get var(xs) 0:int).items) (+:int (get-field var(h).count) 1:int))
 ```
 
 ```hir
 ;; hir -O2 fn=esc
 fn esc (h:obj) -> obj {pure}
   (def xs (core-new list var(h)))
-  (record-new Holder (get-this-field items) (+:int (get-this-field count) 1:int))
+  (record-new Holder (get-field (jcall List.get var(xs) 0:int).items) (+:int (get-field var(h).count) 1:int))
 ```
 
 ## FBIP reuse disqualifiers : reassigned unique param and reordered named args
@@ -255,20 +255,20 @@ assert(f1(Holder(list(1), 1)).count == 2 and f2(Holder(list(1), 2)).count == 3)
 ```hir
 ;; hir -O0,-O1 fn=f1
 fn f1 (h:obj) -> obj {nothrow}
-  (set h (record-new Holder (get-this-field items) (+:int (get-this-field count) 1:int)))
-  (record-new Holder (get-this-field items) (get-this-field count))
+  (set h (record-new Holder (get-field var(h).items) (+:int (get-field var(h).count) 1:int)))
+  (record-new Holder (get-field var(h).items) (get-field var(h).count))
 ```
 
 ```hir
 ;; hir -O0,-O1 fn=f2
 fn f2 (h:obj) -> obj {nothrow}
-  (return (record-new Holder (+:int (get-this-field count) 1:int) (get-this-field items)))
+  (return (record-new Holder (+:int (get-field var(h).count) 1:int) (get-field var(h).items)))
 ```
 
 ```hir
 ;; hir -O2 fn=f2
 fn f2 (h:obj) -> obj {nothrow}
-  (return (record-new Holder (+:int (get-this-field count) 1:int) (get-this-field items)))
+  (return (record-new Holder (+:int (get-field var(h).count) 1:int) (get-field var(h).items)))
 ```
 
 ## FBIP reuse disqualifier : non-reuse branches and mismatched record type
@@ -283,13 +283,13 @@ assert(f1(Holder(list(1), 5), true) == 5 and f2(Holder(list(1), 4)).n == 5)
 ```hir
 ;; hir -O0,-O1 fn=f2
 fn f2 (h:obj) -> obj {nothrow}
-  (record-new O (get-this-field items) (+:int (get-this-field count) 1:int))
+  (record-new O (get-field var(h).items) (+:int (get-field var(h).count) 1:int))
 ```
 
 ```hir
 ;; hir -O2 fn=f2
 fn f2 (h:obj) -> obj {nothrow}
-  (record-new O (get-this-field items) (+:int (get-this-field count) 1:int))
+  (record-new O (get-field var(h).items) (+:int (get-field var(h).count) 1:int))
 ```
 
 ## FBIP reuse disqualifier : cross-module unique record parameter
@@ -303,11 +303,11 @@ assert(f(m.ExtVec(2.0, 3.0)).x == 3.0)
 ```hir
 ;; hir -O0,-O1 fn=f
 fn f (v:obj) -> obj {nothrow unique}
-  (record-new vec_mod$ba$C0$ExtVec (+:double (get-this-field x) 1.0:double) (get-this-field y))
+  (record-new vec_mod$ba$C0$ExtVec (+:double (get-field var(v).x) 1.0:double) (get-field var(v).y))
 ```
 
 ```hir
 ;; hir -O2 fn=f
 fn f (v:obj) -> obj {nothrow unique}
-  (record-new vec_mod$ba$C0$ExtVec (+:double (get-this-field x) 1.0:double) (get-this-field y))
+  (record-new vec_mod$ba$C0$ExtVec (+:double (get-field var(v).x) 1.0:double) (get-field var(v).y))
 ```

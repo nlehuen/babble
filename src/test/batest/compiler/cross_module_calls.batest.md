@@ -331,9 +331,6 @@ fn f (a:double) -> double {nothrow unique}
 ## In-module static method
 
 ```babble
-;; QUESTIONABLE : a static method of a local record is not resolved statically either
-;; (opaque.DynamicSelect + opaque.DynamicCall), and the canonical HIR prints
-;; (get-this-field x) without its receiver P.make(k)
 def P = record (x : double, y : double) () static (
     def make = fn (k : double) : P -> ( this(k, k) )
 )
@@ -348,19 +345,19 @@ println(f(2.0))
 ```hir
 ;; hir -O0 fn=f
 fn f (k:double) -> double {nothrow unique}
-  (get-this-field x)
+  (get-field (call (select name(P).make) var(k)).x)
 ```
 
 ```hir
 ;; hir -O1 fn=f
 fn f (k:double) -> double {nothrow unique}
-  (get-this-field x)
+  (get-field (call (select name(P).make) var(k)).x)
 ```
 
 ```hir
 ;; hir -O2 fn=f
 fn f (k:double) -> double {nothrow unique}
-  (get-this-field x)
+  (get-field (call (select name(P).make) var(k)).x)
 ```
 
 ## Cross-module static method
@@ -378,17 +375,17 @@ println(f(2.0))
 ```hir
 ;; hir -O0 fn=f
 fn f (k:double) -> double {nothrow unique}
-  (get-this-field x)
+  (get-field (call (select (export name(geo).P).make) var(k)).x)
 ```
 
 ```hir
 ;; hir -O1 fn=f
 fn f (k:double) -> double {nothrow unique}
-  (get-this-field x)
+  (get-field (call (select (export name(geo).P).make) var(k)).x)
 ```
 
 ```hir
 ;; hir -O2 fn=f
 fn f (k:double) -> double {nothrow unique}
-  (get-this-field x)
+  (get-field (call (select (export name(geo).P).make) var(k)).x)
 ```

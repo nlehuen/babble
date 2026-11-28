@@ -209,7 +209,7 @@ fn run (n:int) -> int {pure unique}
   (def p (record-new Pair var(n) 2:int))
   (def xs (core-new list var(n)))
   (def m1 (move var(xs)))
-  (+:int (+:int (get-this-field a) (get-this-field b)) (jcall List.get var(m1) 0:int))
+  (+:int (+:int (get-field var(p).a) (get-field var(p).b)) (jcall List.get var(m1) 0:int))
 ```
 
 ```hir

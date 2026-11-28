@@ -38,18 +38,18 @@ assert(heavy(a, Vec3(0.5, 1.5, 2.5)) == 35.0)
 ```hir
 ;; hir -O0 fn=heavy
 fn heavy (a:obj, b:obj) -> double {nothrow unique}
-  (def d1 (+:double (+:double (*:double (get-this-field x) (get-this-field x)) (*:double (get-this-field y) (get-this-field y))) (*:double (get-this-field z) (get-this-field z))))
-  (def d2 (+:double (+:double (*:double (block (+:double (get-this-field x) 1.0:double)) (get-this-field x)) (*:double (block (+:double (get-this-field y) 2.0:double)) (get-this-field y))) (*:double (block (+:double (get-this-field z) 3.0:double)) (get-this-field z))))
-  (def d3 (+:double (*:double (block (-:double (get-this-field x) (get-this-field y))) (block (-:double (get-this-field x) (get-this-field y)))) (*:double (block (-:double (get-this-field y) (get-this-field z))) (block (-:double (get-this-field y) (get-this-field z))))))
+  (def d1 (+:double (+:double (*:double (get-field var(a).x) (get-field var(b).x)) (*:double (get-field var(a).y) (get-field var(b).y))) (*:double (get-field var(a).z) (get-field var(b).z))))
+  (def d2 (+:double (+:double (*:double (block (+:double (get-field var(a).x) 1.0:double)) (get-field var(b).x)) (*:double (block (+:double (get-field var(a).y) 2.0:double)) (get-field var(b).y))) (*:double (block (+:double (get-field var(a).z) 3.0:double)) (get-field var(b).z))))
+  (def d3 (+:double (*:double (block (-:double (get-field var(a).x) (get-field var(a).y))) (block (-:double (get-field var(b).x) (get-field var(b).y)))) (*:double (block (-:double (get-field var(a).y) (get-field var(a).z))) (block (-:double (get-field var(b).y) (get-field var(b).z))))))
   (+:double (+:double var(d1) var(d2)) var(d3))
 ```
 
 ```hir
 ;; hir -O1 fn=heavy
 fn heavy (a:obj, b:obj) -> double {nothrow unique}
-  (def d1 (+:double (+:double (*:double (get-this-field x) (get-this-field x)) (*:double (get-this-field y) (get-this-field y))) (*:double (get-this-field z) (get-this-field z))))
-  (def d2 (+:double (+:double (*:double (+:double (get-this-field x) 1.0:double) (get-this-field x)) (*:double (+:double (get-this-field y) 2.0:double) (get-this-field y))) (*:double (+:double (get-this-field z) 3.0:double) (get-this-field z))))
-  (def d3 (+:double (*:double (-:double (get-this-field x) (get-this-field y)) (-:double (get-this-field x) (get-this-field y))) (*:double (-:double (get-this-field y) (get-this-field z)) (-:double (get-this-field y) (get-this-field z)))))
+  (def d1 (+:double (+:double (*:double (get-field var(a).x) (get-field var(b).x)) (*:double (get-field var(a).y) (get-field var(b).y))) (*:double (get-field var(a).z) (get-field var(b).z))))
+  (def d2 (+:double (+:double (*:double (+:double (get-field var(a).x) 1.0:double) (get-field var(b).x)) (*:double (+:double (get-field var(a).y) 2.0:double) (get-field var(b).y))) (*:double (+:double (get-field var(a).z) 3.0:double) (get-field var(b).z))))
+  (def d3 (+:double (*:double (-:double (get-field var(a).x) (get-field var(a).y)) (-:double (get-field var(b).x) (get-field var(b).y))) (*:double (-:double (get-field var(a).y) (get-field var(a).z)) (-:double (get-field var(b).y) (get-field var(b).z)))))
   (+:double (+:double var(d1) var(d2)) var(d3))
 ```
 
@@ -57,12 +57,12 @@ fn heavy (a:obj, b:obj) -> double {nothrow unique}
 ;; hir -O2 fn=heavy
 fn heavy (a:obj, b:obj) -> double {nothrow unique}
   (block
-    (def $cse0 (get-this-field x))
-    (def $cse1 (get-this-field x))
-    (def $cse2 (get-this-field y))
-    (def $cse3 (get-this-field y))
-    (def $cse4 (get-this-field z))
-    (def $cse5 (get-this-field z))
+    (def $cse0 (get-field var(a).x))
+    (def $cse1 (get-field var(b).x))
+    (def $cse2 (get-field var(a).y))
+    (def $cse3 (get-field var(b).y))
+    (def $cse4 (get-field var(a).z))
+    (def $cse5 (get-field var(b).z))
     (def d1 (+:double (+:double (*:double var($cse0) var($cse1)) (*:double var($cse2) var($cse3))) (*:double var($cse4) var($cse5))))
     (def d2 (+:double (+:double (*:double (+:double var($cse0) 1.0:double) var($cse1)) (*:double (+:double var($cse2) 2.0:double) var($cse3))) (*:double (+:double var($cse4) 3.0:double) var($cse5))))
     (def d3 (+:double (*:double (-:double var($cse0) var($cse2)) (-:double var($cse1) var($cse3))) (*:double (-:double var($cse2) var($cse4)) (-:double var($cse3) var($cse5))))))
@@ -101,7 +101,7 @@ fn run () -> double {pure unique}
     (def $sr_b_2 7.0:double))
   (block
     (def xs (core-new list var(a)))
-    (+:double (+:double (get-this-field x) var($sr_b_1)) var($sr_b_2)))
+    (+:double (+:double (get-field (jcall List.get var(xs) 0:int).x) var($sr_b_1)) var($sr_b_2)))
 ```
 
 ```hir
@@ -110,7 +110,7 @@ fn run () -> double {pure unique}
   (def a (record-new Vec3 2.0:double 3.0:double 4.0:double))
   (block
     (def xs (core-new list var(a)))
-    (+:double (+:double (get-this-field x) 6.0:double) 7.0:double))
+    (+:double (+:double (get-field (jcall List.get var(xs) 0:int).x) 6.0:double) 7.0:double))
 ```
 
 ## Borrow-lambda higher-order devirtualization and inlining
@@ -162,7 +162,7 @@ fn run (n:int) -> double {nothrow unique}
   (def a (record-new vec_mod$ba$C0$ExtVec 3.0:double 4.0:double))
   (def b (call-method (record-new vec_mod$ba$C0$ExtVec 1.0:double 2.0:double).neg))
   (def c (call-method var(a).plus var(b)))
-  (+:double (+:double (+:double (get-this-field x) (get-this-field y)) (call-method var(c).mag2)) (call name(double) var(n)))
+  (+:double (+:double (+:double (get-field var(c).x) (get-field var(c).y)) (call-method var(c).mag2)) (call name(double) var(n)))
 ```
 
 ```hir
@@ -213,7 +213,7 @@ assert(run(10) == 17)
 fn run (x:int) -> int {nothrow unique}
   (def a (record-new Num var(x)))
   (def b (call-method (block (call-method var(a).plus (record-new Num 3:int))).plus 4:int))
-  (get-this-field v)
+  (get-field var(b).v)
 ```
 
 ```hir
@@ -257,12 +257,12 @@ fn heavyLoop (a:obj, s:int) -> double {nothrow unique}
   (def acc 0.0:double)
   (for k in (core-new list 1:int 2:int)
     (block
-      (def t (+:double (*:double (block (+:double (get-this-field x) (call name(double) var(k)))) (call name(double) var(s))) (*:double (get-this-field y) (get-this-field z))))
-      (set acc (+:double (-:double (+:double (+:double var(acc) var(t)) (get-this-field x)) (get-this-field y)) (get-this-field z)))))
+      (def t (+:double (*:double (block (+:double (get-field var(a).x) (call name(double) var(k)))) (call name(double) var(s))) (*:double (get-field var(a).y) (get-field var(a).z))))
+      (set acc (+:double (-:double (+:double (+:double var(acc) var(t)) (get-field var(a).x)) (get-field var(a).y)) (get-field var(a).z)))))
   (try
     (block
       (if (<:bool var(s) 0:int) (box (block (call name(assert) false:bool))))
-      (+:double var(acc) (*:double (*:double (get-this-field x) (get-this-field y)) (get-this-field z))))
+      (+:double var(acc) (*:double (*:double (get-field var(a).x) (get-field var(a).y)) (get-field var(a).z))))
     (catch e
       0.0:double))
 ```
@@ -272,11 +272,11 @@ fn heavyLoop (a:obj, s:int) -> double {nothrow unique}
 fn heavyLoop (a:obj, s:int) -> double {nothrow unique}
   (def acc 0.0:double)
   (block
-    (def $licm0 (get-this-field x))
-    (def $licm1 (*:double (get-this-field y) (get-this-field z)))
-    (def $licm2 (get-this-field x))
-    (def $licm3 (get-this-field y))
-    (def $licm4 (get-this-field z))
+    (def $licm0 (get-field var(a).x))
+    (def $licm1 (*:double (get-field var(a).y) (get-field var(a).z)))
+    (def $licm2 (get-field var(a).x))
+    (def $licm3 (get-field var(a).y))
+    (def $licm4 (get-field var(a).z))
     (for k in (core-new list 1:int 2:int)
       (block
         (def t (+:double (*:double (+:double var($licm0) (call name(double) var(k))) (call name(double) var(s))) var($licm1)))
@@ -284,7 +284,7 @@ fn heavyLoop (a:obj, s:int) -> double {nothrow unique}
   (try
     (block
       (if (<:bool var(s) 0:int) (box (call name(assert) false:bool)))
-      (+:double var(acc) (*:double (*:double (get-this-field x) (get-this-field y)) (get-this-field z))))
+      (+:double var(acc) (*:double (*:double (get-field var(a).x) (get-field var(a).y)) (get-field var(a).z))))
     (catch e
       0.0:double))
 ```
@@ -294,9 +294,9 @@ fn heavyLoop (a:obj, s:int) -> double {nothrow unique}
 fn heavyLoop (a:obj, s:int) -> double {nothrow unique}
   (def acc 0.0:double)
   (block
-    (def $licm0 (get-this-field x))
-    (def $licm1 (get-this-field y))
-    (def $licm2 (get-this-field z))
+    (def $licm0 (get-field var(a).x))
+    (def $licm1 (get-field var(a).y))
+    (def $licm2 (get-field var(a).z))
     (for k in (core-new list 1:int 2:int)
       (block
         (block
@@ -305,7 +305,7 @@ fn heavyLoop (a:obj, s:int) -> double {nothrow unique}
   (try
     (block
       (if (<:bool var(s) 0:int) (box (call name(assert) false:bool)))
-      (+:double var(acc) (*:double (*:double (get-this-field x) (get-this-field y)) (get-this-field z))))
+      (+:double var(acc) (*:double (*:double (get-field var(a).x) (get-field var(a).y)) (get-field var(a).z))))
     (catch e
       0.0:double))
 ```
@@ -335,7 +335,7 @@ fn run () -> double {nothrow unique}
 ;; hir -O1 fn=run
 fn run () -> double {nothrow unique}
   (def c (call name(C) 10:int))
-  (+:double (call name(double) (+:int (call-method var(c).add b=3:int a=2:int) (+:int (get-this-field x) 3:int))) (call-fn rec (record-new Vec3 1.0:double 2.0:double 0.0:double) 3:int))
+  (+:double (call name(double) (+:int (call-method var(c).add b=3:int a=2:int) (+:int (get-field var(c).x) 3:int))) (call-fn rec (record-new Vec3 1.0:double 2.0:double 0.0:double) 3:int))
 ```
 
 ```hir
@@ -343,7 +343,7 @@ fn run () -> double {nothrow unique}
 fn run () -> double {nothrow unique}
   (def c (call name(C) 10:int))
   (block
-    (def $cse0 (get-this-field x))
+    (def $cse0 (get-field var(c).x))
     (+:double (call name(double) (+:int (call-method var(c).add b=3:int a=2:int) (+:int var($cse0) 3:int))) (call-fn rec (record-new Vec3 1.0:double 2.0:double 0.0:double) 3:int)))
 ```
 
@@ -373,7 +373,7 @@ fn r () -> int {nothrow unique}
 fn r () -> int {nothrow unique}
   (+:int (block
       (def $this (call name(Safe) 4:int))
-      (get-this-field y)) (call-method (call name(Leak) 5:int).get))
+      (get-field var($this).y)) (call-method (call name(Leak) 5:int).get))
 ```
 
 ```hir
@@ -381,7 +381,7 @@ fn r () -> int {nothrow unique}
 fn r () -> int {nothrow unique}
   (+:int (block
       (def $this (call name(Safe) 4:int))
-      (get-this-field y)) (call-method (call name(Leak) 5:int).get))
+      (get-field var($this).y)) (call-method (call name(Leak) 5:int).get))
 ```
 
 ## Inlining with parameter reassignment, widening read, for loop, and move inside callee
@@ -463,7 +463,7 @@ fn r () -> int {nothrow unique}
   (def k 5:int)
   (+:int (+:int (call-method var(b).add (block
           (set b (call name(Box) 20:int))
-          1:int)) (get-this-field v)) (call-fn ap (fn-ref <anon#0>)))
+          1:int)) (get-field var(b).v)) (call-fn ap (fn-ref <anon#0>)))
 ```
 
 ```hir
@@ -477,7 +477,7 @@ fn r () -> int {nothrow unique}
           (block
             (set b (call name(Box) 20:int))
             1:int))
-        (+:int (get-this-field v) var(n))) (get-this-field v)) (block
+        (+:int (get-field var($this).v) var(n))) (get-field var(b).v)) (block
       (def f (fn-ref <anon#0>))
       (call var(f) 3:int 2:int)))
 ```
@@ -492,7 +492,7 @@ fn r () -> int {nothrow unique}
         (block
           (set b (call name(Box) 20:int))
           1:int)
-        (+:int (get-this-field v) 1:int)) (get-this-field v)) (block
+        (+:int (get-field var($this).v) 1:int)) (get-field var(b).v)) (block
       (def f (fn-ref <anon#0>))
       (call var(f) 3:int 2:int)))
 ```

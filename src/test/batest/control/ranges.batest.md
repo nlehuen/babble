@@ -345,7 +345,6 @@ assert(sumChar('f', 2) == 65)
 ## Function-local reversed counted loops with non-negative mod and floor division
 
 ```babble
-;; QUESTIONABLE : non-inlined -O2 fn with stepped char counted loop throws ClassCastException (Integer to Character) in MirLowerer/MirEmitter
 def sumRev = fn (n: int, m: long): long -> (
     var s = 0l
     for i in (0..n).step(2).reversed() then ( s += long(i mod 3) )
@@ -354,4 +353,35 @@ def sumRev = fn (n: int, m: long): long -> (
 )
 var f = sumRev
 assert(f(6, 6l) == 6l)
+```
+
+## Non-inlined reversed stepped char counted loops
+
+```babble
+def sumRevChar = fn (hi: char, k: int): int -> (
+    var s = 0
+    for ch in ('a'..hi).step(2).reversed() then ( s += int(ch) mod 5 )
+    for ch in ('a'..<hi).step(k).reversed() then ( s += int(ch) // 5 )
+    s
+)
+var f = sumRevChar
+assert(f('f', 2) == 65)
+```
+
+## Constant floor-div and mod by zero in dead branches stay un-folded
+
+```babble
+def safeDiv = fn (c: bool): long -> (
+    def a = if c then ( 1 ) else ( (1 // 0) + (1 mod 0) )
+    def b = if c then ( 2l ) else ( (1l // 0l) + (1l mod 0l) )
+    long(a) + b
+)
+assert(safeDiv(true) == 3l)
+```
+
+```stderr
+Warning : Division by zero : always throws java.lang.ArithmeticException
+Warning : Modulo by zero : always throws java.lang.ArithmeticException
+Warning : Division by zero : always throws java.lang.ArithmeticException
+Warning : Modulo by zero : always throws java.lang.ArithmeticException
 ```

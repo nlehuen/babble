@@ -119,7 +119,7 @@ assert(Vec3(1.0, 2.0, 3.0).y == 2.0)
 ;; hir -O0 fn=f
 fn f (a:int, b:int) -> double {nothrow unique}
   (def v (record-new Vec3 3.0:double (widen[double] var(a)) (widen[double] var(b))))
-  (+:double (+:double (get-this-field x) (*:double (get-this-field y) 10.0:double)) (*:double (get-this-field z) 100.0:double))
+  (+:double (+:double (get-field var(v).x) (*:double (get-field var(v).y) 10.0:double)) (*:double (get-field var(v).z) 100.0:double))
 ```
 
 ```hir
@@ -161,7 +161,7 @@ assert(log.toString() == "ABC")
 ```hir
 ;; hir -O0 fn=run
 fn run () -> double {io}
-  (get-this-field y)
+  (get-field (record-new Vec3 (call-fn emit "A" 1.0:double) (call-fn emit "B" 2.0:double) (call-fn emit "C" 3.0:double)).y)
 ```
 
 ```hir
@@ -204,8 +204,8 @@ fn pick (flag:bool) -> double {nothrow unique}
   (def p (if var(flag) (block (record-new Vec3 1.0:double 2.0:double 3.0:double)) (block (record-new Vec3 4.0:double 5.0:double 6.0:double))))
   (def q var(p))
   (set q var(q))
-  (if var(flag) (block (set p (record-new Vec3 (get-this-field z) (get-this-field y) (get-this-field x)))))
-  (+:double (+:double (get-this-field x) (get-this-field y)) (get-this-field z))
+  (if var(flag) (block (set p (record-new Vec3 (get-field var(p).z) (get-field var(p).y) (get-field var(p).x)))))
+  (+:double (+:double (get-field var(p).x) (get-field var(q).y)) (get-field var(p).z))
 ```
 
 ```hir
@@ -270,14 +270,14 @@ assert(run(1) == "1:2:3:4:true:A:ok")
 ;; hir -O0,-O1 fn=run
 fn run (k:int) -> obj {pure unique}
   (def p (call name(Pack) (call name(byte) var(k)) (call name(short) (+:int var(k) 1:int)) (+:int var(k) 2:int) (call name(long) (+:int var(k) 3:int)) (call name(float) var(k)) (call name(double) var(k)) (>:bool var(k) 0:int) 'A' "ok"))
-  (+:obj (+:obj (+:obj (+:obj (+:obj (+:obj (+:obj (+:obj (+:obj (+:obj (+:obj (+:obj (+:obj "" (get-this-field b)) ":") (get-this-field s)) ":") (get-this-field i)) ":") (get-this-field l)) ":") (get-this-field z)) ":") (get-this-field c)) ":") (get-this-field t))
+  (+:obj (+:obj (+:obj (+:obj (+:obj (+:obj (+:obj (+:obj (+:obj (+:obj (+:obj (+:obj (+:obj "" (get-field var(p).b)) ":") (get-field var(p).s)) ":") (get-field var(p).i)) ":") (get-field var(p).l)) ":") (get-field var(p).z)) ":") (get-field var(p).c)) ":") (get-field var(p).t))
 ```
 
 ```hir
 ;; hir -O2 fn=run
 fn run (k:int) -> obj {pure unique}
   (def p (call name(Pack) (call name(byte) var(k)) (call name(short) (+:int var(k) 1:int)) (+:int var(k) 2:int) (call name(long) (+:int var(k) 3:int)) (call name(float) var(k)) (call name(double) var(k)) (>:bool var(k) 0:int) 'A' "ok"))
-  (+:obj (+:obj (+:obj (+:obj (+:obj (+:obj (+:obj (+:obj (+:obj (+:obj (+:obj (+:obj (+:obj "" (get-this-field b)) ":") (get-this-field s)) ":") (get-this-field i)) ":") (get-this-field l)) ":") (get-this-field z)) ":") (get-this-field c)) ":") (get-this-field t))
+  (+:obj (+:obj (+:obj (+:obj (+:obj (+:obj (+:obj (+:obj (+:obj (+:obj (+:obj (+:obj (+:obj "" (get-field var(p).b)) ":") (get-field var(p).s)) ":") (get-field var(p).i)) ":") (get-field var(p).l)) ":") (get-field var(p).z)) ":") (get-field var(p).c)) ":") (get-field var(p).t))
 ```
 
 ## Escaping records must stay boxed for return, equality, identity, and collections
@@ -342,17 +342,17 @@ fn run () -> double {nothrow unique}
   (for i in (core-new list 1:int 2:int 3:int)
     (block
       (def v (record-new Vec3 (call name(double) var(i)) 1.0:double 0.0:double))
-      (set s (+:double (+:double var(s) (get-this-field x)) (get-this-field y)))))
+      (set s (+:double (+:double var(s) (get-field var(v).x)) (get-field var(v).y)))))
   (try
     (block
       (if (<:bool var(s) 0.0:double) (box (block (call name(assert) false:bool))))
       (def w (record-new Vec3 var(s) 2.0:double 0.0:double))
-      (+:double (get-this-field x) (get-this-field y)))
+      (+:double (get-field var(w).x) (get-field var(w).y)))
     (catch e
       0.0:double)
     (finally
       (def z (record-new Vec3 1.0:double 0.0:double 0.0:double))
-      (call name(discard) (get-this-field x))))
+      (call name(discard) (get-field var(z).x))))
 ```
 
 ```hir
@@ -420,24 +420,24 @@ assert(run() == 13.0)
 ```hir
 ;; hir -O0 fn=run
 fn run () -> double {nothrow unique}
-  (def a (get-this-field x))
-  (def b (get-this-field y))
+  (def a (get-field (record-new vec_mod$ba$C0$ExtVec 2.0:double 5.0:double).x))
+  (def b (get-field (freeze (record-new Vec3 3.0:double 4.0:double 5.0:double)).y))
   (def h (record-new Holder (core-new list 1:int) 7:int))
-  (+:double (+:double var(a) var(b)) (call name(double) (get-this-field count)))
+  (+:double (+:double var(a) var(b)) (call name(double) (get-field (move var(h)).count)))
 ```
 
 ```hir
 ;; hir -O1 fn=run
 fn run () -> double {nothrow unique}
   (def h (record-new Holder (core-new list 1:int) 7:int))
-  (+:double 6.0:double (call name(double) (get-this-field count)))
+  (+:double 6.0:double (call name(double) (get-field (move var(h)).count)))
 ```
 
 ```hir
 ;; hir -O2 fn=run
 fn run () -> double {nothrow unique}
   (def h (record-new Holder (core-new list 1:int) 7:int))
-  (+:double 6.0:double (call name(double) (get-this-field count)))
+  (+:double 6.0:double (call name(double) (get-field (move var(h)).count)))
 ```
 
 ## SROA with freeze/move RHS, non-candidate param copy, non-record call, and one-armed if
@@ -461,8 +461,8 @@ fn r (p:obj, fl:bool) -> double {nothrow unique}
   (def b (move var(h)))
   (def c var(p))
   (def d (call-fn mk 1.0:double))
-  (if var(fl) (block (call name(discard) (get-this-field x))))
-  (+:double (+:double (+:double (get-this-field y) (call name(double) (get-this-field count))) (get-this-field x)) (get-this-field x))
+  (if var(fl) (block (call name(discard) (get-field var(a).x))))
+  (+:double (+:double (+:double (get-field var(a).y) (call name(double) (get-field var(b).count))) (get-field var(c).x)) (get-field var(d).x))
 ```
 
 ```hir
@@ -479,7 +479,7 @@ fn r (p:obj, fl:bool) -> double {nothrow unique}
   (block
     (def $sr_d_0 28.0:double)
     (def $sr_d_2 0.0:double))
-  (+:double (+:double (+:double var($sr_a_1) (call name(double) var($sr_b_1))) (get-this-field x)) var($sr_d_0))
+  (+:double (+:double (+:double var($sr_a_1) (call name(double) var($sr_b_1))) (get-field var(c).x)) var($sr_d_0))
 ```
 
 ```hir
@@ -488,7 +488,7 @@ fn r (p:obj, fl:bool) -> double {nothrow unique}
   (block
     (core-new list 1:int)
     (def $sr_h_1 4:int))
-  (+:double (+:double (+:double 2.0:double (call name(double) 4:int)) (get-this-field x)) 28.0:double)
+  (+:double (+:double (+:double 2.0:double (call name(double) 4:int)) (get-field var(p).x)) 28.0:double)
 ```
 
 ## Projection beta-reduction with primitive widening (int -> double) and value-used local record def
@@ -507,19 +507,19 @@ assert(r() == 10.0)
 ```hir
 ;; hir -O0 fn=r
 fn r () -> double {nothrow unique}
-  (def x (widen[double] (get-this-field a)))
-  (def y (get-this-field b))
-  (+:double (+:double var(x) var(y)) (call name(double) (get-this-field a)))
+  (def x (widen[double] (get-field (record-new P 3:int (widen[double] 4:int)).a)))
+  (def y (get-field (record-new P 3:int (widen[double] 4:int)).b))
+  (+:double (+:double var(x) var(y)) (call name(double) (get-field (call-fn mk).a)))
 ```
 
 ```hir
 ;; hir -O1 fn=r
 fn r () -> double {nothrow unique}
-  (+:double 7.0:double (call name(double) (get-this-field a)))
+  (+:double 7.0:double (call name(double) (get-field (block (def p (record-new P 3:int 4.0:double))).a)))
 ```
 
 ```hir
 ;; hir -O2 fn=r
 fn r () -> double {nothrow unique}
-  (+:double 7.0:double (call name(double) (get-this-field a)))
+  (+:double 7.0:double (call name(double) (get-field (block (def p (record-new P 3:int 4.0:double))).a)))
 ```

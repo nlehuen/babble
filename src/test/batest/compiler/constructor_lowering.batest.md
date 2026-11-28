@@ -25,7 +25,7 @@ assert(run() == 3.0)
 ;; hir -O0 fn=run
 fn run () -> double {nothrow unique}
   (def s (call name(Sphere) 3.0:double))
-  (def unused (get-this-field rSq))
+  (def unused (get-field var(s).rSq))
   (call-method var(s).getR)
 ```
 
@@ -33,14 +33,14 @@ fn run () -> double {nothrow unique}
 ;; hir -O1 fn=run
 fn run () -> double {nothrow unique}
   (def s (call name(Sphere) 3.0:double))
-  (get-this-field r)
+  (get-field var(s).r)
 ```
 
 ```hir
 ;; hir -O2 fn=run
 fn run () -> double {nothrow unique}
   (def s (call name(Sphere) 3.0:double))
-  (get-this-field r)
+  (get-field var(s).r)
 ```
 
 ## Overloaded and delegating init constructors lower to distinct typed constructor slots
@@ -73,7 +73,7 @@ assert(run(3) == 16)
 fn run (a:int) -> int {nothrow unique}
   (def p1 (call name(Point) var(a) (+:int var(a) 1:int)))
   (def p2 (call name(Point) var(a)))
-  (+:int (+:int (+:int (get-this-field x) (get-this-field y)) (get-this-field x)) (get-this-field y))
+  (+:int (+:int (+:int (get-field var(p1).x) (get-field var(p1).y)) (get-field var(p2).x)) (get-field var(p2).y))
 ```
 
 ```hir
@@ -81,7 +81,7 @@ fn run (a:int) -> int {nothrow unique}
 fn run (a:int) -> int {nothrow unique}
   (def p1 (call name(Point) var(a) (+:int var(a) 1:int)))
   (def p2 (call name(Point) var(a)))
-  (+:int (+:int (+:int (get-this-field x) (get-this-field y)) (get-this-field x)) (get-this-field y))
+  (+:int (+:int (+:int (get-field var(p1).x) (get-field var(p1).y)) (get-field var(p2).x)) (get-field var(p2).y))
 ```
 
 ```hir
@@ -89,5 +89,5 @@ fn run (a:int) -> int {nothrow unique}
 fn run (a:int) -> int {nothrow unique}
   (def p1 (call name(Point) var(a) (+:int var(a) 1:int)))
   (def p2 (call name(Point) var(a)))
-  (+:int (+:int (+:int (get-this-field x) (get-this-field y)) (get-this-field x)) (get-this-field y))
+  (+:int (+:int (+:int (get-field var(p1).x) (get-field var(p1).y)) (get-field var(p2).x)) (get-field var(p2).y))
 ```

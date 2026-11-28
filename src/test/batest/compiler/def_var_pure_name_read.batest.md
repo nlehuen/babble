@@ -19,13 +19,13 @@ assert(makeScaled(-3.0).x == -5.0 and makeScaled(-3.0).y == 3.0)
 ```hir
 ;; hir -O0,-O1 fn=makeScaled
 fn makeScaled (a:double) -> obj {volatile nothrow unique}
-  (record-new Vec2 (+:double (+:double (*:double var(a) name(scale)) name(bias)) (get-this-field x)) (jcall Math.abs var(a)))
+  (record-new Vec2 (+:double (+:double (*:double var(a) name(scale)) name(bias)) (get-field name(origin).x)) (jcall Math.abs var(a)))
 ```
 
 ```hir
 ;; hir -O2 fn=makeScaled
 fn makeScaled (a:double) -> obj {volatile nothrow unique}
-  (record-new Vec2 (+:double (+:double (*:double var(a) name(scale)) name(bias)) (get-this-field x)) (jcall Math.abs var(a)))
+  (record-new Vec2 (+:double (+:double (*:double var(a) name(scale)) name(bias)) (get-field name(origin).x)) (jcall Math.abs var(a)))
 ```
 
 ## Pure name_read CSEs across io calls and hoists out of io loops

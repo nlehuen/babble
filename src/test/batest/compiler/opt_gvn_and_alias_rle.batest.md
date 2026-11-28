@@ -123,9 +123,9 @@ fn Box.setAndRead (nv:int) -> int {nothrow mut unique}
 ```hir
 ;; hir -O2 fn=frozenAcrossWrite
 fn frozenAcrossWrite (p:obj, b:obj, k:int) -> int {nothrow unique}
-  (def a (get-this-field x))
+  (def a (get-field var(p).x))
   (block
-    (set-this-field v var(k))
+    (set-this-field var(b).v var(k))
     (+:int var(k) var(k)))
   (+:int var(a) var(a))
 ```
@@ -145,25 +145,25 @@ assert(disjointUnique(Cell(4), Cell(1)) == 107)
 ```hir
 ;; hir -O0 fn=disjointUnique
 fn disjointUnique (a:obj, b:obj) -> int {nothrow unique}
-  (def x (get-this-field v))
+  (def x (get-field var(a).v))
   (set-field var(b).v 99:int)
-  (+:int (+:int var(x) (get-this-field v)) (get-this-field v))
+  (+:int (+:int var(x) (get-field var(a).v)) (get-field var(b).v))
 ```
 
 ```hir
 ;; hir -O1 fn=disjointUnique
 fn disjointUnique (a:obj, b:obj) -> int {nothrow unique}
-  (def x (get-this-field v))
+  (def x (get-field var(a).v))
   (set-field var(b).v 99:int)
-  (+:int (+:int var(x) (get-this-field v)) (get-this-field v))
+  (+:int (+:int var(x) (get-field var(a).v)) (get-field var(b).v))
 ```
 
 ```hir
 ;; hir -O2 fn=disjointUnique
 fn disjointUnique (a:obj, b:obj) -> int {nothrow unique}
-  (def x (get-this-field v))
+  (def x (get-field var(a).v))
   (set-field var(b).v 99:int)
-  (+:int (+:int var(x) var(x)) (get-this-field v))
+  (+:int (+:int var(x) var(x)) (get-field var(b).v))
 ```
 
 ## GVN collapses commutative Math.max and idempotent non-inlined Babble calls
@@ -252,25 +252,25 @@ assert(condWrite(true, Box(3)) == 13 and condWrite(false, Box(3)) == 6)
 ```hir
 ;; hir -O0 fn=condWrite
 fn condWrite (flag:bool, b:obj) -> int {nothrow unique}
-  (def before (get-this-field v))
+  (def before (get-field var(b).v))
   (if var(flag) (box (block (set-field var(b).v 10:int))))
-  (+:int var(before) (get-this-field v))
+  (+:int var(before) (get-field var(b).v))
 ```
 
 ```hir
 ;; hir -O1 fn=condWrite
 fn condWrite (flag:bool, b:obj) -> int {nothrow unique}
-  (def before (get-this-field v))
+  (def before (get-field var(b).v))
   (if var(flag) (box (set-field var(b).v 10:int)))
-  (+:int var(before) (get-this-field v))
+  (+:int var(before) (get-field var(b).v))
 ```
 
 ```hir
 ;; hir -O2 fn=condWrite
 fn condWrite (flag:bool, b:obj) -> int {nothrow unique}
-  (def before (get-this-field v))
+  (def before (get-field var(b).v))
   (if var(flag) (box (set-field var(b).v 10:int)))
-  (+:int var(before) (get-this-field v))
+  (+:int var(before) (get-field var(b).v))
 ```
 
 ## Convert simplification : unbox(box(a)) -> a through CheckCast and Narrow (with IEEE-754 -0.0)
