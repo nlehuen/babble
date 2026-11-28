@@ -116,9 +116,9 @@ The *meaning* of third-party nullness annotations (`lombok.NonNull`, `jakarta.an
 
 Some former rules are known to be doubtful. The simulation (§2.2) shows where dropping one changes behavior ; where a doubtful rule is kept, it is a curated axiom tagged `QUESTIONABLE` and listed in the README, so that fixing it later is a reviewable edit of one axiom. The protocol methods come first, since they close §1's hole :
 
-* **`equals`, `hashCode`, `compareTo`, `Comparator.compare` pure on every class** (`java/lang/curated.ba`, `java/util/curated.ba`) — false for user classes (§1) ; the fix is the axioms of §3.1 (`axiom java.lang.Object.hashCode: fn pure`…) applying to descendants as contracts (§3.2), so that a Babble implementation must be pure ;
-* **collection methods on every implementation** (curated axioms for `Collection`, `Map`, `Iterator` and `Iterable`) — any `java.util.List` written by anyone is trusted ; the fix is to keep the shallow and hermetic axioms for Babble's core collections' classes only ;
-* **`Map.Entry` deeply immutable** (`java/util/curated.ba`) — the entries of `entrySet()` support `setValue`.
+* **`equals`, `hashCode`, `compareTo`, `Comparator.compare` pure on every class** (`java/lang/curated.ba`, `java/util/curated.ba`) — false for user classes (§1) ; the fix is the axioms of §3.1 (`axiom java.lang.Object.hashCode: fn pure`…) applying to descendants as contracts (§3.2), so that a Babble implementation must be pure *(now enforced on Babble classes, interfaces, and SAM lambdas, with `java.net.URL.equals`/`hashCode` overridden as `io` in `java/net/curated.ba`; remains `QUESTIONABLE` for arbitrary external Java implementations)* ;
+* **collection methods on every implementation** (curated axioms for `Collection`, `Map`, `Iterator` and `Iterable`) — any `java.util.List` written by anyone is trusted ; the fix is to keep the shallow and hermetic axioms for Babble's core collections' classes only *(Babble implementations are enforced as contracts, `addAll`/`putAll`/`toArray` mark element-escaping receivers/arguments `shared`, and offending JDK subclasses `Scanner`, `ServiceLoader`, `DirectoryStream`, `WeakHashMap`, `IdentityHashMap` are explicitly overridden; remains `QUESTIONABLE` for arbitrary external Java implementations and sub-views)* ;
+* **`Map.Entry` deeply immutable** (`java/util/curated.ba`) — the entries of `entrySet()` support `setValue` *(resolved in `BIP032` : `immutable` removed from `java.util.Map.Entry`)*.
 
 ---
 

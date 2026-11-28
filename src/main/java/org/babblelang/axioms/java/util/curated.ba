@@ -48,10 +48,10 @@ axiom java.util.Arrays: class (
     def toString: fn ... (a: (array of bool)?): string!
 )
 
-;; QUESTIONABLE : assumes every Collection implementation obeys core collection effects
+;; QUESTIONABLE : enforced on Babble classes, but assumes every Java Collection implementation obeys core collection effects (and SubList views can throw ConcurrentModificationException on size/isEmpty/iterator)
 axiom java.util.Collection of E: class notnull (
     def add: fn mut shared shallow (shared e: E): bool
-    def addAll: fn mut shared shallow (c: (java.util.Collection of E)!): bool
+    def addAll: fn mut shared shallow (shared c: (java.util.Collection of E)!): bool
     def clear: fn mut shared shallow (): void
     def contains: fn (o: any?): bool
     def equals: fn (o: any?): bool
@@ -66,7 +66,7 @@ axiom java.util.Collection of E: class notnull (
     ;; element when the argument array is longer)
     def toArray: fn ... (): (array of any?)!
     def toArray: fn of T ... (generator: (java.util.function.IntFunction of ((array of T?)!))!): (array of T?)!
-    def toArray: fn of T (mut a: (array of T?)!): (array of T?)!
+    def toArray: fn of T shared (mut a: (array of T?)!): (array of T?)!
     def toString: fn (): string!
 )
 
@@ -100,7 +100,7 @@ axiom java.util.Collections: class (
     def unmodifiableSortedSet: fn of T ... (s: (java.util.SortedSet of T)!): (java.util.SortedSet of T)!
 )
 
-;; QUESTIONABLE : assumes every Comparator.compare implementation is pure
+;; QUESTIONABLE : enforced on Babble classes and SAM lambdas, but assumes every Java Comparator.compare implementation is pure
 axiom java.util.Comparator of T: class notnull (
     def compare: fn (o1: T, o2: T): int
 )
@@ -122,7 +122,16 @@ axiom java.util.HashSet of E: class (
     def new: fn shared
 )
 
-;; QUESTIONABLE : assumes every Iterator implementation obeys core iterator effects
+;; IdentityHashMap hashes and iterates by System.identityHashCode, which varies across runs.
+axiom java.util.IdentityHashMap of (K, V): class notnull (
+    def entrySet: fn volatile view (): java.util.Set of (java.util.Map.Entry of (K, V)!)!
+    def hashCode: fn volatile (): int
+    def keySet: fn volatile view (): (java.util.Set of K)!
+    def toString: fn volatile (): string!
+    def values: fn volatile view (): (java.util.Collection of V)!
+)
+
+;; QUESTIONABLE : enforced on Babble classes (and overridden for Scanner), but assumes every other Java Iterator implementation obeys core iterator effects
 axiom java.util.Iterator of E: class notnull (
     def hasNext: fn nothrow (): bool
     def next: fn mut shallow (): E
@@ -144,10 +153,10 @@ axiom java.util.LinkedList of E: class (
     def new: fn shared
 )
 
-;; QUESTIONABLE : assumes every List implementation obeys core list effects
+;; QUESTIONABLE : enforced on Babble classes, but assumes every Java List implementation obeys core list effects (and SubList views can throw ConcurrentModificationException)
 axiom java.util.List of E: class notnull (
     def add: fn mut shared shallow (index: int, shared element: E): void
-    def addAll: fn mut shared shallow (index: int, c: (java.util.Collection of E)!): bool
+    def addAll: fn mut shared shallow (index: int, shared c: (java.util.Collection of E)!): bool
     def get: fn (index: int): E
     def indexOf: fn (o: any?): int
     def lastIndexOf: fn (o: any?): int
@@ -161,14 +170,14 @@ axiom java.util.List of E: class notnull (
     def subList: fn view (fromIndex: int, toIndex: int): (java.util.List of E)!
 )
 
-;; QUESTIONABLE : assumes every ListIterator implementation obeys core iterator effects
+;; QUESTIONABLE : enforced on Babble classes, but assumes every Java ListIterator implementation obeys core iterator effects
 axiom java.util.ListIterator of E: class notnull (
     def add: fn mut shared (shared e: E): void
     def hasPrevious: fn nothrow (): bool
     def set: fn mut shared (shared e: E): void
 )
 
-;; QUESTIONABLE : assumes every Map implementation obeys core map effects
+;; QUESTIONABLE : enforced on Babble classes (and overridden for WeakHashMap, IdentityHashMap), but assumes every other Java Map implementation obeys core map effects (note access-order LinkedHashMap.get mutates order and TreeMap subMap.size invokes the comparator)
 axiom java.util.Map of (K, V): class notnull (
     def clear: fn mut shared shallow (): void
     def compute: fn ... (key: K, remappingFunction: java.util.function.BiFunction of (K, V?, V?)!): V?
@@ -185,7 +194,7 @@ axiom java.util.Map of (K, V): class notnull (
     def keySet: fn nothrow view (): (java.util.Set of K)!
     def merge: fn ... (key: K, value: V, remappingFunction: java.util.function.BiFunction of (V, V, V?)!): V?
     def put: fn mut shared shallow (shared key: K, shared value: V): V?
-    def putAll: fn mut shared shallow (m: java.util.Map of (K, V)!): void
+    def putAll: fn mut shared shallow (shared m: java.util.Map of (K, V)!): void
     def putIfAbsent: fn mut shared shallow (shared key: K, shared value: V): V?
     def remove: fn mut shared shallow (key: any?): V?
     def remove: fn mut shared shallow (key: any?, value: any?): bool
@@ -258,6 +267,12 @@ axiom java.util.Queue of E: class notnull (
     def poll: fn mut (): E?
 )
 
+;; Scanner implements Iterator<String> but performs I/O and mutates internal buffers.
+axiom java.util.Scanner: class notnull (
+    def hasNext: fn io (): bool
+    def next: fn io (): string!
+)
+
 axiom java.util.SequencedCollection of E: class notnull (
     def addFirst: fn mut shared shallow (shared e: E): void
     def addLast: fn mut shared shallow (shared e: E): void
@@ -276,6 +291,11 @@ axiom java.util.SequencedMap of (K, V): class notnull (
     def putFirst: fn mut shared shallow (shared k: K, shared v: V): V?
     def putLast: fn mut shared shallow (shared k: K, shared v: V): V?
     def reversed: fn nothrow view (): java.util.SequencedMap of (K, V)!
+)
+
+;; ServiceLoader implements Iterable<S> but loads SPI providers from the classpath (I/O).
+axiom java.util.ServiceLoader of S: class notnull (
+    def iterator: fn io (): (java.util.Iterator of S)!
 )
 
 axiom java.util.SortedMap of (K, V): class notnull (
@@ -309,4 +329,29 @@ axiom java.util.TreeMap of (K, V): class (
 axiom java.util.TreeSet of E: class (
 ) static (
     def new: fn shared
+)
+
+;; WeakHashMap polls a ReferenceQueue (GC-dependent volatile state) and mutates on reads.
+axiom java.util.WeakHashMap of (K, V): class notnull (
+    def clear: fn volatile mut shared shallow (): void
+    def containsKey: fn volatile mut (key: any?): bool
+    def containsValue: fn volatile mut (value: any?): bool
+    def entrySet: fn volatile view (): java.util.Set of (java.util.Map.Entry of (K, V)!)!
+    def equals: fn volatile mut (o: any?): bool
+    def get: fn volatile mut (key: any?): V?
+    def getOrDefault: fn volatile mut (key: any?, defaultValue: V): V
+    def hashCode: fn volatile mut (): int
+    def isEmpty: fn volatile mut (): bool
+    def keySet: fn volatile view (): (java.util.Set of K)!
+    def put: fn volatile mut shared shallow (shared key: K, shared value: V): V?
+    def putAll: fn volatile mut shared shallow (shared m: java.util.Map of (K, V)!): void
+    def putIfAbsent: fn volatile mut shared shallow (shared key: K, shared value: V): V?
+    def remove: fn volatile mut shared shallow (key: any?): V?
+    def remove: fn volatile mut shared shallow (key: any?, value: any?): bool
+    def replace: fn volatile mut shared shallow (shared key: K, shared value: V): V?
+    def replace: fn volatile mut shared shallow (shared key: K, oldValue: V, shared newValue: V): bool
+    def replaceAll: fn volatile mut shared shallow (function: java.util.function.BiFunction of (K, V, V)!): void
+    def size: fn volatile mut (): int
+    def toString: fn volatile mut (): string!
+    def values: fn volatile view (): (java.util.Collection of V)!
 )

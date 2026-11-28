@@ -1,0 +1,7 @@
+;; Curated axioms for java.net (BIP019, BIP030)
+
+;; URL.equals and URL.hashCode perform DNS resolution (network I/O) via URLStreamHandler.
+axiom java.net.URL: class (
+    def equals: fn io (obj: any?): bool
+    def hashCode: fn io (): int
+)

@@ -25,9 +25,11 @@ Every assumption the analysis, compiler, interpreter, and optimizer make about s
 - `java/lang/curated.ba` — protocol contracts (`Comparable`, `Iterable`, `Object`), `Class`, `String`, `StringBuilder`/`StringBuffer`, `CharSequence`, boxed wrappers, `Math`/`StrictMath`, `System`, `Runtime`, `ProcessBuilder`, `Thread`, `Throwable` and `Error` constructors (JFR's `jfrTracing` read, JDK 22+)
 - `java/lang/reflect/curated.ba` — `Proxy`
 - `java/math/curated.ba` — `BigInteger`
+- `java/net/curated.ba` — `URL` (`equals`, `hashCode` perform DNS I/O)
 - `java/nio/curated.ba` — `CharBuffer`
+- `java/nio/file/curated.ba` — `DirectoryStream` (`iterator` performs OS directory I/O)
 - `java/time/curated.ba` — `LocalDate`
-- `java/util/curated.ba` — core collections, maps, entries, iterators, `Comparator`, `Optional`, `Arrays`, `Collections`, `StringTokenizer`, and collection/entry constructors
+- `java/util/curated.ba` — core collections, maps, entries, iterators, `Comparator`, `Optional`, `Arrays`, `Collections`, `IdentityHashMap`, `Scanner`, `ServiceLoader`, `StringTokenizer`, `WeakHashMap`, and collection/entry constructors
 - `java/util/function/curated.ba` — null-marked `java.util.function` functional interfaces
 - `java/util/regex/curated.ba` — `Pattern`
 - `java/util/stream/curated.ba` — `BaseStream`, `Stream`, primitive streams, `StreamSupport`
@@ -48,9 +50,11 @@ Every assumption the analysis, compiler, interpreter, and optimizer make about s
 
 ## `QUESTIONABLE` Axioms
 
-- `java/lang/curated.ba` : `java.lang.Comparable` (`compareTo` assumed pure on every implementation)
-- `java/lang/curated.ba` : `java.lang.Iterable` (`iterator` assumed pure shared nothrow view on every implementation)
-- `java/lang/curated.ba` : `java.lang.Object.equals` (assumed pure on every implementation)
-- `java/lang/curated.ba` : `java.lang.Object.hashCode` and `java.lang.Object.toString` (assumed pure volatile on every implementation)
-- `java/util/curated.ba` : `java.util.Collection`, `java.util.List`, `java.util.Map`, `java.util.Iterator`, `java.util.ListIterator` (core collection/iterator effect contracts assumed for every implementation)
-- `java/util/curated.ba` : `java.util.Comparator` (`compare` assumed pure on every implementation)
+Every axiom below is statically enforced as an inherited contract on Babble classes/interfaces (and SAM lambdas for `Comparator`), and known offending JDK classes (`java.net.URL`, `java.util.Scanner`, `java.util.ServiceLoader`, `java.nio.file.DirectoryStream`, `java.util.WeakHashMap`, `java.util.IdentityHashMap`) carry explicit overrides, but arbitrary external Java implementations behind these open supertypes remain trusted :
+
+- `java/lang/curated.ba` : `java.lang.Comparable` (`compareTo` assumed pure on every Java implementation)
+- `java/lang/curated.ba` : `java.lang.Iterable` (`iterator` assumed pure shared nothrow view on every other Java implementation)
+- `java/lang/curated.ba` : `java.lang.Object.equals` (assumed pure on every other Java implementation)
+- `java/lang/curated.ba` : `java.lang.Object.hashCode` and `java.lang.Object.toString` (assumed pure volatile on every other Java implementation)
+- `java/util/curated.ba` : `java.util.Collection`, `java.util.List`, `java.util.Map`, `java.util.Iterator`, `java.util.ListIterator` (core collection/iterator effect contracts assumed for every other Java implementation, and sub-views such as `SubList` / `TreeMap` `subMap` / access-order `LinkedHashMap` can still throw or mutate)
+- `java/util/curated.ba` : `java.util.Comparator` (`compare` assumed pure on every Java implementation)

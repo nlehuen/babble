@@ -540,3 +540,155 @@ println(m.compute("missing", C()))
 ```error
 Type error : expected string, got null
 ```
+
+## Collection.addAll must reject frozen list argument so frozen elements cannot be mutated
+
+```babble
+def Box = class (var v: int) ()
+def bad = fn io (fr: frozen (list of Box)): int -> (
+    def dst = list of Box ()
+    dst.addAll(fr)
+    dst.get(0).v = 99
+    fr.get(0).v
+)
+```
+
+```error
+Cannot pass frozen value to non-borrow Java parameter
+```
+
+## List.addAll at index must reject frozen list argument
+
+```babble
+def Box = class (var v: int) ()
+def bad = fn io (fr: frozen (list of Box)): int -> (
+    def dst = list of Box ()
+    dst.addAll(0, fr)
+    dst.get(0).v = 99
+    fr.get(0).v
+)
+```
+
+```error
+Cannot pass frozen value to non-borrow Java parameter
+```
+
+## Map.putAll must reject frozen map argument so frozen values cannot be mutated
+
+```babble
+def Box = class (var v: int) ()
+def bad = fn io (fr: frozen (map of (string, Box))): int -> (
+    def dst = map of (string, Box) ()
+    dst.putAll(fr)
+    0
+)
+```
+
+```error
+Cannot pass frozen value to non-borrow Java parameter
+```
+
+## Collection.toArray(array) must reject frozen receiver so frozen elements cannot be copied out
+
+```babble
+def Box = class (var v: int) ()
+def bad = fn io (fr: frozen (list of Box)): int -> (
+    def arr = (array of Box?)(1)
+    fr.toArray(arr)
+    0
+)
+```
+
+```error
+Cannot call non-borrow method toArray on frozen value
+```
+
+## java.net.URL equals and hashCode are io and rejected in pure functions
+
+```babble
+def bad = fn (a: java.net.URL, b: java.net.URL): bool -> (a.equals(b))
+```
+
+```error
+Function bad violates pure guarantee (performs I/O or external mutation) : mark function as io
+```
+
+## java.net.URL hashCode is io and rejected in volatile functions
+
+```babble
+def bad = fn volatile (a: java.net.URL): int -> (a.hashCode())
+```
+
+```error
+Function bad declared volatile violates hermetic guarantee : mark function as io
+```
+
+## java.util.Scanner hasNext is io and rejected in pure functions
+
+```babble
+def bad = fn (s: java.util.Scanner): bool -> (s.hasNext())
+```
+
+```error
+Function bad violates pure guarantee (performs I/O or external mutation) : mark function as io
+```
+
+## java.util.Scanner next is io and rejected in mut functions
+
+```babble
+def bad = fn (mut s: java.util.Scanner): string -> (s.next())
+```
+
+```error
+Function bad violates pure guarantee (performs I/O or external mutation) : mark function as io
+```
+
+## java.util.ServiceLoader iterator and findFirst are io and rejected in pure functions
+
+```babble
+def bad = fn (sl: java.util.ServiceLoader of any): bool -> (sl.iterator().hasNext())
+```
+
+```error
+Function bad violates pure guarantee (performs I/O or external mutation) : mark function as io
+```
+
+## java.util.ServiceLoader findFirst inherits io from ServiceLoader.iterator
+
+```babble
+def bad = fn (sl: java.util.ServiceLoader of any): bool -> (sl.findFirst().isPresent())
+```
+
+```error
+Function bad violates pure guarantee (performs I/O or external mutation) : mark function as io
+```
+
+## java.nio.file.DirectoryStream iterator is io and rejected in pure functions
+
+```babble
+def bad = fn (ds: java.nio.file.DirectoryStream of java.nio.file.Path): bool -> (ds.iterator().hasNext())
+```
+
+```error
+Function bad violates pure guarantee (performs I/O or external mutation) : mark function as io
+```
+
+## java.util.WeakHashMap get is volatile mut and rejected in deterministic borrow functions
+
+```babble
+def bad = fn (m: java.util.WeakHashMap of (string, int)): int? -> (m.get("a"))
+```
+
+```error
+Function bad violates deterministic guarantee : mark function as volatile (or io)
+```
+
+## java.util.IdentityHashMap hashCode and toString are volatile and rejected in deterministic functions
+
+```babble
+def bad = fn (m: java.util.IdentityHashMap of (string, int)): int -> (m.hashCode())
+```
+
+```error
+Function bad violates deterministic guarantee : mark function as volatile (or io)
+```

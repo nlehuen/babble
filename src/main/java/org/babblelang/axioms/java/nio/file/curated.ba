@@ -1,0 +1,6 @@
+;; Curated axioms for java.nio.file (BIP019, BIP030)
+
+;; DirectoryStream.iterator reads the OS directory and throws IllegalStateException if called twice.
+axiom java.nio.file.DirectoryStream of T: class notnull (
+    def iterator: fn io (): (java.util.Iterator of T)!
+)
