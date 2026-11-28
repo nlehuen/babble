@@ -72,7 +72,7 @@ Running untrusted or adversarial Babble probes inside a long-lived JVM introduce
 | **`BIP041-D6`** | `BIP041-Q6` | **Zero-duplication `org.babblelang.batest` extraction into `src/main` :** Move the JUnit-free `.batest.md` core (`BatestFile`, `BatestParser`, `BatestV2Parser`, `BatestRunner`, `BatestFilter`, `IrAssertionChecker`) into `src/main/java/org/babblelang/batest/` (strictly outside `org.babblelang.runtime` so `babble-runtime.jar` and `RuntimeBoundaryTestCase` stay untouched), with `src/test/java/org/babblelang/tests/batest/` delegating to it. |
 | **`BIP041-D7`** | `BIP041-Q7` | **In-process engine, cache & IPC isolation hardening :** Add per-engine `BabbleCompiler.resolveVerify(engine)`, migrate `JavaClass.CLASSES` and `JavaTypes.FUNCTIONAL_METHODS` to `ClassValue`, bound/skip ephemeral `T<N>` entries in `Types.PARSED`, add cooperative `Thread.isInterrupted()` checks to `Interpreter` loops/tail-calls, enforce `try/finally` `ThreadLocal` hygiene, and bind worker IPC to dedicated saved file descriptors while capturing `System.out`/`System.err`. |
 | **`BIP041-D8`** | `BIP041-Q8` | **Isolated `wasm` worker lifecycle :** When `wasm`/`wasm-O1`/`wasm-O2` is requested, compile portable cases via `WasmCompiler` (`WasmVerifier` gated by `verify`) and run in a timeout-enforced, bounded-cache Node.js V8 subprocess (`WasmExecWorker`, killed and respawned on hang/crash). Non-portable JVM-interop cases report `SKIPPED_NON_PORTABLE` unless a `wat` expectation is declared. |
-| **`BIP041-D9`**–**`D13`** | *(new, `BIP041-P5`)* | **JDWP-based fast coverage probing :** one-shot JDI breakpoints on workers running the JDK's JDWP agent, reverse-connected over a single-use, nonce-checked loopback channel, attributed per `(case, mode)` through marker breakpoints, on source-line / method / branch-arm locations validated up front with ASM, observing without asserting or gating (§9.2). |
+| **`BIP041-D9`**–**`D13`** | *(new, `BIP041-P5`)* | **JDWP-based fast coverage probing :** non-suspending (`SUSPEND_NONE`), count-filtered one-shot JDI breakpoints on workers running the JDK's JDWP agent, reverse-connected over a single-use, nonce-checked loopback channel, attributed per `(case, mode)` through marker breakpoints, on source-line / method / branch-arm locations validated up front with ASM, observing without asserting or gating (§9.2). |
 
 ---
 
@@ -442,7 +442,7 @@ src/test/java/org/babblelang/tests/
 
 ### `BIP041-P5` — JDWP-based fast coverage probing (planned)
 
-- A `probe=<location>` option on `POST /crib` reporting, per case and per mode, whether given Java source lines, methods or branch arms were reached, through one-shot JDWP breakpoints in milliseconds instead of a `-Pbatest` JaCoCo run. Design, deliverables and criteria in §9.
+- A `probe=<location>` option on `POST /crib` reporting, per case and per mode, whether given Java source lines, methods or branch arms were reached, through non-suspending, one-shot JDWP breakpoints in milliseconds instead of a `-Pbatest` JaCoCo run. Design, deliverables and criteria in §9.
 
 ---
 
@@ -478,9 +478,9 @@ The question asked is boolean (*did this case reach this location, in which mode
 
 | Decision | Choice |
 |---|---|
-| **`BIP041-D9`** | **One-shot JDWP breakpoints, not instrumentation :** workers run with the JDK's own JDWP agent (`jdk.jdwp.agent`) and the coordinator drives it through JDI (`jdk.jdi`, `com.sun.jdi`). Both ship with every JDK 21+, so this adds zero Maven dependencies. Unprobed code runs at full speed (HotSpot deoptimizes only the methods that carry a breakpoint, and recompiles them once it is cleared), every breakpoint is deleted on its first hit, and no class is rewritten : neither the compiler under test nor the classes it generates change. A JaCoCo agent in the worker would instead add a runtime dependency and probe every class it loads, including each trial's generated `ScriptClassLoader` classes, on every trial whether or not it asked for coverage, and ASM retransformation would rewrite the classes under test. |
+| **`BIP041-D9`** | **Non-suspending, one-shot JDWP breakpoints, not instrumentation :** workers run with the JDK's own JDWP agent (`jdk.jdwp.agent`) and the coordinator drives it through JDI (`jdk.jdi`, `com.sun.jdi`). Both ship with every JDK 21+, so this adds zero Maven dependencies. Probe breakpoints use `EventRequest.SUSPEND_NONE` : the agent posts a `BreakpointEvent` to the coordinator's event queue without pausing the thread that hit it, so a probe hit costs the trial no round trip. They also carry `addCountFilter(1)`, which expires the request inside the worker after its first report, so a probe in a hot loop sends one event, not one per iteration; the coordinator then deletes the expired request asynchronously, removing the underlying breakpoint. Unprobed code runs at full speed (HotSpot deoptimizes only the methods that carry a breakpoint, and recompiles them once it is cleared), and no class is rewritten : neither the compiler under test nor the classes it generates change. A JaCoCo agent in the worker would instead add a runtime dependency and probe every class it loads, including each trial's generated `ScriptClassLoader` classes, on every trial whether or not it asked for coverage, and ASM retransformation would rewrite the classes under test. |
 | **`BIP041-D10`** | **Reverse-connected, single-use, nonce-checked debug channel :** the coordinator opens a JDI `SocketListen` connector on an ephemeral loopback port and launches each worker with `-agentlib:jdwp=transport=dt_socket,server=n,suspend=n,address=127.0.0.1:<port>`. The worker's agent connects out; the coordinator accepts exactly one connection and closes the listener, then checks a random per-worker nonce (passed as a worker argument and read back from a static field of `CribWorkerMain` over JDI) before trusting the session. No worker ever listens on a JDWP port, and the agent's `Listening for transport ...` banner (printed by `server=y`) never reaches the stdout IPC channel. |
-| **`BIP041-D11`** | **Exact per-`(case, mode)` attribution through marker breakpoints :** `CribEvaluator` calls two empty static methods, `probeWindowOpen(int caseIndex, String mode)` and `probeWindowClose()`, on the thread that runs each `(case, mode)` (the `crib-exec-<mode>` thread for JVM modes, the evaluator thread for `wasm-O1`/`wasm-O2` compilation), around the analysis, compilation and execution of the case. When a request has probes, the coordinator breaks on both markers : on open, it reads the arguments (`StackFrame.getArgumentValues`), creates one breakpoint request per probe location with a thread filter on that thread, and resumes; on a probe hit, it records `(location, case, mode)` and deletes that request; on close, it deletes what is left (unreached). Batest parsing, pre-warming, poison auditing, IPC, and other modes' windows can therefore never satisfy a probe. Without probes, the markers are plain empty calls. |
+| **`BIP041-D11`** | **Exact per-`(case, mode)` attribution through marker breakpoints :** `CribEvaluator` calls two empty static methods, `probeWindowOpen(int caseIndex, String mode)` and `probeWindowClose()`, on the thread that runs each `(case, mode)` (the `crib-exec-<mode>` thread for JVM modes, the evaluator thread for `wasm-O1`/`wasm-O2` compilation), around the analysis, compilation and execution of the case. When a request has probes, the coordinator sets a breakpoint on each marker. The open marker is the only one that suspends (`SUSPEND_EVENT_THREAD`) : the coordinator reads its arguments (`StackFrame.getArgumentValues`, which needs a suspended thread), creates the window's probe requests (`SUSPEND_NONE`, count filter `1`, thread filter on that thread), and resumes, so the requests exist before any of the window's code runs. The close marker and the probe hits don't suspend. A hit is attributed to the window that its event falls inside, on that thread, because the agent reports one thread's events in the order they happen; after the close event, the coordinator deletes the window's requests that never fired (unreached). Before answering, it waits for the close event of every window that the `TrialResponse` lists, or for `VMDisconnectEvent` if the worker was killed, so no hit still in flight on the JDWP socket is lost. Batest parsing, pre-warming, poison auditing, IPC, the gaps between windows, and other modes' windows can therefore never satisfy a probe. Without probes, the markers are plain empty calls. |
 | **`BIP041-D12`** | **Source-line locations, validated up front with ASM :** probes name Java source lines (`Class:line`), methods (`Class::method`) or the branch arms of a line (`Class:line:br`), the vocabulary of `uncovered.txt` (§9.3). The coordinator resolves each one against the class files on the worker class path with ASM (already a dependency) before dispatching the trial, and rejects a probe naming an unknown class, a line without bytecode, or a class outside the worker class path with HTTP `400` and the reason, so a typo can't masquerade as *unreached*. |
 | **`BIP041-D13`** | **Probes observe, they don't assert or gate :** probe results never change `ok`, a case's `passed`, or parity. They approximate JaCoCo's view (a reached line is one JaCoCo counts as at least partially covered; branch arms follow JaCoCo's counting except for its filters, §9.6), and the `-Pbatest` report remains the only coverage gate. Every worker loads the agent unless `--no-probes` is passed (§9.7). |
 
@@ -522,9 +522,9 @@ The JSON response (§5.3) gains a top-level `probes` array, in request order, an
       "location": "org.babblelang.opt.HirPurity:812:br",
       "reached": false,
       "arms": [
-        { "arm": "next", "bci": 41, "exact": true, "reached": true,
+        { "arm": "next", "bci": 41, "reached": true,
           "reachedIn": { "1": ["O1", "O2"], "2": ["O1", "O2"] } },
-        { "arm": "jump", "bci": 77, "exact": false, "reached": false, "reachedIn": {} }
+        { "arm": "jump", "bci": 77, "reached": false, "reachedIn": {} }
       ]
     }
   ],
@@ -532,7 +532,7 @@ The JSON response (§5.3) gains a top-level `probes` array, in request order, an
 }
 ```
 
-A `:br` probe counts as reached only once all of its arms are. An arm can also be `"reached": null` (*unknown*) when its stepping budget ran out (§9.6). For a `(case, mode)` the worker didn't finish (`TIMEOUT`, `WORKER_CRASHED`), the hits recorded before the kill are kept, since they live in the coordinator, and the mode's verdict already says why it stopped. `?format=text` appends one line per probe :
+A `:br` probe counts as reached only once all of its arms are. An arm can also be `"reached": null` (*unknown*) when its branch's event budget ran out (§9.6). For a `(case, mode)` the worker didn't finish (`TIMEOUT`, `WORKER_CRASHED`), the hits recorded before the kill are kept, since they live in the coordinator, and the mode's verdict already says why it stopped. `?format=text` appends one line per probe :
 
 ```text
 PROBES : 1/2 reached
@@ -557,30 +557,33 @@ sequenceDiagram
     S->>D: Arm marker breakpoints (probeWindowOpen / probeWindowClose)
     S->>W: Dispatch TrialRequest (unchanged IPC)
     loop For each (case, mode)
-        W-->>D: Breakpoint : probeWindowOpen(case, mode) on exec thread
-        D->>W: Create thread-filtered probe breakpoints (+ ClassPrepare for unloaded classes), resume
-        W-->>D: Probe hit : record (location, case, mode), delete request, resume
-        W-->>D: Breakpoint : probeWindowClose() : delete remaining requests, resume
+        W-->>D: probeWindowOpen(case, mode) : exec thread suspended (SUSPEND_EVENT_THREAD)
+        D->>W: Create probe requests (SUSPEND_NONE, count filter 1, thread filter) + ClassPrepare for unloaded classes, resume
+        W--)D: Probe hit event, thread keeps running : record (location, case, mode), delete expired request
+        W--)D: probeWindowClose() event, not suspending : delete the window's unfired requests
     end
-    W-->>S: TrialResponse
-    S->>D: Disarm markers
+    W-->>S: TrialResponse (lists the windows run)
+    S->>D: Wait for each listed window's close event (or VMDisconnect), disarm markers
     S-->>C: HTTP 200 JSON verdict + probes
 ```
 
-A probe on a class the worker has not loaded yet is armed through a `ClassPrepareRequest` (class filter on the outer class name plus `$*`), so its breakpoints are in place when the class is prepared, before any of its code runs. Each worker has its own `CribDebugSession` and one JDI event-loop thread (`crib-worker-jdwp`); a recycled or `fresh=true` worker gets a new one. The JDWP agent's own threads live in the JVM's `system` thread group, outside the per-trial `ThreadGroup`s the poison auditor enumerates (§4.2).
+A probe on a class the worker has not loaded yet is armed through a `ClassPrepareRequest` (class filter on the outer class name plus `$*`). That request does suspend the preparing thread (`SUSPEND_EVENT_THREAD`), once per class per worker JVM, so its breakpoints are in place before any of its code runs. Each worker has its own `CribDebugSession` and one JDI event-loop thread (`crib-worker-jdwp`); a recycled or `fresh=true` worker gets a new one. The JDWP agent's own threads live in the JVM's `system` thread group, outside the per-trial `ThreadGroup`s the poison auditor enumerates (§4.2).
 
 ### 9.6 Branch-arm probes (`Class:line:br`)
 
-The resolver lists, with ASM, the branch instructions whose line-number entry is the requested line, following JaCoCo's counting : two arms (`jump`, `next`) for each conditional jump (`IF*`, `IF_ICMP*`, `IF_ACMP*`, `IFNULL`, `IFNONNULL`), and one arm per distinct target, `default` included, for `TABLESWITCH` / `LOOKUPSWITCH`. Each arm is then observed one of two ways :
+The resolver lists, with ASM, the branch instructions whose line-number entry is the requested line, following JaCoCo's counting : two arms (`jump`, `next`) for each conditional jump (`IF*`, `IF_ICMP*`, `IF_ACMP*`, `IFNULL`, `IFNONNULL`), and one arm per distinct target, `default` included, for `TABLESWITCH` / `LOOKUPSWITCH`. Reaching an arm's first instruction doesn't prove its edge was taken when that instruction is a join point : the jump arm of an `if` without `else` targets the code the `then` arm also falls into. Edges are instead read from event order, without suspending anything :
 
-- **Exact entry breakpoint (`"exact": true`) :** if the arm's first instruction has the branch as its only control-flow predecessor (no other jump, fall-through or exception edge reaches it), a one-shot breakpoint there proves the edge was taken. This holds for most `then` arms and switch cases.
-- **Branch-site stepping (`"exact": false`) :** when the arm's target is a join point (typically the jump arm of an `if` without `else`, whose target the `then` arm also falls into), a breakpoint on the branch instruction itself is followed, on each hit, by a `STEP_MIN`/`STEP_OVER` step whose landing bytecode index identifies the arm taken. The branch-site breakpoint is deleted once all of its stepped arms are seen, or after `--probe-step-budget` hits (default `64`) per branch per `(case, mode)`, leaving the arms never seen as `"reached": null` rather than claiming they were missed.
+- The coordinator sets `SUSPEND_NONE` breakpoints, without a count filter and thread-filtered like every probe, on the branch instruction and on the first instruction of each arm.
+- A branch instruction can't throw, so the instruction executed right after it is the entry of the arm taken. For each branch-site event, the next event on the same thread therefore names the arm, whether or not other paths also lead there.
+- Once an arm is seen, its entry request is deleted : a later branch-site event followed by no unseen arm's entry belongs to an arm already seen. Once every arm is seen, the branch-site request is deleted too.
+- A branch whose other arm is never taken would otherwise report every execution, so each branch has an event budget (`--probe-event-budget`, default `10,000` events per branch per `(case, mode)`). When it runs out, the branch's requests are deleted and its unseen arms are reported as `"reached": null` (*unknown*), not as missed.
 
 The arm list can differ from the report's `BR c/n` where JaCoCo filters bytecode (duplicated `finally` blocks, `switch` on strings and enums, `assert`, synthetic methods); the response lists every arm with its bytecode index so the two can be reconciled.
 
 ### 9.7 Cost model & limitations
 
-- **Per-trial cost :** each `(case, mode)` window costs two marker events, at most one event per resolved probe location (one-shot), class-prepare events for not-yet-loaded probed classes, and the deoptimization and later recompilation of the probed methods. A JDWP round trip over loopback is well under a millisecond, so a 4-mode trial with a handful of probes is expected to stay within single-digit milliseconds of the same trial without them : milliseconds against the minutes of a `-Pbatest` run.
+- **Per-trial cost :** the trial thread waits for the coordinator only at each window's open marker (one loopback JDWP round trip, well under a millisecond) and at the first preparation of a probed class not yet loaded. Everything else is asynchronous : one non-suspending event per resolved probe location (count filter `1`), the close marker's event, the branch-site events of `:br` probes (bounded by their budget), and the deoptimization and later recompilation of the probed methods. A 4-mode trial with a handful of probes is therefore expected to stay within a few milliseconds of the same trial without them : milliseconds against the minutes of a `-Pbatest` run.
+- **Event ordering :** attribution (`BIP041-D11`) and branch arms (§9.6) both rely on the agent reporting one thread's events in the order they happen. JDWP's agent queues events in that order, and a dedicated test (§9.9) holds it to that.
 - **Cost of the agent when unused :** a JDWP agent loaded with `suspend=n` and no breakpoints set leaves the JIT at full speed, but this is measured rather than assumed (§9.9 exit criteria). Every worker loads it by default so that any request, `fresh=true` included, can probe; `--no-probes` launches agent-less workers.
 - **Static initializers and one-time work :** a warm worker has already run its pre-warm snippet (§3.3) and earlier trials, so code that only runs once per JVM (`<clinit>` bodies, lazy holders, `BuiltinAxioms.standard()` loading) can't be reached by any later trial, `fresh=true` included. The resolver flags such probes (`"onceOnly": true` for static initializers) so their *unreached* isn't mistaken for a miss; JaCoCo still credits them to whichever test ran first.
 - **Other threads :** thread filters exclude code that only runs on threads the case itself spawns. The compiler, optimizer, interpreter and Wasm backend all run on the window's thread, so this doesn't affect the coverage scopes the gate measures.
@@ -607,9 +610,9 @@ src/main/java/org/babblelang/crib/
 
 - **Deliverables :**
   1. `CribProbeSpec` and `CribProbeResolver` (§9.3, §9.6) with `400` diagnostics for unknown classes, lines without code, ambiguous source files and classes outside the worker class path.
-  2. Worker launch with the reverse-connected JDWP agent, the nonce check, and `CribDebugSession` with markers, thread-filtered one-shot breakpoints, deferred `ClassPrepareRequest`s, and branch-site stepping with its budget (`BIP041-D9`–`D11`).
-  3. `probe=` query parameter, `--max-probes`, `--probe-step-budget` and `--no-probes` CLI flags, `probes` in JSON and text responses, `probesAvailable` in `GET /health`, and `Main.USAGE` / `CribCli` help.
-  4. `CribServerTestCase` cases for each probe form, per-mode attribution (a location only the optimizer reaches is reported in `O1`/`O2` and not in `interpret`/`O0`), exact and stepped branch arms, probes on not-yet-loaded classes, rejection of invalid probes, hits kept across a `TIMEOUT` and a `System.exit` kill, and `--no-probes`.
+  2. Worker launch with the reverse-connected JDWP agent, the nonce check, and `CribDebugSession` with markers, non-suspending, count-filtered, thread-filtered probe breakpoints, the end-of-trial wait for close events, deferred `ClassPrepareRequest`s, and order-based branch arms with their event budget (`BIP041-D9`–`D11`).
+  3. `probe=` query parameter, `--max-probes`, `--probe-event-budget` and `--no-probes` CLI flags, `probes` in JSON and text responses, `probesAvailable` in `GET /health`, and `Main.USAGE` / `CribCli` help.
+  4. `CribServerTestCase` cases for each probe form, per-mode attribution (a location only the optimizer reaches is reported in `O1`/`O2` and not in `interpret`/`O0`), branch arms on both a single-predecessor arm and a join-point arm, the event budget of a hot branch whose other arm is never taken, a probe in a hot loop reported by a single event, attribution under rapid alternation of windows and hits on one thread (the ordering of §9.7), probes on not-yet-loaded classes, rejection of invalid probes, hits kept across a `TIMEOUT` and a `System.exit` kill, and `--no-probes`.
   5. A probing workflow paragraph in `src/test/AGENTS.md` (from `uncovered.txt` to a `probe=` request) and updates to `README.md`, `AGENTS.md`, `docs/ARCHITECTURE.md` and `docs/design/README.md`.
 - **Exit criteria :** full `mvn -B package -PO2` and `mvn -q verify -Pbatest` green; the median latency of a no-probe 4-mode trial on a JDWP-enabled worker within `10%` of an agent-less worker (otherwise probe-capable workers become a lazily spawned, separate pool member and `BIP041-D13`'s default is revisited).
 - **Acceptance criteria :**
