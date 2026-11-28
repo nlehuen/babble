@@ -25,7 +25,7 @@ assert(run(10, 2, true, list(1, 2, 3)) == 57.0)
 
 ```hir
 ;; hir -O0 fn=run
-fn run (a:int, b:int, flag:bool, xs:obj) -> double {nothrow unique}
+fn run (a:int, b:int, flag:bool, xs:obj) -> double {pure unique}
   (def unusedOv (overload (fn-ref unusedOv#1) (fn-ref unusedOv#2)))
   (def acc 0.0:double)
   (for e in var(xs)
@@ -36,7 +36,7 @@ fn run (a:int, b:int, flag:bool, xs:obj) -> double {nothrow unique}
 
 ```hir
 ;; hir -O1 fn=run
-fn run (a:int, b:int, flag:bool, xs:obj) -> double {nothrow unique}
+fn run (a:int, b:int, flag:bool, xs:obj) -> double {pure unique}
   (def acc 0.0:double)
   (block
     (def $licm0 (+:double (/:double (convert[double] var(a)) (convert[double] var(b))) (convert[double] (+:int var(a) var(b)))))
@@ -48,7 +48,7 @@ fn run (a:int, b:int, flag:bool, xs:obj) -> double {nothrow unique}
 
 ```hir
 ;; hir -O2 fn=run
-fn run (a:int, b:int, flag:bool, xs:obj) -> double {nothrow unique}
+fn run (a:int, b:int, flag:bool, xs:obj) -> double {pure unique}
   (def acc 0.0:double)
   (block
     (def $licm0 (+:double (/:double (convert[double] var(a)) (convert[double] var(b))) (convert[double] (+:int var(a) var(b)))))

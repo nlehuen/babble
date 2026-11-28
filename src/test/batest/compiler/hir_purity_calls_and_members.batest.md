@@ -375,7 +375,7 @@ assert(Bag().countAbove(fn (x: int): bool -> (x > 1)) == 2)
 
 ```hir
 ;; hir -O0,-O1 fn=Bag.countAbove
-fn Bag.countAbove (p:obj) -> int {nothrow unique}
+fn Bag.countAbove (p:obj) -> int {pure unique}
   (def m 0:int)
   (call-method this.visit (fn-ref <anon#0>))
   var(m)
@@ -383,7 +383,7 @@ fn Bag.countAbove (p:obj) -> int {nothrow unique}
 
 ```hir
 ;; hir -O2 fn=Bag.countAbove
-fn Bag.countAbove (p:obj) -> int {nothrow unique}
+fn Bag.countAbove (p:obj) -> int {pure unique}
   (def m 0:int)
   (call-method this.visit (fn-ref <anon#0>))
   var(m)

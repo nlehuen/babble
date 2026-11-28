@@ -351,13 +351,13 @@ assert(runG(3) == 3 and runG("a") == "a")
 
 ```hir
 ;; hir -O0,-O1 fn=runG
-fn runG (u:obj) -> obj {nothrow unique}
+fn runG (u:obj) -> obj {pure unique}
   (overload-dispatch name(g) var(u))
 ```
 
 ```hir
 ;; hir -O2 fn=runG
-fn runG (u:obj) -> obj {nothrow unique}
+fn runG (u:obj) -> obj {pure unique}
   (overload-dispatch name(g) var(u))
 ```
 
@@ -376,13 +376,13 @@ assert(run(Box(), 4) == 7 and run(Box(), "hi") == "hi")
 
 ```hir
 ;; hir -O0,-O1 fn=run
-fn run (bx:obj, u:obj) -> obj {nothrow unique}
+fn run (bx:obj, u:obj) -> obj {pure unique}
   (overload-dispatch (select var(bx).m) var(u))
 ```
 
 ```hir
 ;; hir -O2 fn=run
-fn run (bx:obj, u:obj) -> obj {nothrow unique}
+fn run (bx:obj, u:obj) -> obj {pure unique}
   (overload-dispatch (select var(bx).m) var(u))
 ```
 
@@ -562,12 +562,12 @@ assert(takeMk(...runs) == 1)
 
 ```hir
 ;; hir -O0,-O1 fn=takeMk
-fn takeMk (xs:obj) -> int {nothrow unique}
+fn takeMk (xs:obj) -> int {pure unique}
   (jcall List.size var(xs))
 ```
 
 ```hir
 ;; hir -O2 fn=takeMk
-fn takeMk (xs:obj) -> int {nothrow unique}
+fn takeMk (xs:obj) -> int {pure unique}
   (jcall List.size var(xs))
 ```

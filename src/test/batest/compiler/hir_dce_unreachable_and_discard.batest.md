@@ -156,6 +156,8 @@ fn run (x:int) -> int {pure unique}
 
 ## HirDcePass & HirPurity : dead pure-local Block with nested Block + finite-collection for loop
 
+The dead nested `Block` is deleted, but the inlined `sumL` loop stays : iterating a `list` is not `nothrow`, since a stale `subList` view throws `ConcurrentModificationException` (`BIP032` round 13).
+
 ```babble
 def sumL = fn (xs: list of int): int -> (var s = 0 ; for e in xs then (s += e) ; s)
 def run = fn (xs: list of int, p: int): int -> (
@@ -168,7 +170,7 @@ assert(run(list(1, 2, 3), 4) == 3)
 
 ```hir
 ;; hir -O0 fn=run
-fn run (xs:obj, p:int) -> int {nothrow unique}
+fn run (xs:obj, p:int) -> int {pure unique}
   (def deadSum (call-fn sumL var(xs)))
   (def deadBlk
     (block
@@ -181,13 +183,25 @@ fn run (xs:obj, p:int) -> int {nothrow unique}
 
 ```hir
 ;; hir -O1 fn=run
-fn run (xs:obj, p:int) -> int {nothrow unique}
+fn run (xs:obj, p:int) -> int {pure unique}
+  (block
+    (def s 0:int)
+    (for e in var(xs)
+      (block
+        (set s += var(e))))
+    var(s))
   (jcall List.size var(xs))
 ```
 
 ```hir
 ;; hir -O2 fn=run
-fn run (xs:obj, p:int) -> int {nothrow unique}
+fn run (xs:obj, p:int) -> int {pure unique}
+  (block
+    (def s 0:int)
+    (for e in var(xs)
+      (block
+        (set s += var(e))))
+    var(s))
   (jcall List.size var(xs))
 ```
 

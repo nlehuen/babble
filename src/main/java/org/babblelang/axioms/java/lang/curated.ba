@@ -61,9 +61,10 @@ axiom java.lang.Integer: class notnull (
     def getInteger: fn ... (nm: string!, val: int?): java.lang.Integer?
 )
 
-;; QUESTIONABLE : enforced on Babble classes (and overridden for ServiceLoader, DirectoryStream), but assumes every other Java Iterable.iterator implementation is pure shared nothrow view
+;; QUESTIONABLE : enforced on Babble classes (and overridden for ServiceLoader, DirectoryStream), but assumes every other Java Iterable.iterator implementation is pure shared view
+;; iterator is not nothrow : a stale subList view throws ConcurrentModificationException (BIP032 J2)
 axiom java.lang.Iterable of T: class notnull (
-    def iterator: fn shared nothrow view (): (java.util.Iterator of T)!
+    def iterator: fn shared view (): (java.util.Iterator of T)!
 )
 
 axiom java.lang.Long: class notnull (

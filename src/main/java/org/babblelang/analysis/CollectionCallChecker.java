@@ -207,8 +207,8 @@ final class CollectionCallChecker {
             Type unwrappedSrc = TypeAlgebra.unwrapFrozen(srcType);
             Type srcElem =
                     unwrappedSrc instanceof Type.Array sa
-                            ? sa.element()
-                            : extractIterableElement(unwrappedSrc);
+                            ? frozenElement(srcType, sa.element())
+                            : extractIterableElement(srcType);
             if (srcElem == null) {
                 checker.warn(
                         "Type error : expected iterable or array, got " + srcType,
@@ -414,6 +414,15 @@ final class CollectionCallChecker {
             } else {
                 primaryType = hint0 != null ? hint0 : extractIterableElement(fromType);
             }
+            // The copy is shallow : the elements of a frozen source stay frozen, so they must fit
+            // the explicit element types (BIP032 O2).
+            if (!checkFromElements(
+                    args.get(fromIdx).expression(), fromType, isMap, hint0, isMap ? hint1 : null)) {
+                if (count == 2) {
+                    checker.synth(args.get(1 - fromIdx).expression());
+                }
+                return Type.ERROR;
+            }
             if (primaryType == null || (isMap && secondaryType == null)) {
                 if (!TypeChecker.isUnresolved(fromType)) {
                     checker.warn(
@@ -428,10 +437,18 @@ final class CollectionCallChecker {
                 }
                 return Type.ERROR;
             }
+            // A frozen source is borrowed read-only : check it against its unfrozen element types
+            boolean frozenSource = fromType instanceof Type.Frozen;
+            Type borrowPrimary = frozenSource ? TypeAlgebra.unwrapFrozen(primaryType) : primaryType;
+            Type borrowSecondary =
+                    frozenSource && secondaryType != null
+                            ? TypeAlgebra.unwrapFrozen(secondaryType)
+                            : secondaryType;
             Type borrowTarget =
                     isMap
-                            ? new Type.JavaInstance(Map.class, List.of(primaryType, secondaryType))
-                            : new Type.JavaInstance(Iterable.class, List.of(primaryType));
+                            ? new Type.JavaInstance(
+                                    Map.class, List.of(borrowPrimary, borrowSecondary))
+                            : new Type.JavaInstance(Iterable.class, List.of(borrowPrimary));
             checker.subsumesBorrow(args.get(fromIdx).expression(), fromType, borrowTarget);
             if (count == 2) {
                 int compIdx = 1 - fromIdx;
@@ -587,13 +604,18 @@ final class CollectionCallChecker {
         return solved;
     }
 
+    /**
+     * Element type of an iterable : the elements of a {@code frozen} iterable are {@code frozen}
+     * too (as for a spread, {@code CallSolver.extractSequenceElement}).
+     */
     Type extractIterableElement(Type type) {
         if (TypeChecker.isUnresolved(type)) {
             return null;
         }
-        Type projected = checker.algebra().projectToJava(type, Iterable.class);
+        Type projected =
+                checker.algebra().projectToJava(TypeAlgebra.unwrapFrozen(type), Iterable.class);
         if (projected instanceof Type.JavaInstance ji && ji.typeArguments().size() == 1) {
-            return ji.typeArguments().get(0);
+            return frozenElement(type, ji.typeArguments().get(0));
         }
         return null;
     }
@@ -602,11 +624,55 @@ final class CollectionCallChecker {
         if (TypeChecker.isUnresolved(type)) {
             return null;
         }
-        Type projected = checker.algebra().projectToJava(type, Map.class);
+        Type projected = checker.algebra().projectToJava(TypeAlgebra.unwrapFrozen(type), Map.class);
         if (projected instanceof Type.JavaInstance ji && ji.typeArguments().size() == 2) {
-            return ji.typeArguments();
+            return List.of(
+                    frozenElement(type, ji.typeArguments().get(0)),
+                    frozenElement(type, ji.typeArguments().get(1)));
         }
         return null;
+    }
+
+    private Type frozenElement(Type source, Type element) {
+        return source instanceof Type.Frozen
+                        && element != null
+                        && !checker.algebra().isDeeplyImmutable(element)
+                ? Type.frozen(element)
+                : element;
+    }
+
+    private boolean checkFromElements(
+            BabbleParser.ExpressionContext source,
+            Type sourceType,
+            boolean isMap,
+            Type hint0,
+            Type hint1) {
+        if (TypeChecker.isUnresolved(sourceType)) {
+            return true;
+        }
+        List<Type> actual =
+                isMap ? extractMapEntries(sourceType) : asList(extractIterableElement(sourceType));
+        List<Type> declared =
+                isMap ? java.util.Arrays.asList(hint0, hint1) : java.util.Arrays.asList(hint0);
+        if (actual == null) {
+            return true;
+        }
+        for (int i = 0; i < declared.size(); i++) {
+            Type want = declared.get(i);
+            Type got = actual.get(i);
+            if (want != null
+                    && got != null
+                    && !TypeChecker.isUnresolved(got)
+                    && !checker.algebra().assignable(got, want)) {
+                checker.warn("Type error : expected " + want + " elements, got " + got, source);
+                return false;
+            }
+        }
+        return true;
+    }
+
+    private static List<Type> asList(Type t) {
+        return t == null ? null : java.util.Collections.singletonList(t);
     }
 
     private boolean isNaturallyComparable(Type type) {

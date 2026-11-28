@@ -102,7 +102,7 @@ assert(reorderFilters(list of int (-11, -6, 0, 1, 6, 11, 16)) == 34)
 
 ```hir
 ;; hir -O0 fn=reorderFilters
-fn reorderFilters (xs:obj) -> int {nothrow unique}
+fn reorderFilters (xs:obj) -> int {pure unique}
   (def acc 0:int)
   (for x in var(xs)
     (block
@@ -112,7 +112,7 @@ fn reorderFilters (xs:obj) -> int {nothrow unique}
 
 ```hir
 ;; hir -O1 fn=reorderFilters
-fn reorderFilters (xs:obj) -> int {nothrow unique}
+fn reorderFilters (xs:obj) -> int {pure unique}
   (def acc 0:int)
   (for x in var(xs)
     (block
@@ -124,7 +124,7 @@ fn reorderFilters (xs:obj) -> int {nothrow unique}
 
 ```hir
 ;; hir -O2 fn=reorderFilters
-fn reorderFilters (xs:obj) -> int {nothrow unique}
+fn reorderFilters (xs:obj) -> int {pure unique}
   (def acc 0:int)
   (for x in var(xs)
     (block
@@ -201,7 +201,7 @@ assert(pushDownMap(list of int (-3, 0, 1, 2)) == 40.0)
 
 ```hir
 ;; hir -O0 fn=pushDownMap
-fn pushDownMap (xs:obj) -> double {nothrow unique}
+fn pushDownMap (xs:obj) -> double {pure unique}
   (def total 0.0:double)
   (for x in var(xs)
     (block
@@ -212,7 +212,7 @@ fn pushDownMap (xs:obj) -> double {nothrow unique}
 
 ```hir
 ;; hir -O1 fn=pushDownMap
-fn pushDownMap (xs:obj) -> double {nothrow unique}
+fn pushDownMap (xs:obj) -> double {pure unique}
   (def total 0.0:double)
   (for x in var(xs)
     (block
@@ -226,7 +226,7 @@ fn pushDownMap (xs:obj) -> double {nothrow unique}
 
 ```hir
 ;; hir -O2 fn=pushDownMap
-fn pushDownMap (xs:obj) -> double {nothrow unique}
+fn pushDownMap (xs:obj) -> double {pure unique}
   (def total 0.0:double)
   (for x in var(xs)
     (block

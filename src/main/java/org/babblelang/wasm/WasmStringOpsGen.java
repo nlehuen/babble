@@ -1,6 +1,7 @@
 package org.babblelang.wasm;
 
 import java.util.List;
+import org.babblelang.analysis.CompilationTarget;
 
 /**
  * Generates portable {@code string} operations over WasmGC {@code $String} ({@code (array (mut
@@ -23,6 +24,7 @@ public final class WasmStringOpsGen {
     public final int fnReplaceChar;
     public final int fnReplaceStr;
     public final int fnTrim;
+    public final int fnStrip;
     public final int fnToLower;
     public final int fnToUpper;
     public final int fnEqualsIgnoreCase;
@@ -109,6 +111,11 @@ public final class WasmStringOpsGen {
                         "str_trim",
                         ts.internFuncType(List.of(refStr), List.of(refStr)),
                         List.of("s"));
+        WasmModule.FuncDef dStrip =
+                mod.addFunction(
+                        "str_stripWs",
+                        ts.internFuncType(List.of(refStr), List.of(refStr)),
+                        List.of("s"));
         WasmModule.FuncDef dLower =
                 mod.addFunction(
                         "str_toLower",
@@ -165,6 +172,7 @@ public final class WasmStringOpsGen {
         this.fnReplaceChar = dRepChar.funcIndex();
         this.fnReplaceStr = dRepStr.funcIndex();
         this.fnTrim = dTrim.funcIndex();
+        this.fnStrip = dStrip.funcIndex();
         this.fnToLower = dLower.funcIndex();
         this.fnToUpper = dUpper.funcIndex();
         this.fnEqualsIgnoreCase = dEqIc.funcIndex();
@@ -185,6 +193,7 @@ public final class WasmStringOpsGen {
         emitReplaceChar(dRepChar);
         emitReplaceStr(dRepStr);
         emitTrim(dTrim);
+        emitStrip(dStrip);
         emitCaseConvert(dLower, true);
         emitCaseConvert(dUpper, false);
         emitEqualsIgnoreCase(dEqIc);
@@ -752,8 +761,71 @@ public final class WasmStringOpsGen {
         c.localGet(0).localGet(start).localGet(end).i32Const(0).call(fnSubstring);
     }
 
+    /** {@code String.strip()} : removes leading and trailing {@code Character.isWhitespace}. */
+    private void emitStrip(WasmModule.FuncDef fn) {
+        WasmCodeBuilder c = fn.code();
+        int arr = fn.addLocal("arr", WasmValType.refNull(ts.charArrType), 1);
+        int start = fn.addLocal("start", WasmValType.I32, 1);
+        int end = fn.addLocal("end", WasmValType.I32, 1);
+        int ch = fn.addLocal("ch", WasmValType.I32, 1);
+        c.localGet(0).structGet(ts.stringType, 0).localTee(arr).arrayLen().localSet(end);
+        c.i32Const(0).localSet(start);
+        c.loop()
+                .localGet(start)
+                .localGet(end)
+                .op(WasmInstr.SimpleOp.I32_LT_S)
+                .if_()
+                .localGet(arr)
+                .refAsNonNull()
+                .localGet(start)
+                .arrayGetU(ts.charArrType)
+                .localSet(ch);
+        emitIsJavaWhitespace(c, ch);
+        c.if_()
+                .localGet(start)
+                .i32Const(1)
+                .op(WasmInstr.SimpleOp.I32_ADD)
+                .localSet(start)
+                .br(2)
+                .end()
+                .end()
+                .end();
+        c.loop()
+                .localGet(end)
+                .localGet(start)
+                .op(WasmInstr.SimpleOp.I32_GT_S)
+                .if_()
+                .localGet(arr)
+                .refAsNonNull()
+                .localGet(end)
+                .i32Const(1)
+                .op(WasmInstr.SimpleOp.I32_SUB)
+                .arrayGetU(ts.charArrType)
+                .localSet(ch);
+        emitIsJavaWhitespace(c, ch);
+        c.if_()
+                .localGet(end)
+                .i32Const(1)
+                .op(WasmInstr.SimpleOp.I32_SUB)
+                .localSet(end)
+                .br(2)
+                .end()
+                .end()
+                .end();
+        c.localGet(0).localGet(start).localGet(end).i32Const(0).call(fnSubstring);
+    }
+
     private void emitCaseConvert(WasmModule.FuncDef fn, boolean toLower) {
         WasmCodeBuilder c = fn.code();
+        if (rt.target == CompilationTarget.WASM_JS) {
+            // The host maps the full Unicode range (SpecialCasing expansions such as "ß" -> "SS",
+            // final sigma) like java.lang.String ; wasm-bare keeps the ASCII mapping below.
+            c.localGet(0)
+                    .call(rt.fnToExternStr)
+                    .call(toLower ? rt.impToLowerCase : rt.impToUpperCase)
+                    .call(rt.fnFromExternStr);
+            return;
+        }
         int arr = fn.addLocal("arr", WasmValType.refNull(ts.charArrType), 1);
         int len = fn.addLocal("len", WasmValType.I32, 1);
         int out = fn.addLocal("out", WasmValType.refNull(ts.charArrType), 1);
@@ -816,6 +888,15 @@ public final class WasmStringOpsGen {
                 .i32Const(0)
                 .return_()
                 .end();
+        if (rt.target == CompilationTarget.WASM_JS) {
+            c.localGet(0)
+                    .call(rt.fnToExternStr)
+                    .localGet(1)
+                    .refCast(ts.stringType)
+                    .call(rt.fnToExternStr)
+                    .call(rt.impEqualsIgnoreCase);
+            return;
+        }
         c.localGet(0)
                 .call(fnToLower)
                 .localGet(1)
@@ -957,7 +1038,31 @@ public final class WasmStringOpsGen {
         // ((ch >= 0x09 && ch <= 0x0D) || (ch >= 0x1C && ch <= 0x20) || ch == 0x1680
         //   || (ch >= 0x2000 && ch <= 0x2006) || (ch >= 0x2008 && ch <= 0x200A)
         //   || ch == 0x2028 || ch == 0x2029 || ch == 0x205F || ch == 0x3000)
-        c.i32Const(0x09)
+        c.drop();
+        emitIsJavaWhitespace(c, ch);
+        c.op(WasmInstr.SimpleOp.I32_EQZ)
+                .if_()
+                .i32Const(0)
+                .return_()
+                .end()
+                .localGet(i)
+                .i32Const(1)
+                .op(WasmInstr.SimpleOp.I32_ADD)
+                .localSet(i)
+                .br(1)
+                .end()
+                .end();
+        c.i32Const(1);
+    }
+
+    /**
+     * Pushes whether the UTF-16 unit in local {@code ch} is {@code Character.isWhitespace} : {@code
+     * 0x09..0x0D}, {@code 0x1C..0x20}, {@code 0x1680}, {@code 0x2000..0x2006}, {@code
+     * 0x2008..0x200A}, {@code 0x2028..0x2029}, {@code 0x205F}, {@code 0x3000}.
+     */
+    private static void emitIsJavaWhitespace(WasmCodeBuilder c, int ch) {
+        c.localGet(ch)
+                .i32Const(0x09)
                 .op(WasmInstr.SimpleOp.I32_SUB)
                 .i32Const(0x0D - 0x09)
                 .op(WasmInstr.SimpleOp.I32_LE_U)
@@ -996,20 +1101,7 @@ public final class WasmStringOpsGen {
                 .localGet(ch)
                 .i32Const(0x3000)
                 .op(WasmInstr.SimpleOp.I32_EQ)
-                .op(WasmInstr.SimpleOp.I32_OR)
-                .op(WasmInstr.SimpleOp.I32_EQZ)
-                .if_()
-                .i32Const(0)
-                .return_()
-                .end()
-                .localGet(i)
-                .i32Const(1)
-                .op(WasmInstr.SimpleOp.I32_ADD)
-                .localSet(i)
-                .br(1)
-                .end()
-                .end();
-        c.i32Const(1);
+                .op(WasmInstr.SimpleOp.I32_OR);
     }
 
     private void emitSplit(WasmModule.FuncDef fn) {

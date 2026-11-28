@@ -124,7 +124,7 @@ fn run (n:int, vi:obj, fvi:obj, pr:obj) -> int {nothrow unique}
 ## HirLicmPass and HirPurity : Move, Freeze, and widened transparent Block inside while
 
 ```babble
-def bm = fn nothrow (s: list of int): int -> (return s.size() ; 0)
+def bm = fn (s: list of int): int -> (return s.size() ; 0)
 def bf = fn nothrow (s: frozen array of int): int -> (return s.size() ; 0)
 def run = fn (n: int, x: int): double -> (
   var a = 0.0 ; var i = 0
@@ -138,7 +138,7 @@ assert(run(2, 3) == 14.0)
 
 ```hir
 ;; hir -O0 fn=run
-fn run (n:int, x:int) -> double {nothrow unique}
+fn run (n:int, x:int) -> double {pure unique}
   (def a 0.0:double)
   (def i 0:int)
   (while (<:bool var(i) var(n))
@@ -152,7 +152,7 @@ fn run (n:int, x:int) -> double {nothrow unique}
 
 ```hir
 ;; hir -O1 fn=run
-fn run (n:int, x:int) -> double {nothrow unique}
+fn run (n:int, x:int) -> double {pure unique}
   (def a 0.0:double)
   (def i 0:int)
   (block
@@ -175,7 +175,7 @@ fn run (n:int, x:int) -> double {nothrow unique}
 
 ```hir
 ;; hir -O2 fn=run
-fn run (n:int, x:int) -> double {nothrow unique}
+fn run (n:int, x:int) -> double {pure unique}
   (def a 0.0:double)
   (def i 0:int)
   (while (<:bool var(i) var(n))

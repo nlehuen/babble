@@ -285,10 +285,10 @@ public class BytecodeEffectAnalyzerTestCase {
                 listDump.startsWith("axiom java.util.ArrayList of E: class notnull (\n"), listDump);
         Assertions.assertTrue(
                 listDump.contains("def clear: fn mut shared shallow (): void"), listDump);
-        Assertions.assertTrue(listDump.contains("def isEmpty: fn nothrow (): bool"), listDump);
+        // Not nothrow : the curated Collection contract covers stale subList views (BIP032 J2)
+        Assertions.assertTrue(listDump.contains("def isEmpty: fn (): bool"), listDump);
         Assertions.assertTrue(
-                listDump.contains(
-                        "def iterator: fn shared nothrow view (): (java.util.Iterator of any?)!"),
+                listDump.contains("def iterator: fn shared view (): (java.util.Iterator of any?)!"),
                 listDump);
         Assertions.assertEquals(
                 java.util.List.of(),

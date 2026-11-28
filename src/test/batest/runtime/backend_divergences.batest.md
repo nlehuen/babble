@@ -43,3 +43,57 @@ Assertion failed : x>3
 # error backend:wasm
 Assertion failed : assert
 ```
+
+## Wasm collections are not fail-fast on concurrent modification
+
+The WebAssembly 3.0 list, map and set runtime has no modification count, and its `subList` is a write-through copy rather than a live view (`BIP032` round 13, `opt_r5_wasm_collection_comodification_parity`) : adding to a list while iterating it, or reading a `subList` after a structural change of its backing list, completes on Wasm where the JVM throws `ConcurrentModificationException`.
+
+```babble
+def l = list of int ()
+l.add(1)
+l.add(2)
+def v = l.subList(0, 2)
+println(try (for x in l then (if x == 1 then (l.add(9))) ; "done") catch e then ("ERR"))
+l.remove(0)
+println(try ("" + v.get(1)) catch e then ("ERR"))
+```
+
+```stdout
+# stdout backend:jvm
+ERR
+ERR
+```
+
+```stdout
+# stdout backend:wasm
+done
+2
+```
+
+## Wasm exceptions carry a preformatted message instead of a class and a detail message
+
+A Wasm exception holds one message string (`BIP032` round 13, `opt_r5_wasm_throwable_message_and_tostring_parity`) : `getMessage()` of a runtime `ArithmeticException` includes its class name, the string of a Babble `exception` omits `org.babblelang.runtime.BabbleException: `, and an empty `getFirst()` or a string bounds failure reports Wasm's own message.
+
+```babble
+def div = fn (n: int, z: int): int -> (n // z)
+println(try ("" + div(7, 0)) catch t: java.lang.Throwable then ("" + t.getMessage()))
+println(try (throw exception("boom")) catch t: exception then ("" + t))
+println(try ("" + (list of int ()).getFirst()) catch t: java.lang.Throwable then ("" + t))
+println(try ("abc".substring(2, 1)) catch t: java.lang.Throwable then ("" + t.getMessage()))
+```
+
+```stdout
+# stdout backend:jvm
+/ by zero
+org.babblelang.runtime.BabbleException: boom
+java.util.NoSuchElementException
+Range [2, 1) out of bounds for length 3
+```
+
+```stdout
+# stdout backend:wasm
+java.lang.ArithmeticException : / by zero
+boom
+Index out of bounds
+String index out of bounds
+```

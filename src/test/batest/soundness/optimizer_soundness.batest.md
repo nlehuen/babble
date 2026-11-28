@@ -1,6 +1,6 @@
 # Soundness regressions : `opt` (`R3`, `R4`, `R5`) const-folding, numeric parity, LICM, SCCP, AEGraph, pipeline rewrites, tail calls & Wasm parity
 
-Promoted from `BIP032` quarantine (`opt_r4_licm_for_iterable_verify_error.batest.md`, `opt_r5_o2_sccp_compound_assign_order.batest.md`, `opt_r5_o2_sccp_loop_fixpoint_cap.batest.md`, `opt_r5_aegraph_unique_param_mut_rle.batest.md`, `opt_r5_wasm_o2_byte_range_error_message.batest.md`, `opt_r3_double_range_contains_order_divergence.batest.md`, `opt_r3_mixed_int_float_comparison_parity.batest.md`, `opt_r4_licm_early_exit_null_guard_hoist.batest.md`, `opt_r5_tail_calls_reassigned_var_method.batest.md`, `opt_r4_range_clamp_loop_variant_bound.batest.md`, `opt_r5_wasm_undeclared_assignment_error.batest.md`, `opt_r3_match_range_numeric_parity.batest.md`, `opt_r5_sccp_while_result_null.batest.md`, `opt_r5_aegraph_drops_assign_in_cancel.batest.md`, `opt_r5_pipeline_rewrite_heap_bound_and_value_for.batest.md`, `opt_r5_wasm_string_isblank_split_parity.batest.md`) and sister optimizer vectors covering `HirConstFolder`, `HirConvertMaterializer`, `HirLicmPass`, `HirSccpPass`, `HirLiveness`, `HirEffectAnalysis`, `TailCalls`, `AeGraphBuilder`, `HirPipelineLifter`, `MatchEmitter`, `MatchSupport`, `WasmStringOpsGen`, `WasmPortabilityChecker`, and `WasmVarAndDefEmitter`.
+Promoted from `BIP032` quarantine (`opt_r4_licm_for_iterable_verify_error.batest.md`, `opt_r5_o2_sccp_compound_assign_order.batest.md`, `opt_r5_o2_sccp_loop_fixpoint_cap.batest.md`, `opt_r5_aegraph_unique_param_mut_rle.batest.md`, `opt_r5_wasm_o2_byte_range_error_message.batest.md`, `opt_r3_double_range_contains_order_divergence.batest.md`, `opt_r3_mixed_int_float_comparison_parity.batest.md`, `opt_r4_licm_early_exit_null_guard_hoist.batest.md`, `opt_r5_tail_calls_reassigned_var_method.batest.md`, `opt_r4_range_clamp_loop_variant_bound.batest.md`, `opt_r5_wasm_undeclared_assignment_error.batest.md`, `opt_r3_match_range_numeric_parity.batest.md`, `opt_r5_sccp_while_result_null.batest.md`, `opt_r5_aegraph_drops_assign_in_cancel.batest.md`, `opt_r5_pipeline_rewrite_heap_bound_and_value_for.batest.md`, `opt_r5_wasm_string_isblank_split_parity.batest.md`, `opt_r5_wasm_number_string_conversion_parity.batest.md`, `opt_r5_wasm_unicode_case_and_whitespace_parity.batest.md`) and sister optimizer vectors covering `HirConstFolder`, `HirConvertMaterializer`, `HirLicmPass`, `HirSccpPass`, `HirLiveness`, `HirEffectAnalysis`, `TailCalls`, `AeGraphBuilder`, `HirPipelineLifter`, `MatchEmitter`, `MatchSupport`, `WasmStringOpsGen`, `WasmPortabilityChecker`, and `WasmVarAndDefEmitter`.
 
 ## For-loop with mutating iterable and loop-invariant body arithmetic verifies and matches interpret
 
@@ -653,4 +653,76 @@ assert(emSpace.isBlank())
 
 ```babble
 assert("a.b".split(".").size() == 0)
+```
+
+## Subnormal doubles print the closest two-digit decimal in every backend
+
+```babble
+for x in list(5.0e-324, 1.0e-323, 1.0e-322, 1.5e-323, 1.0e21) then (println("" + x))
+```
+
+```stdout
+4.9E-324
+9.9E-324
+9.9E-323
+1.5E-323
+1.0E21
+```
+
+## Hexadecimal floating-point strings convert in every backend
+
+```babble
+println("" + double("0x1p3") + " " + float("0X1.8P1") + " " + double("-0x.8p-1d"))
+println(try ("" + double("0x1.8")) catch e then ("ERR"))
+```
+
+```stdout
+8.0 3.0 -0.25
+ERR
+```
+
+## Unicode decimal digits convert to int and long in every backend
+
+```babble
+println("" + int("٣") + " " + long("١٢") + " " + int("-１２"))
+```
+
+```stdout
+3 12 -12
+```
+
+## Non-ASCII case mapping agrees in every backend
+
+```babble
+println("Héllo Wörld ß".toUpperCase() + " " + "ÀÖ İ".toLowerCase() + " " + "ǅ ΑΣ ﬁ".toUpperCase())
+println("ΑΣ".toLowerCase())
+```
+
+```stdout
+HÉLLO WÖRLD SS àö i̇ Ǆ ΑΣ FI
+ας
+```
+
+## Non-ASCII equalsIgnoreCase agrees in every backend
+
+```babble
+println("" + "ı".equalsIgnoreCase("I") + " " + "ǅ".equalsIgnoreCase("ǆ") + " " + "é".equalsIgnoreCase("É"))
+println("" + "ß".equalsIgnoreCase("SS") + " " + "K".equalsIgnoreCase("K"))
+```
+
+```stdout
+true true true
+false true
+```
+
+## strip removes exactly the Character.isWhitespace characters in every backend
+
+```babble
+def s = " x "
+def t = "\u0001x "
+println("" + s.strip().length() + " " + s.trim().length() + " " + t.strip().length() + " " + t.trim().length())
+```
+
+```stdout
+1 3 3 2
 ```

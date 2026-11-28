@@ -303,6 +303,22 @@ final class WasmNumericRuntimeGen {
      * Parses a decimal signed 64-bit integer from a stripped string. Returns {@code (value: i64,
      * status: i32)} where {@code 0 = OK}, {@code 1 = NOT_INT}, {@code 2 = OVERFLOW}.
      */
+    /**
+     * The non-ASCII BMP characters {@code Character.digit(ch, 10)} reads as {@code 0} : each starts
+     * a run of ten decimal digits (general category {@code Nd}).
+     */
+    private static final int[] NON_ASCII_DECIMAL_ZEROS = nonAsciiDecimalZeros();
+
+    private static int[] nonAsciiDecimalZeros() {
+        java.util.List<Integer> zeros = new java.util.ArrayList<>();
+        for (int ch = 0x80; ch <= 0xFFFF; ch++) {
+            if (Character.digit((char) ch, 10) == 0) {
+                zeros.add(ch);
+            }
+        }
+        return zeros.stream().mapToInt(Integer::intValue).toArray();
+    }
+
     void emitParseLong(WasmModule.FuncDef fn) {
         WasmCodeBuilder c = fn.code();
         int ca = fn.addLocal("ca", WasmValType.refNull(ts.charArrType), 1);
@@ -319,6 +335,8 @@ final class WasmNumericRuntimeGen {
         int multmin = fn.addLocal("multmin", WasmValType.I64, 1);
         int digit = fn.addLocal("digit", WasmValType.I64, 1);
         int overflow = fn.addLocal("overflow", WasmValType.I32, 1);
+        int raw = fn.addLocal("raw", WasmValType.I32, 1);
+        int alt = fn.addLocal("alt", WasmValType.I32, 1);
 
         c.localGet(0)
                 .call(rt.fnStrStrip)
@@ -377,11 +395,30 @@ final class WasmNumericRuntimeGen {
                 .localGet(ca)
                 .localGet(i)
                 .arrayGetU(ts.charArrType)
-                .localTee(ch)
+                .localTee(raw)
                 .i32Const('0')
                 .op(WasmInstr.SimpleOp.I32_SUB)
-                .localSet(ch)
-                .localGet(ch)
+                .localSet(ch);
+        // Like Integer.parseInt / Long.parseLong (Character.digit) : any Unicode decimal digit
+        // (general category Nd) counts, not only ASCII (BIP032 R5).
+        for (int zero : NON_ASCII_DECIMAL_ZEROS) {
+            c.localGet(ch)
+                    .i32Const(9)
+                    .op(WasmInstr.SimpleOp.I32_GT_U)
+                    .if_()
+                    .localGet(raw)
+                    .i32Const(zero)
+                    .op(WasmInstr.SimpleOp.I32_SUB)
+                    .localTee(alt)
+                    .i32Const(9)
+                    .op(WasmInstr.SimpleOp.I32_LE_U)
+                    .if_()
+                    .localGet(alt)
+                    .localSet(ch)
+                    .end()
+                    .end();
+        }
+        c.localGet(ch)
                 .i32Const(9)
                 .op(WasmInstr.SimpleOp.I32_GT_U)
                 .if_()

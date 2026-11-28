@@ -503,7 +503,7 @@ assert(work(Vec3(1.0, 2.0, 3.0), Vec3(4.0, 5.0, 6.0)) == 9.0)
 
 ```hir
 ;; hir -O0 fn=work
-fn work (a:obj, b:obj) -> double {nothrow unique}
+fn work (a:obj, b:obj) -> double {pure unique}
   (if (<:bool (get-field var(a).x) -999.0:double) (block (return 0.0:double)))
   (def tmp null)
   (def xs (core-new list var(a)))
@@ -520,7 +520,7 @@ fn work (a:obj, b:obj) -> double {nothrow unique}
 
 ```hir
 ;; hir -O1 fn=work
-fn work (a:obj, b:obj) -> double {nothrow unique}
+fn work (a:obj, b:obj) -> double {pure unique}
   (if (<:bool (get-field var(a).x) -999.0:double) (return 0.0:double))
   (def xs (core-new list var(a)))
   (block
@@ -538,7 +538,7 @@ fn work (a:obj, b:obj) -> double {nothrow unique}
 
 ```hir
 ;; hir -O2 fn=work
-fn work (a:obj, b:obj) -> double {nothrow unique}
+fn work (a:obj, b:obj) -> double {pure unique}
   (block
     (def $cse0 (get-field var(a).x))
     (if (<:bool var($cse0) -999.0:double) (return 0.0:double))

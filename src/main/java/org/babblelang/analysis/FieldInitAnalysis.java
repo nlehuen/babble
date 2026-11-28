@@ -269,8 +269,13 @@ final class FieldInitAnalysis {
 
     private static boolean exprUsesUnsafeThisStatic(
             org.antlr.v4.runtime.tree.ParseTree tree, FieldMap fm, BitSet initialized) {
+        if (tree instanceof BabbleParser.FunctionLiteralContext fn) {
+            // A closure created by an inline initializer can be called before the later fields
+            // are initialized (immediately, or by a helper it is passed to) : one mentioning `this`
+            // keeps the field TDZ checks (BIP032 T6).
+            return !fm.allAssigned(initialized) && containsThisReference(fn.functionBlock);
+        }
         if (tree == null
-                || tree instanceof BabbleParser.FunctionLiteralContext
                 || tree instanceof BabbleParser.ClassExpressionContext
                 || tree instanceof BabbleParser.ObjectExpressionContext
                 || tree instanceof BabbleParser.InterfaceExpressionContext) {
@@ -323,8 +328,13 @@ final class FieldInitAnalysis {
 
     private boolean exprUsesUnsafeThis(
             org.antlr.v4.runtime.tree.ParseTree tree, FieldMap fm, BitSet initialized) {
+        if (tree instanceof BabbleParser.FunctionLiteralContext fn) {
+            // A closure created by an inline initializer can be called before the later fields
+            // are initialized (immediately, or by a helper it is passed to) : one mentioning `this`
+            // keeps the field TDZ checks (BIP032 T6).
+            return !fm.allAssigned(initialized) && containsThisReference(fn.functionBlock);
+        }
         if (tree == null
-                || tree instanceof BabbleParser.FunctionLiteralContext
                 || tree instanceof BabbleParser.ClassExpressionContext
                 || tree instanceof BabbleParser.ObjectExpressionContext
                 || tree instanceof BabbleParser.InterfaceExpressionContext) {

@@ -254,7 +254,7 @@ assert(f() == 9)
 def f = fn () -> (
     while true then (
         def h = fn (): int -> ( return 1 )
-        for x in list(1, 2) then ( break )
+        for x in array.of(1, 2) then ( break )
     )
 )
 ```
