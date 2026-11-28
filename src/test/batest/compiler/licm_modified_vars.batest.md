@@ -42,7 +42,7 @@ fn run () -> int {io}
       (for v in var(a1)
         (block
           (set a += var(v))))
-      (set a += (+:int (get-jfield Point.x var(pt)) (get-this-field f)))
+      (set a += (+:int (get-jfield Point.x var(pt)) (get-field var(s).f)))
       (set i += 1:int)))
   var(a)
 ```
@@ -63,7 +63,7 @@ fn run () -> int {io}
       (for v in var(a1)
         (block
           (set a += var(v))))
-      (set a += (+:int (get-jfield Point.x var(pt)) (get-this-field f)))
+      (set a += (+:int (get-jfield Point.x var(pt)) (get-field var(s).f)))
       (set i += 1:int)))
   var(a)
 ```
@@ -148,7 +148,7 @@ fn run (s:obj, o:obj, d:obj) -> int {pure unique}
     (block
       (set a += (+:int (block
             (def $this (as var(d) babble|S))
-            (+:int (get-this-field f) 1:int)) (if (and (is var(s) S) (<>:bool (safe-call var(o)?.m 1:int) null)) 1:int 0:int)))
+            (+:int (get-field var($this).f) 1:int)) (if (and (is var(s) S) (<>:bool (safe-call var(o)?.m 1:int) null)) 1:int 0:int)))
       (set i += 1:int)))
   var(a)
 ```
@@ -162,7 +162,7 @@ fn run (s:obj, o:obj, d:obj) -> int {pure unique}
     (block
       (set a += (+:int (block
             (def $this (as var(d) babble|S))
-            (+:int (get-this-field f) 1:int)) (if (and (is var(s) S) (<>:bool (safe-call var(o)?.m 1:int) null)) 1:int 0:int)))
+            (+:int (get-field var($this).f) 1:int)) (if (and (is var(s) S) (<>:bool (safe-call var(o)?.m 1:int) null)) 1:int 0:int)))
       (set i += 1:int)))
   var(a)
 ```
@@ -253,7 +253,7 @@ fn run () -> int {io}
       (def ClsL (class-ref ClsL))
       (def IfcL (iface-ref IfcL))
       (def av var(sb))
-      (set s += (+:int (+:int (+:int (+:int (jcall StringBuilder.length var(sb)) (jcall List.size (core-new list 1:int 2:int))) (call-fn fnL 1:int)) (get-this-field v)) (block (if (is var(av) babble|IfcL) (block 1:int) (block 0:int)))))
+      (set s += (+:int (+:int (+:int (+:int (jcall StringBuilder.length var(sb)) (jcall List.size (core-new list 1:int 2:int))) (call-fn fnL 1:int)) (get-field (call var(ClsL) 3:int).v)) (block (if (is var(av) babble|IfcL) (block 1:int) (block 0:int)))))
       (set i += 1:int)))
   var(s)
 ```
@@ -269,7 +269,7 @@ fn run () -> int {io}
       (def ClsL (class-ref ClsL))
       (iface-ref IfcL)
       (def av var(sb))
-      (set s += (+:int (+:int (+:int (+:int (jcall StringBuilder.length var(sb)) (jcall List.size (core-new list 1:int 2:int))) 2:int) (get-this-field v)) (if (is var(av) babble|IfcL) 1:int 0:int)))
+      (set s += (+:int (+:int (+:int (+:int (jcall StringBuilder.length var(sb)) (jcall List.size (core-new list 1:int 2:int))) 2:int) (get-field (call var(ClsL) 3:int).v)) (if (is var(av) babble|IfcL) 1:int 0:int)))
       (set i += 1:int)))
   var(s)
 ```
@@ -284,7 +284,7 @@ fn run () -> int {io}
       (def sb (jnew StringBuilder "x"))
       (def ClsL (class-ref ClsL))
       (iface-ref IfcL)
-      (set s += (+:int (+:int (+:int (+:int (jcall StringBuilder.length var(sb)) (jcall List.size (core-new list 1:int 2:int))) 2:int) (get-this-field v)) (if (is var(sb) babble|IfcL) 1:int 0:int)))
+      (set s += (+:int (+:int (+:int (+:int (jcall StringBuilder.length var(sb)) (jcall List.size (core-new list 1:int 2:int))) 2:int) (get-field (call var(ClsL) 3:int).v)) (if (is var(sb) babble|IfcL) 1:int 0:int)))
       (set i += 1:int)))
   var(s)
 ```

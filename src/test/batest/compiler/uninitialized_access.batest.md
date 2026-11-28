@@ -70,10 +70,10 @@ top-level:
   (def ok (call name(B) false:bool))
   (call name(assert) (==:bool (block
         (def b#1 name(ok))
-        (get-this-field x)) 9:int))
+        (get-field var(b#1).x)) 9:int))
   (call name(assert) (==:bool (block
         (def b#2 name(ok))
-        (get-this-field x)) 9:int))
+        (get-field var(b#2).x)) 9:int))
 ```
 
 ```hir
@@ -85,10 +85,10 @@ top-level:
   (def ok (call name(B) false:bool))
   (call name(assert) (==:bool (block
         (def b#1 name(ok))
-        (get-this-field x)) 9:int))
+        (get-field var(b#1).x)) 9:int))
   (call name(assert) (==:bool (block
         (def b#2 name(ok))
-        (get-this-field x)) 9:int))
+        (get-field var(b#2).x)) 9:int))
 ```
 
 ## Warm SelectCache on B.x before triggering requireMemberDefined during construction
@@ -123,7 +123,7 @@ top-level:
   (def ok (call name(B) false:bool))
   (call name(assert) (==:bool (block
         (def b name(ok))
-        (get-this-field x)) 9:int))
+        (get-field var(b).x)) 9:int))
   (call name(B) true:bool)
 ```
 

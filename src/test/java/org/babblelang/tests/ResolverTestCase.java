@@ -150,9 +150,12 @@ public class ResolverTestCase {
                 bindings(
                         "def C = class () ( def v = 1 ; def m = fn () -> ( this.v ) ; def n = fn () -> ( fn () -> ( this.v ) ) )"));
         Assertions.assertEquals(
-                List.of("n LOCAL", "n LOCAL", "recurse LOCAL", "n LOCAL", "recurse DYNAMIC"),
-                bindings(
-                        "def f = fn (n) -> ( if n < 2 then ( n ) else ( recurse(n - 1) ) ) ; recurse"));
+                List.of("n LOCAL", "n LOCAL", "recurse LOCAL", "n LOCAL"),
+                bindings("def f = fn (n) -> ( if n < 2 then ( n ) else ( recurse(n - 1) ) )"));
+        org.babblelang.analysis.AnalysisException ex =
+                Assertions.assertThrows(
+                        org.babblelang.analysis.AnalysisException.class, () -> bindings("recurse"));
+        Assertions.assertEquals("recurse outside of a function", ex.getMessage());
     }
 
     @Test

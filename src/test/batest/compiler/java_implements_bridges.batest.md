@@ -78,7 +78,7 @@ assert(u.contains(W(10)))
 record W (g:int)
   (def compareTo (fn-ref W.compareTo))
   fn W.compareTo (o:obj) -> int {nothrow unique}
-    (-:int (get-this-field g) (get-this-field g))
+    (-:int (get-this-field g) (get-field var(o).g))
 ```
 
 ```hir
@@ -86,7 +86,7 @@ record W (g:int)
 record W (g:int)
   (def compareTo (fn-ref W.compareTo))
   fn W.compareTo (o:obj) -> int {nothrow unique}
-    (-:int (get-this-field g) (get-this-field g))
+    (-:int (get-this-field g) (get-field var(o).g))
 ```
 
 ## Case 3

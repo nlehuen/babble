@@ -125,8 +125,8 @@ fn run (n:int) -> int {nothrow unique}
   (def b (call name(MutBox) 1:int))
   (def a
     (block
-      (set-this-field x var(n))
-      (get-this-field x)))
+      (set-this-field var(b).x var(n))
+      (get-field var(b).x)))
   (+:int var(a) (block
       (block
         (def $sr_$this_0 2:int)
@@ -141,7 +141,7 @@ fn run (n:int) -> int {nothrow unique}
   (def b (call name(MutBox) 1:int))
   (def a
     (block
-      (set-this-field x var(n))
+      (set-this-field var(b).x var(n))
       var(n)))
   (+:int var(a) 7:int)
 ```
@@ -300,7 +300,7 @@ fn run (n:int, fl:bool) -> int {nothrow unique}
   (def y (if var(fl) 2:int 3:int))
   (+:int (+:int var(r1) (block
         (def b#2 var(y))
-        (+:int (+:int (get-this-field x) 1:int) var(b#2)))) (call-fn cap))
+        (+:int (+:int (get-field var(p).x) 1:int) var(b#2)))) (call-fn cap))
 ```
 
 ```hir
@@ -318,7 +318,7 @@ fn run (n:int, fl:bool) -> int {nothrow unique}
   (def y (if var(fl) 2:int 3:int))
   (+:int (+:int var(r1) (block
         (def b#2 var(y))
-        (+:int (+:int (get-this-field x) 1:int) var(b#2)))) (call-fn cap))
+        (+:int (+:int (get-field var(p).x) 1:int) var(b#2)))) (call-fn cap))
 ```
 
 ## InlinePass.alphaRename : VarRead widening substitution, uninitialized Def, and for-body local def
@@ -507,7 +507,7 @@ top-level:
   (def Leak2 (class-ref Leak2))
   (call name(assert) (==:bool (+:int (+:int (block
             (def $this (call name(Good) (record-new Pair 3:int 0:int)))
-            (get-this-field y)) (call (select (call name(Good) (record-new Pair 3:int 0:int)).tag))) (call-method (call name(Leak2) 3:int).get)) 14:int))
+            (get-field var($this).y)) (call (select (call name(Good) (record-new Pair 3:int 0:int)).tag))) (call-method (call name(Leak2) 3:int).get)) 14:int))
 ```
 
 ```hir
@@ -522,7 +522,7 @@ top-level:
   (def Leak2 (class-ref Leak2))
   (call name(assert) (==:bool (+:int (+:int (block
             (def $this (call name(Good) (record-new Pair 3:int 0:int)))
-            (get-this-field y)) (call (select (call name(Good) (record-new Pair 3:int 0:int)).tag))) (call-method (call name(Leak2) 3:int).get)) 14:int))
+            (get-field var($this).y)) (call (select (call name(Good) (record-new Pair 3:int 0:int)).tag))) (call-method (call name(Leak2) 3:int).get)) 14:int))
 ```
 
 ## InlinePass.isDefinitelyDefinedPureCallee : local definitely-defined vs forward-referenced function

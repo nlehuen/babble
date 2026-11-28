@@ -74,14 +74,14 @@ print(spin(1))
 Missing type : spin (recursive)
 ```
 
-## QUESTIONABLE : leaks internal synthetic name $recurse in diagnostic instead of recurse
+## Error : recurse outside of a function
 
 ```babble
 print(recurse)
 ```
 
 ```error
-No such name : $recurse
+recurse outside of a function
 ```
 
 ## Unannotated-parameter mutually recursive functions (forward declarations)

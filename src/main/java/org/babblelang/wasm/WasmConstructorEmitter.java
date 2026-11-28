@@ -1048,6 +1048,24 @@ public final class WasmConstructorEmitter {
             int optMaskLocal,
             int line) {
         WasmCodeBuilder c = cctx.code;
+        for (HirParam p : params) {
+            HirVar pv = p.var();
+            if (pv != null && pv.cell()) {
+                int cellType = ts.cellTypeFor(pv.primitiveKind());
+                int cellLocal = cctx.newLocal("cell_" + pv.name(), WasmValType.ref(cellType));
+                if (pv.primitiveKind().isPrimitive()) {
+                    ts.emitDefaultValue(c, ts.valTypeFor(pv.primitiveKind()));
+                    c.i32Const(0);
+                } else {
+                    c.globalGet(rt.gUndefined);
+                }
+                c.structNew(cellType).localSet(cellLocal);
+                cctx.vars.put(
+                        pv.id(),
+                        new WasmFuncEmitter.VarSlot(
+                                cellLocal, pv.primitiveKind(), true, cellType, false, -1));
+            }
+        }
         int optBit = 0;
         for (int i = 0; i < params.size(); i++) {
             HirParam p = params.get(i);
@@ -1056,7 +1074,9 @@ public final class WasmConstructorEmitter {
                 c.localGet(optMaskLocal).i32Const(1 << optBit).op(WasmInstr.SimpleOp.I32_AND).if_();
                 cctx.pushBlock("ctor_opt");
                 bindCtorParam(cctx, p, pLocal);
-                fe.emitAs(p.defaultValue(), p.kind());
+                fe.emitAndWiden(p.defaultValue());
+                fe.widenStackRank(p.wideningRank(), line);
+                fe.convertStack(cctx.stackKind, p.kind(), line);
                 c.localSet(pLocal);
                 cctx.popBlock();
                 c.end();
@@ -1065,18 +1085,15 @@ public final class WasmConstructorEmitter {
             bindCtorParam(cctx, p, pLocal);
             HirVar pv = p.var();
             if (pv != null && pv.cell()) {
-                int cellType = ts.cellTypeFor(pv.primitiveKind());
-                int cellLocal = cctx.newLocal("cell_" + pv.name(), WasmValType.ref(cellType));
-                c.localGet(pLocal);
+                WasmFuncEmitter.VarSlot cellSlot = cctx.vars.get(pv.id());
+                int cellLocal = cellSlot.localIdx();
+                int cellType = cellSlot.cellTypeIdx();
+                c.localGet(cellLocal).localGet(pLocal);
                 fe.convertRawValue(p.kind(), pv.primitiveKind(), line);
+                c.structSet(cellType, 0);
                 if (pv.primitiveKind().isPrimitive()) {
-                    c.i32Const(1);
+                    c.localGet(cellLocal).i32Const(1).structSet(cellType, 1);
                 }
-                c.structNew(cellType).localSet(cellLocal);
-                cctx.vars.put(
-                        pv.id(),
-                        new WasmFuncEmitter.VarSlot(
-                                cellLocal, pv.primitiveKind(), true, cellType, false, -1));
             }
         }
     }

@@ -453,7 +453,12 @@ public final class HirCanonicalPrinter {
                 sb.append(')');
             }
             case HirExpr.ThisFieldAssign a -> {
-                sb.append("(set-this-field ").append(a.memberName());
+                sb.append("(set-this-field ");
+                if (!(a.receiver() instanceof HirExpr.ThisRef)) {
+                    printExpr(sb, a.receiver(), norm, indent + 1);
+                    sb.append('.');
+                }
+                sb.append(a.memberName());
                 if (a.operator() != null) sb.append(' ').append(a.operator()).append('=');
                 sb.append(' ');
                 printExpr(sb, a.value(), norm, indent + 1);
@@ -473,8 +478,15 @@ public final class HirCanonicalPrinter {
                 printExpr(sb, a.value(), norm, indent + 1);
                 sb.append(')');
             }
-            case HirExpr.ThisFieldGet g ->
+            case HirExpr.ThisFieldGet g -> {
+                if (g.receiver() instanceof HirExpr.ThisRef) {
                     sb.append("(get-this-field ").append(g.memberName()).append(')');
+                } else {
+                    sb.append("(get-field ");
+                    printExpr(sb, g.receiver(), norm, indent + 1);
+                    sb.append('.').append(g.memberName()).append(')');
+                }
+            }
             case HirExpr.JavaFieldGet g -> {
                 sb.append("(get-jfield ")
                         .append(g.target().field().getDeclaringClass().getSimpleName())
@@ -1166,7 +1178,12 @@ public final class HirCanonicalPrinter {
                 }
                 case HirExpr.NameAssign a -> scanExpr(a.value());
                 case HirExpr.ThisFieldInit a -> scanExpr(a.value());
-                case HirExpr.ThisFieldAssign a -> scanExpr(a.value());
+                case HirExpr.ThisFieldAssign a -> {
+                    if (!(a.receiver() instanceof HirExpr.ThisRef)) {
+                        scanExpr(a.receiver());
+                    }
+                    scanExpr(a.value());
+                }
                 case HirExpr.JavaFieldAssign a -> {
                     scanExpr(a.receiver());
                     scanExpr(a.value());
@@ -1175,7 +1192,11 @@ public final class HirCanonicalPrinter {
                     scanExpr(a.receiver());
                     scanExpr(a.value());
                 }
-                case HirExpr.ThisFieldGet ignored -> {}
+                case HirExpr.ThisFieldGet g -> {
+                    if (!(g.receiver() instanceof HirExpr.ThisRef)) {
+                        scanExpr(g.receiver());
+                    }
+                }
                 case HirExpr.JavaFieldGet g -> {
                     if (!g.pureStaticReceiver()) scanExpr(g.receiver());
                 }

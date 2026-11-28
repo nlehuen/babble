@@ -351,8 +351,8 @@ fn run (s:obj, f:bool) -> int {io}
         (block
           (call name(fail) var(f) var(b)))
         (catch _:java|org.babblelang.runtime.BabbleException|org.babblelang.runtime.BabbleException
-          var(b)))).v (+:int (get-this-field v) 1:int))
-  (get-this-field v)
+          var(b)))).v (+:int (get-field var(b).v) 1:int))
+  (get-field var(b).v)
 ```
 
 ```hir
@@ -368,8 +368,8 @@ fn run (s:obj, f:bool) -> int {io}
       (block
         (call name(fail) var(f) var(b)))
       (catch _:java|org.babblelang.runtime.BabbleException|org.babblelang.runtime.BabbleException
-        var(b))).v (+:int (get-this-field v) 1:int))
-  (get-this-field v)
+        var(b))).v (+:int (get-field var(b).v) 1:int))
+  (get-field var(b).v)
 ```
 
 ```hir
@@ -385,6 +385,6 @@ fn run (s:obj, f:bool) -> int {io}
       (block
         (call name(fail) var(f) var(b)))
       (catch _:java|org.babblelang.runtime.BabbleException|org.babblelang.runtime.BabbleException
-        var(b))).v (+:int (get-this-field v) 1:int))
-  (get-this-field v)
+        var(b))).v (+:int (get-field var(b).v) 1:int))
+  (get-field var(b).v)
 ```

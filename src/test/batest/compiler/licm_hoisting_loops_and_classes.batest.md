@@ -38,8 +38,8 @@ fn run (n:int, v:obj, xs:obj, f:bool) -> double {nothrow unique}
   (while (<:bool var(i) var(n))
     (block
       (def c (if (and var(f) (block (>:bool (array-op SIZE var(xs)) 0:int))) (block 1.5:double) (block 2.5:double)))
-      (set a += (+:double (+:double (+:double (jcall Math.hypot (get-this-field x) (get-this-field y)) (block (neg (get-this-field y)))) var(c)) (block
-            (def t (*:double (get-this-field x) 2.0:double))
+      (set a += (+:double (+:double (+:double (jcall Math.hypot (get-field var(v).x) (get-field var(v).y)) (block (neg (get-field var(v).y)))) var(c)) (block
+            (def t (*:double (get-field var(v).x) 2.0:double))
             var(t))))
       (set i += 1:int)))
   var(a)
@@ -51,8 +51,8 @@ fn run (n:int, v:obj, xs:obj, f:bool) -> double {nothrow unique}
   (def a 0.0:double)
   (def i 0:int)
   (block
-    (def $licm0 (+:double (jcall Math.hypot (get-this-field x) (get-this-field y)) (neg (get-this-field y))))
-    (def $licm1 (*:double (get-this-field x) 2.0:double))
+    (def $licm0 (+:double (jcall Math.hypot (get-field var(v).x) (get-field var(v).y)) (neg (get-field var(v).y))))
+    (def $licm1 (*:double (get-field var(v).x) 2.0:double))
     (while (<:bool var(i) var(n))
       (block
         (def c (if (and var(f) (>:bool (array-op SIZE var(xs)) 0:int)) 1.5:double 2.5:double))
@@ -69,8 +69,8 @@ fn run (n:int, v:obj, xs:obj, f:bool) -> double {nothrow unique}
   (def a 0.0:double)
   (def i 0:int)
   (block
-    (def $licm0 (get-this-field y))
-    (def $licm1 (get-this-field x))
+    (def $licm0 (get-field var(v).y))
+    (def $licm1 (get-field var(v).x))
     (block
       (def $licm2 (+:double (jcall Math.hypot var($licm1) var($licm0)) (neg var($licm0))))
       (while (<:bool var(i) var(n))
@@ -103,7 +103,7 @@ fn run (v:obj, xs:obj) -> double {nothrow unique}
   (def a 0.0:double)
   (for e in var(xs)
     (block
-      (set a += (+:double (+:double (jcall Math.sin (get-this-field y)) (call name(double) var(e))) (block (if (<:bool var(e) 0:int) (block (neg (get-this-field x))) (block 0.0:double)))))))
+      (set a += (+:double (+:double (jcall Math.sin (get-field var(v).y)) (call name(double) var(e))) (block (if (<:bool var(e) 0:int) (block (neg (get-field var(v).x))) (block 0.0:double)))))))
   (+:double var(a) (call-method var(v).len))
 ```
 
@@ -112,12 +112,12 @@ fn run (v:obj, xs:obj) -> double {nothrow unique}
 fn run (v:obj, xs:obj) -> double {nothrow unique}
   (def a 0.0:double)
   (block
-    (def $licm0 (jcall Math.sin (get-this-field y)))
-    (def $licm1 (neg (get-this-field x)))
+    (def $licm0 (jcall Math.sin (get-field var(v).y)))
+    (def $licm1 (neg (get-field var(v).x)))
     (for e in var(xs)
       (block
         (set a += (+:double (+:double var($licm0) (call name(double) var(e))) (if (<:bool var(e) 0:int) var($licm1) 0.0:double))))))
-  (+:double var(a) (jcall Math.hypot (get-this-field x) (get-this-field y)))
+  (+:double var(a) (jcall Math.hypot (get-field var(v).x) (get-field var(v).y)))
 ```
 
 ```hir
@@ -125,12 +125,12 @@ fn run (v:obj, xs:obj) -> double {nothrow unique}
 fn run (v:obj, xs:obj) -> double {nothrow unique}
   (def a 0.0:double)
   (block
-    (def $licm0 (jcall Math.sin (get-this-field y)))
-    (def $licm1 (neg (get-this-field x)))
+    (def $licm0 (jcall Math.sin (get-field var(v).y)))
+    (def $licm1 (neg (get-field var(v).x)))
     (for e in var(xs)
       (block
         (set a += (+:double (+:double var($licm0) (call name(double) var(e))) (if (<:bool var(e) 0:int) var($licm1) 0.0:double))))))
-  (+:double var(a) (jcall Math.hypot (get-this-field x) (get-this-field y)))
+  (+:double var(a) (jcall Math.hypot (get-field var(v).x) (get-field var(v).y)))
 ```
 
 ## Throwing and impure calls must not be hoisted out of loops

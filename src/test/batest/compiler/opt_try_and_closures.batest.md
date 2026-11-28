@@ -33,7 +33,7 @@ fn handle (k:int) -> int {pure unique}
       (if (==:bool var(k) 2:int) (block (throw (jnew Error "x"))))
       (set o 2:int))
     (catch e#1:babble|E
-      (set o (jcall String.length (get-this-field m))))
+      (set o (jcall String.length (get-field var(e#1).m))))
     (catch e#2:java|java.lang.Error|java.lang.Error
       (set o 20:int))
     (finally
@@ -52,7 +52,7 @@ fn handle (k:int) -> int {pure unique}
       (if (==:bool var(k) 2:int) (throw (jnew Error "x")))
       (set o 2:int))
     (catch e#1:babble|E
-      (set o (jcall String.length (get-this-field m))))
+      (set o (jcall String.length (get-field var(e#1).m))))
     (catch e#2:java|java.lang.Error|java.lang.Error
       (set o 20:int))
     (finally
@@ -71,7 +71,7 @@ fn handle (k:int) -> int {pure unique}
       (if (==:bool var(k) 2:int) (throw (jnew Error "x")))
       (set o 2:int))
     (catch e#1:babble|E
-      (set o (jcall String.length (get-this-field m))))
+      (set o (jcall String.length (get-field var(e#1).m))))
     (catch e#2:java|java.lang.Error|java.lang.Error
       (set o 20:int))
     (finally

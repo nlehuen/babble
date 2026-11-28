@@ -49,7 +49,7 @@ fn run (fl:bool) -> int {pure unique}
   (set q (record-new Vec3 2.0:double 3.0:double 4.0:double))
   (def tmp null)
   (set tmp (box 1:int))
-  (+:int (+:int (+:int (block (if (is var(p) Pair) (block (get-this-field a)) (block 0:int))) (call name(int) (get-this-field x))) (nonnull var(tmp))) (block (if (==:bool var(u) null) (block 0:int) (block 1:int))))
+  (+:int (+:int (+:int (block (if (is var(p) Pair) (block (get-field (narrow.is[Pair] var(p)).a)) (block 0:int))) (call name(int) (get-field (nonnull var(q)).x))) (nonnull var(tmp))) (block (if (==:bool var(u) null) (block 0:int) (block 1:int))))
 ```
 
 ```hir
@@ -60,7 +60,7 @@ fn run (fl:bool) -> int {pure unique}
   (if var(fl) (set p (record-new Pair 4:int 5:int)))
   (set q (record-new Vec3 2.0:double 3.0:double 4.0:double))
   (set tmp (box 1:int))
-  (+:int (+:int (+:int (if (is var(p) Pair) (get-this-field a) 0:int) (call name(int) (get-this-field x))) (nonnull var(tmp))) (if (==:bool var(u) null) 0:int 1:int))
+  (+:int (+:int (+:int (if (is var(p) Pair) (get-field (narrow.is[Pair] var(p)).a) 0:int) (call name(int) (get-field (nonnull var(q)).x))) (nonnull var(tmp))) (if (==:bool var(u) null) 0:int 1:int))
 ```
 
 ```hir
@@ -70,7 +70,7 @@ fn run (fl:bool) -> int {pure unique}
   (if var(fl) (set p (record-new Pair 4:int 5:int)))
   (set q (record-new Vec3 2.0:double 3.0:double 4.0:double))
   (set tmp (box 1:int))
-  (+:int (+:int (+:int (if (is var(p) Pair) (get-this-field a) 0:int) (call name(int) (get-this-field x))) (nonnull var(tmp))) (if (==:bool null null) 0:int 1:int))
+  (+:int (+:int (+:int (if (is var(p) Pair) (get-field (narrow.is[Pair] var(p)).a) 0:int) (call name(int) (get-field (nonnull var(q)).x))) (nonnull var(tmp))) (if (==:bool null null) 0:int 1:int))
 ```
 
 ## SROA verification bailouts : typed def/assign, value-used assign, and statement if/else
@@ -93,7 +93,7 @@ fn run (fl:bool) -> double {nothrow unique}
   (set t (record-new Vec3 2.0:double 3.0:double 4.0:double))
   (def s (record-new Vec3 0.0:double 0.0:double 0.0:double))
   (if var(fl) (block (set s (record-new Vec3 1.0:double 2.0:double 3.0:double))) (block (set s (record-new Vec3 4.0:double 5.0:double 6.0:double))))
-  (+:double (get-this-field x) (get-this-field x))
+  (+:double (get-field var(t).x) (get-field var(s).x))
 ```
 
 ```hir
@@ -108,7 +108,7 @@ fn run (fl:bool) -> double {nothrow unique}
     (block
       (set $sr_s_0 4.0:double)
       (set $sr_s_2 6.0:double)))
-  (+:double (get-this-field x) var($sr_s_0))
+  (+:double (get-field var(t).x) var($sr_s_0))
 ```
 
 ```hir
@@ -122,7 +122,7 @@ fn run (fl:bool) -> double {nothrow unique}
     (block
       (set $sr_s_0 4.0:double)
       (set $sr_s_2 6.0:double)))
-  (+:double (get-this-field x) var($sr_s_0))
+  (+:double (get-field var(t).x) var($sr_s_0))
 ```
 
 ## SROA destructured RHS bailouts : mixed if/else with non-inlined call and assign to call
@@ -145,7 +145,7 @@ fn run (fl:bool) -> double {nothrow unique}
   (def b (if var(fl) (block (call-fn mkVec 5.0:double)) (block (record-new Vec3 2.0:double 3.0:double 4.0:double))))
   (def c (record-new Vec3 1.0:double 2.0:double 3.0:double))
   (if var(fl) (block (set c (call-fn mkVec 6.0:double))))
-  (+:double (+:double (get-this-field x) (get-this-field x)) (get-this-field x))
+  (+:double (+:double (get-field var(a).x) (get-field var(b).x)) (get-field var(c).x))
 ```
 
 ```hir
@@ -155,7 +155,7 @@ fn run (fl:bool) -> double {nothrow unique}
   (def b (if var(fl) (call-fn mkVec 5.0:double) (record-new Vec3 2.0:double 3.0:double 4.0:double)))
   (def c (record-new Vec3 1.0:double 2.0:double 3.0:double))
   (if var(fl) (set c (call-fn mkVec 6.0:double)))
-  (+:double (+:double (get-this-field x) (get-this-field x)) (get-this-field x))
+  (+:double (+:double (get-field var(a).x) (get-field var(b).x)) (get-field var(c).x))
 ```
 
 ```hir
@@ -165,7 +165,7 @@ fn run (fl:bool) -> double {nothrow unique}
   (def b (if var(fl) (call-fn mkVec 5.0:double) (record-new Vec3 2.0:double 3.0:double 4.0:double)))
   (def c (record-new Vec3 1.0:double 2.0:double 3.0:double))
   (if var(fl) (set c (call-fn mkVec 6.0:double)))
-  (+:double (+:double (get-this-field x) (get-this-field x)) (get-this-field x))
+  (+:double (+:double (get-field var(a).x) (get-field var(b).x)) (get-field var(c).x))
 ```
 
 ## SROA destructured RHS bailouts : as-cast, non-candidate copy, and mismatched candidate copy
@@ -191,7 +191,7 @@ fn run (x:obj, pv:obj, fl:bool) -> double {pure unique}
   (def a (record-new Vec3 1.0:double 2.0:double 3.0:double))
   (def b (record-new Pair 4:int 5:int))
   (def m (if var(fl) (block var(a)) (block var(b))))
-  (+:double (+:double (get-this-field x) (get-this-field x)) (block (if (is var(m) Pair) (block (call name(double) (get-this-field a))) (block (get-this-field x)))))
+  (+:double (+:double (get-field var(p).x) (get-field var(q).x)) (block (if (is var(m) Pair) (block (call name(double) (get-field (narrow.is[Pair] var(m)).a))) (block (get-field var(a).x)))))
 ```
 
 ```hir
@@ -203,7 +203,7 @@ fn run (x:obj, pv:obj, fl:bool) -> double {pure unique}
   (def a (record-new Vec3 1.0:double 2.0:double 3.0:double))
   (def b (record-new Pair 4:int 5:int))
   (def m (if var(fl) var(a) var(b)))
-  (+:double (+:double (get-this-field x) (get-this-field x)) (if (is var(m) Pair) (call name(double) (get-this-field a)) (get-this-field x)))
+  (+:double (+:double (get-field var(p).x) (get-field var(q).x)) (if (is var(m) Pair) (call name(double) (get-field (narrow.is[Pair] var(m)).a)) (get-field var(a).x)))
 ```
 
 ```hir
@@ -215,7 +215,7 @@ fn run (x:obj, pv:obj, fl:bool) -> double {pure unique}
   (def a (record-new Vec3 1.0:double 2.0:double 3.0:double))
   (def b (record-new Pair 4:int 5:int))
   (def m (if var(fl) var(a) var(b)))
-  (+:double (+:double (get-this-field x) (get-this-field x)) (if (is var(m) Pair) (call name(double) (get-this-field a)) (get-this-field x)))
+  (+:double (+:double (get-field var(p).x) (get-field var(q).x)) (if (is var(m) Pair) (call name(double) (get-field (narrow.is[Pair] var(m)).a)) (get-field var(a).x)))
 ```
 
 ## SROA destructured RHS bailouts : mismatched RecordNew, empty block, and one-armed if
@@ -236,7 +236,7 @@ fn run (f:bool) -> double {nothrow unique}
   (def u (if var(f) (block (record-new Vec3 1.0:double 2.0:double 3.0:double)) (block (record-new Pair 4:int 5:int))))
   (def e (if var(f) (block (record-new Vec3 1.0:double 2.0:double 3.0:double)) (block)))
   (def o (if var(f) (block (record-new Vec3 1.0:double 2.0:double 3.0:double)) (block (if (not var(f)) (block (record-new Vec3 2.0:double 0.0:double 0.0:double))))))
-  (+:double (+:double (block (if (is var(u) Pair) (block 4.0:double) (block 1.0:double))) (block (if (<>:bool var(e) null) (block (get-this-field x)) (block 0.0:double)))) (block (if (<>:bool var(o) null) (block (get-this-field x)) (block 0.0:double))))
+  (+:double (+:double (block (if (is var(u) Pair) (block 4.0:double) (block 1.0:double))) (block (if (<>:bool var(e) null) (block (get-field (narrow.nonnull var(e)).x)) (block 0.0:double)))) (block (if (<>:bool var(o) null) (block (get-field (narrow.nonnull var(o)).x)) (block 0.0:double))))
 ```
 
 ```hir
@@ -245,7 +245,7 @@ fn run (f:bool) -> double {nothrow unique}
   (def u (if var(f) (record-new Vec3 1.0:double 2.0:double 3.0:double) (record-new Pair 4:int 5:int)))
   (def e (if var(f) (record-new Vec3 1.0:double 2.0:double 3.0:double) (block)))
   (def o (if var(f) (record-new Vec3 1.0:double 2.0:double 3.0:double) (if (not var(f)) (record-new Vec3 2.0:double 0.0:double 0.0:double))))
-  (+:double (+:double (if (is var(u) Pair) 4.0:double 1.0:double) (if (<>:bool var(e) null) (get-this-field x) 0.0:double)) (if (<>:bool var(o) null) (get-this-field x) 0.0:double))
+  (+:double (+:double (if (is var(u) Pair) 4.0:double 1.0:double) (if (<>:bool var(e) null) (get-field (narrow.nonnull var(e)).x) 0.0:double)) (if (<>:bool var(o) null) (get-field (narrow.nonnull var(o)).x) 0.0:double))
 ```
 
 ```hir
@@ -254,5 +254,5 @@ fn run (f:bool) -> double {nothrow unique}
   (def u (if var(f) (record-new Vec3 1.0:double 2.0:double 3.0:double) (record-new Pair 4:int 5:int)))
   (def e (if var(f) (record-new Vec3 1.0:double 2.0:double 3.0:double) (block)))
   (def o (if var(f) (record-new Vec3 1.0:double 2.0:double 3.0:double) (if (not var(f)) (record-new Vec3 2.0:double 0.0:double 0.0:double))))
-  (+:double (+:double (if (is var(u) Pair) 4.0:double 1.0:double) (if (<>:bool var(e) null) (get-this-field x) 0.0:double)) (if (<>:bool var(o) null) (get-this-field x) 0.0:double))
+  (+:double (+:double (if (is var(u) Pair) 4.0:double 1.0:double) (if (<>:bool var(e) null) (get-field (narrow.nonnull var(e)).x) 0.0:double)) (if (<>:bool var(o) null) (get-field (narrow.nonnull var(o)).x) 0.0:double))
 ```

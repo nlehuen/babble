@@ -213,7 +213,7 @@ fn run (b:obj, xs:obj) -> int {unique}
       (block
         (call name(assert) (>:bool var(x) 0:int))
         var(x))))
-  (get-this-field v)
+  (get-field var(b).v)
 ```
 
 ```hir
@@ -221,12 +221,12 @@ fn run (b:obj, xs:obj) -> int {unique}
 fn run (b:obj, xs:obj) -> int {unique}
   (block
     (set-field var(b).v 1:int)
-    (get-this-field v))
+    (get-field var(b).v))
   (for x in var(xs)
     (block
       (call name(assert) (>:bool var(x) 0:int))
       var(x)))
-  (get-this-field v)
+  (get-field var(b).v)
 ```
 
 ```hir
@@ -234,12 +234,12 @@ fn run (b:obj, xs:obj) -> int {unique}
 fn run (b:obj, xs:obj) -> int {unique}
   (block
     (set-field var(b).v 1:int)
-    (get-this-field v))
+    (get-field var(b).v))
   (for x in var(xs)
     (block
       (call name(assert) (>:bool var(x) 0:int))
       var(x)))
-  (get-this-field v)
+  (get-field var(b).v)
 ```
 
 ## HirDcePass : unused uninitialized def and fn/class param defaults with dead code

@@ -28,7 +28,7 @@ fn sumScaled (s:obj, angle:double, n:int) -> double {nothrow unique}
   (def acc 0.0:double)
   (while (<:bool var(i) var(n))
     (block
-      (def factor (*:double (get-this-field k) (jcall Math.cos var(angle))))
+      (def factor (*:double (get-field var(s).k) (jcall Math.cos var(angle))))
       (set acc += var(factor))
       (set i += 1:int)))
   var(acc)
@@ -40,7 +40,7 @@ fn sumScaled (s:obj, angle:double, n:int) -> double {nothrow unique}
   (def i 0:int)
   (def acc 0.0:double)
   (block
-    (def $licm0 (*:double (get-this-field k) (jcall Math.cos var(angle))))
+    (def $licm0 (*:double (get-field var(s).k) (jcall Math.cos var(angle))))
     (while (<:bool var(i) var(n))
       (block
         (def factor var($licm0))
@@ -55,7 +55,7 @@ fn sumScaled (s:obj, angle:double, n:int) -> double {nothrow unique}
   (def i 0:int)
   (def acc 0.0:double)
   (block
-    (def $licm0 (*:double (get-this-field k) (jcall Math.cos var(angle))))
+    (def $licm0 (*:double (get-field var(s).k) (jcall Math.cos var(angle))))
     (while (<:bool var(i) var(n))
       (block
         (set acc += var($licm0))
@@ -84,7 +84,7 @@ assert(sumToBound(Limit(1), 2, 2) == 10)
 fn sumToBound (lim:obj, a:int, b:int) -> int {nothrow unique}
   (def i 0:int)
   (def acc 0:int)
-  (while (<:bool var(i) (+:int (*:int var(a) var(b)) (get-this-field k)))
+  (while (<:bool var(i) (+:int (*:int var(a) var(b)) (get-field var(lim).k)))
     (block
       (set acc += var(i))
       (set i += 1:int)))
@@ -97,7 +97,7 @@ fn sumToBound (lim:obj, a:int, b:int) -> int {nothrow unique}
   (def i 0:int)
   (def acc 0:int)
   (block
-    (def $licm0 (+:int (*:int var(a) var(b)) (get-this-field k)))
+    (def $licm0 (+:int (*:int var(a) var(b)) (get-field var(lim).k)))
     (while (<:bool var(i) var($licm0))
       (block
         (set acc += var(i))
@@ -111,7 +111,7 @@ fn sumToBound (lim:obj, a:int, b:int) -> int {nothrow unique}
   (def i 0:int)
   (def acc 0:int)
   (block
-    (def $licm0 (+:int (*:int var(a) var(b)) (get-this-field k)))
+    (def $licm0 (+:int (*:int var(a) var(b)) (get-field var(lim).k)))
     (while (<:bool var(i) var($licm0))
       (block
         (set acc += var(i))
@@ -278,19 +278,19 @@ assert(rankCost(Pt(2), 3) == 1 and rankCost(Pt(2), -1) == 0)
 ```hir
 ;; hir -O0 fn=rankCost
 fn rankCost (p:obj, lim:int) -> int {nothrow}
-  (if (and (block (>:bool (get-this-field x) 0:int)) (block (>:bool var(lim) 0:int))) (block 1:int) (block 0:int))
+  (if (and (block (>:bool (get-field var(p).x) 0:int)) (block (>:bool var(lim) 0:int))) (block 1:int) (block 0:int))
 ```
 
 ```hir
 ;; hir -O1 fn=rankCost
 fn rankCost (p:obj, lim:int) -> int {nothrow}
-  (if (and (>:bool var(lim) 0:int) (>:bool (get-this-field x) 0:int)) 1:int 0:int)
+  (if (and (>:bool var(lim) 0:int) (>:bool (get-field var(p).x) 0:int)) 1:int 0:int)
 ```
 
 ```hir
 ;; hir -O2 fn=rankCost
 fn rankCost (p:obj, lim:int) -> int {nothrow}
-  (if (and (>:bool var(lim) 0:int) (>:bool (get-this-field x) 0:int)) 1:int 0:int)
+  (if (and (>:bool var(lim) 0:int) (>:bool (get-field var(p).x) 0:int)) 1:int 0:int)
 ```
 
 ## LICM inserts a preheader on a BrIf entry edge to a guarded while loop

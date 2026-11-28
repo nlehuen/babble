@@ -364,9 +364,7 @@ assert(g0?.greet(target: "safe") == null)
 ## Captured Cell parameter with forward reference in default expression
 
 ```babble
-;; QUESTIONABLE : WasmFuncEmitter throws IllegalStateException (Missing captured variable slot) on forward-referenced default parameter cell; scoped to JVM via java.lang.Integer.valueOf
-def five = java.lang.Integer.valueOf(5)
-def capDefault = fn (a: int, b: fn (): int = fn (): int -> ( c ), c: int = a + five): int -> (
+def capDefault = fn (a: int, b: fn (): int = fn (): int -> ( c ), c: int = a + 5): int -> (
     b()
 )
 assert(capDefault(10) == 15)

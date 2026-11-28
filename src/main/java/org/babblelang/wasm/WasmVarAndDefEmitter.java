@@ -256,14 +256,14 @@ final class WasmVarAndDefEmitter {
         WasmFuncEmitter.EmitCtx ctx = fn.ctx();
         WasmCodeBuilder c = ctx.code;
         if (ctx.funcInfo == null) {
-            rt.emitStringLit(c, "No such name : $recurse");
+            rt.emitStringLit(c, "recurse outside of a function");
             c.i32Const(line).call(rt.fnThrowMsg).unreachable();
         } else if (ctx.funcInfo.hasEnvParam) {
             c.localGet(ctx.envLocal);
         } else if (ctx.funcInfo.singletonGlobalIdx >= 0) {
             c.globalGet(ctx.funcInfo.singletonGlobalIdx).refAsNonNull();
         } else {
-            rt.emitStringLit(c, "No such name : $recurse");
+            rt.emitStringLit(c, "recurse outside of a function");
             c.i32Const(line).call(rt.fnThrowMsg).unreachable();
         }
         ctx.stackKind = PrimitiveKind.NONE;
@@ -620,7 +620,9 @@ final class WasmVarAndDefEmitter {
             return;
         }
         if (a.operator() == null || "=".equals(a.operator())) {
-            fn.emitAs(a.value(), slot.kind());
+            fn.emitAndWiden(a.value());
+            fn.widenStackRank(a.meta().wideningRank(), a.meta().line());
+            fn.convertStack(ctx.stackKind, slot.kind(), a.meta().line());
             emitCheckSlotDefinedForAssign(a.var(), slot, a.meta().line());
             storeVarSlotAndKeep(slot, false);
             ctx.stackKind = slot.kind();
@@ -635,6 +637,7 @@ final class WasmVarAndDefEmitter {
                 a.targetText(),
                 a.valueText(),
                 a.meta().line());
+        fn.widenStackRank(a.meta().wideningRank(), a.meta().line());
         fn.convertStack(ctx.stackKind, slot.kind(), a.meta().line());
         storeVarSlotAndKeep(slot, false);
         ctx.stackKind = slot.kind();
@@ -644,7 +647,9 @@ final class WasmVarAndDefEmitter {
         WasmFuncEmitter.EmitCtx ctx = fn.ctx();
         WasmCodeBuilder c = ctx.code;
         if (a.operator() == null || "=".equals(a.operator())) {
-            fn.emitBoxed(a.value());
+            fn.emitAndWiden(a.value());
+            fn.widenStackRank(a.meta().wideningRank(), a.meta().line());
+            fn.convertStack(ctx.stackKind, PrimitiveKind.NONE, a.meta().line());
         } else {
             fn.emitCompoundValue(
                     PrimitiveKind.NONE,
@@ -654,6 +659,7 @@ final class WasmVarAndDefEmitter {
                     a.targetText(),
                     a.valueText(),
                     a.meta().line());
+            fn.widenStackRank(a.meta().wideningRank(), a.meta().line());
             fn.convertStack(ctx.stackKind, PrimitiveKind.NONE, a.meta().line());
         }
         int tmp = ctx.newLocal("$asgnTmp", ts.anyRef());
