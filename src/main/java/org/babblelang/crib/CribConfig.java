@@ -15,7 +15,10 @@ public record CribConfig(
         String workerXmx,
         String workerMetaspace,
         boolean wasmEnabled,
-        int maxPendingRequests) {
+        int maxPendingRequests,
+        boolean probesEnabled,
+        int maxProbes,
+        int probeEventBudget) {
 
     public static final String DEFAULT_HOST = "127.0.0.1";
     public static final int DEFAULT_PORT = 7331;
@@ -26,6 +29,8 @@ public record CribConfig(
     public static final int DEFAULT_MAX_BODY_BYTES = 1_048_576;
     public static final String DEFAULT_WORKER_XMX = "512m";
     public static final String DEFAULT_WORKER_METASPACE = "256m";
+    public static final int DEFAULT_MAX_PROBES = 64;
+    public static final int DEFAULT_PROBE_EVENT_BUDGET = 10_000;
 
     public CribConfig {
         if (host == null || host.isBlank()) {
@@ -65,6 +70,43 @@ public record CribConfig(
             throw new IllegalArgumentException(
                     "maxPendingRequests must be >= 1 : " + maxPendingRequests);
         }
+        if (maxProbes < 1) {
+            throw new IllegalArgumentException("maxProbes must be >= 1 : " + maxProbes);
+        }
+        if (probeEventBudget < 1) {
+            throw new IllegalArgumentException(
+                    "probeEventBudget must be >= 1 : " + probeEventBudget);
+        }
+    }
+
+    /** A configuration with probes enabled at their default limits ({@code BIP041-P5}). */
+    public CribConfig(
+            String host,
+            int port,
+            int workers,
+            long defaultTimeoutMs,
+            long maxTimeoutMs,
+            int maxRequestsPerWorker,
+            int maxBodyBytes,
+            String workerXmx,
+            String workerMetaspace,
+            boolean wasmEnabled,
+            int maxPendingRequests) {
+        this(
+                host,
+                port,
+                workers,
+                defaultTimeoutMs,
+                maxTimeoutMs,
+                maxRequestsPerWorker,
+                maxBodyBytes,
+                workerXmx,
+                workerMetaspace,
+                wasmEnabled,
+                maxPendingRequests,
+                true,
+                DEFAULT_MAX_PROBES,
+                DEFAULT_PROBE_EVENT_BUDGET);
     }
 
     public static CribConfig defaults() {

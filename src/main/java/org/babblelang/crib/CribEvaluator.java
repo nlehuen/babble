@@ -66,6 +66,54 @@ public final class CribEvaluator {
 
     /** Evaluates a {@link CribProtocol.TrialRequest} inside the current worker JVM. */
     public EvalResult evaluate(CribProtocol.TrialRequest req) {
+        Trial trial = begin(req);
+        if (trial.early() != null) {
+            return trial.early();
+        }
+        for (int i = 0; i < trial.windows().size(); i++) {
+            trial.runWindow(i);
+        }
+        return trial.finish();
+    }
+
+    /**
+     * Marks the end of a probed {@code (case, mode)} window ({@code BIP041-D11}). The coordinator's
+     * debugger keeps a non-suspending breakpoint here : the worker calls it on the evaluator thread
+     * once the window's trial thread is done, so the agent queues its event after every hit of the
+     * window. Without a debugger, it is a plain empty call.
+     */
+    public static void probeWindowClose() {
+        // Intentionally empty : only its breakpoint matters.
+    }
+
+    /**
+     * Loads and links {@code classNames} without initializing them, so the debugger can set
+     * breakpoints in classes the trial hasn't used yet while static initializers still run at first
+     * use ({@code BIP041-D11}). HotSpot links a class to answer {@code getDeclaredMethods()}.
+     *
+     * @return the classes that could not be loaded
+     */
+    public static List<String> preload(List<String> classNames) {
+        List<String> failed = new ArrayList<>();
+        ClassLoader loader = CribEvaluator.class.getClassLoader();
+        for (String name : classNames) {
+            try {
+                Class.forName(name, false, loader).getDeclaredMethods();
+            } catch (Throwable t) {
+                failed.add(name);
+            }
+        }
+        return failed;
+    }
+
+    /** One {@code (case, mode)} window of a trial. */
+    public record Window(int caseIndex, String caseName, CribMode mode) {}
+
+    /**
+     * Starts a trial : parses the payload and lists its windows, or returns the early response
+     * (parse error, empty filter match, missing {@code asm-util}) as {@link Trial#early()}.
+     */
+    public Trial begin(CribProtocol.TrialRequest req) {
         long startNanos = System.nanoTime();
         List<String> requestedLabels = req.modes().stream().map(CribMode::label).toList();
 
@@ -77,21 +125,7 @@ public final class CribEvaluator {
                             : BatestParser.ParseOptions.RELAXED;
             file = BatestParser.parseString(req.batestContent(), req.sourceName(), parseOpts);
         } catch (IllegalArgumentException e) {
-            long elapsedMs = nanosToMs(System.nanoTime() - startNanos);
-            return new EvalResult(
-                    new CribProtocol.TrialResponse(
-                            false,
-                            elapsedMs,
-                            requestedLabels,
-                            req.verify(),
-                            req.parity(),
-                            req.strict(),
-                            false,
-                            null,
-                            e.getMessage(),
-                            null,
-                            List.of()),
-                    null);
+            return Trial.early(earlyFailure(req, requestedLabels, startNanos, e.getMessage()));
         }
 
         BatestFilter filter = BatestFilter.parse(req.filter());
@@ -102,21 +136,12 @@ public final class CribEvaluator {
             }
         }
         if (filter.isActive() && matchedCases.isEmpty()) {
-            long elapsedMs = nanosToMs(System.nanoTime() - startNanos);
-            return new EvalResult(
-                    new CribProtocol.TrialResponse(
-                            false,
-                            elapsedMs,
+            return Trial.early(
+                    earlyFailure(
+                            req,
                             requestedLabels,
-                            req.verify(),
-                            req.parity(),
-                            req.strict(),
-                            false,
-                            null,
-                            "Filter matched zero cases : " + req.filter(),
-                            null,
-                            List.of()),
-                    null);
+                            startNanos,
+                            "Filter matched zero cases : " + req.filter()));
         }
 
         boolean needsAsmVerify =
@@ -124,132 +149,238 @@ public final class CribEvaluator {
                         && req.modes().stream()
                                 .anyMatch(m -> !m.isWasm() && m != CribMode.INTERPRET);
         if (needsAsmVerify && !isAsmVerifyAvailable()) {
-            long elapsedMs = nanosToMs(System.nanoTime() - startNanos);
-            return new EvalResult(
-                    new CribProtocol.TrialResponse(
-                            false,
-                            elapsedMs,
+            return Trial.early(
+                    earlyFailure(
+                            req,
                             requestedLabels,
-                            req.verify(),
-                            req.parity(),
-                            req.strict(),
-                            false,
-                            null,
-                            "verify=true requested but org.objectweb.asm.util.CheckClassAdapter (asm-util) is not on the classpath",
-                            null,
-                            List.of()),
-                    null);
+                            startNanos,
+                            "verify=true requested but org.objectweb.asm.util.CheckClassAdapter"
+                                    + " (asm-util) is not on the classpath"));
         }
+        return new Trial(this, req, file, matchedCases, requestedLabels, startNanos);
+    }
 
-        List<CribProtocol.CaseVerdict> caseVerdicts = new ArrayList<>(matchedCases.size());
-        String poisonReason = null;
-        int passedCases = 0;
-        int failedCases = 0;
-        int parityDivergences = 0;
-        int internalCrashes = 0;
-        int timeouts = 0;
-
-        for (BatestFile.BatestCase testCase : matchedCases) {
-            Map<String, CribProtocol.ModeVerdict> modeVerdicts = new LinkedHashMap<>();
-            boolean casePassed = true;
-
-            for (CribMode mode : req.modes()) {
-                if (poisonReason != null && poisonReason.startsWith("Uninterruptible")) {
-                    // An uninterruptible infinite loop is already spinning in this worker JVM;
-                    // abort remaining modes promptly so the coordinator can destroyForcibly().
-                    modeVerdicts.put(
-                            mode.label(),
-                            new CribProtocol.ModeVerdict(
-                                    CribProtocol.STATUS_WORKER_CRASHED,
-                                    null,
-                                    "",
-                                    "",
-                                    "Skipped because an earlier mode left an uninterruptible timed-out thread",
-                                    null,
-                                    List.of(),
-                                    null,
-                                    0L));
-                    casePassed = false;
-                    continue;
-                }
-
-                ModeExecution exec = executeSingleMode(file, testCase, mode, req);
-                CribProtocol.ModeVerdict verdict = exec.verdict();
-                modeVerdicts.put(mode.label(), verdict);
-                if (exec.poisonReason() != null && poisonReason == null) {
-                    poisonReason = exec.poisonReason();
-                }
-
-                switch (verdict.status()) {
-                    case CribProtocol.STATUS_PASS, CribProtocol.STATUS_SKIPPED_NON_PORTABLE -> {}
-                    case CribProtocol.STATUS_INTERNAL_CRASH -> {
-                        casePassed = false;
-                        internalCrashes++;
-                    }
-                    case CribProtocol.STATUS_TIMEOUT -> {
-                        casePassed = false;
-                        timeouts++;
-                    }
-                    default -> casePassed = false;
-                }
-            }
-
-            boolean parityOk = true;
-            String parityDiff = null;
-            if (req.parity()) {
-                parityDiff = computeParityDiff(modeVerdicts, testCase.backendScopedChannels());
-                if (parityDiff != null) {
-                    parityOk = false;
-                    casePassed = false;
-                    parityDivergences++;
-                }
-            }
-
-            if (casePassed) {
-                passedCases++;
-            } else {
-                failedCases++;
-            }
-            caseVerdicts.add(
-                    new CribProtocol.CaseVerdict(
-                            testCase.name(),
-                            testCase.index(),
-                            testCase.line(),
-                            casePassed,
-                            parityOk,
-                            parityDiff,
-                            modeVerdicts));
-        }
-
+    private static EvalResult earlyFailure(
+            CribProtocol.TrialRequest req,
+            List<String> requestedLabels,
+            long startNanos,
+            String message) {
         long elapsedMs = nanosToMs(System.nanoTime() - startNanos);
-        boolean allOk = failedCases == 0;
-        CribProtocol.TrialSummary summary =
-                new CribProtocol.TrialSummary(
-                        matchedCases.size(),
-                        passedCases,
-                        failedCases,
-                        parityDivergences,
-                        internalCrashes,
-                        timeouts);
-        CribProtocol.TrialResponse response =
+        return new EvalResult(
                 new CribProtocol.TrialResponse(
-                        allOk,
+                        false,
                         elapsedMs,
                         requestedLabels,
                         req.verify(),
                         req.parity(),
                         req.strict(),
-                        poisonReason != null,
-                        poisonReason,
+                        false,
                         null,
-                        summary,
-                        caseVerdicts);
-        return new EvalResult(response, poisonReason);
+                        message,
+                        null,
+                        List.of()),
+                null);
     }
 
-    private record ModeExecution(CribProtocol.ModeVerdict verdict, String poisonReason) {}
+    /**
+     * The budgets of {@code BatestParser}'s strict mode that {@code content} exceeds, empty when it
+     * can be committed as is ({@code BIP041-D17}).
+     */
+    public static List<String> budgetViolations(String content, String sourceName) {
+        try {
+            BatestParser.parseString(content, sourceName, BatestParser.ParseOptions.STRICT);
+            return List.of();
+        } catch (IllegalArgumentException e) {
+            return List.of(String.valueOf(e.getMessage()));
+        }
+    }
 
-    private ModeExecution executeSingleMode(
+    /** A trial in progress, evaluated one window at a time. */
+    public static final class Trial {
+        private final CribEvaluator evaluator;
+        private final CribProtocol.TrialRequest req;
+        private final BatestFile file;
+        private final List<BatestFile.BatestCase> cases;
+        private final List<String> requestedLabels;
+        private final long startNanos;
+        private final List<Window> windows = new ArrayList<>();
+        private final List<Map<String, CribProtocol.ModeVerdict>> verdicts = new ArrayList<>();
+        private final EvalResult early;
+        private String poisonReason;
+
+        private Trial(EvalResult early) {
+            this.evaluator = null;
+            this.req = null;
+            this.file = null;
+            this.cases = List.of();
+            this.requestedLabels = List.of();
+            this.startNanos = 0L;
+            this.early = early;
+        }
+
+        private Trial(
+                CribEvaluator evaluator,
+                CribProtocol.TrialRequest req,
+                BatestFile file,
+                List<BatestFile.BatestCase> cases,
+                List<String> requestedLabels,
+                long startNanos) {
+            this.evaluator = evaluator;
+            this.req = req;
+            this.file = file;
+            this.cases = cases;
+            this.requestedLabels = requestedLabels;
+            this.startNanos = startNanos;
+            this.early = null;
+            for (BatestFile.BatestCase tc : cases) {
+                verdicts.add(new LinkedHashMap<>());
+                for (CribMode mode : req.modes()) {
+                    windows.add(new Window(tc.index(), tc.name(), mode));
+                }
+            }
+        }
+
+        static Trial early(EvalResult early) {
+            return new Trial(early);
+        }
+
+        /** The early response when the trial could not start, else {@code null}. */
+        public EvalResult early() {
+            return early;
+        }
+
+        /** The trial's windows, cases in file order and modes in request order. */
+        public List<Window> windows() {
+            return windows;
+        }
+
+        /** The poison reason recorded so far, or {@code null}. */
+        public String poisonReason() {
+            return poisonReason;
+        }
+
+        /** Runs window {@code i} and records its verdict. */
+        public CribProtocol.ModeVerdict runWindow(int i) {
+            int modeCount = req.modes().size();
+            BatestFile.BatestCase testCase = cases.get(i / modeCount);
+            CribMode mode = req.modes().get(i % modeCount);
+            Map<String, CribProtocol.ModeVerdict> modeVerdicts = verdicts.get(i / modeCount);
+            CribProtocol.ModeVerdict verdict;
+            if (poisonReason != null && poisonReason.startsWith("Uninterruptible")) {
+                // An uninterruptible infinite loop is already spinning in this worker JVM;
+                // abort remaining modes promptly so the coordinator can destroyForcibly().
+                verdict =
+                        new CribProtocol.ModeVerdict(
+                                CribProtocol.STATUS_WORKER_CRASHED,
+                                null,
+                                "",
+                                "",
+                                "Skipped because an earlier mode left an uninterruptible timed-out"
+                                        + " thread",
+                                null,
+                                List.of(),
+                                null,
+                                0L);
+            } else {
+                ModeExecution exec = evaluator.executeSingleMode(file, testCase, mode, req);
+                verdict = exec.verdict();
+                if (exec.poisonReason() != null && poisonReason == null) {
+                    poisonReason = exec.poisonReason();
+                }
+            }
+            modeVerdicts.put(mode.label(), verdict);
+            return verdict;
+        }
+
+        /** Compares the modes of every case and builds the trial's response. */
+        public EvalResult finish() {
+            if (early != null) {
+                return early;
+            }
+            List<CribProtocol.CaseVerdict> caseVerdicts = new ArrayList<>(cases.size());
+            int passedCases = 0;
+            int failedCases = 0;
+            int parityDivergences = 0;
+            int internalCrashes = 0;
+            int timeouts = 0;
+
+            for (int c = 0; c < cases.size(); c++) {
+                BatestFile.BatestCase testCase = cases.get(c);
+                Map<String, CribProtocol.ModeVerdict> modeVerdicts = verdicts.get(c);
+                boolean casePassed = modeVerdicts.size() == req.modes().size();
+                for (CribProtocol.ModeVerdict verdict : modeVerdicts.values()) {
+                    switch (verdict.status()) {
+                        case CribProtocol.STATUS_PASS,
+                                CribProtocol.STATUS_SKIPPED_NON_PORTABLE -> {}
+                        case CribProtocol.STATUS_INTERNAL_CRASH -> {
+                            casePassed = false;
+                            internalCrashes++;
+                        }
+                        case CribProtocol.STATUS_TIMEOUT -> {
+                            casePassed = false;
+                            timeouts++;
+                        }
+                        default -> casePassed = false;
+                    }
+                }
+
+                boolean parityOk = true;
+                String parityDiff = null;
+                if (req.parity()) {
+                    parityDiff = computeParityDiff(modeVerdicts, testCase.backendScopedChannels());
+                    if (parityDiff != null) {
+                        parityOk = false;
+                        casePassed = false;
+                        parityDivergences++;
+                    }
+                }
+
+                if (casePassed) {
+                    passedCases++;
+                } else {
+                    failedCases++;
+                }
+                caseVerdicts.add(
+                        new CribProtocol.CaseVerdict(
+                                testCase.name(),
+                                testCase.index(),
+                                testCase.line(),
+                                casePassed,
+                                parityOk,
+                                parityDiff,
+                                modeVerdicts));
+            }
+
+            long elapsedMs = nanosToMs(System.nanoTime() - startNanos);
+            boolean allOk = failedCases == 0;
+            CribProtocol.TrialSummary summary =
+                    new CribProtocol.TrialSummary(
+                            cases.size(),
+                            passedCases,
+                            failedCases,
+                            parityDivergences,
+                            internalCrashes,
+                            timeouts);
+            CribProtocol.TrialResponse response =
+                    new CribProtocol.TrialResponse(
+                            allOk,
+                            elapsedMs,
+                            requestedLabels,
+                            req.verify(),
+                            req.parity(),
+                            req.strict(),
+                            poisonReason != null,
+                            poisonReason,
+                            null,
+                            summary,
+                            caseVerdicts);
+            return new EvalResult(response, poisonReason);
+        }
+    }
+
+    record ModeExecution(CribProtocol.ModeVerdict verdict, String poisonReason) {}
+
+    ModeExecution executeSingleMode(
             BatestFile file,
             BatestFile.BatestCase testCase,
             CribMode mode,

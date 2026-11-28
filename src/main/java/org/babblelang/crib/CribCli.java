@@ -23,6 +23,9 @@ public final class CribCli {
               --worker-xmx <size>              worker JVM -Xmx heap cap (default : 512m)
               --worker-metaspace <size>        worker JVM -XX:MaxMetaspaceSize cap (default : 256m)
               --no-wasm                        disable optional wasm/wasm-O1/wasm-O2 modes
+              --no-probes                      launch workers without the JDWP agent (no probe=)
+              --max-probes <n>                 maximum probe= locations per request (default : 64)
+              --probe-event-budget <n>         events per branch probe and window (default : 10000)
               -help                            this text\
             """;
 
@@ -46,6 +49,9 @@ public final class CribCli {
         String workerXmx = CribConfig.DEFAULT_WORKER_XMX;
         String workerMetaspace = CribConfig.DEFAULT_WORKER_METASPACE;
         boolean wasmEnabled = true;
+        boolean probesEnabled = true;
+        int maxProbes = CribConfig.DEFAULT_MAX_PROBES;
+        int probeEventBudget = CribConfig.DEFAULT_PROBE_EVENT_BUDGET;
 
         for (int i = 0; i < args.length; i++) {
             String opt = args[i];
@@ -54,6 +60,11 @@ public final class CribCli {
                     return null;
                 }
                 case "--no-wasm", "-no-wasm" -> wasmEnabled = false;
+                case "--no-probes", "-no-probes" -> probesEnabled = false;
+                case "--max-probes", "-max-probes" ->
+                        maxProbes = parseInt(requireValue(args, ++i, opt), opt);
+                case "--probe-event-budget", "-probe-event-budget" ->
+                        probeEventBudget = parseInt(requireValue(args, ++i, opt), opt);
                 case "--host", "-host" -> host = requireValue(args, ++i, opt);
                 case "--port", "-port" -> port = parseInt(requireValue(args, ++i, opt), opt);
                 case "--workers", "-workers" ->
@@ -83,7 +94,10 @@ public final class CribCli {
                 workerXmx,
                 workerMetaspace,
                 wasmEnabled,
-                Math.max(8, workers * 8));
+                Math.max(8, workers * 8),
+                probesEnabled,
+                maxProbes,
+                probeEventBudget);
     }
 
     public static int run(String[] args, PrintWriter out, PrintWriter err) {
@@ -127,6 +141,8 @@ public final class CribCli {
                             + config.defaultTimeoutMs()
                             + "ms, wasm="
                             + wasmStatus
+                            + ", probes="
+                            + (server.isProbesAvailable() ? "available" : "unavailable")
                             + ")");
             out.flush();
 

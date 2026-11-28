@@ -10,6 +10,7 @@ import java.io.OutputStream;
 import java.net.InetSocketAddress;
 import java.net.URLDecoder;
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.concurrent.ExecutorService;
@@ -29,6 +30,7 @@ public final class CribServer implements Closeable {
     private final ExecutorService httpExecutor;
     private final Semaphore pendingPermits;
     private final AtomicBoolean closed = new AtomicBoolean(false);
+    private final CribProbeResolver probeResolver = new CribProbeResolver();
 
     public CribServer(CribConfig config) throws IOException {
         this.config = config;
@@ -77,6 +79,10 @@ public final class CribServer implements Closeable {
         return pool.isWasmAvailable();
     }
 
+    public boolean isProbesAvailable() {
+        return pool.isProbesAvailable();
+    }
+
     // ------------------------------------------------------------------ Handlers
 
     private void handleHealth(HttpExchange exchange) throws IOException {
@@ -95,6 +101,7 @@ public final class CribServer implements Closeable {
             sb.append(",\"busy\":").append(stats.busyWorkers());
             sb.append("},\"wasmAvailable\":").append(stats.wasmAvailable());
             sb.append(",\"asmVerifyAvailable\":").append(stats.asmVerifyAvailable());
+            sb.append(",\"probesAvailable\":").append(stats.probesAvailable());
             sb.append(",\"trialsServed\":").append(stats.trialsServed());
             sb.append(",\"workersRecycled\":").append(stats.workersRecycled());
             sb.append(",\"uptimeMs\":").append(stats.uptimeMs());
@@ -158,6 +165,37 @@ public final class CribServer implements Closeable {
                 return;
             }
 
+            List<CribProbeResolver.ResolvedProbe> probes = List.of();
+            if (!query.probes().isEmpty()) {
+                if (!pool.isProbesAvailable()) {
+                    sendError(
+                            exchange,
+                            400,
+                            "Coverage probes are unavailable (disabled via --no-probes, or the"
+                                    + " runtime lacks jdk.jdi / jdk.jdwp.agent)",
+                            textFormat);
+                    return;
+                }
+                if (query.probes().size() > config.maxProbes()) {
+                    sendError(
+                            exchange,
+                            400,
+                            "Too many probes : "
+                                    + query.probes().size()
+                                    + " (--max-probes is "
+                                    + config.maxProbes()
+                                    + ")",
+                            textFormat);
+                    return;
+                }
+                try {
+                    probes = probeResolver.resolveAll(query.probes());
+                } catch (IllegalArgumentException e) {
+                    sendError(exchange, 400, e.getMessage(), textFormat);
+                    return;
+                }
+            }
+
             String payload;
             try {
                 payload = readBodyCapped(exchange.getRequestBody(), config.maxBodyBytes());
@@ -195,7 +233,10 @@ public final class CribServer implements Closeable {
                                 query.timeoutMs(),
                                 query.filter(),
                                 query.fresh());
-                CribProtocol.TrialResponse resp = pool.evaluate(req);
+                CribProtocol.TrialResponse resp =
+                        probes.isEmpty()
+                                ? pool.evaluate(req)
+                                : evaluateProbed(req, probes, query.confirmFresh());
                 int status = resp.parseError() != null ? 400 : 200;
                 if (textFormat) {
                     sendBody(
@@ -229,6 +270,45 @@ public final class CribServer implements Closeable {
         }
     }
 
+    /**
+     * Runs a probed trial and credits its probes; with {@code probeConfirm=fresh}, a request whose
+     * probes aren't all fully credited runs again on a fresh worker ({@code BIP041-D15}).
+     */
+    private CribProtocol.TrialResponse evaluateProbed(
+            CribProtocol.TrialRequest req,
+            List<CribProbeResolver.ResolvedProbe> probes,
+            boolean confirmFresh)
+            throws IOException, InterruptedException {
+        CribWorkerPool.ProbedOutcome outcome = pool.evaluateProbed(req, probes);
+        CribProtocol.TrialResponse resp = outcome.response();
+        if (resp.parseError() != null) {
+            return resp;
+        }
+        CribDebugSession.ProbeRun run = outcome.run();
+        CribProtocol.ProbeReport report = CribProbeReport.build(probes, outcome, run, false);
+        boolean complete =
+                report.probes().stream().allMatch(CribProtocol.ProbeResult::fullyCredited);
+        if (confirmFresh && !complete) {
+            CribProtocol.TrialRequest freshReq =
+                    new CribProtocol.TrialRequest(
+                            req.batestContent(),
+                            req.sourceName(),
+                            req.modes(),
+                            req.verify(),
+                            req.parity(),
+                            req.strict(),
+                            req.checkIr(),
+                            req.timeoutMs(),
+                            req.filter(),
+                            true);
+            CribWorkerPool.ProbedOutcome again = pool.evaluateProbed(freshReq, probes);
+            report =
+                    CribProbeReport.build(
+                            probes, outcome, CribProbeReport.merge(run, again.run()), true);
+        }
+        return resp.withProbes(report);
+    }
+
     // ------------------------------------------------------------------ Query & body parsing
 
     private record ParsedQuery(
@@ -241,7 +321,9 @@ public final class CribServer implements Closeable {
             String filter,
             boolean fresh,
             boolean textFormat,
-            String sourceName) {}
+            String sourceName,
+            List<String> probes,
+            boolean confirmFresh) {}
 
     private ParsedQuery parseQuery(String rawQuery) {
         String modesRaw = null;
@@ -254,6 +336,8 @@ public final class CribServer implements Closeable {
         boolean fresh = false;
         boolean textFormat = false;
         String sourceName = "crib.batest.md";
+        List<String> probes = new ArrayList<>();
+        boolean confirmFresh = false;
 
         if (rawQuery != null && !rawQuery.isBlank()) {
             for (String pair : rawQuery.split("&")) {
@@ -292,6 +376,26 @@ public final class CribServer implements Closeable {
                         timeoutMs = Math.max(50L, Math.min(config.maxTimeoutMs(), parsed));
                     }
                     case "filter" -> filter = val;
+                    case "probe" -> {
+                        for (String location : val.split(",")) {
+                            if (!location.isBlank()) {
+                                probes.add(location.trim());
+                            }
+                        }
+                    }
+                    case "probeconfirm" -> {
+                        String how = val.toLowerCase(Locale.ROOT);
+                        if ("fresh".equals(how)) {
+                            confirmFresh = true;
+                        } else if ("none".equals(how)) {
+                            confirmFresh = false;
+                        } else {
+                            throw new IllegalArgumentException(
+                                    "Unknown probeConfirm : '"
+                                            + val
+                                            + "' (expected fresh or none)");
+                        }
+                    }
                     case "name" -> {
                         if (!val.isBlank()) {
                             sourceName = val;
@@ -326,7 +430,9 @@ public final class CribServer implements Closeable {
                 filter,
                 fresh,
                 textFormat,
-                sourceName);
+                sourceName,
+                List.copyOf(probes),
+                confirmFresh);
     }
 
     private static boolean parseBooleanStrict(String name, String value) {
