@@ -177,6 +177,7 @@ public final class HirRewriter {
                                 op.arrayClass(),
                                 op.componentClass(),
                                 na,
+                                op.inBounds(),
                                 op.meta());
             }
             case HirExpr.ModuleExportGet g -> {

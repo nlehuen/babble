@@ -592,6 +592,8 @@ public final class HirPrinter {
             case HirExpr.Narrow n -> {
                 if (n.narrowKind() == HirExpr.NarrowKind.NON_NULL) {
                     sb.append("(narrow.nonnull#").append(n.guardId()).append(' ');
+                } else if (n.narrowKind() == HirExpr.NarrowKind.BOUNDS) {
+                    sb.append("(narrow.bounds#").append(n.guardId()).append(' ');
                 } else {
                     sb.append("(narrow.is[")
                             .append(n.targetDesc())

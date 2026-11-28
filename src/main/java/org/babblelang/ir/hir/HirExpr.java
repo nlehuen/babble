@@ -310,6 +310,7 @@ public sealed interface HirExpr
             Class<?> arrayClass,
             Class<?> componentClass,
             List<HirExpr> args,
+            boolean inBounds,
             ExprMeta meta)
             implements HirExpr {
         public ArrayOp {
@@ -318,6 +319,29 @@ public sealed interface HirExpr
                             ? elementType
                             : HirArrayElementType.from(elemKind, null, false, 0, componentClass);
             args = List.copyOf(args);
+        }
+
+        public ArrayOp(
+                LoweringTargets.ArrayOpKind kind,
+                HirExpr receiver,
+                String receiverText,
+                PrimitiveKind elemKind,
+                HirArrayElementType elementType,
+                Class<?> arrayClass,
+                Class<?> componentClass,
+                List<HirExpr> args,
+                ExprMeta meta) {
+            this(
+                    kind,
+                    receiver,
+                    receiverText,
+                    elemKind,
+                    elementType,
+                    arrayClass,
+                    componentClass,
+                    args,
+                    false,
+                    meta);
         }
 
         public ArrayOp(
@@ -338,6 +362,24 @@ public sealed interface HirExpr
                     arrayClass,
                     componentClass,
                     args,
+                    false,
+                    meta);
+        }
+
+        public ArrayOp withInBounds(boolean provenInBounds) {
+            if (inBounds == provenInBounds) {
+                return this;
+            }
+            return new ArrayOp(
+                    kind,
+                    receiver,
+                    receiverText,
+                    elemKind,
+                    elementType,
+                    arrayClass,
+                    componentClass,
+                    args,
+                    provenInBounds,
                     meta);
         }
     }
@@ -956,10 +998,14 @@ public sealed interface HirExpr
     // ---------------------------------------------------------------- guard anchors & explicit
     // conversions (BIP039-D3, BIP039-D4)
 
-    /** Kind of runtime invariant established by an enclosing guard ({@code BIP039-D3}). */
+    /**
+     * Kind of runtime invariant established by an enclosing guard ({@code BIP039-D3}, {@code
+     * BIP047-D6}).
+     */
     enum NarrowKind {
         NON_NULL,
-        IS_TYPE
+        IS_TYPE,
+        BOUNDS
     }
 
     /**

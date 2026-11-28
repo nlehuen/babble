@@ -900,15 +900,19 @@ public final class HirCanonicalPrinter {
                 sb.append(')');
             }
             case HirExpr.Narrow n -> {
-                if (n.narrowKind() == HirExpr.NarrowKind.NON_NULL) {
-                    sb.append("(narrow.nonnull ");
+                if (n.narrowKind() == HirExpr.NarrowKind.BOUNDS) {
+                    printExpr(sb, n.operand(), norm, indent);
                 } else {
-                    sb.append("(narrow.is[")
-                            .append(norm.normalizeType(n.targetDesc()))
-                            .append("] ");
+                    if (n.narrowKind() == HirExpr.NarrowKind.NON_NULL) {
+                        sb.append("(narrow.nonnull ");
+                    } else {
+                        sb.append("(narrow.is[")
+                                .append(norm.normalizeType(n.targetDesc()))
+                                .append("] ");
+                    }
+                    printExpr(sb, n.operand(), norm, indent + 1);
+                    sb.append(')');
                 }
-                printExpr(sb, n.operand(), norm, indent + 1);
-                sb.append(')');
             }
             case HirExpr.Convert cv -> {
                 if (cv.targetKind() == PrimitiveKind.NONE) {
