@@ -59,6 +59,7 @@ public class ArchitectureBoundaryTestCase {
             Set.of(
                     "org/babblelang/analysis/CompilationTarget",
                     "org/babblelang/analysis/PrimitiveKind",
+                    "org/babblelang/analysis/IntBounds",
                     "org/babblelang/analysis/LoweringTargets",
                     "org/babblelang/analysis/TypeAlgebra",
                     "org/babblelang/analysis/TypeVariance",

@@ -207,9 +207,11 @@ public final class HirTryNormalize {
                                     nr,
                                     op.receiverText(),
                                     op.elemKind(),
+                                    op.elementType(),
                                     op.arrayClass(),
                                     op.componentClass(),
                                     na,
+                                    op.inBounds(),
                                     op.meta()),
                             op.meta());
                 }

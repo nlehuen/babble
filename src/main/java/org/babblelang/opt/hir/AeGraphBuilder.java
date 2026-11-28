@@ -422,6 +422,7 @@ final class AeGraphBuilder {
                                 op.arrayClass(),
                                 op.componentClass(),
                                 newArgs,
+                                op.inBounds(),
                                 op.meta())
                         : op;
         IrEffect eff = fx.shallowEffectOf(cur);

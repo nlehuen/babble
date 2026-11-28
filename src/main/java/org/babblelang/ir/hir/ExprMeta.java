@@ -1,6 +1,7 @@
 package org.babblelang.ir.hir;
 
 import org.babblelang.analysis.EffectSet;
+import org.babblelang.analysis.IntBounds;
 import org.babblelang.analysis.PrimitiveKind;
 import org.babblelang.effects.Effect;
 
@@ -19,10 +20,34 @@ public record ExprMeta(
         boolean deeplyImmutable,
         boolean stringType,
         boolean frozen,
-        boolean unique) {
+        boolean unique,
+        IntBounds bounds) {
     public ExprMeta {
         kind = kind != null ? kind : PrimitiveKind.NONE;
         effects = effects != null ? effects : EffectSet.EMPTY;
+    }
+
+    public ExprMeta(
+            int line,
+            PrimitiveKind kind,
+            int wideningRank,
+            String checkedType,
+            EffectSet effects,
+            boolean deeplyImmutable,
+            boolean stringType,
+            boolean frozen,
+            boolean unique) {
+        this(
+                line,
+                kind,
+                wideningRank,
+                checkedType,
+                effects,
+                deeplyImmutable,
+                stringType,
+                frozen,
+                unique,
+                null);
     }
 
     public ExprMeta(
@@ -42,18 +67,28 @@ public record ExprMeta(
                 deeplyImmutable,
                 stringType,
                 false,
-                false);
+                false,
+                null);
     }
 
     public static ExprMeta of(int line, PrimitiveKind kind) {
         boolean imm = kind != null && kind.isPrimitive();
-        return new ExprMeta(line, kind, -1, null, EffectSet.EMPTY, imm, false, false, false);
+        return new ExprMeta(line, kind, -1, null, EffectSet.EMPTY, imm, false, false, false, null);
     }
 
     public static ExprMeta of(
             int line, PrimitiveKind kind, boolean deeplyImmutable, boolean stringType) {
         return new ExprMeta(
-                line, kind, -1, null, EffectSet.EMPTY, deeplyImmutable, stringType, false, false);
+                line,
+                kind,
+                -1,
+                null,
+                EffectSet.EMPTY,
+                deeplyImmutable,
+                stringType,
+                false,
+                false,
+                null);
     }
 
     public ExprMeta withLine(int newLine) {
@@ -66,10 +101,15 @@ public record ExprMeta(
                 deeplyImmutable,
                 stringType,
                 frozen,
-                unique);
+                unique,
+                bounds);
     }
 
     public ExprMeta withKind(PrimitiveKind newKind) {
+        IntBounds kept =
+                (bounds != null && IntBounds.isDiscreteIntegral(newKind) && newKind == kind)
+                        ? bounds
+                        : null;
         return new ExprMeta(
                 line,
                 newKind,
@@ -79,7 +119,8 @@ public record ExprMeta(
                 deeplyImmutable,
                 stringType,
                 frozen,
-                unique);
+                unique,
+                kept);
     }
 
     public ExprMeta withWideningRank(int newRank) {
@@ -92,7 +133,8 @@ public record ExprMeta(
                 deeplyImmutable,
                 stringType,
                 frozen,
-                unique);
+                unique,
+                bounds);
     }
 
     public ExprMeta withCheckedType(String newCheckedType) {
@@ -105,7 +147,8 @@ public record ExprMeta(
                 deeplyImmutable,
                 stringType,
                 frozen,
-                unique);
+                unique,
+                bounds);
     }
 
     public ExprMeta withFrozen(boolean newFrozen) {
@@ -118,7 +161,8 @@ public record ExprMeta(
                 deeplyImmutable,
                 stringType,
                 newFrozen,
-                unique);
+                unique,
+                bounds);
     }
 
     public ExprMeta withUnique(boolean newUnique) {
@@ -131,7 +175,29 @@ public record ExprMeta(
                 deeplyImmutable,
                 stringType,
                 frozen,
-                newUnique);
+                newUnique,
+                bounds);
+    }
+
+    public ExprMeta withBounds(IntBounds newBounds) {
+        if (java.util.Objects.equals(bounds, newBounds)) {
+            return this;
+        }
+        return new ExprMeta(
+                line,
+                kind,
+                wideningRank,
+                checkedType,
+                effects,
+                deeplyImmutable,
+                stringType,
+                frozen,
+                unique,
+                newBounds);
+    }
+
+    public ExprMeta withoutBounds() {
+        return bounds == null ? this : withBounds(null);
     }
 
     public boolean isPure() {
