@@ -33,7 +33,8 @@ fn arith (x:int) -> int {nothrow unique}
 fn arith (x:int) -> int {nothrow unique}
   (block
     (def $cse0 (mod:int var(x) 5:int))
-    (def id (+:int (+:int var(x) var($cse0)) 1:int)))
+    (def $cse1 (+:int var(x) var($cse0)))
+    (def id (+:int var($cse1) 1:int)))
   (+:int (+:int var(id) -1:int) (neg var(x)))
 ```
 

@@ -309,7 +309,7 @@ top-level:
   (def revInt (fn-ref revInt))
   (def revStr (fn-ref revStr))
   (def big (overload (fn-ref big#1) (fn-ref big#2)))
-  (call name(assert) (and (==:bool (call (overload-select #0 name(big)) 1:int 2:int 3:int 4:int 5:int 6:int 7:int 8:int 9:int) 10:int) true:bool))
+  (call name(assert) (==:bool (call (overload-select #0 name(big)) 1:int 2:int 3:int 4:int 5:int 6:int 7:int 8:int 9:int) 10:int))
   (call name(assert) (==:bool (block
         (overload-select #0 (overload (fn-ref <anon#0>) (fn-ref <anon#1>)))
         6:int) 6:int))

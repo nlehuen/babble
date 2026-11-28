@@ -69,13 +69,11 @@ fn run (n:int, b:byte, f:bool) -> double {io}
   (def a 0.0:double)
   (def i 0:int)
   (def c 1:int)
-  (def bump (fn-ref bump))
   (while (<:bool var(i) var(n))
     (block
       (set a += (+:double (as (call name(byte) 2:int) double|double|) (block
             (def t (+:int (call name(int) var(b)) 1:int))
             (call name(double) var(t)))))
-      (if (and var(f) false:bool) (box (set a += (call name(double) (call-fn bump)))))
       (set i += 1:int)))
   var(a)
 ```

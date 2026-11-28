@@ -248,9 +248,9 @@ top-level:
   (def v (call name(Vec) 10:int))
   (def c (call name(Vec) 5:int))
   (set-name c += 3:int)
-  (call name(assert) (and (and (and (==:bool (get-field (block
-                (def $this#1 name(v))
-                (call name(Vec) (neg (get-field var($this#1).n)))).n) -10:int) true:bool) (==:bool (get-field (block
+  (call name(assert) (and (and (==:bool (get-field (block
+              (def $this#1 name(v))
+              (call name(Vec) (neg (get-field var($this#1).n)))).n) -10:int) (==:bool (get-field (block
               (def $this#2 name(v))
               (def o#1 2:int)
               (call name(Vec) (+:int (get-field var($this#2).n) (as var(o#1) int|int|)))).n) 12:int)) (==:bool (get-field (block

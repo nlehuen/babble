@@ -220,5 +220,5 @@ fn f () -> bool {pure unique}
 fn f () -> bool {pure unique}
   (def bs (widen[short] (call name(byte) 3:int)))
   (def sl (widen[long] (call name(short) 4:int)))
-  (and (and (and (and (and (and (==:bool var(bs) (call name(short) 3:int)) true:bool) true:bool) true:bool) true:bool) (==:bool var(sl) 4:long)) (==:bool null null))
+  (and (and (==:bool var(bs) (call name(short) 3:int)) (==:bool var(sl) 4:long)) (==:bool null null))
 ```

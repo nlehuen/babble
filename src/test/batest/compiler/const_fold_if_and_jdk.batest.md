@@ -53,7 +53,7 @@ fn f () -> bool {pure unique}
   (def s (widen[short] (call name(byte) 7:int)))
   (def i (widen[int] (call name(short) 7:int)))
   (def fl (call name(float) 4:int))
-  (and (and (and (and (and (==:bool null null) (==:bool var(s) (call name(short) 7:int))) true:bool) true:bool) (==:bool var(i) 7:int)) (==:bool var(fl) 4.0:float))
+  (and (and (and (==:bool null null) (==:bool var(s) (call name(short) 7:int))) (==:bool var(i) 7:int)) (==:bool var(fl) 4.0:float))
 ```
 
 ## Constant if-pruning with folded arithmetic branches and multi-statement blocks
