@@ -994,7 +994,7 @@ Language features :
 Implementation features :
 
 - [ ] a Maven goal for ahead-of-time compilation.
-- [ ] fast coverage probes in `-crib` : `POST /crib?probe=Class:line` reports in milliseconds whether each case reached given Java source lines, methods or branch arms, in each mode, through one-shot JDWP breakpoints (see [BIP041](docs/design/bip041_crib-server.md) §9, `BIP041-P5`).
+- [ ] fast coverage probes in `-crib` : `POST /crib?probe=Class:line` reports in milliseconds whether each case reached given Java source lines, methods or branch arms, in each mode, through one-shot JDWP breakpoints and whether the coverage gate would credit them (see [BIP041](docs/design/bip041_crib-server.md) §9, `BIP041-P5`, with exact branch credit from suite baselines in `BIP041-P6`).
 
 TODO : lessons from the ray tracer
 ----------------------------------
