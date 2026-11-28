@@ -101,6 +101,7 @@ public final class CribWorkerMain {
             protocolOut.flush();
 
             String line;
+            CribEvaluator.Trial trial = null;
             while ((line = protocolIn.readLine()) != null) {
                 if (line.isBlank()) {
                     continue;
@@ -108,10 +109,57 @@ public final class CribWorkerMain {
                 CribProtocol.TrialResponse response;
                 String poisonReason = null;
                 try {
-                    CribProtocol.TrialRequest req = CribProtocol.decodeRequest(line);
-                    CribEvaluator.EvalResult eval = evaluator.evaluate(req);
-                    response = eval.response();
-                    poisonReason = eval.poisonReason();
+                    Map<String, Object> frame = CribProtocol.parseObject(line);
+                    String kind = CribProtocol.frameOf(frame);
+                    if ("begin".equals(kind)) {
+                        CribProtocol.TrialRequest req = CribProtocol.decodeRequest(line);
+                        List<String> failures = CribEvaluator.preload(stringList(frame));
+                        trial = evaluator.begin(req);
+                        // A barrier for the coordinator's debugger : every event before this one
+                        // has been handled once it sees this marker outside a window.
+                        CribEvaluator.probeWindowClose();
+                        if (trial.early() == null) {
+                            List<String> violations =
+                                    req.strict()
+                                            ? List.of()
+                                            : CribEvaluator.budgetViolations(
+                                                    req.batestContent(), req.sourceName());
+                            send(
+                                    protocolOut,
+                                    CribProtocol.encodeBegun(
+                                            new CribProtocol.Begun(
+                                                    trial.windows(),
+                                                    violations.isEmpty(),
+                                                    violations,
+                                                    failures)));
+                            continue;
+                        }
+                        CribEvaluator.EvalResult early = trial.early();
+                        trial = null;
+                        response = early.response();
+                        poisonReason = early.poisonReason();
+                    } else if ("window".equals(kind)) {
+                        int index = CribProtocol.intField(frame, "index");
+                        CribProtocol.ModeVerdict verdict = trial.runWindow(index);
+                        // Ends the window for the coordinator's debugger, once its trial thread is
+                        // done (BIP041-D11).
+                        CribEvaluator.probeWindowClose();
+                        send(
+                                protocolOut,
+                                CribProtocol.encodeWindowDone(
+                                        index, verdict.status(), trial.poisonReason()));
+                        continue;
+                    } else if ("end".equals(kind)) {
+                        CribEvaluator.EvalResult eval = trial.finish();
+                        trial = null;
+                        response = eval.response();
+                        poisonReason = eval.poisonReason();
+                    } else {
+                        CribProtocol.TrialRequest req = CribProtocol.decodeRequest(line);
+                        CribEvaluator.EvalResult eval = evaluator.evaluate(req);
+                        response = eval.response();
+                        poisonReason = eval.poisonReason();
+                    }
                     String envPoison = baseline.audit();
                     if (poisonReason == null && envPoison != null) {
                         poisonReason = envPoison;
@@ -137,9 +185,7 @@ public final class CribWorkerMain {
                                     List.of());
                 }
 
-                protocolOut.write(CribProtocol.encodeResponse(response));
-                protocolOut.write('\n');
-                protocolOut.flush();
+                send(protocolOut, CribProtocol.encodeResponse(response));
 
                 if (poisonReason != null) {
                     // Exit promptly after delivering the response so the coordinator spawns a fresh
@@ -154,6 +200,23 @@ public final class CribWorkerMain {
         }
         // Force exit so any daemon or leaked user thread cannot linger after IPC closes.
         Runtime.getRuntime().halt(0);
+    }
+
+    private static void send(BufferedWriter out, String message) throws java.io.IOException {
+        out.write(message);
+        out.write('\n');
+        out.flush();
+    }
+
+    @SuppressWarnings("unchecked")
+    private static List<String> stringList(Map<String, Object> frame) {
+        List<String> names = new java.util.ArrayList<>();
+        if (frame.get("preload") instanceof List<?> raw) {
+            for (Object o : raw) {
+                names.add(String.valueOf(o));
+            }
+        }
+        return names;
     }
 
     /**

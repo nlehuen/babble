@@ -3,6 +3,7 @@ package org.babblelang.crib;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 
 /**
@@ -88,10 +89,38 @@ public final class CribProtocol {
             String poisonReason,
             String parseError,
             TrialSummary summary,
-            List<CaseVerdict> cases) {
+            List<CaseVerdict> cases,
+            ProbeReport probes) {
         public TrialResponse {
             requestedModes = requestedModes != null ? List.copyOf(requestedModes) : List.of();
             cases = cases != null ? List.copyOf(cases) : List.of();
+        }
+
+        public TrialResponse(
+                boolean ok,
+                long elapsedMs,
+                List<String> requestedModes,
+                boolean verify,
+                boolean parity,
+                boolean strict,
+                boolean workerRecycled,
+                String poisonReason,
+                String parseError,
+                TrialSummary summary,
+                List<CaseVerdict> cases) {
+            this(
+                    ok,
+                    elapsedMs,
+                    requestedModes,
+                    verify,
+                    parity,
+                    strict,
+                    workerRecycled,
+                    poisonReason,
+                    parseError,
+                    summary,
+                    cases,
+                    null);
         }
 
         public TrialResponse withWorkerStatus(
@@ -107,8 +136,181 @@ public final class CribProtocol {
                     reason,
                     parseError,
                     summary,
-                    cases);
+                    cases,
+                    probes);
         }
+
+        public TrialResponse withProbes(ProbeReport report) {
+            return new TrialResponse(
+                    ok,
+                    elapsedMs,
+                    requestedModes,
+                    verify,
+                    parity,
+                    strict,
+                    workerRecycled,
+                    poisonReason,
+                    parseError,
+                    summary,
+                    cases,
+                    report);
+        }
+    }
+
+    // ------------------------------------------------------------------ Coverage probes
+
+    /** One branch arm of a {@code :br} probe ({@code BIP041} §9.6). */
+    public record ArmResult(
+            String arm,
+            long site,
+            long bci,
+            Map<Integer, List<String>> reachedIn,
+            boolean credited,
+            boolean budgetExhausted) {}
+
+    /**
+     * One probe's answer ({@code BIP041-D14}, {@code BIP041-D16}) : {@code credited} is {@code
+     * true} / {@code false} for lines and methods and {@code "all"} / {@code "partial"} / {@code
+     * "none"} for branches.
+     */
+    public record ProbeResult(
+            String location,
+            String scope,
+            Object credited,
+            Map<Integer, List<String>> reachedIn,
+            boolean onceOnly,
+            List<ArmResult> arms) {
+
+        /** Whether the probe earns the gate everything it can : {@code true} or {@code "all"}. */
+        public boolean fullyCredited() {
+            return Boolean.TRUE.equals(credited) || "all".equals(credited);
+        }
+
+        public boolean partiallyCredited() {
+            return "partial".equals(credited);
+        }
+    }
+
+    /** The probe part of a {@code POST /crib} answer ({@code BIP041} §9.4). */
+    public record ProbeReport(
+            boolean commitReady,
+            List<String> budgetViolations,
+            boolean probesFailed,
+            String probesFailedReason,
+            boolean confirmedFresh,
+            List<ProbeResult> probes) {
+
+        public int credited() {
+            return (int) probes.stream().filter(ProbeResult::fullyCredited).count();
+        }
+
+        public int partial() {
+            return (int) probes.stream().filter(ProbeResult::partiallyCredited).count();
+        }
+
+        public int notCredited() {
+            return probes.size() - credited() - partial();
+        }
+    }
+
+    // ------------------------------------------------------------------ Window frames
+
+    /**
+     * The first frame of a probed trial ({@code BIP041-D11}) : the request, plus the classes the
+     * worker loads and links before any window so their breakpoints can be set in advance.
+     */
+    public static String encodeBegin(TrialRequest req, List<String> preload) {
+        StringBuilder sb = new StringBuilder("{\"frame\":\"begin\",\"preload\":");
+        appendStringList(sb, preload);
+        sb.append(',').append(encodeRequest(req).substring(1));
+        return sb.toString();
+    }
+
+    /** The worker's answer to a {@code begin} frame. */
+    public record Begun(
+            List<CribEvaluator.Window> windows,
+            boolean commitReady,
+            List<String> budgetViolations,
+            List<String> preloadFailures) {}
+
+    public static String encodeBegun(Begun begun) {
+        StringBuilder sb = new StringBuilder("{\"frame\":\"begun\",\"windows\":[");
+        for (int i = 0; i < begun.windows().size(); i++) {
+            CribEvaluator.Window w = begun.windows().get(i);
+            if (i > 0) sb.append(',');
+            sb.append("{\"case\":").append(w.caseIndex()).append(",\"name\":");
+            appendJsonString(sb, w.caseName());
+            sb.append(",\"mode\":");
+            appendJsonString(sb, w.mode().label());
+            sb.append('}');
+        }
+        sb.append("],\"commitReady\":").append(begun.commitReady());
+        sb.append(",\"budgetViolations\":");
+        appendStringList(sb, begun.budgetViolations());
+        sb.append(",\"preloadFailures\":");
+        appendStringList(sb, begun.preloadFailures());
+        sb.append('}');
+        return sb.toString();
+    }
+
+    @SuppressWarnings("unchecked")
+    public static Begun decodeBegun(Map<String, Object> map) {
+        List<CribEvaluator.Window> windows = new ArrayList<>();
+        if (map.get("windows") instanceof List<?> raw) {
+            for (Object item : raw) {
+                Map<String, Object> w = (Map<String, Object>) item;
+                windows.add(
+                        new CribEvaluator.Window(
+                                (int) asLong(w.get("case"), 0),
+                                asString(w.get("name"), ""),
+                                CribMode.parseOne(asString(w.get("mode"), "O1"))));
+            }
+        }
+        return new Begun(
+                windows,
+                asBool(map.get("commitReady"), true),
+                asStringList((List<Object>) map.get("budgetViolations")),
+                asStringList((List<Object>) map.get("preloadFailures")));
+    }
+
+    public static String encodeWindow(int index) {
+        return "{\"frame\":\"window\",\"index\":" + index + "}";
+    }
+
+    public static String encodeWindowDone(int index, String status, String poisonReason) {
+        StringBuilder sb = new StringBuilder("{\"frame\":\"windowDone\",\"index\":");
+        sb.append(index).append(",\"status\":");
+        appendJsonString(sb, status);
+        sb.append(",\"poisonReason\":");
+        appendNullableString(sb, poisonReason);
+        sb.append('}');
+        return sb.toString();
+    }
+
+    public static String encodeEnd() {
+        return "{\"frame\":\"end\"}";
+    }
+
+    /** The frame type of a message, or {@code null} for a plain request or response. */
+    public static String frameOf(Map<String, Object> map) {
+        return asNullableString(map.get("frame"));
+    }
+
+    public static int intField(Map<String, Object> map, String key) {
+        return (int) asLong(map.get(key), -1);
+    }
+
+    public static String stringField(Map<String, Object> map, String key) {
+        return asNullableString(map.get(key));
+    }
+
+    private static void appendStringList(StringBuilder sb, List<String> items) {
+        sb.append('[');
+        for (int i = 0; i < items.size(); i++) {
+            if (i > 0) sb.append(',');
+            appendJsonString(sb, items.get(i));
+        }
+        sb.append(']');
     }
 
     private CribProtocol() {}
@@ -199,7 +401,17 @@ public final class CribProtocol {
             sb.append(",\"parityDivergences\":").append(s.parityDivergences());
             sb.append(",\"internalCrashes\":").append(s.internalCrashes());
             sb.append(",\"timeouts\":").append(s.timeouts());
+            if (resp.probes() != null) {
+                ProbeReport p = resp.probes();
+                sb.append(",\"probes\":").append(p.probes().size());
+                sb.append(",\"probesCredited\":").append(p.credited());
+                sb.append(",\"probesPartial\":").append(p.partial());
+                sb.append(",\"probesNotCredited\":").append(p.notCredited());
+            }
             sb.append('}');
+        }
+        if (resp.probes() != null) {
+            appendProbeReport(sb, resp.probes());
         }
         sb.append(",\"cases\":[");
         for (int i = 0; i < resp.cases().size(); i++) {
@@ -208,6 +420,73 @@ public final class CribProtocol {
         }
         sb.append("]}");
         return sb.toString();
+    }
+
+    private static void appendProbeReport(StringBuilder sb, ProbeReport p) {
+        sb.append(",\"commitReady\":").append(p.commitReady());
+        sb.append(",\"budgetViolations\":");
+        appendStringList(sb, p.budgetViolations());
+        sb.append(",\"probesFailed\":").append(p.probesFailed());
+        if (p.probesFailedReason() != null) {
+            sb.append(",\"probesFailedReason\":");
+            appendJsonString(sb, p.probesFailedReason());
+        }
+        sb.append(",\"confirmedFresh\":").append(p.confirmedFresh());
+        sb.append(",\"probes\":[");
+        for (int i = 0; i < p.probes().size(); i++) {
+            ProbeResult r = p.probes().get(i);
+            if (i > 0) sb.append(',');
+            sb.append("{\"location\":");
+            appendJsonString(sb, r.location());
+            sb.append(",\"scope\":");
+            appendJsonString(sb, r.scope());
+            sb.append(",\"credited\":");
+            if (r.credited() instanceof String str) {
+                appendJsonString(sb, str);
+                long creditedArms = r.arms().stream().filter(ArmResult::credited).count();
+                sb.append(",\"armsCredited\":").append(creditedArms);
+                sb.append(",\"armsTotal\":").append(r.arms().size());
+            } else {
+                sb.append(r.credited());
+            }
+            if (r.onceOnly()) {
+                sb.append(",\"onceOnly\":true");
+            }
+            sb.append(",\"reachedIn\":");
+            appendReach(sb, r.reachedIn());
+            if (r.credited() instanceof String) {
+                sb.append(",\"arms\":[");
+                for (int a = 0; a < r.arms().size(); a++) {
+                    ArmResult arm = r.arms().get(a);
+                    if (a > 0) sb.append(',');
+                    sb.append("{\"arm\":");
+                    appendJsonString(sb, arm.arm());
+                    sb.append(",\"site\":").append(arm.site());
+                    sb.append(",\"bci\":").append(arm.bci());
+                    sb.append(",\"reachedIn\":");
+                    appendReach(sb, arm.reachedIn());
+                    if (arm.budgetExhausted()) {
+                        sb.append(",\"budgetExhausted\":true");
+                    }
+                    sb.append('}');
+                }
+                sb.append(']');
+            }
+            sb.append('}');
+        }
+        sb.append(']');
+    }
+
+    private static void appendReach(StringBuilder sb, Map<Integer, List<String>> reach) {
+        sb.append('{');
+        int n = 0;
+        for (Map.Entry<Integer, List<String>> e : reach.entrySet()) {
+            if (n++ > 0) sb.append(',');
+            appendJsonString(sb, String.valueOf(e.getKey()));
+            sb.append(':');
+            appendStringList(sb, e.getValue());
+        }
+        sb.append('}');
     }
 
     private static void appendCaseVerdict(StringBuilder sb, CaseVerdict c) {
@@ -386,6 +665,83 @@ public final class CribProtocol {
                 }
                 sb.append('\n');
             }
+        }
+        if (resp.probes() != null) {
+            appendProbeText(sb, resp.probes());
+        }
+        return sb.toString();
+    }
+
+    private static void appendProbeText(StringBuilder sb, ProbeReport p) {
+        sb.append("PROBES : ")
+                .append(p.credited())
+                .append('/')
+                .append(p.probes().size())
+                .append(" credited (")
+                .append(p.partial())
+                .append(" partial, ")
+                .append(p.notCredited())
+                .append(" not credited)");
+        if (!p.commitReady()) {
+            sb.append(" ; NOT COMMIT READY : ").append(String.join(" ; ", p.budgetViolations()));
+        }
+        if (p.probesFailed()) {
+            sb.append(" ; PROBES FAILED : ").append(p.probesFailedReason());
+        }
+        if (p.confirmedFresh()) {
+            sb.append(" ; confirmed on a fresh worker");
+        }
+        sb.append('\n');
+        for (ProbeResult r : p.probes()) {
+            String tag;
+            if (r.credited() instanceof String) {
+                long creditedArms = r.arms().stream().filter(ArmResult::credited).count();
+                tag =
+                        r.fullyCredited()
+                                ? "CREDITED"
+                                : (r.partiallyCredited()
+                                        ? "PARTIAL " + creditedArms + "/" + r.arms().size()
+                                        : "NOT CREDITED");
+            } else {
+                tag = r.fullyCredited() ? "CREDITED" : "NOT CREDITED";
+            }
+            sb.append(String.format(Locale.ROOT, "  [%-12s] ", tag))
+                    .append(r.location())
+                    .append(" [")
+                    .append(r.scope())
+                    .append("]");
+            if (r.onceOnly()) {
+                sb.append(" (static initializer : runs once per worker JVM)");
+            }
+            if (r.credited() instanceof String) {
+                sb.append(" : ");
+                for (int a = 0; a < r.arms().size(); a++) {
+                    ArmResult arm = r.arms().get(a);
+                    if (a > 0) sb.append(" ; ");
+                    sb.append(arm.arm()).append(" : ").append(reachText(arm.reachedIn()));
+                    if (arm.budgetExhausted() && arm.reachedIn().isEmpty()) {
+                        sb.append(" (event budget exhausted)");
+                    }
+                }
+            } else {
+                sb.append(" : ").append(reachText(r.reachedIn()));
+            }
+            sb.append('\n');
+        }
+    }
+
+    private static String reachText(Map<Integer, List<String>> reach) {
+        if (reach.isEmpty()) {
+            return "unreached";
+        }
+        StringBuilder sb = new StringBuilder();
+        for (Map.Entry<Integer, List<String>> e : reach.entrySet()) {
+            if (sb.length() > 0) sb.append(", ");
+            sb.append("case ")
+                    .append(e.getKey())
+                    .append(" (")
+                    .append(String.join(", ", e.getValue()))
+                    .append(')');
         }
         return sb.toString();
     }

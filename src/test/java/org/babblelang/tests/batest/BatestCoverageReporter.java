@@ -17,6 +17,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.TreeMap;
 import javax.xml.parsers.DocumentBuilderFactory;
+import org.babblelang.batest.CoverageScopes;
 import org.w3c.dom.Document;
 import org.w3c.dom.Element;
 import org.w3c.dom.NodeList;
@@ -88,48 +89,6 @@ public final class BatestCoverageReporter {
             };
         }
     }
-
-    private static final Set<String> EXCLUDED_CLASSES =
-            Set.of(
-                    "org.babblelang.Main",
-                    "org.babblelang.Repl",
-                    "org.babblelang.Babblefmt",
-                    "org.babblelang.analysis.AxiomChecker",
-                    "org.babblelang.analysis.AxiomDumper",
-                    "org.babblelang.analysis.BytecodeEffectAnalyzer",
-                    "org.babblelang.compiler.Babblec",
-                    "org.babblelang.compiler.FileModuleCompiler",
-                    "org.babblelang.compiler.RuntimeShaker",
-                    "org.babblelang.compiler.Debugging",
-                    "org.babblelang.ir.CliIrDumper",
-                    "org.babblelang.ir.IrCanonicalSupport",
-                    "org.babblelang.ir.IrObserver",
-                    "org.babblelang.ir.IrSnapshot",
-                    "org.babblelang.ir.IrTarget",
-                    "org.babblelang.ir.IrTier",
-                    "org.babblelang.ir.hir.HirPrinter",
-                    "org.babblelang.ir.hir.HirCanonicalPrinter",
-                    "org.babblelang.runtime.Launcher",
-                    "org.babblelang.runtime.ModuleImportFunction",
-                    "org.babblelang.runtime.ProgramIndex",
-                    "org.babblelang.engine.FileModuleSource",
-                    "org.babblelang.engine.ClassPathModuleSource");
-
-    private static final Set<String> COMPILER_RUNTIME_CLASSES =
-            Set.of(
-                    "org.babblelang.runtime.Bootstrap",
-                    "org.babblelang.runtime.CompiledFunction",
-                    "org.babblelang.runtime.CompiledMethod",
-                    "org.babblelang.runtime.Frames",
-                    "org.babblelang.runtime.Cell",
-                    "org.babblelang.runtime.ByteCell",
-                    "org.babblelang.runtime.ShortCell",
-                    "org.babblelang.runtime.IntCell",
-                    "org.babblelang.runtime.LongCell",
-                    "org.babblelang.runtime.FloatCell",
-                    "org.babblelang.runtime.DoubleCell",
-                    "org.babblelang.runtime.BoolCell",
-                    "org.babblelang.runtime.CharCell");
 
     public record CaseKey(String file, int index, int line) implements Comparable<CaseKey> {
         @Override
@@ -1213,59 +1172,9 @@ public final class BatestCoverageReporter {
         return union;
     }
 
-    private static final Set<String> O2_OPTIMIZER_CLASSES =
-            Set.of(
-                    "org.babblelang.opt.hir.HirSccpPass",
-                    "org.babblelang.opt.hir.HirAeGraphPass",
-                    "org.babblelang.opt.hir.AeGraphState",
-                    "org.babblelang.opt.hir.AeGraphBuilder",
-                    "org.babblelang.opt.hir.AeGraphExtractor",
-                    "org.babblelang.ir.egraph.PipelineRules",
-                    "org.babblelang.opt.hir.PipelineRewritePass",
-                    "org.babblelang.opt.hir.HirPipelineLifter",
-                    "org.babblelang.opt.hir.HirPipelineAnalysis",
-                    "org.babblelang.opt.hir.HirPipelineLowerer");
-
+    /** The gate's scope of a class, as defined once in {@link CoverageScopes}. */
     static Scope scopeOf(String qualifiedClass) {
-        if (qualifiedClass.startsWith("org.babblelang.parser.")
-                || qualifiedClass.startsWith("org.babblelang.format.")
-                || qualifiedClass.startsWith("org.babblelang.batest.")
-                || qualifiedClass.startsWith("org.babblelang.crib.")
-                || qualifiedClass.startsWith("org.babblelang.devserver.")
-                || EXCLUDED_CLASSES.contains(qualifiedClass)) {
-            return Scope.EXCLUDED;
-        }
-        if (qualifiedClass.startsWith("org.babblelang.engine.impl.natives.")) {
-            return Scope.SHARED_RUNTIME;
-        }
-        if (qualifiedClass.startsWith("org.babblelang.engine.impl.")) {
-            return Scope.INTERPRETER;
-        }
-        int dollar = qualifiedClass.indexOf('$');
-        String topClass = dollar >= 0 ? qualifiedClass.substring(0, dollar) : qualifiedClass;
-        if (O2_OPTIMIZER_CLASSES.contains(topClass)) {
-            return Scope.OPTIMIZER_O2;
-        }
-        if (qualifiedClass.startsWith("org.babblelang.opt.")
-                || qualifiedClass.startsWith("org.babblelang.ir.egraph.")
-                || "org.babblelang.ir.hir.IrEffect".equals(topClass)
-                || "org.babblelang.compiler.HirSlotAllocator".equals(topClass)) {
-            return Scope.OPTIMIZER;
-        }
-        if (qualifiedClass.startsWith("org.babblelang.compiler.")
-                || qualifiedClass.startsWith("org.babblelang.ir.")
-                || COMPILER_RUNTIME_CLASSES.contains(qualifiedClass)) {
-            return Scope.COMPILER;
-        }
-        if (qualifiedClass.startsWith("org.babblelang.analysis.")
-                || qualifiedClass.startsWith("org.babblelang.effects.")
-                || qualifiedClass.startsWith("org.babblelang.engine.")) {
-            return Scope.FRONT_END;
-        }
-        if (qualifiedClass.startsWith("org.babblelang.runtime.")) {
-            return Scope.SHARED_RUNTIME;
-        }
-        return Scope.EXCLUDED;
+        return Scope.valueOf(CoverageScopes.scopeOf(qualifiedClass).name());
     }
 
     static Map<String, FileCoverage> parseJacocoXml(Path xmlPath) throws Exception {
