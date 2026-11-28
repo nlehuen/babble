@@ -81,7 +81,7 @@ final class MatchEffectAnalyzer {
             w.env = new IdentityHashMap<>(fallthroughEnv);
             BabbleParser.ElseClauseContext ecNode = ctx.elseClause();
             if (ecNode.name != null) {
-                w.env.put(ecNode, bindPatternOrigin(w, ecNode, activeScrutOrig, true));
+                w.env.put(ecNode, bindPatternOrigin(w, ecNode, activeScrutOrig, true, true));
             }
             Reachability.Origin elseOrig = w.eval(ecNode.elseBlock);
             armEnvs.add(w.env);
@@ -125,7 +125,8 @@ final class MatchEffectAnalyzer {
             EffectBodyWalker w,
             ParserRuleContext decl,
             Reachability.Origin sourceOrig,
-            boolean isTopLevel) {
+            boolean isTopLevel,
+            boolean allowUnique) {
         Type boundType = w.ec.checker.typeOfDeclarationForEffects(decl);
         if (boundType == null || w.ec.javaResolver.isDeeplyImmutable(boundType)) {
             return Reachability.Origin.IMMUTABLE;
@@ -134,8 +135,8 @@ final class MatchEffectAnalyzer {
             return Reachability.Origin.MOVED;
         }
         // Consuming scrutinee (`match move(x)` or fresh construction): uniqueOwner == null
-        // transfers @UNIQUE to top-level bindings.
-        if (isTopLevel && sourceOrig.unique && sourceOrig.uniqueOwner == null) {
+        // transfers @UNIQUE to top-level bindings unless sub-bindings alias components of it.
+        if (allowUnique && isTopLevel && sourceOrig.unique && sourceOrig.uniqueOwner == null) {
             return new Reachability.Origin(
                     (BitSet) sourceOrig.params.clone(),
                     sourceOrig.aliasesThis,
@@ -153,17 +154,20 @@ final class MatchEffectAnalyzer {
         Reachability.Origin flat = sourceOrig.flattenElements();
         Set<Object> keys = new HashSet<>(flat.directKeys);
         keys.add(decl);
+        Set<Reachability.PathKey> paths = new HashSet<>(sourceOrig.paths);
+        paths.add(new Reachability.PathKey(decl, List.of()));
         Reachability.Origin bound =
                 new Reachability.Origin(
                         (BitSet) flat.params.clone(),
                         flat.aliasesThis,
                         flat.external,
                         false,
-                        null,
+                        sourceOrig.elements(),
                         false,
                         null,
                         Set.copyOf(keys),
-                        new Reachability.PathKey(decl, List.of()));
+                        Set.copyOf(paths),
+                        sourceOrig.elementPaths);
         if (isTopLevel) {
             return bound;
         }
@@ -171,6 +175,37 @@ final class MatchEffectAnalyzer {
         // elements or fields : it aliases whatever they do, as an indexed read would.
         Reachability.Origin element = sourceOrig.deriveProjection(false);
         return bound.join(element.owned() ? element.withoutUnique() : element);
+    }
+
+    private static boolean hasPatternBindings(BabbleParser.PatternArgsContext args) {
+        if (args == null) {
+            return false;
+        }
+        if (args.restPattern() != null && args.restPattern().name != null) {
+            return true;
+        }
+        for (BabbleParser.PatternArgContext arg : args.patternArg()) {
+            if (hasPatternBindings(arg.pattern())) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static boolean hasPatternBindings(BabbleParser.PatternContext pat) {
+        if (pat == null) {
+            return false;
+        }
+        for (BabbleParser.AtomicPatternContext atom : pat.atomicPattern()) {
+            if (atom instanceof BabbleParser.BindingPatternContext) {
+                return true;
+            }
+            if (atom instanceof BabbleParser.TypeOrDestructurePatternContext tp
+                    && hasPatternBindings(tp.patternArgs())) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private static void evalPatternEffects(
@@ -267,10 +302,14 @@ final class MatchEffectAnalyzer {
                     }
                 }
                 case BabbleParser.BindingPatternContext bp -> {
-                    Reachability.Origin bound = bindPatternOrigin(w, bp, scrutOrig, isTopLevel);
+                    boolean subBindings = hasPatternBindings(bp.patternArgs());
+                    Reachability.Origin bound =
+                            bindPatternOrigin(w, bp, scrutOrig, isTopLevel, !subBindings);
                     w.env.put(bp, bound);
                     if (bp.patternArgs() != null) {
-                        evalPatternArgsEffects(w, bp, bp.patternArgs(), scrutOrig, scrutType);
+                        Reachability.Origin subScrut =
+                                bound != Reachability.Origin.IMMUTABLE ? bound : scrutOrig;
+                        evalPatternArgsEffects(w, bp, bp.patternArgs(), subScrut, scrutType);
                     }
                 }
                 case BabbleParser.TypeOrDestructurePatternContext tp -> {

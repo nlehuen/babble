@@ -292,6 +292,12 @@ final class ExceptionTyper {
             checker.warn("Cannot catch nullable type : " + target, clause.type());
             return Type.ERROR;
         }
+        String erasedGeneric = TypeCheckDiagnostics.findErasedGenericName(target);
+        if (erasedGeneric != null) {
+            checker.warn(
+                    "Cannot catch erased type arguments : use " + erasedGeneric, clause.type());
+            return Type.ERROR;
+        }
         List<Type> members = flattenCatchUnion(target);
         for (Type m : members) {
             if (m instanceof Type.JavaInstance ji) {

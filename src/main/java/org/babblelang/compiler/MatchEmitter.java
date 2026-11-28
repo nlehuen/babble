@@ -703,12 +703,12 @@ final class MatchEmitter {
             // val >= lo
             loadKindAs(valSlot, valKind, cmpKind);
             loadKindOn(mv, cmpKind, loLocal);
-            emitPrimOrderingFailJump(mv, cmpKind, HirExpr.BinaryOp.GTE, failLabel);
+            emitRangeOrderingFailJump(mv, cmpKind, HirExpr.BinaryOp.GTE, failLabel);
 
             // val <= hi (or < hi)
             loadKindAs(valSlot, valKind, cmpKind);
             loadKindOn(mv, cmpKind, hiLocal);
-            emitPrimOrderingFailJump(
+            emitRangeOrderingFailJump(
                     mv,
                     cmpKind,
                     rt.inclusive() ? HirExpr.BinaryOp.LTE : HirExpr.BinaryOp.LT,
@@ -720,16 +720,21 @@ final class MatchEmitter {
                     mv.visitVarInsn(LLOAD, loLocal);
                     mv.visitInsn(LSUB);
                     mv.visitVarInsn(LLOAD, stepLocal);
-                    mv.visitMethodInsn(INVOKESTATIC, "java/lang/Math", "floorMod", "(JJ)J", false);
+                    mv.visitMethodInsn(
+                            INVOKESTATIC, "java/lang/Long", "remainderUnsigned", "(JJ)J", false);
                     mv.visitInsn(LCONST_0);
                     mv.visitInsn(LCMP);
                     mv.visitJumpInsn(IFNE, failLabel);
                 } else {
-                    loadKindAs(valSlot, valKind, PrimitiveKind.INT);
+                    loadKindAs(valSlot, valKind, PrimitiveKind.LONG);
                     loadKindOn(mv, cmpKind, loLocal);
-                    mv.visitInsn(ISUB);
+                    mv.visitInsn(I2L);
+                    mv.visitInsn(LSUB);
                     mv.visitVarInsn(ILOAD, stepLocal);
-                    mv.visitMethodInsn(INVOKESTATIC, "java/lang/Math", "floorMod", "(II)I", false);
+                    mv.visitInsn(I2L);
+                    mv.visitInsn(LREM);
+                    mv.visitInsn(LCONST_0);
+                    mv.visitInsn(LCMP);
                     mv.visitJumpInsn(IFNE, failLabel);
                 }
             }
@@ -984,6 +989,39 @@ final class MatchEmitter {
             }
             default -> throw new IllegalStateException();
         }
+    }
+
+    /**
+     * Range-pattern bound test using IEEE-754 comparisons for float/double (matching {@code
+     * DoubleRange.contains}, {@code MatchSupport.inRange}, and {@code WasmMatchEmitter}: {@code
+     * -0.0 == 0.0} and {@code NaN} never matches).
+     */
+    private static void emitRangeOrderingFailJump(
+            MethodVisitor mv, PrimitiveKind kind, HirExpr.BinaryOp op, Label failLabel) {
+        if (kind == PrimitiveKind.FLOAT || kind == PrimitiveKind.DOUBLE) {
+            boolean dbl = kind == PrimitiveKind.DOUBLE;
+            switch (op) {
+                case GTE -> {
+                    mv.visitInsn(dbl ? DCMPL : FCMPL);
+                    mv.visitJumpInsn(IFLT, failLabel);
+                }
+                case LTE -> {
+                    mv.visitInsn(dbl ? DCMPG : FCMPG);
+                    mv.visitJumpInsn(IFGT, failLabel);
+                }
+                case LT -> {
+                    mv.visitInsn(dbl ? DCMPG : FCMPG);
+                    mv.visitJumpInsn(IFGE, failLabel);
+                }
+                case GT -> {
+                    mv.visitInsn(dbl ? DCMPL : FCMPL);
+                    mv.visitJumpInsn(IFLE, failLabel);
+                }
+                default -> throw new IllegalStateException();
+            }
+            return;
+        }
+        emitPrimOrderingFailJump(mv, kind, op, failLabel);
     }
 
     private static void emitPrimOrderingFailJump(

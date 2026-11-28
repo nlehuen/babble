@@ -104,7 +104,7 @@ public final class MatchSupport {
                 }
                 if (stepObj != null) {
                     long step = ((Number) stepObj).longValue();
-                    return Math.floorMod(v - l, step) == 0L;
+                    return Long.remainderUnsigned(v - l, step) == 0L;
                 }
                 return true;
             }

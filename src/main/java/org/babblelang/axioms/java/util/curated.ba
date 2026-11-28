@@ -66,7 +66,7 @@ axiom java.util.Collection of E: class notnull (
     ;; element when the argument array is longer)
     def toArray: fn ... (): (array of any?)!
     def toArray: fn of T ... (generator: (java.util.function.IntFunction of ((array of T?)!))!): (array of T?)!
-    def toArray: fn of T ... (a: (array of T?)!): (array of T?)!
+    def toArray: fn of T (mut a: (array of T?)!): (array of T?)!
     def toString: fn (): string!
 )
 
@@ -269,6 +269,10 @@ axiom java.util.SequencedCollection of E: class notnull (
 )
 
 axiom java.util.SequencedMap of (K, V): class notnull (
+    def firstEntry: fn (): (java.util.Map.Entry of (K, V))?
+    def lastEntry: fn (): (java.util.Map.Entry of (K, V))?
+    def pollFirstEntry: fn mut shared shallow (): (java.util.Map.Entry of (K, V))?
+    def pollLastEntry: fn mut shared shallow (): (java.util.Map.Entry of (K, V))?
     def putFirst: fn mut shared shallow (shared k: K, shared v: V): V?
     def putLast: fn mut shared shallow (shared k: K, shared v: V): V?
     def reversed: fn nothrow view (): java.util.SequencedMap of (K, V)!

@@ -394,9 +394,9 @@ public class Bip020P3ArrayOpsTestCase {
                 def Shape = interface ( def m: fn (): int )
                 def Circle = class () implements Shape ( def m = fn (): int -> ( 1 ) )
                 def Square = class () implements Shape ( def m = fn (): int -> ( 2 ) )
-                def grid = (array of (array of Circle)).of((array of Circle).of(Circle()))
+                def grid = (array of (array of Circle?)).of((array of Circle?).of(Circle()))
                 def anyGrid: array of any = grid
-                anyGrid.set(0, (array of Square).of())
+                anyGrid.set(0, (array of Square?).of())
                 """,
                 "java.lang.ArrayStoreException: array of Square");
     }

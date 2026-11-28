@@ -232,6 +232,17 @@ final class TryEffectAnalyzer {
                 propagatedEscape = Math.min(propagatedEscape, finEscape);
             }
             w.ec.pass.analysis.effects().setTryFinallyNothrow(ctx, finallyNothrow);
+            // Refresh pre-finally result origins against post-finally variable provenance so a
+            // local stored or moved in `finally` cannot be returned with a stale `@UNIQUE` origin.
+            resultOrig = Reachability.Origin.IMMUTABLE;
+            for (int i = 0; i < resultParts.size(); i++) {
+                Reachability.Origin refreshed = refreshAfterFinally(resultParts.get(i), w.env);
+                resultParts.set(i, refreshed);
+                resultOrig =
+                        resultOrig == Reachability.Origin.IMMUTABLE
+                                ? refreshed
+                                : resultOrig.join(refreshed);
+            }
         } else {
             w.env = normalExitEnv != null ? normalExitEnv : preEnv;
         }
@@ -258,6 +269,41 @@ final class TryEffectAnalyzer {
         w.deepestThrowEscapeLevel = Math.min(outerEscape, propagatedEscape);
 
         return BranchValueJoins.settle(w, resultParts, resultOrig);
+    }
+
+    private static Reachability.Origin refreshAfterFinally(
+            Reachability.Origin orig, Map<ParserRuleContext, Reachability.Origin> postFinallyEnv) {
+        if (orig == null || orig == Reachability.Origin.IMMUTABLE || orig.moved) {
+            return orig;
+        }
+        Reachability.Origin refreshed = orig;
+        if (orig.uniqueOwner instanceof ParserRuleContext ownerDecl) {
+            Reachability.Origin now = postFinallyEnv.get(ownerDecl);
+            if (now != null) {
+                if (now.moved) {
+                    return Reachability.Origin.MOVED;
+                }
+                if (!now.unique) {
+                    refreshed = now;
+                }
+            }
+        }
+        for (Object key : orig.directKeys) {
+            if (key instanceof ParserRuleContext decl) {
+                Reachability.Origin now = postFinallyEnv.get(decl);
+                if (now != null && !now.equals(refreshed)) {
+                    if (now.moved && refreshed.uniqueOwner == decl) {
+                        return Reachability.Origin.MOVED;
+                    }
+                    boolean keepUnique = refreshed.unique && now.unique;
+                    refreshed = refreshed.join(now);
+                    if (!keepUnique && refreshed.owned()) {
+                        refreshed = refreshed.withoutUnique();
+                    }
+                }
+            }
+        }
+        return refreshed;
     }
 
     private static boolean catchesJavaThrowable(Type catchType) {

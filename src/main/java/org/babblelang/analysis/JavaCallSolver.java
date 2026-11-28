@@ -937,7 +937,16 @@ final class JavaCallSolver {
 
     private boolean isJavaParamMut(Executable exec, int index) {
         EffectChecker.JavaCallProfile profile = javaProfile(exec);
-        return profile != null && index < profile.mutParams().length && profile.mutParams()[index];
+        if (profile == null) {
+            return true;
+        }
+        if (index < profile.mutParams().length && profile.mutParams()[index]) {
+            return true;
+        }
+        // Abstract/unconstrained Java methods (e.g. Collection.toArray(T[])) may write into array
+        // arguments even when their inferred mutParams[] array is empty.
+        return java.lang.reflect.Modifier.isAbstract(exec.getModifiers())
+                && !profile.effects().axiomatic();
     }
 
     private boolean isJavaParamBorrow(Executable exec, int index) {

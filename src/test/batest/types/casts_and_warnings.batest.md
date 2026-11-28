@@ -61,13 +61,13 @@ Type error : expected int, got string
 ## Array covariance, Cloneable/Serializable array casts, and nested array assignability
 
 ```babble
-def a1: array of string = (array of string).of("a")
-def a2: array of any = a1
-def cl: java.lang.Cloneable = a1
-def ser: java.io.Serializable = a1
-def nested: array of (array of string) = (array of (array of string)).of(a1)
-def nestedAny: array of (array of any) = nested
-assert(a2.size() == 1 and (cl as array of string).get(0) == "a" and (ser is array of string) and nestedAny.size() == 1)
+def a: array of string = (array of string).of("a")
+def b: array of any = a
+def cl: java.lang.Cloneable = a
+def ser: java.io.Serializable = a
+def n: array of (array of string?) = array.of((array of string?).of("a"))
+def na: array of (array of any?) = n
+assert(b.size() == 1 and (cl as array of string).get(0) == "a" and (ser is array of string) and na.size() == 1)
 ```
 
 ```stderr

@@ -1046,6 +1046,7 @@ final class FieldInitAnalysis {
                 assignedInTry.andNot(tryOut.du);
                 BitSet catchDu = (BitSet) state.du.clone();
                 catchDu.andNot(assignedInTry);
+                BitSet allDu = (BitSet) catchDu.clone();
                 InitState merged = tryOut;
                 for (BabbleParser.CatchClauseContext cc : tryCtx.catchClause()) {
                     InitState catchIn =
@@ -1062,23 +1063,36 @@ final class FieldInitAnalysis {
                                     inClosure,
                                     thisUsedBeforeAll,
                                     defFinalSafe);
+                    allDu.and(catchOut.du);
                     if (checker.types().get(cc.catchBlock) == Type.NOTHING) {
                         catchOut = new InitState(catchOut.da, catchOut.du, true);
                     }
                     merged = InitState.join(merged, catchOut);
                 }
                 if (tryCtx.finallyBlock != null) {
-                    merged =
+                    InitState finallyIn =
+                            new InitState((BitSet) state.da.clone(), (BitSet) allDu.clone(), false);
+                    InitState finallyOut =
                             walkBlock(
                                     node,
                                     ctor,
                                     fm,
                                     tryCtx.finallyBlock,
-                                    merged,
+                                    finallyIn,
                                     loopDepth,
                                     inClosure,
                                     thisUsedBeforeAll,
                                     defFinalSafe);
+                    if (checker.types().get(tryCtx.finallyBlock) == Type.NOTHING) {
+                        return new InitState(finallyOut.da, finallyOut.du, true);
+                    }
+                    BitSet postDa = (BitSet) merged.da.clone();
+                    postDa.or(finallyOut.da);
+                    BitSet postDu = (BitSet) merged.du.clone();
+                    postDu.and(finallyOut.du);
+                    merged =
+                            new InitState(
+                                    postDa, postDu, merged.unreachable || finallyOut.unreachable);
                 }
                 return merged;
             }

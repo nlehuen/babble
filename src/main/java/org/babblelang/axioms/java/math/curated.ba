@@ -1,4 +1,7 @@
 ;; Curated axioms for java.math (BIP019-I6, BIP030-I2)
 
+;; Since JDK 25 BigInteger.compareMagnitude delegates to jdk.internal.util.ArraysSupport.mismatch;
+;; declare compareTo pure explicitly so BigInteger comparisons stay pure across JDK versions.
 axiom java.math.BigInteger: class notnull (
+    def compareTo: fn (val: java.math.BigInteger!): int
 )

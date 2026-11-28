@@ -88,6 +88,14 @@ final class TypeAlgebra {
         }
 
         /**
+         * Candidate function signatures of a non-function callable ({@link Type.JavaMethod} or
+         * {@link Type.ClassValue}), or {@code null} when signature lookup is unavailable.
+         */
+        default List<Type.Function> callableSignatures(Type from) {
+            return null;
+        }
+
+        /**
          * Whether type parameter {@code paramIndex} of Java class/interface {@code raw} is sound to
          * treat covariantly in the given access mode ({@code readOnly = true} for {@code borrow} /
          * {@code frozen}).
@@ -95,7 +103,6 @@ final class TypeAlgebra {
         default boolean isJavaParamCovariant(Class<?> raw, int paramIndex, boolean readOnly) {
             return readOnly
                     || raw == java.util.Optional.class
-                    || raw == java.util.Map.Entry.class
                     || raw == org.babblelang.runtime.Range.class;
         }
     }
@@ -542,8 +549,17 @@ final class TypeAlgebra {
                         return false;
                     }
                     if (isCallable(sub)) {
-                        Type.Function sam = env.samFunctionType(java);
-                        return sam == null || callableSatisfies(sub, sam);
+                        Method samMethod = JavaTypes.functionalMethod(java.type());
+                        Type.Function sam = samMethod != null ? env.samFunctionType(java) : null;
+                        if (sam == null) {
+                            return false;
+                        }
+                        if (samMethod.getReturnType() == void.class) {
+                            sam =
+                                    new Type.Function(
+                                            sam.parameters(), Type.NULLABLE_ANY, sam.effects());
+                        }
+                        return callableSatisfies(sub, sam, store, active);
                     }
                 }
                 return false;
@@ -594,8 +610,9 @@ final class TypeAlgebra {
                 if (!waiveArrayNullness && Type.containsNull(se) != Type.containsNull(te)) {
                     return false;
                 }
-                Type seBase = unwrapFrozen(Type.withoutNull(se));
-                if (isErasedToObjectArray(seBase) || !isReifiableArrayElement(seBase)) {
+                Type seBase = Type.withoutNull(se);
+                if (isErasedToObjectArray(unwrapFrozen(seBase))
+                        || !isReifiableArrayElement(seBase)) {
                     Type srcCheck = waiveArrayNullness ? Type.withoutNull(se) : se;
                     Type tgtCheck = waiveArrayNullness ? Type.withoutNull(te) : te;
                     return srcCheck.equals(tgtCheck)
@@ -641,7 +658,7 @@ final class TypeAlgebra {
                     }
                     return false;
                 }
-                return callableSatisfies(sub, target);
+                return callableSatisfies(sub, target, store, active);
             }
             if (sup instanceof Type.Overloaded target) {
                 if (mode == RelateMode.RUNTIME_EXACT) {
@@ -797,11 +814,32 @@ final class TypeAlgebra {
     }
 
     /**
-     * A non-function callable stands for a function type when it is callable and, while checking
-     * effects, satisfies them.
+     * A non-function callable stands for a function type when it is callable, at least one of its
+     * candidate signatures relates to {@code target}, and while checking effects it satisfies them.
      */
-    private boolean callableSatisfies(Type from, Type.Function target) {
-        return isCallable(from) && (!env.checkingEffects() || env.callableSatisfies(from, target));
+    private boolean callableSatisfies(
+            Type from, Type.Function target, ConstraintStore store, Set<RelationKey> active) {
+        if (!isCallable(from)) {
+            return false;
+        }
+        List<Type.Function> signatures = env.callableSignatures(from);
+        if (signatures != null) {
+            boolean matchedSig = false;
+            for (Type.Function sig : signatures) {
+                int mark = store != null ? store.mark() : 0;
+                if (functionRelates(sig, target, store, active, false)) {
+                    matchedSig = true;
+                    break;
+                }
+                if (store != null) {
+                    store.reset(mark);
+                }
+            }
+            if (!matchedSig) {
+                return false;
+            }
+        }
+        return !env.checkingEffects() || env.callableSatisfies(from, target);
     }
 
     private boolean samFunctionRelates(
@@ -1129,21 +1167,23 @@ final class TypeAlgebra {
 
     /**
      * Whether the JVM array store check on an array of {@code base} checks the whole static element
-     * type : a non-generic class or Java type, or an array of one. An element type with type
-     * arguments ({@code list of string}, {@code Box of T}) erases to its raw class, so a covariant
-     * view of such an array would accept {@code list of int} without an {@code
-     * ArrayStoreException}.
+     * type : a non-generic class or Java type, a non-top scalar, or a nested array whose inner
+     * element is primitive or a nullable reifiable non-frozen type.
      */
     static boolean isReifiableArrayElement(Type base) {
         return switch (base) {
             case Type.Instance i -> i.typeArguments().isEmpty();
             case Type.JavaInstance ji -> ji.typeArguments().isEmpty();
+            case Type.Simple s ->
+                    s != Type.ANY && s != Type.NULL && s != Type.NOTHING && s != Type.ERROR;
             case Type.Array a -> {
                 Type inner = a.element();
                 yield Type.isPrimitiveScalar(inner)
-                        || isReifiableArrayElement(unwrapFrozen(Type.withoutNull(inner)));
+                        || (Type.containsNull(inner)
+                                && !(Type.withoutNull(inner) instanceof Type.Frozen)
+                                && isReifiableArrayElement(Type.withoutNull(inner)));
             }
-            default -> true;
+            default -> false;
         };
     }
 

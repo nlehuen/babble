@@ -194,7 +194,12 @@ final class CollectionEffectAnalyzer {
                 hasComparator = true;
                 w.markStoredOrigin(argOrigins[i], kind + " comparator", argExprs[i]);
                 Type cmpType = w.effectiveType(argExprs[i]);
-                calls.propagateSamCallbackEffects(cmpType, java.util.Comparator.class);
+                calls.propagateSamCallbackEffects(
+                        cmpType,
+                        java.util.Comparator.class,
+                        argExprs[i],
+                        argOrigins[i],
+                        argExprs[i]);
                 if (!(cmpType instanceof Type.Function cmpFn)
                         || !cmpFn.effects().isPure()
                         || !cmpFn.effects().isDeterministic()) {

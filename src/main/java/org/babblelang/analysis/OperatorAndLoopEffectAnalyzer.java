@@ -339,6 +339,7 @@ final class OperatorAndLoopEffectAnalyzer {
         }
         boolean mutP = false;
         boolean borrowP = true;
+        boolean uniqueP = false;
         if (argExpr != null && !tf.parameters().isEmpty()) {
             mutP =
                     sum != null
@@ -348,7 +349,40 @@ final class OperatorAndLoopEffectAnalyzer {
                     sum != null
                             ? (sum.borrowParams().length > 0 && sum.borrowParams()[0])
                             : tf.parameters().get(0).borrow();
+            uniqueP =
+                    sum != null
+                            ? (sum.uniqueParams().length > 0 && sum.uniqueParams()[0])
+                            : tf.parameters().get(0).unique();
             boolean readP = sum != null && sum.readParams().length > 0 && sum.readParams()[0];
+            if (uniqueP && !argOrig.moved) {
+                Type argType = w.effectiveType(argExpr);
+                if (w.containsFrozen(argType)) {
+                    w.reportOnce(
+                            "Argument for unique parameter of operator method "
+                                    + methodName
+                                    + " cannot be frozen",
+                            argExpr);
+                } else if (!argOrig.unique
+                        && argOrig != Reachability.Origin.IMMUTABLE
+                        && !ec.javaResolver.isDeeplyImmutable(argType)
+                        && argType != Type.ERROR) {
+                    w.reportOnce(
+                            "Argument for unique parameter of operator method "
+                                    + methodName
+                                    + " must be unique",
+                            argExpr);
+                } else if (!borrowP
+                        && argOrig.unique
+                        && argOrig.uniqueOwner instanceof ParserRuleContext decl) {
+                    MatchEffectAnalyzer.checkCaseConsume(w, decl, "consume", argExpr);
+                    if (w.paramIndex.containsKey(decl) && w.borrowParams[w.paramIndex.get(decl)]) {
+                        w.reportOnce(
+                                "Cannot move borrowed parameter " + argExpr.getText(), argExpr);
+                    } else {
+                        w.env.put(decl, Reachability.Origin.MOVED);
+                    }
+                }
+            }
             if (mutP) {
                 if (w.containsFrozen(w.effectiveType(argExpr))) {
                     w.reportOnce(
@@ -363,6 +397,14 @@ final class OperatorAndLoopEffectAnalyzer {
                 w.recordTargetRead(argOrig, w.effectiveType(argExpr));
             }
             if (!borrowP) {
+                if (!uniqueP && argOrig.owned() && argOrig.uniqueOwner != null) {
+                    w.demoteUniqueOwner(
+                            argOrig.uniqueOwner,
+                            eff.mutThis() ? recvOrig : Reachability.Origin.IMMUTABLE);
+                }
+                if (eff.mutThis()) {
+                    StoredValueEscapes.taintReachableLocals(w, argOrig, recvOrig);
+                }
                 w.markStoredOrigin(argOrig, "operator method " + methodName, at);
             }
             if ((eff.mutThis() || mutP)
@@ -418,6 +460,13 @@ final class OperatorAndLoopEffectAnalyzer {
         return out.owned() ? out.withoutUnique() : out;
     }
 
+    private static boolean isRestParamExpr(
+            BabbleParser.ExpressionContext expr, EffectBodyWalker w) {
+        return w.resolveOwnedLocalDecl(expr) instanceof BabbleParser.FnParamContext fp
+                && fp.rest != null
+                && fp.VAR() == null;
+    }
+
     private static void applyForIterableEffects(
             EffectBodyWalker w,
             Type iterType,
@@ -457,7 +506,11 @@ final class OperatorAndLoopEffectAnalyzer {
                         }
                         if (iterProf.view()) {
                             flags[2] = true;
-                            if (iterProf.effects().isHermetic()
+                            boolean finiteIterable =
+                                    java.util.Collection.class.isAssignableFrom(ji.type())
+                                            || isRestParamExpr(ctx.iterable, w);
+                            if (finiteIterable
+                                    && iterProf.effects().isHermetic()
                                     && iterProf.effects().terminating()) {
                                 curatedFinite = true;
                                 curatedNothrow = iterProf.effects().isNothrow();
@@ -485,14 +538,37 @@ final class OperatorAndLoopEffectAnalyzer {
             case BABBLE_TO_JAVA_ITERABLE -> {
                 w.terminating = false;
                 w.nothrow = false;
+                boolean iterReturnsAlias = true;
                 if (info.iteratorFn() != null) {
-                    w.applyEffects(info.iteratorFn().effects());
-                    if (info.iteratorFn().effects().mutThis()) {
+                    BabbleParser.FunctionLiteralContext iterLit =
+                            ec.checker.literalOf(info.iteratorFn());
+                    EffectChecker.CallableSummary iterSum =
+                            iterLit != null ? ec.summaries.get(iterLit) : null;
+                    EffectSet iterEff =
+                            iterSum != null ? iterSum.effects() : info.iteratorFn().effects();
+                    if (iterSum != null) {
+                        w.applyCallableSummaryEffects(iterSum);
+                        iterReturnsAlias =
+                                !iterSum.returnKnown()
+                                        || iterSum.returnThis()
+                                        || !iterEff.borrowThis();
+                    } else {
+                        w.applyEffects(iterEff);
+                        iterReturnsAlias = !iterEff.uniqueResult() || !iterEff.borrowThis();
+                    }
+                    if (!iterEff.borrowThis()) {
+                        w.markStoredOrigin(iterOrig, "iterator", ctx.iterable);
+                    }
+                    if (iterEff.mutThis() || iterReturnsAlias) {
                         if (w.containsFrozen(iterType)) {
                             w.reportOnce("Cannot mutate frozen value via for loop", ctx.iterable);
                         }
                         w.recordTargetMutation(
-                                iterOrig, ctx.iterable, "iterator", ctx.iterable, false);
+                                iterOrig,
+                                ctx.iterable,
+                                iterEff.mutThis() ? "iterator" : "for loop iterator",
+                                ctx.iterable,
+                                false);
                     }
                 }
             }
@@ -504,6 +580,8 @@ final class OperatorAndLoopEffectAnalyzer {
                             ec.checker.literalOf(info.iteratorFn());
                     EffectChecker.CallableSummary iterSum =
                             iterLit != null ? ec.summaries.get(iterLit) : null;
+                    EffectSet iterEff =
+                            iterSum != null ? iterSum.effects() : info.iteratorFn().effects();
                     if (iterSum != null) {
                         w.applyCallableSummaryEffects(iterSum);
                         iterReturnsAlias =
@@ -511,10 +589,13 @@ final class OperatorAndLoopEffectAnalyzer {
                                         || iterSum.returnThis()
                                         || !iterSum.effects().uniqueResult();
                     } else {
-                        w.applyEffects(info.iteratorFn().effects());
-                        iterReturnsAlias = !info.iteratorFn().effects().uniqueResult();
+                        w.applyEffects(iterEff);
+                        iterReturnsAlias = !iterEff.uniqueResult();
                     }
-                    if (info.iteratorFn().effects().mutThis()) {
+                    if (!iterEff.borrowThis()) {
+                        w.markStoredOrigin(iterOrig, "iterator", ctx.iterable);
+                    }
+                    if (iterEff.mutThis()) {
                         if (w.containsFrozen(iterType)) {
                             w.reportOnce("Cannot mutate frozen value via for loop", ctx.iterable);
                         }
@@ -523,6 +604,7 @@ final class OperatorAndLoopEffectAnalyzer {
                     }
                 }
                 boolean mutIter = false;
+                boolean sharedIter = false;
                 if (info.hasNextFn() != null) {
                     BabbleParser.FunctionLiteralContext hnLit =
                             ec.checker.literalOf(info.hasNextFn());
@@ -535,6 +617,7 @@ final class OperatorAndLoopEffectAnalyzer {
                         w.applyEffects(hnEff);
                     }
                     mutIter |= hnEff.mutThis();
+                    sharedIter |= !hnEff.borrowThis();
                 }
                 if (info.nextFn() != null) {
                     BabbleParser.FunctionLiteralContext nxLit = ec.checker.literalOf(info.nextFn());
@@ -547,6 +630,10 @@ final class OperatorAndLoopEffectAnalyzer {
                         w.applyEffects(nxEff);
                     }
                     mutIter |= nxEff.mutThis();
+                    sharedIter |= !nxEff.borrowThis();
+                }
+                if (sharedIter && iterReturnsAlias) {
+                    w.markStoredOrigin(iterOrig, "for loop iterator", ctx.iterable);
                 }
                 if (mutIter && iterReturnsAlias) {
                     if (w.containsFrozen(iterType)) {
@@ -561,6 +648,9 @@ final class OperatorAndLoopEffectAnalyzer {
                 boolean mutIter = false;
                 if (info.hasNextFn() != null) {
                     w.applyEffects(info.hasNextFn().effects());
+                    if (!info.hasNextFn().effects().borrowThis()) {
+                        w.markStoredOrigin(iterOrig, "hasNext", ctx.iterable);
+                    }
                     if (info.hasNextFn().effects().mutThis()) {
                         mutIter = true;
                         w.recordTargetMutation(
@@ -569,6 +659,9 @@ final class OperatorAndLoopEffectAnalyzer {
                 }
                 if (info.nextFn() != null) {
                     w.applyEffects(info.nextFn().effects());
+                    if (!info.nextFn().effects().borrowThis()) {
+                        w.markStoredOrigin(iterOrig, "next", ctx.iterable);
+                    }
                     if (info.nextFn().effects().mutThis()) {
                         mutIter = true;
                         w.recordTargetMutation(iterOrig, ctx.iterable, "next", ctx.iterable, false);

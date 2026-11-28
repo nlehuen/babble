@@ -933,10 +933,14 @@ public final class WasmStringOpsGen {
     }
 
     private void emitIsBlank(WasmModule.FuncDef fn) {
+        // Match Java String.isBlank() / Character.isWhitespace(int):
+        //   0x09..0x0D, 0x1C..0x20, 0x1680, 0x2000..0x2006, 0x2008..0x200A, 0x2028..0x2029,
+        //   0x205F, 0x3000. (Excludes NUL/control chars and NBSP 0x00A0/0x2007/0x202F.)
         WasmCodeBuilder c = fn.code();
         int arr = fn.addLocal("arr", WasmValType.refNull(ts.charArrType), 1);
         int len = fn.addLocal("len", WasmValType.I32, 1);
         int i = fn.addLocal("i", WasmValType.I32, 1);
+        int ch = fn.addLocal("ch", WasmValType.I32, 1);
         c.localGet(0).structGet(ts.stringType, 0).localTee(arr).arrayLen().localSet(len);
         c.i32Const(0).localSet(i);
         c.loop()
@@ -948,8 +952,52 @@ public final class WasmStringOpsGen {
                 .refAsNonNull()
                 .localGet(i)
                 .arrayGetU(ts.charArrType)
-                .i32Const(32)
-                .op(WasmInstr.SimpleOp.I32_GT_S)
+                .localTee(ch);
+        // Check if `ch` is Java whitespace; if not, return 0.
+        // ((ch >= 0x09 && ch <= 0x0D) || (ch >= 0x1C && ch <= 0x20) || ch == 0x1680
+        //   || (ch >= 0x2000 && ch <= 0x2006) || (ch >= 0x2008 && ch <= 0x200A)
+        //   || ch == 0x2028 || ch == 0x2029 || ch == 0x205F || ch == 0x3000)
+        c.i32Const(0x09)
+                .op(WasmInstr.SimpleOp.I32_SUB)
+                .i32Const(0x0D - 0x09)
+                .op(WasmInstr.SimpleOp.I32_LE_U)
+                .localGet(ch)
+                .i32Const(0x1C)
+                .op(WasmInstr.SimpleOp.I32_SUB)
+                .i32Const(0x20 - 0x1C)
+                .op(WasmInstr.SimpleOp.I32_LE_U)
+                .op(WasmInstr.SimpleOp.I32_OR)
+                .localGet(ch)
+                .i32Const(0x1680)
+                .op(WasmInstr.SimpleOp.I32_EQ)
+                .op(WasmInstr.SimpleOp.I32_OR)
+                .localGet(ch)
+                .i32Const(0x2000)
+                .op(WasmInstr.SimpleOp.I32_SUB)
+                .i32Const(0x2006 - 0x2000)
+                .op(WasmInstr.SimpleOp.I32_LE_U)
+                .op(WasmInstr.SimpleOp.I32_OR)
+                .localGet(ch)
+                .i32Const(0x2008)
+                .op(WasmInstr.SimpleOp.I32_SUB)
+                .i32Const(0x200A - 0x2008)
+                .op(WasmInstr.SimpleOp.I32_LE_U)
+                .op(WasmInstr.SimpleOp.I32_OR)
+                .localGet(ch)
+                .i32Const(0x2028)
+                .op(WasmInstr.SimpleOp.I32_SUB)
+                .i32Const(1)
+                .op(WasmInstr.SimpleOp.I32_LE_U)
+                .op(WasmInstr.SimpleOp.I32_OR)
+                .localGet(ch)
+                .i32Const(0x205F)
+                .op(WasmInstr.SimpleOp.I32_EQ)
+                .op(WasmInstr.SimpleOp.I32_OR)
+                .localGet(ch)
+                .i32Const(0x3000)
+                .op(WasmInstr.SimpleOp.I32_EQ)
+                .op(WasmInstr.SimpleOp.I32_OR)
+                .op(WasmInstr.SimpleOp.I32_EQZ)
                 .if_()
                 .i32Const(0)
                 .return_()

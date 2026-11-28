@@ -632,8 +632,11 @@ final class AeGraphBuilder {
             return visit(folded, state);
         }
         HirExpr.Binary canceled =
-                AeGraphExtractor.tryCancelUnaryComparison(
-                        cur, l.valId(), r.valId(), state, nextVarId, rewrites);
+                (HirPurity.isPureNothrowTerminating(cur.left(), module)
+                                && HirPurity.isPureNothrowTerminating(cur.right(), module))
+                        ? AeGraphExtractor.tryCancelUnaryComparison(
+                                cur, l.valId(), r.valId(), state, nextVarId, rewrites)
+                        : null;
         if (canceled != null) {
             rewrites[0]++;
             return visit(canceled, state);

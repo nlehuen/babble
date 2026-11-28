@@ -411,15 +411,28 @@ final class HirEGraphCodec {
         return sum;
     }
 
+    private static boolean isCalleeNothrowTerminating(
+            HirExpr.DirectBabbleCall c, HirModule module) {
+        if (c.externalTarget() != null) {
+            org.babblelang.analysis.EffectSet fx = c.externalTarget().effects();
+            return fx != null && fx.isNothrow() && fx.terminating();
+        }
+        org.babblelang.ir.hir.HirFunction fn = module.function(c.targetFunctionId());
+        return HirPurity.isFunctionPureNothrowTerminating(
+                fn, c.meta().effects(), module, new java.util.HashSet<>());
+    }
+
     static boolean isIdempotentBabbleEligible(HirExpr.DirectBabbleCall c, HirModule module) {
-        return isUnaryBabbleCallShape(c, module) && HirPurity.isIdempotentCall(c, module);
+        return isUnaryBabbleCallShape(c, module)
+                && HirPurity.isIdempotentCall(c, module)
+                && isCalleeNothrowTerminating(c, module);
     }
 
     static boolean isAlgebraicUnaryBabbleEligible(HirExpr.DirectBabbleCall c, HirModule module) {
         if (!isUnaryBabbleCallShape(c, module)) {
             return false;
         }
-        if (HirPurity.isIdempotentCall(c, module)) {
+        if (HirPurity.isIdempotentCall(c, module) && isCalleeNothrowTerminating(c, module)) {
             return true;
         }
         return (HirPurity.isMonotoneCall(c, module) || HirPurity.isInjectiveCall(c, module))

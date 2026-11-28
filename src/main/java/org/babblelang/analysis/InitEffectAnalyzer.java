@@ -118,9 +118,10 @@ final class InitEffectAnalyzer {
                         Set.of(),
                         emitDiagnostics);
         analyzer.constructingSelf = true;
-        for (BabbleParser.FnParamContext p : params) {
+        for (int i = 0; i < params.size(); i++) {
+            BabbleParser.FnParamContext p = params.get(i);
             if (p.defaultValue != null) {
-                analyzer.eval(p.defaultValue);
+                bindDefaultParam(analyzer, p, i, p.defaultValue, p.ID().getText());
             }
         }
         if (ctor != null
@@ -512,14 +513,11 @@ final class InitEffectAnalyzer {
                     capturedPaths.addAll(capPaths);
                 }
             }
-            if (frameLocal) {
-                continue;
-            }
             if (w.paramIndex.containsKey(decl) || w.pseudoForwarded.containsKey(decl)) {
                 Reachability.Origin flat = orig.flattenElements();
                 Reachability.Origin alias = flat.stripDirectIdentity(false);
                 closure = closure == Reachability.Origin.IMMUTABLE ? alias : closure.join(alias);
-            } else {
+            } else if (!frameLocal) {
                 w.markStoredOrigin(orig, "captured closure", inner);
             }
         }
@@ -775,6 +773,59 @@ final class InitEffectAnalyzer {
             return false;
         }
         return true;
+    }
+
+    static void bindDefaultParam(
+            EffectBodyWalker w,
+            ParserRuleContext param,
+            int index,
+            BabbleParser.ExpressionContext defaultExpr,
+            String paramName) {
+        Reachability.Origin defOrig = w.eval(defaultExpr);
+        Type pType = w.ec.checker.typeOfDeclarationForEffects(param);
+        boolean imm = w.ec.javaResolver.isDeeplyImmutable(pType);
+        if (w.uniqueParams[index] && !imm) {
+            if (w.containsFrozen(w.effectiveType(defaultExpr))) {
+                w.reportOnce(
+                        "Default value for unique parameter " + paramName + " cannot be frozen",
+                        defaultExpr);
+            } else if ((!defOrig.unique && defOrig != Reachability.Origin.IMMUTABLE)
+                    || (defOrig.unique && defOrig.uniqueOwner != null)) {
+                w.reportOnce(
+                        "Default value for unique parameter " + paramName + " must be unique",
+                        defaultExpr);
+            }
+        }
+        if (w.mutParams[index] && !imm) {
+            if (w.containsFrozen(w.effectiveType(defaultExpr))) {
+                w.reportOnce(
+                        "Default value for mut parameter " + paramName + " cannot be frozen",
+                        defaultExpr);
+            }
+            w.recordTargetMutation(
+                    defOrig,
+                    defaultExpr,
+                    "default value for mut parameter " + paramName,
+                    defaultExpr,
+                    false);
+            if (!defOrig.params.isEmpty() || defOrig.aliasesThis) {
+                w.reportOnce(
+                        "Exclusivity error : default value for mut parameter "
+                                + paramName
+                                + " aliases another parameter or this",
+                        defaultExpr);
+            }
+        }
+        if (!w.borrowParams[index] && !imm) {
+            w.markStoredOrigin(
+                    defOrig, "default value for shared parameter " + paramName, defaultExpr);
+        }
+        if (!imm && defOrig != Reachability.Origin.IMMUTABLE && !w.uniqueParams[index]) {
+            Reachability.Origin cur = w.env.get(param);
+            if (cur != null) {
+                w.env.put(param, cur.join(defOrig));
+            }
+        }
     }
 
     static boolean isDirectThisExpr(BabbleParser.ExpressionContext expr) {

@@ -7,9 +7,15 @@ axiom java.lang.Byte: class notnull (
 )
 
 axiom java.lang.CharSequence: class notnull (
+    def charAt: fn shared (index: int): char
+    def isEmpty: fn shared (): bool
+    def length: fn shared (): int
+    def subSequence: fn shared (start: int, end: int): java.lang.CharSequence!
 )
 
 axiom java.lang.Character: class notnull (
+) static (
+    def getName: fn ... (codePoint: int): string?
 )
 
 axiom java.lang.Class of T: class (
@@ -121,6 +127,7 @@ axiom java.lang.Object.hashCode: fn volatile (): int
 axiom java.lang.Object.toString: fn volatile (): string!
 
 axiom java.lang.ProcessBuilder: class notnull (
+    def directory: fn ... (): java.io.File?
 )
 
 axiom java.lang.Runtime: class (
@@ -160,12 +167,14 @@ axiom java.lang.String: class notnull (
     def compareTo: fn nothrow
     def compareToIgnoreCase: fn nothrow
     def concat: fn nothrow
-    def contains: fn nothrow
-    def contentEquals: fn nothrow
+    def contains: fn (s: java.lang.CharSequence!): bool
+    def contentEquals: fn (cs: java.lang.CharSequence!): bool
+    def contentEquals: fn (sb: java.lang.StringBuffer!): bool
     def endsWith: fn nothrow
     def equals: fn nothrow (anObject: any?): bool
     def equalsIgnoreCase: fn nothrow (anotherString: string?): bool
     def formatted: fn volatile (args: (array of any?)!): string!
+    def getChars: fn (srcBegin: int, srcEnd: int, mut dst: (array of char)!, dstBegin: int): void
     def hashCode: fn nothrow
     def indexOf: fn nothrow
     def isBlank: fn nothrow
@@ -195,6 +204,7 @@ axiom java.lang.StringBuffer: class notnull (
 )
 
 axiom java.lang.StringBuilder: class notnull (
+    def append: fn ... (obj: any?): java.lang.StringBuilder!
 )
 
 axiom java.lang.System: class (

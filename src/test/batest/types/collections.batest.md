@@ -179,17 +179,17 @@ def b2 : Box of any = b1
 Type error : expected Box(any), got Box(int)
 ```
 
-## Covariance on immutable record, entry, and java.util.Optional
+## Covariance on immutable record, frozen entry, and java.util.Optional
 
 ```babble
-def Pair of (A, B) = record (first : A, second : B) ()
+def Pair of (A, B) = record (a : A, b : B) ()
 def p1 : Pair of (int, string) = Pair(1, "ok")
 def p2 : Pair of (any, any?) = p1
-def e1 : entry of (string, int) = entry("k", 7)
-def e2 : entry of (any, int?) = e1
-def o1 : java.util.Optional of string = java.util.Optional.of("hi")
+def e1 : frozen (entry of (string, int)) = freeze(entry("k", 7))
+def e2 : frozen (entry of (any, int?)) = e1
+def o1 = java.util.Optional.of("hi")
 def o2 : java.util.Optional of any = o1
-assert(p2.first == 1 and e2.getValue() == 7 and o2.get() == "hi")
+assert(p2.a == 1 and e2.getValue() == 7 and o2.get() == "hi")
 ```
 
 ## Covariance on non-mut (borrowed) collection parameter

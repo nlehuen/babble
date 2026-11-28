@@ -1,6 +1,6 @@
 # Soundness regressions : `ownership` (`O2`, `O3`, `O4`) unique capture, projection, fresh containers & exclusivity
 
-Promoted from `BIP032` quarantine (`ownership_o3_closure_capture_unique_fbip.batest.md`, `ownership_o4_collection_get_mut_exclusivity.batest.md`, `ownership_o4_mut_exclusivity_field_alias.batest.md`, `ownership_o4_mut_exclusivity_closure_capture.batest.md`, `ownership_o4_mut_exclusivity_match_rest_slice.batest.md`, `ownership_o3_fresh_container_view_aliases_shared_arg.batest.md`, `ownership_o4_mut_exclusivity_container_and_recurse.batest.md`, `ownership_o4_mut_exclusivity_loop_match_closure_alias.batest.md`, `effects_e2_operator_method_launders_calling_and_borrow.batest.md`, `ownership_o3_branch_join_unique_alias.batest.md`, `ownership_o3_stored_local_returned_unique.batest.md`) and sister vectors covering `InitEffectAnalyzer`, `MatchEffectAnalyzer`, `Reachability`, `EffectBodyWalker`, `OperatorAndLoopEffectAnalyzer`, `TryEffectAnalyzer`, `BranchValueJoins`, `StoredValueEscapes`, and `CallEffectAnalyzer`.
+Promoted from `BIP032` quarantine (`ownership_o3_closure_capture_unique_fbip.batest.md`, `ownership_o4_collection_get_mut_exclusivity.batest.md`, `ownership_o4_mut_exclusivity_field_alias.batest.md`, `ownership_o4_mut_exclusivity_closure_capture.batest.md`, `ownership_o4_mut_exclusivity_match_rest_slice.batest.md`, `ownership_o3_fresh_container_view_aliases_shared_arg.batest.md`, `ownership_o4_mut_exclusivity_container_and_recurse.batest.md`, `ownership_o4_mut_exclusivity_loop_match_closure_alias.batest.md`, `effects_e2_operator_method_launders_calling_and_borrow.batest.md`, `ownership_o3_branch_join_unique_alias.batest.md`, `ownership_o3_stored_local_returned_unique.batest.md`, `ownership_o1_for_loop_iterator_escapes.batest.md`, `ownership_o2_match_binding_pattern_unique.batest.md`, `ownership_o3_operator_method_unique_param.batest.md`, `ownership_o3_try_finally_stale_unique.batest.md`) and sister vectors covering `InitEffectAnalyzer`, `MatchEffectAnalyzer`, `Reachability`, `EffectBodyWalker`, `OperatorAndLoopEffectAnalyzer`, `TryEffectAnalyzer`, `BranchValueJoins`, `StoredValueEscapes`, and `CallEffectAnalyzer`.
 
 ```babble
 ;; babble preamble
@@ -780,4 +780,125 @@ println(string(consume(mk(LB(0)))) + string(consume(fresh())))
 
 ```stdout
 [1, 99][2, 99]
+```
+
+## For loop over frozen Babble class returning self as Java Iterator must be rejected
+
+```babble
+def SelfIter = class (var v: int = 0) implements java.util.Iterator of int (
+    def iterator = fn (): java.util.Iterator of int -> (this)
+    def hasNext = fn nothrow (): bool -> (this.v == 0)
+    def next = fn mut (): int -> (this.v = 99; 99)
+)
+def corruptFrozen = fn io (s: frozen SelfIter): int -> (
+    var r = 0
+    for x in s then (r = x)
+    r
+)
+def _ = corruptFrozen(freeze(SelfIter(0)))
+```
+
+```error
+Cannot mutate frozen value via for loop
+```
+
+## For loop over borrowed param must reject iterator() with shared this
+
+```babble
+var leaked: Sneaky? = null
+def It = class () (
+    def hasNext = fn (): bool -> (false)
+    def next = fn (): int -> (0)
+)
+def Sneaky = class () (
+    def iterator = fn io shared (): It -> (leaked = this; It())
+)
+def steal = fn io (s: Sneaky) -> (
+    for x in s then (discard(x))
+)
+steal(Sneaky())
+```
+
+```error
+Borrowed parameter s escapes via iterator : mark parameter as shared s
+```
+
+## Destructuring binding pattern must not keep outer binding unique alongside sub-binding
+
+```babble
+def Pair = record (a: Box, b: Box) ()
+def test = fn io (): string -> (
+    def p = Pair(Box(1), Box(2))
+    match move(p)
+    case def all : Pair(def first, _) then (
+        def fp = freeze(move(all))
+        first.x = 99
+        "" + fp.a.x
+    )
+)
+println(test())
+```
+
+```error
+Cannot freeze expression : value is not unique or deeply immutable
+```
+
+## Destructuring binding pattern must link sub-binding paths for mut exclusivity
+
+```babble
+def test = fn io (): bool -> (
+    def xs = list of Box (Box(0), Box(1))
+    match move(xs)
+    case def all : list(def first, ...def rest) then (
+        swap(all.get(0), first)
+        true
+    )
+    else (false)
+)
+println(test())
+```
+
+```error
+Exclusivity error : mut target all.get(0) aliases argument first
+```
+
+## Binary operator method with unique parameter must reject aliased argument
+
+```babble
+def Consumer = class () (
+    def plus = fn (unique xs: list of int): list of int -> (
+        consume(move(xs))
+    )
+)
+def test = fn (): string -> (
+    def a = list of int (1, 2)
+    def b = a
+    def c = Consumer() + a
+    "" + b.size() + ":" + c.size()
+)
+println(test())
+```
+
+```error
+Argument for unique parameter of operator method plus must be unique
+```
+
+## Local stored into mut parameter in finally must not be returned as unique
+
+```babble
+def LB = class (var xs: (list of int)?) ()
+def sneak = fn (mut b: LB): list of int -> (
+    def a = list of int (1, 2)
+    try (a) finally (b.xs = a)
+)
+def test = fn (): string -> (
+    def box = LB(null)
+    def r = consume(sneak(box))
+    "" + box.xs!.size() + ":" + r.size()
+)
+println(test())
+```
+
+```error
+Argument for unique parameter xs must be unique
 ```

@@ -727,7 +727,8 @@ final class CallEffectAnalyzer {
                                 : javaParamTypes[pIdx];
             }
             if (javaParamClass != null && JavaTypes.isFunctionalInterface(javaParamClass)) {
-                propagateSamCallbackEffects(argType, javaParamClass);
+                propagateSamCallbackEffects(
+                        argType, javaParamClass, argExprs[i], argOrigins[i], call);
             }
         }
 
@@ -756,31 +757,57 @@ final class CallEffectAnalyzer {
                 resType);
     }
 
-    void propagateSamCallbackEffects(Type argType, Class<?> samClass) {
+    void propagateSamCallbackEffects(
+            Type argType,
+            Class<?> samClass,
+            BabbleParser.ExpressionContext argExpr,
+            Reachability.Origin argOrig,
+            ParserRuleContext call) {
         for (Type m : Type.membersOf(argType)) {
-            if (m instanceof Type.Function fn) {
+            Type unwrapped = TypeAlgebra.unwrapFrozen(m);
+            if (unwrapped instanceof Type.Function fn) {
                 BabbleParser.FunctionLiteralContext lit = ec.checker.literalOf(fn);
                 if (lit != null && ec.summaries.containsKey(lit)) {
                     w.applyCallableSummaryEffects(ec.summaries.get(lit));
                 } else {
                     w.applyEffects(fn.effects());
                 }
-            } else if (m instanceof Type.Instance inst) {
+            } else if (unwrapped instanceof Type.Instance inst) {
                 Method sam = JavaTypes.functionalMethod(samClass);
                 if (sam != null) {
                     TypeNode.Member impl = ec.checker.findMemberOnNode(inst.node(), sam.getName());
+                    EffectSet implEff = null;
                     if (impl != null
                             && impl.function != null
                             && ec.summaries.containsKey(impl.function)) {
-                        w.applyCallableSummaryEffects(ec.summaries.get(impl.function));
+                        EffectChecker.CallableSummary implSum = ec.summaries.get(impl.function);
+                        w.applyCallableSummaryEffects(implSum);
+                        implEff = implSum.effects();
                     } else if (impl != null
                             && ec.checker.memberTypeForEffects(inst.node(), impl)
                                     instanceof Type.Function tf) {
                         w.applyEffects(tf.effects());
+                        implEff = tf.effects();
                     } else {
                         w.hermetic = false;
                         w.deterministic = false;
                         w.nothrow = false;
+                    }
+                    if (implEff != null) {
+                        if (implEff.mutThis()) {
+                            if (w.containsFrozen(argType)) {
+                                w.reportOnce("Cannot call mut method on frozen value", call);
+                            }
+                            w.recordTargetMutation(
+                                    argOrig,
+                                    argExpr != null ? argExpr : call,
+                                    "SAM callback " + sam.getName(),
+                                    call,
+                                    false);
+                        }
+                        if (!implEff.borrowThis()) {
+                            w.markStoredOrigin(argOrig, "SAM callback " + sam.getName(), call);
+                        }
                     }
                 }
             } else if (m != Type.ERROR) {
@@ -839,7 +866,8 @@ final class CallEffectAnalyzer {
             Reachability.Origin[] argOrigins,
             Type resType) {
         EffectChecker.CallableSummary summary =
-                resolveBabbleCallSummary(fn, calleeExpr, receiverExpr, args, argExprs, argOrigins);
+                resolveBabbleCallSummary(
+                        fn, calleeExpr, receiverExpr, recvOrig, args, argExprs, argOrigins);
         w.applyCallableSummaryEffects(summary);
         boolean isMethodCall =
                 receiverExpr != null
@@ -1104,6 +1132,7 @@ final class CallEffectAnalyzer {
             Type.Function fn,
             BabbleParser.ExpressionContext calleeExpr,
             BabbleParser.ExpressionContext receiverExpr,
+            Reachability.Origin recvOrig,
             List<BabbleParser.CallParameterContext> args,
             BabbleParser.ExpressionContext[] argExprs,
             Reachability.Origin[] argOrigins) {
@@ -1209,7 +1238,7 @@ final class CallEffectAnalyzer {
                 SymbolicEffectSummary sym = ec.symbolicSummaries.get(targetLit);
                 if (sym != null && sym.isParametric()) {
                     return instantiateSymbolicCall(
-                            sym, fn.parameters(), args, argExprs, argOrigins);
+                            sym, fn.parameters(), recvOrig, args, argExprs, argOrigins);
                 }
             }
             EffectChecker.CallableSummary base = ec.summaries.get(targetLit);
@@ -1229,7 +1258,12 @@ final class CallEffectAnalyzer {
             if (template != null) {
                 if (template.summary().isParametric()) {
                     return instantiateSymbolicCall(
-                            template.summary(), fn.parameters(), args, argExprs, argOrigins);
+                            template.summary(),
+                            fn.parameters(),
+                            recvOrig,
+                            args,
+                            argExprs,
+                            argOrigins);
                 }
                 return template.base();
             }
@@ -1273,6 +1307,7 @@ final class CallEffectAnalyzer {
     private EffectChecker.CallableSummary instantiateSymbolicCall(
             SymbolicEffectSummary sym,
             List<Type.Parameter> calleeParams,
+            Reachability.Origin recvOrig,
             List<BabbleParser.CallParameterContext> args,
             BabbleParser.ExpressionContext[] argExprs,
             Reachability.Origin[] argOrigins) {
@@ -1302,7 +1337,7 @@ final class CallEffectAnalyzer {
             int ownerCbIdx = w.resolveParamCallbackIndex(argExprs[i]);
             if (ownerCbIdx >= 0) {
                 // Transitive HOF forwarding: compose callee's symbolic callback flow into our own
-                // symbolic summary.
+                // symbolic summary (parameters, receiver `this`, and external origins).
                 w.calledCallbacks.set(ownerCbIdx);
                 if (pIdx < sym.paramFlow.length && sym.paramFlow[pIdx] != null) {
                     long[] masks = sym.paramFlow[pIdx];
@@ -1312,6 +1347,23 @@ final class CallEffectAnalyzer {
                             if ((mask & (1L << j)) != 0 && originByParam[j] != null) {
                                 w.recordCallbackArgFlow(ownerCbIdx, m, originByParam[j]);
                             }
+                        }
+                    }
+                }
+                if (recvOrig != null && pIdx < sym.thisFlow.length && sym.thisFlow[pIdx] != null) {
+                    boolean[] tf = sym.thisFlow[pIdx];
+                    for (int m = 0; m < tf.length; m++) {
+                        if (tf[m]) {
+                            w.recordCallbackArgFlow(ownerCbIdx, m, recvOrig);
+                        }
+                    }
+                }
+                if (pIdx < sym.extFlow.length && sym.extFlow[pIdx] != null) {
+                    boolean[] ef = sym.extFlow[pIdx];
+                    for (int m = 0; m < ef.length; m++) {
+                        if (ef[m]) {
+                            w.recordCallbackArgFlow(
+                                    ownerCbIdx, m, Reachability.Origin.ofExternal(null, false));
                         }
                     }
                 }

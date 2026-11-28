@@ -347,7 +347,45 @@ final class HirPipelineLifter {
                                             && !varIdToBinder.containsKey(vr.var().id())
                                             && (vr.var().cell()
                                                     || loopVariantVars.contains(vr.var().id())))
-                                    || (e instanceof HirExpr.NameRead nr && !nr.finalBinding()));
+                                    || (e instanceof HirExpr.NameRead nr && !nr.finalBinding())
+                                    || readsMutableHeap(e));
+        }
+
+        private static boolean readsMutableHeap(HirExpr e) {
+            if (e instanceof HirExpr.ThisFieldGet
+                    || e instanceof HirExpr.JavaFieldGet
+                    || e instanceof HirExpr.DynamicSelect
+                    || e instanceof HirExpr.ArrayOp
+                    || e instanceof HirExpr.CoreMethodCall
+                    || e instanceof HirExpr.DirectThisMethodCall
+                    || e instanceof HirExpr.InterfaceCall
+                    || e instanceof HirExpr.DynamicCall
+                    || e instanceof HirExpr.SafeCall
+                    || e instanceof HirExpr.OverloadDispatch
+                    || e instanceof HirExpr.SuperCall) {
+                return true;
+            }
+            if (e instanceof HirExpr.DirectBabbleCall c) {
+                for (HirExpr a : c.args()) {
+                    if (isMutableRefKind(a)) {
+                        return true;
+                    }
+                }
+            } else if (e instanceof HirExpr.JavaMethodCall c) {
+                if (!c.pureStaticReceiver() && isMutableRefKind(c.receiver())) {
+                    return true;
+                }
+                for (HirExpr a : c.args()) {
+                    if (isMutableRefKind(a)) {
+                        return true;
+                    }
+                }
+            }
+            return false;
+        }
+
+        private static boolean isMutableRefKind(HirExpr e) {
+            return e != null && !e.meta().kind().isPrimitive() && !e.meta().stringType();
         }
 
         void addDeclaredVars(List<HirVar> vars) {
@@ -569,7 +607,7 @@ final class HirPipelineLifter {
                 }
             }
 
-            if (peeledStages == 0 && !hasRewriteOpportunity) {
+            if (!isStmtPos || (peeledStages == 0 && !hasRewriteOpportunity)) {
                 return -1;
             }
             String sinkId = "sink#0";
