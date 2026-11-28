@@ -191,11 +191,16 @@ def f = fn nothrow (n : int) : int -> (
 assert(f(5) == 6)
 ```
 
-## BIP027-D8 : finite-collection for-loop function triggers Unused pure expression
+## BIP027-D8 : finite-array for-loop function triggers Unused pure expression
 
 ```babble
-def f = fn (xs : list of int) : int -> (
-    sumList(xs)
+def sumArray = fn (xs : array of int) : int -> (
+    var s = 0
+    for x in xs then ( s += x )
+    s
+)
+def f = fn (xs : array of int) : int -> (
+    sumArray(xs)
     0
 )
 ```
@@ -204,10 +209,10 @@ def f = fn (xs : list of int) : int -> (
 Unused pure expression
 ```
 
-## BIP027-D8 : side-effect-free finite-collection for loop in statement position
+## BIP027-D8 : side-effect-free finite-array for loop in statement position
 
 ```babble
-def f = fn (xs : list of int) : int -> (
+def f = fn (xs : array of int) : int -> (
     for x in xs then ( x + 1 )
     0
 )
@@ -215,6 +220,17 @@ def f = fn (xs : list of int) : int -> (
 
 ```error
 Unused pure expression
+```
+
+## BIP027-D8 : a discarded collection for loop is not flagged, since a stale subList view throws
+
+```babble
+def f = fn (xs : list of int) : int -> (
+    sumList(xs)
+    for x in xs then ( x + 1 )
+    0
+)
+assert(f(list(1, 2)) == 0)
 ```
 
 ## Case 17

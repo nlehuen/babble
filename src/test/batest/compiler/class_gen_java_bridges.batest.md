@@ -197,7 +197,7 @@ assert(v.sum(10, 20, 30) == 60 and v.sum(5) == 5)
 ;; hir -O0,-O1 class=VarC
 class VarC
   (def sum (fn-ref VarC.sum))
-  fn VarC.sum (xs:obj) -> int {nothrow unique}
+  fn VarC.sum (xs:obj) -> int {pure unique}
     (def acc 0:int)
     (for v in var(xs)
       (block
@@ -209,7 +209,7 @@ class VarC
 ;; hir -O2 class=VarC
 class VarC
   (def sum (fn-ref VarC.sum))
-  fn VarC.sum (xs:obj) -> int {nothrow unique}
+  fn VarC.sum (xs:obj) -> int {pure unique}
     (def acc 0:int)
     (for v in var(xs)
       (block
@@ -232,7 +232,7 @@ assert(p.join(4, 9) == 13)
 ;; hir -O0,-O1 class=RestC
 class RestC
   (def join (fn-ref RestC.join))
-  fn RestC.join (xs:obj) -> int {nothrow unique}
+  fn RestC.join (xs:obj) -> int {pure unique}
     (def s 0:int)
     (for x in var(xs)
       (block
@@ -244,7 +244,7 @@ class RestC
 ;; hir -O2 class=RestC
 class RestC
   (def join (fn-ref RestC.join))
-  fn RestC.join (xs:obj) -> int {nothrow unique}
+  fn RestC.join (xs:obj) -> int {pure unique}
     (def s 0:int)
     (for x in var(xs)
       (block
@@ -270,7 +270,7 @@ assert(t.JavaClassDemo.invokeVarArgsSink(SumSink()) == 0)
 ;; hir -O0,-O1 class=SumSink
 class SumSink
   (def sum (fn-ref SumSink.sum))
-  fn SumSink.sum (xs:obj) -> int {nothrow unique}
+  fn SumSink.sum (xs:obj) -> int {pure unique}
     (def acc 0:int)
     (for x in var(xs)
       (block
@@ -282,7 +282,7 @@ class SumSink
 ;; hir -O2 class=SumSink
 class SumSink
   (def sum (fn-ref SumSink.sum))
-  fn SumSink.sum (xs:obj) -> int {nothrow unique}
+  fn SumSink.sum (xs:obj) -> int {pure unique}
     (def acc 0:int)
     (for x in var(xs)
       (block

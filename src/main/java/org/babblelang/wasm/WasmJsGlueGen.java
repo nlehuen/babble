@@ -41,7 +41,11 @@ public final class WasmJsGlueGen {
             const s = String(abs);
             return sign + formatJavaMantissa(s);
           }
-          const s = abs.toExponential();
+          // Java (JDK 19+) prints at least two significant digits : when the shortest decimal
+          // has one digit, it picks the two-digit decimal closest to the exact value (4.9E-324
+          // for Double.MIN_VALUE, not 5.0E-324).
+          let s = abs.toExponential();
+          if (!s.split("e")[0].includes(".")) s = abs.toExponential(1);
           const [mant, expPart] = s.split("e");
           const exp = parseInt(expPart, 10);
           return sign + formatJavaMantissa(mant) + "E" + exp;
@@ -84,15 +88,72 @@ public final class WasmJsGlueGen {
           if (t === "NaN" || t === "+NaN" || t === "-NaN") return [NaN, 1];
           if (t === "Infinity" || t === "+Infinity") return [Infinity, 1];
           if (t === "-Infinity") return [-Infinity, 1];
+          const hex = /^([+-]?)0[xX]([0-9a-fA-F]*)(?:\\.([0-9a-fA-F]*))?[pP]([+-]?\\d+)[fFdD]?$/.exec(t);
+          if (hex) return parseJavaHexDouble(hex);
           if (!/^[+-]?(\\d+(\\.\\d*)?|\\.\\d+)([eE][+-]?\\d+)?[fFdD]?$/.test(t)) return [0.0, 0];
           const clean = /[fFdD]$/.test(t) ? t.slice(0, -1) : t;
           const v = Number(clean);
           return [v, 1];
         }
 
+        // Java hexadecimal floating-point literal (Double.parseDouble("0x1.8p1") == 3.0)
+        function parseJavaHexDouble(m) {
+          const intDigits = m[2];
+          const fracDigits = m[3] ?? "";
+          if (intDigits.length + fracDigits.length === 0) return [0.0, 0];
+          const neg = m[1] === "-";
+          const digits = (intDigits + fracDigits).replace(/^0+/, "");
+          if (digits.length === 0) return [neg ? -0.0 : 0.0, 1];
+          let exp = Number(m[4]) - 4 * fracDigits.length;
+          let big = BigInt("0x" + digits);
+          const bits = big.toString(2).length;
+          if (bits > 64) {
+            // Keep 64 significant bits and a sticky bit so Number() still rounds to nearest even
+            const shift = BigInt(bits - 64);
+            const sticky = (big & ((1n << shift) - 1n)) !== 0n ? 1n : 0n;
+            big = (big >> shift) | sticky;
+            exp += bits - 64;
+          }
+          let v = Number(big);
+          if (exp > 2200) v = Infinity;
+          else if (exp < -2300) v = 0.0;
+          else {
+            while (exp > 1000) { v *= 2 ** 1000; exp -= 1000; }
+            while (exp < -1000) { v *= 2 ** -1000; exp += 1000; }
+            v *= 2 ** exp;
+          }
+          return [neg ? -v : v, 1];
+        }
+
         export function parseJavaFloat(s) {
           const [v, ok] = parseJavaDouble(s);
           return ok ? [Math.fround(v), 1] : [0.0, 0];
+        }
+
+        // Java Character.toUpperCase / toLowerCase (simple one-unit mappings) for equalsIgnoreCase
+        function simpleCase(ch, upper) {
+          const m = upper ? ch.toUpperCase() : ch.toLowerCase();
+          return m.length === ch.length ? m : ch;
+        }
+
+        // java.lang.String.equalsIgnoreCase : same length, and every code point pair equal after
+        // Character.toUpperCase, or after Character.toLowerCase(Character.toUpperCase(...))
+        export function javaEqualsIgnoreCase(a, b) {
+          if (a.length !== b.length) return 0;
+          const ca = Array.from(a);
+          const cb = Array.from(b);
+          if (ca.length !== cb.length) return 0;
+          for (let i = 0; i < ca.length; i++) {
+            const x = ca[i];
+            const y = cb[i];
+            if (x === y) continue;
+            const ux = simpleCase(x, true);
+            const uy = simpleCase(y, true);
+            if (ux === uy) continue;
+            if (simpleCase(ux, false) === simpleCase(uy, false)) continue;
+            return 0;
+          }
+          return 1;
         }
 
         export function createBabbleImports(options = {}) {
@@ -114,6 +175,9 @@ public final class WasmJsGlueGen {
             format_f32: (f) => formatJavaFloat(f),
             parse_f64: (s) => parseJavaDouble(s),
             parse_f32: (s) => parseJavaFloat(s),
+            to_upper_case: (s) => String(s).toUpperCase(),
+            to_lower_case: (s) => String(s).toLowerCase(),
+            equals_ignore_case: (a, b) => javaEqualsIgnoreCase(String(a), String(b)),
             args_count: () => cliArgs.length,
             arg_at: (i) => cliArgs[i] ?? "",
           };

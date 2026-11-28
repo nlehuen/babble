@@ -25,6 +25,9 @@ public final class WasmRuntimeGen {
     public final int impJsStrLen;
     public final int impWriteStdout;
     public final int impWriteStderr;
+    public final int impToUpperCase;
+    public final int impToLowerCase;
+    public final int impEqualsIgnoreCase;
     public final int impFormatF64;
     public final int impFormatF32;
     public final int impParseF64;
@@ -167,6 +170,16 @@ public final class WasmRuntimeGen {
                             "EnvParseF32",
                             List.of(WasmValType.EXTERNREF),
                             List.of(WasmValType.F32, WasmValType.I32));
+            int tStrMap =
+                    ts.internFuncType(
+                            "EnvStrMap",
+                            List.of(WasmValType.EXTERNREF),
+                            List.of(WasmValType.EXTERNREF));
+            int tStrEqIc =
+                    ts.internFuncType(
+                            "EnvStrEqIc",
+                            List.of(WasmValType.EXTERNREF, WasmValType.EXTERNREF),
+                            List.of(WasmValType.I32));
             int tArgsCount = ts.internFuncType("EnvArgsCount", List.of(), List.of(WasmValType.I32));
             int tArgsGet =
                     ts.internFuncType(
@@ -191,6 +204,15 @@ public final class WasmRuntimeGen {
                     mod.addFuncImport("babble:env", "parse_f64", tParseF64, "env_parse_f64");
             this.impParseF32 =
                     mod.addFuncImport("babble:env", "parse_f32", tParseF32, "env_parse_f32");
+            // Full Unicode case mapping (SpecialCasing, final sigma) like java.lang.String (BIP032
+            // R5)
+            this.impToUpperCase =
+                    mod.addFuncImport("babble:env", "to_upper_case", tStrMap, "env_to_upper_case");
+            this.impToLowerCase =
+                    mod.addFuncImport("babble:env", "to_lower_case", tStrMap, "env_to_lower_case");
+            this.impEqualsIgnoreCase =
+                    mod.addFuncImport(
+                            "babble:env", "equals_ignore_case", tStrEqIc, "env_equals_ignore_case");
             this.impArgsCount =
                     mod.addFuncImport("babble:env", "args_count", tArgsCount, "env_args_count");
             this.impArgsGet = mod.addFuncImport("babble:env", "arg_at", tArgsGet, "env_arg_at");
@@ -204,6 +226,9 @@ public final class WasmRuntimeGen {
             this.impFormatF32 = -1;
             this.impParseF64 = -1;
             this.impParseF32 = -1;
+            this.impToUpperCase = -1;
+            this.impToLowerCase = -1;
+            this.impEqualsIgnoreCase = -1;
             this.impArgsCount = -1;
             this.impArgsGet = -1;
         }

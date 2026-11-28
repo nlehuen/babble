@@ -1,6 +1,6 @@
 # Soundness regressions : `types` (`T1`, `T2`, `T3`, `T5`, `T6`) generic & array variance, flow narrowing, erased aliases & field init
 
-Promoted from `BIP032` quarantine (`types_t1_record_covariance_mutable_field.batest.md`, `types_t1_borrow_covariance_contravariant_method.batest.md`, `types_t3_flow_narrowing_shortcircuit_reassign.batest.md`, `types_t2_array_covariance_erased_generic_element.batest.md`, `types_t5_variadic_join_drops_rest.batest.md`, `types_t1_erased_generic_is_type_alias.batest.md`, `types_t3_join_branches_stale_narrowing.batest.md`, `types_t6_field_init_shortcircuit_and.batest.md`, `types_t1_match_alias_erased_generic.batest.md`, `types_t1_catch_alias_erased_generic.batest.md`, `types_t1_map_entry_owned_covariant.batest.md`, `types_t2_nested_array_covariance.batest.md`, `types_t5_callable_value_signature_bypass.batest.md`, `types_t6_field_init_try_finally.batest.md`) and sister vectors covering `TypeVariance`, `TypeAlgebra`, `Narrowing`, `TypeEnv`, `TypeCheckDiagnostics`, `MatchTyper`, `ExceptionTyper`, `FieldInitAnalysis`, and `ExpressionTyper`.
+Promoted from `BIP032` quarantine (`types_t1_record_covariance_mutable_field.batest.md`, `types_t1_borrow_covariance_contravariant_method.batest.md`, `types_t3_flow_narrowing_shortcircuit_reassign.batest.md`, `types_t2_array_covariance_erased_generic_element.batest.md`, `types_t5_variadic_join_drops_rest.batest.md`, `types_t1_erased_generic_is_type_alias.batest.md`, `types_t3_join_branches_stale_narrowing.batest.md`, `types_t6_field_init_shortcircuit_and.batest.md`, `types_t1_match_alias_erased_generic.batest.md`, `types_t1_catch_alias_erased_generic.batest.md`, `types_t1_map_entry_owned_covariant.batest.md`, `types_t2_nested_array_covariance.batest.md`, `types_t5_callable_value_signature_bypass.batest.md`, `types_t6_field_init_try_finally.batest.md`, `types_t6_field_init_closure_reads_later_field.batest.md`) and sister vectors covering `TypeVariance`, `TypeAlgebra`, `Narrowing`, `TypeEnv`, `TypeCheckDiagnostics`, `MatchTyper`, `ExceptionTyper`, `FieldInitAnalysis`, and `ExpressionTyper`.
 
 ```babble
 ;; babble preamble
@@ -478,4 +478,48 @@ println(sink.get(0).s.length())
 
 ```error
 Cannot use this before all fields are initialized
+```
+
+## Immediately called closure in a field initializer keeps the field TDZ check
+
+```babble
+def C = class () (
+    def a: string = (fn (): string -> (this.b))()
+    def b: string = "x"
+)
+println(C().a == null)
+```
+
+```error
+Member used before definition : b
+```
+
+## Closure passed to a helper in a field initializer keeps the field TDZ check
+
+```babble
+def call = fn (f: fn (): string): string -> (f())
+def C = class () (
+    def a: string = call(fn (): string -> (this.b))
+    def b: string = "x"
+)
+println(C().a == null)
+```
+
+```error
+Member used before definition : b
+```
+
+## Closure in a field initializer reading only earlier fields still runs
+
+```babble
+def call = fn (f: fn (): string): string -> (f())
+def C = class () (
+    def b: string = "x"
+    def a: string = call(fn (): string -> (this.b + "y"))
+)
+println(C().a)
+```
+
+```stdout
+xy
 ```

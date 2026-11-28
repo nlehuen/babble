@@ -113,7 +113,7 @@ assert(run(list(4, 5)) == 11)
 
 ```hir
 ;; hir -O0 fn=run
-fn run (xs:obj) -> int {nothrow unique}
+fn run (xs:obj) -> int {pure unique}
   (def b 0:int)
   (for e in (call-fn idL var(xs))
     (block
@@ -123,7 +123,7 @@ fn run (xs:obj) -> int {nothrow unique}
 
 ```hir
 ;; hir -O1 fn=run
-fn run (xs:obj) -> int {nothrow unique}
+fn run (xs:obj) -> int {pure unique}
   (def b 0:int)
   (for e in var(xs)
     (block

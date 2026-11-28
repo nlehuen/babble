@@ -337,7 +337,7 @@ assert(run() == 11.0)
 
 ```hir
 ;; hir -O0 fn=run
-fn run () -> double {nothrow unique}
+fn run () -> double {pure unique}
   (def s 0.0:double)
   (for i in (core-new list 1:int 2:int 3:int)
     (block
@@ -357,7 +357,7 @@ fn run () -> double {nothrow unique}
 
 ```hir
 ;; hir -O1 fn=run
-fn run () -> double {nothrow unique}
+fn run () -> double {pure unique}
   (def s 0.0:double)
   (for i in (core-new list 1:int 2:int 3:int)
     (block
@@ -383,7 +383,7 @@ fn run () -> double {nothrow unique}
 
 ```hir
 ;; hir -O2 fn=run
-fn run () -> double {nothrow unique}
+fn run () -> double {pure unique}
   (def s 0.0:double)
   (for i in (core-new list 1:int 2:int 3:int)
     (block

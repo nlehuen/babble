@@ -1,6 +1,6 @@
 # Soundness regressions : `ownership` (`O2`, `O3`, `O4`) unique capture, projection, fresh containers & exclusivity
 
-Promoted from `BIP032` quarantine (`ownership_o3_closure_capture_unique_fbip.batest.md`, `ownership_o4_collection_get_mut_exclusivity.batest.md`, `ownership_o4_mut_exclusivity_field_alias.batest.md`, `ownership_o4_mut_exclusivity_closure_capture.batest.md`, `ownership_o4_mut_exclusivity_match_rest_slice.batest.md`, `ownership_o3_fresh_container_view_aliases_shared_arg.batest.md`, `ownership_o4_mut_exclusivity_container_and_recurse.batest.md`, `ownership_o4_mut_exclusivity_loop_match_closure_alias.batest.md`, `effects_e2_operator_method_launders_calling_and_borrow.batest.md`, `ownership_o3_branch_join_unique_alias.batest.md`, `ownership_o3_stored_local_returned_unique.batest.md`, `ownership_o1_for_loop_iterator_escapes.batest.md`, `ownership_o2_match_binding_pattern_unique.batest.md`, `ownership_o3_operator_method_unique_param.batest.md`, `ownership_o3_try_finally_stale_unique.batest.md`) and sister vectors covering `InitEffectAnalyzer`, `MatchEffectAnalyzer`, `Reachability`, `EffectBodyWalker`, `OperatorAndLoopEffectAnalyzer`, `TryEffectAnalyzer`, `BranchValueJoins`, `StoredValueEscapes`, and `CallEffectAnalyzer`.
+Promoted from `BIP032` quarantine (`ownership_o3_closure_capture_unique_fbip.batest.md`, `ownership_o4_collection_get_mut_exclusivity.batest.md`, `ownership_o4_mut_exclusivity_field_alias.batest.md`, `ownership_o4_mut_exclusivity_closure_capture.batest.md`, `ownership_o4_mut_exclusivity_match_rest_slice.batest.md`, `ownership_o3_fresh_container_view_aliases_shared_arg.batest.md`, `ownership_o4_mut_exclusivity_container_and_recurse.batest.md`, `ownership_o4_mut_exclusivity_loop_match_closure_alias.batest.md`, `effects_e2_operator_method_launders_calling_and_borrow.batest.md`, `ownership_o3_branch_join_unique_alias.batest.md`, `ownership_o3_stored_local_returned_unique.batest.md`, `ownership_o1_for_loop_iterator_escapes.batest.md`, `ownership_o2_match_binding_pattern_unique.batest.md`, `ownership_o3_operator_method_unique_param.batest.md`, `ownership_o3_try_finally_stale_unique.batest.md`, `ownership_o2_collection_from_frozen_strips_frozen_elements.batest.md`) and sister vectors covering `InitEffectAnalyzer`, `MatchEffectAnalyzer`, `Reachability`, `EffectBodyWalker`, `OperatorAndLoopEffectAnalyzer`, `TryEffectAnalyzer`, `BranchValueJoins`, `StoredValueEscapes`, and `CallEffectAnalyzer`.
 
 ```babble
 ;; babble preamble
@@ -901,4 +901,57 @@ println(test())
 
 ```error
 Argument for unique parameter xs must be unique
+```
+
+## set and array copies of a frozen list must keep its elements frozen
+
+```babble
+def f: frozen list of Box = freeze(list(Box(1)))
+def u = set of Box (from: f)
+def a = (array of Box)(from: f)
+```
+
+```error
+Type error : expected Box elements, got frozen Box
+```
+
+## Inferred list copy of a frozen list has frozen elements
+
+```babble
+def f: frozen list of Box = freeze(list(Box(1)))
+def u = list(from: f)
+u.get(0).x = 23
+```
+
+```error
+Cannot assign to field of frozen value
+```
+
+## An io function must not mutate a frozen parameter through a from: copy
+
+```babble
+def p = fn io (g: frozen list of Box): int -> (
+    def u = list of Box (from: g)
+    u.get(0).x = 24
+    g.get(0).x
+)
+```
+
+```error
+Type error : expected Box elements, got frozen Box
+```
+
+## Copies of frozen scalar collections and reads through frozen elements stay allowed
+
+```babble
+def f: frozen list of int = freeze(list(3, 1, 2))
+def u = list of int (from: f)
+u.add(4)
+def m: frozen map of (string, int) = freeze(map of (string, int) ())
+def fb: frozen list of Box = freeze(list(Box(7)))
+println("" + u + set of int (from: f) + map of (string, int) (from: m) + list(from: fb).get(0).x)
+```
+
+```stdout
+[3, 1, 2, 4][3, 1, 2]{}7
 ```

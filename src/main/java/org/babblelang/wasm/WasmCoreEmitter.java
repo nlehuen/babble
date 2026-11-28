@@ -1468,7 +1468,7 @@ public final class WasmCoreEmitter {
                 return true;
             }
             case "trim", "strip" -> {
-                c.call(strings.fnTrim);
+                c.call("trim".equals(name) ? strings.fnTrim : strings.fnStrip);
                 ctx.stackKind = PrimitiveKind.NONE;
                 return true;
             }

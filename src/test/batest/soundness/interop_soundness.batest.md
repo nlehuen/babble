@@ -1,6 +1,6 @@
 # Soundness regressions : `interop` (`J2`, `J3`) curated determinism, iterator views, Java varargs parity & array element nullness
 
-Promoted from `BIP032` quarantine (`interop_j2_container_element_tostring_hashcode.batest.md`, `interop_j2_string_format_volatile_tostring.batest.md`, `interop_j3_varargs_array_double_wrap_parity.batest.md`, `interop_j2_string_case_mapping_default_locale.batest.md`, `interop_j3_java_array_return_null_elements.batest.md`, `interop_j2_curated_nullability_and_map_entry_immutability.batest.md`, `interop_j2_java_iterable_next_io.batest.md`, `interop_j3_sam_adapter_missing_inbound_check.batest.md`, `interop_j2_iterator_view_unique_alias.batest.md`, `interop_j2_escaped_iterator_fresh_return.batest.md`, `interop_j3_java_interface_unique_parameter.batest.md`, `interop_j2_curated_string_and_nullability_axioms.batest.md`, `interop_j3_collection_toarray_array_nullness.batest.md`, `interop_j3_sam_mut_this_frozen.batest.md`, `interop_j3_java_bridge_inherited_default_null.batest.md`) and sister vectors covering `java/lang/curated.ba`, `java/util/curated.ba`, `AxiomData`, `JavaNullability`, `JavaTypeBridge`, `JavaCallResultOrigins`, `JavaCallSolver`, `CallEffectAnalyzer`, `ClassGen`, `JvmPrimitives`, `StoredValueEscapes`, `MemberTypes`, `ControlAndOpEmitter`, and `Faces`.
+Promoted from `BIP032` quarantine (`interop_j2_container_element_tostring_hashcode.batest.md`, `interop_j2_string_format_volatile_tostring.batest.md`, `interop_j3_varargs_array_double_wrap_parity.batest.md`, `interop_j2_string_case_mapping_default_locale.batest.md`, `interop_j3_java_array_return_null_elements.batest.md`, `interop_j2_curated_nullability_and_map_entry_immutability.batest.md`, `interop_j2_java_iterable_next_io.batest.md`, `interop_j3_sam_adapter_missing_inbound_check.batest.md`, `interop_j2_iterator_view_unique_alias.batest.md`, `interop_j2_escaped_iterator_fresh_return.batest.md`, `interop_j3_java_interface_unique_parameter.batest.md`, `interop_j2_curated_string_and_nullability_axioms.batest.md`, `interop_j3_collection_toarray_array_nullness.batest.md`, `interop_j3_sam_mut_this_frozen.batest.md`, `interop_j3_java_bridge_inherited_default_null.batest.md`, `interop_j2_jdk_implementations_break_interface_nothrow.batest.md`) and sister vectors covering `java/lang/curated.ba`, `java/util/curated.ba`, `AxiomData`, `JavaNullability`, `JavaTypeBridge`, `JavaCallResultOrigins`, `JavaCallSolver`, `CallEffectAnalyzer`, `ClassGen`, `JvmPrimitives`, `StoredValueEscapes`, `MemberTypes`, `ControlAndOpEmitter`, and `Faces`.
 
 ## String.format with volatile toString must not be accepted in deterministic function
 
@@ -691,4 +691,66 @@ def bad = fn (m: java.util.IdentityHashMap of (string, int)): int -> (m.hashCode
 
 ```error
 Function bad violates deterministic guarantee : mark function as volatile (or io)
+```
+
+## Stale subList size, isEmpty, iterator and reversed size are not nothrow
+
+```babble
+def l: java.util.List of int = java.util.ArrayList()
+l.add(1)
+def v = l.subList(0, 1)
+l.add(2)
+def f = fn nothrow (x: java.util.List of int): int -> (
+    if x.isEmpty() then (0) else (x.reversed().size())
+)
+println(f(v))
+```
+
+```error
+Function f declared nothrow violates nothrow guarantee
+```
+
+## Iterable iterator over a stale subList is not nothrow
+
+```babble
+def f = fn nothrow (x: java.lang.Iterable of int): int -> (def k = x.iterator() ; 0)
+```
+
+```error
+Function f declared nothrow violates nothrow guarantee
+```
+
+## Closed Scanner hasNext is not nothrow
+
+```babble
+def f = fn nothrow (it: java.util.Iterator of string): bool -> (it.hasNext())
+```
+
+```error
+Function f declared nothrow violates nothrow guarantee
+```
+
+## Removed IdentityHashMap entry getKey is not nothrow
+
+```babble
+def f = fn nothrow (x: java.util.Map.Entry of (string, int)): string -> (x.getKey())
+```
+
+```error
+Function f declared nothrow violates nothrow guarantee
+```
+
+## A stale subList view throws through size, iteration and entries in every JVM mode
+
+```babble
+def l: java.util.List of int = java.util.ArrayList()
+l.add(1)
+def v = l.subList(0, 1)
+l.add(2)
+def f = fn (x: java.util.List of int): int -> (var n = x.size() ; for e in x then (n += e) ; n)
+println(try ("" + f(v)) catch t: java.lang.Throwable then ("" + t))
+```
+
+```stdout
+java.util.ConcurrentModificationException
 ```

@@ -253,7 +253,7 @@ assert(heavyLoop(Vec3(1.0, 2.0, 3.0), 2) == 32.0)
 
 ```hir
 ;; hir -O0 fn=heavyLoop
-fn heavyLoop (a:obj, s:int) -> double {nothrow unique}
+fn heavyLoop (a:obj, s:int) -> double {pure unique}
   (def acc 0.0:double)
   (for k in (core-new list 1:int 2:int)
     (block
@@ -269,7 +269,7 @@ fn heavyLoop (a:obj, s:int) -> double {nothrow unique}
 
 ```hir
 ;; hir -O1 fn=heavyLoop
-fn heavyLoop (a:obj, s:int) -> double {nothrow unique}
+fn heavyLoop (a:obj, s:int) -> double {pure unique}
   (def acc 0.0:double)
   (block
     (def $licm0 (get-field var(a).x))
@@ -291,7 +291,7 @@ fn heavyLoop (a:obj, s:int) -> double {nothrow unique}
 
 ```hir
 ;; hir -O2 fn=heavyLoop
-fn heavyLoop (a:obj, s:int) -> double {nothrow unique}
+fn heavyLoop (a:obj, s:int) -> double {pure unique}
   (def acc 0.0:double)
   (block
     (def $licm0 (get-field var(a).x))
@@ -399,14 +399,14 @@ assert(r() == 11.0)
 
 ```hir
 ;; hir -O0 fn=r
-fn r () -> double {nothrow unique}
+fn r () -> double {pure unique}
   (def a 3:int)
   (+:double (call-fn f var(a)) (call-fn f 1:int))
 ```
 
 ```hir
 ;; hir -O1 fn=r
-fn r () -> double {nothrow unique}
+fn r () -> double {pure unique}
   (+:double (block
       (def x#1 3:int)
       (def s#1 0:int)
@@ -426,7 +426,7 @@ fn r () -> double {nothrow unique}
 
 ```hir
 ;; hir -O2 fn=r
-fn r () -> double {nothrow unique}
+fn r () -> double {pure unique}
   (+:double (block
       (def s#1 0:int)
       (for k#1 in (core-new list 1:int 2:int)

@@ -251,7 +251,8 @@ public class OwnershipTestCase {
         EffectSet eff = analysis.effects().callableEffects(fn);
         Assertions.assertTrue(eff.isPure(), "buildStats should infer pure");
         Assertions.assertTrue(eff.isDeterministic(), "buildStats should infer deterministic");
-        Assertions.assertTrue(eff.isNothrow(), "buildStats should infer nothrow");
+        // list.size() is not nothrow : a stale subList view throws (BIP032 J2)
+        Assertions.assertFalse(eff.isNothrow(), "buildStats reads list.size(), which may throw");
         Assertions.assertTrue(eff.uniqueResult(), "buildStats should infer uniqueResult");
         Assertions.assertTrue(eff.terminating(), "buildStats should infer @TERMINATING");
         Assertions.assertEquals(4, evalBothModes(stats));
@@ -882,15 +883,17 @@ public class OwnershipTestCase {
                 )
                 """,
                 "Unused pure expression");
+        // An array loop is nothrow ; a list loop is not, since a stale subList view throws
+        // ConcurrentModificationException (BIP032 J2)
         assertHasError(
                 """
-                def sumList = fn (xs: list of int): int -> (
+                def sumArray = fn (xs: array of int): int -> (
                     var s = 0
                     for x in xs then ( s += x )
                     s
                 )
-                def f = fn (xs: list of int): int -> (
-                    sumList(xs)
+                def f = fn (xs: array of int): int -> (
+                    sumArray(xs)
                     0
                 )
                 """,

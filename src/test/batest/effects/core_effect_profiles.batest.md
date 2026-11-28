@@ -9,7 +9,7 @@ def fScalar = fn nothrow (b : byte, c : char) : double -> (
     def i : int = int(b) + int(c)
     double(i) + 1.5
 )
-def fEntry = fn nothrow (k : string, v : int) : int -> (
+def fEntry = fn (k : string, v : int) : int -> (
     def e = entry(k, v)
     e.getKey().length() + e.getValue()
 )
@@ -81,8 +81,10 @@ assert(buildAndRead() == 32)
 
 ## Case 8
 
+Not `nothrow` : `size()` on a `list`, `set` or `map` throws `ConcurrentModificationException` when it is a stale `subList` view (`BIP032` round 13), and `Map.Entry.getKey` throws on a removed `IdentityHashMap` entry.
+
 ```babble
-def emptyNothrow = fn nothrow () : int -> (
+def emptyNothrow = fn () : int -> (
     def xs = list of int ()
     def s = set of string ()
     def m = map of (string, int) ()
@@ -236,13 +238,13 @@ def mkEntry = fn (shared b : Box) : entry of (string, Box) -> (
 assert(mkEntry(Box(7)).getValue().v == 7)
 ```
 
-## array(from:) across list of Box and frozen array of Box
+## array(from:) across list of Box and frozen array of Box (whose copied elements stay frozen)
 
 ```babble
 def Box = class (def v : int) ()
 def copyArr = fn (xs : list of Box, fa : frozen array of Box) : int -> (
     def a1 = (array of Box)(from: xs)
-    def a2 = (array of Box)(from: fa)
+    def a2 = (array of (frozen Box))(from: fa)
     a1.size() + a2.size()
 )
 def b = Box(7)

@@ -540,7 +540,7 @@ assert(sumRest(1, 2, 3, 4, 5, 6, 7, 8, 9, 10) == 55)
 
 ```hir
 ;; hir -O0,-O1 fn=sumRest
-fn sumRest (a:int, b:int, c:int, d:int, e:int, f:int, g:int, h:int, xs:obj) -> int {nothrow unique}
+fn sumRest (a:int, b:int, c:int, d:int, e:int, f:int, g:int, h:int, xs:obj) -> int {pure unique}
   (def t (+:int (+:int (+:int (+:int (+:int (+:int (+:int var(a) var(b)) var(c)) var(d)) var(e)) var(f)) var(g)) var(h)))
   (for x in var(xs)
     (block
@@ -550,7 +550,7 @@ fn sumRest (a:int, b:int, c:int, d:int, e:int, f:int, g:int, h:int, xs:obj) -> i
 
 ```hir
 ;; hir -O2 fn=sumRest
-fn sumRest (a:int, b:int, c:int, d:int, e:int, f:int, g:int, h:int, xs:obj) -> int {nothrow unique}
+fn sumRest (a:int, b:int, c:int, d:int, e:int, f:int, g:int, h:int, xs:obj) -> int {pure unique}
   (def t (+:int (+:int (+:int (+:int (+:int (+:int (+:int var(a) var(b)) var(c)) var(d)) var(e)) var(f)) var(g)) var(h)))
   (for x in var(xs)
     (block
