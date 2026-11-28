@@ -584,7 +584,7 @@ fn revPushAndLogic (n:int) -> double {pure unique}
   (for-range x .. 0:int var(n)
     (block
       (def y#0 (-:int var(x) 1:int))
-      (if (and (>=:bool 4:int var(y#0)) (or (>=:bool var(y#0) 0:int) (==:bool var(y#0) -1:int)))
+      (if (>=:bool 4:int var(y#0))
         (block
           (def s
             (block

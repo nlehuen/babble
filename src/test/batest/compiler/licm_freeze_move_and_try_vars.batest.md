@@ -325,13 +325,8 @@ fn run (n:int) -> int {pure unique}
       (set s +=
         (try
           (block
-            (if (<:bool var(i) 0:int) (throw (jnew ArithmeticException "x")))
             (def t (+:int var(i) 1:int))
             var(t))
-          (catch e:java|java.lang.ArithmeticException|java.lang.ArithmeticException
-            1:int)
-          (catch _:java|org.babblelang.runtime.BabbleException|org.babblelang.runtime.BabbleException
-            2:int)
           (finally
             null)))
       (set i += 1:int)))

@@ -224,14 +224,7 @@ fn clampEdge () -> int {nothrow unique}
 ```hir
 ;; hir -O2 fn=clampEdge
 fn clampEdge () -> int {nothrow unique}
-  (def h 0:int)
-  (for-range x#1 .. 2147483645:int 2147483647:int
-    (block
-      (if (>:bool var(x#1) 2147483647:int) (box (set h += 1:int)))))
-  (for-range x#2 .. -2147483648:int -2147483646:int
-    (block
-      (if (<:bool var(x#2) -2147483648:int) (box (set h += 1:int)))))
-  var(h)
+  0:int
 ```
 
 ## Monotone ascending and descending early exit (R7 PIPE_TAKE_WHILE)

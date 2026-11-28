@@ -367,6 +367,8 @@ final class AeGraphState {
 
     record WidenKey(int rank, PrimitiveKind kind, int operandValId) implements ValueKey {}
 
+    record NarrowBoundsKey(int guardId, PrimitiveKind kind, int operandValId) implements ValueKey {}
+
     record ArrayLenKey(int arrayValId) implements ValueKey {}
 
     record FieldKey(

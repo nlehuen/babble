@@ -100,7 +100,7 @@ fn fAnd (b:bool) -> bool {nothrow idempotent unique}
 ```hir
 ;; hir -O2 fn=fAnd
 fn fAnd (b:bool) -> bool {nothrow idempotent unique}
-  (and var(b) false:bool)
+  false:bool
 ```
 
 ## EGraph.foldBinary : float and double arithmetic folding
@@ -153,7 +153,7 @@ fn fChar (b:bool) -> bool {nothrow idempotent unique}
 ```hir
 ;; hir -O2 fn=fChar
 fn fChar (b:bool) -> bool {nothrow idempotent unique}
-  (and (and (and (and (and (and var(b) true:bool) true:bool) true:bool) true:bool) true:bool) true:bool)
+  var(b)
 ```
 
 ## EGraph.foldComparison : byte, short, int, long, float, and double comparisons
@@ -181,7 +181,7 @@ fn fByteShort (b:bool) -> bool {nothrow idempotent unique}
 ```hir
 ;; hir -O2 fn=fByteShort
 fn fByteShort (b:bool) -> bool {nothrow idempotent unique}
-  (and (and var(b) true:bool) true:bool)
+  var(b)
 ```
 
 ## ENode : repeated float literal equality, non-integral asIntegralLong, and non-bool asBool

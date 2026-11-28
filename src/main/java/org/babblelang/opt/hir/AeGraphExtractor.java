@@ -438,6 +438,13 @@ final class AeGraphExtractor {
             AeGraphState state,
             int[] nextVarId,
             int[] rewrites) {
+        if (cur.narrowKind() == HirExpr.NarrowKind.BOUNDS) {
+            int id =
+                    state.intern(
+                            new AeGraphState.NarrowBoundsKey(
+                                    cur.guardId(), cur.meta().kind(), op.valId()));
+            return new AeGraphBuilder.Res(cur, id);
+        }
         if (cur.meta().kind().isPrimitive() && cur.meta().wideningRank() < 0) {
             AeGraphState.BoxedOrigin bo = state.shared.boxedOrigins.get(op.valId());
             boolean kindOk =

@@ -201,7 +201,7 @@ fn bailouts (a:int, b:int) -> bool {nothrow unique}
       (def r#2 (+:double (*:double (convert[double] var(b)) 10.0:double) 5.0:double))
       var(r#2)))
   (def mutOk (<:bool var(sx) var(sy)))
-  (and (and var(mutOk) true:bool) true:bool)
+  var(mutOk)
 ```
 
 ## Soundness bailout: non-nothrow injective function must still throw

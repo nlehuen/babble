@@ -1,0 +1,1137 @@
+package org.babblelang.opt.hir;
+
+import java.lang.reflect.Method;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.Set;
+import org.babblelang.analysis.IntBounds;
+import org.babblelang.analysis.IntBounds.CmpOp;
+import org.babblelang.analysis.LoweringTargets;
+import org.babblelang.analysis.PrimitiveKind;
+import org.babblelang.ir.hir.ExprMeta;
+import org.babblelang.ir.hir.HirExpr;
+import org.babblelang.ir.hir.HirModule;
+import org.babblelang.ir.hir.HirPattern;
+import org.babblelang.ir.hir.HirVar;
+import org.babblelang.opt.HirPurity;
+import org.babblelang.opt.HirRewriter;
+
+/**
+ * Lattice, flow state, condition/match refinement, symbolic array-length tracking, and range
+ * algebraic simplification helpers for {@link HirSccpPass} CVRP ({@code BIP047-P2}, {@code
+ * BIP047-P3}, {@code BIP047-D2}–{@code D7}, {@code BIP047-D11}–{@code D12}).
+ */
+final class HirSccpBounds {
+    private HirSccpBounds() {}
+
+    // ---------------------------------------------------------------- unified CVRP lattice
+
+    enum LatState {
+        TOP,
+        CONST,
+        INT_RANGE,
+        RANGE_VAL,
+        BOTTOM
+    }
+
+    record Lat(
+            LatState state,
+            Object value,
+            IntBounds bounds,
+            HirRangeBounds rangeBounds,
+            PrimitiveKind kind) {
+        static final Lat TOP = new Lat(LatState.TOP, null, null, null, PrimitiveKind.NONE);
+        static final Lat BOTTOM = new Lat(LatState.BOTTOM, null, null, null, PrimitiveKind.NONE);
+
+        static Lat ofConst(Object value, PrimitiveKind kind) {
+            PrimitiveKind k = kind != null ? kind : PrimitiveKind.NONE;
+            IntBounds b = constToBounds(value, k);
+            return new Lat(LatState.CONST, value, b, null, k);
+        }
+
+        static Lat ofBounds(IntBounds bounds, PrimitiveKind kind) {
+            if (bounds == null) {
+                return TOP;
+            }
+            if (!IntBounds.isDiscreteIntegral(kind)) {
+                return BOTTOM;
+            }
+            if (bounds.isConstant()) {
+                return ofConst(boxedScalar(bounds.min(), kind), kind);
+            }
+            if (bounds.isFull(kind)) {
+                return BOTTOM;
+            }
+            return new Lat(LatState.INT_RANGE, null, bounds, null, kind);
+        }
+
+        static Lat ofRange(HirRangeBounds rb) {
+            return rb == null
+                    ? BOTTOM
+                    : new Lat(LatState.RANGE_VAL, null, null, rb, PrimitiveKind.NONE);
+        }
+
+        boolean isConst() {
+            return state == LatState.CONST;
+        }
+
+        boolean hasIntBounds() {
+            return bounds != null;
+        }
+
+        IntBounds boundsFor(PrimitiveKind fallbackKind) {
+            if (bounds != null) {
+                return bounds;
+            }
+            return IntBounds.isDiscreteIntegral(fallbackKind) ? IntBounds.full(fallbackKind) : null;
+        }
+
+        static boolean sameConst(Lat a, Lat b) {
+            if (a == b) return true;
+            if (a == null || b == null || !a.isConst() || !b.isConst() || a.kind != b.kind) {
+                return false;
+            }
+            if (a.value == b.value) return true;
+            if (a.value == null || b.value == null) return false;
+            if (a.value instanceof Double da && b.value instanceof Double db) {
+                return Double.doubleToRawLongBits(da) == Double.doubleToRawLongBits(db);
+            }
+            if (a.value instanceof Float fa && b.value instanceof Float fb) {
+                return Float.floatToRawIntBits(fa) == Float.floatToRawIntBits(fb);
+            }
+            return Objects.equals(a.value, b.value);
+        }
+
+        static boolean sameLat(Lat a, Lat b) {
+            if (a == b) return true;
+            if (a == null || b == null || a.state != b.state || a.kind != b.kind) {
+                return false;
+            }
+            return switch (a.state) {
+                case TOP, BOTTOM -> true;
+                case CONST -> sameConst(a, b);
+                case INT_RANGE -> Objects.equals(a.bounds, b.bounds);
+                case RANGE_VAL -> Objects.equals(a.rangeBounds, b.rangeBounds);
+            };
+        }
+
+        /** Sound join/meet of two value facts across control-flow branches. */
+        static Lat meet(Lat a, Lat b) {
+            if (a == null || b == null) return BOTTOM;
+            if (a.state == LatState.TOP) return b;
+            if (b.state == LatState.TOP) return a;
+            if (a.isConst() && b.isConst() && sameConst(a, b)) {
+                return a;
+            }
+            if (a.bounds != null
+                    && b.bounds != null
+                    && a.kind == b.kind
+                    && IntBounds.isDiscreteIntegral(a.kind)) {
+                return ofBounds(IntBounds.join(a.bounds, b.bounds), a.kind);
+            }
+            if (a.state == LatState.RANGE_VAL
+                    && b.state == LatState.RANGE_VAL
+                    && Objects.equals(a.rangeBounds, b.rangeBounds)) {
+                return a;
+            }
+            return BOTTOM;
+        }
+    }
+
+    static IntBounds constToBounds(Object value, PrimitiveKind kind) {
+        if (!IntBounds.isDiscreteIntegral(kind) || value == null) {
+            return null;
+        }
+        if (value instanceof Character ch) {
+            return IntBounds.exact(ch.charValue());
+        }
+        if (value instanceof Number n) {
+            return IntBounds.exact(kind == PrimitiveKind.LONG ? n.longValue() : n.intValue());
+        }
+        return null;
+    }
+
+    static Object boxedScalar(long v, PrimitiveKind kind) {
+        return switch (kind) {
+            case BYTE -> Byte.valueOf((byte) v);
+            case SHORT -> Short.valueOf((short) v);
+            case CHAR -> Character.valueOf((char) v);
+            case INT -> Integer.valueOf((int) v);
+            case LONG -> Long.valueOf(v);
+            default -> throw new IllegalArgumentException("Not discrete integral : " + kind);
+        };
+    }
+
+    // ---------------------------------------------------------------- abstract flow state
+
+    /**
+     * Structured flow state carrying per-variable {@link Lat} facts, lightweight symbolic
+     * array-length relations ({@code BIP047-D7}), and guard IDs for path-narrowed variables ({@code
+     * BIP047-D6}).
+     */
+    static final class Flow {
+        Map<Integer, Lat> env;
+        Map<Integer, Integer> arrayLenVar;
+        Map<Integer, Integer> constArrayLen;
+        Map<Integer, Set<Integer>> ltArrayLen;
+        Map<Integer, Integer> guardedVars;
+        boolean reachable;
+
+        Flow() {
+            this(
+                    new HashMap<>(),
+                    new HashMap<>(),
+                    new HashMap<>(),
+                    new HashMap<>(),
+                    new HashMap<>(),
+                    true);
+        }
+
+        Flow(
+                Map<Integer, Lat> env,
+                Map<Integer, Integer> arrayLenVar,
+                Map<Integer, Integer> constArrayLen,
+                Map<Integer, Set<Integer>> ltArrayLen,
+                Map<Integer, Integer> guardedVars,
+                boolean reachable) {
+            this.env = env;
+            this.arrayLenVar = arrayLenVar;
+            this.constArrayLen = constArrayLen;
+            this.ltArrayLen = ltArrayLen;
+            this.guardedVars = guardedVars;
+            this.reachable = reachable;
+        }
+
+        static Flow unreachable() {
+            return new Flow(
+                    new HashMap<>(),
+                    new HashMap<>(),
+                    new HashMap<>(),
+                    new HashMap<>(),
+                    new HashMap<>(),
+                    false);
+        }
+
+        Flow copy() {
+            Map<Integer, Set<Integer>> ltCopy = new HashMap<>(ltArrayLen.size());
+            for (Map.Entry<Integer, Set<Integer>> e : ltArrayLen.entrySet()) {
+                ltCopy.put(e.getKey(), new HashSet<>(e.getValue()));
+            }
+            return new Flow(
+                    new HashMap<>(env),
+                    new HashMap<>(arrayLenVar),
+                    new HashMap<>(constArrayLen),
+                    ltCopy,
+                    new HashMap<>(guardedVars),
+                    reachable);
+        }
+
+        void copyFrom(Flow other) {
+            this.env = new HashMap<>(other.env);
+            this.arrayLenVar = new HashMap<>(other.arrayLenVar);
+            this.constArrayLen = new HashMap<>(other.constArrayLen);
+            this.ltArrayLen = new HashMap<>(other.ltArrayLen.size());
+            for (Map.Entry<Integer, Set<Integer>> e : other.ltArrayLen.entrySet()) {
+                this.ltArrayLen.put(e.getKey(), new HashSet<>(e.getValue()));
+            }
+            this.guardedVars = new HashMap<>(other.guardedVars);
+            this.reachable = other.reachable;
+        }
+
+        void putLat(int varId, Lat lat) {
+            if (lat == null || lat.state() == LatState.BOTTOM) {
+                env.remove(varId);
+            } else if (lat.state() == LatState.TOP) {
+                reachable = false;
+                env.clear();
+            } else {
+                env.put(varId, lat);
+            }
+        }
+
+        void putGuardedBounds(int varId, IntBounds bounds, PrimitiveKind kind, int guardId) {
+            if (bounds == null) {
+                reachable = false;
+                env.clear();
+                return;
+            }
+            Lat prev = env.get(varId);
+            Lat next = Lat.ofBounds(bounds, kind);
+            if (!Lat.sameLat(prev, next)) {
+                putLat(varId, next);
+                if (guardId > 0) {
+                    guardedVars.put(varId, guardId);
+                }
+            }
+        }
+
+        void addLtArrayLen(int idxVarId, int arrVarId, int guardId) {
+            Set<Integer> set = ltArrayLen.computeIfAbsent(idxVarId, k -> new HashSet<>());
+            if (set.add(arrVarId) && guardId > 0) {
+                guardedVars.putIfAbsent(idxVarId, guardId);
+            }
+        }
+
+        boolean isLtArrayLen(int idxVarId, int arrVarId) {
+            Set<Integer> set = ltArrayLen.get(idxVarId);
+            return set != null && set.contains(arrVarId);
+        }
+
+        void recordArrayLenAlias(int lenVarId, int arrVarId) {
+            arrayLenVar.put(lenVarId, arrVarId);
+        }
+
+        void recordConstArrayLen(int arrVarId, int len) {
+            if (len >= 0) {
+                constArrayLen.put(arrVarId, len);
+            } else {
+                constArrayLen.remove(arrVarId);
+            }
+        }
+
+        /** Invalidates all facts involving {@code varId} upon reassignment / mutation. */
+        void remove(int varId) {
+            env.remove(varId);
+            guardedVars.remove(varId);
+            arrayLenVar.remove(varId);
+            constArrayLen.remove(varId);
+            ltArrayLen.remove(varId);
+            // If `varId` was an array variable, drop any alias or `idx < arr.size()` referring to
+            // it.
+            if (!arrayLenVar.isEmpty()) {
+                arrayLenVar.values().removeIf(arrId -> arrId == varId);
+            }
+            if (!ltArrayLen.isEmpty()) {
+                ltArrayLen
+                        .entrySet()
+                        .removeIf(e -> {
+                            e.getValue().remove(varId);
+                            return e.getValue().isEmpty();
+                        });
+            }
+        }
+
+        void removeAll(Set<Integer> varIds) {
+            for (int id : varIds) {
+                remove(id);
+            }
+        }
+
+        IntBounds boundsOfVar(HirVar v) {
+            Lat lat = env.get(v.id());
+            if (lat != null && lat.bounds() != null) {
+                return lat.bounds();
+            }
+            return IntBounds.full(v.primitiveKind());
+        }
+
+        static Flow join(Flow a, Flow b) {
+            if (!a.reachable && !b.reachable) return unreachable();
+            if (!a.reachable) return b.copy();
+            if (!b.reachable) return a.copy();
+
+            Map<Integer, Lat> mergedEnv = new HashMap<>();
+            for (Map.Entry<Integer, Lat> e : a.env.entrySet()) {
+                Lat bv = b.env.get(e.getKey());
+                if (bv == null) {
+                    continue;
+                }
+                Lat joined = Lat.meet(e.getValue(), bv);
+                if (joined.state() != LatState.BOTTOM && joined.state() != LatState.TOP) {
+                    mergedEnv.put(e.getKey(), joined);
+                }
+            }
+
+            Map<Integer, Integer> mergedArrLen = new HashMap<>();
+            for (Map.Entry<Integer, Integer> e : a.arrayLenVar.entrySet()) {
+                if (Objects.equals(e.getValue(), b.arrayLenVar.get(e.getKey()))) {
+                    mergedArrLen.put(e.getKey(), e.getValue());
+                }
+            }
+
+            Map<Integer, Integer> mergedConstLen = new HashMap<>();
+            for (Map.Entry<Integer, Integer> e : a.constArrayLen.entrySet()) {
+                if (Objects.equals(e.getValue(), b.constArrayLen.get(e.getKey()))) {
+                    mergedConstLen.put(e.getKey(), e.getValue());
+                }
+            }
+
+            Map<Integer, Set<Integer>> mergedLt = new HashMap<>();
+            for (Map.Entry<Integer, Set<Integer>> e : a.ltArrayLen.entrySet()) {
+                Set<Integer> bs = b.ltArrayLen.get(e.getKey());
+                if (bs == null) continue;
+                Set<Integer> inter = new HashSet<>(e.getValue());
+                inter.retainAll(bs);
+                if (!inter.isEmpty()) {
+                    mergedLt.put(e.getKey(), inter);
+                }
+            }
+
+            Map<Integer, Integer> mergedGuarded = new HashMap<>();
+            for (int varId : mergedEnv.keySet()) {
+                Integer ga = a.guardedVars.get(varId);
+                Integer gb = b.guardedVars.get(varId);
+                if (ga != null) mergedGuarded.put(varId, ga);
+                else if (gb != null) mergedGuarded.put(varId, gb);
+            }
+            for (int varId : mergedLt.keySet()) {
+                Integer ga = a.guardedVars.get(varId);
+                Integer gb = b.guardedVars.get(varId);
+                if (ga != null) mergedGuarded.putIfAbsent(varId, ga);
+                else if (gb != null) mergedGuarded.putIfAbsent(varId, gb);
+            }
+
+            return new Flow(mergedEnv, mergedArrLen, mergedConstLen, mergedLt, mergedGuarded, true);
+        }
+
+        /**
+         * Monotone loop-header widening combining constant invalidation, threshold {@link
+         * IntBounds#widen}, and symbolic relation intersection.
+         */
+        static boolean widenHeader(Flow header, Flow backedge) {
+            boolean changed = false;
+            List<Integer> toRemove = null;
+            for (Map.Entry<Integer, Lat> e : header.env.entrySet()) {
+                int varId = e.getKey();
+                Lat hv = e.getValue();
+                Lat bv = backedge.env.get(varId);
+                if (bv == null) {
+                    if (toRemove == null) toRemove = new ArrayList<>();
+                    toRemove.add(varId);
+                    continue;
+                }
+                if (Lat.sameLat(hv, bv)) {
+                    continue;
+                }
+                if (hv.bounds() != null
+                        && bv.bounds() != null
+                        && hv.kind() == bv.kind()
+                        && IntBounds.isDiscreteIntegral(hv.kind())) {
+                    if (bv.bounds().isSubsetOf(hv.bounds())) {
+                        continue;
+                    }
+                    IntBounds joined = IntBounds.join(hv.bounds(), bv.bounds());
+                    IntBounds widened = IntBounds.widen(hv.bounds(), joined, hv.kind());
+                    Lat next = Lat.ofBounds(widened, hv.kind());
+                    if (next.state() == LatState.BOTTOM) {
+                        if (toRemove == null) toRemove = new ArrayList<>();
+                        toRemove.add(varId);
+                    } else if (!Lat.sameLat(hv, next)) {
+                        e.setValue(next);
+                        changed = true;
+                    }
+                } else {
+                    if (toRemove == null) toRemove = new ArrayList<>();
+                    toRemove.add(varId);
+                }
+            }
+            if (toRemove != null) {
+                for (int id : toRemove) {
+                    header.env.remove(id);
+                }
+                changed = true;
+            }
+            // Intersect arrayLenVar, constArrayLen, and ltArrayLen monotonically.
+            if (header.arrayLenVar
+                    .entrySet()
+                    .removeIf(e ->
+                            !Objects.equals(e.getValue(), backedge.arrayLenVar.get(e.getKey())))) {
+                changed = true;
+            }
+            if (header.constArrayLen
+                    .entrySet()
+                    .removeIf(e ->
+                            !Objects.equals(
+                                    e.getValue(), backedge.constArrayLen.get(e.getKey())))) {
+                changed = true;
+            }
+            List<Integer> dropLt = null;
+            for (Map.Entry<Integer, Set<Integer>> e : header.ltArrayLen.entrySet()) {
+                Set<Integer> bs = backedge.ltArrayLen.get(e.getKey());
+                if (bs == null) {
+                    if (dropLt == null) dropLt = new ArrayList<>();
+                    dropLt.add(e.getKey());
+                } else if (e.getValue().retainAll(bs)) {
+                    changed = true;
+                    if (e.getValue().isEmpty()) {
+                        if (dropLt == null) dropLt = new ArrayList<>();
+                        dropLt.add(e.getKey());
+                    }
+                }
+            }
+            if (dropLt != null) {
+                for (int id : dropLt) {
+                    header.ltArrayLen.remove(id);
+                }
+                changed = true;
+            }
+            return changed;
+        }
+    }
+
+    // ---------------------------------------------------------------- condition refinement
+
+    static CmpOp toCmpOp(HirExpr.BinaryOp op) {
+        return switch (op) {
+            case LT -> CmpOp.LT;
+            case LTE -> CmpOp.LTE;
+            case EQ -> CmpOp.EQ;
+            case NEQ -> CmpOp.NEQ;
+            case GTE -> CmpOp.GTE;
+            case GT -> CmpOp.GT;
+            default -> null;
+        };
+    }
+
+    /**
+     * Refines {@code flow} assuming {@code cond} evaluated to {@code truth} (handles comparisons,
+     * {@code not}, {@code and}/{@code or}, and {@code r.contains(x)}).
+     */
+    static void refineByCondition(HirExpr cond, boolean truth, Flow flow, int guardId) {
+        if (cond == null || !flow.reachable) {
+            return;
+        }
+        HirExpr cur = HirRangeBounds.unwrap(cond);
+        if (cur instanceof HirExpr.Unary u && u.op() == HirExpr.UnaryOp.NOT) {
+            refineByCondition(u.operand(), !truth, flow, guardId);
+            return;
+        }
+        if (cur instanceof HirExpr.Logic l) {
+            // (a and b) == true => a == true and b == true
+            // (a or b) == false => a == false and b == false
+            if ((l.op() == HirExpr.LogicOp.AND && truth)
+                    || (l.op() == HirExpr.LogicOp.OR && !truth)) {
+                refineByCondition(l.left(), truth, flow, guardId);
+                refineByCondition(l.right(), truth, flow, guardId);
+            }
+            return;
+        }
+        if (cur instanceof HirExpr.Binary b && b.op().isComparison()) {
+            refineByComparison(b, truth, flow, guardId);
+            return;
+        }
+        if (cur instanceof HirExpr.CoreMethodCall cm
+                && "contains".equals(cm.memberName())
+                && cm.args().size() == 1) {
+            refineByRangeContains(cm.receiver(), cm.args().get(0), truth, flow, guardId);
+            return;
+        }
+        if (cur instanceof HirExpr.JavaMethodCall jm
+                && ("contains".equals(jm.target().method().getName())
+                        || "containsInt".equals(jm.target().method().getName())
+                        || "containsLong".equals(jm.target().method().getName())
+                        || "containsChar".equals(jm.target().method().getName()))
+                && jm.args().size() == 1) {
+            refineByRangeContains(jm.receiver(), jm.args().get(0), truth, flow, guardId);
+        }
+    }
+
+    private static void refineByComparison(
+            HirExpr.Binary b, boolean truth, Flow flow, int guardId) {
+        CmpOp cmp = toCmpOp(b.op());
+        if (cmp == null) {
+            return;
+        }
+        PrimitiveKind lk = b.left().meta().kind();
+        PrimitiveKind rk = b.right().meta().kind();
+        if (!IntBounds.isDiscreteIntegral(lk) || !IntBounds.isDiscreteIntegral(rk)) {
+            return;
+        }
+        // Only refine integral-to-integral (never char vs non-char).
+        if ((lk == PrimitiveKind.CHAR) != (rk == PrimitiveKind.CHAR)) {
+            return;
+        }
+        IntBounds lb = exprBounds(b.left(), flow);
+        IntBounds rb = exprBounds(b.right(), flow);
+        if (lb == null || rb == null) {
+            return;
+        }
+        HirExpr lu = HirRangeBounds.unwrap(b.left());
+        HirExpr ru = HirRangeBounds.unwrap(b.right());
+
+        if (lu instanceof HirExpr.VarRead lv && isTrackable(lv.var())) {
+            IntBounds refined = IntBounds.refineLeft(cmp, lb, rb, truth, lv.var().primitiveKind());
+            flow.putGuardedBounds(lv.var().id(), refined, lv.var().primitiveKind(), guardId);
+            if (!flow.reachable) {
+                return;
+            }
+            // Symbolic array-length upper bound: i < arr.size() or i <= arr.size() - 1
+            CmpOp eff = truth ? cmp : cmp.negate();
+            if (eff == CmpOp.LT) {
+                Integer arrId = HirRangeBounds.detectArraySizeExpr(ru, flow.arrayLenVar);
+                if (arrId != null) {
+                    flow.addLtArrayLen(lv.var().id(), arrId, guardId);
+                }
+            } else if (eff == CmpOp.LTE) {
+                Integer arrId = HirRangeBounds.detectSymbolicArrayEnd(ru, true, flow.arrayLenVar);
+                if (arrId != null) {
+                    flow.addLtArrayLen(lv.var().id(), arrId, guardId);
+                }
+            }
+        }
+        if (ru instanceof HirExpr.VarRead rv && isTrackable(rv.var())) {
+            IntBounds refined =
+                    IntBounds.refineLeft(cmp.swap(), rb, lb, truth, rv.var().primitiveKind());
+            flow.putGuardedBounds(rv.var().id(), refined, rv.var().primitiveKind(), guardId);
+            if (!flow.reachable) {
+                return;
+            }
+            CmpOp eff = (truth ? cmp : cmp.negate()).swap();
+            if (eff == CmpOp.LT) {
+                Integer arrId = HirRangeBounds.detectArraySizeExpr(lu, flow.arrayLenVar);
+                if (arrId != null) {
+                    flow.addLtArrayLen(rv.var().id(), arrId, guardId);
+                }
+            } else if (eff == CmpOp.LTE) {
+                Integer arrId = HirRangeBounds.detectSymbolicArrayEnd(lu, true, flow.arrayLenVar);
+                if (arrId != null) {
+                    flow.addLtArrayLen(rv.var().id(), arrId, guardId);
+                }
+            }
+        }
+    }
+
+    private static void refineByRangeContains(
+            HirExpr recv, HirExpr arg, boolean truth, Flow flow, int guardId) {
+        HirRangeBounds rb = rangeBoundsOfExpr(recv, flow);
+        if (rb == null) {
+            return;
+        }
+        HirExpr au = HirRangeBounds.unwrap(arg);
+        if (!(au instanceof HirExpr.VarRead av) || !isTrackable(av.var())) {
+            return;
+        }
+        if (!IntBounds.isDiscreteIntegral(av.var().primitiveKind())) {
+            return;
+        }
+        IntBounds cur = flow.boundsOfVar(av.var());
+        IntBounds refined = rb.refineContains(cur, truth);
+        flow.putGuardedBounds(av.var().id(), refined, av.var().primitiveKind(), guardId);
+        if (flow.reachable && truth && rb.symbolicArrVarId() != null) {
+            flow.addLtArrayLen(av.var().id(), rb.symbolicArrVarId(), guardId);
+        }
+    }
+
+    static HirRangeBounds rangeBoundsOfExpr(HirExpr expr, Flow flow) {
+        if (expr == null) {
+            return null;
+        }
+        HirExpr cur = HirRangeBounds.unwrap(expr);
+        if (cur instanceof HirExpr.VarRead vr && isTrackable(vr.var())) {
+            Lat lat = flow.env.get(vr.var().id());
+            return lat != null ? lat.rangeBounds() : null;
+        }
+        if (cur instanceof HirExpr.Range r && IntBounds.isDiscreteIntegral(r.elemKind())) {
+            IntBounds lo = exprBounds(r.start(), flow);
+            IntBounds hi = exprBounds(r.end(), flow);
+            Integer symArr =
+                    HirRangeBounds.detectSymbolicArrayEnd(r.end(), r.inclusive(), flow.arrayLenVar);
+            return HirRangeBounds.of(lo, hi, r.inclusive(), null, r.elemKind(), symArr);
+        }
+        if (cur instanceof HirExpr.CoreMethodCall cm) {
+            HirRangeBounds inner = rangeBoundsOfExpr(cm.receiver(), flow);
+            if (inner == null) return null;
+            if ("reversed".equals(cm.memberName()) && cm.args().isEmpty()) {
+                return inner.reversed();
+            }
+            if ("step".equals(cm.memberName()) && cm.args().size() == 1) {
+                return inner.withStep(exprBounds(cm.args().get(0), flow));
+            }
+        }
+        return null;
+    }
+
+    // ---------------------------------------------------------------- match pattern bounds
+
+    enum PatternMatchResult {
+        /** Pattern is guaranteed to match every possible value of the scrutinee. */
+        ALWAYS,
+        /** Pattern is guaranteed NOT to match any possible value of the scrutinee. */
+        NEVER,
+        /** Pattern may or may not match. */
+        MAYBE
+    }
+
+    /**
+     * Classifies whether {@code pat} always, never, or may match a discrete integral scrutinee with
+     * bounds {@code scrutBounds}.
+     */
+    static PatternMatchResult classifyIntegralPattern(
+            HirPattern pat, IntBounds scrutBounds, PrimitiveKind scrutKind, Flow flow) {
+        if (scrutBounds == null || !IntBounds.isDiscreteIntegral(scrutKind)) {
+            return PatternMatchResult.MAYBE;
+        }
+        return switch (pat) {
+            case HirPattern.Wildcard ignored -> PatternMatchResult.ALWAYS;
+            case HirPattern.Bind b ->
+                    b.inner() == null
+                            ? PatternMatchResult.ALWAYS
+                            : classifyIntegralPattern(b.inner(), scrutBounds, scrutKind, flow);
+            case HirPattern.Const pc -> {
+                if (pc.isEnum() || pc.isNull()) {
+                    yield PatternMatchResult.NEVER;
+                }
+                IntBounds pb = constToBounds(pc.value(), scrutKind);
+                if (pb == null) {
+                    yield PatternMatchResult.MAYBE;
+                }
+                Boolean eq = IntBounds.evalCmp(CmpOp.EQ, scrutBounds, pb);
+                if (Boolean.TRUE.equals(eq)) yield PatternMatchResult.ALWAYS;
+                if (Boolean.FALSE.equals(eq)) yield PatternMatchResult.NEVER;
+                yield PatternMatchResult.MAYBE;
+            }
+            case HirPattern.Relational rel -> {
+                CmpOp cmp = toCmpOp(rel.op());
+                if (cmp == null || !IntBounds.isDiscreteIntegral(rel.rhs().meta().kind())) {
+                    yield PatternMatchResult.MAYBE;
+                }
+                IntBounds rb = exprBounds(rel.rhs(), flow);
+                if (rb == null) yield PatternMatchResult.MAYBE;
+                Boolean res = IntBounds.evalCmp(cmp, scrutBounds, rb);
+                if (Boolean.TRUE.equals(res)) yield PatternMatchResult.ALWAYS;
+                if (Boolean.FALSE.equals(res)) yield PatternMatchResult.NEVER;
+                yield PatternMatchResult.MAYBE;
+            }
+            case HirPattern.RangeTest rt -> {
+                if (!IntBounds.isDiscreteIntegral(rt.elemKind())) {
+                    yield PatternMatchResult.MAYBE;
+                }
+                IntBounds lo = exprBounds(rt.lo(), flow);
+                IntBounds hi = exprBounds(rt.hi(), flow);
+                IntBounds step = rt.step() != null ? exprBounds(rt.step(), flow) : null;
+                HirRangeBounds rb =
+                        HirRangeBounds.of(lo, hi, rt.inclusive(), step, rt.elemKind(), null);
+                if (rb == null) yield PatternMatchResult.MAYBE;
+                Boolean res = rb.evalContains(scrutBounds);
+                if (Boolean.TRUE.equals(res)) yield PatternMatchResult.ALWAYS;
+                if (Boolean.FALSE.equals(res)) yield PatternMatchResult.NEVER;
+                yield PatternMatchResult.MAYBE;
+            }
+            case HirPattern.Membership mem -> {
+                HirRangeBounds rb = rangeBoundsOfExpr(mem.container(), flow);
+                if (rb == null) yield PatternMatchResult.MAYBE;
+                Boolean res = rb.evalContains(scrutBounds);
+                if (Boolean.TRUE.equals(res)) yield PatternMatchResult.ALWAYS;
+                if (Boolean.FALSE.equals(res)) yield PatternMatchResult.NEVER;
+                yield PatternMatchResult.MAYBE;
+            }
+            case HirPattern.Or or -> {
+                PatternMatchResult orRes = PatternMatchResult.NEVER;
+                for (HirPattern alt : or.alternatives()) {
+                    PatternMatchResult r =
+                            classifyIntegralPattern(alt, scrutBounds, scrutKind, flow);
+                    if (r == PatternMatchResult.ALWAYS) {
+                        orRes = PatternMatchResult.ALWAYS;
+                        break;
+                    }
+                    if (r == PatternMatchResult.MAYBE) {
+                        orRes = PatternMatchResult.MAYBE;
+                    }
+                }
+                yield orRes;
+            }
+            default -> PatternMatchResult.MAYBE;
+        };
+    }
+
+    /**
+     * Refines a scrutinee's {@link IntBounds} on either matching ({@code matched == true}) or
+     * falling through ({@code matched == false}) an unguarded pattern.
+     */
+    static IntBounds refineScrutineeByPattern(
+            HirPattern pat,
+            IntBounds scrutBounds,
+            PrimitiveKind scrutKind,
+            boolean matched,
+            Flow flow) {
+        if (scrutBounds == null || !IntBounds.isDiscreteIntegral(scrutKind)) {
+            return scrutBounds;
+        }
+        return switch (pat) {
+            case HirPattern.Wildcard ignored -> matched ? scrutBounds : null;
+            case HirPattern.Bind b ->
+                    b.inner() == null
+                            ? (matched ? scrutBounds : null)
+                            : refineScrutineeByPattern(
+                                    b.inner(), scrutBounds, scrutKind, matched, flow);
+            case HirPattern.Const pc -> {
+                if (pc.isEnum() || pc.isNull()) {
+                    yield matched ? null : scrutBounds;
+                }
+                IntBounds pb = constToBounds(pc.value(), scrutKind);
+                if (pb == null) yield scrutBounds;
+                yield matched ? IntBounds.meet(scrutBounds, pb) : scrutBounds.excluding(pb.min());
+            }
+            case HirPattern.Relational rel -> {
+                CmpOp cmp = toCmpOp(rel.op());
+                if (cmp == null || !IntBounds.isDiscreteIntegral(rel.rhs().meta().kind())) {
+                    yield scrutBounds;
+                }
+                IntBounds rb = exprBounds(rel.rhs(), flow);
+                if (rb == null) yield scrutBounds;
+                yield IntBounds.refineLeft(cmp, scrutBounds, rb, matched, scrutKind);
+            }
+            case HirPattern.RangeTest rt -> {
+                if (!IntBounds.isDiscreteIntegral(rt.elemKind())) {
+                    yield scrutBounds;
+                }
+                IntBounds lo = exprBounds(rt.lo(), flow);
+                IntBounds hi = exprBounds(rt.hi(), flow);
+                IntBounds step = rt.step() != null ? exprBounds(rt.step(), flow) : null;
+                HirRangeBounds rb =
+                        HirRangeBounds.of(lo, hi, rt.inclusive(), step, rt.elemKind(), null);
+                yield rb == null ? scrutBounds : rb.refineContains(scrutBounds, matched);
+            }
+            case HirPattern.Membership mem -> {
+                HirRangeBounds rb = rangeBoundsOfExpr(mem.container(), flow);
+                yield rb == null ? scrutBounds : rb.refineContains(scrutBounds, matched);
+            }
+            case HirPattern.Or or -> {
+                if (!matched) {
+                    IntBounds rem = scrutBounds;
+                    for (HirPattern alt : or.alternatives()) {
+                        rem = refineScrutineeByPattern(alt, rem, scrutKind, false, flow);
+                        if (rem == null) {
+                            break;
+                        }
+                    }
+                    yield rem;
+                }
+                IntBounds joined = null;
+                for (HirPattern alt : or.alternatives()) {
+                    IntBounds altB =
+                            refineScrutineeByPattern(alt, scrutBounds, scrutKind, true, flow);
+                    if (altB != null) {
+                        joined = IntBounds.join(joined, altB);
+                    }
+                }
+                yield joined;
+            }
+            default -> scrutBounds;
+        };
+    }
+
+    // ---------------------------------------------------------------- Math & range helpers
+
+    /**
+     * Evaluates and optionally simplifies {@code java.lang.Math.abs}, {@code min}, and {@code max}
+     * on integral scalars using inferred {@link IntBounds}.
+     */
+    static HirSccpPass.Eval evalIntegralMathCall(
+            HirExpr.JavaMethodCall call,
+            List<HirSccpPass.Eval> argEvals,
+            HirModule module,
+            boolean rewriting,
+            int[] rewrites) {
+        Method m = call.target().method();
+        if (m.getDeclaringClass() != Math.class) {
+            return null;
+        }
+        PrimitiveKind rk = call.meta().kind();
+        if (rk != PrimitiveKind.INT && rk != PrimitiveKind.LONG) {
+            return null;
+        }
+        String name = m.getName();
+        if ("abs".equals(name) && argEvals.size() == 1) {
+            IntBounds xb = argEvals.get(0).lat().boundsFor(rk);
+            if (xb == null) return null;
+            if (xb.isNonNegative()
+                    && call.meta().checkedType() == null
+                    && call.meta().wideningRank() < 0
+                    && call.args().get(0).meta().kind() == rk
+                    && call.args().get(0).meta().wideningRank() < 0) {
+                if (rewriting) {
+                    rewrites[0]++;
+                    return new HirSccpPass.Eval(call.args().get(0), Lat.ofBounds(xb, rk));
+                }
+                return new HirSccpPass.Eval(call, Lat.ofBounds(xb, rk));
+            }
+            long kMin = IntBounds.minValue(rk);
+            IntBounds outBounds;
+            if (xb.min() > kMin) {
+                if (xb.isNonPositive()) {
+                    outBounds = IntBounds.of(-xb.max(), -xb.min());
+                } else {
+                    long maxAbs = Math.max(Math.abs(xb.min()), Math.abs(xb.max()));
+                    long minAbs = xb.contains(0L) ? 0L : 1L;
+                    outBounds = IntBounds.of(minAbs, maxAbs);
+                }
+            } else {
+                // Math.abs(MIN_VALUE) == MIN_VALUE (sound!).
+                outBounds = IntBounds.full(rk);
+            }
+            HirExpr annotated = attachBounds(call, outBounds, rk, rewriting);
+            return new HirSccpPass.Eval(annotated, Lat.ofBounds(outBounds, rk));
+        }
+        if (("min".equals(name) || "max".equals(name)) && argEvals.size() == 2) {
+            IntBounds ab = argEvals.get(0).lat().boundsFor(rk);
+            IntBounds bb = argEvals.get(1).lat().boundsFor(rk);
+            if (ab == null || bb == null) return null;
+            boolean isMin = "min".equals(name);
+            boolean chooseA = isMin ? ab.max() <= bb.min() : ab.min() >= bb.max();
+            boolean chooseB = isMin ? bb.max() <= ab.min() : bb.min() >= ab.max();
+            if (call.meta().checkedType() == null && call.meta().wideningRank() < 0) {
+                if (chooseA
+                        && call.args().get(0).meta().kind() == rk
+                        && call.args().get(0).meta().wideningRank() < 0
+                        && HirPurity.isPureNothrowTerminating(call.args().get(1), module)) {
+                    if (rewriting) {
+                        rewrites[0]++;
+                        return new HirSccpPass.Eval(call.args().get(0), Lat.ofBounds(ab, rk));
+                    }
+                    return new HirSccpPass.Eval(call, Lat.ofBounds(ab, rk));
+                }
+                if (chooseB
+                        && call.args().get(1).meta().kind() == rk
+                        && call.args().get(1).meta().wideningRank() < 0
+                        && HirPurity.isPureNothrowTerminating(call.args().get(0), module)) {
+                    if (rewriting) {
+                        rewrites[0]++;
+                        return new HirSccpPass.Eval(call.args().get(1), Lat.ofBounds(bb, rk));
+                    }
+                    return new HirSccpPass.Eval(call, Lat.ofBounds(bb, rk));
+                }
+            }
+            IntBounds outBounds =
+                    isMin
+                            ? IntBounds.of(
+                                    Math.min(ab.min(), bb.min()), Math.min(ab.max(), bb.max()))
+                            : IntBounds.of(
+                                    Math.max(ab.min(), bb.min()), Math.max(ab.max(), bb.max()));
+            HirExpr annotated = attachBounds(call, outBounds, rk, rewriting);
+            return new HirSccpPass.Eval(annotated, Lat.ofBounds(outBounds, rk));
+        }
+        return null;
+    }
+
+    // ---------------------------------------------------------------- expression helpers
+
+    static boolean isTrackable(HirVar v) {
+        return v != null && !v.isCaptured() && !v.cell();
+    }
+
+    static IntBounds exprBounds(HirExpr expr, Flow flow) {
+        if (expr == null) {
+            return null;
+        }
+        HirExpr u = HirRangeBounds.unwrap(expr);
+        PrimitiveKind k = u.meta().kind();
+        if (!IntBounds.isDiscreteIntegral(k)) {
+            return null;
+        }
+        if (u instanceof HirExpr.Const c) {
+            return constToBounds(c.value(), k);
+        }
+        if (u instanceof HirExpr.VarRead vr && isTrackable(vr.var())) {
+            Lat lat = flow.env.get(vr.var().id());
+            if (lat != null && lat.bounds() != null) {
+                return lat.bounds();
+            }
+        }
+        if (u.meta().bounds() != null) {
+            return u.meta().bounds();
+        }
+        if (u instanceof HirExpr.ArrayOp op && op.kind() == LoweringTargets.ArrayOpKind.SIZE) {
+            if (HirRangeBounds.unwrap(op.receiver()) instanceof HirExpr.VarRead vr
+                    && isTrackable(vr.var())) {
+                Integer cl = flow.constArrayLen.get(vr.var().id());
+                if (cl != null) {
+                    return IntBounds.exact(cl);
+                }
+            }
+            return IntBounds.NON_NEGATIVE_INT;
+        }
+        return IntBounds.full(k);
+    }
+
+    /**
+     * Checks whether {@code idxExpr} is proven {@code 0 <= idx < arr.size()} for {@code arrExpr}
+     * ({@code BIP047-D7}).
+     */
+    static boolean isProvenArrayIndexInBounds(
+            HirExpr arrExpr, HirExpr idxExpr, IntBounds idxBounds, Flow flow) {
+        if (idxBounds == null || !idxBounds.isNonNegative()) {
+            return false;
+        }
+        HirExpr au = HirRangeBounds.unwrap(arrExpr);
+        if (!(au instanceof HirExpr.VarRead arrRead) || !isTrackable(arrRead.var())) {
+            return false;
+        }
+        int arrId = arrRead.var().id();
+        // 1. Known constant array creation length L and idx.max < L.
+        Integer constLen = flow.constArrayLen.get(arrId);
+        if (constLen != null && idxBounds.max() < constLen.longValue()) {
+            return true;
+        }
+        // 2. Symbolic `idxVar < arr.size()`.
+        HirExpr iu = HirRangeBounds.unwrap(idxExpr);
+        if (iu instanceof HirExpr.VarRead idxRead && isTrackable(idxRead.var())) {
+            if (flow.isLtArrayLen(idxRead.var().id(), arrId)) {
+                return true;
+            }
+        }
+        // 3. Direct floored modulo `k mod arr.size()` (or `k mod lenVar` where lenVar ==
+        // arr.size()).
+        if (iu instanceof HirExpr.Binary bin
+                && bin.op() == HirExpr.BinaryOp.MOD
+                && bin.meta().kind() == PrimitiveKind.INT) {
+            Integer modArrId = HirRangeBounds.detectArraySizeExpr(bin.right(), flow.arrayLenVar);
+            if (modArrId != null && modArrId == arrId) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * Attaches non-trivial {@link IntBounds} onto {@code expr}'s {@link ExprMeta} (stripping full
+     * bounds so {@code meta.bounds()} is {@code null} when unconstrained).
+     */
+    static HirExpr attachBounds(
+            HirExpr expr, IntBounds bounds, PrimitiveKind kind, boolean rewriting) {
+        if (!rewriting || expr == null) {
+            return expr;
+        }
+        IntBounds norm =
+                (bounds != null && IntBounds.isDiscreteIntegral(kind) && !bounds.isFull(kind))
+                        ? bounds
+                        : null;
+        if (Objects.equals(expr.meta().bounds(), norm)) {
+            return expr;
+        }
+        ExprMeta newMeta = expr.meta().withBounds(norm);
+        return switch (expr) {
+            case HirExpr.VarRead v -> new HirExpr.VarRead(v.var(), newMeta);
+            case HirExpr.Unary u ->
+                    new HirExpr.Unary(u.op(), u.operand(), u.operandText(), newMeta);
+            case HirExpr.Binary b ->
+                    new HirExpr.Binary(
+                            b.op(), b.left(), b.right(), b.leftText(), b.rightText(), newMeta);
+            case HirExpr.Convert cv -> new HirExpr.Convert(cv.operand(), cv.targetKind(), newMeta);
+            case HirExpr.Widen w -> new HirExpr.Widen(w.operand(), w.wideningRank(), newMeta);
+            case HirExpr.ArrayOp op ->
+                    new HirExpr.ArrayOp(
+                            op.kind(),
+                            op.receiver(),
+                            op.receiverText(),
+                            op.elemKind(),
+                            op.elementType(),
+                            op.arrayClass(),
+                            op.componentClass(),
+                            op.args(),
+                            op.inBounds(),
+                            newMeta);
+            case HirExpr.JavaMethodCall jm ->
+                    new HirExpr.JavaMethodCall(
+                            jm.receiver(),
+                            jm.receiverText(),
+                            jm.selectorLine(),
+                            jm.pureStaticReceiver(),
+                            jm.target(),
+                            jm.args(),
+                            newMeta);
+            case HirExpr.CoreMethodCall cm ->
+                    new HirExpr.CoreMethodCall(
+                            cm.receiver(),
+                            cm.receiverText(),
+                            cm.selectorLine(),
+                            cm.coreKind(),
+                            cm.memberName(),
+                            cm.args(),
+                            newMeta);
+            case HirExpr.DirectBabbleCall dc ->
+                    new HirExpr.DirectBabbleCall(
+                            dc.callee(),
+                            dc.targetFunctionId(),
+                            dc.externalTarget(),
+                            dc.args(),
+                            dc.binding(),
+                            newMeta);
+            case HirExpr.DirectThisMethodCall mc ->
+                    new HirExpr.DirectThisMethodCall(
+                            mc.receiver(),
+                            mc.receiverText(),
+                            mc.classId(),
+                            mc.externalClassJvmName(),
+                            mc.classTypeId(),
+                            mc.memberName(),
+                            mc.overloadAltIndex(),
+                            mc.targetFunctionId(),
+                            mc.externalSignature(),
+                            mc.args(),
+                            mc.binding(),
+                            mc.callSite(),
+                            newMeta);
+            default -> expr;
+        };
+    }
+
+    static HirExpr stripStaleBounds(HirExpr expr) {
+        if (expr == null) return null;
+        if (expr instanceof HirExpr.Narrow n && n.narrowKind() == HirExpr.NarrowKind.BOUNDS) {
+            return stripStaleBounds(n.operand());
+        }
+        return expr.meta().bounds() == null
+                ? expr
+                : attachBounds(expr, null, PrimitiveKind.NONE, true);
+    }
+
+    /**
+     * Wraps {@code expr} in a zero-cost {@link HirExpr.NarrowKind#BOUNDS} anchor when its bounds
+     * proof relies on any variable path-narrowed inside an enclosing guard ({@code BIP047-D6}).
+     * Reuses {@code prev} when already an equivalent anchor so fixpoint rewriting stays
+     * reference-identical.
+     */
+    static HirExpr anchorIfGuarded(HirExpr expr, HirExpr prev, Flow flow, boolean rewriting) {
+        if (!rewriting || expr == null || flow.guardedVars.isEmpty()) {
+            return expr;
+        }
+        int guardId = findMaxGuardId(expr, flow);
+        if (guardId <= 0) {
+            return expr;
+        }
+        if (prev instanceof HirExpr.Narrow pn
+                && pn.narrowKind() == HirExpr.NarrowKind.BOUNDS
+                && pn.operand().equals(expr)
+                && pn.meta().equals(expr.meta())) {
+            return pn;
+        }
+        return new HirExpr.Narrow(expr, HirExpr.NarrowKind.BOUNDS, guardId, "bounds", expr.meta());
+    }
+
+    static int findMaxGuardId(HirExpr expr, Flow flow) {
+        if (expr == null || flow.guardedVars.isEmpty()) {
+            return 0;
+        }
+        int[] maxG = {0};
+        findMaxGuardIdRec(expr, flow, maxG);
+        return maxG[0];
+    }
+
+    private static void findMaxGuardIdRec(HirExpr expr, Flow flow, int[] maxG) {
+        if (expr == null) {
+            return;
+        }
+        if (expr instanceof HirExpr.VarRead vr && isTrackable(vr.var())) {
+            Integer gid = flow.guardedVars.get(vr.var().id());
+            if (gid != null && gid > maxG[0]) {
+                maxG[0] = gid;
+            }
+            return;
+        }
+        HirRewriter.rewriteChildren(
+                expr,
+                c -> {
+                    findMaxGuardIdRec(c, flow, maxG);
+                    return c;
+                });
+    }
+
+    static HirExpr unwrapPure(HirExpr expr) {
+        return HirRewriter.unwrapTransparent(expr);
+    }
+}

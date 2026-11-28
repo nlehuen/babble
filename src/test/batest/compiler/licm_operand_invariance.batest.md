@@ -69,7 +69,7 @@ fn recWhile (n:int) -> int {nothrow unique}
         (set j += 1:int))
       (if (>:bool var(n) 0:int) (box (set s += (+:int (self-recurse recWhile (-:int var(n) 1:int)) 1:int))))
       (set s += var(j))
-      (set i += 1:int)))
+      (set i 1:int)))
   var(s)
 ```
 

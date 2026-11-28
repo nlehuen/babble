@@ -141,7 +141,7 @@ fn run (p:byte) -> bool {pure unique}
 ;; hir -O2 fn=run
 fn run (p:byte) -> bool {pure unique}
   (def s (widen[short] (call name(byte) 3:int)))
-  (and (and (==:bool var(s) (call name(short) 3:int)) true:bool) true:bool)
+  (==:bool var(s) (call name(short) 3:int))
 ```
 
 ## Canonical HIR golden : loop-invariant Math.cos hoisted to preheader (-O0 vs -O1)
