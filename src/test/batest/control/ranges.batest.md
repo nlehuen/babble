@@ -166,6 +166,19 @@ assert(not ("apple"..<"cherry").contains("cherry"))
 assert(("z".."a").isEmpty())
 ```
 
+## Null and values below the lower bound fall outside comparable ranges
+
+```babble
+def w: range of any? = "a".."c"
+assert(not w.contains(null))
+def pick = fn (s: string): string -> (
+    match s
+    case "b".."d" then ("in")
+    else ("out")
+)
+assert(pick("c") == "in" and pick("a") == "out" and pick("e") == "out")
+```
+
 ## Range equality, hashCode, and toString
 
 ```babble
@@ -213,6 +226,14 @@ expectEq("" + (1l..<9l).step(4l), "(1..<9).step(4)")
 expectEq("" + ("a".."c"), "a..c")
 ```
 
+## Float, double and reversed long range strings
+
+```babble
+expectEq("" + (0.5..2.0), "0.5..2.0")
+expectEq("" + (0.5f..<2.0f), "0.5..<2.0")
+expectEq("" + (1l..5l).reversed(), "(1..5).reversed()")
+```
+
 ## Char and long contains outside bounds and between steps
 
 ```babble
@@ -254,6 +275,21 @@ assert(not it.hasNext() and ('a'..'b').iterator().next() == 'a')
 def li = (1l..1l).iterator()
 expectEq(li.next(), 1l)
 assert(not li.hasNext())
+```
+
+## Exhausted and empty range iterators throw NoSuchElementException
+
+```babble
+def drained of T = fn io (mut it: java.util.Iterator of T): bool -> (
+    while it.hasNext() then ( it.next() )
+    try (
+        it.next()
+        false
+    ) catch : java.util.NoSuchElementException then (true)
+)
+assert(drained((5..<5).iterator()) and drained((1..3).iterator()))
+assert(drained(('c'..<'c').iterator()) and drained(('a'..'b').iterator()))
+assert(drained((3l..<3l).iterator()))
 ```
 
 ## Bound precedence with arithmetic and closures capturing loop variable

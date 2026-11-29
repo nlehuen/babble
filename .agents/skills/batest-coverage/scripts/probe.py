@@ -55,10 +55,13 @@ def start_crib(base):
     jars = sorted(glob.glob("target/babble-*-SNAPSHOT.jar"))
     jars = [j for j in jars if not j.endswith("-runtime.jar")]
     if not jars:
-        die("No target/babble-*-SNAPSHOT.jar : run `mvn -B -q package -DskipTests` first")
+        die("No target/babble-*-SNAPSHOT.jar : run `mvn -B -q package -DskipTests` first (it also builds the test fixtures)")
     log = open("target/crib.log", "a", encoding="utf-8")
+    # The test classes hold the org.babblelang.tests fixtures (JavaClassDemo, ProbeFixture) specs
+    # may import : a plain -jar crib would leave them unresolved.
+    classpath = os.pathsep.join([jars[0], "target/test-classes", os.path.join("target", "lib", "*")])
     subprocess.Popen(
-        ["java", "-jar", jars[0], "-crib", "--port", str(port)],
+        ["java", "-cp", classpath, "org.babblelang.Main", "-crib", "--port", str(port)],
         stdout=log,
         stderr=subprocess.STDOUT,
         start_new_session=True,

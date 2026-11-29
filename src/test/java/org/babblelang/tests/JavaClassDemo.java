@@ -256,6 +256,119 @@ public class JavaClassDemo {
         return sup.get();
     }
 
+    /** Implemented through {@code Faces$SamInvoker.invoke8} : one fixture per arity 8 to 15. */
+    @FunctionalInterface
+    public interface Arity8Sam {
+        int apply(int a0, int a1, int a2, int a3, int a4, int a5, int a6, int a7);
+    }
+
+    /** Implemented through {@code Faces$SamInvoker.invoke9} : one fixture per arity 8 to 15. */
+    @FunctionalInterface
+    public interface Arity9Sam {
+        int apply(int a0, int a1, int a2, int a3, int a4, int a5, int a6, int a7, int a8);
+    }
+
+    /** Implemented through {@code Faces$SamInvoker.invoke10} : one fixture per arity 8 to 15. */
+    @FunctionalInterface
+    public interface Arity10Sam {
+        int apply(int a0, int a1, int a2, int a3, int a4, int a5, int a6, int a7, int a8, int a9);
+    }
+
+    /** Implemented through {@code Faces$SamInvoker.invoke11} : one fixture per arity 8 to 15. */
+    @FunctionalInterface
+    public interface Arity11Sam {
+        int apply(
+                int a0,
+                int a1,
+                int a2,
+                int a3,
+                int a4,
+                int a5,
+                int a6,
+                int a7,
+                int a8,
+                int a9,
+                int a10);
+    }
+
+    /** Implemented through {@code Faces$SamInvoker.invoke12} : one fixture per arity 8 to 15. */
+    @FunctionalInterface
+    public interface Arity12Sam {
+        int apply(
+                int a0,
+                int a1,
+                int a2,
+                int a3,
+                int a4,
+                int a5,
+                int a6,
+                int a7,
+                int a8,
+                int a9,
+                int a10,
+                int a11);
+    }
+
+    /** Implemented through {@code Faces$SamInvoker.invoke13} : one fixture per arity 8 to 15. */
+    @FunctionalInterface
+    public interface Arity13Sam {
+        int apply(
+                int a0,
+                int a1,
+                int a2,
+                int a3,
+                int a4,
+                int a5,
+                int a6,
+                int a7,
+                int a8,
+                int a9,
+                int a10,
+                int a11,
+                int a12);
+    }
+
+    /** Implemented through {@code Faces$SamInvoker.invoke14} : one fixture per arity 8 to 15. */
+    @FunctionalInterface
+    public interface Arity14Sam {
+        int apply(
+                int a0,
+                int a1,
+                int a2,
+                int a3,
+                int a4,
+                int a5,
+                int a6,
+                int a7,
+                int a8,
+                int a9,
+                int a10,
+                int a11,
+                int a12,
+                int a13);
+    }
+
+    /** Implemented through {@code Faces$SamInvoker.invoke15} : one fixture per arity 8 to 15. */
+    @FunctionalInterface
+    public interface Arity15Sam {
+        int apply(
+                int a0,
+                int a1,
+                int a2,
+                int a3,
+                int a4,
+                int a5,
+                int a6,
+                int a7,
+                int a8,
+                int a9,
+                int a10,
+                int a11,
+                int a12,
+                int a13,
+                int a14);
+    }
+
     @FunctionalInterface
     public interface Arity16Sam {
         int apply(
