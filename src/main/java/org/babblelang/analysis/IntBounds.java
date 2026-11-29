@@ -120,7 +120,7 @@ public final class IntBounds {
             case CHAR -> 0L;
             case INT -> Integer.MIN_VALUE;
             case LONG -> Long.MIN_VALUE;
-            default -> throw new IllegalArgumentException("Not a discrete integral kind : " + kind);
+            default -> throw new IllegalArgumentException("Not a discrete integral kind: " + kind);
         };
     }
 
@@ -131,7 +131,7 @@ public final class IntBounds {
             case CHAR -> 65535L;
             case INT -> Integer.MAX_VALUE;
             case LONG -> Long.MAX_VALUE;
-            default -> throw new IllegalArgumentException("Not a discrete integral kind : " + kind);
+            default -> throw new IllegalArgumentException("Not a discrete integral kind: " + kind);
         };
     }
 
@@ -224,59 +224,6 @@ public final class IntBounds {
             count++;
         }
         return fromSortedDisjoint(pairs, count);
-    }
-
-    /**
-     * Constructs a normalized {@link IntBounds} representing the exact discrete set of values
-     * (coarsening soundly if more than {@value #MAX_INTERVALS} disjoint intervals result). Returns
-     * {@code null} when empty.
-     */
-    public static IntBounds ofValues(long... values) {
-        if (values == null || values.length == 0) {
-            return null;
-        }
-        long[] copy = values.clone();
-        Arrays.sort(copy);
-        long[] pairs = new long[copy.length * 2];
-        int count = 0;
-        long lo = copy[0];
-        long hi = copy[0];
-        for (int i = 1; i < copy.length; i++) {
-            long v = copy[i];
-            if (v == hi) {
-                continue;
-            }
-            if (hi < Long.MAX_VALUE && v == hi + 1L) {
-                hi = v;
-            } else {
-                pairs[count * 2] = lo;
-                pairs[count * 2 + 1] = hi;
-                count++;
-                lo = v;
-                hi = v;
-            }
-        }
-        pairs[count * 2] = lo;
-        pairs[count * 2 + 1] = hi;
-        count++;
-        return fromSortedDisjoint(pairs, count);
-    }
-
-    /**
-     * Constructs a normalized {@link IntBounds} from an arbitrary list of {@code (lo, hi)} pairs
-     * (length must be even). Empty pairs ({@code lo > hi}) are ignored; overlapping or adjacent
-     * intervals are coalesced; excess intervals beyond {@value #MAX_INTERVALS} are soundly
-     * coarsened. Returns {@code null} when empty.
-     */
-    public static IntBounds ofIntervals(long... pairs) {
-        if (pairs == null || pairs.length == 0) {
-            return null;
-        }
-        if ((pairs.length & 1) != 0) {
-            throw new IllegalArgumentException(
-                    "Interval endpoints must have even length : " + pairs.length);
-        }
-        return fromUnsortedPairs(pairs, pairs.length >>> 1);
     }
 
     static IntBounds fromUnsortedPairs(long[] pairs, int pairCount) {
@@ -469,10 +416,6 @@ public final class IntBounds {
             return max;
         }
         return intervals[index * 2 + 1];
-    }
-
-    public long[] intervalsCopy() {
-        return intervals == null ? new long[] {min, max} : intervals.clone();
     }
 
     public boolean isConstant() {

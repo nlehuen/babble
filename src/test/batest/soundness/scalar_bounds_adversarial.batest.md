@@ -356,4 +356,188 @@ f((array of int).of(1, 2, 3), false)
 
 ```error
 java.lang.ArrayIndexOutOfBoundsException: Index 1 out of bounds for length 1
+## Coarsening >16 discrete values preserves 0-exclusion and soundness
+
+```babble
+def f = fn (k: int, m: int): int -> (
+    def a = if k == 0 then (1) else if k == 1 then (3) else if k == 2 then (5) else if k == 3 then (7) else (9)
+    def b = if m == 0 then (-100) else if m == 1 then (-20) else if m == 2 then (20) else (100)
+    1000 // (a + b)
+)
+assert(f(0, 0) == -11 and f(4, 1) == -91 and f(0, 2) == 47 and f(4, 3) == 9)
+```
+
+## Guarded match Or pattern does not falsely prune else
+
+```babble
+def guardedOr = fn (a: bool, b: bool, ok: bool): int -> (
+    def code = if a then (1) else if b then (42) else (1337)
+    match code
+        case 1 | 42 | 1337 if ok then (code + 1)
+        else (-code)
+)
+assert(guardedOr(true, false, true) == 2)
+assert(guardedOr(true, false, false) == -1)
+assert(guardedOr(false, true, false) == -42)
+assert(guardedOr(false, false, false) == -1337)
+```
+
+## Math.abs preserves side effects on symmetric discrete set
+
+```babble
+var ticks = 0
+def bump = fn io (flag: bool): int -> (
+    ticks += 1
+    if flag then (-5) else (5)
+)
+def absSideEffect = fn io (flag: bool): int -> (
+    java.lang.Math.abs(bump(flag))
+)
+assert(absSideEffect(true) == 5 and absSideEffect(false) == 5 and ticks == 2)
+```
+
+## Math.abs preserves MIN_VALUE in multi-interval set
+
+```babble
+def absMinOrPos = fn (flag: bool): int -> (
+    def v = if flag then (-2147483647 - 1) else (5)
+    java.lang.Math.abs(v)
+)
+assert(absMinOrPos(true) == -2147483647 - 1 and absMinOrPos(false) == 5)
+```
+
+## Long wraparound split and MIN_VALUE negation
+
+```babble
+def longWrap = fn (x: long): long -> (
+    if x >= 9223372036854775802L then (
+        def y = x + 3L
+        100L // y
+    ) else (
+        0L
+    )
+)
+assert(longWrap(9223372036854775802L) == 0L)
+assert(longWrap(9223372036854775807L) == -1L)
+assert(longWrap(0L) == 0L)
+```
+
+## Loop widening with step 2 near INT_MAX wraparound
+
+```babble
+def step2Wrap = fn (n: int): int -> (
+    var x = 2147483644
+    var c = 0
+    while x < n and c < 5 then (
+        x += 2
+        c += 1
+    )
+    x
+)
+assert(step2Wrap(2147483647) == -2147483642)
+```
+
+## Loop widening preserves 0-gap when untouched by loop body
+
+```babble
+def widenGapLoop = fn (flag: bool, n: int): int -> (
+    var x = if flag then (-1) else (1)
+    var i = 0
+    while i < n then (
+        x = if x < 0 then (x - 1) else (x + 1)
+        i += 1
+    )
+    100 // x
+)
+assert(widenGapLoop(true, 3) == -25 and widenGapLoop(false, 3) == 25)
+```
+
+## Match wide-range exclusion inside loop must NOT hoist above match guard
+
+```babble
+def guardedLoopDiv = fn (xs: array of int): int -> (
+    var s = 0
+    for i in 0..<xs.size() then (
+        def x = xs.get(i)
+        match x
+            case 0..100 then (s += x)
+            else (s += 1000 // x)
+    )
+    s
+)
+assert(guardedLoopDiv((array of int).of(0, 50, -10, 200)) == -45)
+```
+
+## Hull fallback (6x6 = 36 > 32) across add sub mul div mod
+
+```babble
+def p6 = fn (k: int): int -> (
+    if k == 0 then (-15) else if k == 1 then (-9) else if k == 2 then (-3)
+    else if k == 3 then (3) else if k == 4 then (9) else (15)
+)
+def hull = fn (i: int, j: int): int -> (
+    def a = p6(i)
+    def b = p6(j)
+    (a + b) + (a - b) + (a * b) + (a // b) + (a mod b)
+)
+assert(hull(0, 3) == -80 and hull(5, 0) == -196)
+```
+
+## Negative dividend, non-wrapping, and negative divisor floorMod
+
+```babble
+def modEdgeCases = fn (): int -> (
+    var s = 0
+    for i in 12..15 then (
+        def m = i mod 10
+        if m == 9 then (return -999)
+        s += m
+    )
+    for i in (-12)..(-8) then (
+        s += i mod 10
+    )
+    for i in 8..12 then (
+        s += i mod (-10)
+    )
+    s
+)
+assert(modEdgeCases() == 14)
+```
+
+## Narrowing conversions to byte, short, and char wraparound
+
+```babble
+def narrowWrap = fn (x: int): int -> (
+    def b: byte = byte(x + 125)
+    def s: short = short(x + 32765)
+    def c: char = char(x + 65534)
+    b + s + int(c)
+)
+assert(narrowWrap(0) == 125 + 32765 + 65534)
+assert(narrowWrap(-10) == 115 + 32755 + 65524)
+```
+
+## Odd and even constant multiplication bijection with hole
+
+```babble
+def mulBijection = fn (x: int): int -> (
+    if x == 1 then (0) else (
+        def odd = x * 3
+        def even = x * 2
+        if odd == 3 then (-999) else (odd + even)
+    )
+)
+assert(mulBijection(1) == 0 and mulBijection(2) == 10 and mulBijection(0) == 0)
+```
+
+## Long floorMod wrapping and identity sub-range
+
+```babble
+def longMod = fn (): long -> (
+    var s = 0L
+    for i in 8L..12L then (s += i mod 10L)
+    for i in 0L..4L then (s += i mod 10L)
+    s
+)
+assert(longMod() == 30L)
 ```

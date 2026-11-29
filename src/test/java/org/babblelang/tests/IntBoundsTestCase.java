@@ -74,7 +74,7 @@ public class IntBoundsTestCase {
         for (int i = 12; i < 20; i++) {
             values[i] = 100L + (i - 12) * 10L; // gap of 9 between each
         }
-        IntBounds b = IntBounds.ofValues(values);
+        IntBounds b = ofValues(values);
         assertNotNull(b);
         assertEquals(IntBounds.MAX_INTERVALS, b.intervalCount());
         assertTrue(b.isNonZero(), "0L gap must always be protected when coarsening");
@@ -91,7 +91,7 @@ public class IntBoundsTestCase {
     @Test
     public void discreteSetsWideExcludedRangesAndPartialWraparound() {
         // Discrete set {1, 42, 1337}
-        IntBounds set = IntBounds.ofValues(1337L, 1L, 42L, 42L);
+        IntBounds set = ofValues(1337L, 1L, 42L, 42L);
         assertNotNull(set);
         assertEquals(3, set.intervalCount());
         assertTrue(set.contains(1L));
@@ -102,9 +102,9 @@ public class IntBoundsTestCase {
 
         // Exact shift & scale on discrete sets
         IntBounds shifted = IntBounds.add(set, IntBounds.exact(1L), PrimitiveKind.INT);
-        assertEquals(IntBounds.ofValues(2L, 43L, 1338L), shifted);
+        assertEquals(ofValues(2L, 43L, 1338L), shifted);
         IntBounds scaled = IntBounds.mul(set, IntBounds.exact(2L), PrimitiveKind.INT);
-        assertEquals(IntBounds.ofValues(2L, 84L, 2674L), scaled);
+        assertEquals(ofValues(2L, 84L, 2674L), scaled);
 
         // Wide excluded range: INT_FULL \ [0, 100] -> [INT_MIN, -1] U [101, INT_MAX]
         IntBounds excl = IntBounds.INT_FULL.excludingRange(0L, 100L);
@@ -136,10 +136,10 @@ public class IntBoundsTestCase {
                         true,
                         IntBounds.exact(5L),
                         PrimitiveKind.INT);
-        assertEquals(IntBounds.ofValues(0L, 5L, 10L, 15L, 20L), step5);
+        assertEquals(ofValues(0L, 5L, 10L, 15L, 20L), step5);
 
         // Math.abs on symmetric discrete set collapses to exact constant!
-        IntBounds absSym = IntBounds.abs(IntBounds.ofValues(-5L, 5L), PrimitiveKind.INT);
+        IntBounds absSym = IntBounds.abs(ofValues(-5L, 5L), PrimitiveKind.INT);
         assertEquals(IntBounds.exact(5L), absSym);
         IntBounds absFull = IntBounds.abs(IntBounds.INT_FULL, PrimitiveKind.INT);
         assertNotNull(absFull);
@@ -151,7 +151,7 @@ public class IntBoundsTestCase {
         // Exact floorMod wrapping across constant positive modulus
         IntBounds modWrap =
                 IntBounds.floorMod(IntBounds.of(8L, 12L), IntBounds.exact(10L), PrimitiveKind.INT);
-        assertEquals(IntBounds.ofIntervals(0L, 2L, 8L, 9L), modWrap);
+        assertEquals(ofIntervals(0L, 2L, 8L, 9L), modWrap);
         IntBounds modNoWrap =
                 IntBounds.floorMod(IntBounds.of(12L, 15L), IntBounds.exact(10L), PrimitiveKind.INT);
         assertEquals(IntBounds.of(2L, 5L), modNoWrap);
@@ -159,17 +159,15 @@ public class IntBoundsTestCase {
         // Narrowing convert preserves wraparound precision
         IntBounds toByte =
                 IntBounds.convert(IntBounds.of(125L, 130L), PrimitiveKind.INT, PrimitiveKind.BYTE);
-        assertEquals(IntBounds.ofIntervals(-128L, -126L, 125L, 127L), toByte);
-        assertArrayEquals(new long[] {-128L, -126L, 125L, 127L}, toByte.intervalsCopy());
+        assertEquals(ofIntervals(-128L, -126L, 125L, 127L), toByte);
         assertEquals("[-128..-126] | [125..127]", toByte.toString());
-        assertThrows(IllegalArgumentException.class, () -> IntBounds.ofIntervals(1L, 2L, 3L));
     }
 
     @Test
     public void hullFallbackAndWideningConvergence() {
         // Two 8-interval bounds (8 * 8 = 64 > MAX_PAIRWISE_PRODUCTS = 32) trigger hull fallback.
-        IntBounds a8 = IntBounds.ofValues(-15L, -11L, -7L, -3L, 3L, 7L, 11L, 15L);
-        IntBounds b8 = IntBounds.ofValues(-14L, -10L, -6L, -2L, 2L, 6L, 10L, 14L);
+        IntBounds a8 = ofValues(-15L, -11L, -7L, -3L, 3L, 7L, 11L, 15L);
+        IntBounds b8 = ofValues(-14L, -10L, -6L, -2L, 2L, 6L, 10L, 14L);
         assertEquals(8, a8.intervalCount());
         assertEquals(8, b8.intervalCount());
 
@@ -212,8 +210,8 @@ public class IntBoundsTestCase {
         assertEquals(IntBounds.NON_NEGATIVE_INT, cur);
 
         // Widening preserves gaps untouched by next (e.g. {-1, 1} ∇ {-2, -1, 1, 2} keeps != 0).
-        IntBounds prevNz = IntBounds.ofValues(-1L, 1L);
-        IntBounds nextNz = IntBounds.ofValues(-2L, -1L, 1L, 2L);
+        IntBounds prevNz = ofValues(-1L, 1L);
+        IntBounds nextNz = ofValues(-2L, -1L, 1L, 2L);
         IntBounds wNz = IntBounds.widen(prevNz, nextNz, PrimitiveKind.INT);
         assertTrue(wNz.isNonZero(), "Widen must preserve 0-gap when next does not contain 0");
         assertTrue(prevNz.isSubsetOf(wNz));
@@ -877,7 +875,7 @@ public class IntBoundsTestCase {
                 vals[i] =
                         rng.nextBoolean() ? edges[rng.nextInt(edges.length)] : randomVal(rng, kind);
             }
-            return IntBounds.ofValues(vals);
+            return ofValues(vals);
         }
         if (mode == 1) {
             // Union of 2..4 intervals
@@ -896,7 +894,7 @@ public class IntBoundsTestCase {
                 pairs[i * 2] = lo;
                 pairs[i * 2 + 1] = hi;
             }
-            IntBounds b = IntBounds.ofIntervals(pairs);
+            IntBounds b = ofIntervals(pairs);
             return b != null ? b : IntBounds.exact(0L);
         }
         long lo = rng.nextBoolean() ? edges[rng.nextInt(edges.length)] : randomVal(rng, kind);
@@ -992,6 +990,22 @@ public class IntBoundsTestCase {
         assertFalse(
                 useLibWat.contains("$floor_div_i"),
                 "Should not call $floor_div_i when dividend >= 0 and divisor >= 1:\n" + useLibWat);
+    }
+
+    private static IntBounds ofValues(long... values) {
+        IntBounds acc = null;
+        for (long v : values) {
+            acc = IntBounds.join(acc, IntBounds.exact(v));
+        }
+        return acc;
+    }
+
+    private static IntBounds ofIntervals(long... pairs) {
+        IntBounds acc = null;
+        for (int i = 0; i < pairs.length; i += 2) {
+            acc = IntBounds.join(acc, IntBounds.of(pairs[i], pairs[i + 1]));
+        }
+        return acc;
     }
 
     private static boolean evalConcreteCmp(CmpOp op, long a, long b) {

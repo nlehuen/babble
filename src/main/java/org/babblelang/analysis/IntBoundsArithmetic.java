@@ -21,7 +21,7 @@ final class IntBoundsArithmetic {
             case CHAR -> (long) (char) value;
             case INT -> (long) (int) value;
             case LONG -> value;
-            default -> throw new IllegalArgumentException("Not a discrete integral kind : " + kind);
+            default -> throw new IllegalArgumentException("Not a discrete integral kind: " + kind);
         };
     }
 
@@ -35,7 +35,7 @@ final class IntBoundsArithmetic {
             case SHORT, CHAR -> TWO_POW_16;
             case INT -> TWO_POW_32;
             case LONG -> TWO_POW_64;
-            default -> throw new IllegalArgumentException("Not a discrete integral kind : " + kind);
+            default -> throw new IllegalArgumentException("Not a discrete integral kind: " + kind);
         };
     }
 
@@ -531,30 +531,21 @@ final class IntBoundsArithmetic {
         int ka = a.intervalCount();
         int kb = nz.intervalCount();
         if (ka * kb > IntBounds.MAX_PAIRWISE_PRODUCTS) {
+            long[] buf = new long[8];
+            int n = 0;
             IntBounds bPos = IntBounds.meet(nz, IntBounds.of(1L, kMax));
-            IntBounds bNeg = IntBounds.meet(nz, IntBounds.of(kMin, -1L));
-            IntBounds res = null;
             if (bPos != null) {
-                if (a.min() >= 0L && a.max() < bPos.min()) {
-                    res = a;
-                } else if (a.min() >= 0L) {
-                    res = IntBounds.of(0L, Math.min(a.max(), bPos.max() - 1L));
-                } else {
-                    res = IntBounds.of(0L, bPos.max() - 1L);
-                }
+                n =
+                        appendFloorModPair(
+                                a.min(), a.max(), bPos.min(), bPos.max(), a, outKind, buf, n);
             }
+            IntBounds bNeg = IntBounds.meet(nz, IntBounds.of(kMin, -1L));
             if (bNeg != null) {
-                IntBounds negRes;
-                if (a.max() <= 0L && a.min() > bNeg.max()) {
-                    negRes = a;
-                } else if (a.max() <= 0L) {
-                    negRes = IntBounds.of(Math.max(a.min(), bNeg.min() + 1L), 0L);
-                } else {
-                    negRes = IntBounds.of(bNeg.min() + 1L, 0L);
-                }
-                res = IntBounds.join(res, negRes);
+                n =
+                        appendFloorModPair(
+                                a.min(), a.max(), bNeg.min(), bNeg.max(), a, outKind, buf, n);
             }
-            return res;
+            return IntBounds.fromUnsortedPairs(buf, n);
         }
         long[] buf = new long[ka * kb * 4];
         int n = 0;
@@ -562,67 +553,69 @@ final class IntBoundsArithmetic {
             long aLo = a.intervalMin(i);
             long aHi = a.intervalMax(i);
             for (int j = 0; j < kb; j++) {
-                long bLo = nz.intervalMin(j);
-                long bHi = nz.intervalMax(j);
-                if (aLo == aHi && bLo == bHi) {
-                    long r = floorModVal(aLo, bLo, outKind);
-                    buf[n * 2] = r;
-                    buf[n * 2 + 1] = r;
-                    n++;
-                } else if (bLo >= 1L) {
-                    if (aLo >= 0L && aHi < bLo) {
-                        buf[n * 2] = aLo;
-                        buf[n * 2 + 1] = aHi;
-                        n++;
-                    } else if (bLo == bHi && fitsIn(a, outKind)) {
-                        // Exact modular image of [aLo, aHi] mod positive constant m.
-                        long m = bLo;
-                        long qLo = floorDivVal(aLo, m, outKind);
-                        long qHi = floorDivVal(aHi, m, outKind);
-                        if (qLo == qHi) {
-                            buf[n * 2] = floorModVal(aLo, m, outKind);
-                            buf[n * 2 + 1] = floorModVal(aHi, m, outKind);
-                            n++;
-                        } else if (qLo < Long.MAX_VALUE && qHi == qLo + 1L) {
-                            long rLo = floorModVal(aLo, m, outKind);
-                            long rHi = floorModVal(aHi, m, outKind);
-                            buf[n * 2] = 0L;
-                            buf[n * 2 + 1] = rHi;
-                            buf[(n + 1) * 2] = rLo;
-                            buf[(n + 1) * 2 + 1] = m - 1L;
-                            n += 2;
-                        } else {
-                            buf[n * 2] = 0L;
-                            buf[n * 2 + 1] = m - 1L;
-                            n++;
-                        }
-                    } else if (aLo >= 0L) {
-                        buf[n * 2] = 0L;
-                        buf[n * 2 + 1] = Math.min(aHi, bHi - 1L);
-                        n++;
-                    } else {
-                        buf[n * 2] = 0L;
-                        buf[n * 2 + 1] = bHi - 1L;
-                        n++;
-                    }
-                } else {
-                    if (aHi <= 0L && aLo > bHi) {
-                        buf[n * 2] = aLo;
-                        buf[n * 2 + 1] = aHi;
-                        n++;
-                    } else if (aHi <= 0L) {
-                        buf[n * 2] = Math.max(aLo, bLo + 1L);
-                        buf[n * 2 + 1] = 0L;
-                        n++;
-                    } else {
-                        buf[n * 2] = bLo + 1L;
-                        buf[n * 2 + 1] = 0L;
-                        n++;
-                    }
-                }
+                n =
+                        appendFloorModPair(
+                                aLo, aHi, nz.intervalMin(j), nz.intervalMax(j), a, outKind, buf, n);
             }
         }
         return IntBounds.fromUnsortedPairs(buf, n);
+    }
+
+    private static int appendFloorModPair(
+            long aLo,
+            long aHi,
+            long bLo,
+            long bHi,
+            IntBounds aFull,
+            PrimitiveKind outKind,
+            long[] buf,
+            int n) {
+        if (aLo == aHi && bLo == bHi) {
+            long r = floorModVal(aLo, bLo, outKind);
+            buf[n * 2] = r;
+            buf[n * 2 + 1] = r;
+            return n + 1;
+        }
+        if (bLo >= 1L) {
+            if (aLo >= 0L && aHi < bLo) {
+                buf[n * 2] = aLo;
+                buf[n * 2 + 1] = aHi;
+                return n + 1;
+            }
+            if (bLo == bHi && fitsIn(aFull, outKind)) {
+                long m = bLo;
+                long qLo = floorDivVal(aLo, m, outKind);
+                long qHi = floorDivVal(aHi, m, outKind);
+                if (qLo == qHi) {
+                    buf[n * 2] = floorModVal(aLo, m, outKind);
+                    buf[n * 2 + 1] = floorModVal(aHi, m, outKind);
+                    return n + 1;
+                }
+                if (qLo < Long.MAX_VALUE && qHi == qLo + 1L) {
+                    long rLo = floorModVal(aLo, m, outKind);
+                    long rHi = floorModVal(aHi, m, outKind);
+                    buf[n * 2] = 0L;
+                    buf[n * 2 + 1] = rHi;
+                    buf[(n + 1) * 2] = rLo;
+                    buf[(n + 1) * 2 + 1] = m - 1L;
+                    return n + 2;
+                }
+                buf[n * 2] = 0L;
+                buf[n * 2 + 1] = m - 1L;
+                return n + 1;
+            }
+            buf[n * 2] = 0L;
+            buf[n * 2 + 1] = aLo >= 0L ? Math.min(aHi, bHi - 1L) : bHi - 1L;
+            return n + 1;
+        }
+        if (aHi <= 0L && aLo > bHi) {
+            buf[n * 2] = aLo;
+            buf[n * 2 + 1] = aHi;
+            return n + 1;
+        }
+        buf[n * 2] = aHi <= 0L ? Math.max(aLo, bLo + 1L) : bLo + 1L;
+        buf[n * 2 + 1] = 0L;
+        return n + 1;
     }
 
     /** Sound conversion transfer function between discrete integral kinds. */
@@ -720,16 +713,13 @@ final class IntBoundsArithmetic {
     }
 
     private static long lastDiscreteElement(long start, long effEnd, long step) {
-        if (step <= 1L) {
-            return effEnd;
-        }
         long udiff = effEnd - start;
         return effEnd - Long.remainderUnsigned(udiff, step);
     }
 
     /** True iff {@code 0} is not of the form {@code start + j * step} for any {@code j >= 0}. */
     private static boolean zeroNotInProgression(long start, long step) {
-        // start < 0 and step > 0 : distance from start to 0 is unsigned (-start).
+        // start < 0 and step > 0: distance from start to 0 is unsigned (-start).
         return Long.remainderUnsigned(-start, step) != 0L;
     }
 }
