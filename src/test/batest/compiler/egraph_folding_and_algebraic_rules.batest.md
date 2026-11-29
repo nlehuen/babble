@@ -156,7 +156,7 @@ fn fChar (b:bool) -> bool {nothrow idempotent unique}
   (and (and (and (and (and (and var(b) true:bool) true:bool) true:bool) true:bool) true:bool) true:bool)
 ```
 
-## EGraph.foldComparison and numericOrder : byte, short, int, long, float, and double comparisons
+## EGraph.foldComparison : byte, short, int, long, float, and double comparisons
 
 ```babble
 def fByteShort = fn (b: bool): bool -> ( def x: byte = 1 ; def y: short = 2 ; b and (x < y) and (y > x) )

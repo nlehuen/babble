@@ -180,10 +180,6 @@ final class AeGraphState {
         return shared.freshValId();
     }
 
-    void bindKey(ValueKey key, int valId) {
-        valueTable.put(key, valId);
-    }
-
     // ---------------------------------------------------------------- variable epochs & bindings
 
     int varEpoch(int varId) {
@@ -262,17 +258,6 @@ final class AeGraphState {
     }
 
     // ---------------------------------------------------------------- memory epochs & forwarding
-
-    int memEpochFor(IrEffect.AliasClass alias) {
-        if (alias instanceof IrEffect.AliasClass.Frozen
-                || alias instanceof IrEffect.AliasClass.None) {
-            return 0;
-        }
-        if (alias instanceof IrEffect.AliasClass.UniqueParam u) {
-            return uniqueEpochs.getOrDefault(u.paramIndex(), 0);
-        }
-        return sharedEpoch;
-    }
 
     void applyMemoryBarrier(IrEffect effect) {
         if (effect == null

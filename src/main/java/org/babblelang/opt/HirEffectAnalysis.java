@@ -46,10 +46,6 @@ public final class HirEffectAnalysis {
         return new HirEffectAnalysis(module, Map.of());
     }
 
-    public Map<Integer, IrEffect.AliasClass> varAliases() {
-        return varAliases;
-    }
-
     /** Computes immutable per-variable alias partitions for {@code fn}. */
     public static Map<Integer, IrEffect.AliasClass> computeVarAliases(HirFunction fn) {
         if (fn == null) {
