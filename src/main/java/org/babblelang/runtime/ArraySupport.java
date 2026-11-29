@@ -418,14 +418,6 @@ public final class ArraySupport {
         return ErrorFormat.format(value);
     }
 
-    /**
-     * Formats a host Java {@link Throwable} consistently across modes (stripping Helpful NPE
-     * details).
-     */
-    public static String formatJavaException(Throwable t) {
-        return ErrorFormat.formatJavaException(t);
-    }
-
     /** Normalizes uncaught runtime exceptions for script boundaries (BIP028-D3). */
     public static String formatThrowable(Throwable t) {
         return ErrorFormat.formatThrowable(t);
