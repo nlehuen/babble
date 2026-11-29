@@ -1,0 +1,136 @@
+#!/usr/bin/env python3
+"""Run a .batest.md draft through -crib with BIP041 coverage probes.
+
+Posts FILE to POST /crib with one probe= per PROBE, prints the crib's text report (case verdicts per
+mode, then one line per probe), and exits 0 only when every case passes, every probe is fully
+credited (true, or "all" for a branch) and the draft fits the commit budgets.
+
+  probe.py draft.batest.md org.babblelang.opt.HirPurity:840 org.babblelang.opt.HirPurity:812:br
+  probe.py draft.batest.md $(hotspot_probes.py HirPurity --kind br --limit 3 --specs)
+  probe.py --start ...        # start a crib from target/ first if none answers
+  probe.py --recycle ...      # recycle the workers first : always after rebuilding Babble
+  probe.py --confirm ...      # recheck misses on a fresh worker (cache-miss paths)
+
+Exit status : 0 done, 1 not yet (a case fails, a probe isn't fully credited, or the draft is over
+budget), 2 the crib or the request failed.
+"""
+
+import argparse
+import glob
+import json
+import os
+import re
+import subprocess
+import sys
+import time
+import urllib.error
+import urllib.parse
+import urllib.request
+
+DEFAULT_URL = os.environ.get("CRIB_URL", "http://127.0.0.1:7331")
+
+
+def die(message):
+    print(message, file=sys.stderr)
+    sys.exit(2)
+
+
+def request(url, data=None, timeout=120):
+    req = urllib.request.Request(url, data=data, method="POST" if data is not None else "GET")
+    with urllib.request.urlopen(req, timeout=timeout) as resp:
+        return resp.status, resp.read().decode("utf-8")
+
+
+def health(base):
+    try:
+        status, body = request(base + "/health", timeout=3)
+        return json.loads(body) if status == 200 else None
+    except (urllib.error.URLError, OSError, ValueError):
+        return None
+
+
+def start_crib(base):
+    port = urllib.parse.urlparse(base).port or 7331
+    jars = sorted(glob.glob("target/babble-*-SNAPSHOT.jar"))
+    jars = [j for j in jars if not j.endswith("-runtime.jar")]
+    if not jars:
+        die("No target/babble-*-SNAPSHOT.jar : run `mvn -B -q package -DskipTests` first")
+    log = open("target/crib.log", "a", encoding="utf-8")
+    subprocess.Popen(
+        ["java", "-jar", jars[0], "-crib", "--port", str(port)],
+        stdout=log,
+        stderr=subprocess.STDOUT,
+        start_new_session=True,
+    )
+    for _ in range(120):
+        if health(base):
+            print(f"Started a crib on {base} (log : target/crib.log)", file=sys.stderr)
+            return
+        time.sleep(0.5)
+    die(f"The crib didn't answer on {base} within 60 s (see target/crib.log)")
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawTextHelpFormatter)
+    ap.add_argument("file", help=".batest.md draft")
+    ap.add_argument("probes", nargs="*", help="Class:line, File.java:line, Class::method, Class:line:br")
+    ap.add_argument("--url", default=DEFAULT_URL, help=f"crib base URL (default {DEFAULT_URL})")
+    ap.add_argument("--modes", default="interpret,O0,O1,O2")
+    ap.add_argument("--filter", help="BatestFilter selector : @case-name, #N or :line")
+    ap.add_argument("--timeout", type=int, help="per-(case, mode) timeout in ms")
+    ap.add_argument("--confirm", action="store_true", help="probeConfirm=fresh")
+    ap.add_argument("--start", action="store_true", help="start a crib if none answers")
+    ap.add_argument("--recycle", action="store_true", help="POST /recycle first")
+    ap.add_argument("--json", action="store_true", help="print the JSON answer instead of text")
+    args = ap.parse_args()
+
+    base = args.url.rstrip("/")
+    info = health(base)
+    if info is None:
+        if not args.start:
+            die(f"No crib on {base} : start one with --start or `java -jar target/babble-*.jar -crib`")
+        start_crib(base)
+        info = health(base)
+    if args.probes and not info.get("probesAvailable", False):
+        die("This crib can't probe (started with --no-probes, or no jdk.jdi / jdk.jdwp.agent)")
+    if args.recycle:
+        request(base + "/recycle", data=b"")
+
+    query = [("modes", args.modes), ("format", "json" if args.json else "text")]
+    query += [("probe", p) for p in args.probes]
+    if args.filter:
+        query.append(("filter", args.filter))
+    if args.timeout:
+        query.append(("timeout", str(args.timeout)))
+    if args.confirm:
+        query.append(("probeConfirm", "fresh"))
+    url = base + "/crib?" + urllib.parse.urlencode(query)
+    with open(args.file, "rb") as f:
+        body = f.read()
+    try:
+        status, text = request(url, data=body)
+    except urllib.error.HTTPError as e:
+        print(e.read().decode("utf-8", "replace"), end="")
+        sys.exit(2)
+    print(text, end="" if text.endswith("\n") else "\n")
+    if status != 200:
+        sys.exit(2)
+
+    if args.json:
+        answer = json.loads(text)
+        report = answer.get("summary", {})
+        done = (
+            answer.get("ok")
+            and report.get("probes", 0) == report.get("probesCredited", 0)
+            and answer.get("commitReady", True)
+        )
+        sys.exit(0 if done else 1)
+    passed = text.startswith("CRIB PASS")
+    probes = re.search(r"^PROBES : (\d+)/(\d+) credited", text, re.M)
+    credited = probes is None or probes.group(1) == probes.group(2)
+    ready = "NOT COMMIT READY" not in text and "PROBES FAILED" not in text
+    sys.exit(0 if passed and credited and ready else 1)
+
+
+if __name__ == "__main__":
+    main()

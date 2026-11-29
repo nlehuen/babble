@@ -715,10 +715,17 @@ public final class CribProtocol {
             }
             if (r.credited() instanceof String) {
                 sb.append(" : ");
+                // A line holding several branch instructions names each arm with its site's
+                // bytecode index.
+                boolean sites = r.arms().stream().map(ArmResult::site).distinct().count() > 1;
                 for (int a = 0; a < r.arms().size(); a++) {
                     ArmResult arm = r.arms().get(a);
                     if (a > 0) sb.append(" ; ");
-                    sb.append(arm.arm()).append(" : ").append(reachText(arm.reachedIn()));
+                    sb.append(arm.arm());
+                    if (sites) {
+                        sb.append('@').append(arm.site());
+                    }
+                    sb.append(" : ").append(reachText(arm.reachedIn()));
                     if (arm.budgetExhausted() && arm.reachedIn().isEmpty()) {
                         sb.append(" (event budget exhausted)");
                     }
