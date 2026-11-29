@@ -548,32 +548,80 @@ def pureUse = fn (x: int): int -> (leak(false)(x))
 Type error: expected (x: int): int, got io (n: int): int
 ```
 
-## Joining two calling-f functions keeps forwarding their common callback
+## Joining two distinct calling-f functions keeps forwarding their common callback
+
+`twice` and `once` differ by `volatile`, so `if` joins them (`BIP010` §7.5): the join forwards `f` and is `volatile`.
 
 ```babble
+var g0: int = 10
+g0 = 20
 def twice = fn calling f (f: fn (x: int): int, v: int): int -> (f(f(v)))
-def once = fn calling f (f: fn (x: int): int, v: int): int -> (f(v))
-def run = fn (c: bool): int -> (
+def once = fn volatile calling f (f: fn (x: int): int, v: int): int -> (f(v) + g0)
+def run = fn volatile (c: bool): int -> (
     def g = if c then (twice) else (once)
     g(fn (n: int): int -> (n + 1), 1)
 )
-assert(run(true) == 3 and run(false) == 2)
+assert(run(true) == 3 and run(false) == 22)
 ```
 
-## Joining two calling-f functions forwards an io callback to an io caller
+## Joining two distinct calling-f functions forwards an io callback to an io caller
 
 ```babble
+var g0: int = 0
+g0 = 1
 def twice = fn calling f (f: fn (x: int): int, v: int): int -> (f(f(v)))
-def once = fn calling f (f: fn (x: int): int, v: int): int -> (f(v))
+def once = fn volatile calling f (f: fn (x: int): int, v: int): int -> (f(v) + g0)
 def loud = fn io (c: bool): int -> (
     def g = if c then (twice) else (once)
     g(fn io (n: int): int -> (print(n); n), 7)
 )
-assert(loud(false) == 7)
+assert(loud(true) == 7)
 ```
 
 ```stdout
-7
+77
+```
+
+## The join of two distinct calling-f functions keeps the effects of both
+
+```babble
+var g0: int = 10
+g0 = 20
+def twice = fn calling f (f: fn (x: int): int, v: int): int -> (f(f(v)))
+def once = fn volatile calling f (f: fn (x: int): int, v: int): int -> (f(v) + g0)
+def run = fn (c: bool): int -> (
+    def g = if c then (twice) else (once)
+    g(fn (n: int): int -> (n + 1), 1)
+)
+```
+
+```error
+Function run violates deterministic guarantee: mark function as volatile (or io)
+```
+
+## Joining a function that mutates its parameter keeps the mut parameter
+
+```babble
+def Box = class (var v: int) ()
+def bump = fn (mut b: Box): int -> (b.v += 1; b.v)
+def peek = fn (b: Box): int -> (b.v)
+def pick = fn (c: bool): fn (mut b: Box): int -> (if c then (bump) else (peek))
+def b = Box(1)
+assert(pick(true)(b) == 2 and pick(false)(b) == 2)
+```
+
+## The join of a mutating function is not a read-only function
+
+```babble
+def Box = class (var v: int) ()
+def bump = fn (mut b: Box): int -> (b.v += 1; b.v)
+def peek = fn (b: Box): int -> (b.v)
+def j = if Box(1).v > 0 then (bump) else (peek)
+def p: fn (b: Box): int = j
+```
+
+```error
+Type error: expected (b: Box): int, got (mut b: Box): int
 ```
 
 ## Omitted default io callback on fn calling f must not escape pure caller (BIP032 round 15)

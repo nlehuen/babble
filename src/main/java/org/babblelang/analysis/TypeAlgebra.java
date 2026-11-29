@@ -283,10 +283,6 @@ final class TypeAlgebra {
             return other == store ? this : new Derivation(other, active);
         }
 
-        private boolean solving(Type type) {
-            return store != null && store.isSolving(type);
-        }
-
         /**
          * The first candidate {@code step} relates, with the coercion it yields; each failed
          * candidate's bounds are rolled back. Null when none relates.
