@@ -253,6 +253,24 @@ public final class BatestCoverageReporter {
         };
     }
 
+    /**
+     * A missed or partial line as a {@code -crib} probe location ({@code BIP041} §9.3) : {@code
+     * Class:line} for a missed line, {@code Class:line:br} for a line with missed branches.
+     */
+    static String probeLocation(FileCoverage fc, LineInfo li) {
+        return fc.qualifiedClass + ":" + li.line() + (li.isMissedLine() ? "" : ":br");
+    }
+
+    private static int probeWidth(FileCoverage fc) {
+        int width = 1;
+        for (LineInfo li : fc.lineMap.values()) {
+            if (li.isMissedLine() || li.isPartialBranch()) {
+                width = Math.max(width, probeLocation(fc, li).length());
+            }
+        }
+        return width;
+    }
+
     record LineInfo(int line, int mi, int ci, int mb, int cb) {
         boolean isMissedLine() {
             return ci == 0 && mi > 0;
@@ -1941,6 +1959,7 @@ public final class BatestCoverageReporter {
                 }
                 List<String> srcLines = loadSourceLines(sourceRoot, fc);
                 sb.append("  Missed/partial lines:\n");
+                int width = probeWidth(fc);
                 for (LineInfo li : fc.lineMap.values()) {
                     if (li.isMissedLine() || li.isPartialBranch()) {
                         String tag =
@@ -1951,7 +1970,12 @@ public final class BatestCoverageReporter {
                                 (srcLines != null && li.line() >= 1 && li.line() <= srcLines.size())
                                         ? srcLines.get(li.line() - 1)
                                         : "";
-                        sb.append(String.format("    L%-5d [%s] %s%n", li.line(), tag, text));
+                        sb.append(
+                                String.format(
+                                        "    %-" + width + "s [%s] %s%n",
+                                        probeLocation(fc, li),
+                                        tag,
+                                        text));
                     }
                 }
                 sb.append('\n');
@@ -2015,6 +2039,7 @@ public final class BatestCoverageReporter {
                 }
                 List<String> srcLines = loadSourceLines(sourceRoot, fc);
                 int printed = 0;
+                int width = probeWidth(fc);
                 for (LineInfo li : fc.lineMap.values()) {
                     if (li.isMissedLine() || li.isPartialBranch()) {
                         String tag =
@@ -2025,7 +2050,8 @@ public final class BatestCoverageReporter {
                                 (srcLines != null && li.line() >= 1 && li.line() <= srcLines.size())
                                         ? srcLines.get(li.line() - 1)
                                         : "";
-                        out.printf("  L%-5d [%s] %s%n", li.line(), tag, text);
+                        out.printf(
+                                "  %-" + width + "s [%s] %s%n", probeLocation(fc, li), tag, text);
                         printed++;
                     }
                 }

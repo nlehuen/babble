@@ -1,12 +1,13 @@
 #!/usr/bin/env python3
-"""Run a .batest.md draft through -crib with BIP041 coverage probes.
+r"""Run a .batest.md draft through -crib with BIP041 coverage probes.
 
 Posts FILE to POST /crib with one probe= per PROBE, prints the crib's text report (case verdicts per
 mode, then one line per probe), and exits 0 only when every case passes, every probe is fully
 credited (true, or "all" for a branch) and the draft fits the commit budgets.
 
   probe.py draft.batest.md org.babblelang.opt.HirPurity:840 org.babblelang.opt.HirPurity:812:br
-  probe.py draft.batest.md $(hotspot_probes.py HirPurity --kind br --limit 3 --specs)
+  grep -oE 'org\.babblelang\.opt\.HirPurity:[0-9]+(:br)?' target/batest-report/uncovered.txt \
+      | head -5 | xargs probe.py draft.batest.md
   probe.py --start ...        # start a crib from target/ first if none answers
   probe.py --recycle ...      # recycle the workers first : always after rebuilding Babble
   probe.py --confirm ...      # recheck misses on a fresh worker (cache-miss paths)
