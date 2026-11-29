@@ -97,3 +97,23 @@ boom
 Index out of bounds
 String index out of bounds
 ```
+
+## An exhausted range iterator reports Wasm's own message
+
+Same cause : `next()` past the end of a range throws a message-less `NoSuchElementException` on the JVM, reported by its class name, while the Wasm range iterator (`WasmRangeOpsGen`) raises a preformatted `No more elements`.
+
+```babble
+def li = (1l..1l).iterator()
+li.next()
+li.next()
+```
+
+```error
+# error backend:jvm
+java.util.NoSuchElementException
+```
+
+```error
+# error backend:wasm
+No more elements
+```
