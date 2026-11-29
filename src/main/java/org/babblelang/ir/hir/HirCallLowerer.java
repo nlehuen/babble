@@ -3,8 +3,10 @@ package org.babblelang.ir.hir;
 import java.util.ArrayList;
 import java.util.List;
 import org.antlr.v4.runtime.ParserRuleContext;
+import org.babblelang.analysis.BuiltinAxioms;
 import org.babblelang.analysis.CallMetadata;
 import org.babblelang.analysis.EffectSet;
+import org.babblelang.analysis.IntBounds;
 import org.babblelang.analysis.LoweringTargets;
 import org.babblelang.analysis.PrimitiveKind;
 import org.babblelang.analysis.Resolution;
@@ -362,13 +364,19 @@ final class HirCallLowerer {
                 && binding != null
                 && binding.paramCount() == extFn.signature().parameterKinds().length
                 && (extFn.signature().hasSpec() || extFn.signature().isSpread())) {
+            ExprMeta extMeta =
+                    extFn.returnBounds() != null
+                                    && IntBounds.isDiscreteIntegral(meta.kind())
+                                    && meta.wideningRank() < 0
+                            ? meta.withBounds(extFn.returnBounds())
+                            : meta;
             return new HirExpr.DirectBabbleCall(
                     builder.lowerExpr(ctx.expression()),
                     -1,
                     extFn,
                     lowerPositionalArgs(params, spreadAdapts),
                     binding,
-                    meta);
+                    extMeta);
         }
 
         // 6. Direct this.m(...) on compiled class
@@ -461,6 +469,11 @@ final class HirCallLowerer {
         if (javaCall != null) {
             BabbleParser.SelectorContext selector = (BabbleParser.SelectorContext) ctx.expression();
             BabbleParser.ExpressionContext recvExpr = selector.expression();
+            IntBounds axBounds =
+                    meta.wideningRank() < 0
+                            ? BuiltinAxioms.current().returnBounds(javaCall.method(), meta.kind())
+                            : null;
+            ExprMeta callMeta = axBounds != null ? meta.withBounds(axBounds) : meta;
             return new HirExpr.JavaMethodCall(
                     builder.lowerExpr(recvExpr),
                     recvExpr.getText(),
@@ -468,7 +481,7 @@ final class HirCallLowerer {
                     javaCall.isStatic() && builder.isPureStaticJavaChain(recvExpr),
                     javaCall,
                     lowerPositionalArgs(params, spreadAdapts),
-                    meta);
+                    callMeta);
         }
 
         // 10. General dynamic call (including typedCall/typedCallOpt indy when babbleSig != null)

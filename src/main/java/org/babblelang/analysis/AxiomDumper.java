@@ -189,6 +189,7 @@ public final class AxiomDumper {
         boolean shallow;
         boolean fresh;
         boolean foldable;
+        AxiomData.ReturnBound returnBound;
         JavaNullability.Nullness[] paramNulls;
         JavaNullability.Nullness retNull;
 
@@ -214,6 +215,7 @@ public final class AxiomDumper {
             shallow = prof.shallow();
             fresh = prof.fresh();
             foldable = false;
+            returnBound = AxiomData.ReturnBound.NONE;
             paramNulls = curated.hasSignature() ? curated.paramNullness() : null;
             retNull =
                     curated.returnNullness() != null
@@ -234,6 +236,7 @@ public final class AxiomDumper {
             shallow = prof.shallow();
             fresh = prof.fresh();
             foldable = curated.foldable();
+            returnBound = curated.returnBound();
             paramNulls = curated.hasSignature() ? curated.paramNullness() : null;
             retNull =
                     curated.returnNullness() != null
@@ -257,6 +260,7 @@ public final class AxiomDumper {
             shallow = prof.shallow();
             fresh = prof.fresh();
             foldable = false;
+            returnBound = AxiomData.ReturnBound.NONE;
             paramNulls = null;
             retNull =
                     inferred.returnNonNull()
@@ -300,6 +304,9 @@ public final class AxiomDumper {
             if (shallow) words.add("shallow");
             if (fresh) words.add("fresh");
             if (foldable) words.add("foldable");
+            if (returnBound != null && returnBound.keyword() != null) {
+                words.add(returnBound.keyword());
+            }
         }
         for (String w : words) {
             sb.append(' ').append(w);

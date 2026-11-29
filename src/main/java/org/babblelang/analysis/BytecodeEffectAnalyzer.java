@@ -323,8 +323,8 @@ public final class BytecodeEffectAnalyzer {
         if (curated.inferredEffects() || req.isIO()) {
             return true;
         }
-        // Foldable and algebraic properties cannot be inferred from bytecode alone.
-        if (curated.foldable()) {
+        // Foldable, return bounds, and algebraic properties cannot be inferred from bytecode alone.
+        if (curated.foldable() || curated.returnBound() != AxiomData.ReturnBound.NONE) {
             return false;
         }
         for (Effect e : req.effects()) {

@@ -314,15 +314,6 @@ final class LoopEmitter {
             case HirExpr.ArrayOp op -> op.kind() == LoweringTargets.ArrayOpKind.SIZE;
             case HirExpr.CoreMethodCall c ->
                     "size".equals(c.memberName()) || "length".equals(c.memberName());
-            case HirExpr.JavaMethodCall c -> {
-                java.lang.reflect.Method m = c.target().method();
-                yield ("length".equals(m.getName()) && m.getDeclaringClass() == String.class)
-                        || ("size".equals(m.getName())
-                                && (java.util.Collection.class.isAssignableFrom(
-                                                m.getDeclaringClass())
-                                        || java.util.Map.class.isAssignableFrom(
-                                                m.getDeclaringClass())));
-            }
             case HirExpr.Binary b ->
                     b.op() == HirExpr.BinaryOp.MOD
                             && (b.meta().kind() == PrimitiveKind.INT

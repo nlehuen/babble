@@ -14,7 +14,7 @@ axiom org.babblelang.runtime.CharRange: class notnull immutable (
     def reversed: fn nothrow fresh (): org.babblelang.runtime.CharRange!
     def start: fn nothrow (): java.lang.Character!
     def startChar: fn nothrow (): char
-    def step: fn nothrow (): int
+    def step: fn nothrow positive (): int
     def step: fn fresh (k: int): org.babblelang.runtime.CharRange!
     def toString: fn nothrow (): string!
 ) static (
@@ -68,7 +68,7 @@ axiom org.babblelang.runtime.IntRange of T: class notnull immutable (
     def reversed: fn nothrow fresh (): (org.babblelang.runtime.IntRange of T)!
     def start: fn nothrow (): T
     def startInt: fn nothrow (): int
-    def step: fn nothrow (): int
+    def step: fn nothrow positive (): int
     def step: fn fresh (k: int): (org.babblelang.runtime.IntRange of T)!
     def toString: fn nothrow (): string!
 ) static (
@@ -94,7 +94,7 @@ axiom org.babblelang.runtime.LongRange: class notnull immutable (
     def reversed: fn nothrow fresh (): org.babblelang.runtime.LongRange!
     def start: fn nothrow (): java.lang.Long!
     def startLong: fn nothrow (): long
-    def step: fn nothrow (): long
+    def step: fn nothrow positive (): long
     def step: fn fresh (k: long): org.babblelang.runtime.LongRange!
     def toString: fn nothrow (): string!
 ) static (
@@ -112,8 +112,8 @@ axiom org.babblelang.runtime.Range of T: class notnull immutable (
     def lastCharElement: fn nothrow (start: char, end: char, inclusive: bool, step: int): char
     def lastIntElement: fn nothrow (start: int, end: int, inclusive: bool, step: int): int
     def lastLongElement: fn nothrow (start: long, end: long, inclusive: bool, step: long): long
-    def validateStep: fn (step: int): int
-    def validateStep: fn (step: long): long
+    def validateStep: fn positive (step: int): int
+    def validateStep: fn positive (step: long): long
 )
 
 axiom org.babblelang.runtime.Ranges: class notnull immutable () static (
