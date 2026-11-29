@@ -1,6 +1,6 @@
 # Call effects, body walker control forms, EffectSet lattice, and Purity
 
-References : `BIP007` (effects & purity), `BIP027` (`CallEffectAnalyzer`, `EffectBodyWalker`, `EffectSet`, `Purity`).
+References: `BIP007` (effects & purity), `BIP027` (`CallEffectAnalyzer`, `EffectBodyWalker`, `EffectSet`, `Purity`).
 
 ```babble
 ;; babble module=eff_exports.ba
@@ -15,7 +15,7 @@ export def IoCons = class () implements java.util.function.Consumer of any (
 ```babble
 ;; babble preamble
 def Box = class (var v: int) (
-    def inc = fn mut (): int -> ( this.v += 1 ; this.v )
+    def inc = fn mut (): int -> ( this.v += 1; this.v )
 )
 def ListPair = class (def xs: list of int, def ys: list of int) (
     def copyInto = fn mut () -> ( for x in this.xs then ( this.ys.add(x) ) )
@@ -32,13 +32,13 @@ def apply1 = fn calling f (f: fn (int): int, x: int): int -> ( f(x) )
 
 ```babble
 def sumAll = fn (xs: list of int, mut b: Box): int -> (
-    def tmp = Box(0) ; for x in xs then ( tmp.v += x )
-    def loc = list(1, 2) ; for x in loc then ( b.v += x )
+    def tmp = Box(0); for x in xs then ( tmp.v += x )
+    def loc = list(1, 2); for x in loc then ( b.v += x )
     for x in xs then ( b.v += x )
     tmp.v + b.v
 )
-def b = Box(0) ; def lp = ListPair(list(1, 2), list(3))
-lp.copyInto() ; lp.addTo(b)
+def b = Box(0); def lp = ListPair(list(1, 2), list(3))
+lp.copyInto(); lp.addTo(b)
 assert(sumAll(list(4, 5), b) == 24 and lp.ys.size() == 3)
 ```
 
@@ -63,19 +63,19 @@ assert(ioLoops(list(9), b) == 3 and gList2.size() == 3)
 
 ```babble
 axiom java.util.LinkedList.iterator: fn mut (): (java.util.Iterator of any!)!
-def bad = fn (xs: java.util.LinkedList of int): int -> ( var s = 0 ; for x in xs then ( s += x ) ; s )
+def bad = fn (xs: java.util.LinkedList of int): int -> ( var s = 0; for x in xs then ( s += x ); s )
 ```
 
 ```error
-Cannot mutate parameter xs (iterator) : mark parameter as mut xs
+Cannot mutate parameter xs (iterator): mark parameter as mut xs
 ```
 
 ## For-loop over Java Iterable with view volatile iterator axiom
 
 ```babble
 axiom java.util.LinkedList.iterator: fn view volatile (): (java.util.Iterator of any!)!
-def f = fn volatile (xs: java.util.LinkedList of int): int -> ( var s = 0 ; for x in xs then ( s += x ) ; s )
-def ll = java.util.LinkedList of int () ; ll.add(3) ; ll.add(4)
+def f = fn volatile (xs: java.util.LinkedList of int): int -> ( var s = 0; for x in xs then ( s += x ); s )
+def ll = java.util.LinkedList of int (); ll.add(3); ll.add(4)
 assert(f(ll) == 7)
 ```
 
@@ -84,16 +84,16 @@ assert(f(ll) == 7)
 ```babble
 def BIter = class (var n: int) (
     def hasNext = fn (): bool -> ( this.n > 0 )
-    def next = fn mut (): int -> ( this.n -= 1 ; this.n )
+    def next = fn mut (): int -> ( this.n -= 1; this.n )
 )
 def BSeq = class (var n: int) (
     def iterator = fn mut (): BIter -> ( BIter(this.n) )
 )
-def bad = fn (it: BSeq): int -> ( var s = 0 ; for x in it then ( s += x ) ; s )
+def bad = fn (it: BSeq): int -> ( var s = 0; for x in it then ( s += x ); s )
 ```
 
 ```error
-Cannot mutate parameter it (iterator) : mark parameter as mut it
+Cannot mutate parameter it (iterator): mark parameter as mut it
 ```
 
 ## For-loop over pure Babble Iterator with mut hasNext requires mut parameter
@@ -103,25 +103,25 @@ def BIter = class (var n: int) (
     def hasNext = fn mut (): bool -> ( this.n > 0 )
     def next = fn (): int -> ( this.n )
 )
-def bad = fn (it: BIter): int -> ( var s = 0 ; for x in it then ( s += x ) ; s )
+def bad = fn (it: BIter): int -> ( var s = 0; for x in it then ( s += x ); s )
 ```
 
 ```error
-Cannot mutate parameter it (hasNext) : mark parameter as mut it
+Cannot mutate parameter it (hasNext): mark parameter as mut it
 ```
 
 ## For-loop multi-step alias shift triggers widening and detects parameter mutation
 
 ```babble
 def bad = fn (xs: list of int, p: Box) -> (
-    def a0 = p ; var a1: Box? = null ; var a2: Box? = null ; var a3: Box? = null
-    for x in xs then ( discard(x) ; a3 = a2 ; a2 = a1 ; a1 = a0 )
+    def a0 = p; var a1: Box? = null; var a2: Box? = null; var a3: Box? = null
+    for x in xs then ( discard(x); a3 = a2; a2 = a1; a1 = a0 )
     if a3 != null then ( a3.v = 1 )
 )
 ```
 
 ```error
-Cannot mutate parameter p (field assignment .v) : mark parameter as mut p
+Cannot mutate parameter p (field assignment .v): mark parameter as mut p
 ```
 
 ## Forwarded mut callback on frozen receiver is rejected
@@ -141,23 +141,23 @@ def bad = fn (mut b: Box): int -> ( runCb(b.inc, b) )
 ```
 
 ```error
-Exclusivity error : mut target b aliases argument b
+Exclusivity error: mut target b aliases argument b
 ```
 
 ## Forwarded mut callback held in local variable is rejected in pure function
 
 ```babble
-def bad = fn (mut b: Box, other: Box): int -> ( def m = b.inc ; runCb(m, other) )
+def bad = fn (mut b: Box, other: Box): int -> ( def m = b.inc; runCb(m, other) )
 ```
 
 ```error
-Function bad violates pure guarantee (performs I/O or external mutation) : mark function as io
+Function bad violates pure guarantee (performs I/O or external mutation): mark function as io
 ```
 
 ## Forwarded mut callback held in local variable succeeds in io function
 
 ```babble
-def ok = fn io (mut b: Box, other: Box): int -> ( def m = b.inc ; runCb(m, other) )
+def ok = fn io (mut b: Box, other: Box): int -> ( def m = b.inc; runCb(m, other) )
 assert(ok(Box(2), Box(5)) == 8)
 ```
 
@@ -165,10 +165,10 @@ assert(ok(Box(2), Box(5)) == 8)
 
 ```babble
 def direct = fn calling f (f: fn (int): int, x: int): int -> (
-    def h = fn calling f (a: int): int -> ( f(a) ) ; h(x)
+    def h = fn calling f (a: int): int -> ( f(a) ); h(x)
 )
 def viaOuter = fn (f: fn (int): int) -> (
-    fn calling f (x: int): int -> ( def h = fn calling f (a: int): int -> ( f(a) ) ; h(x) )
+    fn calling f (x: int): int -> ( def h = fn calling f (a: int): int -> ( f(a) ); h(x) )
 )
 def dbl = fn (n: int): int -> ( n * 2 )
 assert(direct(dbl, 3) == 6 and viaOuter(dbl)(4) == 8)
@@ -178,7 +178,7 @@ assert(direct(dbl, 3) == 6 and viaOuter(dbl)(4) == 8)
 
 ```babble
 def nested = fn calling f (f: fn (int): int, x: int): int -> (
-    def inner = fn (y: int): int -> ( def h = fn calling f (a: int): int -> ( f(a) ) ; apply1(f, h(y)) )
+    def inner = fn (y: int): int -> ( def h = fn calling f (a: int): int -> ( f(a) ); apply1(f, h(y)) )
     inner(x)
 )
 assert(nested(fn (n: int): int -> ( n * 2 ), 5) == 20)
@@ -205,7 +205,7 @@ def outer = fn (f: fn (int): int) -> (
 ```
 
 ```error
-Parameter in calling clause escapes via return : remove f from calling
+Parameter in calling clause escapes via return: remove f from calling
 ```
 
 ## Try inside captured calling closure suppresses dead-catch warning
@@ -217,7 +217,7 @@ def wrap = fn (f: fn (int): int) -> (
 assert(wrap(fn (x: int): int -> ( x + 1 ))(4) == 5)
 ```
 
-## Array protocol methods : equals, hashCode, toString, named set, parenthesized and reassigned size
+## Array protocol methods: equals, hashCode, toString, named set, parenthesized and reassigned size
 
 ```babble
 def f = fn (): bool -> (
@@ -241,7 +241,7 @@ def bad = fn (): string -> ( gArr.toString() )
 ```
 
 ```error
-Function bad violates deterministic guarantee : mark function as volatile (or io)
+Function bad violates deterministic guarantee: mark function as volatile (or io)
 ```
 
 ## Array set on frozen array is rejected
@@ -254,7 +254,7 @@ def bad = fn io (a: frozen array of int) -> ( a.set(0, 1) )
 Cannot call mut method set on frozen value
 ```
 
-## Core collections : sortedset and sortedmap with Babble and Java comparators
+## Core collections: sortedset and sortedmap with Babble and Java comparators
 
 ```babble
 def f = fn (): int -> (
@@ -267,7 +267,7 @@ def fJava = fn io (): int -> ( (sortedset of int)(comparator: java.util.Comparat
 assert(f() == 3 and fJava() == 2)
 ```
 
-## Core collections : sortedmap with comparator and typed java.util.List from
+## Core collections: sortedmap with comparator and typed java.util.List from
 
 ```babble
 def m2 = (sortedmap of (string, int))(comparator: fn (a: string, b: string): int -> ( a.compareTo(b) ), from: map(entry("b", 2)))
@@ -298,7 +298,7 @@ assert(makeVol().size() == 2)
 ```babble
 axiom java.util.LinkedList.iterator: fn io (): (java.util.Iterator of any!)!
 def f = fn io (xs: java.util.LinkedList of int): int -> ( (array of int)(from: xs).size() )
-def ll = java.util.LinkedList of int () ; ll.add(1)
+def ll = java.util.LinkedList of int (); ll.add(1)
 assert(f(ll) == 1)
 ```
 
@@ -319,7 +319,7 @@ def bad = fn (xs: list of int) -> ( xs.forEach(m.IoCons()) )
 ```
 
 ```error
-Function bad violates pure guarantee (performs I/O or external mutation) : mark function as io
+Function bad violates pure guarantee (performs I/O or external mutation): mark function as io
 ```
 
 ## Java SAM callback propagation rejects io function parameter in pure function
@@ -329,7 +329,7 @@ def bad = fn (xs: list of int, cb: fn io (any): null) -> ( xs.forEach(cb) )
 ```
 
 ```error
-Function bad violates pure guarantee (performs I/O or external mutation) : mark function as io
+Function bad violates pure guarantee (performs I/O or external mutation): mark function as io
 ```
 
 ## Java SAM callback propagation rejects Java Consumer parameter in pure function
@@ -339,7 +339,7 @@ def bad = fn (xs: list of int, c: java.util.function.Consumer of any) -> ( xs.fo
 ```
 
 ```error
-Function bad violates pure guarantee (performs I/O or external mutation) : mark function as io
+Function bad violates pure guarantee (performs I/O or external mutation): mark function as io
 ```
 
 ## Java SAM UnaryOperator argument to replaceAll succeeds in io function
@@ -359,15 +359,15 @@ assert(f(list(4)) == 5)
 def m = import("eff_exports.ba")
 def f = fn (): int -> (
     1 + 2
-    m.x = 1 ; 1 + 2
-    1 + 2 ; m.x = 1
+    m.x = 1; 1 + 2
+    1 + 2; m.x = 1
     1 + 2
     0
 )
 ```
 
 ```error
-Cannot assign to an export : x
+Cannot assign to an export: x
 ```
 
 ## Prior TypeChecks diagnostic inside single-line and multi-line try suppresses dead-catch warning
@@ -375,7 +375,7 @@ Cannot assign to an export : x
 ```babble
 def m = import("eff_exports.ba")
 def f = fn (): int -> (
-    def a = try ( m.x = 1 ; 1 ) catch then ( 0 )
+    def a = try ( m.x = 1; 1 ) catch then ( 0 )
     def b = try (
         m.x = 1
         2
@@ -385,7 +385,7 @@ def f = fn (): int -> (
 ```
 
 ```error
-Cannot assign to an export : x
+Cannot assign to an export: x
 ```
 
 ## Reading mutable global box field in pure function violates determinism
@@ -395,7 +395,7 @@ def bad = fn (): int -> ( gBox.v )
 ```
 
 ```error
-Function bad violates deterministic guarantee : mark function as volatile (or io)
+Function bad violates deterministic guarantee: mark function as volatile (or io)
 ```
 
 ## Dynamic cast on any violates nothrow
@@ -414,7 +414,7 @@ Function bad declared nothrow violates nothrow guarantee
 def outer = fn (): int -> (
     var acc = 0
     def mid = fn (): int -> (
-        def inner = fn (): int -> ( acc = acc + 1 ; acc )
+        def inner = fn (): int -> ( acc = acc + 1; acc )
         inner() + inner()
     )
     mid()
@@ -426,7 +426,7 @@ assert(outer() == 3)
 
 ```babble
 def Dec = class (var n: int) (
-    def dec = fn mut (k: int): int -> ( if k <= 0 then ( this.n ) else ( this.n -= 1 ; recurse(k - 1) ) )
+    def dec = fn mut (k: int): int -> ( if k <= 0 then ( this.n ) else ( this.n -= 1; recurse(k - 1) ) )
 )
 assert(Dec(5).dec(3) == 2)
 ```
@@ -437,20 +437,20 @@ assert(Dec(5).dec(3) == 2)
 var store: any? = null
 def C = class (var v: int) (
     def bump = fn mut () -> ( this.v += 1 )
-    def bumpInner = fn mut () -> ( def h = fn mut () -> ( this.v += 1 ) ; h() )
+    def bumpInner = fn mut () -> ( def h = fn mut () -> ( this.v += 1 ); h() )
     def leak = fn io shared () -> ( store = this )
 )
-def incP = fn (b) -> ( b.v += 1 ; b.v )
-def c = C(1) ; c.bump() ; c.bumpInner() ; c.leak()
+def incP = fn (b) -> ( b.v += 1; b.v )
+def c = C(1); c.bump(); c.bumpInner(); c.leak()
 assert(c.v == 3 and incP(Box(4)) == 5)
 ```
 
-## Body walker control forms : discarded block, multi-break join, abstract member, and external HOF arg
+## Body walker control forms: discarded block, multi-break join, abstract member, and external HOF arg
 
 ```babble
 def HasX = interface ( def x: int )
 def findBox = fn (flag: bool): Box? -> (
-    ( def a = 1 ; discard(a) )
+    ( def a = 1; discard(a) )
     while true then ( if flag then ( break Box(1) ) else ( break Box(2) ) )
 )
 def callExt = fn volatile (f: fn (Box): int): int -> ( f(gBox) )
@@ -465,7 +465,7 @@ def bad: fn (): int = b.inc
 ```
 
 ```error
-Type error : expected () : int, got mut () : int
+Type error: expected (): int, got mut (): int
 ```
 
 ## EffectSet.intersect joins mut, volatile, and io function branches
@@ -497,7 +497,7 @@ assert(f2(true) == 20)
 def f3 = fn (c: bool, b: Box): int -> (
   def u1 = if c then ( fn (x: Box): Box -> ( Box(1) ) ) else ( fn (x: Box): Box -> ( x ) )
   def u2 = if c then ( fn (): Box -> ( Box(1) ) ) else ( fn (): Box -> ( Box(2) ) )
-  def nt = if c then ( fn (var n: int): int -> ( while n > 0 then ( n -= 1 ) ; n ) ) else ( fn (n: int): int -> ( n ) )
+  def nt = if c then ( fn (var n: int): int -> ( while n > 0 then ( n -= 1 ); n ) ) else ( fn (n: int): int -> ( n ) )
   u1(b).v + u2().v + nt(1)
 )
 assert(f3(true, Box(9)) == 2)
@@ -508,7 +508,7 @@ assert(f3(true, Box(9)) == 2)
 ```babble
 def S = class (var v: int) (
     def a = fn shared (): S -> ( this )
-    def b = fn (): S -> ( discard(Box(1)) ; this )
+    def b = fn (): S -> ( discard(Box(1)); this )
 )
 def pick = fn (flag: bool, shared s: S): S -> (
     def m = if flag then ( s.a ) else ( s.b )
@@ -532,7 +532,7 @@ assert(runAll() == 23)
 def fPure = fn calling f (f: fn (): int): int -> ( f() )
 def runAll = fn volatile (): int -> (
     def c = fPure(fn volatile (): int -> ( gBox.v ))
-    def d = fPure(fn (): int -> ( var i = 1 ; while i > 0 then ( i -= 1 ) ; i ))
+    def d = fPure(fn (): int -> ( var i = 1; while i > 0 then ( i -= 1 ); i ))
     c + d
 )
 assert(runAll() == 10)
@@ -543,7 +543,7 @@ assert(runAll() == 10)
 ```babble
 def pureThrow = fn (s: string): int -> ( int(s) )
 def volFn = fn volatile (): int -> ( gBox.v )
-def ioFn = fn io (): int -> ( println("x") ; 1 )
+def ioFn = fn io (): int -> ( println("x"); 1 )
 def ntUniq = fn (): Box -> ( Box(1) )
 assert(pureThrow("3") == 3 and volFn() == 10 and ntUniq().v == 1)
 ```
@@ -576,8 +576,8 @@ fn ntUniq () -> obj {nothrow unique}
 ## EffectSet.toString formats mut-param throwing unique, mut-param throwing int, and shared method in HIR
 
 ```babble
-def mutThrowUniq = fn (mut b: Box, s: string): Box -> ( b.v = int(s) ; Box(b.v) )
-def mutThrowInt = fn (mut b: Box, s: string): int -> ( b.v = int(s) ; b.v )
+def mutThrowUniq = fn (mut b: Box, s: string): Box -> ( b.v = int(s); Box(b.v) )
+def mutThrowInt = fn (mut b: Box, s: string): int -> ( b.v = int(s); b.v )
 def SharedCls = class (var v: int) (
     def leak = fn io shared (): SharedCls -> ( this )
 )
@@ -608,7 +608,7 @@ fn SharedCls.leak () -> obj {io shared}
 ## Purity CONTEXTUALLY_SIDE_EFFECT_FREE via volatile mut-parameter helper
 
 ```babble
-def volMut = fn volatile (mut b: Box): int -> ( b.v += gBox.v ; b.v )
+def volMut = fn volatile (mut b: Box): int -> ( b.v += gBox.v; b.v )
 def run = fn volatile (mut b: Box): int -> ( volMut(b) )
 def x = Box(2)
 assert(run(x) == 12)

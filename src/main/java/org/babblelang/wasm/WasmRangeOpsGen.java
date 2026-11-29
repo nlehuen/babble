@@ -239,7 +239,7 @@ public final class WasmRangeOpsGen {
     private void emitValidateStepInt(WasmModule.FuncDef fn) {
         WasmCodeBuilder c = fn.code();
         c.localGet(0).i32Const(0).op(WasmInstr.SimpleOp.I32_LE_S).if_();
-        rt.emitStringLit(c, "Range step must be positive : ");
+        rt.emitStringLit(c, "Range step must be positive: ");
         c.localGet(0)
                 .call(rt.fnIntToStr)
                 .call(rt.fnStrConcat)
@@ -253,7 +253,7 @@ public final class WasmRangeOpsGen {
     private void emitValidateStepLong(WasmModule.FuncDef fn) {
         WasmCodeBuilder c = fn.code();
         c.localGet(0).i64Const(0L).op(WasmInstr.SimpleOp.I64_LE_S).if_();
-        rt.emitStringLit(c, "Range step must be positive : ");
+        rt.emitStringLit(c, "Range step must be positive: ");
         c.localGet(0)
                 .call(rt.fnLongToStr)
                 .call(rt.fnStrConcat)

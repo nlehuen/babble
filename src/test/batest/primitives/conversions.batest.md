@@ -1,11 +1,11 @@
-# Built-in conversions : int(), double(), classof(), and boundary/arity errors
+# Built-in conversions: int(), double(), classof(), and boundary/arity errors
 
-References : BIP011 (core scalar types), BIP008 (strict typing & any), Values
+References: BIP011 (core scalar types), BIP008 (strict typing & any), Values
 
 ```babble
 ;; babble preamble
-def dyn = fn (v : any) : any -> ( v )
-def dynOpt = fn (v : any?) : any? -> ( v )
+def dyn = fn (v: any): any -> ( v )
+def dynOpt = fn (v: any?): any? -> ( v )
 def coerce of T = fn io (shared x: any?): T -> (
     def l: java.util.List of T = java.util.ArrayList()
     def m = java.lang.Class.forName("java.util.List").getMethod("add", java.lang.Class.forName("java.lang.Object"))!
@@ -33,89 +33,89 @@ assert("" + classof("x") == "java.lang.String")
 assert(classof(null) == null)
 ```
 
-## Error : Not an int : "nope"
+## Error: Not an int: "nope"
 
 ```babble
 print(int("nope"))
 ```
 
 ```error
-Not an int : "nope"
+Not an int: "nope"
 ```
 
-## Error : Not a double : "nope"
+## Error: Not a double: "nope"
 
 ```babble
 print(double("nope"))
 ```
 
 ```error
-Not a double : "nope"
+Not a double: "nope"
 ```
 
-## Error : Out of the int range : 1.0E20
+## Error: Out of the int range: 1.0E20
 
 ```babble
 print(int(1.0E20))
 ```
 
 ```error
-Out of the int range : 1.0E20
+Out of the int range: 1.0E20
 ```
 
-## Error : Out of the int range : 0.0/0.0 = NaN
+## Error: Out of the int range: 0.0/0.0 = NaN
 
 ```babble
 print(int(0.0 / 0.0))
 ```
 
 ```error
-Out of the int range : 0.0/0.0 = NaN
+Out of the int range: 0.0/0.0 = NaN
 ```
 
-## Error : Not a number : dyn(true)
+## Error: Not a number: dyn(true)
 
 ```babble
 print(int(dyn(true)))
 ```
 
 ```error
-Not a number : dyn(true)
+Not a number: dyn(true)
 ```
 
-## Error : Not a number : bad
+## Error: Not a number: bad
 
 ```babble
-def bad : any = true
+def bad: any = true
 print(int(bad))
 ```
 
 ```error
-Not a number : bad
+Not a number: bad
 ```
 
-## Error : Not a double : "xyz"
+## Error: Not a double: "xyz"
 
 ```babble
-def bad : any = "xyz"
+def bad: any = "xyz"
 print(double(bad))
 ```
 
 ```error
-Not a double : "xyz"
+Not a double: "xyz"
 ```
 
-## Error : Type error : expected any, got any?
+## Error: Type error: expected any, got any?
 
 ```babble
 print(double(dynOpt(null)))
 ```
 
 ```error
-Type error : expected any, got any?
+Type error: expected any, got any?
 ```
 
-## Error : f is not callable
+## Error: f is not callable
 
 ```babble
 def f = dyn(int)
@@ -126,17 +126,17 @@ print(f())
 f is not callable
 ```
 
-## Error : Missing parameter : value
+## Error: Missing parameter: value
 
 ```babble
 print(int())
 ```
 
 ```error
-Missing parameter : value
+Missing parameter: value
 ```
 
-## Error : f is not callable (2)
+## Error: f is not callable (2)
 
 ```babble
 def f = dyn(classof)
@@ -147,17 +147,17 @@ print(f())
 f is not callable
 ```
 
-## Error : Missing parameter : v
+## Error: Missing parameter: v
 
 ```babble
 print(classof())
 ```
 
 ```error
-Missing parameter : v
+Missing parameter: v
 ```
 
-## Error : classof : a class has no class
+## Error: classof: a class has no class
 
 ```babble
 def C = class () ()
@@ -165,10 +165,10 @@ print(classof(C))
 ```
 
 ```error
-classof : a class has no class
+classof: a class has no class
 ```
 
-## Error : classof : an interface has no class
+## Error: classof: an interface has no class
 
 ```babble
 def I = interface ()
@@ -176,10 +176,10 @@ print(classof(I))
 ```
 
 ```error
-classof : an interface has no class
+classof: an interface has no class
 ```
 
-## Error : classof : a function has no class
+## Error: classof: a function has no class
 
 ```babble
 def f = fn () -> ( 1 )
@@ -187,57 +187,57 @@ print(classof(f))
 ```
 
 ```error
-classof : a function has no class
+classof: a function has no class
 ```
 
-## Error : Out of the byte range : 200
+## Error: Out of the byte range: 200
 
 ```babble
 byte(200)
 ```
 
 ```error
-Out of the byte range : 200
+Out of the byte range: 200
 ```
 
-## Error : Out of the byte range : 0.0/0.0 = NaN
+## Error: Out of the byte range: 0.0/0.0 = NaN
 
 ```babble
 byte(0.0 / 0.0)
 ```
 
 ```error
-Out of the byte range : 0.0/0.0 = NaN
+Out of the byte range: 0.0/0.0 = NaN
 ```
 
-## Error : Out of the short range : 40000
+## Error: Out of the short range: 40000
 
 ```babble
 short(40000)
 ```
 
 ```error
-Out of the short range : 40000
+Out of the short range: 40000
 ```
 
-## Error : Out of the short range : 32768.0
+## Error: Out of the short range: 32768.0
 
 ```babble
 short(32768.0)
 ```
 
 ```error
-Out of the short range : 32768.0
+Out of the short range: 32768.0
 ```
 
-## Error : Out of the int range : 3000000000L = 3000000000
+## Error: Out of the int range: 3000000000L = 3000000000
 
 ```babble
 int(3000000000L)
 ```
 
 ```error
-Out of the int range : 3000000000L = 3000000000
+Out of the int range: 3000000000L = 3000000000
 ```
 
 ## Dynamic int conversion rejects zero arguments
@@ -257,7 +257,7 @@ call1(byte, -200)
 ```
 
 ```error
-Out of the byte range : v = -200
+Out of the byte range: v = -200
 ```
 
 ## Byte conversion rejects negative double below range
@@ -267,7 +267,7 @@ call1(byte, -200.0)
 ```
 
 ```error
-Out of the byte range : v = -200.0
+Out of the byte range: v = -200.0
 ```
 
 ## Byte conversion rejects boolean
@@ -277,7 +277,7 @@ call1(byte, true)
 ```
 
 ```error
-Not a number : v
+Not a number: v
 ```
 
 ## Short conversion rejects high char above range
@@ -287,7 +287,7 @@ call1(short, char(40000))
 ```
 
 ```error
-Out of the short range : v = 鱀
+Out of the short range: v = 鱀
 ```
 
 ## Short conversion rejects negative int below range
@@ -297,7 +297,7 @@ call1(short, -40000)
 ```
 
 ```error
-Out of the short range : v = -40000
+Out of the short range: v = -40000
 ```
 
 ## Short conversion rejects NaN double
@@ -307,7 +307,7 @@ call1(short, 0.0 / 0.0)
 ```
 
 ```error
-Out of the short range : v = NaN
+Out of the short range: v = NaN
 ```
 
 ## Short conversion rejects negative double below range
@@ -317,7 +317,7 @@ call1(short, -40000.0)
 ```
 
 ```error
-Out of the short range : v = -40000.0
+Out of the short range: v = -40000.0
 ```
 
 ## Short conversion rejects boolean
@@ -327,7 +327,7 @@ call1(short, true)
 ```
 
 ```error
-Not a number : v
+Not a number: v
 ```
 
 ## Int conversion rejects negative long below range
@@ -337,7 +337,7 @@ call1(int, -3000000000L)
 ```
 
 ```error
-Out of the int range : v = -3000000000
+Out of the int range: v = -3000000000
 ```
 
 ## Long conversion rejects NaN double
@@ -347,7 +347,7 @@ call1(long, 0.0 / 0.0)
 ```
 
 ```error
-Out of the long range : v = NaN
+Out of the long range: v = NaN
 ```
 
 ## Long conversion rejects large positive finite double
@@ -357,7 +357,7 @@ call1(long, 1.0E20)
 ```
 
 ```error
-Out of the long range : v = 1.0E20
+Out of the long range: v = 1.0E20
 ```
 
 ## Long conversion rejects large negative finite double
@@ -367,7 +367,7 @@ call1(long, -1.0E20)
 ```
 
 ```error
-Out of the long range : v = -1.0E20
+Out of the long range: v = -1.0E20
 ```
 
 ## Long conversion rejects boolean
@@ -377,7 +377,7 @@ call1(long, true)
 ```
 
 ```error
-Not a number : v
+Not a number: v
 ```
 
 ## Float conversion rejects boolean
@@ -387,7 +387,7 @@ call1(float, true)
 ```
 
 ```error
-Not a number : v
+Not a number: v
 ```
 
 ## Bool conversion rejects int
@@ -397,7 +397,7 @@ call1(bool, 42)
 ```
 
 ```error
-Not a boolean : v
+Not a boolean: v
 ```
 
 ## Char conversion rejects int above range
@@ -407,7 +407,7 @@ call1(char, 70000)
 ```
 
 ```error
-Out of the char range : v = 70000
+Out of the char range: v = 70000
 ```
 
 ## Char conversion rejects boolean
@@ -417,5 +417,5 @@ call1(char, true)
 ```
 
 ```error
-Not a char : v
+Not a char: v
 ```

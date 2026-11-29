@@ -20,13 +20,13 @@ import org.babblelang.parser.BabbleBaseVisitor;
 import org.babblelang.parser.BabbleParser;
 
 /**
- * The type checker (docs/design/bip008_static-typing.md) : the fourth pass of the analysis, after
+ * The type checker (docs/design/bip008_static-typing.md): the fourth pass of the analysis, after
  * {@link Resolver}. It types every expression of the file and reports, as errors, what contradicts
- * the annotations, leaves a declaration without a static type, or is bound to fail at runtime : a
+ * the annotations, leaves a declaration without a static type, or is bound to fail at runtime: a
  * value of the wrong type where a type is declared, calls that don't match a known signature,
  * members that don't exist, operators applied to values they reject.
  *
- * <p>Typing is static : an unannotated def takes the type of its value and widens along
+ * <p>Typing is static: an unannotated def takes the type of its value and widens along
  * reassignments via {@code join}, unannotated function literals infer their result from their body
  * and receive parameter types from context where an expected function or functional interface type
  * is known, and {@code is}, {@code == null}, {@code != null}, and truthiness checks narrow lexical
@@ -475,7 +475,7 @@ final class TypeChecker {
         return false;
     }
 
-    /** Deep immutability, by mode crossing (BIP027-I5) : what the effect checker also asks. */
+    /** Deep immutability, by mode crossing (BIP027-I5): what the effect checker also asks. */
     private final ModalKindTable modalKinds =
             new ModalKindTable(
                     cls ->
@@ -699,7 +699,7 @@ final class TypeChecker {
                     }
                     slots.rank(file);
                     slots.converge(file);
-                    // Fields have settled : record kinds can be cached while effects are inferred.
+                    // Fields have settled: record kinds can be cached while effects are inferred.
                     modalKinds.setCaching(true);
                     effectChecker.inferAll(file);
                     modalKinds.setCaching(false);
@@ -983,7 +983,7 @@ final class TypeChecker {
                         mod, name, pKinds, pStrings, rKind, rStr, rVoid, line);
         LoweringTargets.WasmImportSpec existing = pass.analysis.lowering().wasmImport(mod, name);
         if (existing != null && !existing.sameSignature(spec)) {
-            warn("Conflicting wasm import signature : wasm." + mod + "." + name, ctx);
+            warn("Conflicting wasm import signature: wasm." + mod + "." + name, ctx);
             return;
         }
         pass.analysis.lowering().addWasmImport(spec);
@@ -1023,7 +1023,7 @@ final class TypeChecker {
     }
 
     /**
-     * What a name refers to from a scope : a def or parameter declaration, or null for a name the
+     * What a name refers to from a scope: a def or parameter declaration, or null for a name the
      * analysis doesn't know (the script's bindings and the implicits).
      */
     static Object resolveName(ParserRuleContext occurrence, String name, ScopeNode scope) {
@@ -1057,7 +1057,7 @@ final class TypeChecker {
         return false;
     }
 
-    /** The type of a def or parameter : its annotation or its inferred type (T8). */
+    /** The type of a def or parameter: its annotation or its inferred type (T8). */
     Type typeOfDeclaration(ParserRuleContext declaration) {
         if (!isLocal(declaration)) {
             return Type.ERROR;
@@ -1135,7 +1135,7 @@ final class TypeChecker {
                         return ovCached;
                     }
                 }
-                warn("Missing type : " + def.name.getText() + " (recursive)", def);
+                warn("Missing type: " + def.name.getText() + " (recursive)", def);
                 failedDefs.add(def);
             }
             return Type.ERROR;
@@ -1169,7 +1169,7 @@ final class TypeChecker {
         }
     }
 
-    /** An inferred result type : nothing cannot be stored as a value type. */
+    /** An inferred result type: nothing cannot be stored as a value type. */
     Type inferred(Type type) {
         return type == Type.NOTHING ? Type.ERROR : type;
     }
@@ -1228,7 +1228,7 @@ final class TypeChecker {
         return fn;
     }
 
-    /** The type of a function literal : its parameters and annotated or inferred result. */
+    /** The type of a function literal: its parameters and annotated or inferred result. */
     Type.Function signature(BabbleParser.FunctionLiteralContext literal, Type expected) {
         applyContextualType(literal, expected);
         List<Type.Parameter> params = functionParameters(literal);
@@ -1295,10 +1295,10 @@ final class TypeChecker {
         for (BabbleParser.FunctionLiteralContext fn : inferenceStack) {
             BabbleParser.DefExpressionContext def = owningDef(fn);
             if (def != null) {
-                warn("Missing type : " + def.name.getText() + " (recursive)", def);
+                warn("Missing type: " + def.name.getText() + " (recursive)", def);
                 failedDefs.add(def);
             } else {
-                warn("Missing type : function (recursive)", fn);
+                warn("Missing type: function (recursive)", fn);
             }
             if (fn == literal) {
                 break;
@@ -1520,7 +1520,7 @@ final class TypeChecker {
                 return inferred;
             }
             if (!inProgress.add(def)) {
-                warn("Missing type : " + def.name.getText() + " (recursive)", def);
+                warn("Missing type: " + def.name.getText() + " (recursive)", def);
                 failedDefs.add(def);
                 return Type.ERROR;
             }

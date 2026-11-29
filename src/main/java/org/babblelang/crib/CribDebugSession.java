@@ -39,10 +39,10 @@ import java.util.concurrent.locks.ReentrantLock;
  *
  * <p>The worker's agent connects out to a single-use loopback listener ({@link #listen()}). Probes
  * are armed one window at a time while the worker waits for its next frame, as non-suspending
- * breakpoints : count-filtered to one report for lines and methods, unfiltered for branch sites and
+ * breakpoints: count-filtered to one report for lines and methods, unfiltered for branch sites and
  * arm entries, whose order names the arm taken (§9.6). A non-suspending breakpoint on {@link
  * CribEvaluator#probeWindowClose()} marks each window's end. No worker thread ever waits for this
- * session : a failure here only sets {@link ProbeRun#failure()}.
+ * session: a failure here only sets {@link ProbeRun#failure()}.
  */
 final class CribDebugSession implements Closeable {
 
@@ -58,7 +58,7 @@ final class CribDebugSession implements Closeable {
 
     private static volatile Boolean available;
 
-    /** Whether this JVM can drive a debugger : {@code jdk.jdi} is resolved. */
+    /** Whether this JVM can drive a debugger: {@code jdk.jdi} is resolved. */
     static boolean isAvailable() {
         Boolean cached = available;
         if (cached == null) {
@@ -104,7 +104,7 @@ final class CribDebugSession implements Closeable {
                 VirtualMachine vm = connector.accept(args);
                 return new CribDebugSession(vm);
             } catch (IllegalConnectorArgumentsException e) {
-                throw new IOException("Cannot accept the worker's debugger connection : " + e, e);
+                throw new IOException("Cannot accept the worker's debugger connection: " + e, e);
             } finally {
                 close();
             }
@@ -127,7 +127,7 @@ final class CribDebugSession implements Closeable {
 
     /**
      * Opens a loopback listener on an ephemeral port. JDI's listening connector keys listeners by
-     * their arguments, so listeners are opened one at a time : the lock is held until {@link
+     * their arguments, so listeners are opened one at a time: the lock is held until {@link
      * Listener#accept} or {@link Listener#close} stops listening.
      */
     static Listener listen() throws IOException {
@@ -152,13 +152,13 @@ final class CribDebugSession implements Closeable {
             return new Listener(connector, args, port);
         } catch (IOException | IllegalConnectorArgumentsException | RuntimeException e) {
             LISTEN_LOCK.unlock();
-            throw new IOException("Cannot open the debugger listener : " + e.getMessage(), e);
+            throw new IOException("Cannot open the debugger listener: " + e.getMessage(), e);
         }
     }
 
     // ------------------------------------------------------------------ Results
 
-    /** Where a probe was reached : case index to mode labels. */
+    /** Where a probe was reached: case index to mode labels. */
     static Map<Integer, Set<String>> newReach() {
         return new TreeMap<>();
     }
@@ -172,7 +172,7 @@ final class CribDebugSession implements Closeable {
             Map<Integer, Set<String>> exhaustedIn) {}
 
     /**
-     * What a trial's probes observed : per probe, where it was reached (lines and methods) or its
+     * What a trial's probes observed: per probe, where it was reached (lines and methods) or its
      * arms (branches); {@code failure} is set when probing was cut short.
      */
     record ProbeRun(
@@ -188,7 +188,7 @@ final class CribDebugSession implements Closeable {
 
     private BreakpointRequest closeRequest;
 
-    // Line and method requests stay armed across trials, keyed by probe location : most of them
+    // Line and method requests stay armed across trials, keyed by probe location: most of them
     // never fire, and re-creating one costs the worker a safepoint. Branch sites, which report
     // every execution, are deleted at the end of each trial.
     private final Map<String, List<LineUnit>> cachedLines = new HashMap<>();
@@ -232,17 +232,17 @@ final class CribDebugSession implements Closeable {
 
     // ------------------------------------------------------------------ Trial lifecycle
 
-    /** Window labels, in order : case index and mode label. */
+    /** Window labels, in order: case index and mode label. */
     record WindowKey(int caseIndex, String mode) {}
 
     /**
-     * Expects a close-marker event outside any window : the worker hits the marker once more after
-     * a {@code begin} frame, so {@link #beginTrial} knows every earlier event has been handled.
+     * Expects a close-marker event outside any window: the worker hits the marker once more after a
+     * {@code begin} frame, so {@link #beginTrial} knows every earlier event has been handled.
      */
     void startBarrier() {
         try {
             if (closeRequest == null) {
-                // Stays enabled for the session : only probed trials call the close marker.
+                // Stays enabled for the session: only probed trials call the close marker.
                 closeRequest = createCloseRequest();
                 closeRequest.enable();
             }
@@ -267,7 +267,7 @@ final class CribDebugSession implements Closeable {
                 closeRequest = createCloseRequest();
                 closeRequest.enable();
             }
-            // The worker's begun reply can overtake its marker event : the two channels are not
+            // The worker's begun reply can overtake its marker event: the two channels are not
             // ordered, so the barrier stays installed until its event has been handled.
             CountDownLatch b = barrier;
             boolean passed = b != null && b.await(CLOSE_WAIT_MS, TimeUnit.MILLISECONDS);
@@ -346,14 +346,14 @@ final class CribDebugSession implements Closeable {
             Thread.currentThread().interrupt();
             state.fail("interrupted while arming the trial");
         } catch (RuntimeException e) {
-            state.fail("Debugger error while arming the trial : " + e);
+            state.fail("Debugger error while arming the trial: " + e);
         }
         trial = state;
     }
 
     /**
      * Arms window {@code w}'s probes. The worker must be idle, waiting for its next frame. Requests
-     * that haven't fired yet carry over from the previous window : only those that fired, or whose
+     * that haven't fired yet carry over from the previous window: only those that fired, or whose
      * branch site completed, are created again, since setting a breakpoint costs the worker a
      * safepoint.
      */
@@ -367,7 +367,7 @@ final class CribDebugSession implements Closeable {
             state.pending.clear();
             for (LineUnit unit : state.lines) {
                 if (unit.request == null || unit.fired) {
-                    // A fired request has expired in the worker (count filter 1) : replace it.
+                    // A fired request has expired in the worker (count filter 1): replace it.
                     BreakpointRequest req = erm.createBreakpointRequest(unit.location);
                     req.setSuspendPolicy(EventRequest.SUSPEND_NONE);
                     req.addCountFilter(1);
@@ -403,12 +403,12 @@ final class CribDebugSession implements Closeable {
         } catch (RuntimeException e) {
             state.current = -1;
             deleteAll(created);
-            state.fail("Debugger error while arming window " + w + " : " + e.getMessage());
+            state.fail("Debugger error while arming window " + w + ": " + e.getMessage());
         }
     }
 
     /**
-     * Ends window {@code w} : waits for its close event, at most {@link #CLOSE_WAIT_MS}. Every hit
+     * Ends window {@code w}: waits for its close event, at most {@link #CLOSE_WAIT_MS}. Every hit
      * of the window was queued before it.
      */
     void closeWindow(int w) {
@@ -618,7 +618,7 @@ final class CribDebugSession implements Closeable {
 
     private record ArmHit(SiteState site, int arm) {}
 
-    /** A branch instruction and its arms : names, targets and entry locations. */
+    /** A branch instruction and its arms: names, targets and entry locations. */
     private record Site(
             Location location,
             long bci,
@@ -702,7 +702,7 @@ final class CribDebugSession implements Closeable {
                 }
             }
         } catch (RuntimeException e) {
-            return new Resolution(null, null, "cannot resolve " + probe.location() + " : " + e);
+            return new Resolution(null, null, "cannot resolve " + probe.location() + ": " + e);
         }
     }
 
@@ -744,8 +744,8 @@ final class CribDebugSession implements Closeable {
     }
 
     /**
-     * The locations of {@code line} in {@code m} : the start of each of its line-number entries,
-     * and every jump target inside the line that code of another line can reach.
+     * The locations of {@code line} in {@code m}: the start of each of its line-number entries, and
+     * every jump target inside the line that code of another line can reach.
      */
     private static List<Location> lineLocations(Method m, int line) {
         Code code = code(m);
@@ -1007,7 +1007,7 @@ final class CribDebugSession implements Closeable {
         }
 
         /**
-         * The arms of a branch instruction, by distinct target in code order of discovery : {@code
+         * The arms of a branch instruction, by distinct target in code order of discovery: {@code
          * next} and {@code jump} for a conditional jump, {@code default} and {@code case k} for a
          * switch. Empty for any other instruction.
          */

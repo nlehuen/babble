@@ -1,8 +1,8 @@
-# Overload sets : static ambiguity checking, most-specific resolution, numeric widening ranks,
+# Overload sets: static ambiguity checking, most-specific resolution, numeric widening ranks,
 
 union/nullable/intersection splits, set types, target selection, generics, lambdas, spreads,
 effects, modules, and sessions.
-References : BIP021-I5 (BIP021-D9..D16, D21), OverloadSolver, OverloadSet, CallSolver
+References: BIP021-I5 (BIP021-D9..D16, D21), OverloadSolver, OverloadSet, CallSolver
 
 ```babble
 ;; babble module=ov_shapes.ba
@@ -136,8 +136,8 @@ assert(use(general) == "gen:1/gen:a")
 
 ```babble
 def cmp = overload ( fn (a: int, b: int): int -> ( b - a ), fn (a: string, b: string): int -> ( a.compareTo(b) ) )
-def nums = list(3, 1, 2) ; nums.sort(cmp)
-def words = list("pear", "apple", "fig") ; words.sort(cmp)
+def nums = list(3, 1, 2); nums.sort(cmp)
+def words = list("pear", "apple", "fig"); words.sort(cmp)
 assert(nums == list(3, 2, 1) and words == list("apple", "fig", "pear"))
 ```
 
@@ -187,13 +187,13 @@ def consume = overload (
 assert(consume(...list(1, 2)) == "list:2" and consume(...array.of(3, 4, 5)) == "array:3")
 ```
 
-## Effects follow the chosen alternative : pure callers may call a pure alternative alongside io siblings
+## Effects follow the chosen alternative: pure callers may call a pure alternative alongside io siblings
 
 ```babble
 def sw = java.io.StringWriter()
 def action = overload (
     fn (n: int): int -> ( n + 1 ),
-    fn io (s: string): int -> ( print("io:" + s, to: sw) ; s.length() )
+    fn io (s: string): int -> ( print("io:" + s, to: sw); s.length() )
 )
 def pureCaller = fn (x: int): int -> ( action(x) )
 assert(pureCaller(41) == 42 and action("hi") == 2 and sw.toString() == "io:hi")
@@ -207,7 +207,7 @@ def wide = overload (
     fn io (c: java.lang.CharSequence): string -> ( "cs:" + c ),
     fn (u: bool | null): string -> ( "bn:" + u )
 )
-assert("" + wide == "overload (fn (d : double) : string, fn io (c : java.lang.CharSequence) : string, fn (u : bool?) : string)")
+assert("" + wide == "overload (fn (d: double): string, fn io (c: java.lang.CharSequence): string, fn (u: bool?): string)")
 ```
 
 ## Case 20
@@ -346,7 +346,7 @@ assert(ov(b: 2, a: 1) == "ab:1,2" and ov(5) == "ab:5,10" and ov(fn (x) -> ( x * 
 ```babble
 def ov = overload (
     fn (n: int): string -> ( "i:" + n ),
-    fn (s: string, xs: int...): string -> ( var t = 0 ; for x in xs then ( t += x ) ; s + ":" + t )
+    fn (s: string, xs: int...): string -> ( var t = 0; for x in xs then ( t += x ); s + ":" + t )
 )
 assert(ov("sum", 1, 2, 3) == "sum:6" and ov("sp", ...list(4, 5)) == "sp:9")
 ```
@@ -364,7 +364,7 @@ assert(ovComp(CompCls(7)) == "cls:7")
 ```babble
 def AL = type java.util.ArrayList of int
 def ov = overload ( fn (xs: AL): string -> ( "al:" + xs.size() ), fn (xs: list of int): string -> ( "l:" + xs.size() ), fn (xs: java.lang.Iterable of int): string -> ( "it" ) )
-def al: AL = java.util.ArrayList() ; al.add(1) ; def li: list of int = al ; def it: java.lang.Iterable of int = al
+def al: AL = java.util.ArrayList(); al.add(1); def li: list of int = al; def it: java.lang.Iterable of int = al
 assert(ov(al) == "al:1" and ov(li) == "l:1" and ov(it) == "it")
 ```
 
@@ -439,58 +439,58 @@ def f = overload ( f2, fn (d: double): string -> ( "d:" + d ) )
 assert(f(1.5) == "d:1.5" and f(false) == "b:false")
 ```
 
-## Error : Function bad violates pure guarantee (performs I/O or external mutati...
+## Error: Function bad violates pure guarantee (performs I/O or external mutati...
 
 ```babble
-def action = overload ( fn (n: int): int -> ( n + 1 ), fn io (s: string): int -> ( println(s) ; s.length() ) )
+def action = overload ( fn (n: int): int -> ( n + 1 ), fn io (s: string): int -> ( println(s); s.length() ) )
 def bad = fn (s: string): int -> ( action(s) )
 ```
 
 ```error
-Function bad violates pure guarantee (performs I/O or external mutation) : mark function as io
+Function bad violates pure guarantee (performs I/O or external mutation): mark function as io
 ```
 
-## Error : Ambiguous overloads of f : f(int, int) fits fn (a : int, b : double) ...
+## Error: Ambiguous overloads of f: f(int, int) fits fn (a: int, b: double) ...
 
 ```babble
 def f = overload ( fn (a: int, b: double): int -> ( 1 ), fn (a: double, b: int): int -> ( 2 ) )
 ```
 
 ```error
-Ambiguous overloads of f : f(int, int) fits fn (a : int, b : double) : int and fn (a : double, b : int) : int
+Ambiguous overloads of f: f(int, int) fits fn (a: int, b: double): int and fn (a: double, b: int): int
 ```
 
-## Error : Ambiguous overloads of f : f(int) fits fn (a : int) : int and fn (a :...
+## Error: Ambiguous overloads of f: f(int) fits fn (a: int): int and fn (a :...
 
 ```babble
 def f = overload ( fn (a: int): int -> ( 1 ), fn (a: int, b: int = 0): int -> ( 2 ) )
 ```
 
 ```error
-Ambiguous overloads of f : f(int) fits fn (a : int) : int and fn (a : int, b : int = ...) : int
+Ambiguous overloads of f: f(int) fits fn (a: int): int and fn (a: int, b: int = ...): int
 ```
 
-## Error : Ambiguous overloads of f : f(int) fits fn (a : int) : int and fn (xs ...
+## Error: Ambiguous overloads of f: f(int) fits fn (a: int): int and fn (xs ...
 
 ```babble
 def f = overload ( fn (a: int): int -> ( 1 ), fn (xs: int...): int -> ( 2 ) )
 ```
 
 ```error
-Ambiguous overloads of f : f(int) fits fn (a : int) : int and fn (xs : int...) : int
+Ambiguous overloads of f: f(int) fits fn (a: int): int and fn (xs: int...): int
 ```
 
-## Error : Ambiguous overloads of f : f(Shape & Named) fits fn (s : Shape) : str...
+## Error: Ambiguous overloads of f: f(Shape & Named) fits fn (s: Shape): str...
 
 ```babble
 def f = overload ( fn (s: Shape): string -> ( "s" ), fn (n: Named): string -> ( "n" ) )
 ```
 
 ```error
-Ambiguous overloads of f : f(Shape & Named) fits fn (s : Shape) : string and fn (n : Named) : string
+Ambiguous overloads of f: f(Shape & Named) fits fn (s: Shape): string and fn (n: Named): string
 ```
 
-## Error : Cannot dispatch f on list of int | list of string : its alternatives ...
+## Error: Cannot dispatch f on list of int | list of string: its alternatives ...
 
 ```babble
 def f = overload ( fn (xs: list of int): string -> ( "i" ), fn (xs: list of string): string -> ( "s" ) )
@@ -498,10 +498,10 @@ def g = fn (xs: list of int | list of string): string -> ( f(xs) )
 ```
 
 ```error
-Cannot dispatch f on list of int | list of string : its alternatives are not told apart at runtime
+Cannot dispatch f on list of int | list of string: its alternatives are not told apart at runtime
 ```
 
-## Error : Cannot apply type arguments to an overload set : f
+## Error: Cannot apply type arguments to an overload set: f
 
 ```babble
 def f = overload ( fn (n: int): int -> ( n ), fn of T (t: T): T -> ( t ) )
@@ -509,20 +509,20 @@ f of string
 ```
 
 ```error
-Cannot apply type arguments to an overload set : f
+Cannot apply type arguments to an overload set: f
 ```
 
-## Error : Missing type : x
+## Error: Missing type: x
 
 ```babble
 def f = overload ( fn (x): int -> ( 1 ), fn (s: string): int -> ( 2 ) )
 ```
 
 ```error
-Missing type : x
+Missing type: x
 ```
 
-## Error : Missing type : x (2)
+## Error: Missing type: x (2)
 
 ```babble
 def run = overload ( fn (f: fn (x: int): int): int -> ( f(1) ), fn (f: fn (x: string): string): string -> ( f("a") ) )
@@ -530,10 +530,10 @@ run(fn (x) -> ( 1 ))
 ```
 
 ```error
-Missing type : x
+Missing type: x
 ```
 
-## Error : Ambiguous call to f for (...set of int) : candidates are (xs : list o...
+## Error: Ambiguous call to f for (...set of int): candidates are (xs: list o...
 
 ```babble
 def f = overload ( fn (xs: list of int): int -> ( xs.size() ), fn (xs: array of int): int -> ( xs.size() ) )
@@ -541,10 +541,10 @@ f(...set(1, 2))
 ```
 
 ```error
-Ambiguous call to f for (...set of int) : candidates are (xs : list of int), (xs : array of int)
+Ambiguous call to f for (...set of int): candidates are (xs: list of int), (xs: array of int)
 ```
 
-## Error : No applicable overload of area for (Triangle) : candidates are (c : C...
+## Error: No applicable overload of area for (Triangle): candidates are (c: C...
 
 ```babble
 def Triangle = record (b: double) ()
@@ -553,10 +553,10 @@ area(Triangle(1.0))
 ```
 
 ```error
-No applicable overload of area for (Triangle) : candidates are (c : Circle), (s : Square)
+No applicable overload of area for (Triangle): candidates are (c: Circle), (s: Square)
 ```
 
-## Error : Ambiguous overloads of badKw : badKw(int, b: int) fits fn (a : int, ....
+## Error: Ambiguous overloads of badKw: badKw(int, b: int) fits fn (a: int, ....
 
 ```babble
 def badKw = overload (
@@ -567,10 +567,10 @@ badKw(1, b: 2)
 ```
 
 ```error
-Ambiguous overloads of badKw : badKw(int, b: int) fits fn (a : int, ..., b : double = ..., c : int = ...) : double and fn (a : double, ..., b : int = ..., c : int = ...) : double
+Ambiguous overloads of badKw: badKw(int, b: int) fits fn (a: int, ..., b: double = ..., c: int = ...): double and fn (a: double, ..., b: int = ..., c: int = ...): double
 ```
 
-## Error : Ambiguous overloads of badRest : badRest(int) fits fn (xs : int...) :...
+## Error: Ambiguous overloads of badRest: badRest(int) fits fn (xs: int...) :...
 
 ```babble
 def badRest = overload ( fn (xs: int...): int -> ( 1 ), fn (a: int, xs: double...): int -> ( 2 ) )
@@ -578,10 +578,10 @@ badRest(1)
 ```
 
 ```error
-Ambiguous overloads of badRest : badRest(int) fits fn (xs : int...) : int and fn (a : int, xs : double...) : int
+Ambiguous overloads of badRest: badRest(int) fits fn (xs: int...): int and fn (a: int, xs: double...): int
 ```
 
-## Error : Ambiguous overloads of badBJ : badBJ(Named & java.lang.CharSequence) ...
+## Error: Ambiguous overloads of badBJ: badBJ(Named & java.lang.CharSequence) ...
 
 ```babble
 def badBJ = overload ( fn (x: Named): string -> ( "n" ), fn (x: java.lang.CharSequence): string -> ( "cs" ) )
@@ -589,10 +589,10 @@ badBJ
 ```
 
 ```error
-Ambiguous overloads of badBJ : badBJ(Named & java.lang.CharSequence) fits fn (x : Named) : string and fn (x : java.lang.CharSequence) : string
+Ambiguous overloads of badBJ: badBJ(Named & java.lang.CharSequence) fits fn (x: Named): string and fn (x: java.lang.CharSequence): string
 ```
 
-## Error : Ambiguous overloads of badJJ : badJJ(java.lang.CharSequence & java.la...
+## Error: Ambiguous overloads of badJJ: badJJ(java.lang.CharSequence & java.la...
 
 ```babble
 def badJJ = overload ( fn (x: java.lang.CharSequence): string -> ( "cs" ), fn (x: java.lang.Comparable of string): string -> ( "cmp" ) )
@@ -600,10 +600,10 @@ badJJ
 ```
 
 ```error
-Ambiguous overloads of badJJ : badJJ(java.lang.CharSequence & java.lang.Comparable of string) fits fn (x : java.lang.CharSequence) : string and fn (x : java.lang.Comparable(string)) : string
+Ambiguous overloads of badJJ: badJJ(java.lang.CharSequence & java.lang.Comparable of string) fits fn (x: java.lang.CharSequence): string and fn (x: java.lang.Comparable(string)): string
 ```
 
-## Error : Ambiguous overloads of badFnOv : badFnOv(fn (x : int, y : double) : i...
+## Error: Ambiguous overloads of badFnOv: badFnOv(fn (x: int, y: double): i...
 
 ```babble
 def badFnOv = overload (
@@ -614,10 +614,10 @@ badFnOv
 ```
 
 ```error
-Ambiguous overloads of badFnOv : badFnOv(fn (x : int, y : double) : int) fits fn (f : (x : int, y : double) : int) : int and fn (f : (x : double, y : int) : int) : int
+Ambiguous overloads of badFnOv: badFnOv(fn (x: int, y: double): int) fits fn (f: (x: int, y: double): int): int and fn (f: (x: double, y: int): int): int
 ```
 
-## Error : Ambiguous overloads of badNull : badNull(int, int) fits fn (a : int?,...
+## Error: Ambiguous overloads of badNull: badNull(int, int) fits fn (a: int?,...
 
 ```babble
 def badNull = overload ( fn (a: int?, b: int): int -> ( b ), fn (a: int, b: int?): int -> ( a ) )
@@ -625,10 +625,10 @@ badNull
 ```
 
 ```error
-Ambiguous overloads of badNull : badNull(int, int) fits fn (a : int?, b : int) : int and fn (a : int, b : int?) : int
+Ambiguous overloads of badNull: badNull(int, int) fits fn (a: int?, b: int): int and fn (a: int, b: int?): int
 ```
 
-## Error : Ambiguous overloads of badAny : badAny(int, int) fits fn (a : any, b ...
+## Error: Ambiguous overloads of badAny: badAny(int, int) fits fn (a: any, b ...
 
 ```babble
 def badAny = overload ( fn (a: any, b: int): int -> ( b ), fn (a: int, b: any): int -> ( a ) )
@@ -636,7 +636,7 @@ badAny
 ```
 
 ```error
-Ambiguous overloads of badAny : badAny(int, int) fits fn (a : any, b : int) : int and fn (a : int, b : any) : int
+Ambiguous overloads of badAny: badAny(int, int) fits fn (a: any, b: int): int and fn (a: int, b: any): int
 ```
 
 ## Target selection and union split on a non-exact overload-set parameter

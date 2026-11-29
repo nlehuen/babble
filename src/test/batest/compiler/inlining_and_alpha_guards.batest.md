@@ -1,6 +1,6 @@
 # Function Inlining, Alpha-Renaming, and Callee Scan Guards
 
-References : BIP014-I2, org.babblelang.opt.hir.InlinePass, org.babblelang.opt.hir.HirDcePass
+References: BIP014-I2, org.babblelang.opt.hir.InlinePass, org.babblelang.opt.hir.HirDcePass
 
 ```babble
 ;; babble module=dce_mod.ba
@@ -76,7 +76,7 @@ caller(null)
 ```
 
 ```error
-Type error : expected int, got null
+Type error: expected int, got null
 ```
 
 ```hir
@@ -96,11 +96,11 @@ fn caller (v:obj) -> int {pure unique}
 ```babble
 def inlBlocks = fn (n: int, xs: list of int): int -> (
     var res = 0
-    if n > 0 then (def inner = n * 2 ; res += inner) else (res = 1)
+    if n > 0 then (def inner = n * 2; res += inner) else (res = 1)
     for e in xs then (res += e)
     res
 )
-def smallWhile = fn (x: int): int -> (var i = x ; while i < 3 then (i += 1) ; i)
+def smallWhile = fn (x: int): int -> (var i = x; while i < 3 then (i += 1); i)
 assert(inlBlocks(3, list(1, 2)) == 9 and inlBlocks(0, list(4)) == 5 and smallWhile(2) == 3)
 ```
 
@@ -177,9 +177,9 @@ top-level:
 
 ```babble
 def discard = fn io (x: int): int -> (x * 2)
-def callShadow = fn io (n: int): int -> (discard(n) ; n + 1)
+def callShadow = fn io (n: int): int -> (discard(n); n + 1)
 def widenInside = fn (x: int): double -> (x + 0.5)
-def passRec = fn (n: int): int -> (if n <= 0 then (0) else (def r = recurse ; r(n - 1) + 1))
+def passRec = fn (n: int): int -> (if n <= 0 then (0) else (def r = recurse; r(n - 1) + 1))
 def p = 3
 assert(discard(7) == 14 and callShadow(4) == 5 and widenInside(5) == 5.5 and widenInside(p) == 3.5 and passRec(3) == 3)
 ```
@@ -221,11 +221,11 @@ fn passRec (n:int) -> int {nothrow}
       (+:int (call var(r) (-:int var(n) 1:int)) 1:int)))
 ```
 
-## InlinePass.scanCalleeBody guards : local interface and block cell capture
+## InlinePass.scanCalleeBody guards: local interface and block cell capture
 
 ```babble
-def smallIface = fn (x: any): int -> (def LI = interface () ; if x is LI then (0) else (1))
-def smallBlkCell = fn (x: int): int -> ((def c = x + 1 ; def f = fn (): int -> (c) ; f()))
+def smallIface = fn (x: any): int -> (def LI = interface (); if x is LI then (0) else (1))
+def smallBlkCell = fn (x: int): int -> ((def c = x + 1; def f = fn (): int -> (c); f()))
 assert(smallIface(1) == 1 and smallBlkCell(4) == 5)
 ```
 
@@ -262,7 +262,7 @@ top-level:
   (call name(assert) (and (==:bool (call-fn smallBlkCell 4:int) 5:int) (==:bool (call-fn smallIface (box 1:int)) 1:int)))
 ```
 
-## InlinePass.scanCalleeBody guard : for-loop cell capture
+## InlinePass.scanCalleeBody guard: for-loop cell capture
 
 ```babble
 def smallForCell = fn (xs: list of int): int -> (
@@ -293,10 +293,10 @@ top-level:
   (call name(assert) (==:bool (call-fn smallForCell (core-new list 9:int 10:int)) 9:int))
 ```
 
-## InlinePass : reassigned parameter in callee (freshParam allocation) and self-recursion by name
+## InlinePass: reassigned parameter in callee (freshParam allocation) and self-recursion by name
 
 ```babble
-def incMut = fn (var mut x: int): int -> (x = x + 1 ; x * 2)
+def incMut = fn (var mut x: int): int -> (x = x + 1; x * 2)
 def selfByName = fn (n: int): int -> (if n <= 0 then (0) else (selfByName(n - 1) + 1))
 def run = fn io (v: int): int -> (incMut(v) + incMut(4) + selfByName(v))
 assert(run(3) == 21)
@@ -329,7 +329,7 @@ fn run (v:int) -> int {io}
         (*:int var(x) 2:int)) 10:int) (call-fn selfByName var(v)))
 ```
 
-## InlinePass : isNoOpWidening across ranks 1/3/4/5 and alphaRename widened Const substitution
+## InlinePass: isNoOpWidening across ranks 1/3/4/5 and alphaRename widened Const substitution
 
 ```babble
 def wS = fn (x: byte): short -> (x)
@@ -365,7 +365,7 @@ fn run (b:byte, i:int, f:float) -> bool {pure unique}
               (widen[short] var(x))) (call name(short) 3:int))) (==:bool (+:long (convert[long] var(i)) 1:long) 5:long)) (==:bool (+:float (convert[float] var(i)) 1.5:float) 5.5:float)) (==:bool (+:double (convert[double] var(f)) 0.5:double) 2.0:double))
 ```
 
-## InlinePass : widened single-stmt inline call and trailing-return callee
+## InlinePass: widened single-stmt inline call and trailing-return callee
 
 ```babble
 def idI = fn (x: int): int -> (x)
@@ -398,7 +398,7 @@ fn run (p:int) -> double {nothrow monotone unique}
   (+:double var(d) (call name(double) var(p)))
 ```
 
-## Canonical HIR golden : small-function inlining and dead-code elimination (-O0 vs -O1)
+## Canonical HIR golden: small-function inlining and dead-code elimination (-O0 vs -O1)
 
 ```babble
 def caller = fn (x: int): int -> (

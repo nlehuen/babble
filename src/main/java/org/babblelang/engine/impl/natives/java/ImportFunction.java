@@ -9,7 +9,7 @@ import org.babblelang.runtime.Module;
 import org.babblelang.runtime.ScriptRuntime;
 
 /**
- * {@code import("org")} is a root Java package ; {@code import("lib/shapes.ba")}, a name ending in
+ * {@code import("org")} is a root Java package; {@code import("lib/shapes.ba")}, a name ending in
  * {@code .ba}, is the module of a Babble file.
  */
 public class ImportFunction implements Callable {
@@ -18,12 +18,12 @@ public class ImportFunction implements Callable {
     @Override
     public Object call(ScriptRuntime rt, Object[] args, String[] names, CallSite site) {
         if (args.length != 1 || !(args[0] instanceof String name)) {
-            throw new BabbleException("import expects one name : a Java package, or a .ba file");
+            throw new BabbleException("import expects one name: a Java package, or a .ba file");
         }
         if (name.endsWith(Module.EXTENSION)) {
             if (rt.modules() == null) {
                 throw new BabbleException(
-                        "Cannot import " + name + " : this runtime has no modules");
+                        "Cannot import " + name + ": this runtime has no modules");
             }
             return rt.modules().load(name, site != null ? site.sourceName() : null, rt);
         }

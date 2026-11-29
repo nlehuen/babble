@@ -16,7 +16,7 @@ import org.babblelang.runtime.ModuleCompiler;
 
 /**
  * The {@link ModuleCompiler} of the full Babble jar (docs/design/bip006_module-sources-and-aot.md
- * §5.4, M5c) : a compiled program run with Babble on its class path imports the modules its jar
+ * §5.4, M5c): a compiled program run with Babble on its class path imports the modules its jar
  * doesn't hold from the files under its root, compiled as the engine compiles them. One engine per
  * root, so that a module is compiled once, and the modules it imports statically with it.
  */
@@ -40,7 +40,7 @@ public final class FileModuleCompiler implements ModuleCompiler {
                 throw new BabbleException("no such module under " + root);
             }
         } catch (NoSuchFileException e) {
-            throw new BabbleException("no such file : " + root.resolve(key));
+            throw new BabbleException("no such file: " + root.resolve(key));
         } catch (IOException e) {
             throw new BabbleException(e.toString());
         }
@@ -64,7 +64,7 @@ public final class FileModuleCompiler implements ModuleCompiler {
         try {
             source = FileModuleSource.rooted(root);
         } catch (IOException e) {
-            throw new BabbleException("no such directory : " + root);
+            throw new BabbleException("no such directory: " + root);
         }
         BabbleScriptEngine engine =
                 (BabbleScriptEngine) BabbleScriptEngineFactory.INSTANCE.getScriptEngine();

@@ -1,18 +1,18 @@
 # Uninitialized local, captured cell, and class member access checks
 
-References : BIP001, BIP002 ; targets Frames.defined / checkDefined / checkAssignable, IntCell / DoubleCell / BoolCell, Bootstrap.requireMemberDefined, SelectCache
+References: BIP001, BIP002; targets Frames.defined / checkDefined / checkAssignable, IntCell / DoubleCell / BoolCell, Bootstrap.requireMemberDefined, SelectCache
 
 ```babble
 ;; babble preamble
-def B = class (readNow : bool) (
-    def readFn = fn (b : B) : int -> ( b.x )
-    def x : int = if readNow then ( this.readFn(this) ) else ( 9 )
+def B = class (readNow: bool) (
+    def readFn = fn (b: B): int -> ( b.x )
+    def x: int = if readNow then ( this.readFn(this) ) else ( 9 )
 )
-def readB = fn (b : B) : int -> ( b.x )
+def readB = fn (b: B): int -> ( b.x )
 
-def safeRead = fn (flag : bool) : int -> (
+def safeRead = fn (flag: bool): int -> (
     def a = if flag then ( x ) else ( 0 )
-    def x : int = 7
+    def x: int = 7
     a + x
 )
 ```
@@ -21,15 +21,15 @@ def safeRead = fn (flag : bool) : int -> (
 
 ```babble
 def Box = class () (
-    def peek = fn () : int -> ( this.late )
+    def peek = fn (): int -> ( this.late )
     def a = this.peek()
-    def late : int = 5
+    def late: int = 5
 )
 Box()
 ```
 
 ```error
-Member used before definition : late
+Member used before definition: late
 ```
 
 ```hir
@@ -100,7 +100,7 @@ B(true)
 ```
 
 ```error
-Member used before definition : x
+Member used before definition: x
 ```
 
 ```hir
@@ -130,18 +130,18 @@ top-level:
 ## SelectCache requireMemberDefined on union primitive field on 2nd call (fast path)
 
 ```babble
-def UB = class (def late : int = 7) ()
-def UA = class (def a : int = 1) (
-    def peek = fn (u : UA | UB) : int -> ( u.late )
+def UB = class (def late: int = 7) ()
+def UA = class (def a: int = 1) (
+    def peek = fn (u: UA | UB): int -> ( u.late )
     def ok = this.peek(UB())
     def v = this.peek(if this.a == 1 then ( this ) else ( UB() ))
-    def late : int = 5
+    def late: int = 5
 )
 UA()
 ```
 
 ```error
-Member used before definition : late
+Member used before definition: late
 ```
 
 ```hir
@@ -169,17 +169,17 @@ class UA (a:int=1:int)
 ## Reading captured BoolCell before definition
 
 ```babble
-def f = fn () : fn () : bool -> (
-    def r = fn () : bool -> ( b )
+def f = fn (): fn (): bool -> (
+    def r = fn (): bool -> ( b )
     def g = r()
     def b = true
-    fn () : bool -> ( g )
+    fn (): bool -> ( g )
 )
 f()
 ```
 
 ```error
-Name used before definition : b
+Name used before definition: b
 ```
 
 ```hir
@@ -194,8 +194,8 @@ fn f () -> obj {nothrow unique}
 ## Assigning captured BoolCell before definition
 
 ```babble
-def f = fn () : bool -> (
-    def w = fn () : bool -> ( b = false )
+def f = fn (): bool -> (
+    def w = fn (): bool -> ( b = false )
     w()
     var b = true
     b
@@ -204,7 +204,7 @@ f()
 ```
 
 ```error
-Name used before definition : b
+Name used before definition: b
 ```
 
 ```hir
@@ -219,17 +219,17 @@ fn f () -> bool {nothrow unique}
 ## Reading captured DoubleCell before definition
 
 ```babble
-def f = fn () : fn () : double -> (
-    def r = fn () : double -> ( d )
+def f = fn (): fn (): double -> (
+    def r = fn (): double -> ( d )
     def g = r()
     def d = 1.5
-    fn () : double -> ( g )
+    fn (): double -> ( g )
 )
 f()
 ```
 
 ```error
-Name used before definition : d
+Name used before definition: d
 ```
 
 ```hir
@@ -244,8 +244,8 @@ fn f () -> obj {nothrow unique}
 ## Assigning captured DoubleCell before definition
 
 ```babble
-def f = fn () : double -> (
-    def w = fn () : double -> ( d = 2.5 )
+def f = fn (): double -> (
+    def w = fn (): double -> ( d = 2.5 )
     w()
     var d = 1.5
     d
@@ -254,7 +254,7 @@ f()
 ```
 
 ```error
-Name used before definition : d
+Name used before definition: d
 ```
 
 ```hir
@@ -269,8 +269,8 @@ fn f () -> double {nothrow unique}
 ## Assigning captured IntCell before definition
 
 ```babble
-def f = fn () : int -> (
-    def w = fn () : int -> ( i = 9 )
+def f = fn (): int -> (
+    def w = fn (): int -> ( i = 9 )
     w()
     var i = 1
     i
@@ -279,7 +279,7 @@ f()
 ```
 
 ```error
-Name used before definition : i
+Name used before definition: i
 ```
 
 ```hir
@@ -294,7 +294,7 @@ fn f () -> int {nothrow unique}
 ## Reading uncaptured reference local before definition
 
 ```babble
-def readRef = fn () : string -> (
+def readRef = fn (): string -> (
     def x = s
     def s = "hi"
     x
@@ -303,7 +303,7 @@ readRef()
 ```
 
 ```error
-Name used before definition : s
+Name used before definition: s
 ```
 
 ```hir
@@ -324,7 +324,7 @@ fn readRef () -> obj {nothrow unique}
 ## Assigning uncaptured reference local before definition
 
 ```babble
-def assignRef = fn () : string -> (
+def assignRef = fn (): string -> (
     s = "ok"
     var s = "hi"
     s
@@ -333,7 +333,7 @@ assignRef()
 ```
 
 ```error
-Name used before definition : s
+Name used before definition: s
 ```
 
 ```hir
@@ -386,7 +386,7 @@ safeRead(true)
 ```
 
 ```error
-Name used before definition : x
+Name used before definition: x
 ```
 
 ```hir
@@ -413,16 +413,16 @@ top-level:
 ## Uncaptured double local read before definition
 
 ```babble
-def badDouble = fn (flag : bool) : double -> (
+def badDouble = fn (flag: bool): double -> (
     def a = if flag then ( x ) else ( 0.0 )
-    def x : double = 2.5
+    def x: double = 2.5
     a + x
 )
 badDouble(true)
 ```
 
 ```error
-Name used before definition : x
+Name used before definition: x
 ```
 
 ```hir
@@ -444,16 +444,16 @@ fn badDouble (flag:bool) -> double {nothrow unique}
 ## Uncaptured bool local read before definition
 
 ```babble
-def badBool = fn (flag : bool) : bool -> (
+def badBool = fn (flag: bool): bool -> (
     def a = if flag then ( x ) else ( false )
-    def x : bool = true
+    def x: bool = true
     a or x
 )
 badBool(true)
 ```
 
 ```error
-Name used before definition : x
+Name used before definition: x
 ```
 
 ```hir
@@ -530,7 +530,7 @@ UA(true)
 ```
 
 ```error
-Member used before definition : late
+Member used before definition: late
 ```
 
 ```hir

@@ -249,7 +249,7 @@ public class Bip019P1AxiomsMechanismTestCase extends BabbleTestBase {
                 java.util.List.of(
                         "assert", "suppose", "same", "classof", "byte", "short", "int", "long",
                         "float", "double", "bool", "char", "string")) {
-            Assertions.assertTrue(std.builtins().containsKey(name), "Missing built-in : " + name);
+            Assertions.assertTrue(std.builtins().containsKey(name), "Missing built-in: " + name);
         }
 
         // 2. With BuiltinAxioms.EMPTY, ordinary built-ins are unknown (not callable).
@@ -285,7 +285,7 @@ public class Bip019P1AxiomsMechanismTestCase extends BabbleTestBase {
                         javax.script.ScriptException.class,
                         () -> engine.eval("axiom ghostFn: fn (a: int): int\nghostFn(1)"));
         Assertions.assertTrue(
-                missing.getMessage().contains("No such name : ghostFn"), missing.getMessage());
+                missing.getMessage().contains("No such name: ghostFn"), missing.getMessage());
 
         // 5. Babble-name axioms cannot be exported and require a signature.
         TypeCheckException noSig =
@@ -329,13 +329,13 @@ public class Bip019P1AxiomsMechanismTestCase extends BabbleTestBase {
                             TypeCheckException.class,
                             () -> engine.eval("name = \"other\"", evalBindings));
             Assertions.assertTrue(
-                    assignHost.getMessage().contains("Cannot assign to host binding : name"),
+                    assignHost.getMessage().contains("Cannot assign to host binding: name"),
                     assignHost.getMessage());
             TypeCheckException unknownInEval =
                     Assertions.assertThrows(
                             TypeCheckException.class, () -> engine.eval("typo", evalBindings));
             Assertions.assertTrue(
-                    unknownInEval.getMessage().contains("No such name : typo"),
+                    unknownInEval.getMessage().contains("No such name: typo"),
                     unknownInEval.getMessage());
 
             // 2. compile() does NOT seed ENGINE_SCOPE keys; external bindings must be declared
@@ -345,14 +345,14 @@ public class Bip019P1AxiomsMechanismTestCase extends BabbleTestBase {
                     Assertions.assertThrows(
                             TypeCheckException.class, () -> engine.compile("ambient"));
             Assertions.assertTrue(
-                    unseededCompile.getMessage().contains("No such name : ambient"),
+                    unseededCompile.getMessage().contains("No such name: ambient"),
                     unseededCompile.getMessage());
 
             // 3. Value axioms give CompiledScript typed host bindings with runtime boundary checks.
             javax.script.CompiledScript compiled =
                     engine.compile(
-                            "axiom start: int ; axiom tag: string? ; axiom scale: double ; axiom raw: any?\n"
-                                    + "def t = tag ; def s = if t != null then ( t ) else ( \"none\" )\n"
+                            "axiom start: int; axiom tag: string?; axiom scale: double; axiom raw: any?\n"
+                                    + "def t = tag; def s = if t != null then ( t ) else ( \"none\" )\n"
                                     + "s + \":\" + (start + 1) + \":\" + (scale + 0.5) + \":\" + (raw == null)");
             javax.script.Bindings ok = new javax.script.SimpleBindings();
             ok.put("start", 41);
@@ -378,7 +378,7 @@ public class Bip019P1AxiomsMechanismTestCase extends BabbleTestBase {
                     Assertions.assertThrows(
                             javax.script.ScriptException.class, () -> compiled.eval(badType));
             Assertions.assertTrue(
-                    typeErr.getMessage().contains("Type error : expected int, got string"),
+                    typeErr.getMessage().contains("Type error: expected int, got string"),
                     typeErr.getMessage());
 
             // Null for non-nullable primitive value axiom fails with Type error.
@@ -391,7 +391,7 @@ public class Bip019P1AxiomsMechanismTestCase extends BabbleTestBase {
                     Assertions.assertThrows(
                             javax.script.ScriptException.class, () -> compiled.eval(nullInt));
             Assertions.assertTrue(
-                    nullErr.getMessage().contains("Type error : expected int, got null"),
+                    nullErr.getMessage().contains("Type error: expected int, got null"),
                     nullErr.getMessage());
 
             // Missing binding fails at runtime with No such name.
@@ -400,8 +400,7 @@ public class Bip019P1AxiomsMechanismTestCase extends BabbleTestBase {
                             javax.script.ScriptException.class,
                             () -> compiled.eval(new javax.script.SimpleBindings()));
             Assertions.assertTrue(
-                    missingErr.getMessage().contains("No such name : tag"),
-                    missingErr.getMessage());
+                    missingErr.getMessage().contains("No such name: tag"), missingErr.getMessage());
 
             // 4. Modules do not inherit caller ENGINE_SCOPE implicitly, but see host bindings
             // declared via `axiom`.
@@ -421,7 +420,7 @@ public class Bip019P1AxiomsMechanismTestCase extends BabbleTestBase {
                             javax.script.ScriptException.class,
                             () -> engine.eval("import(\"implicit_mod.ba\").read()", modBindings));
             Assertions.assertTrue(
-                    modErr.getMessage().contains("No such name : hostVal"), modErr.getMessage());
+                    modErr.getMessage().contains("No such name: hostVal"), modErr.getMessage());
             Assertions.assertEquals(
                     11, engine.eval("import(\"axiom_mod.ba\").read()", modBindings));
         }

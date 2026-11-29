@@ -1,6 +1,6 @@
 # Sequential BabbleSession inputs (----------): state persistence, shadowing, functions, and errors across in...
 
-References : BIP004 (sessions & REPL)
+References: BIP004 (sessions & REPL)
 
 ## Case 1
 
@@ -12,7 +12,7 @@ var acc = 0
 
 ```babble
 ;; babble session
-def inc = fn io (k : int) : int -> ( acc += k ; acc )
+def inc = fn io (k: int): int -> ( acc += k; acc )
 assert(x == 10)
 assert(inc(5) == 5)
 ```
@@ -43,7 +43,7 @@ v = 2.5
 ```
 
 ```error
-Type error : expected int, got double
+Type error: expected int, got double
 ```
 
 ## Shadowing with def in subsequent input changes type cleanly for later code
@@ -51,7 +51,7 @@ Type error : expected int, got double
 ```babble
 ;; babble session
 def v = 1
-def readOld = fn () : int -> ( v + 10 )
+def readOld = fn (): int -> ( v + 10 )
 ```
 
 ```babble
@@ -75,7 +75,7 @@ print(missingName)
 ```
 
 ```error
-No such name : missingName
+No such name: missingName
 ```
 
 ## Runtime error in a later session input aborts the session with that input's diagnostic

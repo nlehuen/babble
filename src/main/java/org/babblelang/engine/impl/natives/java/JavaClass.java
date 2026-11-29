@@ -21,10 +21,10 @@ import org.babblelang.runtime.Types;
 import org.babblelang.runtime.Values;
 
 /**
- * A Java class as a Babble value : calling it constructs an instance, and its members are its
- * public member classes, methods and static fields, looked up in that order. A static final field
- * is a constant ; another static field is read each time it is selected. Its instances also have
- * its public instance fields, after its methods ({@link #value}).
+ * A Java class as a Babble value: calling it constructs an instance, and its members are its public
+ * member classes, methods and static fields, looked up in that order. A static final field is a
+ * constant; another static field is read each time it is selected. Its instances also have its
+ * public instance fields, after its methods ({@link #value}).
  */
 public class JavaClass implements Scope<Object>, Callable, JavaType {
     private static final ClassValue<JavaClass> CLASSES =
@@ -37,10 +37,10 @@ public class JavaClass implements Scope<Object>, Callable, JavaType {
 
     private final Class<?> clazz;
 
-    /** The members that never change : classes, methods and static final fields' values. */
+    /** The members that never change: classes, methods and static final fields' values. */
     private final Map<String, Slot<Object>> members = new ConcurrentHashMap<>();
 
-    /** The fields read when selected : static ones that aren't final, and instance ones. */
+    /** The fields read when selected: static ones that aren't final, and instance ones. */
     private final Map<String, Field> fields = new ConcurrentHashMap<>();
 
     private final Overloads.Cache<Constructor<?>> constructors = new Overloads.Cache<>();
@@ -61,7 +61,7 @@ public class JavaClass implements Scope<Object>, Callable, JavaType {
 
     /**
      * Constructs an instance. Calling a functional interface with one Babble function is an
-     * explicit conversion : {@code java.util.concurrent.Callable(() -> ( 1 ))}.
+     * explicit conversion: {@code java.util.concurrent.Callable(() -> ( 1 ))}.
      */
     @Override
     public Object call(ScriptRuntime rt, Object[] args, String[] names, CallSite site) {
@@ -107,9 +107,7 @@ public class JavaClass implements Scope<Object>, Callable, JavaType {
         throw new BabbleException("Cannot define anything in a Java class");
     }
 
-    /**
-     * Whether the class has a member of that name, as {@link #get} would find it ; never throws.
-     */
+    /** Whether the class has a member of that name, as {@link #get} would find it; never throws. */
     public boolean isDeclared(String key) {
         return members.containsKey(key) || fields.containsKey(key) || lookup(key) != null;
     }
@@ -130,8 +128,8 @@ public class JavaClass implements Scope<Object>, Callable, JavaType {
     }
 
     /**
-     * A member of the class, or with a receiver, of an instance of it : as {@link #get}, but a
-     * field is read from the receiver when it is an instance field.
+     * A member of the class, or with a receiver, of an instance of it: as {@link #get}, but a field
+     * is read from the receiver when it is an instance field.
      */
     public Object value(Object receiver, String key) {
         Slot<Object> member = members.get(key);
@@ -153,43 +151,43 @@ public class JavaClass implements Scope<Object>, Callable, JavaType {
         boolean isStatic = Modifier.isStatic(field.getModifiers());
         if (!isStatic && receiver == null) {
             throw new BabbleException(
-                    "Not a static field : " + clazz.getCanonicalName() + "." + key);
+                    "Not a static field: " + clazz.getCanonicalName() + "." + key);
         }
         return read(field, isStatic ? null : receiver);
     }
 
     /**
-     * {@code receiver.key = value}, or {@code Class.key = value} without a receiver : to a public
+     * {@code receiver.key = value}, or {@code Class.key = value} without a receiver: to a public
      * field that isn't final. A Babble function isn't converted to the functional interface a field
-     * holds : that takes the interface's class, {@code Runnable(f)}.
+     * holds: that takes the interface's class, {@code Runnable(f)}.
      */
     public void assign(Object receiver, String key, Object value) {
         if (clazz.isArray() && "length".equals(key)) {
             if (receiver == null) {
                 throw new BabbleException(
-                        "Not a static field : " + clazz.getCanonicalName() + ".length");
+                        "Not a static field: " + clazz.getCanonicalName() + ".length");
             }
             throw new BabbleException(
-                    "No such field in " + Types.describe(receiver) + " : length (use size())");
+                    "No such field in " + Types.describe(receiver) + ": length (use size())");
         }
         Field field = field(clazz, key);
         String description = clazz.getCanonicalName() + "." + key;
         if (field == null) {
-            throw new BabbleException("No such field in " + clazz.getCanonicalName() + " : " + key);
+            throw new BabbleException("No such field in " + clazz.getCanonicalName() + ": " + key);
         }
         boolean isStatic = Modifier.isStatic(field.getModifiers());
         if (!isStatic && receiver == null) {
-            throw new BabbleException("Not a static field : " + description);
+            throw new BabbleException("Not a static field: " + description);
         }
         if (Modifier.isFinal(field.getModifiers())) {
-            throw new BabbleException("Cannot assign final field : " + description);
+            throw new BabbleException("Cannot assign final field: " + description);
         }
         Class<?> type = field.getType();
         if (Values.isBabbleCallable(value) && JavaTypes.isFunctionalInterface(type)) {
             throw new BabbleException(
                     "Cannot assign a function to "
                             + description
-                            + " : convert it first, as "
+                            + ": convert it first, as "
                             + type.getSimpleName()
                             + "(f)");
         }
@@ -201,7 +199,7 @@ public class JavaClass implements Scope<Object>, Callable, JavaType {
                             + JavaTypes.describe(value)
                             + " to "
                             + description
-                            + " : expected "
+                            + ": expected "
                             + type.getSimpleName());
         } catch (IllegalAccessException e) {
             throw new BabbleException(e);
@@ -210,7 +208,7 @@ public class JavaClass implements Scope<Object>, Callable, JavaType {
 
     /**
      * Whether a member selected once is the same value every time, as classes, methods and static
-     * final fields are : what {@code invokedynamic} sites may keep.
+     * final fields are: what {@code invokedynamic} sites may keep.
      */
     public boolean isConstant(String key) {
         return !fields.containsKey(key);
@@ -220,7 +218,7 @@ public class JavaClass implements Scope<Object>, Callable, JavaType {
     private Object find(String key) {
         Object found = lookup(key);
         if (found == null) {
-            throw new BabbleException("No such name in " + clazz.getCanonicalName() + " : " + key);
+            throw new BabbleException("No such name in " + clazz.getCanonicalName() + ": " + key);
         }
         if (found instanceof Field field
                 && Modifier.isStatic(field.getModifiers())
@@ -231,7 +229,7 @@ public class JavaClass implements Scope<Object>, Callable, JavaType {
     }
 
     /**
-     * What a name is in the class, without reading anything : its public member class, a {@link
+     * What a name is in the class, without reading anything: its public member class, a {@link
      * JavaMethod}, or its field. Null if it has no such member.
      */
     private Object lookup(String key) {
@@ -259,7 +257,7 @@ public class JavaClass implements Scope<Object>, Callable, JavaType {
                 return field;
             }
         } catch (NoSuchFieldException e) {
-            // None : no member of that name.
+            // None: no member of that name.
         }
         return null;
     }

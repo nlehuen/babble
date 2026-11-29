@@ -20,7 +20,7 @@ public final class ByteCell {
 
     public byte read(String name) {
         if (!defined) {
-            throw new BabbleException("Name used before definition : " + name);
+            throw new BabbleException("Name used before definition: " + name);
         }
         return value;
     }
@@ -33,7 +33,7 @@ public final class ByteCell {
 
     public byte assign(byte value, String name) {
         if (!defined) {
-            throw new BabbleException("Name used before definition : " + name);
+            throw new BabbleException("Name used before definition: " + name);
         }
         this.value = value;
         return value;

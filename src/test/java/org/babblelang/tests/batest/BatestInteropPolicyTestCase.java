@@ -12,7 +12,7 @@ import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
 
 /**
- * Specs cover the implementation through Babble source ({@code BIP041-D19}) : the Babble code of a
+ * Specs cover the implementation through Babble source ({@code BIP041-D19}): the Babble code of a
  * {@code .batest.md} file (cases, preambles and virtual modules, not expected-output blocks or
  * prose) may not reach Babble's own Java classes through Java interop, except the {@code
  * org.babblelang.tests} fixtures. Otherwise a spec could earn coverage-gate credit by calling an
@@ -53,7 +53,7 @@ public class BatestInteropPolicyTestCase {
                         "org.babblelang.runtime.BabbleException: boom",
                         "```");
         Assertions.assertEquals(
-                List.of("t.batest.md:5 : def x = org.babblelang.runtime.Values"),
+                List.of("t.batest.md:5: def x = org.babblelang.runtime.Values"),
                 violations(Path.of("t.batest.md"), lines));
     }
 
@@ -72,7 +72,7 @@ public class BatestInteropPolicyTestCase {
                 continue;
             }
             if (inBlock && babble && INTERNAL.matcher(line).find()) {
-                found.add(file + ":" + (i + 1) + " : " + line.strip());
+                found.add(file + ":" + (i + 1) + ": " + line.strip());
             }
         }
         return found;

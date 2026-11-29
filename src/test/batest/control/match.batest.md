@@ -1,6 +1,6 @@
-# Expression-oriented `match` : values, constants, types, ranges, membership, and guards
+# Expression-oriented `match`: values, constants, types, ranges, membership, and guards
 
-References : `BIP038` (pattern matching core: values, constants, jump-table runs, type tests, OR-patterns, relational, `BIP031` ranges, `in` membership, `if` guards, `else` / `else def`, narrowing, tail calls, closures, and static/runtime diagnostics).
+References: `BIP038` (pattern matching core: values, constants, jump-table runs, type tests, OR-patterns, relational, `BIP031` ranges, `in` membership, `if` guards, `else` / `else def`, narrowing, tail calls, closures, and static/runtime diagnostics).
 
 ```babble
 ;; babble preamble
@@ -397,7 +397,7 @@ assert(findFirst(list(0, 3, 15, 20)) == 15)
 assert(findFirst(list(0, -1, 15)) == -99)
 ```
 
-## Error : top-level wildcard rejected in favor of else
+## Error: top-level wildcard rejected in favor of else
 
 ```babble
 def x = 1
@@ -411,7 +411,7 @@ case _ then ("other")
 .*Wildcard _ is not allowed as a top-level case.*
 ```
 
-## Error : unguarded top-level binding rejected in favor of else def
+## Error: unguarded top-level binding rejected in favor of else def
 
 ```babble
 def x = 1
@@ -422,10 +422,10 @@ case def y then ("other")
 
 ```error
 # error regex
-.*Unconditional binding in case : use else def y then.*
+.*Unconditional binding in case: use else def y then.*
 ```
 
-## Error : binding inside OR pattern rejected
+## Error: binding inside OR pattern rejected
 
 ```babble
 def x: int | string = 1
@@ -436,10 +436,10 @@ else ("ok")
 
 ```error
 # error regex
-.*Pattern binding not allowed in OR-pattern : a.*
+.*Pattern binding not allowed in OR-pattern: a.*
 ```
 
-## Error : assigning to pattern variable rejected
+## Error: assigning to pattern variable rejected
 
 ```babble
 def x = 5
@@ -453,10 +453,10 @@ else (0)
 
 ```error
 # error regex
-.*Cannot assign to pattern variable : n.*
+.*Cannot assign to pattern variable: n.*
 ```
 
-## Error : ambiguous range pattern on any scrutinee
+## Error: ambiguous range pattern on any scrutinee
 
 ```babble
 def x: any = 5

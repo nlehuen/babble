@@ -1,6 +1,6 @@
 # Algebraic verification, AST lowering, and size-change termination analysis
 
-References : `BIP027` (`AlgebraicVerifier`, `EffectAstExtractors`, `SizeChangeTermination`).
+References: `BIP027` (`AlgebraicVerifier`, `EffectAstExtractors`, `SizeChangeTermination`).
 
 ```babble
 ;; babble module=alg_helper.ba
@@ -26,37 +26,37 @@ def extInt: int = 3
 def extD: double = 2.0
 ```
 
-## Signature error : io associative rejected
+## Signature error: io associative rejected
 
 ```babble
 def f = fn (g: fn io associative (a: int, b: int): int): int -> ( 1 )
 ```
 
 ```error
-associative requires a pure binary (T, T) : T signature
+associative requires a pure binary (T, T): T signature
 ```
 
-## Signature error : associative returning null rejected
+## Signature error: associative returning null rejected
 
 ```babble
 def f = fn (g: fn associative (a: int, b: int): null): int -> ( 1 )
 ```
 
 ```error
-associative requires a pure binary (T, T) : T signature
+associative requires a pure binary (T, T): T signature
 ```
 
-## Signature error : associative with mismatched return type or nothing return rejected
+## Signature error: associative with mismatched return type or nothing return rejected
 
 ```babble
 def f = fn (g: fn associative (a: int, b: int): double): int -> ( 1 )
 ```
 
 ```error
-associative requires a pure binary (T, T) : T signature
+associative requires a pure binary (T, T): T signature
 ```
 
-## Signature error : associative inferring nothing return rejected
+## Signature error: associative inferring nothing return rejected
 
 ```babble
 def bad = fn associative (a: int, b: int) -> ( throw java.lang.RuntimeException("x") )
@@ -66,47 +66,47 @@ def bad = fn associative (a: int, b: int) -> ( throw java.lang.RuntimeException(
 Function bad declared associative violates associative guarantee
 ```
 
-## Signature error : io commutative without mut rejected
+## Signature error: io commutative without mut rejected
 
 ```babble
 def f = fn (g: fn io commutative (a: int, b: int): int): int -> ( 1 )
 ```
 
 ```error
-commutative without mut requires a pure binary (T, T) : R signature
+commutative without mut requires a pure binary (T, T): R signature
 ```
 
-## Signature error : non-axiomatic io idempotent rejected
+## Signature error: non-axiomatic io idempotent rejected
 
 ```babble
 def f = fn (g: fn io idempotent (x: int): int): int -> ( 1 )
 ```
 
 ```error
-idempotent without mut requires a pure unary (T) : T signature or an effectful axiom
+idempotent without mut requires a pure unary (T): T signature or an effectful axiom
 ```
 
-## Signature error : idempotent returning null or mismatched type rejected
+## Signature error: idempotent returning null or mismatched type rejected
 
 ```babble
 def f = fn (g: fn idempotent (x: int): null): int -> ( 1 )
 ```
 
 ```error
-idempotent without mut requires a pure unary (T) : T signature or an effectful axiom
+idempotent without mut requires a pure unary (T): T signature or an effectful axiom
 ```
 
-## Signature error : idempotent with mismatched return type rejected
+## Signature error: idempotent with mismatched return type rejected
 
 ```babble
 def f = fn (g: fn idempotent (x: int): double): int -> ( 1 )
 ```
 
 ```error
-idempotent without mut requires a pure unary (T) : T signature or an effectful axiom
+idempotent without mut requires a pure unary (T): T signature or an effectful axiom
 ```
 
-## Signature error : mut monotone rejected
+## Signature error: mut monotone rejected
 
 ```babble
 def f = fn (g: fn mut monotone (x: int): int): int -> ( 1 )
@@ -116,7 +116,7 @@ def f = fn (g: fn mut monotone (x: int): int): int -> ( 1 )
 monotone requires ordered parameter and return types without mut
 ```
 
-## Signature error : monotone with non-ordered parameter rejected
+## Signature error: monotone with non-ordered parameter rejected
 
 ```babble
 def f = fn (g: fn monotone (b: Box): int): int -> ( 1 )
@@ -126,7 +126,7 @@ def f = fn (g: fn monotone (b: Box): int): int -> ( 1 )
 monotone requires ordered parameter and return types without mut
 ```
 
-## Signature error : mut injective rejected
+## Signature error: mut injective rejected
 
 ```babble
 def f = fn (g: fn mut injective (x: int): int): int -> ( 1 )
@@ -136,7 +136,7 @@ def f = fn (g: fn mut injective (x: int): int): int -> ( 1 )
 injective requires at least one parameter, no mut, and a non-null return type
 ```
 
-## Signature error : zero-param injective rejected
+## Signature error: zero-param injective rejected
 
 ```babble
 def f = fn (g: fn injective (): int): int -> ( 1 )
@@ -146,7 +146,7 @@ def f = fn (g: fn injective (): int): int -> ( 1 )
 injective requires at least one parameter, no mut, and a non-null return type
 ```
 
-## Signature error : nothing-returning injective rejected
+## Signature error: nothing-returning injective rejected
 
 ```babble
 def bad = fn injective (x: int) -> ( throw java.lang.RuntimeException("x") )
@@ -163,7 +163,7 @@ axiom java.lang.Math.abs: fn idempotent (x: int): int
 assert(java.lang.Math.abs(-5) == 5)
 ```
 
-## Pure property domains : null, nothing return via call, and fn-type sameDomain
+## Pure property domains: null, nothing return via call, and fn-type sameDomain
 
 ```babble
 def n2 = fn (a: null, b: null): null -> ( null )
@@ -174,7 +174,7 @@ def idI = fn (k: int): int -> ( k )
 assert(n2(null, null) == null and n1(null) == null and pickFn(idI, idI)(3) == 3)
 ```
 
-## Sign.add lattice : DEC+DEC preserves monotone after negation, INC+DEC and TOP+TOP yield TOP
+## Sign.add lattice: DEC+DEC preserves monotone after negation, INC+DEC and TOP+TOP yield TOP
 
 ```babble
 def decSum = fn monotone (x: double): double -> ( -((-x) + (-x)) )
@@ -183,7 +183,7 @@ def sqSum = fn (x: double): double -> ( (x * x) + (x * x) )
 assert(decSum(2.0) == 4.0 and cancel(3.0) == 0.0 and sqSum(2.0) == 8.0)
 ```
 
-## Multi-param injective Ctor : constant field and non-injective field
+## Multi-param injective Ctor: constant field and non-injective field
 
 ```babble
 def triConst = fn injective (a: int, b: int): Tri -> ( Tri(1, a, a + b) )
@@ -201,7 +201,7 @@ def mkU = fn (a: int): Unit -> ( Unit() )
 assert(mkB(1, 2).b == 2 and mkW(1, 2).v == 3 and mkU(1) == Unit())
 ```
 
-## Unary and binary integral RelSignDomain : long/float neg, div, even mul, opaque mul, and x+x
+## Unary and binary integral RelSignDomain: long/float neg, div, even mul, opaque mul, and x+x
 
 ```babble
 def negL = fn injective (x: long): long -> ( -x )
@@ -213,7 +213,7 @@ def f4 = fn (x: int): int -> ( 2 * x + extInt * x )
 assert(negL(2L) == -2L and negF(1.5f) == 1.5f and f1(3) == 6 and f2(2) == 5 and f3(2) == 12 and f4(2) == 10)
 ```
 
-## Double binary RelSignDomain : opaque scale, div by zero/opaque/var, and non-finite constant
+## Double binary RelSignDomain: opaque scale, div by zero/opaque/var, and non-finite constant
 
 ```babble
 def d1 = fn (x: double): double -> ( x * x + extD * x + x * extD )
@@ -241,7 +241,7 @@ def sD = fn (x: double): string -> ( "d:" + x )
 assert(sC('a') == "c:a" and sZ(true) == "z:true" and sD(1.0) == "d:1.0")
 ```
 
-## Numeric narrowing casts : char->short, char/int->string, double->int
+## Numeric narrowing casts: char->short, char/int->string, double->int
 
 ```babble
 def cShort = fn (c: char): short -> ( short(c) )
@@ -251,7 +251,7 @@ def dInt = fn (d: double): int -> ( int(d) )
 assert(cShort('A') == short(65) and cStr('A') == "A" and iStr(7) == "7" and dInt(2.9) == 2)
 ```
 
-## Numeric monotone widening casts : int->float, long->float, long->double
+## Numeric monotone widening casts: int->float, long->float, long->double
 
 ```babble
 def iFlt = fn monotone (x: int): float -> ( float(x) )
@@ -260,7 +260,7 @@ def lDbl = fn monotone (x: long): double -> ( double(x) )
 assert(iFlt(1) == 1.0f and lFlt(2L) == 2.0f and lDbl(3L) == 3.0)
 ```
 
-## Constant lowering in evalConstNumber and lowerConst : casts, negations, opaques, and div0
+## Constant lowering in evalConstNumber and lowerConst: casts, negations, opaques, and div0
 
 ```babble
 def m1 = fn monotone (x: double): double -> ( double(2) * x + (double(2) + 1.0) * x )
@@ -270,7 +270,7 @@ def mDiv0 = fn (x: int): int -> ( int(1 / 0) * x )
 assert(m1(2.0) == 10.0 and m2(1.0) == 8.0 and m3(2) == 10)
 ```
 
-## Call RelSignDomain : monotone DEC/TOP and injective multi-arg partial application
+## Call RelSignDomain: monotone DEC/TOP and injective multi-arg partial application
 
 ```babble
 def idD = fn monotone (x: double): double -> (x + 1.0)
@@ -283,7 +283,7 @@ def c2 = fn (x: int) -> (tp(x, x))
 assert(decC(true) and topC(2.0) == 5.0 and c1(3).b == 4)
 ```
 
-## Call extractCall : non-injective arg, TypeApply, static Java, and instance method calls
+## Call extractCall: non-injective arg, TypeApply, static Java, and instance method calls
 
 ```babble
 def lib = import("alg_helper.ba")
@@ -294,37 +294,37 @@ def c5 = fn (s: string): int -> ( s.length() )
 assert(c3(3) == 7 and c4(2) == 7 and c5("abc") == 3)
 ```
 
-## Statement extraction : last-stmt assign, param reassign, and sub-expr return
+## Statement extraction: last-stmt assign, param reassign, and sub-expr return
 
 ```babble
-def lastAssign = fn commutative (a: int, b: int): int -> ( var s = a ; s += b )
-def pRe = fn (var a: int, b: int): int -> ( a += b ; a )
+def lastAssign = fn commutative (a: int, b: int): int -> ( var s = a; s += b )
+def pRe = fn (var a: int, b: int): int -> ( a += b; a )
 def subRet = fn (x: int): int -> ( 1 + (return x) )
 assert(lastAssign(2, 3) == 5 and pRe(2, 3) == 5 and subRet(4) == 4)
 ```
 
-## Expression extraction : contextual literal widening and byte-to-short if join
+## Expression extraction: contextual literal widening and byte-to-short if join
 
 ```babble
 def litW = fn (x: double): double -> (
-    def d: double = 1 ; def f: float = 1 ; def a: any = 1
-    def b: byte = 1 ; def s: short = 2
+    def d: double = 1; def f: float = 1; def a: any = 1
+    def b: byte = 1; def s: short = 2
     x + d + double(f) + double(int(b) + int(s))
 )
-def ifShort = fn (flag: bool, s: short): short -> ( def b: byte = 1 ; if flag then ( b ) else ( s ) )
+def ifShort = fn (flag: bool, s: short): short -> ( def b: byte = 1; if flag then ( b ) else ( s ) )
 assert(litW(1.0) == 6.0 and ifShort(true, short(9)) == short(1))
 ```
 
-## Extraction bailouts : Vec custom div/compound and early-return else-if
+## Extraction bailouts: Vec custom div/compound and early-return else-if
 
 ```babble
-def vDiv = fn (a: Vec, b: Vec): Vec -> ( var s = a ; s /= b ; s )
-def eIf = fn (x: int, b: Box): int -> ( if x < 0 then ( return 0 ) else if x > 9 then ( return 9 ) ; x )
-def eUn = fn (x: int, b: Box): int -> ( if x < 0 then ( return b.v ) ; x )
+def vDiv = fn (a: Vec, b: Vec): Vec -> ( var s = a; s /= b; s )
+def eIf = fn (x: int, b: Box): int -> ( if x < 0 then ( return 0 ) else if x > 9 then ( return 9 ); x )
+def eUn = fn (x: int, b: Box): int -> ( if x < 0 then ( return b.v ); x )
 assert(vDiv(Vec(6), Vec(2)).v == 3 and eIf(5, Box(1)) == 5 and eUn(5, Box(1)) == 5)
 ```
 
-## Extraction bailouts : unsupported cast and field-dependent if condition
+## Extraction bailouts: unsupported cast and field-dependent if condition
 
 ```babble
 def castUn = fn (b: Box): any -> ( b.v as any )
@@ -333,7 +333,7 @@ assert(castUn(Box(3)) == 3 and ifUn(Box(1), 4) == 4)
 ```
 
 ```stderr
-Warning : Redundant cast : any
+Warning: Redundant cast: any
 ```
 
 ## Extraction node budget exhaustion over deep addition chain
@@ -343,57 +343,57 @@ def deep = fn (x: int): int -> ( x+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1
 assert(deep(5) == 40)
 ```
 
-## Mut body extraction : empty body, local assign, fresh local mutation, and Vec compound
+## Mut body extraction: empty body, local assign, fresh local mutation, and Vec compound
 
 ```babble
 def M = class (var v: int, var vec: Vec) (
     def noop = fn mut () -> ()
     def locA = fn mut (var x: int) -> ( x = x + 1 )
-    def mkB = fn mut () -> ( def b = Box(0) ; b.v = 1 ; Box(1) )
+    def mkB = fn mut () -> ( def b = Box(0); b.v = 1; Box(1) )
     def divV = fn mut (shared d: Vec) -> ( this.vec /= d )
 )
-def m = M(0, Vec(8)) ; m.noop() ; m.locA(1) ; m.mkB() ; m.divV(Vec(2))
+def m = M(0, Vec(8)); m.noop(); m.locA(1); m.mkB(); m.divV(Vec(2))
 assert(m.vec.v == 4)
 ```
 
-## Mut body extraction : calling mut and volatile helpers on this
+## Mut body extraction: calling mut and volatile helpers on this
 
 ```babble
-def incB = fn (mut b: Box): int -> ( b.v += 1 ; b.v )
+def incB = fn (mut b: Box): int -> ( b.v += 1; b.v )
 def volR = fn volatile (): int -> ( extInt )
 def M = class (var v: int) (
     def callM = fn mut (mut b: Box) -> ( this.v = incB(b) )
     def callV = fn volatile mut () -> ( this.v = volR() )
 )
-def m = M(0) ; m.callM(Box(3)) ; m.callV()
+def m = M(0); m.callM(Box(3)); m.callV()
 assert(m.v == 3)
 ```
 
-## Mut body extraction : sibling field write and nested receiver mutation
+## Mut body extraction: sibling field write and nested receiver mutation
 
 ```babble
 def H2 = class (def a: Box) ()
 def sib = fn (mut a: Box, b: Box) -> ( a.v = b.v + 1 )
 def nest = fn (mut h: H2) -> ( h.a.v = 5 )
-def b1 = Box(0) ; sib(b1, Box(4))
-def h = H2(Box(0)) ; nest(h)
+def b1 = Box(0); sib(b1, Box(4))
+def h = H2(Box(0)); nest(h)
 assert(b1.v == 5 and h.a.v == 5)
 ```
 
-## Mut body extraction error : mut method writing unannotated param hits mutParams bailout
+## Mut body extraction error: mut method writing unannotated param hits mutParams bailout
 
 ```babble
 def C = class (var v: int) ( def bad = fn mut (b: Box) -> ( b.v = 1 ) )
 ```
 
 ```error
-Cannot mutate parameter b (field assignment .v) : mark parameter as mut b
+Cannot mutate parameter b (field assignment .v): mark parameter as mut b
 ```
 
 ## Reassigned local function and outer mutable or reassigned vars in extractExpr and callSymbol
 
 ```babble
-var r = 1 ; r = 2
+var r = 1; r = 2
 def ob = Box(1)
 def f = fn (x: int, g: fn (int): int): int -> (
     var h = fn (k: int): int -> ( k )
@@ -458,10 +458,10 @@ assert(dup3(1, 2, 2) == 0)
 ## SCP local alias descent and Tree record nested fields with record method access
 
 ```babble
-def down = fn (n: int): int -> ( if n <= 0 then ( 0 ) else ( def m = n - 1 ; 1 + down(m) ) )
+def down = fn (n: int): int -> ( if n <= 0 then ( 0 ) else ( def m = n - 1; 1 + down(m) ) )
 def tSum = fn (t: Tree?, c: Box): int -> (
   if t == null then ( c.v ) else (
-    def l = t.left ; def s = if l != null then ( tSum(l.right, c) ) else ( 0 )
+    def l = t.left; def s = if l != null then ( tSum(l.right, c) ) else ( 0 )
     t.getVal() + tSum(l, c) + tSum(t.right, c) + s
   )
 )
@@ -474,7 +474,7 @@ assert(down(3) == 3 and tSum(Tree(1, Tree(2, null, null), null), Box(0)) == 3)
 def f1 = fn (n: int): int -> (
     if n <= 0 then ( 0 )
     else if n == 99 then ( f1(n * 2) + f1(10 - n) + f1(n + 1) )
-    else if n >= -5 then ( def m = n - 1 ; f1(m - 1) )
+    else if n >= -5 then ( def m = n - 1; f1(m - 1) )
     else ( 0 )
 )
 assert(f1(2) == 0)
@@ -485,7 +485,7 @@ assert(f1(2) == 0)
 ```babble
 def f2 = fn (a: int, b: int, l: long): int -> (
     if a <= 0 or l <= 0L then ( 0 )
-    else if a == 99 then ( def m = b - 1 ; f2(a + b, b, l - 3000000000L) + f2(a - m, b, l) + f2(a - b, b, l) )
+    else if a == 99 then ( def m = b - 1; f2(a + b, b, l - 3000000000L) + f2(a - m, b, l) + f2(a - b, b, l) )
     else if b >= 0 then ( f2(a - b, b, l) )
     else ( 0 )
 )
@@ -497,7 +497,7 @@ assert(f2(0, 1, 1L) == 0)
 ```babble
 def d1 = fn (n: int, m: int, a: int, b: int): int -> (
     if n <= 0 then ( 0 )
-    else if n == 99 then ( def k = n - 1 ; d1(int(10 / 2), int(k / 2), int(a / b), int(n / 2)) )
+    else if n == 99 then ( def k = n - 1; d1(int(10 / 2), int(k / 2), int(a / b), int(n / 2)) )
     else if n >= -1 then ( d1(int(n / 2), int(n), int(n + 1), b) )
     else ( 0 )
 )
@@ -570,14 +570,14 @@ def f = fn (n: int, a: BP, b: BP): int -> (
 assert(f(1, BP(), BP()) == 0)
 ```
 
-## SCP walkExpr control forms : block expr, expr-position if, local interface, and nullable def
+## SCP walkExpr control forms: block expr, expr-position if, local interface, and nullable def
 
 ```babble
 def fCtrl = fn (n: int): int -> (
     def I = interface ()
     var u: int? = null
     u = 1
-    if n <= 0 then ( 0 ) else ( (u!) + ( def t = n - 1 ; fCtrl(t) ) + (if n == 1 then ( 0 ) else ( fCtrl(n - 1) )) )
+    if n <= 0 then ( 0 ) else ( (u!) + ( def t = n - 1; fCtrl(t) ) + (if n == 1 then ( 0 ) else ( fCtrl(n - 1) )) )
 )
 assert(fCtrl(2) == 3)
 ```
@@ -590,7 +590,7 @@ def fS = fn (n: short): int -> ( if n <= short(0) then ( 0 ) else ( 1 + fS(short
 assert(fB(byte(2)) == 2 and fS(short(2)) == 2)
 ```
 
-## SCP non-terminating bailouts : if-test and and-left refs
+## SCP non-terminating bailouts: if-test and and-left refs
 
 ```babble
 def f2 = fn (n: int): int -> ( if f2 == null then ( 0 ) else if n <= 0 then ( 0 ) else ( f2(n - 1) ) )
@@ -598,11 +598,11 @@ def f3 = fn (n: int): int -> ( if (f3 == null) and (n > 0) then ( 0 ) else if n 
 assert(f2(1) == 0 and f3(1) == 0)
 ```
 
-## SCP non-terminating bailouts : stringified self-ref and generic arg refs
+## SCP non-terminating bailouts: stringified self-ref and generic arg refs
 
 ```babble
-def f4 = fn io (n: int): int -> ( def s = "" + f4 ; if n <= 0 then ( s.length() ) else ( f4(n - 1) ) )
-def f5 = fn (n: int): int -> ( def x = id of any (f5) ; if n <= 0 then ( 0 ) else ( f5(n - 1) ) )
+def f4 = fn io (n: int): int -> ( def s = "" + f4; if n <= 0 then ( s.length() ) else ( f4(n - 1) ) )
+def f5 = fn (n: int): int -> ( def x = id of any (f5); if n <= 0 then ( 0 ) else ( f5(n - 1) ) )
 assert(f4(1) > 0 and f5(1) == 0)
 ```
 
@@ -659,7 +659,7 @@ assert(RStr(1).toString().startsWith("0"))
 
 ```babble
 def exits = fn (n: int): int -> (
-    def _e: any? = if n <= 0 then () ; discard(_e)
+    def _e: any? = if n <= 0 then (); discard(_e)
     if n <= 0 then ( if n == 0 then ( return 0 ) )
     if n <= 0 then ( if n == 0 then ( return 0 ) else ( discard(0) ) )
     if n <= 0 then ( if n == 0 then ( discard(0) ) else ( return 0 ) )

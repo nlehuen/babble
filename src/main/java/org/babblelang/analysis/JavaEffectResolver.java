@@ -223,7 +223,7 @@ final class JavaEffectResolver {
                 BytecodeEffectAnalyzer.analyzeRaw(exec, hostEffects.builtinAxioms());
         if (BytecodeEffectAnalyzer.isAtLeastAsStrongAs(inferred, curated, exec)) {
             System.err.println(
-                    "Axiom report : " + key + " curated axiom can be inferred as is or stronger");
+                    "Axiom report: " + key + " curated axiom can be inferred as is or stronger");
         }
     }
 
@@ -421,10 +421,10 @@ final class JavaEffectResolver {
                     true);
 
     /**
-     * Profile of {@code type}'s own {@code hashCode} : identity hashes ({@code Object}, {@code
-     * any}, classes and closures without their own) follow the curated {@code Object.hashCode},
-     * records and arrays combine their fields' or elements', and containers add their elements'
-     * (BIP032 {@code J2}).
+     * Profile of {@code type}'s own {@code hashCode}: identity hashes ({@code Object}, {@code any},
+     * classes and closures without their own) follow the curated {@code Object.hashCode}, records
+     * and arrays combine their fields' or elements', and containers add their elements' (BIP032
+     * {@code J2}).
      */
     EffectSet hashCodeProfile(Type type) {
         return hashCodeProfile(type, Collections.newSetFromMap(new IdentityHashMap<>()));
@@ -432,9 +432,9 @@ final class JavaEffectResolver {
 
     /**
      * Profile of the {@code toString} or {@code hashCode} of the elements a container's own method
-     * delegates to ({@code Collection}, {@code Map}, {@code Map.Entry}, {@code Optional}) : a
-     * {@code list(java.lang.Object())} prints and hashes by identity, whatever the curated {@code
-     * List} methods say (BIP032 {@code J2}). Other types delegate to nothing.
+     * delegates to ({@code Collection}, {@code Map}, {@code Map.Entry}, {@code Optional}): a {@code
+     * list(java.lang.Object())} prints and hashes by identity, whatever the curated {@code List}
+     * methods say (BIP032 {@code J2}). Other types delegate to nothing.
      */
     EffectSet containerElementsProfile(Type type, String method) {
         EffectSet acc = PURE_DETERMINISTIC_NOTHROW;

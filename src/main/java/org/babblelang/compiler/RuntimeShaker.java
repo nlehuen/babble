@@ -29,7 +29,7 @@ import org.objectweb.asm.MethodVisitor;
 import org.objectweb.asm.Type;
 
 /**
- * AOT jar post-processing for {@link Babblec} ({@code BIP006}) :
+ * AOT jar post-processing for {@link Babblec} ({@code BIP006}):
  *
  * <ol>
  *   <li>Generates a minimal {@code babble/$Implicits} root namespace factory binding only the

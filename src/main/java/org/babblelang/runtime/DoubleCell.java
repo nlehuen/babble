@@ -21,7 +21,7 @@ public final class DoubleCell {
     /** Reads a variable that may not be defined yet. */
     public double read(String name) {
         if (!defined) {
-            throw new BabbleException("Name used before definition : " + name);
+            throw new BabbleException("Name used before definition: " + name);
         }
         return value;
     }
@@ -33,10 +33,10 @@ public final class DoubleCell {
         return value;
     }
 
-    /** {@code x = value} : the definition must have run. */
+    /** {@code x = value}: the definition must have run. */
     public double assign(double value, String name) {
         if (!defined) {
-            throw new BabbleException("Name used before definition : " + name);
+            throw new BabbleException("Name used before definition: " + name);
         }
         this.value = value;
         return value;

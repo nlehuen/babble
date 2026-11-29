@@ -230,7 +230,7 @@ public final class Spreads {
         try {
             return Class.forName(name, false, Spreads.class.getClassLoader());
         } catch (ClassNotFoundException e) {
-            throw new IllegalArgumentException("Unknown Java interface : " + name, e);
+            throw new IllegalArgumentException("Unknown Java interface: " + name, e);
         }
     }
 

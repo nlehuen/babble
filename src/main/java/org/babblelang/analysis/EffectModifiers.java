@@ -172,7 +172,7 @@ final class EffectModifiers {
         if (reportErrors) {
             if (parsed.mutThis()) {
                 ec.checker.effectDiagnostic(
-                        "mut is not allowed on init : constructing this is always allowed", ctx);
+                        "mut is not allowed on init: constructing this is always allowed", ctx);
             }
             if (isValue && parsed.io()) {
                 ec.checker.effectDiagnostic("Record init cannot be io", ctx);
@@ -229,28 +229,26 @@ final class EffectModifiers {
             switch (tok.getText()) {
                 case "mut" -> {
                     if (mut && reportErrors) {
-                        ec.checker.effectDiagnostic("Duplicate parameter modifier : mut", modCtx);
+                        ec.checker.effectDiagnostic("Duplicate parameter modifier: mut", modCtx);
                     }
                     mut = true;
                 }
                 case "shared" -> {
                     if (shared && reportErrors) {
-                        ec.checker.effectDiagnostic(
-                                "Duplicate parameter modifier : shared", modCtx);
+                        ec.checker.effectDiagnostic("Duplicate parameter modifier: shared", modCtx);
                     }
                     shared = true;
                 }
                 case "unique" -> {
                     if (unique && reportErrors) {
-                        ec.checker.effectDiagnostic(
-                                "Duplicate parameter modifier : unique", modCtx);
+                        ec.checker.effectDiagnostic("Duplicate parameter modifier: unique", modCtx);
                     }
                     unique = true;
                 }
                 default -> {
                     if (reportErrors) {
                         ec.checker.effectDiagnostic(
-                                "Unknown parameter modifier : " + tok.getText(), modCtx);
+                                "Unknown parameter modifier: " + tok.getText(), modCtx);
                     }
                 }
             }
@@ -261,7 +259,7 @@ final class EffectModifiers {
             }
             if (unique && mut) {
                 ec.checker.effectDiagnostic(
-                        "unique and mut are mutually exclusive : consuming unique parameters already allow private mutation",
+                        "unique and mut are mutually exclusive: consuming unique parameters already allow private mutation",
                         param);
             }
         }
@@ -303,7 +301,7 @@ final class EffectModifiers {
             Token tok = tokens.get(i);
             String word = tok.getText();
             if (!seen.add(word) && reportErrors) {
-                ec.checker.effectDiagnostic("Duplicate effect modifier : " + word, owner);
+                ec.checker.effectDiagnostic("Duplicate effect modifier: " + word, owner);
             }
             switch (word) {
                 case "axiom" -> {
@@ -331,7 +329,7 @@ final class EffectModifiers {
                 case "mut" -> {
                     if (!hasThis && kind == ParseContext.FUNCTION_LITERAL && reportErrors) {
                         ec.checker.effectDiagnostic(
-                                "mut on a function requires a receiver (this) : mark mutated parameters with mut",
+                                "mut on a function requires a receiver (this): mark mutated parameters with mut",
                                 owner);
                     }
                     mutThis = true;
@@ -339,14 +337,14 @@ final class EffectModifiers {
                 case "shared" -> {
                     if (!hasThis && kind == ParseContext.FUNCTION_LITERAL && reportErrors) {
                         ec.checker.effectDiagnostic(
-                                "shared on a function requires a receiver (this) : mark escaping parameters with shared",
+                                "shared on a function requires a receiver (this): mark escaping parameters with shared",
                                 owner);
                     }
                     explicitSharedThis = true;
                 }
                 default -> {
                     if (reportErrors) {
-                        ec.checker.effectDiagnostic("Unknown effect modifier : " + word, owner);
+                        ec.checker.effectDiagnostic("Unknown effect modifier: " + word, owner);
                     }
                 }
             }
@@ -354,13 +352,13 @@ final class EffectModifiers {
         if (reportErrors) {
             if (explicitPure && !axiom) {
                 ec.checker.effectDiagnostic(
-                        "pure is the default on functions : only use pure with axiom", owner);
+                        "pure is the default on functions: only use pure with axiom", owner);
             }
             if (axiom && io) {
                 ec.checker.effectDiagnostic("axiom and io cannot be combined", owner);
             }
             if (io && explicitVolatile) {
-                ec.checker.effectDiagnostic("io already implies volatile : use io alone", owner);
+                ec.checker.effectDiagnostic("io already implies volatile: use io alone", owner);
             }
             if (io && explicitPure) {
                 ec.checker.effectDiagnostic("io and pure cannot be combined", owner);
@@ -370,7 +368,7 @@ final class EffectModifiers {
             }
             if (explicitPure && (mutThis || hasMutParam)) {
                 ec.checker.effectDiagnostic(
-                        "pure and mut are mutually exclusive : use mut (or volatile mut)", owner);
+                        "pure and mut are mutually exclusive: use mut (or volatile mut)", owner);
             }
             if (axiom
                     && !explicitPure
@@ -464,7 +462,7 @@ final class EffectModifiers {
         return false;
     }
 
-    // ================================================================ 3. Pre-pass : Axiom & IO
+    // ================================================================ 3. Pre-pass: Axiom & IO
     // Collection
 
     void collectAxiomExpressions() {
@@ -495,7 +493,7 @@ final class EffectModifiers {
             if (parsed.classAxiom() != null) {
                 if (localBuilder.hasClassAxiom(parsed.classAxiom().targetClass())) {
                     sink.report(
-                            "Duplicate axiom for class : "
+                            "Duplicate axiom for class: "
                                     + parsed.classAxiom().targetClass().getName(),
                             ctx);
                     continue;
@@ -505,7 +503,7 @@ final class EffectModifiers {
                 for (AxiomData.MemberAxiom m : parsed.classAxiom().members()) {
                     if (localBuilder.hasMemberConflict(m) || selfCheck.hasMemberConflict(m)) {
                         sink.report(
-                                "Duplicate axiom for member : "
+                                "Duplicate axiom for member: "
                                         + m.ownerClass().getName()
                                         + "."
                                         + m.name(),
@@ -529,7 +527,7 @@ final class EffectModifiers {
                 AxiomData.MemberAxiom m = parsed.memberAxiom();
                 if (localBuilder.hasMemberConflict(m)) {
                     sink.report(
-                            "Duplicate axiom for member : "
+                            "Duplicate axiom for member: "
                                     + m.ownerClass().getName()
                                     + "."
                                     + m.name(),
@@ -614,7 +612,7 @@ final class EffectModifiers {
             ec.checker.effectDiagnostic(diag.message(), diag.at());
         }
         // 1. An axiom about Java cannot vouch for what a verified function it is nested in calls
-        // (an axiom typing a host binding by name may : BIP019 §3.2).
+        // (an axiom typing a host binding by name may: BIP019 §3.2).
         if (ec.pass.hostEffects.allowAxioms()) {
             for (BlockScopes.PendingAxiomExpr pending : ec.pass.axiomExpressions) {
                 if (!AxiomData.isBabbleNameAxiom(pending.ctx())) {
@@ -680,7 +678,7 @@ final class EffectModifiers {
             String name = id.getText();
             if (!seen.add(name)) {
                 ec.checker.effectDiagnostic(
-                        "Duplicate parameter in calling clause : " + name,
+                        "Duplicate parameter in calling clause: " + name,
                         effectPrefix.callingClause());
                 continue;
             }
@@ -692,12 +690,12 @@ final class EffectModifiers {
                 }
             }
             if (matched == null) {
-                // A callback of an enclosing function this one captures (BIP017-D5) : no borrow
+                // A callback of an enclosing function this one captures (BIP017-D5): no borrow
                 // requirement, since capturing it is what the clause is for.
                 ParserRuleContext captured = TypeAnnotations.enclosingParameter(effectPrefix, name);
                 if (captured == null) {
                     ec.checker.effectDiagnostic(
-                            "Unknown parameter in calling clause : " + name,
+                            "Unknown parameter in calling clause: " + name,
                             effectPrefix.callingClause());
                 } else {
                     Type capturedType = capturedParameterType(captured);
@@ -705,7 +703,7 @@ final class EffectModifiers {
                             && capturedType != Type.ERROR
                             && !(capturedType instanceof Type.Function)) {
                         ec.checker.effectDiagnostic(
-                                "Parameter in calling clause must be a function : " + name,
+                                "Parameter in calling clause must be a function: " + name,
                                 effectPrefix.callingClause());
                     }
                 }
@@ -713,13 +711,13 @@ final class EffectModifiers {
             }
             if (matched.type() != Type.ERROR && !(matched.type() instanceof Type.Function)) {
                 ec.checker.effectDiagnostic(
-                        "Parameter in calling clause must be a function : " + name,
+                        "Parameter in calling clause must be a function: " + name,
                         effectPrefix.callingClause());
                 continue;
             }
             if (!matched.borrow()) {
                 ec.checker.effectDiagnostic(
-                        "Parameter in calling clause must be borrowed : " + name,
+                        "Parameter in calling clause must be borrowed: " + name,
                         effectPrefix.callingClause());
             }
         }

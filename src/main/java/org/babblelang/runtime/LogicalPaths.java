@@ -4,7 +4,7 @@ import java.util.ArrayDeque;
 import java.util.Deque;
 
 /**
- * Module paths that are not files : "/"-separated, relative to a root, with "." and ".." resolved
+ * Module paths that are not files: "/"-separated, relative to a root, with "." and ".." resolved
  * and no way above the root. What the engine's {@code MapModuleSource}, {@code
  * ClassPathModuleSource} and rooted {@code FileModuleSource} use for keys and display names, and
  * what a compiled program resolves its imports with (docs/design/bip006_module-sources-and-aot.md
@@ -14,7 +14,7 @@ public final class LogicalPaths {
     private LogicalPaths() {}
 
     /**
-     * The path an import names, from the importing module's path : relative to its directory, or to
+     * The path an import names, from the importing module's path: relative to its directory, or to
      * the root when the name starts with "/" or there is no importer. Null when the name goes above
      * the root.
      */

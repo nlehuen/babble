@@ -1,6 +1,6 @@
-# HIR DCE : Dead Pure Bindings, Unreachable Code, and Discard
+# HIR DCE: Dead Pure Bindings, Unreachable Code, and Discard
 
-References : BIP014-I2, org.babblelang.opt.hir.InlinePass, org.babblelang.opt.hir.HirDcePass
+References: BIP014-I2, org.babblelang.opt.hir.InlinePass, org.babblelang.opt.hir.HirDcePass
 
 ```babble
 ;; babble module=dce_mod.ba
@@ -20,11 +20,11 @@ def pick = fn (x: int): int -> (if x > 0 then (addMul(x, 1)) else (0))
 
 
 
-## HirDcePass : dead pure bindings, discard(...), and unreachable code after return
+## HirDcePass: dead pure bindings, discard(...), and unreachable code after return
 
 ```babble
 def log = java.lang.StringBuilder()
-def step = fn io (t: string): int -> (log.append(t) ; 1)
+def step = fn io (t: string): int -> (log.append(t); 1)
 def run = fn io (): int -> (
     def deadPure = addMul(9, 4)
     discard(deadPure + fib(4))
@@ -59,16 +59,16 @@ fn run () -> int {io}
   (return 8:int)
 ```
 
-## HirDcePass : unreachable code after continue and break in a for loop
+## HirDcePass: unreachable code after continue and break in a for loop
 
 ```babble
 def log = java.lang.StringBuilder()
-def step = fn io (t: string): int -> (log.append(t) ; 1)
+def step = fn io (t: string): int -> (log.append(t); 1)
 def run = fn io (xs: list of int): int -> (
     var total = 0
     for x in xs then (
-        if x < 0 then (continue ; step("C"))
-        if x > 10 then (break ; step("B"))
+        if x < 0 then (continue; step("C"))
+        if x > 10 then (break; step("B"))
         total += x
     )
     total
@@ -116,14 +116,14 @@ fn run (xs:obj) -> int {io}
   var(total)
 ```
 
-## HirDcePass & HirPurity : dead CoreCollectionRef, FunctionRef, TypeApply, As, and recursive-by-name bindings
+## HirDcePass & HirPurity: dead CoreCollectionRef, FunctionRef, TypeApply, As, and recursive-by-name bindings
 
 ```babble
 def idG of T = fn (x: T): T -> (x)
 def sRec = fn (n: int): int -> (if n <= 0 then (0) else (sRec(n - 1) + 1))
 def run = fn (x: int): int -> (
-  def d1 = list ; def d2 = fn (k: int): int -> (k + 1)
-  def d3 = idG of int ; def d4 = x as double ; def d5 = sRec(2)
+  def d1 = list; def d2 = fn (k: int): int -> (k + 1)
+  def d3 = idG of int; def d4 = x as double; def d5 = sRec(2)
   x + 1
 )
 assert(run(4) == 5)
@@ -154,15 +154,15 @@ fn run (x:int) -> int {pure unique}
   (+:int var(x) 1:int)
 ```
 
-## HirDcePass & HirPurity : dead pure-local Block with nested Block + finite-collection for loop
+## HirDcePass & HirPurity: dead pure-local Block with nested Block + finite-collection for loop
 
-The dead nested `Block` is deleted, but the inlined `sumL` loop stays : iterating a `list` is not `nothrow`, since a stale `subList` view throws `ConcurrentModificationException` (`BIP032` round 13).
+The dead nested `Block` is deleted, but the inlined `sumL` loop stays: iterating a `list` is not `nothrow`, since a stale `subList` view throws `ConcurrentModificationException` (`BIP032` round 13).
 
 ```babble
-def sumL = fn (xs: list of int): int -> (var s = 0 ; for e in xs then (s += e) ; s)
+def sumL = fn (xs: list of int): int -> (var s = 0; for e in xs then (s += e); s)
 def run = fn (xs: list of int, p: int): int -> (
   def deadSum = sumL(xs)
-  def deadBlk = (def a = p + 1 ; (def b = a + 2 ; b))
+  def deadBlk = (def a = p + 1; (def b = a + 2; b))
   xs.size()
 )
 assert(run(list(1, 2, 3), 4) == 3)
@@ -205,14 +205,14 @@ fn run (xs:obj, p:int) -> int {pure unique}
   (jcall List.size var(xs))
 ```
 
-## HirPurity : dead mutable-arg call and throwing/non-terminating for loop stay preserved
+## HirPurity: dead mutable-arg call and throwing/non-terminating for loop stay preserved
 
 ```babble
 def Box = class (var v: int) ()
-def touch = fn (mut b: Box): int -> (b.v += 1 ; b.v)
+def touch = fn (mut b: Box): int -> (b.v += 1; b.v)
 def run = fn (mut b: Box, xs: list of int): int -> (
   def d1 = touch(b)
-  def d2 = for x in xs then (assert(x > 0) ; x)
+  def d2 = for x in xs then (assert(x > 0); x)
   b.v
 )
 assert(run(Box(0), list(1, 2)) == 1)
@@ -256,14 +256,14 @@ fn run (b:obj, xs:obj) -> int {unique}
   (get-field var(b).v)
 ```
 
-## HirDcePass : unused uninitialized def and fn/class param defaults with dead code
+## HirDcePass: unused uninitialized def and fn/class param defaults with dead code
 
 ```babble
-def fnDef = fn (a: int = (def d = 1 ; 1 + 2), b: int = (def e = 2 ; 3 + 4)): int -> (
+def fnDef = fn (a: int = (def d = 1; 1 + 2), b: int = (def e = 2; 3 + 4)): int -> (
     def unused: int? = null
     a + b
 )
-def ClsDef = class (def x: int = (def d = 1 ; 2 + 3)) ()
+def ClsDef = class (def x: int = (def d = 1; 2 + 3)) ()
 assert(fnDef() == 10 and ClsDef().x == 5)
 ```
 
@@ -290,15 +290,15 @@ fn fnDef (a:int=3:int, b:int=7:int) -> int {nothrow commutative associative uniq
   (+:int var(a) var(b))
 ```
 
-## HirDcePass : unreachable code after throw is eliminated
+## HirDcePass: unreachable code after throw is eliminated
 
 ```babble
 def log = java.lang.StringBuilder()
 def afterThrow = fn io (b: bool): int -> (
-    if b then (throw exception("boom") ; log.append("DEAD"))
+    if b then (throw exception("boom"); log.append("DEAD"))
     1
 )
-assert(afterThrow(false) == 1 and (try (afterThrow(true)) catch : exception then (9)) == 9 and log.toString() == "")
+assert(afterThrow(false) == 1 and (try (afterThrow(true)) catch: exception then (9)) == 9 and log.toString() == "")
 ```
 
 ```hir
@@ -325,10 +325,10 @@ fn afterThrow (b:bool) -> int {io}
   1:int
 ```
 
-## HirDcePass : named discard argument stays preserved
+## HirDcePass: named discard argument stays preserved
 
 ```babble
-def runNamed = fn (x: int): int -> (discard(value: x + 1) ; x)
+def runNamed = fn (x: int): int -> (discard(value: x + 1); x)
 assert(runNamed(5) == 5)
 ```
 
@@ -346,7 +346,7 @@ fn runNamed (x:int) -> int {nothrow unique}
   var(x)
 ```
 
-## HirDcePass : top-level reassigned discard shadowing via DynamicCall (1-arg)
+## HirDcePass: top-level reassigned discard shadowing via DynamicCall (1-arg)
 
 ```babble
 var discard = fn (x: int): int -> (x * 2)
@@ -367,7 +367,7 @@ fn run (x:int) -> int {io}
   (call name(discard) var(x))
 ```
 
-## HirDcePass : top-level reassigned discard shadowing via DynamicCall (2-arg)
+## HirDcePass: top-level reassigned discard shadowing via DynamicCall (2-arg)
 
 ```babble
 var discard = fn (a: int, b: int): int -> (a + b)

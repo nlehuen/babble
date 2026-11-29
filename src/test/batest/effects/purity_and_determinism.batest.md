@@ -2,7 +2,7 @@
 
 SAM callback propagation, mut exclusivity, algebraic property inference/validation,
 EffectSet.intersect/satisfies, static blocks in constrained functions, and BIP019 axioms.
-References : BIP007, BIP016, BIP019, EffectChecker, EffectSet
+References: BIP007, BIP016, BIP019, EffectChecker, EffectSet
 
 ```babble
 ;; babble module=ce_mod_a.ba
@@ -15,13 +15,13 @@ export def ModCustom = class (def x: int) (
 ;; babble preamble
 def Reg = class (def v: int) ()
 def Box = class (def v: int) ()
-def MutBox = class (var value : int) (
-    def addTo = fn mut (k : int) : int -> ( this.value += k ; this.value )
-    def read = fn () : int -> ( this.value )
+def MutBox = class (var value: int) (
+    def addTo = fn mut (k: int): int -> ( this.value += k; this.value )
+    def read = fn (): int -> ( this.value )
 )
 ```
 
-## Error : Function badHerm violates pure guarantee (performs I/O or external mu...
+## Error: Function badHerm violates pure guarantee (performs I/O or external mu...
 
 ```babble
 var g = 1
@@ -30,10 +30,10 @@ def badHerm = fn () -> ( g = 3 )
 ```
 
 ```error
-Function badHerm violates pure guarantee (performs I/O or external mutation) : mark function as io
+Function badHerm violates pure guarantee (performs I/O or external mutation): mark function as io
 ```
 
-## Error : Function badDet violates deterministic guarantee : mark function as v...
+## Error: Function badDet violates deterministic guarantee: mark function as v...
 
 ```babble
 axiom java.lang.Math.random: fn volatile
@@ -41,10 +41,10 @@ def badDet = fn () -> ( java.lang.Math.random() )
 ```
 
 ```error
-Function badDet violates deterministic guarantee : mark function as volatile (or io)
+Function badDet violates deterministic guarantee: mark function as volatile (or io)
 ```
 
-## Error : Function badNothrow2 declared nothrow violates nothrow guarantee
+## Error: Function badNothrow2 declared nothrow violates nothrow guarantee
 
 ```babble
 def badNothrow = fn io () -> ( java.lang.Integer.parseInt("1") )
@@ -77,14 +77,14 @@ assert(useJavaOk(pt) == "p=1")
 assert(useJavaStr(pt) == "p=java.awt.Point[x=1,y=2]")
 ```
 
-## Error : Function badRegDet violates deterministic guarantee : mark function a...
+## Error: Function badRegDet violates deterministic guarantee: mark function a...
 
 ```babble
 def badRegDet = fn (r: Reg): string -> ( "r=" + r )
 ```
 
 ```error
-Function badRegDet violates deterministic guarantee : mark function as volatile (or io)
+Function badRegDet violates deterministic guarantee: mark function as volatile (or io)
 ```
 
 ## Case 7
@@ -118,7 +118,7 @@ def okSam = fn (): int -> (
 assert(okSam() == 1)
 ```
 
-## Error : Function badSamLambda violates pure guarantee (performs I/O or extern...
+## Error: Function badSamLambda violates pure guarantee (performs I/O or extern...
 
 ```babble
 axiom java.util.ArrayList.new: fn pure
@@ -132,10 +132,10 @@ def badSamLambda = fn () -> (
 ```
 
 ```error
-Function badSamLambda violates pure guarantee (performs I/O or external mutation) : mark function as io
+Function badSamLambda violates pure guarantee (performs I/O or external mutation): mark function as io
 ```
 
-## Error : Function badSamClass violates pure guarantee (performs I/O or externa...
+## Error: Function badSamClass violates pure guarantee (performs I/O or externa...
 
 ```babble
 axiom java.util.ArrayList.new: fn pure
@@ -152,10 +152,10 @@ def badSamClass = fn () -> (
 ```
 
 ```error
-Function badSamClass violates pure guarantee (performs I/O or external mutation) : mark function as io
+Function badSamClass violates pure guarantee (performs I/O or external mutation): mark function as io
 ```
 
-## Error : Exclusivity error : mut target b aliases argument b
+## Error: Exclusivity error: mut target b aliases argument b
 
 ```babble
 def SwapBox = class (var v: int) (
@@ -170,7 +170,7 @@ b.swapWith(b)
 ```
 
 ```error
-Exclusivity error : mut target b aliases argument b
+Exclusivity error: mut target b aliases argument b
 ```
 
 ## StringBuilder implements Comparable in Java 11+, exercising the Java ordered-type branch
@@ -206,14 +206,14 @@ assert(sCat("a", "b") == "ab")
 assert(dAdd(1.5, 2.5) == 4.0)
 ```
 
-## Error : Type error : expected commutative (a : int, b : int) : int, got (a : ...
+## Error: Type error: expected commutative (a: int, b: int): int, got (a: ...
 
 ```babble
 def badSub: fn commutative (a: int, b: int): int = fn (a: int, b: int): int -> ( a - b )
 ```
 
 ```error
-Type error : expected commutative (a : int, b : int) : int, got (a : int, b : int) : int
+Type error: expected commutative (a: int, b: int): int, got (a: int, b: int): int
 ```
 
 ## Case 16
@@ -259,7 +259,7 @@ def mc3: fn commutative mut (d: int): int = mb.addPlus
 assert(mc3(4) == 4)
 ```
 
-## Error : Function badStaticRead violates deterministic guarantee : mark functi...
+## Error: Function badStaticRead violates deterministic guarantee: mark functi...
 
 ```babble
 def nDet = class () () static (
@@ -269,7 +269,7 @@ def badStaticRead = fn (): int -> ( nDet.s.v )
 ```
 
 ```error
-Function badStaticRead violates deterministic guarantee : mark function as volatile (or io)
+Function badStaticRead violates deterministic guarantee: mark function as volatile (or io)
 ```
 
 ## Case 21
@@ -295,47 +295,47 @@ assert(sLeft("ok") == "ok!")
 assert(sRight(4) == "!4")
 ```
 
-## Error : associative requires a pure binary (T, T) : T signature
+## Error: associative requires a pure binary (T, T): T signature
 
 ```babble
 def badAssocDom = fn (f: fn associative (a: int, b: double): double): int -> ( 1 )
 ```
 
 ```error
-associative requires a pure binary (T, T) : T signature
+associative requires a pure binary (T, T): T signature
 ```
 
-## Error : associative requires a pure binary (T, T) : T signature (2)
+## Error: associative requires a pure binary (T, T): T signature (2)
 
 ```babble
 def badAssocRet: fn associative (a: int, b: int): double = fn (a: int, b: int): double -> ( a + b )
 ```
 
 ```error
-associative requires a pure binary (T, T) : T signature
+associative requires a pure binary (T, T): T signature
 ```
 
-## Error : commutative without mut requires a pure binary (T, T) : R signature
+## Error: commutative without mut requires a pure binary (T, T): R signature
 
 ```babble
 def badCommDom = fn (f: fn commutative (a: int, b: double): double): int -> ( 1 )
 ```
 
 ```error
-commutative without mut requires a pure binary (T, T) : R signature
+commutative without mut requires a pure binary (T, T): R signature
 ```
 
-## Error : commutative without mut requires a pure binary (T, T) : R signature (2)
+## Error: commutative without mut requires a pure binary (T, T): R signature (2)
 
 ```babble
 def badCommParam: fn commutative (a: int, b: string): int = fn (a: int, b: string): int -> ( a )
 ```
 
 ```error
-commutative without mut requires a pure binary (T, T) : R signature
+commutative without mut requires a pure binary (T, T): R signature
 ```
 
-## Error : mut commutative requires a value parameter on the mutated target
+## Error: mut commutative requires a value parameter on the mutated target
 
 ```babble
 def badCommMutOne = fn (f: fn commutative (mut a: Box): null): int -> ( 1 )
@@ -345,24 +345,24 @@ def badCommMutOne = fn (f: fn commutative (mut a: Box): null): int -> ( 1 )
 mut commutative requires a value parameter on the mutated target
 ```
 
-## Error : idempotent without mut requires a pure unary (T) : T signature or an ...
+## Error: idempotent without mut requires a pure unary (T): T signature or an ...
 
 ```babble
 def badIdemRet = fn (f: fn idempotent (a: int): string): int -> ( 1 )
 ```
 
 ```error
-idempotent without mut requires a pure unary (T) : T signature or an effectful axiom
+idempotent without mut requires a pure unary (T): T signature or an effectful axiom
 ```
 
-## Error : idempotent without mut requires a pure unary (T) : T signature or an ... (2)
+## Error: idempotent without mut requires a pure unary (T): T signature or an ... (2)
 
 ```babble
 def badIdemArity: fn idempotent (a: int, b: int): int = fn (a: int, b: int): int -> ( a + b )
 ```
 
 ```error
-idempotent without mut requires a pure unary (T) : T signature or an effectful axiom
+idempotent without mut requires a pure unary (T): T signature or an effectful axiom
 ```
 
 ## bool is non-null so accepted by signature check; null return triggers the error
@@ -376,7 +376,7 @@ def badInjNull = fn (f: fn injective (x: int): null): int -> ( 1 )
 injective requires at least one parameter, no mut, and a non-null return type
 ```
 
-## Error : monotone requires ordered parameter and return types without mut
+## Error: monotone requires ordered parameter and return types without mut
 
 ```babble
 def badMonoAny: fn monotone (x: any): any = fn (x: any): any -> ( x )
@@ -401,7 +401,7 @@ assert(obj.pick(false)() == 5)
 assert(obj.pick(true)() == 1)
 ```
 
-## Error : Type error : expected () : () : int, got shared () : () : int
+## Error: Type error: expected (): (): int, got shared (): (): int
 
 ```babble
 def C = class (def v: int) (
@@ -412,10 +412,10 @@ def func: fn (): fn (): int = obj.make
 ```
 
 ```error
-Type error : expected () : () : int, got shared () : () : int
+Type error: expected (): (): int, got shared (): (): int
 ```
 
-## Error : static block inside hermetic function violates hermetic guarantee
+## Error: static block inside hermetic function violates hermetic guarantee
 
 ```babble
 def SBox = class (var v: int) (
@@ -431,7 +431,7 @@ def SBox = class (var v: int) (
 static block inside hermetic function violates hermetic guarantee
 ```
 
-## Error : static block inside pure function violates pure guarantee
+## Error: static block inside pure function violates pure guarantee
 
 ```babble
 def fPure = fn () -> (
@@ -444,7 +444,7 @@ def fPure = fn () -> (
 static block inside pure function violates pure guarantee
 ```
 
-## Error : static block inside deterministic function violates deterministic gua...
+## Error: static block inside deterministic function violates deterministic gua...
 
 ```babble
 axiom java.lang.System.nanoTime: fn volatile
@@ -471,11 +471,11 @@ assert(t == t)
 ## Verified algebraic markers on pure functions (monotone, commutative, associative, injective, idempotent)
 
 ```babble
-def inc = fn nothrow monotone (x : double) : double -> ( x + 1.0 )
-def add = fn nothrow commutative associative (a : int, b : int) : int -> ( a + b )
-def oddScale = fn nothrow injective (x : int) : int -> ( x * 3 )
-def keep = fn idempotent (x : int) : int -> ( x )
-def herm = fn (x : int) : int -> ( x * 2 )
+def inc = fn nothrow monotone (x: double): double -> ( x + 1.0 )
+def add = fn nothrow commutative associative (a: int, b: int): int -> ( a + b )
+def oddScale = fn nothrow injective (x: int): int -> ( x * 3 )
+def keep = fn idempotent (x: int): int -> ( x )
+def herm = fn (x: int): int -> ( x * 2 )
 assert(inc(1.5) == 2.5)
 assert(add(oddScale(1), 2) + keep(3) == 8)
 assert(herm(5) == 10)
@@ -484,7 +484,7 @@ assert(herm(5) == 10)
 ## Wrapping 32-bit int addition cannot satisfy monotone guarantee
 
 ```babble
-def badMono = fn monotone (x : int) : int -> ( x + 1 )
+def badMono = fn monotone (x: int): int -> ( x + 1 )
 ```
 
 ```error
@@ -494,8 +494,8 @@ Function badMono declared monotone violates monotone guarantee
 ## Explicit mut parameter permits calling mut method while read-only parameter permits pure method
 
 ```babble
-def bumpBox = fn (mut b : MutBox, delta : int) : int -> ( b.addTo(delta) )
-def inspectBox = fn (b : MutBox) : int -> ( b.read() )
+def bumpBox = fn (mut b: MutBox, delta: int): int -> ( b.addTo(delta) )
+def inspectBox = fn (b: MutBox): int -> ( b.read() )
 def box = MutBox(10)
 assert(bumpBox(box, 5) == 15)
 assert(inspectBox(box) == 15)
@@ -507,8 +507,8 @@ assert(inspectBox(box) == 15)
 axiom java.lang.Math.abs: fn pure nothrow
 axiom java.util.List.add: fn mut
 axiom java.util.List.size: fn pure
-def compute = fn (x : int) : int -> ( java.lang.Math.abs(x) )
-def l : java.util.List of int = java.util.ArrayList()
+def compute = fn (x: int): int -> ( java.lang.Math.abs(x) )
+def l: java.util.List of int = java.util.ArrayList()
 l.add(-7)
 assert(compute(-7) == 7)
 assert(l.size() == 1)
@@ -517,33 +517,33 @@ assert(l.size() == 1)
 ## Calling mut method on non-mut parameter is rejected
 
 ```babble
-def bad = fn (b : MutBox) -> ( b.addTo(1) )
+def bad = fn (b: MutBox) -> ( b.addTo(1) )
 ```
 
 ```error
-Cannot mutate parameter b (mut method b.addTo) : mark parameter as mut b
+Cannot mutate parameter b (mut method b.addTo): mark parameter as mut b
 ```
 
 ## Passing the same receiver to two mut parameters violates exclusivity
 
 ```babble
-def swapAdd = fn (mut a : MutBox, mut b : MutBox) -> ( a.addTo(b.value) )
+def swapAdd = fn (mut a: MutBox, mut b: MutBox) -> ( a.addTo(b.value) )
 def x = MutBox(3)
 swapAdd(x, x)
 ```
 
 ```error
-Exclusivity error : mut target x aliases argument x
+Exclusivity error: mut target x aliases argument x
 ```
 
 ## Compound-assigning an outer variable inside a pure function is rejected
 
 ```babble
 var g = 0
-def badPure = fn () : int -> ( g += 1 ; g )
+def badPure = fn (): int -> ( g += 1; g )
 ```
 
 ```error
-Function badPure violates pure guarantee (performs I/O or external mutation) : mark function as io
+Function badPure violates pure guarantee (performs I/O or external mutation): mark function as io
 ```
 

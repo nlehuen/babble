@@ -64,11 +64,11 @@ public class BatestV2HarnessTestCase {
                 ## Explicit error cannot be satisfied by printing the error string
 
                 ```babble
-                println("Type error : expected int, got string")
+                println("Type error: expected int, got string")
                 ```
 
                 ```error
-                Type error : expected int, got string
+                Type error: expected int, got string
                 ```
 
                 ## Real compile error succeeds against error block
@@ -78,7 +78,7 @@ public class BatestV2HarnessTestCase {
                 ```
 
                 ```error
-                Type error : expected int, got string
+                Type error: expected int, got string
                 ```
                 """;
 
@@ -630,7 +630,7 @@ public class BatestV2HarnessTestCase {
         Assertions.assertNotNull(staleError);
         Assertions.assertTrue(staleError.contains("no longer differ"), staleError);
 
-        // A block for one backend only : the other backend gets the channel's default (success).
+        // A block for one backend only: the other backend gets the channel's default (success).
         BatestFile.BatestCase wasmOnly =
                 BatestParser.parseString(
                                 "## A\n```babble\n1\n```\n```error\n# error backend:wasm regex\nw.*\n```\n",

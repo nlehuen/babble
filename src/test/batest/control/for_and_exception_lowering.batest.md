@@ -1,6 +1,6 @@
 # For-loop interface lowering and exception throw/catch lowering
 
-References : `BIP001` (lowering), `BIP008` (iterators & exceptions), `analysis.LoweringAnalyzer` (`deriveZeroArgInterfaceTarget`, `findDeclaringInterfaceMember`, `publishForLoopTarget`, `isGuaranteedJavaThrowable`, `buildCatchTarget`).
+References: `BIP001` (lowering), `BIP008` (iterators & exceptions), `analysis.LoweringAnalyzer` (`deriveZeroArgInterfaceTarget`, `findDeclaringInterfaceMember`, `publishForLoopTarget`, `isGuaranteedJavaThrowable`, `buildCatchTarget`).
 
 ```babble
 ;; babble preamble
@@ -28,13 +28,13 @@ def AppErr = class (def msg: string) ()
 ```babble
 def RIter = class (var c: int, def n: int) implements IntIterI (
     def hasNext = fn (): bool -> ( this.c < this.n )
-    def next = fn mut (): int -> ( def v = this.c ; this.c += 1 ; v )
+    def next = fn mut (): int -> ( def v = this.c; this.c += 1; v )
 )
 def RSeq = class (def n: int) implements IntSeqI (
     def iterator = fn (): IntIterI -> ( RIter(0, this.n) )
 )
 def seq: IntSeqI = RSeq(4)
-var s = 0 ; for v in seq then ( s += v )
+var s = 0; for v in seq then ( s += v )
 assert(s == 6)
 ```
 
@@ -43,7 +43,7 @@ assert(s == 6)
 ```babble
 def OneIter = class (var done: bool) implements GenIterI of string (
     def hasNext = fn (): bool -> ( not this.done )
-    def next = fn mut (): string -> ( this.done = true ; "ok" )
+    def next = fn mut (): string -> ( this.done = true; "ok" )
 )
 def it: GenIterI of string = OneIter(false)
 var out = ""

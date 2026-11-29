@@ -56,7 +56,7 @@ public final class BatestV2Parser {
                             + sourceName
                             + " is too big with "
                             + lineCount
-                            + " lines : maximum is "
+                            + " lines: maximum is "
                             + BatestParser.MAX_FILE_LINES
                             + " lines. Please split it into chunks that are < "
                             + BatestParser.MAX_FILE_LINES
@@ -125,7 +125,7 @@ public final class BatestV2Parser {
                                     + kind
                                     + " "
                                     + rest
-                                    + "') are not allowed : put them on the first line of the block as '"
+                                    + "') are not allowed: put them on the first line of the block as '"
                                     + commentTok
                                     + " "
                                     + kind
@@ -165,7 +165,7 @@ public final class BatestV2Parser {
                                             + wrongTok
                                             + "' for '"
                                             + kind
-                                            + "' block options : use '"
+                                            + "' block options: use '"
                                             + commentTok
                                             + " "
                                             + kind
@@ -465,7 +465,7 @@ public final class BatestV2Parser {
                                                     + "' on '"
                                                     + kind
                                                     + "' block (expected backend:jvm or"
-                                                    + " backend:wasm ; a block without backend:"
+                                                    + " backend:wasm; a block without backend:"
                                                     + " applies to both)");
                         };
             } else {
@@ -485,7 +485,7 @@ public final class BatestV2Parser {
 
     /**
      * Records a {@code stdout}, {@code stderr} or {@code error} block, unscoped or for one backend
-     * ({@code BIP029-D11}) : at most one block of a kind may apply to each backend.
+     * ({@code BIP029-D11}): at most one block of a kind may apply to each backend.
      */
     private static void addOutcomeBlock(
             CaseBuilder c,
@@ -542,7 +542,7 @@ public final class BatestV2Parser {
                             + headerLine
                             + ": '"
                             + kind
-                            + "' blocks for backend:jvm and backend:wasm are identical : write"
+                            + "' blocks for backend:jvm and backend:wasm are identical: write"
                             + " one block without backend:");
         }
     }
@@ -838,7 +838,7 @@ public final class BatestV2Parser {
                             + lineNum
                             + ": invalid regular expression in '"
                             + kind
-                            + " regex' block : "
+                            + " regex' block: "
                             + e.getDescription());
         }
     }
@@ -862,7 +862,7 @@ public final class BatestV2Parser {
                             + maxChars
                             + " code characters ("
                             + len
-                            + " chars, comments excluded) : shrink it or add large=\"<reason>\"");
+                            + " chars, comments excluded): shrink it or add large=\"<reason>\"");
         }
     }
 
@@ -877,7 +877,7 @@ public final class BatestV2Parser {
         boolean session;
         boolean allowLarge;
 
-        /** The outcome blocks by kind ({@link #kindIndex}) : unscoped, JVM-only, Wasm-only. */
+        /** The outcome blocks by kind ({@link #kindIndex}): unscoped, JVM-only, Wasm-only. */
         final BatestFile.TextExpectation[] unscoped = new BatestFile.TextExpectation[3];
 
         final BatestFile.TextExpectation[] jvmOnly = new BatestFile.TextExpectation[3];
@@ -937,7 +937,7 @@ public final class BatestV2Parser {
                                 + BatestParser.MAX_CASE_CODE_CHARS
                                 + " code characters ("
                                 + len
-                                + " chars, comments excluded) : split it or add large=\"<reason>\"");
+                                + " chars, comments excluded): split it or add large=\"<reason>\"");
             }
             if ((sourceName.startsWith("compiler/") || sourceName.contains("/compiler/"))
                     && !expectsAnyError
@@ -963,7 +963,7 @@ public final class BatestV2Parser {
                                     + line
                                     + ": compiler case '"
                                     + name
-                                    + "' is missing required IR assertion(s) : "
+                                    + "' is missing required IR assertion(s): "
                                     + String.join(", ", missing));
                 }
             }

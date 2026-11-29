@@ -16,15 +16,15 @@ import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
 
 /**
- * Golden tests for the resolver (compiler phase 2) : for each use of a name, in the order of the
+ * Golden tests for the resolver (compiler phase 2): for each use of a name, in the order of the
  * parse tree (an assignment {@code x=} before the uses in its value), how the compiled code reaches
  * it.
  *
  * <ul>
- *   <li>{@code LOCAL} : a JVM local of the method the use is compiled into ;
- *   <li>{@code CELL} : the same, captured by a nested method, so it lives in a cell ;
- *   <li>{@code CAPTURED} : a cell captured from an enclosing method ;
- *   <li>{@code DYNAMIC} : looked up at runtime in a namespace (file, package, globals).
+ *   <li>{@code LOCAL}: a JVM local of the method the use is compiled into;
+ *   <li>{@code CELL}: the same, captured by a nested method, so it lives in a cell;
+ *   <li>{@code CAPTURED}: a cell captured from an enclosing method;
+ *   <li>{@code DYNAMIC}: looked up at runtime in a namespace (file, package, globals).
  * </ul>
  */
 public class ResolverTestCase {
@@ -82,7 +82,7 @@ public class ResolverTestCase {
     }
 
     /**
-     * The method a use is compiled into : the innermost function literal, class or object body, or
+     * The method a use is compiled into: the innermost function literal, class or object body, or
      * the file.
      */
     private static ParserRuleContext method(ParserRuleContext ctx) {
@@ -127,7 +127,7 @@ public class ResolverTestCase {
                         "loop DYNAMIC",
                         "println DYNAMIC"),
                 bindings(
-                        "def loop = fn (n) -> ( var i = 0 ; var s = 0 ; while i < n then ( s = s + i ; i = i + 1 ) ; s ) ; loop(3) ; println(1)"));
+                        "def loop = fn (n) -> ( var i = 0; var s = 0; while i < n then ( s = s + i; i = i + 1 ); s ); loop(3); println(1)"));
     }
 
     @Test
@@ -135,8 +135,8 @@ public class ResolverTestCase {
         Assertions.assertEquals(
                 List.of("c= CAPTURED", "c CAPTURED", "counter DYNAMIC"),
                 bindings(
-                        "def counter = fn () -> ( var c = 0 ; fn () -> ( c = c + 1 ) ) ; counter()"));
-        // Through two levels : the middle function carries the cell.
+                        "def counter = fn () -> ( var c = 0; fn () -> ( c = c + 1 ) ); counter()"));
+        // Through two levels: the middle function carries the cell.
         Assertions.assertEquals(
                 List.of("a CAPTURED", "b LOCAL"),
                 bindings("def f = fn (a) -> ( fn () -> ( fn (b) -> ( a + b ) ) )"));
@@ -144,11 +144,11 @@ public class ResolverTestCase {
 
     @Test
     public void testThisAndRecurse() {
-        // this in a method is its own ; a nested function captures it.
+        // this in a method is its own; a nested function captures it.
         Assertions.assertEquals(
                 List.of("this LOCAL", "this CAPTURED"),
                 bindings(
-                        "def C = class () ( def v = 1 ; def m = fn () -> ( this.v ) ; def n = fn () -> ( fn () -> ( this.v ) ) )"));
+                        "def C = class () ( def v = 1; def m = fn () -> ( this.v ); def n = fn () -> ( fn () -> ( this.v ) ) )"));
         Assertions.assertEquals(
                 List.of("n LOCAL", "n LOCAL", "recurse LOCAL", "n LOCAL"),
                 bindings("def f = fn (n) -> ( if n < 2 then ( n ) else ( recurse(n - 1) ) )"));
@@ -165,11 +165,11 @@ public class ResolverTestCase {
         Assertions.assertEquals(
                 List.of("start CAPTURED", "start LOCAL"),
                 bindings(
-                        "def C = class (start) ( def next = fn () -> ( start + 1 ) ; def first = start )"));
+                        "def C = class (start) ( def next = fn () -> ( start + 1 ); def first = start )"));
         Assertions.assertEquals(
                 List.of("start= CAPTURED", "start CAPTURED", "start CELL"),
                 bindings(
-                        "def f = fn (var start) -> ( def next = fn () -> ( start = start + 1 ) ; start )"));
+                        "def f = fn (var start) -> ( def next = fn () -> ( start = start + 1 ); start )"));
     }
 
     @Test
@@ -178,22 +178,22 @@ public class ResolverTestCase {
         // Cell).
         Assertions.assertEquals(
                 List.of("a CAPTURED", "a LOCAL"),
-                bindings("def f = fn () -> ( def a = 1 ; def g = fn () -> ( a ) ; a )"));
+                bindings("def f = fn () -> ( def a = 1; def g = fn () -> ( a ); a )"));
         // Mutable local var -> cell-captured (CELL in owner, CAPTURED in lambda).
         Assertions.assertEquals(
                 List.of("a= CAPTURED", "a CAPTURED", "a CELL"),
-                bindings("def f = fn () -> ( var a = 1 ; def g = fn () -> ( a = a + 1 ) ; a )"));
+                bindings("def f = fn () -> ( var a = 1; def g = fn () -> ( a = a + 1 ); a )"));
         // Self-recursive local def -> capture site is inside def's own RHS -> must use Cell.
         Assertions.assertEquals(
                 List.of("n LOCAL", "n LOCAL", "fact CAPTURED", "n LOCAL", "fact CELL"),
                 bindings(
-                        "def f = fn () -> ( def fact = fn (n: int): int -> ( if n <= 1 then ( 1 ) else ( n * fact(n - 1) ) ) ; fact(5) )"));
+                        "def f = fn () -> ( def fact = fn (n: int): int -> ( if n <= 1 then ( 1 ) else ( n * fact(n - 1) ) ); fact(5) )"));
         // Forward mutual recursion: `b` captured by earlier `a` uses Cell; `a` captured by later
         // `b` is value-captured.
         Assertions.assertEquals(
                 List.of("b CAPTURED", "a CAPTURED", "a LOCAL", "b CELL"),
                 bindings(
-                        "def f = fn () -> ( def a = fn () -> ( b() ) ; def b = fn () -> ( a() ) ; a ; b )"));
+                        "def f = fn () -> ( def a = fn () -> ( b() ); def b = fn () -> ( a() ); a; b )"));
         // Parameter captured in later default -> value-captured; parameter captured in earlier
         // default -> Cell.
         Assertions.assertEquals(
@@ -208,7 +208,7 @@ public class ResolverTestCase {
     public void testFileNamesAreDynamic() {
         Assertions.assertEquals(
                 List.of("x DYNAMIC", "x DYNAMIC", "y DYNAMIC"),
-                bindings("def x = 1 ; def y = x ; def f = fn () -> ( x + y )"));
+                bindings("def x = 1; def y = x; def f = fn () -> ( x + y )"));
     }
 
     @Test

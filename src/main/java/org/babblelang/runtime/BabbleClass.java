@@ -26,7 +26,7 @@ public final class BabbleClass extends BabbleType implements Callable {
     private final Map<String, List<Method>> javaDefaults = new ConcurrentHashMap<>();
 
     /**
-     * @param factory creates the instances : the class the compiler generated for the class
+     * @param factory creates the instances: the class the compiler generated for the class
      *     expression, or {@link InterpretedInstance} in the interpreter
      */
     public BabbleClass(
@@ -223,7 +223,7 @@ public final class BabbleClass extends BabbleType implements Callable {
     }
 
     /**
-     * Whether instances have the type a class or interface expression defines, by its shape's id :
+     * Whether instances have the type a class or interface expression defines, by its shape's id:
      * they were created by it, or implement an interface it created.
      */
     public boolean conformsTo(String typeId) {

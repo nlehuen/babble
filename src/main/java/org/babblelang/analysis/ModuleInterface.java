@@ -9,7 +9,7 @@ import java.util.Set;
 import org.babblelang.parser.BabbleParser;
 
 /**
- * What the analysis of a file knows of a file it imports statically : its exported names, and the
+ * What the analysis of a file knows of a file it imports statically: its exported names, and the
  * interfaces it exports, for {@code implements}, {@code extends} and {@code super(I)}
  * (docs/design/bip005_modules.md §8.1).
  *
@@ -74,7 +74,7 @@ public final class ModuleInterface {
         return new ModuleInterface(name, members);
     }
 
-    /** The file, as messages name it : the same name as the runtime module's. */
+    /** The file, as messages name it: the same name as the runtime module's. */
     public String name() {
         return name;
     }
@@ -212,14 +212,14 @@ public final class ModuleInterface {
     }
 
     /**
-     * Resolves {@code path[index…]}, a path through the file's exports, to an interface : a
-     * TypeNode or a Java interface class.
+     * Resolves {@code path[index…]}, a path through the file's exports, to an interface: a TypeNode
+     * or a Java interface class.
      */
     Object resolveType(
             List<String> path, int index, BabbleParser.TypeContext type, boolean forInterface) {
         if (checks == null) {
             throw new AnalysisException(
-                    "implements needs a statically known interface : "
+                    "implements needs a statically known interface: "
                             + name
                             + " is still being analysed (an import cycle)",
                     type.getStart().getLine());
@@ -228,7 +228,7 @@ public final class ModuleInterface {
     }
 
     /**
-     * The module an export refers to, when it is one statically : {@code export def m =
+     * The module an export refers to, when it is one statically: {@code export def m =
      * import("m.ba")}.
      */
     ModuleInterface exportedModule(String export, int depth) {

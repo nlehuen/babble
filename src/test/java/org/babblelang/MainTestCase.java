@@ -13,7 +13,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 /**
- * The command line (docs/design/bip004_repl.md) : a script given as an argument runs, without the
+ * The command line (docs/design/bip004_repl.md): a script given as an argument runs, without the
  * interactive mode unless {@code -keep-alive} asks for it.
  */
 public class MainTestCase {
@@ -50,7 +50,7 @@ public class MainTestCase {
         String hello =
                 script(
                         "hello.ba",
-                        ";; greets\ndef greet = fn (name : string) : string -> ( \"Hello, \" + name )\nprintln(greet(\"world\"))\n42\n");
+                        ";; greets\ndef greet = fn (name: string): string -> ( \"Hello, \" + name )\nprintln(greet(\"world\"))\n42\n");
         // What is typed is not read, and the script's value is not shown.
         Run run = run("1 + 1\n", hello);
         Assertions.assertEquals(new Run(0, List.of("Hello, world"), List.of()), run);
@@ -61,7 +61,7 @@ public class MainTestCase {
         String echo =
                 script(
                         "echo.ba",
-                        "var i = 0\nwhile i < args.size() then ( println(i, \" \", args.get(i)) ; i = i + 1 )\nprintln(args.size())");
+                        "var i = 0\nwhile i < args.size() then ( println(i, \" \", args.get(i)); i = i + 1 )\nprintln(args.size())");
         Assertions.assertEquals(
                 List.of("0 a", "1 -keep-alive", "2 b c", "3"),
                 run("", echo, "a", "-keep-alive", "b c").out());
@@ -69,7 +69,7 @@ public class MainTestCase {
         // A script can define the name for itself.
         Assertions.assertEquals(
                 List.of("mine"),
-                run("", script("own.ba", "def args = \"mine\" ; println(args)"), "a").out());
+                run("", script("own.ba", "def args = \"mine\"; println(args)"), "a").out());
     }
 
     @Test
@@ -77,7 +77,7 @@ public class MainTestCase {
         String definitions =
                 script(
                         "definitions.ba",
-                        "def twice = fn (n : int) : int -> ( n * 2 )\nprintln(\"loaded\")");
+                        "def twice = fn (n: int): int -> ( n * 2 )\nprintln(\"loaded\")");
         Run run = run("twice(21)\nargs.get(0)\n", "-keep-alive", definitions, "x");
         Assertions.assertEquals(new Run(0, List.of("loaded", "42", "\"x\""), List.of()), run);
         Assertions.assertEquals(
@@ -90,19 +90,18 @@ public class MainTestCase {
      */
     @Test
     public void testKeepAliveWithTypeAndLoad() throws Exception {
-        String definitions =
-                script("definitions.ba", "def twice = fn (n : int) : int -> ( n * 2 )");
+        String definitions = script("definitions.ba", "def twice = fn (n: int): int -> ( n * 2 )");
         String more =
                 script(
                         "more.ba",
-                        "def quad = fn (n : int) : int -> ( twice(twice(n)) )\nprintln(\"more\")");
+                        "def quad = fn (n: int): int -> ( twice(twice(n)) )\nprintln(\"more\")");
         Run run =
                 run(
                         ":type twice\n:load " + more + "\n:type quad(1)\nquad(3)\n",
                         "-keep-alive",
                         definitions);
         Assertions.assertEquals(
-                new Run(0, List.of("fn (n : int) : int", "more", "int", "12"), List.of()), run);
+                new Run(0, List.of("fn (n: int): int", "more", "int", "12"), List.of()), run);
     }
 
     @Test
@@ -116,14 +115,14 @@ public class MainTestCase {
                 new Run(
                         Main.FAILED,
                         List.of("before"),
-                        List.of("Error : boom in " + failing + " at line number 3")),
+                        List.of("Error: boom in " + failing + " at line number 3")),
                 run);
         // With -keep-alive, the interactive mode starts all the same, with what the script defined
         // until then.
         Assertions.assertEquals(
                 new Run(
                         0,
-                        List.of("before", "Error : boom in " + failing + " at line number 3", "1"),
+                        List.of("before", "Error: boom in " + failing + " at line number 3", "1"),
                         List.of()),
                 run("a\n", "-keep-alive", failing));
 
@@ -136,7 +135,7 @@ public class MainTestCase {
                         Main.FAILED,
                         List.of(),
                         List.of(
-                                "Error : No such name : nosuch in "
+                                "Error: No such name: nosuch in "
                                         + undeclared
                                         + " at line number 3, column 1")),
                 run("", undeclared));
@@ -147,14 +146,14 @@ public class MainTestCase {
                         Main.FAILED,
                         List.of(),
                         List.of(
-                                "Error : Syntax error : unexpected '=' in "
+                                "Error: Syntax error: unexpected '=' in "
                                         + syntax
                                         + " at line number 2 at column number 5")),
                 run("", syntax));
         String overflow =
-                script("overflow.ba", "def r = fn (n : int) : int -> ( 1 + recurse(n + 1) )\nr(1)");
+                script("overflow.ba", "def r = fn (n: int): int -> ( 1 + recurse(n + 1) )\nr(1)");
         Assertions.assertEquals(
-                new Run(Main.FAILED, List.of(), List.of("Error : Stack overflow in " + overflow)),
+                new Run(Main.FAILED, List.of(), List.of("Error: Stack overflow in " + overflow)),
                 run("", overflow));
     }
 
@@ -168,15 +167,15 @@ public class MainTestCase {
 
     @Test
     public void testTheTypeCheckerAppliesToScripts() throws Exception {
-        String typed = script("typed.ba", "def x : int = \"s\"\nprintln(\"ran\")");
+        String typed = script("typed.ba", "def x: int = \"s\"\nprintln(\"ran\")");
         Assertions.assertEquals(
                 new Run(
                         Main.FAILED,
                         List.of(),
                         List.of(
-                                "Error : Type error : expected int, got string in "
+                                "Error: Type error: expected int, got string in "
                                         + typed
-                                        + " at line number 1, column 15")),
+                                        + " at line number 1, column 14")),
                 run("", typed));
     }
 
@@ -196,13 +195,13 @@ public class MainTestCase {
                         List.of(
                                 "Cannot read "
                                         + directory.resolve("missing.ba")
-                                        + " : no such file")),
+                                        + ": no such file")),
                 missing);
 
         Run unknown = run("1\n", "-nope", "x.ba");
         Assertions.assertEquals(Main.USAGE_ERROR, unknown.status());
         Assertions.assertEquals(List.of(), unknown.out());
-        List<String> expected = new ArrayList<>(List.of("Unknown option : -nope"));
+        List<String> expected = new ArrayList<>(List.of("Unknown option: -nope"));
         expected.addAll(List.of(Main.USAGE.split("\\R")));
         Assertions.assertEquals(expected, unknown.err());
 
@@ -219,7 +218,7 @@ public class MainTestCase {
         Run run = run("", "-compile", directory.resolve("main.ba").toString());
         Path jar = directory.resolve("main.jar");
         Assertions.assertEquals(
-                new Run(0, List.of("Wrote " + jar + " : 2 modules"), List.of()), run);
+                new Run(0, List.of("Wrote " + jar + ": 2 modules"), List.of()), run);
         Assertions.assertTrue(Files.isRegularFile(jar));
 
         Path other = directory.resolve("other.jar");
@@ -233,14 +232,14 @@ public class MainTestCase {
                         "-root",
                         directory.toString());
         Assertions.assertEquals(
-                new Run(0, List.of("Wrote " + other + " : 2 modules"), List.of()), run);
+                new Run(0, List.of("Wrote " + other + ": 2 modules"), List.of()), run);
         Assertions.assertArrayEquals(Files.readAllBytes(jar), Files.readAllBytes(other));
 
         String failing = script("failing.ba", "import(\"nowhere.ba\")");
         run = run("", "-compile", failing);
         Assertions.assertEquals(Main.FAILED, run.status());
         Assertions.assertTrue(
-                run.err().get(0).startsWith("Error : Cannot import nowhere.ba : no such file"),
+                run.err().get(0).startsWith("Error: Cannot import nowhere.ba: no such file"),
                 run.err().toString());
 
         Assertions.assertEquals(Main.USAGE_ERROR, run("", "-compile").status());
@@ -301,7 +300,7 @@ public class MainTestCase {
         Path outJs = directory.resolve("hello_js.wasm");
         Run rJs = run("", "-compile", hello, "-target", "wasm-js", "-o", outJs.toString());
         Assertions.assertEquals(
-                new Run(0, List.of("Wrote " + outJs + " : 1 module"), List.of()), rJs);
+                new Run(0, List.of("Wrote " + outJs + ": 1 module"), List.of()), rJs);
         Assertions.assertTrue(Files.isRegularFile(outJs));
         Assertions.assertTrue(Files.isRegularFile(directory.resolve("hello_js.mjs")));
 
@@ -309,7 +308,7 @@ public class MainTestCase {
         Path outBare = directory.resolve("hello_bare.wasm");
         Run rBare = run("", "-compile", pure, "-target", "wasm-bare", "-o", outBare.toString());
         Assertions.assertEquals(
-                new Run(0, List.of("Wrote " + outBare + " : 1 module"), List.of()), rBare);
+                new Run(0, List.of("Wrote " + outBare + ": 1 module"), List.of()), rBare);
         Assertions.assertTrue(Files.isRegularFile(outBare));
         Assertions.assertFalse(Files.exists(directory.resolve("hello_bare.mjs")));
 

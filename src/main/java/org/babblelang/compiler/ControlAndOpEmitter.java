@@ -297,7 +297,7 @@ final class ControlAndOpEmitter {
                     case "mod" -> "mod";
                     case "+" -> "add";
                     case "-" -> "sub";
-                    default -> throw new IllegalStateException("Bad op : " + operator);
+                    default -> throw new IllegalStateException("Bad op: " + operator);
                 };
         Label numbers = new Label();
         Label end = new Label();

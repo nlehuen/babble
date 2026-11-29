@@ -33,9 +33,9 @@ fn makeScaled (a:double) -> obj {volatile nothrow unique}
 ```babble
 def Box = record (v: int) ()
 var calls = 0
-def touch = fn io (b: Box): int -> ( calls += 1 ; b.v )
+def touch = fn io (b: Box): int -> ( calls += 1; b.v )
 def buildMany = fn io (n: int): int -> (
-    var acc = 0 ; var i = 0
+    var acc = 0; var i = 0
     while i < n then (
         acc += touch(Box(i)) + touch(Box(i + 1))
         i += 1
@@ -90,7 +90,7 @@ def lv = 10
 def sumLate = fn (): int -> ( lv + lv )
 def guardedLate = fn (f: bool): int -> (
     var o = 0
-    try ( if f then ( o = lv ) ; if not f then ( throw exception("x") ) ; o += lv ) catch e then ( o = -1 )
+    try ( if f then ( o = lv ); if not f then ( throw exception("x") ); o += lv ) catch e then ( o = -1 )
     o
 )
 assert(sumLate() == 20 and guardedLate(true) == 20 and guardedLate(false) == -1)
@@ -161,7 +161,7 @@ def afterStatic = 42
 ```
 
 ```error
-Name used before definition : afterStatic
+Name used before definition: afterStatic
 ```
 
 ```hir
@@ -242,7 +242,7 @@ fn Counter.run (n:int) -> int {nothrow mut unique}
 
 ```babble
 def log = java.lang.StringBuilder()
-def kick = fn io (): int -> ( log.append("k") ; 1 )
+def kick = fn io (): int -> ( log.append("k"); 1 )
 def _ran = kick()
 def Node = class (def v: int) (
     def next = fn (): Node -> ( Node(this.v + 1) )

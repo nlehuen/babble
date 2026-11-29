@@ -11,7 +11,7 @@ import org.babblelang.runtime.ScriptRuntime;
 import org.babblelang.runtime.TestOnly;
 
 /**
- * A script compiled to a JVM class. The class holds no state of its own, so it serves every eval :
+ * A script compiled to a JVM class. The class holds no state of its own, so it serves every eval:
  * each one gets fresh namespaces and its own ScriptRuntime.
  */
 public final class CompiledBabbleScript extends BabbleScript {
@@ -148,11 +148,11 @@ public final class CompiledBabbleScript extends BabbleScript {
     }
 
     /**
-     * The Babble line of the innermost frame of the script's classes that has one : the script
+     * The Babble line of the innermost frame of the script's classes that has one: the script
      * class, or the class of a class expression, whose names extend the script class's with a '$'.
      * Runtime helpers are skipped, so a failure inside an operator reports the operator's line.
-     * Frames without a line are skipped too : that is a function prologue binding arguments, and
-     * the error is then reported at the line of the call.
+     * Frames without a line are skipped too: that is a function prologue binding arguments, and the
+     * error is then reported at the line of the call.
      */
     private int lineOf(Throwable t) {
         String name = scriptClass.getName();

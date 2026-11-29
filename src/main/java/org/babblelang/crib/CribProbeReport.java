@@ -98,7 +98,7 @@ final class CribProbeReport {
     }
 
     /**
-     * Merges a fresh worker's run into the first one ({@code BIP041-D15}) : a location reached by
+     * Merges a fresh worker's run into the first one ({@code BIP041-D15}): a location reached by
      * either run is reached, and a branch's arms are the union of both runs'.
      */
     static CribDebugSession.ProbeRun merge(

@@ -1,6 +1,6 @@
 # HIR DCE Variable References and HirRewriter Coverage
 
-References : BIP014-I2, org.babblelang.opt.hir.InlinePass, org.babblelang.opt.hir.HirDcePass
+References: BIP014-I2, org.babblelang.opt.hir.InlinePass, org.babblelang.opt.hir.HirDcePass
 
 ```babble
 ;; babble module=dce_mod.ba
@@ -19,16 +19,16 @@ def pick = fn (x: int): int -> (if x > 0 then (addMul(x, 1)) else (0))
 ```
 
 
-## HirDcePass.collectAllVarRefs : local defs alongside ThisRef, SuperCall, and RecurseRef
+## HirDcePass.collectAllVarRefs: local defs alongside ThisRef, SuperCall, and RecurseRef
 
 ```babble
 def Base = interface (def calc = fn (x: int): int -> (x + 1))
 def Sub = class (def k: int) implements Base (
-    def calc = fn (x: int): int -> (def tmp = this.k + 1 ; super.calc(x) + tmp)
+    def calc = fn (x: int): int -> (def tmp = this.k + 1; super.calc(x) + tmp)
 )
 def recVal = fn (n: int): int -> (
     def step = 1
-    if n <= 0 then (0) else (def r = recurse ; r(n - step) + step)
+    if n <= 0 then (0) else (def r = recurse; r(n - step) + step)
 )
 assert(Sub(4).calc(5) == 11 and recVal(3) == 3)
 ```
@@ -64,14 +64,14 @@ fn recVal (n:int) -> int {nothrow}
       (+:int (call var(r) (-:int var(n) 1:int)) 1:int)))
 ```
 
-## HirRewriter : ModuleExportGet, SpreadAdapt, and TypeApply child rewrites
+## HirRewriter: ModuleExportGet, SpreadAdapt, and TypeApply child rewrites
 
 ```babble
 def m = import("dce_mod.ba")
 def idG of T = fn (x: T): T -> (x)
-def sumV = fn io (xs: int...): int -> (var s = 0 ; for e in xs then (s += e) ; s)
+def sumV = fn io (xs: int...): int -> (var s = 0; for e in xs then (s += e); s)
 def run = fn io (arr: array of int): int -> (
-    (discard(1) ; m).val + sumV(...(discard(1) ; arr)) + ((discard(1) ; idG) of int)(3)
+    (discard(1); m).val + sumV(...(discard(1); arr)) + ((discard(1); idG) of int)(3)
 )
 assert(run((array of int).of(1, 2)) == 16)
 ```
@@ -100,13 +100,13 @@ fn run (arr:obj) -> int {io}
   (+:int (+:int (export name(m).val) (call-fn sumV var(arr))) (call (type-apply name(idG)) 3:int))
 ```
 
-## HirRewriter : For iterable and SelfRecurseCall argument rewrites
+## HirRewriter: For iterable and SelfRecurseCall argument rewrites
 
 ```babble
 def idL = fn (xs: list of int): list of int -> (xs)
 def recN = fn (n: int): int -> (if n <= 0 then (0) else (1 + recurse(n - (1 + 0))))
 def run = fn (xs: list of int): int -> (
-    var b = 0 ; for e in idL(xs) then (b += e) ; b + recN(2)
+    var b = 0; for e in idL(xs) then (b += e); b + recN(2)
 )
 assert(run(list(4, 5)) == 11)
 ```
@@ -149,13 +149,13 @@ fn recN (n:int) -> int {nothrow}
   (if (<=:bool var(n) 0:int) 0:int (+:int 1:int (self-recurse recN (-:int var(n) 1:int))))
 ```
 
-## HirRewriter : SafeCall and MakeOverloadSet child rewrites
+## HirRewriter: SafeCall and MakeOverloadSet child rewrites
 
 ```babble
 def run = fn (s: string?, n: int): int -> (
-    def l1 = (discard(1) ; s)?.length()
+    def l1 = (discard(1); s)?.length()
     def l2 = s?.substring(0 + 1)?.length()
-    def ov = overload((discard(1) ; fn (x: int): int -> (x + 1)), fn (t: string): int -> (t.length()))
+    def ov = overload((discard(1); fn (x: int): int -> (x + 1)), fn (t: string): int -> (t.length()))
     (if l1 != null then (l1) else (0)) + (if l2 != null then (l2) else (0)) + ov(n)
 )
 assert(run("abcd", 3) == 11 and run(null, 3) == 4)
@@ -190,12 +190,12 @@ fn run (s:obj, n:int) -> int {pure unique}
   (+:int (+:int (if (<>:bool var(l1) null) (narrow.nonnull var(l1)) 0:int) (if (<>:bool var(l2) null) (narrow.nonnull var(l2)) 0:int)) (+:int var(n) 1:int))
 ```
 
-## HirRewriter : RecordNew classRef and Move operand rewrites
+## HirRewriter: RecordNew classRef and Move operand rewrites
 
 ```babble
 def Pair = record (a: int, b: int) ()
 def run = fn (n: int): int -> (
-    def p = (discard(1) ; Pair)(n, 2)
+    def p = (discard(1); Pair)(n, 2)
     def xs = list(n)
     def m1 = move(xs)
     p.a + p.b + m1.get(0)

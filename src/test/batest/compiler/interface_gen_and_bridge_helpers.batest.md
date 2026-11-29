@@ -1,6 +1,6 @@
 # InterfaceGen Covariance, Optional Masks, and BridgeHelpers
 
-References : BIP001, BIP011, BIP020 ; targets `ClassGen`, `InterfaceGen`, `BridgeHelpers`, `JvmPrimitives`
+References: BIP001, BIP011, BIP020; targets `ClassGen`, `InterfaceGen`, `BridgeHelpers`, `JvmPrimitives`
 
 ```babble
 ;; babble module=ext_calc.ba
@@ -32,7 +32,7 @@ export def Cb = class () implements t.JavaClassDemo.TypedCallback (
     def acceptDouble = fn (v: double?): double -> ( (v!) * 2.0 )
     def acceptBool = fn (v: bool?): bool -> ( not (v!) )
     def acceptString = fn (v: string?): string -> ( (v!) + "!" )
-    def acceptRunnable = fn io (shared r: java.lang.Runnable?): int -> ( (r!).run() ; 1 )
+    def acceptRunnable = fn io (shared r: java.lang.Runnable?): int -> ( (r!).run(); 1 )
 )
 ```
 
@@ -51,7 +51,7 @@ def fmtStr = fn (s: string): string -> ( "s:" + s )
 ```
 
 
-## InterfaceGen : sub-interface re-abstracting covariant method and overriding with overloaded defaults
+## InterfaceGen: sub-interface re-abstracting covariant method and overriding with overloaded defaults
 
 ```babble
 def BC = interface ( def f: fn (x: int): any? )
@@ -82,7 +82,7 @@ interface SubOv
     var(s)
 ```
 
-## InterfaceGen : sub-interface overriding overloaded parent with covariant overloaded defaults
+## InterfaceGen: sub-interface overriding overloaded parent with covariant overloaded defaults
 
 ```babble
 def BO = interface ( def f: overload (fn (x: int): any?, fn (s: string): any?) )
@@ -113,7 +113,7 @@ interface SO
     (+:obj var(s) "!")
 ```
 
-## InterfaceGen : sub-interface optional-mask forwarding from required parent
+## InterfaceGen: sub-interface optional-mask forwarding from required parent
 
 ```babble
 def BReq = interface ( def f: fn (x: int, y: int): int )
@@ -138,7 +138,7 @@ interface SReq
     (+:int var(x) var(y))
 ```
 
-## InterfaceGen : sub-interface optional-mask forwarding from optional parent
+## InterfaceGen: sub-interface optional-mask forwarding from optional parent
 
 ```babble
 def BOpt = interface ( def f: fn (x: int, y: int = ...): any? )
@@ -163,7 +163,7 @@ interface SOpt
     (+:int var(x) var(y))
 ```
 
-## InterfaceGen : spread-optional interface default emits ARGUMENTS.MISSING
+## InterfaceGen: spread-optional interface default emits ARGUMENTS.MISSING
 
 ```babble
 def BS = interface ( def f: fn (x: string): string )
@@ -188,11 +188,11 @@ interface SS
     (+:obj var(x) var(z))
 ```
 
-## InterfaceGen : rest-parameter interface default implementing fixed 2-arg parent
+## InterfaceGen: rest-parameter interface default implementing fixed 2-arg parent
 
 ```babble
 def BP = interface ( def f: fn (a: int, b: int): int )
-def SR = interface extends BP ( def f = fn (xs: int...): int -> ( var s = 0 ; for x in xs then ( s += x ) ; s ) )
+def SR = interface extends BP ( def f = fn (xs: int...): int -> ( var s = 0; for x in xs then ( s += x ); s ) )
 def c: BP = (class () implements SR ())()
 assert(c.f(3, 4) == 7)
 ```
@@ -221,7 +221,7 @@ interface SR
     var(s)
 ```
 
-## BridgeHelpers : superHelper with optional mask
+## BridgeHelpers: superHelper with optional mask
 
 ```babble
 def POpt = interface ( def f = fn (x: int, y: int = 10): int -> ( x + y ) )
@@ -245,12 +245,12 @@ class COpt
     (+:int (super.f var(x)) var(y))
 ```
 
-## BridgeHelpers : diamond findDefaultInInterface revisit skips visited base
+## BridgeHelpers: diamond findDefaultInInterface revisit skips visited base
 
 ```babble
 def R0 = interface ( def m: fn (): int )
-def L0 = interface extends R0 () ; def R1 = interface extends R0 ()
-def D0 = interface extends L0, R1 () ; def Prov = interface ( def m = fn (): int -> ( 7 ) )
+def L0 = interface extends R0 (); def R1 = interface extends R0 ()
+def D0 = interface extends L0, R1 (); def Prov = interface ( def m = fn (): int -> ( 7 ) )
 def Join = interface extends D0, Prov ()
 def j: Join = (class () implements Join ())()
 assert(j.m() == 7)
@@ -272,14 +272,14 @@ interface Prov
     7:int
 ```
 
-## BridgeHelpers : emitInheritedDefaultInvoke optional mask forwarding
+## BridgeHelpers: emitInheritedDefaultInvoke optional mask forwarding
 
 ```babble
 def R = interface ( def f: fn (x: int, y: int): int )
 def O = interface ( def f: fn (x: int, y: int = ...): any? )
 def P = interface ( def f = fn (x: int, y: int = 10): int -> ( x + y ) )
-def S1 = interface extends R, P () ; def S2 = interface extends O, P ()
-def c1: R = (class () implements S1 ())() ; def c2: O = (class () implements S2 ())()
+def S1 = interface extends R, P (); def S2 = interface extends O, P ()
+def c1: R = (class () implements S1 ())(); def c2: O = (class () implements S2 ())()
 assert(c1.f(2, 3) == 5 and c2.f(2) == 12)
 ```
 
@@ -299,7 +299,7 @@ interface P
     (+:int var(x) var(y))
 ```
 
-## BridgeHelpers : emitInheritedDefaultInvoke dynamic fallback for arity mismatch
+## BridgeHelpers: emitInheritedDefaultInvoke dynamic fallback for arity mismatch
 
 ```babble
 def B1 = interface ( def f: fn (x: int): int )
@@ -325,7 +325,7 @@ interface P1
     (+:int var(x) var(y))
 ```
 
-## BridgeHelpers : emitInheritedDefaultInvoke dynamic fallback for overloaded defaults
+## BridgeHelpers: emitInheritedDefaultInvoke dynamic fallback for overloaded defaults
 
 ```babble
 def BO = interface ( def f: overload (fn (x: int): int, fn (s: string): string) )

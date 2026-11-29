@@ -1,20 +1,20 @@
-# Cross-module calls : in-module vs imported functions and static methods
+# Cross-module calls: in-module vs imported functions and static methods
 
-References : BIP005, BIP006, BIP014 ; targets `HirBuilder`, `InlinePass`, `MirLowerer`, `CallEmitter`
+References: BIP005, BIP006, BIP014; targets `HirBuilder`, `InlinePass`, `MirLowerer`, `CallEmitter`
 
-Each pair calls the same function twice over : defined in the case's own module, and imported
+Each pair calls the same function twice over: defined in the case's own module, and imported
 from `geo.ba`. Both in-module and non-cyclic cross-module calls lower to `DirectBabbleCall` at
 `-O0`, inline small pure exports at `-O1`/`-O2`, and lower non-inlineable pure cross-module calls
 to first-class `export_get` + `call` in `MIR` (eligible for GVN/CSE and LICM hoisting).
 
 ```babble
 ;; babble module=geo.ba
-def helperSq = fn (x : double) : double -> ( x * x )
-export def sq = fn (x : double) : double -> ( x * x )
+def helperSq = fn (x: double): double -> ( x * x )
+export def sq = fn (x: double): double -> ( x * x )
 export def sqAlias = helperSq
-export def bigSq = fn (x : double) : double -> ( if x < 0.0 then ( return x * x ) ; x * x )
-export def P = record (x : double, y : double) () static (
-    def make = fn (k : double) : P -> ( this(k, k) )
+export def bigSq = fn (x: double): double -> ( if x < 0.0 then ( return x * x ); x * x )
+export def P = record (x: double, y: double) () static (
+    def make = fn (k: double): P -> ( this(k, k) )
 )
 ```
 
@@ -27,16 +27,16 @@ export def bigSq = geo.bigSq
 
 ```babble
 ;; babble module=dyn_mod.ba
-def pick = fn () : string -> ( "geo.ba" )
+def pick = fn (): string -> ( "geo.ba" )
 def unused = fn io () -> ( import(pick()) )
-export def bigSq = fn (x : double) : double -> ( if x < 0.0 then ( return x * x ) ; x * x )
+export def bigSq = fn (x: double): double -> ( if x < 0.0 then ( return x * x ); x * x )
 ```
 
 ## In-module function call
 
 ```babble
-def sq = fn (x : double) : double -> ( x * x )
-def f = fn (a : double) : double -> ( sq(a) + 1.0 )
+def sq = fn (x: double): double -> ( x * x )
+def f = fn (a: double): double -> ( sq(a) + 1.0 )
 println(f(3.0))
 ```
 
@@ -66,7 +66,7 @@ fn f (a:double) -> double {nothrow unique}
 
 ```babble
 def geo = import("geo.ba")
-def f = fn (a : double) : double -> ( geo.sq(a) + 1.0 )
+def f = fn (a: double): double -> ( geo.sq(a) + 1.0 )
 println(f(3.0))
 ```
 
@@ -95,8 +95,8 @@ fn f (a:double) -> double {nothrow unique}
 ## In-module call in a loop
 
 ```babble
-def sq = fn (x : double) : double -> ( x * x )
-def f = fn (a : double, n : int) : double -> (
+def sq = fn (x: double): double -> ( x * x )
+def f = fn (a: double, n: int): double -> (
     var s = 0.0
     var i = 0
     while i < n then (
@@ -152,7 +152,7 @@ fn f (a:double, n:int) -> double {nothrow unique}
 
 ```babble
 def geo = import("geo.ba")
-def f = fn (a : double, n : int) : double -> (
+def f = fn (a: double, n: int): double -> (
     var s = 0.0
     var i = 0
     while i < n then (
@@ -208,7 +208,7 @@ fn f (a:double, n:int) -> double {nothrow unique}
 
 ```babble
 def geo = import("geo.ba")
-def f = fn (a : double) : double -> ( geo.bigSq(a) + geo.bigSq(a) )
+def f = fn (a: double): double -> ( geo.bigSq(a) + geo.bigSq(a) )
 assert(f(3.0) == 18.0)
 ```
 
@@ -231,7 +231,7 @@ fn f (a:double) -> double {nothrow unique}
 
 ```babble
 def geo = import("geo.ba")
-def f = fn (a : double, n : int) : double -> (
+def f = fn (a: double, n: int): double -> (
     var s = 0.0
     var i = 0
     while i < n then (
@@ -284,7 +284,7 @@ fn f (a:double, n:int) -> double {nothrow unique}
 ```babble
 def geo = import("geo.ba")
 def fac = import("facade.ba")
-def f = fn (a : double) : double -> ( geo.sqAlias(a) + fac.sq(a) + fac.bigSq(a) )
+def f = fn (a: double): double -> ( geo.sqAlias(a) + fac.sq(a) + fac.bigSq(a) )
 assert(f(3.0) == 27.0)
 ```
 
@@ -312,7 +312,7 @@ fn f (a:double) -> double {nothrow unique}
 
 ```babble
 def dyn = import("dyn_mod.ba")
-def f = fn (a : double) : double -> ( dyn.bigSq(a) )
+def f = fn (a: double): double -> ( dyn.bigSq(a) )
 assert(f(3.0) == 9.0)
 ```
 
@@ -331,10 +331,10 @@ fn f (a:double) -> double {nothrow unique}
 ## In-module static method
 
 ```babble
-def P = record (x : double, y : double) () static (
-    def make = fn (k : double) : P -> ( this(k, k) )
+def P = record (x: double, y: double) () static (
+    def make = fn (k: double): P -> ( this(k, k) )
 )
-def f = fn (k : double) : double -> ( P.make(k).x )
+def f = fn (k: double): double -> ( P.make(k).x )
 println(f(2.0))
 ```
 
@@ -364,7 +364,7 @@ fn f (k:double) -> double {nothrow unique}
 
 ```babble
 def geo = import("geo.ba")
-def f = fn (k : double) : double -> ( geo.P.make(k).x )
+def f = fn (k: double): double -> ( geo.P.make(k).x )
 println(f(2.0))
 ```
 

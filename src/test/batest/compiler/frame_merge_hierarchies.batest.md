@@ -1,6 +1,6 @@
-# Stack frame merge hierarchies : Babble and Java class/interface joins
+# Stack frame merge hierarchies: Babble and Java class/interface joins
 
-References : BIP001, BIP011 ; targets `ScriptClassWriter` (`getCommonSuperClass`, `isAssignable`, `commonSuperInterface`, `ancestorInterfaces`, `directParents`, `superclassOf`)
+References: BIP001, BIP011; targets `ScriptClassWriter` (`getCommonSuperClass`, `isAssignable`, `commonSuperInterface`, `ancestorInterfaces`, `directParents`, `superclassOf`)
 
 ```babble
 ;; babble preamble
@@ -18,7 +18,7 @@ def R2 = record (x: int) implements Right ( def tag = fn (): string -> ( "r2" ) 
 def RC = record (x: int) implements java.io.Closeable ( def close = fn (): any? -> ( null ) )
 ```
 
-## Babble interface diamond merges : 2-level LCA and subtype
+## Babble interface diamond merges: 2-level LCA and subtype
 
 ```babble
 def joinLR = fn (f: bool): any -> ( if f then ( (array of Left?)(0) ) else ( (array of Right?)(0) ) )
@@ -44,7 +44,7 @@ fn joinLR (f:bool) -> obj {pure unique}
   (if var(f) (array-new SIZE 0:int) (array-new SIZE 0:int))
 ```
 
-## Babble interface merges : supertype, ambiguous 2-root diamond, and unrelated
+## Babble interface merges: supertype, ambiguous 2-root diamond, and unrelated
 
 ```babble
 def joinSup = fn (f: bool): any -> ( if f then ( (array of Mid?)(0) ) else ( (array of Leaf?)(0) ) )
@@ -71,7 +71,7 @@ fn joinAmbig (f:bool) -> obj {pure unique}
   (if var(f) (array-new SIZE 0:int) (array-new SIZE 0:int))
 ```
 
-## Fast record merges : Babble-Babble and Babble-Java class hierarchies
+## Fast record merges: Babble-Babble and Babble-Java class hierarchies
 
 ```babble
 def joinRec = fn (f: bool): any -> ( if f then ( R1(1) ) else ( R2(2) ) )
@@ -232,7 +232,7 @@ fn mixCh (f:bool) -> obj {pure unique}
   (if var(f) (array-new SIZE 0:int) (array-new SIZE 0:int))
 ```
 
-## Java interface diamond merges : ReadableByteChannel and WritableByteChannel
+## Java interface diamond merges: ReadableByteChannel and WritableByteChannel
 
 ```babble
 def rw = fn (f: bool): any -> (
@@ -259,7 +259,7 @@ fn rw (f:bool) -> obj {pure unique}
   (if var(f) (array-new SIZE 0:int) (array-new SIZE 0:int))
 ```
 
-## Java interface diamond merges : ByteChannel vs InterruptibleChannel and unrelated Closeable vs Flushable
+## Java interface diamond merges: ByteChannel vs InterruptibleChannel and unrelated Closeable vs Flushable
 
 ```babble
 def bi = fn (f: bool): any -> (
@@ -318,8 +318,8 @@ fn ci (f:bool) -> obj {pure unique}
 ```babble
 def leafCheck = fn (f: bool): any -> ( if f then ( (array of Leaf?)(0) ) else ( (array of AltBase?)(0) ) )
 def loopJoin = fn (n: int): any -> (
-    var cur: any = R1(0) ; var i = 0
-    while i < n then ( cur = if i == 0 then ( R1(i) ) else ( R2(i) ) ; i += 1 )
+    var cur: any = R1(0); var i = 0
+    while i < n then ( cur = if i == 0 then ( R1(i) ) else ( R2(i) ); i += 1 )
     cur
 )
 assert(leafCheck(true) != null and loopJoin(2) != null)

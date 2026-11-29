@@ -1,6 +1,6 @@
-# Primitive Unboxing : Captured Primitive Cells and Uninitialized Errors
+# Primitive Unboxing: Captured Primitive Cells and Uninitialized Errors
 
-References : BIP011 (§7 primitive unboxing), BIP001 (RM001/RM003 lowering)
+References: BIP011 (§7 primitive unboxing), BIP001 (RM001/RM003 lowering)
 
 
 
@@ -8,8 +8,8 @@ References : BIP011 (§7 primitive unboxing), BIP001 (RM001/RM003 lowering)
 
 ```babble
 def make = fn () -> (
-    var b : byte = 1; var s : short = 10; var c : char = 'a'
-    fn io () : string -> (
+    var b: byte = 1; var s: short = 10; var c: char = 'a'
+    fn io (): string -> (
         b = byte(int(b) + 1); s = short(int(s) + 2); c = char(int(c) + 1)
         string(b) + ":" + string(s) + ":" + string(c)
     )
@@ -40,8 +40,8 @@ fn make () -> obj {nothrow unique}
 
 ```babble
 def make = fn () -> (
-    var l : long = 100L; var f : float = 1.5f
-    fn io () : string -> (
+    var l: long = 100L; var f: float = 1.5f
+    fn io (): string -> (
         l = l + 10L; f = f + 0.5f
         string(l) + ":" + string(f)
     )
@@ -66,20 +66,20 @@ fn make () -> obj {nothrow unique}
   (fn-ref <anon#0>)
 ```
 
-## Error : Name used before definition : x
+## Error: Name used before definition: x
 
 ```babble
-def run = fn () : byte -> (
-    def f = fn () : byte -> ( x )
+def run = fn (): byte -> (
+    def f = fn (): byte -> ( x )
     def r = f()
-    def x : byte = 1
+    def x: byte = 1
     r
 )
 run()
 ```
 
 ```error
-Name used before definition : x
+Name used before definition: x
 ```
 
 ```hir
@@ -91,20 +91,20 @@ fn run () -> byte {nothrow unique}
   var(r)
 ```
 
-## Error : Name used before definition : x (2)
+## Error: Name used before definition: x (2)
 
 ```babble
-def run = fn () : byte -> (
-    def f = fn () : byte -> ( x = byte(2) )
+def run = fn (): byte -> (
+    def f = fn (): byte -> ( x = byte(2) )
     def r = f()
-    var x : byte = 1
+    var x: byte = 1
     r
 )
 run()
 ```
 
 ```error
-Name used before definition : x
+Name used before definition: x
 ```
 
 ```hir
@@ -116,20 +116,20 @@ fn run () -> byte {pure unique}
   var(r)
 ```
 
-## Error : Name used before definition : x (3)
+## Error: Name used before definition: x (3)
 
 ```babble
-def run = fn () : short -> (
-    def f = fn () : short -> ( x )
+def run = fn (): short -> (
+    def f = fn (): short -> ( x )
     def r = f()
-    def x : short = 1
+    def x: short = 1
     r
 )
 run()
 ```
 
 ```error
-Name used before definition : x
+Name used before definition: x
 ```
 
 ```hir
@@ -141,20 +141,20 @@ fn run () -> short {nothrow unique}
   var(r)
 ```
 
-## Error : Name used before definition : x (4)
+## Error: Name used before definition: x (4)
 
 ```babble
-def run = fn () : short -> (
-    def f = fn () : short -> ( x = short(2) )
+def run = fn (): short -> (
+    def f = fn (): short -> ( x = short(2) )
     def r = f()
-    var x : short = 1
+    var x: short = 1
     r
 )
 run()
 ```
 
 ```error
-Name used before definition : x
+Name used before definition: x
 ```
 
 ```hir
@@ -166,20 +166,20 @@ fn run () -> short {pure unique}
   var(r)
 ```
 
-## Error : Name used before definition : x (5)
+## Error: Name used before definition: x (5)
 
 ```babble
-def run = fn () : long -> (
-    def f = fn () : long -> ( x )
+def run = fn (): long -> (
+    def f = fn (): long -> ( x )
     def r = f()
-    def x : long = 1L
+    def x: long = 1L
     r
 )
 run()
 ```
 
 ```error
-Name used before definition : x
+Name used before definition: x
 ```
 
 ```hir
@@ -191,20 +191,20 @@ fn run () -> long {nothrow unique}
   var(r)
 ```
 
-## Error : Name used before definition : x (6)
+## Error: Name used before definition: x (6)
 
 ```babble
-def run = fn () : long -> (
-    def f = fn () : long -> ( x = 2L )
+def run = fn (): long -> (
+    def f = fn (): long -> ( x = 2L )
     def r = f()
-    var x : long = 1L
+    var x: long = 1L
     r
 )
 run()
 ```
 
 ```error
-Name used before definition : x
+Name used before definition: x
 ```
 
 ```hir
@@ -216,20 +216,20 @@ fn run () -> long {nothrow unique}
   var(r)
 ```
 
-## Error : Name used before definition : x (7)
+## Error: Name used before definition: x (7)
 
 ```babble
-def run = fn () : float -> (
-    def f = fn () : float -> ( x )
+def run = fn (): float -> (
+    def f = fn (): float -> ( x )
     def r = f()
-    def x : float = 1.0f
+    def x: float = 1.0f
     r
 )
 run()
 ```
 
 ```error
-Name used before definition : x
+Name used before definition: x
 ```
 
 ```hir
@@ -241,20 +241,20 @@ fn run () -> float {nothrow unique}
   var(r)
 ```
 
-## Error : Name used before definition : x (8)
+## Error: Name used before definition: x (8)
 
 ```babble
-def run = fn () : float -> (
-    def f = fn () : float -> ( x = 2.0f )
+def run = fn (): float -> (
+    def f = fn (): float -> ( x = 2.0f )
     def r = f()
-    var x : float = 1.0f
+    var x: float = 1.0f
     r
 )
 run()
 ```
 
 ```error
-Name used before definition : x
+Name used before definition: x
 ```
 
 ```hir
@@ -266,20 +266,20 @@ fn run () -> float {nothrow unique}
   var(r)
 ```
 
-## Error : Name used before definition : x (9)
+## Error: Name used before definition: x (9)
 
 ```babble
-def run = fn () : char -> (
-    def f = fn () : char -> ( x )
+def run = fn (): char -> (
+    def f = fn (): char -> ( x )
     def r = f()
-    def x : char = 'a'
+    def x: char = 'a'
     r
 )
 run()
 ```
 
 ```error
-Name used before definition : x
+Name used before definition: x
 ```
 
 ```hir
@@ -291,20 +291,20 @@ fn run () -> char {nothrow unique}
   var(r)
 ```
 
-## Error : Name used before definition : x (10)
+## Error: Name used before definition: x (10)
 
 ```babble
-def run = fn () : char -> (
-    def f = fn () : char -> ( x = 'b' )
+def run = fn (): char -> (
+    def f = fn (): char -> ( x = 'b' )
     def r = f()
-    var x : char = 'a'
+    var x: char = 'a'
     r
 )
 run()
 ```
 
 ```error
-Name used before definition : x
+Name used before definition: x
 ```
 
 ```hir

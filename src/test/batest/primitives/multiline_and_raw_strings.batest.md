@@ -1,6 +1,6 @@
-# Multiline and raw string literals : JEP 378 dedenting, escapes, raw strings, and lexical errors
+# Multiline and raw string literals: JEP 378 dedenting, escapes, raw strings, and lexical errors
 
-References : BIP026-D1..D3, BIP026-I1, StringLiterals, BabbleScriptEngine
+References: BIP026-D1..D3, BIP026-I1, StringLiterals, BabbleScriptEngine
 
 ```babble
 ;; babble preamble
@@ -129,7 +129,7 @@ def s = r"""
 ```
 
 ```error
-Lexical error : token recognition error at: '"'
+Lexical error: token recognition error at: '"'
 ```
 
 ## Multiline literals across session inputs
@@ -158,7 +158,7 @@ line2"
 ```
 
 ```error
-Lexical error : token recognition error at: '"line1\n'
+Lexical error: token recognition error at: '"line1\n'
 ```
 
 ## Single-line r"..." rejects unescaped newline
@@ -169,7 +169,7 @@ line2"
 ```
 
 ```error
-Lexical error : token recognition error at: '"line1\n'
+Lexical error: token recognition error at: '"line1\n'
 ```
 
 ## Opening """ must be followed by optional horizontal whitespace and newline
@@ -179,20 +179,20 @@ def s = """abc"""
 ```
 
 ```error
-Lexical error : multiline string opening """ must be followed by a newline
+Lexical error: multiline string opening """ must be followed by a newline
 ```
 
-## Error : Lexical error : multiline string opening """ must be followed by a ne...
+## Error: Lexical error: multiline string opening """ must be followed by a ne...
 
 ```babble
 def s = r"""abc"""
 ```
 
 ```error
-Lexical error : multiline string opening """ must be followed by a newline
+Lexical error: multiline string opening """ must be followed by a newline
 ```
 
-## Error : Lexical error : multiline string opening """ must be followed by a ne... (2)
+## Error: Lexical error: multiline string opening """ must be followed by a ne... (2)
 
 ```babble
 def s = """  abc
@@ -200,7 +200,7 @@ def s = """  abc
 ```
 
 ```error
-Lexical error : multiline string opening """ must be followed by a newline
+Lexical error: multiline string opening """ must be followed by a newline
 ```
 
 ## Mixed leading tabs and spaces within a line
@@ -212,7 +212,7 @@ def s = """
 ```
 
 ```error
-Lexical error : mixed tabs and spaces in multiline string indentation
+Lexical error: mixed tabs and spaces in multiline string indentation
 ```
 
 ## Mixed leading tabs and spaces across lines (and with closing line)
@@ -225,10 +225,10 @@ def s = r"""
 ```
 
 ```error
-Lexical error : mixed tabs and spaces in multiline string indentation
+Lexical error: mixed tabs and spaces in multiline string indentation
 ```
 
-## Error : Lexical error : mixed tabs and spaces in multiline string indentation
+## Error: Lexical error: mixed tabs and spaces in multiline string indentation
 
 ```babble
 def s = """
@@ -237,7 +237,7 @@ def s = """
 ```
 
 ```error
-Lexical error : mixed tabs and spaces in multiline string indentation
+Lexical error: mixed tabs and spaces in multiline string indentation
 ```
 
 ## Unknown escape sequences in multiline strings
@@ -249,10 +249,10 @@ def s = """
 ```
 
 ```error
-Lexical error : unknown escape sequence : \q
+Lexical error: unknown escape sequence: \q
 ```
 
-## Error : Lexical error : unknown escape sequence : \u12
+## Error: Lexical error: unknown escape sequence: \u12
 
 ```babble
 def s = """
@@ -261,10 +261,10 @@ def s = """
 ```
 
 ```error
-Lexical error : unknown escape sequence : \u12
+Lexical error: unknown escape sequence: \u12
 ```
 
-## Error : Lexical error : unknown escape sequence : \u12g0
+## Error: Lexical error: unknown escape sequence: \u12g0
 
 ```babble
 def s = """
@@ -273,7 +273,7 @@ def s = """
 ```
 
 ```error
-Lexical error : unknown escape sequence : \u12g0
+Lexical error: unknown escape sequence: \u12g0
 ```
 
 ## Unterminated multiline literals
@@ -284,10 +284,10 @@ def s = """
 ```
 
 ```error
-Lexical error : unterminated multiline string
+Lexical error: unterminated multiline string
 ```
 
-## Error : Lexical error : unterminated multiline string
+## Error: Lexical error: unterminated multiline string
 
 ```babble
 def s = r"""
@@ -295,7 +295,7 @@ def s = r"""
 ```
 
 ```error
-Lexical error : unterminated multiline string
+Lexical error: unterminated multiline string
 ```
 
 ## Escaped quote right before two quotes leaves literal unterminated
@@ -306,5 +306,5 @@ def s = """
 ```
 
 ```error
-Lexical error : unterminated multiline string
+Lexical error: unterminated multiline string
 ```

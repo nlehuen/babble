@@ -48,7 +48,7 @@ public final class Arguments {
 
     /** The error of a parameter without a default that no argument matched. */
     public static BabbleException missing(String parameter) {
-        return new BabbleException("Missing parameter : " + parameter);
+        return new BabbleException("Missing parameter: " + parameter);
     }
 
     /**
@@ -126,7 +126,7 @@ public final class Arguments {
                     posCount++;
                     if (firstOutOfPos != null) {
                         throw new BabbleException(
-                                "Named argument out of position : " + firstOutOfPos);
+                                "Named argument out of position: " + firstOutOfPos);
                     }
                     if (restIndex >= 0 && j >= restIndex) {
                         restItems.add(args[j]);
@@ -139,10 +139,10 @@ public final class Arguments {
                 }
                 int pIdx = paramList.indexOf(name);
                 if (pIdx < 0 || pIdx == restIndex) {
-                    throw new BabbleException("No such parameter : " + name);
+                    throw new BabbleException("No such parameter: " + name);
                 }
                 if (map[pIdx] >= 0) {
-                    throw new BabbleException("Parameter given twice : " + name);
+                    throw new BabbleException("Parameter given twice: " + name);
                 }
                 map[pIdx] = j;
                 if (firstOutOfPos == null && (pIdx != j || pIdx >= kwStart)) {
@@ -156,7 +156,7 @@ public final class Arguments {
         }
 
         /**
-         * The argument for parameter {@code index} : by name, else by position, else {@link
+         * The argument for parameter {@code index}: by name, else by position, else {@link
          * Arguments#MISSING}.
          */
         public Object take(int index) {
@@ -196,7 +196,7 @@ public final class Arguments {
 
         private static BabbleException tooMany(int declared, int given) {
             return new BabbleException(
-                    "Too many parameters : " + declared + " declared, " + given + " given");
+                    "Too many parameters: " + declared + " declared, " + given + " given");
         }
     }
 }

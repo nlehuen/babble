@@ -116,7 +116,7 @@ final class OverloadCallResolver {
                         + method
                         + " for ("
                         + argStr
-                        + ") : candidates are "
+                        + "): candidates are "
                         + OverloadSolver.formatCandidates(set.alternatives()),
                 at);
         return Type.ERROR;
@@ -169,7 +169,7 @@ final class OverloadCallResolver {
             Set<Type.TypeVar> ownVars = Set.copyOf(alt.typeParameters());
             if (resultType.anyMatch(t -> t instanceof Type.TypeVar tv && ownVars.contains(tv))) {
                 checker.warn(
-                        "Missing type : cannot infer type arguments for "
+                        "Missing type: cannot infer type arguments for "
                                 + receiverText
                                 + "."
                                 + method,
@@ -270,7 +270,7 @@ final class OverloadCallResolver {
                                         + method
                                         + " on "
                                         + TypeDisplay.display(argumentType)
-                                        + " : its alternatives are not told apart at runtime",
+                                        + ": its alternatives are not told apart at runtime",
                                 at);
                         return Type.ERROR;
                     }
@@ -411,7 +411,7 @@ final class OverloadCallResolver {
                     node, chosen, classVars, explicitTypeArgs, arguments, ctx, expected);
         }
         if (res.kind() == ResolutionKind.AMBIGUOUS_LAMBDA) {
-            checker.warn("Missing type : " + res.untypedParam().ID().getText(), res.untypedParam());
+            checker.warn("Missing type: " + res.untypedParam().ID().getText(), res.untypedParam());
             return Type.ERROR;
         }
         if (res.kind() == ResolutionKind.AMBIGUOUS_SPREAD) {
@@ -420,7 +420,7 @@ final class OverloadCallResolver {
                             + callName
                             + " for ("
                             + formatOverloadArgs(arguments, argTypes, untypedLambda)
-                            + ") : candidates are "
+                            + "): candidates are "
                             + OverloadSolver.formatCandidates(
                                     res.tied().stream().map(OverloadCandidate::alt).toList()),
                     ctx);
@@ -432,7 +432,7 @@ final class OverloadCallResolver {
                         + callName
                         + " for ("
                         + formatOverloadArgs(arguments, argTypes, untypedLambda)
-                        + ") : candidates are "
+                        + "): candidates are "
                         + OverloadSolver.formatCandidates(set.alternatives()),
                 ctx);
         return Type.ERROR;
@@ -488,7 +488,7 @@ final class OverloadCallResolver {
             return result;
         }
         if (res.kind() == ResolutionKind.AMBIGUOUS_LAMBDA) {
-            checker.warn("Missing type : " + res.untypedParam().ID().getText(), res.untypedParam());
+            checker.warn("Missing type: " + res.untypedParam().ID().getText(), res.untypedParam());
             return Type.ERROR;
         }
         if (res.kind() == ResolutionKind.AMBIGUOUS_SPREAD) {
@@ -497,14 +497,14 @@ final class OverloadCallResolver {
                             + callName
                             + " for ("
                             + formatOverloadArgs(arguments, argTypes, untypedLambda)
-                            + ") : candidates are "
+                            + "): candidates are "
                             + OverloadSolver.formatCandidates(
                                     res.tied().stream().map(OverloadCandidate::alt).toList()),
                     ctx);
             return Type.ERROR;
         }
 
-        // No single alternative accepted the arguments whole : try union / nullable splits
+        // No single alternative accepted the arguments whole: try union / nullable splits
         // (BIP021-D11 #4).
         List<Integer> unionArgIndices = new ArrayList<>();
         int productSize = 1;
@@ -537,14 +537,14 @@ final class OverloadCallResolver {
             }
         }
 
-        // No applicable overload : synth any untyped lambdas for clean state and report diagnostic.
+        // No applicable overload: synth any untyped lambdas for clean state and report diagnostic.
         synthUntypedLambdas(arguments, untypedLambda);
         checker.warn(
                 "No applicable overload of "
                         + callName
                         + " for ("
                         + formatOverloadArgs(arguments, argTypes, untypedLambda)
-                        + ") : candidates are "
+                        + "): candidates are "
                         + OverloadSolver.formatCandidates(set.alternatives()),
                 ctx);
         return Type.ERROR;
@@ -997,7 +997,7 @@ final class OverloadCallResolver {
                             + callName
                             + " on "
                             + TypeDisplay.display(firstUnion)
-                            + " : its alternatives are not told apart at runtime",
+                            + ": its alternatives are not told apart at runtime",
                     ctx);
             return Type.ERROR;
         }
@@ -1044,7 +1044,7 @@ final class OverloadCallResolver {
 
     /**
      * If two components at a split position are distinct interfaces (e.g. {@code Shape} and {@code
-     * Named}), a runtime value may implement both : include their intersection meet ({@code Shape &
+     * Named}), a runtime value may implement both: include their intersection meet ({@code Shape &
      * Named}) so it is tested first in the dispatch chain (BIP021-D11 #4, BIP022).
      */
     private void addInterfaceMeets(

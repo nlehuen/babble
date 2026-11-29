@@ -25,7 +25,7 @@ public class AssertFunction implements Callable {
             throw new BabbleException(
                     "Expression "
                             + site.argTexts()[0]
-                            + " : asserts don't rely on truth values, please make sure that the test has a boolean result");
+                            + ": asserts don't rely on truth values, please make sure that the test has a boolean result");
         }
         if (!bool) {
             fail(
@@ -33,13 +33,13 @@ public class AssertFunction implements Callable {
                             ? message
                             : "Assertion failed at line "
                                     + site.line()
-                                    + " : "
+                                    + ": "
                                     + site.argTexts()[0]);
         }
         return true;
     }
 
-    // A failing assert throws unconditionally : relying on the Java "assert" statement
+    // A failing assert throws unconditionally: relying on the Java "assert" statement
     // made this a no-op whenever the host JVM ran without -ea, which is the default.
     protected void fail(String message) {
         throw new BabbleException(message);

@@ -1,6 +1,6 @@
-# HIR DCE : Dead-Catch and Pure Try/Finally Elimination
+# HIR DCE: Dead-Catch and Pure Try/Finally Elimination
 
-References : BIP014-I2, org.babblelang.opt.hir.InlinePass, org.babblelang.opt.hir.HirDcePass
+References: BIP014-I2, org.babblelang.opt.hir.InlinePass, org.babblelang.opt.hir.HirDcePass
 
 ```babble
 ;; babble module=dce_mod.ba
@@ -20,15 +20,15 @@ def pick = fn (x: int): int -> (if x > 0 then (addMul(x, 1)) else (0))
 
 
 
-## HirLicmPass & HirPurity.isDeterministic : loop-invariant ArrayOp.SIZE, As, TypeApply, Logic, and If
+## HirLicmPass & HirPurity.isDeterministic: loop-invariant ArrayOp.SIZE, As, TypeApply, Logic, and If
 
 ```babble
 def idT of T = fn (x: T): T -> (x)
 def run = fn (arr: array of int, flag: bool, n: int): double -> (
-  var i = 0 ; var acc = 0.0
+  var i = 0; var acc = 0.0
   while i < n then (
     def k = double(arr.size()) + (if flag and true then (idT of double(1.0)) else (0.0)) + (1 as double)
-    acc += k ; i += 1
+    acc += k; i += 1
   )
   acc
 )
@@ -74,17 +74,17 @@ fn run (arr:obj, flag:bool, n:int) -> double {pure unique}
   var(acc)
 ```
 
-## Canonical HIR golden : dead-catch elimination on pure nothrow try body
+## Canonical HIR golden: dead-catch elimination on pure nothrow try body
 
 ```babble
 def safeAdd = fn (x: int): int -> (
-    try (x + 1) catch : exception then (0)
+    try (x + 1) catch: exception then (0)
 )
 assert(safeAdd(41) == 42)
 ```
 
 ```stderr
-Warning : try block cannot throw; catch clause is unreachable
+Warning: try block cannot throw; catch clause is unreachable
 ```
 
 ```hir
@@ -109,18 +109,18 @@ fn safeAdd (x:int) -> int {nothrow unique}
   (+:int var(x) 1:int)
 ```
 
-## HirDcePass : pure try with dead catch and non-empty finally strips catch only
+## HirDcePass: pure try with dead catch and non-empty finally strips catch only
 
 ```babble
 def log = java.lang.StringBuilder()
 def keepFinally = fn io (x: int): int -> (
-    try (x + 1) catch : exception then (0) finally (log.append("F"))
+    try (x + 1) catch: exception then (0) finally (log.append("F"))
 )
 assert(keepFinally(41) == 42 and log.toString() == "F")
 ```
 
 ```stderr
-Warning : try block cannot throw; catch clause is unreachable
+Warning: try block cannot throw; catch clause is unreachable
 ```
 
 ```hir
@@ -155,15 +155,15 @@ fn keepFinally (x:int) -> int {io}
       (jcall StringBuilder.append name(log) "F")))
 ```
 
-## HirDcePass : top-level namespace try with dead catch
+## HirDcePass: top-level namespace try with dead catch
 
 ```babble
-def topTry = try (def t = 20 ; t + 22) catch : exception then (0)
+def topTry = try (def t = 20; t + 22) catch: exception then (0)
 assert(topTry == 42)
 ```
 
 ```stderr
-Warning : try block cannot throw; catch clause is unreachable
+Warning: try block cannot throw; catch clause is unreachable
 ```
 
 ```hir
@@ -204,15 +204,15 @@ top-level:
   (call name(assert) (==:bool name(topTry) 42:int))
 ```
 
-## HirDcePass : two catches with DCE and finally-only DCE
+## HirDcePass: two catches with DCE and finally-only DCE
 
 ```babble
 def log = java.lang.StringBuilder()
 def twoCatches = fn io (s: string): int -> (
     try (java.lang.Integer.parseInt(s))
-    catch : java.lang.NumberFormatException then (def d1 = 1 + 2 ; -1)
-    catch : exception then (def d2 = 3 + 4 ; -2)
-    finally (def df = 5 + 6 ; log.append("X"))
+    catch: java.lang.NumberFormatException then (def d1 = 1 + 2; -1)
+    catch: exception then (def d2 = 3 + 4; -2)
+    finally (def df = 5 + 6; log.append("X"))
 )
 assert(twoCatches("bad") == -1 and log.toString() == "X")
 ```

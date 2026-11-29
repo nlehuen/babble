@@ -4,8 +4,8 @@ import java.util.List;
 import java.util.Set;
 
 /**
- * The {@code -Pbatest} coverage scopes : which scope a class belongs to, and which execution modes
- * a scope's coverage is measured from ({@code BIP041-D14}).
+ * The {@code -Pbatest} coverage scopes: which scope a class belongs to, and which execution modes a
+ * scope's coverage is measured from ({@code BIP041-D14}).
  *
  * <p>Shared by {@code BatestCoverageReporter}, which enforces the coverage gate, and by {@code
  * -crib}'s coverage probes, which predict whether the gate would credit a reached location, so the

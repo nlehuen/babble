@@ -68,7 +68,7 @@ public final class JavaTypes {
     private JavaTypes() {}
 
     /**
-     * Whether code outside a class's module can call its public members : the class and every class
+     * Whether code outside a class's module can call its public members: the class and every class
      * enclosing it are public, and its package is exported. Objects Java returns are often of
      * classes that aren't, as {@code List.of()}'s are.
      */
@@ -82,7 +82,7 @@ public final class JavaTypes {
     }
 
     /**
-     * A method that can be invoked from Babble : the method itself when its class is accessible,
+     * A method that can be invoked from Babble: the method itself when its class is accessible,
      * else the method it implements or overrides in an accessible superclass or interface, which
      * dispatches to it. Null when there is none.
      */
@@ -102,7 +102,7 @@ public final class JavaTypes {
                 try {
                     return type.getMethod(method.getName(), method.getParameterTypes());
                 } catch (NoSuchMethodException e) {
-                    // Not one of this type's : look further up.
+                    // Not one of this type's: look further up.
                 }
             }
             if (type.getSuperclass() != null) {
@@ -117,7 +117,7 @@ public final class JavaTypes {
      * The methods of that name a call may resolve to. Bridge and synthetic methods duplicate a real
      * one with erased parameters, and would only ever add spurious ambiguity, except a bridge that
      * makes public a method a non-public superclass declares ({@code StringBuilder.length()}, from
-     * {@code AbstractStringBuilder}) : it is the method's only accessible form, and no real method
+     * {@code AbstractStringBuilder}): it is the method's only accessible form, and no real method
      * of that name has its arity.
      */
     public static List<Method> methods(Class<?> type, String name) {
@@ -142,56 +142,56 @@ public final class JavaTypes {
 
     public static int unboxInt(Object value) {
         if (value == null) {
-            throw new BabbleException("Type error : expected int, got null");
+            throw new BabbleException("Type error: expected int, got null");
         }
         return ((Integer) value).intValue();
     }
 
     public static double unboxDouble(Object value) {
         if (value == null) {
-            throw new BabbleException("Type error : expected double, got null");
+            throw new BabbleException("Type error: expected double, got null");
         }
         return ((Double) value).doubleValue();
     }
 
     public static boolean unboxBool(Object value) {
         if (value == null) {
-            throw new BabbleException("Type error : expected bool, got null");
+            throw new BabbleException("Type error: expected bool, got null");
         }
         return ((Boolean) value).booleanValue();
     }
 
     public static byte unboxByte(Object value) {
         if (value == null) {
-            throw new BabbleException("Type error : expected byte, got null");
+            throw new BabbleException("Type error: expected byte, got null");
         }
         return ((Byte) value).byteValue();
     }
 
     public static short unboxShort(Object value) {
         if (value == null) {
-            throw new BabbleException("Type error : expected short, got null");
+            throw new BabbleException("Type error: expected short, got null");
         }
         return ((Short) value).shortValue();
     }
 
     public static long unboxLong(Object value) {
         if (value == null) {
-            throw new BabbleException("Type error : expected long, got null");
+            throw new BabbleException("Type error: expected long, got null");
         }
         return ((Long) value).longValue();
     }
 
     public static float unboxFloat(Object value) {
         if (value == null) {
-            throw new BabbleException("Type error : expected float, got null");
+            throw new BabbleException("Type error: expected float, got null");
         }
         return ((Float) value).floatValue();
     }
 
     public static char unboxChar(Object value) {
         if (value == null) {
-            throw new BabbleException("Type error : expected char, got null");
+            throw new BabbleException("Type error: expected char, got null");
         }
         return ((Character) value).charValue();
     }
@@ -204,7 +204,7 @@ public final class JavaTypes {
         if (value instanceof JavaValue wrapper) {
             value = wrapper.javaValue();
         }
-        // An instance by its Babble class : its JVM class depends on the mode.
+        // An instance by its Babble class: its JVM class depends on the mode.
         BabbleClass cls = BabbleObjects.babbleClass(value);
         if (cls != null) {
             return cls.name();
@@ -226,7 +226,7 @@ public final class JavaTypes {
     }
 
     /**
-     * The abstract methods of an interface that an implementation has to provide : neither default,
+     * The abstract methods of an interface that an implementation has to provide: neither default,
      * nor static, nor a public method of Object.
      */
     public static List<Method> abstractMethods(Class<?> type) {
@@ -296,7 +296,7 @@ public final class JavaTypes {
             return value;
         }
         throw new org.babblelang.runtime.BabbleException(
-                "Type error : "
+                "Type error: "
                         + description
                         + " must return "
                         + type.getSimpleName()
@@ -306,11 +306,11 @@ public final class JavaTypes {
 
     /**
      * Checks that a value entering a non-nullable Babble type is non-null, throwing the standard
-     * {@code Type error : expected <T>, got null} diagnostic if null.
+     * {@code Type error: expected <T>, got null} diagnostic if null.
      */
     public static Object checkNotNull(Object value, String expectedType) {
         if (value == null) {
-            throw new BabbleException("Type error : expected " + expectedType + ", got null");
+            throw new BabbleException("Type error: expected " + expectedType + ", got null");
         }
         return value;
     }
@@ -322,13 +322,13 @@ public final class JavaTypes {
     public static Object checkBoxed(Class<?> returnType, Object value) {
         if (value == null) {
             if (returnType == Integer.class) {
-                throw new BabbleException("Type error : expected int, got null");
+                throw new BabbleException("Type error: expected int, got null");
             }
             if (returnType == Double.class) {
-                throw new BabbleException("Type error : expected double, got null");
+                throw new BabbleException("Type error: expected double, got null");
             }
             if (returnType == Boolean.class) {
-                throw new BabbleException("Type error : expected bool, got null");
+                throw new BabbleException("Type error: expected bool, got null");
             }
         }
         return value;
@@ -354,8 +354,7 @@ public final class JavaTypes {
                 return null;
             }
             if (!(value instanceof Integer)) {
-                throw new BabbleException(
-                        "Type error : expected int, got " + Types.describe(value));
+                throw new BabbleException("Type error: expected int, got " + Types.describe(value));
             }
             return value;
         }
@@ -369,7 +368,7 @@ public final class JavaTypes {
             if (value instanceof Integer n) {
                 return n.doubleValue();
             }
-            throw new BabbleException("Type error : expected double, got " + Types.describe(value));
+            throw new BabbleException("Type error: expected double, got " + Types.describe(value));
         }
         if (type == boolean.class || type == Boolean.class) {
             if (value == null && type == Boolean.class) {
@@ -377,14 +376,14 @@ public final class JavaTypes {
             }
             if (!(value instanceof Boolean)) {
                 throw new BabbleException(
-                        "Type error : expected bool, got " + Types.describe(value));
+                        "Type error: expected bool, got " + Types.describe(value));
             }
             return value;
         }
         if (type == String.class) {
             if (value != null && !(value instanceof String)) {
                 throw new BabbleException(
-                        "Type error : expected string, got " + Types.describe(value));
+                        "Type error: expected string, got " + Types.describe(value));
             }
             return value;
         }
@@ -398,7 +397,7 @@ public final class JavaTypes {
             return value;
         }
         throw new BabbleException(
-                "Type error : expected "
+                "Type error: expected "
                         + expected.getCanonicalName()
                         + ", got "
                         + Types.describe(value));

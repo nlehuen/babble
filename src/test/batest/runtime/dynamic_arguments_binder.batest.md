@@ -1,6 +1,6 @@
-# Dynamic runtime argument binding : Arguments.Binder with named, rest, and error paths
+# Dynamic runtime argument binding: Arguments.Binder with named, rest, and error paths
 
-References : `BIP021` (named, optional, and rest parameters), `Arguments`.
+References: `BIP021` (named, optional, and rest parameters), `Arguments`.
 
 ```babble
 ;; babble preamble
@@ -56,7 +56,7 @@ g(b: 2)
 ```
 
 ```error
-Missing parameter : a
+Missing parameter: a
 ```
 
 ## Dynamic named call rejects unknown parameter name
@@ -68,7 +68,7 @@ g(z: 1)
 ```
 
 ```error
-No such parameter : z
+No such parameter: z
 ```
 
 ## Dynamic named call rejects naming the rest parameter
@@ -80,7 +80,7 @@ g(xs: 1)
 ```
 
 ```error
-No such parameter : xs
+No such parameter: xs
 ```
 
 ## Dynamic named call rejects parameter supplied both positionally and by name
@@ -92,7 +92,7 @@ g(1, a: 2)
 ```
 
 ```error
-Parameter given twice : a
+Parameter given twice: a
 ```
 
 ## Dynamic named call rejects positional argument after out-of-position named argument
@@ -104,7 +104,7 @@ g(b: 1, 2)
 ```
 
 ```error
-Named argument out of position : b
+Named argument out of position: b
 ```
 
 ## Dynamic named call rejects positional argument after keyword-only named argument
@@ -116,7 +116,7 @@ g(1, 2, k: 3, 4)
 ```
 
 ```error
-Named argument out of position : k
+Named argument out of position: k
 ```
 
 ## Dynamic named call rejects extra positional arguments beyond declared parameters
@@ -128,7 +128,7 @@ g(a: 1, 2)
 ```
 
 ```error
-Too many parameters : 1 declared, 1 given
+Too many parameters: 1 declared, 1 given
 ```
 
 ## Dynamic positional call rejects extra arguments beyond declared parameters
@@ -138,5 +138,5 @@ coerce of (fn (x: int, y: int): int)(fOne)(1, 2)
 ```
 
 ```error
-Too many parameters : 1 declared, 2 given
+Too many parameters: 1 declared, 2 given
 ```

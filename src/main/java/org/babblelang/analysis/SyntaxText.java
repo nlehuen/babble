@@ -28,7 +28,7 @@ public final class SyntaxText {
     }
 
     /**
-     * The source text of an assignment's target : {@code x}, or {@code obj.x}, which is the left
+     * The source text of an assignment's target: {@code x}, or {@code obj.x}, which is the left
      * operand of the operator a compound assignment applies.
      */
     public static String targetText(BabbleParser.AssignExpressionContext ctx) {

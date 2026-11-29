@@ -4,7 +4,7 @@
 |---|---|
 | **BIP** | 014 |
 | **Date** | 2026-11-19 |
-| **Status** | Implemented (`BIP014-D1`–`D10` decided; `BIP014-I0`–`I5` all implemented : `BIP014-I0`–`I2` in `RM010` with `-O1` default and 3-way CI parity; Half A of `BIP014-I5` — `org.babblelang.ir.egraph` & `HirEGraphSimplifyPass` — in `RM012` / `BIP027-I2`; `BIP014-I3` & `BIP014-I4` in `RM013`; `BIP039` subsequently retired SSA `MIR` and unified `-O2` on structured `HIR` via `HirSccpPass` + dominator-scoped `HirAeGraphPass`; and Half B of `BIP014-I5` — `O12` E-graph pipeline & algebraic loop rewrites — landed in [BIP042](bip042_egraph-pipeline-rewrites.md) independently of a standard library) |
+| **Status** | Implemented (`BIP014-D1`–`D10` decided; `BIP014-I0`–`I5` all implemented: `BIP014-I0`–`I2` in `RM010` with `-O1` default and 3-way CI parity; Half A of `BIP014-I5` — `org.babblelang.ir.egraph` & `HirEGraphSimplifyPass` — in `RM012` / `BIP027-I2`; `BIP014-I3` & `BIP014-I4` in `RM013`; `BIP039` subsequently retired SSA `MIR` and unified `-O2` on structured `HIR` via `HirSccpPass` + dominator-scoped `HirAeGraphPass`; and Half B of `BIP014-I5` — `O12` E-graph pipeline & algebraic loop rewrites — landed in [BIP042](bip042_egraph-pipeline-rewrites.md) independently of a standard library) |
 | **Depends on** | Bytecode compiler, `RM001` primitive lowering & `RM003` JVM/Java interface bridges ([bip001_bytecode-compiler.md](bip001_bytecode-compiler.md) §19–§20), object model & `record`s ([bip002_object-model.md](bip002_object-model.md)), function effects, algebraic properties & ownership (`RM002`/`RM007`, [bip007_effects.md](bip007_effects.md), `BIP007-D10`), mandatory static typing ([bip008_static-typing.md](bip008_static-typing.md)), `.batest.md` differential & IR golden harness ([bip009_test-coverage.md](bip009_test-coverage.md), [bip029_batest-v2-and-ir-goldens.md](bip029_batest-v2-and-ir-goldens.md)), modular front end & `LoweringAnalyzer` (`RM004`, [bip010_type-checker-simplification.md](bip010_type-checker-simplification.md)), 8-primitive unboxing & core collections (`RM005`, [bip011_core-types.md](bip011_core-types.md)), predicate-free grammar (`RM006`, [bip012_grammar-improvements.md](bip012_grammar-improvements.md)), pure-by-default effects & return-through-borrow (`RM008`, [bip016_consolidating-effect-annotations.md](bip016_consolidating-effect-annotations.md)), `for` loops, `break`/`continue` & `fn calling f` (`RM009`, [bip013_iterators.md](bip013_iterators.md), [bip017_higher-order-function-effects.md](bip017_higher-order-function-effects.md)), modular compiler & `org.babblelang.ir.egraph` (`RM012`, [bip027_tackling-complexity-in-the-compiler.md](bip027_tackling-complexity-in-the-compiler.md)), and exception handling `try`/`catch`/`finally`/`throw` ([bip028_exception-handling.md](bip028_exception-handling.md)) |
 | **Scope** | In-scope optimization catalogue unlocked by `BIP007` annotations, SOTA compiler pass architecture survey, introduction of a typed compiler IR (`org.babblelang.ir`) and pass pipeline (`org.babblelang.opt`), local vs. graph-level optimization boundary, interaction with HotSpot C2 and the `Interpreter` reference oracle, and an incremental migration path from the current parse-tree `CodeGenerator` |
 
@@ -310,7 +310,7 @@ flowchart TB
     Analysis --> HirBuild["1. HirBuilder\n(HirModule implements IrDumpable)"]
 
     HirBuild -->|"IrObserver: HIR stage=before"| Obs["org.babblelang.ir.IrObserver\n(CliIrDumper & BatestRunner CapturingIrObserver)"]
-    HirBuild --> HirPM["2. HIR Nanopass Pipeline (-O1+ : PassManager)\nHirEGraphSimplify → Inline → ScalarReplace → FbipReuse → HirDce → HirLicm\n[HirVerifier after each pass when babble.verify=true]"]
+    HirBuild --> HirPM["2. HIR Nanopass Pipeline (-O1+: PassManager)\nHirEGraphSimplify → Inline → ScalarReplace → FbipReuse → HirDce → HirLicm\n[HirVerifier after each pass when babble.verify=true]"]
     HirPM -->|"IrObserver: HIR stage=after:Pass"| Obs
     HirPM --> TryNorm["HirTryNormalize (all -O levels)"]
     TryNorm -->|"IrObserver: HIR stage=final"| Obs
@@ -318,7 +318,7 @@ flowchart TB
     TryNorm -->|"-O0 / -O1 (and non-MIR bodies at -O2)"| HirEmit["HirEmitter\n(ASM ClassWriter)"]
     TryNorm -->|"-O2 (BIP014-I3)"| MirLow["3. MirLowerer\n(per-function HIR → SSA CFG MirModule implements IrDumpable)"]
     MirLow -->|"IrObserver: MIR stage=before\n(post-MirVerifier)"| Obs
-    MirLow --> MirPM["4. MIR SSA Pipeline (-O2 : MirPassManager)\nSccp → GvnCse → Licm → AliasRle → MirDce → PredicateReorder\n[MirVerifier after each pass when babble.verify=true]"]
+    MirLow --> MirPM["4. MIR SSA Pipeline (-O2: MirPassManager)\nSccp → GvnCse → Licm → AliasRle → MirDce → PredicateReorder\n[MirVerifier after each pass when babble.verify=true]"]
     MirPM -->|"IrObserver: MIR stage=after:Pass"| Obs
     MirPM -->|"IrObserver: MIR stage=final"| Obs
     MirPM --> MirEmit["5. MirEmitter\n(ASM ClassWriter + ClassGen/InterfaceGen/ConstantPool)"]
@@ -541,22 +541,22 @@ Measured on JDK 21 (`org.babblelang.bench.Benchmarks`, median of 5 warm runs aft
 
 | Benchmark | `interpret` (ms) | `-O0` (ms) | `-O1` (ms) | `-O1` vs. `-O0` |
 |---|---:|---:|---:|---:|
-| `fib(25)` : calls and arithmetic | 125.29 | 1.63 | 1.61 | 1.01× |
-| `while` loop : locals and `while` | 118.28 | 0.42 | 0.48 | 0.89× |
-| `Counter.ba` closure : captured variables | 127.13 | 2.89 | 2.89 | 1.00× |
-| `Stack.ba` push/pop : objects and methods | 72.82 | 1.39 | 2.72 | 0.51× *(GC variance; P0 `-O0` baseline 2.76 ms)* |
-| `ArrayList` add/get : Java interop | 30.80 | 2.19 | 2.12 | 1.03× |
-| `opt` : const fold + dead branch + algebraic | 293.74 | 0.51 | 0.51 | 1.01× *(C2 already folded hot int ops)* |
-| `opt` : small helper inlining | 367.73 | 1.56 | **0.41** | **3.83×** |
-| `opt` : loop-invariant pure call (LICM) | 624.70 | 3.81 | **1.82** | **2.09×** |
-| `opt` : `record Vec3` dot loop | 747.28 | 6.01 | 6.09 | 0.99× |
+| `fib(25)`: calls and arithmetic | 125.29 | 1.63 | 1.61 | 1.01× |
+| `while` loop: locals and `while` | 118.28 | 0.42 | 0.48 | 0.89× |
+| `Counter.ba` closure: captured variables | 127.13 | 2.89 | 2.89 | 1.00× |
+| `Stack.ba` push/pop: objects and methods | 72.82 | 1.39 | 2.72 | 0.51× *(GC variance; P0 `-O0` baseline 2.76 ms)* |
+| `ArrayList` add/get: Java interop | 30.80 | 2.19 | 2.12 | 1.03× |
+| `opt`: const fold + dead branch + algebraic | 293.74 | 0.51 | 0.51 | 1.01× *(C2 already folded hot int ops)* |
+| `opt`: small helper inlining | 367.73 | 1.56 | **0.41** | **3.83×** |
+| `opt`: loop-invariant pure call (LICM) | 624.70 | 3.81 | **1.82** | **2.09×** |
+| `opt`: `record Vec3` dot loop | 747.28 | 6.01 | 6.09 | 0.99× |
 
 End-to-end AOT (`babblec`) ray-tracer runs (steady-state CPU):
 
 * `examples/raytracer-argon/raytracer.ba` (14 modules): byte-identical `scene.ppm` at both `-O0` and `-O1` (`42.6 s` `-O0` vs. `43.6 s` `-O1` on steady CPU; single cold-burst run `13.3 s`).
 * `examples/raytracer-fable/raytracer.ba` (11 modules, 16 threads): `34.9 s` (`-O0`) vs. `37.5 s` (`-O1`).
 
-**Gate conclusion (`BIP014-D3` / `D10`):** `BIP014-I2` delivers immediate, verified speedups where `BIP007`/`BIP016` purity enables inlining (`3.83×`) and loop-invariant hoisting (`2.09×`) while establishing the decoupled `HIR` and 3-way CI test foundation. Crucially, `opt : record Vec3 dot loop` (`6.09 ms` vs. `0.48 ms` for a scalar `while` loop — a **12.5× gap**) and both ray tracers stay flat under `BIP014-I2` because their hot inner loops are dominated by short-lived `record` allocations (`Vec3`, `Ray`) and `DirectThisMethodCall` / operator-method calls (`+`, `*`, `dot`), not top-level `fn` calls. That concrete profile strongly favors prioritizing **record method inlining & `ScalarReplacePass` (`O9`, `BIP014-I4`)** directly on `HIR` (alongside or ahead of general SSA `MIR` `BIP014-I3`) for the next optimization milestone.
+**Gate conclusion (`BIP014-D3` / `D10`):** `BIP014-I2` delivers immediate, verified speedups where `BIP007`/`BIP016` purity enables inlining (`3.83×`) and loop-invariant hoisting (`2.09×`) while establishing the decoupled `HIR` and 3-way CI test foundation. Crucially, `opt: record Vec3 dot loop` (`6.09 ms` vs. `0.48 ms` for a scalar `while` loop — a **12.5× gap**) and both ray tracers stay flat under `BIP014-I2` because their hot inner loops are dominated by short-lived `record` allocations (`Vec3`, `Ray`) and `DirectThisMethodCall` / operator-method calls (`+`, `*`, `dot`), not top-level `fn` calls. That concrete profile strongly favors prioritizing **record method inlining & `ScalarReplacePass` (`O9`, `BIP014-I4`)** directly on `HIR` (alongside or ahead of general SSA `MIR` `BIP014-I3`) for the next optimization milestone.
 
 ### 9.2 Implementation Notes & Benchmark Results (`BIP014-I4`)
 
@@ -581,18 +581,18 @@ Measured on JDK 21 (`org.babblelang.bench.Benchmarks`, median of 5 warm runs aft
 
 | Benchmark | `interpret` (ms) | `-O0` (ms) | `-O1` (ms) | `-O1` vs. `-O0` |
 |---|---:|---:|---:|---:|
-| `fib(25)` : calls and arithmetic | 326.64 | 2.57 | 2.55 | 1.01× |
-| `while` loop : locals and `while` | 342.47 | 0.80 | 0.91 | 0.88× |
-| `tail-recursive sum` : self tail calls (`BIP024`) | 444.37 | 0.12 | 0.12 | 0.97× |
-| `Counter.ba` closure : captured variables | 329.85 | 6.97 | 6.85 | 1.02× |
-| `Stack.ba` push/pop : objects and methods | 181.65 | 3.18 | 3.31 | 0.96× |
-| `ArrayList` add/get : Java interop | 70.84 | 2.83 | 2.95 | 0.96× |
-| `opt` : const fold + dead branch + algebraic | 736.90 | 0.74 | 0.73 | 1.01× |
-| `opt` : small helper inlining | 964.49 | 3.83 | **0.74** | **5.17×** |
-| `opt` : loop-invariant pure call (LICM) | 1707.63 | 8.93 | **3.90** | **2.29×** |
-| `opt` : `record Vec3` dot loop | 1888.94 | **1.65** | **0.52** | **3.21×** *(3,632× vs. `interpret`)* |
+| `fib(25)`: calls and arithmetic | 326.64 | 2.57 | 2.55 | 1.01× |
+| `while` loop: locals and `while` | 342.47 | 0.80 | 0.91 | 0.88× |
+| `tail-recursive sum`: self tail calls (`BIP024`) | 444.37 | 0.12 | 0.12 | 0.97× |
+| `Counter.ba` closure: captured variables | 329.85 | 6.97 | 6.85 | 1.02× |
+| `Stack.ba` push/pop: objects and methods | 181.65 | 3.18 | 3.31 | 0.96× |
+| `ArrayList` add/get: Java interop | 70.84 | 2.83 | 2.95 | 0.96× |
+| `opt`: const fold + dead branch + algebraic | 736.90 | 0.74 | 0.73 | 1.01× |
+| `opt`: small helper inlining | 964.49 | 3.83 | **0.74** | **5.17×** |
+| `opt`: loop-invariant pure call (LICM) | 1707.63 | 8.93 | **3.90** | **2.29×** |
+| `opt`: `record Vec3` dot loop | 1888.94 | **1.65** | **0.52** | **3.21×** *(3,632× vs. `interpret`)* |
 
-* **Gap closed:** `opt : record Vec3 dot loop` drops to **`1.65 ms` at `-O0`** (fast `$new` + direct field/method dispatch) and **`0.52 ms` at `-O1`** (zero `Vec3` allocations and zero `Vec3` method calls verified in `OptimizerTestCase` bytecode inspection — faster than the scalar `while` loop baseline of `0.80 ms`!).
+* **Gap closed:** `opt: record Vec3 dot loop` drops to **`1.65 ms` at `-O0`** (fast `$new` + direct field/method dispatch) and **`0.52 ms` at `-O1`** (zero `Vec3` allocations and zero `Vec3` method calls verified in `OptimizerTestCase` bytecode inspection — faster than the scalar `while` loop baseline of `0.80 ms`!).
 * **End-to-end AOT (`babblec`) verification:** `examples/raytracer-argon/raytracer.ba` (15 modules) renders byte-identical `scene.ppm` (`1,021,340` bytes) at both `-O0` (`15.95 s`) and `-O1` (`16.39 s`).
 * **Coverage & parity:** `src/test/batest/compiler/record_and_ownership_opt.batest` (37 cases) and `OptimizerTestCase` verify all `BIP014-I4` passes across `interpret`, `-O1`, and `-O0`, with `mvn -q verify -Pbatest` passing all 5 JaCoCo coverage scopes (`>= 75.0%` branches; `2,060 / 2,060` cases matching with 0 divergences).
 
@@ -613,19 +613,19 @@ Measured on JDK 21 (`org.babblelang.bench.Benchmarks`, median of 20 warm runs af
 
 | Benchmark | `interpret` (ms) | `-O0` (ms) | `-O1` (ms) | `-O2` (ms) | `-O2` vs. `-O0` | `-O2` vs. `-O1` |
 |---|---:|---:|---:|---:|---:|---:|
-| `fib(25)` : calls and arithmetic | 326.23 | 2.60 | 2.62 | 2.61 | 1.00× | 1.00× |
-| `while` loop : locals and `while` | 351.70 | 0.78 | 1.25 | 0.87 | 0.90× | 1.44× |
-| `tail-recursive sum` : self tail calls (`BIP024`) | 463.39 | 0.13 | 0.00 | 0.23 | 0.55× | — |
-| `Counter.ba` closure : captured variables | 334.74 | 7.06 | 7.19 | 7.15 | 0.99× | 1.00× |
-| `Stack.ba` push/pop : objects and methods | 173.64 | 4.32 | 3.72 | **3.29** | **1.31×** | **1.13×** |
-| `ArrayList` add/get : Java interop | 71.46 | 4.71 | 4.82 | **3.94** | **1.20×** | **1.23×** |
-| `opt` : const fold + dead branch + algebraic | 777.22 | 0.79 | 0.83 | **0.76** | **1.04×** | **1.10×** |
-| `opt` : small helper inlining | 1038.65 | 4.13 | 0.86 | **0.80** | **5.15×** | **1.07×** |
-| `opt` : loop-invariant pure call (LICM) | 1811.15 | 9.24 | 3.89 | 3.93 | **2.35×** | 0.99× |
-| `opt` : `record Vec3` dot loop | 1990.40 | 2.32 | 0.56 | **0.30** | **7.65×** | **1.83×** *(6,635× vs. `interpret`)* |
-| `mir` : header LICM + GVN/CSE + predicate reorder | 657.19 | 1.99 | 2.54 | **0.61** | **3.25×** | **4.14×** *(1,077× vs. `interpret`)* |
+| `fib(25)`: calls and arithmetic | 326.23 | 2.60 | 2.62 | 2.61 | 1.00× | 1.00× |
+| `while` loop: locals and `while` | 351.70 | 0.78 | 1.25 | 0.87 | 0.90× | 1.44× |
+| `tail-recursive sum`: self tail calls (`BIP024`) | 463.39 | 0.13 | 0.00 | 0.23 | 0.55× | — |
+| `Counter.ba` closure: captured variables | 334.74 | 7.06 | 7.19 | 7.15 | 0.99× | 1.00× |
+| `Stack.ba` push/pop: objects and methods | 173.64 | 4.32 | 3.72 | **3.29** | **1.31×** | **1.13×** |
+| `ArrayList` add/get: Java interop | 71.46 | 4.71 | 4.82 | **3.94** | **1.20×** | **1.23×** |
+| `opt`: const fold + dead branch + algebraic | 777.22 | 0.79 | 0.83 | **0.76** | **1.04×** | **1.10×** |
+| `opt`: small helper inlining | 1038.65 | 4.13 | 0.86 | **0.80** | **5.15×** | **1.07×** |
+| `opt`: loop-invariant pure call (LICM) | 1811.15 | 9.24 | 3.89 | 3.93 | **2.35×** | 0.99× |
+| `opt`: `record Vec3` dot loop | 1990.40 | 2.32 | 0.56 | **0.30** | **7.65×** | **1.83×** *(6,635× vs. `interpret`)* |
+| `mir`: header LICM + GVN/CSE + predicate reorder | 657.19 | 1.99 | 2.54 | **0.61** | **3.25×** | **4.14×** *(1,077× vs. `interpret`)* |
 
-* **Key wins:** `-O2` cuts `opt : record Vec3 dot loop` nearly in half again vs. `-O1` (`0.56 ms` → `0.30 ms`, `6,635×` vs. `interpret`), delivers a `4.14×` speedup over `-O1` on `mir : header LICM + GVN/CSE + predicate reorder` (`2.54 ms` → `0.61 ms`), and trims `Stack.ba` (`1.13×`) and `ArrayList` (`1.23×`) via tighter SSA slot allocation and redundant-load elimination.
+* **Key wins:** `-O2` cuts `opt: record Vec3 dot loop` nearly in half again vs. `-O1` (`0.56 ms` → `0.30 ms`, `6,635×` vs. `interpret`), delivers a `4.14×` speedup over `-O1` on `mir: header LICM + GVN/CSE + predicate reorder` (`2.54 ms` → `0.61 ms`), and trims `Stack.ba` (`1.13×`) and `ArrayList` (`1.23×`) via tighter SSA slot allocation and redundant-load elimination.
 * **End-to-end AOT (`babblec`) verification:** `examples/raytracer-argon/raytracer.ba` (15 modules) renders byte-identical `scene.ppm` (`1,021,340` bytes) across `-O0` (`16.75 s`), `-O1` (`16.50 s`), and `-O2` (`18.65 s`). The ~13% delta on `argon` at `-O2` reflects SSA block-parameter move traffic in cold/mixed ray-traversal loops and is a clear target for future register coalescing and `BIP014-I5` Half B (`aegraph` elaboration).
 * **Coverage & parity:** All 6 dedicated `src/test/batest/compiler/mir_*.batest.md` suites plus `-O2` before/after MIR assertions across all 55 compiler `.batest.md` files pass across all 4 modes (`interpret`, `-O0`, `-O1`, `-O2`) with 0 divergences, and `SSA MIR (-O2)` reaches `93.1%` lines / `81.1%` branches (`>= 80.0%` across all 6 scopes).
 
@@ -633,20 +633,20 @@ Measured on JDK 21 (`org.babblelang.bench.Benchmarks`, median of 20 warm runs af
 
 `examples/raytracer-argon` ran slower at `-O2` than at `-O1` (§9.3: `18.65 s` vs. `16.50 s` through `babblec`; `~4%` through the engine on JDK 21). Profiling it (JFR, `PrintInlining`, `javap` of both levels' classes) found three causes, none of them the passes' rewrites:
 
-1. **The `MIR` passes did not beat C2 on this workload.** `SccpPass`, `GvnCsePass`, `LicmPass` and `AliasRlePass` mostly redo what HotSpot's C2 does to the bytecode anyway, so the steady-state render ran the same at both levels (`39.2 ms` vs. `38.7 ms`, median of 10 JVMs). The costs C2 cannot remove are Babble's : a fifth of the render went into `Namespace.lookup` (a name of the module or class body, such as `Vec3` in `Vec3(...)` inside `Vec3`'s own methods, walked up the closure's scopes and hashed on every call) and `ClassShape.staticIndex` (`Vec3.zero`).
-2. **`-O2` compiled the program in more time** : `+21 ms` warm, `~+160 ms` cold (`MirEmitter`'s slot allocator was quadratic, scanning every block's live sets for every value ; `SccpPass` evaluated a block again for every changed input, duplicates included ; `MirPassManager` ran the whole module again whenever any function had changed).
-3. **`MirEmitter` emitted larger bytecode** than `HirEmitter` (`41,618` instructions against `37,399` on `argon`, `+11%`) : every constant and temporary went through a local, every comparison was materialized as `0`/`1` and tested again. HotSpot's inlining heuristics go by bytecode size (`MaxInlineSize`, `FreqInlineSize`), which is what made the difference depend on the JVM.
+1. **The `MIR` passes did not beat C2 on this workload.** `SccpPass`, `GvnCsePass`, `LicmPass` and `AliasRlePass` mostly redo what HotSpot's C2 does to the bytecode anyway, so the steady-state render ran the same at both levels (`39.2 ms` vs. `38.7 ms`, median of 10 JVMs). The costs C2 cannot remove are Babble's: a fifth of the render went into `Namespace.lookup` (a name of the module or class body, such as `Vec3` in `Vec3(...)` inside `Vec3`'s own methods, walked up the closure's scopes and hashed on every call) and `ClassShape.staticIndex` (`Vec3.zero`).
+2. **`-O2` compiled the program in more time**: `+21 ms` warm, `~+160 ms` cold (`MirEmitter`'s slot allocator was quadratic, scanning every block's live sets for every value; `SccpPass` evaluated a block again for every changed input, duplicates included; `MirPassManager` ran the whole module again whenever any function had changed).
+3. **`MirEmitter` emitted larger bytecode** than `HirEmitter` (`41,618` instructions against `37,399` on `argon`, `+11%`): every constant and temporary went through a local, every comparison was materialized as `0`/`1` and tested again. HotSpot's inlining heuristics go by bytecode size (`MaxInlineSize`, `FreqInlineSize`), which is what made the difference depend on the JVM.
 
-The fixes, all at `-O2` :
+The fixes, all at `-O2`:
 
-* **Cached name reads** : `MirEmitter` emits a name read (`HirExpr.NameRead`, an `opaque.NameRead` in `MIR`) as an `invokedynamic` site bootstrapped by `Bootstrap.name`, whose `NameCache` keeps the `Slot` the name resolved to for the last namespace it saw : it walks and hashes once, then reads the slot, which still fails with `Name used before definition` until the definition runs. `Namespace.resolve` marks the scopes it looked through, and a later definition in one of them bumps `Namespace.epoch()`, invalidating every cached resolution, so a new shadowing definition is always seen. A site that sees another namespace (a module run again, in a new eval) resolves again.
-* **Compact emission** : constants of their own kind are rematerialized at each use (using 1-byte `dconst_0`/`dconst_1`/`fconst_0..2`/`lconst_0..1` while preserving IEEE-754 `-0.0` via raw bits) instead of living in a local ; a comparison or `not` whose only use is its block's `BrIf` is emitted as the branch's conditional jump (`if_icmplt`, `Double.compare` + `iflt`...) ; zero-use side-effecting instruction results emit a 1-byte `POP`/`POP2` instead of allocating a dead local ; HIR prologue slots for body locals promoted to SSA are skipped in `HirEmitter.initFrameLocals` ; and single-use values stay on the operand stack across arithmetic, delegated ABI instructions (`SlotWrite`, `LoadField`, `CallMethod`, `CallInterface`, `RecordNew`, `RecordReuse`, `CheckCast`, `NonNull`, `IsCheck`, non-self `CallBabble`, and qualifying `OpaqueExpr`s), `Throw`, and `Br` parallel-copy edge arguments.
-* **Unboxed `typedCall` / `OverloadDispatch` returns in `MIR`** : `MirLowerer.opaqueResultKind` preserves the unboxed primitive return kind of `HirExpr.DynamicCall` (matching `CallEmitter.emitCallWithCallee`'s `typedCall` guard when `checkedType == null`) and `HirExpr.OverloadDispatch`, eliminating every `-O2` box → immediate-unbox round-trip (`Boolean.valueOf`, `Double.valueOf`, `Integer.valueOf`, `JavaTypes.unbox*`). Across all 15 `argon` modules, total generated bytecode drops from `80,038 B` (`-O1`) to **`79,859 B` (`-O2`, `-0.22%`, smaller than `-O1`)**, bringing every hot raytracer method under HotSpot C2's `325 B` `FreqInlineSize` (`BVHNode.m$hit` `373 B → 314 B`, `HitRecord.create` `328 B → 297 B`, `AABB.fn$1$enclose` `332 B → 320 B`, `Vec3.m$nearZero$spec` `314 B → 216 B`, and `AABB.m$hit$spec` `989 B → 729 B`).
-* **Compile time** : the slot allocator's liveness and intervals run on bit sets indexed by value id, linear in the live sets ; `SccpPass` queues a block at most once until it is evaluated ; after the first round, `MirPassManager` only runs the passes again on the functions the previous round changed (every pass is intra-procedural and deterministic, so the result is the same), and the passes of one `optimize` share each unchanged function's `MirCfg` (`MirCfg.withCache`).
+* **Cached name reads**: `MirEmitter` emits a name read (`HirExpr.NameRead`, an `opaque.NameRead` in `MIR`) as an `invokedynamic` site bootstrapped by `Bootstrap.name`, whose `NameCache` keeps the `Slot` the name resolved to for the last namespace it saw: it walks and hashes once, then reads the slot, which still fails with `Name used before definition` until the definition runs. `Namespace.resolve` marks the scopes it looked through, and a later definition in one of them bumps `Namespace.epoch()`, invalidating every cached resolution, so a new shadowing definition is always seen. A site that sees another namespace (a module run again, in a new eval) resolves again.
+* **Compact emission**: constants of their own kind are rematerialized at each use (using 1-byte `dconst_0`/`dconst_1`/`fconst_0..2`/`lconst_0..1` while preserving IEEE-754 `-0.0` via raw bits) instead of living in a local; a comparison or `not` whose only use is its block's `BrIf` is emitted as the branch's conditional jump (`if_icmplt`, `Double.compare` + `iflt`...); zero-use side-effecting instruction results emit a 1-byte `POP`/`POP2` instead of allocating a dead local; HIR prologue slots for body locals promoted to SSA are skipped in `HirEmitter.initFrameLocals`; and single-use values stay on the operand stack across arithmetic, delegated ABI instructions (`SlotWrite`, `LoadField`, `CallMethod`, `CallInterface`, `RecordNew`, `RecordReuse`, `CheckCast`, `NonNull`, `IsCheck`, non-self `CallBabble`, and qualifying `OpaqueExpr`s), `Throw`, and `Br` parallel-copy edge arguments.
+* **Unboxed `typedCall` / `OverloadDispatch` returns in `MIR`**: `MirLowerer.opaqueResultKind` preserves the unboxed primitive return kind of `HirExpr.DynamicCall` (matching `CallEmitter.emitCallWithCallee`'s `typedCall` guard when `checkedType == null`) and `HirExpr.OverloadDispatch`, eliminating every `-O2` box → immediate-unbox round-trip (`Boolean.valueOf`, `Double.valueOf`, `Integer.valueOf`, `JavaTypes.unbox*`). Across all 15 `argon` modules, total generated bytecode drops from `80,038 B` (`-O1`) to **`79,859 B` (`-O2`, `-0.22%`, smaller than `-O1`)**, bringing every hot raytracer method under HotSpot C2's `325 B` `FreqInlineSize` (`BVHNode.m$hit` `373 B → 314 B`, `HitRecord.create` `328 B → 297 B`, `AABB.fn$1$enclose` `332 B → 320 B`, `Vec3.m$nearZero$spec` `314 B → 216 B`, and `AABB.m$hit$spec` `989 B → 729 B`).
+* **Compile time**: the slot allocator's liveness and intervals run on bit sets indexed by value id, linear in the live sets; `SccpPass` queues a block at most once until it is evaluated; after the first round, `MirPassManager` only runs the passes again on the functions the previous round changed (every pass is intra-procedural and deterministic, so the result is the same), and the passes of one `optimize` share each unchanged function's `MirCfg` (`MirCfg.withCache`).
 
-`org.babblelang.bench.Benchmarks` now sinks `eval` results into a `volatile` blackhole and includes both `argon` rows (a `64 × 36`, `4` samples per pixel render of the final scene, and compiling its 15 modules in a new engine) plus four `mir :` kernel benchmarks (`header LICM + GVN/CSE + predicate reorder`, `typedCall primitive return`, `branch-heavy math & AABB slab loop`, and `BVH-style interface dispatch`). Its Javadoc says how to compare two levels : each in a JVM of its own, several times, with a fixed heap.
+`org.babblelang.bench.Benchmarks` now sinks `eval` results into a `volatile` blackhole and includes both `argon` rows (a `64 × 36`, `4` samples per pixel render of the final scene, and compiling its 15 modules in a new engine) plus four `mir:` kernel benchmarks (`header LICM + GVN/CSE + predicate reorder`, `typedCall primitive return`, `branch-heavy math & AABB slab loop`, and `BVH-style interface dispatch`). Its Javadoc says how to compare two levels: each in a JVM of its own, several times, with a fixed heap.
 
-Measured on JDK 21 (4 cores), before (`4d1fed7`) and after (`2d0f3cd`, cached name reads + initial compact emission + compile-time fixes), medians ; every run renders the byte-identical `scene.ppm` :
+Measured on JDK 21 (4 cores), before (`4d1fed7`) and after (`2d0f3cd`, cached name reads + initial compact emission + compile-time fixes), medians; every run renders the byte-identical `scene.ppm`:
 
 | `argon` | before `-O1` | before `-O2` | after `-O1` | after `-O2` | after `-O2` vs. `-O1` |
 |---|---:|---:|---:|---:|---:|
@@ -656,30 +656,30 @@ Measured on JDK 21 (4 cores), before (`4d1fed7`) and after (`2d0f3cd`, cached na
 | `-compile`, cold (5 runs) | 1.52 s | 1.73 s | 1.55 s | 1.68 s | 0.92× |
 | `Benchmarks` compile row, warm (5 JVMs per level) | 125.8 ms | 177.4 ms | 117.8 ms | 152.1 ms | 0.77× |
 
-With the unboxed `typedCall`/`OverloadDispatch` lowering, SSA prologue local skipping, 1-byte constants/`POP`, and extended stack forwarding added on top (3 interleaved JVMs/runs per level, `-Xms512m -Xmx512m -XX:+UseParallelGC`, byte-identical `1,021,340`-byte `scene.ppm`) :
+With the unboxed `typedCall`/`OverloadDispatch` lowering, SSA prologue local skipping, 1-byte constants/`POP`, and extended stack forwarding added on top (3 interleaved JVMs/runs per level, `-Xms512m -Xmx512m -XX:+UseParallelGC`, byte-identical `1,021,340`-byte `scene.ppm`):
 
 | Benchmark | `-O1` | `-O2` | `-O2` vs. `-O1` |
 |---|---:|---:|---:|
 | `argon` full render, `babblec` jar (3 interleaved runs) | 13.18 s | **11.65 s** | **1.13×** |
-| `argon ray tracer : 64x36, 4 samples per pixel` (`Benchmarks`) | 72.12 ms | **67.31 ms** | **1.07×** |
-| `mir : header LICM + GVN/CSE + predicate reorder` | 1.84 ms | **0.42 ms** | **4.38×** |
-| `mir : typedCall primitive return` | 1.38 ms | **1.27 ms** | **1.09×** |
-| `mir : branch-heavy math & AABB slab loop` | 0.70 ms | **0.68 ms** | **1.03×** |
-| `mir : BVH-style interface dispatch` | 2.21 ms | **2.20 ms** | **1.00×** |
+| `argon ray tracer: 64x36, 4 samples per pixel` (`Benchmarks`) | 72.12 ms | **67.31 ms** | **1.07×** |
+| `mir: header LICM + GVN/CSE + predicate reorder` | 1.84 ms | **0.42 ms** | **4.38×** |
+| `mir: typedCall primitive return` | 1.38 ms | **1.27 ms** | **1.09×** |
+| `mir: branch-heavy math & AABB slab loop` | 0.70 ms | **0.68 ms** | **1.03×** |
+| `mir: BVH-style interface dispatch` | 2.21 ms | **2.20 ms** | **1.00×** |
 
-`-O1`'s code is unchanged : its two columns in the first table differ by noise (`±5%` between JVMs). What `-O2` still pays to compile, in the passes' boxed maps and sets, its render now more than wins back.
+`-O1`'s code is unchanged: its two columns in the first table differ by noise (`±5%` between JVMs). What `-O2` still pays to compile, in the passes' boxed maps and sets, its render now more than wins back.
 
-#### After `BIP034` : record layout, self-class reads, name sites from `-O1`
+#### After `BIP034`: record layout, self-class reads, name sites from `-O1`
 
-Once `BIP034` made name reads pure, the profile of the render (JFR, `-O2`) was led by `Vec3.$new` (`~29%`), `Double.compare` (`~23%`) and, at `-O1` only, `Namespace.lookup` (`~18%`). Three changes followed :
+Once `BIP034` made name reads pure, the profile of the render (JFR, `-O2`) was led by `Vec3.$new` (`~29%`), `Double.compare` (`~23%`) and, at `-O1` only, `Namespace.lookup` (`~18%`). Three changes followed:
 
-* **No per-instance method fields in `fastRecord`s.** Every instance carried one `Object` field per method (`13` for `Vec3`), written twice per allocation (`UNDEFINED` in `<init>`, then the per-class `CompiledMethod` in `$new`), although the value is the same for every instance and can never be assigned. `ClassGen` now declares no field for them : `$new`, the generic constructor, direct calls, interface and Java bridges and `$babble$field` load the script class's `METHOD`/`OVERLOAD` constant, and every compiled class has a `$m$<name>()` accessor that cross-module calls and `SelectCache` use whatever the callee's layout.
-* **Self-class reads.** Inside a method of class `C`, a final, definitely defined read of the top-level `def C` is the receiver's `$babble$class` (`HirEmitter.loadName` : classes cannot be extended), with no lookup at any level ; a read a static block could run before the binding is not definitely defined, and keeps its lookup and its `Name used before definition` error.
-* **Name sites from `-O1`.** The bodies of functions and methods that are not namespace-scoped read their other names (a module's imports, other classes) through the caching `Bootstrap.name` sites at `-O1` too ; `run`, static blocks, constructors and `-O0` keep plain lookups.
+* **No per-instance method fields in `fastRecord`s.** Every instance carried one `Object` field per method (`13` for `Vec3`), written twice per allocation (`UNDEFINED` in `<init>`, then the per-class `CompiledMethod` in `$new`), although the value is the same for every instance and can never be assigned. `ClassGen` now declares no field for them: `$new`, the generic constructor, direct calls, interface and Java bridges and `$babble$field` load the script class's `METHOD`/`OVERLOAD` constant, and every compiled class has a `$m$<name>()` accessor that cross-module calls and `SelectCache` use whatever the callee's layout.
+* **Self-class reads.** Inside a method of class `C`, a final, definitely defined read of the top-level `def C` is the receiver's `$babble$class` (`HirEmitter.loadName`: classes cannot be extended), with no lookup at any level; a read a static block could run before the binding is not definitely defined, and keeps its lookup and its `Name used before definition` error.
+* **Name sites from `-O1`.** The bodies of functions and methods that are not namespace-scoped read their other names (a module's imports, other classes) through the caching `Bootstrap.name` sites at `-O1` too; `run`, static blocks, constructors and `-O0` keep plain lookups.
 
-An exact fast path for floating comparisons was tried and dropped : strict IEEE `DCMPG`/`DCMPL` tests first, `Double.compare` only for equal or unordered operands, a single `DCMPG` against a constant that is neither NaN nor a zero. C2 already inlines `Double.compare` in `AABB.hit`, and the samples it showed were the slab test's own data-dependent branches : they moved to `AABB.hit` unchanged, and the render did not get measurably faster.
+An exact fast path for floating comparisons was tried and dropped: strict IEEE `DCMPG`/`DCMPL` tests first, `Double.compare` only for equal or unordered operands, a single `DCMPG` against a constant that is neither NaN nor a zero. C2 already inlines `Double.compare` in `AABB.hit`, and the samples it showed were the slab test's own data-dependent branches: they moved to `AABB.hit` unchanged, and the render did not get measurably faster.
 
-Measured on JDK 21 (4 cores), before (`d1e7ebd`) and after, medians ; every run renders the byte-identical `scene.ppm` :
+Measured on JDK 21 (4 cores), before (`d1e7ebd`) and after, medians; every run renders the byte-identical `scene.ppm`:
 
 | `argon` | before `-O1` | before `-O2` | after `-O1` | after `-O2` | after `-O2` vs. `-O1` |
 |---|---:|---:|---:|---:|---:|
@@ -688,11 +688,11 @@ Measured on JDK 21 (4 cores), before (`d1e7ebd`) and after, medians ; every run 
 | `Benchmarks` render row (`-Xms1g -Xmx1g -XX:+UseParallelGC`, 5-6 JVMs per level) | 26.1 ms | 23.3 ms | 21.5 ms | **20.5 ms** | **1.05×** |
 | `Benchmarks` compile row, warm (5 JVMs per level) | 107 ms | 146 ms | 124 ms | 152 ms | 0.82× |
 
-The render is `35%` faster at `-O1` and `30%` at `-O2` ; `-O2` keeps a smaller lead, since `-O1` now shares the name sites, and the cost of compiling `MIR` weighs more on a shorter run.
+The render is `35%` faster at `-O1` and `30%` at `-O2`; `-O2` keeps a smaller lead, since `-O1` now shares the name sites, and the cost of compiling `MIR` weighs more on a shorter run.
 
 #### Inlining threshold
 
-`InlinePass` inlines functions of up to `35` HIR nodes (`MAX_INLINE_NODES`, `25` across modules in `babblec`). Since HotSpot's C2 inlines hot calls itself, with profiles, a smaller limit could leave it more room. Measured on `argon` with `-Dbabble.inlineNodes=<n>` (cross-module limit in the same `25:35` proportion), medians, every render byte-identical :
+`InlinePass` inlines functions of up to `35` HIR nodes (`MAX_INLINE_NODES`, `25` across modules in `babblec`). Since HotSpot's C2 inlines hot calls itself, with profiles, a smaller limit could leave it more room. Measured on `argon` with `-Dbabble.inlineNodes=<n>` (cross-module limit in the same `25:35` proportion), medians, every render byte-identical:
 
 | limit (HIR nodes) | `0` | `10` | `35` | `60` |
 |---|---:|---:|---:|---:|
@@ -701,17 +701,17 @@ The render is `35%` faster at `-O1` and `30%` at `-O2` ; `-O2` keeps a smaller l
 | full render, `babblec` jar, `-O1` / `-O2` | 3.57 / 3.56 s | 3.59 / 3.55 s | **3.47 / 3.36 s** | 3.52 / 3.36 s |
 | `Benchmarks` render row, `-O1` / `-O2` | 20.7 / 21.1 ms | 21.0 / 20.5 ms | **20.5 / 20.4 ms** | 22.4 / 21.2 ms |
 
-`35` stays the default : smaller limits shrink the bytecode by `~12%` and run `3-5%` slower, `60` grows callers past C2's own limits and the steady-state render is `~9%` slower at `-O1`. The hot callees of `argon` are too big to inline statically anyway ; what inlining buys is what C2 cannot do on its own, such as scalar replacement of the small `Vec3` records.
+`35` stays the default: smaller limits shrink the bytecode by `~12%` and run `3-5%` slower, `60` grows callers past C2's own limits and the steady-state render is `~9%` slower at `-O1`. The hot callees of `argon` are too big to inline statically anyway; what inlining buys is what C2 cannot do on its own, such as scalar replacement of the small `Vec3` records.
 
-Disabling inlining exposed a miscompilation : `HirPurity` judged a direct call by the callee's own effects, which for a higher-order callee (`fn calling f`, `BIP017`) are only conditional on the callbacks passed. A frame-local callback reassigning a `var` of the caller (`BIP016` §4.5) is no effect of the caller as a whole, but makes that call impure, and `HirDcePass` deleted `this.forEach(fn (x) -> (count += 1))` whenever its result was unused and the callee too big to inline. A callee that uses a function-typed parameter now also needs the call site's own effects to be pure (`src/test/babble/Effects.ba`).
+Disabling inlining exposed a miscompilation: `HirPurity` judged a direct call by the callee's own effects, which for a higher-order callee (`fn calling f`, `BIP017`) are only conditional on the callbacks passed. A frame-local callback reassigning a `var` of the caller (`BIP016` §4.5) is no effect of the caller as a whole, but makes that call impure, and `HirDcePass` deleted `this.forEach(fn (x) -> (count += 1))` whenever its result was unused and the callee too big to inline. A callee that uses a function-typed parameter now also needs the call site's own effects to be pure (`src/test/babble/Effects.ba`).
 
-### 9.5 `BIP014-I5` Half B (`O12`) : E-Graph Pipeline & Algebraic Loop Rewrites ([BIP042](bip042_egraph-pipeline-rewrites.md))
+### 9.5 `BIP014-I5` Half B (`O12`): E-Graph Pipeline & Algebraic Loop Rewrites ([BIP042](bip042_egraph-pipeline-rewrites.md))
 
-Half B of `BIP014-I5` (`O12`) landed via [BIP042](bip042_egraph-pipeline-rewrites.md) (`BIP042-I1`–`I4`) directly over unified structured `HIR` (`BIP039`) independently of a `std/...` library, completing `BIP014` across both JVM bytecode and WebAssembly 3.0 :
+Half B of `BIP014-I5` (`O12`) landed via [BIP042](bip042_egraph-pipeline-rewrites.md) (`BIP042-I1`–`I4`) directly over unified structured `HIR` (`BIP039`) independently of a `std/...` library, completing `BIP014` across both JVM bytecode and WebAssembly 3.0:
 
-- **Shared `injective`/`monotone` algebraic rules (`-O1` & `-O2`) :** `AlgebraicRules::injectiveAndMonotoneRules` cancels `f(a) == f(b) → a == b` (`injective`), `f(a) < f(b) → a < b` (`monotone` + `injective`), and `f(a) == f(a)` across `HirEGraphSimplifyPass`, `HirAeGraphPass` (with dominator-scoped cross-statement `UnaryCallOrigin` cancellation), and `AlgebraicVerifier`.
-- **Lift → Saturate → Extract → Lower (`PipelineRewritePass` at `-O2`) :** `HirPipelineLifter`, `HirPipelineAnalysis`, `PipelineRules` (`R1`–`R8` with monotonic selectivity-weighted `EGraph.CostModel`), and `HirPipelineLowerer` fuse multi-stage `for` + `list` pipelines (`R1`), fuse and guard-safely reorder filters (`R2`–`R3`), push predicates across `map`s (`R4`), push `set` deduplication across `injective` projections (`R5`), clamp counted range bounds (`R6`), emit `monotone` early-exit `break` and `O(1)` whole-range skip guards (`R7`), and unroll `associative` counted-range folds into pairwise reductions (`R8`), while preserving an explicit lifting seam for future `std/` combinators (`BIP042-Q11`).
-- **Benchmark (`org.babblelang.bench.Benchmarks`, separate-JVM 3-trial medians with `-Xms1g -Xmx1g -XX:+UseParallelGC`) :** on `pipeline : fused map+filter+reduce & associative fold` (`n = 50,000`), `-O2` runs in **0.42 ms** vs **2.51 ms** at `-O1` (**6.0× faster**) and **4.79 ms** at `-O0` (**11.4× faster**), with zero intermediate `ArrayList`/`Iterator` allocations (`OptimizerTestCase#testO2PipelineFusionZeroListAllocation`) and byte-identical `examples/raytracer/assets/scene.ppm` at `-O1` and `-O2`.
+- **Shared `injective`/`monotone` algebraic rules (`-O1` & `-O2`):** `AlgebraicRules::injectiveAndMonotoneRules` cancels `f(a) == f(b) → a == b` (`injective`), `f(a) < f(b) → a < b` (`monotone` + `injective`), and `f(a) == f(a)` across `HirEGraphSimplifyPass`, `HirAeGraphPass` (with dominator-scoped cross-statement `UnaryCallOrigin` cancellation), and `AlgebraicVerifier`.
+- **Lift → Saturate → Extract → Lower (`PipelineRewritePass` at `-O2`):** `HirPipelineLifter`, `HirPipelineAnalysis`, `PipelineRules` (`R1`–`R8` with monotonic selectivity-weighted `EGraph.CostModel`), and `HirPipelineLowerer` fuse multi-stage `for` + `list` pipelines (`R1`), fuse and guard-safely reorder filters (`R2`–`R3`), push predicates across `map`s (`R4`), push `set` deduplication across `injective` projections (`R5`), clamp counted range bounds (`R6`), emit `monotone` early-exit `break` and `O(1)` whole-range skip guards (`R7`), and unroll `associative` counted-range folds into pairwise reductions (`R8`), while preserving an explicit lifting seam for future `std/` combinators (`BIP042-Q11`).
+- **Benchmark (`org.babblelang.bench.Benchmarks`, separate-JVM 3-trial medians with `-Xms1g -Xmx1g -XX:+UseParallelGC`):** on `pipeline: fused map+filter+reduce & associative fold` (`n = 50,000`), `-O2` runs in **0.42 ms** vs **2.51 ms** at `-O1` (**6.0× faster**) and **4.79 ms** at `-O0` (**11.4× faster**), with zero intermediate `ArrayList`/`Iterator` allocations (`OptimizerTestCase#testO2PipelineFusionZeroListAllocation`) and byte-identical `examples/raytracer/assets/scene.ppm` at `-O1` and `-O2`.
 
 ---
 

@@ -20,14 +20,14 @@ import java.util.concurrent.ConcurrentHashMap;
 
 /**
  * The main class of a program {@code babblec} compiled into a jar
- * (docs/design/bip006_module-sources-and-aot.md §5.3) : it runs the main module the jar's {@link
+ * (docs/design/bip006_module-sources-and-aot.md §5.3): it runs the main module the jar's {@link
  * ProgramIndex} names, with the program's arguments in {@code args}, as {@code java -jar babble.jar
  * script.ba} would, but with nothing to parse, analyse or compile. It exits with status 1 when the
  * program fails, the message on standard error.
  *
  * <p>A module the jar doesn't hold, imported dynamically, is compiled from the program's root by a
  * {@link ModuleCompiler} when Babble is on the class path ({@code java -cp app.jar:babble.jar
- * org.babblelang.runtime.Launcher}) ; the root is the system property {@value #ROOT}, else the one
+ * org.babblelang.runtime.Launcher}); the root is the system property {@value #ROOT}, else the one
  * the index gives relative to the jar's directory, else the working directory.
  */
 public final class Launcher {
@@ -76,7 +76,7 @@ public final class Launcher {
         PrintWriter err = new PrintWriter(System.err, true);
         int status = launch(args, out, err);
         if (status != 0) {
-            // Not on success : threads the program started may still be working.
+            // Not on success: threads the program started may still be working.
             System.exit(status);
         }
     }
@@ -85,21 +85,21 @@ public final class Launcher {
     static int launch(String[] args, PrintWriter out, PrintWriter err) {
         URL resource = Launcher.class.getClassLoader().getResource(ProgramIndex.RESOURCE);
         if (resource == null) {
-            err.println("Error : not a compiled Babble program, no " + ProgramIndex.RESOURCE);
+            err.println("Error: not a compiled Babble program, no " + ProgramIndex.RESOURCE);
             return FAILED;
         }
         ProgramIndex index;
         try (InputStream in = resource.openStream()) {
             index = ProgramIndex.read(in);
         } catch (java.io.IOException e) {
-            err.println("Error : " + e.getMessage());
+            err.println("Error: " + e.getMessage());
             return FAILED;
         }
         return new Launcher(index, locationOf(resource), out, Arrays.asList(args)).run(err);
     }
 
     /**
-     * The directory holding the jar the index is in : {@code
+     * The directory holding the jar the index is in: {@code
      * jar:file:/a/app.jar!/babble/modules.index} gives {@code /a}. For a class directory, the
      * directory holding it. Null if not a file.
      */
@@ -117,7 +117,7 @@ public final class Launcher {
                 return classes.getParent();
             }
         } catch (Exception e) {
-            // Somewhere else : no location.
+            // Somewhere else: no location.
         }
         return null;
     }
@@ -142,10 +142,10 @@ public final class Launcher {
             return 0;
         } catch (StackOverflowError e) {
             flush();
-            err.println("Error : Stack overflow in " + main.displayName());
+            err.println("Error: Stack overflow in " + main.displayName());
         } catch (Throwable t) {
             flush();
-            err.println("Error : " + message(t));
+            err.println("Error: " + message(t));
         } finally {
             flush();
         }
@@ -161,8 +161,8 @@ public final class Launcher {
     }
 
     /**
-     * A module's root namespace : the built-ins, the output, and {@code args}, as the engine gives
-     * a script's bindings.
+     * A module's root namespace: the built-ins, the output, and {@code args}, as the engine gives a
+     * script's bindings.
      */
     private Namespace newRoot() {
         Namespace output = implicits.enter();
@@ -190,7 +190,7 @@ public final class Launcher {
     }
 
     /**
-     * What the engine would say : the message, and the program's innermost line, from the stack
+     * What the engine would say: the message, and the program's innermost line, from the stack
      * trace's frames of the program's classes, whose source files are module names.
      */
     private String message(Throwable t) {
@@ -237,8 +237,8 @@ public final class Launcher {
     }
 
     /**
-     * The program's modules : found in the index, by the path rules the program was compiled with,
-     * and loaded once each. Its own static imports are all there ; a dynamic import of a module it
+     * The program's modules: found in the index, by the path rules the program was compiled with,
+     * and loaded once each. Its own static imports are all there; a dynamic import of a module it
      * doesn't import statically isn't, and is compiled when a {@link ModuleCompiler} is on the
      * class path.
      */
@@ -263,7 +263,7 @@ public final class Launcher {
             String importerKey = importer != null ? keysByName.get(importer) : null;
             String key = LogicalPaths.resolve(name, importerKey);
             if (key == null) {
-                throw new BabbleException("Cannot import " + name + " : no such module");
+                throw new BabbleException("Cannot import " + name + ": no such module");
             }
             synchronized (loaded) {
                 Module module = loaded.get(key);
@@ -276,7 +276,7 @@ public final class Launcher {
                     try {
                         script = loadClass(entry);
                     } catch (ClassNotFoundException e) {
-                        throw new BabbleException("Cannot import " + name + " : " + e);
+                        throw new BabbleException("Cannot import " + name + ": " + e);
                     }
                 } else {
                     ModuleCompiler.Compiled compiled = compile(name, key);
@@ -300,7 +300,7 @@ public final class Launcher {
                     throw e;
                 } catch (Throwable t) {
                     loaded.remove(key);
-                    throw new BabbleException("Cannot import " + name + " : " + t);
+                    throw new BabbleException("Cannot import " + name + ": " + t);
                 }
                 return module;
             }
@@ -318,12 +318,12 @@ public final class Launcher {
                 throw new BabbleException(
                         "Cannot import "
                                 + name
-                                + " : a compiled program only has the modules it imports statically");
+                                + ": a compiled program only has the modules it imports statically");
             }
             try {
                 return compiler.compile(root(), key);
             } catch (BabbleException e) {
-                throw new BabbleException("Cannot import " + name + " : " + e.getMessage());
+                throw new BabbleException("Cannot import " + name + ": " + e.getMessage());
             }
         }
     }

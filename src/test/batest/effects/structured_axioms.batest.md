@@ -1,7 +1,7 @@
 # Structured Java and Babble-name axioms, descendant contracts, and curated folding/nullability
 
-References : BIP019, BIP030 (structured axioms, exact/notnull/immutable, descendant contracts,
-Babble-name axioms, array-parameter overloads, curated foldable/idempotent, `fn ... : T!`, explicit `T!`)
+References: BIP019, BIP030 (structured axioms, exact/notnull/immutable, descendant contracts,
+Babble-name axioms, array-parameter overloads, curated foldable/idempotent, `fn ...: T!`, explicit `T!`)
 
 ```babble
 ;; babble module=axmod.ba
@@ -188,77 +188,77 @@ xs.add(1)
 assert(xs.subList(0, 1).size() == 1)
 ```
 
-## Error : Unknown class in axiom : no.such.MissingClass
+## Error: Unknown class in axiom: no.such.MissingClass
 
 ```babble
 axiom no.such.MissingClass: class ()
 ```
 
 ```error
-Unknown class in axiom : no.such.MissingClass
+Unknown class in axiom: no.such.MissingClass
 ```
 
-## Error : Unknown class in axiom : no.such.MissingClass (2)
+## Error: Unknown class in axiom: no.such.MissingClass (2)
 
 ```babble
 axiom no.such.MissingClass.foo: fn pure
 ```
 
 ```error
-Unknown class in axiom : no.such.MissingClass
+Unknown class in axiom: no.such.MissingClass
 ```
 
-## Error : Duplicate axiom class modifier : exact
+## Error: Duplicate axiom class modifier: exact
 
 ```babble
 axiom java.lang.String: class exact exact ()
 ```
 
 ```error
-Duplicate axiom class modifier : exact
+Duplicate axiom class modifier: exact
 ```
 
-## Error : Duplicate axiom class modifier : notnull
+## Error: Duplicate axiom class modifier: notnull
 
 ```babble
 axiom java.lang.String: class notnull notnull ()
 ```
 
 ```error
-Duplicate axiom class modifier : notnull
+Duplicate axiom class modifier: notnull
 ```
 
-## Error : Duplicate axiom class modifier : immutable
+## Error: Duplicate axiom class modifier: immutable
 
 ```babble
 axiom java.lang.String: class immutable immutable ()
 ```
 
 ```error
-Duplicate axiom class modifier : immutable
+Duplicate axiom class modifier: immutable
 ```
 
-## Error : Unknown axiom class modifier : bogus
+## Error: Unknown axiom class modifier: bogus
 
 ```babble
 axiom java.lang.String: class bogus ()
 ```
 
 ```error
-Unknown axiom class modifier : bogus
+Unknown axiom class modifier: bogus
 ```
 
-## Error : Duplicate type parameter in axiom : K
+## Error: Duplicate type parameter in axiom: K
 
 ```babble
 axiom java.util.Map of (K, K): class ()
 ```
 
 ```error
-Duplicate type parameter in axiom : K
+Duplicate type parameter in axiom: K
 ```
 
-## Error : Axiom member must be a function type : inner
+## Error: Axiom member must be a function type: inner
 
 ```babble
 axiom java.lang.String: class (
@@ -267,10 +267,10 @@ axiom java.lang.String: class (
 ```
 
 ```error
-Axiom member must be a function type : inner
+Axiom member must be a function type: inner
 ```
 
-## Error : Constructor axiom new must be declared in static (...) : java.lang.St...
+## Error: Constructor axiom new must be declared in static (...): java.lang.St...
 
 ```babble
 axiom java.lang.String: class (
@@ -279,50 +279,50 @@ axiom java.lang.String: class (
 ```
 
 ```error
-Constructor axiom new must be declared in static (...) : java.lang.String
+Constructor axiom new must be declared in static (...): java.lang.String
 ```
 
-## Error : Empty axiom : java.lang.Math.abs
+## Error: Empty axiom: java.lang.Math.abs
 
 ```babble
 axiom java.lang.Math.abs: fn
 ```
 
 ```error
-Empty axiom : java.lang.Math.abs
+Empty axiom: java.lang.Math.abs
 ```
 
-## Error : Unknown effect modifier : mystery
+## Error: Unknown effect modifier: mystery
 
 ```babble
 axiom java.lang.Math.abs: fn mystery
 ```
 
 ```error
-Unknown effect modifier : mystery
+Unknown effect modifier: mystery
 ```
 
-## Error : io cannot be combined with other effect modifiers in axiom : java.lan...
+## Error: io cannot be combined with other effect modifiers in axiom: java.lan...
 
 ```babble
 axiom java.lang.Math.abs: fn io pure
 ```
 
 ```error
-io cannot be combined with other effect modifiers in axiom : java.lang.Math.abs
+io cannot be combined with other effect modifiers in axiom: java.lang.Math.abs
 ```
 
-## Error : pure cannot be combined with mut or volatile in axiom : java.lang.Mat...
+## Error: pure cannot be combined with mut or volatile in axiom: java.lang.Mat...
 
 ```babble
 axiom java.lang.Math.abs: fn pure volatile
 ```
 
 ```error
-pure cannot be combined with mut or volatile in axiom : java.lang.Math.abs
+pure cannot be combined with mut or volatile in axiom: java.lang.Math.abs
 ```
 
-## Error : Parameter cannot be both shared and unique
+## Error: Parameter cannot be both shared and unique
 
 ```babble
 axiom java.util.List.add: fn mut (shared unique e: any?): bool
@@ -332,7 +332,7 @@ axiom java.util.List.add: fn mut (shared unique e: any?): bool
 Parameter cannot be both shared and unique
 ```
 
-## Error : Duplicate axiom for class : java.lang.Math
+## Error: Duplicate axiom for class: java.lang.Math
 
 ```babble
 axiom java.lang.Math: class ()
@@ -340,10 +340,10 @@ axiom java.lang.Math: class ()
 ```
 
 ```error
-Duplicate axiom for class : java.lang.Math
+Duplicate axiom for class: java.lang.Math
 ```
 
-## Error : Duplicate axiom for member : java.lang.Math.abs
+## Error: Duplicate axiom for member: java.lang.Math.abs
 
 ```babble
 axiom java.lang.Math.abs: fn pure (a: int): int
@@ -351,37 +351,37 @@ axiom java.lang.Math.abs: fn pure (a: int): int
 ```
 
 ```error
-Duplicate axiom for member : java.lang.Math.abs
+Duplicate axiom for member: java.lang.Math.abs
 ```
 
-## Error : Missing type arguments : array
+## Error: Missing type arguments: array
 
 ```babble
 axiom java.util.Arrays.toString: fn pure (a: array!): string!
 ```
 
 ```error
-Missing type arguments : array
+Missing type arguments: array
 ```
 
-## Error : Wrong number of type arguments : expected 1, got 2
+## Error: Wrong number of type arguments: expected 1, got 2
 
 ```babble
 axiom java.util.Arrays.toString: fn pure (a: array of (int, string!)!): string!
 ```
 
 ```error
-Wrong number of type arguments : expected 1, got 2
+Wrong number of type arguments: expected 1, got 2
 ```
 
-## Error : Unknown type : NoSuchType
+## Error: Unknown type: NoSuchType
 
 ```babble
 axiom java.util.Arrays.toString: fn pure (a: NoSuchType!): string!
 ```
 
 ```error
-Unknown type : NoSuchType
+Unknown type: NoSuchType
 ```
 
 ## Case 34
@@ -410,44 +410,44 @@ assert(outer(1) == 2)
 )
 ```
 
-## Error : Axiom about a Babble name cannot be exported : foo
+## Error: Axiom about a Babble name cannot be exported: foo
 
 ```babble
 export axiom foo: fn (): int
 ```
 
 ```error
-Axiom about a Babble name cannot be exported : foo
+Axiom about a Babble name cannot be exported: foo
 ```
 
-## Error : Axiom about a Babble name requires a signature : foo
+## Error: Axiom about a Babble name requires a signature: foo
 
 ```babble
 axiom foo: fn pure
 ```
 
 ```error
-Axiom about a Babble name requires a signature : foo
+Axiom about a Babble name requires a signature: foo
 ```
 
-## Error : Java member word 'foldable' is not valid on a Babble name axiom : foo
+## Error: Java member word 'foldable' is not valid on a Babble name axiom: foo
 
 ```babble
 axiom foo: fn foldable (x: int): int
 ```
 
 ```error
-Java member word 'foldable' is not valid on a Babble name axiom : foo
+Java member word 'foldable' is not valid on a Babble name axiom: foo
 ```
 
-## Error : Unknown effect word in axiom : unknownWord
+## Error: Unknown effect word in axiom: unknownWord
 
 ```babble
 axiom foo: fn unknownWord (x: int): int
 ```
 
 ```error
-Unknown effect word in axiom : unknownWord
+Unknown effect word in axiom: unknownWord
 ```
 
 ## Case 40
@@ -460,7 +460,7 @@ assert(Num(3).compareTo(Num(1)) > 0)
 assert(Num(2).compareTo(Num(2)) == 0)
 ```
 
-## Error : Function compareTo violates pure guarantee of axiom java.lang.Compara...
+## Error: Function compareTo violates pure guarantee of axiom java.lang.Compara...
 
 ```babble
 def Evil = class (def v: int) implements java.lang.Comparable of Evil (
@@ -475,7 +475,7 @@ def Evil = class (def v: int) implements java.lang.Comparable of Evil (
 Function compareTo violates pure guarantee of axiom java.lang.Comparable.compareTo
 ```
 
-## Error : Function compareTo violates pure guarantee of axiom java.lang.Compara... (2)
+## Error: Function compareTo violates pure guarantee of axiom java.lang.Compara... (2)
 
 ```babble
 def MutEvil = class (def v: int) implements java.lang.Comparable of MutEvil (
@@ -581,7 +581,7 @@ assert(not java.util.Objects.equals(null, "x"))
 assert(java.util.Objects.hashCode("hi") != 0)
 ```
 
-## Specificity : wildcard vs signatureless vs signatured on same class, and subclass over superclass
+## Specificity: wildcard vs signatureless vs signatured on same class, and subclass over superclass
 
 ```babble
 axiom java.lang.CharSequence: class (
@@ -611,7 +611,7 @@ l.add(2)
 assert(rev(l) == 2)
 ```
 
-## Error : Duplicate axiom for member : java.lang.Math.abs (2)
+## Error: Duplicate axiom for member: java.lang.Math.abs (2)
 
 ```babble
 axiom java.lang.Math: class () static (
@@ -621,10 +621,10 @@ axiom java.lang.Math: class () static (
 ```
 
 ```error
-Duplicate axiom for member : java.lang.Math.abs
+Duplicate axiom for member: java.lang.Math.abs
 ```
 
-## Error : Duplicate axiom for member : java.lang.Math.abs (3)
+## Error: Duplicate axiom for member: java.lang.Math.abs (3)
 
 ```babble
 axiom java.lang.Math: class () static (
@@ -634,7 +634,7 @@ axiom java.lang.Math.abs: fn pure nothrow (a: int): int
 ```
 
 ```error
-Duplicate axiom for member : java.lang.Math.abs
+Duplicate axiom for member: java.lang.Math.abs
 ```
 
 ## Case 54
@@ -651,11 +651,11 @@ assert(Tag(3) == Tag(3))
 assert(Tag(3).toString() == "Tag:3")
 ```
 
-## Error : Function compare violates pure guarantee of axiom java.util.Comparato...
+## Error: Function compare violates pure guarantee of axiom java.util.Comparato...
 
 ```babble
 def BadCmp = class () implements java.util.Comparator of int (
-    def compare = fn io (a: int, b: int): int -> (println(a) ; a - b)
+    def compare = fn io (a: int, b: int): int -> (println(a); a - b)
 )
 ```
 
@@ -663,16 +663,16 @@ def BadCmp = class () implements java.util.Comparator of int (
 Function compare violates pure guarantee of axiom java.util.Comparator.compare
 ```
 
-## Error : Function equals violates pure guarantee of axiom java.lang.Object.equals
+## Error: Function equals violates pure guarantee of axiom java.lang.Object.equals
 
 ```babble
 def BadEq = class (def id: int) (
-    def equals = fn io (o: any?): bool -> (println("e") ; false)
+    def equals = fn io (o: any?): bool -> (println("e"); false)
 )
 ```
 
 ```stderr
-Warning : equals has no effect on == : use a value class
+Warning: equals has no effect on ==: use a value class
 ```
 
 ```error
@@ -728,7 +728,7 @@ def px = fn (p: java.awt.Point): int -> (p.x)
 assert(px(java.awt.Point(4, 9)) == 4)
 ```
 
-## Specificity : signatured overload beats signatureless on same class, and subclass beats superclass
+## Specificity: signatured overload beats signatureless on same class, and subclass beats superclass
 
 ```babble
 axiom java.lang.Object: class (
@@ -789,107 +789,107 @@ def a = (array of int).of(1, 2)
 assert(java.util.Arrays.equals(a, a))
 ```
 
-## Error : io cannot be combined with other effect modifiers in axiom : java.lan... (2)
+## Error: io cannot be combined with other effect modifiers in axiom: java.lan... (2)
 
 ```babble
 axiom java.lang.Math.abs: fn io volatile
 ```
 
 ```error
-io cannot be combined with other effect modifiers in axiom : java.lang.Math.abs
+io cannot be combined with other effect modifiers in axiom: java.lang.Math.abs
 ```
 
-## Error : io cannot be combined with other effect modifiers in axiom : java.lan... (3)
+## Error: io cannot be combined with other effect modifiers in axiom: java.lan... (3)
 
 ```babble
 axiom java.lang.Math.abs: fn io mut
 ```
 
 ```error
-io cannot be combined with other effect modifiers in axiom : java.lang.Math.abs
+io cannot be combined with other effect modifiers in axiom: java.lang.Math.abs
 ```
 
-## Error : io cannot be combined with other effect modifiers in axiom : java.lan... (4)
+## Error: io cannot be combined with other effect modifiers in axiom: java.lan... (4)
 
 ```babble
 axiom java.lang.Math.abs: fn io shared
 ```
 
 ```error
-io cannot be combined with other effect modifiers in axiom : java.lang.Math.abs
+io cannot be combined with other effect modifiers in axiom: java.lang.Math.abs
 ```
 
-## Error : io cannot be combined with other effect modifiers in axiom : java.lan... (5)
+## Error: io cannot be combined with other effect modifiers in axiom: java.lan... (5)
 
 ```babble
 axiom java.lang.Math.abs: fn io nothrow
 ```
 
 ```error
-io cannot be combined with other effect modifiers in axiom : java.lang.Math.abs
+io cannot be combined with other effect modifiers in axiom: java.lang.Math.abs
 ```
 
-## Error : io cannot be combined with other effect modifiers in axiom : java.lan... (6)
+## Error: io cannot be combined with other effect modifiers in axiom: java.lan... (6)
 
 ```babble
 axiom java.lang.Math.abs: fn io idempotent
 ```
 
 ```error
-io cannot be combined with other effect modifiers in axiom : java.lang.Math.abs
+io cannot be combined with other effect modifiers in axiom: java.lang.Math.abs
 ```
 
-## Error : io cannot be combined with other effect modifiers in axiom : java.lan... (7)
+## Error: io cannot be combined with other effect modifiers in axiom: java.lan... (7)
 
 ```babble
 axiom java.lang.Math.abs: fn io view
 ```
 
 ```error
-io cannot be combined with other effect modifiers in axiom : java.lang.Math.abs
+io cannot be combined with other effect modifiers in axiom: java.lang.Math.abs
 ```
 
-## Error : io cannot be combined with other effect modifiers in axiom : java.lan... (8)
+## Error: io cannot be combined with other effect modifiers in axiom: java.lan... (8)
 
 ```babble
 axiom java.lang.Math.abs: fn io shallow
 ```
 
 ```error
-io cannot be combined with other effect modifiers in axiom : java.lang.Math.abs
+io cannot be combined with other effect modifiers in axiom: java.lang.Math.abs
 ```
 
-## Error : io cannot be combined with other effect modifiers in axiom : java.lan... (9)
+## Error: io cannot be combined with other effect modifiers in axiom: java.lan... (9)
 
 ```babble
 axiom java.lang.Math.abs: fn io fresh
 ```
 
 ```error
-io cannot be combined with other effect modifiers in axiom : java.lang.Math.abs
+io cannot be combined with other effect modifiers in axiom: java.lang.Math.abs
 ```
 
-## Error : io cannot be combined with other effect modifiers in axiom : java.lan... (10)
+## Error: io cannot be combined with other effect modifiers in axiom: java.lan... (10)
 
 ```babble
 axiom java.lang.Math.abs: fn io foldable
 ```
 
 ```error
-io cannot be combined with other effect modifiers in axiom : java.lang.Math.abs
+io cannot be combined with other effect modifiers in axiom: java.lang.Math.abs
 ```
 
-## Error : pure cannot be combined with mut or volatile in axiom : java.lang.Mat... (2)
+## Error: pure cannot be combined with mut or volatile in axiom: java.lang.Mat... (2)
 
 ```babble
 axiom java.lang.Math.abs: fn pure mut
 ```
 
 ```error
-pure cannot be combined with mut or volatile in axiom : java.lang.Math.abs
+pure cannot be combined with mut or volatile in axiom: java.lang.Math.abs
 ```
 
-## Descendant contract specificity : class axiom (Object) vs interface axiom (CharSequence)
+## Descendant contract specificity: class axiom (Object) vs interface axiom (CharSequence)
 
 ```babble
 def jl = import("java.lang")
@@ -904,10 +904,10 @@ def S = class (def s: string) implements jl.CharSequence (
 assert(S("ok").toString() == "ok")
 ```
 
-## Error : Function compareTo violates deterministic guarantee of axiom java.lan...
+## Error: Function compareTo violates deterministic guarantee of axiom java.lan...
 
 ```babble
-var ext = 0 ; ext = 1
+var ext = 0; ext = 1
 def VolCmp = class (def v: int) implements java.lang.Comparable of VolCmp (
   def compareTo = fn volatile (other: VolCmp): int -> (this.v - other.v + ext)
 )
@@ -917,7 +917,7 @@ def VolCmp = class (def v: int) implements java.lang.Comparable of VolCmp (
 Function compareTo violates deterministic guarantee of axiom java.lang.Comparable.compareTo
 ```
 
-## Error : Function compareTo violates borrow guarantee of axiom java.lang.Compa...
+## Error: Function compareTo violates borrow guarantee of axiom java.lang.Compa...
 
 ```babble
 def box = (list of any)()
@@ -930,12 +930,12 @@ def SharedCmp = class (def v: int) implements java.lang.Comparable of SharedCmp 
 Function compareTo violates borrow guarantee of axiom java.lang.Comparable.compareTo
 ```
 
-## Error : Function applyAsInt violates nothrow guarantee of axiom java.util.fun...
+## Error: Function applyAsInt violates nothrow guarantee of axiom java.util.fun...
 
 ```babble
 axiom java.util.function.IntUnaryOperator.applyAsInt: fn pure nothrow (x: int): int
 def BadOp = class () implements java.util.function.IntUnaryOperator (
-  def applyAsInt = fn (x: int): int -> (assert(x >= 0) ; x)
+  def applyAsInt = fn (x: int): int -> (assert(x >= 0); x)
 )
 ```
 
@@ -943,7 +943,7 @@ def BadOp = class () implements java.util.function.IntUnaryOperator (
 Function applyAsInt violates nothrow guarantee of axiom java.util.function.IntUnaryOperator.applyAsInt
 ```
 
-## Error : Function applyAsInt violates idempotent guarantee of axiom java.util....
+## Error: Function applyAsInt violates idempotent guarantee of axiom java.util....
 
 ```babble
 axiom java.util.function.IntUnaryOperator.applyAsInt: fn pure idempotent (x: int): int
@@ -956,7 +956,7 @@ def BadIdem = class () implements java.util.function.IntUnaryOperator (
 Function applyAsInt violates idempotent guarantee of axiom java.util.function.IntUnaryOperator.applyAsInt
 ```
 
-## Error : Function get violates unique guarantee of axiom java.util.function.Su...
+## Error: Function get violates unique guarantee of axiom java.util.function.Su...
 
 ```babble
 axiom java.util.function.Supplier.get: fn pure (): unique any?

@@ -48,6 +48,6 @@ public record IrSnapshot(
             return stage;
         }
         throw new IllegalArgumentException(
-                "Invalid IR stage : " + stage + " (expected before, final, or after:<PassName>)");
+                "Invalid IR stage: " + stage + " (expected before, final, or after:<PassName>)");
     }
 }

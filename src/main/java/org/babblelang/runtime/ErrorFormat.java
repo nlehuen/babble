@@ -137,7 +137,7 @@ public final class ErrorFormat {
     public static String formatJavaException(Throwable t) {
         String name = t.getClass().getName();
         String msg = t instanceof NullPointerException ? null : t.getMessage();
-        return msg == null ? name : name + " : " + msg;
+        return msg == null ? name : name + ": " + msg;
     }
 
     private static boolean isInternalEngineFrame(StackTraceElement top) {

@@ -12,20 +12,20 @@ import org.babblelang.runtime.ClassShape;
 /**
  * Modal kinds of types by mode crossing ({@code BIP027-I5},
  * docs/design/bip027_tackling-complexity-in-the-compiler.md §3.3, after Peters et al., <i>Mode
- * Crossing</i>, ICFP 2026) : the one place that decides whether a value of a type is deeply
+ * Crossing</i>, ICFP 2026): the one place that decides whether a value of a type is deeply
  * immutable, for the type checker and the effect checker alike.
  *
  * <p>A type's {@link ModalKind} says which {@link Axis modal axes} its values cross, provided the
  * type variables it {@linkplain ModalKind#deps() depends on} are instantiated with types that cross
- * them too. Core scalars, {@code null}, {@code frozen T} cross everything ; a union crosses what
- * all its members cross ; a Java class the axioms say is {@code immutable} crosses what its type
- * arguments cross ; an {@code object} with no fields crosses everything ; a record ({@code value}
+ * them too. Core scalars, {@code null}, {@code frozen T} cross everything; a union crosses what all
+ * its members cross; a Java class the axioms say is {@code immutable} crosses what its type
+ * arguments cross; an {@code object} with no fields crosses everything; a record ({@code value}
  * class) crosses what its fields' types cross, so its kind is a dependency on its own type
  * parameters — computed once per {@link TypeNode} and cached, rather than walking the fields of
  * every record at every question.
  *
  * <p>The cache is per {@link TypeNode}, and a node's fields only settle once slot inference has
- * converged : {@link #setCaching} turns it on for the phases that run on settled types (effect
+ * converged: {@link #setCaching} turns it on for the phases that run on settled types (effect
  * inference and verification), and every change of phase drops what it holds.
  *
  * <p>ANTLR-free.
@@ -35,17 +35,17 @@ final class ModalKindTable {
     /** A modal axis a type may cross (OxCaml's modes, BIP027 §3.3). */
     enum Axis {
         /**
-         * Shared reads are safe : the value is deeply immutable ({@code frozen}, BIP019 mutable
+         * Shared reads are safe: the value is deeply immutable ({@code frozen}, BIP019 mutable
          * reads).
          */
         CONTENTION,
-        /** The value may cross threads : BIP007 §10's {@code threadsafe}, a single modal bit. */
+        /** The value may cross threads: BIP007 §10's {@code threadsafe}, a single modal bit. */
         PORTABILITY
     }
 
     /**
-     * The axes a type crosses, and the type variables that must cross them for it to : an
-     * instance's kind substitutes its type arguments for its node's {@code deps}.
+     * The axes a type crosses, and the type variables that must cross them for it to: an instance's
+     * kind substitutes its type arguments for its node's {@code deps}.
      */
     record ModalKind(Set<Axis> crossed, Set<Type.TypeVar> deps) {
         static final ModalKind NEVER = new ModalKind(Set.of(), Set.of());
@@ -91,7 +91,7 @@ final class ModalKindTable {
 
         /**
          * The declared or inferred type of a field of {@code node}, in terms of the node's type
-         * parameters ; {@link Type#ERROR} if unknown.
+         * parameters; {@link Type#ERROR} if unknown.
          */
         Type memberType(TypeNode node, TypeNode.Member member);
 
@@ -110,8 +110,8 @@ final class ModalKindTable {
     private final Map<TypeNode, ModalKind> nodeKinds = new IdentityHashMap<>();
 
     /**
-     * The nodes whose kind is being computed : a record reaching itself assumes it crosses
-     * (greatest fixpoint).
+     * The nodes whose kind is being computed: a record reaching itself assumes it crosses (greatest
+     * fixpoint).
      */
     private final Set<TypeNode> inProgress = Collections.newSetFromMap(new IdentityHashMap<>());
 
@@ -265,7 +265,7 @@ final class ModalKindTable {
             inProgress.remove(node);
         }
         // A kind that relied on an assumption about an enclosing node in progress is only final
-        // once that node's is : cache it only if it did not, or if it is the outermost.
+        // once that node's is: cache it only if it did not, or if it is the outermost.
         if (caching && (!assumed || inProgress.isEmpty())) {
             nodeKinds.put(node, kind);
         }

@@ -193,7 +193,7 @@ final class DispatchTargetDeriver {
     }
 
     /**
-     * {@code receiver.name} : an indexed module export, a compiled Babble class/record field, or a
+     * {@code receiver.name}: an indexed module export, a compiled Babble class/record field, or a
      * Java field.
      */
     private void deriveSelection(BabbleParser.SelectorContext selector) {
@@ -875,7 +875,7 @@ final class DispatchTargetDeriver {
     }
 
     /**
-     * A call of a known Babble function : its literal, for a direct call, and its primitive
+     * A call of a known Babble function: its literal, for a direct call, and its primitive
      * signature ({@code RM001}, {@code BIP021-D3/D4}).
      */
     private void deriveBabbleCall(
@@ -966,7 +966,7 @@ final class DispatchTargetDeriver {
     }
 
     /**
-     * A call of a member of a Babble interface : its {@code INVOKEINTERFACE} target ({@code RM003},
+     * A call of a member of a Babble interface: its {@code INVOKEINTERFACE} target ({@code RM003},
      * {@code BIP021-D3/D4}).
      */
     private void deriveInterfaceCall(

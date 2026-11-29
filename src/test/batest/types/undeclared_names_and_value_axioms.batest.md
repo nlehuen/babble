@@ -13,7 +13,7 @@ nosuch
 ```
 
 ```error
-No such name : nosuch
+No such name: nosuch
 ```
 
 ## Undeclared name read in untaken branch fails at compile time
@@ -27,7 +27,7 @@ if false then (
 ```
 
 ```error
-No such name : nosuch
+No such name: nosuch
 ```
 
 ## Undeclared name assignment fails at compile time
@@ -37,7 +37,7 @@ zz = 3
 ```
 
 ```error
-No such name : zz
+No such name: zz
 ```
 
 ## Undeclared name compound assignment fails at compile time
@@ -47,7 +47,7 @@ zz += 1
 ```
 
 ```error
-No such name : zz
+No such name: zz
 ```
 
 ## Undeclared name assignment inside untaken branch fails at compile time
@@ -59,7 +59,7 @@ if false then (
 ```
 
 ```error
-No such name : zz
+No such name: zz
 ```
 
 ## Assigning to built-in function fails at compile time
@@ -69,7 +69,7 @@ println = 1
 ```
 
 ```error
-Cannot assign to def : println
+Cannot assign to def: println
 ```
 
 ## Assigning to built-in args fails at compile time
@@ -79,7 +79,7 @@ args = list.of("a")
 ```
 
 ```error
-Cannot assign to def : args
+Cannot assign to def: args
 ```
 
 ## Assigning to built-in STDOUT fails at compile time
@@ -89,7 +89,7 @@ STDOUT = null
 ```
 
 ```error
-Cannot assign to def : STDOUT
+Cannot assign to def: STDOUT
 ```
 
 ## Assigning to Babble value axiom fails at compile time
@@ -100,7 +100,7 @@ count = 2
 ```
 
 ```error
-Cannot assign to axiom : count
+Cannot assign to axiom: count
 ```
 
 ## Assigning to Babble function axiom fails at compile time
@@ -111,7 +111,7 @@ hostFn = fn () -> ( 1 )
 ```
 
 ```error
-Cannot assign to axiom : hostFn
+Cannot assign to axiom: hostFn
 ```
 
 ## Value axiom enforces its static type at compile time
@@ -124,7 +124,7 @@ if false then (
 ```
 
 ```error
-Not a number : "bad"
+Not a number: "bad"
 ```
 
 ## Value axiom missing at runtime fails with No such name
@@ -135,7 +135,7 @@ ghostVal + 1
 ```
 
 ```error
-No such name : ghostVal
+No such name: ghostVal
 ```
 
 ## Value axiom evaluates to null and supports scalar and collection types
@@ -194,7 +194,7 @@ axiom optAny: any?
 def check = fn volatile (): int -> (
     if false then (
         def z: null = nothingVal
-        discard(z) ; discard(anyVal) ; discard(optAny)
+        discard(z); discard(anyVal); discard(optAny)
         ov(1) + ov("x").length()
     ) else ( 9 )
 )
@@ -230,7 +230,7 @@ innerOnly
 ```
 
 ```error
-No such name : innerOnly
+No such name: innerOnly
 ```
 
 ## Value axiom cannot be exported
@@ -240,7 +240,7 @@ export axiom badExport: int
 ```
 
 ```error
-Axiom about a Babble name cannot be exported : badExport
+Axiom about a Babble name cannot be exported: badExport
 ```
 
 ## Value axiom cannot declare type parameters
@@ -250,7 +250,7 @@ axiom badGeneric of T: int
 ```
 
 ```error
-Value axiom cannot declare type parameters : badGeneric
+Value axiom cannot declare type parameters: badGeneric
 ```
 
 ## Value axiom must target a single Babble name
@@ -260,7 +260,7 @@ axiom java.lang.System.out: java.io.PrintStream
 ```
 
 ```error
-Value axiom must target a Babble name : java.lang.System.out
+Value axiom must target a Babble name: java.lang.System.out
 ```
 
 ## Class axiom member cannot use a value type
@@ -272,7 +272,7 @@ axiom java.lang.String: class (
 ```
 
 ```error
-Axiom member must be a function type : x
+Axiom member must be a function type: x
 ```
 
 ## Value axiom rejects unknown type name
@@ -282,7 +282,7 @@ axiom bad: NoSuchType
 ```
 
 ```error
-Unknown type : NoSuchType
+Unknown type: NoSuchType
 ```
 
 ## Mutable value axiom cannot be read in a pure function
@@ -294,7 +294,7 @@ discard(readFirst)
 ```
 
 ```error
-Function readFirst violates deterministic guarantee : mark function as volatile (or io)
+Function readFirst violates deterministic guarantee: mark function as volatile (or io)
 ```
 
 ## Mutable value axiom cannot be mutated in a pure function
@@ -306,7 +306,7 @@ discard(push)
 ```
 
 ```error
-Function push violates pure guarantee (performs I/O or external mutation) : mark function as io
+Function push violates pure guarantee (performs I/O or external mutation): mark function as io
 ```
 
 ## Mutable value axiom cannot be frozen
@@ -318,7 +318,7 @@ discard(f)
 ```
 
 ```error
-Cannot freeze expression : value is not unique or deeply immutable
+Cannot freeze expression: value is not unique or deeply immutable
 ```
 
 ## Deeply immutable and frozen value axioms are deterministic in pure functions

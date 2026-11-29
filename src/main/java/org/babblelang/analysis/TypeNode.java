@@ -75,7 +75,7 @@ final class TypeNode {
     }
 
     /**
-     * One constructor of a class or record ({@code BIP040}) : either the primary header constructor
+     * One constructor of a class or record ({@code BIP040}): either the primary header constructor
      * (optionally with a parameterless {@code init (...)} block) or an explicit/secondary
      * parameterized {@code init (params) -> (...)} constructor.
      */
@@ -142,7 +142,7 @@ final class TypeNode {
 
     /**
      * The nominal type the expression defines (T9). In a module, its key and the type's name,
-     * {@code lib/vec3.ba#Vec3}, the same every time the module is compiled ; elsewhere, unique
+     * {@code lib/vec3.ba#Vec3}, the same every time the module is compiled; elsewhere, unique
      * within the JVM (docs/design/bip006_module-sources-and-aot.md §5.2).
      */
     final String id;
@@ -172,10 +172,10 @@ final class TypeNode {
     /** Field names declared without an inline {@code = expr} initializer ({@code BIP040-D6}). */
     final java.util.Set<String> uninitializedFields = new java.util.LinkedHashSet<>();
 
-    /** Resolved parents : TypeNode interfaces or Java interface classes. */
+    /** Resolved parents: TypeNode interfaces or Java interface classes. */
     final List<Object> parents = new ArrayList<>();
 
-    /** For interfaces : the defaults it provides, its own and inherited ones. */
+    /** For interfaces: the defaults it provides, its own and inherited ones. */
     Map<String, TypeChecks.Provider> defaults;
 
     /** The declared types of members and statics, by name, as Types descriptors. */

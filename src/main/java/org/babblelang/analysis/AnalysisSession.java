@@ -11,20 +11,20 @@ import org.antlr.v4.runtime.ParserRuleContext;
 
 /**
  * What the analysis remembers between the inputs of an interactive session
- * (docs/design/bip004_repl.md), so that an input sees the definitions of the earlier ones : it can
+ * (docs/design/bip004_repl.md), so that an input sees the definitions of the earlier ones: it can
  * implement an interface defined earlier, name an earlier class in a type annotation, and have its
  * calls to earlier functions checked.
  *
  * <p>Each input that defines names is analysed as a scope nested in the previous one, as the
  * session nests their namespaces at runtime. A name defined again shadows the earlier definition
- * for the inputs that follow ; earlier inputs keep referring to what they were analysed against.
+ * for the inputs that follow; earlier inputs keep referring to what they were analysed against.
  *
  * <p>An input is analysed with {@link
  * BlockScopes#analyze(org.babblelang.parser.BabbleParser.FileContext, ScopeAnalysis)}, then {@link
  * #commit committed} if it is going to run.
  */
 public final class AnalysisSession {
-    /** The file scope of the last input that defined names : the next input's is nested in it. */
+    /** The file scope of the last input that defined names: the next input's is nested in it. */
     ScopeNode scope;
 
     final Map<ParserRuleContext, TypeNode> typeNodes = new HashMap<>();
@@ -76,8 +76,8 @@ public final class AnalysisSession {
     /**
      * Makes an analysed input part of the session, for the inputs that follow.
      *
-     * @return whether the input opened a scope of its own : it defines names, and must then run in
-     *     a namespace nested in the previous one
+     * @return whether the input opened a scope of its own: it defines names, and must then run in a
+     *     namespace nested in the previous one
      */
     public boolean commit(ScopeAnalysis analysis) {
         BlockScopes pass = analysis.pass();

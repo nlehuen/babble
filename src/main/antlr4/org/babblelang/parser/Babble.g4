@@ -7,7 +7,7 @@ file: sep? expression (sep expression)* sep? EOF;
 // Statements are separated by newlines or semicolons.
 // Newlines are ignored only after tokens that require a continuation
 // (operators, commas, '=', '->', 'then', ...), never between an
-// expression and a following '(' : that would be ambiguous with a call.
+// expression and a following '(': that would be ambiguous with a call.
 sep: (';' | NL)+;
 
 coreCollectionKeyword: LIST | SET | SORTEDSET | MAP | SORTEDMAP | ENTRY | ARRAY;
@@ -76,7 +76,7 @@ expression:
           | OVERLOAD '(' NL* expression (NL* ',' NL* expression)* NL* ')'   # overloadExpression
           | THIS                                              # thisExpression
           | SUPER ('(' NL* qualifier=type NL* ')')?           # superExpression
-          // A newline may come before the dot : a chain of calls can go on the next lines.
+          // A newline may come before the dot: a chain of calls can go on the next lines.
           | expression NL* ('.' | safe='?.') memberName      # selector
           | ID                                                # selector
           | expression '!'                                    # nonNullAssertion
@@ -86,8 +86,8 @@ expression:
           | expression OF typeArguments                       # typeApply
           | expression callParameters                         # call
           | block                                             # blockExpression
-          // Unary minus binds tighter than any binary operator : "-a * b" is "(-a) * b". A
-          // newline before it separates : "a" then "-b" on the next line are two expressions.
+          // Unary minus binds tighter than any binary operator: "-a * b" is "(-a) * b". A
+          // newline before it separates: "a" then "-b" on the next line are two expressions.
           | '-' operand=expression                            # negate
           | left=expression AS NL* right=type                     # asExpression
           | left=expression op=(RANGE | RANGE_EXCL) NL* right=expression # rangeExpression
@@ -99,7 +99,7 @@ expression:
           | NOT expression                                    # booleanNot
           | left=expression op=AND NL* right=expression           # booleanOp
           | left=expression op=OR NL* right=expression            # booleanOp
-          // Compound assignment : "x += v" is "x = x + v" (and -=, *=, /=, //=), with the target's
+          // Compound assignment: "x += v" is "x = x + v" (and -=, *=, /=, //=), with the target's
           // receiver evaluated once.
           | <assoc=right> lhs=expression op=('=' | '+=' | '-=' | '*=' | '/=' | FLOOR_DIV_ASSIGN) NL* value=expression # assignExpression
           | NULL                                              # null
@@ -116,7 +116,7 @@ expression:
           // would parse as "(return a) + b".
           | RETURN expression                                 # returnExpression
           // "forever" acknowledges an expression that never ends (a loop or a recursion
-          // without an exit, docs/design/bip024_tail-calls.md) : its value is the expression's.
+          // without an exit, docs/design/bip024_tail-calls.md): its value is the expression's.
           | FOREVER expression                                # foreverExpression
           | BREAK expression?                                 # breakExpression
           | CONTINUE                                          # continueExpression
@@ -194,7 +194,7 @@ callParameter: (memberName ':')? spread=ELLIPSIS? expression;
 
 typeList: type (NL* ',' NL* type)*;
 
-// '&' (intersection, BIP022) binds tighter than '|' (union) : TypeAnnotations groups the operands.
+// '&' (intersection, BIP022) binds tighter than '|' (union): TypeAnnotations groups the operands.
 type: nullableType (('|' | '&') NL* nullableType)*;
 
 nullableType: nonParenNullableType                                                    # nonParenType
@@ -372,7 +372,7 @@ EXCEPTION: 'exception';
 ANY: 'any';
 VOID: 'void';
 ID: [_a-zA-Z] [_a-zA-Z0-9]*;
-// Comments are kept, on the hidden channel : the parser does not see them, the formatter does.
+// Comments are kept, on the hidden channel: the parser does not see them, the formatter does.
 MULTILINECOMMENT: ';;(' .*? ';;)' -> channel(HIDDEN);
 COMMENT: ';;' (~[(\r\n] ~[\r\n]*)? -> channel(HIDDEN);
 NL: '\r'? '\n';

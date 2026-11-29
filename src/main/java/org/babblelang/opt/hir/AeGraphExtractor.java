@@ -166,7 +166,7 @@ final class AeGraphExtractor {
         }
 
         // Prefix statements before the first hoist remain untouched in the outer list, and so do
-        // the statements after the last one reading a hoisted var : the block spans only the
+        // the statements after the last one reading a hoisted var: the block spans only the
         // hoists' live range, so a module's top level stays a list of statements the emitter can
         // split into several run$N methods.
         for (int i = 0; i < firstHoistIdx; i++) {

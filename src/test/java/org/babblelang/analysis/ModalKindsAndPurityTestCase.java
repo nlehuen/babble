@@ -11,7 +11,7 @@ import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
 
 /**
- * Direct unit tests for the ANTLR-free {@code BIP027-I5} cores : {@link ModalKindTable} (mode
+ * Direct unit tests for the ANTLR-free {@code BIP027-I5} cores: {@link ModalKindTable} (mode
  * crossing), the shallow modality of {@link Reachability.Origin}, the {@link Purity} lattice, and
  * the lowering of host registrations into axioms ({@link HostEffects.Registry}).
  */
@@ -67,10 +67,10 @@ public class ModalKindsAndPurityTestCase {
         Assertions.assertFalse(
                 kinds.isDeeplyImmutable(
                         new Type.JavaInstance(Map.Entry.class, List.of(Type.STRING, sb))));
-        // Raw : its type arguments are unknown.
+        // Raw: its type arguments are unknown.
         Assertions.assertFalse(kinds.isDeeplyImmutable(new Type.JavaInstance(Map.Entry.class)));
 
-        // A type variable is a dependency, not a verdict : the kind crosses once it is
+        // A type variable is a dependency, not a verdict: the kind crosses once it is
         // instantiated.
         Type.TypeVar k = new Type.TypeVar(new Type.SymbolId("Entry"), "K", 0);
         ModalKindTable.ModalKind kind =
@@ -101,7 +101,7 @@ public class ModalKindsAndPurityTestCase {
         Assertions.assertTrue(fresh.owned());
         Assertions.assertFalse(fresh.hasElementTaint());
 
-        // Storing a parameter's value into the fresh container : the shell stays owned, the element
+        // Storing a parameter's value into the fresh container: the shell stays owned, the element
         // is tracked.
         Reachability.Origin param = Reachability.Origin.ofParam(1, "p", false);
         Reachability.Origin filled = fresh.absorbElement(param);
@@ -208,7 +208,7 @@ public class ModalKindsAndPurityTestCase {
         Assertions.assertEquals(Purity.PURE, profile.purity());
         Assertions.assertTrue(profile.explicitNothrow());
 
-        // The class registration is an exact wildcard : it applies to the class's own methods.
+        // The class registration is an exact wildcard: it applies to the class's own methods.
         Method bump = Host.class.getMethod("bump", int.class);
         AxiomData.MemberAxiom wildcard =
                 AxiomData.lookupMethod(

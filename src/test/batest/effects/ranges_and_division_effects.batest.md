@@ -1,13 +1,13 @@
 # Range and floored division effects and algebraic properties
 
-References : `BIP031` (`range of T`, `mod`, `//`, `nothrow` / `@TERMINATING` certification, `idempotent` & division-identity algebraic verification).
+References: `BIP031` (`range of T`, `mod`, `//`, `nothrow` / `@TERMINATING` certification, `idempotent` & division-identity algebraic verification).
 
 ## Pure, nothrow, and terminating ranges and counted loops
 
 ```babble
-def sumRange = fn nothrow (n: int): int -> (var a = 0 ; for i in 0..<n then (a += i) ; a)
-def sumStep = fn nothrow (n: int): int -> (var a = 0 ; for i in (0..<n).step(2).reversed() then (a += i) ; a)
-def sumStored = fn nothrow (r: range of int): int -> (var a = 0 ; for i in r then (a += i) ; a)
+def sumRange = fn nothrow (n: int): int -> (var a = 0; for i in 0..<n then (a += i); a)
+def sumStep = fn nothrow (n: int): int -> (var a = 0; for i in (0..<n).step(2).reversed() then (a += i); a)
+def sumStored = fn nothrow (r: range of int): int -> (var a = 0; for i in r then (a += i); a)
 assert(sumRange(5) == 10 and sumStep(6) == 6 and sumStored(1..4) == 10)
 ```
 
@@ -17,7 +17,7 @@ assert(sumRange(5) == 10 and sumStep(6) == 6 and sumStored(1..4) == 10)
 def divMod = fn nothrow (x: int): int -> ( (x // 4) + (x mod 4) )
 def mkStep = fn nothrow (a: int, b: int): range of int -> ( (a..b).step(3).reversed() )
 def sumSq = fn nothrow (n: int): int -> (
-    var s = 0 ; for i in 1..n then ( s += i * i ) ; s
+    var s = 0; for i in 1..n then ( s += i * i ); s
 )
 assert(divMod(-7) == -1 and mkStep(1, 10).contains(4) and sumSq(4) == 30)
 ```
@@ -49,7 +49,7 @@ def bad = fn nothrow (x: int): int -> ( x mod 0 )
 ```
 
 ```stderr
-Warning : Modulo by zero : always throws java.lang.ArithmeticException
+Warning: Modulo by zero: always throws java.lang.ArithmeticException
 ```
 
 ```error

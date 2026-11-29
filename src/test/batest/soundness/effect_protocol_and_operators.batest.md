@@ -1,4 +1,4 @@
-# Soundness regressions : `effects` (`E1`, `E3`, `E4`), `interop` (`J2`) & `verifiers` (`A3`) protocols
+# Soundness regressions: `effects` (`E1`, `E3`, `E4`), `interop` (`J2`) & `verifiers` (`A3`) protocols
 
 Promoted from `BIP032` quarantine (`effects_e1_nothrow_untyped_catch_java_error.batest.md`, `effects_e4_compound_assign_operator_io_pwned.batest.md`, `interop_j2_string_valueof_io_tostring_pwned.batest.md`, `effects_e1_nothrow_tdz_hir_dce.batest.md`, `effects_e3_negate_union_drops_io.batest.md`, `effects_e3_for_loop_union_and_babble_iterable.batest.md`, `verifiers_a3_operator_recursion_terminating_dce.batest.md`, `verifiers_a3_indirect_recursion_and_java_iterable_dce.batest.md`) and sister vectors covering `TryEffectAnalyzer`, `EffectBodyWalker`, `OperatorAndLoopEffectAnalyzer`, `EffectChecker`, `EffectAstExtractors`, `JavaEffectResolver`, and `java/lang/curated.ba`.
 
@@ -67,10 +67,10 @@ Function sneaky declared nothrow violates nothrow guarantee
 ```babble
 def helper = fn (): int -> (throw java.lang.Error("caught"))
 def catchAll = fn nothrow (): int -> (
-    try (helper()) catch : java.lang.Throwable then (1)
+    try (helper()) catch: java.lang.Throwable then (1)
 )
 def catchBoth = fn nothrow (): int -> (
-    try (helper()) catch : java.lang.Error then (2) catch then (3)
+    try (helper()) catch: java.lang.Error then (2) catch then (3)
 )
 assert(catchAll() == 1 and catchBoth() == 2)
 ```
@@ -80,7 +80,7 @@ assert(catchAll() == 1 and catchBoth() == 2)
 ```babble
 def nestedNonError = fn nothrow (): int -> (
     try (
-        try (throw Err("inner")) catch : OtherErr then (0)
+        try (throw Err("inner")) catch: OtherErr then (0)
     ) catch then (4)
 )
 assert(nestedNonError() == 4)
@@ -98,7 +98,7 @@ pureFn()
 ```
 
 ```error
-Function pureFn violates pure guarantee (performs I/O or external mutation) : mark function as io
+Function pureFn violates pure guarantee (performs I/O or external mutation): mark function as io
 ```
 
 ## Pure function must not invoke io minus operator method via member compound assignment
@@ -111,7 +111,7 @@ def pureFn = fn (mut h: Holder): int -> (
 ```
 
 ```error
-Function pureFn violates pure guarantee (performs I/O or external mutation) : mark function as io
+Function pureFn violates pure guarantee (performs I/O or external mutation): mark function as io
 ```
 
 ## Pure function must not invoke mut plus operator method on borrowed param via compound assignment
@@ -131,7 +131,7 @@ def bad = fn (a: MutOp): int -> (
 ```
 
 ```error
-Cannot mutate parameter a (operator method plus) : mark parameter as mut a
+Cannot mutate parameter a (operator method plus): mark parameter as mut a
 ```
 
 ## Nothrow function must not divide by zero via compound floor-division assignment
@@ -200,7 +200,7 @@ def bad = fn (x: any): string -> (java.lang.String.valueOf(x))
 ```
 
 ```error
-Function bad violates deterministic guarantee : mark function as volatile (or io)
+Function bad violates deterministic guarantee: mark function as volatile (or io)
 ```
 
 ## Pure toString override and StringBuilder.toString remain deterministic
@@ -253,7 +253,7 @@ def s: string = "hello"
 ```
 
 ```error
-Name used before definition : s
+Name used before definition: s
 ```
 
 ## Unary negate on class-numeric union must not drop io effect of neg method
@@ -267,7 +267,7 @@ def _ = leak(Bomb())
 ```
 
 ```error
-Function leak violates pure guarantee (performs I/O or external mutation) : mark function as io
+Function leak violates pure guarantee (performs I/O or external mutation): mark function as io
 ```
 
 ## For loop over union of Babble iterables must not drop io effect
@@ -283,7 +283,7 @@ def leak = fn (u: B1 | B2): int -> (for x in u then (def _ = x); 0)
 ```
 
 ```error
-Function leak violates pure guarantee (performs I/O or external mutation) : mark function as io
+Function leak violates pure guarantee (performs I/O or external mutation): mark function as io
 ```
 
 ## For loop over frozen Babble iterable returning this must not mutate frozen receiver

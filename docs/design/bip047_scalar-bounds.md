@@ -4,7 +4,7 @@
 |---|---|
 | **BIP** | 047 |
 | **Date** | 2026-11-28 |
-| **Status** | Partially Implemented (Layer 1 `BIP047-I1`–`I4` implemented ; Layer 2 `BIP047-P5`–`P6` planned ; `BIP047-D1`–`D17` settled) |
+| **Status** | Partially Implemented (Layer 1 `BIP047-I1`–`I4` implemented; Layer 2 `BIP047-P5`–`P6` planned; `BIP047-D1`–`D17` settled) |
 | **Depends on** | Static typing & narrowing ([bip008_static-typing.md](bip008_static-typing.md)), core scalars ([bip011_core-types.md](bip011_core-types.md)), predicate-free pure-`SLL` grammar ([bip012_grammar-improvements.md](bip012_grammar-improvements.md)), structured HIR & Nanopass optimizer ([bip014_optimization-passes.md](bip014_optimization-passes.md), [bip039_mir-deorbitation.md](bip039_mir-deorbitation.md)), curated axioms ([bip019_refactoring-axioms.md](bip019_refactoring-axioms.md), [bip030_axiom-nullability-and-inferred-effects.md](bip030_axiom-nullability-and-inferred-effects.md)), `array of T` ([bip020_array-types.md](bip020_array-types.md)), type aliases ([bip023_type-aliases.md](bip023_type-aliases.md)), WebAssembly 3.0 backend ([bip025_compile-to-wasm.md](bip025_compile-to-wasm.md)), `.batest.md` v2 & IR goldens ([bip029_batest-v2-and-ir-goldens.md](bip029_batest-v2-and-ir-goldens.md)), first-class ranges & floored `//`/`mod` ([bip031_ranges.md](bip031_ranges.md)), immutable `def` / mutable `var` ([bip034_immutable-def-and-mutable-var.md](bip034_immutable-def-and-mutable-var.md)), pattern matching ([bip038_pattern-matching.md](bip038_pattern-matching.md)), E-graph rewrites ([bip042_egraph-pipeline-rewrites.md](bip042_egraph-pipeline-rewrites.md)), and Babble's 3-hierarchy model ([bip044_babble-hierarchies.md](bip044_babble-hierarchies.md)) |
 | **Enables** | Stronger `BIP031` floored `//`/`mod` & range lowering, WebAssembly 3.0 array bounds-check elimination, richer `BIP038` `match` pruning & exhaustiveness, cleaner `BIP033` tensor dimension positivity, and self-documenting `BIP019` axioms |
 | **Scope** | A two-layer scalar bounds system built on one shared, wraparound-sound **`IntBounds` (`[min, max] \ holes`)** abstract domain for discrete integral scalars (`byte`, `short`, `char`, `int`, `long`): **Layer 1** (`BIP047-I1`–`I4`) infers bounds and symbolic array-length upper bounds (`0 <= i < arr.size()`) inside the `-O2` HIR optimizer (`HirSccpPass` → CVRP, `HirEffectAnalysis`, `HirLicmPass`, `HirDcePass`, `HirAeGraphPass`, `AlgebraicRules`) and lowers them across both JVM bytecode and WebAssembly 3.0 with zero surface-syntax changes; **Layer 2** (`BIP047-P5`–`P6`, optional follow-up) exposes refined scalar types (`int(> 0, != 5)`, `int(0..<100)`) in Hierarchy 1 (`Type`), `BIP031` range literals, `BIP038` `match` exhaustiveness, and `BIP019` axioms |
@@ -33,7 +33,7 @@ Following the exact **Layer 1 (compiler lattice) vs. Layer 2 (surface syntax)** 
 - **Layer 1 — Compiler-Inferred Bounds (`BIP047-I1`–`I4`):**
   Purely internal to the HIR optimizer (`-O2` CVRP) and backends, with **zero grammar changes** and **zero ergonomic friction**. Users write ordinary Babble (`int`, `0..<n`, `if x == 1 then ... else ...`), and the compiler infers `[min, max] \ holes` and symbolic `0 <= i < arr.size()` facts automatically — plus optional `BIP019` axiom return-bound metadata and cross-module inferred return bounds in `TypedModuleSummary`.
 - **Layer 2 — Surface Bounded Scalar Types (`BIP047-P5`–`P6`, optional follow-up):**
-  Exposes the *same* `IntBounds` domain in **Hierarchy 1 (Data Types)** as opt-in refined scalar types (`int(> 0)`, `int(> 0, != 5)`, `int(0..<100)`, `char('a'..'z')`) — enabling cross-function static contracts (`fn divide(a: int, b: int(!= 0)): int`), `record`/`class` field invariants (`record Color(r: int(0..255), ...)`), derived `BIP031` range types (`0..<100 : range of int(0..<100)`), `BIP038` `match` exhaustiveness over bounded integers, and self-documenting `BIP019` axioms (`def length: fn nothrow (): int(>= 0)`).
+  Exposes the *same* `IntBounds` domain in **Hierarchy 1 (Data Types)** as opt-in refined scalar types (`int(> 0)`, `int(> 0, != 5)`, `int(0..<100)`, `char('a'..'z')`) — enabling cross-function static contracts (`fn divide(a: int, b: int(!= 0)): int`), `record`/`class` field invariants (`record Color(r: int(0..255), ...)`), derived `BIP031` range types (`0..<100: range of int(0..<100)`), `BIP038` `match` exhaustiveness over bounded integers, and self-documenting `BIP019` axioms (`def length: fn nothrow (): int(>= 0)`).
 
 Delivering **Layer 1 first** captures ~90% of the runtime optimization value immediately while proving `IntBounds` sound under differential tests, Wasm parity, and `BIP032` adversarial fuzzing before committing to any surface syntax or type-checker ergonomics. Nothing built in Layer 1 is discarded if and when Layer 2 lands.
 
@@ -149,7 +149,7 @@ With `[min, max] \ holes`:
 2. Evaluating `x - 1`: although `[INT_MIN, INT_MAX] - 1` wraps at `INT_MIN - 1 == INT_MAX` (so the interval hull stays `[INT_MIN, INT_MAX]`), subtraction by a constant is a **bijection** on $\mathbb{Z}_{2^{32}}$ (and $\mathbb{Z}_{2^{64}}$)!
 
 > **Bijection Hole-Shifting Theorem (`BIP047-D3`):**
-> Let $W \in \{32, 64\}$, $S \subseteq \mathbb{Z}_{2^W}$, and $f : \mathbb{Z}_{2^W} \to \mathbb{Z}_{2^W}$ be any bijection on $W$-bit two's-complement integers. Then for every $h \in \mathbb{Z}_{2^W}$:
+> Let $W \in \{32, 64\}$, $S \subseteq \mathbb{Z}_{2^W}$, and $f: \mathbb{Z}_{2^W} \to \mathbb{Z}_{2^W}$ be any bijection on $W$-bit two's-complement integers. Then for every $h \in \mathbb{Z}_{2^W}$:
 > $$h \notin S \;\implies\; f(h) \notin f(S)$$
 > *Proof:* If $f(h) \in f(S)$, then $\exists s \in S$ with $f(s) = f(h)$. By injectivity of $f$, $s = h \in S$, contradiction. $\square$
 
@@ -216,7 +216,7 @@ Let a discrete range expression have element kind $T \in \{\text{byte}, \text{sh
 #### Rule 3 — Stepped Progressions `(lo..hi).step(k)` and `(lo..<hi).step(k)`
 Let $K = \text{bounds}(k)$:
 - **Step validation:**
-  - If `K.max <= 0`: statically guaranteed to throw `BabbleException("Range step must be positive : ...")` → Layer 1 folds `.step(k)` / counted loop to `Throw` (preserving pure/impure eval order); Layer 2 rejects at compile time.
+  - If `K.max <= 0`: statically guaranteed to throw `BabbleException("Range step must be positive: ...")` → Layer 1 folds `.step(k)` / counted loop to `Throw` (preserving pure/impure eval order); Layer 2 rejects at compile time.
   - If `K.min >= 1`: elide `Range.validateStep(k)` on both JVM and WebAssembly 3.0 and promote `.step(k)` / loop setup to `nothrow`!
   - On any surviving path after `.step(k)`, narrow $k$ with `[1, K.max]`.
 - **Case 3a — Constant endpoints and constant positive step (`L = [a, a]`, `U = [b, b]`, `K = [s, s]` with `s >= 1`):**
@@ -396,7 +396,7 @@ def Sign      = type int(-1..1, != 0)       ;; {-1, 1}
 
 ;; Function contracts & automatic nothrow inference
 def safeDiv = fn nothrow (a: int, b: int(!= 0)): int -> (
-    a // b                                  ;; Statically nothrow : b != 0 guaranteed by type!
+    a // b                                  ;; Statically nothrow: b != 0 guaranteed by type!
 )
 
 ;; Record field invariants
@@ -434,7 +434,7 @@ constScalarLit
 
 - Because `simpleType` begins with a `coreScalarKeyword` followed by `'('`, it never collides with `parenType` (which starts with `'('` or `FROZEN '('`), `functionType` (starts with `FN`), or `typeArguments` (preceded by `OF`).
 - `x is int(> 0, != 5)` and `x as int(0..255)` parse in pure `PredictionMode.SLL` with zero ambiguity.
-- Multiple comma-separated clauses in `int(c1, c2, ...)` intersect via `IntBounds.meet` (compile error if the resulting `IntBounds` is empty, e.g., `int(> 10, < 5)` → `Error : Empty scalar bound : int(> 10, < 5)`).
+- Multiple comma-separated clauses in `int(c1, c2, ...)` intersect via `IntBounds.meet` (compile error if the resulting `IntBounds` is empty, e.g., `int(> 10, < 5)` → `Error: Empty scalar bound: int(> 10, < 5)`).
 
 ### 6.2 Type Rules, Range Literal Typing & Ergonomics (`BIP047-D10`)
 

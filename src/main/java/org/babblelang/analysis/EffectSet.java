@@ -256,7 +256,7 @@ public final class EffectSet {
 
     /**
      * Whether a callable with {@code this} effect summary satisfies {@code required} on a function
-     * type or interface slot : it must guarantee every positive effect in {@code required}, borrow
+     * type or interface slot: it must guarantee every positive effect in {@code required}, borrow
      * {@code this} if required, return {@code unique} if required, and mutate {@code this} only if
      * {@code required} permits {@code mutThis}.
      */

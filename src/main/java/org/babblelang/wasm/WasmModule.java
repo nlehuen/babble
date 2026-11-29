@@ -160,12 +160,12 @@ public final class WasmModule {
                 throw new IllegalArgumentException(
                         "Rec group subtypes must fill reserved indices contiguously starting at "
                                 + expected
-                                + ", got : "
+                                + ", got: "
                                 + (sub != null ? sub.index() : "null"));
             }
             if (flatTypes.get(expected) != null) {
                 throw new IllegalStateException(
-                        "Duplicate Wasm type definition at index : " + expected);
+                        "Duplicate Wasm type definition at index: " + expected);
             }
             expected++;
         }

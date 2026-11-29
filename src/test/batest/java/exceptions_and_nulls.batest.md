@@ -1,18 +1,18 @@
 # Unwrapped Java exceptions and nullable returns on Java generic boundaries
 
-References : BIP009-D7 (`JavaTypes` invocation unwrapping), BIP011 (Java nullability)
+References: BIP009-D7 (`JavaTypes` invocation unwrapping), BIP011 (Java nullability)
 
-## Error : java.lang.NumberFormatException : For input string: "not_an_int"
+## Error: java.lang.NumberFormatException: For input string: "not_an_int"
 
 ```babble
 def n = java.lang.Integer.parseInt("not_an_int")
 ```
 
 ```error
-java.lang.NumberFormatException : For input string: "not_an_int"
+java.lang.NumberFormatException: For input string: "not_an_int"
 ```
 
-## Error : java.lang.IndexOutOfBoundsException : Index 0 out of bounds for length 0
+## Error: java.lang.IndexOutOfBoundsException: Index 0 out of bounds for length 0
 
 ```babble
 def xs: java.util.List of int = java.util.ArrayList()
@@ -20,27 +20,27 @@ def first = xs.get(0)
 ```
 
 ```error
-java.lang.IndexOutOfBoundsException : Index 0 out of bounds for length 0
+java.lang.IndexOutOfBoundsException: Index 0 out of bounds for length 0
 ```
 
-## Error : java.lang.ArithmeticException : / by zero
+## Error: java.lang.ArithmeticException: / by zero
 
 ```babble
 def q = java.lang.Math.floorDiv(1, 0)
 ```
 
 ```error
-java.lang.ArithmeticException : / by zero
+java.lang.ArithmeticException: / by zero
 ```
 
-## Error : java.lang.IllegalArgumentException : Illegal Capacity: -1
+## Error: java.lang.IllegalArgumentException: Illegal Capacity: -1
 
 ```babble
 def xs: java.util.List of int = java.util.ArrayList(-1)
 ```
 
 ```error
-java.lang.IllegalArgumentException : Illegal Capacity: -1
+java.lang.IllegalArgumentException: Illegal Capacity: -1
 ```
 
 ## Case 5

@@ -1,6 +1,6 @@
 # Floored modulo (`mod`) and integer division (`//`, `//=`)
 
-References : `BIP031` (`mod`, `//`, `//=`, floored division identity, `MIN_VALUE // -1`, operator methods, power-of-two lowering).
+References: `BIP031` (`mod`, `//`, `//=`, floored division identity, `MIN_VALUE // -1`, operator methods, power-of-two lowering).
 
 ```babble
 ;; babble preamble
@@ -122,7 +122,7 @@ def x = 10 // d
 ```
 
 ```error
-java.lang.ArithmeticException : / by zero
+java.lang.ArithmeticException: / by zero
 ```
 
 ## Modulo by zero with mod throws ArithmeticException
@@ -133,7 +133,7 @@ def x = 10l mod d
 ```
 
 ```error
-java.lang.ArithmeticException : / by zero
+java.lang.ArithmeticException: / by zero
 ```
 
 ## Int modulo by zero throws ArithmeticException
@@ -144,7 +144,7 @@ def x = 10 mod d
 ```
 
 ```error
-java.lang.ArithmeticException : / by zero
+java.lang.ArithmeticException: / by zero
 ```
 
 ## Long floor division by zero throws ArithmeticException
@@ -155,7 +155,7 @@ def x = 10l // d
 ```
 
 ```error
-java.lang.ArithmeticException : / by zero
+java.lang.ArithmeticException: / by zero
 ```
 
 ## Floating-point operand rejected by mod
@@ -165,7 +165,7 @@ def x = 1.5 mod 2
 ```
 
 ```error
-Not an integer : 1.5
+Not an integer: 1.5
 ```
 
 ## Floating-point operand rejected by floor division
@@ -175,7 +175,7 @@ def x = 1.5 // 2
 ```
 
 ```error
-Not an integer : 1.5
+Not an integer: 1.5
 ```
 
 ## Function-local int power-of-two and non-negative dividend lowering
@@ -201,8 +201,8 @@ assert(fl(-17l, array of int(4)) == 6l)
 
 ```babble
 def sccpI = fn (x: int, fl: bool): int -> (
-    var a = 0 ; var b = 0 ; var d = 0 ; var m = 0 ; var t = 0
-    if fl then ( a = -7 ; b = 3 ; d = 1 ; m = -1 ; t = 3 ) else ( a = -7 ; b = 3 ; d = 1 ; m = -1 ; t = 3 )
+    var a = 0; var b = 0; var d = 0; var m = 0; var t = 0
+    if fl then ( a = -7; b = 3; d = 1; m = -1; t = 3 ) else ( a = -7; b = 3; d = 1; m = -1; t = 3 )
     (a // b) + (a mod b) + (x // d) + (x // m) + (x mod d) + (x mod m) + (x // t) + (x mod t)
 )
 var fi = sccpI
@@ -213,8 +213,8 @@ assert(fi(10, true) == 3 and fi(10, false) == 3)
 
 ```babble
 def sccpL = fn (x: long, fl: bool): long -> (
-    var a = 0l ; var b = 0l ; var d = 0l ; var m = 0l ; var t = 0l
-    if fl then ( a = -7l ; b = 3l ; d = 1l ; m = -1l ; t = 3l ) else ( a = -7l ; b = 3l ; d = 1l ; m = -1l ; t = 3l )
+    var a = 0l; var b = 0l; var d = 0l; var m = 0l; var t = 0l
+    if fl then ( a = -7l; b = 3l; d = 1l; m = -1l; t = 3l ) else ( a = -7l; b = 3l; d = 1l; m = -1l; t = 3l )
     (a // b) + (a mod b) + (x // d) + (x // m) + (x mod d) + (x mod m) + (x // t) + (x mod t)
 )
 var fl2 = sccpL
@@ -234,7 +234,7 @@ fg(5, true)
 ```
 
 ```error
-java.lang.ArithmeticException : / by zero
+java.lang.ArithmeticException: / by zero
 ```
 
 ## Function-local branch-merged long zero divisor throws ArithmeticException
@@ -250,5 +250,5 @@ fg(5l, false)
 ```
 
 ```error
-java.lang.ArithmeticException : / by zero
+java.lang.ArithmeticException: / by zero
 ```

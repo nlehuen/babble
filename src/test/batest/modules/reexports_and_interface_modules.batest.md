@@ -1,6 +1,6 @@
 # Module re-exports, interface cycles, cross-module overloads, and HOF effect specialization
 
-References : `BIP006` (modules), `BIP007` (effects & calling), `BIP026` (overloads), `analysis.TypeChecks`, `analysis.ModuleInterface`, `analysis.TypedModuleSummary`, `analysis.LoweringAnalyzer`, `analysis.BlockScopes`, `analysis.HierarchyMetadata`, `analysis.ImportedSummaries`, `analysis.StaticRefs`, `analysis.TypedProgram`.
+References: `BIP006` (modules), `BIP007` (effects & calling), `BIP026` (overloads), `analysis.TypeChecks`, `analysis.ModuleInterface`, `analysis.TypedModuleSummary`, `analysis.LoweringAnalyzer`, `analysis.BlockScopes`, `analysis.HierarchyMetadata`, `analysis.ImportedSummaries`, `analysis.StaticRefs`, `analysis.TypedProgram`.
 
 ```babble
 ;; babble module=base_iface.ba
@@ -31,8 +31,8 @@ export def mutBox = base.Vec(1)
 export def mutableVal = 1
 export def ov = overload(base.addOne, fn (s: string): int -> ( s.length() ))
 export def twoLocals = fn (): int -> (
-    def f1 = fn (): int -> ( def Dup = class (def a: int) () ; Dup(1).a )
-    def f2 = fn (): int -> ( def Dup = class (def b: int) () ; Dup(2).b )
+    def f1 = fn (): int -> ( def Dup = class (def a: int) (); Dup(1).a )
+    def f2 = fn (): int -> ( def Dup = class (def b: int) (); Dup(2).b )
     f1() + f2()
 )
 ```
@@ -111,7 +111,7 @@ import("cyc_iface_a.ba")
 ```
 
 ```error
-implements needs a statically known interface : cyc_iface_a.ba is still being analysed (an import cycle)
+implements needs a statically known interface: cyc_iface_a.ba is still being analysed (an import cycle)
 ```
 
 ## Cross-module overloaded operator, direct method, static member, and re-exported overload
@@ -146,11 +146,11 @@ assert(pureUse(4) == 12)
 
 ```babble
 def h = import("hof_calling.ba")
-def bad = fn (n: int): int -> ( h.apply(n, fn io (v: int): int -> ( println(v) ; v )) )
+def bad = fn (n: int): int -> ( h.apply(n, fn io (v: int): int -> ( println(v); v )) )
 ```
 
 ```error
-Function bad violates pure guarantee (performs I/O or external mutation) : mark function as io
+Function bad violates pure guarantee (performs I/O or external mutation): mark function as io
 ```
 
 ## Reading mutable vs immutable module export inside pure and volatile functions

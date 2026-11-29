@@ -15,7 +15,7 @@ import org.babblelang.runtime.Namespace;
 import org.babblelang.runtime.ScriptRuntime;
 
 /**
- * An interactive session (docs/design/bip004_repl.md) : successive inputs, each a small script that
+ * An interactive session (docs/design/bip004_repl.md): successive inputs, each a small script that
  * sees what the previous ones defined. It runs in the engine's mode, interpreted or compiled.
  *
  * <p>Each input that defines names runs in a namespace nested in the previous one's, and is
@@ -24,11 +24,11 @@ import org.babblelang.runtime.ScriptRuntime;
  * ; an assignment, {@code x = …}, changes a variable for everyone.
  */
 public final class BabbleSession {
-    /** What a text is, as an input : see {@link #classify}. */
+    /** What a text is, as an input: see {@link #classify}. */
     public enum Input {
-        /** Nothing to run : blank, or only comments. */
+        /** Nothing to run: blank, or only comments. */
         EMPTY,
-        /** It stops in the middle of something : more lines are needed. */
+        /** It stops in the middle of something: more lines are needed. */
         INCOMPLETE,
         /** Ready for {@link #eval}, which reports its errors, syntax errors included. */
         COMPLETE
@@ -39,7 +39,7 @@ public final class BabbleSession {
     private final AnalysisSession analysis = new AnalysisSession();
     private Namespace namespace;
 
-    /** The modules of the whole session : an input sees the modules earlier inputs imported. */
+    /** The modules of the whole session: an input sees the modules earlier inputs imported. */
     private final Modules modules;
 
     BabbleSession(BabbleScriptEngine engine, ScriptContext context) {
@@ -51,7 +51,7 @@ public final class BabbleSession {
     }
 
     /**
-     * Tells whether a text read so far can be evaluated, or needs more lines : it stops inside
+     * Tells whether a text read so far can be evaluated, or needs more lines: it stops inside
      * parentheses or a string, or after a token that calls for a continuation.
      */
     public static Input classify(String source) {
@@ -96,7 +96,7 @@ public final class BabbleSession {
     }
 
     /**
-     * @param sourceName what errors call the input : a file's name, when it is one
+     * @param sourceName what errors call the input: a file's name, when it is one
      */
     public Object eval(String source, String sourceName) throws ScriptException {
         BabbleParser.FileContext file = parse(source, sourceName);
@@ -118,9 +118,9 @@ public final class BabbleSession {
 
     /**
      * The static type of an input's value, as type diagnostics show it ({@code list of int}, {@code
-     * fn (n : int) : int}), or null when it has none : the input is analysed as {@link #eval}
-     * would, but it does not run, and the session stays as it was (docs/design/bip004_repl.md §9).
-     * Its syntax and type errors are reported as {@code eval}'s.
+     * fn (n: int): int}), or null when it has none: the input is analysed as {@link #eval} would,
+     * but it does not run, and the session stays as it was (docs/design/bip004_repl.md §9). Its
+     * syntax and type errors are reported as {@code eval}'s.
      */
     public String typeOf(String source) throws ScriptException {
         String sourceName = BabbleScriptEngine.sourceName(context);
@@ -129,7 +129,7 @@ public final class BabbleSession {
     }
 
     /**
-     * Every name an input could use now : what earlier inputs defined, the bindings, and the
+     * Every name an input could use now: what earlier inputs defined, the bindings, and the
      * implicits.
      */
     public SortedSet<String> names() {
@@ -137,7 +137,7 @@ public final class BabbleSession {
     }
 
     /**
-     * The value of a name, for completion : it runs nothing. Null when the name is unknown, or its
+     * The value of a name, for completion: it runs nothing. Null when the name is unknown, or its
      * definition hasn't run.
      */
     public Object peek(String name) {

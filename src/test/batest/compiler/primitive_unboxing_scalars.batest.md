@@ -1,6 +1,6 @@
-# Primitive Unboxing : Scalar Parameters, Arithmetic, Truthiness, and Comparisons
+# Primitive Unboxing: Scalar Parameters, Arithmetic, Truthiness, and Comparisons
 
-References : BIP011 (§7 primitive unboxing), BIP001 (RM001/RM003 lowering)
+References: BIP011 (§7 primitive unboxing), BIP001 (RM001/RM003 lowering)
 
 
 
@@ -43,11 +43,11 @@ fn mix (b:byte, s:short, i:int, l:long, f:float, d:double, c:char, ok:bool) -> d
 ## Unboxed unary negation and arithmetic on narrow/wide primitives (parameterized against -O1 folding)
 
 ```babble
-def negMix = fn (b : byte, s : short, l : long, f : float) : double -> (
-    def nb : int = -b
-    def ns : int = -s
-    def nl : long = -l + 10L
-    def nf : float = -f + 1.5f
+def negMix = fn (b: byte, s: short, l: long, f: float): double -> (
+    def nb: int = -b
+    def ns: int = -s
+    def nl: long = -l + 10L
+    def nf: float = -f + 1.5f
     double(nb + ns) + double(l + nl) + double(f + nf)
 )
 assert(negMix(byte(2), short(3), 100L, 2.5f) == 6.5)
@@ -76,7 +76,7 @@ fn negMix (b:byte, s:short, l:long, f:float) -> double {nothrow unique}
 ## Parameterized against -O1 folding to exercise unboxed byte/short truthiness
 
 ```babble
-def check = fn (b0 : byte, b1 : byte, s0 : short, s1 : short) -> (
+def check = fn (b0: byte, b1: byte, s0: short, s1: short) -> (
     assert((if b0 then ( 1 ) else ( 0 )) == 0 and (if b1 then ( 1 ) else ( 0 )) == 1)
     assert((if s0 then ( 1 ) else ( 0 )) == 0 and (if s1 then ( 1 ) else ( 0 )) == 1)
 )
@@ -107,7 +107,7 @@ fn check (b0:byte, b1:byte, s0:short, s1:short) -> bool {pure unique}
 ## Parameterized against -O1 folding to exercise unboxed long/float truthiness
 
 ```babble
-def check = fn (l0 : long, l1 : long, f0 : float, f1 : float) -> (
+def check = fn (l0: long, l1: long, f0: float, f1: float) -> (
     assert((if l0 then ( 1 ) else ( 0 )) == 0 and (if l1 then ( 1 ) else ( 0 )) == 1)
     assert((if f0 then ( 1 ) else ( 0 )) == 0 and (if f1 then ( 1 ) else ( 0 )) == 1)
 )
@@ -138,7 +138,7 @@ fn check (l0:long, l1:long, f0:float, f1:float) -> bool {pure unique}
 ## Parameterized against -O1 folding to exercise unboxed primitive comparisons
 
 ```babble
-def check = fn (b0 : byte, b1 : byte, s0 : short, s1 : short, l1 : long, f1 : float, c0 : char, c1 : char) -> (
+def check = fn (b0: byte, b1: byte, s0: short, s1: short, l1: long, f1: float, c0: char, c1: char) -> (
     assert(b0 < b1 and s1 > s0 and l1 > 5000000000L and f1 >= 1.5f and c0 < c1 and c0 == 'a')
 )
 check(byte(0), byte(5), short(0), short(7), 10000000000L, 1.5f, 'a', 'z')
@@ -188,14 +188,14 @@ class H (b:byte, s:short, l:long, f:float, c:char)
 
 ```babble
 def Scaler = interface (
-    def scale : fn (x : long, factor : float) : double
+    def scale: fn (x: long, factor: float): double
 )
-def MyScaler = class (def base : long) implements Scaler (
-    def scale = fn (x : long, factor : float) : double -> (
+def MyScaler = class (def base: long) implements Scaler (
+    def scale = fn (x: long, factor: float): double -> (
         double(this.base + x) * double(factor)
     )
 )
-def runScaler = fn (sc : Scaler) : double -> ( sc.scale(5L, 2.5f) )
+def runScaler = fn (sc: Scaler): double -> ( sc.scale(5L, 2.5f) )
 assert(runScaler(MyScaler(3L)) == 20.0)
 ```
 
@@ -214,9 +214,9 @@ fn runScaler (sc:obj) -> double {pure unique}
 ## Case 10
 
 ```babble
-def op : java.util.function.LongUnaryOperator = fn (x : long) : long -> ( x * 3L + 1L )
+def op: java.util.function.LongUnaryOperator = fn (x: long): long -> ( x * 3L + 1L )
 assert(op.applyAsLong(10L) == 31L)
-def func : java.util.function.ToLongFunction of string = fn (s : string) : long -> ( long(s.length()) * 100L )
+def func: java.util.function.ToLongFunction of string = fn (s: string): long -> ( long(s.length()) * 100L )
 assert(func.applyAsLong("hello") == 500L)
 ```
 
@@ -235,8 +235,8 @@ fn op (x:long) -> long {nothrow injective unique}
 ## Case 11
 
 ```babble
-def unwrapAll = fn (b : byte?, s : short?, l : long?, f : float?, c : char?) : string -> (
-    def ub : byte = b!; def us : short = s!; def ul : long = l!; def uf : float = f!; def uc : char = c!
+def unwrapAll = fn (b: byte?, s: short?, l: long?, f: float?, c: char?): string -> (
+    def ub: byte = b!; def us: short = s!; def ul: long = l!; def uf: float = f!; def uc: char = c!
     string(ub) + ":" + string(us) + ":" + string(ul) + ":" + string(uf) + ":" + string(uc)
 )
 assert(unwrapAll(byte(1), short(2), 3L, 4.5f, 'Q') == "1:2:3:4.5:Q")
@@ -267,8 +267,8 @@ fn unwrapAll (b:obj, s:obj, l:obj, f:obj, c:obj) -> obj {pure unique}
 ## Case 12
 
 ```babble
-def capParams = fn (b : byte, s : short, l : long, f : float, c : char) -> (
-    fn () : string -> ( string(b) + ":" + string(s) + ":" + string(l) + ":" + string(f) + ":" + string(c) )
+def capParams = fn (b: byte, s: short, l: long, f: float, c: char) -> (
+    fn (): string -> ( string(b) + ":" + string(s) + ":" + string(l) + ":" + string(f) + ":" + string(c) )
 )
 assert(capParams(byte(1), short(2), 3L, 4.5f, 'Z')() == "1:2:3:4.5:Z")
 ```

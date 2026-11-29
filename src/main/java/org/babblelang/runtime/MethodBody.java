@@ -1,7 +1,7 @@
 package org.babblelang.runtime;
 
 /**
- * The code of a method of a compiled class : a JVM instance method of the class, adapted to this
+ * The code of a method of a compiled class: a JVM instance method of the class, adapted to this
  * interface with LambdaMetafactory. The receiver comes first.
  */
 @FunctionalInterface

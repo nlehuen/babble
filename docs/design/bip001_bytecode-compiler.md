@@ -72,9 +72,9 @@ The compiler has to reproduce the following runtime model, so it is listed in fu
   `-2147483648`). Otherwise both operands must be `Number`s and the result is a `double`.
   `/` always gives a `double` (`4 / 2` is `2.0`).
 * `+` with a `String` on the left concatenates whatever is on the right, so `"a" + null`
-  gives `"anull"`. A `String` on the right only (`1 + "a"`) is an error: `Not a number : "a"`.
+  gives `"anull"`. A `String` on the right only (`1 + "a"`) is an error: `Not a number: "a"`.
 * `< <= > >=` compare across numeric types, and otherwise compare `Comparable`s of the same
-  class. Anything else fails with `Not comparable : <left text> and <right text>`.
+  class. Anything else fails with `Not comparable: <left text> and <right text>`.
 * `== !=` never fail: incomparable values are just unequal, and `1 == 1.0` holds.
 * `and`/`or`/`not` short-circuit and always return a `Boolean`, never an operand: `1 and 2`
   is `true`. Truthiness: a `Boolean` is itself, a `Number` is `!= 0.0`, anything else is
@@ -87,16 +87,16 @@ to carry that text into the generated code.
 
 * A `Namespace` is a `HashMap<String, Slot>` plus a parent pointer. `define` fails on
   redefinition in the same namespace. `get` walks the parent chain and fails with
-  `No such name : x`.
+  `No such name: x`.
 * Namespaces are created by: the engine's implicits (`print`, `assert`, `java`, …, which are
   final slots), the per-eval script root (`implicits.enter(null)` plus the `ENGINE_SCOPE`
   bindings), each `package` (re-entering a package with the same name reopens it), each
   `object` literal (`BabbleObject`, whose parent is the enclosing namespace), and each function
   call (a child of the closure).
 * **Blocks, `if` and `while` do not create scopes.** A `def` inside a loop body therefore fails
-  on the second iteration with `Name already defined : x`.
+  on the second iteration with `Name already defined: x`.
 * Name resolution is **dynamic in time**. A read resolves against whatever is defined *when
-  it runs*. So `def a = 1 ; def f = () -> ( def b = a ; def a = 2 ; b + a )` returns `3`: the
+  it runs*. So `def a = 1; def f = () -> ( def b = a; def a = 2; b + a )` returns `3`: the
   first `a` is the outer one and the second is the local. This is also what makes forward
   references work at top level (`Forward.ba`).
 * Assignment `x = v` is `get(x).set(v)`, so it assigns the nearest visible slot. Assigning to
@@ -109,9 +109,9 @@ to carry that text into the generated code.
   right into an ordered `Parameters` map, then `bindParameters` and `call`.
 * Argument keys: a named argument is keyed by its name. **Every** argument also uses up a
   position, `$0`, `$1`, …, whether it is named or not. So `f(1, a: 2)` against `(a, b)` binds
-  `a = 2` and then fails with `Missing parameter : b`, because `$1` was the named argument.
+  `a = 2` and then fails with `Missing parameter: b`, because `$1` was the named argument.
   Leftover arguments are rejected (`No such parameter`, `Too many parameters`). *(Updated in
-  [BIP021-I1](bip021_optional-variadic-overloaded-arguments.md) : required parameters may not
+  [BIP021-I1](bip021_optional-variadic-overloaded-arguments.md): required parameters may not
   follow optional ones, positional arguments after named ones follow C#'s rule, duplicate
   arguments fail with `Parameter given twice`, and statically bound calls are lowered
   positionally with a `$spec` missing-argument mask.)*
@@ -120,17 +120,17 @@ to carry that text into the generated code.
   earlier parameters: `(a, b = a + 1)`.
 * `return` throws `ReturnException`, and `Function.call` catches it. A `return` that reaches the
   file level becomes `return outside of a function`, but only if it actually runs.
-  `if false then ( return 1 ) ; 2` is fine.
+  `if false then ( return 1 ); 2` is fine.
 * `recurse` reads `$recurse` through the namespace chain, which gives the innermost function.
 
 ### 2.5 Objects, methods and `this`
 
-* `obj.name` requires a `Scope` (`Not a scope : <text>`). On a `BabbleObject`, `get` looks
+* `obj.name` requires a `Scope` (`Not a scope: <text>`). On a `BabbleObject`, `get` looks
   up **the whole parent chain**, not just the object's own members. If what it finds is a
   `Function` that is not one of the object's own locals, it wraps it in a `BoundMethod` and
   caches that in the object.
 * That fall-through is how `Stack.ba` builds classes. `create` defines `push`/`pop`/… as
-  locals of the function, then returns `object ( def size = 0 ; def head = null )`. `l.push` is
+  locals of the function, then returns `object ( def size = 0; def head = null )`. `l.push` is
   found in `create`'s call namespace and bound to `l`. It reaches plain data too:
   `mk().hidden` reads a local of `mk`, and `o.println` returns the global `println`.
 * `BoundMethod` defines `this` in the call namespace, and makes `$recurse` resolve to the bound
@@ -160,7 +160,7 @@ to carry that text into the generated code.
 `Interpreter` records the last visited context in `last`. `BabbleCompiledScript` turns any
 exception into `ScriptException(e.toString(), "<input>", last.getStart().getLine())`. Tests
 assert on that exact message shape, for example
-`org.babblelang.runtime.BabbleException: Not a scope : s in <input> at line number 1`.
+`org.babblelang.runtime.BabbleException: Not a scope: s in <input> at line number 1`.
 
 ## 3. Goals and non-goals
 
@@ -183,7 +183,7 @@ assert on that exact message shape, for example
 **Non-goals (for this design)**
 
 * Ahead-of-time `.class`/`.jar` output and a `babblec` CLI. The class layout is chosen so that
-  this is easy later (§9, `BIP001-I4` ; since done, as `BIP005-I5` / `BIP006-I4`–`BIP006-I6` of
+  this is easy later (§9, `BIP001-I4`; since done, as `BIP005-I5` / `BIP006-I4`–`BIP006-I6` of
   [bip006_module-sources-and-aot.md](bip006_module-sources-and-aot.md)).
 * Type checking. It is a separate front-end pass with its own design. §10 explains where it
   fits relative to the compiler phases, and what the compiler gains from it.
@@ -486,7 +486,7 @@ how it is represented:
 * A block's variables are JVM locals that are live only inside the block. Their slots can be
   reused once the block ends.
 * At block entry each local is set to `Undefined.UNDEFINED`. A read or assignment while it is
-  still undefined throws `Name used before definition : x`. That check is a reference
+  still undefined throws `Name used before definition: x`. That check is a reference
   comparison and a branch, and the JIT usually removes it. A second `def` of the same name in a
   scope cannot happen, because it is rejected before the program runs.
 * A captured block variable gets its `Cell` at block entry. A `while` body therefore gets a
@@ -573,9 +573,9 @@ This is a language change, made in the interpreter after `BIP001-I0` and before 
    function literal.
 3. **Hoisting.** From the moment a scope is entered, every name `def`'d in it is declared but
    undefined, and it shadows any outer name of the same name throughout the scope. Reading or
-   assigning it before its `def` has run throws `Name used before definition : x`.
+   assigning it before its `def` has run throws `Name used before definition: x`.
 4. **No redefinition.** Two `def`s of the same name in one scope are rejected before the
-   program runs, with the existing message `Name already defined : x`. That includes
+   program runs, with the existing message `Name already defined: x`. That includes
    redefining a parameter at the top level of a function body, which is rejected today too.
    A `def` inside a `while` *test* is also rejected: it belongs to the enclosing scope but
    would run on every iteration.
@@ -595,10 +595,10 @@ while i < 3 then (
     def x = i * 2      ;; fine: a new x on every iteration
     i = i + 1
 )
-x                      ;; error: No such name : x
+x                      ;; error: No such name: x
 
 if i > 0 then ( def y = 1 )
-y                      ;; error: No such name : y
+y                      ;; error: No such name: y
 ```
 
 **Effect on existing code.** I checked: no current test or `.ba` script relies on a `def`
@@ -756,8 +756,8 @@ get there (§18 has what landed):
 script class plus a `main` that builds the implicits and calls `run`. Hidden runtime state
 (class loader, `ScriptRuntime`) is already explicit, so this is mostly packaging. The jar
 would depend on the Babble runtime and on ANTLR only if interpreter fallback is still used.
-*Done* as `BIP005-I5` (`BIP006-I4`–`BIP006-I6`) of [bip006_module-sources-and-aot.md](bip006_module-sources-and-aot.md), with modules : a CLI,
-`-compile`, writes a jar of the program's modules, an index, the runtime and a launcher ; it
+*Done* as `BIP005-I5` (`BIP006-I4`–`BIP006-I6`) of [bip006_module-sources-and-aot.md](bip006_module-sources-and-aot.md), with modules: a CLI,
+`-compile`, writes a jar of the program's modules, an index, the runtime and a launcher; it
 depends on `java.base` only, and compiles imports it doesn't hold only when Babble is on its
 class path. The Maven goal is left for later.
 
@@ -815,14 +815,14 @@ design (§10.4) depends on none of this and can start now.
 * **Always enforced.** (Originally gated behind a `babble.typecheck=off|warn|error` switch; once
   the type system settled and all in-repo scripts checked cleanly, optional modes were removed.)
 * **Diagnostics** are collected with their source line and column, written to the
-  `ScriptContext`'s error writer as `Error : ...`, and raised as a `TypeCheckException` (a
+  `ScriptContext`'s error writer as `Error: ...`, and raised as a `TypeCheckException` (a
   `ScriptException`) from `compile()`, before anything runs.
 * **Enforcement (`BIP001-Q9` → `BIP003-D9`, decided: checked at boundaries).** A checker alone cannot make types
   trustworthy, because `dynamic` values flow into annotated code. So a runtime check runs
   wherever a `dynamic` value meets a declared type: arguments of annotated parameters, results
   of annotated functions, writes to annotated variables and members. The check lives in the
   shared runtime (`Types.check(value, type)`), so both modes fail the same way, with
-  `Type error : expected int, got string` and the line of the boundary. The checks are always
+  `Type error: expected int, got string` and the line of the boundary. The checks are always
   active, and typed code generation can rely on checked types. Implemented as
   described in bip003_type-system.md §5.
 
@@ -1027,7 +1027,7 @@ What landed, and where it departs from the text above.
 
 * **Mode.** `INTERPRET` stays the default. `-Dbabble.mode=compile` or
   `engine.put(BabbleScriptEngine.MODE, "compile")` selects the compiler. (Later, `COMPILE`
-  became the default ; `-Dbabble.mode=interpret` selects the interpreter, and the first Surefire
+  became the default; `-Dbabble.mode=interpret` selects the interpreter, and the first Surefire
   execution sets it.) Surefire runs the whole
   suite twice; the `compiled-tests` execution sets `babble.mode=compile` and `babble.verify=true`,
   so every class compiled by a test also passes `CheckClassAdapter`. `DifferentialTestCase`
@@ -1061,15 +1061,15 @@ What landed, and where it departs from the text above.
 
 | Benchmark | interpret (ms) | compile (ms) | speed-up |
 |---|---:|---:|---:|
-| fib(25) : calls and arithmetic | 129.7 | 16.6 | 7.8x |
-| while loop : locals and while | 101.9 | 121.1 | 0.8x |
-| Counter.ba closure : captured variables | 104.9 | 73.5 | 1.4x |
-| Stack.ba push/pop : objects and methods | 86.0 | 23.2 | 3.7x |
+| fib(25): calls and arithmetic | 129.7 | 16.6 | 7.8x |
+| while loop: locals and while | 101.9 | 121.1 | 0.8x |
+| Counter.ba closure: captured variables | 104.9 | 73.5 | 1.4x |
+| Stack.ba push/pop: objects and methods | 86.0 | 23.2 | 3.7x |
 | Stack.ba push/pop, with the object model | 69.8 | 26.6 | 2.6x |
-| ArrayList add/get : Java interop | 98.0 | 90.7 | 1.1x |
+| ArrayList add/get: Java interop | 98.0 | 90.7 | 1.1x |
 
 Calls win most, because the visitor frames and `ReturnException` are gone. Loops were even,
-but not for the reason first assumed (namespace lookups) : the compiled loop never left the
+but not for the reason first assumed (namespace lookups): the compiled loop never left the
 bytecode interpreter. §17 explains, and gives the numbers after `BIP001-I2`. Java interop is
 dominated by the per-call reflection that `BIP001-I3` caches.
 
@@ -1106,7 +1106,7 @@ dominated by the per-call reflection that `BIP001-I3` caches.
   - one field per member, and a `field(int)`/`setField(int, Object)` switch for everything that
     goes through `Members` (the interpreter's `BabbleInstance` keeps its array);
   - methods are JVM instance methods, the receiver in local 0, behind one shared
-    `CompiledMethod` per method literal; a `fastRecord`'s methods have no field at all : their
+    `CompiledMethod` per method literal; a `fastRecord`'s methods have no field at all: their
     value is that per-class constant, read through the class's `$m$<name>()` accessor by other
     modules and by `SelectCache` (`BIP014-I3` follow-up, §9.4 of the optimization BIP);
   - a constructor parameter captured by a method lives in a hidden field holding its cell
@@ -1133,11 +1133,11 @@ dominated by the per-call reflection that `BIP001-I3` caches.
 
 | Benchmark | interpret (ms) | compile (ms) | speed-up |
 |---|---:|---:|---:|
-| fib(25) : calls and arithmetic | 100.1 | 3.3 | 30.2x |
-| while loop : locals and while | 98.4 | 2.3 | 42.5x |
-| Counter.ba closure : captured variables | 109.7 | 5.3 | 20.6x |
-| Stack.ba push/pop : objects and methods | 63.5 | 4.6 | 13.8x |
-| ArrayList add/get : Java interop | 93.0 | 67.7 | 1.4x |
+| fib(25): calls and arithmetic | 100.1 | 3.3 | 30.2x |
+| while loop: locals and while | 98.4 | 2.3 | 42.5x |
+| Counter.ba closure: captured variables | 109.7 | 5.3 | 20.6x |
+| Stack.ba push/pop: objects and methods | 63.5 | 4.6 | 13.8x |
+| ArrayList add/get: Java interop | 93.0 | 67.7 | 1.4x |
 
 Measured along the way: the `BIP001-I1` representation with the loop fix gives 8.4x, 14.7x, 9.3x,
 7.2x and 1.0x; `BIP001-I2` without JVM classes for class expressions gives the same as above except
@@ -1222,28 +1222,28 @@ under the same harness):
 
 | Benchmark | interpret (ms) | `BIP001-I2` (ms) | `BIP001-I3` (ms) | `BIP001-I3` speed-up |
 |---|---:|---:|---:|---:|
-| fib(25) : calls and arithmetic | 104.7 | 3.5 | 2.8 | 38.0x |
-| while loop : locals and while | 98.6 | 1.7 | 1.8 | 55.8x |
-| Counter.ba closure : captured variables | 106.1 | 5.0 | 4.4 | 24.0x |
-| Stack.ba push/pop : objects and methods | 61.7 | 3.6 | 1.7 | 35.4x |
-| ArrayList add/get : Java interop | 25.3 | 63.9 | 4.8 | 5.2x |
+| fib(25): calls and arithmetic | 104.7 | 3.5 | 2.8 | 38.0x |
+| while loop: locals and while | 98.6 | 1.7 | 1.8 | 55.8x |
+| Counter.ba closure: captured variables | 106.1 | 5.0 | 4.4 | 24.0x |
+| Stack.ba push/pop: objects and methods | 61.7 | 3.6 | 1.7 | 35.4x |
+| ArrayList add/get: Java interop | 25.3 | 63.9 | 4.8 | 5.2x |
 
 The interpreter column includes the overload cache, which took the ArrayList benchmark from
 97 ms to 25 ms in that mode too.
 
-## 19. Design & implementation notes (`RM001` : Typed primitive lowering and static dispatch)
+## 19. Design & implementation notes (`RM001`: Typed primitive lowering and static dispatch)
 
 `RM001` connects `BIP008`'s mandatory static type checker directly to bytecode generation and runtime inline caches across `BIP001` (§10.5, §18), `BIP002` (§4.11), `BIP003` (§6), `BIP004` (§8), `BIP005` (§8.3), and `BIP008` (§7.1).
 
-* **Design choice : `ScopeAnalysis` publication instead of an AST `Unboxing` pass.** `TypeChecker` already runs a fixed-point loop (`up to 64` passes) resolving every expression's narrowed type, declaration type, widening conversions (`widensToDouble`), runtime boundary descriptors (`checkedTypes`), and unambiguous Babble/Java/module targets. Rather than duplicating type logic in a separate AST rewrite (`BIP008` §7.1), `TypeChecker` publishes converged static facts once into `ScopeAnalysis` after the fixed-point loop and `checkInterfaces()` complete (and freezes declaration/member types into `AnalysisSession` across interactive REPL inputs):
+* **Design choice: `ScopeAnalysis` publication instead of an AST `Unboxing` pass.** `TypeChecker` already runs a fixed-point loop (`up to 64` passes) resolving every expression's narrowed type, declaration type, widening conversions (`widensToDouble`), runtime boundary descriptors (`checkedTypes`), and unambiguous Babble/Java/module targets. Rather than duplicating type logic in a separate AST rewrite (`BIP008` §7.1), `TypeChecker` publishes converged static facts once into `ScopeAnalysis` after the fixed-point loop and `checkInterfaces()` complete (and freezes declaration/member types into `AnalysisSession` across interactive REPL inputs):
   - `ScopeAnalysis.PrimitiveKind` (`NONE`, `INT`, `DOUBLE`, `BOOL`), returned only for exact non-nullable `Type.INT`, `Type.DOUBLE`, and `Type.BOOL` (nullable `int?`, unions such as `int | double`, and `any` remain `NONE` at storage boundaries, while flow-narrowed reads inside e.g. `if x != null` get an expression `PrimitiveKind` of `INT` and unbox at use).
   - Definite-initialization flags distinguishing declarations that may be observed before their initializer executes (recursive/forward references or closure capture before init) from lexically initialized definitions, omitting redundant `def$N` guards when safe.
-  - Resolved static targets : `JavaCallTarget`, `JavaConstructorTarget`, `JavaFieldTarget`, `isArrayLength`, `BabbleCallTarget` (local functions and class methods), and `ModuleExportTarget(index, name)`.
+  - Resolved static targets: `JavaCallTarget`, `JavaConstructorTarget`, `JavaFieldTarget`, `isArrayLength`, `BabbleCallTarget` (local functions and class methods), and `ModuleExportTarget(index, name)`.
 * **Storage representation & `$spec` entry points.**
-  - *Locals & `while` results :* `LOCAL` variables with `declarationKind` `INT`/`DOUBLE`/`BOOL` live directly in `I`/`D`/`Z` JVM local slots (allocating 2 local slots per `double` across locals, parameters, and `maxLocals`).
-  - *Closure cells :* `CELL`/`CAPTURED` variables of `PrimitiveKind != NONE` use dedicated `org.babblelang.runtime.IntCell`, `DoubleCell`, and `BoolCell` holders in `babble-runtime`, avoiding boxed `Integer`/`Double`/`Boolean` allocation on every closure mutation (e.g., `Counter.ba`).
-  - *Compiled class fields :* Members of `BabbleInstance` subclasses with `PrimitiveKind != NONE` become primitive fields (`int x;`, `double y;`, `boolean b;`), keeping `ClassShape` `fieldNames` exact (`Point` -> `x, y, norm`; `C` -> `next, $v$start`). Header parameters and methods are initialized before body code runs and carry no `$defined` bit. Only classes that have unboxed primitive body `def` fields emit a compact `int $defined` bitmask and override `BabbleInstance.isMemberDefined(int index)` so `Member used before definition` stays exact even if `this` escapes during construction. `field(int)` and `setField(int, Object)` box/unbox at the boundary.
-  - *Specialized entry points (`$spec`) :* Functions and class methods that have at least one primitive parameter or primitive return type emit a specialized entry point `fn$N$name$spec` / `m$name$spec` alongside the existing `$direct` (`Object`-parameter `MethodHandle` invariant tested by `BabbleCompilerTestCase`) and `$call` adapters. `$direct` handles `Arguments.MISSING`, parameter defaults, and `binder.rejectLeftovers()`, then delegates directly to `$spec` with zero body duplication. `CompiledFunction` and `CompiledMethod` optionally carry a `MethodHandle spec` handle so cross-module and polymorphic typed `invokedynamic` call sites (`Bootstrap.call` with primitive `MethodType` `(Callable, ScriptRuntime, CallSite, <prim...>)<prim>`) also stay unboxed end-to-end when arity and types match. Intra-file direct calls, `recurse(...)`, and `this.m(...)` emit direct `INVOKESTATIC`/`INVOKEVIRTUAL` to `$spec`.
+  - *Locals & `while` results:* `LOCAL` variables with `declarationKind` `INT`/`DOUBLE`/`BOOL` live directly in `I`/`D`/`Z` JVM local slots (allocating 2 local slots per `double` across locals, parameters, and `maxLocals`).
+  - *Closure cells:* `CELL`/`CAPTURED` variables of `PrimitiveKind != NONE` use dedicated `org.babblelang.runtime.IntCell`, `DoubleCell`, and `BoolCell` holders in `babble-runtime`, avoiding boxed `Integer`/`Double`/`Boolean` allocation on every closure mutation (e.g., `Counter.ba`).
+  - *Compiled class fields:* Members of `BabbleInstance` subclasses with `PrimitiveKind != NONE` become primitive fields (`int x;`, `double y;`, `boolean b;`), keeping `ClassShape` `fieldNames` exact (`Point` -> `x, y, norm`; `C` -> `next, $v$start`). Header parameters and methods are initialized before body code runs and carry no `$defined` bit. Only classes that have unboxed primitive body `def` fields emit a compact `int $defined` bitmask and override `BabbleInstance.isMemberDefined(int index)` so `Member used before definition` stays exact even if `this` escapes during construction. `field(int)` and `setField(int, Object)` box/unbox at the boundary.
+  - *Specialized entry points (`$spec`):* Functions and class methods that have at least one primitive parameter or primitive return type emit a specialized entry point `fn$N$name$spec` / `m$name$spec` alongside the existing `$direct` (`Object`-parameter `MethodHandle` invariant tested by `BabbleCompilerTestCase`) and `$call` adapters. `$direct` handles `Arguments.MISSING`, parameter defaults, and `binder.rejectLeftovers()`, then delegates directly to `$spec` with zero body duplication. `CompiledFunction` and `CompiledMethod` optionally carry a `MethodHandle spec` handle so cross-module and polymorphic typed `invokedynamic` call sites (`Bootstrap.call` with primitive `MethodType` `(Callable, ScriptRuntime, CallSite, <prim...>)<prim>`) also stay unboxed end-to-end when arity and types match. Intra-file direct calls, `recurse(...)`, and `this.m(...)` emit direct `INVOKESTATIC`/`INVOKEVIRTUAL` to `$spec`.
 * **Expressions, operators, control flow & edge-case parity.**
   - Expressions emit onto the operand stack in their natural `PrimitiveKind` (`I`, `D`, `Z`, or `L` for reference `NONE`). Adapters `emitAs(expr, expectedKind)` box (`Integer.valueOf`/`Double.valueOf`/`Boolean.valueOf`), unbox (`((Integer) v).intValue()`), and widen (`I2D`) only at representation transitions.
   - Numeric `+`, `-`, `*`, `/`, unary `-`, compound `op=`, `<`, `<=`, `>`, `>=` compile directly to `IADD`/`DADD`/..., `ISUB`/`DSUB`, `IMUL`/`DMUL`, `I2D` + `DDIV`, `INEG`/`DNEG`, `IF_ICMPxx`, and `Double.compare` + branch (matching `Operators.compare` exactly for `NaN` and `-0.0` vs `0.0`).
@@ -1257,17 +1257,17 @@ The interpreter column includes the overload cache, which took the ArrayList ben
 
 | Benchmark | interpret (ms) | baseline compile (ms) | `RM001` compile (ms) | `RM001` vs interpret |
 |---|---:|---:|---:|---:|
-| fib(25) : calls and arithmetic | 122.4 | 2.3 | 1.7 | 71.4x |
-| while loop : locals and while | 113.2 | 1.9 | 0.1 | 769.4x |
-| Counter.ba closure : captured variables | 113.1 | 3.4 | 2.8 | 40.1x |
-| Stack.ba push/pop : objects and methods | 54.9 | 2.7 | 2.8 | 19.5x |
-| ArrayList add/get : Java interop | 27.2 | 3.0 | 2.0 | 13.3x |
+| fib(25): calls and arithmetic | 122.4 | 2.3 | 1.7 | 71.4x |
+| while loop: locals and while | 113.2 | 1.9 | 0.1 | 769.4x |
+| Counter.ba closure: captured variables | 113.1 | 3.4 | 2.8 | 40.1x |
+| Stack.ba push/pop: objects and methods | 54.9 | 2.7 | 2.8 | 19.5x |
+| ArrayList add/get: Java interop | 27.2 | 3.0 | 2.0 | 13.3x |
 
 End-to-end ray tracers (same machine, JDK 21):
 * `examples/raytracer-argon/raytracer.ba`: **46.1 s** wall-clock (`50.3 s` user), down from `59.3 s` (~22% faster), rendering `examples/raytracer-argon/scene.ppm` byte-for-byte identically.
 * `examples/raytracer-fable/raytracer.ba`: **65.9 s** render (`67.9 s` total wall-clock on 16 threads), down from `72.9 s` (~10% faster without yet unboxed cross-object `vec3` fields/`obj.x` call-site unboxing).
 
-## 20. Design & implementation notes (`RM003` : JVM interfaces, Java interface bridges, and `LambdaMetafactory` SAM adapters)
+## 20. Design & implementation notes (`RM003`: JVM interfaces, Java interface bridges, and `LambdaMetafactory` SAM adapters)
 
 `RM003` completes the JVM interface and proxy-free interop design deferred in §17 across `BIP001` (§17), `BIP002` (§7.3, §9.3, §9.5–§9.6, `BIP002-I6`, §13), and `BIP006` (§9).
 

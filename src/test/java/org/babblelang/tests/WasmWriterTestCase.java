@@ -69,7 +69,7 @@ public class WasmWriterTestCase {
 
         Assumptions.assumeTrue(NodeWasmRunner.isNodeAvailable());
         NodeWasmRunner.RunOutcome out = NodeWasmRunner.runBare(wasm, "dotSq", List.of(3.0, 4.0));
-        Assertions.assertTrue(out.ok(), "Node error : " + out.error());
+        Assertions.assertTrue(out.ok(), "Node error: " + out.error());
         Assertions.assertEquals("25", out.resultJson());
     }
 
@@ -99,7 +99,7 @@ public class WasmWriterTestCase {
         // 500_000 iterations would overflow JS/Wasm call stacks without real return_call TCO!
         NodeWasmRunner.RunOutcome out =
                 NodeWasmRunner.runBare(wasm, "sumTail", List.of(500_000, 0));
-        Assertions.assertTrue(out.ok(), "Node error : " + out.error());
+        Assertions.assertTrue(out.ok(), "Node error: " + out.error());
         // sum(1..500000) mod 2^32 as signed i32
         int expected = (int) (500_000L * 500_001L / 2L);
         Assertions.assertEquals(String.valueOf(expected), out.resultJson());
@@ -161,11 +161,11 @@ public class WasmWriterTestCase {
 
         Assumptions.assumeTrue(NodeWasmRunner.isNodeAvailable());
         NodeWasmRunner.RunOutcome r1 = NodeWasmRunner.runBare(wasm, "run", List.of(42));
-        Assertions.assertTrue(r1.ok(), "Node error : " + r1.error());
+        Assertions.assertTrue(r1.ok(), "Node error: " + r1.error());
         Assertions.assertEquals("1042", r1.resultJson());
 
         NodeWasmRunner.RunOutcome r2 = NodeWasmRunner.runBare(wasm, "run", List.of(99));
-        Assertions.assertTrue(r2.ok(), "Node error : " + r2.error());
+        Assertions.assertTrue(r2.ok(), "Node error: " + r2.error());
         Assertions.assertEquals("2099", r2.resultJson());
     }
 
@@ -193,7 +193,7 @@ public class WasmWriterTestCase {
 
         Assumptions.assumeTrue(NodeWasmRunner.isNodeAvailable());
         NodeWasmRunner.RunOutcome out = NodeWasmRunner.runBare(wasm, "main", List.of());
-        Assertions.assertTrue(out.ok(), "Node error : " + out.error());
+        Assertions.assertTrue(out.ok(), "Node error: " + out.error());
         Assertions.assertEquals("144", out.resultJson());
     }
 
@@ -291,7 +291,7 @@ public class WasmWriterTestCase {
         Assertions.assertEquals(
                 List.of(),
                 bareCoreDiags,
-                "Raytracer core/scenes wasm-bare errors : " + bareCoreDiags);
+                "Raytracer core/scenes wasm-bare errors: " + bareCoreDiags);
 
         // Portable PPM and browser canvas entrypoints must be 100% portable under wasm-js!
         for (String entry : List.of("raytracer_ppm.ba", "raytracer_wasm.ba")) {
@@ -310,7 +310,7 @@ public class WasmWriterTestCase {
                                     .toList(),
                             org.babblelang.analysis.CompilationTarget.WASM_JS);
             Assertions.assertEquals(
-                    List.of(), diags, "Raytracer " + entry + " wasm-js errors : " + diags);
+                    List.of(), diags, "Raytracer " + entry + " wasm-js errors: " + diags);
         }
     }
 
@@ -346,10 +346,10 @@ public class WasmWriterTestCase {
         String wasmPrinted = org.babblelang.ir.hir.HirPrinter.print(wasmHir);
         Assertions.assertTrue(
                 jvmPrinted.contains("record-reuse"),
-                "Expected JVM -O1 to emit RecordReuse : " + jvmPrinted);
+                "Expected JVM -O1 to emit RecordReuse: " + jvmPrinted);
         Assertions.assertFalse(
                 wasmPrinted.contains("record-reuse"),
-                "Expected Wasm -O1 to skip RecordReuse (BIP025-D11) : " + wasmPrinted);
+                "Expected Wasm -O1 to skip RecordReuse (BIP025-D11): " + wasmPrinted);
     }
 
     @Test
@@ -457,7 +457,7 @@ public class WasmWriterTestCase {
         // STDIN rejected on wasm-js
         var stdinMods =
                 engine.compileSourceToHir(
-                        "axiom STDIN: any ; def x = STDIN; x",
+                        "axiom STDIN: any; def x = STDIN; x",
                         "stdin.ba",
                         org.babblelang.analysis.CompilationTarget.WASM_JS);
         var stdinDiags =
@@ -498,7 +498,7 @@ public class WasmWriterTestCase {
         Assertions.assertEquals(
                 List.of(),
                 shadowDiags,
-                "Shadowed print should be allowed on wasm-bare : " + shadowDiags);
+                "Shadowed print should be allowed on wasm-bare: " + shadowDiags);
 
         // Unsupported Wasm host import ABI type (list) rejected
         var abiMods =

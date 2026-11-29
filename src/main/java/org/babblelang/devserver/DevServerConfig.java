@@ -22,7 +22,7 @@ public record DevServerConfig(
             throw new IllegalArgumentException("bindAddress must not be blank");
         }
         if (port < 0 || port > 65535) {
-            throw new IllegalArgumentException("port must be in 0..65535 : " + port);
+            throw new IllegalArgumentException("port must be in 0..65535: " + port);
         }
         Objects.requireNonNull(directory, "directory must not be null");
         Objects.requireNonNull(outputLevel, "outputLevel must not be null");

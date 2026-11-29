@@ -296,23 +296,23 @@ def main() -> int:
 
     if not args.skip_render:
         if not args.jar.is_file():
-            print(f"Error : Babble jar not found at {args.jar} (run 'mvn package -DskipTests')", file=sys.stderr)
+            print(f"Error: Babble jar not found at {args.jar} (run 'mvn package -DskipTests')", file=sys.stderr)
             return 2
         try:
             elapsed, render_stdout = run_render(args.jar, args.script, args.output, args.budget)
         except Exception as exc:
-            print(f"Error : {exc}", file=sys.stderr)
+            print(f"Error: {exc}", file=sys.stderr)
             return 1
         within_budget = elapsed <= args.budget
 
     if not args.output.is_file():
-        print(f"Error : rendered image not found at {args.output}", file=sys.stderr)
+        print(f"Error: rendered image not found at {args.output}", file=sys.stderr)
         return 1
 
     try:
         metrics = score_images(args.reference, args.output, args.diff)
     except Exception as exc:
-        print(f"Error : {exc}", file=sys.stderr)
+        print(f"Error: {exc}", file=sys.stderr)
         return 1
 
     result: dict[str, object] = dict(metrics)
@@ -327,17 +327,17 @@ def main() -> int:
         if render_stdout:
             print(render_stdout)
         print("=== Triceratops Render Score ===")
-        print(f"  Format          : {metrics['width']}x{metrics['height']}")
+        print(f"  Format:          {metrics['width']}x{metrics['height']}")
         if elapsed is not None:
             status = "PASS" if within_budget else "OVER BUDGET"
-            print(f"  Elapsed time    : {elapsed:.2f}s / {args.budget:.1f}s ({status})")
-        print(f"  Composite Score : {metrics['composite_score']:6.2f} / 100")
+            print(f"  Elapsed time:    {elapsed:.2f}s / {args.budget:.1f}s ({status})")
+        print(f"  Composite Score: {metrics['composite_score']:6.2f} / 100")
         print(f"    Silhouette IoU: {metrics['silhouette_iou']:6.2f} / 100  (TP={metrics['fg_tp']} FN={metrics['fg_fn']} FP={metrics['fg_fp']})")
-        print(f"    FG Color      : {metrics['fg_color_score']:6.2f} / 100  (FG RMSE={metrics['fg_rmse']:.2f})")
-        print(f"    Windowed SSIM : {metrics['ssim_score']:6.2f} / 100")
-        print(f"    Full Color    : {metrics['full_color_score']:6.2f} / 100  (Full RMSE={metrics['full_rmse']:.2f}, PSNR={metrics['psnr_db']:.2f} dB)")
+        print(f"    FG Color:      {metrics['fg_color_score']:6.2f} / 100  (FG RMSE={metrics['fg_rmse']:.2f})")
+        print(f"    Windowed SSIM: {metrics['ssim_score']:6.2f} / 100")
+        print(f"    Full Color:    {metrics['full_color_score']:6.2f} / 100  (Full RMSE={metrics['full_rmse']:.2f}, PSNR={metrics['psnr_db']:.2f} dB)")
         if args.diff:
-            print(f"  Diff strip      : {args.diff}")
+            print(f"  Diff strip:      {args.diff}")
 
     return 0 if within_budget else 1
 

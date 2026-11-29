@@ -1,6 +1,6 @@
 # Axiom nullability (`class notnull`, `T!`) and inferred effects (`fn ...`)
 
-References : `BIP030` (`class notnull`, universal `T!`, enforced `!`/`?` in Java axioms, `fn ... : T!`, return-only axioms, specificity, override contracts, diagnostics).
+References: `BIP030` (`class notnull`, universal `T!`, enforced `!`/`?` in Java axioms, `fn ...: T!`, return-only axioms, specificity, override contracts, diagnostics).
 
 ## Universal `T!` equals `T` and strips null from nullable types and aliases
 
@@ -31,7 +31,7 @@ def x: (null)! = null
 ```
 
 ```error
-Cannot make null non-nullable : null
+Cannot make null non-nullable: null
 ```
 
 ## Cannot make void non-nullable with `!`
@@ -41,7 +41,7 @@ def x: void! = null
 ```
 
 ```error
-Cannot make null non-nullable : null
+Cannot make null non-nullable: null
 ```
 
 ## Migrated `StringWriter.getBuffer` in `fn nothrow`
@@ -90,7 +90,7 @@ java.util.Optional.of(s)
 ```
 
 ```error
-Type error : expected string, got string?
+Type error: expected string, got string?
 ```
 
 ## Migrated `Collections` and `Arrays.asList` in `pure` functions
@@ -138,7 +138,7 @@ assert(floorVal(15) == "ten" and floorVal(1) == "none")
 
 ```babble
 axiom java.io.File: class notnull (
-    def getParent: fn ... : string?
+    def getParent: fn ...: string?
 )
 def f = java.io.File("onlyname")
 def name: string = f.getName()
@@ -146,23 +146,23 @@ def parent: string? = f.getParent()
 assert(name == "onlyname" and parent == null)
 ```
 
-## Tier-1 local `fn ... : T!` falls through to tier-6 curated and tier-7 bytecode
+## Tier-1 local `fn ...: T!` falls through to tier-6 curated and tier-7 bytecode
 
 ```babble
-axiom java.lang.String.trim: fn ... : string!
-axiom java.io.StringWriter.getBuffer: fn ... : java.lang.StringBuffer!
+axiom java.lang.String.trim: fn ...: string!
+axiom java.io.StringWriter.getBuffer: fn ...: java.lang.StringBuffer!
 def clean = fn nothrow (s: string!): string! -> (s.trim())
 def getBuf = fn nothrow (shared sw: java.io.StringWriter!): java.lang.StringBuffer! -> (sw.getBuffer())
 def sw = java.io.StringWriter()
 assert(clean("  hi  ") == "hi" and same(getBuf(sw), sw.getBuffer()))
 ```
 
-## Specificity rank : full signature beats return-only beats wildcard
+## Specificity rank: full signature beats return-only beats wildcard
 
 ```babble
 axiom java.lang.String: class notnull (
     def *: fn volatile
-    def substring: fn ... : string?
+    def substring: fn ...: string?
     def substring: fn ... (beginIndex: int): string!
 )
 def tail: string = "hello".substring(1)
@@ -170,10 +170,10 @@ def mid: string? = "hello".substring(1, 4)
 assert(tail == "ello" and mid == "ell")
 ```
 
-## Override contract skips `inferredEffects` (`fn ... : any!`)
+## Override contract skips `inferredEffects` (`fn ...: any!`)
 
 ```babble
-axiom java.util.function.Supplier.get: fn ... : any!
+axiom java.util.function.Supplier.get: fn ...: any!
 var n = 0
 def S = class () implements java.util.function.Supplier of string (
     def get = fn io (): string! -> (
@@ -185,10 +185,10 @@ def s: java.util.function.Supplier of string = S()
 assert(s.get() == "v=1")
 ```
 
-## Return-only `fn : any!` without `...` enforces `pure` override contract
+## Return-only `fn: any!` without `...` enforces `pure` override contract
 
 ```babble
-axiom java.util.function.Supplier.get: fn : any!
+axiom java.util.function.Supplier.get: fn: any!
 var n = 0
 def S = class () implements java.util.function.Supplier of string (
     def get = fn io (): string! -> (
@@ -202,124 +202,124 @@ def S = class () implements java.util.function.Supplier of string (
 Function get violates pure guarantee of axiom java.util.function.Supplier.get
 ```
 
-## Error : `class nullmarked` removed
+## Error: `class nullmarked` removed
 
 ```babble
 axiom java.io.File: class nullmarked ()
 ```
 
 ```error
-Unknown axiom class modifier : nullmarked
+Unknown axiom class modifier: nullmarked
 ```
 
-## Error : unmarked concrete return reference type in Java axiom
+## Error: unmarked concrete return reference type in Java axiom
 
 ```babble
-axiom java.io.File.getName: fn ... : string
+axiom java.io.File.getName: fn ...: string
 ```
 
 ```error
-Reference type in axiom must specify nullability with ! or ? : string
+Reference type in axiom must specify nullability with ! or ?: string
 ```
 
-## Error : unmarked parameter reference type in Java axiom
+## Error: unmarked parameter reference type in Java axiom
 
 ```babble
 axiom java.lang.String.valueOf: fn (obj: any): string!
 ```
 
 ```error
-Reference type in axiom must specify nullability with ! or ? : any
+Reference type in axiom must specify nullability with ! or ?: any
 ```
 
-## Error : unmarked nested generic type argument in Java axiom
+## Error: unmarked nested generic type argument in Java axiom
 
 ```babble
 axiom java.lang.System.getenv: fn io (): java.util.Map of (string, string!)!
 ```
 
 ```error
-Reference type in axiom must specify nullability with ! or ? : string
+Reference type in axiom must specify nullability with ! or ?: string
 ```
 
-## Error : unmarked array element reference type in Java axiom
+## Error: unmarked array element reference type in Java axiom
 
 ```babble
 axiom java.util.Arrays.toString: fn ... (a: (array of any)!): string!
 ```
 
 ```error
-Reference type in axiom must specify nullability with ! or ? : any
+Reference type in axiom must specify nullability with ! or ?: any
 ```
 
-## Error : unmarked array itself in Java axiom
+## Error: unmarked array itself in Java axiom
 
 ```babble
 axiom java.util.Arrays.toString: fn ... (a: array of int): string!
 ```
 
 ```error
-Reference type in axiom must specify nullability with ! or ? : array
+Reference type in axiom must specify nullability with ! or ?: array
 ```
 
-## Error : primitive type does not take `!` in Java axiom
+## Error: primitive type does not take `!` in Java axiom
 
 ```babble
 axiom java.lang.Math.abs: fn nothrow (a: int!): int
 ```
 
 ```error
-Primitive type does not take ! in axiom : int!
+Primitive type does not take ! in axiom: int!
 ```
 
-## Error : `...` cannot be combined with explicit effect words
+## Error: `...` cannot be combined with explicit effect words
 
 ```babble
 axiom java.lang.String.trim: fn ... nothrow (): string!
 ```
 
 ```error
-... cannot be combined with effect modifiers in axiom : java.lang.String.trim
+... cannot be combined with effect modifiers in axiom: java.lang.String.trim
 ```
 
-## Error : `...` cannot be combined with parameter effect modifiers
+## Error: `...` cannot be combined with parameter effect modifiers
 
 ```babble
 axiom java.util.List.add: fn ... (shared e: any!): bool
 ```
 
 ```error
-... cannot be combined with effect modifiers in axiom : java.util.List.add
+... cannot be combined with effect modifiers in axiom: java.util.List.add
 ```
 
-## Error : `...` requires a signature or return type
+## Error: `...` requires a signature or return type
 
 ```babble
 axiom java.lang.String.trim: fn ...
 ```
 
 ```error
-... requires a signature or return type in axiom : java.lang.String.trim
+... requires a signature or return type in axiom: java.lang.String.trim
 ```
 
-## Error : `...` is only valid on Java axioms
+## Error: `...` is only valid on Java axioms
 
 ```babble
 axiom myHostFn: fn ... (x: int): int
 ```
 
 ```error
-... is only valid on Java axioms : myHostFn
+... is only valid on Java axioms: myHostFn
 ```
 
-## Error : constructor axiom `new` cannot declare a return type
+## Error: constructor axiom `new` cannot declare a return type
 
 ```babble
 axiom java.lang.StringBuilder: class () static (
-    def new: fn ... : java.lang.StringBuilder!
+    def new: fn ...: java.lang.StringBuilder!
 )
 ```
 
 ```error
-Constructor axiom new cannot declare a return type : java.lang.StringBuilder
+Constructor axiom new cannot declare a return type: java.lang.StringBuilder
 ```

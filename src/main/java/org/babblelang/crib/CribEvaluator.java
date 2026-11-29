@@ -79,12 +79,12 @@ public final class CribEvaluator {
 
     /**
      * Marks the end of a probed {@code (case, mode)} window ({@code BIP041-D11}). The coordinator's
-     * debugger keeps a non-suspending breakpoint here : the worker calls it on the evaluator thread
+     * debugger keeps a non-suspending breakpoint here: the worker calls it on the evaluator thread
      * once the window's trial thread is done, so the agent queues its event after every hit of the
      * window. Without a debugger, it is a plain empty call.
      */
     public static void probeWindowClose() {
-        // Intentionally empty : only its breakpoint matters.
+        // Intentionally empty: only its breakpoint matters.
     }
 
     /**
@@ -111,7 +111,7 @@ public final class CribEvaluator {
     public record Window(int caseIndex, String caseName, CribMode mode) {}
 
     /**
-     * Starts a trial : parses the payload and lists its windows, or returns the early response
+     * Starts a trial: parses the payload and lists its windows, or returns the early response
      * (parse error, empty filter match, missing {@code asm-util}) as {@link Trial#early()}.
      */
     public Trial begin(CribProtocol.TrialRequest req) {
@@ -142,7 +142,7 @@ public final class CribEvaluator {
                             req,
                             requestedLabels,
                             startNanos,
-                            "Filter matched zero cases : " + req.filter()));
+                            "Filter matched zero cases: " + req.filter()));
         }
 
         boolean needsAsmVerify =
@@ -692,7 +692,7 @@ public final class CribEvaluator {
                     String err =
                             "Case declares "
                                     + (expectsWat ? "wat expectations" : "backend:wasm blocks")
-                                    + " but failed Wasm portability : "
+                                    + " but failed Wasm portability: "
                                     + compiled.portabilityErrors();
                     return new ModeExecution(
                             new CribProtocol.ModeVerdict(
@@ -868,7 +868,7 @@ public final class CribEvaluator {
 
     /**
      * The parity divergence across {@code verdicts}, or {@code null}. Channels a case gives
-     * backend-scoped blocks ({@code BIP029-D11}) are expected to differ between the JVM and Wasm :
+     * backend-scoped blocks ({@code BIP029-D11}) are expected to differ between the JVM and Wasm:
      * each backend's modes must still agree among themselves on every channel, while JVM-vs-Wasm
      * agreement is checked on the other channels only.
      */
@@ -926,7 +926,7 @@ public final class CribEvaluator {
         String channel = diffFields.isEmpty() ? "outcome" : String.join("/", diffFields);
 
         StringBuilder sb = new StringBuilder();
-        sb.append(channel).append(" differs : ");
+        sb.append(channel).append(" differs: ");
         for (int i = 0; i < entries.size(); i++) {
             if (i > 0) sb.append(" vs ");
             OutcomeKey k = entries.get(i).getKey();

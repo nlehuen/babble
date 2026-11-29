@@ -24,7 +24,7 @@ public class BabbleOutputTestCase extends BabbleTestBase {
     @Test
     public void testPrintWritesToTheContextWriter() throws Exception {
         StringWriter out = new StringWriter();
-        engine.eval("println(\"hi\") ; print(1, \" \", 2.5) ; println()", context(out));
+        engine.eval("println(\"hi\"); print(1, \" \", 2.5); println()", context(out));
         Assertions.assertEquals(
                 "hi" + System.lineSeparator() + "1 2.5" + System.lineSeparator(), out.toString());
     }
@@ -33,7 +33,7 @@ public class BabbleOutputTestCase extends BabbleTestBase {
     public void testOutputOfAFunctionCalledElsewhereGoesToTheSameWriter() throws Exception {
         StringWriter out = new StringWriter();
         engine.eval(
-                "def f = fn io () -> ( print(\"in f\") ) ; def g = fn io () -> ( def STDOUT : any? = null ; f() ) ; g()",
+                "def f = fn io () -> ( print(\"in f\") ); def g = fn io () -> ( def STDOUT: any? = null; f() ); g()",
                 context(out));
         Assertions.assertEquals("in f", out.toString());
     }
@@ -41,14 +41,14 @@ public class BabbleOutputTestCase extends BabbleTestBase {
     @Test
     public void testStdoutIsTheContextWriter() throws Exception {
         StringWriter out = new StringWriter();
-        engine.eval("print(\"a\", to: STDOUT) ; if STDOUT then ( print(\"b\") )", context(out));
+        engine.eval("print(\"a\", to: STDOUT); if STDOUT then ( print(\"b\") )", context(out));
         Assertions.assertEquals("ab", out.toString());
     }
 
     @Test
     public void testDefiningStdoutRedirectsNothing() throws Exception {
         StringWriter out = new StringWriter();
-        engine.eval("def STDOUT = java.io.StringWriter() ; print(\"x\")", context(out));
+        engine.eval("def STDOUT = java.io.StringWriter(); print(\"x\")", context(out));
         Assertions.assertEquals("x", out.toString());
     }
 
@@ -58,7 +58,7 @@ public class BabbleOutputTestCase extends BabbleTestBase {
         StringWriter other = new StringWriter();
         ScriptContext context = context(out);
         context.setAttribute("other", other, ScriptContext.ENGINE_SCOPE);
-        engine.eval("print(\"a\", to: other as java.lang.Appendable) ; print(\"b\")", context);
+        engine.eval("print(\"a\", to: other as java.lang.Appendable); print(\"b\")", context);
         Assertions.assertEquals("a", other.toString());
         Assertions.assertEquals("b", out.toString());
     }
@@ -70,7 +70,7 @@ public class BabbleOutputTestCase extends BabbleTestBase {
                         ScriptException.class,
                         () -> engine.eval("print(\"a\", to: 1)", context(new StringWriter())));
         Assertions.assertTrue(
-                e.getMessage().contains("Type error : expected java.lang.Appendable, got int"),
+                e.getMessage().contains("Type error: expected java.lang.Appendable, got int"),
                 e.getMessage());
     }
 
@@ -81,7 +81,7 @@ public class BabbleOutputTestCase extends BabbleTestBase {
         context.setWriter(new BufferedWriter(out));
         Assertions.assertThrows(
                 ScriptException.class,
-                () -> engine.eval("print(\"before\") ; throw exception(\"boom\")", context));
+                () -> engine.eval("print(\"before\"); throw exception(\"boom\")", context));
         Assertions.assertEquals("before", out.toString());
     }
 }

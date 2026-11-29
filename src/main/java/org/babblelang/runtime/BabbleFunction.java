@@ -45,7 +45,7 @@ public interface BabbleFunction extends Callable {
     }
 
     /**
-     * What {@code recurse} evaluates to inside a call : the function itself, or when it was called
+     * What {@code recurse} evaluates to inside a call: the function itself, or when it was called
      * as a method, the method bound to the same receiver, so that a method that recurses still sees
      * {@code this}.
      */

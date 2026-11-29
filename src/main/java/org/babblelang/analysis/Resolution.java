@@ -9,12 +9,12 @@ import java.util.Set;
 import org.antlr.v4.runtime.ParserRuleContext;
 
 /**
- * What the compiler needs to resolve names statically (compiler phase 2) : the variable each name
+ * What the compiler needs to resolve names statically (compiler phase 2): the variable each name
  * refers to, how each scope is represented, and what each method captures.
  *
  * <p>A scope is either a <em>frame</em> scope, whose variables are JVM locals of the method it is
  * compiled into, or a <em>namespace</em> scope, whose names stay in a runtime {@code Namespace} as
- * in phase 1 : the file and interface bodies.
+ * in phase 1: the file and interface bodies.
  *
  * <p>The methods of the generated class are the file's {@code run}, one per function literal, and
  * one per class or object body (its constructor). Everything else is compiled inline into the
@@ -132,7 +132,7 @@ public final class Resolution {
     Resolution() {}
 
     /**
-     * The variable a name occurrence refers to : a plain name, an unqualified assignment, {@code
+     * The variable a name occurrence refers to: a plain name, an unqualified assignment, {@code
      * this}, {@code recurse}, a lexical def, a parameter declaration, the first name of a type in
      * an implements list, or a super call's interface. Null when the name is resolved dynamically,
      * in a namespace.
@@ -153,7 +153,7 @@ public final class Resolution {
 
     /**
      * The variables of enclosing methods that a method uses, directly or through methods nested in
-     * it, in a fixed order : the index of each is its place in the method's captured array.
+     * it, in a fixed order: the index of each is its place in the method's captured array.
      */
     public List<Variable> captured(ParserRuleContext method) {
         LinkedHashSet<Variable> variables = captured.get(method);

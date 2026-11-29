@@ -27,12 +27,12 @@ sealed interface Type {
     Simple ERROR = new Simple("<error>", null);
 
     /**
-     * The sound non-null top type : assignable from every non-null type, usable only once narrowed
+     * The sound non-null top type: assignable from every non-null type, usable only once narrowed
      * or cast.
      */
     Simple ANY = new Simple("any", Object.class);
 
-    /** The type of an expression that never yields a value : {@code return}. */
+    /** The type of an expression that never yields a value: {@code return}. */
     Simple NOTHING = new Simple("nothing", null);
 
     Simple NULL = new Simple("null", null);
@@ -127,10 +127,10 @@ sealed interface Type {
     Type NULLABLE_ANY = new Union(List.of(ANY, NULL));
 
     /**
-     * An intersection of interface types (BIP022) : the values that are all of its members. Built
-     * by {@link #intersection}, so it has at least two distinct members, none of them an
-     * intersection, {@code any} or a type another member implies ; a member may be a union of
-     * interfaces, which relations distribute (BIP022-D2).
+     * An intersection of interface types (BIP022): the values that are all of its members. Built by
+     * {@link #intersection}, so it has at least two distinct members, none of them an intersection,
+     * {@code any} or a type another member implies; a member may be a union of interfaces, which
+     * relations distribute (BIP022-D2).
      */
     record Intersection(List<Type> members) implements Type {
         @Override
@@ -149,9 +149,9 @@ sealed interface Type {
     }
 
     /**
-     * The normal form of an intersection (BIP022-D2) : nested intersections flattened, {@code any}
+     * The normal form of an intersection (BIP022-D2): nested intersections flattened, {@code any}
      * and duplicates dropped, and a member another member implies dropped ({@code Shape & Base} is
-     * {@code Shape} when {@code Shape extends Base}) ; one member left is that member.
+     * {@code Shape} when {@code Shape extends Base}); one member left is that member.
      */
     static Type intersection(Collection<? extends Type> types) {
         List<Type> flat = new ArrayList<>();
@@ -323,9 +323,9 @@ sealed interface Type {
     }
 
     /**
-     * Wraps {@code type} in {@link Frozen} per BIP007-D7 : simplifies only on the 9 core scalars
-     * and {@code null}, distributes over {@link Union} ({@code frozen T?} becomes {@code (frozen
-     * T)?}), and never unwraps nominal/reference types.
+     * Wraps {@code type} in {@link Frozen} per BIP007-D7: simplifies only on the 9 core scalars and
+     * {@code null}, distributes over {@link Union} ({@code frozen T?} becomes {@code (frozen T)?}),
+     * and never unwraps nominal/reference types.
      */
     static Type frozen(Type type) {
         if (type == null
@@ -353,7 +353,7 @@ sealed interface Type {
 
     Type NULLABLE_FROZEN_ANY = new Union(List.of(FROZEN_ANY, NULL));
 
-    /** A parameter of a function type : its name is part of the type, since calls bind by name. */
+    /** A parameter of a function type: its name is part of the type, since calls bind by name. */
     record Parameter(
             String name,
             Type type,
@@ -464,7 +464,7 @@ sealed interface Type {
                     + (mut ? "mut " : "")
                     + (showShared ? "shared " : "")
                     + name
-                    + (type == ERROR ? "" : " : " + (rest ? formatRestType(type) + "..." : type))
+                    + (type == ERROR ? "" : ": " + (rest ? formatRestType(type) + "..." : type))
                     + (optional ? " = ..." : "");
         }
 
@@ -478,7 +478,7 @@ sealed interface Type {
      * A function type. {@code forwardedEffectParams} are the indices of its own callback parameters
      * named in {@code calling} (BIP017-D1); {@code capturedCallings} the names of callback
      * parameters of an enclosing function it captures and forwards the effects of ({@code fn
-     * calling (f, g) (a : A) : C} returned by {@code compose}), which a call of that enclosing
+     * calling (f, g) (a: A): C} returned by {@code compose}), which a call of that enclosing
      * function replaces by the effects of its arguments (BIP017-D5).
      */
     record Function(
@@ -587,7 +587,7 @@ sealed interface Type {
         }
 
         /**
-         * The names a {@code calling} clause lists : own callback parameters, then captured ones.
+         * The names a {@code calling} clause lists: own callback parameters, then captured ones.
          */
         List<String> callingNames() {
             List<String> names =
@@ -626,7 +626,7 @@ sealed interface Type {
                 TypeVar tv = typeParameters.get(i);
                 sb.append(tv.name());
                 if (tv.bound() != null) {
-                    sb.append(" : ").append(tv.bound());
+                    sb.append(": ").append(tv.bound());
                 }
             }
             sb.append(") ");
@@ -686,7 +686,7 @@ sealed interface Type {
                     + tp
                     + prefix
                     + params
-                    + (result == ERROR ? "" : " : " + (showUniqueReturn ? "unique " : "") + result);
+                    + (result == ERROR ? "" : ": " + (showUniqueReturn ? "unique " : "") + result);
         }
 
         @Override
@@ -717,13 +717,13 @@ sealed interface Type {
                     + params
                     + (result == ERROR
                             ? ""
-                            : " : " + (effects.explicitUniqueResult() ? "unique " : "") + result);
+                            : ": " + (effects.explicitUniqueResult() ? "unique " : "") + result);
         }
     }
 
     /**
-     * An overload set type {@code overload (fn ..., fn ...)} (BIP021-D12) : flattened list of
-     * {@link Function} alternatives, validated for static unambiguity (BIP021-D10) where built.
+     * An overload set type {@code overload (fn ..., fn ...)} (BIP021-D12): flattened list of {@link
+     * Function} alternatives, validated for static unambiguity (BIP021-D10) where built.
      */
     record Overloaded(List<Function> alternatives) implements Type {
         public Overloaded {
@@ -741,7 +741,7 @@ sealed interface Type {
         }
     }
 
-    /** An instance of a class, object literal or interface : nominal. */
+    /** An instance of a class, object literal or interface: nominal. */
     record Instance(TypeNode node, List<Type> typeArguments) implements Type {
         Instance(TypeNode node) {
             this(node, List.of());
@@ -759,7 +759,7 @@ sealed interface Type {
     }
 
     /**
-     * The value of {@code def name = type T} (a type alias, BIP023) : what annotations naming it
+     * The value of {@code def name = type T} (a type alias, BIP023): what annotations naming it
      * stand for, generic over {@code typeParameters}. Not a value programs can use.
      */
     record TypeAlias(String name, List<TypeVar> typeParameters, Type aliased) implements Type {
@@ -770,7 +770,7 @@ sealed interface Type {
     }
 
     /**
-     * The value of a class or interface expression : its constructor and statics, optionally
+     * The value of a class or interface expression: its constructor and statics, optionally
      * specialized via {@code of}.
      */
     record ClassValue(TypeNode node, List<Type> typeArguments) implements Type {
@@ -822,7 +822,7 @@ sealed interface Type {
     }
 
     /**
-     * A module imported statically : its exports are its members (docs/design/bip005_modules.md
+     * A module imported statically: its exports are its members (docs/design/bip005_modules.md
      * §8.2).
      */
     record Module(ModuleInterface module) implements Type {
@@ -840,7 +840,7 @@ sealed interface Type {
     }
 
     /**
-     * A Java class as a value : its constructors, static methods and member classes, optionally
+     * A Java class as a value: its constructors, static methods and member classes, optionally
      * specialized via {@code of}.
      */
     record JavaClassValue(Class<?> type, List<Type> typeArguments) implements Type {

@@ -1,6 +1,6 @@
 # Union types (`A | B`), nullables (`T?`), parenthesized type annotations, and nullability casts/errors
 
-References : BIP008 (unions, nullables, and §11 nullable casts)
+References: BIP008 (unions, nullables, and §11 nullable casts)
 
 ```babble
 ;; babble preamble
@@ -31,17 +31,17 @@ maybe = null
 assert(maybe == null)
 ```
 
-## Error : Type error : expected int, got null
+## Error: Type error: expected int, got null
 
 ```babble
 def x: int = null
 ```
 
 ```error
-Type error : expected int, got null
+Type error: expected int, got null
 ```
 
-## Error : Not a scope : c
+## Error: Not a scope: c
 
 ```babble
 def C = class (def x: int) ()
@@ -50,7 +50,7 @@ print(c.x)
 ```
 
 ```error
-Not a scope : c
+Not a scope: c
 ```
 
 ## Late null reassignment widens an inferred non-null local to T?
@@ -82,7 +82,7 @@ def n = a as Named
 ```
 
 ```error
-Type error : expected Named, got null
+Type error: expected Named, got null
 ```
 
 ## `int?` and `string` share no value, so the cast is rejected statically
@@ -93,5 +93,5 @@ def s = i as string
 ```
 
 ```error
-Type error : expected string, got int?
+Type error: expected string, got int?
 ```

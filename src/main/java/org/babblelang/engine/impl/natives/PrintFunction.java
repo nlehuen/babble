@@ -10,7 +10,7 @@ import org.babblelang.runtime.Throwables;
 import org.babblelang.runtime.Values;
 
 /**
- * {@code print} and {@code println} : they write their arguments to the writer of the eval's
+ * {@code print} and {@code println}: they write their arguments to the writer of the eval's
  * ScriptContext, or to the {@code to:} argument when one is given.
  */
 public class PrintFunction implements Callable {
@@ -52,7 +52,7 @@ public class PrintFunction implements Callable {
         }
         Appendable out = resolveOutput(rt, redirected, to);
 
-        // TODO : support printf
+        // TODO: support printf
         try {
             for (int i = 0; i < args.length; i++) {
                 if (names == null || !"to".equals(names[i])) {

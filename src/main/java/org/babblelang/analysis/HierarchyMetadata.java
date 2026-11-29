@@ -46,7 +46,7 @@ public final class HierarchyMetadata {
     }
 
     /**
-     * The interface a {@code super} call goes to : its qualifier, or for an unqualified call, the
+     * The interface a {@code super} call goes to: its qualifier, or for an unqualified call, the
      * entry of the implements or extends list that provides the default.
      */
     public BabbleParser.TypeContext superTarget(

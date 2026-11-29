@@ -66,7 +66,7 @@ public class JavaClassDemo {
     }
 
     // Two unrelated reference types, so a null argument fits both and neither is
-    // more specific : the call must be reported as ambiguous.
+    // more specific: the call must be reported as ambiguous.
     public String ambiguous(String value) {
         return "String";
     }
@@ -97,7 +97,7 @@ public class JavaClassDemo {
         return java.lang.reflect.Proxy.isProxyClass(value.getClass());
     }
 
-    /** Public instance fields : read and assigned on an instance. */
+    /** Public instance fields: read and assigned on an instance. */
     public int count;
 
     public Runnable action;
@@ -107,7 +107,7 @@ public class JavaClassDemo {
         action.run();
     }
 
-    /** A static field that isn't final : read each time it is selected. */
+    /** A static field that isn't final: read each time it is selected. */
     public static int counter;
 
     public static final String GREETING = "hello";
@@ -136,7 +136,7 @@ public class JavaClassDemo {
         return "Method3";
     }
 
-    // P5 runtime boundary helpers : boxed primitive returns/fields, Java defaults, and Faces
+    // P5 runtime boundary helpers: boxed primitive returns/fields, Java defaults, and Faces
     // callbacks.
 
     public static Integer boxedInt(boolean present) {
@@ -256,25 +256,25 @@ public class JavaClassDemo {
         return sup.get();
     }
 
-    /** Implemented through {@code Faces$SamInvoker.invoke8} : one fixture per arity 8 to 15. */
+    /** Implemented through {@code Faces$SamInvoker.invoke8}: one fixture per arity 8 to 15. */
     @FunctionalInterface
     public interface Arity8Sam {
         int apply(int a0, int a1, int a2, int a3, int a4, int a5, int a6, int a7);
     }
 
-    /** Implemented through {@code Faces$SamInvoker.invoke9} : one fixture per arity 8 to 15. */
+    /** Implemented through {@code Faces$SamInvoker.invoke9}: one fixture per arity 8 to 15. */
     @FunctionalInterface
     public interface Arity9Sam {
         int apply(int a0, int a1, int a2, int a3, int a4, int a5, int a6, int a7, int a8);
     }
 
-    /** Implemented through {@code Faces$SamInvoker.invoke10} : one fixture per arity 8 to 15. */
+    /** Implemented through {@code Faces$SamInvoker.invoke10}: one fixture per arity 8 to 15. */
     @FunctionalInterface
     public interface Arity10Sam {
         int apply(int a0, int a1, int a2, int a3, int a4, int a5, int a6, int a7, int a8, int a9);
     }
 
-    /** Implemented through {@code Faces$SamInvoker.invoke11} : one fixture per arity 8 to 15. */
+    /** Implemented through {@code Faces$SamInvoker.invoke11}: one fixture per arity 8 to 15. */
     @FunctionalInterface
     public interface Arity11Sam {
         int apply(
@@ -291,7 +291,7 @@ public class JavaClassDemo {
                 int a10);
     }
 
-    /** Implemented through {@code Faces$SamInvoker.invoke12} : one fixture per arity 8 to 15. */
+    /** Implemented through {@code Faces$SamInvoker.invoke12}: one fixture per arity 8 to 15. */
     @FunctionalInterface
     public interface Arity12Sam {
         int apply(
@@ -309,7 +309,7 @@ public class JavaClassDemo {
                 int a11);
     }
 
-    /** Implemented through {@code Faces$SamInvoker.invoke13} : one fixture per arity 8 to 15. */
+    /** Implemented through {@code Faces$SamInvoker.invoke13}: one fixture per arity 8 to 15. */
     @FunctionalInterface
     public interface Arity13Sam {
         int apply(
@@ -328,7 +328,7 @@ public class JavaClassDemo {
                 int a12);
     }
 
-    /** Implemented through {@code Faces$SamInvoker.invoke14} : one fixture per arity 8 to 15. */
+    /** Implemented through {@code Faces$SamInvoker.invoke14}: one fixture per arity 8 to 15. */
     @FunctionalInterface
     public interface Arity14Sam {
         int apply(
@@ -348,7 +348,7 @@ public class JavaClassDemo {
                 int a13);
     }
 
-    /** Implemented through {@code Faces$SamInvoker.invoke15} : one fixture per arity 8 to 15. */
+    /** Implemented through {@code Faces$SamInvoker.invoke15}: one fixture per arity 8 to 15. */
     @FunctionalInterface
     public interface Arity15Sam {
         int apply(

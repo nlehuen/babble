@@ -79,7 +79,7 @@ public final class WasmCoreEmitter {
             ctx.stackKind = emitted;
             return;
         }
-        rt.emitStringLit(c, "Not supported on target wasm : " + owner + "." + name);
+        rt.emitStringLit(c, "Not supported on target wasm: " + owner + "." + name);
         c.i32Const(fg.meta().line()).call(rt.fnThrowMsg).unreachable();
         ctx.stackKind = PrimitiveKind.NONE;
     }
@@ -186,7 +186,7 @@ public final class WasmCoreEmitter {
         }
         WasmCodeBuilder c = fe.ctx().code;
         rt.emitStringLit(
-                c, "Unsupported core method : " + call.coreKind() + "." + call.memberName());
+                c, "Unsupported core method: " + call.coreKind() + "." + call.memberName());
         c.i32Const(call.meta().line()).call(rt.fnThrowMsg).unreachable();
         fe.ctx().stackKind = PrimitiveKind.NONE;
     }
@@ -243,7 +243,7 @@ public final class WasmCoreEmitter {
             return;
         }
         WasmCodeBuilder c = fe.ctx().code;
-        rt.emitStringLit(c, "Not supported on target wasm : " + owner + "." + name);
+        rt.emitStringLit(c, "Not supported on target wasm: " + owner + "." + name);
         c.i32Const(line).call(rt.fnThrowMsg).unreachable();
         fe.ctx().stackKind = PrimitiveKind.NONE;
     }

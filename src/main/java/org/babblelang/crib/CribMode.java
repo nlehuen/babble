@@ -66,7 +66,7 @@ public enum CribMode {
             case "wasm-o2", "wasm2" -> WASM_O2;
             default ->
                     throw new IllegalArgumentException(
-                            "Unknown execution mode : '"
+                            "Unknown execution mode: '"
                                     + raw
                                     + "' (expected interpret, O0, O1, O2, wasm, wasm-O1, wasm-O2, or all)");
         };

@@ -10,19 +10,19 @@ import org.junit.jupiter.api.Test;
 
 public class BabbleJavaInteropTestCase extends BabbleTestBase {
     private static final String DEMO =
-            "def Demo = import(\"org\").babblelang.tests.JavaClassDemo ; ";
+            "def Demo = import(\"org\").babblelang.tests.JavaClassDemo; ";
 
     @Test
     public void testArgumentsAreMatchedByAssignability() throws Exception {
-        // add is declared as add(Object) : an exact-type lookup would never find it.
+        // add is declared as add(Object): an exact-type lookup would never find it.
         Assertions.assertEquals(
                 1,
                 interpret(
-                        "def l : java.util.List of string = java.util.ArrayList() ; l.add(\"a\") ; l.size()"));
+                        "def l: java.util.List of string = java.util.ArrayList(); l.add(\"a\"); l.size()"));
         Assertions.assertEquals(
                 "a",
                 interpret(
-                        "def l : java.util.List of string = java.util.ArrayList() ; l.add(\"a\") ; l.get(0)"));
+                        "def l: java.util.List of string = java.util.ArrayList(); l.add(\"a\"); l.get(0)"));
     }
 
     @Test
@@ -108,11 +108,11 @@ public class BabbleJavaInteropTestCase extends BabbleTestBase {
         Assertions.assertEquals(
                 1,
                 interpret(
-                        "def l : java.util.List of java.util.List of int = java.util.ArrayList() ; def m : java.util.List of int = java.util.ArrayList() ; m.add(1) ; l.add(m) ; (l.get(0) as java.util.List).size()"));
+                        "def l: java.util.List of java.util.List of int = java.util.ArrayList(); def m: java.util.List of int = java.util.ArrayList(); m.add(1); l.add(m); (l.get(0) as java.util.List).size()"));
         Assertions.assertEquals(
                 "ab",
                 interpret("java.lang.StringBuilder().append(\"a\").append(\"b\").toString()"));
-        // Of a class Babble can't reach : called through the public interface, List.
+        // Of a class Babble can't reach: called through the public interface, List.
         Assertions.assertEquals(2, interpret("java.util.List.of(1, 2, 3).get(1)"));
         // Java numbers other than Babble's own have their members.
         Assertions.assertEquals(
@@ -121,8 +121,8 @@ public class BabbleJavaInteropTestCase extends BabbleTestBase {
         Assertions.assertEquals(
                 "1",
                 interpret(
-                        "def l : java.util.List of any = java.util.ArrayList() ; def m : java.util.List of int = java.util.ArrayList() ; m.add(42) ; l.add(m) ; def sb = java.lang.StringBuilder() ; l.forEach(fn io (x : any) -> ( sb.append((x as java.util.List).size()) )) ; sb.toString()"));
-        // A returned object is the Java object itself, unwrapped : equal, printed and compared as
+                        "def l: java.util.List of any = java.util.ArrayList(); def m: java.util.List of int = java.util.ArrayList(); m.add(42); l.add(m); def sb = java.lang.StringBuilder(); l.forEach(fn io (x: any) -> ( sb.append((x as java.util.List).size()) )); sb.toString()"));
+        // A returned object is the Java object itself, unwrapped: equal, printed and compared as
         // Java does.
         Assertions.assertEquals("[1, 2]", interpret("\"\" + java.util.List.of(1, 2)"));
         Assertions.assertEquals(
@@ -138,17 +138,17 @@ public class BabbleJavaInteropTestCase extends BabbleTestBase {
     @Test
     public void testBabbleValuesHaveNoJavaMembers() {
         for (String value :
-                new String[] {"\"abc\"", "1", "1.5", "true", "null", "fn (x : any) -> ( x )"}) {
+                new String[] {"\"abc\"", "1", "1.5", "true", "null", "fn (x: any) -> ( x )"}) {
             ScriptException e =
                     Assertions.assertThrows(
                             ScriptException.class,
                             () ->
                                     interpret(
-                                            "def f = fn (v : any) -> ( v.toString() ) ; f("
+                                            "def f = fn (v: any) -> ( v.toString() ); f("
                                                     + value
                                                     + ")"));
             Assertions.assertTrue(
-                    e.getMessage().contains("Not a scope : v"), value + " : " + e.getMessage());
+                    e.getMessage().contains("Not a scope: v"), value + ": " + e.getMessage());
         }
     }
 
@@ -168,9 +168,9 @@ public class BabbleJavaInteropTestCase extends BabbleTestBase {
                 interpret(
                         DEMO
                                 + "Demo.reset()\n"
-                                + "def seen : java.util.List of int = java.util.ArrayList()\n"
+                                + "def seen: java.util.List of int = java.util.ArrayList()\n"
                                 + "var i = 0\n"
-                                + "while i < 3 then ( seen.add(Demo.counter) ; Demo.bump() ; i = i + 1 )\n"
+                                + "while i < 3 then ( seen.add(Demo.counter); Demo.bump(); i = i + 1 )\n"
                                 + "seen.toString()"));
     }
 
@@ -183,46 +183,45 @@ public class BabbleJavaInteropTestCase extends BabbleTestBase {
     public void testInstanceFields() throws Exception {
         Assertions.assertEquals(
                 "java.awt.Point[x=11,y=2]",
-                interpret("def p = java.awt.Point(1, 2) ; p.x = p.x + 10 ; \"\" + p"));
+                interpret("def p = java.awt.Point(1, 2); p.x = p.x + 10; \"\" + p"));
         Assertions.assertEquals(
-                28,
-                interpret("def d = java.awt.Dimension(3, 4) ; d.width = 7 ; d.width * d.height"));
-        Assertions.assertEquals(3, interpret(DEMO + "def d = Demo() ; d.count = 3 ; d.count"));
+                28, interpret("def d = java.awt.Dimension(3, 4); d.width = 7; d.width * d.height"));
+        Assertions.assertEquals(3, interpret(DEMO + "def d = Demo(); d.count = 3; d.count"));
         Assertions.assertEquals("demo", interpret(DEMO + "Demo().label"));
         // A static field that isn't final can be assigned too.
-        Assertions.assertEquals(5, interpret(DEMO + "Demo.counter = 5 ; Demo.counter"));
+        Assertions.assertEquals(5, interpret(DEMO + "Demo.counter = 5; Demo.counter"));
         // A function goes to a functional interface's field once converted.
         Assertions.assertEquals(
                 1,
                 interpret(
                         DEMO
-                                + "def d = Demo() ; var n = 0 ; d.action = java.lang.Runnable(fn io () -> ( n = n + 1 )) ; d.runAction() ; n"));
+                                + "def d = Demo(); var n = 0; d.action = java.lang.Runnable(fn io () -> ( n = n + 1 )); d.runAction(); n"));
     }
 
     @Test
     public void testFieldErrors() {
         String[][] staticCases = {
-            {"def o = java.awt.Point(1, 2) ; o.x = 2.5", "Type error : expected int, got double"},
-            {"java.lang.Math.PI = 3", "Cannot assign final field : java.lang.Math.PI"},
-            {"java.awt.Point.x", "Not a static field : java.awt.Point.x"},
-            {"java.awt.Point.x = 1", "Not a static field : java.awt.Point.x"},
+            {"def o = java.awt.Point(1, 2); o.x = 2.5", "Type error: expected int, got double"},
+            {"java.lang.Math.PI = 3", "Cannot assign final field: java.lang.Math.PI"},
+            {"java.awt.Point.x", "Not a static field: java.awt.Point.x"},
+            {"java.awt.Point.x = 1", "Not a static field: java.awt.Point.x"},
             {
-                "def l : java.util.ArrayList of int = java.util.ArrayList() ; l.size = 1",
-                "No such field in java.util.ArrayList : size"
+                "def l: java.util.ArrayList of int = java.util.ArrayList(); l.size = 1",
+                "No such field in java.util.ArrayList: size"
             },
             {
-                "def l : java.util.ArrayList of int = java.util.ArrayList() ; l.nope",
-                "No such name in java.util.ArrayList : nope"
+                "def l: java.util.ArrayList of int = java.util.ArrayList(); l.nope",
+                "No such name in java.util.ArrayList: nope"
             },
             {
                 "Demo().action = fn () -> ( 1 )",
-                "Cannot assign a function to org.babblelang.tests.JavaClassDemo.action : convert it first, as Runnable(f)"
+                "Cannot assign a function to org.babblelang.tests.JavaClassDemo.action: convert it first, as Runnable(f)"
             },
         };
         for (String[] c : staticCases) {
             ScriptException e =
                     Assertions.assertThrows(ScriptException.class, () -> interpret(DEMO + c[0]));
-            Assertions.assertTrue(e.getMessage().contains(c[1]), c[0] + " : " + e.getMessage());
+            Assertions.assertTrue(e.getMessage().contains(c[1]), c[0] + ": " + e.getMessage());
         }
     }
 
@@ -231,7 +230,7 @@ public class BabbleJavaInteropTestCase extends BabbleTestBase {
         // StringBuilder makes AbstractStringBuilder's length() public through a bridge method.
         Assertions.assertEquals(3, interpret("java.lang.StringBuilder(\"abc\").length()"));
         Assertions.assertEquals('b', interpret("java.lang.StringBuilder(\"abc\").charAt(1)"));
-        // Generic bridges still add no ambiguity : compareTo(Object) beside compareTo(String).
+        // Generic bridges still add no ambiguity: compareTo(Object) beside compareTo(String).
         Assertions.assertEquals(
                 -1, interpret("java.math.BigInteger.ONE.compareTo(java.math.BigInteger.TWO)"));
     }
@@ -272,31 +271,31 @@ public class BabbleJavaInteropTestCase extends BabbleTestBase {
         Assertions.assertEquals(true, interpret(DEMO + "Demo.boxedBool(true)"));
 
         String[][] failures = {
-            {"Demo.boxedInt(false)!", "Type error : expected int, got null"},
-            {"Demo.boxedDouble(false)!", "Type error : expected double, got null"},
-            {"Demo.boxedBool(false)!", "Type error : expected bool, got null"},
+            {"Demo.boxedInt(false)!", "Type error: expected int, got null"},
+            {"Demo.boxedDouble(false)!", "Type error: expected double, got null"},
+            {"Demo.boxedBool(false)!", "Type error: expected bool, got null"},
             {
-                "var i = 0 ; while i < 5 then ( Demo.boxedInt(i < 4)! ; i = i + 1 )",
-                "Type error : expected int, got null"
+                "var i = 0; while i < 5 then ( Demo.boxedInt(i < 4)!; i = i + 1 )",
+                "Type error: expected int, got null"
             },
             {
-                "Demo.setStaticBoxedInt(null) ; Demo.staticBoxedInt!",
-                "Type error : expected int, got null"
+                "Demo.setStaticBoxedInt(null); Demo.staticBoxedInt!",
+                "Type error: expected int, got null"
             },
-            {"Demo.STATIC_FINAL_NULL_INT!", "Type error : expected int, got null"},
-            {"Demo().instanceBoxedInt!", "Type error : expected int, got null"},
+            {"Demo.STATIC_FINAL_NULL_INT!", "Type error: expected int, got null"},
+            {"Demo().instanceBoxedInt!", "Type error: expected int, got null"},
         };
         for (String[] c : failures) {
             ScriptException e =
                     Assertions.assertThrows(
                             ScriptException.class, () -> interpret(DEMO + c[0]), c[0]);
-            Assertions.assertTrue(e.getMessage().contains(c[1]), c[0] + " : " + e.getMessage());
+            Assertions.assertTrue(e.getMessage().contains(c[1]), c[0] + ": " + e.getMessage());
         }
         Assertions.assertEquals(
                 9,
                 interpret(
                         DEMO
-                                + "Demo.setStaticBoxedInt(9) ; def v = Demo.staticBoxedInt! ; Demo.setStaticBoxedInt(null) ; v"));
+                                + "Demo.setStaticBoxedInt(9); def v = Demo.staticBoxedInt!; Demo.setStaticBoxedInt(null); v"));
     }
 
     @Test
@@ -304,9 +303,9 @@ public class BabbleJavaInteropTestCase extends BabbleTestBase {
         String code =
                 "def tests = import(\"org.babblelang.tests\")\n"
                         + "def Impl = class () implements tests.JavaClassDemo.VarArgsSink (\n"
-                        + "  def sum = fn (xs: int...): int -> ( var s = 0 ; for x in xs then ( s += x ) ; s )\n"
+                        + "  def sum = fn (xs: int...): int -> ( var s = 0; for x in xs then ( s += x ); s )\n"
                         + ")\n"
-                        + "def sam = tests.JavaClassDemo.VarArgsSink(fn (xs: int...): int -> ( var s = 0 ; for x in xs then ( s += x ) ; s ))\n"
+                        + "def sam = tests.JavaClassDemo.VarArgsSink(fn (xs: int...): int -> ( var s = 0; for x in xs then ( s += x ); s ))\n"
                         + "tests.JavaClassDemo.invokeVarArgsSink(Impl(), 1, 2, 3) + tests.JavaClassDemo.invokeVarArgsSink(sam, 10, 20)";
         Assertions.assertEquals(36, interpret(code));
     }

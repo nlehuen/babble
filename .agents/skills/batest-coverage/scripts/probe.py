@@ -9,7 +9,7 @@ credited (true, or "all" for a branch) and the draft fits the commit budgets.
   grep -oE 'org\.babblelang\.opt\.HirPurity:[0-9]+(:br)?' target/batest-report/uncovered.txt \
       | head -5 | xargs probe.py draft.batest.md
   probe.py --start ...        # start a crib from target/ first if none answers
-  probe.py --recycle ...      # recycle the workers first : always after rebuilding Babble
+  probe.py --recycle ...      # recycle the workers first: always after rebuilding Babble
   probe.py --confirm ...      # recheck misses on a fresh worker (cache-miss paths)
 
 Exit status : 0 done, 1 not yet (a case fails, a probe isn't fully credited, or the draft is over
@@ -55,10 +55,10 @@ def start_crib(base):
     jars = sorted(glob.glob("target/babble-*-SNAPSHOT.jar"))
     jars = [j for j in jars if not j.endswith("-runtime.jar")]
     if not jars:
-        die("No target/babble-*-SNAPSHOT.jar : run `mvn -B -q package -DskipTests` first (it also builds the test fixtures)")
+        die("No target/babble-*-SNAPSHOT.jar: run `mvn -B -q package -DskipTests` first (it also builds the test fixtures)")
     log = open("target/crib.log", "a", encoding="utf-8")
     # The test classes hold the org.babblelang.tests fixtures (JavaClassDemo, ProbeFixture) specs
-    # may import : a plain -jar crib would leave them unresolved.
+    # may import: a plain -jar crib would leave them unresolved.
     classpath = os.pathsep.join([jars[0], "target/test-classes", os.path.join("target", "lib", "*")])
     subprocess.Popen(
         ["java", "-cp", classpath, "org.babblelang.Main", "-crib", "--port", str(port)],
@@ -68,7 +68,7 @@ def start_crib(base):
     )
     for _ in range(120):
         if health(base):
-            print(f"Started a crib on {base} (log : target/crib.log)", file=sys.stderr)
+            print(f"Started a crib on {base} (log: target/crib.log)", file=sys.stderr)
             return
         time.sleep(0.5)
     die(f"The crib didn't answer on {base} within 60 s (see target/crib.log)")
@@ -80,7 +80,7 @@ def main():
     ap.add_argument("probes", nargs="*", help="Class:line, File.java:line, Class::method, Class:line:br")
     ap.add_argument("--url", default=DEFAULT_URL, help=f"crib base URL (default {DEFAULT_URL})")
     ap.add_argument("--modes", default="interpret,O0,O1,O2")
-    ap.add_argument("--filter", help="BatestFilter selector : @case-name, #N or :line")
+    ap.add_argument("--filter", help="BatestFilter selector: @case-name, #N or :line")
     ap.add_argument("--timeout", type=int, help="per-(case, mode) timeout in ms")
     ap.add_argument("--confirm", action="store_true", help="probeConfirm=fresh")
     ap.add_argument("--start", action="store_true", help="start a crib if none answers")
@@ -92,7 +92,7 @@ def main():
     info = health(base)
     if info is None:
         if not args.start:
-            die(f"No crib on {base} : start one with --start or `java -jar target/babble-*.jar -crib`")
+            die(f"No crib on {base}: start one with --start or `java -jar target/babble-*.jar -crib`")
         start_crib(base)
         info = health(base)
     if args.probes and not info.get("probesAvailable", False):
@@ -130,7 +130,7 @@ def main():
         )
         sys.exit(0 if done else 1)
     passed = text.startswith("CRIB PASS")
-    probes = re.search(r"^PROBES : (\d+)/(\d+) credited", text, re.M)
+    probes = re.search(r"^PROBES: (\d+)/(\d+) credited", text, re.M)
     credited = probes is None or probes.group(1) == probes.group(2)
     ready = "NOT COMMIT READY" not in text and "PROBES FAILED" not in text
     sys.exit(0 if passed and credited and ready else 1)

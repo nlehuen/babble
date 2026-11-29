@@ -288,7 +288,7 @@ Introduce **`fn`** as the leading keyword for both **function literals** and **f
    ```antlr
    | <assoc=right> lhs=expression op=('=' | '+=' | '-=' | '*=' | '/=') NL* value=expression  # assignExpression
    ```
-   Eliminates unbounded lookahead over `a.b.c.d = 1` vs `a.b.c.d`, supports future indexed LHS automatically, and lets `BlockScopes`/`TypeChecker` report `Cannot assign to expression` instead of `Syntax error : unexpected '='`.
+   Eliminates unbounded lookahead over `a.b.c.d = 1` vs `a.b.c.d`, supports future indexed LHS automatically, and lets `BlockScopes`/`TypeChecker` report `Cannot assign to expression` instead of `Syntax error: unexpected '='`.
 3. **Split `parametersDeclaration` into three targeted rules (resolving A9):**
    * `classParameters` / `classParam`: `PRIVATE? DEF? paramModifier* ID (':' type)? ('=' NL* expression)?`
    * `fnParameters` / `fnParam`: `paramModifier* ID (':' type)? ('=' NL* expression)?`

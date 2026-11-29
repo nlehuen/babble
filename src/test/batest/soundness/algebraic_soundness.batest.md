@@ -1,4 +1,4 @@
-# Soundness regressions : `verifiers` (`A1`, `A2`) algebraic properties & floating-point monotonicity
+# Soundness regressions: `verifiers` (`A1`, `A2`) algebraic properties & floating-point monotonicity
 
 Promoted from `BIP032` quarantine (`verifiers_a2_monotone_double_zero_mul.batest.md`, `verifiers_a1_forward_mut_call_ignores_args.batest.md`, `verifiers_a2_monotone_double_neg_and_add.batest.md`, `verifiers_a1_extractors_return_and_nested_var.batest.md`, `verifiers_a1_throwing_idempotent_absorption.batest.md`, `verifiers_a2_injective_receiver_and_secondary_init.batest.md`) and sister vectors covering `AlgebraicVerifier`, `EffectAstExtractors`, and `HirEGraphCodec`.
 

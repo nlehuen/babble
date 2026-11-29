@@ -1,6 +1,6 @@
 # String concatenation, comparisons, Java String methods, and errors
 
-References : BIP011 (transparent string type)
+References: BIP011 (transparent string type)
 
 ## Case 1
 
@@ -15,24 +15,24 @@ s += "!"
 assert(s == "hi42!")
 ```
 
-## Error : Not a number : "a"
+## Error: Not a number: "a"
 
 ```babble
 print(1 + "a")
 ```
 
 ```error
-Not a number : "a"
+Not a number: "a"
 ```
 
-## Error : Not a number : null
+## Error: Not a number: null
 
 ```babble
 print(null + "a")
 ```
 
 ```error
-Not a number : null
+Not a number: null
 ```
 
 ## Case 4
@@ -51,27 +51,27 @@ assert(not ("b" >= "c"))
 assert("hello".length() == 5)
 ```
 
-## Error : Not a number : "a" (2)
+## Error: Not a number: "a" (2)
 
 ```babble
 print(1 - "a")
 ```
 
 ```error
-Not a number : "a"
+Not a number: "a"
 ```
 
-## Error : Not a number : "a" (3)
+## Error: Not a number: "a" (3)
 
 ```babble
 print("a" * 2)
 ```
 
 ```error
-Not a number : "a"
+Not a number: "a"
 ```
 
-## Error : Not comparable : s and 1
+## Error: Not comparable: s and 1
 
 ```babble
 def s = "abc"
@@ -79,5 +79,5 @@ print(s < 1)
 ```
 
 ```error
-Not comparable : s and 1
+Not comparable: s and 1
 ```

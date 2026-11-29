@@ -3,7 +3,7 @@ package org.babblelang.engine;
 import javax.script.ScriptException;
 
 /**
- * A script the type checker rejected. It carries the first diagnostic ; all of them were written to
+ * A script the type checker rejected. It carries the first diagnostic; all of them were written to
  * the context's error writer before it was thrown.
  */
 public class TypeCheckException extends ScriptException {

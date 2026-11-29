@@ -48,8 +48,8 @@ axiom java.util.Arrays: class (
     def toString: fn ... (a: (array of bool)?): string!
 )
 
-;; QUESTIONABLE : enforced on Babble classes, but assumes every Java Collection implementation obeys core collection effects (and SubList views can throw ConcurrentModificationException on size/isEmpty/iterator)
-;; size, isEmpty and iterator are not nothrow : a subList view throws ConcurrentModificationException
+;; QUESTIONABLE: enforced on Babble classes, but assumes every Java Collection implementation obeys core collection effects (and SubList views can throw ConcurrentModificationException on size/isEmpty/iterator)
+;; size, isEmpty and iterator are not nothrow: a subList view throws ConcurrentModificationException
 ;; once its backing list is structurally modified (BIP032 J2)
 axiom java.util.Collection of E: class notnull (
     def add: fn mut shared shallow (shared e: E): bool
@@ -74,16 +74,16 @@ axiom java.util.Collection of E: class notnull (
 
 axiom java.util.Collections: class (
 ) static (
-    def emptyEnumeration: fn of T ... : (java.util.Enumeration of T)!
-    def emptyIterator: fn of T ... : (java.util.Iterator of T)!
-    def emptyList: fn of T ... : (java.util.List of T)!
-    def emptyListIterator: fn of T ... : (java.util.ListIterator of T)!
-    def emptyMap: fn of (K, V) ... : java.util.Map of (K, V)!
-    def emptyNavigableMap: fn of (K, V) ... : java.util.NavigableMap of (K, V)!
-    def emptyNavigableSet: fn of T ... : (java.util.NavigableSet of T)!
-    def emptySet: fn of T ... : (java.util.Set of T)!
-    def emptySortedMap: fn of (K, V) ... : java.util.SortedMap of (K, V)!
-    def emptySortedSet: fn of T ... : (java.util.SortedSet of T)!
+    def emptyEnumeration: fn of T ...: (java.util.Enumeration of T)!
+    def emptyIterator: fn of T ...: (java.util.Iterator of T)!
+    def emptyList: fn of T ...: (java.util.List of T)!
+    def emptyListIterator: fn of T ...: (java.util.ListIterator of T)!
+    def emptyMap: fn of (K, V) ...: java.util.Map of (K, V)!
+    def emptyNavigableMap: fn of (K, V) ...: java.util.NavigableMap of (K, V)!
+    def emptyNavigableSet: fn of T ...: (java.util.NavigableSet of T)!
+    def emptySet: fn of T ...: (java.util.Set of T)!
+    def emptySortedMap: fn of (K, V) ...: java.util.SortedMap of (K, V)!
+    def emptySortedSet: fn of T ...: (java.util.SortedSet of T)!
     def nCopies: fn of T ... (n: int, o: T): (java.util.List of T)!
     def reverseOrder: fn of T ... (): (java.util.Comparator of T)!
     def reverseOrder: fn of T ... (cmp: (java.util.Comparator of T)?): (java.util.Comparator of T)!
@@ -102,7 +102,7 @@ axiom java.util.Collections: class (
     def unmodifiableSortedSet: fn of T ... (s: (java.util.SortedSet of T)!): (java.util.SortedSet of T)!
 )
 
-;; QUESTIONABLE : enforced on Babble classes and SAM lambdas, but assumes every Java Comparator.compare implementation is pure
+;; QUESTIONABLE: enforced on Babble classes and SAM lambdas, but assumes every Java Comparator.compare implementation is pure
 axiom java.util.Comparator of T: class notnull (
     def compare: fn (o1: T, o2: T): int
 )
@@ -133,8 +133,8 @@ axiom java.util.IdentityHashMap of (K, V): class notnull (
     def values: fn volatile view (): (java.util.Collection of V)!
 )
 
-;; QUESTIONABLE : enforced on Babble classes (and overridden for Scanner), but assumes every other Java Iterator implementation obeys core iterator effects
-;; hasNext is not nothrow : a closed Scanner throws IllegalStateException (BIP032 J2)
+;; QUESTIONABLE: enforced on Babble classes (and overridden for Scanner), but assumes every other Java Iterator implementation obeys core iterator effects
+;; hasNext is not nothrow: a closed Scanner throws IllegalStateException (BIP032 J2)
 axiom java.util.Iterator of E: class notnull (
     def hasNext: fn (): bool
     def next: fn mut shallow (): E
@@ -156,7 +156,7 @@ axiom java.util.LinkedList of E: class (
     def new: fn shared
 )
 
-;; QUESTIONABLE : enforced on Babble classes, but assumes every Java List implementation obeys core list effects (and SubList views can throw ConcurrentModificationException)
+;; QUESTIONABLE: enforced on Babble classes, but assumes every Java List implementation obeys core list effects (and SubList views can throw ConcurrentModificationException)
 axiom java.util.List of E: class notnull (
     def add: fn mut shared shallow (index: int, shared element: E): void
     def addAll: fn mut shared shallow (index: int, shared c: (java.util.Collection of E)!): bool
@@ -173,14 +173,14 @@ axiom java.util.List of E: class notnull (
     def subList: fn view (fromIndex: int, toIndex: int): (java.util.List of E)!
 )
 
-;; QUESTIONABLE : enforced on Babble classes, but assumes every Java ListIterator implementation obeys core iterator effects
+;; QUESTIONABLE: enforced on Babble classes, but assumes every Java ListIterator implementation obeys core iterator effects
 axiom java.util.ListIterator of E: class notnull (
     def add: fn mut shared (shared e: E): void
     def hasPrevious: fn nothrow (): bool
     def set: fn mut shared (shared e: E): void
 )
 
-;; QUESTIONABLE : enforced on Babble classes (and overridden for WeakHashMap, IdentityHashMap), but assumes every other Java Map implementation obeys core map effects (note access-order LinkedHashMap.get mutates order and TreeMap subMap.size invokes the comparator)
+;; QUESTIONABLE: enforced on Babble classes (and overridden for WeakHashMap, IdentityHashMap), but assumes every other Java Map implementation obeys core map effects (note access-order LinkedHashMap.get mutates order and TreeMap subMap.size invokes the comparator)
 axiom java.util.Map of (K, V): class notnull (
     def clear: fn mut shared shallow (): void
     def compute: fn ... (key: K, remappingFunction: java.util.function.BiFunction of (K, V?, V?)!): V?
@@ -209,7 +209,7 @@ axiom java.util.Map of (K, V): class notnull (
     def values: fn nothrow view (): (java.util.Collection of V)!
 )
 
-;; getKey and getValue are not nothrow : an IdentityHashMap or EnumMap entry throws
+;; getKey and getValue are not nothrow: an IdentityHashMap or EnumMap entry throws
 ;; IllegalStateException once removed (BIP032 J2)
 axiom java.util.Map.Entry of (K, V): class notnull (
     def equals: fn (o: any?): bool
@@ -224,17 +224,17 @@ axiom java.util.NavigableMap of (K, V): class notnull (
     def ceilingEntry: fn ... (key: K): (java.util.Map.Entry of (K, V))?
     def ceilingKey: fn ... (key: K): K?
     def descendingMap: fn nothrow view (): java.util.NavigableMap of (K, V)!
-    def firstEntry: fn ... : (java.util.Map.Entry of (K, V))?
+    def firstEntry: fn ...: (java.util.Map.Entry of (K, V))?
     def floorEntry: fn ... (key: K): (java.util.Map.Entry of (K, V))?
     def floorKey: fn ... (key: K): K?
     def headMap: fn view (toKey: K, inclusive: bool): java.util.NavigableMap of (K, V)!
     def higherEntry: fn ... (key: K): (java.util.Map.Entry of (K, V))?
     def higherKey: fn ... (key: K): K?
-    def lastEntry: fn ... : (java.util.Map.Entry of (K, V))?
+    def lastEntry: fn ...: (java.util.Map.Entry of (K, V))?
     def lowerEntry: fn ... (key: K): (java.util.Map.Entry of (K, V))?
     def lowerKey: fn ... (key: K): K?
-    def pollFirstEntry: fn ... : (java.util.Map.Entry of (K, V))?
-    def pollLastEntry: fn ... : (java.util.Map.Entry of (K, V))?
+    def pollFirstEntry: fn ...: (java.util.Map.Entry of (K, V))?
+    def pollLastEntry: fn ...: (java.util.Map.Entry of (K, V))?
     def subMap: fn view (fromKey: K, fromInclusive: bool, toKey: K, toInclusive: bool): java.util.NavigableMap of (K, V)!
     def tailMap: fn view (fromKey: K, inclusive: bool): java.util.NavigableMap of (K, V)!
 )
@@ -246,16 +246,16 @@ axiom java.util.NavigableSet of E: class notnull (
     def headSet: fn view (toElement: E, inclusive: bool): (java.util.NavigableSet of E)!
     def higher: fn ... (e: E): E?
     def lower: fn ... (e: E): E?
-    def pollFirst: fn ... : E?
-    def pollLast: fn ... : E?
+    def pollFirst: fn ...: E?
+    def pollLast: fn ...: E?
     def subSet: fn view (fromElement: E, fromInclusive: bool, toElement: E, toInclusive: bool): (java.util.NavigableSet of E)!
     def tailSet: fn view (fromElement: E, inclusive: bool): (java.util.NavigableSet of E)!
 )
 
 axiom java.util.Optional of T: class notnull immutable (
-    def get: fn ... : T!
+    def get: fn ...: T!
     def orElse: fn ... (other: T): T
-    def orElseThrow: fn ... : T!
+    def orElseThrow: fn ...: T!
 ) static (
     def of: fn of T ... (value: T!): (java.util.Optional of T)!
     def ofNullable: fn of T ... (value: T?): (java.util.Optional of T)!

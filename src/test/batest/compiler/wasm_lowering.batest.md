@@ -1,6 +1,6 @@
 # WebAssembly 3.0 (WasmGC) lowering invariants
 
-References : BIP025-I2, BIP025-I5, BIP025-D7, BIP025-D11, BIP025-D13, BIP024, BIP028-D5
+References: BIP025-I2, BIP025-I5, BIP025-D7, BIP025-D11, BIP025-D13, BIP024, BIP028-D5
 
 ## Immutable WasmGC record fields (BIP025-D11)
 

@@ -31,7 +31,7 @@ import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
 
 /**
- * Tests for RM002 / BIP016 : static effect inference & verification, pure-by-default & volatile/io,
+ * Tests for RM002 / BIP016: static effect inference & verification, pure-by-default & volatile/io,
  * mut / shared & default @BORROWED escape tracking, static call-site exclusivity, BIP007-D1
  * flow-sensitive narrowing, frame-local closures, bounded call-site specialization, compositional
  * algebraic properties, and the 7-tier Java host effect & axiom contract layer.
@@ -525,7 +525,7 @@ public class EffectsTestCase {
                 def Holder = class (var ref: Box?) ()
                 def storeField = fn (mut h: Holder, shared b: Box): int -> (h.ref = b; 1)
                 """);
-        // A closure capturing b aliases it : returning it is return-through-borrow, storing it
+        // A closure capturing b aliases it: returning it is return-through-borrow, storing it
         // escapes (BIP017-D6).
         assertClean(
                 """
@@ -623,7 +623,7 @@ public class EffectsTestCase {
 
     @Test
     public void testFlowSensitiveNarrowingAndFrameLocalClosures() {
-        // BIP007-D1 : `!= null`, `== null`, `is T`, and short-circuit `and` / `or` preserve
+        // BIP007-D1: `!= null`, `== null`, `is T`, and short-circuit `and` / `or` preserve
         // `nothrow`!
         assertClean(
                 """
@@ -878,17 +878,17 @@ public class EffectsTestCase {
                 """
                 def I = interface (def badSig: fn commutative (x: int): int)
                 """,
-                "commutative without mut requires a pure binary (T, T) : R signature");
+                "commutative without mut requires a pure binary (T, T): R signature");
         assertHasError(
                 """
                 def I = interface (def badAssoc: fn associative (a: int, b: int): bool)
                 """,
-                "associative requires a pure binary (T, T) : T signature");
+                "associative requires a pure binary (T, T): T signature");
         assertHasError(
                 """
                 def I = interface (def badIdem: fn idempotent (x: int): string)
                 """,
-                "idempotent without mut requires a pure unary (T) : T signature");
+                "idempotent without mut requires a pure unary (T): T signature");
         assertHasError(
                 """
                 def Box = class (def x: int) ()
@@ -926,7 +926,7 @@ public class EffectsTestCase {
 
     @Test
     public void testJavaAnnotationsEngineConfigPriorityAndOrderIndependence() throws Exception {
-        // BIP007-D4 : `axiom` is order-independent within a file (usable above its declaration)!
+        // BIP007-D4: `axiom` is order-independent within a file (usable above its declaration)!
         assertClean(
                 """
                 def UH = import("org.babblelang.tests").EffectsTestCase.UnassumedHelper
@@ -1283,7 +1283,7 @@ public class EffectsTestCase {
                     private var created = 0
                     def getDefault = fn (): int -> ( this.defaultStop )
                     def getCreated = fn volatile (): int -> ( this.created )
-                    def bumpCreated = fn io (): int -> ( this.created += 1 ; this.created )
+                    def bumpCreated = fn io (): int -> ( this.created += 1; this.created )
                 )
                 def r = Range(0, Range.getDefault())
                 assert(r.getStop() == 10 and r.hasNext())

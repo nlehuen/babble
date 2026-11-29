@@ -1,8 +1,8 @@
 package org.babblelang.runtime;
 
 /**
- * A value with a fixed set of members : an instance of a Babble class, or a class or interface
- * value with static members.
+ * A value with a fixed set of members: an instance of a Babble class, or a class or interface value
+ * with static members.
  */
 public interface HasMembers {
     /**

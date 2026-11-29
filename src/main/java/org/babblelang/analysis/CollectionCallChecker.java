@@ -55,7 +55,7 @@ final class CollectionCallChecker {
             String name = ScopeAnalysis.callParamName(arg);
             if (name != null) {
                 synthAll(args);
-                checker.warn("No such parameter : " + name, ctx);
+                checker.warn("No such parameter: " + name, ctx);
                 return Type.ERROR;
             }
         }
@@ -65,11 +65,11 @@ final class CollectionCallChecker {
 
         if (args.isEmpty()) {
             if (hintElem == null) {
-                checker.warn("Missing type : cannot infer type arguments for array", ctx);
+                checker.warn("Missing type: cannot infer type arguments for array", ctx);
                 return Type.ERROR;
             }
             if (dependsOnTypeVar(hintElem)) {
-                checker.warn("Generic array creation : " + new Type.Array(hintElem), ctx);
+                checker.warn("Generic array creation: " + new Type.Array(hintElem), ctx);
                 return Type.ERROR;
             }
             return new Type.Array(hintElem);
@@ -110,7 +110,7 @@ final class CollectionCallChecker {
         }
 
         if (dependsOnTypeVar(elem)) {
-            checker.warn("Generic array creation : " + new Type.Array(elem), ctx);
+            checker.warn("Generic array creation: " + new Type.Array(elem), ctx);
             return Type.ERROR;
         }
         return new Type.Array(elem);
@@ -184,11 +184,11 @@ final class CollectionCallChecker {
         Type hintElem = explicitElem != null ? explicitElem : expectedElem;
 
         if (args.isEmpty()) {
-            checker.warn("Missing parameter : size", ctx);
+            checker.warn("Missing parameter: size", ctx);
             return Type.ERROR;
         }
         if (args.size() > 1) {
-            checker.warn("Too many parameters : 1 declared, " + args.size() + " given", ctx);
+            checker.warn("Too many parameters: 1 declared, " + args.size() + " given", ctx);
             synthAll(args);
             return Type.ERROR;
         }
@@ -211,7 +211,7 @@ final class CollectionCallChecker {
                             : extractIterableElement(srcType);
             if (srcElem == null) {
                 checker.warn(
-                        "Type error : expected iterable or array, got " + srcType,
+                        "Type error: expected iterable or array, got " + srcType,
                         arg0.expression());
                 return Type.ERROR;
             }
@@ -220,12 +220,12 @@ final class CollectionCallChecker {
                     && !TypeChecker.isUnresolved(srcElem)
                     && !checker.algebra().assignable(srcElem, hintElem)) {
                 checker.warn(
-                        "Type error : expected " + hintElem + " elements, got " + srcElem,
+                        "Type error: expected " + hintElem + " elements, got " + srcElem,
                         arg0.expression());
                 return Type.ERROR;
             }
             if (dependsOnTypeVar(elem)) {
-                checker.warn("Generic array creation : " + new Type.Array(elem), ctx);
+                checker.warn("Generic array creation: " + new Type.Array(elem), ctx);
                 return Type.ERROR;
             }
             return new Type.Array(elem);
@@ -236,16 +236,16 @@ final class CollectionCallChecker {
             checker.subsumes(arg0.expression(), lenType, Type.INT);
             Type elem = hintElem;
             if (elem == null) {
-                checker.warn("Missing type : cannot infer type arguments for array", ctx);
+                checker.warn("Missing type: cannot infer type arguments for array", ctx);
                 return Type.ERROR;
             }
             if (dependsOnTypeVar(elem)) {
-                checker.warn("Generic array creation : " + new Type.Array(elem), ctx);
+                checker.warn("Generic array creation: " + new Type.Array(elem), ctx);
                 return Type.ERROR;
             }
             if (!TypeChecker.isUnresolved(elem) && !hasDefaultElement(elem)) {
                 checker.warn(
-                        "No default element : " + new Type.Array(elem) + " has non-null elements",
+                        "No default element: " + new Type.Array(elem) + " has non-null elements",
                         ctx);
                 return Type.ERROR;
             }
@@ -253,7 +253,7 @@ final class CollectionCallChecker {
         }
 
         synthAll(args);
-        checker.warn("No such parameter : " + name0, ctx);
+        checker.warn("No such parameter: " + name0, ctx);
         return Type.ERROR;
     }
 
@@ -274,8 +274,8 @@ final class CollectionCallChecker {
         if (args.size() != 2) {
             checker.warn(
                     args.size() < 2
-                            ? "Missing parameter : " + (args.isEmpty() ? "key" : "value")
-                            : "Too many parameters : 2 declared, " + args.size() + " given",
+                            ? "Missing parameter: " + (args.isEmpty() ? "key" : "value")
+                            : "Too many parameters: 2 declared, " + args.size() + " given",
                     ctx);
             synthAll(args);
             return Type.ERROR;
@@ -292,7 +292,7 @@ final class CollectionCallChecker {
                     || (n1 != null && !"value".equals(n1))
                     || (n0 != null && n0.equals(n1))) {
                 checker.warn(
-                        "No such parameter : "
+                        "No such parameter: "
                                 + (n0 != null && !"key".equals(n0) && !"value".equals(n0)
                                         ? n0
                                         : n1),
@@ -356,12 +356,12 @@ final class CollectionCallChecker {
             primaryType = hint0;
             secondaryType = hint1;
             if (primaryType == null || (isMap && secondaryType == null)) {
-                checker.warn("Missing type : cannot infer type arguments for " + kind, ctx);
+                checker.warn("Missing type: cannot infer type arguments for " + kind, ctx);
                 return Type.ERROR;
             }
         } else if (count == 1 && "capacity".equals(n0)) {
             if (isSorted) {
-                checker.warn("No such parameter : capacity", ctx);
+                checker.warn("No such parameter: capacity", ctx);
                 synthAll(args);
                 return Type.ERROR;
             }
@@ -370,12 +370,12 @@ final class CollectionCallChecker {
             primaryType = hint0;
             secondaryType = hint1;
             if (primaryType == null || (isMap && secondaryType == null)) {
-                checker.warn("Missing type : cannot infer type arguments for " + kind, ctx);
+                checker.warn("Missing type: cannot infer type arguments for " + kind, ctx);
                 return Type.ERROR;
             }
         } else if (count == 1 && "comparator".equals(n0)) {
             if (!isSorted) {
-                checker.warn("No such parameter : comparator", ctx);
+                checker.warn("No such parameter: comparator", ctx);
                 synthAll(args);
                 return Type.ERROR;
             }
@@ -387,7 +387,7 @@ final class CollectionCallChecker {
             if (isMap) {
                 secondaryType = hint1;
                 if (secondaryType == null) {
-                    checker.warn("Missing type : cannot infer type arguments for " + kind, ctx);
+                    checker.warn("Missing type: cannot infer type arguments for " + kind, ctx);
                     return Type.ERROR;
                 }
             }
@@ -414,7 +414,7 @@ final class CollectionCallChecker {
             } else {
                 primaryType = hint0 != null ? hint0 : extractIterableElement(fromType);
             }
-            // The copy is shallow : the elements of a frozen source stay frozen, so they must fit
+            // The copy is shallow: the elements of a frozen source stay frozen, so they must fit
             // the explicit element types (BIP032 O2).
             if (!checkFromElements(
                     args.get(fromIdx).expression(), fromType, isMap, hint0, isMap ? hint1 : null)) {
@@ -426,7 +426,7 @@ final class CollectionCallChecker {
             if (primaryType == null || (isMap && secondaryType == null)) {
                 if (!TypeChecker.isUnresolved(fromType)) {
                     checker.warn(
-                            "Type error : expected "
+                            "Type error: expected "
                                     + (isMap ? "map" : "java.lang.Iterable")
                                     + ", got "
                                     + fromType,
@@ -437,7 +437,7 @@ final class CollectionCallChecker {
                 }
                 return Type.ERROR;
             }
-            // A frozen source is borrowed read-only : check it against its unfrozen element types
+            // A frozen source is borrowed read-only: check it against its unfrozen element types
             boolean frozenSource = fromType instanceof Type.Frozen;
             Type borrowPrimary = frozenSource ? TypeAlgebra.unwrapFrozen(primaryType) : primaryType;
             Type borrowSecondary =
@@ -464,7 +464,7 @@ final class CollectionCallChecker {
             for (int i = 0; i < count; i++) {
                 if (ScopeAnalysis.callParamName(args.get(i)) != null) {
                     checker.warn(
-                            "No such parameter : " + ScopeAnalysis.callParamName(args.get(i)), ctx);
+                            "No such parameter: " + ScopeAnalysis.callParamName(args.get(i)), ctx);
                     synthAll(args);
                     return Type.ERROR;
                 }
@@ -485,7 +485,7 @@ final class CollectionCallChecker {
                 && !TypeChecker.isUnresolved(primaryType)) {
             if (!isNaturallyComparable(primaryType)) {
                 checker.warn(
-                        "Type error : " + primaryType + " is not Comparable (pass comparator: ...)",
+                        "Type error: " + primaryType + " is not Comparable (pass comparator: ...)",
                         ctx);
                 return Type.ERROR;
             }
@@ -557,7 +557,7 @@ final class CollectionCallChecker {
             Type projected = checker.algebra().projectToJava(argType, Map.Entry.class);
             if (!(projected instanceof Type.JavaInstance entryInst)
                     || entryInst.typeArguments().size() != 2) {
-                checker.warn("Type error : expected entry, got " + argType, exprs.get(i));
+                checker.warn("Type error: expected entry, got " + argType, exprs.get(i));
                 return null;
             }
             Type k = entryInst.typeArguments().get(0);
@@ -598,15 +598,15 @@ final class CollectionCallChecker {
         checker.algebra().relate(actualComp, compPattern, TypeAlgebra.RelateMode.ASSIGNABLE, store);
         Type solved = store.solution(tv);
         if (solved == null) {
-            checker.warn("Missing type : cannot infer type arguments for " + kind, ctx);
+            checker.warn("Missing type: cannot infer type arguments for " + kind, ctx);
             return Type.ERROR;
         }
         return solved;
     }
 
     /**
-     * Element type of an iterable : the elements of a {@code frozen} iterable are {@code frozen}
-     * too (as for a spread, {@code CallSolver.extractSequenceElement}).
+     * Element type of an iterable: the elements of a {@code frozen} iterable are {@code frozen} too
+     * (as for a spread, {@code CallSolver.extractSequenceElement}).
      */
     Type extractIterableElement(Type type) {
         if (TypeChecker.isUnresolved(type)) {
@@ -664,7 +664,7 @@ final class CollectionCallChecker {
                     && got != null
                     && !TypeChecker.isUnresolved(got)
                     && !checker.algebra().assignable(got, want)) {
-                checker.warn("Type error : expected " + want + " elements, got " + got, source);
+                checker.warn("Type error: expected " + want + " elements, got " + got, source);
                 return false;
             }
         }

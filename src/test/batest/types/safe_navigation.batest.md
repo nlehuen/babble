@@ -1,6 +1,6 @@
-# Safe navigation operator (`?.`) : field/method chaining, short-circuit arguments, and non-nullable errors
+# Safe navigation operator (`?.`): field/method chaining, short-circuit arguments, and non-nullable errors
 
-References : BIP008 (nullable types and safe navigation)
+References: BIP008 (nullable types and safe navigation)
 
 ```babble
 ;; babble preamble
@@ -31,11 +31,11 @@ assert(empty?.add(5)?.read() == null)
 assert(empty?.next?.read() == null)
 ```
 
-## Short-circuit : null receiver must not evaluate method arguments
+## Short-circuit: null receiver must not evaluate method arguments
 
 ```babble
 var hits = 0
-def side = fn io (): int -> ( hits += 1 ; 99 )
+def side = fn io (): int -> ( hits += 1; 99 )
 def C = class (def x: int) (
     def calc = fn (k: int): int -> ( this.x + k )
 )
@@ -55,7 +55,7 @@ def c: C? = C(null)
 assert(c?.v == null)
 ```
 
-## Error : Not nullable : n
+## Error: Not nullable: n
 
 ```babble
 def n = 5
@@ -63,7 +63,7 @@ print(n?.foo)
 ```
 
 ```error
-Not nullable : n
+Not nullable: n
 ```
 
 ## Multiline safe navigation chain and int to double? widening

@@ -1,35 +1,35 @@
-# HIR Purity : Calls, Overloads, Interfaces, and Members
+# HIR Purity: Calls, Overloads, Interfaces, and Members
 
-References : `BIP027-D1`, `BIP027-I6`, `org.babblelang.ir.egraph.{EGraph,ENode,AlgebraicRules}`, `org.babblelang.opt.HirPurity`.
+References: `BIP027-D1`, `BIP027-I6`, `org.babblelang.ir.egraph.{EGraph,ENode,AlgebraicRules}`, `org.babblelang.opt.HirPurity`.
 
 ```babble
 ;; babble module=ext_rec.ba
 export def ExtRec = record (v: int) (
-    def getPure = fn nothrow (): int -> (if this.v < 0 then (return this.v) ; this.v)
-    def getThrow = fn (): int -> (if this.v < 0 then (throw exception("neg")) ; return this.v ; this.v)
-    def getVol = fn volatile nothrow (): int -> (def n = java.lang.System.lineSeparator().length() ; if this.v < 0 then (return this.v + n) ; this.v + n)
+    def getPure = fn nothrow (): int -> (if this.v < 0 then (return this.v); this.v)
+    def getThrow = fn (): int -> (if this.v < 0 then (throw exception("neg")); return this.v; this.v)
+    def getVol = fn volatile nothrow (): int -> (def n = java.lang.System.lineSeparator().length(); if this.v < 0 then (return this.v + n); this.v + n)
 )
 ```
 
 ```babble
 ;; babble preamble
 var tick = 0
-def bump = fn io (): int -> (tick += 1 ; tick)
-def bigInt = fn nothrow (x: int): int -> (return x ; x)
-def volLen = fn volatile nothrow (): int -> (def n = java.lang.System.lineSeparator().length() ; return n ; n)
+def bump = fn io (): int -> (tick += 1; tick)
+def bigInt = fn nothrow (x: int): int -> (return x; x)
+def volLen = fn volatile nothrow (): int -> (def n = java.lang.System.lineSeparator().length(); return n; n)
 ```
 
 
 
-## HirPurity.allArgsPrimitiveOrImmutable : String.equals on immutable String vs mutable Point
+## HirPurity.allArgsPrimitiveOrImmutable: String.equals on immutable String vs mutable Point
 
 ```babble
 def run = fn io (n: int): int -> (
-    def pt = java.awt.Point(1, 2) ; var a = 0 ; var i = 0
-    def u1 = "ab".equals("cd") ; def u2 = "ab".equals(pt)
+    def pt = java.awt.Point(1, 2); var a = 0; var i = 0
+    def u1 = "ab".equals("cd"); def u2 = "ab".equals(pt)
     while i < n then (
-        a += (if "ab".equals("ab") and not "ab".equals(pt) then (1) else (0)) ; i += 1
-    ) ; a
+        a += (if "ab".equals("ab") and not "ab".equals(pt) then (1) else (0)); i += 1
+    ); a
 )
 assert(run(2) == 2)
 ```
@@ -79,12 +79,12 @@ fn run (n:int) -> int {io}
   var(a)
 ```
 
-## HirPurity : CoreExceptionRef, boxed Integer arithmetic, and char-vs-nullable equality
+## HirPurity: CoreExceptionRef, boxed Integer arithmetic, and char-vs-nullable equality
 
 ```babble
 def run = fn (ji: java.lang.Integer, chOpt: char?): int -> (
-    def uE = exception ; def uC = ('a' == chOpt)
-    def uU = -ji ; def uB1 = ji + 1 ; def uB2 = 1 + ji
+    def uE = exception; def uC = ('a' == chOpt)
+    def uU = -ji; def uB1 = ji + 1; def uB2 = 1 + ji
     1
 )
 assert(run(java.lang.Integer.valueOf(2), 'a') == 1)
@@ -115,14 +115,14 @@ fn run (ji:int, chOpt:obj) -> int {nothrow unique}
   1:int
 ```
 
-## HirPurity : OverloadSelect and non-pure-static JavaMethodCall receivers
+## HirPurity: OverloadSelect and non-pure-static JavaMethodCall receivers
 
 ```babble
 def run = fn io (): int -> (
     def ov = overload (fn (x: int): int -> (x), fn (s: string): int -> (s.length()))
     def uOv: fn (int): int = ov
-    def m = java.lang.Math ; def uM1 = m.abs(-5)
-    def uM2 = (bump() ; java.lang.Math).abs(-5)
+    def m = java.lang.Math; def uM1 = m.abs(-5)
+    def uM2 = (bump(); java.lang.Math).abs(-5)
     1
 )
 assert(run() == 1 and tick == 1)
@@ -155,14 +155,14 @@ fn run () -> int {io}
   1:int
 ```
 
-## HirPurity : cross-module DirectThisMethodCall pure, throwing, and volatile paths
+## HirPurity: cross-module DirectThisMethodCall pure, throwing, and volatile paths
 
 ```babble
 def ext = import("ext_rec.ba")
 def run = fn volatile (er: ext.ExtRec): int -> (
-    def u1 = er.getPure() ; def u2 = er.getThrow() ; def u3 = er.getVol()
-    var a = 0 ; var i = 0
-    while i < 2 then (a += er.getPure() + er.getVol() ; i += 1)
+    def u1 = er.getPure(); def u2 = er.getThrow(); def u3 = er.getVol()
+    var a = 0; var i = 0
+    while i < 2 then (a += er.getPure() + er.getVol(); i += 1)
     a
 )
 assert(run(ext.ExtRec(4)) >= 18)
@@ -213,17 +213,17 @@ fn run (er:obj) -> int {volatile unique}
   var(a)
 ```
 
-## HirPurity : InterfaceCall on ThisRef, RecordNew, call result, and impure method
+## HirPurity: InterfaceCall on ThisRef, RecordNew, call result, and impure method
 
 ```babble
 def I = interface (
     def a = fn nothrow (): int -> (1)
-    def b = fn nothrow (): int -> (def u = this.a() ; 2)
+    def b = fn nothrow (): int -> (def u = this.a(); 2)
     def imp = fn io (): int -> (bump())
 )
 def R = record (x: int) implements I ()
 def getI = fn (): I -> (R(3))
-def run = fn io (vi: I): int -> (def u1 = R(1).b() ; def u2 = getI().a() ; def u3 = vi.imp() ; 1)
+def run = fn io (vi: I): int -> (def u1 = R(1).b(); def u2 = getI().a(); def u3 = vi.imp(); 1)
 assert(run(R(2)) == 1 and tick == 1)
 ```
 
@@ -252,14 +252,14 @@ fn run (vi:obj) -> int {io}
   1:int
 ```
 
-## HirPurity : body-field ThisFieldGet, call-result record receiver, and local RecordNew
+## HirPurity: body-field ThisFieldGet, call-result record receiver, and local RecordNew
 
 ```babble
-def R = record (x: int) (def y: int = this.x + 1 ; def m = fn (): int -> (def u = this.y ; this.x))
+def R = record (x: int) (def y: int = this.x + 1; def m = fn (): int -> (def u = this.y; this.x))
 def getR = fn (): R -> (R(3))
 def run = fn (): int -> (
-    def LR = record (z: int) () ; def u0 = LR(1)
-    def u1 = getR().x ; def u2 = getR().m() ; 1
+    def LR = record (z: int) (); def u0 = LR(1)
+    def u1 = getR().x; def u2 = getR().m(); 1
 )
 assert(run() == 1)
 ```
@@ -296,17 +296,17 @@ fn run () -> int {nothrow unique}
   1:int
 ```
 
-## HirPurity : uninitialized Def, captured cell local, capturing closure, Move, and late RecordNew
+## HirPurity: uninitialized Def, captured cell local, capturing closure, Move, and late RecordNew
 
 ```babble
 tick = 1
 def LateR = record (k: int) ()
 def fUninit = fn (k: int): int -> (var u: int?=null; u=k+1; u!)
 def run = fn io (k: int): int -> (
-    def outer = k ; def cl = fn nothrow (): int -> (outer + 1)
-    def u0 = LateR(1) ; def u1 = fUninit(k) ; def u2 = cl()
-    def u3 = (def cap = 1 ; def c2 = fn (): int -> (cap) ; c2())
-    def r = list(2) ; def u4 = move(r) ; u2
+    def outer = k; def cl = fn nothrow (): int -> (outer + 1)
+    def u0 = LateR(1); def u1 = fUninit(k); def u2 = cl()
+    def u3 = (def cap = 1; def c2 = fn (): int -> (cap); c2())
+    def r = list(2); def u4 = move(r); u2
 )
 assert(run(3) == 4)
 ```
@@ -363,12 +363,12 @@ fn run (k:int) -> int {io}
   var(u2)
 ```
 
-## HirPurity : non-inlined calling method with frame-local mutating closure is not dead code
+## HirPurity: non-inlined calling method with frame-local mutating closure is not dead code
 
 ```babble
 def Bag = class (private def xs: list of int = list(1, 2, 3)) (
-    def visit = fn calling f (f: fn (int): any?): any? -> (if this.xs.size() == 0 then (return null) ; for x in this.xs then (f(x)))
-    def countAbove = fn calling p (p: fn (int): bool): int -> (var m = 0 ; this.visit(fn (x: int) -> (if p(x) then (m += 1))) ; m)
+    def visit = fn calling f (f: fn (int): any?): any? -> (if this.xs.size() == 0 then (return null); for x in this.xs then (f(x)))
+    def countAbove = fn calling p (p: fn (int): bool): int -> (var m = 0; this.visit(fn (x: int) -> (if p(x) then (m += 1))); m)
 )
 assert(Bag().countAbove(fn (x: int): bool -> (x > 1)) == 2)
 ```

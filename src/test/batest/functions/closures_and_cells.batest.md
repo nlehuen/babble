@@ -1,18 +1,18 @@
 # Closures, mutable captures, and cell specializations
 
-References : BIP001 (closures), IntCell / DoubleCell / BoolCell / Cell, pushDefaultZero
+References: BIP001 (closures), IntCell / DoubleCell / BoolCell / Cell, pushDefaultZero
 
 ## Mutable captures across all 4 cell specializations with independent instances
 
 ```babble
 def makeCounter = fn () -> (
-    var i = 0 ; var d = 0.5 ; var b = false ; var s = "x"
-    fn io () : string -> (
-        i += 1 ; d += 1.25 ; b = not b ; s += "y"
+    var i = 0; var d = 0.5; var b = false; var s = "x"
+    fn io (): string -> (
+        i += 1; d += 1.25; b = not b; s += "y"
         "" + i + ":" + d + ":" + b + ":" + s
     )
 )
-def c1 = makeCounter() ; def c2 = makeCounter()
+def c1 = makeCounter(); def c2 = makeCounter()
 assert(c1() == "1:1.75:true:xy")
 assert(c1() == "2:3.0:false:xyy")
 assert(c2() == "1:1.75:true:xy")
@@ -23,8 +23,8 @@ assert(c2() == "1:1.75:true:xy")
 ```babble
 def sharedCapture = fn () -> (
     var count = 10
-    def inc = fn (k : int) : int -> ( count += k ; count )
-    def read = fn () : int -> ( count )
+    def inc = fn (k: int): int -> ( count += k; count )
+    def read = fn (): int -> ( count )
     assert(inc(5) == 15)
     assert(read() == 15)
     count += 1
@@ -36,8 +36,8 @@ sharedCapture()
 ## Multi-level capture where inner closure reads outer variable unused in middle closure
 
 ```babble
-def outer = fn (x : int) -> (
-    def mid = fn () -> ( fn () : int -> ( x + 100 ) )
+def outer = fn (x: int) -> (
+    def mid = fn () -> ( fn (): int -> ( x + 100 ) )
     mid()
 )
 assert(outer(7)() == 107)
@@ -56,43 +56,43 @@ def widenCapture = fn io () -> (
 widenCapture()
 ```
 
-## Forward capture read before definition : BoolCell
+## Forward capture read before definition: BoolCell
 
 ```babble
-def f = fn () : bool -> ( b )
+def f = fn (): bool -> ( b )
 f()
 def b = true
 ```
 
 ```error
-Name used before definition : b
+Name used before definition: b
 ```
 
-## Forward capture read before definition : DoubleCell
+## Forward capture read before definition: DoubleCell
 
 ```babble
-def f = fn () : double -> ( d )
+def f = fn (): double -> ( d )
 f()
 def d = 1.5
 ```
 
 ```error
-Name used before definition : d
+Name used before definition: d
 ```
 
-## Forward capture read before definition : reference Cell
+## Forward capture read before definition: reference Cell
 
 ```babble
-def f = fn () : string -> ( s )
+def f = fn (): string -> ( s )
 f()
 def s = "hi"
 ```
 
 ```error
-Name used before definition : s
+Name used before definition: s
 ```
 
-## Forward capture assign before definition : BoolCell
+## Forward capture assign before definition: BoolCell
 
 ```babble
 def f = fn io () -> ( b = false )
@@ -101,10 +101,10 @@ var b = true
 ```
 
 ```error
-Name used before definition : b
+Name used before definition: b
 ```
 
-## Forward capture assign before definition : DoubleCell
+## Forward capture assign before definition: DoubleCell
 
 ```babble
 def f = fn io () -> ( d = 2.5 )
@@ -113,10 +113,10 @@ var d = 1.5
 ```
 
 ```error
-Name used before definition : d
+Name used before definition: d
 ```
 
-## Forward capture assign before definition : IntCell
+## Forward capture assign before definition: IntCell
 
 ```babble
 def f = fn io () -> ( x = 2 )
@@ -125,7 +125,7 @@ var x = 1
 ```
 
 ```error
-Name used before definition : x
+Name used before definition: x
 ```
 
 ## Uninitialized non-captured double and ref locals hoisted to scope block (pushDefaultZero)
@@ -133,7 +133,7 @@ Name used before definition : x
 ```babble
 def cond = false
 if cond then ( def x = 1.0 ) else ( )
-def f = fn () : double -> ( if cond then ( y ) else ( 0.0 ) )
+def f = fn (): double -> ( if cond then ( y ) else ( 0.0 ) )
 assert(f() == 0.0)
 def y = 3.5
 ```

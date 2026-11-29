@@ -1,23 +1,23 @@
 # LICM Move, Freeze, Unchecked Casts, and Try Modified-Vars
 
-References : BIP014-I2, org.babblelang.opt.hir.HirLicmPass, org.babblelang.opt.HirPurity
+References: BIP014-I2, org.babblelang.opt.hir.HirLicmPass, org.babblelang.opt.HirPurity
 Non-trailing return prevents InlinePass from inlining in round 1 while HirPurity still sees pure/nothrow bodies
 
 ```babble
 ;; babble preamble
-def bigInt = fn nothrow (x: int): int -> (return x ; x)
-def bigSink = fn nothrow (x: double): double -> (return x ; x)
+def bigInt = fn nothrow (x: int): int -> (return x; x)
+def bigSink = fn nothrow (x: double): double -> (return x; x)
 ```
 
 
 
-## HirLicmPass : DirectThisMethodCall on mutable/frozen class and non-pure-static Math.sin
+## HirLicmPass: DirectThisMethodCall on mutable/frozen class and non-pure-static Math.sin
 
 ```babble
-def PC = class (def x: int) (def pm = fn nothrow (k: int): int -> (return k + 2 ; k))
+def PC = class (def x: int) (def pm = fn nothrow (k: int): int -> (return k + 2; k))
 def run = fn (n: int, mc: PC, fmc: frozen PC): double -> (
-    def mCls = java.lang.Math ; var a = 0.0 ; var i = 0
-    while i < n then (a += double(mc.pm(n) + fmc.pm(n)) + mCls.sin(0.0) ; i += 1) ; a
+    def mCls = java.lang.Math; var a = 0.0; var i = 0
+    while i < n then (a += double(mc.pm(n) + fmc.pm(n)) + mCls.sin(0.0); i += 1); a
 )
 assert(run(2, PC(1), freeze(PC(1))) == 16.0)
 ```
@@ -68,15 +68,15 @@ fn run (n:int, mc:obj, fmc:obj) -> double {nothrow unique}
   var(a)
 ```
 
-## HirLicmPass : InterfaceCall on mutable, frozen, and record receivers
+## HirLicmPass: InterfaceCall on mutable, frozen, and record receivers
 
 ```babble
-def PI = interface (def m = fn nothrow (k: int): int -> (return k + 1 ; k))
+def PI = interface (def m = fn nothrow (k: int): int -> (return k + 1; k))
 def PC = class () implements PI ()
 def PR = record (x: int) implements PI ()
 def run = fn (n: int, vi: PI, fvi: frozen PI, pr: PR): int -> (
-    var a = 0 ; var i = 0
-    while i < n then (a += vi.m(n) + fvi.m(n) + pr.m(n) ; i += 1) ; a
+    var a = 0; var i = 0
+    while i < n then (a += vi.m(n) + fvi.m(n) + pr.m(n); i += 1); a
 )
 assert(run(2, PC(), freeze(PC()), PR(1)) == 18)
 ```
@@ -121,17 +121,17 @@ fn run (n:int, vi:obj, fvi:obj, pr:obj) -> int {nothrow unique}
   var(a)
 ```
 
-## HirLicmPass and HirPurity : Move, Freeze, and widened transparent Block inside while
+## HirLicmPass and HirPurity: Move, Freeze, and widened transparent Block inside while
 
 ```babble
-def bm = fn (s: list of int): int -> (return s.size() ; 0)
-def bf = fn nothrow (s: frozen array of int): int -> (return s.size() ; 0)
+def bm = fn (s: list of int): int -> (return s.size(); 0)
+def bf = fn nothrow (s: frozen array of int): int -> (return s.size(); 0)
 def run = fn (n: int, x: int): double -> (
-  var a = 0.0 ; var i = 0
+  var a = 0.0; var i = 0
   while i < n then (
-    def s = list(1) ; def r = array.of(1, 2)
-    a += double(bm(move(s)) + bf(freeze(r))) + bigSink((x + 1)) ; i += 1
-  ) ; a
+    def s = list(1); def r = array.of(1, 2)
+    a += double(bm(move(s)) + bf(freeze(r))) + bigSink((x + 1)); i += 1
+  ); a
 )
 assert(run(2, 3) == 14.0)
 ```
@@ -193,19 +193,19 @@ fn run (n:int, x:int) -> double {pure unique}
   var(a)
 ```
 
-## HirLicmPass and HirPurity : unchecked As (x as any?) hoisted out of while
+## HirLicmPass and HirPurity: unchecked As (x as any?) hoisted out of while
 
 ```babble
-def bigAny = fn nothrow (v: any?): int -> (if same(v, null) then (return 0) ; 1)
+def bigAny = fn nothrow (v: any?): int -> (if same(v, null) then (return 0); 1)
 def run = fn (n: int, x: int): int -> (
-  var a = 0 ; var i = 0
-  while i < n then (a += bigAny(x as any?) ; i += 1) ; a
+  var a = 0; var i = 0
+  while i < n then (a += bigAny(x as any?); i += 1); a
 )
 assert(run(3, 5) == 3)
 ```
 
 ```stderr
-Warning : Redundant cast : any?
+Warning: Redundant cast: any?
 ```
 
 ```hir
@@ -248,20 +248,20 @@ fn run (n:int, x:int) -> int {nothrow unique}
   var(a)
 ```
 
-## HirPurity.collectModifiedVars : try with named/unnamed catch and finally defs inside while
+## HirPurity.collectModifiedVars: try with named/unnamed catch and finally defs inside while
 
 ```babble
 def run = fn (n: int): int -> (
-  var s = 0 ; var i = 0
+  var s = 0; var i = 0
   while i < n then (
     s += try (
       if i < 0 then (throw java.lang.ArithmeticException("x"))
-      def t = i + 1 ; t
-    ) catch e: java.lang.ArithmeticException then (def c1 = 1 ; c1)
-      catch : exception then (def c2 = 2 ; c2)
-      finally (def f = 3 ; discard(f))
+      def t = i + 1; t
+    ) catch e: java.lang.ArithmeticException then (def c1 = 1; c1)
+      catch: exception then (def c2 = 2; c2)
+      finally (def f = 3; discard(f))
     i += 1
-  ) ; s
+  ); s
 )
 assert(run(3) == 6)
 ```

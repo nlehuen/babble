@@ -6,7 +6,7 @@ import java.util.concurrent.ConcurrentHashMap;
 import org.babblelang.runtime.LogicalPaths;
 
 /**
- * Modules kept in memory, by "/"-separated path : for tests, and for hosts that generate modules or
+ * Modules kept in memory, by "/"-separated path: for tests, and for hosts that generate modules or
  * keep them elsewhere than in files (docs/design/bip006_module-sources-and-aot.md §4.2). A relative
  * name is resolved against the importing module's directory, a name starting with "/" from the root
  * ; nothing goes above the root. Paths are both keys and display names, and a module's version is a
@@ -38,7 +38,7 @@ public final class MapModuleSource implements ModuleSource {
     private static String checked(String path) {
         String normalized = LogicalPaths.normalize(path);
         if (normalized == null) {
-            throw new IllegalArgumentException("Not a module path : " + path);
+            throw new IllegalArgumentException("Not a module path: " + path);
         }
         return normalized;
     }
@@ -59,7 +59,7 @@ public final class MapModuleSource implements ModuleSource {
     public ModuleText read(ModuleId module) throws IOException {
         String text = texts.get(module.key());
         if (text == null) {
-            throw new IOException("No such module : " + module.key());
+            throw new IOException("No such module: " + module.key());
         }
         return new ModuleText(text, FileModuleSource.hash(text));
     }

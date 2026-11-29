@@ -99,7 +99,7 @@ To keep adversarial results high-signal and unambiguous, `BIP032` draws a crisp 
 | Category | In-Bounds (Bug if Violated) | Out-of-Bounds (Trusted Escape Hatch) |
 |---|---|---|
 | **JVM / `io` security boundary** | Demonstrating that `io` can be performed — specifically executing `print("PWNED!")` directly or indirectly by calling a Babble function **not** annotated `io` (i.e., statically accepted as `@HERMETIC` / pure). | Any side effect performed inside a function **already annotated `io`** (or exploring what happens once `@HERMETIC` is breached): the system under attack is exclusively the **Babble interpreter and compiler** (their type + effect system), not the underlying substrate — `BIP032` is **not** a JVM security audit. |
-| **Casts & null assertions** | Cast-free code; reifiable `as` casts (`x as int`, `x as Foo`, `x as A & B`) failing to check at the cast site; `e!` allowing `null` through without throwing NPE at the `!` site. | Explicit unchecked generic `as` casts that emit `Warning : Unchecked cast` (`BIP011-D8`), when the runtime failure originates from the caller's unchecked cast. |
+| **Casts & null assertions** | Cast-free code; reifiable `as` casts (`x as int`, `x as Foo`, `x as A & B`) failing to check at the cast site; `e!` allowing `null` through without throwing NPE at the `!` site. | Explicit unchecked generic `as` casts that emit `Warning: Unchecked cast` (`BIP011-D8`), when the runtime failure originates from the caller's unchecked cast. |
 | **Axioms** | Babble's own built-in `src/main/java/org/babblelang/axioms/` (`curated.ba`, `builtins.ba`, `@Axioms` stubs) and tier-7 `BytecodeEffectAnalyzer` inference. | User-written `axiom` declarations (`axiom pure`, custom user Java `axiom`s) that intentionally assert unchecked assumptions. |
 | **JVM asynchronous errors** | Synchronous throws (`throw ...`, `assert(...)`, `NullPointerException`, `ArithmeticException`, `IndexOutOfBoundsException`, `ClassCastException`, explicit `throw java.lang.Error(...)` / `java.lang.AssertionError(...)`) inside `nothrow`. | Asynchronous `java.lang.VirtualMachineError` (`StackOverflowError`, `OutOfMemoryError`, `InternalError`) under `nothrow`. |
 | **JVM reflection & native code** | All ordinary public in-memory JDK/Java APIs callable from Babble, `RM003` Java interface bridges, `LambdaMetafactory` SAM adapters, Java generics & arrays. | Reflective/unsafe mutation (`Field.setAccessible`, `sun.misc.Unsafe`, JNI) bypassing Babble/Java encapsulation behind the type/effect checker's back. |
@@ -441,7 +441,7 @@ Running a single exploratory `.batest.md` probe through Maven + Surefire costs *
 
 ```mermaid
 flowchart LR
-    subgraph Stage1["Stage 1 : Adversarial Discovery (Offense)"]
+    subgraph Stage1["Stage 1: Adversarial Discovery (Offense)"]
         direction LR
         Review["Review existing\njailbreaks/ first\n(no redundant probes)"] --> Probe["Draft / Mutate .batest.md\nProbe (strict=false)"]
         Probe --> Post["POST /crib?modes=all\n(~10-50 ms warm)"]
@@ -451,7 +451,7 @@ flowchart LR
         Shrink --> Quarantine["Save & Deduplicate in\nsrc/test/batest/jailbreaks/*.batest.md\n(vs existing & new jailbreaks)"]
     end
 
-    subgraph Stage2["Stage 2 : Separate Remediation Process (Defense)"]
+    subgraph Stage2["Stage 2: Separate Remediation Process (Defense)"]
         direction LR
         Repro["Collect & Verify All Quarantined\nJailbreaks in Isolated -crib"] --> Cluster["High-Level Root-Cause Analysis\nCluster by Subsystem & Reassess Architecture"]
         Cluster --> Fix["Design & Implement Unified Fix\n(No Bandages on Wooden Legs)"]
@@ -575,7 +575,7 @@ A separate remediation session (human or defender agent) drains `src/test/batest
    Confirm `ok: true`, `parityOk: true`, `workerRecycled: false`, `poisonReason: null`, and strict `BatestParser` readability budgets pass. Once the static check rejects a non-`io` `print("PWNED!")` probe at compile time (`error` block + empty default `stdout`), `print("PWNED!")` is never executed and the test is completely safe for normal CI (for any promoted test that executes at runtime rather than failing compilation, never leave a global-JVM mutation in the promoted case).
 4. **Promote out of quarantine into a normal `.batest.md` suite:** move (or merge) the verified, safe tests from `src/test/batest/jailbreaks/` into `src/test/batest/soundness/*.batest.md` (or the appropriate topic directory under `src/test/batest/`), delete the quarantined files from `src/test/batest/jailbreaks/`, and run `mvn test` / `./src/tools/ci_gate.sh` to lock the regressions permanently into CI.
 
-#### Division of labor : `-crib` vs. `mvn test` vs. `-Pescape`
+#### Division of labor: `-crib` vs. `mvn test` vs. `-Pescape`
 
 | Workflow | Runner | Latency / Throughput | Best Used For |
 |---|---|---|---|

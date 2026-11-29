@@ -1,6 +1,6 @@
 # Pattern-match exhaustiveness, reachability, ownership, and termination (`BIP038`)
 
-References : `BIP038` §5 (Maranget exhaustiveness over `bool`, `T?`, unions, ADT aliases, nested records, `list`/`array` lengths; counterexample witnesses; unreachable arms; open-domain constant/range shadowing), §6 (`@BORROWED`/`@UNIQUE` ownership & `SizeChangeTermination`).
+References: `BIP038` §5 (Maranget exhaustiveness over `bool`, `T?`, unions, ADT aliases, nested records, `list`/`array` lengths; counterexample witnesses; unreachable arms; open-domain constant/range shadowing), §6 (`@BORROWED`/`@UNIQUE` ownership & `SizeChangeTermination`).
 
 ```babble
 ;; babble preamble
@@ -112,7 +112,7 @@ def fact = fn (n: int): int -> (
 assert(eval(Add(Num(4), Add(Num(5), Num(6)))) == 15 and fact(5) == 120)
 ```
 
-## Error : non-exhaustive bool names missing constructor
+## Error: non-exhaustive bool names missing constructor
 
 ```babble
 def f = fn (b: bool): int -> (
@@ -123,10 +123,10 @@ def f = fn (b: bool): int -> (
 
 ```error
 # error regex
-.*Non-exhaustive match : missing false.*
+.*Non-exhaustive match: missing false.*
 ```
 
-## Error : non-exhaustive nullable names missing null
+## Error: non-exhaustive nullable names missing null
 
 ```babble
 def f = fn (x: int?): int -> (
@@ -137,10 +137,10 @@ def f = fn (x: int?): int -> (
 
 ```error
 # error regex
-.*Non-exhaustive match : missing null.*
+.*Non-exhaustive match: missing null.*
 ```
 
-## Error : non-exhaustive nullable names missing non-null type
+## Error: non-exhaustive nullable names missing non-null type
 
 ```babble
 def f = fn (x: int?): int -> (
@@ -151,10 +151,10 @@ def f = fn (x: int?): int -> (
 
 ```error
 # error regex
-.*Non-exhaustive match : missing int.*
+.*Non-exhaustive match: missing int.*
 ```
 
-## Error : non-exhaustive ADT union names missing variant
+## Error: non-exhaustive ADT union names missing variant
 
 ```babble
 def f = fn (s: Shape): int -> (
@@ -165,10 +165,10 @@ def f = fn (s: Shape): int -> (
 
 ```error
 # error regex
-.*Non-exhaustive match : missing Rect.*
+.*Non-exhaustive match: missing Rect.*
 ```
 
-## Error : non-exhaustive nested record names missing tuple
+## Error: non-exhaustive nested record names missing tuple
 
 ```babble
 def f = fn (p: Pair of (bool, bool)): int -> (
@@ -180,10 +180,10 @@ def f = fn (p: Pair of (bool, bool)): int -> (
 
 ```error
 # error regex
-.*Non-exhaustive match : missing Pair\(false, true\).*
+.*Non-exhaustive match: missing Pair\(false, true\).*
 ```
 
-## Error : non-exhaustive list names shortest uncovered length
+## Error: non-exhaustive list names shortest uncovered length
 
 ```babble
 def f = fn (xs: list of int): int -> (
@@ -195,10 +195,10 @@ def f = fn (xs: list of int): int -> (
 
 ```error
 # error regex
-.*Non-exhaustive match : missing list\(_, _\).*
+.*Non-exhaustive match: missing list\(_, _\).*
 ```
 
-## Error : non-exhaustive open domain asks for else
+## Error: non-exhaustive open domain asks for else
 
 ```babble
 def f = fn (n: int): string -> (
@@ -210,10 +210,10 @@ def f = fn (n: int): string -> (
 
 ```error
 # error regex
-.*Non-exhaustive match : add an else branch.*
+.*Non-exhaustive match: add an else branch.*
 ```
 
-## Error : guarded case does not satisfy exhaustiveness
+## Error: guarded case does not satisfy exhaustiveness
 
 ```babble
 def f = fn (b: bool): int -> (
@@ -225,10 +225,10 @@ def f = fn (b: bool): int -> (
 
 ```error
 # error regex
-.*Non-exhaustive match : missing true.*
+.*Non-exhaustive match: missing true.*
 ```
 
-## Error : unreachable duplicate constant arm
+## Error: unreachable duplicate constant arm
 
 ```babble
 def f = fn (n: int): int -> (
@@ -241,10 +241,10 @@ def f = fn (n: int): int -> (
 
 ```error
 # error regex
-.*Unreachable case : already matched by earlier case.*
+.*Unreachable case: already matched by earlier case.*
 ```
 
-## Error : unreachable scalar shadowed by constant range
+## Error: unreachable scalar shadowed by constant range
 
 ```babble
 def f = fn (n: int): int -> (
@@ -257,10 +257,10 @@ def f = fn (n: int): int -> (
 
 ```error
 # error regex
-.*Unreachable case : already matched by earlier case.*
+.*Unreachable case: already matched by earlier case.*
 ```
 
-## Error : unreachable sub-range shadowed by interval union
+## Error: unreachable sub-range shadowed by interval union
 
 ```babble
 def f = fn (n: int): int -> (
@@ -274,10 +274,10 @@ def f = fn (n: int): int -> (
 
 ```error
 # error regex
-.*Unreachable case : already matched by earlier case.*
+.*Unreachable case: already matched by earlier case.*
 ```
 
-## Error : unreachable stepped range element
+## Error: unreachable stepped range element
 
 ```babble
 def f = fn (n: int): int -> (
@@ -290,10 +290,10 @@ def f = fn (n: int): int -> (
 
 ```error
 # error regex
-.*Unreachable case : already matched by earlier case.*
+.*Unreachable case: already matched by earlier case.*
 ```
 
-## Error : unreachable union type arm after earlier match
+## Error: unreachable union type arm after earlier match
 
 ```babble
 def f = fn (x: int | string): int -> (
@@ -306,10 +306,10 @@ def f = fn (x: int | string): int -> (
 
 ```error
 # error regex
-.*Unreachable case : already matched by earlier case.*
+.*Unreachable case: already matched by earlier case.*
 ```
 
-## Error : unreachable sequence pattern shadowed by earlier rest
+## Error: unreachable sequence pattern shadowed by earlier rest
 
 ```babble
 def f = fn (xs: list of bool): int -> (
@@ -322,10 +322,10 @@ def f = fn (xs: list of bool): int -> (
 
 ```error
 # error regex
-.*Unreachable case : already matched by earlier case.*
+.*Unreachable case: already matched by earlier case.*
 ```
 
-## Error : unreachable guarded arm after exhaustive prefix
+## Error: unreachable guarded arm after exhaustive prefix
 
 ```babble
 def f = fn (b: bool): int -> (
@@ -338,10 +338,10 @@ def f = fn (b: bool): int -> (
 
 ```error
 # error regex
-.*Unreachable case : already matched by earlier case.*
+.*Unreachable case: already matched by earlier case.*
 ```
 
-## Error : impossible pattern on incompatible scrutinee type
+## Error: impossible pattern on incompatible scrutinee type
 
 ```babble
 def f = fn (n: int): int -> (
@@ -353,5 +353,5 @@ def f = fn (n: int): int -> (
 
 ```error
 # error regex
-.*Impossible pattern : int cannot match is string.*
+.*Impossible pattern: int cannot match is string.*
 ```

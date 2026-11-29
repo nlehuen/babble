@@ -14,7 +14,7 @@ import org.babblelang.parser.BabbleLexer;
 import org.babblelang.parser.BabbleParser;
 
 /**
- * Type annotations : what a {@code type} of the grammar denotes (builtins, nullables, unions,
+ * Type annotations: what a {@code type} of the grammar denotes (builtins, nullables, unions,
  * function types, classes and interfaces with their type arguments, Java classes, and classes
  * reached through modules and packages), the type variables generic defs and classes declare, and
  * the annotation a def or parameter carries. Resolved once per walk and cached.
@@ -67,7 +67,7 @@ final class TypeAnnotations {
             if (def.typeParameters() != null && declared instanceof Type.Function fn) {
                 if (!fn.typeParameters().isEmpty()) {
                     checker.warn(
-                            "Type parameters declared twice : " + def.name.getText(), def.type());
+                            "Type parameters declared twice: " + def.name.getText(), def.type());
                     return Type.ERROR;
                 }
                 return new Type.Function(
@@ -116,8 +116,7 @@ final class TypeAnnotations {
                     Type bound = annotation(boundCtx, scope);
                     if (bound.equals(vars.get(i))) {
                         checker.warn(
-                                "Type error : cyclic bound for type parameter "
-                                        + vars.get(i).name(),
+                                "Type error: cyclic bound for type parameter " + vars.get(i).name(),
                                 boundCtx);
                         vars.get(i).setBound(Type.ERROR);
                     } else {
@@ -260,7 +259,7 @@ final class TypeAnnotations {
                 return cached;
             }
         }
-        // '&' binds tighter than '|' : the operands between two '|' form one intersection
+        // '&' binds tighter than '|': the operands between two '|' form one intersection
         // (BIP022-D2).
         List<Type> members = new ArrayList<>();
         List<BabbleParser.NullableTypeContext> group = new ArrayList<>();
@@ -363,7 +362,7 @@ final class TypeAnnotations {
             Type operand = operands.get(i);
             if (Type.containsNull(operand)) {
                 checker.warn(
-                        "Nullable inside an intersection : "
+                        "Nullable inside an intersection: "
                                 + nodes.get(i).getText()
                                 + " (write ("
                                 + text
@@ -372,7 +371,7 @@ final class TypeAnnotations {
                 return Type.ERROR;
             }
             if (!isIntersectable(operand)) {
-                checker.warn("Only interfaces intersect : " + text, nodes.get(i));
+                checker.warn("Only interfaces intersect: " + text, nodes.get(i));
                 return Type.ERROR;
             }
             if (operand instanceof Type.JavaInstance java && java.type() == Object.class) {
@@ -382,7 +381,7 @@ final class TypeAnnotations {
         return Type.intersection(operands);
     }
 
-    /** One operand of a union : a single type, or the intersection of several (BIP022-D1). */
+    /** One operand of a union: a single type, or the intersection of several (BIP022-D1). */
     Type groupAnnotation(
             List<BabbleParser.NullableTypeContext> group, ScopeNode scope, boolean allowRaw) {
         List<Type> operands = new ArrayList<>(group.size());
@@ -401,7 +400,7 @@ final class TypeAnnotations {
             Type operand = operands.get(i);
             if (Type.containsNull(operand)) {
                 checker.warn(
-                        "Nullable inside an intersection : "
+                        "Nullable inside an intersection: "
                                 + group.get(i).getText()
                                 + " (write ("
                                 + text
@@ -410,7 +409,7 @@ final class TypeAnnotations {
                 return Type.ERROR;
             }
             if (!isIntersectable(operand)) {
-                checker.warn("Only interfaces intersect : " + text, group.get(i));
+                checker.warn("Only interfaces intersect: " + text, group.get(i));
                 return Type.ERROR;
             }
             if (operand instanceof Type.JavaInstance java && java.type() == Object.class) {
@@ -479,7 +478,7 @@ final class TypeAnnotations {
         }
         Type nonNull = Type.withoutNull(base);
         if (nonNull == Type.NOTHING && base != Type.NOTHING) {
-            checker.warn("Cannot make null non-nullable : null", at);
+            checker.warn("Cannot make null non-nullable: null", at);
             return Type.ERROR;
         }
         return nonNull;
@@ -540,7 +539,7 @@ final class TypeAnnotations {
             } else if (t instanceof Type.Overloaded nested) {
                 alts.addAll(nested.alternatives());
             } else {
-                checker.warn("Type error : expected function type, got " + t, operand);
+                checker.warn("Type error: expected function type, got " + t, operand);
                 failed = true;
             }
         }
@@ -559,7 +558,7 @@ final class TypeAnnotations {
             BabbleParser.SimpleTypeContext simple, ScopeNode scope, boolean allowRaw) {
         Type result = simpleType(simple, scope, allowRaw);
         if (result == null) {
-            checker.warn("Unknown type : " + simple.typeName().getText(), simple);
+            checker.warn("Unknown type: " + simple.typeName().getText(), simple);
             return Type.ERROR;
         }
         if (result == Type.ERROR) {
@@ -574,9 +573,9 @@ final class TypeAnnotations {
     /**
      * The names of a {@code calling} clause that aren't parameters of its own function but of an
      * enclosing function literal or function type, mapped to that parameter (a {@code
-     * FnParamContext} or a {@code FnTypeParamContext}, BIP017-D5) : the clause of a function type
-     * in the enclosing function's result type, or of a function type or literal in its body, may
-     * name the callbacks it captures. Not its parameter types : a callback can't forward a sibling.
+     * FnParamContext} or a {@code FnTypeParamContext}, BIP017-D5): the clause of a function type in
+     * the enclosing function's result type, or of a function type or literal in its body, may name
+     * the callbacks it captures. Not its parameter types: a callback can't forward a sibling.
      */
     static java.util.Map<String, ParserRuleContext> resolveCapturedCallings(
             BabbleParser.EffectPrefixContext prefix, List<Type.Parameter> ownParams) {
@@ -777,7 +776,7 @@ final class TypeAnnotations {
     }
 
     /**
-     * T1 : the built-in names, generic type parameters, a class or interface literal bound to a def
+     * T1: the built-in names, generic type parameters, a class or interface literal bound to a def
      * (possibly reached through packages or modules), or a Java class. Null when unknown.
      */
     private Type simpleType(
@@ -788,7 +787,7 @@ final class TypeAnnotations {
             if (tv != null) {
                 if (type.OF() != null) {
                     checker.warn(
-                            "Wrong number of type arguments : expected 0, got "
+                            "Wrong number of type arguments: expected 0, got "
                                     + simpleTypeArgCount(type),
                             type);
                     return Type.ERROR;
@@ -837,7 +836,7 @@ final class TypeAnnotations {
             }
             if (type.OF() != null) {
                 checker.warn(
-                        "Wrong number of type arguments : expected 0, got "
+                        "Wrong number of type arguments: expected 0, got "
                                 + simpleTypeArgCount(type),
                         type);
                 return Type.ERROR;
@@ -920,7 +919,7 @@ final class TypeAnnotations {
 
     private Type instantiateArrayType(BabbleParser.SimpleTypeContext simple, ScopeNode scope) {
         if (simple.OF() == null) {
-            checker.warn("Missing type arguments : " + sourceText(simple), simple);
+            checker.warn("Missing type arguments: " + sourceText(simple), simple);
             return Type.ERROR;
         }
         List<Type> args = resolveTypeArguments(simple, scope);
@@ -928,7 +927,7 @@ final class TypeAnnotations {
             return Type.ERROR;
         }
         if (args.size() != 1) {
-            checker.warn("Wrong number of type arguments : expected 1, got " + args.size(), simple);
+            checker.warn("Wrong number of type arguments: expected 1, got " + args.size(), simple);
             return Type.ERROR;
         }
         return new Type.Array(args.get(0));
@@ -969,7 +968,7 @@ final class TypeAnnotations {
             int expected,
             boolean forbidParameterized) {
         if (forbidParameterized) {
-            checker.warn("Cannot cast to parameterized type : " + sourceText(simple), simple);
+            checker.warn("Cannot cast to parameterized type: " + sourceText(simple), simple);
             return null;
         }
         List<Type> args = resolveTypeArguments(simple, scope);
@@ -978,10 +977,7 @@ final class TypeAnnotations {
         }
         if (args.size() != expected) {
             checker.warn(
-                    "Wrong number of type arguments : expected "
-                            + expected
-                            + ", got "
-                            + args.size(),
+                    "Wrong number of type arguments: expected " + expected + ", got " + args.size(),
                     simple);
             return null;
         }
@@ -1001,7 +997,7 @@ final class TypeAnnotations {
             if (allowRaw) {
                 return rawInstance(node);
             }
-            checker.warn("Missing type arguments : " + sourceText(simple), simple);
+            checker.warn("Missing type arguments: " + sourceText(simple), simple);
             return Type.ERROR;
         }
         List<Type> args = resolveValidatedTypeArguments(simple, scope, expected, allowRaw);
@@ -1045,7 +1041,7 @@ final class TypeAnnotations {
                         && subBound != Type.ERROR
                         && !checker.algebra().assignable(arg, subBound)) {
                     checker.warn(
-                            "Type error : type argument "
+                            "Type error: type argument "
                                     + arg
                                     + " does not satisfy bound "
                                     + subBound,
@@ -1058,7 +1054,7 @@ final class TypeAnnotations {
     }
 
     /**
-     * Checks BIP020-D13 (§2.6) on a generic Babble class or interface instantiation : rejects
+     * Checks BIP020-D13 (§2.6) on a generic Babble class or interface instantiation: rejects
      * primitive scalar type arguments when a class/interface type parameter becomes a primitive
      * array element in constructor parameters, members, or parent interfaces.
      */
@@ -1201,7 +1197,7 @@ final class TypeAnnotations {
             if (allowRaw) {
                 return JavaTypeBridge.rawJavaInstance(java);
             }
-            checker.warn("Missing type arguments : " + sourceText(simple), simple);
+            checker.warn("Missing type arguments: " + sourceText(simple), simple);
             return Type.ERROR;
         }
         List<Type> args = resolveValidatedTypeArguments(simple, scope, expected, allowRaw);
@@ -1211,7 +1207,7 @@ final class TypeAnnotations {
         int badArg = JavaTypeBridge.checkJavaTypeArguments(java, args, checker.algebra());
         if (badArg >= 0) {
             checker.warn(
-                    "Type error : type argument "
+                    "Type error: type argument "
                             + args.get(badArg)
                             + " does not satisfy bound "
                             + JavaTypeBridge.typeParameterName(java, badArg)
@@ -1238,8 +1234,8 @@ final class TypeAnnotations {
     }
 
     /**
-     * Whether a value is {@code import("file.ba")}, or selected from a def of such a value : {@code
-     * def shapes = import("shapes.ba") ; def Circle = shapes.Circle}.
+     * Whether a value is {@code import("file.ba")}, or selected from a def of such a value: {@code
+     * def shapes = import("shapes.ba"); def Circle = shapes.Circle}.
      */
     private boolean fromModule(BabbleParser.ExpressionContext value, ScopeNode scope, int depth) {
         if (value == null || depth > 16) {
@@ -1266,9 +1262,9 @@ final class TypeAnnotations {
     }
 
     /**
-     * A type named through a module : {@code shapes.Circle}, {@code lib.geo.Point}, or {@code
+     * A type named through a module: {@code shapes.Circle}, {@code lib.geo.Point}, or {@code
      * Circle} after {@code def Circle = shapes.Circle}. The class or interface the path ends on, as
-     * its own file types it ; error when a file on the way can't be typed (a cycle) ; null when the
+     * its own file types it; error when a file on the way can't be typed (a cycle); null when the
      * path names no class or interface.
      */
     private Type typeThroughModule(Type type, List<String> path, ParserRuleContext at) {
@@ -1277,7 +1273,7 @@ final class TypeAnnotations {
                 if (module.module().summary() == null
                         && module.module().exports().contains(path.get(i))) {
                     checker.warn(
-                            "Missing type : "
+                            "Missing type: "
                                     + path.get(i)
                                     + " (import cycle with "
                                     + module.module().name()
@@ -1304,9 +1300,9 @@ final class TypeAnnotations {
             java.util.Collections.newSetFromMap(new IdentityHashMap<>());
 
     /**
-     * What {@code def name = type T} stands for (BIP023) : a {@link Type.TypeAlias} of {@code T},
-     * resolved where the def is, generic over the def's type parameters ; an error for an alias
-     * that names itself.
+     * What {@code def name = type T} stands for (BIP023): a {@link Type.TypeAlias} of {@code T},
+     * resolved where the def is, generic over the def's type parameters; an error for an alias that
+     * names itself.
      */
     Type aliasOf(BabbleParser.DefExpressionContext def) {
         Type cached = aliases.get(def);
@@ -1316,7 +1312,7 @@ final class TypeAnnotations {
         BabbleParser.TypeAliasExpressionContext alias =
                 (BabbleParser.TypeAliasExpressionContext) def.value;
         if (!resolvingAliases.add(def)) {
-            checker.warn("Recursive type alias : " + def.name.getText(), alias.aliased);
+            checker.warn("Recursive type alias: " + def.name.getText(), alias.aliased);
             return Type.ERROR;
         }
         Type result;
@@ -1334,7 +1330,7 @@ final class TypeAnnotations {
     }
 
     /**
-     * An annotation naming an alias : its type, with the alias's type parameters bound to the
+     * An annotation naming an alias: its type, with the alias's type parameters bound to the
      * annotation's arguments.
      */
     private Type instantiateAlias(
@@ -1354,7 +1350,7 @@ final class TypeAnnotations {
                 }
                 return checker.algebra().substitute(alias.aliased(), raw);
             }
-            checker.warn("Missing type arguments : " + sourceText(simple), simple);
+            checker.warn("Missing type arguments: " + sourceText(simple), simple);
             return Type.ERROR;
         }
         List<Type> args = resolveValidatedTypeArguments(simple, scope, expected, false);

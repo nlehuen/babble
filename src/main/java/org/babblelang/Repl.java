@@ -14,11 +14,11 @@ import org.babblelang.repl.PlainInput;
 import org.babblelang.runtime.ArraySupport;
 
 /**
- * Babble's interactive mode (docs/design/bip004_repl.md) : reads an input, evaluates it in a {@link
+ * Babble's interactive mode (docs/design/bip004_repl.md): reads an input, evaluates it in a {@link
  * BabbleSession}, prints its value, and starts again. An input spans several lines when it stops in
  * the middle of something, an open parenthesis for instance.
  *
- * <p>Lines come from a {@link LineSource} : plain lines, or a line editor on a terminal, with
+ * <p>Lines come from a {@link LineSource}: plain lines, or a line editor on a terminal, with
  * history and completion (§9). {@link Main} starts it, on its own or after a script.
  */
 public final class Repl {
@@ -27,19 +27,19 @@ public final class Repl {
 
     private static final String HELP =
             """
-            Type an expression or a definition : its value is printed, unless it is null.
-            An input continues on the next line while it is incomplete : inside
+            Type an expression or a definition: its value is printed, unless it is null.
+            An input continues on the next line while it is incomplete: inside
             parentheses, or after an operator, a comma, "=", "->", "then" or "else".
               :help          this text
               :type expr     the type of an expression, without running it
-              :load file.ba  runs a file, as if it was typed : what it defines stays
+              :load file.ba  runs a file, as if it was typed: what it defines stays
               :cancel        drop the input being typed (or Ctrl-C)
-              :quit          leave (or end of input : Ctrl-D)
+              :quit          leave (or end of input: Ctrl-D)
             On a terminal, Up and Down recall earlier inputs, kept in ~/.babble_history,
             and Tab completes names, members and commands.
-            Defining a name again replaces it for what you type next ; functions defined
+            Defining a name again replaces it for what you type next; functions defined
             before keep using the old definition. To change a variable they see, assign
-            it : x = 2.\
+            it: x = 2.\
             """;
 
     private final BabbleSession session;
@@ -49,14 +49,14 @@ public final class Repl {
 
     /**
      * @param session whose context should write to {@code out}
-     * @param prompts whether to print the banner and the prompts : not when the input is piped in
+     * @param prompts whether to print the banner and the prompts: not when the input is piped in
      */
     public Repl(BabbleSession session, BufferedReader in, PrintWriter out, boolean prompts) {
         this(session, new PlainInput(in, out, prompts), out, prompts);
     }
 
     /**
-     * @param banner whether to print the banner : the source shows the prompts, if any
+     * @param banner whether to print the banner: the source shows the prompts, if any
      */
     public Repl(BabbleSession session, LineSource in, PrintWriter out, boolean banner) {
         this.session = session;
@@ -122,7 +122,7 @@ public final class Repl {
             case ":help" -> out.println(HELP);
             case ":type", ":t" -> type(argument);
             case ":load", ":l" -> load(argument);
-            default -> out.println("Unknown command : " + command + " (:help lists them)");
+            default -> out.println("Unknown command: " + command + " (:help lists them)");
         }
         out.flush();
         return true;
@@ -137,41 +137,41 @@ public final class Repl {
         } catch (TypeCheckException e) {
             // Its diagnostics are already written.
         } catch (ScriptException e) {
-            out.println("Error : " + message(e));
+            out.println("Error: " + message(e));
         } catch (StackOverflowError e) {
-            out.println("Error : Stack overflow");
+            out.println("Error: Stack overflow");
         } catch (RuntimeException e) {
-            out.println("Error : " + e);
+            out.println("Error: " + e);
         }
         out.flush();
     }
 
-    /** {@code :type expr} : the static type of an expression, which does not run. */
+    /** {@code :type expr}: the static type of an expression, which does not run. */
     private void type(String source) {
         if (BabbleSession.classify(source) != BabbleSession.Input.COMPLETE) {
-            out.println(":type needs a complete expression : :type 1 + 2");
+            out.println(":type needs a complete expression: :type 1 + 2");
             return;
         }
         try {
             String type = session.typeOf(source);
-            out.println(type != null ? type : "No type : " + source);
+            out.println(type != null ? type : "No type: " + source);
         } catch (TypeCheckException e) {
             // Its diagnostics are already written.
         } catch (ScriptException e) {
-            out.println("Error : " + message(e));
+            out.println("Error: " + message(e));
         } catch (RuntimeException e) {
-            out.println("Error : " + e);
+            out.println("Error: " + e);
         }
     }
 
     /**
-     * {@code :load file.ba} : runs a file as an input of the session, as {@code -keep-alive} runs a
+     * {@code :load file.ba}: runs a file as an input of the session, as {@code -keep-alive} runs a
      * script. Its value is not shown, and its errors name it.
      */
     private void load(String argument) {
         String file = unquote(argument);
         if (file.isEmpty()) {
-            out.println(":load needs a file : :load script.ba");
+            out.println(":load needs a file: :load script.ba");
             return;
         }
         String source;
@@ -181,7 +181,7 @@ public final class Repl {
             out.println(
                     "Cannot read "
                             + file
-                            + " : "
+                            + ": "
                             + (e instanceof NoSuchFileException ? "no such file" : e));
             return;
         }
@@ -193,11 +193,11 @@ public final class Repl {
         } catch (TypeCheckException e) {
             // Its diagnostics are already written.
         } catch (ScriptException e) {
-            out.println("Error : " + withoutClassNames(e.getMessage()));
+            out.println("Error: " + withoutClassNames(e.getMessage()));
         } catch (StackOverflowError e) {
-            out.println("Error : Stack overflow in " + file);
+            out.println("Error: Stack overflow in " + file);
         } catch (RuntimeException e) {
-            out.println("Error : " + e);
+            out.println("Error: " + e);
         }
     }
 
@@ -211,7 +211,7 @@ public final class Repl {
     }
 
     /**
-     * A value as the session shows it : a string between quotes, arrays as {@code [a, b]}, anything
+     * A value as the session shows it: a string between quotes, arrays as {@code [a, b]}, anything
      * else as {@code "" + value} gives it.
      */
     static String show(Object value) {
@@ -222,8 +222,8 @@ public final class Repl {
     }
 
     /**
-     * The error, without the exception's class name, and with its line only : every input is its
-     * own source, so its name says nothing.
+     * The error, without the exception's class name, and with its line only: every input is its own
+     * source, so its name says nothing.
      */
     static String message(ScriptException e) {
         String message = e.getMessage();

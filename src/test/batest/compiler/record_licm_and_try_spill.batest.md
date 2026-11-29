@@ -1,6 +1,6 @@
 # Record LICM, Pure Interface DCE, and Try Spill Normalization
 
-References : BIP014-I4, BIP007-I2, FbipReusePass, CoreCollections
+References: BIP014-I4, BIP007-I2, FbipReusePass, CoreCollections
 
 ```babble
 ;; babble module=vec_mod.ba
@@ -33,7 +33,7 @@ def run = fn (m: frozen Metric, b: Box, n: int): int -> (
     def unused = m.score()
     var i = 0
     var s = 0
-    while i < n then ( s = s + m.score() + b.v + i ; i = i + 1 )
+    while i < n then ( s = s + m.score() + b.v + i; i = i + 1 )
     s
 )
 assert(run(Box(5), Box(3), 4) == 58)
@@ -92,8 +92,8 @@ def B = record (x: double, y: double) (
     )
 )
 def r = fn (): double -> (
-    def b = B(1.0, 2.0) ; var s = 0.0 ; var i = 0
-    while i < 3 then ( s = s + b.c(1.0) ; i = i + 1 )
+    def b = B(1.0, 2.0); var s = 0.0; var i = 0
+    while i < 3 then ( s = s + b.c(1.0); i = i + 1 )
     s
 )
 assert(r() == 441.0)
@@ -149,8 +149,8 @@ fn r () -> double {nothrow unique}
 ```babble
 def X = class (var v: int) ()
 def r = fn (): int -> (
-    def f = freeze(X(5)) ; var s = 0 ; var i = 0
-    while i < 3 then ( s = s + f.v ; i = i + 1 )
+    def f = freeze(X(5)); var s = 0; var i = 0
+    while i < 3 then ( s = s + f.v; i = i + 1 )
     s
 )
 assert(r() == 15)
@@ -199,15 +199,15 @@ fn r () -> int {nothrow unique}
   var(s)
 ```
 
-## LICM on pure interface call with args : immutable record hoisted, mutable class not hoisted
+## LICM on pure interface call with args: immutable record hoisted, mutable class not hoisted
 
 ```babble
 def Op = interface ( def f: fn (int): int )
 def IO = record (k: int) implements Op ( def f = fn (n: int): int -> ( this.k + n ) )
 def MO = class (def k: int) implements Op ( def f = fn (n: int): int -> ( this.k + n ) )
 def r = fn (a: Op, b: Op): int -> (
-    var s = 0 ; var i = 0
-    while i < 3 then ( s = s + a.f(2) + b.f(2) ; i = i + 1 )
+    var s = 0; var i = 0
+    while i < 3 then ( s = s + a.f(2) + b.f(2); i = i + 1 )
     s
 )
 assert(r(IO(10), MO(20)) == 102)
@@ -242,7 +242,7 @@ fn r (a:obj, b:obj) -> int {pure unique}
 ```babble
 def TOP_K = 7
 def run = fn (x: int): double -> (
-    var s = 0.0 ; var i = 0
+    var s = 0.0; var i = 0
     while i < 3 then (
         var v = freeze(Vec3(double(x), 1.0, 0.0))
         s = s + double(TOP_K) + (x as double) + v.x
@@ -300,10 +300,10 @@ fn run (x:int) -> double {pure unique}
 
 ```babble
 def bump = fn (unique h: Holder, fl: bool): Holder -> (
-    Holder(h.items, try ( if fl then ( assert(false) ) ; h.count + 1 ) catch e then ( 9 ))
+    Holder(h.items, try ( if fl then ( assert(false) ); h.count + 1 ) catch e then ( 9 ))
 )
 def r = fn (fl: bool): double -> (
-    var v = Vec3(1.0, try ( if fl then ( assert(false) ) ; 2.0 ) catch e then ( 8.0 ), 3.0)
+    var v = Vec3(1.0, try ( if fl then ( assert(false) ); 2.0 ) catch e then ( 8.0 ), 3.0)
     v.y + double(bump(Holder(list(1), 4), fl).count)
 )
 assert(r(false) == 7.0 and r(true) == 17.0)
@@ -361,10 +361,10 @@ fn bump (h:obj, fl:bool) -> obj {nothrow}
 
 ```babble
 def Box = class (var v: int) (
-    def put = fn mut (fl: bool): int -> ( this.v = try ( if fl then ( assert(false) ) ; 7 ) catch e then ( 8 ) ; this.v )
+    def put = fn mut (fl: bool): int -> ( this.v = try ( if fl then ( assert(false) ); 7 ) catch e then ( 8 ); this.v )
     def add = fn (n: int): int -> ( this.v + n )
 )
-def r = fn (fl: bool): int -> ( def b = Box(1) ; b.put(fl) ; b.add(try ( if fl then ( assert(false) ) ; 2 ) catch e then ( 3 )) )
+def r = fn (fl: bool): int -> ( def b = Box(1); b.put(fl); b.add(try ( if fl then ( assert(false) ); 2 ) catch e then ( 3 )) )
 assert(r(false) == 9 and r(true) == 11)
 ```
 
@@ -421,7 +421,7 @@ fn r (fl:bool) -> int {nothrow unique}
 
 ```babble
 var top = 0
-def r = fn io (fl: bool): int -> ( top = try ( if fl then ( assert(false) ) ; 10 ) catch e then ( 20 ) ; top )
+def r = fn io (fl: bool): int -> ( top = try ( if fl then ( assert(false) ); 10 ) catch e then ( 20 ); top )
 assert(r(false) == 10 and r(true) == 20)
 ```
 

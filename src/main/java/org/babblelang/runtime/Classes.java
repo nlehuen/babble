@@ -3,8 +3,8 @@ package org.babblelang.runtime;
 /**
  * What both modes call to evaluate class, object and interface expressions.
  *
- * <p>A class body runs in a namespace where {@code this} is the instance under construction ; a
- * static block in one where {@code this} is the class or interface value ; an interface body in one
+ * <p>A class body runs in a namespace where {@code this} is the instance under construction; a
+ * static block in one where {@code this} is the class or interface value; an interface body in one
  * that holds the interface value, which its defaults are stored into.
  */
 public final class Classes {
@@ -36,7 +36,7 @@ public final class Classes {
     }
 
     /**
-     * Reads a member field of a compiled class directly ({@code this.x}) : using it before its def
+     * Reads a member field of a compiled class directly ({@code this.x}): using it before its def
      * has run is an error, as through {@link Members}.
      */
     public static Object member(Object value, String name) {
@@ -51,7 +51,7 @@ public final class Classes {
     }
 
     /**
-     * An entry of an implements or extends list, as the analysis resolved it : a Babble interface,
+     * An entry of an implements or extends list, as the analysis resolved it: a Babble interface,
      * or a Java interface given as its class.
      */
     public static Object type(Object value, String text) {
@@ -61,7 +61,7 @@ public final class Classes {
         if (value instanceof JavaType java && java.javaClass().isInterface()) {
             return java.javaClass();
         }
-        throw new BabbleException("Not an interface : " + text);
+        throw new BabbleException("Not an interface: " + text);
     }
 
     /** The namespace of a constructor call, a child of the class's closure. */

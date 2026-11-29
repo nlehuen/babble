@@ -14,7 +14,7 @@ public final class HirVerifier {
 
     public static void verify(HirModule module) {
         if (module == null) {
-            throw new IllegalStateException("HirVerifier : null HirModule");
+            throw new IllegalStateException("HirVerifier: null HirModule");
         }
         verifyStatements(module, module.topLevelStatements(), false, 0);
         for (HirFunction fn : module.functions().values()) {
@@ -66,39 +66,39 @@ public final class HirVerifier {
     private static void verifyExpr(
             HirModule module, HirExpr expr, boolean inFunction, int loopDepth) {
         if (expr == null) {
-            throw new IllegalStateException("HirVerifier : null HirExpr");
+            throw new IllegalStateException("HirVerifier: null HirExpr");
         }
         ExprMeta meta = expr.meta();
         if (meta == null) {
-            throw new IllegalStateException("HirVerifier : null ExprMeta on " + expr);
+            throw new IllegalStateException("HirVerifier: null ExprMeta on " + expr);
         }
         switch (expr) {
             case HirExpr.Const c -> verifyConst(c);
             case HirExpr.IntParseFallback f -> {
                 if (f.text() == null) {
-                    throw new IllegalStateException("HirVerifier : null IntParseFallback text");
+                    throw new IllegalStateException("HirVerifier: null IntParseFallback text");
                 }
             }
             case HirExpr.CoreCollectionRef r -> {
                 if (r.collectionKind() == null) {
-                    throw new IllegalStateException("HirVerifier : null CoreCollectionRef kind");
+                    throw new IllegalStateException("HirVerifier: null CoreCollectionRef kind");
                 }
             }
             case HirExpr.CoreExceptionRef r -> {}
             case HirExpr.VarRead v -> {
                 if (v.var() == null) {
-                    throw new IllegalStateException("HirVerifier : null VarRead var");
+                    throw new IllegalStateException("HirVerifier: null VarRead var");
                 }
             }
             case HirExpr.NameRead n -> {
                 if (n.name() == null) {
-                    throw new IllegalStateException("HirVerifier : null NameRead name");
+                    throw new IllegalStateException("HirVerifier: null NameRead name");
                 }
             }
             case HirExpr.ThisRef t -> {
                 if (t.enclosingClassId() >= 0 && module.clazz(t.enclosingClassId()) == null) {
                     throw new IllegalStateException(
-                            "HirVerifier : unknown enclosingClassId " + t.enclosingClassId());
+                            "HirVerifier: unknown enclosingClassId " + t.enclosingClassId());
                 }
             }
             case HirExpr.RecurseRef r -> {}
@@ -109,7 +109,7 @@ public final class HirVerifier {
             }
             case HirExpr.VarAssign a -> {
                 if (a.var() == null) {
-                    throw new IllegalStateException("HirVerifier : null VarAssign var");
+                    throw new IllegalStateException("HirVerifier: null VarAssign var");
                 }
                 verifyExpr(module, a.value(), inFunction, loopDepth);
             }
@@ -117,14 +117,14 @@ public final class HirVerifier {
             case HirExpr.ThisFieldInit a -> {
                 verifyExpr(module, a.value(), inFunction, loopDepth);
                 if (a.classId() >= 0 && module.clazz(a.classId()) == null) {
-                    throw new IllegalStateException("HirVerifier : unknown classId " + a.classId());
+                    throw new IllegalStateException("HirVerifier: unknown classId " + a.classId());
                 }
             }
             case HirExpr.ThisFieldAssign a -> {
                 verifyExpr(module, a.receiver(), inFunction, loopDepth);
                 verifyExpr(module, a.value(), inFunction, loopDepth);
                 if (a.classId() >= 0 && module.clazz(a.classId()) == null) {
-                    throw new IllegalStateException("HirVerifier : unknown classId " + a.classId());
+                    throw new IllegalStateException("HirVerifier: unknown classId " + a.classId());
                 }
             }
             case HirExpr.JavaFieldAssign a -> {
@@ -138,7 +138,7 @@ public final class HirVerifier {
             case HirExpr.ThisFieldGet g -> {
                 verifyExpr(module, g.receiver(), inFunction, loopDepth);
                 if (g.classId() >= 0 && module.clazz(g.classId()) == null) {
-                    throw new IllegalStateException("HirVerifier : unknown classId " + g.classId());
+                    throw new IllegalStateException("HirVerifier: unknown classId " + g.classId());
                 }
             }
             case HirExpr.JavaFieldGet g -> verifyExpr(module, g.receiver(), inFunction, loopDepth);
@@ -179,7 +179,7 @@ public final class HirVerifier {
             case HirExpr.Match m -> {
                 if (m.scrutineeVar() == null) {
                     throw new IllegalStateException(
-                            "HirVerifier : null Match scrutineeVar at line " + meta.line());
+                            "HirVerifier: null Match scrutineeVar at line " + meta.line());
                 }
                 verifyExpr(module, m.scrutinee(), inFunction, loopDepth);
                 for (HirExpr.MatchArm arm : m.arms()) {
@@ -212,7 +212,7 @@ public final class HirVerifier {
             case HirExpr.Try t -> {
                 if (t.catches().isEmpty() && !t.hasFinally()) {
                     throw new IllegalStateException(
-                            "HirVerifier : try without catch or finally at line " + meta.line());
+                            "HirVerifier: try without catch or finally at line " + meta.line());
                 }
                 verifyStatements(module, t.tryBody(), inFunction, loopDepth);
                 for (HirExpr.HirCatch cc : t.catches()) {
@@ -223,7 +223,7 @@ public final class HirVerifier {
             case HirExpr.Break b -> {
                 if (loopDepth <= 0) {
                     throw new IllegalStateException(
-                            "HirVerifier : break outside loop at line " + meta.line());
+                            "HirVerifier: break outside loop at line " + meta.line());
                 }
                 if (b.value() != null) {
                     verifyExpr(module, b.value(), inFunction, loopDepth);
@@ -232,20 +232,20 @@ public final class HirVerifier {
             case HirExpr.Continue c -> {
                 if (loopDepth <= 0) {
                     throw new IllegalStateException(
-                            "HirVerifier : continue outside loop at line " + meta.line());
+                            "HirVerifier: continue outside loop at line " + meta.line());
                 }
             }
             case HirExpr.Return r -> {
                 if (!inFunction) {
                     throw new IllegalStateException(
-                            "HirVerifier : return outside function at line " + meta.line());
+                            "HirVerifier: return outside function at line " + meta.line());
                 }
                 verifyExpr(module, r.value(), inFunction, loopDepth);
             }
             case HirExpr.Throw th -> {
                 if (th.value() == null) {
                     throw new IllegalStateException(
-                            "HirVerifier : null Throw value at line " + meta.line());
+                            "HirVerifier: null Throw value at line " + meta.line());
                 }
                 verifyExpr(module, th.value(), inFunction, loopDepth);
             }
@@ -255,7 +255,7 @@ public final class HirVerifier {
             case HirExpr.SelfRecurseCall c -> {
                 if (module.function(c.functionId()) == null) {
                     throw new IllegalStateException(
-                            "HirVerifier : unknown SelfRecurseCall functionId " + c.functionId());
+                            "HirVerifier: unknown SelfRecurseCall functionId " + c.functionId());
                 }
                 verifyStatements(module, c.args(), inFunction, loopDepth);
             }
@@ -263,7 +263,7 @@ public final class HirVerifier {
                 // HirEmitter checks that it is in the body of function functionId.
                 if (!inFunction || module.function(c.functionId()) == null) {
                     throw new IllegalStateException(
-                            "HirVerifier : SelfTailCall outside of its function #"
+                            "HirVerifier: SelfTailCall outside of its function #"
                                     + c.functionId()
                                     + " at line "
                                     + meta.line());
@@ -273,7 +273,7 @@ public final class HirVerifier {
             case HirExpr.DirectBabbleCall c -> {
                 if (c.externalTarget() == null && module.function(c.targetFunctionId()) == null) {
                     throw new IllegalStateException(
-                            "HirVerifier : unknown DirectBabbleCall targetFunctionId "
+                            "HirVerifier: unknown DirectBabbleCall targetFunctionId "
                                     + c.targetFunctionId());
                 }
                 verifyExpr(module, c.callee(), inFunction, loopDepth);
@@ -283,17 +283,16 @@ public final class HirVerifier {
                 if (c.externalClassJvmName() == null) {
                     if (module.clazz(c.classId()) == null) {
                         throw new IllegalStateException(
-                                "HirVerifier : unknown DirectThisMethodCall classId "
-                                        + c.classId());
+                                "HirVerifier: unknown DirectThisMethodCall classId " + c.classId());
                     }
                     if (module.function(c.targetFunctionId()) == null) {
                         throw new IllegalStateException(
-                                "HirVerifier : unknown DirectThisMethodCall targetFunctionId "
+                                "HirVerifier: unknown DirectThisMethodCall targetFunctionId "
                                         + c.targetFunctionId());
                     }
                 } else if (c.externalSignature() == null) {
                     throw new IllegalStateException(
-                            "HirVerifier : external DirectThisMethodCall missing signature for "
+                            "HirVerifier: external DirectThisMethodCall missing signature for "
                                     + c.memberName());
                 }
                 verifyExpr(module, c.receiver(), inFunction, loopDepth);
@@ -335,7 +334,7 @@ public final class HirVerifier {
                     if (b.directFunctionId() >= 0
                             && module.function(b.directFunctionId()) == null) {
                         throw new IllegalStateException(
-                                "HirVerifier : unknown OverloadBranch directFunctionId "
+                                "HirVerifier: unknown OverloadBranch directFunctionId "
                                         + b.directFunctionId());
                     }
                 }
@@ -343,29 +342,29 @@ public final class HirVerifier {
             case HirExpr.FunctionRef f -> {
                 if (module.function(f.functionId()) == null) {
                     throw new IllegalStateException(
-                            "HirVerifier : unknown FunctionRef functionId " + f.functionId());
+                            "HirVerifier: unknown FunctionRef functionId " + f.functionId());
                 }
             }
             case HirExpr.ClassExpr c -> {
                 if (module.clazz(c.classId()) == null) {
                     throw new IllegalStateException(
-                            "HirVerifier : unknown ClassExpr classId " + c.classId());
+                            "HirVerifier: unknown ClassExpr classId " + c.classId());
                 }
             }
             case HirExpr.InterfaceExpr i -> {
                 if (module.iface(i.interfaceId()) == null) {
                     throw new IllegalStateException(
-                            "HirVerifier : unknown InterfaceExpr interfaceId " + i.interfaceId());
+                            "HirVerifier: unknown InterfaceExpr interfaceId " + i.interfaceId());
                 }
             }
             case HirExpr.TypeApply t -> verifyExpr(module, t.inner(), inFunction, loopDepth);
             case HirExpr.RecordNew r -> {
                 if (r.classId() >= 0 && module.clazz(r.classId()) == null) {
                     throw new IllegalStateException(
-                            "HirVerifier : unknown RecordNew classId " + r.classId());
+                            "HirVerifier: unknown RecordNew classId " + r.classId());
                 }
                 if (r.classJvmName() == null) {
-                    throw new IllegalStateException("HirVerifier : null RecordNew classJvmName");
+                    throw new IllegalStateException("HirVerifier: null RecordNew classJvmName");
                 }
                 verifyExpr(module, r.classRef(), inFunction, loopDepth);
                 verifyStatements(module, r.args(), inFunction, loopDepth);
@@ -373,7 +372,7 @@ public final class HirVerifier {
             case HirExpr.RecordReuse r -> {
                 if (r.classId() >= 0 && module.clazz(r.classId()) == null) {
                     throw new IllegalStateException(
-                            "HirVerifier : unknown RecordReuse classId " + r.classId());
+                            "HirVerifier: unknown RecordReuse classId " + r.classId());
                 }
                 verifyExpr(module, r.target(), inFunction, loopDepth);
                 verifyStatements(module, r.args(), inFunction, loopDepth);
@@ -382,13 +381,13 @@ public final class HirVerifier {
             case HirExpr.Freeze f -> verifyExpr(module, f.operand(), inFunction, loopDepth);
             case HirExpr.Narrow n -> {
                 if (n.narrowKind() == null) {
-                    throw new IllegalStateException("HirVerifier : null Narrow kind");
+                    throw new IllegalStateException("HirVerifier: null Narrow kind");
                 }
                 verifyExpr(module, n.operand(), inFunction, loopDepth);
                 PrimitiveKind opKind = n.operand().meta().kind();
                 if (n.meta().kind() != opKind && opKind != PrimitiveKind.NONE) {
                     throw new IllegalStateException(
-                            "HirVerifier : Narrow kind mismatch "
+                            "HirVerifier: Narrow kind mismatch "
                                     + n.meta().kind()
                                     + " vs "
                                     + opKind);
@@ -396,12 +395,12 @@ public final class HirVerifier {
             }
             case HirExpr.Convert cv -> {
                 if (cv.targetKind() == null) {
-                    throw new IllegalStateException("HirVerifier : null Convert targetKind");
+                    throw new IllegalStateException("HirVerifier: null Convert targetKind");
                 }
                 verifyExpr(module, cv.operand(), inFunction, loopDepth);
                 if (cv.meta().kind() != cv.targetKind()) {
                     throw new IllegalStateException(
-                            "HirVerifier : Convert meta kind "
+                            "HirVerifier: Convert meta kind "
                                     + cv.meta().kind()
                                     + " != targetKind "
                                     + cv.targetKind());
@@ -410,7 +409,7 @@ public final class HirVerifier {
             case HirExpr.Widen w -> {
                 if (w.wideningRank() < 1 || w.wideningRank() > 5) {
                     throw new IllegalStateException(
-                            "HirVerifier : invalid Widen rank " + w.wideningRank());
+                            "HirVerifier: invalid Widen rank " + w.wideningRank());
                 }
                 verifyExpr(module, w.operand(), inFunction, loopDepth);
             }
@@ -420,7 +419,7 @@ public final class HirVerifier {
     private static void verifyPattern(
             HirModule module, HirPattern pattern, boolean inFunction, int loopDepth) {
         if (pattern == null) {
-            throw new IllegalStateException("HirVerifier : null HirPattern");
+            throw new IllegalStateException("HirVerifier: null HirPattern");
         }
         switch (pattern) {
             case HirPattern.Const ignored -> {}
@@ -471,10 +470,10 @@ public final class HirVerifier {
         Object v = c.value();
         PrimitiveKind k = c.meta().kind();
         if (v == null && k != PrimitiveKind.NONE) {
-            throw new IllegalStateException("HirVerifier : null Const has primitive kind " + k);
+            throw new IllegalStateException("HirVerifier: null Const has primitive kind " + k);
         }
         if (v instanceof String && k != PrimitiveKind.NONE) {
-            throw new IllegalStateException("HirVerifier : String Const has primitive kind " + k);
+            throw new IllegalStateException("HirVerifier: String Const has primitive kind " + k);
         }
     }
 }

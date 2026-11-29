@@ -38,7 +38,7 @@ public sealed interface WasmInstr
         record TypeIdx(int typeIndex) implements BlockType {
             public TypeIdx {
                 if (typeIndex < 0) {
-                    throw new IllegalArgumentException("Negative block type index : " + typeIndex);
+                    throw new IllegalArgumentException("Negative block type index: " + typeIndex);
                 }
             }
         }

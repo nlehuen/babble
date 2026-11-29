@@ -1,6 +1,6 @@
 # Typed sessions, persisted hierarchies, axioms, and cross-input modules
 
-References : `BIP006` (modules & sessions), `analysis.AnalysisSession`, `analysis.TypedModuleSummary`, `analysis.ImportedSummaries`, `analysis.HierarchyMetadata`, `analysis.StaticRefs`, `analysis.LoweringAnalyzer`.
+References: `BIP006` (modules & sessions), `analysis.AnalysisSession`, `analysis.TypedModuleSummary`, `analysis.ImportedSummaries`, `analysis.HierarchyMetadata`, `analysis.StaticRefs`, `analysis.LoweringAnalyzer`.
 
 ```babble
 ;; babble module=sess_base.ba
@@ -119,7 +119,7 @@ assert(base == 40)
 
 ```babble
 ;; babble session
-def M = interface (def v: fn (): int ; def d = fn (): int -> (this.v() * 2))
+def M = interface (def v: fn (): int; def d = fn (): int -> (this.v() * 2))
 def B = class (n: int) implements M (def v = fn (): int -> (n))
 def ev = fn (m: M): int -> (m.v() + m.d())
 assert(ev(B(4)) == 12)

@@ -184,7 +184,7 @@ public class BatestCoverageReporterTestCase {
         Assertions.assertTrue(
                 summary.contains("\"branchesCovered\": 3, \"branchesTotal\": 4"), summary);
         Assertions.assertTrue(Files.isRegularFile(reportDir.resolve("uncovered.txt")));
-        // Every missed or partial line is listed as a -crib probe location (BIP041 §9.3) :
+        // Every missed or partial line is listed as a -crib probe location (BIP041 §9.3):
         // Class:line:br for a line with missed branches.
         String uncovered =
                 Files.readString(reportDir.resolve("uncovered.txt"), StandardCharsets.UTF_8);
@@ -660,11 +660,11 @@ public class BatestCoverageReporterTestCase {
         String console = buf.toString(StandardCharsets.UTF_8);
 
         // Per-scope sections exist for all 5 buckets
-        Assertions.assertTrue(console.contains("-- Interpreter (impl.*) :"), console);
-        Assertions.assertTrue(console.contains("-- Compiler (-O0) :"), console);
-        Assertions.assertTrue(console.contains("-- Optimizer (-O1) :"), console);
-        Assertions.assertTrue(console.contains("-- Shared Front-End (analysis) :"), console);
-        Assertions.assertTrue(console.contains("-- Shared Runtime (combined) :"), console);
+        Assertions.assertTrue(console.contains("-- Interpreter (impl.*):"), console);
+        Assertions.assertTrue(console.contains("-- Compiler (-O0):"), console);
+        Assertions.assertTrue(console.contains("-- Optimizer (-O1):"), console);
+        Assertions.assertTrue(console.contains("-- Shared Front-End (analysis):"), console);
+        Assertions.assertTrue(console.contains("-- Shared Runtime (combined):"), console);
         Assertions.assertTrue(
                 console.contains("(100% covered - no missed lines or branches)"), console);
 
@@ -872,7 +872,7 @@ public class BatestCoverageReporterTestCase {
                                         BatestCoverageReporter.SortMode.SCORE,
                                         new PrintStream(bufLn, true, StandardCharsets.UTF_8)));
         Assertions.assertTrue(
-                errLn.getMessage().contains("Line coverage below 80.0% threshold :"),
+                errLn.getMessage().contains("Line coverage below 80.0% threshold:"),
                 errLn.getMessage());
         Assertions.assertTrue(
                 errLn.getMessage().contains("Interpreter (impl.*)=60.0% (3/5, NEED +1 ln)"),
@@ -922,7 +922,7 @@ public class BatestCoverageReporterTestCase {
                                         BatestCoverageReporter.SortMode.SCORE,
                                         new PrintStream(bufBr, true, StandardCharsets.UTF_8)));
         Assertions.assertTrue(
-                errBr.getMessage().contains("Branch coverage below 80.0% threshold :"),
+                errBr.getMessage().contains("Branch coverage below 80.0% threshold:"),
                 errBr.getMessage());
         Assertions.assertTrue(
                 errBr.getMessage().contains("Interpreter (impl.*)=60.0% (3/5, NEED +1 br)"),
@@ -965,13 +965,13 @@ public class BatestCoverageReporterTestCase {
                                         BatestCoverageReporter.SortMode.SCORE,
                                         new PrintStream(bufBoth, true, StandardCharsets.UTF_8)));
         Assertions.assertTrue(
-                errBoth.getMessage().contains("Line coverage below 80.0% threshold :"),
+                errBoth.getMessage().contains("Line coverage below 80.0% threshold:"),
                 errBoth.getMessage());
         Assertions.assertTrue(
                 errBoth.getMessage().contains("Interpreter (impl.*)=60.0% (3/5, NEED +1 ln)"),
                 errBoth.getMessage());
         Assertions.assertTrue(
-                errBoth.getMessage().contains("Branch coverage below 80.0% threshold :"),
+                errBoth.getMessage().contains("Branch coverage below 80.0% threshold:"),
                 errBoth.getMessage());
         Assertions.assertTrue(
                 errBoth.getMessage().contains("Interpreter (impl.*)=40.0% (2/5, NEED +2 br)"),
@@ -1094,7 +1094,7 @@ public class BatestCoverageReporterTestCase {
                                         BatestCoverageReporter.SortMode.SCORE,
                                         new PrintStream(bufFailLn, true, StandardCharsets.UTF_8)));
         Assertions.assertTrue(
-                errLn.getMessage().contains("Line coverage below 80.0% threshold :"),
+                errLn.getMessage().contains("Line coverage below 80.0% threshold:"),
                 errLn.getMessage());
         Assertions.assertTrue(
                 errLn.getMessage().contains("(7999/10000, NEED +1 ln)"), errLn.getMessage());
@@ -1134,7 +1134,7 @@ public class BatestCoverageReporterTestCase {
                                         BatestCoverageReporter.SortMode.SCORE,
                                         new PrintStream(bufFailBr, true, StandardCharsets.UTF_8)));
         Assertions.assertTrue(
-                errBr.getMessage().contains("Branch coverage below 80.0% threshold :"),
+                errBr.getMessage().contains("Branch coverage below 80.0% threshold:"),
                 errBr.getMessage());
         Assertions.assertTrue(
                 errBr.getMessage().contains("(7999/10000, NEED +1 br)"), errBr.getMessage());
@@ -1242,7 +1242,7 @@ public class BatestCoverageReporterTestCase {
                                         BatestCoverageReporter.SortMode.SCORE,
                                         new PrintStream(bufBrFail, true, StandardCharsets.UTF_8)));
         Assertions.assertTrue(
-                errBrOnly.getMessage().contains("Branch coverage below 80.0% threshold :"),
+                errBrOnly.getMessage().contains("Branch coverage below 80.0% threshold:"),
                 errBrOnly.getMessage());
         Assertions.assertFalse(
                 errBrOnly.getMessage().contains("Line coverage below"), errBrOnly.getMessage());
@@ -1303,7 +1303,7 @@ public class BatestCoverageReporterTestCase {
                                         BatestCoverageReporter.SortMode.SCORE,
                                         new PrintStream(bufLnFail, true, StandardCharsets.UTF_8)));
         Assertions.assertTrue(
-                errLnOnly.getMessage().contains("Line coverage below 80.0% threshold :"),
+                errLnOnly.getMessage().contains("Line coverage below 80.0% threshold:"),
                 errLnOnly.getMessage());
         Assertions.assertFalse(
                 errLnOnly.getMessage().contains("Branch coverage below"), errLnOnly.getMessage());
@@ -1423,7 +1423,7 @@ public class BatestCoverageReporterTestCase {
                         "\"compiler\": {\"linesCovered\": 5, \"linesTotal\": 5, \"linePct\": 100.00, \"branchesCovered\": 5, \"branchesTotal\": 5, \"branchPct\": 100.00"),
                 summary);
 
-        int optIdx = console.indexOf("-- Optimizer (-O1) :");
+        int optIdx = console.indexOf("-- Optimizer (-O1):");
         Assertions.assertTrue(optIdx >= 0, console);
         Assertions.assertTrue(console.indexOf("ir.egraph.EGraph", optIdx) > optIdx, console);
         Assertions.assertTrue(
@@ -1449,13 +1449,13 @@ public class BatestCoverageReporterTestCase {
                                         BatestCoverageReporter.SortMode.SCORE,
                                         new PrintStream(bufGate, true, StandardCharsets.UTF_8)));
         Assertions.assertTrue(
-                err.getMessage().contains("Line coverage below 80.0% threshold :"),
+                err.getMessage().contains("Line coverage below 80.0% threshold:"),
                 err.getMessage());
         Assertions.assertTrue(
                 err.getMessage().contains("Optimizer (-O1)=66.7% (10/15, NEED +2 ln)"),
                 err.getMessage());
         Assertions.assertTrue(
-                err.getMessage().contains("Branch coverage below 80.0% threshold :"),
+                err.getMessage().contains("Branch coverage below 80.0% threshold:"),
                 err.getMessage());
         Assertions.assertTrue(
                 err.getMessage().contains("Optimizer (-O1)=53.3% (8/15, NEED +4 br)"),

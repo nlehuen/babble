@@ -78,7 +78,7 @@ record HirRangeBounds(
     }
 
     /**
-     * Returns the bounds of {@code this.reversed()} : identical element set, endpoints, emptiness,
+     * Returns the bounds of {@code this.reversed()}: identical element set, endpoints, emptiness,
      * and symbolic length relation ({@code BIP047-D4} Rule 4).
      */
     HirRangeBounds reversed() {

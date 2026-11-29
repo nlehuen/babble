@@ -95,7 +95,7 @@ final class CoreCollectionEmitter {
                 case "map" -> invokeCore(mv, "mapOf", "([Ljava/lang/Object;)Ljava/util/Map;");
                 case "sortedmap" ->
                         invokeCore(mv, "sortedMapOf", "([Ljava/lang/Object;)Ljava/util/SortedMap;");
-                default -> throw new IllegalStateException("Unknown core collection : " + kind);
+                default -> throw new IllegalStateException("Unknown core collection: " + kind);
             }
         } else {
             mv.visitLdcInsn(kind);
@@ -125,7 +125,7 @@ final class CoreCollectionEmitter {
             case "map" -> emitNoArgNew(mv, "java/util/LinkedHashMap");
             case "sortedset" -> invokeCore(mv, "sortedSetEmpty", "()Ljava/util/SortedSet;");
             case "sortedmap" -> invokeCore(mv, "sortedMapEmpty", "()Ljava/util/SortedMap;");
-            default -> throw new IllegalStateException("Unknown core collection : " + kind);
+            default -> throw new IllegalStateException("Unknown core collection: " + kind);
         }
     }
 
@@ -153,7 +153,7 @@ final class CoreCollectionEmitter {
                 mv.visitVarInsn(ALOAD, mc.rtLocal);
                 invokeCore(mv, "sortedMapFrom", SORTED_MAP_FROM_DESC);
             }
-            default -> throw new IllegalStateException("Unknown core collection : " + kind);
+            default -> throw new IllegalStateException("Unknown core collection: " + kind);
         }
     }
 

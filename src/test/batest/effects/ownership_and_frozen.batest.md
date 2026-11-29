@@ -1,6 +1,6 @@
 # Ownership, frozen values, unused-pure checks, and return-through-borrow
 
-References : BIP007 (BIP007-I2, BIP007-D7), BIP016 (BIP016-D10)
+References: BIP007 (BIP007-I2, BIP007-D7), BIP016 (BIP016-D10)
 
 ```babble
 ;; babble preamble
@@ -9,7 +9,7 @@ def Box = class (var n: int) ()
 def id of T = fn (x: T): T -> ( x )
 ```
 
-## BIP007-D7 : narrowing frozen any via `is MyRecord` must not lose frozen
+## BIP007-D7: narrowing frozen any via `is MyRecord` must not lose frozen
 
 ```babble
 def a: frozen any = MyRecord(5)
@@ -17,10 +17,10 @@ def b: MyRecord? = if a is MyRecord then ( a ) else ( null )
 ```
 
 ```error
-Type error : expected MyRecord?, got frozen MyRecord
+Type error: expected MyRecord?, got frozen MyRecord
 ```
 
-## BIP007-D7 : narrowing frozen any via `is MyRecord` preserves frozen
+## BIP007-D7: narrowing frozen any via `is MyRecord` preserves frozen
 
 ```babble
 def a: frozen any = MyRecord(5)
@@ -44,7 +44,7 @@ def build = fn (): frozen Counter -> (
 assert(build().value() == 2)
 ```
 
-## Error : Use of moved variable b
+## Error: Use of moved variable b
 
 ```babble
 def f = fn (): int -> (
@@ -58,7 +58,7 @@ def f = fn (): int -> (
 Use of moved variable b
 ```
 
-## Error : Unused pure expression
+## Error: Unused pure expression
 
 ```babble
 def f = fn (x: int): int -> (
@@ -81,7 +81,7 @@ def f = fn nothrow (x: int): int -> (
 assert(f(21) == 42)
 ```
 
-## BIP016-D10 : id and minBy return borrowed parameters without requiring shared
+## BIP016-D10: id and minBy return borrowed parameters without requiring shared
 
 ```babble
 def minBy of T = fn (a: T, b: T, cmp: fn (x: T, y: T): int): T -> (
@@ -94,7 +94,7 @@ assert(id(Box(9)).n == 9)
 assert(smallest(Box(7), Box(3)).n == 3)
 ```
 
-## BIP016-D10 soundness : returning a unique local through id demotes uniqueness so freeze fails
+## BIP016-D10 soundness: returning a unique local through id demotes uniqueness so freeze fails
 
 ```babble
 def bad = fn (): frozen Box -> (
@@ -106,5 +106,5 @@ def bad = fn (): frozen Box -> (
 ```
 
 ```error
-Cannot freeze expression : value is not unique or deeply immutable
+Cannot freeze expression: value is not unique or deeply immutable
 ```

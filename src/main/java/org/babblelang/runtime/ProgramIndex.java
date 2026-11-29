@@ -14,8 +14,8 @@ import java.util.Map;
 
 /**
  * The index of a compiled program's jar (docs/design/bip006_module-sources-and-aot.md §5.4), the
- * resource {@link #RESOURCE} : its main module, the program's root, and for each module its key,
- * display name, script class and exports. One line each, tab-separated :
+ * resource {@link #RESOURCE}: its main module, the program's root, and for each module its key,
+ * display name, script class and exports. One line each, tab-separated:
  *
  * <pre>
  * main     &lt;key&gt;
@@ -23,7 +23,7 @@ import java.util.Map;
  * module   &lt;key&gt;  &lt;display name&gt;  &lt;class&gt;  &lt;export,export,…&gt;
  * </pre>
  *
- * The root, "/"-separated, may be missing : it is where modules the jar doesn't hold are compiled
+ * The root, "/"-separated, may be missing: it is where modules the jar doesn't hold are compiled
  * from, when Babble is on the class path ({@link ModuleCompiler}).
  */
 public record ProgramIndex(
@@ -34,7 +34,7 @@ public record ProgramIndex(
         this(main, root, modules, null);
     }
 
-    /** A module of the program : {@code className} is a binary name, {@code babble.lib.vec3$ba}. */
+    /** A module of the program: {@code className} is a binary name, {@code babble.lib.vec3$ba}. */
     public record Entry(String key, String displayName, String className, String[] exports) {}
 
     public void write(Writer out) throws IOException {
@@ -78,7 +78,7 @@ public record ProgramIndex(
                 String[] exports = fields[4].isEmpty() ? new String[0] : fields[4].split(",");
                 modules.put(fields[1], new Entry(fields[1], fields[2], fields[3], exports));
             } else if (!line.isEmpty()) {
-                throw new IOException("Not a line of " + RESOURCE + " : " + line);
+                throw new IOException("Not a line of " + RESOURCE + ": " + line);
             }
         }
         if (main == null || !modules.containsKey(main)) {

@@ -4,7 +4,7 @@
 |---|---|
 | **BIP** | 004 |
 | **Date** | 2026-11-10 |
-| **Status** | Implemented : `org.babblelang.Main` (the command line), `org.babblelang.Repl`, `org.babblelang.repl` (line editing, history, completion : §9), `org.babblelang.engine.BabbleSession`, `org.babblelang.analysis.AnalysisSession`. |
+| **Status** | Implemented: `org.babblelang.Main` (the command line), `org.babblelang.Repl`, `org.babblelang.repl` (line editing, history, completion : §9), `org.babblelang.engine.BabbleSession`, `org.babblelang.analysis.AnalysisSession`. |
 | **Depends on** | Block scope and the analysis ([bip001_bytecode-compiler.md](bip001_bytecode-compiler.md) §8.1), the type checker ([bip003_type-system.md](bip003_type-system.md)) |
 | **Tracks** | README, *Planned features → interactive mode* |
 
@@ -33,7 +33,7 @@ function twice
 ## 2. A session nests its inputs
 
 A script's top level is one scope: a name is defined once in it, and the analysis relies on
-that. It resolves `implements Shape` to an interface literal, it knows `Point` in `p : Point`,
+that. It resolves `implements Shape` to an interface literal, it knows `Point` in `p: Point`,
 it infers the type of a `def` that is never assigned. A session must let the user define a name
 again, without making any of that false for code already analysed.
 
@@ -62,12 +62,12 @@ What follows from the nesting:
 * **Assignment changes a variable for everyone.** `x = 5` assigns the nearest `x`, which every
   function that sees it shares.
 * **A function doesn't see later definitions.** `def even = … odd(n - 1) …`, then `def odd` in
-  another input: `even` fails with `No such name : odd`. Functions that call each other go in
+  another input: `even` fails with `No such name: odd`. Functions that call each other go in
   one input, which can span lines.
 * **Old code stays consistent.** A class that implemented `Shape` still implements that
   `Shape`, even if the name now means something else. With types enforced, a function declared
-  with `(p : Point)` still takes the `Point` it named: after `Point` is defined again, passing
-  it a new one fails with `Type error : expected Point, got Point`, since they are two types of
+  with `(p: Point)` still takes the `Point` it named: after `Point` is defined again, passing
+  it a new one fails with `Type error: expected Point, got Point`, since they are two types of
   one name.
 * **Packages shadow too.** `package p ( … )` in a later input is a new `p`, not the earlier one
   reopened, as for a `package p` in a nested block of a file.
@@ -82,7 +82,7 @@ reject. Nesting keeps every static fact true, at the price of mutual recursion a
 
 `BabbleSession.eval(source)`:
 
-1. **Parse.** A syntax error is reported as `Syntax error : unexpected '='`, with its line and
+1. **Parse.** A syntax error is reported as `Syntax error: unexpected '='`, with its line and
    column. Scripts get the same message: before, a syntax error was a bare
    `ParseCancellationException`.
 2. **Analyse,** as an input of the session. An error (`Name already defined`, an incomplete
@@ -119,7 +119,7 @@ then `.. ` for a continuation.
 * **Values.** The value of an input is printed, unless it is `null`. A string is shown between
   quotes, to tell `"1"` from `1`. Anything else is shown as `"" + value` gives it. A definition
   has its value, like any expression, so `def x = 5` prints `5`.
-* **Errors** are printed as `Error : message`, with the line when the input has several, and the
+* **Errors** are printed as `Error: message`, with the line when the input has several, and the
   loop goes on. A stack overflow is one of them.
 * **Commands** start with `:`, which starts no expression: `:help`, `:type` to show the type
   of an expression, `:load` to run a file, `:cancel` to drop an unfinished input, `:quit`. The
@@ -152,7 +152,7 @@ java -jar babble.jar -keep-alive script.ba ...    runs it, then continues in the
   the name for itself.
 * **Errors.** A script's output goes to the standard output. Its errors, warnings and type
   diagnostics go to the error stream, with the file's name and the line:
-  `Error : No such name : x in script.ba at line number 3`. The exit status is 1 when the script
+  `Error: No such name: x in script.ba at line number 3`. The exit status is 1 when the script
   fails, and 2 when the command line can't be used: an unknown option, a file that can't be
   read. On success `main` just returns, so threads the script started can finish.
 * **A failing script with `-keep-alive`** still starts the interactive mode, with what the
@@ -190,13 +190,13 @@ a JLine dumb terminal: multi-line inputs come whole, and are kept whole in the h
 ## 9. Line editing, history, completion, `:load` and `:type`
 
 ```
->> def twice = fn (f : fn (n : int) : int, v : int) : int -> (
+>> def twice = fn (f: fn (n: int): int, v: int): int -> (
 ..   f(f(v))
 .. )
 function twice
 >> tw<Tab>                           completes twice
 >> :type twice
-fn (f : fn (n : int) : int, v : int) : int
+fn (f: fn (n: int): int, v: int): int
 >> :load shapes.ba                   runs a file into the session
 >> java.lang.Math.sq<Tab>            completes java.lang.Math.sqrt
 ```
@@ -228,12 +228,12 @@ fn (f : fn (n : int) : int, v : int) : int
 * **`BIP004-D6` — `:type` analyses an input without running it, nor keeping it.**
   `BabbleSession.typeOf(source)` parses and analyses the input against the session exactly as
   `eval` would, and returns the static type of its last statement, as source writes it
-  (`list of int`, `map of (string, int)`, `fn io () : null`, `(list of int)?`, `Box of int`):
+  (`list of int`, `map of (string, int)`, `fn io (): null`, `(list of int)?`, `Box of int`):
   `ScopeAnalysis.resultType()`, which the type checker sets after its verification walk. The
   session is left as it was: nothing is committed, no namespace is entered, nothing runs. A
   syntax or type error is reported as an input's. A name the analysis can't resolve is looked
   up at runtime, so it is `any`, as it would be for `eval`.
 * **`:load file.ba`** runs a file as an input of the session, as `-keep-alive file.ba` would:
   what it defines stays for what follows, its output is printed but not its value, and its
-  errors name it, `Error : … in file.ba at line number 3`. Its imports are relative to it. The
+  errors name it, `Error: … in file.ba at line number 3`. Its imports are relative to it. The
   path may be quoted.

@@ -48,26 +48,26 @@ public class BabbleLexerErrorTestCase extends BabbleTestBase {
     public void testSyntaxErrorsSayWhatAndWhere() {
         ScriptException e = assertRejected("def a = 1\ndef = 2");
         Assertions.assertEquals(
-                "org.babblelang.runtime.BabbleException: Syntax error : unexpected '=' in <input> at line number 2 at column number 5",
+                "org.babblelang.runtime.BabbleException: Syntax error: unexpected '=' in <input> at line number 2 at column number 5",
                 e.getMessage());
         Assertions.assertEquals(2, e.getLineNumber());
         Assertions.assertEquals(5, e.getColumnNumber());
         Assertions.assertTrue(
                 assertRejected("def a = (1 +")
                         .getMessage()
-                        .contains("Syntax error : unexpected end of input"));
+                        .contains("Syntax error: unexpected end of input"));
         Assertions.assertTrue(
                 assertRejected("def\na")
                         .getMessage()
-                        .contains("Syntax error : unexpected end of line"));
+                        .contains("Syntax error: unexpected end of line"));
     }
 
     @Test
     public void testValidScriptsStillCompile() throws Exception {
-        Assertions.assertEquals("ab", interpret("def a = \"ab\" ; a"));
-        Assertions.assertEquals("C:\\dir\\", interpret("def a = r\"C:\\dir\\\" ; a"));
-        Assertions.assertEquals("a\nb\n", interpret("def a = \"\"\"\r\n  a\r  b\r\n  \"\"\" ; a"));
-        Assertions.assertEquals("ab", interpret("def a = \"\"\"\r\n  a\\\r\n  b\"\"\" ; a"));
+        Assertions.assertEquals("ab", interpret("def a = \"ab\"; a"));
+        Assertions.assertEquals("C:\\dir\\", interpret("def a = r\"C:\\dir\\\"; a"));
+        Assertions.assertEquals("a\nb\n", interpret("def a = \"\"\"\r\n  a\r  b\r\n  \"\"\"; a"));
+        Assertions.assertEquals("ab", interpret("def a = \"\"\"\r\n  a\\\r\n  b\"\"\"; a"));
         Assertions.assertEquals(3, interpret("1 + 2"));
     }
 
@@ -86,7 +86,7 @@ public class BabbleLexerErrorTestCase extends BabbleTestBase {
         Assertions.assertTrue(
                 badOpen.getMessage()
                         .contains(
-                                "Lexical error at line 1:8 : multiline string opening \"\"\" must be followed by a newline"),
+                                "Lexical error at line 1:8: multiline string opening \"\"\" must be followed by a newline"),
                 badOpen.getMessage());
         Assertions.assertTrue(
                 assertRejected("def s = r\"\"\"abc\"\"\"")
@@ -109,18 +109,18 @@ public class BabbleLexerErrorTestCase extends BabbleTestBase {
 
         ScriptException badEsc = assertRejected("def s = \"\"\"\n    \\q\n    \"\"\"");
         Assertions.assertTrue(
-                badEsc.getMessage().contains("unknown escape sequence : \\q"), badEsc.getMessage());
+                badEsc.getMessage().contains("unknown escape sequence: \\q"), badEsc.getMessage());
         ScriptException badUni = assertRejected("def s = \"\"\"\n    \\u12g\n    \"\"\"");
         Assertions.assertTrue(
-                badUni.getMessage().contains("unknown escape sequence : \\u12g"),
+                badUni.getMessage().contains("unknown escape sequence: \\u12g"),
                 badUni.getMessage());
         ScriptException shortUni = assertRejected("def s = \"\"\"\n    \\u12\n    \"\"\"");
         Assertions.assertTrue(
-                shortUni.getMessage().contains("unknown escape sequence : \\u12"),
+                shortUni.getMessage().contains("unknown escape sequence: \\u12"),
                 shortUni.getMessage());
         ScriptException trailingAfterBackslash = assertRejected("def s = \"\"\"\n    a\\   \"\"\"");
         Assertions.assertTrue(
-                trailingAfterBackslash.getMessage().contains("unknown escape sequence : \\"),
+                trailingAfterBackslash.getMessage().contains("unknown escape sequence: \\"),
                 trailingAfterBackslash.getMessage());
     }
 }

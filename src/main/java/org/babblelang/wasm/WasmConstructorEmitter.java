@@ -747,7 +747,7 @@ public final class WasmConstructorEmitter {
         WasmModule.FuncDef fn = ci.genericCtorDef;
         WasmCodeBuilder c = fn.code();
         if (ci.hir.isObject()) {
-            rt.emitStringLit(c, "Cannot instantiate object : " + ci.shape.name());
+            rt.emitStringLit(c, "Cannot instantiate object: " + ci.shape.name());
             c.i32Const(ci.hir.line()).call(rt.fnThrowMsg).unreachable();
             return;
         }
@@ -787,7 +787,7 @@ public final class WasmConstructorEmitter {
                         fn, c, ci, cand, true, argLen, idx, nameAny, valAny, optMask, matched,
                         cvSelf);
             }
-            rt.emitStringLit(c, "No matching constructor overload for : " + ci.shape.name());
+            rt.emitStringLit(c, "No matching constructor overload for: " + ci.shape.name());
             c.i32Const(ci.hir.line()).call(rt.fnThrowMsg).unreachable();
         } finally {
             fe.setCtx(prev);

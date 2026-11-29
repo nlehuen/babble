@@ -1,7 +1,7 @@
 package org.babblelang.runtime;
 
 /**
- * A variable captured by a closure (compiler phase 2) : the method that declares it and the
+ * A variable captured by a closure (compiler phase 2): the method that declares it and the
  * functions that capture it share the cell. A hoisted definition starts out {@link
  * Undefined#UNDEFINED}.
  */
@@ -31,7 +31,7 @@ public final class Cell {
         return value;
     }
 
-    /** {@code x = value} : the definition must have run. */
+    /** {@code x = value}: the definition must have run. */
     public Object assign(Object value, String name) {
         Frames.checkAssignable(this.value, name);
         this.value = value;

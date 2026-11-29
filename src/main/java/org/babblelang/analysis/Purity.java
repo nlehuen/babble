@@ -5,7 +5,7 @@ import org.babblelang.runtime.TestOnly;
 /**
  * The purity lattice Java call profiles ({@link EffectChecker.JavaCallProfile}) and Babble callable
  * summaries ({@link EffectChecker.CallableSummary}) share ({@code BIP027-I5}), after OPAL's unified
- * purity lattice (Helm et al., ASE 2018) : how far a callee is from pure, as the product of three
+ * purity lattice (Helm et al., ASE 2018): how far a callee is from pure, as the product of three
  * bits, joined pointwise.
  *
  * <pre>
@@ -19,9 +19,9 @@ import org.babblelang.runtime.TestOnly;
  * </pre>
  *
  * <p>"Contextually" means the callee mutates its arguments ({@code mut} parameters) and nothing
- * else outside its frame ; the receiver is left to {@link EffectSet#mutThis()}, which only matters
- * for a method call. {@code SIDE_EFFECT_FREE} is Babble's {@code volatile} : it reads state it does
- * not own, so its result is not deterministic. {@code IMPURE} is anything not hermetic : I/O, or
+ * else outside its frame; the receiver is left to {@link EffectSet#mutThis()}, which only matters
+ * for a method call. {@code SIDE_EFFECT_FREE} is Babble's {@code volatile}: it reads state it does
+ * not own, so its result is not deterministic. {@code IMPURE} is anything not hermetic: I/O, or
  * mutation of state outside the frame.
  *
  * <p>ANTLR-free.
@@ -83,7 +83,7 @@ enum Purity {
         return !impure && !volatileReads;
     }
 
-    /** The join : what calling either may do (downward in the diagram). */
+    /** The join: what calling either may do (downward in the diagram). */
     @TestOnly
     Purity join(Purity other) {
         return of(

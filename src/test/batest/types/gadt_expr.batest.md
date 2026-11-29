@@ -1,8 +1,8 @@
-# Generalized algebraic data types : Wikipedia `Expr` example
+# Generalized algebraic data types: Wikipedia `Expr` example
 
-References : [Wikipedia — Generalized algebraic data type § Overview](https://en.wikipedia.org/wiki/Generalized_algebraic_data_type#Overview), `BIP002` (`record`s), `BIP008` (unions and generics), `BIP021` (`overload`), `BIP023` (`type` aliases), `BIP038` (exhaustive `match`).
+References: [Wikipedia — Generalized algebraic data type § Overview](https://en.wikipedia.org/wiki/Generalized_algebraic_data_type#Overview), `BIP002` (`record`s), `BIP008` (unions and generics), `BIP021` (`overload`), `BIP023` (`type` aliases), `BIP038` (exhaustive `match`).
 
-Quoted from [Wikipedia — Generalized algebraic data type § Overview](https://en.wikipedia.org/wiki/Generalized_algebraic_data_type#Overview) :
+Quoted from [Wikipedia — Generalized algebraic data type § Overview](https://en.wikipedia.org/wiki/Generalized_algebraic_data_type#Overview):
 
 > ```haskell
 > -- A parametric ADT that is not a GADT
@@ -74,7 +74,7 @@ assert(headOr(integers, 0) == 12 and headOr(strings, "") == "boat")
 assert(headOr(Nil(), 99) == 99)
 ```
 
-## Expr GADT : Wikipedia expr1 and typed evaluation
+## Expr GADT: Wikipedia expr1 and typed evaluation
 
 ```babble
 def expr1: ExprBool = EEqual(EInt(2), EInt(3))
@@ -86,7 +86,7 @@ def n: int = eval(EInt(42))
 assert(n == 42)
 ```
 
-## Expr union : heterogeneous evaluation returns bool | int
+## Expr union: heterogeneous evaluation returns bool | int
 
 ```babble
 def pick = fn (flag: bool): Expr -> (if flag then (EInt(2)) else (EEqual(EInt(2), EInt(3))))
@@ -95,17 +95,17 @@ def b: bool | int = eval(pick(false))
 assert(a == 2 and b == false)
 ```
 
-## Expr GADT : EEqual rejects ExprBool at compile time
+## Expr GADT: EEqual rejects ExprBool at compile time
 
 ```babble
 def bad = EEqual(EBool(true), EInt(3))
 ```
 
 ```error
-Type error : expected EInt, got EBool
+Type error: expected EInt, got EBool
 ```
 
-## Expr GADT : eval return type matches ExprBool
+## Expr GADT: eval return type matches ExprBool
 
 ```babble
 def expr1: ExprBool = EEqual(EInt(2), EInt(3))
@@ -113,15 +113,15 @@ def bad: int = eval(expr1)
 ```
 
 ```error
-Type error : expected int, got bool
+Type error: expected int, got bool
 ```
 
-## Expr GADT : EBool is not assignable to ExprInt
+## Expr GADT: EBool is not assignable to ExprInt
 
 ```babble
 def bad: ExprInt = EBool(true)
 ```
 
 ```error
-Type error : expected EInt, got EBool
+Type error: expected EInt, got EBool
 ```

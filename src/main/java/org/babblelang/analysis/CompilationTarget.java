@@ -53,7 +53,7 @@ public enum CompilationTarget {
                             "Target wasm-wasi is deferred until the WasmGC Component Model Canonical ABI stabilizes (BIP025-D8)");
             default ->
                     throw new IllegalArgumentException(
-                            "Unknown compilation target : "
+                            "Unknown compilation target: "
                                     + raw
                                     + " (expected jvm, wasm-js, or wasm-bare)");
         };

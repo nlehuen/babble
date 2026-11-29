@@ -106,7 +106,7 @@ public final class IntBounds {
             case CHAR -> 0L;
             case INT -> Integer.MIN_VALUE;
             case LONG -> Long.MIN_VALUE;
-            default -> throw new IllegalArgumentException("Not a discrete integral kind : " + kind);
+            default -> throw new IllegalArgumentException("Not a discrete integral kind: " + kind);
         };
     }
 
@@ -117,7 +117,7 @@ public final class IntBounds {
             case CHAR -> 65535L;
             case INT -> Integer.MAX_VALUE;
             case LONG -> Long.MAX_VALUE;
-            default -> throw new IllegalArgumentException("Not a discrete integral kind : " + kind);
+            default -> throw new IllegalArgumentException("Not a discrete integral kind: " + kind);
         };
     }
 
@@ -567,7 +567,7 @@ public final class IntBounds {
             case CHAR -> (long) (char) value;
             case INT -> (long) (int) value;
             case LONG -> value;
-            default -> throw new IllegalArgumentException("Not a discrete integral kind : " + kind);
+            default -> throw new IllegalArgumentException("Not a discrete integral kind: " + kind);
         };
     }
 
@@ -888,7 +888,7 @@ public final class IntBounds {
         IntBounds res = null;
         if (bPos != null) {
             if (a.min >= 0L && a.max < bPos.min) {
-                // 0 <= a < b : a mod b == a (exact, preserves all holes!).
+                // 0 <= a < b: a mod b == a (exact, preserves all holes!).
                 res = a;
             } else if (a.min >= 0L) {
                 res = of(0L, Math.min(a.max, bPos.max - 1L));
@@ -1085,7 +1085,7 @@ public final class IntBounds {
 
     /** True iff {@code 0} is not of the form {@code start + j * step} for any {@code j >= 0}. */
     private static boolean zeroNotInProgression(long start, long step) {
-        // start < 0 and step > 0 : distance from start to 0 is unsigned (-start).
+        // start < 0 and step > 0: distance from start to 0 is unsigned (-start).
         return Long.remainderUnsigned(-start, step) != 0L;
     }
 

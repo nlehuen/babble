@@ -1,6 +1,6 @@
 # Record SROA and Projection Beta-Reduction
 
-References : BIP014-I4, BIP007-I2, ScalarReplacePass, InlinePass
+References: BIP014-I4, BIP007-I2, ScalarReplacePass, InlinePass
 
 ```babble
 ;; babble module=vec_mod.ba
@@ -150,7 +150,7 @@ fn f (a:int, b:int) -> double {nothrow unique}
 
 ```babble
 def log = java.lang.StringBuilder()
-def emit = fn io (tag: string, v: double): double -> ( log.append(tag) ; v )
+def emit = fn io (tag: string, v: double): double -> ( log.append(tag); v )
 def run = fn io (): double -> (
     Vec3(emit("A", 1.0), emit("B", 2.0), emit("C", 3.0)).y
 )
@@ -325,12 +325,12 @@ fn run () -> bool {pure unique}
 ```babble
 def run = fn (): double -> (
     var s = 0.0
-    for i in list(1, 2, 3) then ( def v = Vec3(double(i), 1.0, 0.0) ; s = s + v.x + v.y )
+    for i in list(1, 2, 3) then ( def v = Vec3(double(i), 1.0, 0.0); s = s + v.x + v.y )
     try (
         if s < 0.0 then ( assert(false) )
         def w = Vec3(s, 2.0, 0.0)
         w.x + w.y
-    ) catch e then ( 0.0 ) finally ( def z = Vec3(1.0, 0.0, 0.0) ; discard(z.x) )
+    ) catch e then ( 0.0 ) finally ( def z = Vec3(1.0, 0.0, 0.0); discard(z.x) )
 )
 assert(run() == 11.0)
 ```
@@ -443,10 +443,10 @@ fn run () -> double {nothrow unique}
 ## SROA with freeze/move RHS, non-candidate param copy, non-record call, and one-armed if
 
 ```babble
-def mk = fn (x: double): Vec3 -> ( def s = x + 1.0 ; def t = s * 2.0 + s * 3.0 + s * 4.0 + s * 5.0 ; Vec3(t, x, 0.0) )
+def mk = fn (x: double): Vec3 -> ( def s = x + 1.0; def t = s * 2.0 + s * 3.0 + s * 4.0 + s * 5.0; Vec3(t, x, 0.0) )
 def r = fn (p: Vec3, fl: bool): double -> (
-    def a = freeze(Vec3(1.0, 2.0, 3.0)) ; def h = Holder(list(1), 4) ; def b = move(h)
-    def c = p ; def d = mk(1.0)
+    def a = freeze(Vec3(1.0, 2.0, 3.0)); def h = Holder(list(1), 4); def b = move(h)
+    def c = p; def d = mk(1.0)
     if fl then ( discard(a.x) )
     a.y + double(b.count) + c.x + d.x
 )

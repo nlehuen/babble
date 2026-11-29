@@ -1,10 +1,10 @@
-# Bytecode Lowering : Negation, Widening, and Compound Assigns
+# Bytecode Lowering: Negation, Widening, and Compound Assigns
 
-References : BIP001, BIP014 ; targets CodeGenerator, HirBuilder, HirEmitter
+References: BIP001, BIP014; targets CodeGenerator, HirBuilder, HirEmitter
 
 ```babble
 ;; babble preamble
-def dynNum = fn (v : int | double) : int | double -> ( v )
+def dynNum = fn (v: int | double): int | double -> ( v )
 ```
 
 
@@ -12,7 +12,7 @@ def dynNum = fn (v : int | double) : int | double -> ( v )
 ## Unary negation on int, double, and int | double union
 
 ```babble
-def neg = fn (a : int, b : double, c : int | double) -> (
+def neg = fn (a: int, b: double, c: int | double) -> (
     assert(-a == -4)
     assert(-b == -1.5)
     assert(-c == -9)
@@ -39,12 +39,12 @@ fn neg (a:int, b:double, c:obj) -> bool {pure unique}
 ## Widening return, as-cast, block/while double widening, and methodless object
 
 ```babble
-def wf1 = fn () : double -> ( 1 )
-def wf2 = fn (flag : bool) : double -> ( if flag then ( 1 ) else ( 2.5 ) )
+def wf1 = fn (): double -> ( 1 )
+def wf2 = fn (flag: bool): double -> ( if flag then ( 1 ) else ( 2.5 ) )
 var k = 0
-def wd : double? = while k < 2 then ( k += 1 ; 42 )
-def bd : double = ( def t = 3 ; t )
-def obj = object ( def k : int = 7 )
+def wd: double? = while k < 2 then ( k += 1; 42 )
+def bd: double = ( def t = 3; t )
+def obj = object ( def k: int = 7 )
 assert(wf1() == 1.0 and wf2(true) == 1.0 and (1 as double) == 1.0 and ((1 + 2) as double) == 3.0)
 assert(wd == 42.0 and bd == 3.0 and obj.k == 7)
 ```
@@ -83,10 +83,10 @@ fn wf2 (flag:bool) -> double {nothrow}
 
 ```babble
 var x = 1
-def b = (class () ( var v : int = 2 ))()
-def d1 : double = (x = 5) ; def d2 : double = (x += 3)
-def d3 : double = (b.v = 7) ; def d4 : double = (b.v += 2)
-def d5 : double = (b.v -= 1) ; def d6 : double = (b.v *= 2)
+def b = (class () ( var v: int = 2 ))()
+def d1: double = (x = 5); def d2: double = (x += 3)
+def d3: double = (b.v = 7); def d4: double = (b.v += 2)
+def d5: double = (b.v -= 1); def d6: double = (b.v *= 2)
 assert(d1 == 5.0 and d2 == 8.0 and d3 == 7.0 and d4 == 9.0 and d5 == 8.0 and d6 == 16.0)
 ```
 
@@ -139,8 +139,8 @@ top-level:
 
 ```babble
 def st = java.io.StreamTokenizer(java.io.StringReader("a"))
-def d7 : double = (st.ttype = 4)
-def d8 : double = (st.ttype += 2)
+def d7: double = (st.ttype = 4)
+def d8: double = (st.ttype += 2)
 assert(d7 == 4.0 and d8 == 6.0)
 ```
 
@@ -177,12 +177,12 @@ top-level:
 ## Boxed/fallback compound assignments on union local and instance fields
 
 ```babble
-def C = class (var n : int, var d : double) (
+def C = class (var n: int, var d: double) (
     def run = fn mut () -> (
-        var loc : int | double = 9
-        loc /= 2 ; loc += dynNum(2)
-        this.n *= 2 ; this.n -= 1
-        this.d /= 2 ; this.d += dynNum(2)
+        var loc: int | double = 9
+        loc /= 2; loc += dynNum(2)
+        this.n *= 2; this.n -= 1
+        this.d /= 2; this.d += dynNum(2)
         assert(loc == 6.5 and this.n == 17 and this.d == 5.0)
     )
 )
@@ -239,8 +239,8 @@ fn C.run () -> bool {mut unique}
 
 ```babble
 def StaticBox = class () () static (
-    private var sx : int | double = 9
-    def go = fn io () : int | double -> ( this.sx /= 2 ; this.sx )
+    private var sx: int | double = 9
+    def go = fn io (): int | double -> ( this.sx /= 2; this.sx )
 )
 assert(StaticBox.go() == 4.5)
 ```
@@ -262,7 +262,7 @@ fn go () -> obj {io}
 ## Java long/float arg lowering, paren-wrapped static chain, and static field on non-pure Java receiver
 
 ```babble
-def mkSt = fn io () : java.io.StreamTokenizer -> ( java.io.StreamTokenizer(java.io.StringReader("hi")) )
+def mkSt = fn io (): java.io.StreamTokenizer -> ( java.io.StreamTokenizer(java.io.StringReader("hi")) )
 assert(java.lang.Long.sum(3, 4) == 7)
 assert(java.lang.Float.sum(3, 4) == 7.0)
 assert((java.lang.Math).abs(-5) == 5)

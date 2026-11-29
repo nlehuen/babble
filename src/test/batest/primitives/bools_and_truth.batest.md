@@ -1,12 +1,12 @@
 # Booleans, short-circuit and/or, not, truthiness, same(), and assert/suppose
 
-References : BIP011 (core scalar types), BIP008 (strict bool in assert), Values.same
+References: BIP011 (core scalar types), BIP008 (strict bool in assert), Values.same
 
 ## Case 1
 
 ```babble
 var calls = 0
-def bump = fn io (r : bool) : bool -> ( calls += 1 ; r )
+def bump = fn io (r: bool): bool -> ( calls += 1; r )
 assert(not (false and bump(true)))
 assert(calls == 0)
 assert(true or bump(true))
@@ -50,8 +50,8 @@ assert(same(1, 1.0))
 ## Truthiness with any? values in if: only null, false, 0, 0.0 are falsy; "" is truthy
 
 ```babble
-def dyn = fn (v : any?) : any? -> ( v )
-def truthy = fn (v : any?) : bool -> ( if v then ( true ) else ( false ) )
+def dyn = fn (v: any?): any? -> ( v )
+def truthy = fn (v: any?): bool -> ( if v then ( true ) else ( false ) )
 assert(not truthy(dyn(null)))
 assert(not truthy(dyn(false)))
 assert(truthy(dyn(true)))
@@ -63,17 +63,17 @@ assert(truthy(dyn("")))
 assert(truthy(dyn("hi")))
 ```
 
-## Error : Assertion failed : 1==2
+## Error: Assertion failed: 1==2
 
 ```babble
 assert(1 == 2)
 ```
 
 ```error
-Assertion failed : 1==2
+Assertion failed: 1==2
 ```
 
-## Error : custom suppose
+## Error: custom suppose
 
 ```babble
 suppose(1 == 2, "custom suppose")
@@ -83,25 +83,25 @@ suppose(1 == 2, "custom suppose")
 custom suppose
 ```
 
-## Error : Type error : expected bool, got int
+## Error: Type error: expected bool, got int
 
 ```babble
 assert(1)
 ```
 
 ```error
-Type error : expected bool, got int
+Type error: expected bool, got int
 ```
 
-## Error : Type error : expected bool, got any
+## Error: Type error: expected bool, got any
 
 ```babble
-def dyn = fn (v : any) : any -> ( v )
+def dyn = fn (v: any): any -> ( v )
 assert(dyn(1))
 ```
 
 ```error
-Type error : expected bool, got any
+Type error: expected bool, got any
 ```
 
 ## Branch-merged boolean equality and inequality

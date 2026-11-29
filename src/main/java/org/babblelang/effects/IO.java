@@ -8,7 +8,7 @@ import java.lang.annotation.Target;
 
 /**
  * Explicitly marks a Java type, method, or constructor as {@link Effect#IO} (clearing
- * {@code @HERMETIC} and {@code @DETERMINISTIC} ; BIP016-D3, D8).
+ * {@code @HERMETIC} and {@code @DETERMINISTIC}; BIP016-D3, D8).
  */
 @Documented
 @Retention(RetentionPolicy.RUNTIME)

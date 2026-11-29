@@ -1,7 +1,7 @@
 # Self tail calls run in constant stack space, each call a fresh activation, and code that
 
 never ends and cannot throw must say so with forever.
-References : BIP024 (D1 self calls only, D3 tail position, D5 fresh activations,
+References: BIP024 (D1 self calls only, D3 tail position, D5 fresh activations,
 D7 recursion without a base case, D8 loops without an exit, D9 forever),
 analysis.TailCalls, Function.invoke (interpreter), HirEmitter.emitSelfTailCall.
 Deep enough to overflow the stack in every mode without the optimization.
@@ -11,7 +11,7 @@ Deep enough to overflow the stack in every mode without the optimization.
 def deep = 1000000
 ```
 
-## The default value is evaluated again for each activation : the last one has n == 0.
+## The default value is evaluated again for each activation: the last one has n == 0.
 
 ```babble
 def f = fn (n: int, seen: int = n * 10): int -> (if n == 0 then (seen) else (recurse(n - 1)))
@@ -26,7 +26,7 @@ def sum = fn (n: int, acc: int): int -> (if n == 0 then (acc) else (sum(acc: acc
 assert(sum(deep, 0) == deep)
 ```
 
-## Each activation has its own def : the closure keeps the one of the activation that made it.
+## Each activation has its own def: the closure keeps the one of the activation that made it.
 
 ```babble
 def f = fn (n: int, prev: fn (): int): int -> (
@@ -71,14 +71,14 @@ isEven(deep)
 Stack overflow
 ```
 
-## Error : Recursion without a base case : f. If this is intended, wrap the expr...
+## Error: Recursion without a base case: f. If this is intended, wrap the expr...
 
 ```babble
 def f = fn (n: int): int -> (if n > 0 then (recurse(n + 1)) else (f(1)))
 ```
 
 ```error
-Recursion without a base case : f. If this is intended, wrap the expression with forever
+Recursion without a base case: f. If this is intended, wrap the expression with forever
 ```
 
 ## Case 8
@@ -100,7 +100,7 @@ while true then (
 ```
 
 ```error
-Loop without an exit : while true. If this is intended, wrap the expression with forever
+Loop without an exit: while true. If this is intended, wrap the expression with forever
 ```
 
 ## forever is the expression itself.
@@ -110,7 +110,7 @@ def v = forever (1 + 2)
 assert(v == 3)
 ```
 
-## More than 8 parameters, reordered by name : the arguments go through an array.
+## More than 8 parameters, reordered by name: the arguments go through an array.
 
 ```babble
 def many = fn (n: int, a: int, b: int, c: int, d: int, e: int, f: int, g: int, h: int): int -> (
@@ -119,7 +119,7 @@ def many = fn (n: int, a: int, b: int, c: int, d: int, e: int, f: int, g: int, h
 assert(many(deep, 1, 2, 3, 4, 5, 6, 7, 8) == 9)
 ```
 
-## An omitted optional parameter of an unboxed signature : its mask is passed again, so the
+## An omitted optional parameter of an unboxed signature: its mask is passed again, so the
 
 ```babble
 ;; tail call takes the default step of 1 even after a first call with 3.
@@ -141,7 +141,7 @@ def c = fn (): int -> (
 )
 ```
 
-## An interface method may be overridden : its call to itself is neither optimized nor reported.
+## An interface method may be overridden: its call to itself is neither optimized nor reported.
 
 ```babble
 def I = interface (
@@ -193,7 +193,7 @@ def f = fn (n: int): int -> (
 ```
 
 ```error
-Recursion without a base case : f. If this is intended, wrap the expression with forever
+Recursion without a base case: f. If this is intended, wrap the expression with forever
 ```
 
 ## Early return wrapped in forever acknowledges endless recursion
@@ -227,7 +227,7 @@ def f = fn (n: int): int -> (
 ```
 
 ```error
-Recursion without a base case : f. If this is intended, wrap the expression with forever
+Recursion without a base case: f. If this is intended, wrap the expression with forever
 ```
 
 ## Empty block or if without else does not trigger endless recursion error
@@ -260,18 +260,18 @@ def f = fn () -> (
 ```
 
 ```error
-Loop without an exit : while true. If this is intended, wrap the expression with forever
+Loop without an exit: while true. If this is intended, wrap the expression with forever
 ```
 
 ## forever around multi-expression block does not acknowledge inner while true
 
 ```babble
 var i = 0
-forever ( i += 1 ; while true then ( i += 1 ) )
+forever ( i += 1; while true then ( i += 1 ) )
 ```
 
 ```error
-Loop without an exit : while true. If this is intended, wrap the expression with forever
+Loop without an exit: while true. If this is intended, wrap the expression with forever
 ```
 
 ## Self tail call in catch without finally runs in constant stack space
@@ -305,7 +305,7 @@ assert(f(5) == 0 and ticks == 5)
 ## Variadic and spread self-calls bypass static tail-call binding
 
 ```babble
-def vr = fn (n: int, xs: int...): int -> ( if n == 0 then ( var c = 0 ; for x in xs then ( c += 1 ) ; c ) else ( recurse(n - 1, 1) ) )
+def vr = fn (n: int, xs: int...): int -> ( if n == 0 then ( var c = 0; for x in xs then ( c += 1 ); c ) else ( recurse(n - 1, 1) ) )
 def sp = fn (n: int, xs: list of int): int -> ( if n == 0 then ( xs.size() ) else ( sp(n - 1, ...list(1, 2, 3)) ) )
 assert(vr(3, 1) == 1 and sp(3, list(1)) == 3)
 ```

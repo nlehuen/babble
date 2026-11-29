@@ -11,105 +11,105 @@ description: >-
 
 # Raising `.batest.md` coverage with `-crib` probes
 
-The `-Pbatest` gate holds six scopes (`Interpreter (impl.*)`, `Compiler (-O0)`, `Optimizer (-O1)`, `Optimizer (-O2)`, `Shared Front-End (analysis)`, `Shared Runtime (combined)`) at `>= 80%` line and branch coverage, measured **only from `BatestTestCase` runs of `src/test/batest/**/*.batest.md`** : Java JUnit tests and WebAssembly runs never count. A JaCoCo run takes minutes; a `-crib` trial with probes (`docs/design/bip041_crib-server.md` §9) answers *did this case reach that line, and would the gate credit it ?* in tens of milliseconds. This skill is the loop between the two : find a hotspot, understand it, draft a spec, probe it until credited, land it, and confirm with JaCoCo once per file.
+The `-Pbatest` gate holds six scopes (`Interpreter (impl.*)`, `Compiler (-O0)`, `Optimizer (-O1)`, `Optimizer (-O2)`, `Shared Front-End (analysis)`, `Shared Runtime (combined)`) at `>= 80%` line and branch coverage, measured **only from `BatestTestCase` runs of `src/test/batest/**/*.batest.md`**: Java JUnit tests and WebAssembly runs never count. A JaCoCo run takes minutes; a `-crib` trial with probes (`docs/design/bip041_crib-server.md` §9) answers *did this case reach that line, and would the gate credit it ?* in tens of milliseconds. This skill is the loop between the two: find a hotspot, understand it, draft a spec, probe it until credited, land it, and confirm with JaCoCo once per file.
 
 Read `src/test/batest/AGENTS.md` (format, budgets, file layout, review checklist) before writing any case.
 
 ## Ground rules
 
-1. **Specs, not coverage hacks.** Every case states behaviour a reviewer can check by reading it : its `stdout` / `error` blocks hold what the language *should* do, reasoned from the code, never output pasted from the crib unchecked. When a mode's output surprises you, or the modes disagree, you found a possible bug : stop, report it (and follow `BIP032`'s jailbreak procedure for a soundness hole) instead of encoding it.
+1. **Specs, not coverage hacks.** Every case states behaviour a reviewer can check by reading it: its `stdout` / `error` blocks hold what the language *should* do, reasoned from the code, never output pasted from the crib unchecked. When a mode's output surprises you, or the modes disagree, you found a possible bug: stop, report it (and follow `BIP032`'s jailbreak procedure for a soundness hole) instead of encoding it.
 2. **Through Babble source only** (`BIP041-D19`). Never reach `org.babblelang.*` internals through Java interop to hit a line; only the `org.babblelang.tests` fixtures are allowed. `BatestInteropPolicyTestCase` enforces it.
 3. **Leave the gate alone.** Don't touch `CoverageScopes`, JaCoCo includes / excludes in `pom.xml`, thresholds, or `BatestCoverageReporter`, and don't add JUnit tests to chase the gate.
-4. **Leave `src/main` alone.** A line no Babble program can reach (defensive checks, dead code, paths only the Java API takes) is a finding, not a target : list it in the report as a dead-code or refactoring candidate (see *Dead code* below), don't contort a spec for it, and change production code only if the user asks.
+4. **Leave `src/main` alone.** A line no Babble program can reach (defensive checks, dead code, paths only the Java API takes) is a finding, not a target: list it in the report as a dead-code or refactoring candidate (see *Dead code* below), don't contort a spec for it, and change production code only if the user asks.
 5. **No unreviewed goldens.** Don't add `hir` / `wat` blocks or run `-Dbatest.updateIr=true` unless the case is about lowering and you reviewed the golden.
 6. **Budgets hold.** A case under 400 code characters, a preamble under 800, a file under 1,000 lines (`BatestParser`); the crib's `commitReady` tells you.
 
-## Step 1 : Baseline
+## Step 1: Baseline
 
-1. Build : `mvn -B -q package -DskipTests` (the crib runs `target/babble-1.0-SNAPSHOT.jar`).
-2. Measure : `mvn -q verify -Pbatest` (minutes; `-Dbatest.minLinePct=0 -Dbatest.minBranchPct=0` keeps a failing gate from hiding the report). It prints the per-scope table and ranked hotspots, and writes `target/batest-report/uncovered.txt` (every missed line and partial branch line, with source text) and `summary.json`. Reuse an existing report only if nothing under `src/main` or `src/test/batest` changed since it was written.
+1. Build: `mvn -B -q package -DskipTests` (the crib runs `target/babble-1.0-SNAPSHOT.jar`).
+2. Measure: `mvn -q verify -Pbatest` (minutes; `-Dbatest.minLinePct=0 -Dbatest.minBranchPct=0` keeps a failing gate from hiding the report). It prints the per-scope table and ranked hotspots, and writes `target/batest-report/uncovered.txt` (every missed line and partial branch line, with source text) and `summary.json`. Reuse an existing report only if nothing under `src/main` or `src/test/batest` changed since it was written.
 3. Record the per-scope table as the baseline for the final report, and note the scopes printing `NEED +N br` / `+N ln`.
 
-A run filtered with `-Dbatest.filter` reports coverage of those files alone : useless for choosing hotspots, useful for confirming one (step 4).
+A run filtered with `-Dbatest.filter` reports coverage of those files alone: useless for choosing hotspots, useful for confirming one (step 4).
 
-## Step 2 : Pick targets
+## Step 2: Pick targets
 
-1. Choose the scope : one the user named, else the scopes below the gate, else the lowest.
-2. List each scope's classes, ranked by impact : `grep -E '^(# SCOPE|=== #)' target/batest-report/uncovered.txt` (the console summary shows the top 10 per scope). For a class's uncovered methods and lines : `mvn -q exec:java@batest-report -Pbatest -Dbatest.inspect=<Class> -Dbatest.minLinePct=0 -Dbatest.minBranchPct=0` (no re-run).
-3. Take the probe locations straight from the report : each missed line is listed as `Class:line`, and each line with missed branches as `Class:line:br`, followed by its coverage tag and source text. `grep -E '^ +org\.babblelang\.opt\.HirPurity:' target/batest-report/uncovered.txt` lists a class's lines; `grep -oE 'org\.babblelang\.opt\.HirPurity:[0-9]+(:br)?' target/batest-report/uncovered.txt | head -5` keeps the bare locations.
-4. Read the source around each line and work out which Babble program takes that path. Search `src/test/batest` for specs of the same feature : they show the syntax, and the file a new case belongs in.
-5. Mind the mode a scope is measured from : `interpret` for the Interpreter, `-O0` for the Compiler, `-O1` for the Optimizer (`-O1`) and the Front-End, `-O2` for the Optimizer (`-O2`), any JVM mode for the Shared Runtime, never Wasm. A `compiler.*` line reached only at `-O1` counts for nothing; a Front-End line reached only in `interpret` neither.
+1. Choose the scope: one the user named, else the scopes below the gate, else the lowest.
+2. List each scope's classes, ranked by impact: `grep -E '^(# SCOPE|=== #)' target/batest-report/uncovered.txt` (the console summary shows the top 10 per scope). For a class's uncovered methods and lines: `mvn -q exec:java@batest-report -Pbatest -Dbatest.inspect=<Class> -Dbatest.minLinePct=0 -Dbatest.minBranchPct=0` (no re-run).
+3. Take the probe locations straight from the report: each missed line is listed as `Class:line`, and each line with missed branches as `Class:line:br`, followed by its coverage tag and source text. `grep -E '^ +org\.babblelang\.opt\.HirPurity:' target/batest-report/uncovered.txt` lists a class's lines; `grep -oE 'org\.babblelang\.opt\.HirPurity:[0-9]+(:br)?' target/batest-report/uncovered.txt | head -5` keeps the bare locations.
+4. Read the source around each line and work out which Babble program takes that path. Search `src/test/batest` for specs of the same feature: they show the syntax, and the file a new case belongs in.
+5. Mind the mode a scope is measured from: `interpret` for the Interpreter, `-O0` for the Compiler, `-O1` for the Optimizer (`-O1`) and the Front-End, `-O2` for the Optimizer (`-O2`), any JVM mode for the Shared Runtime, never Wasm. A `compiler.*` line reached only at `-O1` counts for nothing; a Front-End line reached only in `interpret` neither.
 6. Group a few nearby lines (one method, one feature) per draft; skip lines that are unreachable from Babble source (ground rule 4).
 
-## Step 3 : Probe loop
+## Step 3: Probe loop
 
-Draft outside the suite, for instance `target/coverage-drafts/<feature>.batest.md`, starting from the preamble of the file the case will land in. Then iterate :
+Draft outside the suite, for instance `target/coverage-drafts/<feature>.batest.md`, starting from the preamble of the file the case will land in. Then iterate:
 
 ```bash
 grep -oE 'org\.babblelang\.opt\.HirPurity:[0-9]+(:br)?' target/batest-report/uncovered.txt | head -5 \
     | xargs python3 .agents/skills/batest-coverage/scripts/probe.py --start target/coverage-drafts/purity.batest.md
 ```
 
-`probe.py` starts a crib if none answers (`--start`), posts the draft with one `probe=` per location across `interpret,O0,O1,O2`, prints the crib's report, and exits `0` once every case passes, every probe is fully credited and the draft fits its budgets (`1` : not yet; `2` : the crib or the request failed). Keep the crib fresh (below) : a stale one answers about code you no longer have.
+`probe.py` starts a crib if none answers (`--start`), posts the draft with one `probe=` per location across `interpret,O0,O1,O2`, prints the crib's report, and exits `0` once every case passes, every probe is fully credited and the draft fits its budgets (`1`: not yet; `2`: the crib or the request failed). Keep the crib fresh (below): a stale one answers about code you no longer have.
 
 ### Keep the crib fresh
 
-A crib answers about the classes its JVMs loaded, not about your working tree, and a stale one doesn't say so : it reports probes as `unreached`, credits lines that moved, or fails a fixture spec as if the language were broken. Three traps :
+A crib answers about the classes its JVMs loaded, not about your working tree, and a stale one doesn't say so: it reports probes as `unreached`, credits lines that moved, or fails a fixture spec as if the language were broken. Three traps:
 
 - **It runs the jar, not `target/classes`.** `mvn compile` or `test-compile` leaves `target/babble-1.0-SNAPSHOT.jar` as it was. After changing `src/main`, run `mvn -B -q package -DskipTests`, then `--recycle`.
-- **Workers keep the classes they started with.** `POST /recycle` (`probe.py --recycle`) restarts every worker JVM on the server's class path, so they reload the rebuilt jar and `target/test-classes` : recycle after every rebuild, and after changing a fixture under `src/test/java` (`mvn -q test-compile` first). The server JVM itself isn't restarted : its index of class names is built once, so a probe naming a class added since it started (`NewClass.java:120`) fails to resolve, and a change to the crib's own code needs a restart (`pkill -f -- -crib`, then `--start`).
+- **Workers keep the classes they started with.** `POST /recycle` (`probe.py --recycle`) restarts every worker JVM on the server's class path, so they reload the rebuilt jar and `target/test-classes`: recycle after every rebuild, and after changing a fixture under `src/test/java` (`mvn -q test-compile` first). The server JVM itself isn't restarted: its index of class names is built once, so a probe naming a class added since it started (`NewClass.java:120`) fails to resolve, and a change to the crib's own code needs a restart (`pkill -f -- -crib`, then `--start`).
 - **A crib started with `java -jar` has no test classes.** Specs that import the `org.babblelang.tests` fixtures (`JavaClassDemo`, `ProbeFixture`) then fail with errors such as `Demo.isProxy is not callable`, whatever the draft. `probe.py --start` puts `target/test-classes` and `target/lib` on the class path; a crib started by hand needs `java -cp "target/babble-1.0-SNAPSHOT.jar:target/test-classes:target/lib/*" org.babblelang.Main -crib`. `--start` reuses any crib that answers on the port, so stop a `-jar` one first.
 
-When results look wrong, rerun an existing spec of the same feature through the crib : if it fails too, the crib is stale or missing classes, not your draft.
+When results look wrong, rerun an existing spec of the same feature through the crib: if it fails too, the crib is stale or missing classes, not your draft.
 
-Reading a probe line :
+Reading a probe line:
 
-- **`CREDITED`** : the gate will count it once the case lands.
-- **`NOT CREDITED`, reached** : the path is taken, but only in modes the scope isn't measured from (step 2.5). Shape the input so the crediting mode takes it too.
-- **`NOT CREDITED`, unreached** : the input misses the path. Bisect with probes : add the enclosing method (`Class::method`) and the branch lines leading to the target (`Class:line:br`) to see where execution turns away, then adjust the input. `-Dbabble.dumpIr=hir` on a script shows what the optimizer did to it.
-- **`PARTIAL k/n`** : the arms listed as reached are the ones the case took (`next` falls through, `jump` takes the jump, `case k` / `default` for a switch; `@site` tells branches of one line apart). The report doesn't say which arm the suite misses, so cover every arm, usually one case per arm, until the probe reads `CREDITED`.
-- **`(static initializer : runs once per worker JVM)`** (`"onceOnly": true` in JSON) : a warm worker ran it before your trial, and the suite already credits it to whichever spec ran first; move on.
-- **`event budget exhausted`** : a hot branch that keeps taking one arm; its other arms are unseen, not proven missed.
-- **`PROBES FAILED`** : the debugger gave up (its reason follows); `--recycle` and retry.
-- **Cache-dependent code** (`BytecodeEffectAnalyzer`, `Types`, `JavaClass`, axiom lookups) : a warm worker may have filled the cache in an earlier attempt; rerun misses with `--confirm` (`probeConfirm=fresh`).
+- **`CREDITED`**: the gate will count it once the case lands.
+- **`NOT CREDITED`, reached**: the path is taken, but only in modes the scope isn't measured from (step 2.5). Shape the input so the crediting mode takes it too.
+- **`NOT CREDITED`, unreached**: the input misses the path. Bisect with probes: add the enclosing method (`Class::method`) and the branch lines leading to the target (`Class:line:br`) to see where execution turns away, then adjust the input. `-Dbabble.dumpIr=hir` on a script shows what the optimizer did to it.
+- **`PARTIAL k/n`**: the arms listed as reached are the ones the case took (`next` falls through, `jump` takes the jump, `case k` / `default` for a switch; `@site` tells branches of one line apart). The report doesn't say which arm the suite misses, so cover every arm, usually one case per arm, until the probe reads `CREDITED`.
+- **`(static initializer: runs once per worker JVM)`** (`"onceOnly": true` in JSON): a warm worker ran it before your trial, and the suite already credits it to whichever spec ran first; move on.
+- **`event budget exhausted`**: a hot branch that keeps taking one arm; its other arms are unseen, not proven missed.
+- **`PROBES FAILED`**: the debugger gave up (its reason follows); `--recycle` and retry.
+- **Cache-dependent code** (`BytecodeEffectAnalyzer`, `Types`, `JavaClass`, axiom lookups): a warm worker may have filled the cache in an earlier attempt; rerun misses with `--confirm` (`probeConfirm=fresh`).
 
-Each attempt costs tens of milliseconds : iterate freely, one change at a time. The draft is done when `probe.py` exits `0` and its expectations survive your review.
+Each attempt costs tens of milliseconds: iterate freely, one change at a time. The draft is done when `probe.py` exits `0` and its expectations survive your review.
 
-## Step 4 : Land and confirm
+## Step 4: Land and confirm
 
 1. Move the cases into their feature file (or a new file named after the feature, per `src/test/batest/AGENTS.md`), one property per `##` case, within budgets.
-2. Run the file in every mode and the suite-wide checks :
+2. Run the file in every mode and the suite-wide checks:
    ```bash
    mvn -q test -PO2 -Dtest=BatestTestCase,WasmBatestTestCase -Dbatest.filter=<dir>/<file>.batest.md
    mvn -q test -Dtest=FormatterTestCase,ParserGrammarTestCase,BatestInteropPolicyTestCase
    ```
-3. Confirm with JaCoCo that the targeted lines are covered, on that file alone :
+3. Confirm with JaCoCo that the targeted lines are covered, on that file alone:
    ```bash
    mvn -q verify -Pbatest -Dbatest.filter=<dir>/<file>.batest.md -Dbatest.inspect=<Class> \
        -Dbatest.minLinePct=0 -Dbatest.minBranchPct=0
    ```
-   The targeted lines must no longer appear as `MISS` (or as `BR` for a branch you covered entirely). A probe and JaCoCo can disagree where JaCoCo filters bytecode (`finally` duplicates, string and enum `switch`es, `assert`) : trust JaCoCo, and note the case.
-4. Commit each green file with a subject such as `BIP009 : cover HirPurity folding guards in compiler/purity.batest.md`, on a branch from fresh `origin/master`.
+   The targeted lines must no longer appear as `MISS` (or as `BR` for a branch you covered entirely). A probe and JaCoCo can disagree where JaCoCo filters bytecode (`finally` duplicates, string and enum `switch`es, `assert`): trust JaCoCo, and note the case.
+4. Commit each green file with a subject such as `BIP009: cover HirPurity folding guards in compiler/purity.batest.md`, on a branch from fresh `origin/master`.
 
 ## Dead code
 
-Uncovered code nothing can call lowers coverage without being a spec gap. After a `-Pbatest` run, list it :
+Uncovered code nothing can call lowers coverage without being a spec gap. After a `-Pbatest` run, list it:
 
 ```bash
 python3 .agents/skills/batest-coverage/scripts/dead_code.py
 ```
 
-The script runs ProGuard `-printusage` over `target/classes` (fetching `com.guardsquare:proguard-base` through Maven the first time; the JDK must have `jmods`), crosses the methods it can't reach from Babble's entry points with the JaCoCo reports, and writes `target/dead-code/inventory.md` : per coverage scope, the unreachable methods with their line and branch counts and the coverage each scope would reach without them, plus those outside the gate.
+The script runs ProGuard `-printusage` over `target/classes` (fetching `com.guardsquare:proguard-base` through Maven the first time; the JDK must have `jmods`), crosses the methods it can't reach from Babble's entry points with the JaCoCo reports, and writes `target/dead-code/inventory.md`: per coverage scope, the unreachable methods with their line and branch counts and the coverage each scope would reach without them, plus those outside the gate.
 
-- Entry points ProGuard can't see are kept by rules derived from `src/main` : the `main` methods, the embedding API (`BabbleScriptEngine`'s public and protected members, and everything they reach, such as `HostEffects.Registry` behind `markIO`), the `ModuleCompiler` service, the axiom stubs, and every member or class a string literal names (the ASM emitters name runtime methods and owners by string, reflection looks members up by name). A method named at run time slips through unless a rule names it, as one does `Faces$SamInvoker.invoke<arity>` : the inventory lists the "unused" methods specs execute anyway, apart, so add a rule for any it shows.
-- `tests` marks a method `src/test/java` mentions : removing it may need a test change, or it is API kept for tests on purpose. Mark a member kept for tests `@TestOnly` (`org.babblelang.runtime.TestOnly`) : the script keeps it as an entry point, and `ArchitectureBoundaryTestCase` fails if production code calls it, other than from another `@TestOnly` member. A pure helper is better moved to a same-package class under `src/test/java`.
-- Code that is statically reachable but that the type checker makes unreachable (paths only a value typed `any` could take) doesn't appear : the probes find it, as lines no Babble program reaches.
+- Entry points ProGuard can't see are kept by rules derived from `src/main`: the `main` methods, the embedding API (`BabbleScriptEngine`'s public and protected members, and everything they reach, such as `HostEffects.Registry` behind `markIO`), the `ModuleCompiler` service, the axiom stubs, and every member or class a string literal names (the ASM emitters name runtime methods and owners by string, reflection looks members up by name). A method named at run time slips through unless a rule names it, as one does `Faces$SamInvoker.invoke<arity>`: the inventory lists the "unused" methods specs execute anyway, apart, so add a rule for any it shows.
+- `tests` marks a method `src/test/java` mentions: removing it may need a test change, or it is API kept for tests on purpose. Mark a member kept for tests `@TestOnly` (`org.babblelang.runtime.TestOnly`): the script keeps it as an entry point, and `ArchitectureBoundaryTestCase` fails if production code calls it, other than from another `@TestOnly` member. A pure helper is better moved to a same-package class under `src/test/java`.
+- Code that is statically reachable but that the type checker makes unreachable (paths only a value typed `any` could take) doesn't appear: the probes find it, as lines no Babble program reaches.
 
-Removing dead code changes production code : do it only when the user asks, one scope per pull request, with the full suite and the coverage gate (`./src/tools/ci_gate.sh`).
+Removing dead code changes production code: do it only when the user asks, one scope per pull request, with the full suite and the coverage gate (`./src/tools/ci_gate.sh`).
 
-## Step 5 : Verify and report
+## Step 5: Verify and report
 
-Before finishing (or opening a pull request), rerun `mvn -q verify -Pbatest` and check every scope still passes and parity holds. Report :
+Before finishing (or opening a pull request), rerun `mvn -q verify -Pbatest` and check every scope still passes and parity holds. Report:
 
 - the per-scope line and branch table, before and after;
 - the specs added, with the classes and lines each one covers;

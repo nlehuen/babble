@@ -5,7 +5,7 @@ import org.antlr.v4.runtime.ParserRuleContext;
 import org.babblelang.parser.BabbleParser;
 
 /**
- * The origin of a Java call's result (BIP019 §4.1) : deterministic callees return fresh or
+ * The origin of a Java call's result (BIP019 §4.1): deterministic callees return fresh or
  * argument/receiver-derived results, a {@code view} is part of its receiver, and a new object
  * ({@code fresh}, {@code unique}, a constructor or a collection factory) absorbs the arguments it
  * may hold, so that a projection of it is never taken for a unique value (BIP032 `O3`).
@@ -36,10 +36,10 @@ final class JavaCallResultOrigins {
         if (receiverExpr != null && profile.view()) {
             if ("iterator".equals(methodName) || "listIterator".equals(methodName)) {
                 // An iterator is a fresh local cursor shell whose elements and backing collection
-                // come from the receiver : shallow cursor advances (`next`) stay local to the
+                // come from the receiver: shallow cursor advances (`next`) stay local to the
                 // iterator, while deep mutations (`remove`) and yielded elements still carry the
                 // receiver's provenance. Over a unique local it aliases the collection while it
-                // lives, so the local stays fresh (mutable in place) but is no longer unique : it
+                // lives, so the local stays fresh (mutable in place) but is no longer unique: it
                 // cannot be consumed, moved or reused in place under a live cursor (BIP032 round
                 // 9).
                 if (recvOrig.owned() && recvOrig.uniqueOwner != null) {
@@ -52,7 +52,7 @@ final class JavaCallResultOrigins {
                 return freshIter;
             }
             // A view is part of its receiver, and may also be a non-immutable argument returned as
-            // is (Optional.orElse(other)) : then it is not unique.
+            // is (Optional.orElse(other)): then it is not unique.
             Reachability.Origin view = recvOrig.deriveProjection(false);
             boolean mayReturnArgument = false;
             for (int i = 0; i < argOrigins.length; i++) {
@@ -122,10 +122,10 @@ final class JavaCallResultOrigins {
     }
 
     /**
-     * The origin of a new object a call returns : unique, its elements absorbing every argument it
+     * The origin of a new object a call returns: unique, its elements absorbing every argument it
      * may hold (an {@code Optional.of(a)}, a {@code List.of(a)}), so that a projection of it is not
      * taken for a unique value. Deeply immutable and unattached unique arguments are not absorbed,
-     * nor borrowed ones whose elements are all immutable : the new object can keep at most the
+     * nor borrowed ones whose elements are all immutable: the new object can keep at most the
      * elements of a borrowed argument ({@code Arrays.copyOf(ints, n)} holds nothing of {@code
      * ints}).
      */

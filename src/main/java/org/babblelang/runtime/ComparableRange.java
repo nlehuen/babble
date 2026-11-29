@@ -11,10 +11,10 @@ public record ComparableRange<T extends Comparable<? super T>>(T start, T end, b
 
     public ComparableRange {
         if (start == null) {
-            throw new BabbleException("Range bound cannot be null : start");
+            throw new BabbleException("Range bound cannot be null: start");
         }
         if (end == null) {
-            throw new BabbleException("Range bound cannot be null : end");
+            throw new BabbleException("Range bound cannot be null: end");
         }
     }
 

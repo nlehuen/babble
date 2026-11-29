@@ -18,11 +18,11 @@ import org.babblelang.runtime.Values;
 
 /**
  * Fast paths for Java calls at {@code invokedynamic} sites ({@code runtime.Bootstrap}), in compiled
- * mode : a guard and a method handle doing what {@link JavaMethod#invoke} does through reflection,
+ * mode: a guard and a method handle doing what {@link JavaMethod#invoke} does through reflection,
  * for the overload the arguments resolved to.
  *
- * <p>The guard is what resolution depends on : the same Java method (bound to a receiver of the
- * same class, which selected it) and arguments of the same kinds. Arguments are converted as {@link
+ * <p>The guard is what resolution depends on: the same Java method (bound to a receiver of the same
+ * class, which selected it) and arguments of the same kinds. Arguments are converted as {@link
  * Values#toJava} does, the result as {@link Values#fromJava} does, and a failure is the same {@link
  * BabbleException} reflection gives. A call with an argument whose kind isn't its JVM class (a
  * Babble instance or class) or that may need the runtime to convert (a Babble function) gets no
@@ -114,7 +114,7 @@ public final class JavaLinker {
 
     /**
      * For a call site of type {@code (Callable callee, ScriptRuntime rt, String[] names, CallSite
-     * site, Object a0, ...)Object} with positional arguments : {guard, target} for a call of this
+     * site, Object a0, ...)Object} with positional arguments: {guard, target} for a call of this
      * callee with arguments of these kinds, or null when it isn't a Java method or no fast path
      * applies.
      */
@@ -132,7 +132,7 @@ public final class JavaLinker {
         try {
             resolvedCall = method.resolveDetailed(args);
         } catch (BabbleException e) {
-            // No applicable overload : the generic path reports it.
+            // No applicable overload: the generic path reports it.
             return null;
         }
         if (resolvedCall.varArgs()) {
@@ -189,7 +189,7 @@ public final class JavaLinker {
                 if (arg == null || arg instanceof JavaObject) {
                     return null;
                 }
-                // A wrapper of a primitive : unboxed, then widened if needs be.
+                // A wrapper of a primitive: unboxed, then widened if needs be.
                 filters[i] =
                         MethodHandles.identity(Object.class)
                                 .asType(MethodType.methodType(arg.getClass(), Object.class))
@@ -217,7 +217,7 @@ public final class JavaLinker {
     }
 
     /**
-     * For a select site of type {@code (Object)Object} whose member is a Java method : {guard,
+     * For a select site of type {@code (Object)Object} whose member is a Java method: {guard,
      * target} binding it to targets of the same class, wrapped or not, or null.
      */
     public static MethodHandle[] select(Object target, Object member) {

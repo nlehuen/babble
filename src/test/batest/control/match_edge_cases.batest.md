@@ -1,6 +1,6 @@
-# `match` edge cases : primitive arrays, typed ranges, relational, constant folding & SROA (`BIP038`)
+# `match` edge cases: primitive arrays, typed ranges, relational, constant folding & SROA (`BIP038`)
 
-References : `BIP038` §4.1–§4.4, §7.3–§7.5 (membership and slicing across all primitive array types, typed/stepped/float/string ranges, relational ordering, `-O1` constant-scrutinee folding, multi-site inlining, and `ScalarReplacePass` SROA on `match RecordNew`).
+References: `BIP038` §4.1–§4.4, §7.3–§7.5 (membership and slicing across all primitive array types, typed/stepped/float/string ranges, relational ordering, `-O1` constant-scrutinee folding, multi-site inlining, and `ScalarReplacePass` SROA on `match RecordNew`).
 
 ```babble
 ;; babble preamble

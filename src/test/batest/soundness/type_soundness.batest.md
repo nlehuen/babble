@@ -1,4 +1,4 @@
-# Soundness regressions : `types` (`T1`, `T2`, `T3`, `T5`, `T6`) generic & array variance, flow narrowing, erased aliases & field init
+# Soundness regressions: `types` (`T1`, `T2`, `T3`, `T5`, `T6`) generic & array variance, flow narrowing, erased aliases & field init
 
 Promoted from `BIP032` quarantine (`types_t1_record_covariance_mutable_field.batest.md`, `types_t1_borrow_covariance_contravariant_method.batest.md`, `types_t3_flow_narrowing_shortcircuit_reassign.batest.md`, `types_t2_array_covariance_erased_generic_element.batest.md`, `types_t5_variadic_join_drops_rest.batest.md`, `types_t1_erased_generic_is_type_alias.batest.md`, `types_t3_join_branches_stale_narrowing.batest.md`, `types_t6_field_init_shortcircuit_and.batest.md`, `types_t1_match_alias_erased_generic.batest.md`, `types_t1_catch_alias_erased_generic.batest.md`, `types_t1_map_entry_owned_covariant.batest.md`, `types_t2_nested_array_covariance.batest.md`, `types_t5_callable_value_signature_bypass.batest.md`, `types_t6_field_init_try_finally.batest.md`, `types_t6_field_init_closure_reads_later_field.batest.md`) and sister vectors covering `TypeVariance`, `TypeAlgebra`, `Narrowing`, `TypeEnv`, `TypeCheckDiagnostics`, `MatchTyper`, `ExceptionTyper`, `FieldInitAnalysis`, and `ExpressionTyper`.
 
@@ -30,7 +30,7 @@ w.xs.add(42)
 ```
 
 ```error
-Type error : expected Box(any), got Box(string)
+Type error: expected Box(any), got Box(string)
 ```
 
 ## Generic record holding mutable generic class field must not be covariant
@@ -42,7 +42,7 @@ widen(r)
 ```
 
 ```error
-Type error : expected CellRec(any), got CellRec(string)
+Type error: expected CellRec(any), got CellRec(string)
 ```
 
 ## Generic record holding contravariant callback field must not be covariant
@@ -54,7 +54,7 @@ widen(r)
 ```
 
 ```error
-Type error : expected CbRec(any), got CbRec(string)
+Type error: expected CbRec(any), got CbRec(string)
 ```
 
 ## Borrowed generic class with contravariant method parameter must not be covariant
@@ -66,7 +66,7 @@ feed(strSink)
 ```
 
 ```error
-Type error : expected Sink(any), got Sink(string)
+Type error: expected Sink(any), got Sink(string)
 ```
 
 ## Frozen generic class with contravariant method parameter must not be covariant
@@ -78,7 +78,7 @@ feed(f)
 ```
 
 ```error
-Type error : expected frozen Sink(any), got frozen Sink(string)
+Type error: expected frozen Sink(any), got frozen Sink(string)
 ```
 
 ## Borrowed generic interface with contravariant method parameter must not be covariant
@@ -92,7 +92,7 @@ feed(impl)
 ```
 
 ```error
-Type error : expected Consumer(any), got object
+Type error: expected Consumer(any), got object
 ```
 
 ## Borrowed Java Predicate must not be covariant in contravariant parameter
@@ -104,7 +104,7 @@ runPred(sp)
 ```
 
 ```error
-Type error : expected java.util.function.Predicate(any), got java.util.function.Predicate(string)
+Type error: expected java.util.function.Predicate(any), got java.util.function.Predicate(string)
 ```
 
 ## Borrowed Java Function must not be covariant in its input parameter
@@ -116,7 +116,7 @@ applyFn(sf)
 ```
 
 ```error
-Type error : expected java.util.function.Function(any, int), got java.util.function.Function(string, int)
+Type error: expected java.util.function.Function(any, int), got java.util.function.Function(string, int)
 ```
 
 ## Borrowed Java Comparator must not be covariant in its parameter
@@ -128,7 +128,7 @@ cmpAny(sc)
 ```
 
 ```error
-Type error : expected java.util.Comparator(any), got java.util.Comparator(string)
+Type error: expected java.util.Comparator(any), got java.util.Comparator(string)
 ```
 
 ## Immutable record, read-only borrowed class, and borrowed list remain covariant
@@ -153,7 +153,7 @@ f("hi")
 ```
 
 ```error
-Not a scope : x
+Not a scope: x
 ```
 
 ## Short-circuit or reassigning null-narrowed var must invalidate else narrowing
@@ -166,7 +166,7 @@ f("hi")
 ```
 
 ```error
-Not a scope : x
+Not a scope: x
 ```
 
 ## While condition short-circuit and reassigning narrowed var must invalidate body narrowing
@@ -183,7 +183,7 @@ f("hi")
 ```
 
 ```error
-Not a scope : x
+Not a scope: x
 ```
 
 ## Early-exit if reassigning var in surviving else branch must invalidate post-if narrowing
@@ -197,7 +197,7 @@ f("hi")
 ```
 
 ```error
-Not a scope : x
+Not a scope: x
 ```
 
 ## Early-exit if reassigning var in surviving then branch must invalidate post-if narrowing
@@ -211,7 +211,7 @@ f("hi")
 ```
 
 ```error
-Not a scope : x
+Not a scope: x
 ```
 
 ## Short-circuit narrowing without reassignment and post-reassignment narrowing remain valid
@@ -237,7 +237,7 @@ println(s.length())
 ```
 
 ```error
-Type error : expected array of any, got array of (list(string))
+Type error: expected array of any, got array of (list(string))
 ```
 
 ## Array of a generic Babble class must not be covariant to array of any
@@ -248,7 +248,7 @@ def b: array of any = a
 ```
 
 ```error
-Type error : expected array of any, got array of (Cell(string))
+Type error: expected array of any, got array of (Cell(string))
 ```
 
 ## Arrays of non-generic classes and of arrays of them stay covariant
@@ -264,7 +264,7 @@ assert(shapes.get(0).area() == 2 and rows.size() == 1)
 ## Joining two variadic functions keeps the rest parameter
 
 ```babble
-def a = fn (xs: int...): int -> (var s = 0 ; for x in xs then (s += x) ; s)
+def a = fn (xs: int...): int -> (var s = 0; for x in xs then (s += x); s)
 def b = fn (xs: int...): int -> (7)
 var k = 0
 def c = if k == 0 then (a) else (b)
@@ -274,7 +274,7 @@ assert(c(1, 2, 3) == 6 and c() == 0)
 ## Joining a variadic with a single-parameter function takes one argument
 
 ```babble
-def a = fn (xs: int...): int -> (var s = 0 ; for x in xs then (s += x) ; s)
+def a = fn (xs: int...): int -> (var s = 0; for x in xs then (s += x); s)
 def b = fn (xs: int): int -> (xs)
 var k = 0
 def c = if k == 0 then (a) else (b)
@@ -283,7 +283,7 @@ c(1, 2)
 ```
 
 ```error
-Too many parameters : 1 declared, 2 given
+Too many parameters: 1 declared, 2 given
 ```
 
 ## Type alias to parameterized class must not bypass erased generic is check
@@ -295,7 +295,7 @@ if x is StrCell then (println(x.v.length())) else (println(0))
 ```
 
 ```error
-Cannot test erased type arguments with 'is' : use 'is Cell'
+Cannot test erased type arguments with 'is': use 'is Cell'
 ```
 
 ## Type alias to parameterized class must not bypass erased generic match check
@@ -309,7 +309,7 @@ else (println(0))
 ```
 
 ```error
-Cannot test erased type arguments with 'is' : use 'is Cell'
+Cannot test erased type arguments with 'is': use 'is Cell'
 ```
 
 ## Block reassigning and re-narrowing var to null must not restore outer non-null narrowing
@@ -329,7 +329,7 @@ println(boom("hi"))
 ```
 
 ```error
-Not a scope : x
+Not a scope: x
 ```
 
 ## Short-circuit and RHS assignment must not count as definite field initialization
@@ -345,7 +345,7 @@ println(InitBox(false).x.length())
 ```
 
 ```error
-Field may not be initialized by init : x
+Field may not be initialized by init: x
 ```
 
 ## Type alias to parameterized record must not bypass erased generic match destructuring
@@ -360,7 +360,7 @@ else (println(0))
 ```
 
 ```error
-Cannot test erased type arguments with 'is' : use 'is Wrap'
+Cannot test erased type arguments with 'is': use 'is Wrap'
 ```
 
 ## Type alias to parameterized class must not bypass erased generic catch check
@@ -375,7 +375,7 @@ try (
 ```
 
 ```error
-Cannot catch erased type arguments : use Cell
+Cannot catch erased type arguments: use Cell
 ```
 
 ## Owned Map.Entry must not widen covariantly because setValue mutates value
@@ -390,7 +390,7 @@ println(s.length())
 ```
 
 ```error
-Type error : expected entry(string, any), got entry(string, string)
+Type error: expected entry(string, any), got entry(string, string)
 ```
 
 ## Nested array of non-null string must not widen covariantly to array of any
@@ -405,7 +405,7 @@ println(s.length())
 ```
 
 ```error
-Type error : expected array of any, got array of (array of string)
+Type error: expected array of any, got array of (array of string)
 ```
 
 ## Nested array of union must not widen covariantly to array of any
@@ -419,7 +419,7 @@ if v is string then (println(v.length())) else (println(v + 1))
 ```
 
 ```error
-Type error : expected array of any, got array of (array of (string | int))
+Type error: expected array of any, got array of (array of (string | int))
 ```
 
 ## Bound JavaMethod must check signature when assigned to Function type
@@ -431,7 +431,7 @@ println(s.length())
 ```
 
 ```error
-Type error : expected () : string, got java.lang.String.length
+Type error: expected (): string, got java.lang.String.length
 ```
 
 ## ClassValue constructor must check signature when assigned to Function type
@@ -443,7 +443,7 @@ println(f(1).length())
 ```
 
 ```error
-Type error : expected (x : int) : string, got class IntBox
+Type error: expected (x: int): string, got class IntBox
 ```
 
 ## Bound JavaMethod must check signature when assigned to Java SAM interface
@@ -454,7 +454,7 @@ println(sup.get().length())
 ```
 
 ```error
-Type error : expected java.util.function.Supplier(string), got java.lang.String.length
+Type error: expected java.util.function.Supplier(string), got java.lang.String.length
 ```
 
 ## Constructor finally must not see def field assigned inside try as initialized
@@ -491,7 +491,7 @@ println(C().a == null)
 ```
 
 ```error
-Member used before definition : b
+Member used before definition: b
 ```
 
 ## Closure passed to a helper in a field initializer keeps the field TDZ check
@@ -506,7 +506,7 @@ println(C().a == null)
 ```
 
 ```error
-Member used before definition : b
+Member used before definition: b
 ```
 
 ## Closure in a field initializer reading only earlier fields still runs

@@ -1,6 +1,6 @@
 # Collection and array factory calls, named arguments, and natural comparables
 
-References : `BIP008` (typing & collections), `BIP012` (`of` syntax), `analysis.CollectionCallChecker`.
+References: `BIP008` (typing & collections), `BIP012` (`of` syntax), `analysis.CollectionCallChecker`.
 
 ```babble
 ;; babble preamble
@@ -22,7 +22,7 @@ array.of(size: 1)
 ```
 
 ```error
-No such parameter : size
+No such parameter: size
 ```
 
 ## Empty array.of without expected type fails
@@ -32,7 +32,7 @@ def a = array.of()
 ```
 
 ```error
-Missing type : cannot infer type arguments for array
+Missing type: cannot infer type arguments for array
 ```
 
 ## Empty array.of with generic expected element fails
@@ -42,7 +42,7 @@ def empty of T = fn (): array of T -> ( array.of() )
 ```
 
 ```error
-Generic array creation : array of T
+Generic array creation: array of T
 ```
 
 ## array.of on frozen type variable fails generic array creation
@@ -52,7 +52,7 @@ def wrap of T = fn (x: frozen T) -> ( array.of(x) )
 ```
 
 ```error
-Generic array creation : array of (frozen T)
+Generic array creation: array of (frozen T)
 ```
 
 ## array.of falls back to join when expected element is incompatible
@@ -62,7 +62,7 @@ def a: array of string = array.of(1, 2)
 ```
 
 ```error
-Type error : expected array of string, got array of int
+Type error: expected array of string, got array of int
 ```
 
 ## array() with no arguments reports missing size
@@ -72,7 +72,7 @@ Type error : expected array of string, got array of int
 ```
 
 ```error
-Missing parameter : size
+Missing parameter: size
 ```
 
 ## array() with too many arguments reports arity error
@@ -82,7 +82,7 @@ Missing parameter : size
 ```
 
 ```error
-Too many parameters : 1 declared, 2 given
+Too many parameters: 1 declared, 2 given
 ```
 
 ## array(from: non-iterable) reports type error
@@ -92,7 +92,7 @@ array(from: 42)
 ```
 
 ```error
-Type error : expected iterable or array, got int
+Type error: expected iterable or array, got int
 ```
 
 ## array of int(from: list of string) reports element type mismatch
@@ -102,7 +102,7 @@ Type error : expected iterable or array, got int
 ```
 
 ```error
-Type error : expected int elements, got string
+Type error: expected int elements, got string
 ```
 
 ## array(from: generic list) rejects generic array creation
@@ -112,7 +112,7 @@ def copy of T = fn (xs: list of T) -> ( array(from: xs) )
 ```
 
 ```error
-Generic array creation : array of T
+Generic array creation: array of T
 ```
 
 ## array(n) with generic expected element fails
@@ -122,7 +122,7 @@ def alloc of T = fn (n: int): array of T -> ( array(n) )
 ```
 
 ```error
-Generic array creation : array of T
+Generic array creation: array of T
 ```
 
 ## array(n) without type hint reports missing type
@@ -132,7 +132,7 @@ def a = array(3)
 ```
 
 ```error
-Missing type : cannot infer type arguments for array
+Missing type: cannot infer type arguments for array
 ```
 
 ## array with unknown named parameter fails
@@ -142,7 +142,7 @@ Missing type : cannot infer type arguments for array
 ```
 
 ```error
-No such parameter : size
+No such parameter: size
 ```
 
 ## Expected Iterable, Collection, Set, and Map hints infer empty factories
@@ -170,7 +170,7 @@ entry(key: "a", key: "b")
 ```
 
 ```error
-No such parameter : key
+No such parameter: key
 ```
 
 ## entry rejects unknown second parameter name
@@ -180,7 +180,7 @@ entry(key: "a", bad: 1)
 ```
 
 ```error
-No such parameter : bad
+No such parameter: bad
 ```
 
 ## list(capacity:) without type hint fails
@@ -190,7 +190,7 @@ list(capacity: 8)
 ```
 
 ```error
-Missing type : cannot infer type arguments for list
+Missing type: cannot infer type arguments for list
 ```
 
 ## map(capacity:) without type hint fails
@@ -200,7 +200,7 @@ map(capacity: 8)
 ```
 
 ```error
-Missing type : cannot infer type arguments for map
+Missing type: cannot infer type arguments for map
 ```
 
 ## sortedset(comparator: null) without type hint fails
@@ -210,7 +210,7 @@ sortedset(comparator: null)
 ```
 
 ```error
-Missing type : cannot infer type arguments for sortedset
+Missing type: cannot infer type arguments for sortedset
 ```
 
 ## sortedmap(comparator:) without value hint fails
@@ -220,7 +220,7 @@ sortedmap(comparator: fn (a: string, b: string): int -> ( a.compareTo(b) ))
 ```
 
 ```error
-Missing type : cannot infer type arguments for sortedmap
+Missing type: cannot infer type arguments for sortedmap
 ```
 
 ## sortedset with null comparator uses natural ordering and accepts swapped from:
@@ -239,7 +239,7 @@ assert(s1.first() == 1 and s2.first() == 1 and s3.first() == 3)
 ```
 
 ```error
-Type error : Tag is not Comparable (pass comparator: ...)
+Type error: Tag is not Comparable (pass comparator: ...)
 ```
 
 ## sortedset with bad from: and comparator: reports from type error
@@ -249,7 +249,7 @@ sortedset(from: 42, comparator: null)
 ```
 
 ```error
-Type error : expected java.lang.Iterable, got int
+Type error: expected java.lang.Iterable, got int
 ```
 
 ## Explicit map and sortedmap of (K, V) check positional entries
@@ -267,7 +267,7 @@ map(42)
 ```
 
 ```error
-Type error : expected entry, got int
+Type error: expected entry, got int
 ```
 
 ## Integer and floating-point primitive scalars are naturally Comparable
@@ -297,7 +297,7 @@ sortedset(java.lang.Object())
 ```
 
 ```error
-Type error : java.lang.Object is not Comparable (pass comparator: ...)
+Type error: java.lang.Object is not Comparable (pass comparator: ...)
 ```
 
 ## Array element type rejected by sortedset
@@ -307,5 +307,5 @@ sortedset(array.of(1, 2))
 ```
 
 ```error
-Type error : array of int is not Comparable (pass comparator: ...)
+Type error: array of int is not Comparable (pass comparator: ...)
 ```

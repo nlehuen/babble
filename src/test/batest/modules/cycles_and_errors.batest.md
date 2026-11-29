@@ -1,6 +1,6 @@
-# Module error paths : missing modules, cycles, non-string import path, export outside top level, Java packag...
+# Module error paths: missing modules, cycles, non-string import path, export outside top level, Java packag...
 
-References : BIP005 (modules & imports)
+References: BIP005 (modules & imports)
 
 ```babble
 ;; babble module=mut_b.ba
@@ -12,7 +12,7 @@ export def name = "b"
 ;; babble module=mut_a.ba
 def b = import("mut_b.ba")
 export def name = "a"
-export def tag = fn () : string -> ( b.name + ":" + name )
+export def tag = fn (): string -> ( b.name + ":" + name )
 ```
 
 ```babble
@@ -27,14 +27,14 @@ def b = import("cycle_b.ba")
 export def x = "a"
 ```
 
-## Error : Cannot import missing.ba : no such module
+## Error: Cannot import missing.ba: no such module
 
 ```babble
 def x = import("missing.ba")
 ```
 
 ```error
-Cannot import missing.ba : no such module
+Cannot import missing.ba: no such module
 ```
 
 ## Mutual module imports where helper reads export from non-cyclic dep chain work
@@ -51,20 +51,20 @@ def a = import("cycle_a.ba")
 ```
 
 ```error
-Missing type : x (import cycle with cycle_a.ba)
+Missing type: x (import cycle with cycle_a.ba)
 ```
 
-## Error : Type error : expected string, got int
+## Error: Type error: expected string, got int
 
 ```babble
 def n = import(1)
 ```
 
 ```error
-Type error : expected string, got int
+Type error: expected string, got int
 ```
 
-## Error : export only applies to the top-level definitions of a file : bad
+## Error: export only applies to the top-level definitions of a file: bad
 
 ```babble
 def f = fn () -> (
@@ -73,14 +73,14 @@ def f = fn () -> (
 ```
 
 ```error
-export only applies to the top-level definitions of a file : bad
+export only applies to the top-level definitions of a file: bad
 ```
 
 ## Java package import via import("java.util")
 
 ```babble
 def util = import("java.util")
-def xs : java.util.List of string = util.ArrayList()
+def xs: java.util.List of string = util.ArrayList()
 xs.add("hi")
 assert(xs.size() == 1)
 assert(xs.get(0) == "hi")

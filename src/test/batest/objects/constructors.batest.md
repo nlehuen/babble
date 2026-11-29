@@ -1,6 +1,6 @@
-# Constructors (`init`) : primary, explicit, overloaded, delegating, records, objects, generics, and effects
+# Constructors (`init`): primary, explicit, overloaded, delegating, records, objects, generics, and effects
 
-References : `BIP040` (`BIP040-D1`–`BIP040-D10`), `BIP021` (overloads/named/default/rest), `BIP016`/`BIP017` (effects & ownership), `BIP038` (record destructuring).
+References: `BIP040` (`BIP040-D1`–`BIP040-D10`), `BIP021` (overloads/named/default/rest), `BIP016`/`BIP017` (effects & ownership), `BIP038` (record destructuring).
 
 ```babble
 ;; babble module=shapes.ba
@@ -218,7 +218,7 @@ assert(c1.r == 5.0 and c1.area == 75.0 and c2.r == 2.0 and c2.area == 12.0)
 assert(shapes.Point(3, 4).x == 3 and shapes.Point(5).y == 5)
 ```
 
-## Init effect annotations : nothrow, calling f, and mut parameter
+## Init effect annotations: nothrow, calling f, and mut parameter
 
 ```babble
 def Ctr = class () (
@@ -235,7 +235,7 @@ def ctr = Ctr()
 assert(Aud(7).id == 7 and Aud(ctr).id == 1 and Aud(fn (): int -> (99)).id == 99)
 ```
 
-## Init ownership : unique return preserved for pure init
+## Init ownership: unique return preserved for pure init
 
 ```babble
 def Box = class (var v: int) (
@@ -245,7 +245,7 @@ def takeUnique = fn (unique b: Box): int -> (b.v)
 assert(takeUnique(Box(4)) == 5)
 ```
 
-## Init ownership : post-init escape into mut parameter succeeds and demotes unique
+## Init ownership: post-init escape into mut parameter succeeds and demotes unique
 
 ```babble
 def Reg = class () (

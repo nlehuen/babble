@@ -1,6 +1,6 @@
-# Try-Expression Stack-Empty Normalization : Java Calls, Dynamic Calls, and Overloads
+# Try-Expression Stack-Empty Normalization: Java Calls, Dynamic Calls, and Overloads
 
-References : `BIP001-I2`, `BIP014-I2`, `org.babblelang.opt.hir.HirTryNormalize`.
+References: `BIP001-I2`, `BIP014-I2`, `org.babblelang.opt.hir.HirTryNormalize`.
 
 ```babble
 ;; babble preamble
@@ -9,12 +9,12 @@ def fail of T = fn io (f: bool, v: T): T -> (if f then (throw exception("e")) el
 ```
 
 
-## JavaConstructorCall : pure static callee and dynamic callee with try arg
+## JavaConstructorCall: pure static callee and dynamic callee with try arg
 
 ```babble
 def run = fn io (s: string, f: bool): int -> (
-    def p1 = java.awt.Point(1, try (parse(s)) catch : exception then (2))
-    def p2 = (if f then (java.awt.Point) else (java.awt.Point))(3, try (parse(s)) catch : exception then (4))
+    def p1 = java.awt.Point(1, try (parse(s)) catch: exception then (2))
+    def p2 = (if f then (java.awt.Point) else (java.awt.Point))(3, try (parse(s)) catch: exception then (4))
     p1.y + p2.y
 )
 assert(run("8", false) == 16 and run("bad", true) == 6)
@@ -101,11 +101,11 @@ fn run (s:obj, f:bool) -> int {io}
   (+:int (get-jfield Point.y var(p1)) (get-jfield Point.y var(p2)))
 ```
 
-## JavaConstructorCall : dynamic callee containing try (lastTry < 0)
+## JavaConstructorCall: dynamic callee containing try (lastTry < 0)
 
 ```babble
 def run = fn io (f: bool): int -> (
-    def p = (try (fail(f, java.awt.Point)) catch : exception then (java.awt.Point))(5, 6)
+    def p = (try (fail(f, java.awt.Point)) catch: exception then (java.awt.Point))(5, 6)
     p.x + p.y
 )
 assert(run(false) == 11 and run(true) == 11)
@@ -125,14 +125,14 @@ fn run (f:bool) -> int {io}
   (+:int (get-jfield Point.x var(p)) (get-jfield Point.y var(p)))
 ```
 
-## JavaMethodCall : static method, instance method with try arg, and receiver try
+## JavaMethodCall: static method, instance method with try arg, and receiver try
 
 ```babble
 def run = fn io (s: string, f: bool): string -> (
-    def m = java.lang.Math.max(1, try (parse(s)) catch : exception then (2))
+    def m = java.lang.Math.max(1, try (parse(s)) catch: exception then (2))
     def sb = java.lang.StringBuilder()
-    sb.append(try (parse(s)) catch : exception then (9))
-    (try (fail(f, sb)) catch : exception then (sb)).append(":" + m)
+    sb.append(try (parse(s)) catch: exception then (9))
+    (try (fail(f, sb)) catch: exception then (sb)).append(":" + m)
     sb.toString()
 )
 assert(run("5", false) == "5:5" and run("bad", true) == "9:2")
@@ -238,8 +238,8 @@ fn run (s:obj, f:bool) -> obj {io}
 def getOpt = fn io (f: bool): string? -> (if f then (throw exception("e")) else ("abc"))
 def run = fn io (f: bool): int -> (
     def g = fn (x: int): int -> (x + 1)
-    def a = (try (fail(f, g)) catch : exception then (g))(4)
-    def b = (try (getOpt(f)) catch : exception then (null))?.length()
+    def a = (try (fail(f, g)) catch: exception then (g))(4)
+    def b = (try (getOpt(f)) catch: exception then (null))?.length()
     a + (if b != null then (b) else (0))
 )
 assert(run(false) == 8 and run(true) == 5)
@@ -304,9 +304,9 @@ fn run (f:bool) -> int {io}
 def fi = fn io (x: int): int -> (x + 1)
 def fs = fn io (s: string): int -> (s.length())
 def run = fn io (f: bool, u: int | string): int -> (
-  def ov = overload(fi, try (fail(f, fs)) catch : exception then (fs))
-  def a = ov(try (fail(f, u)) catch : exception then ("ab"))
-  def b = (try (fail(f, ov)) catch : exception then (ov))(u)
+  def ov = overload(fi, try (fail(f, fs)) catch: exception then (fs))
+  def a = ov(try (fail(f, u)) catch: exception then ("ab"))
+  def b = (try (fail(f, ov)) catch: exception then (ov))(u)
   a + b
 )
 assert(run(false, 4) == 10 and run(true, "xyz") == 5)

@@ -13,7 +13,7 @@ import org.babblelang.parser.BabbleParser;
 /**
  * Binds every name to its declaration at compile time (compiler phase 2, §7.1 of the design). It
  * runs after {@link BlockScopes} and {@link TypeChecks}, on the scope tree they built, and its
- * result is only used by the compiler : the interpreter keeps its namespaces.
+ * result is only used by the compiler: the interpreter keeps its namespaces.
  */
 final class Resolver {
     /** Scopes compiled into a method of their own. */
@@ -83,7 +83,7 @@ final class Resolver {
                 resolution.bindings.put(definition.getKey(), declaredHere.get(name));
             }
         }
-        // Types in implements lists, and super calls' interfaces : their first name.
+        // Types in implements lists, and super calls' interfaces: their first name.
         for (TypeNode type : pass.types) {
             for (BabbleParser.TypeContext parentType : type.parentTypes) {
                 bind(parentType, firstName(parentType), type.scope);
@@ -168,7 +168,7 @@ final class Resolver {
 
     /**
      * Finds the declaration a name refers to from a scope. A name found in a namespace scope, or
-     * nowhere, is resolved at runtime, through the namespace chain : the same namespace a static
+     * nowhere, is resolved at runtime, through the namespace chain: the same namespace a static
      * walk would find, since frame scopes in between declare nothing in any namespace.
      */
     private void bind(ParserRuleContext occurrence, String name, ScopeNode from) {
@@ -195,7 +195,7 @@ final class Resolver {
 
     /**
      * Parameters are bound in order, and a default value is evaluated before the parameters from
-     * its own onwards are bound : those are not visible to it yet, and the name refers to whatever
+     * its own onwards are bound: those are not visible to it yet, and the name refers to whatever
      * an outer scope declares, as in the interpreter. A function literal in the default runs later,
      * and sees them.
      */

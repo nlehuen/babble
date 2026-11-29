@@ -104,11 +104,11 @@ public class RangeRuntimeTestCase {
         BabbleException ex0 =
                 Assertions.assertThrows(
                         BabbleException.class, () -> Ranges.ofInt(0, 10, false).step(0));
-        Assertions.assertEquals("Range step must be positive : 0", ex0.getMessage());
+        Assertions.assertEquals("Range step must be positive: 0", ex0.getMessage());
         BabbleException exNeg =
                 Assertions.assertThrows(
                         BabbleException.class, () -> Ranges.ofInt(0, 10, false).step(-2));
-        Assertions.assertEquals("Range step must be positive : -2", exNeg.getMessage());
+        Assertions.assertEquals("Range step must be positive: -2", exNeg.getMessage());
     }
 
     @Test
@@ -206,11 +206,11 @@ public class RangeRuntimeTestCase {
         Assertions.assertThrows(ArithmeticException.class, () -> Operators.floorDiv(1, 0, site));
         BabbleException badDouble =
                 Assertions.assertThrows(BabbleException.class, () -> Operators.mod(1.5, 2, site));
-        Assertions.assertEquals("Not an integer : a", badDouble.getMessage());
+        Assertions.assertEquals("Not an integer: a", badDouble.getMessage());
         BabbleException badFloat =
                 Assertions.assertThrows(
                         BabbleException.class, () -> Operators.floorDiv(1, 2.0f, site));
-        Assertions.assertEquals("Not an integer : b", badFloat.getMessage());
+        Assertions.assertEquals("Not an integer: b", badFloat.getMessage());
 
         Assertions.assertEquals("mod", Operators.method("mod"));
         Assertions.assertEquals("floorDiv", Operators.method("//"));

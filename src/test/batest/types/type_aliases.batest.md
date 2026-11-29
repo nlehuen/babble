@@ -1,6 +1,6 @@
-# Type aliases : `def Name = type T`, generic aliases, module exports, nullability, and errors
+# Type aliases: `def Name = type T`, generic aliases, module exports, nullability, and errors
 
-References : BIP023 (D1-D7 transparent type aliases, `type` memberName)
+References: BIP023 (D1-D7 transparent type aliases, `type` memberName)
 
 ```babble
 ;; babble module=shapes.ba
@@ -104,7 +104,7 @@ assert(f(shapes.Tile()) == "tile:1.5")
 assert(b.size() == 2)
 ```
 
-## Error : A type alias is not a value : T
+## Error: A type alias is not a value: T
 
 ```babble
 def T = type Shape & Named
@@ -112,40 +112,40 @@ println(T)
 ```
 
 ```error
-A type alias is not a value : T
+A type alias is not a value: T
 ```
 
-## Error : A type alias is the value of a def : type int
+## Error: A type alias is the value of a def: type int
 
 ```babble
 def f = fn () -> ( type int )
 ```
 
 ```error
-A type alias is the value of a def : type int
+A type alias is the value of a def: type int
 ```
 
-## Error : A type alias takes no annotation : T
+## Error: A type alias takes no annotation: T
 
 ```babble
 def T: int = type int
 ```
 
 ```error
-A type alias takes no annotation : T
+A type alias takes no annotation: T
 ```
 
-## Error : Recursive type alias : L
+## Error: Recursive type alias: L
 
 ```babble
 def L = type (int | L)?
 ```
 
 ```error
-Recursive type alias : L
+Recursive type alias: L
 ```
 
-## Error : Missing type arguments : Box
+## Error: Missing type arguments: Box
 
 ```babble
 def Box of A = type list of A
@@ -153,10 +153,10 @@ def x: Box = list.of(1)
 ```
 
 ```error
-Missing type arguments : Box
+Missing type arguments: Box
 ```
 
-## Error : Wrong number of type arguments : expected 1, got 2
+## Error: Wrong number of type arguments: expected 1, got 2
 
 ```babble
 def Box of A = type list of A
@@ -164,10 +164,10 @@ def x: Box of (int, string) = list.of(1)
 ```
 
 ```error
-Wrong number of type arguments : expected 1, got 2
+Wrong number of type arguments: expected 1, got 2
 ```
 
-## Error : Wrong number of type arguments : expected 0, got 1
+## Error: Wrong number of type arguments: expected 0, got 1
 
 ```babble
 def T = type int
@@ -175,7 +175,7 @@ def x: T of int = 1
 ```
 
 ```error
-Wrong number of type arguments : expected 0, got 1
+Wrong number of type arguments: expected 0, got 1
 ```
 
 ## `type` remains a valid member name after `.`

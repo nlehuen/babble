@@ -109,12 +109,12 @@ public class OptimizerTestCase {
         return o1;
     }
 
-    // ------------------------------------------------------------------ O1 : Constant Folding
+    // ------------------------------------------------------------------ O1: Constant Folding
     // Soundness
 
     @Test
     public void testConstFoldDoesNotFoldDivisionByZero() throws Exception {
-        String src = "def boom = fn io () : int -> (\n  java.lang.Math.floorDiv(1, 0)\n)\nboom()";
+        String src = "def boom = fn io (): int -> (\n  java.lang.Math.floorDiv(1, 0)\n)\nboom()";
         ScriptException interp =
                 Assertions.assertThrows(
                         ScriptException.class, () -> evalInMode(src, "interpret", 0));
@@ -127,14 +127,14 @@ public class OptimizerTestCase {
         Assertions.assertEquals(2, o1.getLineNumber());
     }
 
-    // ------------------------------------------------------------------ O8 : InlinePass
+    // ------------------------------------------------------------------ O8: InlinePass
 
     @Test
     public void testBip024SelfTailCallsAreLoweredAtEveryLevelAndNeverInlined() throws Exception {
         String src =
                 ""
-                        + "def count = fn (n : int, acc : int) : int -> ( if n == 0 then ( acc ) else ( recurse(n - 1, acc + 1) ) )\n"
-                        + "def caller = fn (n : int) : int -> ( count(n, 0) )\n"
+                        + "def count = fn (n: int, acc: int): int -> ( if n == 0 then ( acc ) else ( recurse(n - 1, acc + 1) ) )\n"
+                        + "def caller = fn (n: int): int -> ( count(n, 0) )\n"
                         + "caller(1000000)";
 
         Assertions.assertEquals(1000000, assertThreeWayEqual(src));
@@ -144,11 +144,11 @@ public class OptimizerTestCase {
             int countStart = ir.indexOf("[fn$0$count]");
             int callerStart = ir.indexOf("[fn$1$caller]");
             Assertions.assertTrue(countStart >= 0 && callerStart > countStart, ir);
-            // A self tail call is part of the language (BIP024-D2) : lowered at -O0 already.
+            // A self tail call is part of the language (BIP024-D2): lowered at -O0 already.
             Assertions.assertTrue(
                     ir.substring(countStart, callerStart).contains("(tail-call #1 "),
                     "-O" + level + ":\n" + ir);
-            // Its jump only makes sense in its own method : the small count is never inlined into
+            // Its jump only makes sense in its own method: the small count is never inlined into
             // caller.
             Assertions.assertTrue(
                     ir.substring(callerStart).contains("(call-fn #1 "), "-O" + level + ":\n" + ir);
@@ -159,9 +159,9 @@ public class OptimizerTestCase {
     public void testIntraModuleInliningAndConstFoldFixedPoint() throws Exception {
         String src =
                 ""
-                        + "def sq = fn (x : int) : int -> ( x * x )\n"
-                        + "def sumSq = fn (a : int, b : int) : int -> ( sq(a) + sq(b) )\n"
-                        + "def constFolded = fn () : int -> ( sq(5) )\n"
+                        + "def sq = fn (x: int): int -> ( x * x )\n"
+                        + "def sumSq = fn (a: int, b: int): int -> ( sq(a) + sq(b) )\n"
+                        + "def constFolded = fn (): int -> ( sq(5) )\n"
                         + "\"\" + sumSq(3, 4) + \":\" + constFolded()";
 
         Assertions.assertEquals("25:25", assertThreeWayEqual(src));
@@ -187,10 +187,10 @@ public class OptimizerTestCase {
         // (line 2).
         String src =
                 ""
-                        + "def toInt = fn (v : any?) : int -> (\n"
+                        + "def toInt = fn (v: any?): int -> (\n"
                         + "  v as int\n"
                         + ")\n"
-                        + "def caller = fn (v : any?) : int -> (\n"
+                        + "def caller = fn (v: any?): int -> (\n"
                         + "  toInt(v)\n"
                         + ")\n"
                         + "caller(null)";
@@ -211,7 +211,7 @@ public class OptimizerTestCase {
     public void testRecursiveFunctionIsNotInfinitelyInlined() throws Exception {
         String src =
                 ""
-                        + "def fib = fn (n : int) : int -> ( if n < 2 then ( n ) else ( recurse(n - 1) + recurse(n - 2) ) )\n"
+                        + "def fib = fn (n: int): int -> ( if n < 2 then ( n ) else ( recurse(n - 1) + recurse(n - 2) ) )\n"
                         + "fib(10)";
         Assertions.assertEquals(55, assertThreeWayEqual(src));
     }
@@ -221,14 +221,14 @@ public class OptimizerTestCase {
             throws Exception {
         Files.writeString(
                 dir.resolve("math.ba"),
-                "export def sq = fn (x : int) : int -> ( x * x )\n"
-                        + "export def bigSq = fn (x : int) : int -> ( if x < 0 then ( return x * x ) ; x * x )\n",
+                "export def sq = fn (x: int): int -> ( x * x )\n"
+                        + "export def bigSq = fn (x: int): int -> ( if x < 0 then ( return x * x ); x * x )\n",
                 StandardCharsets.UTF_8);
         Files.writeString(
                 dir.resolve("main.ba"),
                 "def m = import(\"math.ba\")\n"
-                        + "def calc = fn (n : int) : int -> ( m.sq(n) + 1 )\n"
-                        + "def calcBig = fn (n : int) : int -> ( m.bigSq(n) + 1 )\n"
+                        + "def calc = fn (n: int): int -> ( m.sq(n) + 1 )\n"
+                        + "def calcBig = fn (n: int): int -> ( m.bigSq(n) + 1 )\n"
                         + "println(calc(7) + calcBig(7))\n",
                 StandardCharsets.UTF_8);
 
@@ -291,21 +291,21 @@ public class OptimizerTestCase {
                         + jitBigCalls);
     }
 
-    // ------------------------------------------------------------------ O4 : HirDcePass
+    // ------------------------------------------------------------------ O4: HirDcePass
 
     @Test
     public void testDceEliminatesScpTerminatingCallsAndPreservesNonTerminatingOnes()
             throws Exception {
         String src =
                 ""
-                        + "def fib = fn (n : int) : int -> ( if n <= 1 then ( n ) else ( fib(n - 1) + fib(n - 2) ) )\n"
-                        + "def sumList = fn (xs : list of int) : int -> (\n"
+                        + "def fib = fn (n: int): int -> ( if n <= 1 then ( n ) else ( fib(n - 1) + fib(n - 2) ) )\n"
+                        + "def sumList = fn (xs: list of int): int -> (\n"
                         + "  var total = 0\n"
                         + "  for x in xs then ( total += x )\n"
                         + "  total\n"
                         + ")\n"
-                        + "def unguarded = fn (n : int) : int -> ( if n == 0 then ( 0 ) else ( unguarded(n - 1) ) )\n"
-                        + "def caller = fn (n : int, xs : list of int) : int -> (\n"
+                        + "def unguarded = fn (n: int): int -> ( if n == 0 then ( 0 ) else ( unguarded(n - 1) ) )\n"
+                        + "def caller = fn (n: int, xs: list of int): int -> (\n"
                         + "  def deadFib = fib(n)\n"
                         + "  def deadSum = sumList(xs)\n"
                         + "  def maybeInf = unguarded(0)\n"
@@ -330,14 +330,14 @@ public class OptimizerTestCase {
                 "Non-terminating unguarded(0) call must be preserved:\n" + callerIr);
     }
 
-    // ------------------------------------------------------------------ O6 : HirLicmPass
+    // ------------------------------------------------------------------ O6: HirLicmPass
 
     @Test
     public void testLicmDoesNotHoistImpureVolatileOrThrowingExpressions() throws Exception {
         // 1. Throwing expression inside a 0-iteration loop MUST NOT be hoisted!
         String zeroIterThrow =
                 ""
-                        + "def f = fn io (n : int, d : int) : int -> (\n"
+                        + "def f = fn io (n: int, d: int): int -> (\n"
                         + "  var i = 0\n"
                         + "  var s = 0\n"
                         + "  while i < n then (\n"
@@ -353,8 +353,8 @@ public class OptimizerTestCase {
         String impureLoop =
                 ""
                         + "var count = 0\n"
-                        + "def tick = fn io () : int -> ( count = count + 1 ; count )\n"
-                        + "def run = fn io (n : int) : int -> (\n"
+                        + "def tick = fn io (): int -> ( count = count + 1; count )\n"
+                        + "def run = fn io (n: int): int -> (\n"
                         + "  var i = 0\n"
                         + "  var s = 0\n"
                         + "  while i < n then (\n"
@@ -381,7 +381,7 @@ public class OptimizerTestCase {
         ByteArrayOutputStream captured = new ByteArrayOutputStream();
         try {
             System.setErr(new PrintStream(captured, true, StandardCharsets.UTF_8));
-            CompiledScript cs = engine.compile("def x = 1 + 2 ; x");
+            CompiledScript cs = engine.compile("def x = 1 + 2; x");
             Assertions.assertEquals(3, cs.eval(new SimpleBindings()));
         } finally {
             System.setErr(origErr);
@@ -395,10 +395,10 @@ public class OptimizerTestCase {
     public void testInlineResolvedOverloadAlternative() throws Exception {
         String source =
                 "def f = overload (\n"
-                        + "  fn (x : int) : int -> ( x * 2 + 1 ),\n"
-                        + "  fn (s : string) : int -> ( s.length() )\n"
+                        + "  fn (x: int): int -> ( x * 2 + 1 ),\n"
+                        + "  fn (s: string): int -> ( s.length() )\n"
                         + ")\n"
-                        + "def calc = fn (n : int) : int -> ( f(n) )\n"
+                        + "def calc = fn (n: int): int -> ( f(n) )\n"
                         + "calc(20)";
         BabbleScriptEngine engine = newEngine();
         engine.put(BabbleScriptEngine.MODE, "compile");
@@ -429,7 +429,7 @@ public class OptimizerTestCase {
     public void testBip028TryCatchOptimizerPasses() throws Exception {
         // 1. -O1 eliminates dead catch on a pure nothrow try body (zero exception_table entries)
         String deadCatch =
-                "def f = fn (x : int) : int -> ( try ( x + 1 ) catch then ( 99 ) )\n" + "f(41)";
+                "def f = fn (x: int): int -> ( try ( x + 1 ) catch then ( 99 ) )\n" + "f(41)";
         BabbleScriptEngine engine = newEngine();
         engine.put(BabbleScriptEngine.MODE, "compile");
         engine.put(BabbleCompiler.OPT_LEVEL, 1);
@@ -451,13 +451,13 @@ public class OptimizerTestCase {
         // 2. Dead code after throw is eliminated and LICM does not hoist a throwing expression out
         // of try
         String licmAndThrow =
-                "def g = fn (n : int) : int -> (\n"
+                "def g = fn (n: int): int -> (\n"
                         + "  var acc = 0\n"
                         + "  var i = 0\n"
                         + "  while i < n then (\n"
                         + "    acc += try (\n"
-                        + "      if i == 0 then ( throw exception(\"skip\") ; 999 ) else ( 10 )\n"
-                        + "    ) catch : exception then ( 1 )\n"
+                        + "      if i == 0 then ( throw exception(\"skip\"); 999 ) else ( 10 )\n"
+                        + "    ) catch: exception then ( 1 )\n"
                         + "    i += 1\n"
                         + "  )\n"
                         + "  acc\n"
@@ -468,9 +468,9 @@ public class OptimizerTestCase {
 
         // 3. Helper inside try IS inlined; function containing try is NOT inlined into caller
         String inlineTry =
-                "def inc = fn (x : int) : int -> ( x + 1 )\n"
-                        + "def wrapped = fn (x : int) : int -> ( try ( inc(x) ) catch then ( 0 ) )\n"
-                        + "def caller = fn (x : int) : int -> ( wrapped(x) )\n"
+                "def inc = fn (x: int): int -> ( x + 1 )\n"
+                        + "def wrapped = fn (x: int): int -> ( try ( inc(x) ) catch then ( 0 ) )\n"
+                        + "def caller = fn (x: int): int -> ( wrapped(x) )\n"
                         + "caller(5)";
         CompiledScript cs3 = engine.compile(inlineTry);
         Assertions.assertEquals(6, cs3.eval(new SimpleBindings()));
@@ -493,19 +493,19 @@ public class OptimizerTestCase {
                 "Expected helper inc to be inlined into try body, got: " + wrappedCalls);
     }
 
-    // ------------------------------------------------------------------ BIP014-I4 : Record SROA,
+    // ------------------------------------------------------------------ BIP014-I4: Record SROA,
     // $unboxed borrow, FBIP & record LICM
 
     @Test
     public void testRecordScalarReplacementZeroAllocationsInLoop() throws Exception {
         String src =
                 ""
-                        + "def Vec3 = record (x : double, y : double, z : double) (\n"
-                        + "  def plus = fn (o : Vec3) : Vec3 -> ( Vec3(this.x + o.x, this.y + o.y, this.z + o.z) )\n"
-                        + "  def dot = fn (o : Vec3) : double -> ( this.x * o.x + this.y * o.y + this.z * o.z )\n"
-                        + "  def swapXY = fn () : Vec3 -> ( Vec3(this.y, this.x, this.z) )\n"
+                        + "def Vec3 = record (x: double, y: double, z: double) (\n"
+                        + "  def plus = fn (o: Vec3): Vec3 -> ( Vec3(this.x + o.x, this.y + o.y, this.z + o.z) )\n"
+                        + "  def dot = fn (o: Vec3): double -> ( this.x * o.x + this.y * o.y + this.z * o.z )\n"
+                        + "  def swapXY = fn (): Vec3 -> ( Vec3(this.y, this.x, this.z) )\n"
                         + ")\n"
-                        + "def run = fn (n : int) : double -> (\n"
+                        + "def run = fn (n: int): double -> (\n"
                         + "  var acc = Vec3(0.0, 0.0, 0.0)\n"
                         + "  def step = Vec3(1.0, 2.0, 3.0)\n"
                         + "  var i = 0\n"
@@ -558,14 +558,14 @@ public class OptimizerTestCase {
         // synthesizes heavyDot$unboxed taking 6 primitive doubles directly.
         String src =
                 ""
-                        + "def Vec3 = record (x : double, y : double, z : double) ()\n"
-                        + "def heavyDot = fn (a : Vec3, b : Vec3) : double -> (\n"
+                        + "def Vec3 = record (x: double, y: double, z: double) ()\n"
+                        + "def heavyDot = fn (a: Vec3, b: Vec3): double -> (\n"
                         + "  def d1 = a.x * b.x + a.y * b.y + a.z * b.z\n"
                         + "  def d2 = (a.x + 1.0) * (b.x - 0.5) + (a.y + 2.0) * (b.y - 0.25) + (a.z + 3.0) * (b.z - 0.125)\n"
                         + "  def d3 = (a.x - a.y) * (b.x - b.y) + (a.y - a.z) * (b.y - b.z) + (a.z - a.x) * (b.z - b.x)\n"
                         + "  d1 + d2 + d3\n"
                         + ")\n"
-                        + "def run = fn (n : int) : double -> (\n"
+                        + "def run = fn (n: int): double -> (\n"
                         + "  def a = Vec3(1.0, 2.0, 3.0)\n"
                         + "  def b = Vec3(0.5, 1.5, 2.5)\n"
                         + "  var i = 0\n"
@@ -624,30 +624,30 @@ public class OptimizerTestCase {
     public void testFbipCollectionAndMutableRecordReuse() throws Exception {
         String src =
                 ""
-                        + "def Holder = record (items : list of int, count : int) ()\n"
-                        + "def Vec2 = record (x : int, y : int) ()\n"
-                        + "def reuseList = fn (unique xs : list of int) : list of int -> (\n"
+                        + "def Holder = record (items: list of int, count: int) ()\n"
+                        + "def Vec2 = record (x: int, y: int) ()\n"
+                        + "def reuseList = fn (unique xs: list of int): list of int -> (\n"
                         + "  def ys = list(from: move(xs))\n"
                         + "  ys.add(99)\n"
                         + "  ys\n"
                         + ")\n"
-                        + "def reuseSet = fn (unique s : set of int) : set of int -> (\n"
+                        + "def reuseSet = fn (unique s: set of int): set of int -> (\n"
                         + "  def t = set(from: move(s))\n"
                         + "  t.add(7)\n"
                         + "  t\n"
                         + ")\n"
-                        + "def reuseMap = fn (unique m : map of (string, int)) : map of (string, int) -> (\n"
+                        + "def reuseMap = fn (unique m: map of (string, int)): map of (string, int) -> (\n"
                         + "  def n = map(from: move(m))\n"
                         + "  n.put(\"b\", 2)\n"
                         + "  n\n"
                         + ")\n"
-                        + "def bumpHolder = fn (unique h : Holder) : Holder -> (\n"
+                        + "def bumpHolder = fn (unique h: Holder): Holder -> (\n"
                         + "  Holder(h.items, h.count + 1)\n"
                         + ")\n"
-                        + "def bumpVec = fn (unique v : Vec2) : Vec2 -> (\n"
+                        + "def bumpVec = fn (unique v: Vec2): Vec2 -> (\n"
                         + "  Vec2(v.x + 1, v.y)\n"
                         + ")\n"
-                        + "def driver = fn () : string -> (\n"
+                        + "def driver = fn (): string -> (\n"
                         + "  def a = list(1, 2)\n"
                         + "  def a2 = reuseList(move(a))\n"
                         + "  def s0 = set(3)\n"
@@ -695,15 +695,15 @@ public class OptimizerTestCase {
         Files.writeString(
                 dir.resolve("vec.ba"),
                 ""
-                        + "export def Vec3 = record (x : double, y : double, z : double) (\n"
-                        + "  def plus = fn (o : Vec3) : Vec3 -> ( Vec3(this.x + o.x, this.y + o.y, this.z + o.z) )\n"
-                        + "  def dot = fn (o : Vec3) : double -> ( this.x * o.x + this.y * o.y + this.z * o.z )\n"
+                        + "export def Vec3 = record (x: double, y: double, z: double) (\n"
+                        + "  def plus = fn (o: Vec3): Vec3 -> ( Vec3(this.x + o.x, this.y + o.y, this.z + o.z) )\n"
+                        + "  def dot = fn (o: Vec3): double -> ( this.x * o.x + this.y * o.y + this.z * o.z )\n"
                         + ")\n");
         Files.writeString(
                 dir.resolve("main.ba"),
                 ""
                         + "def v = import(\"vec.ba\")\n"
-                        + "def calc = fn (n : int) : double -> (\n"
+                        + "def calc = fn (n: int): double -> (\n"
                         + "  def a = v.Vec3(1.0, 2.0, 3.0)\n"
                         + "  def b = v.Vec3(0.5, -0.25, 0.125)\n"
                         + "  var i = 0\n"
@@ -735,7 +735,7 @@ public class OptimizerTestCase {
     public void testO2UnifiedHirPipelineAndBytecode() throws Exception {
         String code =
                 ""
-                        + "def f = fn (flag : bool, x : double) : double -> (\n"
+                        + "def f = fn (flag: bool, x: double): double -> (\n"
                         + "  def k = if flag then (4) else (4)\n"
                         + "  def a = java.lang.Math.abs(x)\n"
                         + "  def b = java.lang.Math.abs(a)\n"
@@ -791,8 +791,8 @@ public class OptimizerTestCase {
         Files.writeString(
                 dir.resolve("main.ba"),
                 ""
-                        + "def Lim = record (k : int) ()\n"
-                        + "def sumTo = fn (lim : Lim, a : int, b : int) : int -> (\n"
+                        + "def Lim = record (k: int) ()\n"
+                        + "def sumTo = fn (lim: Lim, a: int, b: int): int -> (\n"
                         + "  var i = 0\n"
                         + "  var acc = 0\n"
                         + "  while i < a * b + lim.k then (\n"
@@ -812,16 +812,16 @@ public class OptimizerTestCase {
     public void testO2TypedCallPrimitiveReturnNoBoxUnbox() throws Exception {
         String code =
                 ""
-                        + "def dA = fn (x : double) : double -> ( x * 0.5 + 1.0 )\n"
-                        + "def dB = fn (x : double) : double -> ( x * 0.25 + 2.0 )\n"
-                        + "def iA = fn (x : int) : int -> ( x + 3 )\n"
-                        + "def iB = fn (x : int) : int -> ( x + 5 )\n"
-                        + "def bA = fn (x : double) : bool -> ( x > 1.0 )\n"
-                        + "def bB = fn (x : double) : bool -> ( x < 10.0 )\n"
-                        + "def run = fn (flag : bool, x : double, k : int) : double -> (\n"
-                        + "  def fd : fn (double) : double = if flag then (dA) else (dB)\n"
-                        + "  def fi : fn (int) : int = if flag then (iA) else (iB)\n"
-                        + "  def fb : fn (double) : bool = if flag then (bA) else (bB)\n"
+                        + "def dA = fn (x: double): double -> ( x * 0.5 + 1.0 )\n"
+                        + "def dB = fn (x: double): double -> ( x * 0.25 + 2.0 )\n"
+                        + "def iA = fn (x: int): int -> ( x + 3 )\n"
+                        + "def iB = fn (x: int): int -> ( x + 5 )\n"
+                        + "def bA = fn (x: double): bool -> ( x > 1.0 )\n"
+                        + "def bB = fn (x: double): bool -> ( x < 10.0 )\n"
+                        + "def run = fn (flag: bool, x: double, k: int): double -> (\n"
+                        + "  def fd: fn (double): double = if flag then (dA) else (dB)\n"
+                        + "  def fi: fn (int): int = if flag then (iA) else (iB)\n"
+                        + "  def fb: fn (double): bool = if flag then (bA) else (bB)\n"
                         + "  def d = fd(x)\n"
                         + "  def n = fi(k)\n"
                         + "  if fb(d) then ( d + n ) else ( d - n )\n"
@@ -866,8 +866,8 @@ public class OptimizerTestCase {
     public void testO2CompactMirBytecodeConstantsAndDiscardPop() throws Exception {
         String code =
                 ""
-                        + "def sink = fn io (x : int) : int -> ( x + 1 )\n"
-                        + "def kernel = fn io (x : double, n : int) : double -> (\n"
+                        + "def sink = fn io (x: int): int -> ( x + 1 )\n"
+                        + "def kernel = fn io (x: double, n: int): double -> (\n"
                         + "  sink(n)\n"
                         + "  if x <= 0.0 then ( return 0.0 )\n"
                         + "  var g = if x > 1.0 then ( x * 0.5 ) else ( 1.0 )\n"
@@ -940,13 +940,13 @@ public class OptimizerTestCase {
     public void testO2BoxUnboxConvertCancellation() throws Exception {
         String code =
                 ""
-                        + "def unboxBox = fn (x : int) : int -> (\n"
-                        + "  def a : any = x\n"
+                        + "def unboxBox = fn (x: int): int -> (\n"
+                        + "  def a: any = x\n"
                         + "  (a as int) + 1\n"
                         + ")\n"
-                        + "def boxUnbox = fn (x : int?) : any? -> (\n"
+                        + "def boxUnbox = fn (x: int?): any? -> (\n"
                         + "  if x != null then (\n"
-                        + "    def y : int = x\n"
+                        + "    def y: int = x\n"
                         + "    y\n"
                         + "  ) else ( null )\n"
                         + ")\n"
@@ -994,26 +994,26 @@ public class OptimizerTestCase {
     public void testBip031RangesAndFlooredDivisionBytecode() throws Exception {
         String code =
                 ""
-                        + "def sumCounted = fn (n : int) : int -> (\n"
+                        + "def sumCounted = fn (n: int): int -> (\n"
                         + "  var s = 0\n"
                         + "  for i in 0..<n then ( s += i )\n"
                         + "  s\n"
                         + ")\n"
-                        + "def sumSteppedRev = fn (n : int) : int -> (\n"
+                        + "def sumSteppedRev = fn (n: int): int -> (\n"
                         + "  var s = 0\n"
                         + "  for i in (3..<n).step(5).reversed() then ( s += i )\n"
                         + "  s\n"
                         + ")\n"
-                        + "def inBounds = fn (x : int) : bool -> ( (3..<100).step(5).contains(x) )\n"
-                        + "def pow2Ops = fn (x : int, y : long) : long -> (\n"
+                        + "def inBounds = fn (x: int): bool -> ( (3..<100).step(5).contains(x) )\n"
+                        + "def pow2Ops = fn (x: int, y: long): long -> (\n"
                         + "  (x mod 8) + (x // 8) + (y mod 16l) + (y // 16l)\n"
                         + ")\n"
-                        + "def nonNegOps = fn (n : int, arr : array of int) : int -> (\n"
+                        + "def nonNegOps = fn (n: int, arr: array of int): int -> (\n"
                         + "  var s = (arr.size() mod 3) + (arr.size() // 3)\n"
                         + "  for i in 0..<n then ( s += (i mod 3) + (i // 3) )\n"
                         + "  s\n"
                         + ")\n"
-                        + "def deadAfterDivZero = fn (x : int) : int -> (\n"
+                        + "def deadAfterDivZero = fn (x: int): int -> (\n"
                         + "  def d = 0\n"
                         + "  def q = x // d\n"
                         + "  q + 999\n"
@@ -1117,9 +1117,9 @@ public class OptimizerTestCase {
     public void testBip038MatchBytecodeLoweringAndSroa() throws Exception {
         String code =
                 ""
-                        + "def Circle = record (r : int) ()\n"
-                        + "def Rect = record (w : int, h : int) ()\n"
-                        + "def dense = fn (n : int) : int -> (\n"
+                        + "def Circle = record (r: int) ()\n"
+                        + "def Rect = record (w: int, h: int) ()\n"
+                        + "def dense = fn (n: int): int -> (\n"
                         + "  match n\n"
                         + "  case 0 then (10)\n"
                         + "  case 1 then (20)\n"
@@ -1127,14 +1127,14 @@ public class OptimizerTestCase {
                         + "  case 3 then (40)\n"
                         + "  else (0)\n"
                         + ")\n"
-                        + "def sparse = fn (n : int) : int -> (\n"
+                        + "def sparse = fn (n: int): int -> (\n"
                         + "  match n\n"
                         + "  case 100 then (1)\n"
                         + "  case 2000 then (2)\n"
                         + "  case 30000 then (3)\n"
                         + "  else (0)\n"
                         + ")\n"
-                        + "def byName = fn (s : string) : int -> (\n"
+                        + "def byName = fn (s: string): int -> (\n"
                         + "  match s\n"
                         + "  case \"alpha\" then (1)\n"
                         + "  case \"beta\" then (2)\n"
@@ -1142,18 +1142,18 @@ public class OptimizerTestCase {
                         + "  else (0)\n"
                         + ")\n"
                         + "def AM = java.nio.file.AccessMode\n"
-                        + "def byEnum = fn (m : java.nio.file.AccessMode) : int -> (\n"
+                        + "def byEnum = fn (m: java.nio.file.AccessMode): int -> (\n"
                         + "  match m\n"
                         + "  case AM.READ then (1)\n"
                         + "  case AM.WRITE then (2)\n"
                         + "  case AM.EXECUTE then (4)\n"
                         + ")\n"
-                        + "def area = fn (s : Circle | Rect) : int -> (\n"
+                        + "def area = fn (s: Circle | Rect): int -> (\n"
                         + "  match s\n"
                         + "  case is Circle(def r) then (r * r * 3)\n"
                         + "  case is Rect(def w, def h) then (w * h)\n"
                         + ")\n"
-                        + "def circleArea = fn (r : int) : int -> ( area(Circle(r)) )\n"
+                        + "def circleArea = fn (r: int): int -> ( area(Circle(r)) )\n"
                         + "dense(2) + sparse(2000) + byName(\"gamma\") + byEnum(AM.EXECUTE) + circleArea(4)\n";
 
         int expected = ((Number) evalInMode(code, "interpret", 0)).intValue();
@@ -1212,12 +1212,12 @@ public class OptimizerTestCase {
     public void testO2PipelineFusionZeroListAllocation() throws Exception {
         String code =
                 ""
-                        + "def encode = fn axiom pure nothrow monotone injective (x : int) : double -> (\n"
+                        + "def encode = fn axiom pure nothrow monotone injective (x: int): double -> (\n"
                         + "  def r = x * 10.0 + 5.0\n"
                         + "  return r\n"
                         + "  r\n"
                         + ")\n"
-                        + "def run = fn () : double -> (\n"
+                        + "def run = fn (): double -> (\n"
                         + "  def scores = list of double ()\n"
                         + "  for x in 0..1000000 then ( scores.add(encode(x)) )\n"
                         + "  var total = 0.0\n"

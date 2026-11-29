@@ -1,10 +1,10 @@
-# Bytecode Lowering : Java Fields, Catch Handlers, and High-Arity Calls
+# Bytecode Lowering: Java Fields, Catch Handlers, and High-Arity Calls
 
-References : BIP001, BIP014 ; targets CodeGenerator, HirBuilder, HirEmitter
+References: BIP001, BIP014; targets CodeGenerator, HirBuilder, HirEmitter
 
 ```babble
 ;; babble preamble
-def dynNum = fn (v : int | double) : int | double -> ( v )
+def dynNum = fn (v: int | double): int | double -> ( v )
 ```
 
 
@@ -15,9 +15,9 @@ def pf = java.awt.geom.Point2D.Float()
 pf.x = java.lang.Float.valueOf(3)
 pf.y = java.lang.Float.valueOf(4)
 def pt = java.awt.Point(1, 2)
-pt.x = 5 ; pt.x += 3 ; pt.x *= 2 ; pt.x -= 4 ; pt.y += 2 ; pt.y *= 3
+pt.x = 5; pt.x += 3; pt.x *= 2; pt.x -= 4; pt.y += 2; pt.y *= 3
 def rect = java.awt.Rectangle()
-rect.width = 10 ; rect.width += 5
+rect.width = 10; rect.width += 5
 assert(pf.x == 3.0 and pf.y == 4.0 and pt.x == 12 and pt.y == 12 and rect.width == 15)
 ```
 
@@ -85,8 +85,8 @@ top-level:
 
 ```babble
 def st = java.io.StreamTokenizer(java.io.StringReader("x"))
-st.nval = 3 ; st.nval += 2 ; st.nval -= 1.5 ; st.nval *= 2.0 ; st.nval /= 7 ; st.nval += dynNum(2)
-st.ttype = 10 ; st.ttype += 5 ; st.ttype -= 3 ; st.ttype *= 2
+st.nval = 3; st.nval += 2; st.nval -= 1.5; st.nval *= 2.0; st.nval /= 7; st.nval += dynNum(2)
+st.ttype = 10; st.ttype += 5; st.ttype -= 3; st.ttype *= 2
 assert(st.nval == 3.0 and st.ttype == 24)
 ```
 
@@ -152,9 +152,9 @@ top-level:
 
 ```babble
 def r = java.awt.geom.Rectangle2D.Double(1.0, 2.0, 3.0, 4.0)
-r.x += 2.0 ; r.y -= 0.5 ; r.width *= 2.0 ; r.height /= 2.0
+r.x += 2.0; r.y -= 0.5; r.width *= 2.0; r.height /= 2.0
 def pd = java.awt.geom.Point2D.Double(10.0, 20.0)
-pd.x += 2.0 ; pd.x -= 4.0 ; pd.x *= 3.0 ; pd.x /= 2.0
+pd.x += 2.0; pd.x -= 4.0; pd.x *= 3.0; pd.x /= 2.0
 pd.y = 5
 assert(r.x == 3.0 and r.y == 1.5 and r.width == 6.0 and r.height == 2.0)
 assert(pd.x == 12.0 and pd.y == 5.0)
@@ -221,10 +221,10 @@ top-level:
 
 ```babble
 def demo = import("org.babblelang.tests").JavaClassDemo()
-demo.nonNullLabel = "a" ; demo.nonNullLabel += "b"
+demo.nonNullLabel = "a"; demo.nonNullLabel += "b"
 def gbc = java.awt.GridBagConstraints()
 gbc.insets = java.awt.Insets(1, 2, 3, 4)
-gbc.weightx = 2.0 ; gbc.weightx += 1
+gbc.weightx = 2.0; gbc.weightx += 1
 assert(demo.nonNullLabel == "ab" and gbc.insets!.top == 1 and gbc.weightx == 3.0)
 ```
 
@@ -339,7 +339,7 @@ java.lang.Integer.parseInt("bad_num")
 ```
 
 ```error
-java.lang.NumberFormatException : For input string: "bad_num"
+java.lang.NumberFormatException: For input string: "bad_num"
 ```
 
 ```hir
@@ -356,7 +356,7 @@ java.io.FileReader("nonexistent_batest_file_xyz.txt")
 ```
 
 ```error
-java.io.FileNotFoundException : nonexistent_batest_file_xyz.txt (<OS error>)
+java.io.FileNotFoundException: nonexistent_batest_file_xyz.txt (<OS error>)
 ```
 
 ```hir
@@ -366,7 +366,7 @@ top-level:
   (jnew FileReader "nonexistent_batest_file_xyz.txt")
 ```
 
-## isPureStaticJavaChain : multi-expr block, declaring block, javax root, forward capture, and non-pure static field assign
+## isPureStaticJavaChain: multi-expr block, declaring block, javax root, forward capture, and non-pure static field assign
 
 ```babble
 def SH = import("org.babblelang.tests").BytecodeEffectAnalyzerTestCase.SampleHelpers
@@ -395,15 +395,15 @@ fn fwd () -> int {nothrow unique}
 ## Empty for, try, and catch blocks plus local move expression
 
 ```babble
-def Box = class (def v : int) ()
+def Box = class (def v: int) ()
 for x in list(1, 2) then ()
 def t: any? = try () catch e then ()
-def run = fn (): int -> ( def a = Box(4) ; def b = move(a) ; b.v )
+def run = fn (): int -> ( def a = Box(4); def b = move(a); b.v )
 assert(t == null and run() == 4)
 ```
 
 ```stderr
-Warning : try block cannot throw; catch clause is unreachable
+Warning: try block cannot throw; catch clause is unreachable
 ```
 
 ```hir
@@ -425,11 +425,11 @@ fn run () -> int {nothrow unique}
 ## resolveBabbleJvmName for Babble interface array, function-local class array, and union array
 
 ```babble
-def I = interface ( def k : fn () : int )
+def I = interface ( def k: fn (): int )
 def ia = (array of I?)(2)
 def ua = (array of (int | string)).of(1, "a")
-def mkLocal = fn () : int -> (
-    def L = class (def v : int) ()
+def mkLocal = fn (): int -> (
+    def L = class (def v: int) ()
     def la = (array of L).of(L(3), L(4))
     la.get(0).v + la.get(1).v
 )
@@ -455,9 +455,9 @@ fn mkLocal () -> int {pure unique}
 ## Nested else-if widening and typed rest without reorder plus reordered named args
 
 ```babble
-def pick = fn (a : bool, b : bool) : double -> ( if a then ( 1 ) else if b then ( 2 ) else ( 3.5 ) )
-def sumR = fn (a : int, xs : int...) : int -> ( var s = a ; for x in xs then ( s += x ) ; s )
-def sub = fn (a : int, b : int) : int -> ( a - b )
+def pick = fn (a: bool, b: bool): double -> ( if a then ( 1 ) else if b then ( 2 ) else ( 3.5 ) )
+def sumR = fn (a: int, xs: int...): int -> ( var s = a; for x in xs then ( s += x ); s )
+def sub = fn (a: int, b: int): int -> ( a - b )
 assert(pick(false, true) == 2.0 and pick(false, false) == 3.5 and sumR(1, 2, 3) == 6 and sub(b: 2, a: 10) == 8)
 ```
 
@@ -482,9 +482,9 @@ fn pick (a:bool, b:bool) -> double {nothrow}
 ## Contextual long and float literals widened to double
 
 ```babble
-def toD = fn (a : double, b : double) : double -> ( a + b )
-def d1 : double = 10L
-def d2 : double = 1.5f
+def toD = fn (a: double, b: double): double -> ( a + b )
+def d1: double = 10L
+def d2: double = 1.5f
 assert(d1 == 10.0 and d2 == 1.5 and toD(2L, 0.5f) == 2.5)
 ```
 

@@ -12,7 +12,7 @@ import org.babblelang.format.Formatter;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
 
-/** The formatter : what it settles, what it keeps, and that it changes no program's meaning. */
+/** The formatter: what it settles, what it keeps, and that it changes no program's meaning. */
 public class FormatterTestCase {
     private static void assertFormats(String expected, String source) throws ScriptException {
         Assertions.assertEquals(expected, Formatter.format(source));
@@ -83,7 +83,7 @@ public class FormatterTestCase {
 
     @Test
     public void testUnaryMinusElseIfAndLeadingDots() throws Exception {
-        // A unary minus sticks to its operand ; a binary one is spaced.
+        // A unary minus sticks to its operand; a binary one is spaced.
         assertFormats("def x = -3 - -y * f(-1, - -z)\n", "def x = - 3--y*f(- 1,- - z)");
         // An "else if" chain is brought back on the lines of its parentheses, as "else" is.
         assertFormats(
@@ -420,7 +420,7 @@ public class FormatterTestCase {
                 def longer = 1 ;; not aligned with those above
                 ;; end\
                 """);
-        // A comment of several lines moves as a whole : its lines stay where they are, relative to
+        // A comment of several lines moves as a whole: its lines stay where they are, relative to
         // its start.
         assertFormats(
                 """
@@ -482,7 +482,7 @@ public class FormatterTestCase {
                         ScriptException.class,
                         () -> Formatter.format("def f = (\n  1 +\n)", "f.ba"));
         Assertions.assertTrue(
-                e.getMessage().contains("Syntax error : unexpected ')'"), e.getMessage());
+                e.getMessage().contains("Syntax error: unexpected ')'"), e.getMessage());
         Assertions.assertEquals(3, e.getLineNumber());
         Assertions.assertEquals("f.ba", e.getFileName());
         Assertions.assertThrows(
@@ -515,7 +515,7 @@ public class FormatterTestCase {
                     script.toString());
             if (script.startsWith(Path.of("src/main/java/org/babblelang/axioms"))) {
                 Assertions.assertEquals(
-                        original, formatted, "Axiom file is not formatter-clean : " + script);
+                        original, formatted, "Axiom file is not formatter-clean: " + script);
             }
         }
     }
@@ -893,7 +893,7 @@ public class FormatterTestCase {
                     throw exception("boom")
                 ) catch e: java.io.IOException | exception then (
                     e.getMessage()
-                ) catch : java.lang.RuntimeException then (
+                ) catch: java.lang.RuntimeException then (
                     "rt"
                 ) catch e then (
                     throw e
@@ -974,10 +974,10 @@ public class FormatterTestCase {
                 def c2 = x as string!
                 def c3 = (x as string?)!
                 axiom java.io.StringWriter: class (
-                    def getBuffer: fn ... : java.lang.StringBuffer!
+                    def getBuffer: fn ...: java.lang.StringBuffer!
                 )
                 axiom java.util.Optional of T: class notnull (
-                    def get: fn ... : T!
+                    def get: fn ...: T!
                     def orElse: fn ... (other: T): T
                 ) static (
                     def of: fn of T ... (value: T!): (java.util.Optional of T)!
@@ -988,7 +988,7 @@ public class FormatterTestCase {
                     def c: fn (a: int): T!
                     def d: fn: T!
                     def e: fn nothrow: T!
-                    def g: fn of T ... : T!
+                    def g: fn of T ...: T!
                 )
                 """,
                 """
@@ -1104,10 +1104,10 @@ public class FormatterTestCase {
                     case is (array of int)(1, ...) then ("arr")
                     case def k: int if k > 10 then (
                         def d = k * 2
-                        "big : " + d
+                        "big: " + d
                     )
                     else def other then (
-                        "other : " + other
+                        "other: " + other
                     )
                 """,
                 """
@@ -1125,11 +1125,11 @@ public class FormatterTestCase {
                 case def k : int if k > 10 then
                 (
                 def d = k * 2
-                "big : " + d
+                "big: " + d
                 )
                 else def other then
                 (
-                "other : " + other
+                "other: " + other
                 )
                 """);
         assertFormats(

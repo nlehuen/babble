@@ -84,7 +84,7 @@ log.debug(t"Frame $(frameNo): $(computeExpensiveStats(world))")
 
 This section reviews four reference languages — **C++**, **Python** (including PEP 750 `t""` template literals and PEP 822), **Java** (JEP 378 Text Blocks and the JEP 430/459/465 String Templates evolution), and **Kotlin** (multiline raw strings, library dedenting, and KEEP-380 multi-dollar interpolation) — focusing on how each separates (or conflates) multiline layout, rawness, interpolation syntax, evaluation timing, and custom processing.
 
-### 2.1 C++ : custom-delimited raw literals, `std::format`, and P1819 / P3412
+### 2.1 C++: custom-delimited raw literals, `std::format`, and P1819 / P3412
 
 * **Adjacent literal concatenation & standard escapes:** C++ has no dedicated multiline quote delimiter like `"""`, relying instead on implicit concatenation of adjacent literals (`"line 1\n" "line 2\n"`) or raw string literals.
 * **Raw string literals (`R"delim(...)delim"`, C++11):** Suppress *all* escape processing (backslashes, quotes, and newlines are taken verbatim) and allow an optional user-chosen delimiter up to 16 characters (`[^ ()\\\t\v\f\n]`) between `"` and `(`:
@@ -101,7 +101,7 @@ This section reviews four reference languages — **C++**, **Python** (including
 
 *Takeaways for Babble:* C++'s `R"delim(...)delim"` is the gold standard for **collision-proof raw delimiters** (and visually matches Babble's `()`-only aesthetic!), while C++'s lack of compile-time dedenting is a real ergonomic gap for indented blocks. P1819 demonstrated the value of decoupling an interpolated literal into fragments + callable expressions before C++ pivoted back to eager `<format>` in P3412.
 
-### 2.2 Python : triple quotes, f-strings, PEP 750 `t""` templates, and PEP 822
+### 2.2 Python: triple quotes, f-strings, PEP 750 `t""` templates, and PEP 822
 
 Python has the richest multi-decade evolution of string literals across all four languages:
 
@@ -129,7 +129,7 @@ Python has the richest multi-decade evolution of string literals across all four
 2. **PEP 822 proves that compile-time dedenting must be built into multiline literals**, not left to a runtime `String` method, if multiline strings and templates are to compose cleanly!
 3. **PEP 750's rejection of `.getvalue()` is a crucial contrast case:** Babble *does* want lazily memoized callbacks (unlocking zero-cost skipped logging, pre-evaluation SQL validation/caching, and multi-pass policies), and unlike Python, Babble has a **static pure-by-default effect & provenance checker (`BIP016`/`BIP017`)** that can make lazy callbacks type-safe and effect-sound — provided we address mutated local captures, `null`/exception memoization, and effects explicitly (§3.3, §4.2).
 
-### 2.3 Java : Text Blocks (JEP 378) and the String Templates Reset (JEP 430 / 459 / 465)
+### 2.3 Java: Text Blocks (JEP 378) and the String Templates Reset (JEP 430 / 459 / 465)
 
 * **Text Blocks (`JEP 378`, permanent in Java 15):** Java abandoned raw string literals (`JEP 326`, withdrawn 2018) in favor of escaped, compile-time-dedented multiline text blocks:
   ```java
@@ -154,7 +154,7 @@ Python has the richest multi-decade evolution of string literals across all four
 2. **Java's JEP 459 post-mortem is a direct validation of the architecture requested for BIP026:** evaluate a template literal directly to a **first-class `Template` object**, and let **ordinary functions / evaluation policy objects** process it — never fuse capture and processing into mandatory `PROC."..."` syntax!
 3. **JVM `StringConcatFactory` (`invokedynamic`):** Already inside `java.base` on JDK 21+, giving Babble's `-O1` compiler a native, zero-allocation fast path when a template is immediately evaluated by the default concatenation policy.
 
-### 2.4 Kotlin : raw multiline strings, library dedenting, and multi-dollar interpolation
+### 2.4 Kotlin: raw multiline strings, library dedenting, and multi-dollar interpolation
 
 * **Escaped vs. raw multiline strings:** `"..."` is single-line and supports backslash escapes; `"""..."""` is multiline and **strictly raw** (backslashes are literal, no `\n` or `\"` escapes — embedding `"""` requires `${"\"\"\""}`).
 * **Library-driven indentation stripping:** Kotlin does **not** strip indentation at compile time; instead, `kotlin.text` provides `.trimIndent()` (strips minimum common indent of non-blank lines, dropping blank first/last lines) and `.trimMargin("|")` (strips leading whitespace up to an explicit margin prefix). Because these are runtime methods on `String`, they are easy to understand, but they pay runtime work and **cannot apply to structured non-`String` templates**.
@@ -364,21 +364,21 @@ Represented in `org.babblelang.runtime` (`java.base` only, zero front-end or thi
 
 ;; A single placeholder inside a template, backed by a lazily memoized callback.
 ;; Conceptually:
-;;   p.value()       : any?     ;; forces the memoized callback on first call, returns cached result thereafter
-;;   p.isEvaluated() : bool     ;; true once value() has been computed (does NOT force evaluation)
-;;   p.expression()  : string   ;; compile-time source text of the placeholder expression, e.g. "user.id"
-;;   p.format()      : string   ;; optional format hint ("" when omitted; only if BIP026-Q9 adopts specs)
+;;   p.value():       any?     ;; forces the memoized callback on first call, returns cached result thereafter
+;;   p.isEvaluated(): bool     ;; true once value() has been computed (does NOT force evaluation)
+;;   p.expression():  string   ;; compile-time source text of the placeholder expression, e.g. "user.id"
+;;   p.format():      string   ;; optional format hint ("" when omitted; only if BIP026-Q9 adopts specs)
 
 ;; A structured string template: N + 1 static literal fragments interleaved with N placeholders.
 ;; Conceptually:
-;;   tmpl.strings()      : frozen list of string       ;; immutable list of length N + 1
-;;   tmpl.placeholders() : frozen list of placeholder  ;; immutable list of length N
-;;   tmpl.size()         : int                         ;; number of placeholders (N)
-;;   tmpl.parts()        : java.lang.Iterable of (string | placeholder)  ;; alternating segments for `for` loops
-;;   tmpl.render()       : string                      ;; shortcut for default concatenation policy
-;;   tmpl.eval(policy)   : R                           ;; applies an evaluation policy (TemplatePolicy of R or fn)
-;;   tmpl.materialize()  : template                    ;; forces all placeholders now and returns this template
-;;   tmpl.plus(other)    : template                    ;; operator `+`: safe template + template composition
+;;   tmpl.strings():      frozen list of string       ;; immutable list of length N + 1
+;;   tmpl.placeholders(): frozen list of placeholder  ;; immutable list of length N
+;;   tmpl.size():         int                         ;; number of placeholders (N)
+;;   tmpl.parts():        java.lang.Iterable of (string | placeholder)  ;; alternating segments for `for` loops
+;;   tmpl.render():       string                      ;; shortcut for default concatenation policy
+;;   tmpl.eval(policy):   R                           ;; applies an evaluation policy (TemplatePolicy of R or fn)
+;;   tmpl.materialize():  template                    ;; forces all placeholders now and returns this template
+;;   tmpl.plus(other):    template                    ;; operator `+`: safe template + template composition
 ```
 
 **Structural invariants:**
@@ -618,11 +618,11 @@ def stmt = SqlPolicy(conn) t"SELECT * FROM users WHERE id = $(id)"
 
 ### 4.1 Type System (`BIP008`, `BIP011`, `BIP020`, `BIP022`, `BIP023`)
 
-* **Placeholder typing:** Every embedded expression `$(expr)` is type-checked in the exact enclosing lexical environment (`TypeEnv`, `Narrowing`), with expected type `any?` (accepting any value type — primitives, `null`, references, unions, intersections, records, Java objects — and rejecting `void` with `Type error : template placeholder has type void`).
+* **Placeholder typing:** Every embedded expression `$(expr)` is type-checked in the exact enclosing lexical environment (`TypeEnv`, `Narrowing`), with expected type `any?` (accepting any value type — primitives, `null`, references, unions, intersections, records, Java objects — and rejecting `void` with `Type error: template placeholder has type void`).
 * **Narrowing inside templates:** Flow-sensitive narrowing (`if user != null then (t"hi $(user.name)")`) works automatically because `$(...)` is an ordinary sub-expression in the same block!
   * *Subtlety with lazy callbacks:* If a nullable variable `x: Box?` is narrowed to `Box` inside `if x != null then (...)` and later reassigned `x = null` inside the same branch *after* creating `def tmpl = t"$(x.label)"`, reading `x` lazily would observe `null` — the **exact same soundness question that already applies to ordinary closures** (`fn () -> (x.label)`), which `Narrowing` handles uniformly (reassignment invalidates narrowing for captured mutable locals, or `TypeChecker` checks captured locals against their declared slot type). Template placeholders inherit the exact same closure-narrowing rule with zero special cases!
 * **Core types & aliases:** `template` and `placeholder` are non-null core types (`template?` for nullable), usable in `is`, `as`, generics (`list of template`), and `BIP023` type aliases (`def SqlQuery = type template`).
-* **No implicit coercion to `string`:** `template` is **not** a subtype of `string`, and `template + string` / `string + template` is rejected statically (`Type error : cannot concatenate template with string`). Only `template + template` is valid via `Template.plus`.
+* **No implicit coercion to `string`:** `template` is **not** a subtype of `string`, and `template + string` / `string + template` is rejected statically (`Type error: cannot concatenate template with string`). Only `template + template` is valid via `Template.plus`.
 
 ### 4.2 Effects, Purity, and Closure Provenance (`BIP007`, `BIP016`, `BIP017`)
 
@@ -645,9 +645,9 @@ Treat a `template` like a zero-argument closure bundle:
 3. **Closure Provenance (`BIP017-D6`) & Borrowed Parameters:**
    * A template literal aliases the parameters and `this` its placeholders capture — **exactly like a closure under `BIP017-D6`**.
    * Therefore `def greet = fn (user: User): string -> (t"Hello $(user.name)".render())` requires **zero `shared` annotations** on `user`!
-   * Only if `tmpl` escapes into a field or collection does escape analysis report `Borrowed parameter user escapes via ... : mark user as shared`.
+   * Only if `tmpl` escapes into a field or collection does escape analysis report `Borrowed parameter user escapes via ...: mark user as shared`.
 4. **Ownership (`unique` / `move`) & Frame-Local Mutation:**
-   * Moving a `unique` binding inside a lazy placeholder (`t"$(consume(move(x)))"`) is rejected (`Cannot move unique variable inside lazy template placeholder : x`), because a lazy placeholder may be evaluated zero times (leaking or breaking definite-unassignment assumptions) — the user evaluates or moves before the template if needed.
+   * Moving a `unique` binding inside a lazy placeholder (`t"$(consume(move(x)))"`) is rejected (`Cannot move unique variable inside lazy template placeholder: x`), because a lazy placeholder may be evaluated zero times (leaking or breaking definite-unassignment assumptions) — the user evaluates or moves before the template if needed.
    * Capturing a frame-local mutable `def` (`t"$(n += 1)"`) follows standard closure rules (`frameWriteOwners` / `IntCell` capture), requiring the enclosing context to allow the mutation.
 
 #### Effect Model E2 — Pure-Only Templates (All Placeholders Must Be Pure)
@@ -734,7 +734,7 @@ Applied identically to `"""..."""`, `r"""..."""`, `t"""..."""`, and `rt"""..."""
    * A line is **blank** iff it contains only horizontal whitespace (`[ \t]*`) and **no** placeholder markers (`$(...)`).
    * The closing `"""` line counts as a non-blank anchor line (its leading horizontal whitespace participates in the minimum, exactly as in Java JEP 378!).
    * Compute `minIndent` = minimum leading whitespace prefix across all non-blank lines and the closing `"""` line.
-   * **Tabs vs. spaces (`BIP026-D2`):** Reject mixed leading tabs and spaces inside a multiline literal with a clear lexical error (`Lexical error : mixed tabs and spaces in multiline string indentation`) so layout is never ambiguous across editor tab widths (all-spaces or all-tabs are both allowed).
+   * **Tabs vs. spaces (`BIP026-D2`):** Reject mixed leading tabs and spaces inside a multiline literal with a clear lexical error (`Lexical error: mixed tabs and spaces in multiline string indentation`) so layout is never ambiguous across editor tab widths (all-spaces or all-tabs are both allowed).
 4. **Stripping (`BIP026-D2`):**
    * Strip `minIndent` leading whitespace characters from every non-blank line; replace blank lines with `""`.
    * Strip trailing horizontal whitespace (`[ \t]+`) uniformly from every line in both `"""..."""` and `r"""..."""` (stopping at `\s` in escaped blocks; use escaped `"""..."""` with `\s` when literal trailing spaces are needed).
@@ -806,19 +806,19 @@ Because `HirExpr.TemplateLiteral` is first-class in `HIR`, the `-O1` optimizer u
 
 ## 7. Diagnostics
 
-All messages follow Babble's `Message : detail` convention (space before colon) and match across interpreted and compiled modes:
+All messages follow Babble's `Message: detail` convention and match across interpreted and compiled modes:
 
 | Situation | Stage | Message |
 |---|---|---|
-| Unclosed `"..."` / `r"..."` hitting newline or EOF | Lexer | `Lexical error : token recognition error at: '"...'` |
-| Unclosed `"""...` or `t"...` at EOF | Lexer | `Lexical error : unterminated multiline string` / `unterminated template literal` |
-| Missing newline after opening `"""` | Lexer | `Lexical error : multiline string opening """ must be followed by a newline` |
-| Invalid escape sequence in `"..."` / `"""..."""` / `t"..."` | Lexer | `Lexical error : unknown escape sequence : \q` |
-| Mixed tabs and spaces in multiline indentation | Lexer | `Lexical error : mixed tabs and spaces in multiline string indentation` |
-| `template + string` or `string + template` | `TypeChecker` | `Type error : cannot concatenate template with string` |
-| `void`-typed placeholder expression `t"$(println(1))"` | `TypeChecker` | `Type error : template placeholder has type void` |
+| Unclosed `"..."` / `r"..."` hitting newline or EOF | Lexer | `Lexical error: token recognition error at: '"...'` |
+| Unclosed `"""...` or `t"...` at EOF | Lexer | `Lexical error: unterminated multiline string` / `unterminated template literal` |
+| Missing newline after opening `"""` | Lexer | `Lexical error: multiline string opening """ must be followed by a newline` |
+| Invalid escape sequence in `"..."` / `"""..."""` / `t"..."` | Lexer | `Lexical error: unknown escape sequence: \q` |
+| Mixed tabs and spaces in multiline indentation | Lexer | `Lexical error: mixed tabs and spaces in multiline string indentation` |
+| `template + string` or `string + template` | `TypeChecker` | `Type error: cannot concatenate template with string` |
+| `void`-typed placeholder expression `t"$(println(1))"` | `TypeChecker` | `Type error: template placeholder has type void` |
 | Escaping `return`/`break`/`continue` inside `$(...)` | `BlockScopes`/`Resolver` | `Return outside of a function` / `Break outside of a loop` / `Continue outside of a loop` |
-| `move(x)` inside a lazy template placeholder | `EffectChecker` | `Cannot move unique variable inside lazy template placeholder : x` |
+| `move(x)` inside a lazy template placeholder | `EffectChecker` | `Cannot move unique variable inside lazy template placeholder: x` |
 | Evaluating an `io`/`volatile` template in a pure function (Model E1) | `EffectChecker` | `Pure function cannot evaluate io template` / `Pure function cannot evaluate volatile template` |
 | Re-entrant self-evaluating template `def q = t"$(q.render())"` | Runtime | `Circular template evaluation` |
 

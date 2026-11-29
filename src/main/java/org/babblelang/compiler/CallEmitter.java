@@ -507,7 +507,7 @@ final class CallEmitter {
                 "notAScope");
         mv.visitTypeInsn(CHECKCAST, ownerJvm);
         mv.visitInsn(DUP);
-        // Through the accessor : whether the class keeps the method in a field is its own business.
+        // Through the accessor: whether the class keeps the method in a field is its own business.
         mv.visitMethodInsn(
                 INVOKEVIRTUAL,
                 ownerJvm,

@@ -1,11 +1,11 @@
-# Core array types : creation, indexing, mutation, equality, stringification, covariance, nullability, casts,...
+# Core array types: creation, indexing, mutation, equality, stringification, covariance, nullability, casts,...
 
-References : BIP020 (array types), BIP008 (nullable casts)
+References: BIP020 (array types), BIP008 (nullable casts)
 
 ## Case 1
 
 ```babble
-def bs = (array of byte)(2) ; bs.set(0, 3) ; bs.set(1, -1)
+def bs = (array of byte)(2); bs.set(0, 3); bs.set(1, -1)
 def ss = (array of short).of(10, 20)
 def ints = array(from: list(1, 2, 3))
 def ls = array.of(5L, 6L)
@@ -23,7 +23,7 @@ assert(ints.hashCode() == array.of(1, 2, 3).hashCode())
 def ints = array(from: list(1, 2, 3))
 def fs = (array of float).of(1.5f, 2.5f)
 def ds = (array of double)(from: ints)
-def zs = (array of bool)(2) ; zs.set(1, true)
+def zs = (array of bool)(2); zs.set(1, true)
 def cs = array.of('x', 'y')
 assert(fs.get(0) + fs.get(1) == 4.0f)
 assert(string(ds) == "[1.0, 2.0, 3.0]")
@@ -42,7 +42,7 @@ assert(string(cyc) == "[self, [...]]")
 assert(string(nested) == "[null, [1, 2], [a, b]]")
 ```
 
-## Array equality follows java.util.Arrays.equals : NaN == NaN, 0.0 != -0.0
+## Array equality follows java.util.Arrays.equals: NaN == NaN, 0.0 != -0.0
 
 ```babble
 def nan = 0.0 / 0.0
@@ -56,9 +56,9 @@ assert(array.of(0.0f) != array.of(-0.0f))
 ## Case 5
 
 ```babble
-def b1 = (array of byte).of(1, 2) ; def b2 = (array of byte).of(1, 2) ; def b3 = (array of byte).of(1, 3)
-def s1 = (array of short).of(4, 5) ; def s2 = (array of short).of(4, 5)
-def l1 = array.of(7L, 8L) ; def l2 = array.of(7L, 8L)
+def b1 = (array of byte).of(1, 2); def b2 = (array of byte).of(1, 2); def b3 = (array of byte).of(1, 3)
+def s1 = (array of short).of(4, 5); def s2 = (array of short).of(4, 5)
+def l1 = array.of(7L, 8L); def l2 = array.of(7L, 8L)
 assert(b1 == b2 and b1 != b3 and s1 == s2 and l1 == l2)
 assert(b1.hashCode() == b2.hashCode() and s1.hashCode() == s2.hashCode() and l1.hashCode() == l2.hashCode())
 ```
@@ -66,8 +66,8 @@ assert(b1.hashCode() == b2.hashCode() and s1.hashCode() == s2.hashCode() and l1.
 ## Case 6
 
 ```babble
-def f1 = array.of(1.25f, 2.5f) ; def f2 = array.of(1.25f, 2.5f)
-def d1 = array.of(1.5, 2.5) ; def d2 = array.of(1.5, 2.5)
+def f1 = array.of(1.25f, 2.5f); def f2 = array.of(1.25f, 2.5f)
+def d1 = array.of(1.5, 2.5); def d2 = array.of(1.5, 2.5)
 assert(f1 == f2 and d1 == d2)
 assert(f1.hashCode() == f2.hashCode() and d1.hashCode() == d2.hashCode())
 ```
@@ -75,8 +75,8 @@ assert(f1.hashCode() == f2.hashCode() and d1.hashCode() == d2.hashCode())
 ## Case 7
 
 ```babble
-def z1 = array.of(true, false) ; def z2 = array.of(true, false)
-def c1 = array.of('a', 'b') ; def c2 = array.of('a', 'b')
+def z1 = array.of(true, false); def z2 = array.of(true, false)
+def c1 = array.of('a', 'b'); def c2 = array.of('a', 'b')
 assert(z1 == z2 and c1 == c2)
 assert(z1.hashCode() == z2.hashCode() and c1.hashCode() == c2.hashCode())
 ```
@@ -84,8 +84,8 @@ assert(z1.hashCode() == z2.hashCode() and c1.hashCode() == c2.hashCode())
 ## Case 8
 
 ```babble
-def o1 = array.of("x", "y") ; def o2 = array.of("x", "y")
-def o3 = array.of("x") ; def o4 = array.of("x", "z")
+def o1 = array.of("x", "y"); def o2 = array.of("x", "y")
+def o3 = array.of("x"); def o4 = array.of("x", "z")
 def optArr: (array of string)? = null
 assert(o1 == o1)
 assert(o1 == o2)
@@ -145,12 +145,12 @@ assert(c2.size() == 2)
 ```
 
 ```stderr
-Warning : Unchecked cast : array of string
-Warning : Unchecked cast : array of string
-Warning : Unchecked cast : array of string
+Warning: Unchecked cast: array of string
+Warning: Unchecked cast: array of string
+Warning: Unchecked cast: array of string
 ```
 
-## Error : java.lang.ArrayStoreException: Square
+## Error: java.lang.ArrayStoreException: Square
 
 ```babble
 def Shape = interface (def area: fn (): int)
@@ -165,7 +165,7 @@ shapes.set(0, Square(4))
 java.lang.ArrayStoreException: Square
 ```
 
-## Error : java.lang.ArrayStoreException: array of Square
+## Error: java.lang.ArrayStoreException: array of Square
 
 ```babble
 def Circle = class (def r: int) ()
@@ -191,27 +191,27 @@ assert(cmpArr.size() == 1)
 assert(cloneRef is array of int)
 ```
 
-## Error : No such name in array of int : length (use size())
+## Error: No such name in array of int: length (use size())
 
 ```babble
 array.of(1, 2).length
 ```
 
 ```error
-No such name in array of int : length (use size())
+No such name in array of int: length (use size())
 ```
 
-## Error : No default element : array of string has non-null elements
+## Error: No default element: array of string has non-null elements
 
 ```babble
 (array of string)(2)
 ```
 
 ```error
-No default element : array of string has non-null elements
+No default element: array of string has non-null elements
 ```
 
-## Error : java.lang.NegativeArraySizeException: -1
+## Error: java.lang.NegativeArraySizeException: -1
 
 ```babble
 (array of int)(-1)
@@ -221,7 +221,7 @@ No default element : array of string has non-null elements
 java.lang.NegativeArraySizeException: -1
 ```
 
-## Error : java.lang.ArrayIndexOutOfBoundsException: Index 5 out of bounds for l...
+## Error: java.lang.ArrayIndexOutOfBoundsException: Index 5 out of bounds for l...
 
 ```babble
 array.of(1, 2).get(5)

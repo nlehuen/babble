@@ -1,8 +1,8 @@
-# Cross-module typing : exports, interfaces, super default calls, nested module imports
+# Cross-module typing: exports, interfaces, super default calls, nested module imports
 
 (LogicalPaths leading slash), unannotated/generic exports, imported Java packages,
 import cycles, and duplicate nominal class IDs across modules.
-References : BIP005, BIP008, TypeChecker, TypeChecks
+References: BIP005, BIP008, TypeChecker, TypeChecks
 
 ```babble
 ;; babble module=ec_mod.ba
@@ -106,7 +106,7 @@ def Impl = class () implements m.IExp (
 assert(Impl().callSuper() == 9)
 ```
 
-## Error : IExp.ping has no default
+## Error: IExp.ping has no default
 
 ```babble
 def m = import("tc_exp.ba")
@@ -119,7 +119,7 @@ def Bad = class () implements m.IExp (
 IExp.ping has no default
 ```
 
-## Error : Type error : expected int, got module ce_mod_a.ba
+## Error: Type error: expected int, got module ce_mod_a.ba
 
 ```babble
 def m = import("ce_mod_a.ba")
@@ -127,10 +127,10 @@ def e3: int = m
 ```
 
 ```error
-Type error : expected int, got module ce_mod_a.ba
+Type error: expected int, got module ce_mod_a.ba
 ```
 
-## Error : Not nullable : m
+## Error: Not nullable: m
 
 ```babble
 def m = import("ce_mod_a.ba")
@@ -138,10 +138,10 @@ m?.x
 ```
 
 ```error
-Not nullable : m
+Not nullable: m
 ```
 
-## Error : Cannot assign to an export : x
+## Error: Cannot assign to an export: x
 
 ```babble
 def m = import("ce_mod_a.ba")
@@ -149,10 +149,10 @@ m.x = 20
 ```
 
 ```error
-Cannot assign to an export : x
+Cannot assign to an export: x
 ```
 
-## Error : No such export : missingExport in ce_mod_a.ba
+## Error: No such export: missingExport in ce_mod_a.ba
 
 ```babble
 def m = import("ce_mod_a.ba")
@@ -160,7 +160,7 @@ m.missingExport
 ```
 
 ```error
-No such export : missingExport in ce_mod_a.ba
+No such export: missingExport in ce_mod_a.ba
 ```
 
 ## Case 8
@@ -176,7 +176,7 @@ r.run()
 assert(out == 8)
 ```
 
-## Error : Type error : expected Dup, got Dup (expected ce_mod_a.ba#Dup, got ce_...
+## Error: Type error: expected Dup, got Dup (expected ce_mod_a.ba#Dup, got ce_...
 
 ```babble
 def m1 = import("ce_mod_a.ba")
@@ -186,10 +186,10 @@ def bad: m1.Dup = a as m1.Dup
 ```
 
 ```error
-Type error : expected Dup, got Dup (expected ce_mod_a.ba#Dup, got ce_mod_b.ba#Dup)
+Type error: expected Dup, got Dup (expected ce_mod_a.ba#Dup, got ce_mod_b.ba#Dup)
 ```
 
-## Error : Missing type : x (import cycle with cyc_a.ba)
+## Error: Missing type: x (import cycle with cyc_a.ba)
 
 ```babble
 def a = import("cyc_a.ba")
@@ -197,10 +197,10 @@ a.x
 ```
 
 ```error
-Missing type : x (import cycle with cyc_a.ba)
+Missing type: x (import cycle with cyc_a.ba)
 ```
 
-## Error : Type error : expected Dup, got Dup (expected ce_mod_b.ba#Dup, got ce_...
+## Error: Type error: expected Dup, got Dup (expected ce_mod_b.ba#Dup, got ce_...
 
 ```babble
 def m1 = import("ce_mod_a.ba")
@@ -209,7 +209,7 @@ dyn(m1.Dup(1)) as m2.Dup
 ```
 
 ```error
-Type error : expected Dup, got Dup (expected ce_mod_b.ba#Dup, got ce_mod_a.ba#Dup)
+Type error: expected Dup, got Dup (expected ce_mod_b.ba#Dup, got ce_mod_a.ba#Dup)
 ```
 
 ## Case 12

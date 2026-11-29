@@ -108,7 +108,7 @@ public final class WasmCollectionEmitter {
                     fe.emitAs(capArg, PrimitiveKind.INT);
                     int cap = ctx.newLocal("$cap", WasmValType.I32);
                     c.localTee(cap).i32Const(0).op(WasmInstr.SimpleOp.I32_LT_S).if_();
-                    rt.emitStringLit(c, "java.lang.IllegalArgumentException : Illegal Capacity: ");
+                    rt.emitStringLit(c, "java.lang.IllegalArgumentException: Illegal Capacity: ");
                     c.localGet(cap)
                             .call(rt.fnIntToStr)
                             .call(rt.fnStrConcat)
@@ -198,7 +198,7 @@ public final class WasmCollectionEmitter {
                 }
             }
             default -> {
-                rt.emitStringLit(c, "Unknown core collection : " + kind);
+                rt.emitStringLit(c, "Unknown core collection: " + kind);
                 c.i32Const(line).call(rt.fnThrowMsg).unreachable();
             }
         }

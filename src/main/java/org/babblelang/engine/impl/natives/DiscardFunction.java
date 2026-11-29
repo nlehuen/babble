@@ -6,7 +6,7 @@ import org.babblelang.runtime.Callable;
 import org.babblelang.runtime.ScriptRuntime;
 
 /**
- * {@code discard(x)} : evaluates its argument and returns {@code null} ({@code void}) (BIP007-D8).
+ * {@code discard(x)}: evaluates its argument and returns {@code null} ({@code void}) (BIP007-D8).
  */
 public class DiscardFunction implements Callable {
     @Override

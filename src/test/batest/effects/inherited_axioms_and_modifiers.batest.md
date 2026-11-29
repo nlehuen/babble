@@ -1,6 +1,6 @@
 # Inherited axiom contracts, closure escape classification, callableSatisfies, and effect modifiers
 
-References : `BIP007` (effects & modifiers), `BIP027` (`EffectChecker`, `EffectModifiers`, `AxiomData`, `JavaEffectResolver`).
+References: `BIP007` (effects & modifiers), `BIP027` (`EffectChecker`, `EffectModifiers`, `AxiomData`, `JavaEffectResolver`).
 
 ```babble
 ;; babble preamble
@@ -18,7 +18,7 @@ def RetainCtor = class (shared b: Box) ()
 ```babble
 axiom java.lang.Comparable.compareTo: fn io
 def C = class (var v: int) implements java.lang.Comparable of C (
-    def compareTo = fn io (o: C): int -> ( println("cmp") ; this.v - o.v )
+    def compareTo = fn io (o: C): int -> ( println("cmp"); this.v - o.v )
 )
 assert(C(3).compareTo(C(1)) == 2)
 ```
@@ -34,7 +34,7 @@ axiom java.lang.Runnable.run: fn mut (): void
 def R = class (var v: int) implements java.lang.Runnable (
     def run = fn mut () -> ( this.v += 1 )
 )
-def r = R(1) ; r.run()
+def r = R(1); r.run()
 assert(r.v == 2)
 ```
 
@@ -149,7 +149,7 @@ assert(true)
 ```babble
 axiom java.util.function.BiConsumer.accept: fn (mut a: any!, b: any!): void
 def C = class () implements java.util.function.BiConsumer of (Box, Box) (
-    def accept = fn (mut a: Box, mut b: Box) -> ( a.v += 1 ; b.v += 1 )
+    def accept = fn (mut a: Box, mut b: Box) -> ( a.v += 1; b.v += 1 )
 )
 ```
 
@@ -164,7 +164,7 @@ axiom java.lang.Object.clone: fn pure
 axiom java.lang.Object.equals: fn pure
 def C = class (var v: int) (
     def clone = fn (): any -> ( this )
-    def equals = fn io (a: any, b: any): bool -> ( println("eq") ; a == b )
+    def equals = fn io (a: any, b: any): bool -> ( println("eq"); a == b )
 )
 assert(C(1).equals(1, 1))
 ```
@@ -174,14 +174,14 @@ eq
 ```
 
 ```stderr
-Warning : equals has no effect on == : use a value class
+Warning: equals has no effect on ==: use a value class
 ```
 
 ## Inherited contract lookup skips exact, wildcard, static, and constructor axioms
 
 ```babble
 axiom java.lang.Comparable of T: class exact ( def compareTo: fn io )
-axiom java.lang.Object: class ( def *: fn io ) static ( def new: fn pure ; def foo: fn pure )
+axiom java.lang.Object: class ( def *: fn io ) static ( def new: fn pure; def foo: fn pure )
 def C = class (var v: int) implements java.lang.Comparable of C (
     def compareTo = fn (o: C): int -> ( this.v - o.v )
 )
@@ -196,7 +196,7 @@ axiom java.io.Closeable.close: fn pure
 def C = class () implements java.io.Closeable, java.lang.AutoCloseable (
     def close = fn () -> ()
 )
-def c = C() ; c.close()
+def c = C(); c.close()
 assert(c is java.io.Closeable)
 ```
 
@@ -206,7 +206,7 @@ assert(c is java.io.Closeable)
 def run = fn (shared cb: fn (): int): int -> ( cb() )
 def outer = fn (): int -> (
     var x = 0
-    run(fn () -> ( x += 1 ; x )) + x
+    run(fn () -> ( x += 1; x )) + x
 )
 assert(outer() == 2)
 ```
@@ -215,7 +215,7 @@ assert(outer() == 2)
 
 ```babble
 def leak = fn (shared cb: fn (): int): fn (): int -> ( cb )
-def outer = fn (): fn (): int -> ( def x = 5 ; leak(fn () -> ( x )) )
+def outer = fn (): fn (): int -> ( def x = 5; leak(fn () -> ( x )) )
 assert(outer()() == 5)
 ```
 
@@ -249,7 +249,7 @@ def badMut: fn (b: Box): MutCtor = MutCtor
 ```
 
 ```error
-Type error : expected (b : Box) : MutCtor, got class MutCtor
+Type error: expected (b: Box): MutCtor, got class MutCtor
 ```
 
 ## callableSatisfies rejects shared Babble constructor assigned to borrow function type
@@ -259,7 +259,7 @@ def badRet: fn (b: Box): RetainCtor = RetainCtor
 ```
 
 ```error
-Type error : expected (b : Box) : RetainCtor, got class RetainCtor
+Type error: expected (b: Box): RetainCtor, got class RetainCtor
 ```
 
 ## callableSatisfies accepts bound mut Java method assigned to io function type
@@ -279,7 +279,7 @@ def app: fn nothrow (string): java.lang.StringBuilder = sb.append
 ```
 
 ```error
-Type error : expected nothrow (p0 : string) : java.lang.StringBuilder, got java.lang.StringBuilder.append
+Type error: expected nothrow (p0: string): java.lang.StringBuilder, got java.lang.StringBuilder.append
 ```
 
 ## callableSatisfies rejects shared Java method assigned to borrow function type
@@ -290,7 +290,7 @@ def f: fn (h: MHT): MHT = HF.echoShared
 
 ```error
 # error regex
-Type error : expected \(h : .*MutableHolder\) : .*MutableHolder, got .*echoShared
+Type error: expected \(h: .*MutableHolder\): .*MutableHolder, got .*echoShared
 ```
 
 ## callableSatisfies rejects mut-parameter Java method assigned to borrow function type
@@ -301,20 +301,20 @@ def f: fn (h: MHT, s: MHT): null = HF.mutateParam
 
 ```error
 # error regex
-Type error : expected \(h : .*MutableHolder, s : .*MutableHolder\) : null, got .*mutateParam
+Type error: expected \(h: .*MutableHolder, s: .*MutableHolder\): null, got .*mutateParam
 ```
 
-## Parameter modifier conflict : duplicate unique
+## Parameter modifier conflict: duplicate unique
 
 ```babble
 def f = fn (unique unique x: Box): Box -> ( x )
 ```
 
 ```error
-Duplicate parameter modifier : unique
+Duplicate parameter modifier: unique
 ```
 
-## Parameter modifier conflict : unique and shared are mutually exclusive
+## Parameter modifier conflict: unique and shared are mutually exclusive
 
 ```babble
 def f = fn (unique shared x: Box): Box -> ( x )
@@ -324,17 +324,17 @@ def f = fn (unique shared x: Box): Box -> ( x )
 unique and shared are mutually exclusive
 ```
 
-## Parameter modifier conflict : unique and mut are mutually exclusive
+## Parameter modifier conflict: unique and mut are mutually exclusive
 
 ```babble
 def f = fn (unique mut x: Box): Box -> ( x )
 ```
 
 ```error
-unique and mut are mutually exclusive : consuming unique parameters already allow private mutation
+unique and mut are mutually exclusive: consuming unique parameters already allow private mutation
 ```
 
-## Function prefix conflict : pure and volatile cannot be combined
+## Function prefix conflict: pure and volatile cannot be combined
 
 ```babble
 def f = fn axiom pure volatile (): int -> ( 1 )
@@ -344,7 +344,7 @@ def f = fn axiom pure volatile (): int -> ( 1 )
 pure and volatile cannot be combined
 ```
 
-## Function prefix conflict : axiom, io, and pure cannot be combined
+## Function prefix conflict: axiom, io, and pure cannot be combined
 
 ```babble
 def f = fn axiom io pure (): int -> ( 1 )
@@ -354,7 +354,7 @@ def f = fn axiom io pure (): int -> ( 1 )
 axiom and io cannot be combined
 ```
 
-## Function prefix axiom combinations : volatile, unique return, shared param, and shared method
+## Function prefix axiom combinations: volatile, unique return, shared param, and shared method
 
 ```babble
 def f1 = fn axiom volatile (): int -> ( 1 )
@@ -369,10 +369,10 @@ assert(f1() + f2(Box(2)) + f3().v + f4(Box(3)) + C(4).m() == 11)
 
 ```babble
 def C = class (var v: int) (
-    def vm = fn volatile mut (): int -> ( this.v += 1 ; this.v )
+    def vm = fn volatile mut (): int -> ( this.v += 1; this.v )
 )
 def ioNt = fn io nothrow (): int -> ( 1 )
-def volMut = fn volatile (mut b: Box): int -> ( b.v += 1 ; b.v )
+def volMut = fn volatile (mut b: Box): int -> ( b.v += 1; b.v )
 assert(C(5).vm() + ioNt() + volMut(Box(6)) == 14)
 ```
 
@@ -389,7 +389,7 @@ Function bad declared unique return violates unique guarantee
 ## Static block reading volatile Java method inside pure function violates deterministic guarantee
 
 ```babble
-def f = fn (): int -> ( def C = class () () static ( def y = HF.volatileRead(1) ) ; C.y )
+def f = fn (): int -> ( def C = class () () static ( def y = HF.volatileRead(1) ); C.y )
 ```
 
 ```error
@@ -399,9 +399,9 @@ static block inside deterministic function violates deterministic guarantee
 ## Java axiom placement allowed inside io, axiom, and non-file block
 
 ```babble
-def fIo = fn io (): int -> ( axiom java.lang.Math.abs: fn pure (a: int): int ; java.lang.Math.abs(-2) )
-def fAx = fn axiom pure (): int -> ( axiom java.lang.Math.min: fn pure (a: int, b: int): int ; java.lang.Math.min(3, 5) )
-def blk = ( axiom java.lang.StringBuilder: class () ; 1 )
+def fIo = fn io (): int -> ( axiom java.lang.Math.abs: fn pure (a: int): int; java.lang.Math.abs(-2) )
+def fAx = fn axiom pure (): int -> ( axiom java.lang.Math.min: fn pure (a: int, b: int): int; java.lang.Math.min(3, 5) )
+def blk = ( axiom java.lang.StringBuilder: class (); 1 )
 assert(fIo() + fAx() + blk == 6)
 ```
 
@@ -409,7 +409,7 @@ assert(fIo() + fAx() + blk == 6)
 
 ```babble
 def C = class (var v: int) (
-    def bad = fn volatile mut (): int -> ( axiom java.lang.Math.abs: fn pure (a: int): int ; this.v )
+    def bad = fn volatile mut (): int -> ( axiom java.lang.Math.abs: fn pure (a: int): int; this.v )
 )
 ```
 
@@ -444,19 +444,19 @@ def bad: fn (x: int): fn calling x (): int = fn (x: int): fn calling x (): int -
 ```
 
 ```error
-Parameter in calling clause must be a function : x
+Parameter in calling clause must be a function: x
 ```
 
 ## For-loop over Babble-to-Java Iterable with mut iterator requires mut parameter
 
 ```babble
 axiom java.lang.Iterable.iterator: fn mut (): (java.util.Iterator of any!)!
-def I = class () implements java.util.Iterator of int ( def hasNext = fn (): bool -> ( false ) ; def next = fn mut (): int -> ( 0 ) )
+def I = class () implements java.util.Iterator of int ( def hasNext = fn (): bool -> ( false ); def next = fn mut (): int -> ( 0 ) )
 def S = class () implements java.lang.Iterable of int ( def iterator = fn mut (): java.util.Iterator of int -> ( I() ) )
 def f = fn (s: S) -> ( for x in s then ( discard(x) ) )
 ```
 
 ```error
-Cannot mutate parameter s (iterator) : mark parameter as mut s
+Cannot mutate parameter s (iterator): mark parameter as mut s
 ```
 

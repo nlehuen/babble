@@ -324,7 +324,7 @@ public final class NodeWasmRunner {
             healthy = true;
             return parseResponse(line);
         } catch (IOException e) {
-            throw new RuntimeException("NodeWasmRunner I/O error : " + e.getMessage(), e);
+            throw new RuntimeException("NodeWasmRunner I/O error: " + e.getMessage(), e);
         } finally {
             if (w != null) {
                 if (healthy && w.isAlive()) {
@@ -411,7 +411,7 @@ public final class NodeWasmRunner {
                     pos++;
                     return map;
                 } else {
-                    throw new IllegalArgumentException("Unexpected char in JSON : " + c);
+                    throw new IllegalArgumentException("Unexpected char in JSON: " + c);
                 }
             }
         }

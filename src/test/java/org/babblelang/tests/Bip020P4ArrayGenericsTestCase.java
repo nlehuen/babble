@@ -16,7 +16,7 @@ import org.objectweb.asm.ClassReader;
 import org.objectweb.asm.util.CheckClassAdapter;
 
 /**
- * Tests for BIP020-I4 : generic array reference-binding and reifiability rules (§2.3, §2.6) across
+ * Tests for BIP020-I4: generic array reference-binding and reifiability rules (§2.3, §2.6) across
  * Babble and Java type variables, plus RM003 bridges for generic Java interface array methods
  * (§2.8).
  */
@@ -197,7 +197,7 @@ public class Bip020P4ArrayGenericsTestCase {
                 def first of T = fn io (a: array of T): T -> (a.get(0))
                 first("abc".toCharArray())
                 """;
-        assertDiagnostics(badDirectCall, "Type error : expected array of T, got array of char");
+        assertDiagnostics(badDirectCall, "Type error: expected array of T, got array of char");
 
         String badMultiParam =
                 """
@@ -207,7 +207,7 @@ public class Bip020P4ArrayGenericsTestCase {
                 )
                 fill(1, array.of(1, 2))
                 """;
-        assertDiagnostics(badMultiParam, "Type error : expected array of T, got array of int");
+        assertDiagnostics(badMultiParam, "Type error: expected array of T, got array of int");
 
         String badNullArrayWithPrimArg =
                 """
@@ -216,7 +216,7 @@ public class Bip020P4ArrayGenericsTestCase {
                 """;
         assertDiagnostics(
                 badNullArrayWithPrimArg,
-                "Type error : type argument int cannot be a primitive in array of T");
+                "Type error: type argument int cannot be a primitive in array of T");
 
         String badTypeApply =
                 """
@@ -224,7 +224,7 @@ public class Bip020P4ArrayGenericsTestCase {
                 def f = first of int
                 """;
         assertDiagnostics(
-                badTypeApply, "Type error : type argument int cannot be a primitive in array of T");
+                badTypeApply, "Type error: type argument int cannot be a primitive in array of T");
 
         String badFnValueInstantiation =
                 """
@@ -233,7 +233,7 @@ public class Bip020P4ArrayGenericsTestCase {
                 """;
         assertDiagnostics(
                 badFnValueInstantiation,
-                "Type error : expected io (a : array of int) : int, got fn of T io (a : array of T) : T");
+                "Type error: expected io (a: array of int): int, got fn of T io (a: array of T): T");
 
         String badSneakyUnionCollapse =
                 """
@@ -241,7 +241,7 @@ public class Bip020P4ArrayGenericsTestCase {
                 sneaky(array.of(1, 2), 1, 2)
                 """;
         assertDiagnostics(
-                badSneakyUnionCollapse, "Type error : expected array of (T | U), got array of int");
+                badSneakyUnionCollapse, "Type error: expected array of (T | U), got array of int");
 
         String badFrozenElem =
                 """
@@ -249,7 +249,7 @@ public class Bip020P4ArrayGenericsTestCase {
                 headFrozen(array.of(1, 2), 1)
                 """;
         assertDiagnostics(
-                badFrozenElem, "Type error : expected array of (frozen T), got array of int");
+                badFrozenElem, "Type error: expected array of (frozen T), got array of int");
 
         String badGenericClass =
                 """
@@ -261,8 +261,8 @@ public class Bip020P4ArrayGenericsTestCase {
                 """;
         assertDiagnostics(
                 badGenericClass,
-                "Type error : type argument int cannot be a primitive in array of T",
-                "Type error : type argument char cannot be a primitive in array of T");
+                "Type error: type argument int cannot be a primitive in array of T",
+                "Type error: type argument char cannot be a primitive in array of T");
 
         String badGenericCtorInference =
                 """
@@ -273,7 +273,7 @@ public class Bip020P4ArrayGenericsTestCase {
                 """;
         assertDiagnostics(
                 badGenericCtorInference,
-                "Type error : type argument int cannot be a primitive in array of T");
+                "Type error: type argument int cannot be a primitive in array of T");
 
         String badAliasFunctionVsDirectAlias =
                 """
@@ -283,8 +283,7 @@ public class Bip020P4ArrayGenericsTestCase {
                 firstAlias(ok)
                 """;
         assertDiagnostics(
-                badAliasFunctionVsDirectAlias,
-                "Type error : expected array of T, got array of int");
+                badAliasFunctionVsDirectAlias, "Type error: expected array of T, got array of int");
 
         String badIsAndAsTypeVar =
                 """
@@ -293,8 +292,8 @@ public class Bip020P4ArrayGenericsTestCase {
                 """;
         assertDiagnostics(
                 badIsAndAsTypeVar,
-                "Cannot test type parameter with 'is' : array of T",
-                "Cannot cast to type parameter : array of T");
+                "Cannot test type parameter with 'is': array of T",
+                "Cannot cast to type parameter: array of T");
     }
 
     @Test
@@ -347,7 +346,7 @@ public class Bip020P4ArrayGenericsTestCase {
                 """;
         assertDiagnostics(
                 badToArrayTypeApply,
-                "Type error : type argument int cannot be a primitive in array of T");
+                "Type error: type argument int cannot be a primitive in array of T");
 
         String badJavaGenericSamplePrim =
                 """
@@ -356,7 +355,7 @@ public class Bip020P4ArrayGenericsTestCase {
                 """;
         assertDiagnostics(
                 badJavaGenericSamplePrim,
-                "Type error : type argument int cannot be a primitive in array of T");
+                "Type error: type argument int cannot be a primitive in array of T");
 
         String badJavaIfacePrim =
                 """
@@ -365,7 +364,7 @@ public class Bip020P4ArrayGenericsTestCase {
                 """;
         assertDiagnostics(
                 badJavaIfacePrim,
-                "Type error : type argument int cannot be a primitive in array of E");
+                "Type error: type argument int cannot be a primitive in array of E");
     }
 
     @Test
@@ -455,6 +454,6 @@ public class Bip020P4ArrayGenericsTestCase {
                 tests.JavaClassDemo.invokeArrayTransformerRaw(Upper(), (array of int?).of(1, 2))
                 """;
         assertSameRuntimeError(
-                rawBadArg, "Type error : expected array of string, got array of int?");
+                rawBadArg, "Type error: expected array of string, got array of int?");
     }
 }

@@ -1,6 +1,6 @@
 # Algebraic Identities, Reassociation, and IEEE-754 Preservation
 
-References : BIP014-I2, org.babblelang.opt.hir.AlgebraicSimplifyPass
+References: BIP014-I2, org.babblelang.opt.hir.AlgebraicSimplifyPass
 
 ```babble
 ;; babble preamble
@@ -14,7 +14,7 @@ def bigClamp = fn axiom pure nothrow idempotent (x: int): int -> (
 )
 
 var tick = 0
-def bump = fn io (): int -> (tick += 1 ; tick)
+def bump = fn io (): int -> (tick += 1; tick)
 ```
 
 

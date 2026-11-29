@@ -1,6 +1,6 @@
 # Member lookup, field assignment, interface conformance, and iterable resolution
 
-References : `BIP008` (typing & object model), `BIP022` (intersections), `analysis.MemberTypes`.
+References: `BIP008` (typing & object model), `BIP022` (intersections), `analysis.MemberTypes`.
 
 ```babble
 ;; babble preamble
@@ -11,7 +11,7 @@ def Holder = class (var x: int, private def secret: int) implements SubHasVal ()
 def GenBox of T = class (v0: T) ( var val = v0 )
 def CntIter = class (private var i: int) (
     def hasNext = fn (): bool -> ( this.i < 2 )
-    def next = fn mut (): int -> ( this.i += 1 ; this.i )
+    def next = fn mut (): int -> ( this.i += 1; this.i )
 )
 def JavaIterWrap = class (private def xs: list of int) (
     def iterator = fn (): java.util.Iterator of int -> ( this.xs.iterator() )
@@ -32,7 +32,7 @@ def f of T = fn (x: T) -> ( x.foo )
 ```
 
 ```error
-Not a scope : x
+Not a scope: x
 ```
 
 ## Reading private Babble member from outside fails
@@ -53,7 +53,7 @@ array.foo
 ```
 
 ```error
-No such name in array : foo
+No such name in array: foo
 ```
 
 ## Intersection of List and Collection resolves overloaded generic toArray
@@ -87,7 +87,7 @@ def setSub = fn (mut s: SubHasVal, v: int) -> ( s.x = v )
 ```
 
 ```error
-Cannot assign to def member : x
+Cannot assign to def member: x
 ```
 
 ## Assigning unannotated inferred field of generic class from outside checks substituted type
@@ -106,7 +106,7 @@ b.val = "no"
 ```
 
 ```error
-Type error : expected int, got string
+Type error: expected int, got string
 ```
 
 ## Assigning missing member on class implementing interface fails
@@ -117,7 +117,7 @@ h.nope = 3
 ```
 
 ```error
-No such member : nope
+No such member: nope
 ```
 
 ## Assigning member on scalar reports Not a scope
@@ -128,7 +128,7 @@ n.foo = 2
 ```
 
 ```error
-Not a scope : n
+Not a scope: n
 ```
 
 ## Overloaded method implementing two Java interfaces with same abstract signature deduplicates check
@@ -136,9 +136,9 @@ Not a scope : n
 ```babble
 def RunWrap = interface extends java.lang.Runnable ()
 def Both = class (var n: int) implements RunWrap, tests.JavaClassDemo.SameSigRunnable (
-    def run = overload ( fn mut (): void -> ( this.n += 1 ; () ), fn mut (k: int): void -> ( this.n += k ; () ) )
+    def run = overload ( fn mut (): void -> ( this.n += 1; () ), fn mut (k: int): void -> ( this.n += k; () ) )
 )
-def b = Both(0) ; b.run() ; b.run(4)
+def b = Both(0); b.run(); b.run(4)
 assert(b.n == 5)
 ```
 
@@ -149,7 +149,7 @@ def RunDef = interface extends java.lang.Runnable (
     def run = overload ( fn (): null -> ( null ), fn (k: int): null -> ( null ) )
 )
 def Impl = class () implements RunDef ()
-def r: java.lang.Runnable = Impl() ; r.run()
+def r: java.lang.Runnable = Impl(); r.run()
 assert(r != null)
 ```
 
@@ -162,22 +162,22 @@ def C = class () implements Need, BadDef ()
 ```
 
 ```error
-Type error : expected () : int, got () : string
+Type error: expected (): int, got (): string
 ```
 
 ## For loop over bounded TypeVar and frozen TypeVar
 
 ```babble
-def sumT of (T: java.lang.Iterable of int) = fn (xs: T): int -> ( var s = 0 ; for x in xs then ( s += x ) ; s )
-def sumF of (T: java.lang.Iterable of int) = fn (xs: frozen T): int -> ( var s = 0 ; for x in xs then ( s += x ) ; s )
+def sumT of (T: java.lang.Iterable of int) = fn (xs: T): int -> ( var s = 0; for x in xs then ( s += x ); s )
+def sumF of (T: java.lang.Iterable of int) = fn (xs: frozen T): int -> ( var s = 0; for x in xs then ( s += x ); s )
 assert(sumT(list(1, 2, 3)) == 6 and sumF(freeze(list(4, 5))) == 9)
 ```
 
 ## For loop over intersection finds iterable second member mutable and frozen
 
 ```babble
-def sumI = fn (xs: java.io.Serializable & java.util.List of int): int -> ( var s = 0 ; for x in xs then ( s += x ) ; s )
-def sumFI = fn (xs: frozen (java.io.Serializable & java.util.List of int)): int -> ( var s = 0 ; for x in xs then ( s += x ) ; s )
+def sumI = fn (xs: java.io.Serializable & java.util.List of int): int -> ( var s = 0; for x in xs then ( s += x ); s )
+def sumFI = fn (xs: frozen (java.io.Serializable & java.util.List of int)): int -> ( var s = 0; for x in xs then ( s += x ); s )
 assert(sumI(java.util.ArrayList(list(2, 3))) == 5 and sumFI(freeze(java.util.ArrayList(list(4, 5)))) == 9)
 ```
 
@@ -188,31 +188,31 @@ def bad = fn (x: java.lang.Runnable & java.io.Serializable) -> ( for v in x then
 ```
 
 ```error
-Not iterable : java.lang.Runnable & java.io.Serializable
+Not iterable: java.lang.Runnable & java.io.Serializable
 ```
 
 ## For loop over union of Java iterables and union of Java iterators
 
 ```babble
-def sumJI = fn (u: list of int | set of int): int -> ( var s = 0 ; for x in u then ( s += x ) ; s )
-def sumIt = fn (mut u: java.util.Iterator of int | java.util.ListIterator of int): int -> ( var s = 0 ; for x in u then ( s += x ) ; s )
+def sumJI = fn (u: list of int | set of int): int -> ( var s = 0; for x in u then ( s += x ); s )
+def sumIt = fn (mut u: java.util.Iterator of int | java.util.ListIterator of int): int -> ( var s = 0; for x in u then ( s += x ); s )
 assert(sumJI(list(1, 2)) == 3 and sumIt(list(3, 4).iterator()) == 7)
 ```
 
 ## For loop over frozen union mixing list and array
 
 ```babble
-def sumMix = fn (u: frozen (list of int | array of int)): int -> ( var s = 0 ; for x in u then ( s += x ) ; s )
+def sumMix = fn (u: frozen (list of int | array of int)): int -> ( var s = 0; for x in u then ( s += x ); s )
 assert(sumMix(freeze(array.of(5, 6))) == 11)
 ```
 
 ## For loop over Babble-to-Java iterator wrapper, direct Babble iterator, and Java Iterator
 
 ```babble
-var s1 = 0 ; for x in JavaIterWrap(list(10, 20)) then ( s1 += x )
-var s2 = 0 ; for x in CntIter(0) then ( s2 += x )
+var s1 = 0; for x in JavaIterWrap(list(10, 20)) then ( s1 += x )
+var s2 = 0; for x in CntIter(0) then ( s2 += x )
 def it = list(1, 2).iterator()
-var c = 0 ; for x in it then ( c += 1 )
+var c = 0; for x in it then ( c += 1 )
 assert(s1 == 30 and s2 == 3 and c == 2)
 ```
 
@@ -224,16 +224,16 @@ for x in Priv() then ( null )
 ```
 
 ```error
-Not iterable : Priv
+Not iterable: Priv
 ```
 
 ## For loop rejects Babble class with non-bool hasNext
 
 ```babble
-def BadNext = class () ( def hasNext = fn (): int -> ( 0 ) ; def next = fn (): int -> ( 1 ) )
+def BadNext = class () ( def hasNext = fn (): int -> ( 0 ); def next = fn (): int -> ( 1 ) )
 for x in BadNext() then ( null )
 ```
 
 ```error
-Not iterable : BadNext
+Not iterable: BadNext
 ```

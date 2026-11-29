@@ -1,6 +1,6 @@
 # SAM adapters, proxy fallback, and OverloadSet Java-interface dispatch
 
-References : `BIP001` (JVM interfaces & SAM metafactory), `BIP008` (strict typing & overloads), `Faces`, `OverloadSet`, `JavaTypes`.
+References: `BIP001` (JVM interfaces & SAM metafactory), `BIP008` (strict typing & overloads), `Faces`, `OverloadSet`, `JavaTypes`.
 
 ```babble
 ;; babble preamble
@@ -22,7 +22,7 @@ def makeP17 = fn io () -> (
 def args17 = fn io (shared a: any?, shared b: any?, shared c: any?, shared d: any?) -> (
     def l: java.util.List of any? = java.util.ArrayList()
     l.addAll(java.util.Collections.nCopies(17, 0))
-    l.set(0, a) ; l.set(1, b) ; l.set(2, c) ; l.set(3, d)
+    l.set(0, a); l.set(1, b); l.set(2, c); l.set(3, d)
     l.toArray()
 )
 ```
@@ -64,7 +64,7 @@ assert(tcr.getTreeCellRendererComponent(jt, "v", true, false, true, 0, false) ==
 ## Varargs SAM adapter packs rest arguments and passes raw array
 
 ```babble
-def s1 = Demo.VarArgsSink(fn (xs: int...): int -> ( var t = 0 ; for x in xs then ( t += x ) ; t ))
+def s1 = Demo.VarArgsSink(fn (xs: int...): int -> ( var t = 0; for x in xs then ( t += x ); t ))
 def s2 = Demo.VarArgsSink(fn (xs: array of int): int -> ( xs.size() ))
 assert(Demo.invokeVarArgsSink(s1, 1, 2, 3) == 6 and Demo.invokeVarArgsSink(s2, 4, 5) == 2)
 ```
@@ -81,7 +81,7 @@ assert(Demo.invokeVarArgsSink(s3, 7, 8) == 12)
 
 ```babble
 def PlainSink = class () implements tests.JavaClassDemo.VarArgsSink (
-    def sum = fn (xs: int...): int -> ( var t = 0 ; for x in xs then ( t += x ) ; t )
+    def sum = fn (xs: int...): int -> ( var t = 0; for x in xs then ( t += x ); t )
 )
 def ArrSink = class () implements tests.JavaClassDemo.VarArgsSink (
     def sum = fn (xs: array of int): int -> ( xs.size() )
@@ -96,7 +96,7 @@ assert(Demo.invokeVarArgsSink(ArrSink(), 7, 8, 9) == 3)
 def OvSink = class () implements tests.JavaClassDemo.VarArgsSink (
     def sum = overload (
         fn (s: string): int -> ( s.length() ),
-        fn (xs: int...): int -> ( var t = 0 ; for x in xs then ( t += x ) ; t )
+        fn (xs: int...): int -> ( var t = 0; for x in xs then ( t += x ); t )
     )
 )
 assert(Demo.invokeVarArgsSink(OvSink(), 1, 2, 3) == 6)
@@ -215,7 +215,7 @@ h.invoke(p17, findM(p17.getClass(), "apply"), args17(null, 1.0, java.io.File("."
 ```
 
 ```error
-Type error : expected int, got null
+Type error: expected int, got null
 ```
 
 ## Proxy checkParameter rejects null for primitive double
@@ -227,7 +227,7 @@ h.invoke(p17, findM(p17.getClass(), "apply"), args17(1, null, java.io.File("."),
 ```
 
 ```error
-Type error : expected double, got null
+Type error: expected double, got null
 ```
 
 ## Proxy checkParameter rejects non-conforming Babble class for File
@@ -240,7 +240,7 @@ h.invoke(p17, findM(p17.getClass(), "apply"), args17(1, 1.0, Foo(), "s"))
 ```
 
 ```error
-Type error : expected java.io.File, got Foo
+Type error: expected java.io.File, got Foo
 ```
 
 ## Proxy checkParameter rejects Babble function for non-SAM File
@@ -252,7 +252,7 @@ h.invoke(p17, findM(p17.getClass(), "apply"), args17(1, 1.0, fn () -> (), "s"))
 ```
 
 ```error
-Type error : expected java.io.File, got function
+Type error: expected java.io.File, got function
 ```
 
 ## OverloadSet dynamic call via Comparator rejects mismatched null and bool args
@@ -264,13 +264,13 @@ cmp.compare(null, true)
 ```
 
 ```error
-No applicable overload for (null, bool) : candidates are fn (n : int) : string, fn (s : string) : string
+No applicable overload for (null, bool): candidates are fn (n: int): string, fn (s: string): string
 ```
 
 ## OverloadSet dynamic call packs unpacked single rest argument through BiFunction
 
 ```babble
-def ov = overload ( fn (n: int): string -> ( "i:" + n ), fn (s: string, xs: int...): string -> ( var t = 0 ; for x in xs then ( t += x ) ; s + ":" + t ) )
+def ov = overload ( fn (n: int): string -> ( "i:" + n ), fn (s: string, xs: int...): string -> ( var t = 0; for x in xs then ( t += x ); s + ":" + t ) )
 def bf = java.util.function.BiFunction of (string, int, string)(ov)
 assert(bf.apply("k", 7) == "k:7")
 ```
@@ -292,7 +292,7 @@ assert(C().run() == "i:3")
 
 ```babble
 def S = interface (
-    def f = overload ( fn (n: int): int -> ( n ), fn (s: string, xs: int...): int -> ( var t = 0 ; for x in xs then ( t += x ) ; t ) )
+    def f = overload ( fn (n: int): int -> ( n ), fn (s: string, xs: int...): int -> ( var t = 0; for x in xs then ( t += x ); t ) )
 )
 def C = class () implements S (
     def f = overload ( fn (n: int): int -> ( super.f(n) ), fn (s: string, xs: int...): int -> ( super.f(s, ...xs) ) )

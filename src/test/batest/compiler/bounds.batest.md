@@ -1,6 +1,6 @@
 # Scalar Bounds Inference, CVRP, and Bounds-Driven Lowering
 
-References : `BIP047-I1`, `BIP047-I2`, `BIP047-I3`, `BIP047-I4`, `org.babblelang.analysis.IntBounds`, `org.babblelang.opt.hir.{HirSccpPass,HirSccpBounds,HirRangeBounds,HirLicmPass}`.
+References: `BIP047-I1`, `BIP047-I2`, `BIP047-I3`, `BIP047-I4`, `org.babblelang.analysis.IntBounds`, `org.babblelang.opt.hir.{HirSccpPass,HirSccpBounds,HirRangeBounds,HirLicmPass}`.
 
 ## Hole-shifted division becomes nothrow and hoists via LICM
 
@@ -63,7 +63,7 @@ fn sumQuot (n:int, x:int) -> int {pure}
       var(s)))
 ```
 
-## Guard-hoisting soundness : inner non-zero guard must NOT hoist out of loop
+## Guard-hoisting soundness: inner non-zero guard must NOT hoist out of loop
 
 ```babble
 def guardedLoop = fn (n: int, d: int): int -> (

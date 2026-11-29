@@ -3,15 +3,15 @@ package org.babblelang.runtime;
 import java.lang.reflect.Proxy;
 
 /**
- * Value-level operations : hashing consistent with {@code ==}, identity, {@code is}, and the
+ * Value-level operations: hashing consistent with {@code ==}, identity, {@code is}, and the
  * conversions of values crossing the boundary with Java.
  */
 public final class Values {
     private Values() {}
 
     /**
-     * The hash consistent with {@code ==} : integral numbers and doubles with an integral value
-     * hash alike, so {@code hash(1) == hash(1.0)}.
+     * The hash consistent with {@code ==}: integral numbers and doubles with an integral value hash
+     * alike, so {@code hash(1) == hash(1.0)}.
      */
     public static int hash(Object value) {
         if (value == null) {
@@ -44,7 +44,7 @@ public final class Values {
 
     /**
      * Identity, except for numbers, booleans, characters and strings, which have no meaningful
-     * identity : for them it is {@code ==}.
+     * identity: for them it is {@code ==}.
      */
     public static boolean same(Object a, Object b) {
         if (a instanceof JavaValue wrapper) {
@@ -93,7 +93,7 @@ public final class Values {
             case "entry" -> value instanceof java.util.Map.Entry;
             case "range" -> value instanceof Range;
             case "exception" -> value instanceof BabbleException;
-            default -> throw new BabbleException("Not a type : " + type);
+            default -> throw new BabbleException("Not a type: " + type);
         };
     }
 
@@ -121,7 +121,7 @@ public final class Values {
     }
 
     /**
-     * A function, a bound method, a Java method, or a class value : what converts to a Java
+     * A function, a bound method, a Java method, or a class value: what converts to a Java
      * functional interface.
      */
     public static boolean isBabbleCallable(Object value) {
@@ -140,7 +140,7 @@ public final class Values {
         return value instanceof JavaValue wrapper ? wrapper.javaValue() : value;
     }
 
-    /** A value coming back from Java : the face of a Babble instance is the instance again. */
+    /** A value coming back from Java: the face of a Babble instance is the instance again. */
     public static Object fromJava(Object value) {
         if (value instanceof Proxy && Proxy.getInvocationHandler(value) instanceof FaceProxy face) {
             return face.instance();

@@ -3,11 +3,11 @@ package org.babblelang.runtime;
 import java.lang.invoke.MethodHandle;
 
 /**
- * The value of a compiled function literal : its code, a static method of the script class, and the
+ * The value of a compiled function literal: its code, a static method of the script class, and the
  * namespace it closes over.
  *
  * <p>Besides the body, which takes the arguments as an array, the function may have a
- * <em>direct</em> entry point (compiler phase 3) : the same code with one JVM parameter per Babble
+ * <em>direct</em> entry point (compiler phase 3): the same code with one JVM parameter per Babble
  * parameter, {@code (CompiledFunction self, Object thiz, ScriptRuntime rt, Arguments.Binder binder,
  * Object p0, ...)}. A call site that passes arguments by position calls it without building an
  * array or binding names ({@link Bootstrap}). Every value of the same function literal shares the

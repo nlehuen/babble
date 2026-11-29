@@ -93,7 +93,7 @@ public final class ConvertFunction implements Callable {
         if (value instanceof Character c) {
             int code = c;
             if (code > Byte.MAX_VALUE) {
-                throw new BabbleException("Out of the byte range : " + rangeDetail(value, text));
+                throw new BabbleException("Out of the byte range: " + rangeDetail(value, text));
             }
             return (byte) code;
         }
@@ -104,27 +104,27 @@ public final class ConvertFunction implements Callable {
             } catch (NumberFormatException e) {
                 try {
                     new java.math.BigInteger(trimmed);
-                    throw new BabbleException("Out of the byte range : \"" + s + "\"");
+                    throw new BabbleException("Out of the byte range: \"" + s + "\"");
                 } catch (NumberFormatException ignored) {
-                    throw new BabbleException("Not a byte : \"" + s + "\"");
+                    throw new BabbleException("Not a byte: \"" + s + "\"");
                 }
             }
         }
         if (value instanceof Short || value instanceof Integer || value instanceof Long) {
             long l = ((Number) value).longValue();
             if (l < Byte.MIN_VALUE || l > Byte.MAX_VALUE) {
-                throw new BabbleException("Out of the byte range : " + rangeDetail(value, text));
+                throw new BabbleException("Out of the byte range: " + rangeDetail(value, text));
             }
             return (byte) l;
         }
         if (value instanceof Number n) {
             double d = n.doubleValue();
             if (Double.isNaN(d) || d >= 128.0 || d <= -129.0) {
-                throw new BabbleException("Out of the byte range : " + rangeDetail(n, text));
+                throw new BabbleException("Out of the byte range: " + rangeDetail(n, text));
             }
             return (byte) (int) d;
         }
-        throw new BabbleException("Not a number : " + text);
+        throw new BabbleException("Not a number: " + text);
     }
 
     public static Short toShort(Object value, String text) {
@@ -134,7 +134,7 @@ public final class ConvertFunction implements Callable {
         if (value instanceof Character c) {
             int code = c;
             if (code > Short.MAX_VALUE) {
-                throw new BabbleException("Out of the short range : " + rangeDetail(value, text));
+                throw new BabbleException("Out of the short range: " + rangeDetail(value, text));
             }
             return (short) code;
         }
@@ -145,27 +145,27 @@ public final class ConvertFunction implements Callable {
             } catch (NumberFormatException e) {
                 try {
                     new java.math.BigInteger(trimmed);
-                    throw new BabbleException("Out of the short range : \"" + s + "\"");
+                    throw new BabbleException("Out of the short range: \"" + s + "\"");
                 } catch (NumberFormatException ignored) {
-                    throw new BabbleException("Not a short : \"" + s + "\"");
+                    throw new BabbleException("Not a short: \"" + s + "\"");
                 }
             }
         }
         if (value instanceof Byte || value instanceof Integer || value instanceof Long) {
             long l = ((Number) value).longValue();
             if (l < Short.MIN_VALUE || l > Short.MAX_VALUE) {
-                throw new BabbleException("Out of the short range : " + rangeDetail(value, text));
+                throw new BabbleException("Out of the short range: " + rangeDetail(value, text));
             }
             return (short) l;
         }
         if (value instanceof Number n) {
             double d = n.doubleValue();
             if (Double.isNaN(d) || d >= 32768.0 || d <= -32769.0) {
-                throw new BabbleException("Out of the short range : " + rangeDetail(n, text));
+                throw new BabbleException("Out of the short range: " + rangeDetail(n, text));
             }
             return (short) (int) d;
         }
-        throw new BabbleException("Not a number : " + text);
+        throw new BabbleException("Not a number: " + text);
     }
 
     public static Integer toInt(Object value, String text) {
@@ -180,7 +180,7 @@ public final class ConvertFunction implements Callable {
             try {
                 return Integer.parseInt(trimmed);
             } catch (NumberFormatException e) {
-                throw new BabbleException("Not an int : \"" + s + "\"");
+                throw new BabbleException("Not an int: \"" + s + "\"");
             }
         }
         if (value instanceof Byte || value instanceof Short) {
@@ -188,18 +188,18 @@ public final class ConvertFunction implements Callable {
         }
         if (value instanceof Long l) {
             if (l < Integer.MIN_VALUE || l > Integer.MAX_VALUE) {
-                throw new BabbleException("Out of the int range : " + rangeDetail(l, text));
+                throw new BabbleException("Out of the int range: " + rangeDetail(l, text));
             }
             return l.intValue();
         }
         if (value instanceof Number n) {
             double d = n.doubleValue();
             if (Double.isNaN(d) || d >= 2147483648.0 || d <= -2147483649.0) {
-                throw new BabbleException("Out of the int range : " + rangeDetail(n, text));
+                throw new BabbleException("Out of the int range: " + rangeDetail(n, text));
             }
             return (int) d;
         }
-        throw new BabbleException("Not a number : " + text);
+        throw new BabbleException("Not a number: " + text);
     }
 
     public static Long toLong(Object value, String text) {
@@ -216,9 +216,9 @@ public final class ConvertFunction implements Callable {
             } catch (NumberFormatException e) {
                 try {
                     new java.math.BigInteger(trimmed);
-                    throw new BabbleException("Out of the long range : \"" + s + "\"");
+                    throw new BabbleException("Out of the long range: \"" + s + "\"");
                 } catch (NumberFormatException ignored) {
-                    throw new BabbleException("Not a long : \"" + s + "\"");
+                    throw new BabbleException("Not a long: \"" + s + "\"");
                 }
             }
         }
@@ -233,11 +233,11 @@ public final class ConvertFunction implements Callable {
                     || Double.isInfinite(d)
                     || d >= 9223372036854775808.0
                     || d < -9223372036854775808.0) {
-                throw new BabbleException("Out of the long range : " + rangeDetail(n, text));
+                throw new BabbleException("Out of the long range: " + rangeDetail(n, text));
             }
             return (long) d;
         }
-        throw new BabbleException("Not a number : " + text);
+        throw new BabbleException("Not a number: " + text);
     }
 
     public static Float toFloat(Object value, String text) {
@@ -248,13 +248,13 @@ public final class ConvertFunction implements Callable {
             try {
                 return Float.parseFloat(s.strip());
             } catch (NumberFormatException e) {
-                throw new BabbleException("Not a float : \"" + s + "\"");
+                throw new BabbleException("Not a float: \"" + s + "\"");
             }
         }
         if (value instanceof Number n) {
             return n.floatValue();
         }
-        throw new BabbleException("Not a number : " + text);
+        throw new BabbleException("Not a number: " + text);
     }
 
     public static Double toDouble(Object value, String text) {
@@ -265,13 +265,13 @@ public final class ConvertFunction implements Callable {
             try {
                 return Double.parseDouble(s.strip());
             } catch (NumberFormatException e) {
-                throw new BabbleException("Not a double : \"" + s + "\"");
+                throw new BabbleException("Not a double: \"" + s + "\"");
             }
         }
         if (value instanceof Number n) {
             return n.doubleValue();
         }
-        throw new BabbleException("Not a number : " + text);
+        throw new BabbleException("Not a number: " + text);
     }
 
     public static Boolean toBool(Object value, String text) {
@@ -285,9 +285,9 @@ public final class ConvertFunction implements Callable {
             if ("false".equals(s)) {
                 return Boolean.FALSE;
             }
-            throw new BabbleException("Not a boolean : \"" + s + "\"");
+            throw new BabbleException("Not a boolean: \"" + s + "\"");
         }
-        throw new BabbleException("Not a boolean : " + text);
+        throw new BabbleException("Not a boolean: " + text);
     }
 
     public static Character toChar(Object value, String text) {
@@ -298,7 +298,7 @@ public final class ConvertFunction implements Callable {
             if (s.length() == 1) {
                 return s.charAt(0);
             }
-            throw new BabbleException("Expected single-character string : \"" + s + "\"");
+            throw new BabbleException("Expected single-character string: \"" + s + "\"");
         }
         if (value instanceof Byte
                 || value instanceof Short
@@ -306,11 +306,11 @@ public final class ConvertFunction implements Callable {
                 || value instanceof Long) {
             long l = ((Number) value).longValue();
             if (l < 0 || l > Character.MAX_VALUE) {
-                throw new BabbleException("Out of the char range : " + rangeDetail(value, text));
+                throw new BabbleException("Out of the char range: " + rangeDetail(value, text));
             }
             return (char) l;
         }
-        throw new BabbleException("Not a char : " + text);
+        throw new BabbleException("Not a char: " + text);
     }
 
     public static String toStringValue(Object value) {

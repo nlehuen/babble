@@ -72,7 +72,7 @@ final class AssignAndMemberEmitter {
         if (target.kind() == LoweringTargets.DefKind.MEMBER) {
             if (c.constructorClass == null) {
                 throw new IllegalStateException(
-                        "Unexpected MEMBER def outside compiled class : " + d.name());
+                        "Unexpected MEMBER def outside compiled class: " + d.name());
             }
             int idx = target.index();
             PrimitiveKind mk = c.constructorClass.memberKinds[idx];
@@ -98,7 +98,7 @@ final class AssignAndMemberEmitter {
                 return;
             }
             if (c.constructorClass.isStaticMethodMember(idx)) {
-                // A per-class constant : the instance has no field to set.
+                // A per-class constant: the instance has no field to set.
                 defValueAs(d, PrimitiveKind.NONE);
                 if (!valueNeeded) {
                     mv.visitInsn(POP);
@@ -243,7 +243,7 @@ final class AssignAndMemberEmitter {
         MethodVisitor mv = c.mv;
         if (c.constructorClass == null) {
             throw new IllegalStateException(
-                    "Unexpected ThisFieldInit outside compiled class constructor : "
+                    "Unexpected ThisFieldInit outside compiled class constructor: "
                             + a.memberName());
         }
         int idx = a.memberIndex();

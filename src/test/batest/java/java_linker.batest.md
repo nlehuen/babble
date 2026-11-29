@@ -1,7 +1,7 @@
 # JavaLinker inline caches, bound/unbound Java methods, safe navigation, fields, and primitive/boxed returns
 
-References : BIP001 (compiler & Bootstrap), BIP011 (core types)
-Targets : Bootstrap, JavaLinker, JavaClass, Overloads
+References: BIP001 (compiler & Bootstrap), BIP011 (core types)
+Targets: Bootstrap, JavaLinker, JavaClass, Overloads
 
 ## Case 1
 
@@ -26,7 +26,7 @@ assert(sb.toString() == "hi!")
 def rawList = java.util.List.of("a", "b", "c")
 def rawGet = rawList.get
 assert(rawGet(1) == "b")
-def xs : java.util.List of any = java.util.ArrayList()
+def xs: java.util.List of any = java.util.ArrayList()
 def add = xs.add
 add(sb)
 assert(xs.size() == 1)
@@ -46,10 +46,10 @@ assert(boolVal(true))
 ## Case 4
 
 ```babble
-def sb : java.lang.StringBuilder? = java.lang.StringBuilder("ab")
-def noneSb : java.lang.StringBuilder? = null
-def raw : (java.util.List of int)? = java.util.List.of(10, 20)
-def noneRaw : (java.util.List of int)? = null
+def sb: java.lang.StringBuilder? = java.lang.StringBuilder("ab")
+def noneSb: java.lang.StringBuilder? = null
+def raw: (java.util.List of int)? = java.util.List.of(10, 20)
+def noneRaw: (java.util.List of int)? = null
 assert(sb?.append("c")?.toString() == "abc")
 assert(noneSb?.toString() == null)
 assert(raw?.get(1) == 20)
@@ -59,8 +59,8 @@ assert(noneRaw?.size() == null)
 ## Case 5
 
 ```babble
-def Box = class (def n : int) ()
-def xs : java.util.List of any = java.util.ArrayList()
+def Box = class (def n: int) ()
+def xs: java.util.List of any = java.util.ArrayList()
 def add = xs.add
 add(Box(1))
 assert(xs.size() == 1)
@@ -70,19 +70,19 @@ assert(xs.size() == 1)
 
 ```babble
 def L = type java.util.List of int
-def cols : list of L = list.of(
+def cols: list of L = list.of(
     (java.util.ArrayList of int)(), (java.util.LinkedList of int)(),
     (java.util.Vector of int)(), (java.util.Stack of int)(),
     java.util.List.of(1, 2), java.util.Collections.singletonList(9)
 )
 var sum = 0
 for p in list.of(0, 1) then (
-    for c in cols then ( def o : L? = c; sum += o?.size()! )
+    for c in cols then ( def o: L? = c; sum += o?.size()! )
 )
 assert(sum == 6)
 ```
 
-## Error : java.lang.NumberFormatException : For input string: "bad"
+## Error: java.lang.NumberFormatException: For input string: "bad"
 
 ```babble
 def parseFn = java.lang.Integer.parseInt
@@ -90,10 +90,10 @@ parseFn("bad")
 ```
 
 ```error
-java.lang.NumberFormatException : For input string: "bad"
+java.lang.NumberFormatException: For input string: "bad"
 ```
 
-## Error : No applicable overload of java.lang.StringBuilder.append for ()
+## Error: No applicable overload of java.lang.StringBuilder.append for ()
 
 ```babble
 def sb = java.lang.StringBuilder("x")
@@ -120,7 +120,7 @@ assert(java.lang.Float.parseFloat("2.5") == 2.5f)
 ## Case 10
 
 ```babble
-def arr : java.util.List of int = java.util.ArrayList()
+def arr: java.util.List of int = java.util.ArrayList()
 arr.add(1)
 arr.clear()
 assert(arr.isEmpty())
@@ -129,14 +129,14 @@ assert(java.lang.Double.valueOf(2.5) + 0.5 == 3.0)
 assert(java.lang.Boolean.valueOf(true))
 ```
 
-## Error : Type error : expected int, got null
+## Error: Type error: expected int, got null
 
 ```babble
-def x : int = java.lang.Integer.getInteger("babble.nonexistent.prop")!
+def x: int = java.lang.Integer.getInteger("babble.nonexistent.prop")!
 ```
 
 ```error
-Type error : expected int, got null
+Type error: expected int, got null
 ```
 
 ## Case 12
@@ -186,13 +186,13 @@ assert(sw2.getBuffer().length() > 5)
 ## Case 15
 
 ```babble
-def C = class (def x : int) (
-    def m = fn () : int -> ( this.x )
+def C = class (def x: int) (
+    def m = fn (): int -> ( this.x )
 )
 def c = C(5)
 def m1 = c.m
 def m2 = c.m
-def uniq : java.util.Set of any = java.util.HashSet()
+def uniq: java.util.Set of any = java.util.HashSet()
 uniq.add(m1)
 assert(m1 == m2 and uniq.contains(m2))
 assert(string(m1) == "bound function m")

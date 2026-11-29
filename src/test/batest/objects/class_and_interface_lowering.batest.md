@@ -1,6 +1,6 @@
 # Class and interface lowering, super/this rules, arity checks, and foldable primitives
 
-References : `BIP001` (lowering), `BIP008` (classes & interfaces), `BIP026` (overloads), `analysis.LoweringAnalyzer`, `analysis.TypeChecks`, `analysis.ScopeAnalysis`, `analysis.BlockScopes`, `analysis.LoweringTargets`, `analysis.Resolver`, `analysis.PrimitiveKind`.
+References: `BIP001` (lowering), `BIP008` (classes & interfaces), `BIP026` (overloads), `analysis.LoweringAnalyzer`, `analysis.TypeChecks`, `analysis.ScopeAnalysis`, `analysis.BlockScopes`, `analysis.LoweringTargets`, `analysis.Resolver`, `analysis.PrimitiveKind`.
 
 ```babble
 ;; babble preamble
@@ -17,16 +17,16 @@ def OvBase = interface (
 def OvSub = interface extends OvBase ()
 ```
 
-## Fast record bailouts : captured outer var, body check, and body field
+## Fast record bailouts: captured outer var, body check, and body field
 
 ```babble
 def ext = 5
 def RCap = record (x: int) ( def get = fn volatile (): int -> ( this.x + ext ) )
-def RBody = record (x: int) ( def y = this.x + 1 ; init ( assert(this.x >= 0) ) )
+def RBody = record (x: int) ( def y = this.x + 1; init ( assert(this.x >= 0) ) )
 assert(RCap(2).get() == 7 and RBody(3).y == 4)
 ```
 
-## Fast record bailouts : non-literal overload field
+## Fast record bailouts: non-literal overload field
 
 ```babble
 def f1 = fn (a: int): int -> ( a + 1 )
@@ -36,7 +36,7 @@ def r = RNonLit(1)
 assert(r.x == 1 and r.m != null)
 ```
 
-## Fast record bailouts : Java SAM field and more than eight parameters
+## Fast record bailouts: Java SAM field and more than eight parameters
 
 ```babble
 def RSam = record (r: java.lang.Runnable) ()
@@ -90,7 +90,7 @@ def RunImpl = class () implements BaseI, java.lang.Runnable (
     def tag = fn (): string -> ( "ok" )
     def run = fn () -> ( () )
 )
-def callBoth = fn io (shared x: BaseI & java.lang.Runnable): string -> ( x.run() ; x.tag() )
+def callBoth = fn io (shared x: BaseI & java.lang.Runnable): string -> ( x.run(); x.tag() )
 assert(callBoth(RunImpl()) == "ok")
 ```
 
@@ -337,7 +337,7 @@ def Bad = class (def a: int = 1, def b: int) ()
 ```
 
 ```error
-Required parameter after an optional one : b
+Required parameter after an optional one: b
 ```
 
 ## Nested overload expression in class method
@@ -359,7 +359,7 @@ def BadI = interface (
 ```
 
 ```error
-An interface default must be a function literal : f
+An interface default must be a function literal: f
 ```
 
 ## Private member on immediately-invoked class literal is rejected statically
@@ -376,8 +376,8 @@ secret is private
 
 ```babble
 def C = class () ( private def secret = 1 )
-def a0 = C() ; def a1 = a0 ; def a2 = a1 ; def a3 = a2 ; def a4 = a3
-def a5 = a4 ; def a6 = a5 ; def a7 = a6 ; def a8 = a7 ; def a9 = a8
+def a0 = C(); def a1 = a0; def a2 = a1; def a3 = a2; def a4 = a3
+def a5 = a4; def a6 = a5; def a7 = a6; def a8 = a7; def a9 = a8
 a9.secret
 ```
 
@@ -388,8 +388,8 @@ secret is private
 ## Spread into borrowed and shared int rest parameters
 
 ```babble
-def sB = fn (xs: int...): int -> ( var s = 0 ; for x in xs then ( s += x ) ; s )
-def sS = fn (shared xs: int...): int -> ( var s = 0 ; for x in xs then ( s += x ) ; s )
+def sB = fn (xs: int...): int -> ( var s = 0; for x in xs then ( s += x ); s )
+def sS = fn (shared xs: int...): int -> ( var s = 0; for x in xs then ( s += x ); s )
 assert(sB(1, ...list(2, 3)) == 6 and sS(1, ...list(2, 3)) == 6)
 ```
 
@@ -397,7 +397,7 @@ assert(sB(1, ...list(2, 3)) == 6 and sS(1, ...list(2, 3)) == 6)
 
 ```babble
 def runAll = fn io (shared rs: java.lang.Runnable...) -> ( for r in rs then ( r.run() ) )
-var c = 0 ; def inc = fn io () -> ( c += 1 )
+var c = 0; def inc = fn io () -> ( c += 1 )
 runAll(...list(inc, inc))
 assert(c == 2)
 ```

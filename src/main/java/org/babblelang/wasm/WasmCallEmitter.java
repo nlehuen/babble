@@ -425,7 +425,7 @@ public final class WasmCallEmitter {
                     .i32Const(line)
                     .call(linker.arrays().fnArraySetBoxed);
         } else {
-            rt.emitStringLit(c, "No such member : " + ds.memberName());
+            rt.emitStringLit(c, "No such member: " + ds.memberName());
             c.i32Const(line).call(rt.fnThrowMsg).unreachable();
         }
         c.else_();
@@ -479,7 +479,7 @@ public final class WasmCallEmitter {
                 .refCast(ts.stringType)
                 .call(linker.strings().fnReplaceStr)
                 .else_();
-        rt.emitStringLit(c, "Type error : String.replace expects (char, char) or (string, string)");
+        rt.emitStringLit(c, "Type error: String.replace expects (char, char) or (string, string)");
         c.i32Const(line).call(rt.fnThrowMsg).unreachable().end().end().else_();
         emitDynamicMethodOnReceiverLocal(r, "replace", call.args(), call.binding(), line);
         ctx.popBlock();
@@ -1132,7 +1132,7 @@ public final class WasmCallEmitter {
         if ("java.lang.ArithmeticException".equals(owner)
                 && call.pureStaticCallee()
                 && call.callee() == null) {
-            rt.emitStringLit(c, "java.lang.ArithmeticException : ");
+            rt.emitStringLit(c, "java.lang.ArithmeticException: ");
             if (call.args().size() >= 1) {
                 fe.emitBoxed(call.args().get(0));
                 c.call(rt.fnFormat).call(rt.fnStrConcat);
@@ -1141,7 +1141,7 @@ public final class WasmCallEmitter {
             ctx.stackKind = PrimitiveKind.NONE;
             return;
         }
-        rt.emitStringLit(c, "Unsupported Java constructor on Wasm : " + owner);
+        rt.emitStringLit(c, "Unsupported Java constructor on Wasm: " + owner);
         c.i32Const(line).call(rt.fnThrowMsg).unreachable();
         ctx.stackKind = PrimitiveKind.NONE;
     }

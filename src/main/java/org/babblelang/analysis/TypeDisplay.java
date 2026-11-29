@@ -4,10 +4,10 @@ import java.util.List;
 import java.util.stream.Collectors;
 
 /**
- * Types as Babble source writes them (docs/design/bip012_grammar-improvements.md) : {@code list of
- * int}, {@code map of (string, int)}, {@code fn io (n : int) : string}, {@code (list of int)?}.
- * What {@code :type} shows in the interactive mode (docs/design/bip004_repl.md §9). Diagnostics
- * keep {@link Type#toString()}, which their wording relies on.
+ * Types as Babble source writes them (docs/design/bip012_grammar-improvements.md): {@code list of
+ * int}, {@code map of (string, int)}, {@code fn io (n: int): string}, {@code (list of int)?}. What
+ * {@code :type} shows in the interactive mode (docs/design/bip004_repl.md §9). Diagnostics keep
+ * {@link Type#toString()}, which their wording relies on.
  */
 final class TypeDisplay {
     private TypeDisplay() {}
@@ -85,7 +85,7 @@ final class TypeDisplay {
                     Type.TypeVar tv = tparams.get(i);
                     text.append(tv.name());
                     if (tv.bound() != null) {
-                        text.append(" : ").append(display(tv.bound()));
+                        text.append(": ").append(display(tv.bound()));
                     }
                 }
                 text.append(')');
@@ -127,7 +127,7 @@ final class TypeDisplay {
         }
         text.append(')');
         if (function.result() != Type.ERROR) {
-            text.append(" : ")
+            text.append(": ")
                     .append(function.effects().explicitUniqueResult() ? "unique " : "")
                     .append(display(function.result()));
         }
@@ -147,9 +147,9 @@ final class TypeDisplay {
                                 || t instanceof Type.Intersection
                                 || t instanceof Type.Function
                                 || t instanceof Type.Frozen;
-                typeStr = " : " + (needsParens ? "(" + rendered + ")" : rendered) + "...";
+                typeStr = ": " + (needsParens ? "(" + rendered + ")" : rendered) + "...";
             } else {
-                typeStr = " : " + display(parameter.type());
+                typeStr = ": " + display(parameter.type());
             }
         }
         return (parameter.unique() ? "unique " : "")
@@ -174,7 +174,7 @@ final class TypeDisplay {
                         .collect(Collectors.joining(", ", "(", ")"));
     }
 
-    /** A type that reads as one word, or one word and a {@code ?} : it needs no parentheses. */
+    /** A type that reads as one word, or one word and a {@code ?}: it needs no parentheses. */
     private static boolean simple(Type type) {
         return switch (type) {
             case Type.Simple s -> true;
@@ -191,7 +191,7 @@ final class TypeDisplay {
     }
 
     /**
-     * What {@code frozen} applies to without parentheses : a type name, with or without {@code of}.
+     * What {@code frozen} applies to without parentheses: a type name, with or without {@code of}.
      */
     private static boolean simpleOrGeneric(Type type) {
         return type instanceof Type.Instance

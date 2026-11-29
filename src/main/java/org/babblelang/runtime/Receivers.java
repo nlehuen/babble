@@ -12,7 +12,7 @@ public final class Receivers {
     /** Branchless receiver non-null check for compiled member reads and calls. */
     public static Object requireScope(Object target, String targetText) {
         if (target == null) {
-            throw new BabbleException("Not a scope : " + targetText);
+            throw new BabbleException("Not a scope: " + targetText);
         }
         return target;
     }
@@ -20,7 +20,7 @@ public final class Receivers {
     /** Branchless receiver non-null check for compiled member assignments. */
     public static Object requireAssignable(Object target, String targetText) {
         if (target == null) {
-            throw new BabbleException("Not an assignable scope : " + targetText);
+            throw new BabbleException("Not an assignable scope: " + targetText);
         }
         return target;
     }

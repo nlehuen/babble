@@ -12,7 +12,7 @@ public class BabbleEnvironmentTestCase extends BabbleTestBase {
             Assertions.assertEquals(false, interpret("assert(1>2)"));
             Assertions.fail("Should fail assertion");
         } catch (AssertionError e) {
-            Assertions.assertEquals("Assertion failed at line 1 : 1>2", e.getMessage());
+            Assertions.assertEquals("Assertion failed at line 1: 1>2", e.getMessage());
         }
 
         try {

@@ -117,31 +117,31 @@ public class Rm003P1AnalysisTestCase {
             if (i > 0) {
                 hugeParams.append(", ");
             }
-            hugeParams.append("p").append(i).append(" : int");
+            hugeParams.append("p").append(i).append(": int");
         }
         String source =
                 ""
                         + "def Base = interface (\n"
-                        + "  def req : fn (x : int) : int\n"
-                        + "  def prop : string\n"
-                        + "  def defMethod = fn () : int -> ( 10 )\n"
+                        + "  def req: fn (x: int): int\n"
+                        + "  def prop: string\n"
+                        + "  def defMethod = fn (): int -> ( 10 )\n"
                         + ")\n"
                         + "def Box of T = interface (\n"
-                        + "  def get : fn () : T\n"
-                        + "  def put : fn (v : T) : null\n"
+                        + "  def get: fn (): T\n"
+                        + "  def put: fn (v: T): null\n"
                         + ")\n"
                         + "def Huge = interface (\n"
-                        + "  def big : fn ("
+                        + "  def big: fn ("
                         + hugeParams
-                        + ") : int\n"
+                        + "): int\n"
                         + ")\n"
                         + "def Sub = interface extends Base, java.lang.Runnable (\n"
-                        + "  def subDef = fn (d : double) : double -> ( d + 1.0 )\n"
+                        + "  def subDef = fn (d: double): double -> ( d + 1.0 )\n"
                         + ")\n"
                         + "def Impl = class () implements Sub (\n"
-                        + "  def req = fn (x : int) : int -> ( x + 1 )\n"
+                        + "  def req = fn (x: int): int -> ( x + 1 )\n"
                         + "  def prop = \"ok\"\n"
-                        + "  def subDef = fn (d : double) : double -> ( d * 2.0 )\n"
+                        + "  def subDef = fn (d: double): double -> ( d * 2.0 )\n"
                         + "  def run = fn () -> ( null )\n"
                         + ")\n";
 
@@ -220,13 +220,13 @@ public class Rm003P1AnalysisTestCase {
                 new MapModuleSource()
                         .put(
                                 "base.ba",
-                                "export def RootI = interface ( def r = fn () : int -> ( 1 ) )\n")
+                                "export def RootI = interface ( def r = fn (): int -> ( 1 ) )\n")
                         .put(
                                 "mid.ba",
-                                "def b = import(\"base.ba\")\nexport def MidI = interface extends b.RootI ( def m : fn () : int )\n")
+                                "def b = import(\"base.ba\")\nexport def MidI = interface extends b.RootI ( def m: fn (): int )\n")
                         .put(
                                 "main.ba",
-                                "def mid = import(\"mid.ba\")\ndef C = class () implements mid.MidI ( def m = fn () : int -> ( 2 ) )\n");
+                                "def mid = import(\"mid.ba\")\ndef C = class () implements mid.MidI ( def m = fn (): int -> ( 2 ) )\n");
 
         ScopeAnalysis mainAnalysis = analyzeWithModules(src, "main.ba");
         Assertions.assertNotNull(mainAnalysis.hierarchy().typeHierarchy("base.ba#RootI"));
@@ -241,7 +241,7 @@ public class Rm003P1AnalysisTestCase {
         ScopeAnalysis first =
                 BlockScopes.analyze(
                         BabbleScriptEngine.parseSource(
-                                "def RI = interface ( def v : int )", "repl1.ba"),
+                                "def RI = interface ( def v: int )", "repl1.ba"),
                         session);
         Assertions.assertEquals(List.of(), first.typeDiagnostics());
         LoweringTargets.TypeHierarchyInfo ri = findByName(first, "RI");
@@ -263,15 +263,15 @@ public class Rm003P1AnalysisTestCase {
     public void testSuperTargetInfoQualifiedAndUnqualified() throws Exception {
         String source =
                 ""
-                        + "def Root = interface ( def f = fn () : int -> ( 1 ) )\n"
+                        + "def Root = interface ( def f = fn (): int -> ( 1 ) )\n"
                         + "def Mid = interface extends Root ()\n"
-                        + "def Other = interface ( def f = fn () : int -> ( 2 ) )\n"
-                        + "def Sub = interface extends Mid ( def m = fn () : int -> ( super.f() ) )\n"
+                        + "def Other = interface ( def f = fn (): int -> ( 2 ) )\n"
+                        + "def Sub = interface extends Mid ( def m = fn (): int -> ( super.f() ) )\n"
                         + "def C = class () implements Mid, Other (\n"
-                        + "  def f = fn () : int -> ( super(Mid).f() + super(Other).f() )\n"
+                        + "  def f = fn (): int -> ( super(Mid).f() + super(Other).f() )\n"
                         + ")\n"
                         + "def Comp = class () implements java.util.Comparator of any? (\n"
-                        + "  def compare = fn (a : any?, b : any?) : int -> ( 0 )\n"
+                        + "  def compare = fn (a: any?, b: any?): int -> ( 0 )\n"
                         + "  def rev = fn io shared () -> ( super.reversed() )\n"
                         + ")\n";
 
@@ -341,7 +341,7 @@ public class Rm003P1AnalysisTestCase {
                                         + "def TopC = class () ()\n"
                                         + "def TopI = interface ()\n"
                                         + "def TopAlias = TopC\n"
-                                        + "def f = fn (x : any?) -> (\n"
+                                        + "def f = fn (x: any?) -> (\n"
                                         + "  def LocalC = class () ()\n"
                                         + "  discard(x is TopC)\n" // 0: positive
                                         + "  discard(x is (TopAlias))\n" // 1: positive
@@ -386,7 +386,7 @@ public class Rm003P1AnalysisTestCase {
         ScopeAnalysis r1 =
                 BlockScopes.analyze(
                         BabbleScriptEngine.parseSource(
-                                "def C1 = class () ()\n def C2 = class () ()\n var RA : any = C1",
+                                "def C1 = class () ()\n def C2 = class () ()\n var RA: any = C1",
                                 "r1.ba"),
                         session);
         session.commit(r1);
@@ -396,11 +396,11 @@ public class Rm003P1AnalysisTestCase {
         ScopeAnalysis r3 =
                 BlockScopes.analyze(
                         BabbleScriptEngine.parseSource(
-                                "def check = fn (x : any) -> ( discard(x is C1) ; x is RA )",
+                                "def check = fn (x: any) -> ( discard(x is C1); x is RA )",
                                 "r3c.ba"),
                         session);
         Assertions.assertEquals(1, r3.typeDiagnostics().size());
-        Assertions.assertEquals("Unknown type : RA", r3.typeDiagnostics().get(0).message());
+        Assertions.assertEquals("Unknown type: RA", r3.typeDiagnostics().get(0).message());
         List<BabbleParser.IsExpressionContext> r3IsList =
                 isExpressions((BabbleParser.FileContext) r3.pass().fileScope.owner);
         Assertions.assertNull(r3.lowering().isTarget(r3IsList.get(1)));
@@ -411,20 +411,20 @@ public class Rm003P1AnalysisTestCase {
         String source =
                 ""
                         + "def Base = interface (\n"
-                        + "  def baseFn : fn (x : int) : int\n"
-                        + "  def defSelf = fn (a : int) : int -> ( this.baseFn(a) )\n"
+                        + "  def baseFn: fn (x: int): int\n"
+                        + "  def defSelf = fn (a: int): int -> ( this.baseFn(a) )\n"
                         + ")\n"
                         + "def Box of T = interface extends Base (\n"
-                        + "  def get : fn () : T\n"
-                        + "  def id of U = fn (u : U) : U -> ( u )\n"
-                        + "  def opt = fn (a : int, b : int = 2) : int -> ( a + b )\n"
+                        + "  def get: fn (): T\n"
+                        + "  def id of U = fn (u: U): U -> ( u )\n"
+                        + "  def opt = fn (a: int, b: int = 2): int -> ( a + b )\n"
                         + ")\n"
-                        + "def Alt = interface ( def baseFn : fn (x : int) : int )\n"
+                        + "def Alt = interface ( def baseFn: fn (x: int): int )\n"
                         + "def Impl = class () implements Box of int (\n"
-                        + "  def baseFn = fn (x : int) : int -> ( x )\n"
-                        + "  def get = fn () : int -> ( 1 )\n"
+                        + "  def baseFn = fn (x: int): int -> ( x )\n"
+                        + "  def get = fn (): int -> ( 1 )\n"
                         + ")\n"
-                        + "def caller = fn io (b : Box of int, mb : (Box of int)?, u : Base | Alt, c : Impl, shared r : java.lang.Runnable) -> (\n"
+                        + "def caller = fn io (b: Box of int, mb: (Box of int)?, u: Base | Alt, c: Impl, shared r: java.lang.Runnable) -> (\n"
                         + "  def r1 = b.baseFn(1)\n"
                         + "  def r2 = b.get()\n"
                         + "  def r3 = b.id(42)\n"

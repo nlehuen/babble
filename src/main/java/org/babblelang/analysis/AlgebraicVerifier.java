@@ -157,7 +157,7 @@ final class AlgebraicVerifier {
                     || result == Type.NOTHING
                     || !sameDomain.test(params.get(0).type(), params.get(1).type())
                     || !sameDomain.test(params.get(0).type(), result)) {
-                errors.add("associative requires a pure binary (T, T) : T signature");
+                errors.add("associative requires a pure binary (T, T): T signature");
             }
         }
         if (effects.contains(Effect.COMMUTATIVE)) {
@@ -166,7 +166,7 @@ final class AlgebraicVerifier {
                         || params.size() != 2
                         || !sameDomain.test(params.get(0).type(), params.get(1).type())) {
                     errors.add(
-                            "commutative without mut requires a pure binary (T, T) : R signature");
+                            "commutative without mut requires a pure binary (T, T): R signature");
                 }
             } else if (mutThis ? params.isEmpty() : params.size() < 2) {
                 errors.add("mut commutative requires a value parameter on the mutated target");
@@ -179,7 +179,7 @@ final class AlgebraicVerifier {
                         || result == Type.NULL
                         || !sameDomain.test(params.get(0).type(), result)) {
                     errors.add(
-                            "idempotent without mut requires a pure unary (T) : T signature or an effectful axiom");
+                            "idempotent without mut requires a pure unary (T): T signature or an effectful axiom");
                 }
             }
         }

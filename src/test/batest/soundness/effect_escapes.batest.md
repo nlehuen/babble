@@ -1,4 +1,4 @@
-# Soundness regressions : `effects` (`E2`, `E3`, `E5`) & `ownership` (`O1`, `O2`) capture-escape, operators & bound methods
+# Soundness regressions: `effects` (`E2`, `E3`, `E5`) & `ownership` (`O1`, `O2`) capture-escape, operators & bound methods
 
 Promoted from `BIP032` quarantine (`effects_e2_object_calling_io_exit.batest.md`, `effects_e2_operator_method_launders_calling_and_borrow.batest.md`, `effects_e3_bound_method_bypasses_mut_and_frozen.batest.md`, `effects_e2_default_param_provenance.batest.md`, `effects_e2_compound_assign_wipes_origin.batest.md`, `effects_e2_return_through_borrow_closure_escape.batest.md`, `effects_e3_symbolic_hof_drops_thisflow.batest.md`) and sister capture-escape variants covering `InitEffectAnalyzer`, `EffectBodyWalker`, `OperatorAndLoopEffectAnalyzer`, `EffectModifiers`, `CallEffectAnalyzer`, `EffectChecker`, `MemberTypes`, and `ModalKindTable`.
 
@@ -29,7 +29,7 @@ smuggle(r)
 ```
 
 ```error
-Parameter in calling clause escapes via return : remove f from calling
+Parameter in calling clause escapes via return: remove f from calling
 ```
 
 ## Object capturing calling param bound to local def must not escape via return
@@ -45,7 +45,7 @@ smuggle(capture(boom))
 ```
 
 ```error
-Parameter in calling clause escapes via return : remove f from calling
+Parameter in calling clause escapes via return: remove f from calling
 ```
 
 ## Object init storing calling param into field must not escape via return
@@ -62,7 +62,7 @@ smuggle(capture(boom))
 ```
 
 ```error
-Parameter in calling clause escapes via return : remove f from calling
+Parameter in calling clause escapes via return: remove f from calling
 ```
 
 ## Object method with 2-hop nested closure capturing calling param must not escape
@@ -77,7 +77,7 @@ smuggle(capture(boom))
 ```
 
 ```error
-Parameter in calling clause escapes via return : remove f from calling
+Parameter in calling clause escapes via return: remove f from calling
 ```
 
 ## Object method capturing pseudo-forwarded calling param must not escape
@@ -94,7 +94,7 @@ smuggle(outer(boom)())
 ```
 
 ```error
-Parameter in calling clause escapes via return : remove f from calling
+Parameter in calling clause escapes via return: remove f from calling
 ```
 
 ## Non-escaping object method calling enclosing calling param must not satisfy pure interface
@@ -110,7 +110,7 @@ trigger(boom)
 ```
 
 ```error
-Type error : expected () : int, got io () : int
+Type error: expected (): int, got io (): int
 ```
 
 ## Local class method capturing calling param must not escape via instance return
@@ -126,7 +126,7 @@ smuggle(capture(boom))
 ```
 
 ```error
-Parameter in calling clause escapes via return : remove f from calling
+Parameter in calling clause escapes via return: remove f from calling
 ```
 
 ## Local record method capturing calling param must not escape via instance return
@@ -142,7 +142,7 @@ smuggle(capture(boom))
 ```
 
 ```error
-Parameter in calling clause escapes via return : remove f from calling
+Parameter in calling clause escapes via return: remove f from calling
 ```
 
 ## Local interface default method capturing calling param is rejected
@@ -159,7 +159,7 @@ smuggle(capture(boom))
 ```
 
 ```error
-Parameter in calling clause escapes via interface method run : remove f from calling and mark it as shared
+Parameter in calling clause escapes via interface method run: remove f from calling and mark it as shared
 ```
 
 ## Overload arm capturing calling param must not escape via return
@@ -174,7 +174,7 @@ pureCall()
 ```
 
 ```error
-Parameter in calling clause escapes via return : remove f from calling
+Parameter in calling clause escapes via return: remove f from calling
 ```
 
 ## Object method capturing borrowed param must not escape into mut sink
@@ -188,7 +188,7 @@ def stash = fn (mut h: Holder, p: list of int) -> (
 ```
 
 ```error
-Borrowed parameter p escapes via call to h.put : mark parameter as shared p
+Borrowed parameter p escapes via call to h.put: mark parameter as shared p
 ```
 
 ## Object capturing borrowed param propagates return-through-borrow provenance
@@ -205,7 +205,7 @@ def stash = fn (mut h: Holder, p: list of int) -> (
 ```
 
 ```error
-Borrowed parameter p escapes via call to h.put : mark parameter as shared p
+Borrowed parameter p escapes via call to h.put: mark parameter as shared p
 ```
 
 ## Local class method capturing borrowed param must not escape into mut sink
@@ -220,7 +220,7 @@ def stash = fn (mut h: Holder, p: list of int) -> (
 ```
 
 ```error
-Borrowed parameter p escapes via call to h.put : mark parameter as shared p
+Borrowed parameter p escapes via call to h.put: mark parameter as shared p
 ```
 
 ## Overload arm capturing borrowed param must not escape into mut sink
@@ -232,7 +232,7 @@ def stash = fn (mut h: Holder, p: list of int) -> (
 ```
 
 ```error
-Borrowed parameter p escapes via call to h.put : mark parameter as shared p
+Borrowed parameter p escapes via call to h.put: mark parameter as shared p
 ```
 
 ## Synchronous object inline field call to calling param remains allowed
@@ -269,7 +269,7 @@ def _ = sneaky()
 ```
 
 ```error
-Parameter in calling clause escapes via return : remove f from calling
+Parameter in calling clause escapes via return: remove f from calling
 ```
 
 ## Unary operator neg must not escape borrowed parameter
@@ -284,7 +284,7 @@ steal(Box(1))
 ```
 
 ```error
-Borrowed parameter b escapes via outer variable leaked : mark parameter as shared b
+Borrowed parameter b escapes via outer variable leaked: mark parameter as shared b
 ```
 
 ## Parenthesized bound mut method must not mutate frozen receiver
@@ -314,7 +314,7 @@ def _ = pureMut()
 ```
 
 ```error
-Function pureMut violates pure guarantee (performs I/O or external mutation) : mark function as io
+Function pureMut violates pure guarantee (performs I/O or external mutation): mark function as io
 ```
 
 ## Bound getter on frozen receiver must preserve frozen return type
@@ -330,7 +330,7 @@ leaked.n = 99
 ```
 
 ```error
-Type error : expected Box, got frozen Box
+Type error: expected Box, got frozen Box
 ```
 
 ## Default parameter must not launder calling io callback via shared parameter
@@ -343,7 +343,7 @@ def _ = pureRun()
 ```
 
 ```error
-Parameter in calling clause escapes via default value for shared parameter g : remove f from calling and mark it as shared
+Parameter in calling clause escapes via default value for shared parameter g: remove f from calling and mark it as shared
 ```
 
 ## Default mut parameter must not alias non-mut borrowed parameter to mutate frozen
@@ -359,7 +359,7 @@ println("" + before + ":" + f.x)
 ```
 
 ```error
-Cannot mutate parameter a (default value for mut parameter b) : mark parameter as mut a
+Cannot mutate parameter a (default value for mut parameter b): mark parameter as mut a
 ```
 
 ## Default unique parameter must not alias earlier parameter for FBIP reuse
@@ -379,7 +379,7 @@ println(test())
 ```
 
 ```error
-Borrowed parameter a escapes via default value for shared parameter b : mark parameter as shared a
+Borrowed parameter a escapes via default value for shared parameter b: mark parameter as shared a
 ```
 
 ## Compound assignment must not wipe calling callback provenance
@@ -400,7 +400,7 @@ def _ = pureRun(leaked)
 ```
 
 ```error
-Parameter in calling clause escapes via return : remove f from calling
+Parameter in calling clause escapes via return: remove f from calling
 ```
 
 ## Compound assignment must not wipe borrowed parameter provenance
@@ -420,7 +420,7 @@ println(leaked != null)
 ```
 
 ```error
-Borrowed parameter b escapes via outer variable leaked : mark parameter as shared b
+Borrowed parameter b escapes via outer variable leaked: mark parameter as shared b
 ```
 
 ## Passing frame-local mutating closure to return-through-borrow must not escape as pure
@@ -437,7 +437,7 @@ println("" + pureCall() + ":" + pureCall())
 ```
 
 ```error
-Function violates pure guarantee (performs I/O or external mutation) : mark function as io
+Function violates pure guarantee (performs I/O or external mutation): mark function as io
 ```
 
 ## Passing closure capturing borrowed param to return-through-borrow must not escape
@@ -454,7 +454,7 @@ println(leaked != null)
 ```
 
 ```error
-Borrowed parameter b escapes via outer variable leaked : mark parameter as shared b
+Borrowed parameter b escapes via outer variable leaked: mark parameter as shared b
 ```
 
 ## Transitive untyped HOF forwarding must preserve thisFlow and reject frozen mutation

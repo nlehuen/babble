@@ -11,8 +11,8 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 /**
- * The formatter's command line, {@code -format} : the standard input, files and directories, and
- * its options.
+ * The formatter's command line, {@code -format}: the standard input, files and directories, and its
+ * options.
  */
 public class BabblefmtTestCase {
     private static final String UNFORMATTED = "def f=fn (a)->(\na+1\n)\n";
@@ -55,7 +55,7 @@ public class BabblefmtTestCase {
         Assertions.assertEquals(Babblefmt.FAILED, failed.status());
         Assertions.assertEquals("", failed.out());
         Assertions.assertEquals(
-                "Error : Syntax error : unexpected '=' in <standard input> at line number 1 at column number 5\n",
+                "Error: Syntax error: unexpected '=' in <standard input> at line number 1 at column number 5\n",
                 failed.err());
     }
 
@@ -99,12 +99,12 @@ public class BabblefmtTestCase {
                         directory.resolve("missing.ba").toString());
         Assertions.assertEquals(Babblefmt.FAILED, run.status());
         Assertions.assertEquals(
-                "Error : Syntax error : unexpected end of input in "
+                "Error: Syntax error: unexpected end of input in "
                         + broken
                         + " at line number 2 at column number 1\n"
                         + "Cannot read "
                         + directory.resolve("missing.ba")
-                        + " : no such file\n",
+                        + ": no such file\n",
                 run.err());
         Assertions.assertEquals("def f = (\n", Files.readString(broken));
         Assertions.assertEquals(FORMATTED, Files.readString(fine));
@@ -114,10 +114,10 @@ public class BabblefmtTestCase {
     public void testTheCommandLine() throws Exception {
         Run help = run("", "-help");
         Assertions.assertEquals(0, help.status());
-        Assertions.assertTrue(help.out().startsWith("Usage : java -jar babble.jar -format"));
+        Assertions.assertTrue(help.out().startsWith("Usage: java -jar babble.jar -format"));
         Run unknown = run("", "-x");
         Assertions.assertEquals(Babblefmt.USAGE_ERROR, unknown.status());
-        Assertions.assertTrue(unknown.err().startsWith("Unknown option : -x\n"));
+        Assertions.assertTrue(unknown.err().startsWith("Unknown option: -x\n"));
         Assertions.assertEquals(Babblefmt.USAGE_ERROR, run(UNFORMATTED, "-w").status());
     }
 }

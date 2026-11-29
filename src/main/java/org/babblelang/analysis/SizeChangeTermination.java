@@ -135,7 +135,7 @@ final class SizeChangeTermination {
         return tryMinRanking(arities, sccNodes, sccEdges);
     }
 
-    // ---------------------------------------------------------------- Criterion 1 : Parameter-SCC
+    // ---------------------------------------------------------------- Criterion 1: Parameter-SCC
     // sum/multiset ranking
 
     private static List<CallGraph> trySumRanking(
@@ -213,7 +213,7 @@ final class SizeChangeTermination {
     }
 
     /**
-     * Checks whether there is an injection {@code m : dstSet -> srcSet} using edges of {@code g}
+     * Checks whether there is an injection {@code m: dstSet -> srcSet} using edges of {@code g}
      * (optionally skipping one pre-matched pair {@code (skipSrc, skipDst)}).
      */
     private static boolean hasInjection(
@@ -283,7 +283,7 @@ final class SizeChangeTermination {
         return false;
     }
 
-    // ---------------------------------------------------------------- Criterion 2 : Max-measure
+    // ---------------------------------------------------------------- Criterion 2: Max-measure
     // greatest fixed point
 
     private static List<CallGraph> tryMaxRanking(
@@ -344,7 +344,7 @@ final class SizeChangeTermination {
         return strict;
     }
 
-    // ---------------------------------------------------------------- Criterion 3 : Min-measure
+    // ---------------------------------------------------------------- Criterion 3: Min-measure
     // greatest fixed point
 
     private static List<CallGraph> tryMinRanking(

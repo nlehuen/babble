@@ -1,6 +1,6 @@
-# Constant Folding : If-Pruning and Foldable JDK Calls
+# Constant Folding: If-Pruning and Foldable JDK Calls
 
-References : BIP014-I2, org.babblelang.opt.hir.ConstFoldPass
+References: BIP014-I2, org.babblelang.opt.hir.ConstFoldPass
 
 ```babble
 ;; babble preamble
@@ -63,7 +63,7 @@ def f = fn (): bool -> (
     def wL: long = if true then (5 + 1) else (2)
     def wF: float = if true then (3 + 1) else (2)
     def wD: double = if true then (4 + 2) else (1)
-    def a = if true then (def x = 2 ; x + 3) else (1)
+    def a = if true then (def x = 2; x + 3) else (1)
     def b: double = if false then (1.0) else (4)
     wL == 6L and wF == 4.0f and wD == 6.0 and a == 5 and b == 4.0
 )

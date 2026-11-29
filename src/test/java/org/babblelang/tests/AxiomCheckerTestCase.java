@@ -9,7 +9,7 @@ import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
 
 /**
- * Tests for RM007 (BIP007-I3) : {@code babble.checkAxioms} property-based axiom fuzzing ({@link
+ * Tests for RM007 (BIP007-I3): {@code babble.checkAxioms} property-based axiom fuzzing ({@link
  * AxiomChecker}).
  */
 public class AxiomCheckerTestCase {

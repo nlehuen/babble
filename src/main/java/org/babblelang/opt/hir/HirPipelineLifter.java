@@ -326,7 +326,7 @@ final class HirPipelineLifter {
         boolean hasRewriteOpportunity = false;
 
         /**
-         * Locals assigned in a lifted loop body (or captured as mutable cells) : a leaf reading one
+         * Locals assigned in a lifted loop body (or captured as mutable cells): a leaf reading one
          * is not loop-invariant, so it is lowered as depending on the source binder, which keeps
          * rules that evaluate binder-free leaves before the loop ({@code R6} range clamping, {@code
          * R7} early exit and whole-range pre-check) from hoisting it.

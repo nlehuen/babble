@@ -1,14 +1,14 @@
-# BIP034-I2 : EffectChecker precision for def vs var and REPL determinism soundness
+# BIP034-I2: EffectChecker precision for def vs var and REPL determinism soundness
 
-References : `BIP034-I2`, `EffectBodyWalker`, `EffectChecker`, `AnalysisSession`.
+References: `BIP034-I2`, `EffectBodyWalker`, `EffectChecker`, `AnalysisSession`.
 
-## Regular class def vs var fields : pure def getter and mut bump
+## Regular class def vs var fields: pure def getter and mut bump
 
 ```babble
 def Counter = class (def id: int, var count: int) (
     def getId = fn (): int -> ( this.id )
     def getCount = fn (): int -> ( this.count )
-    def bump = fn mut (): int -> ( this.count += 1 ; this.count )
+    def bump = fn mut (): int -> ( this.count += 1; this.count )
 )
 def c = Counter(7, 1)
 assert(c.getId() == 7 and c.getCount() == 1 and c.bump() == 2)
@@ -20,7 +20,7 @@ assert(c.getId() == 7 and c.getCount() == 1 and c.bump() == 2)
 def C = class () () static (
     def zero = 0
     private var total = 0
-    def addTotal = fn io (n: int): int -> ( this.total += n ; this.total )
+    def addTotal = fn io (n: int): int -> ( this.total += n; this.total )
     def getTotal = fn volatile (): int -> ( this.total )
     def getZero = fn (): int -> ( this.zero )
 )
@@ -37,7 +37,7 @@ def C = class () () static (
 ```
 
 ```error
-Function bad violates deterministic guarantee : mark function as volatile (or io)
+Function bad violates deterministic guarantee: mark function as volatile (or io)
 ```
 
 ## Reading mutable var callback field on external object requires volatile
@@ -49,7 +49,7 @@ def bad = fn (): int -> ( h.cb() )
 ```
 
 ```error
-Function bad violates deterministic guarantee : mark function as volatile (or io)
+Function bad violates deterministic guarantee: mark function as volatile (or io)
 ```
 
 ## Escaped closure capturing local def scalar stays pure while captured var requires volatile
@@ -75,7 +75,7 @@ def makeBad = fn (): fn (): int -> (
 ```
 
 ```error
-Function violates deterministic guarantee : mark function as volatile (or io)
+Function violates deterministic guarantee: mark function as volatile (or io)
 ```
 
 ## Module-private var encapsulated by exported volatile getter and io setter
@@ -84,7 +84,7 @@ Function violates deterministic guarantee : mark function as volatile (or io)
 ;; babble module=state.ba
 var count = 0
 export def getCount = fn volatile (): int -> ( count )
-export def bump = fn io (d: int): int -> ( count += d ; count )
+export def bump = fn io (d: int): int -> ( count += d; count )
 ```
 
 ```babble
@@ -112,10 +112,10 @@ def bad = fn (): int -> ( st.getCount() )
 ```
 
 ```error
-Function bad violates deterministic guarantee : mark function as volatile (or io)
+Function bad violates deterministic guarantee: mark function as volatile (or io)
 ```
 
-## REPL session : earlier def is pure and immutable, earlier var requires volatile
+## REPL session: earlier def is pure and immutable, earlier var requires volatile
 
 ```babble
 ;; babble session
@@ -137,5 +137,5 @@ def badReadC = fn (): int -> ( c )
 ```
 
 ```error
-Function badReadC violates deterministic guarantee : mark function as volatile (or io)
+Function badReadC violates deterministic guarantee: mark function as volatile (or io)
 ```

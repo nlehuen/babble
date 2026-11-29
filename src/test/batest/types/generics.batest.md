@@ -1,7 +1,7 @@
-# Core generics : parameterized functions, classes, records, interfaces, standalone `of`, covariance, and errors
+# Core generics: parameterized functions, classes, records, interfaces, standalone `of`, covariance, and errors
 
-References : BIP008 (generics), BIP012 (`of` type application and class body newlines)
-Note : type inference, widening hints, Java bounds, and polymorphic values are in types/generics_and_inference.batest
+References: BIP008 (generics), BIP012 (`of` type application and class body newlines)
+Note: type inference, widening hints, Java bounds, and polymorphic values are in types/generics_and_inference.batest
 
 ```babble
 ;; babble preamble
@@ -51,7 +51,7 @@ def g: Getter of string = Holder("babble")
 assert(g.get() == "babble")
 ```
 
-## Mutable generic classes are invariant : Box of int is not Box of double
+## Mutable generic classes are invariant: Box of int is not Box of double
 
 ```babble
 def bi: Box of int = Box(1)
@@ -59,7 +59,7 @@ def bd: Box of double = bi
 ```
 
 ```error
-Type error : expected Box(double), got Box(int)
+Type error: expected Box(double), got Box(int)
 ```
 
 ## Erased generics cannot be checked at runtime via `as`
@@ -70,27 +70,27 @@ def bad = anyVal as Box of int
 ```
 
 ```error
-Cannot cast to parameterized type : Box of int
+Cannot cast to parameterized type: Box of int
 ```
 
-## Error : Cannot cast to type parameter : T
+## Error: Cannot cast to type parameter: T
 
 ```babble
 def bad of T = fn (x: any) -> ( x as T )
 ```
 
 ```error
-Cannot cast to type parameter : T
+Cannot cast to type parameter: T
 ```
 
-## Error : Missing type arguments : Box
+## Error: Missing type arguments: Box
 
 ```babble
 def b: Box = Box(1)
 ```
 
 ```error
-Missing type arguments : Box
+Missing type arguments: Box
 ```
 
 ## First-class standalone type application (BIP012-D4)
@@ -104,7 +104,7 @@ assert(IntBox(7).value == 7)
 assert(IntList(1, 2, 3).size() == 3)
 ```
 
-## `?` binds tighter than `of` : `list of int?` is a non-null list of nullable ints
+## `?` binds tighter than `of`: `list of int?` is a non-null list of nullable ints
 
 ```babble
 def xs: list of int? = list of int? (1, null, 3)
@@ -126,7 +126,7 @@ assert(add(2)(3) == 5)
 assert(java.util.List.of(10).size() == 1)
 ```
 
-## Error : Cannot apply type arguments to an overload set : ov
+## Error: Cannot apply type arguments to an overload set: ov
 
 ```babble
 def ov = overload (fn (x: int): int -> (x), fn (s: string): int -> (s.length()))
@@ -134,10 +134,10 @@ def bad = ov of int
 ```
 
 ```error
-Cannot apply type arguments to an overload set : ov
+Cannot apply type arguments to an overload set: ov
 ```
 
-## Error : (listofint) is not generic
+## Error: (listofint) is not generic
 
 ```babble
 def bad = (list of int) of string
@@ -147,17 +147,17 @@ def bad = (list of int) of string
 (listofint) is not generic
 ```
 
-## Error : Wrong number of type arguments : expected 1, got 2
+## Error: Wrong number of type arguments: expected 1, got 2
 
 ```babble
 def bad = list of (int, string)
 ```
 
 ```error
-Wrong number of type arguments : expected 1, got 2
+Wrong number of type arguments: expected 1, got 2
 ```
 
-## Error : plain is not generic
+## Error: plain is not generic
 
 ```babble
 def plain = fn (x: int): int -> (x)
@@ -168,17 +168,17 @@ def bad = plain of int
 plain is not generic
 ```
 
-## Error : Wrong number of type arguments : expected 1, got 2 (2)
+## Error: Wrong number of type arguments: expected 1, got 2 (2)
 
 ```babble
 def bad = id of (int, string)
 ```
 
 ```error
-Wrong number of type arguments : expected 1, got 2
+Wrong number of type arguments: expected 1, got 2
 ```
 
-## Error : Type error : type argument int cannot be a primitive in array of T
+## Error: Type error: type argument int cannot be a primitive in array of T
 
 ```babble
 def firstOf of T = fn (xs: array of T): T -> (xs.get(0))
@@ -186,10 +186,10 @@ def bad = firstOf of int
 ```
 
 ```error
-Type error : type argument int cannot be a primitive in array of T
+Type error: type argument int cannot be a primitive in array of T
 ```
 
-## Error : (Boxofint) is not generic
+## Error: (Boxofint) is not generic
 
 ```babble
 def bad = (Box of int) of string
@@ -199,17 +199,17 @@ def bad = (Box of int) of string
 (Boxofint) is not generic
 ```
 
-## Error : Wrong number of type arguments : expected 1, got 2 (3)
+## Error: Wrong number of type arguments: expected 1, got 2 (3)
 
 ```babble
 def bad = Box of (int, string)
 ```
 
 ```error
-Wrong number of type arguments : expected 1, got 2
+Wrong number of type arguments: expected 1, got 2
 ```
 
-## Error : Type error : type argument int cannot be a primitive in array of T (2)
+## Error: Type error: type argument int cannot be a primitive in array of T (2)
 
 ```babble
 def ArrBox of T = class (def xs: array of T) ()
@@ -217,10 +217,10 @@ def bad = ArrBox of int
 ```
 
 ```error
-Type error : type argument int cannot be a primitive in array of T
+Type error: type argument int cannot be a primitive in array of T
 ```
 
-## Error : (java.util.ArrayListofint) is not generic
+## Error: (java.util.ArrayListofint) is not generic
 
 ```babble
 def bad = (java.util.ArrayList of int) of string

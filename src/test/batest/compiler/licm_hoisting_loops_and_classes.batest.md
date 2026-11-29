@@ -1,29 +1,29 @@
-# LICM Hoisting : Loops and Class Field Invariance
+# LICM Hoisting: Loops and Class Field Invariance
 
-References : BIP014-I2, org.babblelang.opt.hir.HirLicmPass, org.babblelang.opt.HirPurity
+References: BIP014-I2, org.babblelang.opt.hir.HirLicmPass, org.babblelang.opt.HirPurity
 Non-trailing return prevents InlinePass from inlining in round 1 while HirPurity still sees pure/nothrow bodies
 
 ```babble
 ;; babble preamble
-def bigByte = fn nothrow (x: byte): byte -> (return x ; x)
-def bigInt = fn nothrow (x: int): int -> (return x ; x)
-def bigFloat = fn nothrow (x: float): float -> (return x ; x)
-def bigSink = fn nothrow (x: double): double -> (return x ; x)
-def bigImpl = fn (x: double): double -> (def s = java.lang.Math.sin(x) ; return s ; s)
-def nonPureThrow = fn (x: int): double -> (def q = 10 / x ; return double(q) ; double(q))
+def bigByte = fn nothrow (x: byte): byte -> (return x; x)
+def bigInt = fn nothrow (x: int): int -> (return x; x)
+def bigFloat = fn nothrow (x: float): float -> (return x; x)
+def bigSink = fn nothrow (x: double): double -> (return x; x)
+def bigImpl = fn (x: double): double -> (def s = java.lang.Math.sin(x); return s; s)
+def nonPureThrow = fn (x: int): double -> (def q = 10 / x; return double(q); double(q))
 ```
 
 
 
-## While loop hoisting : record fields, Math.hypot, unary negate, logic + array.size, if, and block
+## While loop hoisting: record fields, Math.hypot, unary negate, logic + array.size, if, and block
 
 ```babble
 def Vec = record (x: double, y: double) ()
 def run = fn (n: int, v: Vec, xs: array of int, f: bool): double -> (
-  var a = 0.0 ; var i = 0
+  var a = 0.0; var i = 0
   while i < n then (
     def c = if f and (xs.size() > 0) then (1.5) else (2.5)
-    a += java.lang.Math.hypot(v.x, v.y) + (-v.y) + c + (def t = v.x * 2.0 ; t) ; i += 1
+    a += java.lang.Math.hypot(v.x, v.y) + (-v.y) + c + (def t = v.x * 2.0; t); i += 1
   )
   a
 )
@@ -83,7 +83,7 @@ fn run (n:int, v:obj, xs:obj, f:bool) -> double {nothrow unique}
   var(a)
 ```
 
-## For loop hoisting : pure calls, record method, and invariant negation
+## For loop hoisting: pure calls, record method, and invariant negation
 
 ```babble
 def Vec = record (x: double, y: double) (
@@ -137,11 +137,11 @@ fn run (v:obj, xs:obj) -> double {nothrow unique}
 
 ```babble
 var tickCount = 0
-def tick = fn io (): int -> (tickCount += 1 ; tickCount)
-var unsafeDiv = 0 ; var j = 0
-while j < 0 then (unsafeDiv += java.lang.Math.floorDiv(10, j) ; j += 1)
-var ticks = 0 ; var k = 0
-while k < 3 then (ticks += tick() ; k += 1)
+def tick = fn io (): int -> (tickCount += 1; tickCount)
+var unsafeDiv = 0; var j = 0
+while j < 0 then (unsafeDiv += java.lang.Math.floorDiv(10, j); j += 1)
+var ticks = 0; var k = 0
+while k < 3 then (ticks += tick(); k += 1)
 assert(unsafeDiv == 0 and ticks == 6 and tickCount == 3)
 ```
 
@@ -202,11 +202,11 @@ top-level:
 ```babble
 def Box = class (def x: double) (
   def run = fn (n: int, b: byte): double -> (
-    var a = 0.0 ; var i = 0
+    var a = 0.0; var i = 0
     while i < n then (
-      def l1: short = b ; def l2: int = short(4) + int(b)
-      def l3: long = int(5) + 1 ; def l4: float = 1.5f + 2.5f
-      a += double(l1) + double(l2) + double(l3) + double(l4) ; i += 1
+      def l1: short = b; def l2: int = short(4) + int(b)
+      def l3: long = int(5) + 1; def l4: float = 1.5f + 2.5f
+      a += double(l1) + double(l2) + double(l3) + double(l4); i += 1
     )
     a
   )
@@ -260,14 +260,14 @@ fn Box.run (n:int, b:byte) -> double {pure unique}
   var(a)
 ```
 
-## Class-based LICM hoisting : Unary/Binary/DIV, ThisRef, and fnVar
+## Class-based LICM hoisting: Unary/Binary/DIV, ThisRef, and fnVar
 
 ```babble
 def Box = class (def x: double) (
   def run = fn (n: int): double -> (
-    var a = 0.0 ; var i = 0 ; def fv = fn (z: double): double -> (java.lang.Math.sin(z))
+    var a = 0.0; var i = 0; def fv = fn (z: double): double -> (java.lang.Math.sin(z))
     while i < n then (
-      a += java.lang.Math.sin(this.x) / 2.0 + (-java.lang.Math.toRadians(this.x)) + fv(this.x) ; i += 1
+      a += java.lang.Math.sin(this.x) / 2.0 + (-java.lang.Math.toRadians(this.x)) + fv(this.x); i += 1
     )
     a
   )
@@ -324,15 +324,15 @@ fn Box.run (n:int) -> double {nothrow unique}
   var(a)
 ```
 
-## Class-based LICM hoisting : Logic + array.size, String.trim/length, and As
+## Class-based LICM hoisting: Logic + array.size, String.trim/length, and As
 
 ```babble
 def Box = class (def nm: string) (
   def run = fn (n: int, f: bool, xs: array of int): int -> (
-    var a = 0 ; var i = 0 ; def raw: any = 1
+    var a = 0; var i = 0; def raw: any = 1
     while i < n then (
       def l6 = if f or (not f and (xs.size() > 0)) then (1) else (2)
-      a += l6 + this.nm.trim().length() + (if i == 0 then ((raw as int) + 0) else (0)) ; i += 1
+      a += l6 + this.nm.trim().length() + (if i == 0 then ((raw as int) + 0) else (0)); i += 1
     )
     a
   )

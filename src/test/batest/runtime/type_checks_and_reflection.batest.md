@@ -3,24 +3,24 @@
 ClassofFunction, BabbleInterface/BabbleClass/BabbleInstance equality/is/super defaults,
 JavaTypes.checkParameter & wrapInvocationException, Values.is/hash/isBabbleCallable,
 and JavaClass/JavaObject equals/hashCode.
-References : BIP002, BIP008, BIP009, Types, Values, ClassofFunction, JavaTypes
+References: BIP002, BIP008, BIP009, Types, Values, ClassofFunction, JavaTypes
 
 ```babble
 ;; babble preamble
 def dyn = fn (v: any): any -> ( v )
 ```
 
-## Error : Type error : expected int, got array of string
+## Error: Type error: expected int, got array of string
 
 ```babble
 def e1: int = java.util.regex.Pattern.compile(",").split("a,b")
 ```
 
 ```error
-Type error : expected int, got array of string
+Type error: expected int, got array of string
 ```
 
-## Error : Type error : expected int, got package java.util
+## Error: Type error: expected int, got package java.util
 
 ```babble
 def jp = import("java.util")
@@ -28,17 +28,17 @@ def e4: int = jp
 ```
 
 ```error
-Type error : expected int, got package java.util
+Type error: expected int, got package java.util
 ```
 
-## Error : Type error : expected int, got class java.lang.String
+## Error: Type error: expected int, got class java.lang.String
 
 ```babble
 def e5: int = java.lang.String
 ```
 
 ```error
-Type error : expected int, got class java.lang.String
+Type error: expected int, got class java.lang.String
 ```
 
 ## Case 4
@@ -76,7 +76,7 @@ assert(not (d is IList))
 assert(java.lang.String == java.lang.String)
 ```
 
-## Error : java.lang.NullPointerException
+## Error: java.lang.NullPointerException
 
 ```babble
 def tm: java.util.TreeMap of (java.lang.Object, int) = java.util.TreeMap()
@@ -100,7 +100,7 @@ assert(c == 0)
 assert("" + classof("hi") == "java.lang.String")
 ```
 
-## Error : classof : a package has no class
+## Error: classof: a package has no class
 
 ```babble
 def u = import("java.util")
@@ -108,17 +108,17 @@ classof(u)
 ```
 
 ```error
-classof : a package has no class
+classof: a package has no class
 ```
 
-## Error : classof : a class has no class
+## Error: classof: a class has no class
 
 ```babble
 classof(java.lang.String)
 ```
 
 ```error
-classof : a class has no class
+classof: a class has no class
 ```
 
 ## Case 11
@@ -220,52 +220,52 @@ assert(java.util.Objects.hashCode(dyn(3.0)) != java.util.Objects.hashCode(dyn(3)
 assert(java.util.Objects.hashCode(dyn(java.lang.Double.MAX_VALUE)) == java.util.Objects.hashCode(dyn(java.lang.Double.MAX_VALUE)))
 ```
 
-## Error : Type error : expected string, got byte
+## Error: Type error: expected string, got byte
 
 ```babble
 dyn(byte(1)) as string
 ```
 
 ```error
-Type error : expected string, got byte
+Type error: expected string, got byte
 ```
 
-## Error : Type error : expected string, got short
+## Error: Type error: expected string, got short
 
 ```babble
 dyn(short(1)) as string
 ```
 
 ```error
-Type error : expected string, got short
+Type error: expected string, got short
 ```
 
-## Error : Type error : expected string, got long
+## Error: Type error: expected string, got long
 
 ```babble
 dyn(1L) as string
 ```
 
 ```error
-Type error : expected string, got long
+Type error: expected string, got long
 ```
 
-## Error : Type error : expected string, got float
+## Error: Type error: expected string, got float
 
 ```babble
 dyn(1.0f) as string
 ```
 
 ```error
-Type error : expected string, got float
+Type error: expected string, got float
 ```
 
-## Error : Type error : expected string, got char
+## Error: Type error: expected string, got char
 
 ```babble
 dyn('a') as string
 ```
 
 ```error
-Type error : expected string, got char
+Type error: expected string, got char
 ```

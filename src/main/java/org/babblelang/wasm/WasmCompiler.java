@@ -51,7 +51,7 @@ public final class WasmCompiler {
             List<WasmProgramLinker.ModuleInput> modules, Options options, String wasmFileName) {
         if (options.target() == CompilationTarget.JVM) {
             throw new IllegalArgumentException(
-                    "WasmCompiler requires a WebAssembly target, got : jvm");
+                    "WasmCompiler requires a WebAssembly target, got: jvm");
         }
         List<HirModule> hirs = modules.stream().map(WasmProgramLinker.ModuleInput::hir).toList();
         List<WasmPortabilityChecker.Diagnostic> diags =
@@ -122,7 +122,7 @@ public final class WasmCompiler {
             String out = new String(p.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
             int code = p.waitFor();
             if (code != 0) {
-                throw new IOException("wasm-opt failed (exit " + code + ") : " + out.trim());
+                throw new IOException("wasm-opt failed (exit " + code + "): " + out.trim());
             }
             Files.move(tmp, normalized, java.nio.file.StandardCopyOption.REPLACE_EXISTING);
         } catch (InterruptedException e) {
@@ -132,7 +132,7 @@ public final class WasmCompiler {
             if (e.getMessage() != null && e.getMessage().startsWith("wasm-opt ")) {
                 throw e;
             }
-            throw new IOException("Cannot run wasm-opt : install Binaryen (wasm-opt) on PATH", e);
+            throw new IOException("Cannot run wasm-opt: install Binaryen (wasm-opt) on PATH", e);
         } finally {
             Files.deleteIfExists(tmp);
         }

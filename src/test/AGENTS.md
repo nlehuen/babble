@@ -77,7 +77,7 @@ mvn -B package -PO2
 mvn -q verify -Pbatest
 
 # Aim a new case at an uncovered hotspot of target/batest-report/uncovered.txt in milliseconds
-# (BIP041 §9) : start `java -jar target/babble-1.0-SNAPSHOT.jar -crib` once (POST /recycle after
+# (BIP041 §9): start `java -jar target/babble-1.0-SNAPSHOT.jar -crib` once (POST /recycle after
 # each rebuild), then probe the line, method or branch arms while editing the case
 curl -sS -X POST "http://127.0.0.1:7331/crib?format=text&probe=org.babblelang.opt.HirPurity:840&probe=org.babblelang.opt.HirPurity:812:br" --data-binary @probe.batest.md
 # Stop at full credit (true, or "all" for a branch) with commitReady ; rerun misses on caches with probeConfirm=fresh

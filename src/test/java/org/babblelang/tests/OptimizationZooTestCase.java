@@ -109,7 +109,7 @@ public class OptimizationZooTestCase {
     /** Exhibits whose {@code Before} snippet intentionally triggers a static compiler warning. */
     private static final Map<String, String> EXPECTED_BEFORE_WARNINGS =
             Map.of(
-                    "Z1.2", "Division by zero : always throws java.lang.ArithmeticException",
+                    "Z1.2", "Division by zero: always throws java.lang.ArithmeticException",
                     "Z4.4", "try block cannot throw; catch clause is unreachable");
 
     record ZooPair(String id, String title, String before, String after) {
@@ -199,7 +199,7 @@ public class OptimizationZooTestCase {
             String lang = fm.group(1);
             Assertions.assertTrue(
                     lang.isEmpty() || "babble".equals(lang) || "mermaid".equals(lang),
-                    "Unexpected code fence language in BIP045 : " + lang);
+                    "Unexpected code fence language in BIP045: " + lang);
         }
 
         // All relative markdown links must resolve to existing files
@@ -213,7 +213,7 @@ public class OptimizationZooTestCase {
             String filePart = link.contains("#") ? link.substring(0, link.indexOf('#')) : link;
             Path resolved = docDir.resolve(filePart).normalize();
             Assertions.assertTrue(
-                    Files.exists(resolved), "Broken relative link in BIP045 : " + link);
+                    Files.exists(resolved), "Broken relative link in BIP045: " + link);
         }
     }
 
@@ -337,10 +337,10 @@ public class OptimizationZooTestCase {
                 String callerBefore = HirCanonicalPrinter.print(o2, new IrTarget.Fn("caller"));
                 Assertions.assertTrue(
                         callerBefore.contains("call-fn heavyScore$unboxed"),
-                        "Z6.4 caller should dispatch to heavyScore$unboxed :\n" + callerBefore);
+                        "Z6.4 caller should dispatch to heavyScore$unboxed:\n" + callerBefore);
                 Assertions.assertFalse(
                         callerBefore.contains("record-new"),
-                        "Z6.4 caller should not allocate Vec3 :\n" + callerBefore);
+                        "Z6.4 caller should not allocate Vec3:\n" + callerBefore);
             }
             case "Z6.5" -> {
                 String beforeO0 = HirCanonicalPrinter.print(o0, new IrTarget.Fn("pushItem"));
@@ -388,10 +388,10 @@ public class OptimizationZooTestCase {
                                 .printCanonical(new IrTarget.Fn("sumScaled"));
                 Assertions.assertFalse(
                         fnWat.contains("call $arr_check_bounds"),
-                        "Z9.8 Wasm sumScaled() should elide $arr_check_bounds :\n" + fnWat);
+                        "Z9.8 Wasm sumScaled() should elide $arr_check_bounds:\n" + fnWat);
                 Assertions.assertTrue(
                         fnWat.contains("i32.div_u"),
-                        "Z9.8 Wasm sumScaled() should lower i // d to i32.div_u :\n" + fnWat);
+                        "Z9.8 Wasm sumScaled() should lower i // d to i32.div_u:\n" + fnWat);
             }
             case "Z9.4" -> {
                 String beforeO2 = HirCanonicalPrinter.print(o2, new IrTarget.Fn("sumTo"));
@@ -449,7 +449,7 @@ public class OptimizationZooTestCase {
                                 : wat.substring(measureIdx);
                 Assertions.assertFalse(
                         measureWat.contains("call_ref"),
-                        "Z9.6 Wasm measure() should devirtualize single-implementer Shape.area :\n"
+                        "Z9.6 Wasm measure() should devirtualize single-implementer Shape.area:\n"
                                 + measureWat);
             }
             case "Z9.7" -> {
@@ -464,7 +464,7 @@ public class OptimizationZooTestCase {
                                 + localsO0
                                 + ")");
             }
-            default -> Assertions.fail("Unhandled specialized exhibit : " + pair.id());
+            default -> Assertions.fail("Unhandled specialized exhibit: " + pair.id());
         }
     }
 

@@ -18,7 +18,7 @@ import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
 
 /**
- * The runtime boundary (docs/design/bip006_module-sources-and-aot.md §3) : what a compiled Babble
+ * The runtime boundary (docs/design/bip006_module-sources-and-aot.md §3): what a compiled Babble
  * program needs to run references nothing of the front end (parser, analysis, compiler,
  * interpreter, engine), no third-party library, and no JDK module but {@code java.base}. The
  * runtime is the {@code runtime} package and the built-ins of {@code engine.impl.natives} and
@@ -60,7 +60,7 @@ public class RuntimeBoundaryTestCase {
         return result;
     }
 
-    /** Every class a class file names : in class constants, and in descriptors and signatures. */
+    /** Every class a class file names: in class constants, and in descriptors and signatures. */
     static Set<String> referencedClasses(InputStream classFile) throws IOException {
         DataInputStream in = new DataInputStream(classFile);
         Assertions.assertEquals(0xCAFEBABE, in.readInt());
@@ -153,7 +153,7 @@ public class RuntimeBoundaryTestCase {
 
     @Test
     public void theCheckSeesWhatItLooksFor() throws Exception {
-        // The checks themselves : a front-end class, a library and another JDK module are refused.
+        // The checks themselves: a front-end class, a library and another JDK module are refused.
         Assertions.assertEquals(
                 "the front end", violation("org/babblelang/engine/BabbleScriptEngine"));
         Assertions.assertEquals(

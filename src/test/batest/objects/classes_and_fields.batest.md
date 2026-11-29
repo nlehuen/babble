@@ -1,24 +1,24 @@
 # Classes, constructor parameters, unboxed fields, private members, static blocks, and forward reads
 
-References : BIP002 (classes, static blocks), BIP001 (unboxed fields, $defined bitmask)
+References: BIP002 (classes, static blocks), BIP001 (unboxed fields, $defined bitmask)
 
 ```babble
 ;; babble preamble
-def Counter = class (def label : string, seed : int = 0) (
+def Counter = class (def label: string, seed: int = 0) (
     private var count = seed
-    def step = fn mut (delta : int = 1) : int -> (
+    def step = fn mut (delta: int = 1): int -> (
         this.count += delta
         this.count
     )
-    def describe = fn () : string -> ( this.label + "=" + this.count )
+    def describe = fn (): string -> ( this.label + "=" + this.count )
 ) static (
     def initial = 10
-    def create = fn (name : string) : Counter -> ( this(name, this.initial) )
+    def create = fn (name: string): Counter -> ( this(name, this.initial) )
 )
 
 def Box = class () (
     private def secret = 99
-    def get = fn () : int -> ( this.secret )
+    def get = fn (): int -> ( this.secret )
 )
 ```
 
@@ -44,9 +44,9 @@ assert(c.describe() == "hits=16")
 ## Case 3
 
 ```babble
-def Vec = class (def i : int, def d : double, var b : bool) (
-    def sum = fn () : double -> ( this.i + this.d )
-    def toggle = fn mut () : bool -> ( this.b = not this.b ; this.b )
+def Vec = class (def i: int, def d: double, var b: bool) (
+    def sum = fn (): double -> ( this.i + this.d )
+    def toggle = fn mut (): bool -> ( this.b = not this.b; this.b )
 )
 def v = Vec(3, 1.5, true)
 assert(v.sum() == 4.5)
@@ -65,10 +65,10 @@ def x = Bad()
 ```
 
 ```error
-Member used before definition : b
+Member used before definition: b
 ```
 
-## Error : secret is private
+## Error: secret is private
 
 ```babble
 def b = Box()
@@ -79,7 +79,7 @@ print(b.secret)
 secret is private
 ```
 
-## Error : No such member : missing
+## Error: No such member: missing
 
 ```babble
 def b = Box()
@@ -87,10 +87,10 @@ print(b.missing)
 ```
 
 ```error
-No such member : missing
+No such member: missing
 ```
 
-## Error : Cannot assign method : get
+## Error: Cannot assign method: get
 
 ```babble
 def b = Box()
@@ -98,10 +98,10 @@ b.get = b.get
 ```
 
 ```error
-Cannot assign method : get
+Cannot assign method: get
 ```
 
-## Error : this outside of a class
+## Error: this outside of a class
 
 ```babble
 print(this)

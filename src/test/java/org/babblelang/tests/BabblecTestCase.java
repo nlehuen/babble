@@ -21,7 +21,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 /**
- * {@code babblec} (docs/design/bip006_module-sources-and-aot.md §5) : a program compiled ahead of
+ * {@code babblec} (docs/design/bip006_module-sources-and-aot.md §5): a program compiled ahead of
  * time into a jar, run in a fresh JVM with that jar alone on its class path.
  */
 public class BabblecTestCase {
@@ -55,7 +55,7 @@ public class BabblecTestCase {
     }
 
     /**
-     * {@code java [-Dproperty…] -cp <jar>:<Babble> org.babblelang.runtime.Launcher args…} : with
+     * {@code java [-Dproperty…] -cp <jar>:<Babble> org.babblelang.runtime.Launcher args…}: with
      * Babble on the class path, as this test runs with it. Properties are the arguments that start
      * with "-D".
      */
@@ -91,7 +91,7 @@ public class BabblecTestCase {
     }
 
     private static final String SHAPES =
-            "export def Shape = interface ( def area : fn () : double ; def describe = fn () -> ( \"area \" + this.area() ) )\n";
+            "export def Shape = interface ( def area: fn (): double; def describe = fn () -> ( \"area \" + this.area() ) )\n";
 
     private void program() throws IOException {
         file("lib/shapes.ba", SHAPES);
@@ -99,8 +99,8 @@ public class BabblecTestCase {
                 "lib/square.ba",
                 "def shapes = import(\"shapes.ba\")\n"
                         + "var made = 0\n"
-                        + "export def Square = class (def side : int) implements shapes.Shape ( def area = fn () : double -> ( 1.0 * this.side * this.side ) )\n"
-                        + "export def make = fn io (side : int) -> ( made = made + 1 ; Square(side) )\n"
+                        + "export def Square = class (def side: int) implements shapes.Shape ( def area = fn (): double -> ( 1.0 * this.side * this.side ) )\n"
+                        + "export def make = fn io (side: int) -> ( made = made + 1; Square(side) )\n"
                         + "export def count = fn volatile () -> ( made )\n");
         file(
                 "main.ba",
@@ -158,7 +158,7 @@ public class BabblecTestCase {
     public void aProgramThatFailsSaysWhereAndExitsWithOne() throws Exception {
         file(
                 "lib/broken.ba",
-                "def id = fn (v : any?) : any? -> ( v )\nexport def y = fn () : int -> ( 1 + (id(null) as int) )");
+                "def id = fn (v: any?): any? -> ( v )\nexport def y = fn (): int -> ( 1 + (id(null) as int) )");
         file("main.ba", "println(\"started\")\nimport(\"lib/broken.ba\").y()");
         compile("main.ba", "app.jar");
         Run run = run("app.jar");
@@ -167,7 +167,7 @@ public class BabblecTestCase {
         Assertions.assertTrue(
                 run.err()
                         .contains(
-                                "Error : Type error : expected int, got null in lib/broken.ba at line number 2"),
+                                "Error: Type error: expected int, got null in lib/broken.ba at line number 2"),
                 run.err());
     }
 
@@ -175,23 +175,23 @@ public class BabblecTestCase {
     public void dynamicImportsFindOnlyWhatTheJarHolds() throws Exception {
         file(
                 "lib/a.ba",
-                "export def loaded : java.util.Map of (string, string) = java.util.HashMap()\nloaded.put(\"a\", \"a\")");
+                "export def loaded: java.util.Map of (string, string) = java.util.HashMap()\nloaded.put(\"a\", \"a\")");
         file("lib/b.ba", "import(\"a.ba\").loaded.put(\"b\", \"b\")");
         file(
                 "main.ba",
                 "def a = import(\"lib/a.ba\")\n"
-                        + "def load = fn io (n : string) : string -> ( import(\"lib/\" + n + \".ba\") ; a.loaded.get(n) as string )\n"
+                        + "def load = fn io (n: string): string -> ( import(\"lib/\" + n + \".ba\"); a.loaded.get(n) as string )\n"
                         + "println(load(\"a\"))\n"
                         + "println(load(\"b\"))\n");
         compile("main.ba", "app.jar");
         Run run = run("app.jar");
-        // lib/a.ba is imported statically too : it is in the jar. lib/b.ba isn't.
+        // lib/a.ba is imported statically too: it is in the jar. lib/b.ba isn't.
         Assertions.assertEquals("a" + System.lineSeparator(), run.out());
         Assertions.assertEquals(1, run.status());
         Assertions.assertTrue(
                 run.err()
                         .contains(
-                                "Cannot import lib/b.ba : a compiled program only has the modules it imports statically"),
+                                "Cannot import lib/b.ba: a compiled program only has the modules it imports statically"),
                 run.err());
     }
 
@@ -228,7 +228,7 @@ public class BabblecTestCase {
                                         directory.resolve("app.jar"),
                                         context));
         Assertions.assertTrue(
-                e.getMessage().contains("Cannot import ../outside.ba : no such module"),
+                e.getMessage().contains("Cannot import ../outside.ba: no such module"),
                 e.getMessage());
     }
 
@@ -236,20 +236,20 @@ public class BabblecTestCase {
     private void dynamicProgram() throws IOException {
         file(
                 "lib/a.ba",
-                "println(\"loading a\")\nvar n = 0\nexport def next = fn io () : int -> ( n = n + 1 )\nexport def names : java.util.Map of (string, string) = java.util.HashMap()\nexport def actions : java.util.Map of (string, java.lang.Runnable) = java.util.HashMap()");
+                "println(\"loading a\")\nvar n = 0\nexport def next = fn io (): int -> ( n = n + 1 )\nexport def names: java.util.Map of (string, string) = java.util.HashMap()\nexport def actions: java.util.Map of (string, java.lang.Runnable) = java.util.HashMap()");
         file(
                 "lib/b.ba",
                 "def a = import(\"a.ba\")\nimport(\"c.ba\")\nexport def name = \"b, \" + (a.names.get(\"c\") as string) + \", a at \" + a.next()\na.names.put(\"b\", name)");
         file(
                 "lib/c.ba",
-                "def a = import(\"a.ba\")\nexport def name = \"c\"\na.names.put(\"c\", name)\ndef id = fn (v : any?) : any? -> ( v )\nexport def fail = fn () : int -> ( 1 + (id(null) as int) )\na.actions.put(\"c\", java.lang.Runnable(fn () -> ( fail() )))");
+                "def a = import(\"a.ba\")\nexport def name = \"c\"\na.names.put(\"c\", name)\ndef id = fn (v: any?): any? -> ( v )\nexport def fail = fn (): int -> ( 1 + (id(null) as int) )\na.actions.put(\"c\", java.lang.Runnable(fn () -> ( fail() )))");
         file(
                 "main.ba",
                 "def a = import(\"lib/a.ba\")\n"
                         + "a.next()\n"
-                        + "def load = fn io (n : string) : string -> ( import(\"lib/\" + n + \".ba\") ; a.names.get(n) as string )\n"
+                        + "def load = fn io (n: string): string -> ( import(\"lib/\" + n + \".ba\"); a.names.get(n) as string )\n"
                         + "var i = 0\n"
-                        + "while i < args.size() then ( println(load(args.get(i) as string)) ; i = i + 1 )\n");
+                        + "while i < args.size() then ( println(load(args.get(i) as string)); i = i + 1 )\n");
     }
 
     @Test
@@ -259,7 +259,7 @@ public class BabblecTestCase {
         Run run = runWithBabble("app.jar", "b", "b", "c");
         Assertions.assertEquals(0, run.status(), run.err());
         // lib/b.ba is compiled from its file, and imports lib/c.ba, compiled too, and lib/a.ba,
-        // which is the jar's : it runs once, and its state is the one the main script saw.
+        // which is the jar's: it runs once, and its state is the one the main script saw.
         Assertions.assertEquals(
                 String.join(
                         System.lineSeparator(),
@@ -276,7 +276,7 @@ public class BabblecTestCase {
         Assertions.assertTrue(
                 run.err()
                         .contains(
-                                "Cannot import lib/b.ba : a compiled program only has the modules it imports statically"),
+                                "Cannot import lib/b.ba: a compiled program only has the modules it imports statically"),
                 run.err());
     }
 
@@ -286,14 +286,14 @@ public class BabblecTestCase {
         file("lib/bad.ba", "export def x = (\n");
         file(
                 "main.ba",
-                "def a = import(\"lib/a.ba\") ; import(\"lib/\" + (args.get(0) as string) + \".ba\") ; (a.actions.get(args.get(0)) as java.lang.Runnable).run()\n");
+                "def a = import(\"lib/a.ba\"); import(\"lib/\" + (args.get(0) as string) + \".ba\"); (a.actions.get(args.get(0)) as java.lang.Runnable).run()\n");
         compile("main.ba", "app.jar");
         Run run = runWithBabble("app.jar", "c");
         Assertions.assertEquals(1, run.status());
         Assertions.assertTrue(
                 run.err()
                         .contains(
-                                "Error : Type error : expected int, got null in lib/c.ba at line number 5"),
+                                "Error: Type error: expected int, got null in lib/c.ba at line number 5"),
                 run.err());
 
         run = runWithBabble("app.jar", "bad");
@@ -301,26 +301,25 @@ public class BabblecTestCase {
         Assertions.assertTrue(
                 run.err()
                         .contains(
-                                "Error : Cannot import lib/bad.ba : Syntax error : unexpected end of input in lib/bad.ba at line number 2"),
+                                "Error: Cannot import lib/bad.ba: Syntax error: unexpected end of input in lib/bad.ba at line number 2"),
                 run.err());
 
         run = runWithBabble("app.jar", "nope");
         Assertions.assertEquals(1, run.status());
         Assertions.assertTrue(
-                run.err().contains("Error : Cannot import lib/nope.ba : no such file : "),
-                run.err());
+                run.err().contains("Error: Cannot import lib/nope.ba: no such file: "), run.err());
 
         run = runWithBabble("app.jar", "../../outside");
         Assertions.assertEquals(1, run.status());
         Assertions.assertTrue(
-                run.err().contains("Error : Cannot import lib/../../outside.ba : no such module"),
+                run.err().contains("Error: Cannot import lib/../../outside.ba: no such module"),
                 run.err());
     }
 
     @Test
     public void theRootIsFoundFromTheJar() throws Exception {
         dynamicProgram();
-        // The jar elsewhere : the index says where the root is, relative to it.
+        // The jar elsewhere: the index says where the root is, relative to it.
         ScriptContext context = new SimpleScriptContext();
         context.setErrorWriter(errors);
         ProgramIndex index =
@@ -336,13 +335,13 @@ public class BabblecTestCase {
                         .out()
                         .replace("loading a" + System.lineSeparator(), ""));
 
-        // Moved : the root is told.
+        // Moved: the root is told.
         Path moved = Files.createDirectories(directory.resolve("moved"));
         Files.copy(directory.resolve("out/bin/app.jar"), moved.resolve("app.jar"));
         Run run = runWithBabble("moved/app.jar", "c");
         Assertions.assertEquals(1, run.status());
         Assertions.assertTrue(
-                run.err().contains("Cannot import lib/c.ba : no such file"), run.err());
+                run.err().contains("Cannot import lib/c.ba: no such file"), run.err());
         run = runWithBabble("moved/app.jar", "-Dbabble.root=" + directory, "c");
         Assertions.assertEquals(0, run.status(), run.err());
         Assertions.assertTrue(run.out().endsWith("c" + System.lineSeparator()), run.out());
@@ -356,7 +355,7 @@ public class BabblecTestCase {
                 def AppErr = record (code: int, msg: string) ()
                 def v = try (
                     java.lang.Integer.parseInt("bad")
-                ) catch : java.lang.NumberFormatException then (
+                ) catch: java.lang.NumberFormatException then (
                     try (
                         throw AppErr(404, "missing")
                     ) catch e: AppErr then (

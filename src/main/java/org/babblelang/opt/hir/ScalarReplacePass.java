@@ -1212,8 +1212,7 @@ public final class ScalarReplacePass implements HirPass {
             return new HirExpr.If(cond, tb, eb, voidMeta);
         }
         throw new IllegalStateException(
-                "ScalarReplacePass : unexpected destructured RHS "
-                        + rhs.getClass().getSimpleName());
+                "ScalarReplacePass: unexpected destructured RHS " + rhs.getClass().getSimpleName());
     }
 
     private static HirExpr makeScalarStore(

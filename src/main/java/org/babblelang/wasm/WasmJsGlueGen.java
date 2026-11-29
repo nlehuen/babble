@@ -41,7 +41,7 @@ public final class WasmJsGlueGen {
             const s = String(abs);
             return sign + formatJavaMantissa(s);
           }
-          // Java (JDK 19+) prints at least two significant digits : when the shortest decimal
+          // Java (JDK 19+) prints at least two significant digits: when the shortest decimal
           // has one digit, it picks the two-digit decimal closest to the exact value (4.9E-324
           // for Double.MIN_VALUE, not 5.0E-324).
           let s = abs.toExponential();
@@ -136,7 +136,7 @@ public final class WasmJsGlueGen {
           return m.length === ch.length ? m : ch;
         }
 
-        // java.lang.String.equalsIgnoreCase : same length, and every code point pair equal after
+        // java.lang.String.equalsIgnoreCase: same length, and every code point pair equal after
         // Character.toUpperCase, or after Character.toLowerCase(Character.toUpperCase(...))
         export function javaEqualsIgnoreCase(a, b) {
           if (a.length !== b.length) return 0;
@@ -234,7 +234,7 @@ public final class WasmJsGlueGen {
             const url = new URL(encodedFile, import.meta.url);
             const resp = await fetch(url);
             if (!resp.ok) {
-              throw new Error("Failed to fetch " + WASM_FILE + " : " + resp.status);
+              throw new Error("Failed to fetch " + WASM_FILE + ": " + resp.status);
             }
             bytes = new Uint8Array(await resp.arrayBuffer());
           }
@@ -275,7 +275,7 @@ public final class WasmJsGlueGen {
                 const err = typeof instance.exports._babble_error_js === "function"
                   ? instance.exports._babble_error_js()
                   : "Uncaught Babble exception";
-                process.stderr.write("Error : " + err + "\\n");
+                process.stderr.write("Error: " + err + "\\n");
                 process.exitCode = 1;
               }
             } else if (typeof instance.exports._start === "function") {

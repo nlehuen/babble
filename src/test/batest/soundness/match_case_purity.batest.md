@@ -1,4 +1,4 @@
-# Soundness regressions : `BIP038` pure `case` pattern and guard expressions
+# Soundness regressions: `BIP038` pure `case` pattern and guard expressions
 
 Promoted from `BIP032` quarantine (`opt_r5_o2_match_guard_var_mutation.batest.md` and `types_t3_match_guard_narrowing_null.batest.md`) and sister bypass vectors enforcing that all `match` `case` pattern expressions and `if` guards are pure (`MatchEffectAnalyzer`, `EffectBodyWalker`, `CallEffectAnalyzer`).
 
@@ -13,7 +13,7 @@ def takeList = fn (unique xs: list of int): int -> (xs.size())
 def useStr = fn (s: string): int -> (s.length())
 ```
 
-## Promoted opt R5 : var reassigned in match if-guard is rejected
+## Promoted opt R5: var reassigned in match if-guard is rejected
 
 ```babble
 var x = 1
@@ -23,10 +23,10 @@ else (println(x))
 ```
 
 ```error
-Case expression must be pure : cannot assign to variable x
+Case expression must be pure: cannot assign to variable x
 ```
 
-## Promoted types T3 : narrowing invalidation via var mutation in match if-guard is rejected
+## Promoted types T3: narrowing invalidation via var mutation in match if-guard is rejected
 
 ```babble
 var x: string? = "hi"
@@ -41,7 +41,7 @@ if x != null then (
 ```
 
 ```error
-Case expression must be pure : cannot assign to variable x
+Case expression must be pure: cannot assign to variable x
 ```
 
 ## Compound assignment to outer var in match guard is rejected
@@ -56,7 +56,7 @@ def f = fn (): int -> (
 ```
 
 ```error
-Case expression must be pure : cannot assign to variable x
+Case expression must be pure: cannot assign to variable x
 ```
 
 ## Var assignment inside value pattern expression is rejected
@@ -69,7 +69,7 @@ else (x)
 ```
 
 ```error
-Case expression must be pure : cannot assign to variable x
+Case expression must be pure: cannot assign to variable x
 ```
 
 ## Var assignment inside relational, range, stepped range, and membership patterns is rejected
@@ -82,7 +82,7 @@ else (x)
 ```
 
 ```error
-Case expression must be pure : cannot assign to variable x
+Case expression must be pure: cannot assign to variable x
 ```
 
 ## Var assignment inside range pattern bound is rejected
@@ -95,7 +95,7 @@ else (x)
 ```
 
 ```error
-Case expression must be pure : cannot assign to variable x
+Case expression must be pure: cannot assign to variable x
 ```
 
 ## Var assignment inside stepped range pattern step is rejected
@@ -108,7 +108,7 @@ else (x)
 ```
 
 ```error
-Case expression must be pure : cannot assign to variable x
+Case expression must be pure: cannot assign to variable x
 ```
 
 ## Var assignment inside membership pattern container is rejected
@@ -121,7 +121,7 @@ else (x)
 ```
 
 ```error
-Case expression must be pure : cannot assign to variable x
+Case expression must be pure: cannot assign to variable x
 ```
 
 ## Var assignment inside OR and destructuring patterns is rejected
@@ -134,7 +134,7 @@ else (x)
 ```
 
 ```error
-Case expression must be pure : cannot assign to variable x
+Case expression must be pure: cannot assign to variable x
 ```
 
 ## Var assignment inside sequence destructuring pattern is rejected
@@ -147,7 +147,7 @@ else (x)
 ```
 
 ```error
-Case expression must be pure : cannot assign to variable x
+Case expression must be pure: cannot assign to variable x
 ```
 
 ## Var assignment inside try-finally and nested match in guard is rejected
@@ -160,7 +160,7 @@ else (x)
 ```
 
 ```error
-Case expression must be pure : cannot assign to variable x
+Case expression must be pure: cannot assign to variable x
 ```
 
 ## Nested match arm inside outer guard cannot mutate outer var
@@ -173,7 +173,7 @@ else (x)
 ```
 
 ```error
-Case expression must be pure : cannot assign to variable x
+Case expression must be pure: cannot assign to variable x
 ```
 
 ## Frame-local closure mutating outer var cannot be called in guard
@@ -189,7 +189,7 @@ def f = fn (): int -> (
 ```
 
 ```error
-Case expression must be pure : cannot mutate outer variable via closure
+Case expression must be pure: cannot mutate outer variable via closure
 ```
 
 ## Frame-local mutating closure cannot be passed to HOF in guard
@@ -205,7 +205,7 @@ def f = fn (): int -> (
 ```
 
 ```error
-Case expression must be pure : cannot mutate outer variable via closure
+Case expression must be pure: cannot mutate outer variable via closure
 ```
 
 ## Calling-clause callback parameter cannot be invoked in guard
@@ -219,7 +219,7 @@ def sneaky = fn calling f (f: fn (): bool): int -> (
 ```
 
 ```error
-Case expression must be pure : cannot invoke calling parameter f
+Case expression must be pure: cannot invoke calling parameter f
 ```
 
 ## Calling-clause callback parameter cannot be forwarded in guard
@@ -234,7 +234,7 @@ def sneaky = fn calling f (f: fn (): bool): int -> (
 ```
 
 ```error
-Case expression must be pure : cannot invoke calling parameter f
+Case expression must be pure: cannot invoke calling parameter f
 ```
 
 ## Mutating enclosing unique list in guard is rejected
@@ -249,7 +249,7 @@ def f = fn (): int -> (
 ```
 
 ```error
-Case expression must be pure : cannot perform mut Java method xs.add
+Case expression must be pure: cannot perform mut Java method xs.add
 ```
 
 ## Mutating enclosing array in guard is rejected
@@ -264,7 +264,7 @@ def f = fn (): int -> (
 ```
 
 ```error
-Case expression must be pure : cannot perform mut method set
+Case expression must be pure: cannot perform mut method set
 ```
 
 ## Mutating enclosing object field or calling mut method in guard is rejected
@@ -279,7 +279,7 @@ def f = fn (): int -> (
 ```
 
 ```error
-Case expression must be pure : cannot perform field assignment .v
+Case expression must be pure: cannot perform field assignment .v
 ```
 
 ## Calling mut method on enclosing object in guard is rejected
@@ -294,7 +294,7 @@ def f = fn (): int -> (
 ```
 
 ```error
-Case expression must be pure : cannot perform mut method b.setV
+Case expression must be pure: cannot perform mut method b.setV
 ```
 
 ## Mutating this field inside init match guard is rejected
@@ -311,7 +311,7 @@ def C = class () (
 ```
 
 ```error
-Case expression must be pure : cannot perform field assignment .v
+Case expression must be pure: cannot perform field assignment .v
 ```
 
 ## IO call in guard is rejected even inside fn io
@@ -325,7 +325,7 @@ def f = fn io (x: int): int -> (
 ```
 
 ```error
-Case expression must be pure : performs I/O or external mutation
+Case expression must be pure: performs I/O or external mutation
 ```
 
 ## Var mutation in guard is rejected even inside fn axiom pure
@@ -340,7 +340,7 @@ def f = fn axiom pure (): int -> (
 ```
 
 ```error
-Case expression must be pure : cannot assign to variable x
+Case expression must be pure: cannot assign to variable x
 ```
 
 ## Moving enclosing unique local inside guard is rejected
@@ -355,7 +355,7 @@ def f = fn (): int -> (
 ```
 
 ```error
-Case expression must be pure : cannot move variable xs
+Case expression must be pure: cannot move variable xs
 ```
 
 ## Freezing enclosing unique local inside guard is rejected
@@ -370,7 +370,7 @@ def f = fn (): int -> (
 ```
 
 ```error
-Case expression must be pure : cannot freeze variable xs
+Case expression must be pure: cannot freeze variable xs
 ```
 
 ## Implicitly consuming enclosing unique local via unique param in guard is rejected
@@ -385,7 +385,7 @@ def f = fn (): int -> (
 ```
 
 ```error
-Case expression must be pure : cannot consume variable xs
+Case expression must be pure: cannot consume variable xs
 ```
 
 ## Moving match move(x) pattern binding inside guard is rejected
@@ -400,7 +400,7 @@ def f = fn (): int -> (
 ```
 
 ```error
-Case expression must be pure : cannot move variable ys
+Case expression must be pure: cannot move variable ys
 ```
 
 ## Non-local return inside guard is rejected
@@ -414,7 +414,7 @@ def f = fn (x: int): int -> (
 ```
 
 ```error
-Case expression must be pure : cannot return from case expression
+Case expression must be pure: cannot return from case expression
 ```
 
 ## Non-local break targeting outer loop inside guard is rejected
@@ -432,7 +432,7 @@ def f = fn (): int -> (
 ```
 
 ```error
-Case expression must be pure : cannot break out of case expression
+Case expression must be pure: cannot break out of case expression
 ```
 
 ## Non-local continue targeting outer loop inside guard is rejected
@@ -451,7 +451,7 @@ def f = fn (): int -> (
 ```
 
 ```error
-Case expression must be pure : cannot continue out of case expression
+Case expression must be pure: cannot continue out of case expression
 ```
 
 ## Mutating operator method plus in pattern expression is rejected
@@ -470,7 +470,7 @@ def f = fn (): int -> (
 ```
 
 ```error
-Case expression must be pure : cannot perform operator method plus
+Case expression must be pure: cannot perform operator method plus
 ```
 
 ## IO operator method plus in pattern expression is rejected
@@ -488,7 +488,7 @@ def f = fn io (): int -> (
 ```
 
 ```error
-Case expression must be pure : performs I/O or external mutation
+Case expression must be pure: performs I/O or external mutation
 ```
 
 ## Mutating unary operator method neg in pattern expression is rejected
@@ -507,7 +507,7 @@ def f = fn (): int -> (
 ```
 
 ```error
-Case expression must be pure : cannot perform operator method neg
+Case expression must be pure: cannot perform operator method neg
 ```
 
 ## Confined local var inside guard is allowed
@@ -570,7 +570,7 @@ def f = fn (mut b: Box): int -> (
 ```
 
 ```error
-Case expression must be pure : cannot perform field assignment .v
+Case expression must be pure: cannot perform field assignment .v
 ```
 
 ## Mutating this inside fn mut guard is rejected
@@ -587,7 +587,7 @@ def C = class () (
 ```
 
 ```error
-Case expression must be pure : cannot perform field assignment .v
+Case expression must be pure: cannot perform field assignment .v
 ```
 
 ## Deep mutation of guard-local list holding outer object is rejected
@@ -603,7 +603,7 @@ def f = fn io (): int -> (
 ```
 
 ```error
-Case expression must be pure : cannot perform mut parameter xs
+Case expression must be pure: cannot perform mut parameter xs
 ```
 
 ## Unattached fresh container and confined object init inside guard are allowed

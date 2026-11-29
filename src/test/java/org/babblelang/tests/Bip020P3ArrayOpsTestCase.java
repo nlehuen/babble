@@ -20,7 +20,7 @@ import org.objectweb.asm.Opcodes;
 import org.objectweb.asm.util.CheckClassAdapter;
 
 /**
- * Tests for BIP020-I3 : creating arrays ({@code (array of T)(n)}, {@code array(n)}, {@code
+ * Tests for BIP020-I3: creating arrays ({@code (array of T)(n)}, {@code array(n)}, {@code
  * .of(...)}, {@code from:}), {@code size()}/{@code get}/{@code set}, {@code .length} removal,
  * content equality/hashing/printing, {@code ArrayStoreException} parity, and effects.
  */
@@ -44,7 +44,7 @@ public class Bip020P3ArrayOpsTestCase {
 
     private static void assertNoErrors(String source) {
         List<String> diags = diagnosticsOf(source);
-        List<String> errors = diags.stream().filter(d -> d.startsWith("Error :")).toList();
+        List<String> errors = diags.stream().filter(d -> d.startsWith("Error:")).toList();
         Assertions.assertEquals(List.of(), errors, "Unexpected errors for:\n" + source);
     }
 
@@ -296,19 +296,19 @@ public class Bip020P3ArrayOpsTestCase {
                 ok.length = 3
                 def badStatic = (array of int).nope
                 """,
-                "No default element : array of string has non-null elements",
-                "No default element : array of Point has non-null elements",
-                "No default element : array of any has non-null elements",
-                "Missing type : cannot infer type arguments for array",
-                "Missing type : cannot infer type arguments for array",
-                "Missing parameter : size",
-                "Too many parameters : 1 declared, 2 given",
-                "No such parameter : fill",
-                "No such parameter : capacity",
-                "No such parameter : x",
-                "No such name in array of int : length (use size())",
-                "No such field in array of int : length (use size())",
-                "No such name in array(int) : nope");
+                "No default element: array of string has non-null elements",
+                "No default element: array of Point has non-null elements",
+                "No default element: array of any has non-null elements",
+                "Missing type: cannot infer type arguments for array",
+                "Missing type: cannot infer type arguments for array",
+                "Missing parameter: size",
+                "Too many parameters: 1 declared, 2 given",
+                "No such parameter: fill",
+                "No such parameter: capacity",
+                "No such parameter: x",
+                "No such name in array of int: length (use size())",
+                "No such field in array of int: length (use size())",
+                "No such name in array(int): nope");
 
         assertDiagnostics(
                 """
@@ -319,12 +319,12 @@ public class Bip020P3ArrayOpsTestCase {
                 def bad5 of T = fn (xs: list of T) -> ( (array of T)(from: xs) )
                 def bad6 of T = fn (shared x: T) -> ( (array of (T | string)).of(x) )
                 """,
-                "Generic array creation : array of T",
-                "Generic array creation : array of T",
-                "Generic array creation : array of T?",
-                "Generic array creation : array of (array of T?)",
-                "Generic array creation : array of T",
-                "Generic array creation : array of (T | string)");
+                "Generic array creation: array of T",
+                "Generic array creation: array of T",
+                "Generic array creation: array of T?",
+                "Generic array creation: array of (array of T?)",
+                "Generic array creation: array of T",
+                "Generic array creation: array of (T | string)");
     }
 
     @Test
@@ -333,10 +333,10 @@ public class Bip020P3ArrayOpsTestCase {
                 """
                 def log = list of string()
                 def Task = class (def label: string) implements java.lang.Runnable (
-                    def run = fn io () -> ( log.add(this.label) ; () )
+                    def run = fn io () -> ( log.add(this.label); () )
                 )
-                def tasks = (array of java.lang.Runnable).of(Task("one"), fn io () -> ( log.add("two") ; () ))
-                def res: null = tasks.set(1, fn io () -> ( log.add("replaced") ; () ))
+                def tasks = (array of java.lang.Runnable).of(Task("one"), fn io () -> ( log.add("two"); () ))
+                def res: null = tasks.set(1, fn io () -> ( log.add("replaced"); () ))
                 assert(res == null)
                 tasks.get(index: 0).run()
                 tasks.get(1).run()
@@ -363,10 +363,9 @@ public class Bip020P3ArrayOpsTestCase {
 
         assertAllModesThrow("(array of int)(-3)", "java.lang.NegativeArraySizeException");
         assertAllModesThrow(
-                "def a = array.of(1, 2) ; a.get(5)", "java.lang.ArrayIndexOutOfBoundsException");
+                "def a = array.of(1, 2); a.get(5)", "java.lang.ArrayIndexOutOfBoundsException");
         assertAllModesThrow(
-                "def a = array.of(1, 2) ; a.set(-1, 9)",
-                "java.lang.ArrayIndexOutOfBoundsException");
+                "def a = array.of(1, 2); a.set(-1, 9)", "java.lang.ArrayIndexOutOfBoundsException");
 
         // Exact runtime ArrayStoreException parity: Java String[], Babble Circle[], nested
         // Circle[][]
@@ -461,7 +460,7 @@ public class Bip020P3ArrayOpsTestCase {
                 def outerSize: fn nothrow (): int = fn nothrow (): int -> ( outer.size() )
                 def paramGet: fn (a: array of int): int = fn (a: array of int): int -> ( a.get(0) )
                 def frzGet: fn (): int = fn (): int -> ( frzOuter.get(0) )
-                def mutSet: fn (mut a: array of int) = fn (mut a: array of int) -> ( a.set(0, 99) ; () )
+                def mutSet: fn (mut a: array of int) = fn (mut a: array of int) -> ( a.set(0, 99); () )
                 def outerReadVol: fn volatile (): int = fn volatile (): int -> ( outer.get(0) )
                 def outerEqVol: fn volatile (): bool = fn volatile (): bool -> ( outer == frzOuter )
                 def outerLoopVol: fn volatile (): int = fn volatile (): int -> (
@@ -487,7 +486,7 @@ public class Bip020P3ArrayOpsTestCase {
                 "def outer = array.of(1, 2)\ndef badStr: fn (): string = fn (): string -> ( \"\" + outer )",
                 "volatile");
         assertRejected(
-                "def outer = array.of(1, 2)\ndef badFor: fn (): int = fn (): int -> ( var s = 0 ; for x in outer then ( s += x ) ; s )",
+                "def outer = array.of(1, 2)\ndef badFor: fn (): int = fn (): int -> ( var s = 0; for x in outer then ( s += x ); s )",
                 "volatile");
         assertRejected("def badMutParam = fn (a: array of int) -> ( a.set(0, 5) )", "mut");
         assertRejected(

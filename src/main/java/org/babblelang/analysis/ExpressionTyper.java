@@ -158,7 +158,7 @@ final class ExpressionTyper {
             if (otherwise != null) {
                 checker.subsumes(otherwise, elseType, expected);
             } else if (!checker.algebra.assignable(Type.NULL, expected)) {
-                checker.warn("Type error : expected " + expected + ", got null", ctx);
+                checker.warn("Type error: expected " + expected + ", got null", ctx);
             }
             return expected;
         }
@@ -169,7 +169,7 @@ final class ExpressionTyper {
             }
             if (!TypeChecker.isUnresolved(thenType) && !TypeChecker.isUnresolved(elseType)) {
                 checker.warn(
-                        "Type error : the branches of if have different checker.types : "
+                        "Type error: the branches of if have different checker.types: "
                                 + thenType
                                 + " and "
                                 + elseType,
@@ -203,8 +203,7 @@ final class ExpressionTyper {
                                     && !(declared instanceof Type.Overloaded)))) {
                 if (checker.algebra.assignable(value, declared)) {
                     checker.warn(
-                            "An interface default must have a function type : "
-                                    + ctx.name.getText(),
+                            "An interface default must have a function type: " + ctx.name.getText(),
                             ctx.type());
                 } else {
                     checker.subsumes(errorSite, ctx, value, declared);
@@ -338,7 +337,7 @@ final class ExpressionTyper {
                 checker.subsumes(loop.breaks.get(i).expression(), loop.breakTypes.get(i), expected);
             }
             if (!checker.algebra.assignable(Type.NULL, expected)) {
-                checker.warn("Type error : expected " + expected + ", got null", loopCtx);
+                checker.warn("Type error: expected " + expected + ", got null", loopCtx);
             }
             return expected;
         }
@@ -360,9 +359,9 @@ final class ExpressionTyper {
             }
             if (!TypeChecker.isUnresolved(bodyType)) {
                 checker.warn(
-                        "Type error : the branches of "
+                        "Type error: the branches of "
                                 + loopName
-                                + " have different checker.types : "
+                                + " have different checker.types: "
                                 + bodyType
                                 + " and null",
                         loopCtx);
@@ -384,20 +383,19 @@ final class ExpressionTyper {
             return null;
         }
         if (Type.containsNull(iterType)) {
-            checker.warn(
-                    "Type error : cannot iterate over nullable type " + iterType, ctx.iterable);
+            checker.warn("Type error: cannot iterate over nullable type " + iterType, ctx.iterable);
             return null;
         }
         TypeChecker.ForIterableInfo resolved = checker.members.resolveNonNullIterable(iterType);
         if (resolved == null) {
             if (Type.rangeElement(iterType) != null) {
                 checker.warn(
-                        "Not iterable : "
+                        "Not iterable: "
                                 + TypeDisplay.display(TypeAlgebra.unwrapFrozen(iterType))
                                 + " is not discrete",
                         ctx.iterable);
             } else {
-                checker.warn("Not iterable : " + iterType, ctx.iterable);
+                checker.warn("Not iterable: " + iterType, ctx.iterable);
             }
         }
         return resolved;
@@ -463,20 +461,20 @@ final class ExpressionTyper {
     }
 
     /**
-     * {@code def name = type T} (BIP023) : only as a def's value, which takes no annotation of its
+     * {@code def name = type T} (BIP023): only as a def's value, which takes no annotation of its
      * own.
      */
     private Type visitTypeAlias(BabbleParser.TypeAliasExpressionContext ctx) {
         if (!(ctx.getParent() instanceof BabbleParser.DefExpressionContext def)
                 || def.value != ctx) {
             checker.warn(
-                    "A type alias is the value of a def : "
+                    "A type alias is the value of a def: "
                             + ctx.getText().replaceFirst("^type", "type "),
                     ctx);
             return Type.ERROR;
         }
         if (def.type() != null) {
-            checker.warn("A type alias takes no annotation : " + def.name.getText(), def.type());
+            checker.warn("A type alias takes no annotation: " + def.name.getText(), def.type());
             return Type.ERROR;
         }
         return checker.annotator.aliasOf(def);
@@ -486,7 +484,7 @@ final class ExpressionTyper {
             BabbleParser.SelectorContext ctx, Type expected, TypeChecker.Role role) {
         Type result = selectUninstantiated(ctx);
         if (result instanceof Type.TypeAlias) {
-            checker.warn("A type alias is not a value : " + ctx.getText(), ctx);
+            checker.warn("A type alias is not a value: " + ctx.getText(), ctx);
             return Type.ERROR;
         }
         checker.checkSelectorEscape(ctx, result, role);
@@ -537,7 +535,7 @@ final class ExpressionTyper {
             if (checker.isHostBinding(name)) {
                 return Type.ANY;
             }
-            checker.warn("No such name : " + name, ctx);
+            checker.warn("No such name: " + name, ctx);
             return Type.ERROR;
         }
         if (receiver instanceof BabbleParser.SuperExpressionContext superExpr) {
@@ -576,7 +574,7 @@ final class ExpressionTyper {
                 return Type.ERROR;
             }
             if (!canBeNull(receiverType)) {
-                checker.warn("Not nullable : " + receiver.getText(), ctx);
+                checker.warn("Not nullable: " + receiver.getText(), ctx);
                 return Type.ERROR;
             }
             Type target = receiverType == Type.NULL ? Type.NULL : Type.withoutNull(receiverType);
@@ -722,7 +720,7 @@ final class ExpressionTyper {
     }
 
     /**
-     * As {@code Operators.negate} : byte/short/int -> int, long -> long, float -> float, double ->
+     * As {@code Operators.negate}: byte/short/int -> int, long -> long, float -> float, double ->
      * double; folds negated literals.
      */
     private Type visitNegate(BabbleParser.NegateContext ctx, Type expected, TypeChecker.Role role) {
@@ -799,7 +797,7 @@ final class ExpressionTyper {
                 expectedElem != null
                         ? checker.check(ctx.left, expectedElem)
                         : checker.synth(ctx.left);
-        // §3.4 : `1..10.step(5)` / `0..<n.reversed()` parses as `1..(10.step(5))` because
+        // §3.4: `1..10.step(5)` / `0..<n.reversed()` parses as `1..(10.step(5))` because
         // member
         // access binds tighter than `..`/`..<`. When the bound's receiver lacks the member and
         // `range of T` has it, suggest parenthesizing the range.
@@ -824,10 +822,7 @@ final class ExpressionTyper {
                     String suggestion =
                             "(" + ctx.left.getText() + ctx.op.getText() + recvText + ")" + suffix;
                     checker.warn(
-                            "No such member : "
-                                    + mName
-                                    + ". Parenthesize the range : "
-                                    + suggestion,
+                            "No such member: " + mName + ". Parenthesize the range: " + suggestion,
                             ctx.right);
                     BabbleParser.ExpressionContext mark = ctx.right;
                     while (mark != null) {
@@ -853,11 +848,11 @@ final class ExpressionTyper {
             return Type.ERROR;
         }
         if (Type.containsNull(left)) {
-            checker.warn("Range bound cannot be null : " + left, ctx.left);
+            checker.warn("Range bound cannot be null: " + left, ctx.left);
             return Type.ERROR;
         }
         if (Type.containsNull(right)) {
-            checker.warn("Range bound cannot be null : " + right, ctx.right);
+            checker.warn("Range bound cannot be null: " + right, ctx.right);
             return Type.ERROR;
         }
         if (Type.isNumericScalar(left) && Type.isNumericScalar(right)) {
@@ -885,7 +880,7 @@ final class ExpressionTyper {
                 return new Type.JavaInstance(org.babblelang.runtime.Range.class, List.of(elem));
             }
         }
-        checker.warn("Not comparable : " + left + " and " + right, ctx);
+        checker.warn("Not comparable: " + left + " and " + right, ctx);
         return Type.ERROR;
     }
 
@@ -913,7 +908,7 @@ final class ExpressionTyper {
         Type source = checker.synth(ctx.left);
         Type target = checker.resolveIsTarget(ctx);
         if (target != Type.ERROR && checker.isUncheckedArrayCheck(source, target)) {
-            checker.analysisWarn("Unchecked cast : " + target, ctx);
+            checker.analysisWarn("Unchecked cast: " + target, ctx);
         }
         return Type.BOOL;
     }
@@ -925,11 +920,11 @@ final class ExpressionTyper {
             return source;
         }
         if (source == Type.NULL) {
-            checker.warn("Type error : expected any, got null", ctx.expression());
+            checker.warn("Type error: expected any, got null", ctx.expression());
             return Type.ERROR;
         }
         if (!Type.containsNull(source)) {
-            checker.analysisWarn("Redundant non-null assertion : " + source, ctx);
+            checker.analysisWarn("Redundant non-null assertion: " + source, ctx);
             return source;
         }
         Type nonNull = Type.withoutNull(source);
@@ -953,7 +948,7 @@ final class ExpressionTyper {
         if (checker.isHostBinding(name)) {
             return Type.ANY;
         }
-        checker.warn("No such name : " + name, ctx);
+        checker.warn("No such name: " + name, ctx);
         return Type.ERROR;
     }
 
@@ -965,7 +960,7 @@ final class ExpressionTyper {
             return Type.ERROR;
         }
         if (target != null && target.hasTypeVar()) {
-            checker.warn("Cannot cast to type parameter : " + target, ctx.right);
+            checker.warn("Cannot cast to type parameter: " + target, ctx.right);
             return Type.ERROR;
         }
         if (containsFunction(target)) {
@@ -976,9 +971,9 @@ final class ExpressionTyper {
             checker.reportTypeMismatch(source, target, ctx.left);
         } else {
             if (checker.algebra.alwaysIs(source, target)) {
-                checker.analysisWarn("Redundant cast : " + target, ctx);
+                checker.analysisWarn("Redundant cast: " + target, ctx);
             } else if (checker.isUncheckedArrayCheck(source, target)) {
-                checker.analysisWarn("Unchecked cast : " + target, ctx);
+                checker.analysisWarn("Unchecked cast: " + target, ctx);
             }
             JavaTypeBridge.JavaSamResolution.Valid valid =
                     checker.resolveSamTargetForAs(source, target);
@@ -1045,12 +1040,12 @@ final class ExpressionTyper {
                 boolean litMissing = false;
                 for (BabbleParser.FnParamContext param : lit.fnParameters().fnParam()) {
                     if (param.type() == null) {
-                        checker.warn("Missing type : " + param.ID().getText(), param);
+                        checker.warn("Missing type: " + param.ID().getText(), param);
                         litMissing = true;
                     }
                 }
                 if (lit.type() == null) {
-                    checker.warn("Missing type : return type of overload alternative", lit);
+                    checker.warn("Missing type: return type of overload alternative", lit);
                     litMissing = true;
                 }
                 if (litMissing) {
@@ -1082,7 +1077,7 @@ final class ExpressionTyper {
                         }
                     }
                 } else {
-                    checker.warn("Type error : expected function, got " + t, op);
+                    checker.warn("Type error: expected function, got " + t, op);
                     failed = true;
                 }
             }
@@ -1141,19 +1136,19 @@ final class ExpressionTyper {
                 return new LValue.Local(declaration, declared, current, declared == null);
             }
             if (checker.resolveBabbleAxiomNode(name, scope) != null) {
-                checker.warn("Cannot assign to axiom : " + name, ctx.lhs);
+                checker.warn("Cannot assign to axiom: " + name, ctx.lhs);
                 return new LValue.Implicit(Type.ERROR);
             }
             if (("wasm".equals(name) && checker.resolveWasmNamespace(scope) != null)
                     || checker.operators.implicitType(name) != null) {
-                checker.warn("Cannot assign to def : " + name, ctx.lhs);
+                checker.warn("Cannot assign to def: " + name, ctx.lhs);
                 return new LValue.Implicit(Type.ERROR);
             }
             if (checker.isHostBinding(name)) {
-                checker.warn("Cannot assign to host binding : " + name, ctx.lhs);
+                checker.warn("Cannot assign to host binding: " + name, ctx.lhs);
                 return new LValue.Implicit(Type.ERROR);
             }
-            checker.warn("No such name : " + name, ctx.lhs);
+            checker.warn("No such name: " + name, ctx.lhs);
             return new LValue.Implicit(Type.ERROR);
         }
         Type receiver = checker.synth(receiverExpr, TypeChecker.Role.SELECTOR_RECEIVER);
@@ -1252,7 +1247,7 @@ final class ExpressionTyper {
     }
 
     /**
-     * {@code x op= v} : typed as {@code x = x op v}, the operator's result checked against what the
+     * {@code x op= v}: typed as {@code x = x op v}, the operator's result checked against what the
      * target declares.
      */
     private Type compoundAssignment(BabbleParser.AssignExpressionContext ctx, String operator) {
@@ -1316,7 +1311,7 @@ final class ExpressionTyper {
             try {
                 checker.resolvedLiterals.put(ctx, Byte.parseByte(full));
             } catch (NumberFormatException e) {
-                checker.warn("Out of byte range : " + full, ctx);
+                checker.warn("Out of byte range: " + full, ctx);
             }
             return Type.BYTE;
         }
@@ -1324,7 +1319,7 @@ final class ExpressionTyper {
             try {
                 checker.resolvedLiterals.put(ctx, Short.parseShort(full));
             } catch (NumberFormatException e) {
-                checker.warn("Out of short range : " + full, ctx);
+                checker.warn("Out of short range: " + full, ctx);
             }
             return Type.SHORT;
         }
@@ -1332,7 +1327,7 @@ final class ExpressionTyper {
             try {
                 checker.resolvedLiterals.put(ctx, Long.parseLong(full));
             } catch (NumberFormatException e) {
-                checker.warn("Out of long range : " + full, ctx);
+                checker.warn("Out of long range: " + full, ctx);
             }
             return Type.LONG;
         }
@@ -1342,7 +1337,7 @@ final class ExpressionTyper {
                 checker.resolvedLiterals.put(ctx, val);
             }
         } catch (NumberFormatException e) {
-            checker.warn("Integer out of range : " + full, ctx);
+            checker.warn("Integer out of range: " + full, ctx);
         }
         return Type.INT;
     }
@@ -1356,7 +1351,7 @@ final class ExpressionTyper {
                 checker.resolvedLiterals.put(ctx, val);
             }
         } catch (NumberFormatException e) {
-            checker.warn("Out of long range : " + (negated ? "-" : "") + raw, ctx);
+            checker.warn("Out of long range: " + (negated ? "-" : "") + raw, ctx);
         }
         return Type.LONG;
     }
@@ -1366,7 +1361,7 @@ final class ExpressionTyper {
         String full = negated ? "-" + digits : digits;
         float val = Float.parseFloat(full);
         if (Float.isInfinite(val)) {
-            checker.warn("Out of float range : " + (negated ? "-" : "") + raw, ctx);
+            checker.warn("Out of float range: " + (negated ? "-" : "") + raw, ctx);
         } else if (negated) {
             checker.resolvedLiterals.put(ctx, val);
         }
@@ -1381,7 +1376,7 @@ final class ExpressionTyper {
         if (!explicitDouble && contextualNumericTarget(expected) == Type.FLOAT) {
             float fv = Float.parseFloat(full);
             if (Float.isInfinite(fv)) {
-                checker.warn("Out of float range : " + (negated ? "-" : "") + raw, ctx);
+                checker.warn("Out of float range: " + (negated ? "-" : "") + raw, ctx);
             } else {
                 checker.resolvedLiterals.put(ctx, fv);
             }
@@ -1389,7 +1384,7 @@ final class ExpressionTyper {
         }
         double dv = Double.parseDouble(full);
         if (Double.isInfinite(dv)) {
-            checker.warn("Out of double range : " + (negated ? "-" : "") + raw, ctx);
+            checker.warn("Out of double range: " + (negated ? "-" : "") + raw, ctx);
         } else if (negated) {
             checker.resolvedLiterals.put(ctx, dv);
         }

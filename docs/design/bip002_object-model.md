@@ -129,7 +129,7 @@ A class with no parameters can omit the list: `class ( … )` is `class () ( …
 `value` (§4.6) is a **contextual** keyword: an identifier immediately before `class`. It can't
 be a reserved word, because `value` is a perfectly good member name, and `Stack.ba` uses it.
 The analysis pass accepts `value` as the only modifier and rejects anything else
-(`Unknown class modifier : foo`). An identifier followed by `class` is not valid in any other
+(`Unknown class modifier: foo`). An identifier followed by `class` is not valid in any other
 position, so this adds no ambiguity.
 
 ### 4.2 The class body
@@ -152,7 +152,7 @@ The body is an ordinary block, run **once per instance** by the constructor, top
   the class body is a block-local variable, not a member, exactly as in §8.1 of the compiler doc.
 * **Other expressions are allowed.** The body can validate its arguments, print, or call
   methods. It is the constructor.
-* **Reading a member before its `def` has run** is an error, `Member used before definition :
+* **Reading a member before its `def` has run** is an error, `Member used before definition:
   size`, the member counterpart of block scope's rule 3. Every member starts out undefined. This
   is what happens when an initialiser calls a method that reads a later member.
 * **`return` in a class body** (outside its methods) is a compile-time error,
@@ -165,15 +165,15 @@ The body is an ordinary block, run **once per instance** by the constructor, top
 
 * A **method** is a member whose initialiser is a function literal *written directly*:
   `def norm = () -> ( … )`. Methods are read-only: `p.norm = …` is an error,
-  `Cannot assign method : norm`. Every instance of a class shares the same methods.
+  `Cannot assign method: norm`. Every instance of a class shares the same methods.
 * A **field** is any other member: `def size = 0`, `def cb = someFunction`. Fields are mutable,
   like `def` variables. A field holding a function is just a value: calling it does *not* bind
   `this`.
 * Selection follows from this. `obj.m`, where `m` is a method, gives a **bound method** that
-  remembers its receiver, so `def f = obj.m ; f()` still runs with `this = obj`.
+  remembers its receiver, so `def f = obj.m; f()` still runs with `this = obj`.
   `obj.cb`, where `cb` is a field, gives the field's value.
 * The member set is fixed. Assigning `obj.w = 1` to an undeclared member fails with
-  `No such member : w`, as it effectively does today.
+  `No such member: w`, as it effectively does today.
 * Members are public unless declared `private` (§4.9).
 
 ### 4.4 The class value
@@ -207,7 +207,7 @@ def Point = value class (x, y) (                 ;; x and y are members (§4.8)
 Point(1, 2) == Point(1, 2)          ;; true
 Point(1, 2) == Point(1.0, 2.0)      ;; true: fields compare with ==, so 1 == 1.0
 Point(1, 2)                         ;; prints Point(x: 1, y: 2)
-Point(1, 2).x = 5                   ;; error: Value members are read-only : x
+Point(1, 2).x = 5                   ;; error: Value members are read-only: x
 
 def seen = java.util.HashSet()
 seen.add(Point(1, 2))
@@ -218,7 +218,7 @@ A value class is an ordinary class (§4) with these differences:
 
 * **Members are read-only.** Each member is set once: a parameter by its argument, a body field
   by its own `def`. Any assignment to a
-  member, `this.x = …` or `p.x = …`, fails with `Value members are read-only : x`. Where the
+  member, `this.x = …` or `p.x = …`, fails with `Value members are read-only: x`. Where the
   target is statically known to be a value class, which `this.x` inside one always is, that is
   a compile-time error. Immutability is **shallow**, as for Java records: a member can hold a
   mutable Java list.
@@ -248,7 +248,7 @@ of 100,000 value nodes) can overflow the stack when compared or hashed. Long lin
 should use regular classes, as `Stack.ba`'s `Node` does (§10).
 
 In regular classes, `equals` and `hashCode` are ordinary member names with no special meaning.
-`==` ignores them, and the analysis pass warns: `equals has no effect on == : use a value
+`==` ignores them, and the analysis pass warns: `equals has no effect on ==: use a value
 class`. Compiled methods take Babble's calling convention (§7.1), so a member named `equals`
 never accidentally overrides Java's `equals(Object)`.
 
@@ -341,7 +341,7 @@ def Account = class (owner:string, balance:int = 0) (
 * **Types and defaults** are those of the parameter: `def balance:int = 0` gives the member the
   type `int`, and a default when the argument is omitted.
 * **No duplicates.** A body `def` with the same name as a header member is rejected with
-  `Member already defined : balance`.
+  `Member already defined: balance`.
 * **Only in class headers.** `def` on a function-literal parameter, or in a function type, is
   rejected with `def parameters are only allowed in a class header`.
 
@@ -370,7 +370,7 @@ Range(1, 5).size()            ;; 4
 def Counter = class (private def step = 1) (
     private def n = 0
     private def bump = () -> ( this.n = this.n + this.step )
-    def next = () -> ( this.bump() ; this.n )
+    def next = () -> ( this.bump(); this.n )
 )
 
 def c = Counter()
@@ -389,7 +389,7 @@ parameter (which is already invisible from outside), it is rejected:
 private member can be read, assigned or called only as `this.x`, in the class's own body, its
 methods, and function literals nested in those methods. Every other selection `e.x` of a
 private member is rejected with `x is private`, even inside the class, and even when `e`
-happens to be the same object (`def me = this ; me.n`). The rule is purely syntactic.
+happens to be the same object (`def me = this; me.n`). The rule is purely syntactic.
 
 ```
 def Money = class (private def cents) (
@@ -459,7 +459,7 @@ def Point = value class (x, y) (
 Point.origin              ;; Point(x: 0, y: 0)
 Point.fromPolar(2.0, 0.0) ;; Point(x: 2.0, y: 0.0)
 Point.count()             ;; 1
-Point(1, 2).origin        ;; error: No such member : origin (statics are not instance members)
+Point(1, 2).origin        ;; error: No such member: origin (statics are not instance members)
 ```
 
 * **When it runs.** The `static` block runs **once, when the class expression is evaluated**,
@@ -530,7 +530,7 @@ classof("s") == java.lang.String                         ;; true
 | a Java object, including strings, numbers and booleans | its Java class, as the same kind of value `java.util.ArrayList` evaluates to. Java class values compare equal when they wrap the same `java.lang.Class`, whichever path produced them. |
 | a Babble instance seen through its Java face (§9.5) | the Babble class: faces are unwrapped first |
 | `null` | `null`, so `classof(x) == Point` is simply `false` for a null `x` |
-| functions, bound methods, class values, interfaces, packages | an error: `classof : a function has no class`. Their runtime representation differs between the interpreter and the compiled phases, and Babble has no metaclasses, so any answer would leak an implementation detail. |
+| functions, bound methods, class values, interfaces, packages | an error: `classof: a function has no class`. Their runtime representation differs between the interpreter and the compiled phases, and Babble has no metaclasses, so any answer would leak an implementation detail. |
 
 * **Not privileged.** `classof(this).x` is an ordinary selection, so private statics stay
   reachable only from the static block (§4.9, §4.10). That is the deliberate answer to `BIP002-Q8`'s
@@ -555,7 +555,7 @@ classof("s") == java.lang.String                         ;; true
 
 | Expression | Resolves to |
 |---|---|
-| `obj.x` | the member `x` of `obj`'s class. Otherwise `No such member : x`. For packages and Java scopes, the same as today. |
+| `obj.x` | the member `x` of `obj`'s class. Otherwise `No such member: x`. For packages and Java scopes, the same as today. |
 | `this.x` | the same, with `this` as the receiver |
 | `x` (unqualified) | a lexical variable: block, function, constructor parameter, outer scopes, script root, globals. **Never a member.** |
 
@@ -585,14 +585,14 @@ including one nested in a method, `recurse` is that function literal, as today.
 
 ```
 def Shape = interface (
-    def area : () : double                                     ;; required, no value
-    def name : string                                          ;; required field or method
+    def area: (): double                                     ;; required, no value
+    def name: string                                          ;; required field or method
     def describe = () -> ( this.name + " of area " + this.area() )   ;; default method
 )
 ```
 
 * `def m` **without a value** declares a required member. An optional type says what kind it
-  is. `def x … : type` with no value is already valid syntax.
+  is. `def x …: type` with no value is already valid syntax.
 * `def m = (…) -> ( … )` declares a **default method**. Its body can use `this`, but only the
   interface's own members are reachable through it: required ones and defaults. Interfaces have
   no state, so a default must be a function literal. `def size = 0` in an interface is
@@ -622,10 +622,10 @@ Square(2.0).describe()    ;; "square of area 4.0", the default method from Shape
   overrides it.
 * **Conflicts must be resolved explicitly.** If two implemented interfaces provide defaults with
   the same name, the class must define that member itself, or it is rejected:
-  `Conflicting defaults for describe : Shape, Named`. The override can still call either
+  `Conflicting defaults for describe: Shape, Named`. The override can still call either
   default through `super(Shape).describe()` (§6.5).
 * `object implements Shape ( … )` works the same way for one-off objects. A literal without the
-  declaration is not a `Shape`, even where one is expected. The type checker reports it (`object is not a Shape : declare object implements Shape`), and the runtime boundary check fails the same way.
+  declaration is not a `Shape`, even where one is expected. The type checker reports it (`object is not a Shape: declare object implements Shape`), and the runtime boundary check fails the same way.
 
 Two alternatives were considered and declined:
 
@@ -689,7 +689,7 @@ def Labelled = class () implements Shape, Named (
   - Exactly one distinct default: that is the one called.
   - None: the call is rejected with `No default describe to call`.
   - More than one: it is rejected with
-    `Ambiguous super.describe : Shape, Named. Write super(Shape).describe()`.
+    `Ambiguous super.describe: Shape, Named. Write super(Shape).describe()`.
 * **Qualified: `super(I).m(args)`.** This calls the default that `I` provides, its own or one
   `I` inherited through `extends`. `I` must be listed **directly** in the class's `implements`,
   which is also a JVM rule for `invokespecial`. Otherwise the call is rejected with
@@ -740,7 +740,7 @@ final class Script$7$Point extends BabbleInstanceBase implements Script$7$Shape 
 ```
 
 * **Methods are JVM instance methods,** with the receiver in local 0. There is no per-instance
-  closure. A `record` whose body only defines methods keeps no field for them either : every
+  closure. A `record` whose body only defines methods keeps no field for them either: every
   instance would hold the same per-class `CompiledMethod`, so readers load that constant (or
   call the class's `$m$<name>()` accessor) instead.
 * **A member access with a known receiver class** compiles to `GETFIELD`/`PUTFIELD`, and a call
@@ -786,11 +786,11 @@ direct invocation, through `Members.invoke` in `BIP001-I2` and an `invokedynamic
 
 This settles `BIP001-Q5` (`BIP003-D5`) in the compiler doc.
 
-* **A class value used in a type position is a nominal type,** for example `def p : Point`.
-  The same goes for interfaces: `(s : Shape)`.
+* **A class value used in a type position is a nominal type,** for example `def p: Point`.
+  The same goes for interfaces: `(s: Shape)`.
 * **An object literal has an anonymous class type.** It is assignable to the interfaces it
   declares, and otherwise only to `dynamic`.
-* **Member types** come from annotations on member `def`s (`def size : int = 0`) and from
+* **Member types** come from annotations on member `def`s (`def size: int = 0`) and from
   method literals' signatures. Unannotated members are `dynamic`.
 * **Type positions must resolve statically,** like `implements` (§6.3). A type name that
   doesn't resolve to a class or interface literal is an error.
@@ -798,7 +798,7 @@ This settles `BIP001-Q5` (`BIP003-D5`) in the compiler doc.
   `INSTANCEOF` in compiled code. For a class defined in a function, the test also compares the
   `BabbleClass` value. `x is java.lang.String` works for Java classes too.
 * **Runtime boundary checks (`BIP003-D9`)** use the same test, so a failure reads
-  `Type error : expected Shape, got Point`.
+  `Type error: expected Shape, got Point`.
 
 ### 8.2 Packages
 
@@ -817,7 +817,7 @@ required. The argument is then converted:
 
 ```
 def list = java.util.ArrayList()
-list.add(3) ; list.add(1) ; list.add(2)
+list.add(3); list.add(1); list.add(2)
 list.sort((a, b) -> ( a - b ))                        ;; Comparator
 java.lang.Thread(() -> ( println("hi") )).start()     ;; Runnable
 list.removeIf((v) -> ( v > 2 ))                       ;; Predicate
@@ -828,7 +828,7 @@ list.removeIf((v) -> ( v > 2 ))                       ;; Predicate
 * **The result** is converted to the interface method's return type. For `void` it is
   discarded. A primitive return type unboxes the result, with Java's widening, so an `Integer`
   can satisfy `long`. A reference return type must hold it. Otherwise the call fails with
-  `Type error : Comparator.compare must return int, got Double`.
+  `Type error: Comparator.compare must return int, got Double`.
 * **Arity is checked at conversion time,** when the Babble function has a known parameter table:
   `Comparator.compare takes 2 arguments, function takes 1`. That reports a mistake where it was
   made, not deep inside a Java library.
@@ -874,7 +874,7 @@ thread. It is the script author's job to avoid sharing mutable Babble state acro
 ```
 def Countdown = class (private def n) implements java.util.Iterator (
     def hasNext = () -> ( this.n > 0 )
-    def next = () -> ( this.n = this.n - 1 ; this.n + 1 )
+    def next = () -> ( this.n = this.n - 1; this.n + 1 )
 )
 
 def it = Countdown(3)
@@ -884,7 +884,7 @@ def Money = value class (cents:int) implements java.lang.Comparable (
     def compareTo = (o) -> ( this.cents - o.cents )
 )
 def wallet = java.util.ArrayList()
-wallet.add(Money(500)) ; wallet.add(Money(20))
+wallet.add(Money(500)); wallet.add(Money(20))
 java.util.Collections.sort(wallet)               ;; Java calls Money.compareTo
 ```
 
@@ -986,7 +986,7 @@ interface:
 
 ```
 def Ordered = interface extends java.lang.Comparable (
-    def key : () : int
+    def key: (): int
     def compareTo = (o) -> ( this.key() - o.key() )      ;; implements Comparable.compareTo
 )
 
@@ -995,7 +995,7 @@ def Task = class (def name, def priority) implements Ordered (
 )
 
 def tasks = java.util.ArrayList()
-tasks.add(Task("write", 2)) ; tasks.add(Task("plan", 1))
+tasks.add(Task("write", 2)); tasks.add(Task("plan", 1))
 java.util.Collections.sort(tasks)        ;; plan, write: Task is Comparable through Ordered
 Task("x", 1) is java.lang.Comparable     ;; true
 ```
@@ -1003,7 +1003,7 @@ Task("x", 1) is java.lang.Comparable     ;; true
 * **Required members.** The abstract methods of the extended Java interfaces become required
   members of the Babble interface, one per name, as in §9.5. Java defaults, statics and the
   public methods of `Object` are excluded. The Babble interface may also declare them
-  explicitly, to give them a type (`def compareTo : (o) : int`).
+  explicitly, to give them a type (`def compareTo: (o): int`).
 * **Babble defaults may implement them.** A default whose name matches a Java abstract method
   is that method's implementation. It must pass §9.5's arity check against every overload of
   the name: `Ordered.compareTo takes 0 arguments, but Comparable.compareTo passes 1`.
@@ -1076,7 +1076,7 @@ selected through the object becomes a method of the object. What the test checks
 def o = object (
     def total = 0
     def down = (n) -> (
-        if n < 1 then ( this.total ) else ( this.total = this.total + n ; recurse(n - 1) )
+        if n < 1 then ( this.total ) else ( this.total = this.total + n; recurse(n - 1) )
     )
 )
 o.down(3)    ;; 6
@@ -1225,11 +1225,11 @@ Everything in §12 (`BIP002-I1`–`BIP002-I6`) is implemented, in both modes: th
   literal, or a name bound to one of those, never reassigned. Other receivers get the same
   errors at runtime.
 * **Messages** the text didn't fix: `this cannot escape a value class under construction`,
-  `An interface can only declare members`, `An interface default must be a function literal : x`,
-  `Interface members cannot be private : x`, `x is not a member of Shape` (a default reaching
-  past its interface), `Interface extends itself : I`, `Base is not extended directly by Shape`
-  (`super(I)` in an interface default), `Not a type : …` (`is` with something else on the
-  right), and `classof : a class has no class` / `an interface` / `a package` for the other
+  `An interface can only declare members`, `An interface default must be a function literal: x`,
+  `Interface members cannot be private: x`, `x is not a member of Shape` (a default reaching
+  past its interface), `Interface extends itself: I`, `Base is not extended directly by Shape`
+  (`super(I)` in an interface default), `Not a type: …` (`is` with something else on the
+  right), and `classof: a class has no class` / `an interface` / `a package` for the other
   kinds of values without a class. The arity message always names the Java overload with its
   parameters: `Ordered.compareTo takes 0 arguments, but Comparable.compareTo(Object) passes 1`.
 * **Warnings** (a redundant `def` on a value parameter, `equals` in a regular class) are written

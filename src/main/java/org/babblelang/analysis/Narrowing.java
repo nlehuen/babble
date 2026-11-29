@@ -11,7 +11,7 @@ import org.babblelang.parser.BabbleLexer;
 import org.babblelang.parser.BabbleParser;
 
 /**
- * Flow-sensitive narrowing ({@code BIP010} §4.4) : the {@link TypeEnv.Refinement} a test implies
+ * Flow-sensitive narrowing ({@code BIP010} §4.4): the {@link TypeEnv.Refinement} a test implies
  * when it holds and when it fails ({@code is}, {@code == null}, {@code != null}, truthiness, {@code
  * not}, {@code and}, {@code or}), which declarations can be narrowed, and the locals a loop assigns
  * (evicted before its test).
@@ -175,7 +175,7 @@ final class Narrowing {
                     TypeChecker.resolveName(
                             selector, selector.ID().getText(), checker.occurrenceScope(selector));
             // A for loop's variable, catch clause variable, or match pattern variable is a fresh
-            // read-only binding : narrowable too.
+            // read-only binding: narrowable too.
             if (resolved instanceof BabbleParser.DefExpressionContext
                     || resolved instanceof BabbleParser.ForExpressionContext
                     || resolved instanceof BabbleParser.CatchClauseContext

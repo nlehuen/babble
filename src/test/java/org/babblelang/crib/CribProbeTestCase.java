@@ -22,7 +22,7 @@ import org.junit.jupiter.api.parallel.Execution;
 import org.junit.jupiter.api.parallel.ExecutionMode;
 
 /**
- * End-to-end tests of {@code -crib}'s JDWP coverage probes ({@code BIP041-I5}) : probe forms, gate
+ * End-to-end tests of {@code -crib}'s JDWP coverage probes ({@code BIP041-I5}): probe forms, gate
  * credit per scope, branch arms, event budgets, per-window attribution, preloading, fresh
  * confirmation, commit readiness, failure handling and invalid probes.
  *
@@ -189,7 +189,7 @@ public class CribProbeTestCase {
                         batest("assert(F.classify(1) == 1)"));
         Assertions.assertEquals(200, resp.statusCode(), resp.body());
         Assertions.assertTrue(
-                resp.body().contains("PROBES : 0/1 credited (0 partial, 1 not credited)"),
+                resp.body().contains("PROBES: 0/1 credited (0 partial, 1 not credited)"),
                 resp.body());
         Assertions.assertTrue(
                 resp.body().contains("[NOT CREDITED] " + at("classify-then") + " [Excluded]"),
@@ -307,7 +307,7 @@ public class CribProbeTestCase {
             Assertions.assertEquals(List.of("O0", "O1", "O2", "interpret"), modes);
         }
 
-        // Probes stay armed across trials : the same request answers the same way again.
+        // Probes stay armed across trials: the same request answers the same way again.
         Map<String, Object> again =
                 probed(
                         "modes=interpret,O0,O1,O2"
@@ -343,7 +343,7 @@ public class CribProbeTestCase {
     @Test
     public void freshConfirmationRechecksWarmStateMisses() throws Exception {
         String body = batest("assert(F.firstCall() >= 0)");
-        // Warm the worker : the first call per JVM has now happened.
+        // Warm the worker: the first call per JVM has now happened.
         probed("modes=interpret" + probes(at("classify-start")), body);
         Map<String, Object> warm = probed("modes=interpret" + probes(at("first-call")), body);
         Assertions.assertTrue(reachedIn(probe(warm, 0)).isEmpty(), warm.toString());
@@ -417,8 +417,8 @@ public class CribProbeTestCase {
         };
         for (String[] c : cases) {
             HttpResponse<String> resp = post("modes=interpret" + probes(c[0]), body);
-            Assertions.assertEquals(400, resp.statusCode(), c[0] + " : " + resp.body());
-            Assertions.assertTrue(resp.body().contains(c[1]), c[0] + " : " + resp.body());
+            Assertions.assertEquals(400, resp.statusCode(), c[0] + ": " + resp.body());
+            Assertions.assertTrue(resp.body().contains(c[1]), c[0] + ": " + resp.body());
         }
         HttpResponse<String> dup =
                 post("modes=interpret" + probes(at("classify-then"), at("classify-then")), body);

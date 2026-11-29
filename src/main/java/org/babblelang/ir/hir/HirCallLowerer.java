@@ -33,7 +33,7 @@ final class HirCallLowerer {
         LoweringTargets.ArgumentBinding binding = builder.scopes.calls().argumentBinding(ctx);
         LoweringTargets.SpreadAdapt[] spreadAdapts = builder.scopes.calls().callSpreadAdapts(ctx);
 
-        // 0. Self tail call : a jump back to the start of the function (BIP024)
+        // 0. Self tail call: a jump back to the start of the function (BIP024)
         if (builder.scopes.calls().isSelfTailCall(ctx)) {
             if (builder.currentFunction == null) {
                 throw new IllegalStateException(

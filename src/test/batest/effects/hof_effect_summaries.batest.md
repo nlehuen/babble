@@ -1,6 +1,6 @@
-# HOF symbolic effect summaries : thisFlow, extFlow, shared/mut propagation, and optional callbacks
+# HOF symbolic effect summaries: thisFlow, extFlow, shared/mut propagation, and optional callbacks
 
-References : `BIP007` (HOF effects), `BIP027` (`SymbolicEffectSummary`, `CallEffectAnalyzer.instantiateSymbolicCall`, `EffectBodyWalker.recordCallbackArgFlow`).
+References: `BIP007` (HOF effects), `BIP027` (`SymbolicEffectSummary`, `CallEffectAnalyzer.instantiateSymbolicCall`, `EffectBodyWalker.recordCallbackArgFlow`).
 
 ```babble
 ;; babble module=hof_summaries_lib.ba
@@ -20,10 +20,10 @@ def Holder = class () ( var ref: any? = null )
 def Cell = class (var v: int) (
     def applySelf = fn mut (f: fn (mut Cell): int): int -> ( f(this) )
     def inspectSelf = fn (f: fn (Cell): int): int -> ( f(this) )
-    def bumpAndCall = fn mut (f: fn (int): int): int -> ( this.v += 1 ; f(this.v) )
+    def bumpAndCall = fn mut (f: fn (int): int): int -> ( this.v += 1; f(this.v) )
     def shareSelf = fn shared (mut h: Holder, f: fn (mut Holder, shared Cell)) -> ( f(h, this) )
 )
-def incCell = fn (mut c: Cell): int -> ( c.v += 1 ; c.v )
+def incCell = fn (mut c: Cell): int -> ( c.v += 1; c.v )
 def readCell = fn (c: Cell): int -> ( c.v )
 def storeBox = fn (mut h: Holder, shared b: Box) -> ( h.ref = b )
 ```
@@ -54,7 +54,7 @@ def bad = fn (): int -> ( g.inspectSelf(readCell) )
 ```
 
 ```error
-Function bad violates deterministic guarantee : mark function as volatile (or io)
+Function bad violates deterministic guarantee: mark function as volatile (or io)
 ```
 
 ## Symbolic extFlow with mut callback removes pure, hermetic, and deterministic
@@ -73,7 +73,7 @@ def bad = fn (f: fn (mut Cell): int): int -> ( f(g) )
 ```
 
 ```error
-Function bad violates pure guarantee (performs I/O or external mutation) : mark function as io
+Function bad violates pure guarantee (performs I/O or external mutation): mark function as io
 ```
 
 ## Symbolic extFlow with reading callback removes deterministic and marks volatile
@@ -93,7 +93,7 @@ def bad = fn (f: fn (Cell): int): int -> ( f(g) )
 ```
 
 ```error
-Function bad violates deterministic guarantee : mark function as volatile (or io)
+Function bad violates deterministic guarantee: mark function as volatile (or io)
 ```
 
 ## Symbolic non-borrowed callback parameter propagates shared to HOF parameter
@@ -113,14 +113,14 @@ def bad = fn (mut h: Holder, b: Box) -> ( fwdStore(h, b, storeBox) )
 ```
 
 ```error
-Borrowed parameter b escapes via call to fwdStore : mark parameter as shared b
+Borrowed parameter b escapes via call to fwdStore: mark parameter as shared b
 ```
 
 ## Symbolic non-borrowed callback parameter propagates borrowThis false via thisFlow
 
 ```babble
 def storeCell = fn (mut h: Holder, shared c: Cell) -> ( h.ref = c )
-def h = Holder() ; def c = Cell(4)
+def h = Holder(); def c = Cell(4)
 c.shareSelf(h, storeCell)
 assert(same(h.ref, c))
 ```
@@ -133,7 +133,7 @@ def bad = fn (mut h: Holder, c: Cell) -> ( c.shareSelf(h, storeCell) )
 ```
 
 ```error
-Borrowed parameter c escapes via method call c.shareSelf : mark parameter as shared c
+Borrowed parameter c escapes via method call c.shareSelf: mark parameter as shared c
 ```
 
 ## Symbolic two-callback HOF merges frameReadOwners and frameWriteOwners across callbacks
@@ -142,7 +142,7 @@ Borrowed parameter c escapes via method call c.shareSelf : mark parameter as sha
 def applyBoth = fn (f: fn (int): int, g: fn (int): int, x: int): int -> ( g(f(x)) )
 def outer = fn (): int -> (
     var acc = 0
-    def r = applyBoth(fn (a: int): int -> ( acc += a ; acc ), fn (b: int): int -> ( acc += b ; acc ), 3)
+    def r = applyBoth(fn (a: int): int -> ( acc += a; acc ), fn (b: int): int -> ( acc += b; acc ), 3)
     r + acc
 )
 assert(outer() == 12)
@@ -181,7 +181,7 @@ assert(pipeOpt(Box(7)) == 7)
 def Cb = type fn (mut Holder, shared Box, int, Box): int
 def run4 = fn (mut h: Holder, shared b: Box, n: int, r: Box, cb: Cb): int -> ( cb(h, b, n, r) )
 def out = fn (mut h: Holder, shared b: Box, r: Box, f: Cb): int -> ( run4(h, b, 3, r, f) )
-def cb: Cb = fn (mut h: Holder, shared b: Box, n: int, r: Box): int -> ( h.ref = b ; n + r.v )
+def cb: Cb = fn (mut h: Holder, shared b: Box, n: int, r: Box): int -> ( h.ref = b; n + r.v )
 assert(out(Holder(), Box(2), Box(4), cb) == 7)
 ```
 
@@ -192,7 +192,7 @@ def run0 = fn (f: fn (): int): int -> ( f() + 1 )
 def outer = fn (): int -> (
     var acc = 1
     def a = run0(fn (): int -> ( 2 ))
-    def b = run0(fn (): int -> ( acc += 2 ; acc ))
+    def b = run0(fn (): int -> ( acc += 2; acc ))
     a + b + acc
 )
 assert(outer() == 10)
@@ -201,7 +201,7 @@ assert(outer() == 10)
 ## Symbolic io HOF with called callback finalizes non-hermetic residual
 
 ```babble
-def ioHof = fn io (f: fn (int): int, x: int): int -> ( println(x) ; f(x) )
+def ioHof = fn io (f: fn (int): int, x: int): int -> ( println(x); f(x) )
 assert(ioHof(fn (n: int): int -> ( n + 1 ), 5) == 6)
 ```
 
@@ -238,5 +238,5 @@ def bad = fn (mut h: Holder, b: Box) -> ( outer(h, b, storeBox) )
 ```
 
 ```error
-Borrowed parameter b escapes via call to outer : mark parameter as shared b
+Borrowed parameter b escapes via call to outer: mark parameter as shared b
 ```

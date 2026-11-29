@@ -142,12 +142,12 @@ public class JvmClassAndInterfaceBytecodeTestCase {
         CompiledBabbleScript script =
                 compile(
                         """
-                        def Plain = class (def x : int) ()
-                        def Rec = record (x : int) ()
+                        def Plain = class (def x: int) ()
+                        def Rec = record (x: int) ()
                         def Obj = object (def x = 42)
-                        def Iface = interface (def value : fn () : int)
-                        def WithIface = class (def x : int) implements Iface (
-                            def value = fn () : int -> ( this.x )
+                        def Iface = interface (def value: fn (): int)
+                        def WithIface = class (def x: int) implements Iface (
+                            def value = fn (): int -> ( this.x )
                         )
                         def results = (list of any)()
                         results.add(Plain(1))
@@ -187,14 +187,14 @@ public class JvmClassAndInterfaceBytecodeTestCase {
         String source =
                 """
                 def Named = interface (
-                    def label : fn () : string
+                    def label: fn (): string
                 )
-                def Box = class (def s : string) implements Named (
-                    def label = fn () : string -> ( this.s )
+                def Box = class (def s: string) implements Named (
+                    def label = fn (): string -> ( this.s )
                 )
-                def castBox = fn (x : any) : Box -> ( x as Box )
-                def castNamed = fn (x : any) : Named -> ( x as Named )
-                def value : any = Box("hi")
+                def castBox = fn (x: any): Box -> ( x as Box )
+                def castNamed = fn (x: any): Named -> ( x as Named )
+                def value: any = Box("hi")
                 castBox(value).s + ":" + castNamed(value).label()
                 """;
         CompiledBabbleScript script = compile(source, "1");
@@ -227,9 +227,9 @@ public class JvmClassAndInterfaceBytecodeTestCase {
     public void testInterfaceJvmNamesAreDeterministic() throws Exception {
         String libSource =
                 """
-                export def A = interface ( def x : fn () : int )
-                export def inc = fn (v : int) : int -> ( v + 1 )
-                export def B = interface extends A ( def y = fn () : int -> ( this.x() ) )
+                export def A = interface ( def x: fn (): int )
+                export def inc = fn (v: int): int -> ( v + 1 )
+                export def B = interface extends A ( def y = fn (): int -> ( this.x() ) )
                 """;
 
         MapModuleSource src1 = new MapModuleSource().put("pkg/lib.ba", libSource);
@@ -255,22 +255,22 @@ public class JvmClassAndInterfaceBytecodeTestCase {
         String src =
                 """
                 def Shape = interface (
-                    def area : fn () : double
-                    def scaled = fn (factor : double) : double -> ( this.area() * factor )
+                    def area: fn (): double
+                    def scaled = fn (factor: double): double -> ( this.area() * factor )
                 )
                 def Extra = interface (
-                    def tag = fn () : string -> ( "E" )
+                    def tag = fn (): string -> ( "E" )
                 )
-                def Rect = class (w : double, h : double) implements Shape, Extra (
-                    def area = fn () : double -> ( w * h )
-                    def scaled = fn (factor : double) : double -> ( super.scaled(factor) + 1.0 )
-                    def tag = fn () : string -> (
-                        def thunk = fn () : string -> ( super(Extra).tag() + "!" )
+                def Rect = class (w: double, h: double) implements Shape, Extra (
+                    def area = fn (): double -> ( w * h )
+                    def scaled = fn (factor: double): double -> ( super.scaled(factor) + 1.0 )
+                    def tag = fn (): string -> (
+                        def thunk = fn (): string -> ( super(Extra).tag() + "!" )
                         thunk()
                     )
                 )
                 def r = Rect(3.0, 4.0)
-                def s : Shape = r
+                def s: Shape = r
                 def ok = (s is Shape) and (s is Rect) and not ("x" is Shape)
                 if ok then ( s.area() + s.scaled(2.0) ) else ( 0.0 )
                 """;
@@ -364,18 +364,18 @@ public class JvmClassAndInterfaceBytecodeTestCase {
                                 "api.ba",
                                 """
                                 export def Named = interface (
-                                    def name : fn () : string
+                                    def name: fn (): string
                                 )
-                                export def DefaultNamed = class (v : string) implements Named (
-                                    def name = fn () : string -> ( v )
+                                export def DefaultNamed = class (v: string) implements Named (
+                                    def name = fn (): string -> ( v )
                                 )
                                 """)
                         .put(
                                 "impl.ba",
                                 """
                                 def api = import("api.ba")
-                                export def Custom = class (p : string) implements api.Named (
-                                    def name = fn () : string -> ( "C:" + p )
+                                export def Custom = class (p: string) implements api.Named (
+                                    def name = fn (): string -> ( "C:" + p )
                                 )
                                 """));
 
@@ -384,7 +384,7 @@ public class JvmClassAndInterfaceBytecodeTestCase {
                         """
                         def api = import("api.ba")
                         def impl = import("impl.ba")
-                        def c : api.Named = impl.Custom("ok")
+                        def c: api.Named = impl.Custom("ok")
                         assert(c is api.Named)
                         assert(c is impl.Custom)
                         assert(not (c is api.DefaultNamed))
@@ -397,12 +397,11 @@ public class JvmClassAndInterfaceBytecodeTestCase {
                 customInstance.getClass().getInterfaces()[0].getName().contains("$I0$Named"));
 
         BabbleSession session = compilingEngine().newSession();
-        session.eval("def Counter = interface ( def next : fn () : int )");
+        session.eval("def Counter = interface ( def next: fn (): int )");
         Object c1 =
                 session.eval(
-                        "def Step = class (n : int) implements Counter ( def next = fn () : int -> ( n + 1 ) ) ; Step(4)");
-        Object res =
-                session.eval("def read = fn (c : Counter) : int -> ( c.next() ) ; read(Step(9))");
+                        "def Step = class (n: int) implements Counter ( def next = fn (): int -> ( n + 1 ) ); Step(4)");
+        Object res = session.eval("def read = fn (c: Counter): int -> ( c.next() ); read(Step(9))");
         Assertions.assertEquals(10, res);
         Assertions.assertEquals(1, c1.getClass().getInterfaces().length);
         Assertions.assertTrue(c1.getClass().getInterfaces()[0].getName().contains("$I0$Counter"));
@@ -415,15 +414,15 @@ public class JvmClassAndInterfaceBytecodeTestCase {
                 compile(
                         """
                         def Ordered = interface extends java.lang.Comparable of Ordered (
-                            def key : fn () : int
-                            def compareTo = fn (o : Ordered) : int -> ( this.key() - o.key() )
+                            def key: fn (): int
+                            def compareTo = fn (o: Ordered): int -> ( this.key() - o.key() )
                         )
-                        def Node = class (def k : int) implements Ordered, java.util.function.IntUnaryOperator, java.util.Iterator of int (
+                        def Node = class (def k: int) implements Ordered, java.util.function.IntUnaryOperator, java.util.Iterator of int (
                             private var used = false
-                            def key = fn () : int -> ( this.k )
-                            def applyAsInt = fn (x : int) : int -> ( x + this.k )
-                            def hasNext = fn () : bool -> ( not this.used )
-                            def next = fn mut () : int -> ( this.used = true ; this.k )
+                            def key = fn (): int -> ( this.k )
+                            def applyAsInt = fn (x: int): int -> ( x + this.k )
+                            def hasNext = fn (): bool -> ( not this.used )
+                            def next = fn mut (): int -> ( this.used = true; this.k )
                         )
                         Node(7)
                         """);
@@ -461,8 +460,8 @@ public class JvmClassAndInterfaceBytecodeTestCase {
         CompiledBabbleScript script =
                 compile(
                         """
-                        def Box = class (def scale : double) (
-                            def compute = fn (n : int, x : double) : double -> (
+                        def Box = class (def scale: double) (
+                            def compute = fn (n: int, x: double): double -> (
                                 var acc = 0.0
                                 var i = 0
                                 while i < n then (
@@ -472,8 +471,8 @@ public class JvmClassAndInterfaceBytecodeTestCase {
                                 acc
                             )
                         )
-                        def read = fn (b : Box?) : double -> (
-                            def box : Box = b as Box
+                        def read = fn (b: Box?): double -> (
+                            def box: Box = b as Box
                             box.compute(4, 2.5)
                         )
                         read(Box(3.0))

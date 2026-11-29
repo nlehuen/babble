@@ -1,6 +1,6 @@
 # Babble classes, records, objects, and interfaces implementing or extending Java interfaces via direct JVM b...
 
-References : BIP002, RM003-P3 (Java interface bridges & super default dispatch)
+References: BIP002, RM003-P3 (Java interface bridges & super default dispatch)
 
 ```babble
 ;; babble preamble
@@ -10,7 +10,7 @@ def Buf = class () implements java.lang.Appendable, java.lang.CharSequence (
 def b = java.lang.StringBuilder()
 def append = fn io shared (shared v: any?, s: int = -1, e: int = -1): java.lang.Appendable -> (
   if v is java.lang.Character then (this.b.append("[" + v + "]"))
-  else if s < 0 then (this.b.append(v as CS)) else (this.b.append(v as CS, s, e)) ; this
+  else if s < 0 then (this.b.append(v as CS)) else (this.b.append(v as CS, s, e)); this
 )
 def length = fn shared (): int -> (this.b.length())
 def charAt = fn shared (i: int): any -> (this.b.charAt(i))
@@ -24,7 +24,7 @@ def mkC = fn io () -> (java.util.function.Consumer(fn io (x: any?) -> (print(x))
 
 ```babble
 def Counter = class (private var n: int) implements java.util.function.IntSupplier, java.lang.Runnable (
-    def run = fn mut (): any? -> (this.n += 10 ; null)
+    def run = fn mut (): any? -> (this.n += 10; null)
     def getAsInt = fn (): int -> (this.n)
 )
 var c = Counter(5)
@@ -65,7 +65,7 @@ def W = record (g: int) implements java.lang.Comparable of W (
   def compareTo = fn (o: W): int -> (this.g - o.g)
 )
 def xs: java.util.List of W = java.util.ArrayList()
-xs.add(W(30)) ; xs.add(W(10)) ; xs.add(W(20))
+xs.add(W(30)); xs.add(W(10)); xs.add(W(20))
 java.util.Collections.sort(xs)
 assert(xs.get(0).g == 10)
 def u: java.util.Set of W = java.util.HashSet()
@@ -140,7 +140,7 @@ def R = interface extends java.lang.Comparable of R (
 )
 def I = class (def r: int) implements R (def rk = fn (): int -> (this.r))
 def xs: list of I = java.util.ArrayList()
-xs.add(I(2)) ; xs.add(I(1))
+xs.add(I(2)); xs.add(I(1))
 java.util.Collections.sort(xs)
 assert(xs.get(0).r == 1 and (xs.get(0) is java.lang.Comparable) and (xs.get(0) is R))
 ```
@@ -212,12 +212,12 @@ top-level:
 ```babble
 def W = interface extends java.util.Iterator of int (
   def forEachRemaining = fn io shared (shared a: C): any? -> (
-    print("<") ; super(java.util.Iterator).forEachRemaining(a) ; print(">")
+    print("<"); super(java.util.Iterator).forEachRemaining(a); print(">")
   )
 )
 def R = class (private var c: int) implements W (
   def hasNext = fn (): bool -> (this.c < 4)
-  def next = fn mut (): int -> (this.c += 1 ; this.c - 1)
+  def next = fn mut (): int -> (this.c += 1; this.c - 1)
 )
 R(1).forEachRemaining(mkC())
 ```
@@ -271,7 +271,7 @@ class AddOp (delta:int)
     (+:int var(x) var(delta))
 ```
 
-## Primitive return widening : int -> long via IntToLongFunction
+## Primitive return widening: int -> long via IntToLongFunction
 
 ```babble
 def Widener = class (scale: int) implements java.util.function.IntToLongFunction (
@@ -347,7 +347,7 @@ asJava.remove()
 ```
 
 ```error
-java.lang.UnsupportedOperationException : remove
+java.lang.UnsupportedOperationException: remove
 ```
 
 ```hir

@@ -103,7 +103,7 @@ final class CallSolver {
     }
 
     /**
-     * The type of a call of {@code callee} ; {@code recordTarget} records the Java executable it
+     * The type of a call of {@code callee}; {@code recordTarget} records the Java executable it
      * resolves to (not for a union member).
      */
     Type call(Type callee, BabbleParser.CallContext ctx, Type expected, boolean recordTarget) {
@@ -399,7 +399,7 @@ final class CallSolver {
                 solveAll(fn.typeParameters(), store, Map.of(), List.of(), List.of());
         if (inferred == null) {
             checker.warn(
-                    "Missing type : cannot infer type arguments for "
+                    "Missing type: cannot infer type arguments for "
                             + ScopeAnalysis.selectorName(ctx),
                     ctx);
             return Type.ERROR;
@@ -433,7 +433,7 @@ final class CallSolver {
                                     ? TypeAnnotations.typeArgumentNode(typeArgsCtx, i)
                                     : ctx;
                     checker.warn(
-                            "Type error : type argument "
+                            "Type error: type argument "
                                     + arg
                                     + " does not satisfy bound "
                                     + subBound,
@@ -469,8 +469,8 @@ final class CallSolver {
 
     /**
      * {@code forwarded} plus the callback parameters the result captures and forwards ({@code
-     * compose}'s {@code f} and {@code g}, BIP017-D5) : like a {@code calling} parameter, they
-     * accept a callback of any effects.
+     * compose}'s {@code f} and {@code g}, BIP017-D5): like a {@code calling} parameter, they accept
+     * a callback of any effects.
      */
     static Set<Integer> withCapturedCallbacks(
             Set<Integer> forwarded, List<Type.Parameter> parameters, Type result) {
@@ -490,7 +490,7 @@ final class CallSolver {
 
     /**
      * The result of a call, with the effects of the callbacks it was given folded into every
-     * function type of the result that captures them (BIP017-D5) : {@code compose(h, k)} of an
+     * function type of the result that captures them (BIP017-D5): {@code compose(h, k)} of an
      * {@code io h} is an {@code io} function. A callback the call doesn't give stays captured.
      */
     Type instantiateCapturedCallings(
@@ -534,7 +534,7 @@ final class CallSolver {
                 if (member instanceof Type.Function cb) {
                     effects = effects.combineForwarded(cb.effects());
                 } else if (member != Type.NULL && member != Type.ERROR) {
-                    // A callback of unknown effects (a Java functional object) : assume the worst.
+                    // A callback of unknown effects (a Java functional object): assume the worst.
                     effects = effects.combineForwarded(EffectSet.IO_DECLARED);
                 }
             }
@@ -562,13 +562,13 @@ final class CallSolver {
         BindResult res = bindArguments(parameters, names);
         boolean bindingError = false;
         if (!res.unknownNames().isEmpty()) {
-            checker.warn("No such parameter : " + String.join(", ", res.unknownNames()), ctx);
+            checker.warn("No such parameter: " + String.join(", ", res.unknownNames()), ctx);
             bindingError = true;
         } else if (res.outOfPosition() != null) {
-            checker.warn("Named argument out of position : " + res.outOfPosition(), ctx);
+            checker.warn("Named argument out of position: " + res.outOfPosition(), ctx);
             bindingError = true;
         } else if (res.duplicate() != null) {
-            checker.warn("Parameter given twice : " + res.duplicate(), ctx);
+            checker.warn("Parameter given twice: " + res.duplicate(), ctx);
             bindingError = true;
         } else if (res.extraPositional() > 0) {
             int declared =
@@ -582,7 +582,7 @@ final class CallSolver {
                                     ? res.positionalCount() + res.distinctNameCount()
                                     : arguments.size());
             checker.warn(
-                    "Too many parameters : " + declared + " declared, " + given + " given", ctx);
+                    "Too many parameters: " + declared + " declared, " + given + " given", ctx);
             bindingError = true;
         }
         int[] matched = res.paramToArg();
@@ -609,7 +609,7 @@ final class CallSolver {
                             Type elem = extractSequenceElement(actual);
                             if (elem == null) {
                                 checker.warn(
-                                        "Type error : expected iterable or array, got " + actual,
+                                        "Type error: expected iterable or array, got " + actual,
                                         argument);
                             } else if (!TypeChecker.isUnresolved(elem)
                                     && !TypeChecker.isUnresolved(expectedElem)) {
@@ -633,7 +633,7 @@ final class CallSolver {
                                                         false);
                                 if (!ok) {
                                     checker.warn(
-                                            "Type error : expected "
+                                            "Type error: expected "
                                                     + expectedElem
                                                     + " elements, got "
                                                     + elem,
@@ -657,7 +657,7 @@ final class CallSolver {
             int found = matched[index];
             if (found < 0) {
                 if (!parameter.optional() && !bindingError) {
-                    checker.warn("Missing parameter : " + parameter.name(), ctx);
+                    checker.warn("Missing parameter: " + parameter.name(), ctx);
                 }
                 continue;
             }
@@ -878,12 +878,12 @@ final class CallSolver {
             return null;
         }
         if (!isSequenceTarget(expectedParam)) {
-            checker.warn("Spread into a parameter that takes no sequence : " + paramName, argument);
+            checker.warn("Spread into a parameter that takes no sequence: " + paramName, argument);
             return null;
         }
         Type sourceElem = extractSequenceElement(actual);
         if (sourceElem == null) {
-            checker.warn("Type error : expected iterable or array, got " + actual, argument);
+            checker.warn("Type error: expected iterable or array, got " + actual, argument);
             return null;
         }
         LoweringTargets.SpreadAdapt adapt =
@@ -894,7 +894,7 @@ final class CallSolver {
         Type targetElem = sequenceTargetElement(expectedParam);
         if (targetElem != null) {
             checker.warn(
-                    "Type error : expected " + targetElem + " elements, got " + sourceElem,
+                    "Type error: expected " + targetElem + " elements, got " + sourceElem,
                     argument);
         } else {
             checker.subsumes(argument, actual, expectedParam);
@@ -959,12 +959,12 @@ final class CallSolver {
         List<Type.Parameter> parameters = function.parameters();
         int given = argument == null ? 0 : 1;
         if (given < parameters.size() && !parameters.get(given).optional()) {
-            checker.warn("Missing parameter : " + parameters.get(given).name(), at);
+            checker.warn("Missing parameter: " + parameters.get(given).name(), at);
             return function.result();
         }
         if (given > parameters.size()) {
             checker.warn(
-                    "Too many parameters : " + parameters.size() + " declared, " + given + " given",
+                    "Too many parameters: " + parameters.size() + " declared, " + given + " given",
                     at);
             return function.result();
         }
@@ -1013,7 +1013,7 @@ final class CallSolver {
             Set<Type.TypeVar> ownVars = Set.copyOf(function.typeParameters());
             if (resultType.anyMatch(t -> t instanceof Type.TypeVar tv && ownVars.contains(tv))) {
                 checker.warn(
-                        "Missing type : cannot infer type arguments for "
+                        "Missing type: cannot infer type arguments for "
                                 + receiverText
                                 + "."
                                 + method,
@@ -1188,14 +1188,14 @@ final class CallSolver {
                             checker.algebra()
                                     .substitute(paramPatterns.get(firstFailedArg), partial);
                     checker.warn(
-                            "Type error : expected "
+                            "Type error: expected "
                                     + expectedPat
                                     + ", got "
                                     + argTypes[firstFailedArg],
                             argExprs.get(firstFailedArg));
                 } else {
                     checker.warn(
-                            "Missing type : cannot infer type arguments for " + description, ctx);
+                            "Missing type: cannot infer type arguments for " + description, ctx);
                 }
             }
             return Type.ERROR;
@@ -1216,7 +1216,7 @@ final class CallSolver {
         if (badArrayMsg != null) {
             if (firstFailedArg >= 0) {
                 checker.warn(
-                        "Type error : expected "
+                        "Type error: expected "
                                 + paramPatterns.get(firstFailedArg)
                                 + ", got "
                                 + argTypes[firstFailedArg],
@@ -1734,8 +1734,7 @@ final class CallSolver {
         }
         if (target instanceof Type.Overloaded) {
             checker.warn(
-                    "Cannot apply type arguments to an overload set : "
-                            + ctx.expression().getText(),
+                    "Cannot apply type arguments to an overload set: " + ctx.expression().getText(),
                     ctx.typeArguments());
             return Type.ERROR;
         }
@@ -1752,7 +1751,7 @@ final class CallSolver {
                             : 1;
             if (explicitTypeArgs.size() != expectedArity) {
                 checker.warn(
-                        "Wrong number of type arguments : expected "
+                        "Wrong number of type arguments: expected "
                                 + expectedArity
                                 + ", got "
                                 + explicitTypeArgs.size(),
@@ -1768,7 +1767,7 @@ final class CallSolver {
             }
             if (fn.typeParameters().size() != explicitTypeArgs.size()) {
                 checker.warn(
-                        "Wrong number of type arguments : expected "
+                        "Wrong number of type arguments: expected "
                                 + fn.typeParameters().size()
                                 + ", got "
                                 + explicitTypeArgs.size(),
@@ -1830,7 +1829,7 @@ final class CallSolver {
             List<Type.TypeVar> classVars = checker.annotator().typeVarsOf(node);
             if (classVars.size() != explicitTypeArgs.size()) {
                 checker.warn(
-                        "Wrong number of type arguments : expected "
+                        "Wrong number of type arguments: expected "
                                 + classVars.size()
                                 + ", got "
                                 + explicitTypeArgs.size(),
@@ -1863,7 +1862,7 @@ final class CallSolver {
             TypeVariable<?>[] classParams = java.getTypeParameters();
             if (classParams.length != explicitTypeArgs.size()) {
                 checker.warn(
-                        "Wrong number of type arguments : expected "
+                        "Wrong number of type arguments: expected "
                                 + classParams.length
                                 + ", got "
                                 + explicitTypeArgs.size(),
@@ -1878,7 +1877,7 @@ final class CallSolver {
                 if (!JavaTypeBridge.satisfiesJavaBounds(
                         explicitTypeArgs.get(i), classParams[i], env, checker.algebra())) {
                     checker.warn(
-                            "Type error : type argument "
+                            "Type error: type argument "
                                     + explicitTypeArgs.get(i)
                                     + " does not satisfy bound "
                                     + classParams[i].getName()

@@ -1,7 +1,7 @@
 # Prefix-overlap mut exclusivity, widened loop alias chains, nested WTO recursion,
 
 and single-pass symbolic HOF summaries (including cross-module readParams forwarding).
-References : BIP027-I4, BIP027-D5, BIP019 §4, Reachability, SymbolicEffectSummary, EffectFixpointDriver
+References: BIP027-I4, BIP027-D5, BIP019 §4, Reachability, SymbolicEffectSummary, EffectFixpointDriver
 
 ```babble
 ;; babble module=hof_lib.ba
@@ -45,7 +45,7 @@ swapBoxes(p.a, p.b)
 assert(p.a.v == 2 and p.b.v == 1)
 ```
 
-## Prefix overlap : mut whole pair aliases its field pair.a (BIP027-D5)
+## Prefix overlap: mut whole pair aliases its field pair.a (BIP027-D5)
 
 ```babble
 def p = Pair(Box(1), Box(2))
@@ -53,10 +53,10 @@ mutatePairAndReadBox(p, p.a)
 ```
 
 ```error
-Exclusivity error : mut target p aliases argument p.a
+Exclusivity error: mut target p aliases argument p.a
 ```
 
-## Reverse prefix overlap : mut field pair.a aliases whole pair (BIP027-D5)
+## Reverse prefix overlap: mut field pair.a aliases whole pair (BIP027-D5)
 
 ```babble
 def p = Pair(Box(1), Box(2))
@@ -64,10 +64,10 @@ mutateBoxAndReadPair(p.a, p)
 ```
 
 ```error
-Exclusivity error : mut target p.a aliases argument p
+Exclusivity error: mut target p.a aliases argument p
 ```
 
-## Alias-root prefix overlap : local alias of pair overlaps pair.a
+## Alias-root prefix overlap: local alias of pair overlaps pair.a
 
 ```babble
 def p = Pair(Box(1), Box(2))
@@ -76,10 +76,10 @@ mutatePairAndReadBox(alias, p.a)
 ```
 
 ```error
-Exclusivity error : mut target alias aliases argument p.a
+Exclusivity error: mut target alias aliases argument p.a
 ```
 
-## Depth-bounded access paths (k = 3) : prefix overlap still caught past depth 3
+## Depth-bounded access paths (k = 3): prefix overlap still caught past depth 3
 
 ```babble
 def touch = fn (mut x: Node?, y: Node?) -> ( if x != null then ( x.v = 9 ) )
@@ -92,10 +92,10 @@ touch(n, d)
 ```
 
 ```error
-Exclusivity error : mut target n aliases argument d
+Exclusivity error: mut target n aliases argument d
 ```
 
-## Deep loop alias chain (> 8 iterations) : widened loop fixpoint detects param mutation
+## Deep loop alias chain (> 8 iterations): widened loop fixpoint detects param mutation
 
 ```babble
 def f = fn (p: Box, mut q: Box): int -> (
@@ -113,7 +113,7 @@ f(Box(0), Box(0))
 ```
 
 ```error
-Cannot mutate parameter p (field assignment .v) : mark parameter as mut p
+Cannot mutate parameter p (field assignment .v): mark parameter as mut p
 ```
 
 ## Widened loop traversing linked path chain converges and catches param mutation
@@ -131,10 +131,10 @@ walkAndMut(Node(1, null))
 ```
 
 ```error
-Cannot mutate parameter head (field assignment .v) : mark parameter as mut head
+Cannot mutate parameter head (field assignment .v): mark parameter as mut head
 ```
 
-## Cross-module single-pass HOF : pure callback and transitive nested HOF in pure context
+## Cross-module single-pass HOF: pure callback and transitive nested HOF in pure context
 
 ```babble
 def hof = import("hof_lib.ba")
@@ -145,7 +145,7 @@ def runPure = fn (b: frozen hof.Box): int -> (
 assert(runPure(freeze(hof.Box(21))) == 42)
 ```
 
-## Cross-module BIP019 readParams forwarding : reading an external mutable Box via HOF is volatile
+## Cross-module BIP019 readParams forwarding: reading an external mutable Box via HOF is volatile
 
 ```babble
 def hof = import("hof_lib.ba")
@@ -156,10 +156,10 @@ bad()
 ```
 
 ```error
-Function bad violates deterministic guarantee : mark function as volatile (or io)
+Function bad violates deterministic guarantee: mark function as volatile (or io)
 ```
 
-## Cross-module HOF mut forwarding : passing mut callback rejects non-mut caller param
+## Cross-module HOF mut forwarding: passing mut callback rejects non-mut caller param
 
 ```babble
 def hof = import("hof_lib.ba")
@@ -169,7 +169,7 @@ bad(hof.Box(1))
 ```
 
 ```error
-Cannot mutate parameter b (mut parameter b) : mark parameter as mut b
+Cannot mutate parameter b (mut parameter b): mark parameter as mut b
 ```
 
 ## Intra-file transitive HOF forwarding with frame-local closure
@@ -195,5 +195,5 @@ f(0)
 ```
 
 ```error
-Function f violates pure guarantee (performs I/O or external mutation) : mark function as io
+Function f violates pure guarantee (performs I/O or external mutation): mark function as io
 ```

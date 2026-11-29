@@ -10,15 +10,15 @@ public class BabbleEqualityTestCase extends BabbleTestBase {
         Assertions.assertEquals(
                 true,
                 interpret(
-                        "def a : java.util.List of int = java.util.ArrayList() ; def b : java.util.List of int = java.util.ArrayList() ; a.add(1) ; b.add(1) ; a == b"));
+                        "def a: java.util.List of int = java.util.ArrayList(); def b: java.util.List of int = java.util.ArrayList(); a.add(1); b.add(1); a == b"));
         Assertions.assertEquals(
                 false,
                 interpret(
-                        "def a : java.util.List of int = java.util.ArrayList() ; def b : java.util.List of int = java.util.ArrayList() ; a.add(1) ; b.add(2) ; a == b"));
+                        "def a: java.util.List of int = java.util.ArrayList(); def b: java.util.List of int = java.util.ArrayList(); a.add(1); b.add(2); a == b"));
         Assertions.assertEquals(
                 true,
                 interpret(
-                        "def a : java.util.List of int = java.util.ArrayList() ; a.add(1) ; a.subList(0, 1) == a.subList(0, 1)"));
+                        "def a: java.util.List of int = java.util.ArrayList(); a.add(1); a.subList(0, 1) == a.subList(0, 1)"));
     }
 
     @Test
@@ -29,18 +29,17 @@ public class BabbleEqualityTestCase extends BabbleTestBase {
 
     @Test
     public void testFunctionsCompareByIdentity() throws Exception {
-        Assertions.assertEquals(true, interpret("def f = fn () -> ( 1 ) ; f == f"));
+        Assertions.assertEquals(true, interpret("def f = fn () -> ( 1 ); f == f"));
         Assertions.assertEquals(
-                false, interpret("def mk = fn () -> ( fn () -> ( 1 ) ) ; mk() == mk()"));
+                false, interpret("def mk = fn () -> ( fn () -> ( 1 ) ); mk() == mk()"));
     }
 
     @Test
     public void testSelectingAMethodTwiceGivesEqualValues() throws Exception {
         Assertions.assertEquals(
                 true,
-                interpret(
-                        "def C = class () ( def m = fn () -> ( 1 ) ) ; def o = C() ; o.m == o.m"));
+                interpret("def C = class () ( def m = fn () -> ( 1 ) ); def o = C(); o.m == o.m"));
         Assertions.assertEquals(
-                false, interpret("def C = class () ( def m = fn () -> ( 1 ) ) ; C().m == C().m"));
+                false, interpret("def C = class () ( def m = fn () -> ( 1 ) ); C().m == C().m"));
     }
 }

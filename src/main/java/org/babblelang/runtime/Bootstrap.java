@@ -10,13 +10,13 @@ import org.babblelang.engine.impl.natives.java.JavaLinker;
 import org.babblelang.engine.impl.natives.java.JavaPackage;
 
 /**
- * The bootstrap methods of compiled code's {@code invokedynamic} instructions (compiler phase 3) :
+ * The bootstrap methods of compiled code's {@code invokedynamic} instructions (compiler phase 3):
  * calls and member selections, each site with its own inline cache.
  *
  * <p>A site starts unlinked. Each time it sees a receiver its cache doesn't cover, it does the work
  * the generic way, then adds a guarded fast path for that kind of receiver in front of what it had.
  * Past {@link #MAX_DEPTH} entries, or for a receiver no fast path applies to, it settles on the
- * generic path for good. Errors are never cached : a select that fails links nothing.
+ * generic path for good. Errors are never cached: a select that fails links nothing.
  */
 public final class Bootstrap {
     /** The number of fast paths a site keeps before it goes generic. */
@@ -199,7 +199,7 @@ public final class Bootstrap {
     // ------------------------------------------------------------------ names
 
     /**
-     * {@code name(Namespace ns) -> Object} : {@code ns.lookup(variable)}, inline-caching the
+     * {@code name(Namespace ns) -> Object}: {@code ns.lookup(variable)}, inline-caching the
      * resolved slot or constant final value for the namespaces the site sees ({@code BIP014-I3},
      * {@code BIP034-I4}).
      *
@@ -290,7 +290,7 @@ public final class Bootstrap {
 
     /**
      * {@code call(Callable callee, ScriptRuntime rt, String[] names, CallSite site, Object a0,
-     * ...)} : the arguments of the call, spread. The callee was checked callable before they were
+     * ...)}: the arguments of the call, spread. The callee was checked callable before they were
      * evaluated.
      */
     public static java.lang.invoke.CallSite call(
@@ -341,11 +341,11 @@ public final class Bootstrap {
                         MethodHandles.dropArguments(
                                 callTarget(callee, arguments()), 2, String[].class, CallSite.class);
             } else if (java != null) {
-                // A Java method, for arguments of these kinds : its method handle.
+                // A Java method, for arguments of these kinds: its method handle.
                 test = java[0];
                 fast = java[1];
             } else {
-                // Any other callee : its own call method, for callees of its class only, so
+                // Any other callee: its own call method, for callees of its class only, so
                 // that each site has its own profile instead of sharing callGeneric's.
                 test =
                         IS_CLASS.bindTo(callee.getClass())
@@ -375,7 +375,7 @@ public final class Bootstrap {
         try {
             h = MethodHandles.publicLookup().findVirtual(type, "call", CALL);
         } catch (ReflectiveOperationException e) {
-            // A class this can't name : through the interface, cast to the class all the same.
+            // A class this can't name: through the interface, cast to the class all the same.
             h = CALLABLE_CALL.asType(CALL.insertParameterTypes(0, type));
         }
         // (C, ScriptRuntime, Object[], String[], CallSite) -> (C, ScriptRuntime, String[],
@@ -431,7 +431,7 @@ public final class Bootstrap {
     }
 
     /**
-     * The fast path for a callee that passed its guard : its direct entry point, taking {@code
+     * The fast path for a callee that passed its guard: its direct entry point, taking {@code
      * (Callable callee, ScriptRuntime rt, Object a0, ...)}. There is no binder, so there are no
      * leftovers to reject, and the parameters without an argument get {@link Arguments#MISSING},
      * which makes the function use their default.
@@ -474,7 +474,7 @@ public final class Bootstrap {
     }
 
     /**
-     * {@code typedCall(Callable callee, ScriptRuntime rt, CallSite site, <args...>)<ret>} : a
+     * {@code typedCall(Callable callee, ScriptRuntime rt, CallSite site, <args...>)<ret>}: a
      * statically typed positional Babble call with primitive parameters or return value,
      * inline-caching the callee's {@code $spec} entry point.
      */
@@ -780,7 +780,7 @@ public final class Bootstrap {
     // ------------------------------------------------------------------ member selection
 
     /**
-     * {@code select(Object target)Object}, for {@code target.name} : the member's name and the
+     * {@code select(Object target)Object}, for {@code target.name}: the member's name and the
      * target's source text, for errors, are static arguments.
      */
     public static java.lang.invoke.CallSite select(
@@ -876,9 +876,9 @@ public final class Bootstrap {
         }
 
         /**
-         * A public member of a compiled class : a read of its field, checked defined, and for a
+         * A public member of a compiled class: a read of its field, checked defined, and for a
          * method, bound to the receiver. Null when the member isn't one of the class's own. The
-         * field is looked up with access to the instance's class rather than the caller's : a class
+         * field is looked up with access to the instance's class rather than the caller's: a class
          * another file compiled is in another class loader, whose package-private fields the caller
          * can't reach (an imported module's class).
          */
@@ -889,7 +889,7 @@ public final class Bootstrap {
                 return null;
             }
             if (shape.isMethod(index)) {
-                // Through the class's $m$<name> accessor : a method may be a per-class constant
+                // Through the class's $m$<name> accessor: a method may be a per-class constant
                 // with no field.
                 MethodHandle accessor;
                 try {
@@ -962,7 +962,7 @@ public final class Bootstrap {
         }
     }
 
-    /** The value of a method member, selected through an instance : bound to it. */
+    /** The value of a method member, selected through an instance: bound to it. */
     private static Object method(Object value, Object receiver, String name) {
         Object member = Classes.member(value, name);
         if (member instanceof OverloadSet ov) {

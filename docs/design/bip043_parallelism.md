@@ -4,9 +4,9 @@
 |---|---|
 | **BIP** | 043 |
 | **Date** | 2026-11-28 |
-| **Status** | Draft (`BIP043-D1`–`D9` settled ; `BIP043-Q1`–`Q6` open ; `BIP043-P1`–`P6` planned) |
+| **Status** | Draft (`BIP043-D1`–`D9` settled; `BIP043-Q1`–`Q6` open; `BIP043-P1`–`P6` planned) |
 | **Depends on** | Function effects, algebraic properties & `unique`/`frozen` ownership ([bip007_effects.md](bip007_effects.md) `BIP007-I1`–`I3`, §10), core types & collections ([bip011_core-types.md](bip011_core-types.md)), predicate-free LL(1)/LL(2) grammar ([bip012_grammar-improvements.md](bip012_grammar-improvements.md)), pure-by-default effects & return-through-borrow ([bip016_consolidating-effect-annotations.md](bip016_consolidating-effect-annotations.md)), higher-order function effects ([bip017_higher-order-function-effects.md](bip017_higher-order-function-effects.md)), `PlatformRuntime` / `ScopedValue` / `StructuredTaskScope` editions ([bip018_tracking-java-improvements.md](bip018_tracking-java-improvements.md) `BIP018-P1`–`P3`), curated & bytecode-inferred axioms ([bip019_refactoring-axioms.md](bip019_refactoring-axioms.md), [bip030_axiom-nullability-and-inferred-effects.md](bip030_axiom-nullability-and-inferred-effects.md)), `array of T` ([bip020_array-types.md](bip020_array-types.md)), optional/named arguments & generic functions ([bip021_optional-variadic-overloaded-arguments.md](bip021_optional-variadic-overloaded-arguments.md)), intersection types ([bip022_intersection-types.md](bip022_intersection-types.md)), WebAssembly 3.0 backend ([bip025_compile-to-wasm.md](bip025_compile-to-wasm.md)), exception handling ([bip028_exception-handling.md](bip028_exception-handling.md)), ranges ([bip031_ranges.md](bip031_ranges.md)), immutable `def` / mutable `var` ([bip034_immutable-def-and-mutable-var.md](bip034_immutable-def-and-mutable-var.md)), unified structured `HIR` ([bip039_mir-deorbitation.md](bip039_mir-deorbitation.md)), `init` constructors ([bip040_constructors.md](bip040_constructors.md)), E-graph pipeline rewrites ([bip042_egraph-pipeline-rewrites.md](bip042_egraph-pipeline-rewrites.md)), and a `std/...` standard-library module resolution path (`BIP005-D5`) |
-| **Scope** | Statically verified, data-race-free structured data and task parallelism across Babble's thread-safe `Interpreter`, JVM bytecode compiler (`PlatformRuntime` on JDK 21 `ForkJoinPool` → JDK 28+ `StructuredTaskScope`), and WebAssembly 3.0 backend : two auto-derived, erased TitleCase marker interfaces (`Send` and `Sync` — exact naming open in `BIP043-Q1`), pure-by-default `threadsafe` function effect inference with explicit opt-in on `io`/`volatile`/`mut`/Java `axiom`s, scoped read-only borrowing and disjoint in-place parallel mutation on `unique` collections, a minimal `parallel (def ... ) [then (...)]` fork-join expression, and `std/parallel` data-parallel combinators (`map`, `filter`, `reduce`, `forEach`, `fill`, `mapInPlace`, `forEachMut`) |
+| **Scope** | Statically verified, data-race-free structured data and task parallelism across Babble's thread-safe `Interpreter`, JVM bytecode compiler (`PlatformRuntime` on JDK 21 `ForkJoinPool` → JDK 28+ `StructuredTaskScope`), and WebAssembly 3.0 backend: two auto-derived, erased TitleCase marker interfaces (`Send` and `Sync` — exact naming open in `BIP043-Q1`), pure-by-default `threadsafe` function effect inference with explicit opt-in on `io`/`volatile`/`mut`/Java `axiom`s, scoped read-only borrowing and disjoint in-place parallel mutation on `unique` collections, a minimal `parallel (def ... ) [then (...)]` fork-join expression, and `std/parallel` data-parallel combinators (`map`, `filter`, `reduce`, `forEach`, `fill`, `mapInPlace`, `forEachMut`) |
 
 ---
 
@@ -187,15 +187,15 @@ flowchart LR
     end
 
     subgraph Transfer["Thread-Safety Traits (BIP043)"]
-        SEND["T : Send\n(safe to move across threads)"]
-        SYNC["T : Sync\n(safe to share across threads)"]
+        SEND["T: Send\n(safe to move across threads)"]
+        SYNC["T: Sync\n(safe to share across threads)"]
     end
 
-    U -->|"requires T : Send"| MOVE["Move into sibling task\n(parallel (...) / return value)"]
-    U -->|"requires T : Send + threadsafe reads"| BORROW["Scoped read-only borrow\n(parallel.map(xs, ...))"]
-    U -->|"requires unique array/list + T : Send"| INPLACE["Disjoint in-place mutation\n(parallel.fill / forEachMut)"]
-    F -->|"T : Send implies frozen T : Sync*"| SHARE["Read-only cross-thread share\n(captures / inputs)"]
-    S -->|"requires T : Sync"| CONC["Synchronized concurrent access\n(AtomicInteger / ConcurrentHashMap)"]
+    U -->|"requires T: Send"| MOVE["Move into sibling task\n(parallel (...) / return value)"]
+    U -->|"requires T: Send + threadsafe reads"| BORROW["Scoped read-only borrow\n(parallel.map(xs, ...))"]
+    U -->|"requires unique array/list + T: Send"| INPLACE["Disjoint in-place mutation\n(parallel.fill / forEachMut)"]
+    F -->|"T: Send implies frozen T: Sync*"| SHARE["Read-only cross-thread share\n(captures / inputs)"]
+    S -->|"requires T: Sync"| CONC["Synchronized concurrent access\n(AtomicInteger / ConcurrentHashMap)"]
 
     SEND -.-> MOVE
     SYNC -.-> SHARE
@@ -235,7 +235,7 @@ A type `T` satisfies `Send` or `Sync` automatically according to its structure (
 | Function type `fn ...` | `threadsafe` *(captures `Send`/`Sync` + `threadsafe` body)* | `threadsafe` *(captures `Sync` + `threadsafe` body)* |
 | Java class `J<A1, ..., Ak>` | Declared `axiom ...: class send` *(and any type-arg bounds)* | Declared `axiom ...: class sync` *(and any type-arg bounds; `sync` implies `send` unless specified — see `BIP043-Q2`)* |
 
-- **Interface implementation enforcement:** If `interface Hittable extends Send` (resp. `Sync`), any `class`, `record`, or `object` declaring `implements Hittable` is statically verified against the table above; failure is a compile-time `TypeCheckException` naming the offending field (`Class BadHittable cannot implement Hittable : field tls of type java.lang.ThreadLocal is not Send`).
+- **Interface implementation enforcement:** If `interface Hittable extends Send` (resp. `Sync`), any `class`, `record`, or `object` declaring `implements Hittable` is statically verified against the table above; failure is a compile-time `TypeCheckException` naming the offending field (`Class BadHittable cannot implement Hittable: field tls of type java.lang.ThreadLocal is not Send`).
 - **Curated axioms (`src/main/java/org/babblelang/axioms/`):** Existing `Babble.g4` `axiom` syntax (`CLASS classWords+=ID*`) already parses `axiom java.util.concurrent.atomic.AtomicInteger: class send sync (...)` with zero grammar changes! Core immutable JDK types (`java.lang.String`, `java.time.Instant`, `java.nio.file.Path`, `java.math.BigInteger`, etc.) and concurrent JDK types (`Atomic*`, `ConcurrentHashMap`, `CopyOnWriteArrayList`, etc.) receive curated `send`/`sync` axioms in `src/main/java/org/babblelang/axioms/java/`.
 
 ---

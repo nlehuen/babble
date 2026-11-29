@@ -19,7 +19,7 @@ import org.objectweb.asm.MethodVisitor;
 final class FrameVarEmitter {
     private final HirEmitter emitter;
 
-    /** Top-level {@code def C = class or record}, name to class id : see {@link #loadName}. */
+    /** Top-level {@code def C = class or record}, name to class id: see {@link #loadName}. */
     private Map<String, Integer> selfClassBindings;
 
     FrameVarEmitter(HirEmitter emitter) {
@@ -328,7 +328,7 @@ final class FrameVarEmitter {
 
     /**
      * A name read. Inside a method of class {@code C}, a read of the top-level {@code def C} that
-     * binds it, final and definitely defined, is the receiver's class : classes cannot be extended,
+     * binds it, final and definitely defined, is the receiver's class: classes cannot be extended,
      * so {@code this.$babble$class} is that very class value, without a lookup. A read that could
      * run before the binding (from a static block) is not definitely defined, and keeps the lookup
      * and its error.

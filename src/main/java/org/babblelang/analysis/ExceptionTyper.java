@@ -26,7 +26,7 @@ final class ExceptionTyper {
                 && valueType != Type.NOTHING
                 && !isThrowableType(valueType)
                 && !isUntypedCatchVar(ctx.expression())) {
-            checker.warn("Type error : cannot throw " + valueType, ctx.expression());
+            checker.warn("Type error: cannot throw " + valueType, ctx.expression());
         }
         return Type.NOTHING;
     }
@@ -56,12 +56,12 @@ final class ExceptionTyper {
             if (clause.type() == null) {
                 if (caughtAllThrowable) {
                     checker.warn(
-                            "Unreachable catch clause : catch-all is already caught by "
+                            "Unreachable catch clause: catch-all is already caught by "
                                     + caughtAllThrowableDisplay,
                             clause);
                 } else if (caughtAllNonError) {
                     checker.warn(
-                            "Unreachable catch clause : catch-all is already caught by earlier catch",
+                            "Unreachable catch clause: catch-all is already caught by earlier catch",
                             clause);
                 }
                 caughtAllNonError = true;
@@ -97,7 +97,7 @@ final class ExceptionTyper {
                     }
                     if (subsumedCount == members.size() && !members.isEmpty()) {
                         checker.warn(
-                                "Unreachable catch clause : "
+                                "Unreachable catch clause: "
                                         + target
                                         + " is already caught by "
                                         + firstSubsumer,
@@ -105,7 +105,7 @@ final class ExceptionTyper {
                     } else {
                         for (int i = 0; i < subsumedMembers.size(); i++) {
                             checker.warn(
-                                    "Unreachable catch type : "
+                                    "Unreachable catch type: "
                                             + subsumedMembers.get(i)
                                             + " is already caught by "
                                             + subsumerNames.get(i),
@@ -192,7 +192,7 @@ final class ExceptionTyper {
                     }
                     if (!TypeChecker.isUnresolved(joined) && !TypeChecker.isUnresolved(bt)) {
                         checker.warn(
-                                "Type error : the branches of try have different types : "
+                                "Type error: the branches of try have different types: "
                                         + joined
                                         + " and "
                                         + bt,
@@ -281,39 +281,38 @@ final class ExceptionTyper {
             return Type.ERROR;
         }
         if (target.anyMatch(Type.Frozen.class::isInstance)) {
-            checker.warn("Cannot catch 'frozen' type : " + target, clause.type());
+            checker.warn("Cannot catch 'frozen' type: " + target, clause.type());
             return Type.ERROR;
         }
         if (target.hasTypeVar()) {
-            checker.warn("Cannot catch type parameter : " + target, clause.type());
+            checker.warn("Cannot catch type parameter: " + target, clause.type());
             return Type.ERROR;
         }
         if (Type.containsNull(target)) {
-            checker.warn("Cannot catch nullable type : " + target, clause.type());
+            checker.warn("Cannot catch nullable type: " + target, clause.type());
             return Type.ERROR;
         }
         String erasedGeneric = TypeCheckDiagnostics.findErasedGenericName(target);
         if (erasedGeneric != null) {
-            checker.warn(
-                    "Cannot catch erased type arguments : use " + erasedGeneric, clause.type());
+            checker.warn("Cannot catch erased type arguments: use " + erasedGeneric, clause.type());
             return Type.ERROR;
         }
         List<Type> members = flattenCatchUnion(target);
         for (Type m : members) {
             if (m instanceof Type.JavaInstance ji) {
                 if (!Throwable.class.isAssignableFrom(ji.type())) {
-                    checker.warn("Type error : " + m + " is not a Throwable", clause.type());
+                    checker.warn("Type error: " + m + " is not a Throwable", clause.type());
                     return Type.ERROR;
                 }
             } else if (m instanceof Type.Instance) {
                 // Valid Babble nominal exception (class/record/object/interface).
             } else if (m instanceof Type.Intersection inter) {
                 if (!isValidCatchIntersection(inter)) {
-                    checker.warn("Cannot catch non-exception type : " + m, clause.type());
+                    checker.warn("Cannot catch non-exception type: " + m, clause.type());
                     return Type.ERROR;
                 }
             } else {
-                checker.warn("Cannot catch non-exception type : " + m, clause.type());
+                checker.warn("Cannot catch non-exception type: " + m, clause.type());
                 return Type.ERROR;
             }
         }
@@ -322,7 +321,7 @@ final class ExceptionTyper {
             for (int j = 0; j < members.size(); j++) {
                 if (i != j && isCatchSubtype(members.get(i), members.get(j))) {
                     checker.warn(
-                            "Redundant catch type : "
+                            "Redundant catch type: "
                                     + members.get(i)
                                     + " is already a subtype of "
                                     + members.get(j),
@@ -351,7 +350,7 @@ final class ExceptionTyper {
                         inner != Type.ERROR
                                 ? Type.frozen(inner).toString()
                                 : "frozen (" + pt.type().getText() + ")";
-                checker.warn("Cannot catch 'frozen' type : " + label, pt);
+                checker.warn("Cannot catch 'frozen' type: " + label, pt);
                 return false;
             }
             return validateCatchTypeAst(pt.type(), scope);
@@ -361,7 +360,7 @@ final class ExceptionTyper {
                         instanceof BabbleParser.NonParenSimpleContext nonParenSimple) {
             BabbleParser.SimpleTypeContext simple = nonParenSimple.simpleType();
             if ("void".equals(simple.typeName().getText())) {
-                checker.warn("Cannot catch non-exception type : void", simple);
+                checker.warn("Cannot catch non-exception type: void", simple);
                 return false;
             }
             if (simple.frozen != null) {
@@ -370,14 +369,14 @@ final class ExceptionTyper {
                         resolved != Type.ERROR
                                 ? resolved.toString()
                                 : "frozen " + simple.typeName().getText();
-                checker.warn("Cannot catch 'frozen' type : " + label, simple);
+                checker.warn("Cannot catch 'frozen' type: " + label, simple);
                 return false;
             }
             if (simple.OF() != null
                     && !"array".equals(simple.typeName().getText())
                     && !checker.annotator.resolvesToArrayAlias(simple, scope)) {
                 checker.warn(
-                        "Cannot catch erased type arguments : use " + simple.typeName().getText(),
+                        "Cannot catch erased type arguments: use " + simple.typeName().getText(),
                         simple);
                 return false;
             }

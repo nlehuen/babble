@@ -292,7 +292,7 @@ public final class WasmRuntimeOpsGen {
                 .i32Const(0)
                 .op(WasmInstr.SimpleOp.I32_LT_S)
                 .if_();
-        rt.emitStringLit(c, "Not a number : ");
+        rt.emitStringLit(c, "Not a number: ");
         c.localGet(2).call(rt.fnStrConcat).localGet(4).call(rt.fnThrowMsg).unreachable().end();
 
         c.localGet(1)
@@ -301,7 +301,7 @@ public final class WasmRuntimeOpsGen {
                 .i32Const(0)
                 .op(WasmInstr.SimpleOp.I32_LT_S)
                 .if_();
-        rt.emitStringLit(c, "Not a number : ");
+        rt.emitStringLit(c, "Not a number: ");
         c.localGet(3).call(rt.fnStrConcat).localGet(4).call(rt.fnThrowMsg).unreachable().end();
 
         if ("/".equals(op)) {
@@ -458,7 +458,7 @@ public final class WasmRuntimeOpsGen {
         WasmCodeBuilder c = fn.code();
         int q = fn.addLocal("q", WasmValType.I32, 3);
         c.localGet(1).op(WasmInstr.SimpleOp.I32_EQZ).if_();
-        rt.emitStringLit(c, "java.lang.ArithmeticException : / by zero");
+        rt.emitStringLit(c, "java.lang.ArithmeticException: / by zero");
         c.localGet(2).call(rt.fnThrowMsg).unreachable().end();
         c.localGet(0)
                 .i32Const(Integer.MIN_VALUE)
@@ -496,7 +496,7 @@ public final class WasmRuntimeOpsGen {
         WasmCodeBuilder c = fn.code();
         int r = fn.addLocal("r", WasmValType.I32, 3);
         c.localGet(1).op(WasmInstr.SimpleOp.I32_EQZ).if_();
-        rt.emitStringLit(c, "java.lang.ArithmeticException : / by zero");
+        rt.emitStringLit(c, "java.lang.ArithmeticException: / by zero");
         c.localGet(2).call(rt.fnThrowMsg).unreachable().end();
         c.localGet(0).localGet(1).op(WasmInstr.SimpleOp.I32_REM_S).localSet(r);
         c.localGet(r)
@@ -521,7 +521,7 @@ public final class WasmRuntimeOpsGen {
         WasmCodeBuilder c = fn.code();
         int q = fn.addLocal("q", WasmValType.I64, 3);
         c.localGet(1).op(WasmInstr.SimpleOp.I64_EQZ).if_();
-        rt.emitStringLit(c, "java.lang.ArithmeticException : / by zero");
+        rt.emitStringLit(c, "java.lang.ArithmeticException: / by zero");
         c.localGet(2).call(rt.fnThrowMsg).unreachable().end();
         c.localGet(0)
                 .i64Const(Long.MIN_VALUE)
@@ -559,7 +559,7 @@ public final class WasmRuntimeOpsGen {
         WasmCodeBuilder c = fn.code();
         int r = fn.addLocal("r", WasmValType.I64, 3);
         c.localGet(1).op(WasmInstr.SimpleOp.I64_EQZ).if_();
-        rt.emitStringLit(c, "java.lang.ArithmeticException : / by zero");
+        rt.emitStringLit(c, "java.lang.ArithmeticException: / by zero");
         c.localGet(2).call(rt.fnThrowMsg).unreachable().end();
         c.localGet(0).localGet(1).op(WasmInstr.SimpleOp.I64_REM_S).localSet(r);
         c.localGet(r)
@@ -612,7 +612,7 @@ public final class WasmRuntimeOpsGen {
                 .op(WasmInstr.SimpleOp.I32_GT_S)
                 .op(WasmInstr.SimpleOp.I32_OR)
                 .if_();
-        rt.emitStringLit(c, "Not an integer : ");
+        rt.emitStringLit(c, "Not an integer: ");
         c.localGet(2).call(rt.fnStrConcat).localGet(4).call(rt.fnThrowMsg).unreachable().end();
 
         c.localGet(1).call(rt.fnNumRank).localSet(rb);
@@ -624,7 +624,7 @@ public final class WasmRuntimeOpsGen {
                 .op(WasmInstr.SimpleOp.I32_GT_S)
                 .op(WasmInstr.SimpleOp.I32_OR)
                 .if_();
-        rt.emitStringLit(c, "Not an integer : ");
+        rt.emitStringLit(c, "Not an integer: ");
         c.localGet(3).call(rt.fnStrConcat).localGet(4).call(rt.fnThrowMsg).unreachable().end();
 
         c.localGet(ra)
@@ -693,7 +693,7 @@ public final class WasmRuntimeOpsGen {
                 .i32Const(0)
                 .op(WasmInstr.SimpleOp.I32_LT_S)
                 .if_();
-        rt.emitStringLit(c, "Not a number : ");
+        rt.emitStringLit(c, "Not a number: ");
         c.localGet(1).call(rt.fnStrConcat).localGet(2).call(rt.fnThrowMsg).unreachable().end();
 
         c.localGet(r)
@@ -810,11 +810,11 @@ public final class WasmRuntimeOpsGen {
                 .i32Const(2)
                 .op(WasmInstr.SimpleOp.I32_EQ)
                 .if_();
-        rt.emitStringLit(c, "Out of the " + typeName + " range : \"");
+        rt.emitStringLit(c, "Out of the " + typeName + " range: \"");
         c.localGet(0).refCast(ts.stringType).call(rt.fnStrConcat);
         rt.emitStringLit(c, "\"");
         c.call(rt.fnStrConcat).localGet(2).call(rt.fnThrowMsg).unreachable().end();
-        rt.emitStringLit(c, "Not a " + typeName + " : \"");
+        rt.emitStringLit(c, "Not a " + typeName + ": \"");
         c.localGet(0).refCast(ts.stringType).call(rt.fnStrConcat);
         rt.emitStringLit(c, "\"");
         c.call(rt.fnStrConcat).localGet(2).call(rt.fnThrowMsg).unreachable().end();
@@ -864,7 +864,7 @@ public final class WasmRuntimeOpsGen {
         emitOutOfRange(c, typeName, 0, 1, 2);
         c.end().localGet(d).op(WasmInstr.SimpleOp.I32_TRUNC_SAT_F64_S).return_().end();
 
-        rt.emitStringLit(c, "Not a number : ");
+        rt.emitStringLit(c, "Not a number: ");
         c.localGet(1).call(rt.fnStrConcat).localGet(2).call(rt.fnThrowMsg).unreachable();
     }
 
@@ -914,7 +914,7 @@ public final class WasmRuntimeOpsGen {
                 .op(WasmInstr.SimpleOp.I32_WRAP_I64)
                 .return_()
                 .end();
-        rt.emitStringLit(c, "Not an int : \"");
+        rt.emitStringLit(c, "Not an int: \"");
         c.localGet(0).refCast(ts.stringType).call(rt.fnStrConcat);
         rt.emitStringLit(c, "\"");
         c.call(rt.fnStrConcat).localGet(2).call(rt.fnThrowMsg).unreachable().end();
@@ -974,7 +974,7 @@ public final class WasmRuntimeOpsGen {
         emitOutOfRange(c, "int", 0, 1, 2);
         c.end().localGet(d).op(WasmInstr.SimpleOp.I32_TRUNC_SAT_F64_S).return_().end();
 
-        rt.emitStringLit(c, "Not a number : ");
+        rt.emitStringLit(c, "Not a number: ");
         c.localGet(1).call(rt.fnStrConcat).localGet(2).call(rt.fnThrowMsg).unreachable();
     }
 
@@ -1020,11 +1020,11 @@ public final class WasmRuntimeOpsGen {
                 .i32Const(2)
                 .op(WasmInstr.SimpleOp.I32_EQ)
                 .if_();
-        rt.emitStringLit(c, "Out of the long range : \"");
+        rt.emitStringLit(c, "Out of the long range: \"");
         c.localGet(0).refCast(ts.stringType).call(rt.fnStrConcat);
         rt.emitStringLit(c, "\"");
         c.call(rt.fnStrConcat).localGet(2).call(rt.fnThrowMsg).unreachable().end();
-        rt.emitStringLit(c, "Not a long : \"");
+        rt.emitStringLit(c, "Not a long: \"");
         c.localGet(0).refCast(ts.stringType).call(rt.fnStrConcat);
         rt.emitStringLit(c, "\"");
         c.call(rt.fnStrConcat).localGet(2).call(rt.fnThrowMsg).unreachable().end();
@@ -1062,7 +1062,7 @@ public final class WasmRuntimeOpsGen {
         emitOutOfRange(c, "long", 0, 1, 2);
         c.end().localGet(d).op(WasmInstr.SimpleOp.I64_TRUNC_SAT_F64_S).return_().end();
 
-        rt.emitStringLit(c, "Not a number : ");
+        rt.emitStringLit(c, "Not a number: ");
         c.localGet(1).call(rt.fnStrConcat).localGet(2).call(rt.fnThrowMsg).unreachable();
     }
 
@@ -1094,7 +1094,7 @@ public final class WasmRuntimeOpsGen {
                     .return_()
                     .end();
         }
-        rt.emitStringLit(c, "Not a float : \"");
+        rt.emitStringLit(c, "Not a float: \"");
         c.localGet(0).refCast(ts.stringType).call(rt.fnStrConcat);
         rt.emitStringLit(c, "\"");
         c.call(rt.fnStrConcat).localGet(2).call(rt.fnThrowMsg).unreachable().end();
@@ -1111,7 +1111,7 @@ public final class WasmRuntimeOpsGen {
                 .return_()
                 .end();
 
-        rt.emitStringLit(c, "Not a number : ");
+        rt.emitStringLit(c, "Not a number: ");
         c.localGet(1).call(rt.fnStrConcat).localGet(2).call(rt.fnThrowMsg).unreachable();
     }
 
@@ -1158,7 +1158,7 @@ public final class WasmRuntimeOpsGen {
                     .return_()
                     .end();
         }
-        rt.emitStringLit(c, "Not a double : \"");
+        rt.emitStringLit(c, "Not a double: \"");
         c.localGet(0).refCast(ts.stringType).call(rt.fnStrConcat);
         rt.emitStringLit(c, "\"");
         c.call(rt.fnStrConcat).localGet(2).call(rt.fnThrowMsg).unreachable().end();
@@ -1174,7 +1174,7 @@ public final class WasmRuntimeOpsGen {
                 .return_()
                 .end();
 
-        rt.emitStringLit(c, "Not a number : ");
+        rt.emitStringLit(c, "Not a number: ");
         c.localGet(1).call(rt.fnStrConcat).localGet(2).call(rt.fnThrowMsg).unreachable();
     }
 
@@ -1193,12 +1193,12 @@ public final class WasmRuntimeOpsGen {
         c.call(rt.fnStrEq).if_().i32Const(1).return_().end().localGet(0).refCast(ts.stringType);
         rt.emitStringGlobal(c, rt.sFalse);
         c.call(rt.fnStrEq).if_().i32Const(0).return_().end();
-        rt.emitStringLit(c, "Not a boolean : \"");
+        rt.emitStringLit(c, "Not a boolean: \"");
         c.localGet(0).refCast(ts.stringType).call(rt.fnStrConcat);
         rt.emitStringLit(c, "\"");
         c.call(rt.fnStrConcat).localGet(2).call(rt.fnThrowMsg).unreachable().end();
 
-        rt.emitStringLit(c, "Not a boolean : ");
+        rt.emitStringLit(c, "Not a boolean: ");
         c.localGet(1).call(rt.fnStrConcat).localGet(2).call(rt.fnThrowMsg).unreachable();
     }
 
@@ -1232,7 +1232,7 @@ public final class WasmRuntimeOpsGen {
                 .arrayGetU(ts.charArrType)
                 .return_()
                 .end();
-        rt.emitStringLit(c, "Expected single-character string : \"");
+        rt.emitStringLit(c, "Expected single-character string: \"");
         c.localGet(0).refCast(ts.stringType).call(rt.fnStrConcat);
         rt.emitStringLit(c, "\"");
         c.call(rt.fnStrConcat).localGet(2).call(rt.fnThrowMsg).unreachable().end();
@@ -1261,13 +1261,13 @@ public final class WasmRuntimeOpsGen {
         emitOutOfRange(c, "char", 0, 1, 2);
         c.end().localGet(l).op(WasmInstr.SimpleOp.I32_WRAP_I64).return_().end();
 
-        rt.emitStringLit(c, "Not a char : ");
+        rt.emitStringLit(c, "Not a char: ");
         c.localGet(1).call(rt.fnStrConcat).localGet(2).call(rt.fnThrowMsg).unreachable();
     }
 
     private void emitOutOfRange(
             WasmCodeBuilder c, String typeName, int valLocal, int textLocal, int lineLocal) {
-        rt.emitStringLit(c, "Out of the " + typeName + " range : ");
+        rt.emitStringLit(c, "Out of the " + typeName + " range: ");
         c.localGet(textLocal)
                 .structGet(ts.stringType, 0)
                 .arrayLen()
@@ -1388,10 +1388,10 @@ public final class WasmRuntimeOpsGen {
     public void emitClassofWithTable(int gClassVals) {
         WasmCodeBuilder c = dClassofDef.code();
         c.localGet(0).refTest(ts.classValType).if_();
-        rt.emitStringLit(c, "classof : a class has no class");
+        rt.emitStringLit(c, "classof: a class has no class");
         c.i32Const(0).call(rt.fnThrowMsg).unreachable().end();
         c.localGet(0).refTest(ts.ifaceValType).if_();
-        rt.emitStringLit(c, "classof : an interface has no class");
+        rt.emitStringLit(c, "classof: an interface has no class");
         c.i32Const(0).call(rt.fnThrowMsg).unreachable().end();
         c.localGet(0)
                 .refTest(ts.objectType)
@@ -1669,7 +1669,7 @@ public final class WasmRuntimeOpsGen {
                         .call(colOps.fnEntryNew);
             }
             default -> {
-                rt.emitStringLit(c, "Unsupported built-in : " + name);
+                rt.emitStringLit(c, "Unsupported built-in: " + name);
                 c.i32Const(0).call(rt.fnThrowMsg).unreachable();
             }
         }

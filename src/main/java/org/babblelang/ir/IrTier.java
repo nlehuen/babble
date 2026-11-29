@@ -32,7 +32,7 @@ public enum IrTier {
             case "wat" -> WAT;
             default ->
                     throw new IllegalArgumentException(
-                            "Unknown IR tier : " + raw + " (expected hir or wat)");
+                            "Unknown IR tier: " + raw + " (expected hir or wat)");
         };
     }
 }

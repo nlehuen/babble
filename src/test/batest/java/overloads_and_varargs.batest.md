@@ -1,6 +1,6 @@
 # Overloaded Java methods, varargs dispatch, numeric widening, and overload errors
 
-References : BIP008, BIP020, BIP021-D8 (Java varargs Phase 3), Overloads, JavaLinker
+References: BIP008, BIP020, BIP021-D8 (Java varargs Phase 3), Overloads, JavaLinker
 
 ```babble
 ;; babble preamble
@@ -42,14 +42,14 @@ def empty: java.util.List of string = java.util.Arrays.asList()
 assert(empty.size() == 0)
 ```
 
-## Error : Missing type : cannot infer type arguments for java.util.Arrays.asList
+## Error: Missing type: cannot infer type arguments for java.util.Arrays.asList
 
 ```babble
 def n = java.util.Arrays.asList().size()
 ```
 
 ```error
-Missing type : cannot infer type arguments for java.util.Arrays.asList
+Missing type: cannot infer type arguments for java.util.Arrays.asList
 ```
 
 ## Case 5
@@ -87,7 +87,7 @@ assert(days.size() == 6)
 assert(days.contains(Day.SATURDAY))
 ```
 
-## JLS : primitive array passed to Object... wraps as 1 element; reference array passes directly
+## JLS: primitive array passed to Object... wraps as 1 element; reference array passes directly
 
 ```babble
 def ints = array.of(1, 2, 3)
@@ -122,7 +122,7 @@ def total = Demo.vaRunAll(
 assert(total == 20)
 ```
 
-## JLS §15.12.2.5 : vaAmbig(int, int...) vs vaAmbig(int...)
+## JLS §15.12.2.5: vaAmbig(int, int...) vs vaAmbig(int...)
 
 ```babble
 Demo.vaAmbig(1, 2)
@@ -132,7 +132,7 @@ Demo.vaAmbig(1, 2)
 Ambiguous call to org.babblelang.tests.JavaClassDemo.vaAmbig for (int, int)
 ```
 
-## Error : Ambiguous call to java.lang.StringBuilder.append for (null)
+## Error: Ambiguous call to java.lang.StringBuilder.append for (null)
 
 ```babble
 def sb = java.lang.StringBuilder()
@@ -143,7 +143,7 @@ sb.append(null)
 Ambiguous call to java.lang.StringBuilder.append for (null)
 ```
 
-## Error : No applicable overload of java.lang.Integer.parseInt for (bool)
+## Error: No applicable overload of java.lang.Integer.parseInt for (bool)
 
 ```babble
 def n = java.lang.Integer.parseInt(true)
@@ -153,7 +153,7 @@ def n = java.lang.Integer.parseInt(true)
 No applicable overload of java.lang.Integer.parseInt for (bool)
 ```
 
-## BIP008 : member access on an any-typed Java receiver is rejected statically
+## BIP008: member access on an any-typed Java receiver is rejected statically
 
 ```babble
 def dyn = fn (v: any): any -> ( v )
@@ -162,7 +162,7 @@ def ok = obj.toString()
 ```
 
 ```error
-Not a scope : obj
+Not a scope: obj
 ```
 
 ## Case 15
@@ -209,7 +209,7 @@ assert(xs.get(0) == "x")
 assert(xs.get(1) == "y")
 ```
 
-## Error : Type error assigning 0-arg signature to java.util.Collections.addAll
+## Error: Type error assigning 0-arg signature to java.util.Collections.addAll
 
 ```babble
 def addBad: fn io (): bool = java.util.Collections.addAll
@@ -217,5 +217,5 @@ addBad()
 ```
 
 ```error
-Type error : expected io () : bool, got java.util.Collections.addAll
+Type error: expected io (): bool, got java.util.Collections.addAll
 ```

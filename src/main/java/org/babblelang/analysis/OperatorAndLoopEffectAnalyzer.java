@@ -51,8 +51,8 @@ final class OperatorAndLoopEffectAnalyzer {
                             null,
                             Set.of(ctx),
                             new Reachability.PathKey(ctx, List.of()));
-            // The loop variable is one of the iterable's elements : it aliases whatever they do
-            // (for y in list(b) : y aliases b), as an indexed read of the iterable would.
+            // The loop variable is one of the iterable's elements: it aliases whatever they do
+            // (for y in list(b): y aliases b), as an indexed read of the iterable would.
             Reachability.Origin element = iterOrig.deriveProjection(false);
             elemOrig = elemOrig.join(element.owned() ? element.withoutUnique() : element);
         }
@@ -413,7 +413,7 @@ final class OperatorAndLoopEffectAnalyzer {
                 String mutLabel = eff.mutThis() ? recvExpr.getText() : argExpr.getText();
                 String otherLabel = eff.mutThis() ? argExpr.getText() : recvExpr.getText();
                 w.reportOnce(
-                        "Exclusivity error : mut target "
+                        "Exclusivity error: mut target "
                                 + mutLabel
                                 + " aliases argument "
                                 + otherLabel,

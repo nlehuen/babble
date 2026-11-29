@@ -13,13 +13,13 @@ public final class DevServerCli {
 
     public static final String USAGE =
             """
-            Usage : java -jar babble.jar -dev-server [options] [directory]
+            Usage: java -jar babble.jar -dev-server [options] [directory]
               Starts a simple HTTP dev server (like java -m jdk.httpserver) with proper MIME types
               for .html, .js, .mjs, .wasm, and other web assets.
-              -b, --bind-address <addr>   address to bind to (default : 127.0.0.1 ; use 0.0.0.0 or :: for all)
-              -p, --port <n>              port to listen on, 0 for ephemeral (default : 8000)
-              -d, --directory <path>      directory to serve, relative or absolute (default : current directory)
-              -o, --output <level>        output level : none|info|verbose (default : info)
+              -b, --bind-address <addr>   address to bind to (default: 127.0.0.1; use 0.0.0.0 or :: for all)
+              -p, --port <n>              port to listen on, 0 for ephemeral (default: 8000)
+              -d, --directory <path>      directory to serve, relative or absolute (default: current directory)
+              -o, --output <level>        output level: none|info|verbose (default: info)
               -h, -help                   this text\
             """;
 
@@ -57,17 +57,17 @@ public final class DevServerCli {
                     case "-d", "--directory", "-directory", "-dir", "--dir", "-root", "--root" -> {
                         if (directory != null) {
                             throw new IllegalArgumentException(
-                                    "Directory already specified : " + opt);
+                                    "Directory already specified: " + opt);
                         }
                         directory = Path.of(requireValue(args, ++i, opt));
                     }
                     case "-o", "-output", "--output" ->
                             outputLevel = parseOutputLevel(requireValue(args, ++i, opt), opt);
-                    default -> throw new IllegalArgumentException("Unknown option : " + opt);
+                    default -> throw new IllegalArgumentException("Unknown option: " + opt);
                 }
             } else {
                 if (directory != null) {
-                    throw new IllegalArgumentException("Directory already specified : " + opt);
+                    throw new IllegalArgumentException("Directory already specified: " + opt);
                 }
                 directory = Path.of(opt);
             }
@@ -84,7 +84,7 @@ public final class DevServerCli {
         try {
             config = parseArgs(args);
         } catch (IllegalArgumentException e) {
-            err.println("Error : " + e.getMessage());
+            err.println("Error: " + e.getMessage());
             err.println(USAGE);
             err.flush();
             return USAGE_ERROR;
@@ -97,14 +97,14 @@ public final class DevServerCli {
 
         Path resolvedDir = config.directory().toAbsolutePath().normalize();
         if (!Files.isDirectory(resolvedDir)) {
-            err.println("Error : Not a directory : " + config.directory());
+            err.println("Error: Not a directory: " + config.directory());
             err.flush();
             return USAGE_ERROR;
         }
 
         if (!config.isLoopbackAddress()) {
             err.println(
-                    "Warning : binding -dev-server to non-loopback address "
+                    "Warning: binding -dev-server to non-loopback address "
                             + config.bindAddress()
                             + " exposes files in "
                             + resolvedDir
@@ -150,7 +150,7 @@ public final class DevServerCli {
             }
             return 0;
         } catch (IOException e) {
-            err.println("Error : Failed to start -dev-server : " + e.getMessage());
+            err.println("Error: Failed to start -dev-server: " + e.getMessage());
             err.flush();
             return FAILED;
         }
@@ -167,7 +167,7 @@ public final class DevServerCli {
         try {
             return Integer.parseInt(raw.trim());
         } catch (NumberFormatException e) {
-            throw new IllegalArgumentException("Invalid " + opt + " : " + raw);
+            throw new IllegalArgumentException("Invalid " + opt + ": " + raw);
         }
     }
 
@@ -178,7 +178,7 @@ public final class DevServerCli {
             case "verbose" -> OutputLevel.VERBOSE;
             default ->
                     throw new IllegalArgumentException(
-                            "Invalid " + opt + " (expected none, info, or verbose) : " + raw);
+                            "Invalid " + opt + " (expected none, info, or verbose): " + raw);
         };
     }
 }

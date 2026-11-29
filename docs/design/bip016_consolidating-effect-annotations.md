@@ -319,14 +319,14 @@ Because `unique` and `shared` are conceptual antonyms (writing `unique shared` f
 
 ```mermaid
 stateDiagram-v2
-    [*] --> unique : fresh alloc / pure ctor / unique return
-    unique --> unique : move
-    unique --> frozen : freeze(x) (consumes, irreversible)
-    unique --> shared : pass to shared slot or alias (irreversible demotion)
-    unique --> borrowed : pass to default slot (call-scoped loan, returns unique*)
-    shared --> borrowed : pass to default slot (call-scoped loan, returns shared)
-    frozen --> borrowed : pass to @CONST default slot (call-scoped loan, returns frozen)
-    borrowed --> borrowed : re-borrow to nested default slot
+    [*] --> unique: fresh alloc / pure ctor / unique return
+    unique --> unique: move
+    unique --> frozen: freeze(x) (consumes, irreversible)
+    unique --> shared: pass to shared slot or alias (irreversible demotion)
+    unique --> borrowed: pass to default slot (call-scoped loan, returns unique*)
+    shared --> borrowed: pass to default slot (call-scoped loan, returns shared)
+    frozen --> borrowed: pass to @CONST default slot (call-scoped loan, returns frozen)
+    borrowed --> borrowed: re-borrow to nested default slot
 ```
 
 *\*On `unique --> borrowed`: a `@CONST` borrow always returns `unique` to the caller intact; a `mut` borrow also stays `unique` when no `shared` value can be stored into it (e.g., `hermetic mut` with deeply immutable or `unique` arguments), and demotes to `shared` if a `shared` reference may be written into the graph.*
@@ -348,7 +348,7 @@ Complete ownership transition & compile-error matrix:
 **Why `shared --> borrowed` and `frozen --> borrowed` are call-scoped loans (and must be allowed):** Neither `shared` nor `frozen T` permanently changes ownership state — the caller's binding stays `shared` or `frozen T`. However, lending either to a `@BORROWED` slot (`this.world.boundingBox()`, `item.boundingBox()`, or passing a `frozen list of int` to `fn (xs: list of int): int`) is 100% sound because `@BORROWED` constrains the *callee* (cannot retain the reference past termination — and for `frozen T`, `@CONST` ensures it cannot be mutated). This yields a clean capability order:
 
 * **Value / argument capability order:** **`@UNIQUE`** $<:$ **`@SHARED`** $<:$ **`@BORROWED`** (and **`frozen T`** $<:$ **`@CONST @BORROWED T`** when the return type cannot leak a non-frozen alias; see below)
-* **Function parameter subtyping (contravariant):** **`fn (x: T)`** $<:$ **`fn (shared x: T)`** $<:$ **`fn (unique x: T)`** *(matching `BIP007` §3.4: a callee promising not to retain `x` satisfies one that may retain `x`, which satisfies one demanding ownership of `x`)*. A Java caller keeps the references it passes and gives up no ownership of them, so each parameter of a Java interface method is a `shared` slot : a Babble method implementing it may borrow (`fn (x: T)`) or retain (`fn (shared x: T)`) its argument, but cannot demand ownership of it (`fn (unique x: T)`), just as for a Babble interface method or a SAM adaptation (`MemberTypes`, `BIP032` round 11).
+* **Function parameter subtyping (contravariant):** **`fn (x: T)`** $<:$ **`fn (shared x: T)`** $<:$ **`fn (unique x: T)`** *(matching `BIP007` §3.4: a callee promising not to retain `x` satisfies one that may retain `x`, which satisfies one demanding ownership of `x`)*. A Java caller keeps the references it passes and gives up no ownership of them, so each parameter of a Java interface method is a `shared` slot: a Babble method implementing it may borrow (`fn (x: T)`) or retain (`fn (shared x: T)`) its argument, but cannot demand ownership of it (`fn (unique x: T)`), just as for a Babble interface method or a SAM adaptation (`MemberTypes`, `BIP032` round 11).
 * **Impact on `BIP007-I2`:** Making `{unique, shared, @BORROWED}` strictly mutually exclusive eliminates `unique shared` completely and collapses Layer 1's 3 per-slot booleans into **2 per-slot axes** (mutability + 3-state ownership), retiring explicit `unique borrow` (`@UNIQUE + @BORROWED`, 0 uses in Argon; single-target read-only and `hermetic mut` calls already preserve `unique` across `@BORROWED`).
 
 #### Return-Through Borrow: Making `id` and `min` Work Without `shared` (`BIP016-D10`)
@@ -398,7 +398,7 @@ Three sound designs were evaluated:
      * Functions returning fresh objects (`: unique R` on interfaces, or inferred `uniqueResult` on concrete bodies) guarantee no aliasing, so caller `@UNIQUE` bindings stay `@UNIQUE`.
    * **Closing Hole 2 (`frozen T <: @CONST @BORROWED T`):** Widening `frozen T` to a non-frozen `@CONST @BORROWED T` parameter (in `CallSolver` and `TypeAlgebra.functionRelates`) is enabled **only when the callee's return type cannot smuggle a non-frozen mutable alias** — i.e., when the return type is deeply immutable (`int`, `string`, `record`, `frozen ...`, stateless `object`) or `unique` (`uniqueResult`). Thus:
      * `id(fb)` and `min(fb1, fb2, cmpBox)` infer `T = frozen Box` directly (no widening needed; `cmpBox` returns `int` so `cmpBox <: fn (frozen Box, frozen Box): int` holds) and return **`frozen Box`**.
-     * `unwrap(fb)`, explicit `id of Box (fb)`, and `Mapper.transform(fb)` (returning mutable non-`unique` `Box`) are all **rejected** (`Type error : expected Box, got frozen Box`).
+     * `unwrap(fb)`, explicit `id of Box (fb)`, and `Mapper.transform(fb)` (returning mutable non-`unique` `Box`) are all **rejected** (`Type error: expected Box, got frozen Box`).
      * `clone(fb)` (inferred `uniqueResult`) and `Cloner.clone(fb)` (`: unique Box`) **succeed**.
      * Method calls on a `frozen` receiver (`fb.self()`, `frozenWorld.hit(...)`) remain sound because `CallSolver.call` wraps their return type in `Type.frozen(result)`.
 

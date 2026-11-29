@@ -110,7 +110,7 @@ public class CribProbeUnitTestCase {
 
     @Test
     public void bytecodesDecodeBranchesAndSwitches() {
-        // 0: iload_0 ; 1: ifle +5 (-> 6) ; 4: iconst_1 ; 5: ireturn ; 6: iconst_0 ; 7: ireturn
+        // 0: iload_0; 1: ifle +5 (-> 6); 4: iconst_1; 5: ireturn; 6: iconst_0; 7: ireturn
         byte[] ifCode = {0x1a, (byte) 0x9e, 0x00, 0x05, 0x04, (byte) 0xac, 0x03, (byte) 0xac};
         Assertions.assertEquals(3, CribDebugSession.Bytecodes.length(ifCode, 1));
         Assertions.assertEquals(
@@ -118,7 +118,7 @@ public class CribProbeUnitTestCase {
         Assertions.assertEquals(List.of(6L), CribDebugSession.Bytecodes.targets(ifCode, 1));
         Assertions.assertTrue(CribDebugSession.Bytecodes.arms(ifCode, 0).isEmpty());
 
-        // 0: iload_0 ; 1: tableswitch (2 bytes of padding) default +27, low 1, high 2, +23, +27
+        // 0: iload_0; 1: tableswitch (2 bytes of padding) default +27, low 1, high 2, +23, +27
         byte[] table = new byte[30];
         table[0] = 0x1a;
         table[1] = (byte) 0xaa;

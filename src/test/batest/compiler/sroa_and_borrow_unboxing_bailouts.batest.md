@@ -1,6 +1,6 @@
 # SROA Projection and Borrow Unboxing Bailouts
 
-References : `BIP014-I4`, `BIP007-I2`, `ScalarReplacePass`, `FbipReusePass`.
+References: `BIP014-I4`, `BIP007-I2`, `ScalarReplacePass`, `FbipReusePass`.
 
 ```babble
 ;; babble module=ext_rec.ba
@@ -71,8 +71,8 @@ fn run (n:int, k:int) -> double {pure unique}
 ```babble
 def run = fn io (): double -> (
     def log = java.lang.StringBuilder()
-    def a = ( log.append("C") ; Vec3 )(1.0, 2.0, 3.0).y
-    def v = ( log.append("S") ; Vec3 )(4.0, 5.0, 6.0)
+    def a = ( log.append("C"); Vec3 )(1.0, 2.0, 3.0).y
+    def v = ( log.append("S"); Vec3 )(4.0, 5.0, 6.0)
     def R = record (k: int) ()
     def c = record (x: int, y: int) ()(10, 20).x
     assert(log.toString() == "CS")
@@ -141,7 +141,7 @@ def run = fn io (): double -> (
     def log = java.lang.StringBuilder()
     def lm = m
     def a = lm.ExtVec(2.0, 3.0).x
-    def b = ( log.append("M") ; m ).ExtVec(4.0, 5.0).y
+    def b = ( log.append("M"); m ).ExtVec(4.0, 5.0).y
     assert(log.toString() == "M")
     a + b
 )
@@ -277,12 +277,12 @@ fn run () -> int {pure unique}
 ## Unboxed borrow call rewrite inside a function alongside non-unboxed and non-qualifying calls
 
 ```babble
-def id = fn (x: double): double -> (if x < -999.0 then (return 0.0) ; x)
+def id = fn (x: double): double -> (if x < -999.0 then (return 0.0); x)
 def run = fn io (a: Vec3, b: Vec3): double -> (
   def lg = java.lang.StringBuilder()
   def r = id(heavy(a, b)) + heavy(b: b, a: a) + heavy(Vec3(z: 3.0, x: 1.0, y: 2.0), b) +
-    heavy((lg.append("U") ; Vec3)(1.0, 2.0, 3.0), b)
-  assert(lg.toString() == "U") ; r
+    heavy((lg.append("U"); Vec3)(1.0, 2.0, 3.0), b)
+  assert(lg.toString() == "U"); r
 )
 assert(run(Vec3(1.0, 2.0, 3.0), Vec3(1.0, 0.0, 0.0)) == 4.0)
 ```
@@ -361,7 +361,7 @@ fn run (fl:bool) -> double {nothrow}
   (if var(fl) (+:double var(r) (call-fn heavy var(c) var(b))) var(r))
 ```
 
-## Unboxed borrow param disqualifiers : captured cell param and reassigned param
+## Unboxed borrow param disqualifiers: captured cell param and reassigned param
 
 ```babble
 def capP = fn (a: Vec3, b: Vec3): double -> (
@@ -371,7 +371,7 @@ def capP = fn (a: Vec3, b: Vec3): double -> (
 )
 def reas = fn (var a: Vec3, b: Vec3): double -> (
     if a.x < -999.0 then ( return 0.0 )
-    a = Vec3(0.0, 0.0, 0.0) ; a.x + b.y
+    a = Vec3(0.0, 0.0, 0.0); a.x + b.y
 )
 def v = Vec3(1.0, 2.0, 3.0)
 assert(capP(v, v) == 3.0 and reas(v, v) == 2.0)
@@ -422,11 +422,11 @@ fn reas (a:obj, b:obj) -> double {nothrow unique}
 ```babble
 def apply = fn (f: fn (Vec3, Vec3): double, a: Vec3, b: Vec3): double -> ( f(a, b) )
 def wide = fn (a: Vec3, b: Vec3, c: Vec3): double -> (
-    if a.x < -999.0 then ( return 0.0 ) ; a.x + b.y + c.z
+    if a.x < -999.0 then ( return 0.0 ); a.x + b.y + c.z
 )
 def v = Vec3(1.0, 2.0, 3.0)
 def r = apply(fn (x: Vec3, y: Vec3): double -> (
-    if x.x < -999.0 then ( return 0.0 ) ; x.x + y.y
+    if x.x < -999.0 then ( return 0.0 ); x.x + y.y
 ), v, v)
 assert(r == 3.0 and wide(v, v, v) == 6.0)
 ```
@@ -496,7 +496,7 @@ def work = fn (a: Vec3, b: Vec3): double -> (
     def h = Holder(list(1), 2)
     def h2 = move(h)
     tmp = a.x + b.y + double(h2.count + xs.size())
-    try ( if tmp! < 0.0 then ( assert(false) ) ; tmp! ) catch then ( 0.0 )
+    try ( if tmp! < 0.0 then ( assert(false) ); tmp! ) catch then ( 0.0 )
 )
 assert(work(Vec3(1.0, 2.0, 3.0), Vec3(4.0, 5.0, 6.0)) == 9.0)
 ```

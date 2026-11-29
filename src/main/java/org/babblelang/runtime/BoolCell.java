@@ -21,7 +21,7 @@ public final class BoolCell {
     /** Reads a variable that may not be defined yet. */
     public boolean read(String name) {
         if (!defined) {
-            throw new BabbleException("Name used before definition : " + name);
+            throw new BabbleException("Name used before definition: " + name);
         }
         return value;
     }
@@ -33,10 +33,10 @@ public final class BoolCell {
         return value;
     }
 
-    /** {@code x = value} : the definition must have run. */
+    /** {@code x = value}: the definition must have run. */
     public boolean assign(boolean value, String name) {
         if (!defined) {
-            throw new BabbleException("Name used before definition : " + name);
+            throw new BabbleException("Name used before definition: " + name);
         }
         this.value = value;
         return value;

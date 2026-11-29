@@ -1,6 +1,6 @@
-# Java runtime boundaries : unboxing, convertResult, checkParameter, JavaClass, and JavaLinker guards
+# Java runtime boundaries: unboxing, convertResult, checkParameter, JavaClass, and JavaLinker guards
 
-References : `BIP001` (Java interop), `BIP008` (nullability & unboxing), `JavaTypes`, `JavaClass`, `JavaLinker`.
+References: `BIP001` (Java interop), `BIP008` (nullability & unboxing), `JavaTypes`, `JavaClass`, `JavaLinker`.
 
 ```babble
 ;; babble preamble
@@ -24,7 +24,7 @@ Demo.boxedDouble(false)!
 ```
 
 ```error
-Type error : expected double, got null
+Type error: expected double, got null
 ```
 
 ## Unboxing null Java Boolean fails with expected bool error
@@ -34,7 +34,7 @@ Demo.boxedBool(false)!
 ```
 
 ```error
-Type error : expected bool, got null
+Type error: expected bool, got null
 ```
 
 ## Unboxing null Java Byte from Map fails with expected byte error
@@ -45,7 +45,7 @@ def x: byte = m.get("k")!
 ```
 
 ```error
-Type error : expected byte, got null
+Type error: expected byte, got null
 ```
 
 ## Unboxing null Java Short from Map fails with expected short error
@@ -56,7 +56,7 @@ def x: short = m.get("k")!
 ```
 
 ```error
-Type error : expected short, got null
+Type error: expected short, got null
 ```
 
 ## Unboxing null Java Long from Map fails with expected long error
@@ -67,7 +67,7 @@ def x: long = m.get("k")!
 ```
 
 ```error
-Type error : expected long, got null
+Type error: expected long, got null
 ```
 
 ## Unboxing null Java Float from Map fails with expected float error
@@ -78,7 +78,7 @@ def x: float = m.get("k")!
 ```
 
 ```error
-Type error : expected float, got null
+Type error: expected float, got null
 ```
 
 ## Unboxing null Java Character from Map fails with expected char error
@@ -89,7 +89,7 @@ def x: char = m.get("k")!
 ```
 
 ```error
-Type error : expected char, got null
+Type error: expected char, got null
 ```
 
 ## JavaTypes.convertResult accepts null reference return from Callable
@@ -107,7 +107,7 @@ is0.getAsInt()
 ```
 
 ```error
-Type error : IntSupplier.getAsInt must return int, got null
+Type error: IntSupplier.getAsInt must return int, got null
 ```
 
 ## JavaTypes.convertResult rejects wrong reference type for CovariantSupplier
@@ -118,7 +118,7 @@ bad.get()
 ```
 
 ```error
-Type error : CovariantSupplier.get must return String, got Integer
+Type error: CovariantSupplier.get must return String, got Integer
 ```
 
 ## JavaTypes.checkParameter accepts boxed nullables via TypedCallback
@@ -158,7 +158,7 @@ assert(ev.arg != null)
 ```
 
 ```error
-java.lang.IllegalArgumentException : Illegal Capacity: -1
+java.lang.IllegalArgumentException: Illegal Capacity: -1
 ```
 
 ## JavaClass.call reports Babble class name via JavaTypes.describe for non-callable
@@ -169,7 +169,7 @@ java.lang.Runnable(dyn(Foo()))
 ```
 
 ```error
-No applicable overload of java.lang.Runnable for (Foo) : candidates are
+No applicable overload of java.lang.Runnable for (Foo): candidates are
 ```
 
 ## JavaClass.call unwraps JavaObject via JavaTypes.describe for non-callable
@@ -179,7 +179,7 @@ java.lang.Runnable(dyn(java.lang.StringBuilder("y")))
 ```
 
 ```error
-No applicable overload of java.lang.Runnable for (java.lang.StringBuilder) : candidates are
+No applicable overload of java.lang.Runnable for (java.lang.StringBuilder): candidates are
 ```
 
 ## JavaLinker guards exercise isMethod and isBound hit and miss paths
@@ -201,7 +201,7 @@ assert(eq(oeq, null, null) and eq(oeq, null, null) and not eq(oeq, "a", null))
 def Box = class () ()
 def xs: java.util.List of any = java.util.ArrayList()
 def add = xs.add
-add(Box) ; add(fn (x: int): int -> ( x ))
+add(Box); add(fn (x: int): int -> ( x ))
 assert(xs.size() == 2)
 ```
 
@@ -214,7 +214,7 @@ def buf = java.lang.StringBuffer("c")
 def xs: java.util.List of any = java.util.ArrayList()
 def add = xs.add
 def push = fn io (f: fn io (shared v: any): bool, shared v: any): bool -> ( f(v) )
-push(add, sb1) ; push(add, sb2) ; push(add, buf) ; push(add, "s")
+push(add, sb1); push(add, sb2); push(add, buf); push(add, "s")
 assert(xs.size() == 4)
 ```
 
@@ -224,6 +224,6 @@ assert(xs.size() == 4)
 def sb1 = java.lang.StringBuilder("a")
 def sb2 = java.lang.StringBuilder("b")
 def buf = java.lang.StringBuffer("c")
-def toStr = fn io (shared o: java.lang.CharSequence): string -> ( def m = o.toString ; m() )
+def toStr = fn io (shared o: java.lang.CharSequence): string -> ( def m = o.toString; m() )
 assert(toStr(sb1) == "a" and toStr(sb2) == "b" and toStr(buf) == "c" and toStr("d") == "d")
 ```

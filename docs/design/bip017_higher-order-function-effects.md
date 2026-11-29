@@ -87,7 +87,7 @@ export def logAndApply = fn io calling (f, g) (v: int, f: fn (x: int): int, g: f
 * **Validation:**
   * Every identifier named in `calling ...` must match a parameter of the function whose type is a `Type.Function` (not a non-function type, not a duplicate name), or a callback parameter of an enclosing function it captures (§2.5).
   * Every parameter named in `calling ...` must be **`@BORROWED`** (the unmarked default — rejecting `shared f` or `unique f` in `calling f`, because a stored/escaping callback could be invoked *after* the call returns, breaking synchronous call-site effect forwarding).
-  * The same holds for a callback the body lets escape: stored, it is reported once as `Parameter in calling clause escapes via … : remove f from calling and mark it as shared`, not as a borrowed parameter to mark `shared`; returned, or anything aliasing it returned (a closure capturing it, `compose(f, f)`), as `Parameter in calling clause escapes via return : remove f from calling` (§2.6). A combinator whose callbacks outlive the call takes them as ordinary parameters, and the closure that captures them names them in its own `calling` clause (§2.5).
+  * The same holds for a callback the body lets escape: stored, it is reported once as `Parameter in calling clause escapes via …: remove f from calling and mark it as shared`, not as a borrowed parameter to mark `shared`; returned, or anything aliasing it returned (a closure capturing it, `compose(f, f)`), as `Parameter in calling clause escapes via return: remove f from calling` (§2.6). A combinator whose callbacks outlive the call takes them as ordinary parameters, and the closure that captures them names them in its own `calling` clause (§2.5).
 
 ### 2.2 Forwarded Traits (`BIP017-D2`)
 
@@ -124,7 +124,7 @@ Once `fn calling f` lands:
 * **Retire `BIP016-D6`'s implicit intra-file specialization of `fn io` HOFs.** A function marked `fn io` always honestly means *"this function performs I/O"* — identically intra-file, cross-module, and on interfaces.
 * **Migrate Argon & tests:** Update `HittableList.forEach` (and `countWhere`) in `examples/raytracer-argon/lib/hittables.ba` from `fn io` to `fn calling f` (reducing Argon to `3` `io` entrypoints, zero `io` in `lib/hittables.ba`!) and migrate any `BIP016-D6` HOF tests to `fn calling f`.
 
-### 2.5 Captured Callbacks : `compose` (`BIP017-D5`)
+### 2.5 Captured Callbacks: `compose` (`BIP017-D5`)
 
 `calling f` forwards `f`'s effects only while the call runs, so `f` may not escape (§2.1). A combinator whose callbacks outlive the call, such as `compose`, takes them as ordinary parameters instead, and the closure it returns, which is what calls them, names them in its own `calling` clause:
 
@@ -137,9 +137,9 @@ def loud: fn io (x: int): int = compose(fn io (x: int): int -> (println(x); x), 
 ```
 
 * **Names:** a name of a `calling` clause that is not a parameter of its own function resolves to a callback parameter of the innermost enclosing function literal or function type, from that function's result type or body; never from its parameter types (a callback can't forward a sibling: `Unknown parameter in calling clause`). The parameter must be a function (`Parameter in calling clause must be a function`); it isn't required to be borrowed, since capturing it is the point.
-* **Representation:** `Type.Function.capturedCallings` holds those names, next to `forwardedEffectParams`, and is displayed in the same clause (`calling (f, g) (a : A) : C`). Substitution, joins (the union of both sides' captured names: forwarding more is weaker), and `TypedModuleSummary` carry it, so it works across modules and session inputs.
+* **Representation:** `Type.Function.capturedCallings` holds those names, next to `forwardedEffectParams`, and is displayed in the same clause (`calling (f, g) (a: A): C`). Substitution, joins (the union of both sides' captured names: forwarding more is weaker), and `TypedModuleSummary` carry it, so it works across modules and session inputs.
 * **Inside the closure:** a call to a captured callback named in the clause is pure-modulo-forwarding, like a call to a `calling` parameter.
-* **At the call site** (`CallSolver.instantiateCapturedCallings`): the callback parameters the result captures accept a callback of any effects (as `calling` parameters do), and every function type of the result (through nested results, so currying instantiates one call at a time) has the effects of the callbacks given folded in with `EffectSet.combineForwarded`, and loses their names; a callback of unknown effects (a Java functional object) counts as `io`. `compose(h, k)` of an `io h` is thus an `fn io (A) : C`, and calling it reaches its caller with `io`.
+* **At the call site** (`CallSolver.instantiateCapturedCallings`): the callback parameters the result captures accept a callback of any effects (as `calling` parameters do), and every function type of the result (through nested results, so currying instantiates one call at a time) has the effects of the callbacks given folded in with `EffectSet.combineForwarded`, and loses their names; a callback of unknown effects (a Java functional object) counts as `io`. `compose(h, k)` of an `io h` is thus an `fn io (A): C`, and calling it reaches its caller with `io`.
 * **Subtyping:** a function forwarding a captured callback is a subtype only of a type forwarding it too, so the closure can't be returned as a plain `fn (A): C`.
 * **Soundness:** the closure's own summary takes its captured callbacks as pure, so a call never resolves to it statically: it uses the call's type, where the callbacks' effects are (`EffectChecker.resolveBabbleCallSummary`). Calling the closure inside the function that captures the callbacks, before a call instantiates them, has their declared effects (or none, if that function forwards them in turn).
 * **Borrowed or `shared`:** `f` and `g` stay borrowed: the closure capturing them aliases them, and returning it is return-through-borrow (§2.6). `shared` still works, but then `compose` can't take a `calling` callback.
@@ -155,7 +155,7 @@ Escape analysis tracks where a value comes from (`Origin`: the parameters, `this
   def twice = fn calling f (f: fn (x: int): int, x: int): int -> (compose(f, f)(x))
   ```
 
-* **Forwarded callbacks may not escape by return:** `calling f` accounts for `f`'s effects only while the call runs, so returning `f`, or any value aliasing it (`compose(f, f)`, a closure capturing it), is reported as `Parameter in calling clause escapes via return : remove f from calling`. This closes a hole of `BIP016-D10`, through which `fn calling f (f: …) -> (f)` let an `io` callback run in a pure function.
+* **Forwarded callbacks may not escape by return:** `calling f` accounts for `f`'s effects only while the call runs, so returning `f`, or any value aliasing it (`compose(f, f)`, a closure capturing it), is reported as `Parameter in calling clause escapes via return: remove f from calling`. This closes a hole of `BIP016-D10`, through which `fn calling f (f: …) -> (f)` let an `io` callback run in a pure function.
 * **Captured forwarded callbacks:** inside a closure that names captured callbacks in its `calling` clause (§2.5), those callbacks are tracked as pseudo-parameters (bits after the closure's own parameters, never published in summaries), so that returning or storing one from the closure is reported the same way.
 
 ---

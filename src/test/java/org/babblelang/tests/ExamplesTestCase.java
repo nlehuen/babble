@@ -16,10 +16,10 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
 
 /**
- * Compiles every script of {@code examples/} without running it : the ray tracers take too long to
+ * Compiles every script of {@code examples/} without running it: the ray tracers take too long to
  * run in the suite, but a language change that breaks them should still fail it. In the compiled
  * run, each script is compiled as a program, with every module it imports statically (and {@code
- * babble.verify} checks the generated classes) ; in the interpreted run, it is parsed, analysed and
+ * babble.verify} checks the generated classes); in the interpreted run, it is parsed, analysed and
  * type-checked, its static imports with it.
  */
 public class ExamplesTestCase {

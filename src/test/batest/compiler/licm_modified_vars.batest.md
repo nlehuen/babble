@@ -1,27 +1,27 @@
 # LICM Modified-Variable Collection Across Control Flow and Calls
 
-References : BIP014-I2, org.babblelang.opt.hir.HirLicmPass, org.babblelang.opt.HirPurity
+References: BIP014-I2, org.babblelang.opt.hir.HirLicmPass, org.babblelang.opt.HirPurity
 Non-trailing return prevents InlinePass from inlining in round 1 while HirPurity still sees pure/nothrow bodies
 
 ```babble
 ;; babble preamble
-def bigInt = fn nothrow (x: int): int -> (return x ; x)
-def bigSink = fn nothrow (x: double): double -> (return x ; x)
+def bigInt = fn nothrow (x: int): int -> (return x; x)
+def bigSink = fn nothrow (x: double): double -> (return x; x)
 ```
 
 
 
-## HirPurity.collectModifiedVars : array.set, field/Java writes, and nested for loop
+## HirPurity.collectModifiedVars: array.set, field/Java writes, and nested for loop
 
 ```babble
 def Sub = class (var f: int) ()
 def run = fn io (): int -> (
-  var a = 0 ; def s = Sub(4) ; def pt = java.awt.Point(2, 3) ; var i = 0
+  var a = 0; def s = Sub(4); def pt = java.awt.Point(2, 3); var i = 0
   while i < 2 then (
-    def a1 = (array of int)(2) ; a1.set(0, i + 1) ; s.f = 5 ; pt.x = 7
+    def a1 = (array of int)(2); a1.set(0, i + 1); s.f = 5; pt.x = 7
     for v in a1 then (a += v)
-    a += pt.x + s.f ; i += 1
-  ) ; a
+    a += pt.x + s.f; i += 1
+  ); a
 )
 assert(run() == 27)
 ```
@@ -68,15 +68,15 @@ fn run () -> int {io}
   var(a)
 ```
 
-## HirPurity.collectModifiedVars : super, DirectThisMethodCall, and InterfaceCall inside while
+## HirPurity.collectModifiedVars: super, DirectThisMethodCall, and InterfaceCall inside while
 
 ```babble
 def I = interface (def g = fn (x: int): int -> (x + 1))
 def S = class (var f: int) implements I (
   def m = fn (x: int): int -> (this.f + x)
-  def s = fn (x: int): int -> (var a = 0 ; var i = 0 ; while i < 2 then (a += super.g(x) + this.m(x) ; i += 1) ; a)
+  def s = fn (x: int): int -> (var a = 0; var i = 0; while i < 2 then (a += super.g(x) + this.m(x); i += 1); a)
 )
-def r = fn (v: I): int -> (var a = 0 ; var i = 0 ; while i < 2 then (a += v.g(1) ; i += 1) ; a)
+def r = fn (v: I): int -> (var a = 0; var i = 0; while i < 2 then (a += v.g(1); i += 1); a)
 assert(S(5).s(1) == 16 and r(S(5)) == 4)
 ```
 
@@ -116,13 +116,13 @@ fn S.s (x:int) -> int {nothrow unique}
   var(a)
 ```
 
-## HirPurity.collectModifiedVars : is, as, and safe-nav (?.) inside while
+## HirPurity.collectModifiedVars: is, as, and safe-nav (?.) inside while
 
 ```babble
 def S = class (var f: int) (def m = fn (x: int): int -> (this.f + x))
 def run = fn (s: S, o: S?, d: any): int -> (
-  var a = 0 ; var i = 0
-  while i < 2 then (a += (d as S).m(1) + (if (s is S) and (o?.m(1) != null) then (1) else (0)) ; i += 1) ; a
+  var a = 0; var i = 0
+  while i < 2 then (a += (d as S).m(1) + (if (s is S) and (o?.m(1) != null) then (1) else (0)); i += 1); a
 )
 assert(run(S(5), S(5), S(5)) == 14)
 ```
@@ -167,18 +167,18 @@ fn run (s:obj, o:obj, d:obj) -> int {pure unique}
   var(a)
 ```
 
-## HirPurity.collectModifiedVars : top-level/this writes, !, generic TypeApply
+## HirPurity.collectModifiedVars: top-level/this writes, !, generic TypeApply
 
 ```babble
-var topM = 0 ; topM = 1
-def bigId of T = fn nothrow (x: T): T -> (def f = fn (): int -> (0) ; discard(f) ; x)
+var topM = 0; topM = 1
+def bigId of T = fn nothrow (x: T): T -> (def f = fn (): int -> (0); discard(f); x)
 def MC = class (var mf: int) (
   def run = fn mut io (n: int): int -> (
-    var i = 0 ; var s = 0
+    var i = 0; var s = 0
     while i < n then (
-      topM += 1 ; this.mf += 1 ; def os: string? = "ab"
-      s += this.mf + os!.length() + (bigId of int)(4) ; i += 1
-    ) ; s + topM
+      topM += 1; this.mf += 1; def os: string? = "ab"
+      s += this.mf + os!.length() + (bigId of int)(4); i += 1
+    ); s + topM
   )
 )
 assert(MC(1).run(2) == 20)
@@ -227,16 +227,16 @@ fn MC.run (n:int) -> int {io mut}
   (+:int var(s) name(topM))
 ```
 
-## HirPurity.collectModifiedVars : nested fn, class, interface, StringBuilder, list, and is check inside while
+## HirPurity.collectModifiedVars: nested fn, class, interface, StringBuilder, list, and is check inside while
 
 ```babble
 def run = fn io (): int -> (
-  var i = 0 ; var s = 0
+  var i = 0; var s = 0
   while i < 2 then (
-    def sb = java.lang.StringBuilder("x") ; def fnL = fn (z: int): int -> (z + 1)
-    def ClsL = class (def v: int) () ; def IfcL = interface () ; def av: any = sb
-    s += sb.length() + list(1, 2).size() + fnL(1) + ClsL(3).v + (if av is IfcL then (1) else (0)) ; i += 1
-  ) ; s
+    def sb = java.lang.StringBuilder("x"); def fnL = fn (z: int): int -> (z + 1)
+    def ClsL = class (def v: int) (); def IfcL = interface (); def av: any = sb
+    s += sb.length() + list(1, 2).size() + fnL(1) + ClsL(3).v + (if av is IfcL then (1) else (0)); i += 1
+  ); s
 )
 assert(run() == 16)
 ```

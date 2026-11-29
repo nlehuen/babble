@@ -8,9 +8,9 @@ import java.util.concurrent.atomic.AtomicInteger;
 
 public class Namespace implements Scope<Object> {
     /**
-     * Bumped whenever a name is defined in a scope that a {@link #resolve} looked through : a
-     * cached resolution (a {@link Bootstrap} name site) is only valid for the epoch it was made in,
-     * since the new definition may now shadow the slot it found.
+     * Bumped whenever a name is defined in a scope that a {@link #resolve} looked through: a cached
+     * resolution (a {@link Bootstrap} name site) is only valid for the epoch it was made in, since
+     * the new definition may now shadow the slot it found.
      */
     private static final AtomicInteger EPOCH = new AtomicInteger();
 
@@ -33,7 +33,7 @@ public class Namespace implements Scope<Object> {
     }
 
     /**
-     * Enters a block scope : a child namespace with the names the block defines already declared.
+     * Enters a block scope: a child namespace with the names the block defines already declared.
      */
     public Namespace child(String[] declared) {
         return child(declared, null);
@@ -47,7 +47,7 @@ public class Namespace implements Scope<Object> {
 
     public Slot<Object> define(String key, boolean isFinal) {
         if (locals.containsKey(key)) {
-            throw new BabbleException("Name already defined : " + key);
+            throw new BabbleException("Name already defined: " + key);
         }
         Slot<Object> slot = new Slot<>(key, isFinal);
         locals.put(key, slot);
@@ -58,7 +58,7 @@ public class Namespace implements Scope<Object> {
     }
 
     /**
-     * Declares names without giving them a value : they shadow outer names from now on, but reading
+     * Declares names without giving them a value: they shadow outer names from now on, but reading
      * them fails until their definition runs.
      */
     public void declare(String[] names) {
@@ -92,7 +92,7 @@ public class Namespace implements Scope<Object> {
         define(name, isFinal).set(value);
     }
 
-    /** The assignment {@code name = value} : sets the nearest visible definition. */
+    /** The assignment {@code name = value}: sets the nearest visible definition. */
     public Object assign(String name, Object value) {
         get(name).assign(value);
         return value;
@@ -125,16 +125,16 @@ public class Namespace implements Scope<Object> {
                 current = current.parent;
             }
         }
-        throw new BabbleException("No such name : " + key);
+        throw new BabbleException("No such name: " + key);
     }
 
-    /** The current epoch of name resolutions : see {@link #resolve}. */
+    /** The current epoch of name resolutions: see {@link #resolve}. */
     static int epoch() {
         return EPOCH.get();
     }
 
     /**
-     * {@link #get}, for a cache : the slot {@code key} resolves to from here, which stays the same
+     * {@link #get}, for a cache: the slot {@code key} resolves to from here, which stays the same
      * as long as {@link #epoch} does. The scopes looked through on the way are marked, so that
      * defining a name in one of them later starts a new epoch.
      */
@@ -148,7 +148,7 @@ public class Namespace implements Scope<Object> {
             current.walked = true;
             current = current.parent;
         }
-        throw new BabbleException("No such name : " + key);
+        throw new BabbleException("No such name: " + key);
     }
 
     /**

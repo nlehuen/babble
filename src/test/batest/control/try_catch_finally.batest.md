@@ -1,6 +1,6 @@
-# Exception handling : try, catch, finally, throw, and core exception type
+# Exception handling: try, catch, finally, throw, and core exception type
 
-References : BIP028 (D1-D6, D9), ControlAndOpEmitter.emitTry, HirTryNormalize, Interpreter
+References: BIP028 (D1-D6, D9), ControlAndOpEmitter.emitTry, HirTryNormalize, Interpreter
 
 ```babble
 ;; babble preamble
@@ -26,8 +26,8 @@ def throwIO = fn (msg: string): int -> (
 ## Case 1
 
 ```babble
-def a = try (parse("42")) catch : java.lang.NumberFormatException then (-1)
-def b = try (parse("bad")) catch : java.lang.NumberFormatException then (-1)
+def a = try (parse("42")) catch: java.lang.NumberFormatException then (-1)
+def b = try (parse("bad")) catch: java.lang.NumberFormatException then (-1)
 assert(a == 42)
 assert(b == -1)
 ```
@@ -48,14 +48,14 @@ assert(msg == "disk full")
 
 ```babble
 def a = (array of int).of(1, 2)
-def oob = try (a.get(5)) catch : java.lang.ArrayIndexOutOfBoundsException then (-1)
+def oob = try (a.get(5)) catch: java.lang.ArrayIndexOutOfBoundsException then (-1)
 assert(oob == -1)
 def s: string? = null
 def npe = try (s!.length()) catch e: exception then (e.getMessage())
-assert(npe == "Type error : expected string, got null")
+assert(npe == "Type error: expected string, got null")
 ```
 
-## Core exception type : construction, catching, is check, and first-class reference
+## Core exception type: construction, catching, is check, and first-class reference
 
 ```babble
 def E = exception
@@ -89,7 +89,7 @@ def x: any = "hello"
 def caught = try (
     x as int
     false
-) catch : exception then (
+) catch: exception then (
     true
 )
 assert(caught)
@@ -100,7 +100,7 @@ assert(caught)
 ```babble
 def w = java.io.Writer.nullWriter()
 w.close()
-assert(try (println("hi", to: w); false) catch : java.io.IOException then (true))
+assert(try (println("hi", to: w); false) catch: java.io.IOException then (true))
 ```
 
 ## Custom Babble record and interface catching
@@ -112,12 +112,12 @@ assert(r1 == 430)
 assert(r2 == 404)
 ```
 
-## ThrownException isolation : catch java.lang.Exception skips Babble nominal values (BIP028-D2)
+## ThrownException isolation: catch java.lang.Exception skips Babble nominal values (BIP028-D2)
 
 ```babble
 def r = try (
     throw ParseError(7, "x")
-) catch : java.lang.Exception then (
+) catch: java.lang.Exception then (
     1
 ) catch e: ParseError then (
     e.line
@@ -130,7 +130,7 @@ assert(r == 7)
 ```babble
 def r = try (
     throw ParseError(9, "x")
-) catch : java.lang.RuntimeException then (
+) catch: java.lang.RuntimeException then (
     1
 ) catch e: ParseError then (
     e.line
@@ -145,7 +145,7 @@ var ran = false
 def outer = try (
     try (
         throw ParseError(5, "esc")
-    ) catch : java.lang.Exception then (
+    ) catch: java.lang.Exception then (
         0
     ) finally (
         ran = true
@@ -206,8 +206,8 @@ def f = fn io (k: int): int -> (
       else if k == 1 then (throw exception("e"))
       else (throw NotFound("z"))
     ) catch e then (throw e)
-  ) catch : java.lang.NumberFormatException then (10)
-  catch : exception then (20)
+  ) catch: java.lang.NumberFormatException then (10)
+  catch: exception then (20)
   catch e: NotFound then (e.code())
 )
 assert(f(0) == 10 and f(1) == 20 and f(2) == 404)
@@ -235,7 +235,7 @@ def r = try (
     throw java.lang.AssertionError("boom")
 ) catch then (
     1
-) catch : java.lang.Error then (
+) catch: java.lang.Error then (
     2
 )
 assert(r == 2)
@@ -244,30 +244,30 @@ assert(r == 2)
 ## Primitive unboxing and numeric widening across try and catch branches
 
 ```babble
-def d: double = try (parse("3")) catch : java.lang.NumberFormatException then (1.5)
-def d2: double = try (parse("x")) catch : java.lang.NumberFormatException then (1.5)
+def d: double = try (parse("3")) catch: java.lang.NumberFormatException then (1.5)
+def d2: double = try (parse("x")) catch: java.lang.NumberFormatException then (1.5)
 assert(d == 3.0 and d2 == 1.5)
 ```
 
-## HirTryNormalize : try inside binary RHS, call args, and constructor args
+## HirTryNormalize: try inside binary RHS, call args, and constructor args
 
 ```babble
 def add = fn (a: int, b: int, c: int): int -> (a + b + c)
 def x = 10 + try (parse("x")) catch then (5)
 def y = add(1, try (parse("2")) catch then (0), try (parse("x")) catch then (3))
-def p = ParseError(1, try (throwIO("x"); "a") catch : java.io.IOException then ("b"))
+def p = ParseError(1, try (throwIO("x"); "a") catch: java.io.IOException then ("b"))
 assert(x == 15 and y == 6 and p.msg == "b")
 ```
 
-## HirTryNormalize : try inside field assignment, compound assignment, and safe call
+## HirTryNormalize: try inside field assignment, compound assignment, and safe call
 
 ```babble
 def Box = class (var v: int) ()
 def b = Box(10)
-b.v = try (parse("bad")) catch : java.lang.NumberFormatException then (20)
-b.v += try (parse("5")) catch : java.lang.NumberFormatException then (0)
+b.v = try (parse("bad")) catch: java.lang.NumberFormatException then (20)
+b.v += try (parse("5")) catch: java.lang.NumberFormatException then (0)
 def s: string? = null
-def z = s?.substring(try (throwIO("never")) catch : java.io.IOException then (0))
+def z = s?.substring(try (throwIO("never")) catch: java.io.IOException then (0))
 assert(b.v == 25 and z == null)
 ```
 
@@ -389,7 +389,7 @@ def info = try (
 assert(info == "primary|1|secondary")
 ```
 
-## Self-suppression guard : rethrowing the exact same Throwable in finally does not crash
+## Self-suppression guard: rethrowing the exact same Throwable in finally does not crash
 
 ```babble
 def err = java.io.IOException("same")
@@ -443,7 +443,7 @@ def f = fn (): int -> (
 assert(f() == 8)
 ```
 
-## BIP024 : tail call in catch without finally runs in O(1) stack
+## BIP024: tail call in catch without finally runs in O(1) stack
 
 ```babble
 def loop = fn (n: int): int -> (
@@ -451,7 +451,7 @@ def loop = fn (n: int): int -> (
     else (
         try (
             throw NotFound("step")
-        ) catch : NotFound then (
+        ) catch: NotFound then (
             recurse(n - 1)
         )
     )
@@ -465,7 +465,7 @@ assert(loop(5000) == 0)
 def info = try (
     try (
         throw ParseError(1, "p")
-    ) catch : ParseError then (
+    ) catch: ParseError then (
         throw java.io.IOException("from-catch")
     ) finally (
         throw java.lang.IllegalStateException("from-fin")
@@ -476,7 +476,7 @@ def info = try (
 assert(info == "from-catch|from-fin")
 ```
 
-## Error : Cannot return from a finally block
+## Error: Cannot return from a finally block
 
 ```babble
 def f = fn (): int -> (
@@ -488,7 +488,7 @@ def f = fn (): int -> (
 Cannot return from a finally block
 ```
 
-## Error : Cannot break out of a finally block
+## Error: Cannot break out of a finally block
 
 ```babble
 while true then (
@@ -500,7 +500,7 @@ while true then (
 Cannot break out of a finally block
 ```
 
-## Error : Cannot continue out of a finally block
+## Error: Cannot continue out of a finally block
 
 ```babble
 while true then (
@@ -512,7 +512,7 @@ while true then (
 Cannot continue out of a finally block
 ```
 
-## Error : Cannot assign to catch parameter : e
+## Error: Cannot assign to catch parameter: e
 
 ```babble
 try (parse("x")) catch e: java.lang.NumberFormatException then (
@@ -521,30 +521,30 @@ try (parse("x")) catch e: java.lang.NumberFormatException then (
 ```
 
 ```error
-Cannot assign to catch parameter : e
+Cannot assign to catch parameter: e
 ```
 
-## Error : Type error : cannot throw int
+## Error: Type error: cannot throw int
 
 ```babble
 throw 42
 ```
 
 ```error
-Type error : cannot throw int
+Type error: cannot throw int
 ```
 
-## Error : Type error : cannot throw string
+## Error: Type error: cannot throw string
 
 ```babble
 throw "boom"
 ```
 
 ```error
-Type error : cannot throw string
+Type error: cannot throw string
 ```
 
-## Error : Type error : cannot throw ParseError?
+## Error: Type error: cannot throw ParseError?
 
 ```babble
 def x: ParseError? = null
@@ -552,10 +552,10 @@ throw x
 ```
 
 ```error
-Type error : cannot throw ParseError?
+Type error: cannot throw ParseError?
 ```
 
-## Error : Type error : cannot throw any
+## Error: Type error: cannot throw any
 
 ```babble
 def x: any = 42
@@ -563,50 +563,50 @@ throw x
 ```
 
 ```error
-Type error : cannot throw any
+Type error: cannot throw any
 ```
 
-## Error : Type error : java.lang.StringBuilder is not a Throwable
+## Error: Type error: java.lang.StringBuilder is not a Throwable
 
 ```babble
 try (parse("x")) catch e: java.lang.StringBuilder then (0)
 ```
 
 ```error
-Type error : java.lang.StringBuilder is not a Throwable
+Type error: java.lang.StringBuilder is not a Throwable
 ```
 
-## Error : Cannot catch non-exception type : int
+## Error: Cannot catch non-exception type: int
 
 ```babble
 try (parse("x")) catch e: int then (0)
 ```
 
 ```error
-Cannot catch non-exception type : int
+Cannot catch non-exception type: int
 ```
 
-## Error : Cannot catch nullable type : java.lang.Exception?
+## Error: Cannot catch nullable type: java.lang.Exception?
 
 ```babble
 try (parse("x")) catch e: java.lang.Exception? then (0)
 ```
 
 ```error
-Cannot catch nullable type : java.lang.Exception?
+Cannot catch nullable type: java.lang.Exception?
 ```
 
-## Error : Cannot catch 'frozen' type : frozen ParseError
+## Error: Cannot catch 'frozen' type: frozen ParseError
 
 ```babble
 try (parse("x")) catch e: frozen ParseError then (0)
 ```
 
 ```error
-Cannot catch 'frozen' type : frozen ParseError
+Cannot catch 'frozen' type: frozen ParseError
 ```
 
-## Error : Cannot catch erased type arguments : use Box
+## Error: Cannot catch erased type arguments: use Box
 
 ```babble
 def Box of T = record (v: T) ()
@@ -614,10 +614,10 @@ try (parse("x")) catch e: Box of int then (0)
 ```
 
 ```error
-Cannot catch erased type arguments : use Box
+Cannot catch erased type arguments: use Box
 ```
 
-## Error : Cannot catch type parameter : T
+## Error: Cannot catch type parameter: T
 
 ```babble
 def f of T = fn io (x: T): int -> (
@@ -626,65 +626,65 @@ def f of T = fn io (x: T): int -> (
 ```
 
 ```error
-Cannot catch type parameter : T
+Cannot catch type parameter: T
 ```
 
-## Error : Redundant catch type : java.io.IOException is already a subtype of ja...
+## Error: Redundant catch type: java.io.IOException is already a subtype of ja...
 
 ```babble
 try (parse("x")) catch e: java.lang.Exception | java.io.IOException then (0)
 ```
 
 ```error
-Redundant catch type : java.io.IOException is already a subtype of java.lang.Exception
+Redundant catch type: java.io.IOException is already a subtype of java.lang.Exception
 ```
 
-## Error : Unreachable catch clause : java.lang.NumberFormatException is already...
+## Error: Unreachable catch clause: java.lang.NumberFormatException is already...
 
 ```babble
-try (parse("x")) catch : java.lang.Exception then (1) catch : java.lang.NumberFormatException then (2)
+try (parse("x")) catch: java.lang.Exception then (1) catch: java.lang.NumberFormatException then (2)
 ```
 
 ```error
-Unreachable catch clause : java.lang.NumberFormatException is already caught by java.lang.Exception
+Unreachable catch clause: java.lang.NumberFormatException is already caught by java.lang.Exception
 ```
 
-## Error : Unreachable catch clause : ParseError is already caught by AppError
+## Error: Unreachable catch clause: ParseError is already caught by AppError
 
 ```babble
-try (parse("x")) catch : AppError then (1) catch : ParseError then (2)
+try (parse("x")) catch: AppError then (1) catch: ParseError then (2)
 ```
 
 ```error
-Unreachable catch clause : ParseError is already caught by AppError
+Unreachable catch clause: ParseError is already caught by AppError
 ```
 
-## Error : Unreachable catch clause : ParseError is already caught by earlier catch
+## Error: Unreachable catch clause: ParseError is already caught by earlier catch
 
 ```babble
-try (parse("x")) catch then (1) catch : ParseError then (2)
+try (parse("x")) catch then (1) catch: ParseError then (2)
 ```
 
 ```error
-Unreachable catch clause : ParseError is already caught by earlier catch
+Unreachable catch clause: ParseError is already caught by earlier catch
 ```
 
-## Error : Unreachable catch clause : catch-all is already caught by java.lang.T...
+## Error: Unreachable catch clause: catch-all is already caught by java.lang.T...
 
 ```babble
-try (parse("x")) catch : java.lang.Throwable then (1) catch then (2)
+try (parse("x")) catch: java.lang.Throwable then (1) catch then (2)
 ```
 
 ```error
-Unreachable catch clause : catch-all is already caught by java.lang.Throwable
+Unreachable catch clause: catch-all is already caught by java.lang.Throwable
 ```
 
-## Error : Type error : expected int, got string
+## Error: Type error: expected int, got string
 
 ```babble
 def x: int = try (parse("1")) catch then ("bad")
 ```
 
 ```error
-Type error : expected int, got string
+Type error: expected int, got string
 ```

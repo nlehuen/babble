@@ -1,8 +1,8 @@
-# Generalized algebraic data types : Wikipedia HOAS `Lam` example
+# Generalized algebraic data types: Wikipedia HOAS `Lam` example
 
-References : [Wikipedia — Generalized algebraic data type § Higher-order abstract syntax](https://en.wikipedia.org/wiki/Generalized_algebraic_data_type#Higher-order_abstract_syntax), `BIP002` (interfaces and `record`s), `BIP008` (generics), `BIP012` (`of` type application), `BIP016` (effect annotations), `BIP023` (type aliases).
+References: [Wikipedia — Generalized algebraic data type § Higher-order abstract syntax](https://en.wikipedia.org/wiki/Generalized_algebraic_data_type#Higher-order_abstract_syntax), `BIP002` (interfaces and `record`s), `BIP008` (generics), `BIP012` (`of` type application), `BIP016` (effect annotations), `BIP023` (type aliases).
 
-Quoted from [Wikipedia — Generalized algebraic data type § Higher-order abstract syntax](https://en.wikipedia.org/wiki/Generalized_algebraic_data_type#Higher-order_abstract_syntax) :
+Quoted from [Wikipedia — Generalized algebraic data type § Higher-order abstract syntax](https://en.wikipedia.org/wiki/Generalized_algebraic_data_type#Higher-order_abstract_syntax):
 
 > ```haskell
 > data Lam :: * -> * where
@@ -23,8 +23,8 @@ Quoted from [Wikipedia — Generalized algebraic data type § Higher-order abstr
 > eval(fact)(10)
 > ```
 >
-> Ill-formed : `App (Lam (\x -> Lam (\y -> App x y))) (Lift True)`
-> Well-formed : `App (Lam (\x -> Lam (\y -> App x y))) (Lift (\z -> True))`
+> Ill-formed: `App (Lam (\x -> Lam (\y -> App x y))) (Lift True)`
+> Well-formed: `App (Lam (\x -> Lam (\y -> App x y))) (Lift (\z -> True))`
 
 Because Babble is call-by-value (strict), `Fix` is typed on function types (`Lam of Fn of (Fn of (A, B), Fn of (A, B))` → `Lam of Fn of (A, B)`) and eta-expands via `recurse`, matching the strict Z-combinator form of `fact`. The `Lam` constructor is named `Abs` so it does not collide with the `Lam` interface name in the same scope.
 
@@ -120,5 +120,5 @@ def bad = h.App(apply, h.Lift(true))
 ```
 
 ```error
-Type error : expected Lam(volatile (shared p0 : int) : bool), got Lift(bool)
+Type error: expected Lam(volatile (shared p0: int): bool), got Lift(bool)
 ```

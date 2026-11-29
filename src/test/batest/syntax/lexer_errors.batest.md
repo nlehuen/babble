@@ -1,35 +1,35 @@
 # Lexical errors, comments, and string escape handling
 
-References : BIP012 (lexer & grammar), Babble.g4
+References: BIP012 (lexer & grammar), Babble.g4
 
-## Error : Lexical error : token recognition error at: '#'
+## Error: Lexical error: token recognition error at: '#'
 
 ```babble
 def # = 1
 ```
 
 ```error
-Lexical error : token recognition error at: '#'
+Lexical error: token recognition error at: '#'
 ```
 
-## Error : Lexical error : token recognition error at: '"unterminated'
+## Error: Lexical error: token recognition error at: '"unterminated'
 
 ```babble
 def s = "unterminated
 ```
 
 ```error
-Lexical error : token recognition error at: '"unterminated'
+Lexical error: token recognition error at: '"unterminated'
 ```
 
-## Error : Lexical error : token recognition error at: '"bad\"'
+## Error: Lexical error: token recognition error at: '"bad\"'
 
 ```babble
 def s = "bad\"
 ```
 
 ```error
-Lexical error : token recognition error at: '"bad\"'
+Lexical error: token recognition error at: '"bad\"'
 ```
 
 ## Line comment
