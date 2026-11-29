@@ -365,7 +365,7 @@ final class CallableTyper {
                 }
             }
             if (expectedReturn != null && expectedReturn != Type.ERROR) {
-                int targetRank = TypeAlgebra.numericWideningTargetRank(result, expectedReturn);
+                int targetRank = checker.algebra.wideningRank(result, expectedReturn);
                 if (targetRank >= 0) {
                     result = widenNumericType(result, targetRank);
                 }
@@ -508,7 +508,7 @@ final class CallableTyper {
      * expected.
      */
     void coerce(ParserRuleContext site, Type actual, Type target) {
-        int targetRank = TypeAlgebra.numericWideningTargetRank(actual, target);
+        int targetRank = checker.algebra.wideningRank(actual, target);
         if (site != null && targetRank >= 0) {
             checker.widened.merge(site, targetRank, Math::max);
         }

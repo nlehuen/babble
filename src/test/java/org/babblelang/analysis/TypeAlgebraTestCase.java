@@ -74,7 +74,7 @@ public class TypeAlgebraTestCase {
                 ALGEBRA.relate(Type.INT, Type.DOUBLE, TypeAlgebra.RelateMode.RUNTIME_EXACT, null));
 
         Type.TypeVar tv = new Type.TypeVar(null, "T", 0);
-        TypeAlgebra.ConstraintStore store = ALGEBRA.store(Set.of(tv), true);
+        ConstraintStore store = ALGEBRA.store(Set.of(tv), true);
         // Contravariant function parameter: (any) -> int <: (T) -> int => T <= any
         Type fnActual =
                 new Type.Function(List.of(new Type.Parameter("x", Type.ANY, false)), Type.INT);
@@ -84,12 +84,49 @@ public class TypeAlgebraTestCase {
         Assertions.assertEquals(List.of(Type.ANY), store.uppers(tv));
         Assertions.assertNull(store.lower(tv));
 
-        // Speculative right-union rollback
-        int mark = store.mark();
-        Assertions.assertTrue(store.addLower(tv, Type.STRING));
+        // Speculative right-union rollback: the first member binds U <= any through its parameter,
+        // then fails on its result; only the second member's (empty) bounds remain
+        Type.TypeVar uv = new Type.TypeVar(null, "U", 1);
+        ConstraintStore rollback = ALGEBRA.store(Set.of(uv), true);
+        Type fnAnyString =
+                new Type.Function(List.of(new Type.Parameter("x", Type.ANY, false)), Type.STRING);
+        Type fnUInt = new Type.Function(List.of(new Type.Parameter("x", uv, false)), Type.INT);
+        Assertions.assertTrue(
+                ALGEBRA.relate(
+                        fnAnyString,
+                        Type.union(fnUInt, fnAnyString),
+                        TypeAlgebra.RelateMode.ASSIGNABLE,
+                        rollback));
+        Assertions.assertEquals(List.of(), rollback.uppers(uv));
+
+        // A failure that does not backtrack keeps the bounds it reached, as hints
+        Assertions.assertTrue(store.addUpper(tv, Type.INT));
+        Assertions.assertFalse(store.addLower(tv, Type.STRING));
         Assertions.assertEquals(Type.STRING, store.lower(tv));
-        store.reset(mark);
-        Assertions.assertNull(store.lower(tv));
+    }
+
+    @Test
+    public void coercionsAreTheEvidenceOfAssignability() {
+        Assertions.assertSame(Coercion.IDENTITY, ALGEBRA.coercion(Type.INT, Type.INT));
+        Assertions.assertEquals(
+                new Coercion.Widen(Type.INT, Type.DOUBLE), ALGEBRA.coercion(Type.INT, Type.DOUBLE));
+        Assertions.assertNull(ALGEBRA.coercion(Type.DOUBLE, Type.INT));
+        Assertions.assertEquals(5, ALGEBRA.wideningRank(Type.INT, Type.nullable(Type.DOUBLE)));
+        // The chosen union member decides the conversion: long | double widens an int to long
+        Assertions.assertEquals(
+                3, ALGEBRA.wideningRank(Type.INT, Type.union(Type.LONG, Type.DOUBLE)));
+        Assertions.assertEquals(
+                2, ALGEBRA.wideningRank(Type.BYTE, Type.union(Type.INT, Type.LONG)));
+        // A kept member raises the rank so no value is narrowed: int | double -> long | double
+        Assertions.assertEquals(
+                5,
+                ALGEBRA.wideningRank(
+                        Type.union(Type.INT, Type.DOUBLE), Type.union(Type.LONG, Type.DOUBLE)));
+        Assertions.assertEquals(
+                -1, ALGEBRA.wideningRank(Type.INT, Type.union(Type.INT, Type.LONG)));
+        Assertions.assertEquals(-1, ALGEBRA.wideningRank(Type.INT, Type.ANY));
+        Assertions.assertTrue(ALGEBRA.alwaysIs(Type.INT, Type.ANY));
+        Assertions.assertFalse(ALGEBRA.alwaysIs(Type.INT, Type.DOUBLE));
     }
 
     @Test

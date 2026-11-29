@@ -284,7 +284,7 @@ final class ExpressionTyper {
                 if (elemType != Type.ERROR && !checker.algebra.assignable(elemType, declared)) {
                     checker.reportTypeMismatch(elemType, declared, ctx.type());
                 }
-                int targetRank = TypeAlgebra.numericWideningTargetRank(elemType, declared);
+                int targetRank = checker.algebra.wideningRank(elemType, declared);
                 if (targetRank >= 0) {
                     checker.widened.merge(ctx, targetRank, Math::max);
                 }

@@ -58,7 +58,7 @@ final class SlotInference {
                         continue;
                     }
                     if (!joined.equals(folded)) {
-                        if (TypeAlgebra.needsNumericWidening(folded, joined)
+                        if (checker.algebra().needsNumericWidening(folded, joined)
                                 || (Type.containsNull(joined) && !Type.containsNull(folded))) {
                             if (e.getKey().line() >= 0) {
                                 newWidenedLine = e.getKey().line();
