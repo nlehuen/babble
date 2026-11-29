@@ -97,6 +97,72 @@ def nested = java.util.function.Supplier(fn (): java.lang.Runnable -> ( fn () ->
 assert(not Demo.isProxy(nested.get()))
 ```
 
+## Arity 8 dispatches through SamInvoker.invoke8
+
+`Faces` looks each `SamInvoker.invoke<arity>` up by name (`"invoke" + arity`). The JDK's own SAMs stop at arity 3 or so, so one fixture SAM per arity from 8 to 15 reaches the invokers no other case does.
+
+```babble
+def s = Demo.Arity8Sam(fn (a: int, b: int, c: int, d: int, e: int, f: int, g: int, h: int): int -> ( a * 100 + h ))
+assert(not Demo.isProxy(s))
+assert(s.apply(1, 2, 3, 4, 5, 6, 7, 8) == 108)
+```
+
+## Arity 9 dispatches through SamInvoker.invoke9
+
+```babble
+def s = Demo.Arity9Sam(fn (a: int, b: int, c: int, d: int, e: int, f: int, g: int, h: int, i: int): int -> ( a * 100 + i ))
+assert(not Demo.isProxy(s))
+assert(s.apply(1, 2, 3, 4, 5, 6, 7, 8, 9) == 109)
+```
+
+## Arity 10 dispatches through SamInvoker.invoke10
+
+```babble
+def s = Demo.Arity10Sam(fn (a: int, b: int, c: int, d: int, e: int, f: int, g: int, h: int, i: int, j: int): int -> ( a * 100 + j ))
+assert(not Demo.isProxy(s))
+assert(s.apply(1, 2, 3, 4, 5, 6, 7, 8, 9, 10) == 110)
+```
+
+## Arity 11 dispatches through SamInvoker.invoke11
+
+```babble
+def s = Demo.Arity11Sam(fn (a: int, b: int, c: int, d: int, e: int, f: int, g: int, h: int, i: int, j: int, k: int): int -> ( a * 100 + k ))
+assert(not Demo.isProxy(s))
+assert(s.apply(1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11) == 111)
+```
+
+## Arity 12 dispatches through SamInvoker.invoke12
+
+```babble
+def s = Demo.Arity12Sam(fn (a: int, b: int, c: int, d: int, e: int, f: int, g: int, h: int, i: int, j: int, k: int, l: int): int -> ( a * 100 + l ))
+assert(not Demo.isProxy(s))
+assert(s.apply(1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12) == 112)
+```
+
+## Arity 13 dispatches through SamInvoker.invoke13
+
+```babble
+def s = Demo.Arity13Sam(fn (a: int, b: int, c: int, d: int, e: int, f: int, g: int, h: int, i: int, j: int, k: int, l: int, m: int): int -> ( a * 100 + m ))
+assert(not Demo.isProxy(s))
+assert(s.apply(1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13) == 113)
+```
+
+## Arity 14 dispatches through SamInvoker.invoke14
+
+```babble
+def s = Demo.Arity14Sam(fn (a: int, b: int, c: int, d: int, e: int, f: int, g: int, h: int, i: int, j: int, k: int, l: int, m: int, n: int): int -> ( a * 100 + n ))
+assert(not Demo.isProxy(s))
+assert(s.apply(1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14) == 114)
+```
+
+## Arity 15 dispatches through SamInvoker.invoke15
+
+```babble
+def s = Demo.Arity15Sam(fn (a: int, b: int, c: int, d: int, e: int, f: int, g: int, h: int, i: int, j: int, k: int, l: int, m: int, n: int, o: int): int -> ( a * 100 + o ))
+assert(not Demo.isProxy(s))
+assert(s.apply(1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15) == 115)
+```
+
 ## Arity 16 is the maximum handled by LambdaMetafactory
 
 ```babble

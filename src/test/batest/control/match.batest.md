@@ -293,6 +293,35 @@ def check = fn volatile (x: int): string -> (
 assert(check(55) == "range" and check(200) == "array" and check(99) == "miss")
 ```
 
+## Relational, range and membership operands read a narrowed nullable bound
+
+```babble
+def g = fn (v: int, lo: int?, hi: int): string -> (
+    if lo == null then ("none") else (
+        match v
+        case < lo then ("below")
+        case lo..hi then ("in")
+        case in lo..<hi then ("never")
+        else ("above")
+    )
+)
+assert(g(1, 2, 5) == "below" and g(3, 2, 5) == "in" and g(9, 2, 5) == "above")
+assert(g(1, null, 5) == "none")
+```
+
+## Relational and range operands call a function with widened arguments
+
+```babble
+def twice = fn (x: long): long -> ( x * 2 )
+def h = fn (v: long, n: int): string -> (
+    match v
+    case < twice(n) then ("below")
+    case twice(n)..twice(n + 1) then ("in")
+    else ("above")
+)
+assert(h(1, 2) == "below" and h(5, 2) == "in" and h(9, 2) == "above")
+```
+
 ## Guards, guard fallthrough, and guard-to-body narrowing
 
 ```babble
