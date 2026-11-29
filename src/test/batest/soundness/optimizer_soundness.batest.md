@@ -726,3 +726,22 @@ println("" + s.strip().length() + " " + s.trim().length() + " " + t.strip().leng
 ```stdout
 1 3 3 2
 ```
+
+## Const match with throwing first Or alternative must still throw (BIP032 round 14)
+
+```babble
+def f = fn (): int -> (
+    match 1
+    case (1 // 0) | 1 then (42)
+    else (0)
+)
+println(f())
+```
+
+```stderr
+Warning: Division by zero: always throws java.lang.ArithmeticException
+```
+
+```error
+java.lang.ArithmeticException: / by zero
+```

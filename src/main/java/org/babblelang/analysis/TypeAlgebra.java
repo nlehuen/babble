@@ -514,6 +514,12 @@ final class TypeAlgebra {
                 return true;
             }
             if (sup instanceof Type.JavaInstance java) {
+                if (mode != RelateMode.RUNTIME_EXACT
+                        && sub instanceof Type.JavaInstance subJava
+                        && BuiltinAxioms.current()
+                                .violatesSupertypeEffects(subJava.type(), java.type())) {
+                    return false;
+                }
                 Type projected = projectToJava(sub, java.type());
                 if (projected instanceof Type.JavaInstance proj) {
                     if (proj.typeArguments().size() != java.typeArguments().size()) {

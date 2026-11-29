@@ -1564,7 +1564,10 @@ public final class HirSccpPass implements HirPass {
                 if (lb != null && rb != null) {
                     boolean isDivOrMod =
                             b.op() == HirExpr.BinaryOp.FLOOR_DIV || b.op() == HirExpr.BinaryOp.MOD;
-                    if (isDivOrMod && rb.isConstant() && rb.min() == 0L) {
+                    if (isDivOrMod
+                            && rb.isConstant()
+                            && rb.min() == 0L
+                            && HirPurity.isPureNothrowTerminating(cur.right(), module)) {
                         HirExpr.Const zeroC =
                                 new HirExpr.Const(
                                         HirSccpBounds.boxedScalar(0L, out),

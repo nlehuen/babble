@@ -56,9 +56,12 @@ public final class BuiltinAxioms {
     private final Map<String, AxiomData.AxiomTable> packageCache = new ConcurrentHashMap<>();
     private final Map<Class<?>, Boolean> nullMarkedCache = new ConcurrentHashMap<>();
     private final Map<Class<?>, Boolean> immutableCache = new ConcurrentHashMap<>();
+    private final Map<ClassPair, Boolean> effectLiskovViolationCache = new ConcurrentHashMap<>();
     private volatile Map<String, Type.Function> builtinsCache;
     private volatile Set<Type.Function> builtinFnSet;
     private volatile AnnotationStubs annotationStubs;
+
+    private record ClassPair(Class<?> sub, Class<?> sup) {}
 
     private record AnnotationStubs(
             Map<String, JavaNullability.Nullness> valueNullness,
@@ -311,6 +314,83 @@ public final class BuiltinAxioms {
         AxiomData.MemberAxiom ax =
                 methodAxiom(method.getDeclaringClass(), method.getName(), method);
         return ax != null ? ax.returnBound().toIntBounds(returnKind) : null;
+    }
+
+    /**
+     * Whether a curated Java subclass {@code sub} declares any instance method axiom whose effects
+     * are strictly weaker than the curated contract of {@code sup} (e.g., {@code
+     * IdentityHashMap.hashCode} is {@code volatile} while {@code Map.hashCode} is deterministic,
+     * {@code Scanner.hasNext} is {@code io} while {@code Iterator.hasNext} is pure, or {@code
+     * LinkedHashMap.get} is {@code mut} while {@code Map.get} is read-only). Upcasting {@code sub}
+     * to {@code sup} would silently launder those weaker effects ({@code BIP032} J3).
+     */
+    public boolean violatesSupertypeEffects(Class<?> sub, Class<?> sup) {
+        if (isEmpty() || sub == null || sup == null || sub == sup || !sup.isAssignableFrom(sub)) {
+            return false;
+        }
+        return effectLiskovViolationCache.computeIfAbsent(
+                new ClassPair(sub, sup), p -> computeViolatesSupertypeEffects(p.sub(), p.sup()));
+    }
+
+    private boolean computeViolatesSupertypeEffects(Class<?> sub, Class<?> sup) {
+        Set<Class<?>> visited = new java.util.HashSet<>();
+        java.util.ArrayDeque<Class<?>> queue = new java.util.ArrayDeque<>();
+        queue.add(sub);
+        visited.add(sub);
+        while (!queue.isEmpty()) {
+            Class<?> cur = queue.poll();
+            if (cur == sup || !sup.isAssignableFrom(cur)) {
+                continue;
+            }
+            List<AxiomData.MemberAxiom> members = directMembers(cur);
+            if (members != null) {
+                for (AxiomData.MemberAxiom subAx : members) {
+                    if (subAx.kind() != AxiomData.MemberKind.INSTANCE || subAx.inferredEffects()) {
+                        continue;
+                    }
+                    AxiomData.MemberAxiom supAx =
+                            subAx.hasSignature()
+                                    ? inheritedContract(
+                                            List.of(sup),
+                                            subAx.name(),
+                                            subAx.paramDescriptors().size())
+                                    : methodAxiom(sup, subAx.name(), null);
+                    if (supAx == null || supAx.inferredEffects()) {
+                        continue;
+                    }
+                    if (isStrictlyWeaker(subAx, supAx)) {
+                        return true;
+                    }
+                }
+            }
+            Class<?> sc = cur.getSuperclass();
+            if (sc != null && visited.add(sc)) {
+                queue.add(sc);
+            }
+            for (Class<?> itf : cur.getInterfaces()) {
+                if (visited.add(itf)) {
+                    queue.add(itf);
+                }
+            }
+        }
+        return false;
+    }
+
+    private static boolean isStrictlyWeaker(
+            AxiomData.MemberAxiom subAx, AxiomData.MemberAxiom supAx) {
+        if (supAx.effects().isHermetic() && !subAx.effects().isHermetic()) {
+            return true;
+        }
+        if (supAx.effects().isDeterministic() && !subAx.effects().isDeterministic()) {
+            return true;
+        }
+        if (supAx.effects().isPure() && !subAx.effects().isPure()) {
+            return true;
+        }
+        if (supAx.effects().isNothrow() && !subAx.effects().isNothrow()) {
+            return true;
+        }
+        return !supAx.mutReceiver() && subAx.mutReceiver();
     }
 
     /** Built-in Babble function signatures from {@code builtins.ba} (empty when {@link #EMPTY}). */

@@ -326,7 +326,24 @@ final class MatchEffectAnalyzer {
                             method);
                 }
             }
-            case ARRAY, RANGE -> {}
+            case ARRAY -> {
+                Type valType = value != null ? w.effectiveType(value) : Type.NULLABLE_ANY;
+                Type unwrapped = TypeAlgebra.unwrapFrozen(contType);
+                Type elemType =
+                        unwrapped instanceof Type.Array arr ? arr.element() : Type.NULLABLE_ANY;
+                w.applyEffects(w.ec.javaResolver.equalityProfile(valType, elemType));
+            }
+            case RANGE -> {
+                Type unwrapped = TypeAlgebra.unwrapFrozen(contType);
+                if (unwrapped instanceof Type.JavaInstance ji
+                        && org.babblelang.runtime.Range.class.isAssignableFrom(ji.type())
+                        && !ji.typeArguments().isEmpty()) {
+                    Type elem = Type.withoutNull(ji.typeArguments().get(0));
+                    if (!Type.isNumericScalar(elem) && elem != Type.CHAR && elem != Type.STRING) {
+                        w.applyEffects(w.ec.javaResolver.comparisonProfile(elem, elem));
+                    }
+                }
+            }
         }
     }
 
@@ -359,6 +376,30 @@ final class MatchEffectAnalyzer {
         }
         if (seqInfo != null) {
             w.recordTargetRead(scrutOrig, scrutType);
+            if (!seqInfo.isArray()) {
+                Class<?> listCls =
+                        TypeAlgebra.unwrapFrozen(scrutType) instanceof Type.JavaInstance ji
+                                        && java.util.List.class.isAssignableFrom(ji.type())
+                                ? ji.type()
+                                : java.util.List.class;
+                w.applyEffects(
+                        w.ec.javaResolver
+                                .resolveJavaMethodProfile(
+                                        listCls,
+                                        "size",
+                                        JavaEffectResolver.lookupPublicMethod(listCls, "size"))
+                                .effects());
+                if (seqInfo.fixedCount() > 0 || seqInfo.hasRest()) {
+                    w.applyEffects(
+                            w.ec.javaResolver
+                                    .resolveJavaMethodProfile(
+                                            listCls,
+                                            "get",
+                                            JavaEffectResolver.lookupPublicMethod(
+                                                    listCls, "get", int.class))
+                                    .effects());
+                }
+            }
         }
         List<BabbleParser.PatternArgContext> argList = args.patternArg();
         for (int i = 0; i < argList.size(); i++) {

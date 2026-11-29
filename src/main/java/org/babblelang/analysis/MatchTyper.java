@@ -379,10 +379,36 @@ final class MatchTyper {
         Type matched =
                 patType == Type.NULL
                         ? Type.NULL
-                        : (Type.isNumericScalar(patType)
-                                ? narrowBase
-                                : checker.algebra().narrowTarget(narrowBase, patType));
+                        : (isExactRuntimeEqualityType(patType)
+                                ? checker.algebra().narrowTarget(narrowBase, patType)
+                                : narrowBase);
         return new PatternTyping(matched, remaining);
+    }
+
+    /**
+     * Value patterns test {@code Operators.equal} ({@code .equals()}), not {@code instanceof}.
+     * Narrowing the scrutinee to {@code patType} is only sound when {@code .equals()} implies exact
+     * runtime class membership (not numeric widening like {@code 1 == 1L}, and not open Java types
+     * like {@code ArrayList.equals(LinkedList)}).
+     */
+    private static boolean isExactRuntimeEqualityType(Type patType) {
+        Type u = TypeAlgebra.unwrapFrozen(patType);
+        return u == Type.BOOL
+                || u == Type.STRING
+                || u == Type.CHAR
+                || (u instanceof Type.Instance inst && !inst.node().isInterface());
+    }
+
+    private static boolean hasFrozenMember(Type t) {
+        if (t instanceof Type.Frozen) {
+            return true;
+        }
+        for (Type m : Type.membersOf(t)) {
+            if (m instanceof Type.Frozen) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private record SteppedRange(
@@ -827,7 +853,7 @@ final class MatchTyper {
         patternTargetTypes.put(owner, target);
 
         TypeNode node = inst.node();
-        boolean isFrozen = matched instanceof Type.Frozen;
+        boolean isFrozen = hasFrozenMember(matched);
         Map<Type.TypeVar, Type> genericSubst = inferBabbleRecordSubst(node, inst, matched);
 
         if (args.restPattern() != null && args.restPattern().name != null) {
@@ -1013,7 +1039,7 @@ final class MatchTyper {
         patternTargetTypes.put(owner, target);
 
         Class<?> recClass = ji.type();
-        boolean isFrozen = matched instanceof Type.Frozen;
+        boolean isFrozen = hasFrozenMember(matched);
         Map<TypeVariable<?>, Type> javaEnv = inferJavaRecordEnv(recClass, ji, matched);
 
         if (args.restPattern() != null && args.restPattern().name != null) {
@@ -1193,11 +1219,7 @@ final class MatchTyper {
         }
         patternTargetTypes.put(owner, target);
 
-        boolean isFrozen = matched instanceof Type.Frozen;
         Type elemType = inferListElementType(matched);
-        if (isFrozen) {
-            elemType = Type.frozen(elemType);
-        }
 
         boolean hadError = false;
         for (BabbleParser.PatternArgContext arg : args.patternArg()) {
@@ -1235,15 +1257,21 @@ final class MatchTyper {
     }
 
     private Type inferListElementType(Type matched) {
+        boolean outerFrozen = matched instanceof Type.Frozen;
         List<Type> elems = new ArrayList<>();
-        for (Type m : Type.membersOf(TypeAlgebra.unwrapFrozen(matched))) {
+        for (Type m : Type.membersOf(outerFrozen ? TypeAlgebra.unwrapFrozen(matched) : matched)) {
+            boolean memberFrozen = outerFrozen || m instanceof Type.Frozen;
             Type um = TypeAlgebra.unwrapFrozen(m);
             Type projected = checker.algebra().projectToJava(um, java.util.List.class);
             if (projected instanceof Type.JavaInstance ji && !ji.typeArguments().isEmpty()) {
-                elems.add(ji.typeArguments().get(0));
+                Type elem = ji.typeArguments().get(0);
+                elems.add(memberFrozen ? Type.frozen(elem) : elem);
             }
         }
-        return elems.isEmpty() ? Type.NULLABLE_ANY : Type.union(elems);
+        if (elems.isEmpty()) {
+            return outerFrozen ? Type.frozen(Type.NULLABLE_ANY) : Type.NULLABLE_ANY;
+        }
+        return Type.union(elems);
     }
 
     private PatternTyping typeArrayDestructure(
@@ -1320,14 +1348,19 @@ final class MatchTyper {
             checker.declarationTypes().put(bindCtx, matched);
         }
 
-        boolean isFrozen = matched instanceof Type.Frozen;
+        boolean outerFrozen = matched instanceof Type.Frozen;
+        boolean anyFrozen = outerFrozen;
         List<Type> elemTypes = new ArrayList<>();
         Class<?> arrayClass = null;
         int concreteArrCount = 0;
-        for (Type m : Type.membersOf(TypeAlgebra.unwrapFrozen(matched))) {
+        for (Type m : Type.membersOf(outerFrozen ? TypeAlgebra.unwrapFrozen(matched) : matched)) {
+            boolean memberFrozen = outerFrozen || m instanceof Type.Frozen;
+            if (memberFrozen) {
+                anyFrozen = true;
+            }
             Type um = TypeAlgebra.unwrapFrozen(m);
             if (um instanceof Type.Array a) {
-                elemTypes.add(a.element());
+                elemTypes.add(memberFrozen ? Type.frozen(a.element()) : a.element());
                 Class<?> checked = JavaTypeBridge.checkedArrayClass(a);
                 if (JavaTypeBridge.isBytecodeAccessible(checked)) {
                     arrayClass = checked;
@@ -1338,10 +1371,10 @@ final class MatchTyper {
         if (concreteArrCount != 1) {
             arrayClass = null;
         }
-        Type elemType = elemTypes.isEmpty() ? Type.NULLABLE_ANY : Type.union(elemTypes);
-        if (isFrozen) {
-            elemType = Type.frozen(elemType);
-        }
+        Type elemType =
+                elemTypes.isEmpty()
+                        ? (anyFrozen ? Type.frozen(Type.NULLABLE_ANY) : Type.NULLABLE_ANY)
+                        : Type.union(elemTypes);
 
         boolean hadError = false;
         for (BabbleParser.PatternArgContext arg : args.patternArg()) {
@@ -1362,11 +1395,11 @@ final class MatchTyper {
             } else if (concreteArrCount > 1) {
                 List<Type> restParts = new ArrayList<>();
                 for (Type e : elemTypes) {
-                    restParts.add(new Type.Array(isFrozen ? Type.frozen(e) : e));
+                    restParts.add(new Type.Array(e));
                 }
                 restType = Type.union(restParts);
             } else {
-                restType = Type.ANY;
+                restType = anyFrozen ? Type.frozen(Type.ANY) : Type.ANY;
             }
             checker.declarationTypes().put(args.restPattern(), restType);
         }

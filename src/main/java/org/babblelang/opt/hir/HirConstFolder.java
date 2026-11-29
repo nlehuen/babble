@@ -799,7 +799,9 @@ final class HirConstFolder {
                 }
                 break;
             }
-            if (res == ConstMatch.YES && arm.guard() == null) {
+            if (res == ConstMatch.YES
+                    && arm.guard() == null
+                    && HirPurity.isPatternPureNothrowTerminating(arm.pattern(), module)) {
                 if (arm.boundVars().isEmpty()) {
                     return adaptMatchArmBody(arm.body(), arm.bodyWideningRank(), m.meta());
                 }
@@ -904,7 +906,7 @@ final class HirConstFolder {
                 for (HirPattern alt : o.alternatives()) {
                     ConstMatch r = matchConstPattern(alt, scrutVal);
                     if (r == ConstMatch.YES) {
-                        yield ConstMatch.YES;
+                        yield anyUnknown ? ConstMatch.UNKNOWN : ConstMatch.YES;
                     }
                     if (r == ConstMatch.UNKNOWN) {
                         anyUnknown = true;

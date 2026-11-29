@@ -100,6 +100,7 @@ public final class WasmRuntimeGen {
     public final int fnNumAsDouble;
     public final int fnWidenNumeric;
     public final int fnEquals;
+    public final int fnJavaEquals;
     public final int fnSame;
     public final int fnHashCode;
     public final int fnCompare;
@@ -557,6 +558,12 @@ public final class WasmRuntimeGen {
                         ts.internFuncType(
                                 List.of(refAnyNull, refAnyNull), List.of(WasmValType.I32)),
                         List.of("a", "b"));
+        WasmModule.FuncDef dJavaEquals =
+                mod.addFunction(
+                        "java_equals",
+                        ts.internFuncType(
+                                List.of(refAnyNull, refAnyNull), List.of(WasmValType.I32)),
+                        List.of("a", "b"));
         WasmModule.FuncDef dSame =
                 mod.addFunction(
                         "same",
@@ -655,6 +662,7 @@ public final class WasmRuntimeGen {
         this.fnNumAsDouble = dNumAsDouble.funcIndex();
         this.fnWidenNumeric = dWidenNum.funcIndex();
         this.fnEquals = dEquals.funcIndex();
+        this.fnJavaEquals = dJavaEquals.funcIndex();
         this.fnSame = dSame.funcIndex();
         this.fnHashCode = dHashCode.funcIndex();
         this.fnCompare = dCompare.funcIndex();
@@ -698,6 +706,7 @@ public final class WasmRuntimeGen {
         numericGen.emitUnboxChar(dUnboxChar);
 
         this.dEqualsDef = dEquals;
+        valueGen.emitJavaEquals(dJavaEquals);
         this.dHashCodeDef = dHashCode;
         this.dFormatDef = dFormat;
 

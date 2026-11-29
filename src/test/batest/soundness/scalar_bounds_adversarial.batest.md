@@ -543,3 +543,40 @@ def longMod = fn (): long -> (
 )
 assert(longMod() == 30L)
 ```
+
+## Floor-div and mod by side-effecting zero must preserve RHS side effects (BIP032 round 14)
+
+```babble
+def f = fn (): int -> (
+    var x = 0
+    try (def _ = 100 // (x = 42; 0)) catch e: java.lang.Exception then ()
+    var y = 0
+    try (def _ = 100 mod (y = 7; 0)) catch e: java.lang.Exception then ()
+    x + y
+)
+println(f())
+```
+
+```stdout
+49
+```
+
+## Reassigned array must invalidate saved range symbolic array length (BIP032 round 14)
+
+```babble
+export def staleRangeArr = fn (n: int, i: int): int -> (
+    var a = (array of int)(n)
+    def r = 0..<a.size()
+    a = (array of int)(1)
+    if r.contains(i) then (
+        def _ = a.get(i)
+        1
+    ) else (0)
+)
+try (println("RES:" + staleRangeArr(5, 3)))
+catch e: java.lang.Exception then (println("CAUGHT"))
+```
+
+```stdout
+CAUGHT
+```
