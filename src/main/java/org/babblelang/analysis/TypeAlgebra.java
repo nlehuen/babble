@@ -1384,7 +1384,14 @@ final class TypeAlgebra {
                             a.explicitShared() || b.explicitShared(),
                             a.unique() || b.unique()));
         }
-        EffectSet common = first.effects().intersect(second.effects());
+        // A callback only one side forwards stays a plain parameter of the join, of its declared
+        // type, so that side's effects absorb the callback's declared effects, as functionRelates
+        // does for a target that does not forward it: each side is then a value of the join.
+        Set<Integer> commonForwarded = new java.util.LinkedHashSet<>(first.forwardedEffectParams());
+        commonForwarded.retainAll(second.forwardedEffectParams());
+        EffectSet common =
+                absorbOneSidedForwarding(first, params, commonForwarded)
+                        .intersect(absorbOneSidedForwarding(second, params, commonForwarded));
         if (anyMutParam && common.isPure()) {
             EnumSet<Effect> effs = EffectSet.copySet(common.effects());
             effs.remove(Effect.PURE);
@@ -1404,18 +1411,33 @@ final class TypeAlgebra {
                             common.explicitVolatile(),
                             common.axiomatic());
         }
-        // Forwarding a parameter's effects weakens a function: the join forwards those of either.
-        Set<Integer> commonForwarded = Set.of();
-        if (!first.forwardedEffectParams().isEmpty() || !second.forwardedEffectParams().isEmpty()) {
-            Set<Integer> union = new java.util.LinkedHashSet<>(first.forwardedEffectParams());
-            union.addAll(second.forwardedEffectParams());
-            commonForwarded = union;
-        }
         // Forwarding a captured callback weakens a function: the join forwards those of both.
         Set<String> captured = new java.util.TreeSet<>(first.capturedCallings());
         captured.addAll(second.capturedCallings());
         return new Type.Function(
-                first.typeParameters(), params, first.result(), common, commonForwarded, captured);
+                first.typeParameters(),
+                params,
+                first.result(),
+                common,
+                Set.copyOf(commonForwarded),
+                captured);
+    }
+
+    /**
+     * The effects of {@code fn} called through a join that forwards only {@code kept}: those of
+     * each other callback {@code fn} forwards come on top, at the join's declared parameter type.
+     */
+    private static EffectSet absorbOneSidedForwarding(
+            Type.Function fn, List<Type.Parameter> joinParams, Set<Integer> kept) {
+        EffectSet effects = fn.effects();
+        for (int idx : fn.forwardedEffectParams()) {
+            if (!kept.contains(idx)
+                    && idx < joinParams.size()
+                    && joinParams.get(idx).type() instanceof Type.Function callback) {
+                effects = effects.combineForwarded(callback.effects());
+            }
+        }
+        return effects;
     }
 
     // ---------------------------------------------------------------- generics and projections
