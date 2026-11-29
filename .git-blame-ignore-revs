@@ -1,3 +1,5 @@
 # Bulk formatting commits ignored by git blame (and GitHub blame view)
-# Tooling : format Java sources with Spotless (google-java-format AOSP)
+# Tooling: format Java sources with Spotless (google-java-format AOSP)
 5a4fe0e524e3399b536622720dbaf029002e1d7c
+# Wording: English punctuation, no space before ':' or ';' (#248)
+1640e40a2176aee67695d9e60ee59e3ae5b426f1
