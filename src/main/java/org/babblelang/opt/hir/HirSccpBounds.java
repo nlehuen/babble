@@ -489,15 +489,21 @@ final class HirSccpBounds {
 
     /**
      * Refines {@code flow} assuming {@code cond} evaluated to {@code truth} (handles comparisons,
-     * {@code not}, {@code and}/{@code or}, and {@code r.contains(x)}).
+     * {@code not}, {@code and}/{@code or}, and {@code r.contains(x)}), skipping any variable or
+     * sub-expression invalidated by a mutation occurring later in {@code cond}.
      */
     static void refineByCondition(HirExpr cond, boolean truth, Flow flow, int guardId) {
+        refineByCondition(cond, truth, flow, guardId, Set.of());
+    }
+
+    private static void refineByCondition(
+            HirExpr cond, boolean truth, Flow flow, int guardId, Set<Integer> clobbered) {
         if (cond == null || !flow.reachable) {
             return;
         }
         HirExpr cur = HirRangeBounds.unwrap(cond);
         if (cur instanceof HirExpr.Unary u && u.op() == HirExpr.UnaryOp.NOT) {
-            refineByCondition(u.operand(), !truth, flow, guardId);
+            refineByCondition(u.operand(), !truth, flow, guardId, clobbered);
             return;
         }
         if (cur instanceof HirExpr.Logic l) {
@@ -505,33 +511,66 @@ final class HirSccpBounds {
             // (a or b) == false => a == false and b == false
             if ((l.op() == HirExpr.LogicOp.AND && truth)
                     || (l.op() == HirExpr.LogicOp.OR && !truth)) {
-                refineByCondition(l.left(), truth, flow, guardId);
-                refineByCondition(l.right(), truth, flow, guardId);
+                Set<Integer> rhsMod = new HashSet<>();
+                collectModifiedVarsExpr(l.right(), rhsMod);
+                Set<Integer> leftClobbered = unionVars(clobbered, rhsMod);
+                refineByCondition(l.left(), truth, flow, guardId, leftClobbered);
+                refineByCondition(l.right(), truth, flow, guardId, clobbered);
             }
             return;
         }
         if (cur instanceof HirExpr.Binary b && b.op().isComparison()) {
-            refineByComparison(b, truth, flow, guardId);
+            refineByComparison(b, truth, flow, guardId, clobbered);
             return;
         }
         if (cur instanceof HirExpr.CoreMethodCall cm
                 && "contains".equals(cm.memberName())
                 && cm.args().size() == 1) {
-            refineByRangeContains(cm.receiver(), cm.args().get(0), truth, flow, guardId);
+            refineByRangeContains(cm.receiver(), cm.args().get(0), truth, flow, guardId, clobbered);
             return;
         }
         if (cur instanceof HirExpr.JavaMethodCall jm
-                && ("contains".equals(jm.target().method().getName())
-                        || "containsInt".equals(jm.target().method().getName())
-                        || "containsLong".equals(jm.target().method().getName())
-                        || "containsChar".equals(jm.target().method().getName()))
+                && jm.target().method().getName().startsWith("contains")
                 && jm.args().size() == 1) {
-            refineByRangeContains(jm.receiver(), jm.args().get(0), truth, flow, guardId);
+            refineByRangeContains(jm.receiver(), jm.args().get(0), truth, flow, guardId, clobbered);
         }
     }
 
+    private static Set<Integer> unionVars(Set<Integer> a, Set<Integer> b) {
+        if (b.isEmpty()) return a;
+        if (a.isEmpty()) return b;
+        Set<Integer> out = new HashSet<>(a);
+        out.addAll(b);
+        return out;
+    }
+
+    private static boolean mentionsAnyVar(HirExpr expr, Set<Integer> vars) {
+        if (expr == null || vars.isEmpty()) {
+            return false;
+        }
+        boolean[] found = new boolean[1];
+        scanMentionsVar(expr, vars, found);
+        return found[0];
+    }
+
+    private static void scanMentionsVar(HirExpr expr, Set<Integer> vars, boolean[] found) {
+        if (expr == null || found[0]) {
+            return;
+        }
+        if (expr instanceof HirExpr.VarRead vr && vars.contains(vr.var().id())) {
+            found[0] = true;
+            return;
+        }
+        HirRewriter.rewriteChildren(
+                expr,
+                c -> {
+                    scanMentionsVar(c, vars, found);
+                    return c;
+                });
+    }
+
     private static void refineByComparison(
-            HirExpr.Binary b, boolean truth, Flow flow, int guardId) {
+            HirExpr.Binary b, boolean truth, Flow flow, int guardId, Set<Integer> clobbered) {
         CmpOp cmp = toCmpOp(b.op());
         if (cmp == null) {
             return;
@@ -543,6 +582,12 @@ final class HirSccpBounds {
         }
         // Only refine integral-to-integral (never char vs non-char).
         if ((lk == PrimitiveKind.CHAR) != (rk == PrimitiveKind.CHAR)) {
+            return;
+        }
+        Set<Integer> rhsMod = new HashSet<>();
+        collectModifiedVarsExpr(b.right(), rhsMod);
+        Set<Integer> leftBad = unionVars(clobbered, rhsMod);
+        if (mentionsAnyVar(b.left(), leftBad) || mentionsAnyVar(b.right(), clobbered)) {
             return;
         }
         IntBounds lb = exprBounds(b.left(), flow);
@@ -565,12 +610,12 @@ final class HirSccpBounds {
             CmpOp eff = truth ? cmp : cmp.negate();
             if (eff == CmpOp.LT) {
                 Integer arrId = HirRangeBounds.detectArraySizeExpr(ru, flow.arrayLenVar);
-                if (arrId != null) {
+                if (arrId != null && !clobbered.contains(arrId)) {
                     flow.addLtArrayLen(lv.var().id(), arrId, guardId);
                 }
             } else if (eff == CmpOp.LTE) {
                 Integer arrId = HirRangeBounds.detectSymbolicArrayEnd(ru, true, flow.arrayLenVar);
-                if (arrId != null) {
+                if (arrId != null && !clobbered.contains(arrId)) {
                     flow.addLtArrayLen(lv.var().id(), arrId, guardId);
                 }
             }
@@ -587,12 +632,12 @@ final class HirSccpBounds {
             CmpOp eff = (truth ? cmp : cmp.negate()).swap();
             if (eff == CmpOp.LT) {
                 Integer arrId = HirRangeBounds.detectArraySizeExpr(lu, flow.arrayLenVar);
-                if (arrId != null) {
+                if (arrId != null && !leftBad.contains(arrId)) {
                     flow.addLtArrayLen(rv.var().id(), arrId, guardId);
                 }
             } else if (eff == CmpOp.LTE) {
                 Integer arrId = HirRangeBounds.detectSymbolicArrayEnd(lu, true, flow.arrayLenVar);
-                if (arrId != null) {
+                if (arrId != null && !leftBad.contains(arrId)) {
                     flow.addLtArrayLen(rv.var().id(), arrId, guardId);
                 }
             }
@@ -600,7 +645,18 @@ final class HirSccpBounds {
     }
 
     private static void refineByRangeContains(
-            HirExpr recv, HirExpr arg, boolean truth, Flow flow, int guardId) {
+            HirExpr recv,
+            HirExpr arg,
+            boolean truth,
+            Flow flow,
+            int guardId,
+            Set<Integer> clobbered) {
+        Set<Integer> argMod = new HashSet<>();
+        collectModifiedVarsExpr(arg, argMod);
+        Set<Integer> recvBad = unionVars(clobbered, argMod);
+        if (mentionsAnyVar(recv, recvBad) || mentionsAnyVar(arg, clobbered)) {
+            return;
+        }
         HirRangeBounds rb = rangeBoundsOfExpr(recv, flow);
         if (rb == null) {
             return;
@@ -615,7 +671,10 @@ final class HirSccpBounds {
         IntBounds cur = flow.boundsOfVar(av.var());
         IntBounds refined = rb.refineContains(cur, truth);
         flow.putGuardedBounds(av.var().id(), refined, av.var().primitiveKind(), guardId);
-        if (flow.reachable && truth && rb.symbolicArrVarId() != null) {
+        if (flow.reachable
+                && truth
+                && rb.symbolicArrVarId() != null
+                && !recvBad.contains(rb.symbolicArrVarId())) {
             flow.addLtArrayLen(av.var().id(), rb.symbolicArrVarId(), guardId);
         }
     }
@@ -941,7 +1000,7 @@ final class HirSccpBounds {
         for (HirExpr s : stmts) collectModifiedVarsExpr(s, out);
     }
 
-    private static void collectModifiedVarsExpr(HirExpr expr, Set<Integer> out) {
+    static void collectModifiedVarsExpr(HirExpr expr, Set<Integer> out) {
         if (expr == null) return;
         if (expr instanceof HirExpr.VarAssign a) out.add(a.var().id());
         else if (expr instanceof HirExpr.Def d && d.var() != null) out.add(d.var().id());

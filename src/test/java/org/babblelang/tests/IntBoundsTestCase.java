@@ -497,27 +497,33 @@ public class IntBoundsTestCase {
     @Test
     public void curatedAxiomReturnBoundsAndEmptyIsolation() throws Exception {
         java.lang.reflect.Method strLen = String.class.getMethod("length");
+        java.lang.reflect.Method sbLen = StringBuilder.class.getMethod("length");
+        java.lang.reflect.Method csLen = CharSequence.class.getMethod("length");
         java.lang.reflect.Method listSize = java.util.List.class.getMethod("size");
         java.lang.reflect.Method mapSize = java.util.Map.class.getMethod("size");
         java.lang.reflect.Method intRangeStep =
                 org.babblelang.runtime.IntRange.class.getMethod("step");
 
+        // Final / static JDK & runtime methods carry sound return bounds.
         assertEquals(
                 IntBounds.NON_NEGATIVE_INT,
                 BuiltinAxioms.standard().returnBounds(strLen, PrimitiveKind.INT));
         assertEquals(
                 IntBounds.NON_NEGATIVE_INT,
-                BuiltinAxioms.standard().returnBounds(listSize, PrimitiveKind.INT));
-        assertEquals(
-                IntBounds.NON_NEGATIVE_INT,
-                BuiltinAxioms.standard().returnBounds(mapSize, PrimitiveKind.INT));
+                BuiltinAxioms.standard().returnBounds(sbLen, PrimitiveKind.INT));
         assertEquals(
                 IntBounds.POSITIVE_INT,
                 BuiltinAxioms.standard().returnBounds(intRangeStep, PrimitiveKind.INT));
 
+        // Open interfaces must NOT carry unchecked nonneg axioms (a Babble class implementing
+        // CharSequence/Collection/Map could legally return -1; BIP032 soundness invariant).
+        assertNull(BuiltinAxioms.standard().returnBounds(csLen, PrimitiveKind.INT));
+        assertNull(BuiltinAxioms.standard().returnBounds(listSize, PrimitiveKind.INT));
+        assertNull(BuiltinAxioms.standard().returnBounds(mapSize, PrimitiveKind.INT));
+
         // BuiltinAxioms.EMPTY must know nothing (BIP019 invariant).
         assertNull(BuiltinAxioms.EMPTY.returnBounds(strLen, PrimitiveKind.INT));
-        assertNull(BuiltinAxioms.EMPTY.returnBounds(listSize, PrimitiveKind.INT));
+        assertNull(BuiltinAxioms.EMPTY.returnBounds(sbLen, PrimitiveKind.INT));
         assertNull(BuiltinAxioms.EMPTY.returnBounds(intRangeStep, PrimitiveKind.INT));
 
         // AxiomDumper emits canonical `nonneg` and `positive` keywords.
@@ -531,6 +537,190 @@ public class IntBoundsTestCase {
         assertTrue(
                 rangeDump.contains("def step: fn nothrow positive (): int"),
                 "Expected positive on IntRange.step :\n" + rangeDump);
+    }
+
+    @Test
+    public void randomizedGaloisSoundnessFuzzing() {
+        java.util.Random rng = new java.util.Random(0xB1B047L);
+        long[] edgeInts = {
+            Integer.MIN_VALUE,
+            Integer.MIN_VALUE + 1,
+            -65536,
+            -100,
+            -3,
+            -2,
+            -1,
+            0,
+            1,
+            2,
+            3,
+            100,
+            65536,
+            Integer.MAX_VALUE - 1,
+            Integer.MAX_VALUE
+        };
+        long[] edgeLongs = {
+            Long.MIN_VALUE,
+            Long.MIN_VALUE + 1L,
+            Integer.MIN_VALUE,
+            -100L,
+            -2L,
+            -1L,
+            0L,
+            1L,
+            2L,
+            100L,
+            Integer.MAX_VALUE,
+            Long.MAX_VALUE - 1L,
+            Long.MAX_VALUE
+        };
+        for (PrimitiveKind kind : new PrimitiveKind[] {PrimitiveKind.INT, PrimitiveKind.LONG}) {
+            long[] edges = kind == PrimitiveKind.INT ? edgeInts : edgeLongs;
+            for (int trial = 0; trial < 2000; trial++) {
+                IntBounds a = randomBounds(rng, edges, kind);
+                IntBounds b = randomBounds(rng, edges, kind);
+                long av = sampleFrom(rng, a);
+                long bv = sampleFrom(rng, b);
+
+                // add
+                IntBounds addB = IntBounds.add(a, b, kind);
+                long addC = kind == PrimitiveKind.INT ? (long) ((int) av + (int) bv) : (av + bv);
+                assertTrue(
+                        addB.contains(addC),
+                        "add unsound : " + a + " + " + b + " -> " + addB + " missed " + addC);
+
+                // sub
+                IntBounds subB = IntBounds.sub(a, b, kind);
+                long subC = kind == PrimitiveKind.INT ? (long) ((int) av - (int) bv) : (av - bv);
+                assertTrue(
+                        subB.contains(subC),
+                        "sub unsound : " + a + " - " + b + " -> " + subB + " missed " + subC);
+
+                // negate
+                IntBounds negB = IntBounds.negate(a, kind);
+                long negC = kind == PrimitiveKind.INT ? (long) (-(int) av) : (-av);
+                assertTrue(
+                        negB.contains(negC),
+                        "neg unsound : -" + a + " -> " + negB + " missed " + negC);
+
+                // mul
+                IntBounds mulB = IntBounds.mul(a, b, kind);
+                long mulC = kind == PrimitiveKind.INT ? (long) ((int) av * (int) bv) : (av * bv);
+                assertTrue(
+                        mulB.contains(mulC),
+                        "mul unsound : " + a + " * " + b + " -> " + mulB + " missed " + mulC);
+
+                // mulCannotOverflow soundness
+                if (IntBounds.mulCannotOverflow(a, b, kind)) {
+                    java.math.BigInteger exact =
+                            java.math.BigInteger.valueOf(av)
+                                    .multiply(java.math.BigInteger.valueOf(bv));
+                    assertEquals(
+                            java.math.BigInteger.valueOf(mulC),
+                            exact,
+                            "mulCannotOverflow lied on "
+                                    + a
+                                    + " * "
+                                    + b
+                                    + " at ("
+                                    + av
+                                    + ","
+                                    + bv
+                                    + ")");
+                }
+
+                // floorDiv & floorMod when bv != 0
+                if (bv != 0L) {
+                    IntBounds divB = IntBounds.floorDiv(a, b, kind);
+                    long divC =
+                            kind == PrimitiveKind.INT
+                                    ? (long) Math.floorDiv((int) av, (int) bv)
+                                    : Math.floorDiv(av, bv);
+                    assertNotNull(divB, "floorDiv null when bv != 0 : " + a + " // " + b);
+                    assertTrue(
+                            divB.contains(divC),
+                            "floorDiv unsound : "
+                                    + a
+                                    + " // "
+                                    + b
+                                    + " -> "
+                                    + divB
+                                    + " missed "
+                                    + divC);
+
+                    IntBounds modB = IntBounds.floorMod(a, b, kind);
+                    long modC =
+                            kind == PrimitiveKind.INT
+                                    ? (long) Math.floorMod((int) av, (int) bv)
+                                    : Math.floorMod(av, bv);
+                    assertNotNull(modB, "floorMod null when bv != 0 : " + a + " mod " + b);
+                    assertTrue(
+                            modB.contains(modC),
+                            "floorMod unsound : "
+                                    + a
+                                    + " mod "
+                                    + b
+                                    + " -> "
+                                    + modB
+                                    + " missed "
+                                    + modC);
+                }
+
+                // evalCmp & refineLeft
+                for (CmpOp op : CmpOp.values()) {
+                    boolean concrete = evalConcreteCmp(op, av, bv);
+                    Boolean abs = IntBounds.evalCmp(op, a, b);
+                    if (abs != null) {
+                        assertEquals(
+                                concrete,
+                                abs.booleanValue(),
+                                "evalCmp unsound : " + a + " " + op + " " + b);
+                    }
+                    IntBounds ref = IntBounds.refineLeft(op, a, b, concrete, kind);
+                    assertNotNull(ref, "refineLeft null for true witness");
+                    assertTrue(
+                            ref.contains(av),
+                            "refineLeft unsound : " + op + " " + concrete + " on " + a + "," + b);
+                }
+            }
+        }
+    }
+
+    private static IntBounds randomBounds(java.util.Random rng, long[] edges, PrimitiveKind kind) {
+        long lo = rng.nextBoolean() ? edges[rng.nextInt(edges.length)] : randomVal(rng, kind);
+        long hi = rng.nextBoolean() ? edges[rng.nextInt(edges.length)] : randomVal(rng, kind);
+        if (lo > hi) {
+            long t = lo;
+            lo = hi;
+            hi = t;
+        }
+        int holeCount = rng.nextInt(5);
+        long[] holes = new long[holeCount];
+        for (int i = 0; i < holeCount; i++) {
+            holes[i] = rng.nextInt(3) == 0 ? 0L : edges[rng.nextInt(edges.length)];
+        }
+        IntBounds b = IntBounds.of(lo, hi, holes);
+        return b != null ? b : IntBounds.exact(lo);
+    }
+
+    private static long randomVal(java.util.Random rng, PrimitiveKind kind) {
+        return kind == PrimitiveKind.INT ? (long) rng.nextInt() : rng.nextLong();
+    }
+
+    private static long sampleFrom(java.util.Random rng, IntBounds b) {
+        if (rng.nextInt(4) == 0) return b.min();
+        if (rng.nextInt(4) == 0) return b.max();
+        for (int i = 0; i < 16; i++) {
+            long span = b.max() - b.min();
+            long cand =
+                    span > 0L
+                            ? b.min() + Long.remainderUnsigned(rng.nextLong(), span + 1L)
+                            : b.min();
+            if (b.contains(cand)) {
+                return cand;
+            }
+        }
+        return b.min();
     }
 
     @Test
