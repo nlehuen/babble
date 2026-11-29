@@ -50,7 +50,17 @@ grep -oE 'org\.babblelang\.opt\.HirPurity:[0-9]+(:br)?' target/batest-report/unc
     | xargs python3 .agents/skills/batest-coverage/scripts/probe.py --start target/coverage-drafts/purity.batest.md
 ```
 
-`probe.py` starts a crib if none answers (`--start`), posts the draft with one `probe=` per location across `interpret,O0,O1,O2`, prints the crib's report, and exits `0` once every case passes, every probe is fully credited and the draft fits its budgets (`1` : not yet; `2` : the crib or the request failed). After **every rebuild** of Babble, pass `--recycle` : workers keep the classes they started with, and probes would land on stale lines.
+`probe.py` starts a crib if none answers (`--start`), posts the draft with one `probe=` per location across `interpret,O0,O1,O2`, prints the crib's report, and exits `0` once every case passes, every probe is fully credited and the draft fits its budgets (`1` : not yet; `2` : the crib or the request failed). Keep the crib fresh (below) : a stale one answers about code you no longer have.
+
+### Keep the crib fresh
+
+A crib answers about the classes its JVMs loaded, not about your working tree, and a stale one doesn't say so : it reports probes as `unreached`, credits lines that moved, or fails a fixture spec as if the language were broken. Three traps :
+
+- **It runs the jar, not `target/classes`.** `mvn compile` or `test-compile` leaves `target/babble-1.0-SNAPSHOT.jar` as it was. After changing `src/main`, run `mvn -B -q package -DskipTests`, then `--recycle`.
+- **Workers keep the classes they started with.** `POST /recycle` (`probe.py --recycle`) restarts every worker JVM on the server's class path, so they reload the rebuilt jar and `target/test-classes` : recycle after every rebuild, and after changing a fixture under `src/test/java` (`mvn -q test-compile` first). The server JVM itself isn't restarted : its index of class names is built once, so a probe naming a class added since it started (`NewClass.java:120`) fails to resolve, and a change to the crib's own code needs a restart (`pkill -f -- -crib`, then `--start`).
+- **A crib started with `java -jar` has no test classes.** Specs that import the `org.babblelang.tests` fixtures (`JavaClassDemo`, `ProbeFixture`) then fail with errors such as `Demo.isProxy is not callable`, whatever the draft. `probe.py --start` puts `target/test-classes` and `target/lib` on the class path; a crib started by hand needs `java -cp "target/babble-1.0-SNAPSHOT.jar:target/test-classes:target/lib/*" org.babblelang.Main -crib`. `--start` reuses any crib that answers on the port, so stop a `-jar` one first.
+
+When results look wrong, rerun an existing spec of the same feature through the crib : if it fails too, the crib is stale or missing classes, not your draft.
 
 Reading a probe line :
 
