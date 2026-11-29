@@ -265,3 +265,313 @@ def fixedArr = fn (): int -> (
 assert(revWhile((array of int).of(1, 2, 3, 4)) == 10)
 assert(fixedArr() == 30)
 ```
+
+## Overflow-safe (x * b) // b for byte, short, and int multipliers
+
+```babble
+def cancelInt = fn (b: byte, s: short, x: int): int -> (
+    def a1 = (b * 10) // 10 + (s * 10) // 10
+    def a2 = (b * 100000) // 100000 + (b * -100000) // -100000
+    a1 + a2 + (x * 100000) // 100000
+)
+assert(cancelInt(byte(2), short(3), 4) == 13)
+```
+
+## Overflow-safe (x * b) // b for byte, short, int, and long in long arithmetic
+
+```babble
+def cancelLong = fn (b: byte, s: short, x: int, l: long): long -> (
+    def p1 = (b * 10L) // 10L + (s * 10L) // 10L + (x * 10L) // 10L
+    def p2 = (x * 5000000000L) // 5000000000L + (x * -5000000000L) // -5000000000L
+    p1 + p2 + (l * 10L) // 10L
+)
+assert(cancelLong(byte(1), short(2), 4, 5L) == 20L)
+```
+
+## Symbolic array end (i <= a.size() - 1), range-contains BCE, and constant array length
+
+```babble
+def symEnd = fn (a: array of int, i: int): int -> (
+    def r1 = if 0 <= i and i <= a.size() - 1 then (a.get(i)) else (0)
+    def r2 = if a.size() - 1 >= i and i >= 0 then (a.get(i)) else (0)
+    def r3 = if (0..<a.size()).contains(i) then (a.get(i)) else (0)
+    r1 + r2 + r3
+)
+def arr = (array of int)(4)
+arr.set(2, 10)
+assert(arr.size() == 4 and symEnd(arr, 2) == 30 and symEnd(arr, 4) == 0)
+```
+
+## Inclusive for-range up to a.size() - 1 and empty range contains
+
+```babble
+def sumIncl = fn (a: array of int, x: int): int -> (
+    var s = 0
+    for i in 0..(a.size() - 1) then (s += a.get(i))
+    def emptyHit = if (5..<5).contains(x) then (100) else (0)
+    s + emptyHit
+)
+assert(sumIncl((array of int).of(3, 4, 5), 5) == 12)
+```
+
+## Char range methods, range join across branches, and folded contains
+
+```babble
+def charRange = fn (f: bool): int -> (
+    def r = ('a'..'f').step(2).reversed()
+    def r1 = if f then (1..5) else (1..5)
+    def r2 = if f then (1..5) else (2..6)
+    var t = int(r.start()) + int(r.end()) + r1.start() + r2.end()
+    for x in 1..3 then (if (1..5).contains(x) then (t += 1))
+    for x in 10..11 then (if (1..5).contains(x) then (t += 100))
+    t
+)
+assert(charRange(true) == 208)
+```
+
+## Holes under subtraction, negation, and constant multiplication
+
+```babble
+def holesArith = fn (x: int): int -> (
+    if x == 3 then (0) else (100 // (3 - x) + 100 // (-x + 3) + 100 // (x * 2 - 6) + 100 // (2 * x - 6))
+)
+assert(holesArith(4) == -100 and holesArith(3) == 0)
+```
+
+## FloorMod bounds across positive and negative sign combinations
+
+```babble
+def mm = fn (a: int, d: int): int -> (
+    def p1 = if 0 <= a and a <= 5 and 10 <= d and d <= 20 then (a mod d) else (0)
+    def p2 = if -3 <= a and a <= 0 and -10 <= d and d <= -5 then (a mod d) else (0)
+    def p3 = if -20 <= a and a <= 0 and -5 <= d and d <= -2 then (a mod d) else (0)
+    p1 + p2 + p3
+)
+assert(mm(3, 12) == 3 and mm(-2, -6) == -2 and mm(-7, -3) == -1)
+```
+
+## Large stepped ranges, zero-congruence hole vs even step, and singleton ranges
+
+```babble
+def stepped = fn (x: int): int -> (
+    def dead = if x > 5 and x < 3 then (99) else (0)
+    var s = dead
+    for i in (1..1).step(2) then (s += i)
+    for i in (-19..19).step(2) then (if i == 0 then (s += 999) else (s += 100 // i))
+    for i in (-20..20).step(2) then (s += i)
+    for i in 0..<(-2147483648) then (s += i)
+    s
+)
+assert(stepped(0) == -7)
+```
+
+## Match always-matching or-pattern, stepped range pattern, and short singleton
+
+```babble
+def mExtra = fn (n: int): int -> (
+    var s = 0
+    for x in 0..2 then (s += match x case < 5 | 99 then (x + 1) else (-99))
+    for sh in short(5)..short(5) then (if sh == short(5) then (s += 1))
+    s + match n
+        case (0..10).step(2) then (10)
+        case 3..7 then (20)
+        else (30)
+)
+assert(mExtra(4) == 17 and mExtra(5) == 27 and mExtra(99) == 37)
+```
+
+## Byte, short, char ranges, loop range equality, and hole-preserving widening
+
+```babble
+def smallRanges = fn (n: int): int -> (
+    var s = 0
+    for b in byte(1)..byte(5) then (s += int(b))
+    for sh in short(1)..short(5) then (s += int(sh))
+    for c in ('a'..'e').step(2) then (s += int(c) - int('a'))
+    var r = 1..5
+    var x = 1
+    while x < n then (if x != 0 then (s += 10 // x); r = 1..5; x += 2)
+    s + r.start()
+)
+assert(smallRanges(6) == 52)
+```
+
+## Loop widening invalidates widened-to-full bounds and mutated array relations
+
+```babble
+def widenInv = fn (c: bool, n: int): int -> (
+    var a = (array of int)(4)
+    var sz = a.size()
+    var x = 0
+    var i = 0
+    if i < a.size() then (
+        for k in 0..<n then (
+            x = if c then (x + 1) else (x - 1)
+            a = (array of int)(2)
+            sz += 1
+            i += 1
+        )
+    )
+    x + sz + i + a.size()
+)
+assert(widenInv(true, 2) == 2 + 6 + 2 + 2)
+```
+
+## Overlapping Math.min, Math.max, and Math.abs on negative and straddling intervals
+
+```babble
+def M = java.lang.Math
+def mo = fn (a: int, b: int): int -> (
+    def r1 = if -10 <= a and a <= 10 and -5 <= b and b <= 15 then (M.min(a, b) + M.max(a, b) + M.abs(a)) else (0)
+    def r2 = if -10 <= a and a <= -1 then (M.abs(a)) else (0)
+    def r3 = if 10 <= a and a <= 20 and 0 <= b and b <= 5 then (M.min(a, b) + M.max(a, b)) else (0)
+    r1 + r2 + r3
+)
+assert(mo(-4, 2) == 6 and mo(15, 3) == 18)
+```
+
+## Reassigned array invalidates symbolic ltArrayLen proof
+
+```babble
+def f = fn (): int -> (
+    var a = (array of int).of(1, 2, 3, 4)
+    def i = 2
+    if i < a.size() then (
+        a = (array of int).of(9)
+        a.get(i)
+    ) else (
+        0
+    )
+)
+f()
+```
+
+```error
+java.lang.ArrayIndexOutOfBoundsException: Index 2 out of bounds for length 1
+```
+
+## INT_MIN and LONG_MIN floorDiv by -1 wraps without trap
+
+```babble
+def divMinInt = fn (x: int, d: int): int -> (if d == -1 then (x // d) else (0))
+def divMinLong = fn (x: long, d: long): long -> (if d == -1L then (x // d) else (0L))
+assert(divMinInt(-2147483648, -1) == -2147483648)
+assert(divMinLong(-9223372036854775807L - 1L, -1L) == -9223372036854775807L - 1L)
+```
+
+## Positive addition overflow and multiplication wraparound to zero
+
+```babble
+def addWrap = fn (x: int): int -> (
+    if x > 0 then (if x + 1 > 0 then (1) else (2)) else (0)
+)
+def mulWrapZero = fn (x: int, y: int): int -> (
+    if x > 0 and y > 0 then (if x * y == 0 then (1) else (0)) else (-1)
+)
+assert(addWrap(2147483647) == 2 and addWrap(5) == 1)
+assert(mulWrapZero(65536, 65536) == 1 and mulWrapZero(3, 4) == 0)
+```
+
+## Overflowing (x * c) // c must not cancel to x
+
+```babble
+def mulDivOverflow = fn (x: int): int -> (
+    if 100000 <= x and x <= 200000 then ((x * 50000) // 50000) else (0)
+)
+assert(mulDivOverflow(100000) != 100000)
+```
+
+## Non-positive runtime step still throws
+
+```babble
+def badStep = fn (k: int): int -> (
+    var s = 0
+    for i in (0..<5).step(k) then (s += i)
+    s
+)
+badStep(0)
+```
+
+```error
+Range step must be positive : 0
+```
+
+## Inner match guard inside loop must not hoist division
+
+```babble
+def matchGuardLoop = fn (n: int, d: int): int -> (
+    var s = 0
+    for i in 0..<n then (
+        s += match d
+            case 0 then (0)
+            else (100 // d)
+    )
+    s
+)
+assert(matchGuardLoop(4, 0) == 0 and matchGuardLoop(4, 5) == 80)
+```
+
+## Captured variable clobbered to zero by closure throws div-by-zero
+
+```babble
+def capturedDiv = fn (): int -> (
+    var d = 5
+    def clobber = fn (): int -> (d = 0; 1)
+    def _ = clobber()
+    100 // d
+)
+capturedDiv()
+```
+
+```error
+java.lang.ArithmeticException : / by zero
+```
+
+## Side-effecting arguments in Math.min and range.contains are preserved
+
+```babble
+def sideEff = fn (): int -> (
+    var c = 0
+    def bump = fn (x: int): int -> (c += 1; x)
+    var s = 0
+    for i in 0..<3 then (s += java.lang.Math.min(i, bump(10)))
+    def ok = (1..5).contains(bump(3))
+    s * 10 + c + (if ok then (100) else (0))
+)
+assert(sideEff() == 134)
+```
+
+## ArrayOp(GET) GVN must not forward stale load across aliased ArrayOp(SET)
+
+```babble
+def aliasArray = fn io (): int -> (
+    def a = (array of int).of(1, 2)
+    def b = a
+    def x = a.get(0)
+    b.set(0, 99)
+    def y = a.get(0)
+    x * 100 + y
+)
+assert(aliasArray() == 199)
+```
+
+## While loop decrementing from 0 and compound assignment order
+
+```babble
+def decFromZero = fn (): int -> (
+    var i = 0
+    var s = 0
+    while i < 5 then (
+        if i < 0 then (s += 1000)
+        i -= 1
+        if i < -2 then (break)
+    )
+    s
+)
+def compOrder = fn (): int -> (
+    var x = 1
+    def r = x += (x = 10; 2)
+    r * 100 + x
+)
+assert(decFromZero() == 2000 and compOrder() == 303)
+```

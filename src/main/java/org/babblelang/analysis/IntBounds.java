@@ -136,36 +136,15 @@ public final class IntBounds {
     }
 
     public static IntBounds nonNegative(PrimitiveKind kind) {
-        return switch (kind) {
-            case BYTE -> new IntBounds(0L, Byte.MAX_VALUE, NO_HOLES);
-            case SHORT -> new IntBounds(0L, Short.MAX_VALUE, NO_HOLES);
-            case CHAR -> CHAR_FULL;
-            case INT -> NON_NEGATIVE_INT;
-            case LONG -> NON_NEGATIVE_LONG;
-            default -> null;
-        };
+        return isDiscreteIntegral(kind) ? of(0L, maxValue(kind)) : null;
     }
 
     public static IntBounds positive(PrimitiveKind kind) {
-        return switch (kind) {
-            case BYTE -> new IntBounds(1L, Byte.MAX_VALUE, NO_HOLES);
-            case SHORT -> new IntBounds(1L, Short.MAX_VALUE, NO_HOLES);
-            case CHAR -> new IntBounds(1L, 65535L, NO_HOLES);
-            case INT -> POSITIVE_INT;
-            case LONG -> POSITIVE_LONG;
-            default -> null;
-        };
+        return isDiscreteIntegral(kind) ? of(1L, maxValue(kind)) : null;
     }
 
     public static IntBounds nonZero(PrimitiveKind kind) {
-        return switch (kind) {
-            case BYTE -> of(Byte.MIN_VALUE, Byte.MAX_VALUE, 0L);
-            case SHORT -> of(Short.MIN_VALUE, Short.MAX_VALUE, 0L);
-            case CHAR -> new IntBounds(1L, 65535L, NO_HOLES);
-            case INT -> NON_ZERO_INT;
-            case LONG -> NON_ZERO_LONG;
-            default -> null;
-        };
+        return isDiscreteIntegral(kind) ? full(kind).excluding(0L) : null;
     }
 
     public static IntBounds exact(long value) {
