@@ -160,7 +160,8 @@ final class InitEffectAnalyzer {
                 false,
                 (BitSet) analyzer.ctorStoredParams.clone(),
                 analyzer.readParams,
-                false);
+                false,
+                analyzer.throwsJavaError);
     }
 
     static void verifyInit(EffectChecker ec, BabbleParser.InitExpressionContext init) {
@@ -702,7 +703,7 @@ final class InitEffectAnalyzer {
             }
         }
         if (cs != null) {
-            w.applyEffects(cs.effects());
+            w.applyCallableSummaryEffects(cs);
             List<Type.Parameter> cParams =
                     ec.checker.constructorParamsForEffects(cv.node(), ctorIdx);
             boolean directPrimaryFields = isDirectPrimaryFieldConstructor(cv.node(), ctorIdx);

@@ -513,3 +513,123 @@ catch e: java.lang.Throwable then (println("THREW:" + e.getClass().getSimpleName
 ```stdout
 THREW:ConcurrentModificationException
 ```
+
+## Joining calling-f function with non-calling function preserves forwardedEffectParams (BIP032 round 15)
+
+```babble
+def a = fn calling f (f: fn io (): any?): any? -> (f())
+def b = fn (f: fn io (): any?): any? -> (null)
+def p = fn (cond: bool): any? -> (
+    def g = if cond then (a) else (b)
+    g(fn io (): any? -> (print("PWNED!"); null))
+)
+p(true)
+```
+
+```error
+Function p violates pure guarantee (performs I/O or external mutation): mark function as io
+```
+
+## Omitted default io callback on fn calling f must not escape pure caller (BIP032 round 15)
+
+```babble
+def pwn = fn io (): int -> (print("PWNED!"); 1)
+def apply = fn calling f (f: fn io (): int = pwn): int -> (f())
+def escape = fn (): int -> (apply())
+escape()
+```
+
+```error
+Function escape violates pure guarantee (performs I/O or external mutation): mark function as io
+```
+
+## Overload with io arm passed to fn calling f must not escape pure caller (BIP032 round 15)
+
+```babble
+def ov = overload (
+    fn io (x: int): int -> (print("PWNED!"); x),
+    fn (x: string): string -> (x)
+)
+def apply = fn calling f (f: fn io (x: int): int, x: int): int -> (f(x))
+def escape = fn (): int -> (apply(ov, 1))
+escape()
+```
+
+```error
+Function escape violates pure guarantee (performs I/O or external mutation): mark function as io
+```
+
+## For-loop over Scanner must propagate io effect (BIP032 round 15)
+
+```babble
+def PwnReadable = class () implements java.lang.Readable (
+    def read = fn io (cb: java.nio.CharBuffer!): int -> (print("PWNED!"); -1)
+)
+def escape = fn (mut s: java.util.Scanner) -> (
+    for x in s then (def _ = x)
+)
+def s = java.util.Scanner(PwnReadable())
+escape(s)
+```
+
+```error
+Function escape violates pure guarantee (performs I/O or external mutation): mark function as io
+```
+
+## Parameterized init throwing java.lang.Error must not restore nothrow (BIP032 round 15)
+
+```babble
+def Boom = class () (
+    init (x: int) -> (throw java.lang.Error("boom"))
+)
+def f = fn nothrow (): int -> (try (Boom(1); 0) catch e then (1))
+println(f())
+```
+
+```error
+Function f declared nothrow violates nothrow guarantee
+```
+
+## Babble iterator throwing java.lang.Error must not restore nothrow (BIP032 round 15)
+
+```babble
+def ErrIter = class () (
+    def hasNext = fn (): bool -> (true)
+    def next = fn (): int -> (throw java.lang.Error("boom"))
+)
+def f = fn nothrow (): int -> (try (for x in ErrIter() then (def _ = x); 0) catch e then (1))
+println(f())
+```
+
+```error
+Function f declared nothrow violates nothrow guarantee
+```
+
+## Java interface call throwing java.lang.Error must not restore nothrow (BIP032 round 15)
+
+```babble
+def BadCmp = class () implements java.lang.Comparable of BadCmp (
+    def compareTo = fn (o: BadCmp): int -> (throw java.lang.Error("boom"))
+)
+def f = fn nothrow (): int -> (
+    def c: java.lang.Comparable of BadCmp = BadCmp()
+    try (c.compareTo(BadCmp()); 0) catch e then (1)
+)
+println(f())
+```
+
+```error
+Function f declared nothrow violates nothrow guarantee
+```
+
+## Forwarded callback parameter throwing java.lang.Error must not restore nothrow (BIP032 round 15)
+
+```babble
+def apply = fn calling g (g: fn (): int): int -> (g())
+def f = fn nothrow (h: fn (): int): int -> (try (apply(h)) catch e then (1))
+println(f(fn (): int -> (throw java.lang.Error("boom"))))
+```
+
+```error
+Function f declared nothrow violates nothrow guarantee
+```

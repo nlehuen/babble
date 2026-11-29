@@ -530,6 +530,7 @@ final class OperatorAndLoopEffectAnalyzer {
             case JAVA_ITERATOR -> {
                 w.terminating = false;
                 w.nothrow = false;
+                applyJavaIteratorMethodEffects(w, iterType);
                 if (w.containsFrozen(iterType)) {
                     w.reportOnce("Cannot mutate frozen value via for loop", ctx.iterable);
                 }
@@ -540,6 +541,7 @@ final class OperatorAndLoopEffectAnalyzer {
                 w.nothrow = false;
                 boolean iterReturnsAlias = true;
                 if (info.iteratorFn() != null) {
+                    applyJavaIteratorMethodEffects(w, info.iteratorFn().result());
                     BabbleParser.FunctionLiteralContext iterLit =
                             ec.checker.literalOf(info.iteratorFn());
                     EffectChecker.CallableSummary iterSum =
@@ -648,6 +650,14 @@ final class OperatorAndLoopEffectAnalyzer {
                 boolean mutIter = false;
                 if (info.hasNextFn() != null) {
                     w.applyEffects(info.hasNextFn().effects());
+                    BabbleParser.FunctionLiteralContext hnLit =
+                            ec.checker.literalOf(info.hasNextFn());
+                    EffectChecker.CallableSummary hnSum =
+                            hnLit != null ? ec.summaries.get(hnLit) : null;
+                    if ((hnSum != null && hnSum.throwsJavaError())
+                            || (hnSum == null && !info.hasNextFn().effects().isNothrow())) {
+                        w.throwsJavaError = true;
+                    }
                     if (!info.hasNextFn().effects().borrowThis()) {
                         w.markStoredOrigin(iterOrig, "hasNext", ctx.iterable);
                     }
@@ -659,6 +669,13 @@ final class OperatorAndLoopEffectAnalyzer {
                 }
                 if (info.nextFn() != null) {
                     w.applyEffects(info.nextFn().effects());
+                    BabbleParser.FunctionLiteralContext nLit = ec.checker.literalOf(info.nextFn());
+                    EffectChecker.CallableSummary nSum =
+                            nLit != null ? ec.summaries.get(nLit) : null;
+                    if ((nSum != null && nSum.throwsJavaError())
+                            || (nSum == null && !info.nextFn().effects().isNothrow())) {
+                        w.throwsJavaError = true;
+                    }
                     if (!info.nextFn().effects().borrowThis()) {
                         w.markStoredOrigin(iterOrig, "next", ctx.iterable);
                     }
@@ -688,6 +705,27 @@ final class OperatorAndLoopEffectAnalyzer {
                 }
             }
         }
+    }
+
+    private static void applyJavaIteratorMethodEffects(EffectBodyWalker w, Type iterType) {
+        Type unwrapped = TypeAlgebra.unwrapFrozen(Type.withoutNull(iterType));
+        Class<?> cls =
+                unwrapped instanceof Type.JavaInstance ji
+                                && java.util.Iterator.class.isAssignableFrom(ji.type())
+                        ? ji.type()
+                        : java.util.Iterator.class;
+        w.applyEffects(
+                w.ec.javaResolver
+                        .resolveJavaMethodProfile(
+                                cls,
+                                "hasNext",
+                                JavaEffectResolver.lookupPublicMethod(cls, "hasNext"))
+                        .effects());
+        w.applyEffects(
+                w.ec.javaResolver
+                        .resolveJavaMethodProfile(
+                                cls, "next", JavaEffectResolver.lookupPublicMethod(cls, "next"))
+                        .effects());
     }
 
     static Reachability.Origin evalRange(
