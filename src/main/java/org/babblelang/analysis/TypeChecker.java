@@ -88,7 +88,7 @@ final class TypeChecker {
     final Map<ParserRuleContext, Type> declarationTypes = perWalk(new HashMap<>());
     private final Set<ParserRuleContext> inProgress = perWalk(new HashSet<>());
     final Set<BabbleParser.FunctionLiteralContext> functions = perWalk(new LinkedHashSet<>());
-    final Set<Diagnostic> diagnostics = perWalk(new TreeSet<>(ORDER));
+    final java.util.NavigableSet<Diagnostic> diagnostics = perWalk(new TreeSet<>(ORDER));
     private final Set<Diagnostic> effectDiagnostics = new TreeSet<>(ORDER);
     final Set<Diagnostic> warnings = perWalk(new TreeSet<>(ORDER));
     final Map<ParserRuleContext, Integer> widened = perWalk(new IdentityHashMap<>());
@@ -463,13 +463,11 @@ final class TypeChecker {
         int endCol =
                 stmt.getStop().getCharPositionInLine()
                         + Math.max(1, stmt.getStop().getText().length());
-        for (Diagnostic d : diagnostics) {
-            if ((d.line() > startLine || (d.line() == startLine && d.column() >= startCol))
-                    && (d.line() < endLine || (d.line() == endLine && d.column() <= endCol))) {
-                return true;
-            }
-        }
-        return false;
+        // The diagnostics are ordered by position: the first at or after the start decides.
+        Diagnostic first = diagnostics.ceiling(new Diagnostic(startLine, startCol, ""));
+        return first != null
+                && (first.line() < endLine
+                        || (first.line() == endLine && first.column() <= endCol));
     }
 
     Map<BabbleParser.TypeContext, Type> annotations() {
@@ -797,19 +795,23 @@ final class TypeChecker {
 
     /** Whether a construct is part of what this pass analysed, rather than of an imported file. */
     boolean isLocal(ParserRuleContext ctx) {
-        if (ctx == null) {
-            return false;
-        }
-        for (ParserRuleContext p = ctx; p != null; p = p.getParent()) {
-            if (pass.scopeNodes.containsKey(p)
-                    || pass.session != null && pass.session.scopeNodes.containsKey(p)) {
-                return true;
-            }
-        }
-        return false;
+        return ctx != null && enclosingScope(ctx) != null;
     }
 
+    /** The scope of a construct this pass analysed; asking for any other is an internal error. */
     ScopeNode scopeOf(ParserRuleContext ctx) {
+        ScopeNode scope = enclosingScope(ctx);
+        if (scope == null) {
+            throw new IllegalStateException("No scope for " + ctx.getText());
+        }
+        return scope;
+    }
+
+    /**
+     * The innermost scope enclosing {@code ctx} in this pass or the session's earlier inputs, or
+     * null for a construct of an imported file.
+     */
+    private ScopeNode enclosingScope(ParserRuleContext ctx) {
         for (ParserRuleContext p = ctx; p != null; p = p.getParent()) {
             ScopeNode scope = pass.scopeNodes.get(p);
             if (scope == null && pass.session != null) {
@@ -819,7 +821,7 @@ final class TypeChecker {
                 return scope;
             }
         }
-        throw new IllegalStateException("No scope for " + ctx.getText());
+        return null;
     }
 
     private final Map<BabbleParser.AxiomExpressionContext, Type> babbleAxiomTypes =

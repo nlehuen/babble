@@ -277,3 +277,17 @@ def a = Log()
 def b = Log()
 assert(a.n == 1 and b.n == 2 and Log.total() == 2)
 ```
+
+## An init parameter declared shared is kept, not borrowed
+
+```babble
+def Cell = class (var v: int) ()
+def Keep = class () (
+    def c: Cell
+    init (shared c: Cell) -> ( this.c = c )
+)
+def cell = Cell(1)
+def k = Keep(cell)
+cell.v = 5
+assert(same(k.c, cell) and k.c.v == 5)
+```

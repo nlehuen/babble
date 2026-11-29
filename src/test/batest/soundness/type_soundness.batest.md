@@ -629,3 +629,16 @@ def esc = fn (x: int) -> ( if x > 0 then ( return recurse ); fn (v: int): int ->
 ```error
 Missing type: esc (recursive)
 ```
+
+## A function whose result only comes through a def its call initializes has none
+
+`g` returns `a`, which is initialized by calling `g`: the result depends only on itself, so it is reported, rather than typed `<error>` with no diagnostic.
+
+```babble
+def g = fn () -> ( a )
+def a = g()
+```
+
+```error
+Missing type: g (recursive)
+```

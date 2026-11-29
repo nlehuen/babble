@@ -273,3 +273,16 @@ def bad: int of int = 1
 ```error
 Wrong number of type arguments: expected 0, got 1
 ```
+
+## A record stays covariant through members that never mention its type parameter
+
+The variance analysis reads every member, here an inferred `def` and an overload set, while the record's members are being typed.
+
+```babble
+def Tagged of T = record (v: T) (
+    def k = 3
+    def o = overload (fn (x: int): int -> ( x ), fn (s: string): string -> ( s ))
+)
+def b: Tagged of any = Tagged(1)
+assert(b.k == 3 and b.o(2) == 2 and b.o("s") == "s")
+```
