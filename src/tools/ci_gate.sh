@@ -501,15 +501,15 @@ JAVA_VER_LINE="$(java -version 2>&1 | head -n 1)"
 # Count how many parallel jobs will run in Phase 2 so we budget CPU/RAM cleanly.
 PLANNED_JOBS=()
 if [[ -n "${BATEST_FILTER}" ]]; then
-    PLANNED_JOBS+=(batest-interpret batest-compile batest-compile-O0 batest-compile-O2)
-    [[ "${SKIP_WASM}" -eq 0 ]] && PLANNED_JOBS+=(wasm-batest)
+    PLANNED_JOBS+=(batest-interpreter batest-compiler-jvm-O0 batest-compiler-jvm-O1 batest-compiler-jvm-O2)
+    [[ "${SKIP_WASM}" -eq 0 ]] && PLANNED_JOBS+=(batest-compiler-wasm-O1)
 else
     if [[ "${BATEST_ONLY}" -eq 0 ]]; then
-        PLANNED_JOBS+=(unit-interpret unit-compile unit-compile-O0 unit-compile-O2)
+        PLANNED_JOBS+=(unit-interpreter unit-compiler-jvm-O0 unit-compiler-jvm-O1 unit-compiler-jvm-O2)
     fi
     if [[ "${UNIT_ONLY}" -eq 0 ]]; then
-        PLANNED_JOBS+=(batest-interpret batest-compile batest-compile-O0 batest-compile-O2)
-        [[ "${SKIP_WASM}" -eq 0 ]] && PLANNED_JOBS+=(wasm-batest)
+        PLANNED_JOBS+=(batest-interpreter batest-compiler-jvm-O0 batest-compiler-jvm-O1 batest-compiler-jvm-O2)
+        [[ "${SKIP_WASM}" -eq 0 ]] && PLANNED_JOBS+=(batest-compiler-wasm-O1)
     fi
 fi
 [[ "${RUN_ARGON}" -eq 1 ]] && PLANNED_JOBS+=(argon)
@@ -627,27 +627,27 @@ run_job_cmd() {
     t0="$(now_s)"
     rc=0
     case "${job}" in
-        unit-interpret)
+        unit-interpreter)
             "${MVN_BASE[@]}" "${SUREFIRE_PLUGIN}:test@default-test" \
                 -Dtest="${UNIT_EXCLUDES}" \
                 -Dsurefire.jvmArgs="${SUREFIRE_JVM_ARGS}" >"${log}" 2>&1 || rc=$?
             ;;
-        unit-compile)
+        unit-compiler-jvm-O1)
             "${MVN_BASE[@]}" "${SUREFIRE_PLUGIN}:test@compiled-tests" \
                 -Dtest="${UNIT_EXCLUDES}" \
                 -Dsurefire.jvmArgs="${SUREFIRE_JVM_ARGS}" >"${log}" 2>&1 || rc=$?
             ;;
-        unit-compile-O0)
+        unit-compiler-jvm-O0)
             "${MVN_BASE[@]}" "${SUREFIRE_PLUGIN}:test@compiled-tests-O0" \
                 -Dtest="${UNIT_EXCLUDES}" \
                 -Dsurefire.jvmArgs="${SUREFIRE_JVM_ARGS}" >"${log}" 2>&1 || rc=$?
             ;;
-        unit-compile-O2)
+        unit-compiler-jvm-O2)
             "${MVN_BASE[@]}" -PO2 "${SUREFIRE_PLUGIN}:test@compiled-tests-O2" \
                 -Dtest="${UNIT_EXCLUDES}" \
                 -Dsurefire.jvmArgs="${SUREFIRE_JVM_ARGS}" >"${log}" 2>&1 || rc=$?
             ;;
-        batest-interpret)
+        batest-interpreter)
             if [[ "${FAST_MODE}" -eq 1 || -n "${BATEST_FILTER}" ]]; then
                 "${MVN_BASE[@]}" "${SUREFIRE_PLUGIN}:test@default-test" \
                     -Dtest=BatestTestCase \
@@ -660,7 +660,7 @@ run_job_cmd() {
                     -Dsurefire.jvmArgs="${SUREFIRE_JVM_ARGS}" >"${log}" 2>&1 || rc=$?
             fi
             ;;
-        batest-compile)
+        batest-compiler-jvm-O1)
             if [[ "${FAST_MODE}" -eq 1 || -n "${BATEST_FILTER}" ]]; then
                 "${MVN_BASE[@]}" "${SUREFIRE_PLUGIN}:test@compiled-tests" \
                     -Dtest=BatestTestCase \
@@ -673,7 +673,7 @@ run_job_cmd() {
                     -Dsurefire.jvmArgs="${SUREFIRE_JVM_ARGS}" >"${log}" 2>&1 || rc=$?
             fi
             ;;
-        batest-compile-O0)
+        batest-compiler-jvm-O0)
             if [[ "${FAST_MODE}" -eq 1 || -n "${BATEST_FILTER}" ]]; then
                 "${MVN_BASE[@]}" "${SUREFIRE_PLUGIN}:test@compiled-tests-O0" \
                     -Dtest=BatestTestCase \
@@ -686,7 +686,7 @@ run_job_cmd() {
                     -Dsurefire.jvmArgs="${SUREFIRE_JVM_ARGS}" >"${log}" 2>&1 || rc=$?
             fi
             ;;
-        batest-compile-O2)
+        batest-compiler-jvm-O2)
             if [[ "${FAST_MODE}" -eq 1 || -n "${BATEST_FILTER}" ]]; then
                 "${MVN_BASE[@]}" -PO2 "${SUREFIRE_PLUGIN}:test@compiled-tests-O2" \
                     -Dtest=BatestTestCase \
@@ -699,7 +699,7 @@ run_job_cmd() {
                     -Dsurefire.jvmArgs="${SUREFIRE_JVM_ARGS}" >"${log}" 2>&1 || rc=$?
             fi
             ;;
-        wasm-batest)
+        batest-compiler-wasm-O1)
             "${MVN_BASE[@]}" "${SUREFIRE_PLUGIN}:test@compiled-tests" \
                 -Dtest=WasmBatestTestCase \
                 -Dbatest.filter="${BATEST_FILTER}" \
@@ -721,9 +721,9 @@ run_job_cmd() {
     t1="$(now_s)"
     echo "${rc} $((t1 - t0))" > "${LOG_DIR}/${job}.status"
     if [[ "${rc}" -eq 0 ]]; then
-        printf "  %s✓%s %-20s %s\n" "${C_GREEN}" "${C_RESET}" "${job}" "$(fmt_duration $((t1 - t0)))"
+        printf "  %s✓%s %-24s %s\n" "${C_GREEN}" "${C_RESET}" "${job}" "$(fmt_duration $((t1 - t0)))"
     else
-        printf "  %s✗%s %-20s %s (exit %d, log: target/ci-local/%s.log)\n" \
+        printf "  %s✗%s %-24s %s (exit %d, log: target/ci-local/%s.log)\n" \
             "${C_RED}" "${C_RESET}" "${job}" "$(fmt_duration $((t1 - t0)))" "${rc}" "${job}"
     fi
     return "${rc}"

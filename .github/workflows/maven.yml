@@ -1,9 +1,10 @@
 # Build Once, Fan Out, Then Gate CI workflow for Babble:
 #   0. changes       (1 runner)  : checks whether all changed files live under docs/ or root README.md; if so, skips build/tests/batest
 #   1. build         (1 runner)  : compiles src/main + src/test and packages jars once, uploads target/
-#   2. unit-tests    (4 runners) : downloads target/ and runs src/test/java (excluding batest runners), one runner per mode : interpret, -O1, -O0, -O2
-#   3. batest        (6 runners) : downloads target/, runs -Pbatest 4-mode JVM specs (interpret, -O1, -O0, -O2 with JaCoCo)
-#                                  and Wasm 3.0 parity for -Dbatest.shard=<N>/6, and uploads per-shard JaCoCo .exec + outcomes
+#   2. unit-tests    (4 runners) : downloads target/ and runs src/test/java (excluding batest runners), one runner per mode :
+#                                  interpreter, compiler-jvm-O0, compiler-jvm-O1, compiler-jvm-O2
+#   3. batest        (6 runners) : downloads target/, runs -Pbatest JVM specs (interpreter, compiler-jvm-O0, compiler-jvm-O1, compiler-jvm-O2
+#                                  with JaCoCo) and Wasm 3.0 parity (compiler-wasm-O1) for -Dbatest.shard=<N>/6, and uploads per-shard JaCoCo .exec + outcomes
 #   4. batest-report (1 runner)  : merges JaCoCo .exec and outcomes-*.jsonl across all 6 shards and enforces 4-way parity + >= 80% 6-scope coverage gate
 #   5. ci            (1 runner)  : single required status-check gate aggregating changes, build, unit-tests, batest, and batest-report
 
@@ -98,16 +99,16 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - mode: interpret
+          - mode: interpreter
             execution: default-test
             profile: ''
-          - mode: O1
-            execution: compiled-tests
-            profile: ''
-          - mode: O0
+          - mode: compiler-jvm-O0
             execution: compiled-tests-O0
             profile: ''
-          - mode: O2
+          - mode: compiler-jvm-O1
+            execution: compiled-tests
+            profile: ''
+          - mode: compiler-jvm-O2
             execution: compiled-tests-O2
             profile: '-PO2'
     steps:
@@ -158,7 +159,7 @@ jobs:
       with:
         name: maven-target
         path: target
-    - name: Run 4-mode JVM batest shard ${{ matrix.shard }}/6 with JaCoCo
+    - name: Run batest shard ${{ matrix.shard }}/6 (interpreter, compiler-jvm-O0, compiler-jvm-O1, compiler-jvm-O2) with JaCoCo
       run: |
         mvn -B -Pbatest --file pom.xml \
           org.jacoco:jacoco-maven-plugin:prepare-agent@prepare-agent-interpret \
@@ -170,7 +171,7 @@ jobs:
           org.apache.maven.plugins:maven-surefire-plugin:test@compiled-tests-O0 \
           org.apache.maven.plugins:maven-surefire-plugin:test@compiled-tests-O2 \
           -Dbatest.shard="${{ matrix.shard }}/6"
-    - name: Run WebAssembly 3.0 batest parity shard ${{ matrix.shard }}/6
+    - name: Run batest shard ${{ matrix.shard }}/6 (compiler-wasm-O1) for WebAssembly 3.0 parity
       run: |
         mvn -B --file pom.xml \
           org.apache.maven.plugins:maven-surefire-plugin:test@compiled-tests \
