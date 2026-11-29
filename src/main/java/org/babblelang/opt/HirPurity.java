@@ -688,6 +688,9 @@ public final class HirPurity {
                 yield true;
             }
             case HirPattern.SequenceDestructure sd -> {
+                if (!sd.isArray()) {
+                    yield false;
+                }
                 for (HirPattern ep : sd.elemPatterns()) {
                     if (!isPatternPureNothrowTerminating(ep, module, visitingFns)) {
                         yield false;

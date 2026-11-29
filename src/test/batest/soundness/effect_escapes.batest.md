@@ -475,3 +475,41 @@ def _ = mutFrozen(fb)
 ```error
 Cannot call mut method on frozen value
 ```
+
+## List destructuring on stale subList must not pass nothrow (BIP032 round 14)
+
+```babble
+def listDestr = fn nothrow (xs: list of int): int -> (
+    match xs
+    case is list(def a, ...) then (a)
+    else (0)
+)
+def backing = list(1, 2, 3)
+def view = backing.subList(0, 2)
+backing.add(4)
+println(listDestr(view))
+```
+
+```error
+Function listDestr declared nothrow violates nothrow guarantee
+```
+
+## Discarded list destructuring on stale subList must not be DCEd (BIP032 round 14)
+
+```babble
+def f = fn (xs: list of int): int -> (
+    def _ = match xs
+    case is list(def a, ...) then (1)
+    else (0)
+    42
+)
+def backing = list(1, 2, 3)
+def view = backing.subList(0, 2)
+backing.add(4)
+try (println("RES:" + f(view)))
+catch e: java.lang.Throwable then (println("THREW:" + e.getClass().getSimpleName()))
+```
+
+```stdout
+THREW:ConcurrentModificationException
+```

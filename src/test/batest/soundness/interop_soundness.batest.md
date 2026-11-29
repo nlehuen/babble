@@ -754,3 +754,109 @@ println(try ("" + f(v)) catch t: java.lang.Throwable then ("" + t))
 ```stdout
 java.util.ConcurrentModificationException
 ```
+
+## Abstract InputStream.available must not be inferred nothrow (BIP032 round 14)
+
+```babble
+def sneaky = fn nothrow (s: java.io.InputStream): int -> (s.available())
+def bis = java.io.BufferedInputStream(java.io.ByteArrayInputStream((array of byte)(0)))
+bis.close()
+println(sneaky(bis))
+```
+
+```error
+Function sneaky declared nothrow violates nothrow guarantee
+```
+
+## Abstract OutputStream.flush must not be inferred pure (BIP032 round 14)
+
+```babble
+def flushPure = fn (os: java.io.OutputStream) -> (os.flush())
+flushPure(java.lang.System.out)
+```
+
+```error
+Function flushPure violates pure guarantee (performs I/O or external mutation): mark function as io
+```
+
+## String.replace(CharSequence, CharSequence) must not be curated nothrow (BIP032 round 14)
+
+```babble
+def CS = class () implements java.lang.CharSequence (
+    def length = fn (): int -> (1 // 0)
+    def charAt = fn (i: int): char -> ('a')
+    def subSequence = fn (s: int, e: int): java.lang.CharSequence -> (this)
+    def toString = fn (): string -> ("a")
+)
+def f = fn nothrow (): string -> ("a".replace(CS(), "b"))
+println(f())
+```
+
+```stderr
+Warning: Division by zero: always throws java.lang.ArithmeticException
+```
+
+```error
+Function f declared nothrow violates nothrow guarantee
+```
+
+## TreeMap.subMap.isEmpty must not be curated nothrow (BIP032 round 14)
+
+```babble
+def BadCmp = class () implements java.util.Comparator of int (
+    def compare = fn (a: int, b: int): int -> (if (a == 1 and b == 0) or (a == 0 and b == 1) then (1 // 0) else (a - b))
+)
+def tm = java.util.TreeMap of (int, int) (BadCmp())
+tm.put(1, 1)
+def sub: java.util.Map of (int, int) = tm.subMap(0, 2)
+def f = fn nothrow (m: java.util.Map of (int, int)): bool -> (m.isEmpty())
+println(f(sub))
+```
+
+```stderr
+Warning: Division by zero: always throws java.lang.ArithmeticException
+```
+
+```error
+Function f declared nothrow violates nothrow guarantee
+```
+
+## Access-order LinkedHashMap.get must not mutate frozen map in pure function (BIP032 round 14)
+
+```babble
+def observe = fn (fr: frozen (java.util.LinkedHashMap of (string, int))): int? -> (fr.get("a"))
+def mk = fn (): frozen (java.util.LinkedHashMap of (string, int)) -> (
+    def m = java.util.LinkedHashMap of (string, int) (16, 0.75f, true)
+    m.put("a", 1)
+    freeze(m)
+)
+println(observe(mk()))
+```
+
+```error
+Function observe violates pure guarantee (performs I/O or external mutation): mark function as io
+```
+
+## Upcasting IdentityHashMap to Map must not bypass volatile hashCode (BIP032 round 14)
+
+```babble
+def pureHash = fn (m: java.util.Map of (string, int)): int -> (m.hashCode())
+def im = java.util.IdentityHashMap of (string, int) ()
+im.put("a", 1)
+println(pureHash(im))
+```
+
+```error
+Type error: expected map(string, int), got java.util.IdentityHashMap(string, int)
+```
+
+## Upcasting Scanner to Iterator must not bypass io hasNext (BIP032 round 14)
+
+```babble
+def pureHasNext = fn (it: java.util.Iterator of string): bool -> (it.hasNext())
+println(pureHasNext(java.util.Scanner("hi")))
+```
+
+```error
+Type error: expected java.util.Iterator(string), got java.util.Scanner
+```

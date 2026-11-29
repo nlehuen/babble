@@ -182,7 +182,8 @@ axiom java.lang.String: class notnull (
     def isEmpty: fn nothrow foldable (): bool
     def lastIndexOf: fn nothrow
     def length: fn nothrow foldable nonneg (): int
-    def replace: fn nothrow
+    def replace: fn nothrow (oldChar: char, newChar: char): string!
+    def replace: fn (target: java.lang.CharSequence!, replacement: java.lang.CharSequence!): string!
     def startsWith: fn nothrow
     def strip: fn nothrow
     def stripLeading: fn nothrow

@@ -341,6 +341,18 @@ final class HirSccpBounds {
                             return e.getValue().isEmpty();
                         });
             }
+            if (!env.isEmpty()) {
+                for (Map.Entry<Integer, Lat> e : env.entrySet()) {
+                    Lat lat = e.getValue();
+                    if (lat != null
+                            && lat.state() == LatState.RANGE_VAL
+                            && lat.rangeBounds() != null
+                            && Integer.valueOf(varId)
+                                    .equals(lat.rangeBounds().symbolicArrVarId())) {
+                        e.setValue(Lat.ofRange(lat.rangeBounds().withoutSymbolicArr()));
+                    }
+                }
+            }
         }
 
         void removeAll(Set<Integer> varIds) {

@@ -984,7 +984,11 @@ public final class WasmObjectSystem {
 
     private void emitEqualsHook(ClassInfo ci) {
         WasmCodeBuilder c = ci.equalsDef.code();
-        // Custom equals(other) method?
+        if (!ci.shape.isValue()) {
+            c.localGet(0).localGet(1).refEq();
+            return;
+        }
+        // Custom equals(other) method on a value class?
         Integer eqMethodId = ci.hir.methodFunctionIds().get("equals");
         if (eqMethodId != null) {
             WasmProgramLinker.FuncInfo mfi = ci.modInfo.functions.get(eqMethodId);
@@ -1003,10 +1007,6 @@ public final class WasmObjectSystem {
             }
         }
         c.localGet(0).localGet(1).refEq().if_().i32Const(1).return_().end();
-        if (!ci.shape.isValue()) {
-            c.i32Const(0);
-            return;
-        }
         // Structural record equality
         c.localGet(1)
                 .refTest(ci.structTypeIdx)

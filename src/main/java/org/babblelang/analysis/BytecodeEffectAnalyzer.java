@@ -239,9 +239,29 @@ public final class BytecodeEffectAnalyzer {
         return analyze((Executable) method, BuiltinAxioms.current());
     }
 
+    /**
+     * Whether {@code exec} is sound to analyze as a root entry point. Constructors, {@code static},
+     * {@code private}, and {@code final} methods cannot be overridden; concrete non-abstract
+     * classes are analyzed under Babble's {@code BIP030} closed-class assumption, whereas non-final
+     * instance methods on {@code abstract} classes or interfaces (e.g. {@code
+     * InputStream.available()}, {@code OutputStream.flush()}) are template/default methods meant to
+     * be overridden by subclasses and must never be analyzed as closed ({@code BIP032} J1).
+     */
+    private static boolean isAnalyzableRootExecutable(Executable exec) {
+        if (exec instanceof Constructor<?>) {
+            return true;
+        }
+        int mods = exec.getModifiers();
+        if (Modifier.isStatic(mods) || Modifier.isPrivate(mods) || Modifier.isFinal(mods)) {
+            return true;
+        }
+        Class<?> owner = exec.getDeclaringClass();
+        return !owner.isInterface() && !Modifier.isAbstract(owner.getModifiers());
+    }
+
     /** Analyzes a Java {@link Method} or {@link Constructor} using {@code axioms}. */
     public static Result analyze(Executable exec, BuiltinAxioms axioms) {
-        if (exec == null) {
+        if (exec == null || !isAnalyzableRootExecutable(exec)) {
             return Result.UNCONSTRAINED;
         }
         Class<?> owner = exec.getDeclaringClass();
@@ -268,7 +288,7 @@ public final class BytecodeEffectAnalyzer {
      * {@code -axioms} dumps (§5.1).
      */
     public static Result analyzeRaw(Executable exec, BuiltinAxioms axioms) {
-        if (exec == null) {
+        if (exec == null || !isAnalyzableRootExecutable(exec)) {
             return Result.UNCONSTRAINED;
         }
         Class<?> owner = exec.getDeclaringClass();

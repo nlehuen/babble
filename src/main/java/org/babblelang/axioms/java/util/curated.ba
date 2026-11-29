@@ -141,7 +141,10 @@ axiom java.util.Iterator of E: class notnull (
     def remove: fn mut shared (): void
 )
 
+;; Access-order LinkedHashMap mutates entry order on get / getOrDefault (BIP032 J2).
 axiom java.util.LinkedHashMap of (K, V): class (
+    def get: fn mut (key: any?): V?
+    def getOrDefault: fn mut (key: any?, defaultValue: V): V
 ) static (
     def new: fn shared
 )
@@ -193,7 +196,7 @@ axiom java.util.Map of (K, V): class notnull (
     def get: fn (key: any?): V?
     def getOrDefault: fn (key: any?, defaultValue: V): V
     def hashCode: fn (): int
-    def isEmpty: fn nothrow (): bool
+    def isEmpty: fn (): bool
     def keySet: fn nothrow view (): (java.util.Set of K)!
     def merge: fn ... (key: K, value: V, remappingFunction: java.util.function.BiFunction of (V, V, V?)!): V?
     def put: fn mut shared shallow (shared key: K, shared value: V): V?
@@ -204,7 +207,7 @@ axiom java.util.Map of (K, V): class notnull (
     def replace: fn mut shared shallow (shared key: K, shared value: V): V?
     def replace: fn mut shared shallow (shared key: K, oldValue: V, shared newValue: V): bool
     def replaceAll: fn mut shared shallow (function: java.util.function.BiFunction of (K, V, V)!): void
-    def size: fn nothrow (): int
+    def size: fn (): int
     def toString: fn (): string!
     def values: fn nothrow view (): (java.util.Collection of V)!
 )

@@ -127,3 +127,48 @@ def viaCase = fn (x: int, c: B): bool -> (match x case in c then (true) else (fa
 def viaAny = fn io (x: int, c: any): bool -> (x not in c)
 assert(viaIn(3, B()) and not viaIn(4, B()) and viaCase(3, B()) and viaAny(4, B()))
 ```
+
+## Long in list of int must be false in both JVM and Wasm (BIP032 round 14)
+
+```babble
+def xs: list of any = list of any(1, 2, 3)
+def x: any = 1l
+println(x in xs)
+```
+
+```stdout
+false
+```
+
+## Array membership on non-value class uses reference identity in both JVM and Wasm (BIP032 round 14)
+
+```babble
+def C = class () (
+    def equals = fn (o: any?): bool -> ((1 // 0) == 0)
+)
+def check = fn (x: any, a: array of any): bool -> (x in a)
+println(check(C(), (array of any).of(C())))
+```
+
+```stderr
+Warning: equals has no effect on ==: use a value class
+Warning: Division by zero: always throws java.lang.ArithmeticException
+```
+
+```stdout
+false
+```
+
+## Array membership with throwing equals must not pass nothrow (BIP032 round 14)
+
+```babble
+def check = fn nothrow (x: any, a: array of any): bool -> (x in a)
+def backing = list(1, 2, 3)
+def view = backing.subList(0, 2)
+backing.add(4)
+println(check(view, (array of any).of(list(1, 2))))
+```
+
+```error
+Function check declared nothrow violates nothrow guarantee
+```

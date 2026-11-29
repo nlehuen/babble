@@ -955,3 +955,39 @@ println("" + u + set of int (from: f) + map of (string, int) (from: m) + list(fr
 ```stdout
 [3, 1, 2, 4][3, 1, 2]{}7
 ```
+
+## Array rest destructuring on frozen any preserves frozen (BIP032 round 14)
+
+```babble
+def fb: frozen array of Box = freeze((array of Box).of(Box(1)))
+def x: frozen any = fb
+match x
+case is array(...def rest) then (
+    match rest
+    case is array of Box (def b) then (b.v = 99)
+    else (())
+)
+else (())
+```
+
+```error
+Cannot assign to field of frozen value
+```
+
+## List destructuring on union with frozen member preserves frozen (BIP032 round 14)
+
+```babble
+def fl: frozen list of Box = freeze(list(Box(1)))
+def x: (frozen list of Box) | (list of int) = fl
+match x
+case is list(def b) then (
+    match b
+    case is Box then (b.v = 99)
+    else (())
+)
+else (())
+```
+
+```error
+Cannot assign to field of frozen value
+```

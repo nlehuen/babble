@@ -436,8 +436,17 @@ public final class HirEffectAnalysis {
             case HirExpr.JavaSamAdapt ignored -> IrEffect.PURE_MAY_THROW;
             case HirExpr.Block ignored -> IrEffect.PURE_NOTHROW;
             case HirExpr.If ignored -> IrEffect.PURE_NOTHROW;
-            case HirExpr.Match m ->
-                    m.exhaustive() ? IrEffect.PURE_NOTHROW : IrEffect.PURE_MAY_THROW;
+            case HirExpr.Match m -> {
+                if (!m.exhaustive()) {
+                    yield IrEffect.PURE_MAY_THROW;
+                }
+                for (HirExpr.MatchArm arm : m.arms()) {
+                    if (!HirPurity.isPatternPureNothrowTerminating(arm.pattern(), module)) {
+                        yield IrEffect.PURE_MAY_THROW;
+                    }
+                }
+                yield IrEffect.PURE_NOTHROW;
+            }
             case HirExpr.While ignored ->
                     new IrEffect(IrEffect.Kind.PURE, IrEffect.AliasClass.NONE, true, false, true);
             case HirExpr.For ignored -> IrEffect.IMPURE_THROW;

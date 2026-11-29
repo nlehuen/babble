@@ -19,6 +19,29 @@ final class WasmValueRuntimeGen {
     // ---------------------------------------------------------------- equals / same / hash /
     // compare / format
 
+    void emitJavaEquals(WasmModule.FuncDef fn) {
+        WasmCodeBuilder c = fn.code();
+        int ra = fn.addLocal("ra", WasmValType.I32, 2);
+        // Java Object.equals rejects cross-type numeric equality (Integer(1).equals(Long(1L)) ==
+        // false).
+        c.localGet(0)
+                .call(rt.fnNumRank)
+                .localTee(ra)
+                .i32Const(0)
+                .op(WasmInstr.SimpleOp.I32_GE_S)
+                .if_()
+                .localGet(1)
+                .call(rt.fnNumRank)
+                .localGet(ra)
+                .op(WasmInstr.SimpleOp.I32_NE)
+                .if_()
+                .i32Const(0)
+                .return_()
+                .end()
+                .end();
+        c.localGet(0).localGet(1).call(rt.fnEquals);
+    }
+
     void emitEquals(WasmModule.FuncDef fn, int fnArrEq, int fnColEq, int fnRangeEq) {
         WasmCodeBuilder c = fn.code();
         int ra = fn.addLocal("ra", WasmValType.I32, 2);

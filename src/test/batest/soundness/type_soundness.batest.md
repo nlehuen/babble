@@ -523,3 +523,19 @@ println(C().a)
 ```stdout
 xy
 ```
+
+## Value pattern must not narrow union scrutinee to open Java pattern type (BIP032 round 14)
+
+```babble
+def bad = fn io (shared x: java.util.ArrayList of int | java.util.LinkedList of int) -> (
+    def al = java.util.ArrayList of int()
+    match x
+    case al then (x.trimToSize())
+    else (())
+)
+bad(java.util.LinkedList of int())
+```
+
+```error
+No such name in java.util.LinkedList: trimToSize
+```
