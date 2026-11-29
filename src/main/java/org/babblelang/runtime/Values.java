@@ -99,7 +99,7 @@ public final class Values {
 
     /** Converts a widened numeric value to {@code double} when static inference widened it. */
     public static Object toDouble(Object value) {
-        return value instanceof Number n && !(value instanceof Double) ? n.doubleValue() : value;
+        return value instanceof Number n && numericRank(value) < 5 ? n.doubleValue() : value;
     }
 
     /**
@@ -107,7 +107,9 @@ public final class Values {
      * or {@code double}.
      */
     public static Object widenNumeric(Object value, int targetRank) {
-        if (!(value instanceof Number n)) {
+        // Only a narrower Babble number converts: a site's rank also covers values of members kept
+        // as they are (a type variable, java.lang.Number), which a widening must never narrow.
+        if (!(value instanceof Number n) || numericRank(value) >= targetRank) {
             return value;
         }
         return switch (targetRank) {
@@ -117,6 +119,22 @@ public final class Values {
             case 4 -> value instanceof Float ? value : n.floatValue();
             case 5 -> value instanceof Double ? value : n.doubleValue();
             default -> value;
+        };
+    }
+
+    /**
+     * The rank of a boxed Babble number in {@code byte < short < int < long < float < double} (0 to
+     * 5), or 6 for any other value, which no widening converts.
+     */
+    private static int numericRank(Object value) {
+        return switch (value) {
+            case Byte b -> 0;
+            case Short s -> 1;
+            case Integer i -> 2;
+            case Long l -> 3;
+            case Float f -> 4;
+            case Double d -> 5;
+            default -> 6;
         };
     }
 

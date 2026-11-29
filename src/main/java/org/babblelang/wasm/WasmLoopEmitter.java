@@ -488,6 +488,9 @@ public final class WasmLoopEmitter {
         }
         WasmFuncEmitter.VarSlot slot = ctx.vars.get(lv.id());
         emitElement.run();
+        // The element's recorded widening, as the JVM LoopEmitter applies it: a boxed loop
+        // variable (for x: long | double) has no primitive slot kind to convert to.
+        fe.widenStackRank(f.meta().wideningRank(), line);
         fe.convertStack(ctx.stackKind, slot.kind(), line);
         fe.storeVarSlotAndKeep(slot, true);
         ctx.code.drop();

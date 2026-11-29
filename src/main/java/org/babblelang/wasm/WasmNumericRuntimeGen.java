@@ -814,7 +814,9 @@ final class WasmNumericRuntimeGen {
                 .localGet(0)
                 .return_()
                 .end();
-        c.localGet(r).localGet(1).op(WasmInstr.SimpleOp.I32_EQ).if_().localGet(0).return_().end();
+        // A value already as wide as the target is kept: a widening never narrows (a type
+        // variable member's value may be wider than the site's rank).
+        c.localGet(r).localGet(1).op(WasmInstr.SimpleOp.I32_GE_S).if_().localGet(0).return_().end();
         c.localGet(1)
                 .i32Const(5)
                 .op(WasmInstr.SimpleOp.I32_EQ)
