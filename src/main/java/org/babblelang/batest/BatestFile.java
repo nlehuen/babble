@@ -9,6 +9,7 @@ import java.util.Set;
 import java.util.regex.Pattern;
 import org.babblelang.ir.IrTarget;
 import org.babblelang.ir.IrTier;
+import org.babblelang.runtime.TestOnly;
 
 /**
  * Parsed representation of a {@code .batest} (v1, {@code BIP009}) or {@code .batest.md} (v2, {@code
@@ -26,6 +27,7 @@ public record BatestFile(
     }
 
     /** Legacy constructor for v1 tests. */
+    @TestOnly
     public BatestFile(
             String relativePath,
             String preamble,
@@ -295,6 +297,7 @@ public record BatestFile(
         }
 
         /** Legacy v1 5-argument constructor. */
+        @TestOnly
         public BatestCase(
                 int index, int line, List<String> inputs, boolean session, String expected) {
             this(
@@ -316,6 +319,7 @@ public record BatestFile(
             return inputs.get(0);
         }
 
+        @TestOnly
         public String displayName() {
             if (!name.isEmpty()) {
                 return name + " (line " + line + ")";

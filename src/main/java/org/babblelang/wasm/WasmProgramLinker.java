@@ -32,10 +32,6 @@ public final class WasmProgramLinker {
         public ModuleInput {
             staticImports = staticImports != null ? Map.copyOf(staticImports) : Map.of();
         }
-
-        public ModuleInput(String key, String displayName, HirModule hir) {
-            this(key, displayName, hir, Map.of());
-        }
     }
 
     /** Metadata for one compiled Babble function, class method, or interface default method. */

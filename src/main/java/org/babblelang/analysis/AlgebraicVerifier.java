@@ -11,6 +11,7 @@ import org.babblelang.effects.Effect;
 import org.babblelang.ir.egraph.AlgebraicRules;
 import org.babblelang.ir.egraph.EGraph;
 import org.babblelang.ir.egraph.ENode;
+import org.babblelang.runtime.TestOnly;
 
 /**
  * ANTLR-free algebraic signature validation, bounded E-graph equational law verification ({@code
@@ -236,6 +237,7 @@ final class AlgebraicVerifier {
     // ---------------------------------------------------------------- pure verification (E-graph +
     // RelSignDomain)
 
+    @TestOnly
     static void verifyPureProperties(
             Term body,
             List<Type.Parameter> params,
@@ -303,6 +305,7 @@ final class AlgebraicVerifier {
                 && p.index() == 0;
     }
 
+    @TestOnly
     static void verifyMutProperties(MutBody body, EnumSet<Effect> out) {
         verifyMutProperties(body, true, out);
     }

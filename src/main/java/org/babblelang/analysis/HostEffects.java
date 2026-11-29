@@ -8,6 +8,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import org.babblelang.effects.Effect;
+import org.babblelang.runtime.TestOnly;
 
 /**
  * Per-engine host effect policy (BIP007 §3.1, §6.2 ; BIP016-D8).
@@ -198,6 +199,7 @@ public final class HostEffects {
         }
 
         /** The engine's policy with these registrations. */
+        @TestOnly
         public HostEffects toHostEffects(
                 boolean allowAxioms, boolean bytecodeEffectAnalysis, BuiltinAxioms builtinAxioms) {
             return toHostEffects(allowAxioms, true, bytecodeEffectAnalysis, builtinAxioms);

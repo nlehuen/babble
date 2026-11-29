@@ -25,6 +25,7 @@ import org.antlr.v4.runtime.tree.TerminalNode;
 import org.babblelang.effects.Effect;
 import org.babblelang.parser.BabbleLexer;
 import org.babblelang.parser.BabbleParser;
+import org.babblelang.runtime.TestOnly;
 
 /**
  * Parsed representation, parser, hierarchy lookup, and canonical-order checker for BIP019 axioms
@@ -342,6 +343,7 @@ final class AxiomData {
             return classAxioms.isEmpty() && membersByOwner.isEmpty();
         }
 
+        @TestOnly
         Map<Class<?>, List<MemberAxiom>> membersByOwner() {
             return membersByOwner;
         }

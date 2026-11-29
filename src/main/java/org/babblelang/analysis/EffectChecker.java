@@ -16,6 +16,7 @@ import org.babblelang.effects.Effect;
 import org.babblelang.parser.BabbleParser;
 import org.babblelang.runtime.ClassShape;
 import org.babblelang.runtime.Operators;
+import org.babblelang.runtime.TestOnly;
 
 /**
  * Compile-time effect, parameter/receiver mutability, borrow-escape, static {@code mut}
@@ -158,6 +159,7 @@ final class EffectChecker {
             return Purity.of(effects, mutParams);
         }
 
+        @TestOnly
         CallableSummary(EffectSet effects, boolean[] mutParams, boolean[] borrowParams) {
             this(
                     effects,

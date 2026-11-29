@@ -28,11 +28,6 @@ public record DevServerConfig(
         Objects.requireNonNull(outputLevel, "outputLevel must not be null");
     }
 
-    public static DevServerConfig defaults() {
-        return new DevServerConfig(
-                DEFAULT_BIND_ADDRESS, DEFAULT_PORT, DEFAULT_DIRECTORY, DEFAULT_OUTPUT_LEVEL);
-    }
-
     public boolean isLoopbackAddress() {
         String h = bindAddress.trim().toLowerCase(Locale.ROOT);
         return h.equals("127.0.0.1")

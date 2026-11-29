@@ -238,20 +238,6 @@ public final class BabbleClass extends BabbleType implements Callable {
         return false;
     }
 
-    /** Whether the class implements {@code type}, a Babble interface or a Java one. */
-    public boolean implementsType(Object type) {
-        if (type instanceof Class<?> java) {
-            return isJava(java);
-        }
-        for (Object implemented : interfaces) {
-            if (implemented == type
-                    || implemented instanceof BabbleInterface babble && babble.extendsType(type)) {
-                return true;
-            }
-        }
-        return false;
-    }
-
     @Override
     public String toString() {
         return "class " + name();

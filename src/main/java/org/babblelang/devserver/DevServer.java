@@ -26,6 +26,7 @@ import java.util.Objects;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.atomic.AtomicBoolean;
+import org.babblelang.runtime.TestOnly;
 
 /**
  * Lightweight static HTTP development server built directly on JDK 21's {@link SimpleFileServer}
@@ -40,6 +41,7 @@ public final class DevServer implements Closeable {
     private final ExecutorService httpExecutor;
     private final AtomicBoolean closed = new AtomicBoolean(false);
 
+    @TestOnly
     public DevServer(DevServerConfig config) throws IOException {
         this(config, null);
     }

@@ -3,6 +3,7 @@ package org.babblelang.devserver;
 import java.nio.file.Path;
 import java.util.Locale;
 import java.util.Map;
+import org.babblelang.runtime.TestOnly;
 
 /**
  * Explicit, OS-independent MIME types for {@code -dev-server}, ensuring modern web and WebAssembly
@@ -54,6 +55,7 @@ public final class MimeTypes {
      * Returns the explicit MIME type override for a file path, or {@code null} if {@link
      * com.sun.net.httpserver.SimpleFileServer}'s default media type should be kept.
      */
+    @TestOnly
     public static String forPath(Path path) {
         if (path == null || path.getFileName() == null) {
             return null;

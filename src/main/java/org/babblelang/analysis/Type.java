@@ -741,19 +741,6 @@ sealed interface Type {
         }
     }
 
-    /** Flattens function and overload-set types into a single {@link Overloaded} type. */
-    static Overloaded overloaded(Collection<? extends Type> items) {
-        List<Function> flat = new ArrayList<>();
-        for (Type item : items) {
-            if (item instanceof Overloaded set) {
-                flat.addAll(set.alternatives());
-            } else if (item instanceof Function fn) {
-                flat.add(fn);
-            }
-        }
-        return new Overloaded(flat);
-    }
-
     /** An instance of a class, object literal or interface : nominal. */
     record Instance(TypeNode node, List<Type> typeArguments) implements Type {
         Instance(TypeNode node) {

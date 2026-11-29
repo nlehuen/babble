@@ -20,6 +20,7 @@ import org.babblelang.ir.IrObserver;
 import org.babblelang.ir.IrSnapshot;
 import org.babblelang.ir.IrTier;
 import org.babblelang.runtime.BabbleException;
+import org.babblelang.runtime.TestOnly;
 
 /**
  * Executes a single {@link BatestFile.BatestCase} on a fresh Babble runtime and produces a
@@ -64,11 +65,6 @@ public final class BatestRunner {
             stdout = stdout != null ? stdout : "";
             stderr = stderr != null ? stderr : "";
         }
-
-        /** Legacy 3-argument constructor for unit tests. */
-        public CaseOutcome(Kind kind, String text, Throwable crash) {
-            this(kind, text, "", "", kind == Kind.USER_ERROR ? text : null, crash);
-        }
     }
 
     public record RunResult(
@@ -92,6 +88,7 @@ public final class BatestRunner {
         return runWithIr(file, testCase, mode, null).outcome();
     }
 
+    @TestOnly
     public static RunResult runWithIr(BatestFile file, BatestFile.BatestCase testCase) {
         return runWithIr(file, testCase, null, null);
     }

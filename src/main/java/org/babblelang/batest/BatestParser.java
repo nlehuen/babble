@@ -4,6 +4,7 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import org.babblelang.runtime.TestOnly;
 
 /**
  * Entry point and shared code-budget utilities for {@code .batest.md} (v2) specification files
@@ -34,11 +35,13 @@ public final class BatestParser {
 
     private BatestParser() {}
 
+    @TestOnly
     public static BatestFile parse(Path path, String relativePath) throws IOException {
         String content = Files.readString(path, StandardCharsets.UTF_8);
         return parseString(content, relativePath, ParseOptions.STRICT);
     }
 
+    @TestOnly
     public static BatestFile parseString(String content, String sourceName) {
         return parseString(content, sourceName, ParseOptions.STRICT);
     }

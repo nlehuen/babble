@@ -23,6 +23,7 @@ import org.babblelang.runtime.Callable;
 import org.babblelang.runtime.ClassShape;
 import org.babblelang.runtime.ScriptRuntime;
 import org.babblelang.runtime.Slot;
+import org.babblelang.runtime.TestOnly;
 
 /**
  * Property-based axiom fuzzing for {@code axiom}-declared Babble functions ({@code
@@ -75,6 +76,7 @@ public final class AxiomChecker {
     }
 
     /** Registers a custom generator keyed by Babble type name (e.g. a class or Java type name). */
+    @TestOnly
     public AxiomChecker registerGenerator(String typeName, Function<Random, Object> generator) {
         customGenerators.put(
                 Objects.requireNonNull(typeName, "typeName"),

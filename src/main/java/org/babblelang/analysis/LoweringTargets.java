@@ -154,10 +154,6 @@ public final class LoweringTargets {
         public static final SpreadAdapt TO_LIST_COPY =
                 new SpreadAdapt(SpreadKind.TO_LIST_COPY, null, null);
 
-        public static SpreadAdapt toArray(Class<?> componentType) {
-            return new SpreadAdapt(SpreadKind.TO_ARRAY, componentType, null);
-        }
-
         public static SpreadAdapt toArray(Class<?> componentType, JavaSamTarget elementSamTarget) {
             return new SpreadAdapt(SpreadKind.TO_ARRAY, componentType, elementSamTarget);
         }

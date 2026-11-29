@@ -212,10 +212,6 @@ public final class CompiledFunction implements BabbleFunction {
         return closure;
     }
 
-    public String[] params() {
-        return params;
-    }
-
     public String name() {
         return name;
     }

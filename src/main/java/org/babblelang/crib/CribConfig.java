@@ -1,5 +1,7 @@
 package org.babblelang.crib;
 
+import org.babblelang.runtime.TestOnly;
+
 /**
  * Immutable configuration for the {@code -crib} HTTP server and its warm worker JVM pool ({@code
  * BIP041-D1}, {@code BIP041-D5}).
@@ -80,6 +82,7 @@ public record CribConfig(
     }
 
     /** A configuration with probes enabled at their default limits ({@code BIP041-I5}). */
+    @TestOnly
     public CribConfig(
             String host,
             int port,
@@ -107,21 +110,6 @@ public record CribConfig(
                 true,
                 DEFAULT_MAX_PROBES,
                 DEFAULT_PROBE_EVENT_BUDGET);
-    }
-
-    public static CribConfig defaults() {
-        return new CribConfig(
-                DEFAULT_HOST,
-                DEFAULT_PORT,
-                DEFAULT_WORKERS,
-                DEFAULT_TIMEOUT_MS,
-                DEFAULT_MAX_TIMEOUT_MS,
-                DEFAULT_MAX_REQUESTS_PER_WORKER,
-                DEFAULT_MAX_BODY_BYTES,
-                DEFAULT_WORKER_XMX,
-                DEFAULT_WORKER_METASPACE,
-                true,
-                Math.max(8, DEFAULT_WORKERS * 8));
     }
 
     public boolean isLoopbackHost() {

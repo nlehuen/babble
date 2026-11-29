@@ -189,10 +189,6 @@ public final class ModuleInterface {
         this.typeHierarchies = hierarchies != null ? Map.copyOf(hierarchies) : Map.of();
     }
 
-    public Map<String, LoweringTargets.TypeHierarchyInfo> typeHierarchies() {
-        return typeHierarchies;
-    }
-
     public LoweringTargets.TypeHierarchyInfo typeHierarchy(String id) {
         return id != null ? typeHierarchies.get(id) : null;
     }

@@ -26,6 +26,7 @@ import java.util.TreeSet;
 import java.util.WeakHashMap;
 import java.util.concurrent.ConcurrentHashMap;
 import org.babblelang.effects.Effect;
+import org.babblelang.runtime.TestOnly;
 import org.objectweb.asm.ClassReader;
 import org.objectweb.asm.Opcodes;
 import org.objectweb.asm.Type;
@@ -233,6 +234,7 @@ public final class BytecodeEffectAnalyzer {
     }
 
     /** Analyzes a single Java {@link Method} using the active {@link BuiltinAxioms}. */
+    @TestOnly
     public static Result analyze(Method method) {
         return analyze((Executable) method, BuiltinAxioms.current());
     }
@@ -281,17 +283,6 @@ public final class BytecodeEffectAnalyzer {
         Map<MethodKey, Result> cache = cacheFor(effectiveAxioms, owner.getClassLoader());
         Session session = new Session(effectiveAxioms, owner.getClassLoader(), cache, true);
         return session.solveRoot(root);
-    }
-
-    /** Analyzes all declared non-synthetic methods of {@code cls}. */
-    public static Map<Method, Result> analyzeClass(Class<?> cls) {
-        Map<Method, Result> results = new LinkedHashMap<>();
-        for (Method m : cls.getDeclaredMethods()) {
-            if (!m.isSynthetic() && !m.isBridge()) {
-                results.put(m, analyze(m));
-            }
-        }
-        return results;
     }
 
     /**
@@ -383,6 +374,7 @@ public final class BytecodeEffectAnalyzer {
      * Formats a ready-to-paste Babble {@code axiom Class.method: fn ...} suggestion, or {@code
      * null} if unconstrained.
      */
+    @TestOnly
     public static String suggestAxiom(Method method) {
         Result r = analyze(method);
         EffectSet eff = r.effects();

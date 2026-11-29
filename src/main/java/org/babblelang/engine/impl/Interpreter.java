@@ -74,11 +74,6 @@ public class Interpreter extends BabbleBaseVisitor<Object> {
         return scopes;
     }
 
-    /** Positions the interpreter at a node, for the line of an error raised now. */
-    void at(ParserRuleContext ctx) {
-        last = ctx;
-    }
-
     /**
      * Evaluates an expression with the interpreter temporarily positioned in the given namespace,
      * restoring the current one afterwards. Used to run a function body in the namespace of its

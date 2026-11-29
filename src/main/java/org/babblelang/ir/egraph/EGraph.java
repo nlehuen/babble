@@ -13,6 +13,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.function.ToIntFunction;
 import org.babblelang.analysis.PrimitiveKind;
+import org.babblelang.runtime.TestOnly;
 
 /**
  * Compact, zero-dependency pure-expression E-graph with union-find, hash-consing,
@@ -30,6 +31,7 @@ public final class EGraph {
             boolean involution,
             boolean monotone,
             boolean injective) {
+        @TestOnly
         public CallProps(
                 boolean idempotent, boolean associative, boolean commutative, boolean involution) {
             this(idempotent, associative, commutative, involution, false, false);
@@ -90,6 +92,7 @@ public final class EGraph {
         return callProps.getOrDefault(symbol, CallProps.NONE);
     }
 
+    @TestOnly
     public int totalNodes() {
         return totalNodes;
     }
