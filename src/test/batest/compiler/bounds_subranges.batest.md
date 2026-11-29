@@ -1,6 +1,6 @@
-# Multi-Subrange Scalar Bounds (`BIP047-P5`)
+# Multi-Subrange Scalar Bounds (`BIP047-I5`)
 
-References : `BIP047-P5`, `BIP047-D18`, `BIP047-D19`, `BIP047-D20`, `org.babblelang.analysis.{IntBounds,IntBoundsArithmetic}`, `org.babblelang.opt.hir.{HirSccpPass,HirSccpBounds,HirRangeBounds}`.
+References: `BIP047-I5`, `BIP047-D18`, `BIP047-D19`, `BIP047-D20`, `org.babblelang.analysis.{IntBounds,IntBoundsArithmetic}`, `org.babblelang.opt.hir.{HirSccpPass,HirSccpBounds,HirRangeBounds}`.
 
 ## Discrete value set {1, 42, 1337} prunes comparisons and match else
 

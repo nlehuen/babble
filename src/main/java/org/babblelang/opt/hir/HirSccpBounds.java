@@ -946,10 +946,15 @@ final class HirSccpBounds {
             return null;
         }
         String name = m.getName();
+        boolean pureReceiver =
+                call.pureStaticReceiver()
+                        || call.receiver() == null
+                        || HirPurity.isPureNothrowTerminating(call.receiver(), module);
         if ("abs".equals(name) && argEvals.size() == 1) {
             IntBounds xb = argEvals.get(0).lat().boundsFor(rk);
             if (xb == null) return null;
-            if (xb.isNonNegative()
+            if (pureReceiver
+                    && xb.isNonNegative()
                     && call.meta().checkedType() == null
                     && call.meta().wideningRank() < 0
                     && call.args().get(0).meta().kind() == rk
@@ -961,7 +966,8 @@ final class HirSccpBounds {
                 return new HirSccpPass.Eval(call, Lat.ofBounds(xb, rk));
             }
             IntBounds outBounds = IntBounds.abs(xb, rk);
-            if (outBounds != null
+            if (pureReceiver
+                    && outBounds != null
                     && outBounds.isConstant()
                     && call.meta().checkedType() == null
                     && call.meta().wideningRank() < 0
@@ -985,7 +991,9 @@ final class HirSccpBounds {
             boolean isMin = "min".equals(name);
             boolean chooseA = isMin ? ab.max() <= bb.min() : ab.min() >= bb.max();
             boolean chooseB = isMin ? bb.max() <= ab.min() : bb.min() >= ab.max();
-            if (call.meta().checkedType() == null && call.meta().wideningRank() < 0) {
+            if (pureReceiver
+                    && call.meta().checkedType() == null
+                    && call.meta().wideningRank() < 0) {
                 if (chooseA
                         && call.args().get(0).meta().kind() == rk
                         && call.args().get(0).meta().wideningRank() < 0
