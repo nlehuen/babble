@@ -20,7 +20,7 @@ Read `src/test/batest/AGENTS.md` (format, budgets, file layout, review checklist
 1. **Specs, not coverage hacks.** Every case states behaviour a reviewer can check by reading it : its `stdout` / `error` blocks hold what the language *should* do, reasoned from the code, never output pasted from the crib unchecked. When a mode's output surprises you, or the modes disagree, you found a possible bug : stop, report it (and follow `BIP032`'s jailbreak procedure for a soundness hole) instead of encoding it.
 2. **Through Babble source only** (`BIP041-D19`). Never reach `org.babblelang.*` internals through Java interop to hit a line; only the `org.babblelang.tests` fixtures are allowed. `BatestInteropPolicyTestCase` enforces it.
 3. **Leave the gate alone.** Don't touch `CoverageScopes`, JaCoCo includes / excludes in `pom.xml`, thresholds, or `BatestCoverageReporter`, and don't add JUnit tests to chase the gate.
-4. **Leave `src/main` alone.** A line no Babble program can reach (defensive checks, dead code, paths only the Java API takes) is a finding, not a target : list it in the report as a dead-code or refactoring candidate, don't contort a spec for it, and change production code only if the user asks.
+4. **Leave `src/main` alone.** A line no Babble program can reach (defensive checks, dead code, paths only the Java API takes) is a finding, not a target : list it in the report as a dead-code or refactoring candidate (see *Dead code* below), don't contort a spec for it, and change production code only if the user asks.
 5. **No unreviewed goldens.** Don't add `hir` / `wat` blocks or run `-Dbatest.updateIr=true` unless the case is about lowering and you reviewed the golden.
 6. **Budgets hold.** A case under 400 code characters, a preamble under 800, a file under 1,000 lines (`BatestParser`); the crib's `commitReady` tells you.
 
@@ -80,6 +80,22 @@ Each attempt costs tens of milliseconds : iterate freely, one change at a time. 
    ```
    The targeted lines must no longer appear as `MISS` (or as `BR` for a branch you covered entirely). A probe and JaCoCo can disagree where JaCoCo filters bytecode (`finally` duplicates, string and enum `switch`es, `assert`) : trust JaCoCo, and note the case.
 4. Commit each green file with a subject such as `BIP009 : cover HirPurity folding guards in compiler/purity.batest.md`, on a branch from fresh `origin/master`.
+
+## Dead code
+
+Uncovered code nothing can call lowers coverage without being a spec gap. After a `-Pbatest` run, list it :
+
+```bash
+python3 .agents/skills/batest-coverage/scripts/dead_code.py
+```
+
+The script runs ProGuard `-printusage` over `target/classes` (fetching `com.guardsquare:proguard-base` through Maven the first time; the JDK must have `jmods`), crosses the methods it can't reach from Babble's entry points with the JaCoCo reports, and writes `target/dead-code/inventory.md` : per coverage scope, the unreachable methods with their line and branch counts and the coverage each scope would reach without them, plus those outside the gate.
+
+- Entry points ProGuard can't see are kept by rules derived from `src/main` : the `main` methods, the `ModuleCompiler` service, the axiom stubs, and every member or class a string literal names (the ASM emitters name runtime methods and owners by string, reflection looks members up by name). A method named at run time (`Faces$SamInvoker.invoke<arity>`) slips through : the inventory lists the "unused" methods specs execute anyway, apart.
+- `tests` marks a method `src/test/java` mentions : removing it may need a test change, or it is API kept on purpose, such as `BabbleScriptEngine`'s embedding API (`markIO`, `HostEffects.Registry`), which Babble never calls itself.
+- Code that is statically reachable but that the type checker makes unreachable (paths only a value typed `any` could take) doesn't appear : the probes find it, as lines no Babble program reaches.
+
+Removing dead code changes production code : do it only when the user asks, one scope per pull request, with the full suite and the coverage gate.
 
 ## Step 5 : Verify and report
 
