@@ -41,9 +41,4 @@ public record PassContext(
     public static PassContext of(int optLevel, boolean verify, String dumpIr) {
         return new PassContext(optLevel, verify, dumpIr, false, Map.of(), CompilationTarget.JVM);
     }
-
-    public static PassContext forTarget(
-            int optLevel, boolean verify, String dumpIr, CompilationTarget target) {
-        return new PassContext(optLevel, verify, dumpIr, false, Map.of(), target);
-    }
 }

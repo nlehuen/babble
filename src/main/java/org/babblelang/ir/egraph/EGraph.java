@@ -444,18 +444,6 @@ public final class EGraph {
         return ENode.constVal(res, PrimitiveKind.BOOL);
     }
 
-    private static int numericOrder(PrimitiveKind kind) {
-        return switch (kind) {
-            case BYTE -> 0;
-            case SHORT -> 1;
-            case INT -> 2;
-            case LONG -> 3;
-            case FLOAT -> 4;
-            case DOUBLE -> 5;
-            default -> -1;
-        };
-    }
-
     // ---------------------------------------------------------------- equality saturation
 
     private record PendingUnion(int a, int b) {}

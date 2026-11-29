@@ -117,15 +117,6 @@ public final class InlinePass implements HirPass {
         return new Result(rewritten, rewrites[0]);
     }
 
-    /**
-     * Collects self-contained small exported functions and {@code fastRecord} methods ({@code <=
-     * 25} HIR nodes) from {@code module} for cross-module inlining ({@code BIP014-D2}, {@code
-     * BIP014-I4}).
-     */
-    public static Map<String, HirFunction> collectCrossModuleExports(HirModule module) {
-        return collectCrossModuleExports(module, module.sourceName());
-    }
-
     public static Map<String, HirFunction> collectCrossModuleExports(
             HirModule module, String moduleKey) {
         Set<String> exports = Set.of(module.exports());

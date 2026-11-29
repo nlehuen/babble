@@ -7,7 +7,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import org.babblelang.analysis.PrimitiveKind;
-import org.babblelang.ir.hir.ExprMeta;
 import org.babblelang.ir.hir.HirExpr;
 import org.babblelang.ir.hir.HirModule;
 import org.babblelang.ir.hir.HirPattern;
@@ -533,10 +532,6 @@ public final class HirEGraphSimplifyPass implements HirPass {
             }
         }
         return rebuilt;
-    }
-
-    static HirExpr.Const applyWidening(Object value, PrimitiveKind currentKind, ExprMeta meta) {
-        return HirConstFolder.applyWidening(value, currentKind, meta);
     }
 
     private static void collectAssignedVars(HirExpr expr, Set<Integer> out) {
