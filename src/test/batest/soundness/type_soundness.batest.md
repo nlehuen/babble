@@ -539,3 +539,81 @@ bad(java.util.LinkedList of int())
 ```error
 No such name in java.util.LinkedList: trimToSize
 ```
+
+## A method's default argument calling the method itself is checked against its signature
+
+Typing `g`'s signature types its defaults, which ask for `g` again: the annotated signature answers, not a silent `<error>`.
+
+```babble
+def C = class () (
+    def g = fn (x: int = this.g("s")): int -> ( x * 2 )
+)
+```
+
+```error
+Type error: expected int, got string
+```
+
+## A method's default argument may call the method itself with the right types
+
+```babble
+def C = class () (
+    def g = fn (x: int = 0): int -> ( if x > 3 then (x) else (this.g(x + 1)) )
+    def h = fn (n: int = this.g(5)): int -> ( n )
+)
+assert(C().g() == 4 and C().h() == 5)
+```
+
+## A call to a function that never returns has type nothing, so a try around it takes its catch's type
+
+```babble
+def AppErr = class (def msg: string) ()
+def boom = fn () -> ( throw AppErr("inner") )
+def r = try ( boom() ) catch e: AppErr then ( e.msg )
+def n: int = r
+```
+
+```error
+Type error: expected int, got string
+```
+
+## A try around a call that never returns yields its catch value
+
+```babble
+def AppErr = class (def msg: string) ()
+def boom = fn () -> ( throw AppErr("inner") )
+def r = try ( boom() ) catch e: AppErr then ( e.msg )
+assert(r == "inner" and r.length() == 5)
+```
+
+## An operation on a value that is never produced does not hide the function's result
+
+`1 + (return x)` is never evaluated: its type is `nothing`, so `subRet` returns `int`.
+
+```babble
+def subRet = fn (x: int) -> ( 1 + (return x) )
+def s: string = subRet(4)
+```
+
+```error
+Type error: expected string, got int
+```
+
+## A member access on a value that is never produced does not hide the function's result
+
+```babble
+def g = fn (x: int) -> ( (return x).toString() )
+def s: string = g(4)
+```
+
+```error
+Type error: expected string, got int
+```
+
+## Code after a return keeps the function's result and its effects
+
+```babble
+def subRet = fn (x: int) -> ( 1 + (return x) )
+def cmp = fn (x: int): bool -> ( (return x > 0) < 3 )
+assert(subRet(4) == 4 and cmp(1))
+```

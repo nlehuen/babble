@@ -33,14 +33,34 @@ def x = java.lang.Math.noSuchStatic
 No such name in java.lang.Math: noSuchStatic
 ```
 
-## Error: No applicable overload of java.util.List for (): candidates are
+## Error: No applicable overload of java.util.List for ()
 
 ```babble
 def xs = java.util.List()
 ```
 
 ```error
-No applicable overload of java.util.List for (): candidates are
+No applicable overload of java.util.List for ()
+```
+
+## Error: No applicable overload of java.lang.Math for ()
+
+A class without a public constructor cannot be instantiated: the call always fails, so it is an error before execution.
+
+```babble
+def m = java.lang.Math()
+```
+
+```error
+No applicable overload of java.lang.Math for ()
+```
+
+## An any-typed callable still converts to a functional interface at run time
+
+```babble
+def f: any = fn (): int -> ( 1 )
+def r = java.lang.Runnable(f)
+assert(r is java.lang.Runnable)
 ```
 
 ## Unknown class name resolves as a JavaPackage, which is not callable

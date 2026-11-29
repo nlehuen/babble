@@ -6,6 +6,7 @@ import java.lang.reflect.Method;
 import java.lang.reflect.TypeVariable;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -134,6 +135,28 @@ final class JavaCallSolver {
                         ctx,
                         expected,
                         argumentTypes);
+        if (java.getConstructors().length == 0) {
+            if (org.babblelang.runtime.JavaTypes.isFunctionalInterface(java)
+                    && arguments.size() == 1
+                    && TypeAlgebra.mayContainBabbleCallable(argumentTypes.get(0))) {
+                // A value that may be a callable at run time (any): the runtime converts it to
+                // the interface, or fails, so its type arguments are unknown here.
+                TypeVariable<?>[] params = java.getTypeParameters();
+                return params.length == 0
+                        ? new Type.JavaInstance(java)
+                        : new Type.JavaInstance(
+                                java, Collections.nCopies(params.length, Type.NULLABLE_ANY));
+            }
+            // An interface, or a class without a public constructor: the call always fails, as
+            // the runtime reports. javaCall only reports candidates that do not apply.
+            checker.warn(
+                    "No applicable overload of "
+                            + description
+                            + " for "
+                            + formatJavaArgTypes(arguments, argumentTypes),
+                    ctx);
+            return Type.ERROR;
+        }
         List<Executable> matching = match.applicable();
         boolean varArgs = match.varArgs();
         TypeVariable<?>[] classParams = java.getTypeParameters();

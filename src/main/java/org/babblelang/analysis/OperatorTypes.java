@@ -52,6 +52,11 @@ final class OperatorTypes {
             return Type.BOOL;
         }
         boolean seeding = checker.seedingRecursion();
+        if (!seeding && (left == Type.NOTHING || right == Type.NOTHING)) {
+            // An operand that never yields a value: the operation is never evaluated (outside
+            // the seeding of a recursive result, where nothing stands for a result not known yet).
+            return Type.NOTHING;
+        }
         String method = Operators.method(operator);
         if (method != null && left instanceof Type.Instance) {
             return operatorCall(left, method, rightAt, right, ctx, leftText);

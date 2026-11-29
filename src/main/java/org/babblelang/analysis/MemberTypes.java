@@ -66,6 +66,10 @@ final class MemberTypes {
     /** {@code receiver.name}, read, given the receiver's source text. */
     Type member(
             Type receiver, String name, boolean own, ParserRuleContext at, String receiverText) {
+        if (receiver == Type.NOTHING) {
+            // Never evaluated: the receiver never yields a value (nothing is the bottom type).
+            return Type.NOTHING;
+        }
         if (TypeChecker.isUnresolved(receiver)) {
             return Type.ERROR;
         }
