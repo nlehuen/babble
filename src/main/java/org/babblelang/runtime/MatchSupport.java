@@ -28,6 +28,10 @@ public final class MatchSupport {
         if (rawContainer == null) {
             return false;
         }
+        if (BabbleObjects.isInstance(rawContainer)) {
+            // An interpreted instance is a Collection or Map through its face, as Java sees it.
+            rawContainer = Faces.face(rawContainer);
+        }
         if (rawContainer instanceof Range<?> range) {
             return range.contains(value);
         }

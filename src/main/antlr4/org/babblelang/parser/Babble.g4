@@ -94,6 +94,9 @@ expression:
           | left=expression op=('*' | '/' | FLOOR_DIV | MOD) NL* right=expression # binaryOp
           | left=expression op=('+' | '-') NL* right=expression   # binaryOp
           | left=expression IS NL* right=type                     # isExpression
+          // Membership: "x in c" is "match x case in c then (true) else (false)", "x not in c"
+          // its negation (BIP038).
+          | left=expression negated=NOT? IN NL* right=expression  # inExpression
           | left=expression op=('<' | '<=' | '==' | NEQ
                        | '>=' | '>') NL* right=expression         # binaryOp
           | NOT expression                                    # booleanNot

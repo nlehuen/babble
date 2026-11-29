@@ -94,6 +94,7 @@ final class ExpressionTyper {
                     checker.operators.binaryOp(c, checker.synth(c.left), checker.synth(c.right));
             case BabbleParser.RangeExpressionContext c -> visitRangeExpression(c, expected, role);
             case BabbleParser.IsExpressionContext c -> visitIsExpression(c, expected, role);
+            case BabbleParser.InExpressionContext c -> checker.matchTyper().typeInExpression(c);
             case BabbleParser.AsExpressionContext c -> visitAsExpression(c, expected, role);
             case BabbleParser.BooleanOpContext c -> visitBooleanOp(c, expected, role);
             case BabbleParser.FunctionLiteralContext c -> visitFunctionLiteral(c, expected, role);

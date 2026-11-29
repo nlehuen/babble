@@ -456,6 +456,15 @@ public class Interpreter extends BabbleBaseVisitor<Object> {
     }
 
     @Override
+    public Object visitInExpression(BabbleParser.InExpressionContext ctx) {
+        Object value = visit(ctx.left);
+        Object container = visit(ctx.right);
+        last = ctx;
+        return org.babblelang.runtime.MatchSupport.inContainer(value, container)
+                != (ctx.negated != null);
+    }
+
+    @Override
     public Object visitIsExpression(BabbleParser.IsExpressionContext ctx) {
         last = ctx;
         Object value = visit(ctx.left);

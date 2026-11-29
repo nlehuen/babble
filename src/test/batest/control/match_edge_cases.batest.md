@@ -109,6 +109,49 @@ assert(inAny(2, list(1, 2, 3)) and inAny("k", map(entry("k", 1))))
 assert(inAny(7, array of int.of(7, 8)) and not inAny(9, array of int.of(7, 8)))
 ```
 
+## Membership in a range of another numeric type is an impossible pattern
+
+`case 2..5` compares a `long` scrutinee numerically, but `in r` uses `range.contains`, whose Java equality never finds a `long` in a `range of int` (`ranges.batest.md`), so the type checker rejects the arm instead of letting it silently never match.
+
+```babble
+def r = 2..5
+def f = fn volatile (v: long): int -> (match v case in r then (1) else (0))
+```
+
+```error
+# error regex
+.*Impossible pattern: long cannot match in r of int.*
+```
+
+## Membership in a list of another numeric type is an impossible pattern
+
+```babble
+def l = list of int(3)
+def f = fn volatile (v: long): int -> (match v case in l then (1) else (0))
+```
+
+```error
+# error regex
+.*Impossible pattern: long cannot match in l of int.*
+```
+
+## Membership with matching element types, any elements and widening arrays
+
+Arrays compare with Babble `==`, so an `int` array holds the `long` `3l`.
+
+```babble
+def f = fn volatile (v: long, r: range of long, c: list of any, a: array of int): int -> (
+    match v
+    case 2..5 then (1)
+    case in r then (2)
+    case in c then (3)
+    case in a then (4)
+    else (0)
+)
+def g = fn volatile (v: long): int -> (f(v, 10l..20l, list of any(30l), array of int.of(40)))
+assert(g(3l) == 1 and g(12l) == 2 and g(30l) == 3 and g(40l) == 4 and g(41l) == 0)
+```
+
 ## Relational patterns across long and float
 
 ```babble

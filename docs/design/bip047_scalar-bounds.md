@@ -342,15 +342,16 @@ Rather than duplicating a second structured CFG walker, Layer 1 upgrades `HirScc
 
 ### 5.3 Lightweight Symbolic Array-Length Tracking (`BIP047-D7`)
 
-To enable WebAssembly 3.0 bounds-check elimination and `ArrayOp.GET` `nothrow` without a heavyweight relational solver, `HirSccpPass.Flow` maintains two tiny maps over non-captured, non-cell locals:
+To enable WebAssembly 3.0 bounds-check elimination and `ArrayOp.GET` `nothrow` without a heavyweight relational solver, `HirSccpPass.Flow` maintains three tiny maps over non-captured, non-cell locals:
 
 - `arrayLenVar: Map<Integer, Integer>` — records `lenVarId -> arrVarId` when `def n = arr.size()` (invalidated if either `n` or `arr` is reassigned).
 - `ltArrayLen: Map<Integer, Set<Integer>>` — records `idxVarId -> { arrVarId, ... }` whenever `idx < arr.size()` is proven on the current path:
   1. Counted range `for i in lo..<arr.size()` (or `lo..<n`, or `lo..(arr.size() - 1)`) with `lo.min >= 0` (including `.step(k)` and `.reversed()`).
   2. Guard `i < arr.size()`, `i < n`, `arr.size() > i`, `i <= arr.size() - 1`, or `(0..<arr.size()).contains(i)`.
   3. Floored modulo `def idx = k mod arr.size()` (or `k mod n`) when `arr.size() > 0` is proven (or guarded).
+- `sameLenArr: Map<Integer, Integer>` — records `dst <-> src` when `def dst = (array of T)(e)` and `e` is `src.size()` (directly or through a length alias), since arrays never change length; dropped when either variable is reassigned, and kept across a branch join or loop back-edge only when both sides agree. It lets a loop over `0..<src.size()` prove `dst.set(i, …)` in bounds (the same-size copy).
 - At `HirExpr.ArrayOp(GET | SET, receiver = VarRead(arr), args = [idx])`:
-  - Mark `op.withInBounds(true)` whenever `idx` is proven `isNonNegative()` AND either `ltArrayLen(idx, arr)` holds OR `arr` has a known constant creation length `L` (`ArrayCreate(OF | SIZE)`) and `idx.max < L` (anchoring `idx` with `NarrowKind.BOUNDS` if proven path-sensitively!).
+  - Mark `op.withInBounds(true)` whenever `idx` is proven `isNonNegative()` AND either `ltArrayLen(idx, arr)` (or `ltArrayLen(idx, src)` with `sameLenArr(arr, src)`) holds OR `arr` has a known constant creation length `L` (`ArrayCreate(OF | SIZE)`) and `idx.max < L` (anchoring `idx` with `NarrowKind.BOUNDS` if proven path-sensitively!).
 
 ### 5.4 Downstream HIR Passes & Backend Lowering (`BIP047-D8`)
 

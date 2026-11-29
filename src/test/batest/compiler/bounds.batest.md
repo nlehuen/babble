@@ -757,3 +757,103 @@ fn checkNonNeg (s:obj, xs:obj, x:int) -> bool {nothrow unique}
   (>=:bool (array-op SIZE var(xs)) 0:int)
   true:bool
 ```
+
+## Equal length survives a branch that leaves both arrays alone
+
+```babble
+def copyAfterIf = fn (a: array of int, c: bool): array of int -> (
+    def dst = (array of int)(a.size())
+    var s = 0
+    if c then (s = 1) else (s = 2)
+    for i in 0..<a.size() then ( dst.set(i, a.get(i) + s) )
+    dst
+)
+assert(copyAfterIf((array of int).of(1, 2), true).get(1) == 3)
+```
+
+```hir
+;; hir -O0 fn=copyAfterIf
+fn copyAfterIf (a:obj, c:bool) -> obj {pure unique}
+  (def dst (array-new SIZE (array-op SIZE var(a))))
+  (def s 0:int)
+  (if var(c) (block (set s 1:int)) (block (set s 2:int)))
+  (for-range i ..< 0:int (array-op SIZE var(a))
+    (block
+      (array-op SET var(dst) var(i) (+:int (array-op GET var(a) var(i)) var(s)))))
+  var(dst)
+```
+
+```hir
+;; hir -O1 fn=copyAfterIf
+fn copyAfterIf (a:obj, c:bool) -> obj {pure unique}
+  (def dst (array-new SIZE (array-op SIZE var(a))))
+  (if var(c) (set s 1:int) (set s 2:int))
+  (for-range i ..< 0:int (array-op SIZE var(a))
+    (block
+      (array-op SET var(dst) var(i) (+:int (array-op GET var(a) var(i)) var(s)))))
+  var(dst)
+```
+
+```hir
+;; hir -O2 fn=copyAfterIf
+fn copyAfterIf (a:obj, c:bool) -> obj {pure unique}
+  (block
+    (def $cse0 (array-op SIZE var(a)))
+    (def dst (array-new SIZE var($cse0)))
+    (if var(c) (set s 1:int) (set s 2:int))
+    (for-range i ..< 0:int var($cse0)
+      (block
+        (array-op SET var(dst) var(i) (+:int (array-op GET var(a) var(i)) var(s))))))
+  var(dst)
+```
+
+```wat
+;; wat -O2 check fn=copyAfterIf
+!contains $arr_check_bounds
+```
+
+## An array rebuilt at its own size keeps indexing by its new length
+
+```babble
+def regrow = fn (a: array of int): int -> (
+    var d = a
+    d = (array of int)(d.size())
+    for i in 0..<d.size() then ( d.set(i, i) )
+    d.get(d.size() - 1)
+)
+assert(regrow((array of int).of(5, 6, 7)) == 2)
+```
+
+```hir
+;; hir -O0 fn=regrow
+fn regrow (a:obj) -> int {pure unique}
+  (def d var(a))
+  (set d (array-new SIZE (array-op SIZE var(d))))
+  (for-range i ..< 0:int (array-op SIZE var(d))
+    (block
+      (array-op SET var(d) var(i) var(i))))
+  (array-op GET var(d) (-:int (array-op SIZE var(d)) 1:int))
+```
+
+```hir
+;; hir -O1 fn=regrow
+fn regrow (a:obj) -> int {pure unique}
+  (def d var(a))
+  (set d (array-new SIZE (array-op SIZE var(d))))
+  (for-range i ..< 0:int (array-op SIZE var(d))
+    (block
+      (array-op SET var(d) var(i) var(i))))
+  (array-op GET var(d) (-:int (array-op SIZE var(d)) 1:int))
+```
+
+```hir
+;; hir -O2 fn=regrow
+fn regrow (a:obj) -> int {pure unique}
+  (set d (array-new SIZE (array-op SIZE var(a))))
+  (block
+    (def $cse0 (array-op SIZE var(d)))
+    (for-range i ..< 0:int var($cse0)
+      (block
+        (array-op SET var(d) var(i) var(i))))
+    (array-op GET var(d) (-:int var($cse0) 1:int)))
+```

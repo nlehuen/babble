@@ -179,6 +179,10 @@ final class HirSccpBounds {
         Map<Integer, Integer> constArrayLen;
         Map<Integer, Set<Integer>> ltArrayLen;
         Map<Integer, Integer> guardedVars;
+        // Arrays created with the length of another (`def dst = (array of T)(a.size())`) :
+        // `i < a.size()` proves `dst.get(i)` too. Arrays never change length, so the fact lasts
+        // until either variable is reassigned.
+        Map<Integer, Integer> sameLenArr = new HashMap<>();
         boolean reachable;
 
         Flow() {
@@ -221,13 +225,16 @@ final class HirSccpBounds {
             for (Map.Entry<Integer, Set<Integer>> e : ltArrayLen.entrySet()) {
                 ltCopy.put(e.getKey(), new HashSet<>(e.getValue()));
             }
-            return new Flow(
-                    new HashMap<>(env),
-                    new HashMap<>(arrayLenVar),
-                    new HashMap<>(constArrayLen),
-                    ltCopy,
-                    new HashMap<>(guardedVars),
-                    reachable);
+            Flow out =
+                    new Flow(
+                            new HashMap<>(env),
+                            new HashMap<>(arrayLenVar),
+                            new HashMap<>(constArrayLen),
+                            ltCopy,
+                            new HashMap<>(guardedVars),
+                            reachable);
+            out.sameLenArr = new HashMap<>(sameLenArr);
+            return out;
         }
 
         void copyFrom(Flow other) {
@@ -239,6 +246,7 @@ final class HirSccpBounds {
                 this.ltArrayLen.put(e.getKey(), new HashSet<>(e.getValue()));
             }
             this.guardedVars = new HashMap<>(other.guardedVars);
+            this.sameLenArr = new HashMap<>(other.sameLenArr);
             this.reachable = other.reachable;
         }
 
@@ -285,6 +293,22 @@ final class HirSccpBounds {
             arrayLenVar.put(lenVarId, arrVarId);
         }
 
+        void recordSameLength(int arrVarId, int otherArrVarId) {
+            if (arrVarId != otherArrVarId) {
+                sameLenArr.put(arrVarId, otherArrVarId);
+                sameLenArr.putIfAbsent(otherArrVarId, arrVarId);
+            }
+        }
+
+        /** Whether {@code idxVarId < arr.size()}, directly or through an array of equal length. */
+        boolean isLtLengthOf(int idxVarId, int arrVarId) {
+            if (isLtArrayLen(idxVarId, arrVarId)) {
+                return true;
+            }
+            Integer same = sameLenArr.get(arrVarId);
+            return same != null && isLtArrayLen(idxVarId, same);
+        }
+
         void recordConstArrayLen(int arrVarId, int len) {
             if (len >= 0) {
                 constArrayLen.put(arrVarId, len);
@@ -300,6 +324,10 @@ final class HirSccpBounds {
             arrayLenVar.remove(varId);
             constArrayLen.remove(varId);
             ltArrayLen.remove(varId);
+            if (!sameLenArr.isEmpty()) {
+                sameLenArr.remove(varId);
+                sameLenArr.values().removeIf(arrId -> arrId == varId);
+            }
             // If `varId` was an array variable, drop any alias or `idx < arr.size()` referring to
             // it.
             if (!arrayLenVar.isEmpty()) {
@@ -385,7 +413,15 @@ final class HirSccpBounds {
                 else if (gb != null) mergedGuarded.putIfAbsent(varId, gb);
             }
 
-            return new Flow(mergedEnv, mergedArrLen, mergedConstLen, mergedLt, mergedGuarded, true);
+            Flow out =
+                    new Flow(
+                            mergedEnv, mergedArrLen, mergedConstLen, mergedLt, mergedGuarded, true);
+            for (Map.Entry<Integer, Integer> e : a.sameLenArr.entrySet()) {
+                if (Objects.equals(e.getValue(), b.sameLenArr.get(e.getKey()))) {
+                    out.sameLenArr.put(e.getKey(), e.getValue());
+                }
+            }
+            return out;
         }
 
         /**
@@ -447,6 +483,12 @@ final class HirSccpBounds {
                     .removeIf(e ->
                             !Objects.equals(
                                     e.getValue(), backedge.constArrayLen.get(e.getKey())))) {
+                changed = true;
+            }
+            if (header.sameLenArr
+                    .entrySet()
+                    .removeIf(e ->
+                            !Objects.equals(e.getValue(), backedge.sameLenArr.get(e.getKey())))) {
                 changed = true;
             }
             List<Integer> dropLt = null;
@@ -1157,7 +1199,7 @@ final class HirSccpBounds {
         // 2. Symbolic `idxVar < arr.size()`.
         HirExpr iu = HirRangeBounds.unwrap(idxExpr);
         if (iu instanceof HirExpr.VarRead idxRead && isTrackable(idxRead.var())) {
-            if (flow.isLtArrayLen(idxRead.var().id(), arrId)) {
+            if (flow.isLtLengthOf(idxRead.var().id(), arrId)) {
                 return true;
             }
         }
@@ -1345,6 +1387,12 @@ final class HirSccpBounds {
                 flow.recordConstArrayLen(var.id(), ac.args().size());
             } else if (ac.kind() == LoweringTargets.ArrayCreationKind.SIZE
                     && ac.args().size() == 1) {
+                Integer sizedLike =
+                        HirRangeBounds.detectArraySizeExpr(
+                                HirRangeBounds.unwrap(ac.args().get(0)), flow.arrayLenVar);
+                if (sizedLike != null) {
+                    flow.recordSameLength(var.id(), sizedLike);
+                }
                 IntBounds sb = exprBounds(ac.args().get(0), flow);
                 if (sb != null
                         && sb.isConstant()

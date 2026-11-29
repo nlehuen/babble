@@ -572,6 +572,9 @@ public final class HirBuilder {
                     scopes.lowering().nonNullAssertionTarget(nn),
                     metaOf(nn));
         }
+        if (ctx instanceof BabbleParser.InExpressionContext in) {
+            return matchLowerer.lowerIn(in);
+        }
         if (ctx instanceof BabbleParser.IsExpressionContext isCtx) {
             return new HirExpr.Is(
                     lowerExpr(isCtx.left),

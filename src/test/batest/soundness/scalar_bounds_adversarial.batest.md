@@ -271,3 +271,89 @@ staleLen()
 ```error
 java.lang.ArrayIndexOutOfBoundsException: Index 1 out of bounds for length 1
 ```
+
+## Equal-length arrays: reassigning the source longer drops the shared length
+
+`def dst = (array of int)(a.size())` lets `i < a.size()` prove `dst.set(i, …)` in bounds, until `a` is reassigned.
+
+```babble
+def f = fn (x: array of int): int -> (
+    var a = x
+    def dst = (array of int)(a.size())
+    a = (array of int).of(1, 2, 3, 4, 5, 6)
+    for i in 0..<a.size() then ( dst.set(i, a.get(i)) )
+    dst.size()
+)
+f((array of int).of(1, 2))
+```
+
+```error
+java.lang.ArrayIndexOutOfBoundsException: Index 2 out of bounds for length 2
+```
+
+## Equal-length arrays: a destination reassigned in the loop is checked again
+
+```babble
+def f = fn (a: array of int): int -> (
+    var dst = (array of int)(a.size())
+    for i in 0..<a.size() then (
+        dst.set(i, a.get(i))
+        dst = (array of int)(1)
+    )
+    dst.size()
+)
+f((array of int).of(1, 2, 3))
+```
+
+```error
+java.lang.ArrayIndexOutOfBoundsException: Index 1 out of bounds for length 1
+```
+
+## Equal-length arrays: a size derived from a.size() is not the same length
+
+```babble
+def f = fn (a: array of int): int -> (
+    def dst = (array of int)(a.size() - 1)
+    for i in 0..<a.size() then ( dst.set(i, a.get(i)) )
+    dst.size()
+)
+f((array of int).of(1, 2, 3))
+```
+
+```error
+java.lang.ArrayIndexOutOfBoundsException: Index 2 out of bounds for length 2
+```
+
+## Equal-length arrays: branches that disagree on the length forget it
+
+```babble
+def f = fn (a: array of int, c: bool): int -> (
+    var dst = (array of int)(a.size())
+    if c then ( dst = (array of int)(1) )
+    for i in 0..<a.size() then ( dst.set(i, a.get(i)) )
+    dst.size()
+)
+assert(f((array of int).of(1, 2, 3), false) == 3)
+f((array of int).of(1, 2, 3), true)
+```
+
+```error
+java.lang.ArrayIndexOutOfBoundsException: Index 1 out of bounds for length 1
+```
+
+## Equal-length arrays: an else branch replacing the destination forgets the length
+
+```babble
+def f = fn (a: array of int, c: bool): int -> (
+    var dst = (array of int)(a.size())
+    if c then (dst.set(0, 1)) else (dst = (array of int)(1))
+    for i in 0..<a.size() then ( dst.set(i, a.get(i)) )
+    dst.size()
+)
+assert(f((array of int).of(1, 2, 3), true) == 3)
+f((array of int).of(1, 2, 3), false)
+```
+
+```error
+java.lang.ArrayIndexOutOfBoundsException: Index 1 out of bounds for length 1
+```

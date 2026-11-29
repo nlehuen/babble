@@ -681,6 +681,9 @@ final class EffectBodyWalker {
             eval(isCtx.left);
             return Reachability.Origin.IMMUTABLE;
         }
+        if (ctx instanceof BabbleParser.InExpressionContext in) {
+            return MatchEffectAnalyzer.evalIn(this, in);
+        }
         if (ctx instanceof BabbleParser.NonNullAssertionContext nna) {
             Reachability.Origin orig = eval(nna.expression());
             if (ec.pass.analysis.lowering().nonNullAssertionTarget(nna) != null) {
