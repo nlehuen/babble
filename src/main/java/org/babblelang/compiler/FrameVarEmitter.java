@@ -221,10 +221,6 @@ final class FrameVarEmitter {
         ctx.stackKind = PrimitiveKind.NONE;
     }
 
-    void storeVariable(HirVar variable, boolean definition, PrimitiveKind vk, int lineNumber) {
-        storeVariable(variable, definition, vk, lineNumber, true);
-    }
-
     void storeVariable(
             HirVar variable,
             boolean definition,

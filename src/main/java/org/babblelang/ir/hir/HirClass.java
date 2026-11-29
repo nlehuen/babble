@@ -52,18 +52,6 @@ public record HirClass(
         constructors = constructors != null ? List.copyOf(constructors) : List.of();
     }
 
-    /** Whether any constructor has an explicit {@code init} block or multiple overloads. */
-    public boolean hasExplicitConstructors() {
-        if (constructors.size() > 1) {
-            return true;
-        }
-        if (constructors.size() == 1) {
-            HirConstructor c = constructors.get(0);
-            return !c.isPrimary() || !c.body().isEmpty() || c.isDelegating();
-        }
-        return false;
-    }
-
     /** Stable target-neutral Babble type identifier ({@code BIP025-D3}). */
     public String typeId() {
         return shape != null ? shape.id() : null;

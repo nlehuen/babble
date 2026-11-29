@@ -108,19 +108,6 @@ public record ExprMeta(
                 unique);
     }
 
-    public ExprMeta withEffects(EffectSet newEffects) {
-        return new ExprMeta(
-                line,
-                kind,
-                wideningRank,
-                checkedType,
-                newEffects,
-                deeplyImmutable,
-                stringType,
-                frozen,
-                unique);
-    }
-
     public ExprMeta withFrozen(boolean newFrozen) {
         return new ExprMeta(
                 line,
@@ -169,9 +156,5 @@ public record ExprMeta(
 
     public boolean isCommutative() {
         return effects.has(Effect.COMMUTATIVE);
-    }
-
-    public boolean isAssociative() {
-        return effects.has(Effect.ASSOCIATIVE);
     }
 }
