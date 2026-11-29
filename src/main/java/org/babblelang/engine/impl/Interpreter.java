@@ -1486,11 +1486,6 @@ public class Interpreter extends BabbleBaseVisitor<Object> {
         return visit(ctx.expression());
     }
 
-    /** The value of a string literal, given its source text with the quotes. */
-    public static String unescape(String literal) {
-        return org.babblelang.parser.StringLiterals.unescape(literal);
-    }
-
     @Override
     public Object visit(org.antlr.v4.runtime.tree.ParseTree tree) {
         Object value = super.visit(tree);
