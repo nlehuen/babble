@@ -56,30 +56,6 @@ public final class HirLoweringRules {
         return false;
     }
 
-    public static boolean isNonZeroIntegerConst(HirExpr expr) {
-        if (expr instanceof HirExpr.Const c && c.value() instanceof Number n) {
-            return n.longValue() != 0L;
-        }
-        if (expr instanceof HirExpr.Unary u
-                && u.op() == HirExpr.UnaryOp.NEGATE
-                && u.operand() instanceof HirExpr.Const c
-                && c.value() instanceof Number n) {
-            return n.longValue() != 0L;
-        }
-        return false;
-    }
-
-    public static HirExpr.BinaryOp compoundOp(String op) {
-        return switch (op) {
-            case "+" -> HirExpr.BinaryOp.ADD;
-            case "-" -> HirExpr.BinaryOp.SUB;
-            case "*" -> HirExpr.BinaryOp.MUL;
-            case "/" -> HirExpr.BinaryOp.DIV;
-            case "//" -> HirExpr.BinaryOp.FLOOR_DIV;
-            default -> throw new IllegalStateException("Unexpected compound operator : " + op);
-        };
-    }
-
     // ---------------------------------------------------------------- match switch-run analysis
 
     public enum MatchRunKind {

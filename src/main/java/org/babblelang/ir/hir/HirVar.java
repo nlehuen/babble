@@ -103,23 +103,6 @@ public record HirVar(
                 capturedByValue);
     }
 
-    public HirVar asUsed() {
-        return used
-                ? this
-                : new HirVar(
-                        id,
-                        name,
-                        kind,
-                        ownerMethodId,
-                        primitiveKind,
-                        cell,
-                        true,
-                        mayBeUndefined,
-                        definitelyDefined,
-                        mutable,
-                        capturedByValue);
-    }
-
     @Override
     public boolean equals(Object o) {
         return o instanceof HirVar other && this.id == other.id;

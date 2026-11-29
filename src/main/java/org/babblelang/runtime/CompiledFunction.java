@@ -226,11 +226,6 @@ public final class CompiledFunction implements BabbleFunction {
         return body.invoke(this, thiz, rt, args, names, site);
     }
 
-    /** Creates the namespace of a call, as the first thing a compiled function body does. */
-    public Namespace prologue(Object thiz, String[] declared) {
-        return Frames.enter(closure, recurseTarget(thiz), thiz, declared);
-    }
-
     @Override
     public String toString() {
         return name != null ? "function " + name : "function";

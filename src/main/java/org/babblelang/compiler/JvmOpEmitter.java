@@ -235,16 +235,6 @@ final class JvmOpEmitter {
         return false;
     }
 
-    static boolean canEmitPrimitiveCmp(HirExpr.BinaryOp op, PrimitiveKind lk, PrimitiveKind rk) {
-        if (lk == PrimitiveKind.BOOL && rk == PrimitiveKind.BOOL) {
-            return op == HirExpr.BinaryOp.EQ || op == HirExpr.BinaryOp.NEQ;
-        }
-        if (lk == PrimitiveKind.CHAR && rk == PrimitiveKind.CHAR) {
-            return true;
-        }
-        return isNumericKind(lk) && isNumericKind(rk);
-    }
-
     static HirExpr.BinaryOp negateCmp(HirExpr.BinaryOp op) {
         return switch (op) {
             case LT -> HirExpr.BinaryOp.GTE;

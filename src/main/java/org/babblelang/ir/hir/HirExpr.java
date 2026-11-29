@@ -158,9 +158,6 @@ public sealed interface HirExpr
 
     record NameRead(String name, boolean finalBinding, boolean definitelyDefined, ExprMeta meta)
             implements HirExpr {
-        public NameRead(String name, ExprMeta meta) {
-            this(name, false, false, meta);
-        }
 
         public NameRead asDefinitelyDefined() {
             return definitelyDefined ? this : new NameRead(name, finalBinding, true, meta);
@@ -255,21 +252,6 @@ public sealed interface HirExpr
             implements HirExpr {
         public ThisFieldGet {
             fieldKind = fieldKind != null ? fieldKind : PrimitiveKind.NONE;
-        }
-
-        public ThisFieldGet(
-                HirExpr receiver, int classId, int memberIndex, String memberName, ExprMeta meta) {
-            this(
-                    receiver,
-                    null,
-                    classId,
-                    null,
-                    memberIndex,
-                    memberName,
-                    PrimitiveKind.NONE,
-                    false,
-                    false,
-                    meta);
         }
     }
 
@@ -403,15 +385,6 @@ public sealed interface HirExpr
             intersectionTargets =
                     intersectionTargets == null ? List.of() : List.copyOf(intersectionTargets);
         }
-
-        public Is(
-                HirExpr left,
-                String builtin,
-                LoweringTargets.IsTarget target,
-                String descriptor,
-                ExprMeta meta) {
-            this(left, builtin, target, List.of(), descriptor, meta);
-        }
     }
 
     record As(
@@ -420,15 +393,7 @@ public sealed interface HirExpr
             LoweringTargets.JavaSamTarget samTarget,
             String targetDescriptor,
             ExprMeta meta)
-            implements HirExpr {
-        public As(
-                HirExpr left,
-                LoweringTargets.IsTarget target,
-                String targetDescriptor,
-                ExprMeta meta) {
-            this(left, target, null, targetDescriptor, meta);
-        }
-    }
+            implements HirExpr {}
 
     record NonNull(HirExpr operand, String expectedType, ExprMeta meta) implements HirExpr {}
 

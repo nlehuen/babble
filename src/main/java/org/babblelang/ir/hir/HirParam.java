@@ -70,29 +70,6 @@ public record HirParam(
                 line);
     }
 
-    public HirParam(
-            String name,
-            HirVar var,
-            PrimitiveKind kind,
-            int wideningRank,
-            String checkedType,
-            int memberIndex,
-            HirExpr defaultValue,
-            int line) {
-        this(
-                name,
-                var,
-                kind,
-                wideningRank,
-                checkedType,
-                memberIndex,
-                defaultValue,
-                null,
-                LoweringTargets.ParamOwnership.DEFAULT,
-                false,
-                line);
-    }
-
     public boolean isMut() {
         return ownership.mut();
     }

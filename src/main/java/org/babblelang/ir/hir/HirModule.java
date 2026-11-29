@@ -58,46 +58,6 @@ public record HirModule(
         wasmImports = wasmImports != null ? List.copyOf(wasmImports) : List.of();
     }
 
-    public HirModule(
-            String className,
-            String sourceName,
-            int startLine,
-            String[] exports,
-            String[] topLevelDeclaredNames,
-            boolean[] topLevelDeclaredFinals,
-            List<HirExpr> topLevelStatements,
-            Map<Integer, HirFunction> functions,
-            Map<Integer, HirClass> classes,
-            Map<Integer, HirInterface> interfaces,
-            Map<String, LoweringTargets.TypeHierarchyInfo> typeHierarchies,
-            Map<String, String> allInterfaceJvmNames,
-            Map<String, String> allClassJvmNames,
-            Map<String, String> ownInterfaceJvmNames,
-            Map<String, String> ownClassJvmNames,
-            int nextVarId,
-            int nextOwnerId) {
-        this(
-                className,
-                sourceName,
-                startLine,
-                exports,
-                topLevelDeclaredNames,
-                topLevelDeclaredFinals,
-                topLevelStatements,
-                functions,
-                classes,
-                interfaces,
-                typeHierarchies,
-                allInterfaceJvmNames,
-                allClassJvmNames,
-                ownInterfaceJvmNames,
-                ownClassJvmNames,
-                Map.of(),
-                nextVarId,
-                nextOwnerId,
-                List.of());
-    }
-
     /** Target-neutral module identifier ({@code BIP025-D3}). */
     public String moduleId() {
         return className;
