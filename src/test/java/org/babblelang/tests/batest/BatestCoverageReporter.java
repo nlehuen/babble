@@ -1083,10 +1083,20 @@ public final class BatestCoverageReporter {
                                     minBranchPct,
                                     String.join(", ", belowBranches)));
                 }
-                throw new AssertionError(String.join("; ", parts));
+                throw new AssertionError(String.join("; ", parts) + COVERAGE_SKILL_HINT);
             }
         }
     }
+
+    /**
+     * Appended to a coverage-gate failure so the agent fixing it knows about the {@code
+     * batest-coverage} skill, which drafts {@code .batest.md} specs against hotspots and checks
+     * each one with {@code -crib} probes in milliseconds instead of re-running JaCoCo.
+     */
+    static final String COVERAGE_SKILL_HINT =
+            " (agents : use the /batest-coverage skill,"
+                    + " .agents/skills/batest-coverage/SKILL.md, to write the missing .batest.md"
+                    + " cases quickly with -crib coverage probes instead of re-running JaCoCo)";
 
     private static void checkThreshold(
             List<String> below, String scope, Counter counter, double minPct, String unit) {

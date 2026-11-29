@@ -879,6 +879,9 @@ public class BatestCoverageReporterTestCase {
                 errLn.getMessage());
         Assertions.assertFalse(
                 errLn.getMessage().contains("Branch coverage below"), errLn.getMessage());
+        Assertions.assertTrue(
+                errLn.getMessage().endsWith(BatestCoverageReporter.COVERAGE_SKILL_HINT),
+                errLn.getMessage());
         String consoleLn = bufLn.toString(StandardCharsets.UTF_8);
         Assertions.assertTrue(consoleLn.contains("Gate (80.0% ln/br)"), consoleLn);
         Assertions.assertTrue(consoleLn.contains("NEED +1 ln"), consoleLn);
