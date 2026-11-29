@@ -1,7 +1,7 @@
 package org.babblelang.tests;
 
 /**
- * Java code for {@code -crib} coverage probe tests ({@code BIP041-P5}), called from Babble cases.
+ * Java code for {@code -crib} coverage probe tests ({@code BIP041-I5}), called from Babble cases.
  * Tests find the lines they probe by their {@code probe:} marker comments, so editing this file
  * doesn't break them.
  */

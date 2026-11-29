@@ -79,7 +79,7 @@ public record CribConfig(
         }
     }
 
-    /** A configuration with probes enabled at their default limits ({@code BIP041-P5}). */
+    /** A configuration with probes enabled at their default limits ({@code BIP041-I5}). */
     public CribConfig(
             String host,
             int port,

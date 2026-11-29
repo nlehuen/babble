@@ -8,7 +8,7 @@ import org.babblelang.batest.CoverageScopes;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
 
-/** Unit tests of probe parsing, gate credit and bytecode decoding ({@code BIP041-P5}). */
+/** Unit tests of probe parsing, gate credit and bytecode decoding ({@code BIP041-I5}). */
 public class CribProbeUnitTestCase {
 
     @Test
