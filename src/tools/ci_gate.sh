@@ -28,7 +28,7 @@
 #   --ref <branch>       Git branch/ref to dispatch when delegating (default: current branch).
 #   --rebuild-image      Force rebuilding the CI container image.
 #   --fast               Skip JaCoCo instrumentation/coverage report (still runs all 4 unit modes,
-#                        4 JVM batest modes at -PO2, and Wasm 3.0 batest in parallel).
+#                        4 JVM batest modes at -PO2, and Wasm 3.0 batest at -O1 and -O2 in parallel).
 #   --batest-filter <pat> Run only 4-mode JVM + Wasm batest matching <pat> (no coverage gate).
 #   --unit-only          Run only the 4 Java unit-test modes in parallel (skip batest).
 #   --batest-only        Run only the 4-mode JVM + Wasm batest and coverage gate (skip unit tests).
@@ -502,14 +502,14 @@ JAVA_VER_LINE="$(java -version 2>&1 | head -n 1)"
 PLANNED_JOBS=()
 if [[ -n "${BATEST_FILTER}" ]]; then
     PLANNED_JOBS+=(batest-interpreter batest-compiler-jvm-O0 batest-compiler-jvm-O1 batest-compiler-jvm-O2)
-    [[ "${SKIP_WASM}" -eq 0 ]] && PLANNED_JOBS+=(batest-compiler-wasm-O1)
+    [[ "${SKIP_WASM}" -eq 0 ]] && PLANNED_JOBS+=(batest-compiler-wasm-O1 batest-compiler-wasm-O2)
 else
     if [[ "${BATEST_ONLY}" -eq 0 ]]; then
         PLANNED_JOBS+=(unit-interpreter unit-compiler-jvm-O0 unit-compiler-jvm-O1 unit-compiler-jvm-O2)
     fi
     if [[ "${UNIT_ONLY}" -eq 0 ]]; then
         PLANNED_JOBS+=(batest-interpreter batest-compiler-jvm-O0 batest-compiler-jvm-O1 batest-compiler-jvm-O2)
-        [[ "${SKIP_WASM}" -eq 0 ]] && PLANNED_JOBS+=(batest-compiler-wasm-O1)
+        [[ "${SKIP_WASM}" -eq 0 ]] && PLANNED_JOBS+=(batest-compiler-wasm-O1 batest-compiler-wasm-O2)
     fi
 fi
 [[ "${RUN_ARGON}" -eq 1 ]] && PLANNED_JOBS+=(argon)
@@ -701,6 +701,12 @@ run_job_cmd() {
             ;;
         batest-compiler-wasm-O1)
             "${MVN_BASE[@]}" "${SUREFIRE_PLUGIN}:test@compiled-tests" \
+                -Dtest=WasmBatestTestCase \
+                -Dbatest.filter="${BATEST_FILTER}" \
+                -Dsurefire.jvmArgs="${SUREFIRE_JVM_ARGS}" >"${log}" 2>&1 || rc=$?
+            ;;
+        batest-compiler-wasm-O2)
+            "${MVN_BASE[@]}" -PO2 "${SUREFIRE_PLUGIN}:test@compiled-tests-O2" \
                 -Dtest=WasmBatestTestCase \
                 -Dbatest.filter="${BATEST_FILTER}" \
                 -Dsurefire.jvmArgs="${SUREFIRE_JVM_ARGS}" >"${log}" 2>&1 || rc=$?

@@ -40,8 +40,10 @@ import org.junit.jupiter.api.TestFactory;
  * <p>Automatically discovers every {@code .batest.md} case, lowers it to target-neutral HIR,
  * filters by {@link org.babblelang.wasm.WasmPortabilityChecker}, compiles portable cases to
  * verified Wasm 3.0 ({@code wasm-js}), executes them in {@link NodeWasmRunner} (V8), and checks
- * exact behavioral parity (stdout, stderr, normalized errors) plus {@code wat} IR blocks. Runs once
- * per Maven build during the {@code compiled-tests} ({@code -O1}) Surefire execution.
+ * exact behavioral parity (stdout, stderr, normalized errors) plus {@code wat} IR blocks. Runs in
+ * every compiled Surefire execution but {@code -O0}: {@code compiled-tests} ({@code wasm-O1}) and,
+ * under {@code -PO2} or {@code -Pbatest}, {@code compiled-tests-O2} ({@code wasm-O2}); CI runs both
+ * in each batest shard.
  */
 public class WasmBatestTestCase {
 
