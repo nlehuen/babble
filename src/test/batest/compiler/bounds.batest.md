@@ -723,37 +723,37 @@ def clampNonNeg = fn (x: int): int -> (
     if x < 0 then (return 0)
     x
 )
-def checkNonNeg = fn (s: string, xs: list of int, x: int): bool -> (
+def checkNonNeg = fn (s: string, xs: array of int, x: int): bool -> (
     def a = s.length() >= 0
     def b = xs.size() >= 0
     def c = clampNonNeg(x) >= 0
     a and b and c
 )
-assert(checkNonNeg("abc", list(1, 2), -5))
+assert(checkNonNeg("abc", (array of int).of(1, 2), -5))
 ```
 
 ```hir
 ;; hir -O0 fn=checkNonNeg
-fn checkNonNeg (s:obj, xs:obj, x:int) -> bool {pure unique}
+fn checkNonNeg (s:obj, xs:obj, x:int) -> bool {nothrow unique}
   (def a (>=:bool (jcall String.length var(s)) 0:int))
-  (def b (>=:bool (jcall List.size var(xs)) 0:int))
+  (def b (>=:bool (array-op SIZE var(xs)) 0:int))
   (def c (>=:bool (call-fn clampNonNeg var(x)) 0:int))
   (and (and var(a) var(b)) var(c))
 ```
 
 ```hir
 ;; hir -O1 fn=checkNonNeg
-fn checkNonNeg (s:obj, xs:obj, x:int) -> bool {pure unique}
+fn checkNonNeg (s:obj, xs:obj, x:int) -> bool {nothrow unique}
   (def a (>=:bool (jcall String.length var(s)) 0:int))
-  (def b (>=:bool (jcall List.size var(xs)) 0:int))
+  (def b (>=:bool (array-op SIZE var(xs)) 0:int))
   (def c (>=:bool (call-fn clampNonNeg var(x)) 0:int))
   (and (and var(a) var(b)) var(c))
 ```
 
 ```hir
 ;; hir -O2 fn=checkNonNeg
-fn checkNonNeg (s:obj, xs:obj, x:int) -> bool {pure unique}
+fn checkNonNeg (s:obj, xs:obj, x:int) -> bool {nothrow unique}
   (>=:bool (jcall String.length var(s)) 0:int)
-  (>=:bool (jcall List.size var(xs)) 0:int)
+  (>=:bool (array-op SIZE var(xs)) 0:int)
   true:bool
 ```

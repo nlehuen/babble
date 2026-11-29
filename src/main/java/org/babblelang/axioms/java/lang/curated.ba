@@ -9,7 +9,7 @@ axiom java.lang.Byte: class notnull (
 axiom java.lang.CharSequence: class notnull (
     def charAt: fn shared (index: int): char
     def isEmpty: fn shared (): bool
-    def length: fn shared nonneg (): int
+    def length: fn shared (): int
     def subSequence: fn shared (start: int, end: int): java.lang.CharSequence!
 )
 
@@ -202,10 +202,12 @@ axiom java.lang.String: class notnull (
 )
 
 axiom java.lang.StringBuffer: class notnull (
+    def length: fn nothrow nonneg (): int
 )
 
 axiom java.lang.StringBuilder: class notnull (
     def append: fn ... (obj: any?): java.lang.StringBuilder!
+    def length: fn nothrow nonneg (): int
 )
 
 axiom java.lang.System: class (

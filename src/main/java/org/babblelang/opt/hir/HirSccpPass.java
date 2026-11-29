@@ -924,6 +924,16 @@ public final class HirSccpPass implements HirPass {
                 loopRangeBounds = iterEval.lat().rangeBounds();
             }
             if (!flow.reachable) return new Eval(f, Lat.TOP);
+            if (loopRangeBounds != null && loopRangeBounds.symbolicArrVarId() != null) {
+                Set<Integer> bodyAndStepMod = new HashSet<>();
+                HirSccpBounds.collectModifiedVars(f.body(), bodyAndStepMod);
+                if (cr != null && cr.step() != null) {
+                    HirSccpBounds.collectModifiedVarsExpr(cr.step(), bodyAndStepMod);
+                }
+                if (bodyAndStepMod.contains(loopRangeBounds.symbolicArrVarId())) {
+                    loopRangeBounds = loopRangeBounds.withoutSymbolicArr();
+                }
+            }
 
             Flow headerFlow = flow.copy();
             if (f.loopVar() != null) headerFlow.remove(f.loopVar().id());

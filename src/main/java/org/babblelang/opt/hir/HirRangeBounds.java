@@ -85,6 +85,23 @@ record HirRangeBounds(
         return this;
     }
 
+    /** Drops any symbolic array-length upper bound (used when the array var is mutated in loop). */
+    HirRangeBounds withoutSymbolicArr() {
+        if (symbolicArrVarId == null) {
+            return this;
+        }
+        return new HirRangeBounds(
+                elemBounds,
+                startBounds,
+                endBounds,
+                elemKind,
+                inclusive,
+                stepBounds,
+                null,
+                guaranteedEmpty,
+                guaranteedNonEmpty);
+    }
+
     boolean isUnstepped() {
         return stepBounds == null || (stepBounds.isConstant() && stepBounds.min() == 1L);
     }
