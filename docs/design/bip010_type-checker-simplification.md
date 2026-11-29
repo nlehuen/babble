@@ -488,6 +488,11 @@ Two refinements of §4.1 after `RM004`, which close bugs the boolean relation al
 - **A method's default argument calling the method itself** (`def g = fn (x: int = this.g("s")): int`) re-entered the literal being typed, which `type()` answered with a silent `ERROR`; a literal with an annotated result now answers with its declared signature.
 - **A recursive function whose result comes only through a def its calls initialize** (`def g = fn () -> ( a ); def a = g()`) now reports `Missing type: g (recursive)` once every other diagnostic is in, and **constructing a Java interface or a class with no public constructor** is an error before execution, worded like the static `No applicable overload` errors (a functional interface built from a value that may be a callable at run time, `any`, still converts then).
 
+
+### 7.7 One state per inference
+
+Whether an unannotated function literal's result is being inferred was spread over four structures that had to agree: an inference stack, an "inferring" set pushed and popped with it, a map of provisional results set inside that push, and a set of the literals that called themselves, cleared after the pop. `ResultInference` replaces them with one stack of frames (the literal, its provisional result, whether it recursed): a literal is inferring exactly while it has a frame, so the state cannot disagree with itself, and an unbalanced exit fails loudly. The "visiting" set of expressions and declarations (`inProgress`, the cycle guard) stays separate: it is a different question.
+
 ---
 
 ## 8. Bibliography

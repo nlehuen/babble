@@ -290,11 +290,8 @@ final class CallableTyper {
         }
         Type converged = checker.slots.readResult(literal);
         boolean provisional = !checker.slots.converging() && converged != null;
-        if (provisional) {
-            checker.provisionalResults.put(literal, converged);
-        }
-        checker.inferringResult.add(literal);
-        checker.inferenceStack.push(literal);
+        ResultInference.Frame frame =
+                checker.results.enter(literal, provisional ? converged : null);
         TypeEnv savedEnv = checker.env;
         checker.env = savedEnv.enterCallable();
         Type result;
@@ -302,19 +299,15 @@ final class CallableTyper {
             result = computeBodyResult(literal, checker.contextualReturnTypes.get(literal));
         } finally {
             checker.env = savedEnv;
-            checker.inferenceStack.pop();
-            checker.inferringResult.remove(literal);
-            if (provisional) {
-                checker.provisionalResults.remove(literal);
-            }
+            checker.results.exit(literal);
         }
         // A function that never returns has the result nothing, which its calls then have (a
         // try around one takes its catch's type): only a stored value cannot be nothing. Turning
         // it into ERROR here hid it without a diagnostic, and ERROR relates to every type.
-        boolean recursive = checker.recursiveFunctions.contains(literal);
+        boolean recursive = frame.recursive;
         Type candidate =
                 result == Type.NOTHING && !recursive ? Type.NOTHING : checker.inferred(result);
-        if (checker.recursiveFunctions.remove(literal)) {
+        if (recursive) {
             if (candidate != Type.ERROR) {
                 checker.slots.recordResult(literal, candidate);
             } else if (result != Type.NOTHING) {
