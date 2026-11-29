@@ -94,7 +94,7 @@ final class ExpressionTyper {
                     checker.operators.binaryOp(c, checker.synth(c.left), checker.synth(c.right));
             case BabbleParser.RangeExpressionContext c -> visitRangeExpression(c, expected, role);
             case BabbleParser.IsExpressionContext c -> visitIsExpression(c, expected, role);
-            case BabbleParser.InExpressionContext c -> checker.matchTyper().typeInExpression(c);
+            case BabbleParser.InExpressionContext c -> checker.matchTyper.typeInExpression(c);
             case BabbleParser.AsExpressionContext c -> visitAsExpression(c, expected, role);
             case BabbleParser.BooleanOpContext c -> visitBooleanOp(c, expected, role);
             case BabbleParser.FunctionLiteralContext c -> visitFunctionLiteral(c, expected, role);
@@ -223,7 +223,8 @@ final class ExpressionTyper {
                                     ? bodyScope.type.statics.get(ctx.name.getText())
                                     : bodyScope.type.members.get(ctx.name.getText());
                     if (member != null && member.isMethod()) {
-                        checker.demoteMemberToField(bodyScope.type, member, ctx, isStatic);
+                        checker.callableTyper.demoteMemberToField(
+                                bodyScope.type, member, ctx, isStatic);
                         checker.pass
                                 .analysis
                                 .hierarchy()
@@ -233,7 +234,7 @@ final class ExpressionTyper {
                 }
             }
         } else {
-            checker.flowInto(
+            checker.callableTyper.flowInto(
                     ctx,
                     kind == LoweringTargets.DefKind.MEMBER
                             || kind == LoweringTargets.DefKind.STATIC,
@@ -290,7 +291,7 @@ final class ExpressionTyper {
                 }
                 if (TypeAlgebra.mayContainBabbleCallable(elemType)) {
                     JavaTypeBridge.JavaSamResolution.Valid valid =
-                            checker.resolveSamTargetForFlow(elemType, declared);
+                            checker.callableTyper.resolveSamTargetForFlow(elemType, declared);
                     if (valid != null) {
                         checker.forElemSamTargets.put(ctx, valid.toTarget());
                     }
@@ -446,7 +447,7 @@ final class ExpressionTyper {
 
     private Type visitThisExpression(
             BabbleParser.ThisExpressionContext ctx, Type expected, TypeChecker.Role role) {
-        Type result = checker.thisType(checker.occurrenceScopes.get(ctx));
+        Type result = checker.callableTyper.thisType(checker.occurrenceScopes.get(ctx));
         if (result instanceof Type.ClassValue cv
                 && cv.node().ctx instanceof BabbleParser.ClassExpressionContext cls
                 && checker.inFile(cls)
@@ -488,7 +489,7 @@ final class ExpressionTyper {
             checker.warn("A type alias is not a value: " + ctx.getText(), ctx);
             return Type.ERROR;
         }
-        checker.checkSelectorEscape(ctx, result, role);
+        checker.callableTyper.checkSelectorEscape(ctx, result, role);
         if (result instanceof Type.Function fn
                 && !fn.typeParameters().isEmpty()
                 && !role.isCallee()) {
@@ -542,7 +543,7 @@ final class ExpressionTyper {
         if (receiver instanceof BabbleParser.SuperExpressionContext superExpr) {
             TypeChecks.Provider provider = checker.pass.superProviders.get(superExpr);
             if (provider != null) {
-                Type selfType = checker.thisType(checker.occurrenceScopes.get(ctx));
+                Type selfType = checker.callableTyper.thisType(checker.occurrenceScopes.get(ctx));
                 if (provider.hasFunction() && provider.owner() instanceof TypeNode parentNode) {
                     TypeNode.Member defaultMember = parentNode.members.get(provider.name());
                     Type fnType =
@@ -907,8 +908,8 @@ final class ExpressionTyper {
     private Type visitIsExpression(
             BabbleParser.IsExpressionContext ctx, Type expected, TypeChecker.Role role) {
         Type source = checker.synth(ctx.left);
-        Type target = checker.resolveIsTarget(ctx);
-        if (target != Type.ERROR && checker.isUncheckedArrayCheck(source, target)) {
+        Type target = checker.diag.resolveIsTarget(ctx);
+        if (target != Type.ERROR && checker.diag.isUncheckedArrayCheck(source, target)) {
             checker.analysisWarn("Unchecked cast: " + target, ctx);
         }
         return Type.BOOL;
@@ -973,11 +974,11 @@ final class ExpressionTyper {
         } else {
             if (checker.algebra.alwaysIs(source, target)) {
                 checker.analysisWarn("Redundant cast: " + target, ctx);
-            } else if (checker.isUncheckedArrayCheck(source, target)) {
+            } else if (checker.diag.isUncheckedArrayCheck(source, target)) {
                 checker.analysisWarn("Unchecked cast: " + target, ctx);
             }
             JavaTypeBridge.JavaSamResolution.Valid valid =
-                    checker.resolveSamTargetForAs(source, target);
+                    checker.callableTyper.resolveSamTargetForAs(source, target);
             if (valid != null) {
                 checker.asSamTargets.put(ctx, valid.toTarget());
             }
@@ -1018,7 +1019,7 @@ final class ExpressionTyper {
             TypeEnv saved = checker.env;
             checker.env = saved.enterCallable();
             try {
-                checker.check(ctx.functionBlock, checker.expectedReturnType(ctx));
+                checker.check(ctx.functionBlock, checker.callableTyper.expectedReturnType(ctx));
             } finally {
                 checker.env = saved;
             }
@@ -1069,7 +1070,7 @@ final class ExpressionTyper {
                 } else if (t instanceof Type.Overloaded nested) {
                     alts.addAll(nested.alternatives());
                     List<BabbleParser.FunctionLiteralContext> nestedLits =
-                            checker.resolveOverloadLiterals(op);
+                            checker.callableTyper.resolveOverloadLiterals(op);
                     if (nestedLits != null && nestedLits.size() == nested.alternatives().size()) {
                         flatLiterals.addAll(nestedLits);
                     } else {
@@ -1102,7 +1103,7 @@ final class ExpressionTyper {
                 TypeEnv saved = checker.env;
                 checker.env = saved.enterCallable();
                 try {
-                    checker.check(lit.functionBlock, checker.expectedReturnType(lit));
+                    checker.check(lit.functionBlock, checker.callableTyper.expectedReturnType(lit));
                 } finally {
                     checker.env = saved;
                 }
@@ -1213,7 +1214,8 @@ final class ExpressionTyper {
                 if (local.declaredType() != null) {
                     checker.subsumes(errorSite, ctx, value, local.declaredType());
                 } else if (local.inferred()) {
-                    checker.flowInto(local.declaration(), false, value, errorSite, ctx);
+                    checker.callableTyper.flowInto(
+                            local.declaration(), false, value, errorSite, ctx);
                 }
                 checker.env = checker.env.evict(local.declaration());
             }
@@ -1221,7 +1223,8 @@ final class ExpressionTyper {
                 if (member.declaredType() != null) {
                     checker.subsumes(errorSite, ctx, value, member.declaredType());
                 } else if (member.inferred() && member.declaration() != null) {
-                    checker.flowInto(member.declaration(), true, value, errorSite, ctx);
+                    checker.callableTyper.flowInto(
+                            member.declaration(), true, value, errorSite, ctx);
                 }
             }
             case LValue.Implicit ignored -> {}
@@ -1394,7 +1397,8 @@ final class ExpressionTyper {
     private Type visitReturnExpression(
             BabbleParser.ReturnExpressionContext ctx, Type expected, TypeChecker.Role role) {
         BabbleParser.FunctionLiteralContext function = checker.enclosingFunction(ctx);
-        Type returnType = function != null ? checker.expectedReturnType(function) : null;
+        Type returnType =
+                function != null ? checker.callableTyper.expectedReturnType(function) : null;
         Type value =
                 ctx.expression() != null ? checker.check(ctx.expression(), returnType) : Type.NULL;
         if (function != null && function.type() != null) {

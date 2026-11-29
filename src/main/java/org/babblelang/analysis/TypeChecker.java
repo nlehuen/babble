@@ -15,7 +15,6 @@ import java.util.Objects;
 import java.util.Set;
 import java.util.TreeSet;
 import org.antlr.v4.runtime.ParserRuleContext;
-import org.antlr.v4.runtime.tree.ParseTree;
 import org.babblelang.parser.BabbleBaseVisitor;
 import org.babblelang.parser.BabbleParser;
 
@@ -204,26 +203,6 @@ final class TypeChecker {
     final List<Diagnostic> demoteDiagnostics = new ArrayList<>();
     boolean needsReResolve;
 
-    Map<ParserRuleContext, LoweringTargets.OverloadSelection> overloadSelections() {
-        return overloadSelections;
-    }
-
-    Map<ParserRuleContext, LoweringTargets.JavaSamTarget> samTargets() {
-        return samTargets;
-    }
-
-    Map<BabbleParser.ForExpressionContext, LoweringTargets.JavaSamTarget> forElemSamTargets() {
-        return forElemSamTargets;
-    }
-
-    Map<BabbleParser.AsExpressionContext, LoweringTargets.JavaSamTarget> asSamTargets() {
-        return asSamTargets;
-    }
-
-    Map<ParserRuleContext, ResolvedOverloadCall> resolvedOverloadCalls() {
-        return resolvedOverloadCalls;
-    }
-
     void recordResolvedOverloadCall(ParserRuleContext ctx, ResolvedOverloadCall call) {
         resolvedOverloadCalls.put(ctx, call);
     }
@@ -248,14 +227,6 @@ final class TypeChecker {
     final TypeCheckDiagnostics diag = new TypeCheckDiagnostics(this);
     final CallableTyper callableTyper = new CallableTyper(this);
     ImportedSummaries imported;
-
-    MatchTyper matchTyper() {
-        return matchTyper;
-    }
-
-    CallSolver callSolver() {
-        return callSolver;
-    }
 
     EffectChecker effectChecker;
     boolean checkingEffects;
@@ -435,44 +406,12 @@ final class TypeChecker {
         return null;
     }
 
+    /**
+     * A member's type as the variance analysis sees it: what is known so far, null for a member
+     * still being typed (which it treats as invariant), never starting to type one in progress.
+     */
     private Type varianceMemberType(TypeNode owner, TypeNode.Member member) {
-        if (!isLocal(member.declaration)) {
-            Type imported = owner != null ? imported().memberType(owner, member.name) : null;
-            return imported != null ? imported : Type.ERROR;
-        }
-        if (!inFile(member.declaration) && pass.session != null) {
-            Type frozen = pass.session.memberTypes.get(member.declaration);
-            if (frozen != null) {
-                return frozen;
-            }
-        }
-        Type declared = annotator.declaredType(member.declaration);
-        if (declared != null) {
-            return declared;
-        }
-        if (ScopeAnalysis.isParamDecl(member.declaration)) {
-            return typeOfDeclaration(member.declaration);
-        }
-        if (member.function != null) {
-            Type cached = types.get(member.function);
-            if (cached != null) {
-                return cached;
-            }
-            return inProgress.contains(member.declaration) ? null : synth(member.function);
-        }
-        if (member.isOverload
-                && member.declaration instanceof BabbleParser.DefExpressionContext def
-                && def.value instanceof BabbleParser.OverloadExpressionContext ov) {
-            Type cached = types.get(ov);
-            if (cached != null) {
-                return cached;
-            }
-            return inProgress.contains(def) ? null : synth(ov);
-        }
-        if (member.declaration instanceof BabbleParser.DefExpressionContext def) {
-            return inferredMembers.get(def);
-        }
-        return Type.ERROR;
+        return memberType(owner, member, true);
     }
 
     private boolean isJavaMethodMutForVariance(Class<?> owner, java.lang.reflect.Method method) {
@@ -514,14 +453,6 @@ final class TypeChecker {
         this.pass = pass;
     }
 
-    TypeAlgebra algebra() {
-        return algebra;
-    }
-
-    EffectChecker effectChecker() {
-        return effectChecker;
-    }
-
     boolean hasDiagnosticIn(ParserRuleContext stmt) {
         if (stmt == null || stmt.getStart() == null || stmt.getStop() == null) {
             return false;
@@ -541,42 +472,6 @@ final class TypeChecker {
         return false;
     }
 
-    Set<ParserRuleContext> p7Params() {
-        return p7Params;
-    }
-
-    Map<ParserRuleContext, Type> inferredParams() {
-        return inferredParams;
-    }
-
-    Map<ParserRuleContext, Integer> widened() {
-        return widened;
-    }
-
-    Map<ParserRuleContext, Object> resolvedLiterals() {
-        return resolvedLiterals;
-    }
-
-    Map<ParserRuleContext, String> callChecks() {
-        return callChecks;
-    }
-
-    Map<ParserRuleContext, Type> types() {
-        return types;
-    }
-
-    Map<Type.Function, BabbleParser.FunctionLiteralContext> functionLiterals() {
-        return functionLiterals;
-    }
-
-    Map<ParserRuleContext, Type> declarationTypes() {
-        return declarationTypes;
-    }
-
-    Map<ParserRuleContext, Type> inferredMembers() {
-        return inferredMembers;
-    }
-
     Map<BabbleParser.TypeContext, Type> annotations() {
         return annotator.annotations();
     }
@@ -589,10 +484,6 @@ final class TypeChecker {
         return results.seedingRecursion();
     }
 
-    boolean checkingEffects() {
-        return checkingEffects;
-    }
-
     /** The summaries of the session's earlier inputs and of the loaded modules. */
     ImportedSummaries imported() {
         if (imported == null) {
@@ -601,29 +492,9 @@ final class TypeChecker {
         return imported;
     }
 
-    BlockScopes pass() {
-        return pass;
-    }
-
     /** The scope a name occurrence was recorded in, or null. */
     ScopeNode occurrenceScope(ParserRuleContext ctx) {
         return occurrenceScopes.get(ctx);
-    }
-
-    Map<ParserRuleContext, ScopeNode> occurrenceScopes() {
-        return occurrenceScopes;
-    }
-
-    Set<ParserRuleContext> escapingTargets() {
-        return escapingTargets;
-    }
-
-    Set<ParserRuleContext> nextEscapingTargets() {
-        return nextEscapingTargets;
-    }
-
-    Set<ParserRuleContext> failedDefs() {
-        return failedDefs;
     }
 
     Map<ParserRuleContext, Widening> widenings(int slots) {
@@ -638,14 +509,6 @@ final class TypeChecker {
                 : slots == SlotInference.MEMBERS ? inferredMembers : inferredParams;
     }
 
-    Narrowing narrowing() {
-        return narrowing;
-    }
-
-    TypeEnv env() {
-        return env;
-    }
-
     void setEnv(TypeEnv next) {
         this.env = next;
     }
@@ -653,22 +516,6 @@ final class TypeChecker {
     boolean isCapturedReassigned(ParserRuleContext decl) {
         return capturedReassigned.contains(decl)
                 || (pass.session != null && ScopeAnalysis.isVar(decl) && !inFile(decl));
-    }
-
-    MemberTypes members() {
-        return members;
-    }
-
-    TypeAnnotations annotator() {
-        return annotator;
-    }
-
-    Set<BabbleParser.FunctionLiteralContext> functions() {
-        return functions;
-    }
-
-    Map<ParserRuleContext, Type> inferredDefs() {
-        return inferredDefs;
     }
 
     TypedModuleSummary summary() {
@@ -698,7 +545,7 @@ final class TypeChecker {
         }
         for (TypeNode node : pass.types) {
             BabbleParser.DefExpressionContext def = owningDefExpr(node.ctx);
-            if (isExported(def)) {
+            if (callableTyper.isExported(def)) {
                 exportedTypeNodes.add(node);
             }
         }
@@ -711,7 +558,7 @@ final class TypeChecker {
                 effectChecker.localAxioms(),
                 pass.hostEffects.bytecodeEffectAnalysis(),
                 () -> {
-                    if (demoteSamMemberFields()) {
+                    if (callableTyper.demoteSamMemberFields()) {
                         pass.analysis.setResolution(new Resolver(pass).run());
                     }
                     slots.rank(file);
@@ -726,7 +573,7 @@ final class TypeChecker {
                     resetPass();
                     diagnostics.addAll(demoteDiagnostics);
                     demoteDiagnostics.clear();
-                    walk(file);
+                    diag.walk(file);
                     diagnostics.addAll(demoteDiagnostics);
                     demoteDiagnostics.clear();
                     if (needsReResolve) {
@@ -734,10 +581,10 @@ final class TypeChecker {
                     }
                     publishResultType(file);
                     for (BabbleParser.FunctionLiteralContext function : functions) {
-                        checkResult(function);
+                        callableTyper.checkResult(function);
                     }
                     members.checkInterfaces();
-                    checkMissingTypes(file);
+                    diag.checkMissingTypes(file);
                     reportSilentRecursiveResults();
                     FieldInitAnalysis.run(pass, file, this);
                     modalKinds.setCaching(true);
@@ -936,26 +783,6 @@ final class TypeChecker {
 
     boolean inFile(ParserRuleContext ctx) {
         return diag.inFile(ctx);
-    }
-
-    void walk(ParseTree tree) {
-        diag.walk(tree);
-    }
-
-    private void checkMissingTypes(BabbleParser.FileContext file) {
-        diag.checkMissingTypes(file);
-    }
-
-    Type isTargetType(BabbleParser.IsExpressionContext ctx) {
-        return diag.isTargetType(ctx);
-    }
-
-    Type resolveIsTarget(BabbleParser.IsExpressionContext ctx) {
-        return diag.resolveIsTarget(ctx);
-    }
-
-    boolean isUncheckedArrayCheck(Type source, Type target) {
-        return diag.isUncheckedArrayCheck(source, target);
     }
 
     static ScopeNode callableScope(ScopeNode scope) {
@@ -1196,7 +1023,8 @@ final class TypeChecker {
             return declared;
         }
         if (declaration instanceof BabbleParser.DefExpressionContext def) {
-            BabbleParser.FunctionLiteralContext literal = unwrapFunctionLiteral(def.value);
+            BabbleParser.FunctionLiteralContext literal =
+                    CallableTyper.unwrapFunctionLiteral(def.value);
             if (literal != null && (results.isInferring(literal))) {
                 return recursiveSignature(literal);
             }
@@ -1208,7 +1036,8 @@ final class TypeChecker {
         if (ScopeAnalysis.isParamDecl(declaration)) {
             slots.read(SlotInference.PARAMS, declaration);
             Type inferredParam = inferredParams.get(declaration);
-            if (inferredParam != null && isInferrableCallable(ownerOfParam(declaration))) {
+            if (inferredParam != null
+                    && callableTyper.isInferrableCallable(ownerOfParam(declaration))) {
                 declarationTypes.put(declaration, inferredParam);
                 return inferredParam;
             }
@@ -1217,14 +1046,15 @@ final class TypeChecker {
         if (inferredDefs.containsKey(declaration)
                 && !(declaration instanceof BabbleParser.DefExpressionContext def
                         && !ScopeAnalysis.isVar(def)
-                        && (unwrapFunctionLiteral(def.value) != null
+                        && (CallableTyper.unwrapFunctionLiteral(def.value) != null
                                 || def.value instanceof BabbleParser.OverloadExpressionContext))) {
             return inferredDefs.get(declaration);
         }
         if (!inProgress.add(declaration)) {
             if (declaration instanceof BabbleParser.DefExpressionContext def
                     && def.type() == null) {
-                BabbleParser.FunctionLiteralContext literal = unwrapFunctionLiteral(def.value);
+                BabbleParser.FunctionLiteralContext literal =
+                        CallableTyper.unwrapFunctionLiteral(def.value);
                 if (literal != null) {
                     if (results.isInferring(literal)) {
                         return recursiveSignature(literal);
@@ -1249,7 +1079,8 @@ final class TypeChecker {
             Type type = Type.ERROR;
             if (declaration instanceof BabbleParser.DefExpressionContext def) {
                 if (def.value != null) {
-                    BabbleParser.FunctionLiteralContext literal = unwrapFunctionLiteral(def.value);
+                    BabbleParser.FunctionLiteralContext literal =
+                            CallableTyper.unwrapFunctionLiteral(def.value);
                     if (literal != null && (results.isInferring(literal))) {
                         return recursiveSignature(literal);
                     }
@@ -1357,9 +1188,9 @@ final class TypeChecker {
 
     /** The type of a function literal: its parameters and annotated or inferred result. */
     Type.Function signature(BabbleParser.FunctionLiteralContext literal, Type expected) {
-        applyContextualType(literal, expected);
-        List<Type.Parameter> params = functionParameters(literal);
-        typeDefaultValues(literal);
+        callableTyper.applyContextualType(literal, expected);
+        List<Type.Parameter> params = callableTyper.functionParameters(literal);
+        callableTyper.typeDefaultValues(literal);
         Type result;
         if (literal.type() != null) {
             result = annotator.annotation(literal.type(), scopeOf(literal));
@@ -1370,7 +1201,7 @@ final class TypeChecker {
             }
             result = provisional;
         } else {
-            result = inferFunctionResult(literal);
+            result = callableTyper.inferFunctionResult(literal);
         }
         List<Type.TypeVar> tparams = effectiveTypeParams(literal);
         return recordFunctionLiteral(
@@ -1390,7 +1221,7 @@ final class TypeChecker {
      * alone, without typing its default values or body.
      */
     private Type.Function declaredSignature(BabbleParser.FunctionLiteralContext literal) {
-        List<Type.Parameter> params = functionParameters(literal);
+        List<Type.Parameter> params = callableTyper.functionParameters(literal);
         return recordFunctionLiteral(
                 new Type.Function(
                         effectiveTypeParams(literal),
@@ -1413,7 +1244,7 @@ final class TypeChecker {
 
     Type.Function recursiveSignature(BabbleParser.FunctionLiteralContext literal) {
         List<Type.TypeVar> tparams = effectiveTypeParams(literal);
-        List<Type.Parameter> params = functionParameters(literal);
+        List<Type.Parameter> params = callableTyper.functionParameters(literal);
         EffectSet effs = literalEffectSet(literal);
         Set<Integer> forwarded =
                 TypeAnnotations.resolveForwardedParams(literal.effectPrefix(), params);
@@ -1488,46 +1319,6 @@ final class TypeChecker {
         return parent != null ? parent.getParent() : null;
     }
 
-    boolean isExported(BabbleParser.DefExpressionContext def) {
-        return callableTyper.isExported(def);
-    }
-
-    boolean isInferrableCallable(ParserRuleContext owner) {
-        return callableTyper.isInferrableCallable(owner);
-    }
-
-    Type restElementType(BabbleParser.FnParamContext parameter, ScopeNode scope) {
-        return callableTyper.restElementType(parameter, scope);
-    }
-
-    void typeDefaultValues(BabbleParser.FunctionLiteralContext literal) {
-        callableTyper.typeDefaultValues(literal);
-    }
-
-    void applyContextualType(BabbleParser.FunctionLiteralContext literal, Type expected) {
-        callableTyper.applyContextualType(literal, expected);
-    }
-
-    Type expectedReturnType(BabbleParser.FunctionLiteralContext function) {
-        return callableTyper.expectedReturnType(function);
-    }
-
-    Type inferFunctionResult(BabbleParser.FunctionLiteralContext literal) {
-        return callableTyper.inferFunctionResult(literal);
-    }
-
-    void clearSubtreeTypes(ParseTree tree) {
-        callableTyper.clearSubtreeTypes(tree);
-    }
-
-    boolean isGenericFunctionSelector(BabbleParser.SelectorContext selector) {
-        return callableTyper.isGenericFunctionSelector(selector);
-    }
-
-    void checkResult(BabbleParser.FunctionLiteralContext function) {
-        callableTyper.checkResult(function);
-    }
-
     void subsumes(ParserRuleContext site, Type actual, Type expected) {
         callableTyper.subsumes(site, actual, expected);
     }
@@ -1536,97 +1327,26 @@ final class TypeChecker {
         callableTyper.subsumes(site, target, actual, expected);
     }
 
-    void subsumesBorrow(ParserRuleContext site, Type actual, Type expected) {
-        callableTyper.subsumesBorrow(site, actual, expected);
-    }
-
     void coerce(ParserRuleContext site, Type actual, Type target) {
         callableTyper.coerce(site, actual, target);
-    }
-
-    void coerceSam(ParserRuleContext site, Type actual, Type target) {
-        callableTyper.coerceSam(site, actual, target);
-    }
-
-    boolean demoteSamMemberFields() {
-        return callableTyper.demoteSamMemberFields();
-    }
-
-    boolean isExactOverloadSetExpr(ParserRuleContext expr) {
-        return callableTyper.isExactOverloadSetExpr(expr);
-    }
-
-    void flowInto(
-            ParserRuleContext target,
-            boolean explicit,
-            Type valueType,
-            ParserRuleContext valueNode,
-            ParserRuleContext at) {
-        callableTyper.flowInto(target, explicit, valueType, valueNode, at);
-    }
-
-    static BabbleParser.FunctionLiteralContext unwrapFunctionLiteral(
-            BabbleParser.ExpressionContext expr) {
-        return CallableTyper.unwrapFunctionLiteral(expr);
-    }
-
-    List<Type.Parameter> functionParameters(BabbleParser.FunctionLiteralContext literal) {
-        return callableTyper.functionParameters(literal);
-    }
-
-    void demoteMemberToField(
-            TypeNode owner,
-            TypeNode.Member member,
-            BabbleParser.DefExpressionContext def,
-            boolean isStatic) {
-        callableTyper.demoteMemberToField(owner, member, def, isStatic);
-    }
-
-    JavaTypeBridge.JavaSamResolution.Valid resolveSamTargetForAs(Type actual, Type target) {
-        return callableTyper.resolveSamTargetForAs(actual, target);
-    }
-
-    JavaTypeBridge.JavaSamResolution.Valid resolveSamTargetForFlow(Type actual, Type target) {
-        return callableTyper.resolveSamTargetForFlow(actual, target);
-    }
-
-    List<BabbleParser.FunctionLiteralContext> resolveOverloadLiterals(
-            BabbleParser.ExpressionContext expr) {
-        return callableTyper.resolveOverloadLiterals(expr);
     }
 
     void reportTypeMismatch(Type actual, Type expected, ParserRuleContext at) {
         callableTyper.reportTypeMismatch(actual, expected, at);
     }
 
-    Type thisType(ScopeNode scope) {
-        return callableTyper.thisType(scope);
-    }
-
-    void recordInferredParam(ParserRuleContext decl, Type valueType, ParserRuleContext at) {
-        callableTyper.recordInferredParam(decl, valueType, at);
-    }
-
-    void checkSelectorEscape(BabbleParser.SelectorContext ctx, Type result, Role role) {
-        callableTyper.checkSelectorEscape(ctx, result, role);
-    }
-
-    static boolean mayBeJavaError(Type type) {
-        return ExceptionTyper.mayBeJavaError(type);
-    }
-
-    static List<Type> flattenCatchUnion(Type type) {
-        return ExceptionTyper.flattenCatchUnion(type);
-    }
-
-    boolean isCatchSubtype(Type a, Type b) {
-        return exceptionTyper.isCatchSubtype(a, b);
-    }
-
     // ---------------------------------------------------------------- members
 
     /** A member's annotation, method signature, or inferred type. */
     Type memberType(TypeNode owner, TypeNode.Member member) {
+        return memberType(owner, member, false);
+    }
+
+    /**
+     * {@code probe}: only what is known so far, null for a member still being typed, without
+     * reading slots or reporting anything (the variance analysis asks while members are typed).
+     */
+    private Type memberType(TypeNode owner, TypeNode.Member member, boolean probe) {
         if (!isLocal(member.declaration)) {
             Type imported = owner != null ? imported().memberType(owner, member.name) : null;
             return imported != null ? imported : Type.ERROR;
@@ -1645,15 +1365,25 @@ final class TypeChecker {
             return typeOfDeclaration(member.declaration);
         }
         if (member.function != null) {
-            return synth(member.function);
+            Type ready = types.get(member.function);
+            if (ready != null) {
+                return ready;
+            }
+            return probe && inProgress.contains(member.declaration) ? null : synth(member.function);
         }
         if (member.isOverload
                 && member.declaration instanceof BabbleParser.DefExpressionContext def
                 && def.value instanceof BabbleParser.OverloadExpressionContext ov) {
             Type ready = types.get(ov);
-            return ready != null ? ready : synth(ov);
+            if (ready != null) {
+                return ready;
+            }
+            return probe && inProgress.contains(def) ? null : synth(ov);
         }
         if (member.declaration instanceof BabbleParser.DefExpressionContext def) {
+            if (probe) {
+                return inferredMembers.get(def);
+            }
             slots.read(SlotInference.MEMBERS, def);
             Type inferred = inferredMembers.get(def);
             if (inferred != null) {
@@ -1748,35 +1478,23 @@ final class TypeChecker {
             for (int i = 0; i < decls.size(); i++) {
                 BabbleParser.ClassParamContext parameter = decls.get(i);
                 Type type = parameterType(parameter, scope);
-                if (parameter.defaultValue != null && !types.containsKey(parameter.defaultValue)) {
-                    Type actual = check(parameter.defaultValue, type != Type.ERROR ? type : null);
-                    if (type != Type.ERROR) {
-                        subsumes(parameter.defaultValue, null, actual, type);
-                        coerceSam(parameter.defaultValue, actual, type);
-                    }
-                }
+                checkConstructorDefault(parameter.defaultValue, type);
                 EffectChecker.ParamMods pm =
                         effectChecker != null
                                 ? effectChecker.parseParamMods(parameter, checkingEffects)
                                 : EffectChecker.ParamMods.NONE;
-                boolean mut =
-                        cs != null && i < cs.mutParams().length ? cs.mutParams()[i] : pm.mut();
-                boolean borrow =
-                        cs != null && i < cs.borrowParams().length ? cs.borrowParams()[i] : false;
-                boolean unique =
-                        cs != null && i < cs.uniqueParams().length
-                                ? cs.uniqueParams()[i]
-                                : pm.unique();
+                // A primary-constructor parameter is stored as a field: not borrowed.
                 result.add(
-                        new Type.Parameter(
+                        constructorParameter(
                                 parameter.ID().getText(),
                                 type,
                                 parameter.defaultValue != null,
                                 i >= kwStart,
-                                mut,
-                                borrow,
-                                pm.shared(),
-                                unique));
+                                false,
+                                i,
+                                cs,
+                                pm,
+                                false));
             }
             return result;
         }
@@ -1791,39 +1509,64 @@ final class TypeChecker {
         for (int i = 0; i < decls.size(); i++) {
             BabbleParser.FnParamContext parameter = decls.get(i);
             boolean rest = ScopeAnalysis.isParamRest(parameter);
-            Type type = rest ? restElementType(parameter, scope) : parameterType(parameter, scope);
-            if (parameter.defaultValue != null && !types.containsKey(parameter.defaultValue)) {
-                Type actual = check(parameter.defaultValue, type != Type.ERROR ? type : null);
-                if (type != Type.ERROR) {
-                    subsumes(parameter.defaultValue, null, actual, type);
-                    coerceSam(parameter.defaultValue, actual, type);
-                }
-            }
+            Type type =
+                    rest
+                            ? callableTyper.restElementType(parameter, scope)
+                            : parameterType(parameter, scope);
+            checkConstructorDefault(parameter.defaultValue, type);
             EffectChecker.ParamMods pm =
                     effectChecker != null
                             ? effectChecker.parseParamMods(
                                     parameter, checkingEffects && inFile(initCtx))
                             : EffectChecker.ParamMods.NONE;
-            boolean mut = cs != null && i < cs.mutParams().length ? cs.mutParams()[i] : pm.mut();
-            boolean borrow =
-                    cs != null && i < cs.borrowParams().length
-                            ? cs.borrowParams()[i]
-                            : (!pm.shared() && !pm.unique());
-            boolean unique =
-                    cs != null && i < cs.uniqueParams().length ? cs.uniqueParams()[i] : pm.unique();
+            // An init parameter is borrowed unless declared shared or unique.
             result.add(
-                    new Type.Parameter(
+                    constructorParameter(
                             parameter.ID().getText(),
                             type,
                             parameter.defaultValue != null,
                             i >= kwStart,
                             rest,
-                            mut,
-                            borrow,
-                            pm.shared(),
-                            unique));
+                            i,
+                            cs,
+                            pm,
+                            !pm.shared() && !pm.unique()));
         }
         return result;
+    }
+
+    /** Types a constructor parameter's default against the parameter, once. */
+    private void checkConstructorDefault(BabbleParser.ExpressionContext defaultValue, Type type) {
+        if (defaultValue != null && !types.containsKey(defaultValue)) {
+            Type actual = check(defaultValue, type != Type.ERROR ? type : null);
+            if (type != Type.ERROR) {
+                subsumes(defaultValue, null, actual, type);
+                callableTyper.coerceSam(defaultValue, actual, type);
+            }
+        }
+    }
+
+    /**
+     * Constructor parameter {@code i}: its modifiers from the constructor's inferred summary where
+     * it has one, else from its declaration ({@code borrowByDefault} when undeclared).
+     */
+    private static Type.Parameter constructorParameter(
+            String name,
+            Type type,
+            boolean optional,
+            boolean keywordOnly,
+            boolean rest,
+            int i,
+            EffectChecker.CallableSummary cs,
+            EffectChecker.ParamMods pm,
+            boolean borrowByDefault) {
+        boolean mut = cs != null && i < cs.mutParams().length ? cs.mutParams()[i] : pm.mut();
+        boolean borrow =
+                cs != null && i < cs.borrowParams().length ? cs.borrowParams()[i] : borrowByDefault;
+        boolean unique =
+                cs != null && i < cs.uniqueParams().length ? cs.uniqueParams()[i] : pm.unique();
+        return new Type.Parameter(
+                name, type, optional, keywordOnly, rest, mut, borrow, pm.shared(), unique);
     }
 
     Type.Function constructorFunctionType(
@@ -1907,7 +1650,7 @@ final class TypeChecker {
             }
         }
         if (defVal == null || defType == Type.NULL) {
-            if (isInferrableCallable(ownerOfParam(parameter))) {
+            if (callableTyper.isInferrableCallable(ownerOfParam(parameter))) {
                 p7Params.add(parameter);
                 if (defType == Type.NULL) {
                     slots.contribute(SlotInference.PARAMS, parameter, Type.NULL, parameter);

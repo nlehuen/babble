@@ -96,7 +96,7 @@ final class CollectionCallChecker {
         } else {
             elem = actuals.get(0);
             for (int i = 1; i < actuals.size(); i++) {
-                elem = checker.algebra().join(elem, actuals.get(i));
+                elem = checker.algebra.join(elem, actuals.get(i));
                 if (elem == null) {
                     return Type.ERROR;
                 }
@@ -130,9 +130,8 @@ final class CollectionCallChecker {
         Type base = Type.withoutNull(expected);
         if (base instanceof Type.JavaInstance ji) {
             Type projected =
-                    checker.algebra()
-                            .projectToJava(
-                                    new Type.JavaInstance(targetClass, List.of()), ji.type());
+                    checker.algebra.projectToJava(
+                            new Type.JavaInstance(targetClass, List.of()), ji.type());
             if (projected != null
                     && ji.typeArguments().size() == arity
                     && ji.type().isAssignableFrom(targetClass)) {
@@ -218,7 +217,7 @@ final class CollectionCallChecker {
             Type elem = hintElem != null ? hintElem : srcElem;
             if (hintElem != null
                     && !TypeChecker.isUnresolved(srcElem)
-                    && !checker.algebra().assignable(srcElem, hintElem)) {
+                    && !checker.algebra.assignable(srcElem, hintElem)) {
                 checker.warn(
                         "Type error: expected " + hintElem + " elements, got " + srcElem,
                         arg0.expression());
@@ -259,7 +258,7 @@ final class CollectionCallChecker {
 
     private boolean allAssignable(List<Type> actuals, Type target) {
         for (Type a : actuals) {
-            if (TypeChecker.isUnresolved(a) || !checker.algebra().assignable(a, target)) {
+            if (TypeChecker.isUnresolved(a) || !checker.algebra.assignable(a, target)) {
                 return false;
             }
         }
@@ -449,7 +448,8 @@ final class CollectionCallChecker {
                             ? new Type.JavaInstance(
                                     Map.class, List.of(borrowPrimary, borrowSecondary))
                             : new Type.JavaInstance(Iterable.class, List.of(borrowPrimary));
-            checker.subsumesBorrow(args.get(fromIdx).expression(), fromType, borrowTarget);
+            checker.callableTyper.subsumesBorrow(
+                    args.get(fromIdx).expression(), fromType, borrowTarget);
             if (count == 2) {
                 int compIdx = 1 - fromIdx;
                 hasComparator = true;
@@ -512,7 +512,7 @@ final class CollectionCallChecker {
         } else {
             elemType = actuals.get(0);
             for (int i = 1; i < count; i++) {
-                elemType = checker.algebra().join(elemType, actuals.get(i));
+                elemType = checker.algebra.join(elemType, actuals.get(i));
                 if (elemType == null) {
                     return null;
                 }
@@ -554,7 +554,7 @@ final class CollectionCallChecker {
             if (TypeChecker.isUnresolved(argType)) {
                 return null;
             }
-            Type projected = checker.algebra().projectToJava(argType, Map.Entry.class);
+            Type projected = checker.algebra.projectToJava(argType, Map.Entry.class);
             if (!(projected instanceof Type.JavaInstance entryInst)
                     || entryInst.typeArguments().size() != 2) {
                 checker.warn("Type error: expected entry, got " + argType, exprs.get(i));
@@ -566,8 +566,8 @@ final class CollectionCallChecker {
                 keyType = k;
                 valType = v;
             } else {
-                keyType = checker.algebra().join(keyType, k);
-                valType = checker.algebra().join(valType, v);
+                keyType = checker.algebra.join(keyType, k);
+                valType = checker.algebra.join(valType, v);
                 if (keyType == null || valType == null) {
                     return null;
                 }
@@ -590,12 +590,12 @@ final class CollectionCallChecker {
         Type.TypeVar tv = new Type.TypeVar(null, "T", 0);
         Set<Type.TypeVar> solving = Set.of(tv);
         Type compPattern = new Type.JavaInstance(Comparator.class, List.of(tv));
-        ConstraintStore store = checker.algebra().store(solving, true);
+        ConstraintStore store = checker.algebra.store(solving, true);
         Type actualComp = checker.check(compExpr, compPattern);
         if (TypeChecker.isUnresolved(actualComp)) {
             return Type.ERROR;
         }
-        checker.algebra().relate(actualComp, compPattern, TypeAlgebra.RelateMode.ASSIGNABLE, store);
+        checker.algebra.relate(actualComp, compPattern, TypeAlgebra.RelateMode.ASSIGNABLE, store);
         Type solved = store.solution(tv);
         if (solved == null) {
             checker.warn("Missing type: cannot infer type arguments for " + kind, ctx);
@@ -613,7 +613,7 @@ final class CollectionCallChecker {
             return null;
         }
         Type projected =
-                checker.algebra().projectToJava(TypeAlgebra.unwrapFrozen(type), Iterable.class);
+                checker.algebra.projectToJava(TypeAlgebra.unwrapFrozen(type), Iterable.class);
         if (projected instanceof Type.JavaInstance ji && ji.typeArguments().size() == 1) {
             return frozenElement(type, ji.typeArguments().get(0));
         }
@@ -624,7 +624,7 @@ final class CollectionCallChecker {
         if (TypeChecker.isUnresolved(type)) {
             return null;
         }
-        Type projected = checker.algebra().projectToJava(TypeAlgebra.unwrapFrozen(type), Map.class);
+        Type projected = checker.algebra.projectToJava(TypeAlgebra.unwrapFrozen(type), Map.class);
         if (projected instanceof Type.JavaInstance ji && ji.typeArguments().size() == 2) {
             return List.of(
                     frozenElement(type, ji.typeArguments().get(0)),
@@ -636,7 +636,7 @@ final class CollectionCallChecker {
     private Type frozenElement(Type source, Type element) {
         return source instanceof Type.Frozen
                         && element != null
-                        && !checker.algebra().isDeeplyImmutable(element)
+                        && !checker.algebra.isDeeplyImmutable(element)
                 ? Type.frozen(element)
                 : element;
     }
@@ -663,7 +663,7 @@ final class CollectionCallChecker {
             if (want != null
                     && got != null
                     && !TypeChecker.isUnresolved(got)
-                    && !checker.algebra().assignable(got, want)) {
+                    && !checker.algebra.assignable(got, want)) {
                 checker.warn("Type error: expected " + want + " elements, got " + got, source);
                 return false;
             }
@@ -694,7 +694,7 @@ final class CollectionCallChecker {
             return Comparable.class.isAssignableFrom(ji.type());
         }
         if (type instanceof Type.Instance inst) {
-            return checker.algebra().implementsJava(inst.node(), Comparable.class);
+            return checker.algebra.implementsJava(inst.node(), Comparable.class);
         }
         return false;
     }

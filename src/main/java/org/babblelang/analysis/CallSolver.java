@@ -119,7 +119,7 @@ final class CallSolver {
             BabbleParser.ExpressionContext unwrapped =
                     EffectBodyWalker.unwrapParens(ctx.expression());
             if (unwrapped instanceof BabbleParser.SelectorContext sel && sel.expression() != null) {
-                Type recv = checker.types().get(sel.expression());
+                Type recv = checker.types.get(sel.expression());
                 if (recv != null && Type.withoutNull(recv) instanceof Type.Frozen) {
                     return Type.frozen(result);
                 }
@@ -130,7 +130,7 @@ final class CallSolver {
 
     private boolean hasNothingArgument(BabbleParser.CallContext ctx) {
         for (BabbleParser.CallParameterContext argument : ctx.callParameters().callParameter()) {
-            if (checker.types().get(argument.expression()) == Type.NOTHING) {
+            if (checker.types.get(argument.expression()) == Type.NOTHING) {
                 return true;
             }
         }
@@ -329,7 +329,7 @@ final class CallSolver {
                 }
                 javaCalls.checkJavaArgumentWidening(
                         best, bestEnv, arguments, argumentTypes, match.varArgs(), ctx);
-                return JavaTypeBridge.javaMethodResult(best, bestEnv, checker.algebra());
+                return JavaTypeBridge.javaMethodResult(best, bestEnv, checker.algebra);
             }
             return javaCalls.javaMethodCall(
                     all,
@@ -401,7 +401,7 @@ final class CallSolver {
             expectedFn = f;
         } else if (JavaTypeBridge.resolveJavaSam(target)
                 instanceof JavaTypeBridge.JavaSamResolution.Valid valid) {
-            expectedFn = JavaTypeBridge.samFunctionType(valid.samType(), checker.effectChecker());
+            expectedFn = JavaTypeBridge.samFunctionType(valid.samType(), checker.effectChecker);
         }
         if (expectedFn == null) {
             return fn;
@@ -415,13 +415,13 @@ final class CallSolver {
                         fn.effects(),
                         fn.forwardedEffectParams(),
                         fn.capturedCallings());
-        BabbleParser.FunctionLiteralContext lit = checker.functionLiterals().get(fn);
+        BabbleParser.FunctionLiteralContext lit = checker.functionLiterals.get(fn);
         if (lit != null) {
-            checker.functionLiterals().put(unparameterized, lit);
+            checker.functionLiterals.put(unparameterized, lit);
         }
-        ConstraintStore store = checker.algebra().store(solving, false);
-        if (!checker.algebra()
-                .relate(unparameterized, expectedFn, TypeAlgebra.RelateMode.ASSIGNABLE, store)) {
+        ConstraintStore store = checker.algebra.store(solving, false);
+        if (!checker.algebra.relate(
+                unparameterized, expectedFn, TypeAlgebra.RelateMode.ASSIGNABLE, store)) {
             return fn;
         }
         Map<Type.TypeVar, Type> inferred =
@@ -436,10 +436,10 @@ final class CallSolver {
         if (!checkBabbleBounds(fn.typeParameters(), inferred, ctx, null)) {
             return Type.ERROR;
         }
-        if (checker.algebra().findPrimitiveArraySubstitution(unparameterized, inferred) != null) {
+        if (checker.algebra.findPrimitiveArraySubstitution(unparameterized, inferred) != null) {
             return unparameterized;
         }
-        return checker.algebra().substitute(unparameterized, inferred);
+        return checker.algebra.substitute(unparameterized, inferred);
     }
 
     /** Verifies every declared upper bound on {@code vars} against {@code env} (BIP021-D19). */
@@ -452,11 +452,11 @@ final class CallSolver {
             Type.TypeVar tv = vars.get(i);
             if (tv.bound() != null && tv.bound() != Type.ERROR) {
                 Type arg = env.get(tv);
-                Type subBound = checker.algebra().substitute(tv.bound(), env);
+                Type subBound = checker.algebra.substitute(tv.bound(), env);
                 if (arg != null
                         && !TypeChecker.isUnresolved(arg)
                         && subBound != Type.ERROR
-                        && !checker.algebra().assignable(arg, subBound)) {
+                        && !checker.algebra.assignable(arg, subBound)) {
                     ParserRuleContext errNode =
                             typeArgsCtx != null
                                     ? TypeAnnotations.typeArgumentNode(typeArgsCtx, i)
@@ -486,11 +486,11 @@ final class CallSolver {
                 || !TypeAlgebra.mayContainBabbleCallable(arg)) {
             return arg;
         }
-        Type subBound = checker.algebra().substitute(rawBound, env);
+        Type subBound = checker.algebra.substitute(rawBound, env);
         Type targetBound = Type.containsNull(arg) ? subBound : Type.withoutNull(subBound);
         if (JavaTypeBridge.resolveJavaSam(targetBound)
                         instanceof JavaTypeBridge.JavaSamResolution.Valid
-                && checker.algebra().assignable(arg, targetBound)) {
+                && checker.algebra.assignable(arg, targetBound)) {
             return targetBound;
         }
         return arg;
@@ -652,14 +652,13 @@ final class CallSolver {
                                                 ? TypeAlgebra.RelateMode.ASSIGNABLE
                                                 : TypeAlgebra.RelateMode.SUBTYPE;
                                 boolean ok =
-                                        checker.algebra()
-                                                .relate(
-                                                        elem,
-                                                        expectedElem,
-                                                        mode,
-                                                        null,
-                                                        borrowReadOnly,
-                                                        false);
+                                        checker.algebra.relate(
+                                                elem,
+                                                expectedElem,
+                                                mode,
+                                                null,
+                                                borrowReadOnly,
+                                                false);
                                 if (!ok) {
                                     checker.warn(
                                             "Type error: expected "
@@ -765,7 +764,7 @@ final class CallSolver {
         if (base instanceof Type.Array) {
             return true;
         }
-        return checker.algebra().projectToJava(base, Iterable.class) != null;
+        return checker.algebra.projectToJava(base, Iterable.class) != null;
     }
 
     /**
@@ -821,28 +820,26 @@ final class CallSolver {
                 targetElem != null ? samTargetForElement(targetElem) : null;
         boolean needsSamAdapt = elemSam != null && TypeAlgebra.mayContainBabbleCallable(sourceElem);
         if (!needsSamAdapt
-                && checker.algebra()
-                        .relate(
-                                sourceType,
-                                targetParamType,
-                                TypeAlgebra.RelateMode.ASSIGNABLE,
-                                null,
-                                borrowReadOnly,
-                                targetBorrowed && !targetMut)) {
+                && checker.algebra.relate(
+                        sourceType,
+                        targetParamType,
+                        TypeAlgebra.RelateMode.ASSIGNABLE,
+                        null,
+                        borrowReadOnly,
+                        targetBorrowed && !targetMut)) {
             return LoweringTargets.SpreadAdapt.AS_IS;
         }
         Type baseTarget = TypeAlgebra.unwrapFrozen(Type.withoutNull(targetParamType));
         if (baseTarget instanceof Type.JavaInstance ji
                 && ji.type() == Iterable.class
                 && ji.typeArguments().size() == 1) {
-            if (checker.algebra()
-                    .relate(
-                            sourceElem,
-                            targetElem,
-                            TypeAlgebra.RelateMode.SUBTYPE,
-                            null,
-                            borrowReadOnly,
-                            false)) {
+            if (checker.algebra.relate(
+                    sourceElem,
+                    targetElem,
+                    TypeAlgebra.RelateMode.SUBTYPE,
+                    null,
+                    borrowReadOnly,
+                    false)) {
                 if (sourceType instanceof Type.Frozen
                         && !borrowReadOnly
                         && !(Type.withoutNull(targetParamType) instanceof Type.Frozen)) {
@@ -856,14 +853,13 @@ final class CallSolver {
         if (baseTarget instanceof Type.JavaInstance ji
                 && ji.type() == List.class
                 && ji.typeArguments().size() == 1) {
-            if (checker.algebra()
-                    .relate(
-                            sourceElem,
-                            targetElem,
-                            TypeAlgebra.RelateMode.SUBTYPE,
-                            null,
-                            borrowReadOnly,
-                            false)) {
+            if (checker.algebra.relate(
+                    sourceElem,
+                    targetElem,
+                    TypeAlgebra.RelateMode.SUBTYPE,
+                    null,
+                    borrowReadOnly,
+                    false)) {
                 if (!needsSamAdapt
                         && TypeAlgebra.unwrapFrozen(sourceType) instanceof Type.Array
                         && borrowReadOnly) {
@@ -874,14 +870,13 @@ final class CallSolver {
             return null;
         }
         if (baseTarget instanceof Type.Array arr) {
-            if (checker.algebra()
-                    .relate(
-                            sourceElem,
-                            targetElem,
-                            TypeAlgebra.RelateMode.ASSIGNABLE,
-                            null,
-                            false,
-                            false)) {
+            if (checker.algebra.relate(
+                    sourceElem,
+                    targetElem,
+                    TypeAlgebra.RelateMode.ASSIGNABLE,
+                    null,
+                    false,
+                    false)) {
                 Class<?> arrCls = JavaTypeBridge.checkedArrayClass(arr);
                 Class<?> comp = arrCls != null ? arrCls.getComponentType() : Object.class;
                 return LoweringTargets.SpreadAdapt.toArray(comp, needsSamAdapt ? elemSam : null);
@@ -937,27 +932,27 @@ final class CallSolver {
             Type expectedParam,
             boolean borrowReadOnly,
             ParserRuleContext argument) {
-        if (decl != null && checker.p7Params().contains(decl)) {
-            Type inferredParam = checker.inferredParams().get(decl);
+        if (decl != null && checker.p7Params.contains(decl)) {
+            Type inferredParam = checker.inferredParams.get(decl);
             boolean substitutedClassTypeVar =
                     inferredParam != null
                             && inferredParam.hasTypeVar()
                             && !expectedParam.equals(inferredParam);
             if (substitutedClassTypeVar) {
                 if (borrowReadOnly) {
-                    checker.subsumesBorrow(argument, actual, expectedParam);
+                    checker.callableTyper.subsumesBorrow(argument, actual, expectedParam);
                 } else {
                     checker.subsumes(argument, actual, expectedParam);
                 }
             } else {
-                checker.recordInferredParam(decl, actual, argument);
-                Type latest = checker.inferredParams().get(decl);
+                checker.callableTyper.recordInferredParam(decl, actual, argument);
+                Type latest = checker.inferredParams.get(decl);
                 if (latest != null) {
                     checker.coerce(argument, actual, latest);
                 }
             }
         } else if (borrowReadOnly) {
-            checker.subsumesBorrow(argument, actual, expectedParam);
+            checker.callableTyper.subsumesBorrow(argument, actual, expectedParam);
         } else {
             checker.subsumes(argument, actual, expectedParam);
         }
@@ -974,7 +969,7 @@ final class CallSolver {
             Type argumentType,
             ParserRuleContext at,
             String receiverText) {
-        Type callee = checker.members().member(receiver, method, false, at, receiverText);
+        Type callee = checker.members.member(receiver, method, false, at, receiverText);
         if (callee instanceof Type.Overloaded set) {
             return overloads.overloadedOperatorCall(
                     receiver, method, set, argument, argumentType, at, receiverText);
@@ -1003,16 +998,15 @@ final class CallSolver {
             Map<Type.TypeVar, Type> env = new java.util.LinkedHashMap<>();
             if (argument != null) {
                 ConstraintStore store =
-                        checker.algebra().store(Set.copyOf(function.typeParameters()), true);
+                        checker.algebra.store(Set.copyOf(function.typeParameters()), true);
                 boolean borrowReadOnly = parameters.get(0).borrow() && !parameters.get(0).mut();
-                checker.algebra()
-                        .relate(
-                                argumentType,
-                                expectedParam,
-                                TypeAlgebra.RelateMode.ASSIGNABLE,
-                                store,
-                                borrowReadOnly,
-                                false);
+                checker.algebra.relate(
+                        argumentType,
+                        expectedParam,
+                        TypeAlgebra.RelateMode.ASSIGNABLE,
+                        store,
+                        borrowReadOnly,
+                        false);
                 for (Type.TypeVar tv : function.typeParameters()) {
                     Type sol = store.solution(tv);
                     if (sol != null && sol != Type.ERROR) {
@@ -1036,8 +1030,8 @@ final class CallSolver {
                     checker.warn(badArrayMsg, at);
                     return Type.ERROR;
                 }
-                expectedParam = checker.algebra().substitute(expectedParam, env);
-                resultType = checker.algebra().substitute(resultType, env);
+                expectedParam = checker.algebra.substitute(expectedParam, env);
+                resultType = checker.algebra.substitute(resultType, env);
             }
             Set<Type.TypeVar> ownVars = Set.copyOf(function.typeParameters());
             if (resultType.anyMatch(t -> t instanceof Type.TypeVar tv && ownVars.contains(tv))) {
@@ -1104,7 +1098,7 @@ final class CallSolver {
             Type expected) {
         Type.Parameter[] argParams = mapArgumentsToParameters(parameters, arguments);
         Set<Type.TypeVar> solving = Set.copyOf(solvingList);
-        ConstraintStore store = checker.algebra().store(solving, true);
+        ConstraintStore store = checker.algebra.store(solving, true);
         Map<Type.TypeVar, Type> retHints = collectReturnHints(resultPattern, expected, solving);
         boolean frozenBorrowSafePattern = uniqueResult || checker.isDeeplyImmutable(resultPattern);
 
@@ -1137,7 +1131,7 @@ final class CallSolver {
                 boolean spread = ScopeAnalysis.isSpread(arguments.get(i));
                 Type expectedArg =
                         !spread && paramPattern != null
-                                ? checker.algebra().substitute(paramPattern, env)
+                                ? checker.algebra.substitute(paramPattern, env)
                                 : null;
                 if (!needsDeferredLambdaTyping(argExprs.get(i), expectedArg)) {
                     Type actual = checker.check(argExprs.get(i), expectedArg);
@@ -1171,7 +1165,7 @@ final class CallSolver {
                 boolean spread = ScopeAnalysis.isSpread(arguments.get(i));
                 Type expectedArg =
                         !spread && paramPattern != null
-                                ? checker.algebra().substitute(paramPattern, finalHintEnv)
+                                ? checker.algebra.substitute(paramPattern, finalHintEnv)
                                 : null;
                 Type actual = checker.check(argExprs.get(i), expectedArg);
                 argTypes[i] = actual;
@@ -1214,8 +1208,7 @@ final class CallSolver {
                         }
                     }
                     Type expectedPat =
-                            checker.algebra()
-                                    .substitute(paramPatterns.get(firstFailedArg), partial);
+                            checker.algebra.substitute(paramPatterns.get(firstFailedArg), partial);
                     checker.warn(
                             "Type error: expected "
                                     + expectedPat
@@ -1255,11 +1248,11 @@ final class CallSolver {
             }
             return Type.ERROR;
         }
-        Type substitutedResult = checker.algebra().substitute(resultPattern, inferred);
+        Type substitutedResult = checker.algebra.substitute(resultPattern, inferred);
         boolean frozenBorrowSafe = uniqueResult || checker.isDeeplyImmutable(substitutedResult);
         List<Type.Parameter> substitutedParams = new ArrayList<>(parameters.size());
         for (Type.Parameter p : parameters) {
-            substitutedParams.add(p.withType(checker.algebra().substitute(p.type(), inferred)));
+            substitutedParams.add(p.withType(checker.algebra.substitute(p.type(), inferred)));
         }
         bind(
                 substitutedParams,
@@ -1279,13 +1272,8 @@ final class CallSolver {
             ConstraintStore store,
             boolean borrowReadOnly) {
         if (!spread) {
-            return checker.algebra()
-                    .relate(
-                            actual,
-                            paramPattern,
-                            TypeAlgebra.RelateMode.ASSIGNABLE,
-                            store,
-                            borrowReadOnly);
+            return checker.algebra.relate(
+                    actual, paramPattern, TypeAlgebra.RelateMode.ASSIGNABLE, store, borrowReadOnly);
         }
         Type sourceElem = extractSequenceElement(actual);
         if (sourceElem == null) {
@@ -1299,7 +1287,7 @@ final class CallSolver {
                     needsSamAdapt
                             ? TypeAlgebra.RelateMode.ASSIGNABLE
                             : TypeAlgebra.RelateMode.SUBTYPE;
-            return checker.algebra().relate(sourceElem, paramPattern, mode, store, borrowReadOnly);
+            return checker.algebra.relate(sourceElem, paramPattern, mode, store, borrowReadOnly);
         }
         Type targetElem = sequenceTargetElement(paramPattern);
         if (targetElem != null) {
@@ -1308,15 +1296,10 @@ final class CallSolver {
                     baseTarget instanceof Type.Array
                             ? TypeAlgebra.RelateMode.ASSIGNABLE
                             : TypeAlgebra.RelateMode.SUBTYPE;
-            return checker.algebra().relate(sourceElem, targetElem, mode, store, borrowReadOnly);
+            return checker.algebra.relate(sourceElem, targetElem, mode, store, borrowReadOnly);
         }
-        return checker.algebra()
-                .relate(
-                        actual,
-                        paramPattern,
-                        TypeAlgebra.RelateMode.ASSIGNABLE,
-                        store,
-                        borrowReadOnly);
+        return checker.algebra.relate(
+                actual, paramPattern, TypeAlgebra.RelateMode.ASSIGNABLE, store, borrowReadOnly);
     }
 
     private String findGenericBabbleArrayError(
@@ -1327,13 +1310,13 @@ final class CallSolver {
             Map<Type.TypeVar, Type> inferred) {
         for (Type.Parameter p : parameters) {
             TypeAlgebra.BadArraySubstitution bad =
-                    checker.algebra().findPrimitiveArraySubstitution(p.type(), inferred);
+                    checker.algebra.findPrimitiveArraySubstitution(p.type(), inferred);
             if (bad != null) {
                 return bad.message();
             }
         }
         TypeAlgebra.BadArraySubstitution badRes =
-                checker.algebra().findPrimitiveArraySubstitution(resultPattern, inferred);
+                checker.algebra.findPrimitiveArraySubstitution(resultPattern, inferred);
         if (badRes != null) {
             return badRes.message();
         }
@@ -1343,7 +1326,7 @@ final class CallSolver {
                 ordered.add(inferred.get(tv));
             }
             JavaTypeBridge.BadJavaArrayTypeArg badNode =
-                    checker.annotator().checkBabbleNodeArrayTypeArgs(ctorNode, ordered);
+                    checker.annotator.checkBabbleNodeArrayTypeArgs(ctorNode, ordered);
             if (badNode != null) {
                 return badNode.message();
             }
@@ -1373,8 +1356,8 @@ final class CallSolver {
         if (expBase == Type.NOTHING || patBase == Type.NOTHING || expBase instanceof Type.Union) {
             return Map.of();
         }
-        ConstraintStore retStore = checker.algebra().store(solving, false);
-        checker.algebra().relate(patBase, expBase, TypeAlgebra.RelateMode.SUBTYPE, retStore);
+        ConstraintStore retStore = checker.algebra.store(solving, false);
+        checker.algebra.relate(patBase, expBase, TypeAlgebra.RelateMode.SUBTYPE, retStore);
         Map<Type.TypeVar, Type> hints = new HashMap<>();
         for (Type.TypeVar tv : solving) {
             Type hint = retStore.solution(tv);
@@ -1423,7 +1406,7 @@ final class CallSolver {
             Type current = inferred.get(tv);
             if (current != null
                     && isIntOrDouble(current)
-                    && checker.algebra().needsDoubleWidening(current, hint)
+                    && checker.algebra.needsDoubleWidening(current, hint)
                     && canWidenTypeVarToDouble(tv, paramPatterns, argExprs)) {
                 inferred.put(
                         tv, Type.containsNull(current) ? Type.nullable(Type.DOUBLE) : Type.DOUBLE);
@@ -1449,7 +1432,7 @@ final class CallSolver {
                     && fn.parameters().stream().noneMatch(p -> p.type().anyMatch(tv::equals))
                     && i < argExprs.size()) {
                 BabbleParser.FunctionLiteralContext lit =
-                        checker.unwrapFunctionLiteral(argExprs.get(i));
+                        CallableTyper.unwrapFunctionLiteral(argExprs.get(i));
                 if (lit != null && lit.type() == null) {
                     continue;
                 }
@@ -1694,7 +1677,7 @@ final class CallSolver {
     }
 
     boolean needsDeferredLambdaTyping(BabbleParser.ExpressionContext argExpr, Type expectedArg) {
-        BabbleParser.FunctionLiteralContext literal = checker.unwrapFunctionLiteral(argExpr);
+        BabbleParser.FunctionLiteralContext literal = CallableTyper.unwrapFunctionLiteral(argExpr);
         if (literal != null) {
             boolean hasUnannotated = false;
             for (BabbleParser.FnParamContext p : literal.fnParameters().fnParam()) {
@@ -1717,7 +1700,7 @@ final class CallSolver {
             unwrapped = block.block().expression(0);
         }
         if (unwrapped instanceof BabbleParser.SelectorContext selector
-                && checker.isGenericFunctionSelector(selector)
+                && checker.callableTyper.isGenericFunctionSelector(selector)
                 && (expectedArg == null
                         || paramInputHasSyntheticTypeVar(Type.withoutNull(expectedArg)))) {
             return true;
@@ -1737,7 +1720,7 @@ final class CallSolver {
         if (JavaTypeBridge.resolveJavaSam(expectedBase)
                 instanceof JavaTypeBridge.JavaSamResolution.Valid valid) {
             Type.Function sam =
-                    JavaTypeBridge.samFunctionType(valid.samType(), checker.effectChecker());
+                    JavaTypeBridge.samFunctionType(valid.samType(), checker.effectChecker);
             if (sam != null) {
                 return paramInputHasSyntheticTypeVar(sam);
             }
@@ -1754,7 +1737,7 @@ final class CallSolver {
     /** First-class generic type application {@code expr of typeArguments} (BIP012-D4). */
     Type applyTypes(BabbleParser.TypeApplyContext ctx, Type target) {
         List<Type> explicitTypeArgs =
-                checker.annotator().resolveTypeArguments(ctx.typeArguments(), checker.scopeOf(ctx));
+                checker.annotator.resolveTypeArguments(ctx.typeArguments(), checker.scopeOf(ctx));
         boolean badTypeArg = explicitTypeArgs.contains(Type.ERROR);
         if (badTypeArg || target == Type.ERROR || target == Type.NOTHING) {
             return Type.ERROR;
@@ -1810,13 +1793,13 @@ final class CallSolver {
             }
             TypeAlgebra.BadArraySubstitution badFnArr = null;
             for (Type.Parameter p : fn.parameters()) {
-                badFnArr = checker.algebra().findPrimitiveArraySubstitution(p.type(), env);
+                badFnArr = checker.algebra.findPrimitiveArraySubstitution(p.type(), env);
                 if (badFnArr != null) {
                     break;
                 }
             }
             if (badFnArr == null) {
-                badFnArr = checker.algebra().findPrimitiveArraySubstitution(fn.result(), env);
+                badFnArr = checker.algebra.findPrimitiveArraySubstitution(fn.result(), env);
             }
             if (badFnArr != null) {
                 int idx =
@@ -1830,9 +1813,9 @@ final class CallSolver {
             }
             List<Type.Parameter> substitutedParams = new ArrayList<>(fn.parameters().size());
             for (Type.Parameter p : fn.parameters()) {
-                substitutedParams.add(p.withType(checker.algebra().substitute(p.type(), env)));
+                substitutedParams.add(p.withType(checker.algebra.substitute(p.type(), env)));
             }
-            Type substitutedResult = checker.algebra().substitute(fn.result(), env);
+            Type substitutedResult = checker.algebra.substitute(fn.result(), env);
             Type.Function specialized =
                     new Type.Function(
                             List.of(),
@@ -1841,9 +1824,9 @@ final class CallSolver {
                             fn.effects(),
                             fn.forwardedEffectParams(),
                             fn.capturedCallings());
-            BabbleParser.FunctionLiteralContext lit = checker.functionLiterals().get(fn);
+            BabbleParser.FunctionLiteralContext lit = checker.functionLiterals.get(fn);
             if (lit != null) {
-                checker.functionLiterals().put(specialized, lit);
+                checker.functionLiterals.put(specialized, lit);
             }
             return specialized;
         }
@@ -1853,7 +1836,7 @@ final class CallSolver {
                 return Type.ERROR;
             }
             TypeNode node = cv.node();
-            List<Type.TypeVar> classVars = checker.annotator().typeVarsOf(node);
+            List<Type.TypeVar> classVars = checker.annotator.typeVarsOf(node);
             if (classVars.size() != explicitTypeArgs.size()) {
                 checker.warn(
                         "Wrong number of type arguments: expected "
@@ -1871,7 +1854,7 @@ final class CallSolver {
                 return Type.ERROR;
             }
             JavaTypeBridge.BadJavaArrayTypeArg badClsArr =
-                    checker.annotator().checkBabbleNodeArrayTypeArgs(node, explicitTypeArgs);
+                    checker.annotator.checkBabbleNodeArrayTypeArgs(node, explicitTypeArgs);
             if (badClsArr != null) {
                 checker.warn(
                         badClsArr.message(),
@@ -1902,7 +1885,7 @@ final class CallSolver {
             }
             for (int i = 0; i < classParams.length; i++) {
                 if (!JavaTypeBridge.satisfiesJavaBounds(
-                        explicitTypeArgs.get(i), classParams[i], env, checker.algebra())) {
+                        explicitTypeArgs.get(i), classParams[i], env, checker.algebra)) {
                     checker.warn(
                             "Type error: type argument "
                                     + explicitTypeArgs.get(i)
@@ -1916,7 +1899,7 @@ final class CallSolver {
             }
             JavaTypeBridge.BadJavaArrayTypeArg badJavaClsArr =
                     JavaTypeBridge.checkJavaClassArrayTypeArgs(
-                            java, explicitTypeArgs, checker.algebra());
+                            java, explicitTypeArgs, checker.algebra);
             if (badJavaClsArr != null) {
                 checker.warn(
                         badJavaClsArr.message(),

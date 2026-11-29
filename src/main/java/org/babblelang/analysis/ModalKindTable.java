@@ -139,7 +139,7 @@ final class ModalKindTable {
 
                     @Override
                     public Map<Type.TypeVar, Type> instanceEnv(Type.Instance instance) {
-                        return checker.algebra().instanceEnv(instance);
+                        return checker.algebra.instanceEnv(instance);
                     }
 
                     @Override

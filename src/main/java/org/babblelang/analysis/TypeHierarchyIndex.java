@@ -44,7 +44,7 @@ final class TypeHierarchyIndex {
     TypeHierarchyIndex(BlockScopes pass, TypeChecker checker) {
         this.pass = pass;
         this.checker = checker;
-        this.types = checker.types();
+        this.types = checker.types;
     }
 
     Closure closureOf(TypeNode node) {
@@ -139,12 +139,12 @@ final class TypeHierarchyIndex {
 
     /** Projects {@code receiver} to {@code owner} and substitutes {@code member}'s type. */
     Type substitutedMemberType(Type.Instance receiver, TypeNode owner, TypeNode.Member member) {
-        Type projected = checker.algebra().projectToBabble(receiver, owner);
+        Type projected = checker.algebra.projectToBabble(receiver, owner);
         Map<Type.TypeVar, Type> env =
                 projected instanceof Type.Instance proj
-                        ? checker.algebra().instanceEnv(proj)
+                        ? checker.algebra.instanceEnv(proj)
                         : Map.of();
-        return checker.algebra().substitute(checker.memberType(owner, member), env);
+        return checker.algebra.substitute(checker.memberType(owner, member), env);
     }
 
     /**
@@ -302,7 +302,7 @@ final class TypeHierarchyIndex {
             }
         } else {
             Map<String, TypeChecks.Provider> allInterfaceDefaults = collectInterfaceDefaults(node);
-            List<Type.TypeVar> vars = checker.annotator().typeVarsOf(node);
+            List<Type.TypeVar> vars = checker.annotator.typeVarsOf(node);
             Type.Instance selfInst =
                     vars.isEmpty()
                             ? new Type.Instance(node)
@@ -366,7 +366,7 @@ final class TypeHierarchyIndex {
         if (reqType instanceof Type.Function reqFn) {
             int chosen =
                     OverloadSolver.selectAlternativeForFunction(
-                            checker.algebra(), implOv, reqFn, false);
+                            checker.algebra, implOv, reqFn, false);
             if (chosen >= 0) {
                 babbleBridgeOverloads.put(member.name, chosen);
             }
@@ -375,7 +375,7 @@ final class TypeHierarchyIndex {
             for (int k = 0; k < reqAlts.size(); k++) {
                 int chosen =
                         OverloadSolver.selectAlternativeForFunction(
-                                checker.algebra(), implOv, reqAlts.get(k), false);
+                                checker.algebra, implOv, reqAlts.get(k), false);
                 if (chosen >= 0) {
                     babbleBridgeOverloads.put(member.name + "$" + k, chosen);
                 }
@@ -390,7 +390,7 @@ final class TypeHierarchyIndex {
             Map<String, TypeChecks.Provider> allInterfaceDefaults,
             Map<String, Integer> javaBridgeOverloads) {
         for (Class<?> jc : allJavaInterfaces) {
-            Type projected = checker.algebra().projectToJava(selfInst, jc);
+            Type projected = checker.algebra.projectToJava(selfInst, jc);
             Map<java.lang.reflect.TypeVariable<?>, Type> javaEnv =
                     projected instanceof Type.JavaInstance ji
                             ? JavaTypeBridge.javaTypeEnv(jc, ji.typeArguments())
@@ -425,7 +425,7 @@ final class TypeHierarchyIndex {
                 }
                 int chosen =
                         OverloadSolver.selectAlternativeForJavaMethod(
-                                checker.algebra(),
+                                checker.algebra,
                                 ov,
                                 jm,
                                 javaParamTypes,

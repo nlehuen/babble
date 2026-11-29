@@ -131,14 +131,14 @@ final class TypedModuleSummary {
         Map<TypeNode, EffectChecker.CallableSummary> constructorSummaries = new IdentityHashMap<>();
         Map<TypeNode, List<ConstructorSignature>> constructorSignatures = new IdentityHashMap<>();
         for (TypeNode node : pass.types) {
-            List<Type.TypeVar> vars = checker.annotator().typeVarsOf(node);
+            List<Type.TypeVar> vars = checker.annotator.typeVarsOf(node);
             if (!vars.isEmpty()) {
                 typeNodeVars.put(node, vars);
             }
             if (!node.parents.isEmpty()) {
                 List<Type> parents = new ArrayList<>(node.parents.size());
                 for (int i = 0; i < node.parents.size(); i++) {
-                    parents.add(checker.annotator().parentAnnotation(node, i));
+                    parents.add(checker.annotator.parentAnnotation(node, i));
                 }
                 parentTypes.put(node, List.copyOf(parents));
             }
@@ -190,7 +190,7 @@ final class TypedModuleSummary {
                 new IdentityHashMap<>();
         if (checker.effectChecker != null) {
             for (Map.Entry<Type.Function, BabbleParser.FunctionLiteralContext> entry :
-                    checker.functionLiterals().entrySet()) {
+                    checker.functionLiterals.entrySet()) {
                 if (checker.inFile(entry.getValue())) {
                     TypedModuleSummary.CallableEffectTemplate tpl =
                             checker.effectChecker.buildCallableTemplate(
@@ -241,14 +241,14 @@ final class TypedModuleSummary {
 
     private static Map<ParserRuleContext, Type> frozenDeclarations(TypeChecker checker) {
         Map<ParserRuleContext, Type> frozen = new HashMap<>();
-        for (Map.Entry<ParserRuleContext, Type> entry : checker.declarationTypes().entrySet()) {
+        for (Map.Entry<ParserRuleContext, Type> entry : checker.declarationTypes.entrySet()) {
             if (checker.inFile(entry.getKey())
                     && !TypeChecker.isUnresolved(entry.getValue())
                     && entry.getValue() != Type.NULL) {
                 frozen.put(entry.getKey(), entry.getValue());
             }
         }
-        for (Map.Entry<ParserRuleContext, Type> entry : checker.inferredDefs().entrySet()) {
+        for (Map.Entry<ParserRuleContext, Type> entry : checker.inferredDefs.entrySet()) {
             if (checker.inFile(entry.getKey())
                     && !TypeChecker.isUnresolved(entry.getValue())
                     && entry.getValue() != Type.NULL) {

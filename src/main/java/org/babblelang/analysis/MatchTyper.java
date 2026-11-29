@@ -132,8 +132,8 @@ final class MatchTyper {
 
     Type typeMatch(BabbleParser.MatchExpressionContext ctx, Type expected, TypeChecker.Role role) {
         Type scrutineeType = checker.synth(ctx.scrutinee);
-        ParserRuleContext scrutineeDecl = checker.narrowing().narrowableDeclaration(ctx.scrutinee);
-        TypeEnv baseEnv = checker.env();
+        ParserRuleContext scrutineeDecl = checker.narrowing.narrowableDeclaration(ctx.scrutinee);
+        TypeEnv baseEnv = checker.env;
         TypeEnv fallthroughEnv = baseEnv;
         Type remaining = scrutineeType;
 
@@ -163,14 +163,14 @@ final class MatchTyper {
             checker.setEnv(armEnv);
             if (clause.guard != null) {
                 checker.synth(clause.guard);
-                TypeEnv.Refinement guardRef = checker.narrowing().extractRefinement(clause.guard);
-                armEnv = checker.env().apply(guardRef.whenTrue());
+                TypeEnv.Refinement guardRef = checker.narrowing.extractRefinement(clause.guard);
+                armEnv = checker.env.apply(guardRef.whenTrue());
                 checker.setEnv(armEnv);
             }
             Type armType = checker.type(clause.armBlock, expected, role);
             branchTypes.add(armType);
             branchNodes.add(clause.armBlock);
-            branchEnvs.add(checker.env());
+            branchEnvs.add(checker.env);
 
             if (clause.guard == null && pt.subtractedType() != null) {
                 Type nextRemaining = pt.subtractedType();
@@ -192,13 +192,13 @@ final class MatchTyper {
                         (remaining == Type.NOTHING || remaining == Type.ERROR)
                                 ? scrutineeType
                                 : remaining;
-                checker.declarationTypes().put(ec, elseBindingType);
+                checker.declarationTypes.put(ec, elseBindingType);
             }
             checker.setEnv(fallthroughEnv);
             Type elseType = checker.type(ec.elseBlock, expected, role);
             branchTypes.add(elseType);
             branchNodes.add(ec.elseBlock);
-            branchEnvs.add(checker.env());
+            branchEnvs.add(checker.env);
         }
 
         // Exhaustiveness, reachability, and redundant-else checks (BIP038-I4)
@@ -218,7 +218,7 @@ final class MatchTyper {
                             scrutineeType,
                             exArms,
                             hasElse,
-                            checker.algebra(),
+                            checker.algebra,
                             this::recordFieldTypesForExhaustiveness);
             for (int idx : res.unreachableArms()) {
                 if (!armHadError[idx]) {
@@ -249,7 +249,7 @@ final class MatchTyper {
                         joinedEnv == null
                                 ? branchEnvs.get(i)
                                 : TypeEnv.joinBranches(
-                                        baseEnv, joinedEnv, branchEnvs.get(i), checker.algebra());
+                                        baseEnv, joinedEnv, branchEnvs.get(i), checker.algebra);
             }
         }
         checker.setEnv(joinedEnv != null ? joinedEnv : baseEnv);
@@ -281,7 +281,7 @@ final class MatchTyper {
             if (joined == null) {
                 joined = bt;
             } else {
-                joined = checker.algebra().join(joined, bt);
+                joined = checker.algebra.join(joined, bt);
                 if (joined == null) {
                     if (!used) {
                         return Type.NULL;
@@ -380,7 +380,7 @@ final class MatchTyper {
                 patType == Type.NULL
                         ? Type.NULL
                         : (isExactRuntimeEqualityType(patType)
-                                ? checker.algebra().narrowTarget(narrowBase, patType)
+                                ? checker.algebra.narrowTarget(narrowBase, patType)
                                 : narrowBase);
         return new PatternTyping(matched, remaining);
     }
@@ -639,12 +639,12 @@ final class MatchTyper {
             kind = LoweringTargets.MembershipKind.ARRAY;
             elemType = arr.element();
             elemKind = PrimitiveKind.of(arr.element());
-        } else if (checker.algebra().projectToJava(unwrapped, Collection.class)
+        } else if (checker.algebra.projectToJava(unwrapped, Collection.class)
                 instanceof Type.JavaInstance col) {
             kind = LoweringTargets.MembershipKind.COLLECTION;
             elemType =
                     col.typeArguments().isEmpty() ? Type.NULLABLE_ANY : col.typeArguments().get(0);
-        } else if (checker.algebra().projectToJava(unwrapped, Map.class)
+        } else if (checker.algebra.projectToJava(unwrapped, Map.class)
                 instanceof Type.JavaInstance map) {
             kind = LoweringTargets.MembershipKind.MAP;
             elemType =
@@ -699,21 +699,21 @@ final class MatchTyper {
         }
         if (!TypeChecker.isUnresolved(domain)
                 && domain != Type.ERROR
-                && !checker.algebra().overlapsErased(domain, target)) {
+                && !checker.algebra.overlapsErased(domain, target)) {
             checker.warn("Impossible pattern: " + domain + " cannot match is " + target, tp);
             return new PatternTyping(Type.ERROR, remaining);
         }
         Type narrowBase =
-                (remaining != Type.NOTHING && checker.algebra().overlapsErased(remaining, target))
+                (remaining != Type.NOTHING && checker.algebra.overlapsErased(remaining, target))
                         ? remaining
                         : domain;
         Type matched =
                 !TypeChecker.isUnresolved(narrowBase) && narrowBase != Type.ERROR
-                        ? checker.algebra().narrowTarget(narrowBase, target)
+                        ? checker.algebra.narrowTarget(narrowBase, target)
                         : target;
         Type subtracted =
                 !TypeChecker.isUnresolved(remaining) && remaining != Type.ERROR
-                        ? checker.algebra().subtractType(remaining, target)
+                        ? checker.algebra.subtractType(remaining, target)
                         : remaining;
         patternTargetTypes.put(tp, target);
         return new PatternTyping(matched, subtracted);
@@ -723,7 +723,7 @@ final class MatchTyper {
             BabbleParser.BindingPatternContext bp, Type domain, Type remaining) {
         if (bp.patternBindingType() == null) {
             Type bindType = remaining != Type.NOTHING ? remaining : domain;
-            checker.declarationTypes().put(bp, bindType);
+            checker.declarationTypes.put(bp, bindType);
             return new PatternTyping(bindType, Type.NOTHING);
         }
         ScopeNode scope = checker.scopeOf(bp);
@@ -733,7 +733,7 @@ final class MatchTyper {
         }
         Type target = resolveBindingType(typeCtx, scope, bp.patternArgs() != null, bp);
         if (target == Type.ERROR) {
-            checker.declarationTypes().put(bp, Type.ERROR);
+            checker.declarationTypes.put(bp, Type.ERROR);
             return new PatternTyping(Type.ERROR, remaining);
         }
         if (bp.patternArgs() != null) {
@@ -741,7 +741,7 @@ final class MatchTyper {
         }
         if (!TypeChecker.isUnresolved(domain)
                 && domain != Type.ERROR
-                && !checker.algebra().overlapsErased(domain, target)) {
+                && !checker.algebra.overlapsErased(domain, target)) {
             checker.warn(
                     "Impossible pattern: "
                             + domain
@@ -750,22 +750,22 @@ final class MatchTyper {
                             + ": "
                             + target,
                     bp);
-            checker.declarationTypes().put(bp, Type.ERROR);
+            checker.declarationTypes.put(bp, Type.ERROR);
             return new PatternTyping(Type.ERROR, remaining);
         }
         Type narrowBase =
-                (remaining != Type.NOTHING && checker.algebra().overlapsErased(remaining, target))
+                (remaining != Type.NOTHING && checker.algebra.overlapsErased(remaining, target))
                         ? remaining
                         : domain;
         Type matched =
                 !TypeChecker.isUnresolved(narrowBase) && narrowBase != Type.ERROR
-                        ? checker.algebra().narrowTarget(narrowBase, target)
+                        ? checker.algebra.narrowTarget(narrowBase, target)
                         : target;
         Type subtracted =
                 !TypeChecker.isUnresolved(remaining) && remaining != Type.ERROR
-                        ? checker.algebra().subtractType(remaining, target)
+                        ? checker.algebra.subtractType(remaining, target)
                         : remaining;
-        checker.declarationTypes().put(bp, matched);
+        checker.declarationTypes.put(bp, matched);
         patternTargetTypes.put(bp, target);
         return new PatternTyping(matched, subtracted);
     }
@@ -817,7 +817,7 @@ final class MatchTyper {
         }
         checker.warn("Not a record type: " + baseTarget, owner);
         if (bindCtx != null) {
-            checker.declarationTypes().put(bindCtx, Type.ERROR);
+            checker.declarationTypes.put(bindCtx, Type.ERROR);
         }
         return new PatternTyping(Type.ERROR, remaining);
     }
@@ -832,23 +832,23 @@ final class MatchTyper {
             BabbleParser.BindingPatternContext bindCtx) {
         if (!TypeChecker.isUnresolved(domain)
                 && domain != Type.ERROR
-                && !checker.algebra().overlapsErased(domain, target)) {
+                && !checker.algebra.overlapsErased(domain, target)) {
             checker.warn("Impossible pattern: " + domain + " cannot match is " + target, owner);
             if (bindCtx != null) {
-                checker.declarationTypes().put(bindCtx, Type.ERROR);
+                checker.declarationTypes.put(bindCtx, Type.ERROR);
             }
             return new PatternTyping(Type.ERROR, remaining);
         }
         Type narrowBase =
-                (remaining != Type.NOTHING && checker.algebra().overlapsErased(remaining, target))
+                (remaining != Type.NOTHING && checker.algebra.overlapsErased(remaining, target))
                         ? remaining
                         : domain;
         Type matched =
                 !TypeChecker.isUnresolved(narrowBase) && narrowBase != Type.ERROR
-                        ? checker.algebra().narrowTarget(narrowBase, target)
+                        ? checker.algebra.narrowTarget(narrowBase, target)
                         : target;
         if (bindCtx != null) {
-            checker.declarationTypes().put(bindCtx, matched);
+            checker.declarationTypes.put(bindCtx, matched);
         }
         patternTargetTypes.put(owner, target);
 
@@ -860,7 +860,7 @@ final class MatchTyper {
             checker.warn(
                     "Rest binding is not allowed in record pattern: use ... without def",
                     args.restPattern());
-            checker.declarationTypes().put(args.restPattern(), Type.ERROR);
+            checker.declarationTypes.put(args.restPattern(), Type.ERROR);
             return new PatternTyping(Type.ERROR, remaining);
         }
 
@@ -922,7 +922,7 @@ final class MatchTyper {
             Type fieldType =
                     genericSubst.isEmpty()
                             ? rawFieldType
-                            : checker.algebra().substitute(rawFieldType, genericSubst);
+                            : checker.algebra.substitute(rawFieldType, genericSubst);
             if (isFrozen) {
                 fieldType = Type.frozen(fieldType);
             }
@@ -968,14 +968,14 @@ final class MatchTyper {
         }
         Type subtracted =
                 (allIrrefutable && !TypeChecker.isUnresolved(remaining) && remaining != Type.ERROR)
-                        ? checker.algebra().subtractType(remaining, target)
+                        ? checker.algebra.subtractType(remaining, target)
                         : remaining;
         return new PatternTyping(matched, subtracted);
     }
 
     private Map<Type.TypeVar, Type> inferBabbleRecordSubst(
             TypeNode node, Type.Instance explicitInst, Type matched) {
-        List<Type.TypeVar> tVars = checker.annotator().typeVarsOf(node);
+        List<Type.TypeVar> tVars = checker.annotator.typeVarsOf(node);
         if (tVars.isEmpty()) {
             return Map.of();
         }
@@ -1018,23 +1018,23 @@ final class MatchTyper {
             BabbleParser.BindingPatternContext bindCtx) {
         if (!TypeChecker.isUnresolved(domain)
                 && domain != Type.ERROR
-                && !checker.algebra().overlapsErased(domain, target)) {
+                && !checker.algebra.overlapsErased(domain, target)) {
             checker.warn("Impossible pattern: " + domain + " cannot match is " + target, owner);
             if (bindCtx != null) {
-                checker.declarationTypes().put(bindCtx, Type.ERROR);
+                checker.declarationTypes.put(bindCtx, Type.ERROR);
             }
             return new PatternTyping(Type.ERROR, remaining);
         }
         Type narrowBase =
-                (remaining != Type.NOTHING && checker.algebra().overlapsErased(remaining, target))
+                (remaining != Type.NOTHING && checker.algebra.overlapsErased(remaining, target))
                         ? remaining
                         : domain;
         Type matched =
                 !TypeChecker.isUnresolved(narrowBase) && narrowBase != Type.ERROR
-                        ? checker.algebra().narrowTarget(narrowBase, target)
+                        ? checker.algebra.narrowTarget(narrowBase, target)
                         : target;
         if (bindCtx != null) {
-            checker.declarationTypes().put(bindCtx, matched);
+            checker.declarationTypes.put(bindCtx, matched);
         }
         patternTargetTypes.put(owner, target);
 
@@ -1046,7 +1046,7 @@ final class MatchTyper {
             checker.warn(
                     "Rest binding is not allowed in record pattern: use ... without def",
                     args.restPattern());
-            checker.declarationTypes().put(args.restPattern(), Type.ERROR);
+            checker.declarationTypes.put(args.restPattern(), Type.ERROR);
             return new PatternTyping(Type.ERROR, remaining);
         }
 
@@ -1152,7 +1152,7 @@ final class MatchTyper {
         }
         Type subtracted =
                 (allIrrefutable && !TypeChecker.isUnresolved(remaining) && remaining != Type.ERROR)
-                        ? checker.algebra().subtractType(remaining, target)
+                        ? checker.algebra.subtractType(remaining, target)
                         : remaining;
         return new PatternTyping(matched, subtracted);
     }
@@ -1199,23 +1199,23 @@ final class MatchTyper {
             BabbleParser.BindingPatternContext bindCtx) {
         if (!TypeChecker.isUnresolved(domain)
                 && domain != Type.ERROR
-                && !checker.algebra().overlapsErased(domain, target)) {
+                && !checker.algebra.overlapsErased(domain, target)) {
             checker.warn("Impossible pattern: " + domain + " cannot match is " + target, owner);
             if (bindCtx != null) {
-                checker.declarationTypes().put(bindCtx, Type.ERROR);
+                checker.declarationTypes.put(bindCtx, Type.ERROR);
             }
             return new PatternTyping(Type.ERROR, remaining);
         }
         Type narrowBase =
-                (remaining != Type.NOTHING && checker.algebra().overlapsErased(remaining, target))
+                (remaining != Type.NOTHING && checker.algebra.overlapsErased(remaining, target))
                         ? remaining
                         : domain;
         Type matched =
                 !TypeChecker.isUnresolved(narrowBase) && narrowBase != Type.ERROR
-                        ? checker.algebra().narrowTarget(narrowBase, target)
+                        ? checker.algebra.narrowTarget(narrowBase, target)
                         : target;
         if (bindCtx != null) {
-            checker.declarationTypes().put(bindCtx, matched);
+            checker.declarationTypes.put(bindCtx, matched);
         }
         patternTargetTypes.put(owner, target);
 
@@ -1234,10 +1234,9 @@ final class MatchTyper {
         }
         boolean hasRest = args.restPattern() != null;
         if (hasRest && args.restPattern().name != null) {
-            checker.declarationTypes()
-                    .put(
-                            args.restPattern(),
-                            new Type.JavaInstance(java.util.List.class, List.of(elemType)));
+            checker.declarationTypes.put(
+                    args.restPattern(),
+                    new Type.JavaInstance(java.util.List.class, List.of(elemType)));
         }
         int fixedCount = args.patternArg().size();
         sequenceDestructures.put(
@@ -1251,7 +1250,7 @@ final class MatchTyper {
                                 && hasRest
                                 && !TypeChecker.isUnresolved(remaining)
                                 && remaining != Type.ERROR)
-                        ? checker.algebra().subtractType(remaining, target)
+                        ? checker.algebra.subtractType(remaining, target)
                         : remaining;
         return new PatternTyping(matched, subtracted);
     }
@@ -1262,7 +1261,7 @@ final class MatchTyper {
         for (Type m : Type.membersOf(outerFrozen ? TypeAlgebra.unwrapFrozen(matched) : matched)) {
             boolean memberFrozen = outerFrozen || m instanceof Type.Frozen;
             Type um = TypeAlgebra.unwrapFrozen(m);
-            Type projected = checker.algebra().projectToJava(um, java.util.List.class);
+            Type projected = checker.algebra.projectToJava(um, java.util.List.class);
             if (projected instanceof Type.JavaInstance ji && !ji.typeArguments().isEmpty()) {
                 Type elem = ji.typeArguments().get(0);
                 elems.add(memberFrozen ? Type.frozen(elem) : elem);
@@ -1287,21 +1286,20 @@ final class MatchTyper {
             target = explicitArr;
             if (!TypeChecker.isUnresolved(domain)
                     && domain != Type.ERROR
-                    && !checker.algebra().overlapsErased(domain, target)) {
+                    && !checker.algebra.overlapsErased(domain, target)) {
                 checker.warn("Impossible pattern: " + domain + " cannot match is " + target, owner);
                 if (bindCtx != null) {
-                    checker.declarationTypes().put(bindCtx, Type.ERROR);
+                    checker.declarationTypes.put(bindCtx, Type.ERROR);
                 }
                 return new PatternTyping(Type.ERROR, remaining);
             }
             Type narrowBase =
-                    (remaining != Type.NOTHING
-                                    && checker.algebra().overlapsErased(remaining, target))
+                    (remaining != Type.NOTHING && checker.algebra.overlapsErased(remaining, target))
                             ? remaining
                             : domain;
             matched =
                     !TypeChecker.isUnresolved(narrowBase) && narrowBase != Type.ERROR
-                            ? checker.algebra().narrowTarget(narrowBase, target)
+                            ? checker.algebra.narrowTarget(narrowBase, target)
                             : target;
             patternTargetTypes.put(owner, target);
         } else {
@@ -1323,7 +1321,7 @@ final class MatchTyper {
                     && domain != Type.ERROR) {
                 checker.warn("Impossible pattern: " + domain + " cannot match is array", owner);
                 if (bindCtx != null) {
-                    checker.declarationTypes().put(bindCtx, Type.ERROR);
+                    checker.declarationTypes.put(bindCtx, Type.ERROR);
                 }
                 return new PatternTyping(Type.ERROR, remaining);
             }
@@ -1345,7 +1343,7 @@ final class MatchTyper {
             }
         }
         if (bindCtx != null) {
-            checker.declarationTypes().put(bindCtx, matched);
+            checker.declarationTypes.put(bindCtx, matched);
         }
 
         boolean outerFrozen = matched instanceof Type.Frozen;
@@ -1401,7 +1399,7 @@ final class MatchTyper {
             } else {
                 restType = anyFrozen ? Type.frozen(Type.ANY) : Type.ANY;
             }
-            checker.declarationTypes().put(args.restPattern(), restType);
+            checker.declarationTypes.put(args.restPattern(), restType);
         }
         int fixedCount = args.patternArg().size();
         sequenceDestructures.put(
@@ -1417,7 +1415,7 @@ final class MatchTyper {
                 && !TypeChecker.isUnresolved(remaining)
                 && remaining != Type.ERROR) {
             if (target != null) {
-                subtracted = checker.algebra().subtractType(remaining, target);
+                subtracted = checker.algebra.subtractType(remaining, target);
             } else {
                 List<Type> remList = new ArrayList<>();
                 for (Type m : Type.membersOf(remaining)) {
@@ -1448,7 +1446,7 @@ final class MatchTyper {
                 return Type.ERROR;
             }
         }
-        Type target = checker.annotator().groupAnnotation(parts, scope, true);
+        Type target = checker.annotator.groupAnnotation(parts, scope, true);
         if (!validateIsTargetType(target, at, hasArgs)) {
             return Type.ERROR;
         }
@@ -1472,7 +1470,7 @@ final class MatchTyper {
                 return Type.ERROR;
             }
         }
-        Type target = checker.annotator().annotation(typeCtx, scope, true);
+        Type target = checker.annotator.annotation(typeCtx, scope, true);
         if (!validateIsTargetType(target, typeCtx, hasArgs)) {
             return Type.ERROR;
         }
@@ -1493,7 +1491,7 @@ final class MatchTyper {
         }
         if (simple.OF() != null
                 && !"array".equals(name)
-                && !checker.annotator().resolvesToArrayAlias(simple, scope)) {
+                && !checker.annotator.resolvesToArrayAlias(simple, scope)) {
             checker.warn(
                     "Cannot test erased type arguments with 'is': use 'is " + name + "'", simple);
             return false;
@@ -1566,7 +1564,7 @@ final class MatchTyper {
                 }
             }
         }
-        return checker.algebra().overlapsErased(remaining, patType);
+        return checker.algebra.overlapsErased(remaining, patType);
     }
 
     /**
@@ -1583,7 +1581,7 @@ final class MatchTyper {
                     if (rm.equals(pm)) {
                         return true;
                     }
-                } else if (checker.algebra().overlapsErased(rm, pm)) {
+                } else if (checker.algebra.overlapsErased(rm, pm)) {
                     return true;
                 }
             }
@@ -1595,7 +1593,7 @@ final class MatchTyper {
     private LoweringTargets.PatternConst resolvePatternConst(
             BabbleParser.ExpressionContext expr, Type patType) {
         BabbleParser.ExpressionContext cur = unwrapSingleParen(expr);
-        Object resolved = checker.resolvedLiterals().get(cur);
+        Object resolved = checker.resolvedLiterals.get(cur);
         if (resolved != null) {
             return new LoweringTargets.PatternConst(
                     resolved, null, null, PrimitiveKind.of(patType));
@@ -1656,7 +1654,7 @@ final class MatchTyper {
                     StringLiterals.decode(lit), null, null, PrimitiveKind.NONE);
         }
         if (cur instanceof BabbleParser.NegateContext neg) {
-            Object negResolved = checker.resolvedLiterals().get(neg);
+            Object negResolved = checker.resolvedLiterals.get(neg);
             if (negResolved != null) {
                 return new LoweringTargets.PatternConst(
                         negResolved, null, null, PrimitiveKind.of(patType));
@@ -1682,7 +1680,7 @@ final class MatchTyper {
         if (cur instanceof BabbleParser.SelectorContext sel
                 && sel.expression() != null
                 && sel.safe == null) {
-            Type recvType = checker.types().get(sel.expression());
+            Type recvType = checker.types.get(sel.expression());
             if (recvType instanceof Type.JavaClassValue jcv && jcv.type().isEnum()) {
                 String constName = ScopeAnalysis.selectorName(sel);
                 try {
@@ -1713,7 +1711,7 @@ final class MatchTyper {
                 if (raw == Type.ERROR) {
                     raw = Type.NULLABLE_ANY;
                 }
-                Type ft = subst.isEmpty() ? raw : checker.algebra().substitute(raw, subst);
+                Type ft = subst.isEmpty() ? raw : checker.algebra.substitute(raw, subst);
                 out.add(isFrozen ? Type.frozen(ft) : ft);
             }
             return out;
@@ -1852,8 +1850,8 @@ final class MatchTyper {
         if (rps.stringElement()) {
             return MatchExhaustiveness.Pat.Opaque.INSTANCE;
         }
-        Type loType = checker.types().get(rps.lo());
-        Type hiType = checker.types().get(rps.hi());
+        Type loType = checker.types.get(rps.lo());
+        Type hiType = checker.types.get(rps.hi());
         LoweringTargets.PatternConst loC =
                 loType != null ? resolvePatternConst(rps.lo(), loType) : null;
         LoweringTargets.PatternConst hiC =
@@ -1863,7 +1861,7 @@ final class MatchTyper {
         }
         long step = 1L;
         if (rps.step() != null) {
-            Type st = checker.types().get(rps.step());
+            Type st = checker.types.get(rps.step());
             LoweringTargets.PatternConst stC =
                     st != null ? resolvePatternConst(rps.step(), st) : null;
             if (stC == null || !(stC.value() instanceof Number sn)) {

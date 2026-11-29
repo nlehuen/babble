@@ -56,8 +56,8 @@ final class TypeAnnotations {
         if (!checker.isLocal(declaration)) {
             return null;
         }
-        if (!checker.inFile(declaration) && checker.pass().session != null) {
-            Type frozen = checker.pass().session.declarationTypes.get(declaration);
+        if (!checker.inFile(declaration) && checker.pass.session != null) {
+            Type frozen = checker.pass.session.declarationTypes.get(declaration);
             if (frozen != null) {
                 return frozen;
             }
@@ -493,7 +493,7 @@ final class TypeAnnotations {
                     checker.effectChecker != null
                             ? checker.effectChecker
                                     .parseFunctionTypePrefix(
-                                            function, interfaceMethod, checker.checkingEffects())
+                                            function, interfaceMethod, checker.checkingEffects)
                                     .toEffectSet()
                             : EffectSet.EMPTY;
             List<Type.Parameter> fnParams =
@@ -546,7 +546,7 @@ final class TypeAnnotations {
         if (failed) {
             return Type.ERROR;
         }
-        String ambig = OverloadSolver.checkWellFormed(checker.algebra(), setName, alts);
+        String ambig = OverloadSolver.checkWellFormed(checker.algebra, setName, alts);
         if (ambig != null) {
             checker.warn(ambig, at);
             return Type.ERROR;
@@ -753,7 +753,7 @@ final class TypeAnnotations {
             EffectChecker.ParamMods pm =
                     checker.effectChecker != null
                             ? checker.effectChecker.parseParamMods(
-                                    parameter, checker.checkingEffects())
+                                    parameter, checker.checkingEffects)
                             : EffectChecker.ParamMods.NONE;
             String name = parameter.ID() != null ? parameter.ID().getText() : "p" + index;
             boolean optional = parameter.optional != null;
@@ -1036,10 +1036,10 @@ final class TypeAnnotations {
             Type.TypeVar tv = vars.get(i);
             if (tv.bound() != null && tv.bound() != Type.ERROR) {
                 Type arg = args.get(i);
-                Type subBound = checker.algebra().substitute(tv.bound(), env);
+                Type subBound = checker.algebra.substitute(tv.bound(), env);
                 if (!TypeChecker.isUnresolved(arg)
                         && subBound != Type.ERROR
-                        && !checker.algebra().assignable(arg, subBound)) {
+                        && !checker.algebra.assignable(arg, subBound)) {
                     checker.warn(
                             "Type error: type argument "
                                     + arg
@@ -1081,7 +1081,7 @@ final class TypeAnnotations {
                     if (importedCtor != null) {
                         for (Type.Parameter p : importedCtor) {
                             TypeAlgebra.BadArraySubstitution bad =
-                                    checker.algebra().findPrimitiveArraySubstitution(p.type(), env);
+                                    checker.algebra.findPrimitiveArraySubstitution(p.type(), env);
                             if (bad != null) {
                                 return toBadArg(vars, bad);
                             }
@@ -1094,9 +1094,9 @@ final class TypeAnnotations {
                         Type pt =
                                 p.type() != null
                                         ? annotation(p.type(), clsScope)
-                                        : checker.inferredParams().get(p);
+                                        : checker.inferredParams.get(p);
                         TypeAlgebra.BadArraySubstitution bad =
-                                checker.algebra().findPrimitiveArraySubstitution(pt, env);
+                                checker.algebra.findPrimitiveArraySubstitution(pt, env);
                         if (bad != null) {
                             return toBadArg(vars, bad);
                         }
@@ -1106,7 +1106,7 @@ final class TypeAnnotations {
             for (TypeNode.Member member : node.members.values()) {
                 Type mt = memberPatternForArrayCheck(node, member);
                 TypeAlgebra.BadArraySubstitution bad =
-                        checker.algebra().findPrimitiveArraySubstitution(mt, env);
+                        checker.algebra.findPrimitiveArraySubstitution(mt, env);
                 if (bad != null) {
                     return toBadArg(vars, bad);
                 }
@@ -1114,7 +1114,7 @@ final class TypeAnnotations {
             for (int i = 0; i < node.parents.size(); i++) {
                 Type pt = parentAnnotation(node, i);
                 TypeAlgebra.BadArraySubstitution bad =
-                        checker.algebra().findPrimitiveArraySubstitution(pt, env);
+                        checker.algebra.findPrimitiveArraySubstitution(pt, env);
                 if (bad != null) {
                     return toBadArg(vars, bad);
                 }
@@ -1122,7 +1122,7 @@ final class TypeAnnotations {
                         && !parentInst.typeArguments().isEmpty()) {
                     List<Type> subParentArgs =
                             parentInst.typeArguments().stream()
-                                    .map(a -> checker.algebra().substitute(a, env))
+                                    .map(a -> checker.algebra.substitute(a, env))
                                     .toList();
                     JavaTypeBridge.BadJavaArrayTypeArg parentBad =
                             checkBabbleNodeArrayTypeArgs(parentInst.node(), subParentArgs);
@@ -1133,11 +1133,11 @@ final class TypeAnnotations {
                         && !javaParent.typeArguments().isEmpty()) {
                     List<Type> subParentArgs =
                             javaParent.typeArguments().stream()
-                                    .map(a -> checker.algebra().substitute(a, env))
+                                    .map(a -> checker.algebra.substitute(a, env))
                                     .toList();
                     JavaTypeBridge.BadJavaArrayTypeArg parentBad =
                             JavaTypeBridge.checkJavaClassArrayTypeArgs(
-                                    javaParent.type(), subParentArgs, checker.algebra());
+                                    javaParent.type(), subParentArgs, checker.algebra);
                     if (parentBad != null) {
                         return parentBad;
                     }
@@ -1164,7 +1164,7 @@ final class TypeAnnotations {
                 Type pt =
                         fp.type() != null
                                 ? annotation(fp.type(), fnScope)
-                                : checker.inferredParams().get(fp);
+                                : checker.inferredParams.get(fp);
                 if (pt != null) {
                     params.add(new Type.Parameter(fp.ID().getText(), pt, fp.defaultValue != null));
                 }
@@ -1175,7 +1175,7 @@ final class TypeAnnotations {
                             : Type.NULLABLE_ANY;
             return new Type.Function(params, ret);
         }
-        return checker.inferredMembers().get(member.declaration);
+        return checker.inferredMembers.get(member.declaration);
     }
 
     private static JavaTypeBridge.BadJavaArrayTypeArg toBadArg(
@@ -1204,7 +1204,7 @@ final class TypeAnnotations {
         if (args == null) {
             return Type.ERROR;
         }
-        int badArg = JavaTypeBridge.checkJavaTypeArguments(java, args, checker.algebra());
+        int badArg = JavaTypeBridge.checkJavaTypeArguments(java, args, checker.algebra);
         if (badArg >= 0) {
             checker.warn(
                     "Type error: type argument "
@@ -1217,7 +1217,7 @@ final class TypeAnnotations {
             return Type.ERROR;
         }
         JavaTypeBridge.BadJavaArrayTypeArg badArr =
-                JavaTypeBridge.checkJavaClassArrayTypeArgs(java, args, checker.algebra());
+                JavaTypeBridge.checkJavaClassArrayTypeArgs(java, args, checker.algebra);
         if (badArr != null) {
             checker.warn(badArr.message(), simpleTypeArgNode(simple, badArr.index()));
             return Type.ERROR;
@@ -1348,7 +1348,7 @@ final class TypeAnnotations {
                 for (Type.TypeVar tv : alias.typeParameters()) {
                     raw.put(tv, Type.NULLABLE_ANY);
                 }
-                return checker.algebra().substitute(alias.aliased(), raw);
+                return checker.algebra.substitute(alias.aliased(), raw);
             }
             checker.warn("Missing type arguments: " + sourceText(simple), simple);
             return Type.ERROR;
@@ -1361,7 +1361,7 @@ final class TypeAnnotations {
         for (int i = 0; i < expected; i++) {
             bindings.put(alias.typeParameters().get(i), args.get(i));
         }
-        return checker.algebra().substitute(alias.aliased(), bindings);
+        return checker.algebra.substitute(alias.aliased(), bindings);
     }
 
     private TypeNode classNode(BabbleParser.ExpressionContext value, ScopeNode scope, int depth) {
@@ -1370,7 +1370,7 @@ final class TypeAnnotations {
         }
         if (value instanceof BabbleParser.ClassExpressionContext
                 || value instanceof BabbleParser.InterfaceExpressionContext) {
-            return checker.pass().typeNodes.get(value);
+            return checker.pass.typeNodes.get(value);
         }
         if (value instanceof BabbleParser.SelectorContext selector
                 && selector.expression() == null

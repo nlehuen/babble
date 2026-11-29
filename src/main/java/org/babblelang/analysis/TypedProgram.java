@@ -20,7 +20,7 @@ final class TypedProgram {
     }
 
     java.util.Map<ParserRuleContext, TypeChecker.ResolvedOverloadCall> resolvedOverloadCalls() {
-        return checker.resolvedOverloadCalls();
+        return checker.resolvedOverloadCalls;
     }
 
     // ---------------------------------------------------------------- names and scopes
@@ -38,7 +38,7 @@ final class TypedProgram {
     }
 
     boolean isExportedDef(BabbleParser.DefExpressionContext def) {
-        return checker.isExported(def);
+        return checker.callableTyper.isExported(def);
     }
 
     boolean isReassigned(ParserRuleContext decl) {
@@ -75,7 +75,7 @@ final class TypedProgram {
         if (ctx == null) {
             return Type.ERROR;
         }
-        Type t = checker.types().get(ctx);
+        Type t = checker.types.get(ctx);
         return t != null ? t : checker.synth(ctx);
     }
 
@@ -84,7 +84,7 @@ final class TypedProgram {
     }
 
     Type annotationTypeOf(BabbleParser.FunctionTypeContext ft) {
-        return checker.annotator().nonParenAnnotation(ft, checker.scopeOf(ft), false);
+        return checker.annotator.nonParenAnnotation(ft, checker.scopeOf(ft), false);
     }
 
     Type memberTypeForEffects(TypeNode owner, TypeNode.Member member) {
@@ -98,10 +98,8 @@ final class TypedProgram {
     }
 
     Type instanceMemberTypeForEffects(Type.Instance inst, TypeNode.Member member) {
-        return checker.algebra()
-                .substitute(
-                        checker.memberType(inst.node(), member),
-                        checker.algebra().instanceEnv(inst));
+        return checker.algebra.substitute(
+                checker.memberType(inst.node(), member), checker.algebra.instanceEnv(inst));
     }
 
     TypeNode.Member findMemberOnNode(TypeNode node, String name) {
@@ -126,23 +124,23 @@ final class TypedProgram {
         if (iterType == null || iterType == Type.ERROR || iterType == Type.NOTHING) {
             return null;
         }
-        return checker.members().resolveNonNullIterable(Type.withoutNull(iterType));
+        return checker.members.resolveNonNullIterable(Type.withoutNull(iterType));
     }
 
     MatchTyper.RecordDestructureInfo matchRecordDestructure(ParserRuleContext owner) {
-        return checker.matchTyper().recordDestructures().get(owner);
+        return checker.matchTyper.recordDestructures().get(owner);
     }
 
     MatchTyper.SequenceDestructureInfo matchSequenceDestructure(ParserRuleContext owner) {
-        return checker.matchTyper().sequenceDestructures().get(owner);
+        return checker.matchTyper.sequenceDestructures().get(owner);
     }
 
     LoweringMetadata.RangePatternSource matchRangePattern(BabbleParser.ValuePatternContext vp) {
-        return checker.matchTyper().rangePatterns().get(vp);
+        return checker.matchTyper.rangePatterns().get(vp);
     }
 
     LoweringTargets.MembershipTarget matchMembershipTarget(ParserRuleContext mp) {
-        return checker.matchTyper().membershipTargets().get(mp);
+        return checker.matchTyper.membershipTargets().get(mp);
     }
 
     boolean isModuleExportImmutable(ModuleInterface mod, String name, Type resType) {
@@ -155,11 +153,11 @@ final class TypedProgram {
     }
 
     boolean assignable(Type from, Type to) {
-        return checker.algebra().assignable(from, to);
+        return checker.algebra.assignable(from, to);
     }
 
     boolean assignableNoWidening(Type from, Type to) {
-        return checker.algebra().subtype(from, to);
+        return checker.algebra.subtype(from, to);
     }
 
     Type catchTargetType(BabbleParser.CatchClauseContext ctx) {
@@ -167,21 +165,21 @@ final class TypedProgram {
     }
 
     boolean isCatchSubtype(Type a, Type b) {
-        return checker.isCatchSubtype(a, b);
+        return checker.exceptionTyper.isCatchSubtype(a, b);
     }
 
     // ---------------------------------------------------------------- calls and Java
 
     Method resolvedJavaMethodOf(ParserRuleContext call) {
-        return checker.callSolver().resolvedMethod(call);
+        return checker.callSolver.resolvedMethod(call);
     }
 
     Constructor<?> resolvedJavaConstructorOf(ParserRuleContext call) {
-        return checker.callSolver().resolvedConstructor(call);
+        return checker.callSolver.resolvedConstructor(call);
     }
 
     boolean isResolvedJavaVarArgs(ParserRuleContext call) {
-        return checker.callSolver().isResolvedVarArgs(call);
+        return checker.callSolver.isResolvedVarArgs(call);
     }
 
     /** The Java field a selection reads, when it has a static target. */
@@ -189,19 +187,19 @@ final class TypedProgram {
         return sel.expression() == null || sel.safe != null
                 ? null
                 : LoweringAnalyzer.fieldReadTarget(
-                        checker.types().get(sel.expression()),
+                        checker.types.get(sel.expression()),
                         ScopeAnalysis.selectorName(sel),
-                        checker.algebra());
+                        checker.algebra);
     }
 
     /** Whether the value of {@code ctx} is checked at runtime (a Java generic result, T9). */
     boolean hasCallCheck(ParserRuleContext ctx) {
-        return checker.callChecks().containsKey(ctx);
+        return checker.callChecks.containsKey(ctx);
     }
 
     /** The function literal a function type was typed from, or null. */
     BabbleParser.FunctionLiteralContext literalOf(Type.Function fn) {
-        return checker.functionLiterals().get(fn);
+        return checker.functionLiterals.get(fn);
     }
 
     /** The index of the parameter an argument binds to, or -1. */
@@ -227,14 +225,14 @@ final class TypedProgram {
     }
 
     LoweringTargets.SpreadAdapt spreadAdapt(ParserRuleContext call, int argIndex) {
-        LoweringTargets.SpreadAdapt[] adapts = checker.callSolver().resolvedSpreadAdapts(call);
+        LoweringTargets.SpreadAdapt[] adapts = checker.callSolver.resolvedSpreadAdapts(call);
         return adapts != null && argIndex >= 0 && argIndex < adapts.length
                 ? adapts[argIndex]
                 : null;
     }
 
     Type extractSequenceElement(Type type) {
-        return checker.callSolver().extractSequenceElement(type);
+        return checker.callSolver.extractSequenceElement(type);
     }
 
     // ---------------------------------------------------------------- other files

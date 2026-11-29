@@ -28,7 +28,7 @@ final class TryEffectAnalyzer {
                     Type catchType = w.ec.checker.catchTargetType(cc);
                     boolean matches;
                     if (cc.type() == null) {
-                        matches = !TypeChecker.mayBeJavaError(exprType);
+                        matches = !ExceptionTyper.mayBeJavaError(exprType);
                     } else if (catchType != null && catchType != Type.ERROR) {
                         matches = w.ec.checker.isCatchSubtype(exprType, catchType);
                     } else {
@@ -58,7 +58,7 @@ final class TryEffectAnalyzer {
                     break;
                 }
                 frame.hadEscapingThrow = true;
-                if (TypeChecker.mayBeJavaError(exprType)) {
+                if (ExceptionTyper.mayBeJavaError(exprType)) {
                     frame.hadEscapingJavaError = true;
                 }
             }
@@ -68,7 +68,7 @@ final class TryEffectAnalyzer {
             if (exprType != null
                     && exprType != Type.ERROR
                     && exprType != Type.NOTHING
-                    && TypeChecker.mayBeJavaError(exprType)) {
+                    && ExceptionTyper.mayBeJavaError(exprType)) {
                 w.throwsJavaError = true;
             }
             w.deepestThrowEscapeLevel = -1;
@@ -310,7 +310,7 @@ final class TryEffectAnalyzer {
         if (catchType == null || catchType == Type.ERROR) {
             return false;
         }
-        for (Type m : TypeChecker.flattenCatchUnion(catchType)) {
+        for (Type m : ExceptionTyper.flattenCatchUnion(catchType)) {
             if (m instanceof Type.JavaInstance ji && ji.type() == Throwable.class) {
                 return true;
             }
@@ -322,7 +322,7 @@ final class TryEffectAnalyzer {
         if (catchType == null || catchType == Type.ERROR) {
             return false;
         }
-        for (Type m : TypeChecker.flattenCatchUnion(catchType)) {
+        for (Type m : ExceptionTyper.flattenCatchUnion(catchType)) {
             if (m instanceof Type.JavaInstance ji && ji.type() == Error.class) {
                 return true;
             }

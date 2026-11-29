@@ -28,7 +28,7 @@ final class LoweringAnalyzer {
     private LoweringAnalyzer(BlockScopes pass, TypeChecker checker) {
         this.pass = pass;
         this.checker = checker;
-        this.types = checker.types();
+        this.types = checker.types;
         this.hierarchy = new TypeHierarchyIndex(pass, checker);
         this.dispatch = new DispatchTargetDeriver(pass, checker, hierarchy);
     }
@@ -41,36 +41,36 @@ final class LoweringAnalyzer {
     }
 
     private void run(BabbleParser.FileContext file) {
-        Map<ParserRuleContext, Type> declarationTypes = checker.declarationTypes();
-        Map<ParserRuleContext, Type> inferredDefs = checker.inferredDefs();
-        Map<ParserRuleContext, Type> inferredMembers = checker.inferredMembers();
-        Map<ParserRuleContext, Type> inferredParams = checker.inferredParams();
-        Map<ParserRuleContext, Integer> widened = checker.widened();
+        Map<ParserRuleContext, Type> declarationTypes = checker.declarationTypes;
+        Map<ParserRuleContext, Type> inferredDefs = checker.inferredDefs;
+        Map<ParserRuleContext, Type> inferredMembers = checker.inferredMembers;
+        Map<ParserRuleContext, Type> inferredParams = checker.inferredParams;
+        Map<ParserRuleContext, Integer> widened = checker.widened;
         LoweringMetadata lowering = pass.analysis.lowering();
         CallMetadata calls = pass.analysis.calls();
 
         recordChecksTree(
                 file, pass, checker, declarationTypes, inferredDefs, inferredMembers, widened);
         widened.forEach(lowering::widenNumeric);
-        checker.resolvedLiterals().forEach(lowering::setResolvedLiteral);
-        checker.callChecks().forEach(lowering::setCheckedType);
+        checker.resolvedLiterals.forEach(lowering::setResolvedLiteral);
+        checker.callChecks.forEach(lowering::setCheckedType);
 
         publishExpressionMetadata(declarationTypes, widened);
         publishDeclarationKinds(declarationTypes, inferredDefs, inferredMembers, inferredParams);
         publishMemberDeclarationKinds(declarationTypes, inferredMembers, inferredParams);
         publishMatchTargets();
         for (Map.Entry<ParserRuleContext, TypeChecker.ResolvedOverloadCall> ovEntry :
-                checker.resolvedOverloadCalls().entrySet()) {
+                checker.resolvedOverloadCalls.entrySet()) {
             ParserRuleContext site = ovEntry.getKey();
             if (!(site instanceof BabbleParser.CallContext) && checker.inFile(site)) {
                 dispatch.publishOperatorOverloadDispatch(site, ovEntry.getValue());
             }
         }
         publishFunctionMetadata();
-        publishInFile(checker.overloadSelections(), calls::setOverloadSelection);
-        publishInFile(checker.samTargets(), lowering::setJavaSamTarget);
-        publishInFile(checker.forElemSamTargets(), lowering::setForElemSamTarget);
-        publishInFile(checker.asSamTargets(), lowering::setAsSamTarget);
+        publishInFile(checker.overloadSelections, calls::setOverloadSelection);
+        publishInFile(checker.samTargets, lowering::setJavaSamTarget);
+        publishInFile(checker.forElemSamTargets, lowering::setForElemSamTarget);
+        publishInFile(checker.asSamTargets, lowering::setAsSamTarget);
 
         publishDefinitelyDefined(pass, checker);
         hierarchy.publishClassLoweringFacts();
@@ -115,7 +115,7 @@ final class LoweringAnalyzer {
             }
             switch (ctx) {
                 case BabbleParser.IsExpressionContext isCtx -> {
-                    Type isTarget = checker.isTargetType(isCtx);
+                    Type isTarget = checker.diag.isTargetType(isCtx);
                     LoweringTargets.IsTarget single = staticIsTarget(isTarget, false);
                     if (single != null) {
                         lowering.setIsTarget(isCtx, single);
@@ -181,7 +181,7 @@ final class LoweringAnalyzer {
             }
             Type t = null;
             if (decl instanceof BabbleParser.DefExpressionContext def) {
-                t = checker.annotator().declaredType(def);
+                t = checker.annotator.declaredType(def);
                 if (t == null) {
                     LoweringTargets.DefKind defKind = lowering.defTarget(def).kind();
                     t =
@@ -226,7 +226,7 @@ final class LoweringAnalyzer {
                         || member.hasFunction) {
                     continue;
                 }
-                Type t = checker.annotator().declaredType(member.declaration);
+                Type t = checker.annotator.declaredType(member.declaration);
                 if (t == null && ScopeAnalysis.isParamDecl(member.declaration)) {
                     t = declarationTypes.get(member.declaration);
                     if (t == null) {
@@ -245,7 +245,7 @@ final class LoweringAnalyzer {
 
     private void publishFunctionMetadata() {
         LoweringMetadata lowering = pass.analysis.lowering();
-        for (BabbleParser.FunctionLiteralContext fn : checker.functions()) {
+        for (BabbleParser.FunctionLiteralContext fn : checker.functions) {
             if (!(types.get(fn) instanceof Type.Function tf)) {
                 continue;
             }
@@ -561,7 +561,7 @@ final class LoweringAnalyzer {
             BabbleParser.TypeContext paramType = ScopeAnalysis.paramType(parameter);
             Type type =
                     paramType != null
-                            ? checker.annotator().annotation(paramType, checker.scopeOf(parameter))
+                            ? checker.annotator.annotation(paramType, checker.scopeOf(parameter))
                             : declarationTypes.get(parameter);
             int targetRank = type != null ? TypeAlgebra.singleNumericRank(type) : -1;
             if (targetRank > 0) {
@@ -616,9 +616,8 @@ final class LoweringAnalyzer {
                     .setCheckedType(
                             function,
                             descriptor(
-                                    checker.annotator()
-                                            .annotation(
-                                                    function.type(), checker.scopeOf(function))));
+                                    checker.annotator.annotation(
+                                            function.type(), checker.scopeOf(function))));
         } else if (tree instanceof BabbleParser.DefExpressionContext def) {
             LoweringTargets.DefKind kind = pass.analysis.lowering().defTarget(def).kind();
             if (kind == LoweringTargets.DefKind.DEFAULT
@@ -628,8 +627,7 @@ final class LoweringAnalyzer {
             String descriptor = null;
             if (def.type() != null) {
                 descriptor =
-                        descriptor(
-                                checker.annotator().annotation(def.type(), checker.scopeOf(def)));
+                        descriptor(checker.annotator.annotation(def.type(), checker.scopeOf(def)));
             } else {
                 Type inferred =
                         (kind == LoweringTargets.DefKind.MEMBER
@@ -656,7 +654,7 @@ final class LoweringAnalyzer {
                                 ScopeAnalysis.assignName(assign),
                                 checker.occurrenceScopeOf(assign))
                         instanceof ParserRuleContext declaration) {
-            Type declared = checker.annotator().declaredType(declaration);
+            Type declared = checker.annotator.declaredType(declaration);
             if (declared != null) {
                 pass.analysis.lowering().setCheckedType(assign, descriptor(declared));
             } else {
@@ -789,7 +787,7 @@ final class LoweringAnalyzer {
     }
 
     private void publishMatchTargets() {
-        MatchTyper mt = checker.matchTyper();
+        MatchTyper mt = checker.matchTyper;
         LoweringMetadata lowering = pass.analysis.lowering();
         publishInFile(
                 mt.matchExhaustive(),
@@ -901,7 +899,7 @@ final class LoweringAnalyzer {
         boolean catchesJavaThrowable = false;
         boolean skipsThrownException = false;
         boolean allBabbleStatic = true;
-        for (Type m : TypeChecker.flattenCatchUnion(target)) {
+        for (Type m : ExceptionTyper.flattenCatchUnion(target)) {
             if (m instanceof Type.JavaInstance ji) {
                 Class<?> cls = ji.type();
                 if (JavaTypeBridge.isBytecodeAccessible(cls)) {
