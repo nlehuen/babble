@@ -24,6 +24,14 @@ public class JavaClassDemo {
         }
     }
 
+    /** An enum and a record for Java pattern matching specs ({@code java/match_java}). */
+    public enum Kind {
+        INT,
+        NONE
+    }
+
+    public record RangeTarget(Kind elemKind, boolean stringElement) {}
+
     @org.babblelang.effects.NotNull public String nonNullLabel = "";
 
     private final String name;

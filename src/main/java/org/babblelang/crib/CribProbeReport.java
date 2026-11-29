@@ -60,7 +60,7 @@ final class CribProbeReport {
             if (armCredited) {
                 credited++;
             }
-            boolean exhausted = !armCredited && credits(scope, arm.exhaustedIn());
+            boolean exhausted = !arm.exhaustedIn().isEmpty() && arm.reachedIn().isEmpty();
             armResults.add(
                     new CribProtocol.ArmResult(
                             arm.name(),

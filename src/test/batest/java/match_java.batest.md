@@ -39,10 +39,10 @@ assert(name(D.FRIDAY) == "rest")
 ## Java record destructuring (positional and named)
 
 ```babble
-def an = import("org.babblelang.analysis")
-def T = type an.LoweringTargets.RangeTarget
-def RT = an.LoweringTargets.RangeTarget
-def PK = an.PrimitiveKind
+def an = import("org.babblelang.tests").JavaClassDemo
+def T = type an.RangeTarget
+def RT = an.RangeTarget
+def PK = an.Kind
 def f = fn (r: T): string -> (
     match r
     case is T(PK.INT, false) then ("i")
