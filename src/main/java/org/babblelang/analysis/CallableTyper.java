@@ -308,7 +308,18 @@ final class CallableTyper {
         Type candidate =
                 result == Type.NOTHING && !recursive ? Type.NOTHING : checker.inferred(result);
         if (recursive) {
-            if (candidate != Type.ERROR) {
+            if (candidate != Type.ERROR && mentionsOwnSignature(candidate, literal)) {
+                // It returns itself (return recurse): its result would contain its own type, one
+                // level deeper on every convergence round. Babble has no recursive types: none.
+                BabbleParser.DefExpressionContext def = checker.owningDef(literal);
+                if (def != null) {
+                    checker.warn("Missing type: " + def.name.getText() + " (recursive)", def);
+                    checker.failedDefs.add(def);
+                } else {
+                    checker.warn("Missing type: function (recursive)", literal);
+                }
+                return Type.ERROR;
+            } else if (candidate != Type.ERROR) {
                 checker.slots.recordResult(literal, candidate);
             } else if (result != Type.NOTHING) {
                 // Its result may only come from its recursive calls through a def they initialize
@@ -326,6 +337,12 @@ final class CallableTyper {
             }
         }
         return candidate;
+    }
+
+    /** Whether {@code type} contains a function type {@code literal}'s own signature built. */
+    private boolean mentionsOwnSignature(Type type, BabbleParser.FunctionLiteralContext literal) {
+        return type.anyMatch(
+                t -> t instanceof Type.Function fn && checker.functionLiterals.get(fn) == literal);
     }
 
     private Type computeBodyResult(
