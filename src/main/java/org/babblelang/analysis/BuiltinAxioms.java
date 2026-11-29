@@ -288,6 +288,19 @@ public final class BuiltinAxioms {
         return ax != null && ax.effects().has(Effect.IDEMPOTENT);
     }
 
+    /**
+     * Returns curated scalar return {@link IntBounds} ({@code nonneg}/{@code positive}/{@code
+     * nonzero}, {@code BIP047-D14}) for {@code method}, or {@code null} when unspecified.
+     */
+    public IntBounds returnBounds(Method method, PrimitiveKind returnKind) {
+        if (isEmpty() || method == null || !IntBounds.isDiscreteIntegral(returnKind)) {
+            return null;
+        }
+        AxiomData.MemberAxiom ax =
+                methodAxiom(method.getDeclaringClass(), method.getName(), method);
+        return ax != null ? ax.returnBound().toIntBounds(returnKind) : null;
+    }
+
     /** Built-in Babble function signatures from {@code builtins.ba} (empty when {@link #EMPTY}). */
     public Map<String, Type.Function> builtins() {
         if (this == EMPTY) {

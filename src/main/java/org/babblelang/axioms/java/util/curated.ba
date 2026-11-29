@@ -63,7 +63,7 @@ axiom java.util.Collection of E: class notnull (
     def remove: fn mut shared shallow (o: any?): bool
     def removeAll: fn mut shared shallow (c: (java.util.Collection of any?)!): bool
     def retainAll: fn mut shared shallow (c: (java.util.Collection of any?)!): bool
-    def size: fn (): int
+    def size: fn nonneg (): int
     ;; Elements may be null (a collection of nullable elements, or the null written after the last
     ;; element when the argument array is longer)
     def toArray: fn ... (): (array of any?)!
@@ -204,7 +204,7 @@ axiom java.util.Map of (K, V): class notnull (
     def replace: fn mut shared shallow (shared key: K, shared value: V): V?
     def replace: fn mut shared shallow (shared key: K, oldValue: V, shared newValue: V): bool
     def replaceAll: fn mut shared shallow (function: java.util.function.BiFunction of (K, V, V)!): void
-    def size: fn nothrow (): int
+    def size: fn nothrow nonneg (): int
     def toString: fn (): string!
     def values: fn nothrow view (): (java.util.Collection of V)!
 )
@@ -356,7 +356,7 @@ axiom java.util.WeakHashMap of (K, V): class notnull (
     def replace: fn volatile mut shared shallow (shared key: K, shared value: V): V?
     def replace: fn volatile mut shared shallow (shared key: K, oldValue: V, shared newValue: V): bool
     def replaceAll: fn volatile mut shared shallow (function: java.util.function.BiFunction of (K, V, V)!): void
-    def size: fn volatile mut (): int
+    def size: fn volatile mut nonneg (): int
     def toString: fn volatile mut (): string!
     def values: fn volatile view (): (java.util.Collection of V)!
 )

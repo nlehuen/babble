@@ -9,7 +9,7 @@ axiom java.lang.Byte: class notnull (
 axiom java.lang.CharSequence: class notnull (
     def charAt: fn shared (index: int): char
     def isEmpty: fn shared (): bool
-    def length: fn shared (): int
+    def length: fn shared nonneg (): int
     def subSequence: fn shared (start: int, end: int): java.lang.CharSequence!
 )
 
@@ -181,7 +181,7 @@ axiom java.lang.String: class notnull (
     def isBlank: fn nothrow
     def isEmpty: fn nothrow foldable (): bool
     def lastIndexOf: fn nothrow
-    def length: fn nothrow foldable (): int
+    def length: fn nothrow foldable nonneg (): int
     def replace: fn nothrow
     def startsWith: fn nothrow
     def strip: fn nothrow

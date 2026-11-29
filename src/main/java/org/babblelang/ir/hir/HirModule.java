@@ -108,6 +108,30 @@ public record HirModule(
                 wasmImports);
     }
 
+    public HirModule withOwnExportedFunctions(
+            Map<String, LoweringTargets.ExportedFunctionTarget> newExportedFunctions) {
+        return new HirModule(
+                className,
+                sourceName,
+                startLine,
+                exports,
+                topLevelDeclaredNames,
+                topLevelDeclaredFinals,
+                topLevelStatements,
+                functions,
+                classes,
+                interfaces,
+                typeHierarchies,
+                allInterfaceJvmNames,
+                allClassJvmNames,
+                ownInterfaceJvmNames,
+                ownClassJvmNames,
+                newExportedFunctions,
+                nextVarId,
+                nextOwnerId,
+                wasmImports);
+    }
+
     @Override
     public IrTier tier() {
         return IrTier.HIR;

@@ -42,6 +42,33 @@ final class AxiomData {
     /** Canonical order of class words in {@code class [words...] ( ... )}. */
     static final List<String> CLASS_WORD_ORDER = List.of("exact", "notnull", "immutable");
 
+    /** Optional axiom-only return scalar bound modifier ({@code BIP047-D14}). */
+    enum ReturnBound {
+        NONE,
+        NONNEG,
+        POSITIVE,
+        NONZERO;
+
+        IntBounds toIntBounds(PrimitiveKind kind) {
+            if (!IntBounds.isDiscreteIntegral(kind)) return null;
+            return switch (this) {
+                case NONE -> null;
+                case NONNEG -> IntBounds.nonNegative(kind);
+                case POSITIVE -> IntBounds.positive(kind);
+                case NONZERO -> IntBounds.nonZero(kind);
+            };
+        }
+
+        String keyword() {
+            return switch (this) {
+                case NONE -> null;
+                case NONNEG -> "nonneg";
+                case POSITIVE -> "positive";
+                case NONZERO -> "nonzero";
+            };
+        }
+    }
+
     /** Canonical order of effect/member words in {@code fn [words...] ...}. */
     static final List<String> EFFECT_WORD_ORDER =
             List.of(
@@ -61,6 +88,9 @@ final class AxiomData {
                     "shallow",
                     "fresh",
                     "foldable",
+                    "nonneg",
+                    "positive",
+                    "nonzero",
                     "unique");
 
     /** One member axiom: a method, constructor ({@code new}), or wildcard ({@code *}). */
@@ -89,6 +119,7 @@ final class AxiomData {
             boolean shallow,
             boolean fresh,
             boolean foldable,
+            ReturnBound returnBound,
             boolean explicitNothrow,
             boolean readsReceiver,
             boolean[] readParams,
@@ -132,6 +163,7 @@ final class AxiomData {
                     false,
                     false,
                     false,
+                    ReturnBound.NONE,
                     nothrow,
                     true,
                     new boolean[0],
@@ -886,6 +918,7 @@ final class AxiomData {
         boolean shallow = false;
         boolean fresh = false;
         boolean foldable = false;
+        ReturnBound returnBound = ReturnBound.NONE;
         EnumSet<Effect> algebraic = EnumSet.noneOf(Effect.class);
 
         if (prefix != null) {
@@ -912,6 +945,18 @@ final class AxiomData {
                         uniqueReturn = true;
                     }
                     case "foldable" -> foldable = true;
+                    case "nonneg", "positive", "nonzero" -> {
+                        ReturnBound rb =
+                                switch (text) {
+                                    case "nonneg" -> ReturnBound.NONNEG;
+                                    case "positive" -> ReturnBound.POSITIVE;
+                                    default -> ReturnBound.NONZERO;
+                                };
+                        if (returnBound != ReturnBound.NONE && returnBound != rb) {
+                            errors.report("Conflicting return bound modifier : " + text, w);
+                        }
+                        returnBound = rb;
+                    }
                     default -> errors.report("Unknown effect modifier : " + text, w);
                 }
             }
@@ -928,7 +973,8 @@ final class AxiomData {
                         || view
                         || shallow
                         || fresh
-                        || foldable)) {
+                        || foldable
+                        || returnBound != ReturnBound.NONE)) {
             errors.report(
                     "io cannot be combined with other effect modifiers in axiom : "
                             + ownerClass.getName()
@@ -949,7 +995,8 @@ final class AxiomData {
                         || view
                         || shallow
                         || fresh
-                        || foldable)) {
+                        || foldable
+                        || returnBound != ReturnBound.NONE)) {
             errors.report(
                     "... cannot be combined with effect modifiers in axiom : "
                             + ownerClass.getName()
@@ -1114,6 +1161,7 @@ final class AxiomData {
                 shallow,
                 fresh,
                 foldable,
+                returnBound,
                 nothrow,
                 true,
                 readParams,
@@ -1655,7 +1703,7 @@ final class AxiomData {
                     case "associative" -> explicit.add(Effect.ASSOCIATIVE);
                     case "monotone" -> explicit.add(Effect.MONOTONE);
                     case "injective" -> explicit.add(Effect.INJECTIVE);
-                    case "view", "shallow", "fresh", "foldable" ->
+                    case "view", "shallow", "fresh", "foldable", "nonneg", "positive", "nonzero" ->
                             errors.report(
                                     "Java member word '"
                                             + w.getText()

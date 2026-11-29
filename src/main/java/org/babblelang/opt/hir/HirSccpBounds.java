@@ -1265,6 +1265,160 @@ final class HirSccpBounds {
                 });
     }
 
+    static void storeVarFact(
+            HirVar var, HirSccpPass.Eval rhs, int wideningRank, int line, Flow flow) {
+        if (rhs.lat().isConst()) {
+            HirExpr.Const coerced =
+                    HirConstFolder.coerceConstForVar(
+                            new HirExpr.Const(
+                                    rhs.lat().value(), ExprMeta.of(line, rhs.lat().kind())),
+                            var,
+                            wideningRank);
+            flow.putLat(
+                    var.id(),
+                    coerced != null
+                            ? Lat.ofConst(coerced.value(), coerced.meta().kind())
+                            : Lat.BOTTOM);
+        } else if (rhs.lat().state() == LatState.RANGE_VAL) {
+            flow.putLat(var.id(), rhs.lat());
+        } else if (rhs.lat().hasIntBounds()
+                && IntBounds.isDiscreteIntegral(var.primitiveKind())
+                && wideningRank < 0) {
+            IntBounds conv =
+                    IntBounds.convert(rhs.lat().bounds(), rhs.lat().kind(), var.primitiveKind());
+            flow.putLat(var.id(), Lat.ofBounds(conv, var.primitiveKind()));
+        }
+        int rhsGuard = findMaxGuardId(rhs.expr(), flow);
+        if (rhsGuard > 0) {
+            flow.guardedVars.put(var.id(), rhsGuard);
+        }
+        HirExpr ru = HirRangeBounds.unwrap(rhs.expr());
+        Integer lenOfArr = HirRangeBounds.detectArraySizeExpr(ru, flow.arrayLenVar);
+        if (lenOfArr != null && var.primitiveKind() == PrimitiveKind.INT) {
+            flow.recordArrayLenAlias(var.id(), lenOfArr);
+        }
+        if (ru instanceof HirExpr.ArrayCreate ac) {
+            if (ac.kind() == LoweringTargets.ArrayCreationKind.OF) {
+                flow.recordConstArrayLen(var.id(), ac.args().size());
+            } else if (ac.kind() == LoweringTargets.ArrayCreationKind.SIZE
+                    && ac.args().size() == 1) {
+                IntBounds sb = exprBounds(ac.args().get(0), flow);
+                if (sb != null
+                        && sb.isConstant()
+                        && sb.min() >= 0L
+                        && sb.min() <= Integer.MAX_VALUE) {
+                    flow.recordConstArrayLen(var.id(), (int) sb.min());
+                }
+            }
+        }
+        if (ru instanceof HirExpr.Binary bin
+                && bin.op() == HirExpr.BinaryOp.MOD
+                && var.primitiveKind() == PrimitiveKind.INT) {
+            Integer arrId = HirRangeBounds.detectArraySizeExpr(bin.right(), flow.arrayLenVar);
+            if (arrId != null) {
+                flow.addLtArrayLen(var.id(), arrId, 0);
+            }
+        }
+        if (ru instanceof HirExpr.VarRead srcVar
+                && isTrackable(srcVar.var())
+                && var.primitiveKind() == srcVar.var().primitiveKind()) {
+            Set<Integer> srcLt = flow.ltArrayLen.get(srcVar.var().id());
+            if (srcLt != null) {
+                Integer gid = flow.guardedVars.get(srcVar.var().id());
+                int g = gid != null ? gid : 0;
+                for (int arrId : srcLt) {
+                    flow.addLtArrayLen(var.id(), arrId, g);
+                }
+            }
+            Integer srcConstLen = flow.constArrayLen.get(srcVar.var().id());
+            if (srcConstLen != null) {
+                flow.recordConstArrayLen(var.id(), srcConstLen);
+            }
+        }
+    }
+
+    static void bindForLoopVar(HirExpr.For f, HirRangeBounds rb, Flow bodyFlow) {
+        HirVar lv = f.loopVar();
+        if (lv == null) {
+            return;
+        }
+        bodyFlow.remove(lv.id());
+        if (!isTrackable(lv) || rb == null || rb.elemBounds() == null) {
+            return;
+        }
+        if (IntBounds.isDiscreteIntegral(lv.primitiveKind())) {
+            IntBounds conv = IntBounds.convert(rb.elemBounds(), rb.elemKind(), lv.primitiveKind());
+            bodyFlow.putLat(lv.id(), Lat.ofBounds(conv, lv.primitiveKind()));
+        }
+        if (rb.symbolicArrVarId() != null && lv.primitiveKind() == PrimitiveKind.INT) {
+            bodyFlow.addLtArrayLen(lv.id(), rb.symbolicArrVarId(), 0);
+        }
+    }
+
+    static HirModule publishExportedReturnBounds(
+            HirModule module, Map<Integer, IntBounds> fnReturnBounds) {
+        if (module.ownExportedFunctions().isEmpty() || fnReturnBounds.isEmpty()) {
+            return module;
+        }
+        Map<String, IntBounds> byJvmMethod = new HashMap<>();
+        for (org.babblelang.ir.hir.HirFunction fn : module.functions().values()) {
+            IntBounds rb = fnReturnBounds.get(fn.id());
+            if (rb != null && fn.jvmMethodName() != null) {
+                byJvmMethod.put(fn.jvmMethodName(), rb);
+            }
+        }
+        Map<String, LoweringTargets.ExportedFunctionTarget> newExports = null;
+        for (Map.Entry<String, LoweringTargets.ExportedFunctionTarget> e :
+                module.ownExportedFunctions().entrySet()) {
+            LoweringTargets.ExportedFunctionTarget t = e.getValue();
+            if (t.effects().isPure() && module.className().equals(t.ownerJvmName())) {
+                IntBounds rb = byJvmMethod.get(t.jvmMethodName());
+                if (rb != null && !rb.equals(t.returnBounds())) {
+                    if (newExports == null) {
+                        newExports = new java.util.LinkedHashMap<>(module.ownExportedFunctions());
+                    }
+                    newExports.put(e.getKey(), t.withReturnBounds(rb));
+                }
+            }
+        }
+        return newExports != null ? module.withOwnExportedFunctions(newExports) : module;
+    }
+
+    static Lat coerceResultLat(Lat raw, int innerWideningRank, ExprMeta meta) {
+        if (raw == null) return Lat.BOTTOM;
+        if (raw.isConst()) {
+            Object val = raw.value();
+            PrimitiveKind k = raw.kind();
+            if (innerWideningRank >= 0) {
+                HirExpr.Const w =
+                        HirConstFolder.applyWidening(
+                                val, k, meta.withWideningRank(innerWideningRank));
+                if (w == null) return Lat.BOTTOM;
+                val = w.value();
+                k = w.meta().kind();
+            }
+            HirExpr.Const converted = HirConstFolder.convertConstToKind(val, k, meta.kind(), meta);
+            return converted != null
+                    ? Lat.ofConst(converted.value(), converted.meta().kind())
+                    : Lat.BOTTOM;
+        }
+        if (raw.hasIntBounds()
+                && innerWideningRank < 0
+                && meta.wideningRank() < 0
+                && IntBounds.isDiscreteIntegral(meta.kind())) {
+            IntBounds conv = IntBounds.convert(raw.bounds(), raw.kind(), meta.kind());
+            return Lat.ofBounds(conv, meta.kind());
+        }
+        return raw.state() == LatState.TOP ? Lat.TOP : Lat.BOTTOM;
+    }
+
+    static boolean endsInThrow(HirExpr expr) {
+        if (expr instanceof HirExpr.Throw) return true;
+        return expr instanceof HirExpr.Block b
+                && !b.statements().isEmpty()
+                && b.statements().get(b.statements().size() - 1) instanceof HirExpr.Throw;
+    }
+
     static HirExpr unwrapPure(HirExpr expr) {
         return HirRewriter.unwrapTransparent(expr);
     }

@@ -68,9 +68,46 @@ public final class LoweringTargets {
             String jvmMethodName,
             FunctionSignature signature,
             boolean hasMutParam,
-            EffectSet effects) {
+            EffectSet effects,
+            IntBounds returnBounds) {
         public ExportedFunctionTarget {
             effects = effects != null ? effects : EffectSet.EMPTY;
+        }
+
+        public ExportedFunctionTarget(
+                String moduleKey,
+                String moduleName,
+                String exportName,
+                String ownerJvmName,
+                String jvmMethodName,
+                FunctionSignature signature,
+                boolean hasMutParam,
+                EffectSet effects) {
+            this(
+                    moduleKey,
+                    moduleName,
+                    exportName,
+                    ownerJvmName,
+                    jvmMethodName,
+                    signature,
+                    hasMutParam,
+                    effects,
+                    null);
+        }
+
+        public ExportedFunctionTarget withReturnBounds(IntBounds bounds) {
+            return java.util.Objects.equals(returnBounds, bounds)
+                    ? this
+                    : new ExportedFunctionTarget(
+                            moduleKey,
+                            moduleName,
+                            exportName,
+                            ownerJvmName,
+                            jvmMethodName,
+                            signature,
+                            hasMutParam,
+                            effects,
+                            bounds);
         }
 
         public String canonicalKey() {
