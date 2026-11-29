@@ -182,6 +182,43 @@ public record BatestFile(
         }
     }
 
+    /**
+     * A {@code ;; babble equivalent} block ({@code BIP029-D12}): Babble code that must compile to
+     * the same canonical HIR as its case, up to the renaming of local variables, after the
+     * optimizations of each of {@code optLevels} (default {@code -O2}), and behave like it in every
+     * JVM mode.
+     *
+     * @param code the equivalent program, compiled with the case's preamble and modules
+     * @param optLevels optimization levels where the HIR of the case and of {@code code} must agree
+     * @param targets slices to compare ({@code module} when the block names none)
+     * @param headerLine 1-based line number of the opening fence
+     */
+    public record Equivalence(
+            String code, Set<Integer> optLevels, List<IrTarget> targets, int headerLine) {
+        public Equivalence {
+            Objects.requireNonNull(code, "code");
+            optLevels = Set.copyOf(optLevels);
+            targets = List.copyOf(targets);
+        }
+
+        public boolean appliesTo(int optLevel) {
+            return optLevels.contains(optLevel);
+        }
+
+        public String describe() {
+            StringBuilder sb = new StringBuilder("babble equivalent ");
+            List<Integer> sorted = optLevels.stream().sorted().toList();
+            for (int i = 0; i < sorted.size(); i++) {
+                if (i > 0) sb.append(',');
+                sb.append("-O").append(sorted.get(i));
+            }
+            for (IrTarget target : targets) {
+                sb.append(' ').append(target.format());
+            }
+            return sb.append(" (line ").append(headerLine).append(')').toString();
+        }
+    }
+
     /** A single test case inside a {@code .batest} or {@code .batest.md} file. */
     public record BatestCase(
             int index,
@@ -197,7 +234,8 @@ public record BatestFile(
             TextExpectation expectedError,
             List<IrExpectation> irExpectations,
             BackendExpectations jvmOnly,
-            BackendExpectations wasmOnly) {
+            BackendExpectations wasmOnly,
+            List<Equivalence> equivalences) {
         /**
          * Legacy v1 marker for regex lines (retired in v2 in favor of the {@code regex} block
          * flag).
@@ -215,6 +253,7 @@ public record BatestFile(
             irExpectations = irExpectations != null ? List.copyOf(irExpectations) : List.of();
             jvmOnly = jvmOnly != null ? jvmOnly : BackendExpectations.NONE;
             wasmOnly = wasmOnly != null ? wasmOnly : BackendExpectations.NONE;
+            equivalences = equivalences != null ? List.copyOf(equivalences) : List.of();
         }
 
         /** A case without backend-scoped outcome blocks. */
@@ -244,6 +283,7 @@ public record BatestFile(
                     expectedStderr,
                     expectedError,
                     irExpectations,
+                    null,
                     null,
                     null);
         }
@@ -293,7 +333,10 @@ public record BatestFile(
                     stdout,
                     stderr,
                     error,
-                    irExpectations);
+                    irExpectations,
+                    null,
+                    null,
+                    equivalences);
         }
 
         /** Legacy v1 5-argument constructor. */
@@ -317,6 +360,26 @@ public record BatestFile(
 
         public String code() {
             return inputs.get(0);
+        }
+
+        /** This case with {@code code} in place of its program, and nothing to compare it with. */
+        public BatestCase withCode(String code) {
+            return new BatestCase(
+                    index,
+                    line,
+                    name,
+                    format,
+                    List.of(code),
+                    session,
+                    caseModules,
+                    expected,
+                    expectedStdout,
+                    expectedStderr,
+                    expectedError,
+                    List.of(),
+                    jvmOnly,
+                    wasmOnly,
+                    List.of());
         }
 
         @TestOnly

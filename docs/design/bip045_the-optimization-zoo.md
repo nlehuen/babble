@@ -4,7 +4,7 @@
 |---|---|
 | **BIP** | 045 |
 | **Date** | 2026-11-28 |
-| **Status** | Active (Reference — informational optimization catalogue; no code changes) |
+| **Status** | Active (Reference — informational optimization catalogue; no code changes; `BIP045-P1` planned) |
 | **Synthesizes** | Bytecode compiler ([bip001_bytecode-compiler.md](bip001_bytecode-compiler.md)), AOT & tree-shaking ([bip006_module-sources-and-aot.md](bip006_module-sources-and-aot.md)), effects & ownership ([bip007_effects.md](bip007_effects.md), [bip016_consolidating-effect-annotations.md](bip016_consolidating-effect-annotations.md), [bip017_higher-order-function-effects.md](bip017_higher-order-function-effects.md)), static typing & core scalars ([bip008_static-typing.md](bip008_static-typing.md), [bip011_core-types.md](bip011_core-types.md)), HIR Nanopass optimizer & SROA/FBIP ([bip014_optimization-passes.md](bip014_optimization-passes.md)), axioms ([bip019_refactoring-axioms.md](bip019_refactoring-axioms.md), [bip030_axiom-nullability-and-inferred-effects.md](bip030_axiom-nullability-and-inferred-effects.md)), arrays ([bip020_array-types.md](bip020_array-types.md)), tail calls ([bip024_tail-calls.md](bip024_tail-calls.md)), WebAssembly 3.0 ([bip025_compile-to-wasm.md](bip025_compile-to-wasm.md)), shared E-graph & algebraic verification ([bip027_tackling-complexity-in-the-compiler.md](bip027_tackling-complexity-in-the-compiler.md)), exceptions ([bip028_exception-handling.md](bip028_exception-handling.md)), ranges & floored division ([bip031_ranges.md](bip031_ranges.md)), immutable `def` & mutable `var` ([bip034_immutable-def-and-mutable-var.md](bip034_immutable-def-and-mutable-var.md)), pattern matching ([bip038_pattern-matching.md](bip038_pattern-matching.md)), unified structured HIR `-O2` ([bip039_mir-deorbitation.md](bip039_mir-deorbitation.md)), `init` constructors ([bip040_constructors.md](bip040_constructors.md)), E-graph pipeline rewrites ([bip042_egraph-pipeline-rewrites.md](bip042_egraph-pipeline-rewrites.md)), and static hierarchies ([bip044_babble-hierarchies.md](bip044_babble-hierarchies.md)) |
 | **Scope** | Complete field guide to every optimization currently implemented across Babble's HIR optimizer (`-O1`, `-O2`), lowering, JVM bytecode emitter, WebAssembly 3.0 backend, and `babblec` AOT packager — demonstrated strictly at the Babble source level (no HIR, no JVM bytecode, no WAT) |
 
@@ -23,7 +23,7 @@ Every exhibit in this Zoo shows a **tiny Before / After pair written in Babble**
 - For pure HIR rewrites (Enclosures 1–8), **After** is the direct source-level equivalent of the optimized program.
 - For representation, dispatch, and packaging optimizations (Enclosure 9), **After** illustrates the equivalent runtime work that remains after the compiler removes allocations, boxing, indirection, or unused code.
 - Each exhibit also notes its **optimization level**, **target backends**, **implementing pass/source**, **required static facts**, and **soundness boundary** (when the compiler deliberately refuses to fire).
-- Every exhibit in this document is automatically parsed, formatted, executed across `interpret`/`-O0`/`-O1`/`-O2`, checked for `-O2` canonical HIR equivalence (or backend lowering), and checked for compiler determinism by [`OptimizationZooTestCase.java`](../../src/test/java/org/babblelang/tests/OptimizationZooTestCase.java).
+- Every exhibit in this document is automatically parsed, formatted, executed across `interpret`/`-O0`/`-O1`/`-O2`, checked for `-O2` canonical HIR equivalence (or backend lowering), and checked for compiler determinism by [`OptimizationZooTestCase.java`](../../src/test/java/org/babblelang/tests/OptimizationZooTestCase.java). HIR equivalence is that of `.batest.md` `babble equivalent` blocks ([BIP029](bip029_batest-v2-and-ir-goldens.md) §3.7, `BIP029-D12`): the same canonical HIR after renaming locals by first occurrence (so `cse0` matches the compiler's `$cse0`), dissolving the statement groupings and discarded `box`es the emitter ignores, and setting aside the source-level effects of function headers.
 
 ### Optimization Levels & Pipeline Architecture
 
@@ -1836,3 +1836,11 @@ Every Babble optimization must preserve **exact behavioral parity** with the tre
 | Commuting string concatenation (`a + b -> b + a`) | String concatenation is associative, never commutative. | `AlgebraicRules.stringAssocRules`, `AeGraphExtractor.isCommutative` |
 | FBIP in-place `record` reuse on WebAssembly 3.0 or deeply immutable records | WasmGC keeps `record` structs strictly immutable (`BIP025-D11`), and deeply immutable records allow aliased callers. | `FbipReusePass` (`!context.target().isWasm()`, `!r.meta().deeplyImmutable()`) |
 | Losing original source line numbers during inlining or LICM | Runtime exceptions must report the exact same line number as the interpreter. | `ExprMeta.line()` preservation (`BIP014-D5`) |
+
+---
+
+## 14. Planned Work
+
+### `BIP045-P1`: exhibits as ordinary `.batest.md` specifications
+
+Since `BIP029-D12`, a `.batest.md` case can state an exhibit directly: its `babble` block is **Before**, a `;; babble equivalent -O2 fn=<name>` block is **After**, and the soundness boundary is the case's prose. Each HIR-level exhibit (Enclosures 1–8 and the showcases without a specialized check) moves to a case of `src/test/batest/compiler/zoo/<enclosure>.batest.md`, where it runs like every other spec (all JVM modes, `-crib`, the `-Pbatest` coverage gate, `@<case-name>` filtering) instead of through a bespoke harness. This document keeps its inline Before/After snippets for reading, and `OptimizationZooTestCase` reduces to checking that each snippet equals its case's blocks, the directory structure, the specialized representation and backend exhibits of Enclosure 9 (JVM switch tables, Wasm devirtualization and bounds-check elision, slot coloring), and compiler determinism.

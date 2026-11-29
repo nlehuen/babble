@@ -336,6 +336,17 @@ public final class BatestV2Parser {
             boolean enforceBudgets) {
         switch (kind) {
             case "babble" -> {
+                if (tokens.contains("equivalent")) {
+                    c.equivalences.add(
+                            parseEquivalence(
+                                    tokens,
+                                    rawBody.strip(),
+                                    sourceName,
+                                    headerLine,
+                                    optionsLine,
+                                    enforceBudgets));
+                    return;
+                }
                 BabbleAttrs attrs = parseBabbleAttrs(tokens, sourceName, optionsLine, false);
                 String code = rawBody.strip();
                 if (attrs.modulePath != null) {
@@ -545,6 +556,104 @@ public final class BatestV2Parser {
                             + "' blocks for backend:jvm and backend:wasm are identical: write"
                             + " one block without backend:");
         }
+    }
+
+    /**
+     * Parses a {@code ;; babble equivalent [-O<levels>] [<target>...] [large="..."]} block ({@code
+     * BIP029-D12}): the levels default to {@code -O2}, the targets to {@code module}.
+     */
+    private static BatestFile.Equivalence parseEquivalence(
+            List<String> tokens,
+            String code,
+            String sourceName,
+            int headerLine,
+            int optionsLine,
+            boolean enforceBudgets) {
+        Set<Integer> optLevels = null;
+        Set<IrTarget> targets = new LinkedHashSet<>();
+        boolean large = false;
+        boolean sawEquivalent = false;
+        for (String tok : tokens) {
+            if ("equivalent".equals(tok) && !sawEquivalent) {
+                sawEquivalent = true;
+            } else if (OPT_LEVEL_TOKEN.matcher(tok).matches()) {
+                if (optLevels != null) {
+                    throw new IllegalArgumentException(
+                            sourceName
+                                    + ":"
+                                    + optionsLine
+                                    + ": duplicate optimization level specifier '"
+                                    + tok
+                                    + "'");
+                }
+                optLevels = new LinkedHashSet<>();
+                for (String part : tok.split(",")) {
+                    if (!optLevels.add(Integer.parseInt(part.substring(2)))) {
+                        throw new IllegalArgumentException(
+                                sourceName
+                                        + ":"
+                                        + optionsLine
+                                        + ": duplicate optimization level in '"
+                                        + tok
+                                        + "'");
+                    }
+                }
+            } else if (isTargetToken(tok)) {
+                IrTarget target;
+                try {
+                    target = IrTarget.parse(tok);
+                } catch (IllegalArgumentException e) {
+                    throw new IllegalArgumentException(
+                            sourceName + ":" + optionsLine + ": " + e.getMessage());
+                }
+                if (!targets.add(target)) {
+                    throw new IllegalArgumentException(
+                            sourceName
+                                    + ":"
+                                    + optionsLine
+                                    + ": duplicate target '"
+                                    + tok
+                                    + "' in 'babble equivalent' block");
+                }
+            } else if (tok.startsWith("large=")
+                    && !unquote(tok.substring("large=".length())).isBlank()) {
+                large = true;
+            } else {
+                throw new IllegalArgumentException(
+                        sourceName
+                                + ":"
+                                + optionsLine
+                                + ": unexpected token '"
+                                + tok
+                                + "' in 'babble equivalent' options (expected -O<levels>,"
+                                + " fn=, class=, record=, interface=, top-level, module, or"
+                                + " large=\"<reason>\")");
+            }
+        }
+        if (targets.contains(new IrTarget.Module()) && targets.size() > 1) {
+            throw new IllegalArgumentException(
+                    sourceName
+                            + ":"
+                            + optionsLine
+                            + ": 'module' already covers every other target of a 'babble"
+                            + " equivalent' block");
+        }
+        if (code.isEmpty()) {
+            throw new IllegalArgumentException(
+                    sourceName + ":" + headerLine + ": empty 'babble equivalent' block");
+        }
+        checkBudget(
+                sourceName,
+                headerLine,
+                "'babble equivalent' block",
+                code,
+                BatestParser.MAX_CASE_CODE_CHARS,
+                large || !enforceBudgets);
+        return new BatestFile.Equivalence(
+                code,
+                optLevels != null ? optLevels : Set.of(2),
+                targets.isEmpty() ? List.of(new IrTarget.Module()) : List.copyOf(targets),
+                headerLine);
     }
 
     private static BatestFile.IrExpectation parseIrBlock(
@@ -874,6 +983,7 @@ public final class BatestV2Parser {
         final Map<String, String> caseModules = new LinkedHashMap<>();
         final List<BatestFile.IrExpectation> irExpectations = new ArrayList<>();
         final Set<String> seenIrKeys = new HashSet<>();
+        final List<BatestFile.Equivalence> equivalences = new ArrayList<>();
         boolean session;
         boolean allowLarge;
 
@@ -918,6 +1028,14 @@ public final class BatestV2Parser {
                                 + name
                                 + "' is missing a 'babble' code block");
             }
+            if (session && !equivalences.isEmpty()) {
+                throw new IllegalArgumentException(
+                        sourceName
+                                + ":"
+                                + equivalences.get(0).headerLine()
+                                + ": 'babble equivalent' blocks are not supported on 'babble"
+                                + " session' cases");
+            }
             if (session && !irExpectations.isEmpty()) {
                 throw new IllegalArgumentException(
                         sourceName
@@ -952,6 +1070,11 @@ public final class BatestV2Parser {
                         if (ir.appliesTo(2)) hasHirO2 = true;
                     }
                 }
+                for (BatestFile.Equivalence eq : equivalences) {
+                    if (eq.appliesTo(0)) hasHirO0 = true;
+                    if (eq.appliesTo(1)) hasHirO1 = true;
+                    if (eq.appliesTo(2)) hasHirO2 = true;
+                }
                 if (!hasHirO0 || !hasHirO1 || !hasHirO2) {
                     List<String> missing = new ArrayList<>();
                     if (!hasHirO0) missing.add("hir -O0");
@@ -964,7 +1087,9 @@ public final class BatestV2Parser {
                                     + ": compiler case '"
                                     + name
                                     + "' is missing required IR assertion(s): "
-                                    + String.join(", ", missing));
+                                    + String.join(", ", missing)
+                                    + " (a 'hir' block or a 'babble equivalent' block applying"
+                                    + " to each level)");
                 }
             }
             String combinedSummary =
@@ -983,7 +1108,8 @@ public final class BatestV2Parser {
                     expectedError,
                     irExpectations,
                     scoped(jvmOnly),
-                    scoped(wasmOnly));
+                    scoped(wasmOnly),
+                    equivalences);
         }
 
         private static String summarizeExpected(

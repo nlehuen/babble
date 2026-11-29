@@ -121,6 +121,19 @@ public class ParserGrammarTestCase extends BabbleTestBase {
                                             + e.getMessage());
                         }
                     }
+                    for (BatestFile.Equivalence eq : testCase.equivalences()) {
+                        checked++;
+                        try {
+                            parsePureSll(preamble + eq.code());
+                        } catch (ParseCancellationException e) {
+                            failures.add(
+                                    file
+                                            + ":"
+                                            + eq.headerLine()
+                                            + " babble equivalent failed pure SLL parse: "
+                                            + e.getMessage());
+                        }
+                    }
                     for (int i = 0; i < testCase.inputs().size(); i++) {
                         String input = (i == 0 ? preamble : "") + testCase.inputs().get(i);
                         checked++;

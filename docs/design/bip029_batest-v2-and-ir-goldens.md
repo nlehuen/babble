@@ -4,7 +4,7 @@
 |---|---|
 | **BIP** | 029 |
 | **Date** | 2026-11-23 |
-| **Status** | Implemented (`BIP029-Q1`–`Q11` → `BIP029-D1`–`D11` settled; `BIP029-I1`–`I5` implemented; `IrTier.MIR` / `MirCanonicalPrinter` subsequently retired by [BIP039](bip039_mir-deorbitation.md), which unified compiler IR goldens on `hir -O0`/`-O1`/`-O2` and `wat`) |
+| **Status** | Implemented (`BIP029-Q1`–`Q12` → `BIP029-D1`–`D12` settled; `BIP029-I1`–`I6` implemented; `IrTier.MIR` / `MirCanonicalPrinter` subsequently retired by [BIP039](bip039_mir-deorbitation.md), which unified compiler IR goldens on `hir -O0`/`-O1`/`-O2` and `wat`) |
 | **Depends on** | Systematic `.batest` harness ([bip009_test-coverage.md](bip009_test-coverage.md)), typed `HIR`, `HirPrinter`, `-O0`/`-O1` Nanopass pipeline (`BIP014-I1`–`I2`, `BIP014-I4`, `BIP014-D9`), and planned Tier 2 SSA `MIR` ([bip014_optimization-passes.md](bip014_optimization-passes.md), `BIP014-I3`, `BIP014-I5`), unified E-graph pass ([bip027_tackling-complexity-in-the-compiler.md](bip027_tackling-complexity-in-the-compiler.md), `BIP027-I2`), `HirTryNormalize` ([bip028_exception-handling.md](bip028_exception-handling.md)) |
 | **Scope** | Redesigned, readable, extensible `.batest.md` v2 specification format (named `##` cases, prose documentation, explicit `stdout`/`stderr`/`error` blocks with uniform `DOTALL` `regex` flag, case-scoped virtual modules, `babble session` inputs, extensible IR/artifact blocks); unified compiler IR dumping & observation architecture (`IrTier`, `IrTarget`, `IrDumpable`, `IrSnapshot`, `IrObserver`) spanning `HIR` (`-O0`/`-O1`/`-O2`) and upcoming `BIP014-I3` SSA `MIR` (`-O2`, `before`/`after:<Pass>`/`final`); canonical preamble- and ID-independent printers (`HirCanonicalPrinter` and the `MirCanonicalPrinter` contract); 3-JVM/4-JVM Surefire and `-Pbatest` `BatestCoverageReporter` integration; guarded IR-only update mode (`-Dbatest.updateIr=true`); and lossless migration of all 103 existing `.batest` files (`2,060` cases) to `.batest.md` |
 
@@ -187,6 +187,7 @@ Options are space-separated **tokens** (bare flags such as `preamble`, `session`
 | **File header / Case** | `babble` + `;; babble module=<path> [large="..."]` | Virtual module `<path>` (`.ba`). Inside a case, scoped to that case only (overrides a file-level module of the same path). |
 | **Case** | `babble` (optional `;; babble large="..."`) | Single-compilation-unit Babble test snippet (`< 400` code chars unless `large="..."`). |
 | **Case** | `babble` + `;; babble session [large="..."]` | Sequential `BabbleSession` input. Multiple session blocks in one case execute in order on the same session (replacing v1's `----------`). Cannot mix plain `babble` and `;; babble session` in the same case. |
+| **Case** | `babble` + `;; babble equivalent [-O<levels>] [<target>...] [large="..."]` | Babble program that must compile to the same canonical `HIR` as the case after the optimizations of each listed level (default `-O2`), on each listed target (default `module`), up to the renaming of locals, and behave like the case in every JVM mode (§3.7, `BIP029-D12`). Any number per case; not on session cases. |
 | **Case** | `stdout` (optional `# stdout [regex] [backend:<jvm\|wasm>]`) | Expected normalized stdout (`context.getWriter()`). When omitted, asserts **nothing** is printed to stdout (`""`). |
 | **Case** | `stderr` (optional `# stderr [regex] [backend:<jvm\|wasm>]`) | Expected normalized non-fatal stderr (`context.getErrorWriter()`, e.g., `Warning: ...`). When omitted, asserts **nothing** is printed to stderr (`""`). |
 | **Case** | `error` (optional `# error [regex] [backend:<jvm\|wasm>]`, e.g. `# error backend:wasm`) | Expected fatal compile-time or runtime failure (`Kind.USER_ERROR`, normalized exception message). When omitted, asserts the case **succeeded** (`Kind.OK`). |
@@ -329,6 +330,45 @@ count 2 call heavy(
 count 1 call heavy(
 ```
 ````
+
+### 3.7 `babble equivalent` blocks (`BIP029-D12`)
+
+An exact `hir` golden pins an optimization's output as IR text, which a reviewer must read as IR. A **`babble equivalent`** block states the same fact in Babble: the case and the block's program compile to the same canonical `HIR` after the optimizations of the listed levels.
+
+````markdown
+## Constant folding of an arithmetic chain
+
+```babble
+def foo = fn (): int -> (1 + 2 + 3)
+assert(foo() == 6)
+```
+
+```babble
+;; babble equivalent
+def foo = fn (): int -> (6)
+assert(foo() == 6)
+```
+````
+
+The directive is `;; babble equivalent [-O<levels>] [<target>...] [large="..."]`:
+
+- **`-O<levels>`** *(default `-O2`)* — the levels where the `HIR` must agree, with the syntax of `hir` blocks (`-O1`, `-O1,-O2`, `-O0,-O1,-O2`). At `-O0` the block states a lowering equivalence; at `-O1` and `-O2`, an optimization.
+- **`<target>...`** *(default `module`)* — one or more targets with the syntax of `hir` blocks (`fn=total`, `fn=Vec.sum`, `record=Vec`, `top-level`, …), to compare only the functions a rewrite concerns when the case's test code (asserts, prints) differs from the block's. `module` excludes every other target.
+- **`large="<reason>"`** — lifts the block's own `< 400` code-character budget, which it does not share with the case.
+
+**What is compared.** At each listed level, in compiled mode, `BatestRunner` compiles the block's program with the case's preamble and virtual modules in a fresh engine, captures the final `HIR` of both main scripts, and prints each target with `HirCanonicalPrinter.printAlphaNormalized`, which differs from the golden printer (§4.2) only where a hand-written program cannot match the optimizer's output:
+
+1. **Locals are renamed by first occurrence** (`$v0`, `$v1`, …): compiler temps (`$licm0`, `$cse0`, `$sr_p_0`) and hand-written names (`m`, `cse0`) compare equal, while parameters, fields, functions and types keep their names. Script top-level bindings are names, not locals, so they keep theirs; the module's export lists are compared too.
+2. **Groupings the emitter ignores are dissolved:** nested statement blocks are spliced into the enclosing sequence (`HIR` locals are function-scoped), unless the block opens a namespace scope, or is empty or widens its value where that value is used; a single-statement block gives way to its statement; and a `box` whose value is discarded (a non-final statement, a loop or `finally` body, a branch of such an `if`) gives way to its operand.
+3. **Function headers omit their effects:** the effect checker infers them from the source before any optimization (a call the optimizer removes still makes the function `pure` rather than `nothrow`), so they say nothing about the optimized code, whose own calls are compared.
+
+Everything else — operators and their types, constants, conversions, control flow, calls and their targets — must match exactly.
+
+**Behaviour.** In every JVM mode (interpret, `-O0`, `-O1`, `-O2`), the block's program also runs, and must print the same standard output and end with the same error (or none) as the case; warnings may differ, since an optimization often removes the very code a warning is about. The interpreter thereby checks every equivalence's behaviour independently of the compiler.
+
+**Restrictions.** Equivalences compare the main script's JVM `HIR` (not a virtual module's, not WebAssembly's, and `WasmBatestTestCase` ignores them); they are rejected on session cases; and under `src/test/batest/compiler/` a block counts as the `hir` assertion of each of its levels, so a case may pin `-O0` with a golden and `-O1,-O2` with an equivalence. A mismatch is reported like an IR mismatch (`"irError"` in `outcomes-<mode>.jsonl`, `-crib` `irErrors` with `ir=true`), with both alpha-normalized dumps; `-Dbatest.updateIr=true` never rewrites an equivalent program.
+
+`src/test/batest/compiler/babble_equivalent_blocks.batest.md` specifies the feature; [`BatestEquivalenceTestCase`](../../src/test/java/org/babblelang/tests/batest/BatestEquivalenceTestCase.java) covers rejected directives and detected mismatches; and [`OptimizationZooTestCase`](../../src/test/java/org/babblelang/tests/OptimizationZooTestCase.java) checks every HIR-level Before/After pair of [BIP045](bip045_the-optimization-zoo.md) with the same equivalence.
 
 ---
 
@@ -476,9 +516,9 @@ To guarantee zero regressions while introducing `.batest.md`, v1 (`.batest`) and
 
 ---
 
-## 6. Settled Design Decisions (`BIP029-D1`–`D11`)
+## 6. Settled Design Decisions (`BIP029-D1`–`D12`)
 
-All eleven design questions (`BIP029-Q1`–`Q11`) have been settled:
+All twelve design questions (`BIP029-Q1`–`Q12`) have been settled:
 
 - **`BIP029-D1` (resolves `BIP029-Q1`) — Constrained Markdown-fenced syntax:** Use `#`/`## <Case Name>` headings, free prose outside fences, and fenced ```` ```<kind> [flags / key=value ...] ```` blocks (zero delimiter collisions with `Babble.g4` or Git conflict markers; lossless escaping via fence length ```` ```` ````).
 - **`BIP029-D2` (resolves `BIP029-Q2`) — `.batest.md` file extension:** Rename test specification files to `.batest.md` so GitHub, VS Code, and IntelliJ render them natively as Markdown with syntax highlighting.
@@ -491,6 +531,7 @@ All eleven design questions (`BIP029-Q1`–`Q11`) have been settled:
 - **`BIP029-D9` (resolves `BIP029-Q9`) — Guarded `-Dbatest.updateIr=true` fails loudly after writing:** Rewrite only exact-golden `hir`/`mir` blocks on behaviorally-passing verified cases, then fail the test run with a summary of modified files/blocks so CI can never pass silently with auto-blessing enabled.
 - **`BIP029-D10` (resolves `BIP029-Q10`) — Coexistence, full migration to `.batest.md`, v1 retirement, and `OptimizerTestCase` cleanup:** Coexist v1 `.batest` and v2 `.batest.md` parsers in `BIP029-I2` so all 103 existing `.batest` files stay untouched while v2 is proven end-to-end; migrate all 103 `.batest` files (`2,060` cases) to `.batest.md` in `BIP029-I3` and retire the v1 parser once verified; then add compiler HIR goldens and clean up redundant HIR substring checks in [`OptimizerTestCase`](../../src/test/java/org/babblelang/tests/OptimizerTestCase.java) in `BIP029-I4` (keeping API/AOT/bytecode tests in `OptimizerTestCase`).
 - **`BIP029-D11` (resolves `BIP029-Q11`) — Backend-scoped outcome blocks:** A known JVM / WebAssembly 3.0 divergence is declared in the case itself, with `# <kind> backend:jvm` and `# <kind> backend:wasm` outcome blocks (§3.4.1), rather than by skipping the case on Wasm or loosening its expectation with `regex`. A declaration never hides an undeclared divergence (other channels, and the modes of one backend, are still compared) and never outlives its fix (a Wasm outcome satisfying the JVM's blocks fails the case). Only positive selectors exist while there are two backends; fixing the backend remains the goal.
+- **`BIP029-D12` (resolves `BIP029-Q12`) — `babble equivalent` blocks compare optimized `HIR` with hand-written Babble:** A case may state an optimization's result as a Babble program (§3.7) instead of, or besides, an IR golden: at each listed level (default `-O2`), on each listed target (default `module`), the final canonical `HIR` of the case and of the program must agree up to alpha-renaming of locals, the dissolution of groupings the emitter ignores (statement blocks, discarded `box`es) and the source-level effect annotations of function headers, with the same exports; in every JVM mode the program must also print and fail like the case. The normalization lives in `HirCanonicalPrinter.printAlphaNormalized`, works on `HIR` nodes rather than text, and is the notion of equivalence of the Before/After pairs of `BIP045` too.
 
 ---
 
@@ -525,6 +566,11 @@ All eleven design questions (`BIP029-Q1`–`Q11`) have been settled:
 - `BatestRunner.evaluateBehavioral(case, outcome, backend)` evaluates a backend's blocks and fails a stale Wasm divergence; `WasmBatestTestCase` and the `-crib` Wasm modes pass `Backend.WASM` and reject `backend:wasm` blocks on non-portable cases; `CribEvaluator.computeParityDiff` skips the declared channels across backends only.
 - `BatestV2HarnessTestCase` covers parsing, per-backend selection, the uncovered-backend default and the stale check; `CribServerTestCase` covers parity; `src/test/batest/runtime/backend_divergences.batest.md` declares the first divergences (builtin conversions and `assert` called through a variable).
 
+### `BIP029-I6` — `babble equivalent` blocks
+- `BatestV2Parser` parses `;; babble equivalent [-O<levels>] [<target>...] [large="..."]` blocks into `BatestFile.Equivalence` (`BatestCase.equivalences`), rejecting unknown or duplicate tokens, `module` beside another target, empty blocks and session cases, and counts them as `hir` assertions of their levels under `compiler/` (`BIP029-D12`).
+- `BatestRunner.runWithIr` runs each equivalent program in the case's mode (`BatestCase.withCode`), capturing both final `HIR`s where it applies (`RunResult.equivalentRuns`); `HirEquivalenceChecker` compares outcomes, alpha-normalized targets (`HirCanonicalPrinter.printAlphaNormalized`) and exports, for `BatestTestCase` and `CribEvaluator`; `ParserGrammarTestCase` and `FormatterTestCase` also check the programs.
+- `OptimizationZooTestCase` compares the Before/After pairs of `BIP045` with `printAlphaNormalized`, replacing its own text-level normalizer; `compiler/babble_equivalent_blocks.batest.md` and `BatestEquivalenceTestCase` specify the feature.
+
 ---
 
 ## 8. Acceptance Criteria
@@ -535,3 +581,4 @@ All eleven design questions (`BIP029-Q1`–`Q11`) have been settled:
 4. **Zero-friction `BIP014-I3` `MIR` readiness:** `org.babblelang.ir` (`IrTier.MIR`, `IrTarget`, `IrDumpable`, `IrSnapshot`, `IrObserver`) and `.batest.md`'s `mir` (`;; mir -O2 ...`) parser/matcher/blesser are ready in place so `BIP014-I3` only has to implement `MirCanonicalPrinter` and emit snapshots from `MirPassManager`.
 5. **Boundaries & full CI parity:** `RuntimeBoundaryTestCase` and `ArchitectureBoundaryTestCase` pass (`org.babblelang.runtime` stays IR-free; `org.babblelang.ir` stays decoupled from the parsed AST); full `mvn -B package` (all 3 Surefire runs) and `mvn -q verify -Pbatest` (all 5 scopes `>= 75%` branch coverage, `0` divergences) pass cleanly under parallel JUnit execution.
 6. **Declared backend divergences:** A `backend:jvm` / `backend:wasm` pair passes in every JVM and Wasm mode and in `-crib` parity, fails once the backends agree again, and an undeclared JVM / Wasm difference still fails `WasmBatestTestCase` and `-crib` parity (`BIP029-D11`).
+7. **Equivalences:** a `babble equivalent` block passes in every JVM mode exactly when its program behaves like the case and, at each of its levels, compiles to the same alpha-normalized `HIR` (`BIP029-D12`); changing a constant, an operator, a parameter name or an export of the program fails the case with both dumps.

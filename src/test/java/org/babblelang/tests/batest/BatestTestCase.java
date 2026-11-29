@@ -16,6 +16,7 @@ import org.babblelang.batest.BatestFile;
 import org.babblelang.batest.BatestFilter;
 import org.babblelang.batest.BatestParser;
 import org.babblelang.batest.BatestRunner;
+import org.babblelang.batest.HirEquivalenceChecker;
 import org.babblelang.batest.IrAssertionChecker;
 import org.babblelang.engine.BabbleScriptEngine;
 import org.babblelang.engine.BabbleScriptEngineFactory;
@@ -197,6 +198,14 @@ public class BatestTestCase {
                 if (!unblessedMessages.isEmpty()) {
                     irError = String.join("\n", unblessedMessages);
                 }
+            }
+        }
+
+        if (behavioralPassed && !runResult.equivalentRuns().isEmpty()) {
+            List<String> equivalenceErrors = HirEquivalenceChecker.checkAll(runResult);
+            if (!equivalenceErrors.isEmpty()) {
+                String joined = String.join("\n", equivalenceErrors);
+                irError = irError == null ? joined : irError + "\n" + joined;
             }
         }
 

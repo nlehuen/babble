@@ -2,6 +2,7 @@ package org.babblelang.ir.hir;
 
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -40,12 +41,29 @@ public final class HirCanonicalPrinter {
     private HirCanonicalPrinter() {}
 
     public static String print(HirModule module, IrTarget target) {
+        return print(module, target, false);
+    }
+
+    /**
+     * Prints {@code target} for comparison with another program's HIR ({@code BIP029-D12}): like
+     * {@link #print(HirModule, IrTarget)}, except that every local variable but the parameters is
+     * renamed {@code $v0}, {@code $v1}, ... in order of first occurrence, that groupings the
+     * emitter ignores are dissolved (nested statement blocks, single-statement blocks, {@code box}
+     * conversions whose value is discarded), and that function headers omit the effects the effect
+     * checker inferred from the source. A hand-written Babble program can then match compiler
+     * output whose temps ({@code $licm0}, {@code $sr_p_0}) no Babble identifier spells.
+     */
+    public static String printAlphaNormalized(HirModule module, IrTarget target) {
+        return print(module, target, true);
+    }
+
+    private static String print(HirModule module, IrTarget target, boolean alpha) {
         Map<String, String> typeNames = buildTypeNameMap(module);
         StringBuilder sb = new StringBuilder();
         switch (target) {
             case IrTarget.Fn fnTarget -> {
                 HirFunction fn = IrCanonicalSupport.resolveFunction(module, fnTarget.name(), "HIR");
-                printFunction(sb, module, fn, typeNames, 0);
+                printFunction(sb, module, fn, typeNames, alpha, 0);
             }
             case IrTarget.Method methodTarget -> {
                 List<HirFunction> methods =
@@ -55,12 +73,13 @@ public final class HirCanonicalPrinter {
                     if (i > 0) {
                         sb.append('\n');
                     }
-                    printFunction(sb, module, methods.get(i), typeNames, 0);
+                    printFunction(sb, module, methods.get(i), typeNames, alpha, 0);
                 }
             }
-            case IrTarget.TypeDef typeTarget -> printTypeDef(sb, module, typeTarget, typeNames, 0);
-            case IrTarget.TopLevel ignored -> printTopLevel(sb, module, typeNames, 0);
-            case IrTarget.Module ignored -> printModule(sb, module, typeNames);
+            case IrTarget.TypeDef typeTarget ->
+                    printTypeDef(sb, module, typeTarget, typeNames, alpha, 0);
+            case IrTarget.TopLevel ignored -> printTopLevel(sb, module, typeNames, alpha, 0);
+            case IrTarget.Module ignored -> printModule(sb, module, typeNames, alpha);
         }
         return sb.toString().stripTrailing();
     }
@@ -68,32 +87,36 @@ public final class HirCanonicalPrinter {
     // ------------------------------------------------------------------ structural printers
 
     private static void printModule(
-            StringBuilder sb, HirModule module, Map<String, String> typeNames) {
+            StringBuilder sb, HirModule module, Map<String, String> typeNames, boolean alpha) {
         sb.append("module ").append(IrCanonicalSupport.moduleLabel(module)).append('\n');
         if (!module.topLevelStatements().isEmpty()) {
-            printTopLevel(sb, module, typeNames, 1);
+            printTopLevel(sb, module, typeNames, alpha, 1);
             sb.append('\n');
         }
         Set<Integer> ownedFns = collectOwnedFunctionIds(module);
         for (HirFunction fn : module.functions().values()) {
             if (!ownedFns.contains(fn.id())) {
-                printFunction(sb, module, fn, typeNames, 1);
+                printFunction(sb, module, fn, typeNames, alpha, 1);
                 sb.append('\n');
             }
         }
         for (HirClass cls : module.classes().values()) {
-            printClass(sb, module, cls, typeNames, 1);
+            printClass(sb, module, cls, typeNames, alpha, 1);
             sb.append('\n');
         }
         for (HirInterface iface : module.interfaces().values()) {
-            printInterface(sb, module, iface, typeNames, 1);
+            printInterface(sb, module, iface, typeNames, alpha, 1);
             sb.append('\n');
         }
     }
 
     private static void printTopLevel(
-            StringBuilder sb, HirModule module, Map<String, String> typeNames, int indent) {
-        ScopeNormalizer norm = new ScopeNormalizer(module, typeNames);
+            StringBuilder sb,
+            HirModule module,
+            Map<String, String> typeNames,
+            boolean alpha,
+            int indent) {
+        ScopeNormalizer norm = new ScopeNormalizer(module, typeNames, alpha);
         norm.scanList(module.topLevelStatements());
         norm.finalizeNames();
         indent(sb, indent);
@@ -103,12 +126,13 @@ public final class HirCanonicalPrinter {
             return;
         }
         sb.append('\n');
-        for (int i = 0; i < module.topLevelStatements().size(); i++) {
+        List<HirExpr> statements = norm.statements(module.topLevelStatements(), true);
+        for (int i = 0; i < statements.size(); i++) {
             if (i > 0) {
                 sb.append('\n');
             }
             indent(sb, indent + 1);
-            printExpr(sb, module.topLevelStatements().get(i), norm, indent + 1);
+            printExpr(sb, statements.get(i), norm, indent + 1);
         }
     }
 
@@ -117,6 +141,7 @@ public final class HirCanonicalPrinter {
             HirModule module,
             IrTarget.TypeDef target,
             Map<String, String> typeNames,
+            boolean alpha,
             int indent) {
         switch (target.kind()) {
             case CLASS -> {
@@ -129,7 +154,7 @@ public final class HirCanonicalPrinter {
                                     + IrCanonicalSupport.availableTargets(module)
                                     + ")");
                 }
-                printClass(sb, module, cls, typeNames, indent);
+                printClass(sb, module, cls, typeNames, alpha, indent);
             }
             case RECORD -> {
                 HirClass cls = IrCanonicalSupport.findClassByName(module, target.name(), "HIR");
@@ -141,7 +166,7 @@ public final class HirCanonicalPrinter {
                                     + IrCanonicalSupport.availableTargets(module)
                                     + ")");
                 }
-                printClass(sb, module, cls, typeNames, indent);
+                printClass(sb, module, cls, typeNames, alpha, indent);
             }
             case INTERFACE -> {
                 HirInterface iface =
@@ -154,7 +179,7 @@ public final class HirCanonicalPrinter {
                                     + IrCanonicalSupport.availableTargets(module)
                                     + ")");
                 }
-                printInterface(sb, module, iface, typeNames, indent);
+                printInterface(sb, module, iface, typeNames, alpha, indent);
             }
         }
     }
@@ -164,8 +189,9 @@ public final class HirCanonicalPrinter {
             HirModule module,
             HirClass cls,
             Map<String, String> typeNames,
+            boolean alpha,
             int indent) {
-        ScopeNormalizer norm = new ScopeNormalizer(module, typeNames);
+        ScopeNormalizer norm = new ScopeNormalizer(module, typeNames, alpha);
         norm.scanVars(cls.declaredVars());
         norm.scanParams(cls.params());
         norm.scanList(cls.body());
@@ -198,7 +224,7 @@ public final class HirCanonicalPrinter {
             }
             sb.append(')');
         }
-        for (HirExpr stmt : cls.body()) {
+        for (HirExpr stmt : norm.statements(cls.body(), true)) {
             sb.append('\n');
             indent(sb, indent + 1);
             printExpr(sb, stmt, norm, indent + 1);
@@ -223,7 +249,7 @@ public final class HirCanonicalPrinter {
                 sb.append(" -> #").append(ctor.delegateIndex());
             }
             sb.append(':');
-            for (HirExpr stmt : ctor.preDelegateBody()) {
+            for (HirExpr stmt : norm.statements(ctor.preDelegateBody(), true)) {
                 sb.append('\n');
                 indent(sb, indent + 2);
                 printExpr(sb, stmt, norm, indent + 2);
@@ -238,7 +264,7 @@ public final class HirCanonicalPrinter {
                 }
                 sb.append(')');
             }
-            for (HirExpr stmt : ctor.body()) {
+            for (HirExpr stmt : norm.statements(ctor.body(), true)) {
                 sb.append('\n');
                 indent(sb, indent + 2);
                 printExpr(sb, stmt, norm, indent + 2);
@@ -248,7 +274,7 @@ public final class HirCanonicalPrinter {
             sb.append('\n');
             indent(sb, indent + 1);
             sb.append("static:");
-            for (HirExpr stmt : cls.staticBlock().body()) {
+            for (HirExpr stmt : norm.statements(cls.staticBlock().body(), true)) {
                 sb.append('\n');
                 indent(sb, indent + 2);
                 printExpr(sb, stmt, norm, indent + 2);
@@ -256,7 +282,7 @@ public final class HirCanonicalPrinter {
         }
         for (HirFunction method : ownedMethodsOf(module, cls)) {
             sb.append('\n');
-            printFunction(sb, module, method, typeNames, indent + 1);
+            printFunction(sb, module, method, typeNames, alpha, indent + 1);
         }
     }
 
@@ -265,8 +291,9 @@ public final class HirCanonicalPrinter {
             HirModule module,
             HirInterface iface,
             Map<String, String> typeNames,
+            boolean alpha,
             int indent) {
-        ScopeNormalizer norm = new ScopeNormalizer(module, typeNames);
+        ScopeNormalizer norm = new ScopeNormalizer(module, typeNames, alpha);
         norm.scanList(iface.body());
         if (iface.staticBlock() != null) {
             norm.scanList(iface.staticBlock().body());
@@ -275,14 +302,14 @@ public final class HirCanonicalPrinter {
 
         indent(sb, indent);
         sb.append("interface ").append(iface.shape().name());
-        for (HirExpr stmt : iface.body()) {
+        for (HirExpr stmt : norm.statements(iface.body(), true)) {
             sb.append('\n');
             indent(sb, indent + 1);
             printExpr(sb, stmt, norm, indent + 1);
         }
         for (HirFunction method : ownedDefaultMethodsOf(module, iface)) {
             sb.append('\n');
-            printFunction(sb, module, method, typeNames, indent + 1);
+            printFunction(sb, module, method, typeNames, alpha, indent + 1);
         }
     }
 
@@ -291,8 +318,9 @@ public final class HirCanonicalPrinter {
             HirModule module,
             HirFunction fn,
             Map<String, String> typeNames,
+            boolean alpha,
             int indent) {
-        ScopeNormalizer norm = new ScopeNormalizer(module, typeNames);
+        ScopeNormalizer norm = new ScopeNormalizer(module, typeNames, alpha);
         norm.scanVars(fn.declaredVars());
         norm.scanParams(fn.params());
         norm.scanList(fn.body());
@@ -311,10 +339,10 @@ public final class HirCanonicalPrinter {
         }
         sb.append(") -> ").append(kindTag(fn.returnKind()));
         String fx = fn.effects().toString();
-        if (!fx.isEmpty()) {
+        if (!fx.isEmpty() && !alpha) {
             sb.append(" {").append(fx).append('}');
         }
-        for (HirExpr stmt : fn.body()) {
+        for (HirExpr stmt : norm.statements(fn.body(), true)) {
             sb.append('\n');
             indent(sb, indent + 1);
             printExpr(sb, stmt, norm, indent + 1);
@@ -595,15 +623,20 @@ public final class HirCanonicalPrinter {
                 sb.append(')');
             }
             case HirExpr.Block b -> {
-                if (b.statements().isEmpty()) {
+                List<HirExpr> statements = norm.statements(b.statements(), true);
+                if (statements.isEmpty()) {
                     sb.append("(block)");
-                } else if (b.statements().size() == 1 && !isMultiline(b.statements().get(0))) {
+                } else if (norm.alpha
+                        && statements.size() == 1
+                        && ScopeNormalizer.splicable(b, true)) {
+                    printExpr(sb, statements.get(0), norm, indent);
+                } else if (statements.size() == 1 && !isMultiline(statements.get(0))) {
                     sb.append("(block ");
-                    printExpr(sb, b.statements().get(0), norm, indent + 1);
+                    printExpr(sb, statements.get(0), norm, indent + 1);
                     sb.append(')');
                 } else {
                     sb.append("(block");
-                    for (HirExpr s : b.statements()) {
+                    for (HirExpr s : statements) {
                         sb.append('\n');
                         indent(sb, indent + 1);
                         printExpr(sb, s, norm, indent + 1);
@@ -668,7 +701,17 @@ public final class HirCanonicalPrinter {
                 printExpr(sb, w.cond(), norm, indent + 1);
                 sb.append('\n');
                 indent(sb, indent + 1);
-                printExpr(sb, w.body(), norm, indent + 1);
+                if (norm.alpha) {
+                    sb.append("(block");
+                    for (HirExpr s : norm.statements(List.of(w.body()), false)) {
+                        sb.append('\n');
+                        indent(sb, indent + 2);
+                        printExpr(sb, s, norm, indent + 2);
+                    }
+                    sb.append(')');
+                } else {
+                    printExpr(sb, w.body(), norm, indent + 1);
+                }
                 sb.append(')');
             }
             case HirExpr.For f -> {
@@ -695,7 +738,7 @@ public final class HirCanonicalPrinter {
                 sb.append('\n');
                 indent(sb, indent + 1);
                 sb.append("(block");
-                for (HirExpr s : f.body()) {
+                for (HirExpr s : norm.statements(f.body(), false)) {
                     sb.append('\n');
                     indent(sb, indent + 2);
                     printExpr(sb, s, norm, indent + 2);
@@ -707,7 +750,7 @@ public final class HirCanonicalPrinter {
                 sb.append('\n');
                 indent(sb, indent + 1);
                 sb.append("(block");
-                for (HirExpr s : t.tryBody()) {
+                for (HirExpr s : norm.statements(t.tryBody(), true)) {
                     sb.append('\n');
                     indent(sb, indent + 2);
                     printExpr(sb, s, norm, indent + 2);
@@ -721,7 +764,7 @@ public final class HirCanonicalPrinter {
                     if (cc.target() != null && cc.target().typeDescriptor() != null) {
                         sb.append(':').append(norm.normalizeType(cc.target().typeDescriptor()));
                     }
-                    for (HirExpr s : cc.body()) {
+                    for (HirExpr s : norm.statements(cc.body(), true)) {
                         sb.append('\n');
                         indent(sb, indent + 2);
                         printExpr(sb, s, norm, indent + 2);
@@ -732,7 +775,7 @@ public final class HirCanonicalPrinter {
                     sb.append('\n');
                     indent(sb, indent + 1);
                     sb.append("(finally");
-                    for (HirExpr s : t.finallyBody()) {
+                    for (HirExpr s : norm.statements(t.finallyBody(), false)) {
                         sb.append('\n');
                         indent(sb, indent + 2);
                         printExpr(sb, s, norm, indent + 2);
@@ -1083,12 +1126,106 @@ public final class HirCanonicalPrinter {
         private final LinkedHashSet<Integer> seenFnRefs = new LinkedHashSet<>();
         private final Map<Integer, String> resolvedFnRefs = new HashMap<>();
 
-        ScopeNormalizer(HirModule module, Map<String, String> typeNames) {
+        /**
+         * Whether locals other than parameters print by position ({@code $v0}, ...) rather than by
+         * name ({@link #printAlphaNormalized}).
+         */
+        final boolean alpha;
+
+        private final Set<Integer> paramVarIds = new HashSet<>();
+
+        /**
+         * {@code stmts} as printed: as they are, except in alpha mode, where the groupings the
+         * emitter ignores are removed so that hand-written Babble can match optimizer output:
+         * nested blocks are spliced into the enclosing statement sequence (HIR locals are
+         * function-scoped) and a {@code box} whose value is discarded gives way to its operand.
+         *
+         * @param lastIsValue whether the last statement is the value of the sequence
+         */
+        List<HirExpr> statements(List<HirExpr> stmts, boolean lastIsValue) {
+            if (!alpha) {
+                return stmts;
+            }
+            List<HirExpr> out = new ArrayList<>(stmts.size());
+            splice(stmts, lastIsValue, out);
+            return out;
+        }
+
+        private static void splice(List<HirExpr> stmts, boolean lastIsValue, List<HirExpr> out) {
+            for (int i = 0; i < stmts.size(); i++) {
+                boolean value = lastIsValue && i == stmts.size() - 1;
+                HirExpr s = value ? stmts.get(i) : discarded(stmts.get(i));
+                if (s instanceof HirExpr.Block b && splicable(b, value)) {
+                    splice(b.statements(), value, out);
+                } else {
+                    out.add(s);
+                }
+            }
+        }
+
+        /**
+         * Whether {@code b} may dissolve into the enclosing sequence: it must not open a namespace
+         * scope, and in value position it must neither widen its value nor be empty (its value is
+         * then the sequence's).
+         */
+        static boolean splicable(HirExpr.Block b, boolean value) {
+            if (b.opensNamespaceScope()) {
+                return false;
+            }
+            return !value
+                    || (!b.statements().isEmpty()
+                            && b.innerWideningRank() < 0
+                            && b.meta().wideningRank() < 0);
+        }
+
+        /** {@code e} where its value is discarded: without {@code box}, its branches likewise. */
+        private static HirExpr discarded(HirExpr e) {
+            while (e instanceof HirExpr.Convert cv && cv.targetKind() == PrimitiveKind.NONE) {
+                e = cv.operand();
+            }
+            if (e instanceof HirExpr.If i) {
+                return new HirExpr.If(
+                        i.cond(),
+                        discardedBranch(i.thenBranch()),
+                        discardedBranch(i.elseBranch()),
+                        i.meta());
+            }
+            return e;
+        }
+
+        private static HirExpr discardedBranch(HirExpr branch) {
+            if (branch == null) {
+                return null;
+            }
+            HirExpr e = discarded(branch);
+            if (e instanceof HirExpr.Block b && splicable(b, false)) {
+                List<HirExpr> out = new ArrayList<>(b.statements().size());
+                splice(b.statements(), false, out);
+                return out.size() == 1
+                        ? out.get(0)
+                        : new HirExpr.Block(
+                                out,
+                                false,
+                                b.declaredNames(),
+                                b.declaredVars(),
+                                b.innerWideningRank(),
+                                b.meta());
+            }
+            return e;
+        }
+
+        ScopeNormalizer(HirModule module, Map<String, String> typeNames, boolean alpha) {
             this.module = module;
             this.typeNames = typeNames;
+            this.alpha = alpha;
         }
 
         void scanVars(List<HirVar> vars) {
+            if (alpha) {
+                // Declaration lists order compiler temps apart from user locals: number locals
+                // by their first occurrence in the code instead.
+                return;
+            }
             for (HirVar v : vars) {
                 recordVar(v);
             }
@@ -1096,6 +1233,10 @@ public final class HirCanonicalPrinter {
 
         void scanParams(List<HirParam> params) {
             for (HirParam p : params) {
+                if (alpha && p.var() != null) {
+                    paramVarIds.add(p.var().id());
+                    recordVar(p.var());
+                }
                 if (p.defaultValue() != null) {
                     scanExpr(p.defaultValue());
                 }
@@ -1350,9 +1491,14 @@ public final class HirCanonicalPrinter {
             // 1. Synthetic global-ID-suffixed temps ($licm17 -> $licm0) vs user variables
             Map<String, List<Integer>> synthByStem = new LinkedHashMap<>();
             Map<String, List<Integer>> userByName = new LinkedHashMap<>();
+            int position = 0;
             for (Map.Entry<Integer, String> e : seenVars.entrySet()) {
                 int id = e.getKey();
                 String name = e.getValue();
+                if (alpha && !paramVarIds.contains(id)) {
+                    resolvedVars.put(id, "$v" + position++);
+                    continue;
+                }
                 var m = SYNTH_TEMP.matcher(name);
                 if (m.matches()) {
                     synthByStem.computeIfAbsent(m.group(1), k -> new ArrayList<>()).add(id);

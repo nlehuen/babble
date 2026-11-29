@@ -231,7 +231,7 @@ Crib server listening on http://127.0.0.1:7331 (workers=1, timeout=5000ms, wasm=
 | `verify` | `true` \| `false` | `true` | Enables `HirVerifier` + ASM `CheckClassAdapter` (JVM compiled modes) and `WasmVerifier` (Wasm modes) via per-engine `BabbleCompiler.VERIFY`. |
 | `parity` | `true` \| `false` | `true` | Automatically compares normalized `(kind, stdout, stderr, error)` across all non-skipped executed modes for every case and flags any mismatch as a parity divergence (`S0`), even when a probe omits explicit expectation blocks. |
 | `strict` | `true` \| `false` | `false` | When `false`, relaxes `BatestParser` readability budgets (`MAX_FILE_LINES = 1000`, `MAX_PREAMBLE_CODE_CHARS = 800`, `MAX_CASE_CODE_CHARS = 400`) while keeping full Markdown/directive syntax validation. When `true`, enforces exact repository commit budgets. |
-| `ir` | `true` \| `false` | `true` | Evaluates any `hir` and `wat` golden/`regex`/`check` blocks declared in the `.batest.md` payload. |
+| `ir` | `true` \| `false` | `true` | Evaluates any `hir` and `wat` golden/`regex`/`check` blocks and `babble equivalent` blocks (`BIP029-D12`) declared in the `.batest.md` payload. |
 | `timeout` | Positive integer (ms), clamped to `[50, --max-timeout]` | `--timeout` (`5000`) | Per-`(case, mode)` execution timeout. |
 | `filter` | `BatestFilter` selector (e.g. `@case_name`, `#2`, `:42`) | *(none — all cases)* | Runs only matching cases within the posted `.batest.md` file. |
 | `fresh` | `true` \| `false` | `false` | Forces execution on a freshly spawned worker JVM (zero prior trials in that JVM) for definitive confirmation of a finding. |
