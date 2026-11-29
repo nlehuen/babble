@@ -94,7 +94,10 @@ public final class CoverageScopes {
 
     private static final Set<String> O2_OPTIMIZER_CLASSES =
             Set.of(
+                    "org.babblelang.analysis.IntBounds",
                     "org.babblelang.opt.hir.HirSccpPass",
+                    "org.babblelang.opt.hir.HirSccpBounds",
+                    "org.babblelang.opt.hir.HirRangeBounds",
                     "org.babblelang.opt.hir.HirAeGraphPass",
                     "org.babblelang.opt.hir.AeGraphState",
                     "org.babblelang.opt.hir.AeGraphBuilder",

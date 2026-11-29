@@ -443,6 +443,7 @@
                                         <exclude>org/babblelang/compiler/**</exclude>
                                         <exclude>org/babblelang/ir/**</exclude>
                                         <exclude>org/babblelang/opt/**</exclude>
+                                        <exclude>org/babblelang/analysis/IntBounds*</exclude>
                                     </excludes>
                                 </configuration>
                             </execution>
@@ -461,7 +462,10 @@
                                         <exclude>org/babblelang/crib/**</exclude>
                                         <exclude>org/babblelang/devserver/**</exclude>
                                         <exclude>org/babblelang/engine/impl/*</exclude>
+                                        <exclude>org/babblelang/analysis/IntBounds*</exclude>
                                         <exclude>org/babblelang/opt/hir/HirSccpPass*</exclude>
+                                        <exclude>org/babblelang/opt/hir/HirSccpBounds*</exclude>
+                                        <exclude>org/babblelang/opt/hir/HirRangeBounds*</exclude>
                                         <exclude>org/babblelang/opt/hir/HirAeGraphPass*</exclude>
                                         <exclude>org/babblelang/opt/hir/AeGraph*</exclude>
                                         <exclude>org/babblelang/ir/egraph/PipelineRules*</exclude>
@@ -487,6 +491,8 @@
                                     </includes>
                                     <excludes>
                                         <exclude>org/babblelang/opt/hir/HirSccpPass*</exclude>
+                                        <exclude>org/babblelang/opt/hir/HirSccpBounds*</exclude>
+                                        <exclude>org/babblelang/opt/hir/HirRangeBounds*</exclude>
                                         <exclude>org/babblelang/opt/hir/HirAeGraphPass*</exclude>
                                         <exclude>org/babblelang/opt/hir/AeGraph*</exclude>
                                         <exclude>org/babblelang/ir/egraph/PipelineRules*</exclude>
@@ -510,6 +516,7 @@
                                         <exclude>org/babblelang/crib/**</exclude>
                                         <exclude>org/babblelang/devserver/**</exclude>
                                         <exclude>org/babblelang/engine/impl/*</exclude>
+                                        <exclude>org/babblelang/analysis/IntBounds*</exclude>
                                         <exclude>org/babblelang/opt/**</exclude>
                                         <exclude>org/babblelang/ir/hir/IrEffect*</exclude>
                                         <exclude>org/babblelang/compiler/HirSlotAllocator*</exclude>
@@ -526,7 +533,10 @@
                                     <dataFile>${project.build.directory}/jacoco-compile-O2.exec</dataFile>
                                     <outputDirectory>${project.build.directory}/site/jacoco-opt-O2</outputDirectory>
                                     <includes>
+                                        <include>org/babblelang/analysis/IntBounds*</include>
                                         <include>org/babblelang/opt/hir/HirSccpPass*</include>
+                                        <include>org/babblelang/opt/hir/HirSccpBounds*</include>
+                                        <include>org/babblelang/opt/hir/HirRangeBounds*</include>
                                         <include>org/babblelang/opt/hir/HirAeGraphPass*</include>
                                         <include>org/babblelang/opt/hir/AeGraph*</include>
                                         <include>org/babblelang/ir/egraph/PipelineRules*</include>
