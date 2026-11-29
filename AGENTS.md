@@ -56,7 +56,8 @@ The image matches CI's JDK 21; mounting `~/.m2` caches dependencies between runs
 ## Git and pull requests
 
 - Work on a branch, never directly on `master`. Rebase it onto `origin/master` before opening a pull request.
-- **Regular commits and pushes during long sessions**: regularly commit ongoing work on your branch and push it to `origin` so no data is lost if a session crashes and your progress is externally observable. Start the commit subject with the BIP or RM being worked on, keeping the space-before-colon convention (e.g., `BIP042 : reticulating splines`). Keep intermediary commits reasonably stable (lightweight unit tests pass); save the full CI suite (`mvn package`, `-Pbatest`) for major milestones such as completing an implementation phase or finishing a session.
+- **Regular commits during long sessions**: regularly commit ongoing work on your branch so no data is lost if a session crashes. Start the commit subject with the BIP or RM being worked on, keeping the space-before-colon convention (e.g., `BIP042 : reticulating splines`). Keep intermediary commits reasonably stable (lightweight unit tests pass).
+- **Run the local CI gate before every push**: never push to `origin` until `./src/tools/ci_gate.sh` (see *Commands*; `--host` where no container runtime is available) has passed on the commits being pushed. Commit locally meanwhile, and push once the gate is green so your progress is externally observable.
 - Pull requests are merged as new commits (rebase or squash), so a merged branch's commits are not ancestors of `master`: start the next change from a fresh `origin/master`, not from the old branch.
 - Always watch a pull request after creating it (subscribe to its activity): follow its CI and reviews and fix what fails, without asking first.
 
