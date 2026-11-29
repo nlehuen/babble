@@ -39,7 +39,7 @@ Delivering **Layer 1 first** captures ~90% of the runtime optimization value imm
 
 ```mermaid
 flowchart TD
-    CORE["Shared Pure Domain: IntBounds\nBIP047-I1: [min, max] \\ holes (<= 8)\nBIP047-P5: disjoint intervals [l0, u0] U ... U [lk-1, uk-1] (<= 16)\n(byte, short, char, int, long)\nExact 2's-complement wraparound & bijective shifting"]
+    CORE["Shared Pure Domain: IntBounds\nBIP047-I1: [min, max] \\ holes (<= 8)\nBIP047-I5: disjoint intervals [l0, u0] U ... U [lk-1, uk-1] (<= 16)\n(byte, short, char, int, long)\nExact 2's-complement wraparound & bijective shifting"]
 
     subgraph L1["Layer 1 — Compiler-Inferred Bounds (BIP047-I1–I4, BIP047-I5)"]
         CVRP["HirSccpPass -> CVRP (-O2)\n• IntBounds lattice + Constant collapse\n• Range literal bound derivation (BIP031)\n• Symbolic 0 <= i < arr.size()\n• Branch / Logic / While / For / Match narrowing"]
