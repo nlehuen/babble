@@ -356,6 +356,8 @@ f((array of int).of(1, 2, 3), false)
 
 ```error
 java.lang.ArrayIndexOutOfBoundsException: Index 1 out of bounds for length 1
+```
+
 ## Coarsening >16 discrete values preserves 0-exclusion and soundness
 
 ```babble
