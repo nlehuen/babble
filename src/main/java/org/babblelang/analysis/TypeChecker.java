@@ -65,24 +65,41 @@ final class TypeChecker {
                     .thenComparingInt(Diagnostic::column)
                     .thenComparing(Diagnostic::message);
 
+    /**
+     * The collections each walk starts from empty: declared with {@link #perWalk}, so a new one
+     * cannot be left out of {@link #resetPass}; every other field persists across walks (the
+     * converged slots and their widenings, the escaping targets, what the passes before computed).
+     */
+    private final List<Object> perWalkState = new ArrayList<>();
+
+    private <T extends Map<?, ?>> T perWalk(T map) {
+        perWalkState.add(map);
+        return map;
+    }
+
+    private <T extends java.util.Collection<?>> T perWalk(T collection) {
+        perWalkState.add(collection);
+        return collection;
+    }
+
     final BlockScopes pass;
     final Map<ParserRuleContext, ScopeNode> occurrenceScopes = new HashMap<>();
     private final Set<ParserRuleContext> capturedReassigned = new HashSet<>();
-    final Map<ParserRuleContext, Type> types = new HashMap<>();
-    final Map<ParserRuleContext, Type> declarationTypes = new HashMap<>();
-    private final Set<ParserRuleContext> inProgress = new HashSet<>();
-    final Set<BabbleParser.FunctionLiteralContext> functions = new LinkedHashSet<>();
-    final Set<Diagnostic> diagnostics = new TreeSet<>(ORDER);
+    final Map<ParserRuleContext, Type> types = perWalk(new HashMap<>());
+    final Map<ParserRuleContext, Type> declarationTypes = perWalk(new HashMap<>());
+    private final Set<ParserRuleContext> inProgress = perWalk(new HashSet<>());
+    final Set<BabbleParser.FunctionLiteralContext> functions = perWalk(new LinkedHashSet<>());
+    final Set<Diagnostic> diagnostics = perWalk(new TreeSet<>(ORDER));
     private final Set<Diagnostic> effectDiagnostics = new TreeSet<>(ORDER);
-    final Set<Diagnostic> warnings = new TreeSet<>(ORDER);
-    final Map<ParserRuleContext, Integer> widened = new IdentityHashMap<>();
-    final Map<ParserRuleContext, Object> resolvedLiterals = new IdentityHashMap<>();
-    final Map<ParserRuleContext, String> callChecks = new IdentityHashMap<>();
+    final Set<Diagnostic> warnings = perWalk(new TreeSet<>(ORDER));
+    final Map<ParserRuleContext, Integer> widened = perWalk(new IdentityHashMap<>());
+    final Map<ParserRuleContext, Object> resolvedLiterals = perWalk(new IdentityHashMap<>());
+    final Map<ParserRuleContext, String> callChecks = perWalk(new IdentityHashMap<>());
     final ExpressionTyper typer = new ExpressionTyper(this);
     final Map<BabbleParser.FunctionLiteralContext, Type> contextualReturnTypes =
-            new IdentityHashMap<>();
+            perWalk(new IdentityHashMap<>());
     final Map<BabbleParser.FunctionLiteralContext, List<Type.TypeVar>> contextualTypeParams =
-            new IdentityHashMap<>();
+            perWalk(new IdentityHashMap<>());
 
     record ForIterableInfo(
             LoweringTargets.ForKind kind,
@@ -106,8 +123,8 @@ final class TypeChecker {
     }
 
     final Map<BabbleParser.ForExpressionContext, ForIterableInfo> forInfos =
-            new IdentityHashMap<>();
-    final Deque<LoopContext> loopStack = new ArrayDeque<>();
+            perWalk(new IdentityHashMap<>());
+    final Deque<LoopContext> loopStack = perWalk(new ArrayDeque<>());
 
     ForIterableInfo forIterableInfo(BabbleParser.ForExpressionContext ctx) {
         return forInfos.get(ctx);
@@ -120,8 +137,10 @@ final class TypeChecker {
     final Map<ParserRuleContext, Type> inferredDefs = new IdentityHashMap<>();
     final Map<ParserRuleContext, Type> inferredMembers = new IdentityHashMap<>();
     final Map<ParserRuleContext, Type> inferredParams = new IdentityHashMap<>();
-    final Map<BabbleParser.IsExpressionContext, Type> isTargetTypes = new IdentityHashMap<>();
-    final Map<BabbleParser.CatchClauseContext, Type> catchTargetTypes = new IdentityHashMap<>();
+    final Map<BabbleParser.IsExpressionContext, Type> isTargetTypes =
+            perWalk(new IdentityHashMap<>());
+    final Map<BabbleParser.CatchClauseContext, Type> catchTargetTypes =
+            perWalk(new IdentityHashMap<>());
 
     Type catchTargetType(BabbleParser.CatchClauseContext ctx) {
         return catchTargetTypes.get(ctx);
@@ -133,14 +152,16 @@ final class TypeChecker {
     final Set<ParserRuleContext> escapingTargets =
             Collections.newSetFromMap(new IdentityHashMap<>());
     final Set<ParserRuleContext> nextEscapingTargets =
-            Collections.newSetFromMap(new IdentityHashMap<>());
-    final Set<ParserRuleContext> p7Params = Collections.newSetFromMap(new IdentityHashMap<>());
+            perWalk(Collections.newSetFromMap(new IdentityHashMap<>()));
+    final Set<ParserRuleContext> p7Params =
+            perWalk(Collections.newSetFromMap(new IdentityHashMap<>()));
     final Map<Type.Function, BabbleParser.FunctionLiteralContext> functionLiterals =
-            new IdentityHashMap<>();
+            perWalk(new IdentityHashMap<>());
     final Set<TypeNode> exportedTypeNodes = Collections.newSetFromMap(new IdentityHashMap<>());
-    final Set<ParserRuleContext> failedDefs = Collections.newSetFromMap(new IdentityHashMap<>());
+    final Set<ParserRuleContext> failedDefs =
+            perWalk(Collections.newSetFromMap(new IdentityHashMap<>()));
     final Set<BabbleParser.FunctionLiteralContext> silentRecursiveResults =
-            Collections.newSetFromMap(new IdentityHashMap<>());
+            perWalk(Collections.newSetFromMap(new IdentityHashMap<>()));
 
     /** One branch of a statically verified union-split overload call (BIP021-D11 #4). */
     record ResolvedSplitBranch(
@@ -167,19 +188,19 @@ final class TypeChecker {
     }
 
     final Map<BabbleParser.OverloadExpressionContext, List<BabbleParser.FunctionLiteralContext>>
-            overloadAltLiterals = new IdentityHashMap<>();
+            overloadAltLiterals = perWalk(new IdentityHashMap<>());
     final Map<ParserRuleContext, LoweringTargets.OverloadSelection> overloadSelections =
-            new IdentityHashMap<>();
+            perWalk(new IdentityHashMap<>());
     final Map<ParserRuleContext, ResolvedOverloadCall> resolvedOverloadCalls =
-            new IdentityHashMap<>();
+            perWalk(new IdentityHashMap<>());
     final Map<BabbleParser.CallContext, Integer> resolvedConstructorIndices =
-            new IdentityHashMap<>();
+            perWalk(new IdentityHashMap<>());
     final Map<ParserRuleContext, LoweringTargets.JavaSamTarget> samTargets =
-            new IdentityHashMap<>();
+            perWalk(new IdentityHashMap<>());
     final Map<BabbleParser.ForExpressionContext, LoweringTargets.JavaSamTarget> forElemSamTargets =
-            new IdentityHashMap<>();
+            perWalk(new IdentityHashMap<>());
     final Map<BabbleParser.AsExpressionContext, LoweringTargets.JavaSamTarget> asSamTargets =
-            new IdentityHashMap<>();
+            perWalk(new IdentityHashMap<>());
     final List<Diagnostic> demoteDiagnostics = new ArrayList<>();
     boolean needsReResolve;
 
@@ -700,9 +721,9 @@ final class TypeChecker {
                     effectChecker.inferAll(file);
                     modalKinds.setCaching(false);
                     // The function types the slots hold now carry their inferred effects.
-                    slots.converge(file);
+                    convergeWithEffects(file);
                     this.checkingEffects = true;
-                    resetPass(true);
+                    resetPass();
                     diagnostics.addAll(demoteDiagnostics);
                     demoteDiagnostics.clear();
                     walk(file);
@@ -762,6 +783,57 @@ final class TypeChecker {
         }
     }
 
+    /** How many more times effects may be re-inferred while the slots keep changing shape. */
+    private static final int MAX_EFFECT_ROUNDS = 3;
+
+    /**
+     * Effects are inferred from the converged slot types, and the slots then converge again with
+     * function types carrying those effects. When that second convergence changes a slot's shape (a
+     * parameter inferred from a call site only once its callee's effects are known), the effects
+     * were inferred from types that no longer hold: infer them again, until the shapes stop
+     * changing.
+     */
+    private void convergeWithEffects(BabbleParser.FileContext file) {
+        Map<ParserRuleContext, Type> inferredFrom = slotShapes();
+        slots.converge(file);
+        for (int round = 0; round < MAX_EFFECT_ROUNDS; round++) {
+            Map<ParserRuleContext, Type> shapes = slotShapes();
+            if (shapes.equals(inferredFrom)) {
+                return;
+            }
+            inferredFrom = shapes;
+            modalKinds.setCaching(true);
+            effectChecker.inferAll(file);
+            modalKinds.setCaching(false);
+            slots.converge(file);
+        }
+    }
+
+    private Map<ParserRuleContext, Type> slotShapes() {
+        Map<ParserRuleContext, Type> shapes = new HashMap<>();
+        for (Map<ParserRuleContext, Type> slot :
+                List.of(inferredDefs, inferredMembers, inferredParams)) {
+            for (Map.Entry<ParserRuleContext, Type> e : slot.entrySet()) {
+                shapes.put(e.getKey(), shape(e.getValue()));
+            }
+        }
+        return shapes;
+    }
+
+    /** A type without effects and parameter modifiers: what the effects are inferred from. */
+    private static Type shape(Type t) {
+        return t.mapTypes(x -> {
+            if (x instanceof Type.Function f) {
+                List<Type.Parameter> ps = new ArrayList<>();
+                for (Type.Parameter q : f.parameters()) {
+                    ps.add(new Type.Parameter(q.name(), shape(q.type()), q.optional()));
+                }
+                return new Type.Function(f.typeParameters(), ps, shape(f.result()));
+            }
+            return null;
+        });
+    }
+
     /** {@code babble.verify}: also check the type checker's own invariants. */
     private static final boolean VERIFY = Boolean.getBoolean("babble.verify");
 
@@ -803,40 +875,17 @@ final class TypeChecker {
         }
     }
 
-    private void resetPass(boolean clearAnnotations) {
-        types.clear();
-        declarationTypes.clear();
-        if (clearAnnotations) {
-            annotator.clear();
-            babbleAxiomTypes.clear();
+    private void resetPass() {
+        for (Object state : perWalkState) {
+            if (state instanceof Map<?, ?> map) {
+                map.clear();
+            } else {
+                ((java.util.Collection<?>) state).clear();
+            }
         }
-        inProgress.clear();
-        functions.clear();
-        diagnostics.clear();
-        isTargetTypes.clear();
-        catchTargetTypes.clear();
-        forInfos.clear();
-        loopStack.clear();
-        warnings.clear();
-        widened.clear();
-        resolvedLiterals.clear();
-        callChecks.clear();
-        contextualReturnTypes.clear();
-        contextualTypeParams.clear();
+        annotator.clear();
         results.clear();
         env = TypeEnv.EMPTY;
-        nextEscapingTargets.clear();
-        p7Params.clear();
-        functionLiterals.clear();
-        failedDefs.clear();
-        silentRecursiveResults.clear();
-        overloadAltLiterals.clear();
-        overloadSelections.clear();
-        resolvedOverloadCalls.clear();
-        resolvedConstructorIndices.clear();
-        samTargets.clear();
-        forElemSamTargets.clear();
-        asSamTargets.clear();
         callSolver.reset();
         matchTyper.reset();
     }
@@ -931,7 +980,7 @@ final class TypeChecker {
     }
 
     private final Map<BabbleParser.AxiomExpressionContext, Type> babbleAxiomTypes =
-            new IdentityHashMap<>();
+            perWalk(new IdentityHashMap<>());
 
     /** Whether {@code name} is a host binding currently seeded in {@code ENGINE_SCOPE}. */
     boolean isHostBinding(String name) {
