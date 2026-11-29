@@ -1005,11 +1005,7 @@ final class HirSccpBounds {
                 return new HirSccpPass.Eval(call, lat);
             }
         }
-        if (("contains".equals(methodName)
-                        || "containsInt".equals(methodName)
-                        || "containsLong".equals(methodName)
-                        || "containsChar".equals(methodName))
-                && argEvals.size() == 1) {
+        if (methodName.startsWith("contains") && argEvals.size() == 1) {
             IntBounds xb = argEvals.get(0).lat().boundsFor(rb.elemKind());
             Boolean res = rb.evalContains(xb);
             if (res != null && call.meta().checkedType() == null) {
@@ -1025,20 +1021,14 @@ final class HirSccpBounds {
             }
         }
         PrimitiveKind rk = call.meta().kind();
-        if (("start".equals(methodName)
-                        || "startInt".equals(methodName)
-                        || "startLong".equals(methodName)
-                        || "startChar".equals(methodName))
+        if (methodName.startsWith("start")
                 && argEvals.isEmpty()
                 && IntBounds.isDiscreteIntegral(rk)) {
             IntBounds sb = IntBounds.convert(rb.startBounds(), rb.elemKind(), rk);
             HirExpr annotated = attachBounds(call, sb, rk, rewriting);
             return new HirSccpPass.Eval(annotated, Lat.ofBounds(sb, rk));
         }
-        if (("end".equals(methodName)
-                        || "endInt".equals(methodName)
-                        || "endLong".equals(methodName)
-                        || "endChar".equals(methodName))
+        if (methodName.startsWith("end")
                 && argEvals.isEmpty()
                 && IntBounds.isDiscreteIntegral(rk)) {
             IntBounds eb = IntBounds.convert(rb.endBounds(), rb.elemKind(), rk);
@@ -1206,16 +1196,6 @@ final class HirSccpBounds {
                             newMeta);
             default -> expr;
         };
-    }
-
-    static HirExpr stripStaleBounds(HirExpr expr) {
-        if (expr == null) return null;
-        if (expr instanceof HirExpr.Narrow n && n.narrowKind() == HirExpr.NarrowKind.BOUNDS) {
-            return stripStaleBounds(n.operand());
-        }
-        return expr.meta().bounds() == null
-                ? expr
-                : attachBounds(expr, null, PrimitiveKind.NONE, true);
     }
 
     /**
