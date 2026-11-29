@@ -116,7 +116,7 @@ final class MatchEffectAnalyzer {
         w.hermetic = prevHermetic && innerHermetic;
         if (!innerHermetic && !frame.reportedViolation) {
             reportCaseViolation(
-                    w, "Case expression must be pure : performs I/O or external mutation", root);
+                    w, "Case expression must be pure: performs I/O or external mutation", root);
         }
         return res;
     }
@@ -172,7 +172,7 @@ final class MatchEffectAnalyzer {
             return bound;
         }
         // A destructured binding (is list(def y), is R(def f)) is one of the scrutinee's
-        // elements or fields : it aliases whatever they do, as an indexed read would.
+        // elements or fields: it aliases whatever they do, as an indexed read would.
         Reachability.Origin element = sourceOrig.deriveProjection(false);
         return bound.join(element.owned() ? element.withoutUnique() : element);
     }
@@ -435,7 +435,7 @@ final class MatchEffectAnalyzer {
         ParserRuleContext decl = resolved instanceof ParserRuleContext p ? p : null;
         if (decl == null || !isInsideSubtree(decl, w.casePureStack.peek().root)) {
             reportCaseViolation(
-                    w, "Case expression must be pure : cannot assign to variable " + name, at);
+                    w, "Case expression must be pure: cannot assign to variable " + name, at);
         }
     }
 
@@ -453,7 +453,7 @@ final class MatchEffectAnalyzer {
                 || !isInsideSubtree(ownerCtx, w.casePureStack.peek().root)) {
             reportCaseViolation(
                     w,
-                    "Case expression must be pure : cannot perform field assignment ." + fieldName,
+                    "Case expression must be pure: cannot perform field assignment ." + fieldName,
                     at);
         }
     }
@@ -464,7 +464,7 @@ final class MatchEffectAnalyzer {
         }
         reportCaseViolation(
                 w,
-                "Case expression must be pure : cannot perform field assignment ." + fieldName,
+                "Case expression must be pure: cannot perform field assignment ." + fieldName,
                 at);
     }
 
@@ -478,7 +478,7 @@ final class MatchEffectAnalyzer {
             return;
         }
         if (!isOwnedInsideCaseExpr(target, w.casePureStack.peek().root, shallow)) {
-            reportCaseViolation(w, "Case expression must be pure : cannot perform " + reason, at);
+            reportCaseViolation(w, "Case expression must be pure: cannot perform " + reason, at);
         }
     }
 
@@ -490,7 +490,7 @@ final class MatchEffectAnalyzer {
         if (!isInsideSubtree(decl, w.casePureStack.peek().root)) {
             reportCaseViolation(
                     w,
-                    "Case expression must be pure : cannot " + verb + " variable " + at.getText(),
+                    "Case expression must be pure: cannot " + verb + " variable " + at.getText(),
                     at);
         }
     }
@@ -502,7 +502,7 @@ final class MatchEffectAnalyzer {
         }
         reportCaseViolation(
                 w,
-                "Case expression must be pure : cannot invoke calling parameter " + expr.getText(),
+                "Case expression must be pure: cannot invoke calling parameter " + expr.getText(),
                 expr);
     }
 
@@ -513,7 +513,7 @@ final class MatchEffectAnalyzer {
         ParserRuleContext reportAt = at != null ? at : w.casePureStack.peek().root;
         reportCaseViolation(
                 w,
-                "Case expression must be pure : cannot mutate outer variable via closure",
+                "Case expression must be pure: cannot mutate outer variable via closure",
                 reportAt);
     }
 
@@ -523,7 +523,7 @@ final class MatchEffectAnalyzer {
         }
         if ("return".equals(kind)) {
             reportCaseViolation(
-                    w, "Case expression must be pure : cannot return from case expression", at);
+                    w, "Case expression must be pure: cannot return from case expression", at);
             return;
         }
         ParserRuleContext root = w.casePureStack.peek().root;
@@ -541,7 +541,7 @@ final class MatchEffectAnalyzer {
         if (loop == null || !isInsideSubtree(loop, root)) {
             reportCaseViolation(
                     w,
-                    "Case expression must be pure : cannot " + kind + " out of case expression",
+                    "Case expression must be pure: cannot " + kind + " out of case expression",
                     at);
         }
     }

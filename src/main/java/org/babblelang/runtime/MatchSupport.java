@@ -65,7 +65,7 @@ public final class MatchSupport {
             case OP_LTE -> Boolean.TRUE.equals(Operators.le(scrutinee, rhs, MATCH_OP_SITE));
             case OP_GT -> Boolean.TRUE.equals(Operators.gt(scrutinee, rhs, MATCH_OP_SITE));
             case OP_GTE -> Boolean.TRUE.equals(Operators.ge(scrutinee, rhs, MATCH_OP_SITE));
-            default -> throw new IllegalArgumentException("Unknown relational op : " + op);
+            default -> throw new IllegalArgumentException("Unknown relational op: " + op);
         };
     }
 
@@ -81,7 +81,7 @@ public final class MatchSupport {
         }
         if (stepObj != null) {
             if (!(stepObj instanceof Number sn)) {
-                throw new BabbleException("Range step must be positive : " + stepObj);
+                throw new BabbleException("Range step must be positive: " + stepObj);
             }
             if (sn instanceof Long) {
                 Range.validateStep(sn.longValue());
@@ -176,6 +176,6 @@ public final class MatchSupport {
      * variant.
      */
     public static BabbleException noMatchingCase(Object value) {
-        return new BabbleException("No matching case : " + ErrorFormat.format(value));
+        return new BabbleException("No matching case: " + ErrorFormat.format(value));
     }
 }

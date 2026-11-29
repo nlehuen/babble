@@ -1,6 +1,6 @@
 # Java instance/static fields, reflective Java arrays, and field assignment errors
 
-References : BIP001, BIP008 (static typing on Java fields)
+References: BIP001, BIP008 (static typing on Java fields)
 
 ## Case 1
 
@@ -27,17 +27,17 @@ assert(Array.getLength(arr) == 3)
 assert(Array.getInt(arr, 0) + Array.getInt(arr, 2) == 40)
 ```
 
-## Error : Cannot assign final field : java.lang.Integer.MAX_VALUE
+## Error: Cannot assign final field: java.lang.Integer.MAX_VALUE
 
 ```babble
 java.lang.Integer.MAX_VALUE = 0
 ```
 
 ```error
-Cannot assign final field : java.lang.Integer.MAX_VALUE
+Cannot assign final field: java.lang.Integer.MAX_VALUE
 ```
 
-## Error : Type error : expected int, got string
+## Error: Type error: expected int, got string
 
 ```babble
 def pt = java.awt.Point(1, 2)
@@ -45,5 +45,5 @@ pt.x = "nope"
 ```
 
 ```error
-Type error : expected int, got string
+Type error: expected int, got string
 ```

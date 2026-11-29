@@ -1,6 +1,6 @@
 # Cached LambdaMetafactory SAM adapters, FLAG_BRIDGES, primitive conversions, and Proxy fallbacks
 
-References : BIP002 §13, RM003 (proxy-free Java SAM adapters), Faces
+References: BIP002 §13, RM003 (proxy-free Java SAM adapters), Faces
 
 ```babble
 ;; babble preamble
@@ -203,7 +203,7 @@ assert(java.util.Objects.toString(obj) == "function as Arity17Sam")
 assert(Demo.invokeHiddenSam(fn (x: int): int -> ( x * 3 ), 7) == 21)
 ```
 
-## Error : Type error : expected int, got null
+## Error: Type error: expected int, got null
 
 ```babble
 def op = Demo.BoxedIntUnaryOperator(fn (x: int): int -> ( x + 1 ))
@@ -212,10 +212,10 @@ Demo.invokeUnaryBoxed(op, Demo.boxedInt(false))
 ```
 
 ```error
-Type error : expected int, got null
+Type error: expected int, got null
 ```
 
-## Error : Type error : IntUnaryOperator.applyAsInt must return int, got String
+## Error: Type error: IntUnaryOperator.applyAsInt must return int, got String
 
 ```babble
 def bad = java.util.function.IntUnaryOperator(fn (x: int): any? -> ( "wrong" ))
@@ -223,10 +223,10 @@ bad.applyAsInt(1)
 ```
 
 ```error
-Type error : IntUnaryOperator.applyAsInt must return int, got String
+Type error: IntUnaryOperator.applyAsInt must return int, got String
 ```
 
-## Error : StringCriterion.test takes 1 arguments, function takes 2
+## Error: StringCriterion.test takes 1 arguments, function takes 2
 
 ```babble
 Demo.StringCriterion(fn (a: string, b: string): bool -> ( a == b ))

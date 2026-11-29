@@ -8,7 +8,7 @@ import org.antlr.v4.runtime.ParserRuleContext;
  * Propagates an escape to the frame locals a stored value reaches.
  *
  * <p>A local absorbed into a fresh local container ({@code ls.add(a)}, {@code box.v = a}, an
- * iterator over it) loses its uniqueness but keeps no trace of where it went : when the container
+ * iterator over it) loses its uniqueness but keeps no trace of where it went: when the container
  * later escapes into a parameter, {@code this} or external state ({@code sink.add(ls)}), the local
  * would still look like an unaliased frame local, and returning it would hand callers a fresh
  * {@code unique} value that the escaped container still reaches ({@code BIP032} round 10). The
@@ -40,7 +40,7 @@ final class StoredValueEscapes {
         for (Object root : roots) {
             if (root instanceof ParserRuleContext decl) {
                 Reachability.Origin cur = w.env.get(decl);
-                // Only confined frame locals would otherwise pass for fresh : parameters and
+                // Only confined frame locals would otherwise pass for fresh: parameters and
                 // locals already carrying parameter, `this` or external provenance keep theirs.
                 if (cur != null
                         && cur != Reachability.Origin.IMMUTABLE

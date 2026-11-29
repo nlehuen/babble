@@ -42,7 +42,7 @@ public record IrEffect(
             }
         }
 
-        /** Deeply immutable / frozen / final fields : no write can ever alias this partition. */
+        /** Deeply immutable / frozen / final fields: no write can ever alias this partition. */
         record Frozen() implements AliasClass {
             @Override
             public String toString() {
@@ -52,7 +52,7 @@ public record IrEffect(
 
         /**
          * Memory reachable exclusively from the {@code paramIndex}-th {@code unique} parameter of
-         * the enclosing function : disjoint from every other {@code unique} parameter and from
+         * the enclosing function: disjoint from every other {@code unique} parameter and from
          * {@link Shared} state.
          */
         record UniqueParam(int paramIndex) implements AliasClass {

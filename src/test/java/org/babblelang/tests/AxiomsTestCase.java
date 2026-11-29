@@ -47,7 +47,7 @@ public class AxiomsTestCase {
         for (String pkg : packages) {
             Path file = AXIOMS_ROOT.resolve(pkg.replace('.', '/')).resolve("curated.ba");
             Assertions.assertTrue(
-                    Files.isRegularFile(file), "Missing source file for package : " + pkg);
+                    Files.isRegularFile(file), "Missing source file for package: " + pkg);
             String source = Files.readString(file);
 
             // 1. Canonical §3.4 order & package membership:
@@ -63,7 +63,7 @@ public class AxiomsTestCase {
             // 3. Formatter-clean:
             String formatted = Formatter.format(source, file.toString());
             Assertions.assertEquals(
-                    source, formatted, "Axiom file is not formatter-clean : " + file);
+                    source, formatted, "Axiom file is not formatter-clean: " + file);
         }
 
         // builtins.ba must also parse cleanly and be formatter-clean:
@@ -181,7 +181,7 @@ public class AxiomsTestCase {
                                 String target = after.split("[ :]+")[0];
                                 if (!readme.contains(target)) {
                                     missingQuestionable.add(
-                                            AXIOMS_ROOT.relativize(p) + " : " + target);
+                                            AXIOMS_ROOT.relativize(p) + ": " + target);
                                 }
                                 break;
                             }
@@ -224,7 +224,7 @@ public class AxiomsTestCase {
                 BuiltinAxioms.fromSource(
                         """
                         axiom java.io.StringWriter: class (
-                            def getBuffer: fn ... : string!
+                            def getBuffer: fn ...: string!
                         )
                         """,
                         "bad.ba");

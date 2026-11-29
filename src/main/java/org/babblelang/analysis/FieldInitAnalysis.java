@@ -271,7 +271,7 @@ final class FieldInitAnalysis {
             org.antlr.v4.runtime.tree.ParseTree tree, FieldMap fm, BitSet initialized) {
         if (tree instanceof BabbleParser.FunctionLiteralContext fn) {
             // A closure created by an inline initializer can be called before the later fields
-            // are initialized (immediately, or by a helper it is passed to) : one mentioning `this`
+            // are initialized (immediately, or by a helper it is passed to): one mentioning `this`
             // keeps the field TDZ checks (BIP032 T6).
             return !fm.allAssigned(initialized) && containsThisReference(fn.functionBlock);
         }
@@ -330,7 +330,7 @@ final class FieldInitAnalysis {
             org.antlr.v4.runtime.tree.ParseTree tree, FieldMap fm, BitSet initialized) {
         if (tree instanceof BabbleParser.FunctionLiteralContext fn) {
             // A closure created by an inline initializer can be called before the later fields
-            // are initialized (immediately, or by a helper it is passed to) : one mentioning `this`
+            // are initialized (immediately, or by a helper it is passed to): one mentioning `this`
             // keeps the field TDZ checks (BIP032 T6).
             return !fm.allAssigned(initialized) && containsThisReference(fn.functionBlock);
         }
@@ -660,7 +660,7 @@ final class FieldInitAnalysis {
     private void checkAllAssigned(TypeNode node, FieldMap fm, BitSet da, ParserRuleContext at) {
         for (int i = 0; i < fm.count; i++) {
             if (!da.get(i)) {
-                checker.warn("Field may not be initialized by init : " + fm.fieldName[i], at);
+                checker.warn("Field may not be initialized by init: " + fm.fieldName[i], at);
             }
         }
     }
@@ -773,10 +773,10 @@ final class FieldInitAnalysis {
                         if (compound) {
                             if (!state.da.get(bit)) {
                                 checker.warn(
-                                        "Field used before initialization : " + name, assign.lhs);
+                                        "Field used before initialization: " + name, assign.lhs);
                             }
                             if (fm.isDef[bit]) {
-                                checker.warn("Cannot assign to def field : " + name, assign.lhs);
+                                checker.warn("Cannot assign to def field: " + name, assign.lhs);
                             }
                         }
                         InitState afterRhs =
@@ -793,11 +793,11 @@ final class FieldInitAnalysis {
                         if (!compound) {
                             if (fm.isDef[bit]) {
                                 if (inClosure) {
-                                    checker.warn("Cannot assign to def : " + name, assign.lhs);
+                                    checker.warn("Cannot assign to def: " + name, assign.lhs);
                                 } else if (loopDepth > 0) {
                                     defFinalSafe[0] = false;
                                     checker.warn(
-                                            "Cannot assign to def field in a loop : " + name,
+                                            "Cannot assign to def field in a loop: " + name,
                                             assign.lhs);
                                     if (suppressedMissing != null) {
                                         suppressedMissing.set(bit);
@@ -807,11 +807,10 @@ final class FieldInitAnalysis {
                                     if (node.kind == ClassShape.Kind.VALUE_CLASS
                                             && fm.isInitiallyAssigned[bit]) {
                                         checker.warn(
-                                                "Value members are read-only : " + name,
-                                                assign.lhs);
+                                                "Value members are read-only: " + name, assign.lhs);
                                     } else {
                                         checker.warn(
-                                                "Cannot assign to def field : " + name, assign.lhs);
+                                                "Cannot assign to def field: " + name, assign.lhs);
                                     }
                                 } else {
                                     pass.analysis
@@ -862,7 +861,7 @@ final class FieldInitAnalysis {
                     Integer bit = fm.fieldBit.get(name);
                     if (bit != null) {
                         if (!state.da.get(bit)) {
-                            checker.warn("Field used before initialization : " + name, sel);
+                            checker.warn("Field used before initialization: " + name, sel);
                         }
                         return state;
                     }

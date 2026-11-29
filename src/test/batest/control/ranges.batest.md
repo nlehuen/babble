@@ -1,6 +1,6 @@
 # First-class ranges, discrete progressions, and counted `for` loops
 
-References : `BIP031` (`range of T`, `lo..hi`, `lo..<hi`, `.step(k)`, `.reversed()`, covariance, counted `for` lowering).
+References: `BIP031` (`range of T`, `lo..hi`, `lo..<hi`, `.step(k)`, `.reversed()`, covariance, counted `for` lowering).
 
 ```babble
 ;; babble preamble
@@ -285,7 +285,7 @@ def drained of T = fn io (mut it: java.util.Iterator of T): bool -> (
     try (
         it.next()
         false
-    ) catch : java.util.NoSuchElementException then (true)
+    ) catch: java.util.NoSuchElementException then (true)
 )
 assert(drained((5..<5).iterator()) and drained((1..3).iterator()))
 assert(drained(('c'..<'c').iterator()) and drained(('a'..'b').iterator()))
@@ -311,7 +311,7 @@ def r = (1..10).step(0)
 ```
 
 ```error
-Range step must be positive : 0
+Range step must be positive: 0
 ```
 
 ## Dynamic non-positive step in counted for throws at runtime
@@ -324,7 +324,7 @@ for i in (1..10).step(k) then (
 ```
 
 ```error
-Range step must be positive : -2
+Range step must be positive: -2
 ```
 
 ## Negative constant step throws at runtime
@@ -334,7 +334,7 @@ def r = (1..10).step(-2)
 ```
 
 ```error
-Range step must be positive : -2
+Range step must be positive: -2
 ```
 
 ## Dynamic zero step in counted for throws at runtime
@@ -347,7 +347,7 @@ for i in (1..10).step(s) then (
 ```
 
 ```error
-Range step must be positive : 0
+Range step must be positive: 0
 ```
 
 ## Unparenthesized range with .step hints to parenthesize the range
@@ -357,7 +357,7 @@ def r = 1..10.step(5)
 ```
 
 ```error
-No such member : step. Parenthesize the range : (1..10).step(5)
+No such member: step. Parenthesize the range: (1..10).step(5)
 ```
 
 ## Iterating over a non-discrete double range is a static error
@@ -367,7 +367,7 @@ for x in 0.0..1.0 then ( assert(x >= 0.0) )
 ```
 
 ```error
-Not iterable : range of double is not discrete
+Not iterable: range of double is not discrete
 ```
 
 ## Calling .step on a non-discrete double range is a static error
@@ -377,7 +377,7 @@ def r = (0.0..1.0).step(2)
 ```
 
 ```error
-Not iterable : range of double is not discrete
+Not iterable: range of double is not discrete
 ```
 
 ## Calling .reversed on a non-discrete string range is a static error
@@ -387,7 +387,7 @@ def r = ("a".."z").reversed()
 ```
 
 ```error
-Not iterable : range of string is not discrete
+Not iterable: range of string is not discrete
 ```
 
 ## Function-local counted int loops with non-negative and signed starts
@@ -469,8 +469,8 @@ assert(safeDiv(true) == 3l)
 ```
 
 ```stderr
-Warning : Division by zero : always throws java.lang.ArithmeticException
-Warning : Modulo by zero : always throws java.lang.ArithmeticException
-Warning : Division by zero : always throws java.lang.ArithmeticException
-Warning : Modulo by zero : always throws java.lang.ArithmeticException
+Warning: Division by zero: always throws java.lang.ArithmeticException
+Warning: Modulo by zero: always throws java.lang.ArithmeticException
+Warning: Division by zero: always throws java.lang.ArithmeticException
+Warning: Modulo by zero: always throws java.lang.ArithmeticException
 ```

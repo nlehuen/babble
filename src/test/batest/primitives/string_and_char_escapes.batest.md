@@ -1,27 +1,27 @@
 # String/char literal escapes and core-type keyword handling in member names vs bindings
 
-References : BIP011 (core types and char/string literals), BIP012 (memberName keyword exemption)
+References: BIP011 (core types and char/string literals), BIP012 (memberName keyword exemption)
 
 ## Core-type keywords (such as set) remain valid as member names after '.'
 
 ```babble
-def xs : java.util.ArrayList of int = java.util.ArrayList()
+def xs: java.util.ArrayList of int = java.util.ArrayList()
 xs.add(1)
 xs.set(0, 7)
 assert(xs.get(0) == 7)
 ```
 
-## Error : Syntax error : unexpected 'list'
+## Error: Syntax error: unexpected 'list'
 
 ```babble
 def list = 1
 ```
 
 ```error
-Syntax error : unexpected 'list'
+Syntax error: unexpected 'list'
 ```
 
-## Extended string escapes : \t, \uXXXX, \', \", \\
+## Extended string escapes: \t, \uXXXX, \', \", \\
 
 ```babble
 def s = "A\tB\u0043\'\"\\"
@@ -46,7 +46,7 @@ assert(u == 'B')
 assert(int(q) == 39)
 ```
 
-## Control-character escapes in string and char literals : \b, \n, \f, \r, \0
+## Control-character escapes in string and char literals: \b, \n, \f, \r, \0
 
 ```babble
 def s = "\b\n\f\r\0"

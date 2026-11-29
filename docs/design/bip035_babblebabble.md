@@ -4,9 +4,9 @@
 |---|---|
 | **BIP** | 035 |
 | **Date** | 2026-11-25 |
-| **Status** | Draft (`BIP035-Q1`–`BIP035-Q11` open ; `BIP035-P1`–`BIP035-P6` planned) |
+| **Status** | Draft (`BIP035-Q1`–`BIP035-Q11` open; `BIP035-P1`–`BIP035-P6` planned) |
 | **Depends on** | Object model ([bip002_object-model.md](bip002_object-model.md)), interactive sessions ([bip004_repl.md](bip004_repl.md)), modules ([bip005_modules.md](bip005_modules.md)), module sources & runtime boundary ([bip006_module-sources-and-aot.md](bip006_module-sources-and-aot.md)), static typing & core types ([bip008_static-typing.md](bip008_static-typing.md), [bip011_core-types.md](bip011_core-types.md)), `.batest.md` differential harness ([bip009_test-coverage.md](bip009_test-coverage.md), [bip029_batest-v2-and-ir-goldens.md](bip029_batest-v2-and-ir-goldens.md)), predicate-free LL(1)/LL(2) grammar ([bip012_grammar-improvements.md](bip012_grammar-improvements.md)), iterators & loop control ([bip013_iterators.md](bip013_iterators.md)), unified `HIR` optimizer ([bip014_optimization-passes.md](bip014_optimization-passes.md), [bip039_mir-deorbitation.md](bip039_mir-deorbitation.md)), front-end options analysis ([bip015_down-with-the-ants.md](bip015_down-with-the-ants.md)), pure-by-default effects & HOF forwarding ([bip016_consolidating-effect-annotations.md](bip016_consolidating-effect-annotations.md), [bip017_higher-order-function-effects.md](bip017_higher-order-function-effects.md)), arrays, optional/variadic/overloaded arguments, intersections, type aliases & self tail calls ([bip020_array-types.md](bip020_array-types.md), [bip021_optional-variadic-overloaded-arguments.md](bip021_optional-variadic-overloaded-arguments.md), [bip022_intersection-types.md](bip022_intersection-types.md), [bip023_type-aliases.md](bip023_type-aliases.md), [bip024_tail-calls.md](bip024_tail-calls.md)), WebAssembly Portable Core ([bip025_compile-to-wasm.md](bip025_compile-to-wasm.md)), multiline & raw strings ([bip026_multiline-strings-and-string-templates.md](bip026_multiline-strings-and-string-templates.md)), exception handling ([bip028_exception-handling.md](bip028_exception-handling.md)), ranges (`mod`, `//`; [bip031_ranges.md](bip031_ranges.md)), immutable `def` / mutable `var` bindings ([bip034_immutable-def-and-mutable-var.md](bip034_immutable-def-and-mutable-var.md)), pattern matching ([bip038_pattern-matching.md](bip038_pattern-matching.md)), and `init` constructors ([bip040_constructors.md](bip040_constructors.md)) |
-| **Scope** | A first-class Babble interpreter written in **100% portable pure Babble** under `src/main/babble/babblebabble/`, featuring a hand-written lexer, JEP 378 string decoder, LL(1)/LL(2) recursive-descent + Pratt parser, static scope/placement/tail-call pre-pass, and tree-walking evaluator implementing Babble's full pure-Babble runtime semantics while erasing static type and effect annotations at parse time (with an optional later phase `BIP035-P6` for a self-hosted static type checker) ; wired into `BabbleScriptEngine` (`babble.mode=babblebabble`), `DifferentialTestCase`, and `BatestTestCase` through a thin JVM host adapter in `org.babblelang.engine.impl` without touching `babble-runtime.jar` ; culminating in byte-identical `examples/raytracer-argon/scene.ppm`, meta-circular "`babblebabblebabble`" self-hosting, and zero-modification `BIP025` WebAssembly playground compilation |
+| **Scope** | A first-class Babble interpreter written in **100% portable pure Babble** under `src/main/babble/babblebabble/`, featuring a hand-written lexer, JEP 378 string decoder, LL(1)/LL(2) recursive-descent + Pratt parser, static scope/placement/tail-call pre-pass, and tree-walking evaluator implementing Babble's full pure-Babble runtime semantics while erasing static type and effect annotations at parse time (with an optional later phase `BIP035-P6` for a self-hosted static type checker); wired into `BabbleScriptEngine` (`babble.mode=babblebabble`), `DifferentialTestCase`, and `BatestTestCase` through a thin JVM host adapter in `org.babblelang.engine.impl` without touching `babble-runtime.jar`; culminating in byte-identical `examples/raytracer-argon/scene.ppm`, meta-circular "`babblebabblebabble`" self-hosting, and zero-modification `BIP025` WebAssembly playground compilation |
 
 ---
 
@@ -56,17 +56,17 @@ Babble's existing flagship applications ([`examples/raytracer-argon/`](../../exa
 ```mermaid
 flowchart TD
     subgraph Host["Host Integration Layer (Thin Adapters)"]
-        JVM["org.babblelang.engine.impl : BabbleBabbleEngine / BabbleBabbleScript (Mode.BABBLEBABBLE)"]
+        JVM["org.babblelang.engine.impl: BabbleBabbleEngine / BabbleBabbleScript (Mode.BABBLEBABBLE)"]
         CLI["src/main/babble/babblebabble/jvm_cli.ba (file I/O + args + STDOUT)"]
         WASM["BIP025 Wasm-JS Host (babblec -target wasm-js -> Node.js / browser REPL)"]
     end
 
-    subgraph Core["Portable Pure-Babble Core : src/main/babble/babblebabble/ (ZERO java.* imports)"]
-        API["api.ba : Engine, Session, OutputSink, ModuleLoader, EvalResult"]
-        LEX["lexer.ba + strings.ba + token.ba : Scanner & JEP 378 String Decoder"]
-        PARSE["parser.ba + ast.ba : LL(1)/LL(2) Recursive-Descent + Pratt Parser"]
-        SCOPE["scopes.ba : Hoisted Defs/Vars, Placement Checks, ClassShape, Self-Tail-Call Marks"]
-        EVAL["eval.ba + session.ba : Tree-Walking Evaluator, Tail-Call Loop, Try/Finally, Modules"]
+    subgraph Core["Portable Pure-Babble Core: src/main/babble/babblebabble/ (ZERO java.* imports)"]
+        API["api.ba: Engine, Session, OutputSink, ModuleLoader, EvalResult"]
+        LEX["lexer.ba + strings.ba + token.ba: Scanner & JEP 378 String Decoder"]
+        PARSE["parser.ba + ast.ba: LL(1)/LL(2) Recursive-Descent + Pratt Parser"]
+        SCOPE["scopes.ba: Hoisted Defs/Vars, Placement Checks, ClassShape, Self-Tail-Call Marks"]
+        EVAL["eval.ba + session.ba: Tree-Walking Evaluator, Tail-Call Loop, Try/Finally, Modules"]
         RT["values.ba + env.ba + operators.ba + objects.ba + collections.ba + builtins.ba"]
     end
 
@@ -157,7 +157,7 @@ export def BinaryExpr = record (
 )
 ```
 
-Notice `leftText` / `rightText` (or source span slices `(startOffset, endOffset)` over the original source string!) — storing `(startOffset, endOffset)` on `Expr` nodes lets `babblebabble` slice exact source texts on error paths (`Not a number : x`, `CallSite` argument texts) with **zero allocation on the happy path**!
+Notice `leftText` / `rightText` (or source span slices `(startOffset, endOffset)` over the original source string!) — storing `(startOffset, endOffset)` on `Expr` nodes lets `babblebabble` slice exact source texts on error paths (`Not a number: x`, `CallSite` argument texts) with **zero allocation on the happy path**!
 
 Type annotations (`TypeAst`) are parsed faithfully into lightweight `record`s (`SimpleTypeAst`, `NullableTypeAst`, `NonNullTypeAst`, `UnionTypeAst`, `IntersectionTypeAst`, `FnTypeAst`, `OverloadTypeAst`, `NullTypeAst`, `FrozenTypeAst`) so that:
 1. Runtime `is T`, `as T`, `catch e: A | B`, `(array of T)(n)`, and `class ... implements I` / `interface extends I` have exact structured type descriptors.
@@ -196,11 +196,11 @@ The only LL(2) lookahead sites in the entire language are:
 
 Before evaluating a file or REPL input, `scopes.ba` runs a single fast AST walk mirroring the runtime-relevant parts of Java's `BlockScopes`, `TypeChecks`, and `TailCalls` (without full type/effect inference):
 
-1. **Per-block hoisted `def` / `var` declarations (`BIP034`):** Collects every `def` (`isFinal = true`) and `var` (`isFinal = false`) declared directly inside each file, function, `if` branch, `while`/`for` body, `try`/`catch`/`finally` block, and block expression. At runtime, entering a block pre-declares those slots as *unset*, reproducing Babble's exact TDZ error (`Name used before definition : <name>`) and immutability diagnostics (`Cannot assign to def : <name>`, `Cannot assign to parameter : <name>`, `Cannot assign to def member : <name>`).
+1. **Per-block hoisted `def` / `var` declarations (`BIP034`):** Collects every `def` (`isFinal = true`) and `var` (`isFinal = false`) declared directly inside each file, function, `if` branch, `while`/`for` body, `try`/`catch`/`finally` block, and block expression. At runtime, entering a block pre-declares those slots as *unset*, reproducing Babble's exact TDZ error (`Name used before definition: <name>`) and immutability diagnostics (`Cannot assign to def: <name>`, `Cannot assign to parameter: <name>`, `Cannot assign to def member: <name>`).
 2. **Placement, `def`/`var` & structural validation:**
    * `return` outside a function, `break`/`continue` outside `while`/`for`, `this`/`super` outside class/object/interface, `export` outside file top level.
    * `return`/`break`/`continue` escaping a `finally` block (`BIP028-D6`).
-   * `BIP034` rules: mandatory `= expr` on `def`/`var` outside interfaces (`Declaration requires an initializer : <name>`), no `export var` (`Cannot export a var : <name>`), `def`-only interfaces (`Interface members cannot be var : <name>`), `private var`-only statics (`Public static members cannot be var : <name>`), `var` forbidden in `record`s (`Value class members cannot be var : <name>`), `var f = fn ...` as a mutable field rather than a method, and local-only `fn (var ...)` parameters.
+   * `BIP034` rules: mandatory `= expr` on `def`/`var` outside interfaces (`Declaration requires an initializer: <name>`), no `export var` (`Cannot export a var: <name>`), `def`-only interfaces (`Interface members cannot be var: <name>`), `private var`-only statics (`Public static members cannot be var: <name>`), `var` forbidden in `record`s (`Value class members cannot be var: <name>`), `var f = fn ...` as a mutable field rather than a method, and local-only `fn (var ...)` parameters.
    * `private` only inside class/object/static bodies; duplicate parameter/member names.
 3. **Class & interface shapes:** Builds `ClassMeta` / `InterfaceMeta` tables (constructor parameter list, `keywordOnlyStart`, header `def`/`var` fields, body fields, `private` and `mutable` flags, methods vs. fields, static members, `isRecord`, `isObject`).
 4. **Self-tail-call detection (`BIP024`):** Identifies tail-position calls within each `FnExpr` targeting `recurse(...)`, the function's own `def`, or `this.m(...)` inside method `m` (never inside `try`/`finally` where cleanup must run), marking those `CallExpr` nodes so `eval.ba` executes them via a constant-stack `while` trampoline.
@@ -220,13 +220,13 @@ Under the recommended tagged representation (`BIP035-Q4`), every guest value imp
 | Functions & Overloads | `FnVal(ast, closureEnv, ownerClass, selfName)`, `BoundMethodVal(receiver, fn)`, `OverloadVal(alts)`, `NativeVal(name, handler)` | Captures lexical `Env` by reference; supports `recurse` binding and `BIP024` tail trampoline |
 | Object Model | `ClassVal(meta, closureEnv, interfaces, staticSlots)`, `InterfaceVal(meta, supers, defaults, staticSlots)`, `InstanceVal(cls, slots, definedFlags)` | `record` equality/hashing/`toString` implemented directly in `objects.ba`; `Member used before definition` via `definedFlags` |
 | Arrays & Collections | `ArrayVal(elemType, items: list of Val)`, `ListVal`, `SetVal`, `SortedSetVal`, `MapVal`, `SortedMapVal`, `EntryVal` | Backed directly by host Portable Core collections; reified element checks on `ArrayVal.set`; deep content equality and `[a, b]` formatting |
-| Modules & Exceptions | `ModuleVal(key, exports: map of (string, Slot))`, `ExceptionVal(message, suppressed: list of Val)`, `OutputSinkVal(sink)` | `ModuleVal` is read-only (`Cannot assign to an export : ...`); guest `throw` accepts either `ExceptionVal` or any nominal `InstanceVal` (`BIP028-D2`) |
+| Modules & Exceptions | `ModuleVal(key, exports: map of (string, Slot))`, `ExceptionVal(message, suppressed: list of Val)`, `OutputSinkVal(sink)` | `ModuleVal` is read-only (`Cannot assign to an export: ...`); guest `throw` accepts either `ExceptionVal` or any nominal `InstanceVal` (`BIP028-D2`) |
 
 ### 6.2 Operators, Equality, Truthiness & Dynamic Type Checks (`operators.ba`)
 
 `operators.ba` reproduces Babble's exact runtime contracts from [`Operators.java`](../../src/main/java/org/babblelang/runtime/Operators.java), [`Truth.java`](../../src/main/java/org/babblelang/runtime/Truth.java), [`Values.java`](../../src/main/java/org/babblelang/runtime/Values.java), and [`ConvertFunction.java`](../../src/main/java/org/babblelang/engine/impl/natives/ConvertFunction.java):
 
-* **Operator methods first:** If the left operand of `+`, `-`, `*`, `/` (or operand of unary `-`) is an `InstanceVal`, dispatch to its public `plus`/`minus`/`times`/`div`/`neg` method (failing with `No such member : <method>` if absent).
+* **Operator methods first:** If the left operand of `+`, `-`, `*`, `/` (or operand of unary `-`) is an `InstanceVal`, dispatch to its public `plus`/`minus`/`times`/`div`/`neg` method (failing with `No such member: <method>` if absent).
 * **String concatenation:** `StrVal + x` concatenates `formatVal(x)` (calling guest `toString()` on `InstanceVal`, `[...]` on `ArrayVal`, `"null"` on `NULL_VAL`).
 * **6-tier JLS numeric promotion:**
   * `+`, `-`, `*`: `{byte, short, int} × {byte, short, int} -> int` (32-bit wrap-around); else with `long -> long` (64-bit wrap-around); else with `float -> float`; else `double`.
@@ -235,7 +235,7 @@ Under the recommended tagged representation (`BIP035-Q4`), every guest value imp
 * **Equality & hashing:** Cross-numeric equality (`1 == 1.0`, `1L == 1.0`, `-0.0 == 0.0`, `NaN != NaN`), `char` strictly non-numeric (`'a' != 97`), structural equality for `record`s and `array`s, reference identity for regular `class`/`object` instances (unless custom `equals` — matching Babble's `record` vs `class` rules), and consistent `hashVal` so `record`s and numeric keys work in guest `set`/`map`.
 * **Compound assignment (`+=`, `-=`, `*=`, `/=`):** Evaluates target receiver exactly once, reads current value before evaluating RHS, applies the operator, and stores back.
 * **Dynamic `is` & `as`:** Evaluates `TypeAst` against `Val` — covering all 9 scalars, `null`, `any`, `list`..`entry`, `array of T` (reified element type), `exception`, nominal `ClassVal` / `InterfaceVal` (transitively over `implements`/`extends`), unions `A | B`, intersections `A & B`, and nullables `T?`.
-* **Conversions (`byte(x)`..`string(x)`):** Exact range checking, truncation toward zero on `double`/`float` -> integral, string parsing with whitespace stripping, and `Out of the <T> range : ...` / `Not a <T> : ...` diagnostics.
+* **Conversions (`byte(x)`..`string(x)`):** Exact range checking, truncation toward zero on `double`/`float` -> integral, string parsing with whitespace stripping, and `Out of the <T> range: ...` / `Not a <T>: ...` diagnostics.
 
 ### 6.3 Evaluator, Tail Calls, Exceptions & Modules (`eval.ba`, `builtins.ba`, `session.ba`)
 
@@ -369,8 +369,8 @@ These eleven design questions should be settled into `BIP035-D1`–`BIP035-D11` 
   * *Option B:* Introduce a new portable core type (e.g. `stringbuilder`) in Babble itself (extending `BIP025`'s Portable Core on both JVM and Wasm), requiring a small language/prelude addition outside `BIP035`.
 
 * **`BIP035-Q9` — Syntax error diagnostic parity vs. ANTLR4's `BailErrorStrategy`?**
-  * Runtime errors (`Name used before definition : x`, `Not a number : x`, `No such member : foo`, `Assertion failed : ...`, `Out of the int range : ...`, `Cannot assign to def : x`) must match Java `Interpreter` **verbatim**.
-  * Syntax errors from ANTLR4's `BailErrorStrategy` currently have the form `Syntax error : unexpected <token>` (or `Lexical error at line L:C : ...`). Should `babblebabble`'s hand-written parser match ANTLR4's exact `Syntax error : unexpected <token>` phrasing (ensuring 100% `.batest.md` syntax-error parity) or permit richer messages normalized by `BatestRunner`? *(Recommended: match `Syntax error : unexpected <token>` and `Lexical error at line L:C : ...` verbatim!)*
+  * Runtime errors (`Name used before definition: x`, `Not a number: x`, `No such member: foo`, `Assertion failed: ...`, `Out of the int range: ...`, `Cannot assign to def: x`) must match Java `Interpreter` **verbatim**.
+  * Syntax errors from ANTLR4's `BailErrorStrategy` currently have the form `Syntax error: unexpected <token>` (or `Lexical error at line L:C: ...`). Should `babblebabble`'s hand-written parser match ANTLR4's exact `Syntax error: unexpected <token>` phrasing (ensuring 100% `.batest.md` syntax-error parity) or permit richer messages normalized by `BatestRunner`? *(Recommended: match `Syntax error: unexpected <token>` and `Lexical error at line L:C: ...` verbatim!)*
 
 * **`BIP035-Q10` — WebAssembly (`BIP025`) portability gate & Node.js playground CI verification?**
   * Now that `BIP025-I0`–`I5` (`RM018`) has landed with `WasmPortabilityChecker`, `babblec -target wasm-js`, and pooled Node.js (V8) test workers (`NodeWasmRunner`), `babblebabble`'s core can be verified against the real Wasm backend continuously rather than by string-scanning alone.

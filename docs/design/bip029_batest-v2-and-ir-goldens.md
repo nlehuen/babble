@@ -20,7 +20,7 @@ As Babble's compiler has evolved (`BIP014-I1`–`I2` `HIR`, `BIP014-I4` `ScalarR
 
 1. **Cryptic punctuation delimiters don't scale.** v1 relies on ad-hoc ASCII art markers: `========== foo.ba ==========`, `{{{{{`, `----------`, `}}}}}`, and `~~ `. Adding IR golden blocks, per-pass snapshots, MIR dumps, or case metadata by bolting on more punctuation degrades readability and makes specs harder for humans and LLMs to author and audit.
 2. **Unnamed test cases.** Cases have no real names — only fragile `#index` and `:line` coordinates (`case #4 (line 66)`). Reviewers have to read comments inside the code block to understand intent, JUnit trees show anonymous numbers, and `-Dbatest.filter` cannot select a case by name.
-3. **Conflated behavioral outcomes.** Everything after `}}}}}` is a single raw string matched against *either* stdout, warnings, *or* a normalized error message. A buggy test that prints `"Type error : expected int, got string"` satisfies a case meant to assert a compile-time error, and you cannot put explanatory comments after `}}}}}` without turning them into expected stdout.
+3. **Conflated behavioral outcomes.** Everything after `}}}}}` is a single raw string matched against *either* stdout, warnings, *or* a normalized error message. A buggy test that prints `"Type error: expected int, got string"` satisfies a case meant to assert a compile-time error, and you cannot put explanatory comments after `}}}}}` without turning them into expected stdout.
 4. **No way to assert compiler IR transformations — silent optimization regressions pass 100% of `.batest`.** Today, `.batest` checks only behavioral equivalence (`interpret == -O0 == -O1`). If an optimization in `HirEGraphSimplifyPass`, `InlinePass`, `HirDcePass`, or `HirLicmPass` silently stops firing, every `.batest` test still passes. Only scattered Java string tests in [`OptimizerTestCase.java`](../../src/test/java/org/babblelang/tests/OptimizerTestCase.java) inspect `HirPrinter.print(...)`, using brittle `contains(...)` / `indexOf(...)` checks.
 5. **Upcoming `BIP014-I3` SSA `MIR` needs first-class dumping & golden testing from day one.** `BIP014-I3` introduces Tier 2 per-function SSA `MIR` (basic blocks with block parameters, `SccpPass`, `GvnCsePass`, general `LicmPass`, `AliasRlePass`, `MirDcePass`, `PredicateReorderPass`, and later `BIP014-I5` `aegraph`). Debugging and testing `HIR → MIR → optimized MIR` demands **one unified IR dumping & canonicalization architecture** supporting both `HIR` and `MIR`, per-optimization-level (`-O0`, `-O1`, `-O2`), and pre-/post-pass snapshots (`before`, `after:<Pass>`, `final`).
 6. **File-only virtual modules and rigid metadata.** Virtual modules (`========== mod.ba ==========`) can only be declared globally in the file preamble, never scoped to a single case, and directives like `;; LARGE: <reason>` are smuggled inside Babble comments rather than structured block metadata.
@@ -32,7 +32,7 @@ As Babble's compiler has evolved (`BIP014-I1`–`I2` `HIR`, `BIP014-I4` `ScalarR
 ````markdown
 # Algebraic simplification & constant folding
 
-References : `BIP014-I2`, `BIP027-I2`, `HirEGraphSimplifyPass`.
+References: `BIP014-I2`, `BIP027-I2`, `HirEGraphSimplifyPass`.
 
 ```babble
 ;; babble preamble
@@ -97,7 +97,7 @@ def bad: int = "not an int"
 ```
 
 ```error
-Type error : expected int, got string
+Type error: expected int, got string
 ```
 ````
 
@@ -188,7 +188,7 @@ Options are space-separated **tokens** (bare flags such as `preamble`, `session`
 | **Case** | `babble` (optional `;; babble large="..."`) | Single-compilation-unit Babble test snippet (`< 400` code chars unless `large="..."`). |
 | **Case** | `babble` + `;; babble session [large="..."]` | Sequential `BabbleSession` input. Multiple session blocks in one case execute in order on the same session (replacing v1's `----------`). Cannot mix plain `babble` and `;; babble session` in the same case. |
 | **Case** | `stdout` (optional `# stdout [regex] [backend:<jvm\|wasm>]`) | Expected normalized stdout (`context.getWriter()`). When omitted, asserts **nothing** is printed to stdout (`""`). |
-| **Case** | `stderr` (optional `# stderr [regex] [backend:<jvm\|wasm>]`) | Expected normalized non-fatal stderr (`context.getErrorWriter()`, e.g., `Warning : ...`). When omitted, asserts **nothing** is printed to stderr (`""`). |
+| **Case** | `stderr` (optional `# stderr [regex] [backend:<jvm\|wasm>]`) | Expected normalized non-fatal stderr (`context.getErrorWriter()`, e.g., `Warning: ...`). When omitted, asserts **nothing** is printed to stderr (`""`). |
 | **Case** | `error` (optional `# error [regex] [backend:<jvm\|wasm>]`, e.g. `# error backend:wasm`) | Expected fatal compile-time or runtime failure (`Kind.USER_ERROR`, normalized exception message). When omitted, asserts the case **succeeded** (`Kind.OK`). |
 | **Case** | `hir` + `;; hir <opt-levels> <target> [stage=...] [in=<mod>] [regex\|check]` | Canonical `HIR` assertion verified at `<opt-levels>` (`-O0`, `-O1`, `-O0,-O1`, `-O2`). |
 | **Case** | `mir` + `;; mir <opt-levels> <target> [stage=...] [in=<mod>] [regex\|check]` | Canonical SSA `MIR` assertion (`BIP014-I3`, verified at `-O2`). |
@@ -221,7 +221,7 @@ Every case independently checks **three** behavioral channels — `stdout`, `std
 | `stdout` + `stderr` + `error` | Matches `stdout` | Matches `stderr` | `USER_ERROR`, matches `error` |
 
 **Important detail on `stderr` vs. `error` for `TypeCheckException`:**
-When `TypeChecker` fails, [`BabbleScriptEngine.report`](../../src/main/java/org/babblelang/engine/BabbleScriptEngine.java#L566-L582) writes `Warning : ...` lines and `Error : ...` lines to `context.getErrorWriter()` and throws `TypeCheckException` for the first error. To avoid forcing every compile-error test to duplicate its error message in both `stderr` and `error`, `BatestRunner` extracts non-fatal stderr lines (normalized `Warning : ...` lines and any other non-`Error : ` lines written to `errorWriter`) into `stderr`, while the fatal normalized diagnostic is checked against `error`.
+When `TypeChecker` fails, [`BabbleScriptEngine.report`](../../src/main/java/org/babblelang/engine/BabbleScriptEngine.java#L566-L582) writes `Warning: ...` lines and `Error: ...` lines to `context.getErrorWriter()` and throws `TypeCheckException` for the first error. To avoid forcing every compile-error test to duplicate its error message in both `stderr` and `error`, `BatestRunner` extracts non-fatal stderr lines (normalized `Warning: ...` lines and any other non-`Error: ` lines written to `errorWriter`) into `stderr`, while the fatal normalized diagnostic is checked against `error`.
 
 **`INTERNAL_CRASH`** (`VerifyError`, uncaught JVM `NullPointerException`/`IllegalStateException` inside Babble) always fails unconditionally regardless of blocks (`BIP009`).
 
@@ -232,7 +232,7 @@ When `TypeChecker` fails, [`BabbleScriptEngine.report`](../../src/main/java/org/
 
 ### 3.4.1 Backend-scoped outcome blocks (`BIP029-D11`)
 
-A case runs on two **backends** : the **JVM** (`interpret`, `compile -O0`, `-O1`, `-O2`, in `BatestTestCase` and the `-crib` JVM modes) and **WebAssembly 3.0** (`wasm-O1`, `wasm-O2`, in `WasmBatestTestCase` and the `-crib` Wasm modes). Where the two are known to behave differently, a case says so where it lives, with an outcome block per backend instead of one shared block :
+A case runs on two **backends**: the **JVM** (`interpret`, `compile -O0`, `-O1`, `-O2`, in `BatestTestCase` and the `-crib` JVM modes) and **WebAssembly 3.0** (`wasm-O1`, `wasm-O2`, in `WasmBatestTestCase` and the `-crib` Wasm modes). Where the two are known to behave differently, a case says so where it lives, with an outcome block per backend instead of one shared block:
 
 ````markdown
 ## Builtin conversion called through a variable names its operand only on the JVM
@@ -245,22 +245,22 @@ println(f(byte(127)))
 
 ```error
 # error backend:jvm
-Out of the byte range : b+1 = 128
+Out of the byte range: b+1 = 128
 ```
 
 ```error
 # error backend:wasm
-Out of the byte range : byte = 128
+Out of the byte range: byte = 128
 ```
 ````
 
-* **Selector :** `backend:jvm` or `backend:wasm` on a `stdout`, `stderr` or `error` block (combinable with `regex`). A block without it applies to both backends — the implicit `backend:jvm,wasm`, which is not spelled out. With two backends, negations (`backend:-wasm`) and lists add nothing, so they are rejected ; they can come with a third backend.
-* **One block per backend and kind :** an unscoped block and a scoped one of the same kind overlap, and so do two `backend:wasm` blocks of one kind ; both are parse errors, as are identical `backend:jvm` and `backend:wasm` blocks (write one unscoped block).
-* **Uncovered backend :** a backend no block of a kind covers gets that kind's default (§3.4 table) — `# error backend:wasm` alone means "fails on Wasm, succeeds on the JVM".
+* **Selector:** `backend:jvm` or `backend:wasm` on a `stdout`, `stderr` or `error` block (combinable with `regex`). A block without it applies to both backends — the implicit `backend:jvm,wasm`, which is not spelled out. With two backends, negations (`backend:-wasm`) and lists add nothing, so they are rejected ; they can come with a third backend.
+* **One block per backend and kind:** an unscoped block and a scoped one of the same kind overlap, and so do two `backend:wasm` blocks of one kind ; both are parse errors, as are identical `backend:jvm` and `backend:wasm` blocks (write one unscoped block).
+* **Uncovered backend:** a backend no block of a kind covers gets that kind's default (§3.4 table) — `# error backend:wasm` alone means "fails on Wasm, succeeds on the JVM".
 * **Each runner applies its own blocks** (`BatestFile.BatestCase.forBackend`, `BatestRunner.evaluateBehavioral(case, outcome, backend)`).
-* **No stale divergence :** a Wasm run whose outcome also satisfies the JVM's blocks fails with `Backend-specific expectations no longer differ : merge the backend: blocks into one`, so fixing a backend forces the declaration to go.
-* **Portability :** a case declaring `backend:wasm` blocks that the Wasm backend cannot compile fails, as one declaring `wat` blocks does.
-* **`-crib` parity (`BIP041-D2`) :** modes of one backend must still agree on every channel ; JVM-vs-Wasm agreement is checked on the channels without backend-scoped blocks only, so an undeclared divergence is still reported.
+* **No stale divergence:** a Wasm run whose outcome also satisfies the JVM's blocks fails with `Backend-specific expectations no longer differ: merge the backend: blocks into one`, so fixing a backend forces the declaration to go.
+* **Portability:** a case declaring `backend:wasm` blocks that the Wasm backend cannot compile fails, as one declaring `wat` blocks does.
+* **`-crib` parity (`BIP041-D2`):** modes of one backend must still agree on every channel ; JVM-vs-Wasm agreement is checked on the channels without backend-scoped blocks only, so an undeclared divergence is still reported.
 
 `src/test/batest/runtime/backend_divergences.batest.md` collects the known divergences ; `grep -rn 'backend:wasm' src/test/batest` lists every one.
 
@@ -434,7 +434,7 @@ When `BIP014-I3` implements `org.babblelang.ir.mir` (`MirModule`, `MirFunction`,
 | `compiled-tests` | `compile -O1` | **Checked** | Skipped | **Checked** | Skipped |
 | *(future `BIP014-I3`)* | `compile -O2` | **Checked** | Skipped | Skipped | **Checked** |
 
-Behavioral checks use the blocks that apply to the run's backend (§3.4.1) : the JVM executions above evaluate `backend:jvm` and unscoped blocks, `WasmBatestTestCase` (`wasm-O1`, `wasm-O2`) `backend:wasm` and unscoped blocks.
+Behavioral checks use the blocks that apply to the run's backend (§3.4.1): the JVM executions above evaluate `backend:jvm` and unscoped blocks, `WasmBatestTestCase` (`wasm-O1`, `wasm-O2`) `backend:wasm` and unscoped blocks.
 
 If a case expects a compile-time error (`error` block) and *also* specifies an IR block that requires compilation to succeed, the IR assertion fails cleanly (`No HIR snapshot captured for target 'fn=f' (compilation failed)`).
 
@@ -458,7 +458,7 @@ Safety guardrails (preserving `BIP009` §2.2's prohibition against blind behavio
 
 1. **Exact-golden IR blocks only:** Only exact-golden `hir` and `mir` block bodies (never `regex`, `check`, `babble`, `stdout`, `stderr`, `error`, or prose) are rewritten.
 2. **Behavioral & verifier gate:** A block is updated *only* if the case's behavioral expectations (`stdout`/`stderr`/`error`) passed and both `HirVerifier`/`MirVerifier` and ASM `CheckClassAdapter` passed.
-3. **Always fails loudly after writing:** After writing updates, `BatestTestCase` fails with `Updated N IR golden block(s) in M file(s) : inspect git diff and re-run without -Dbatest.updateIr=true`, so CI can never turn green with auto-blessing enabled.
+3. **Always fails loudly after writing:** After writing updates, `BatestTestCase` fails with `Updated N IR golden block(s) in M file(s): inspect git diff and re-run without -Dbatest.updateIr=true`, so CI can never turn green with auto-blessing enabled.
 4. **Parallel-safe file rewriting:** Updates are buffered per file and written once cleanly under a per-file lock, preserving original line endings, headings, and prose verbatim.
 
 ### 5.4 Coexistence & Lossless Migration of All 103 Existing `.batest` Files (`BIP029-D10`)
@@ -482,7 +482,7 @@ All eleven design questions (`BIP029-Q1`–`Q11`) have been settled:
 
 - **`BIP029-D1` (resolves `BIP029-Q1`) — Constrained Markdown-fenced syntax:** Use `#`/`## <Case Name>` headings, free prose outside fences, and fenced ```` ```<kind> [flags / key=value ...] ```` blocks (zero delimiter collisions with `Babble.g4` or Git conflict markers; lossless escaping via fence length ```` ```` ````).
 - **`BIP029-D2` (resolves `BIP029-Q2`) — `.batest.md` file extension:** Rename test specification files to `.batest.md` so GitHub, VS Code, and IntelliJ render them natively as Markdown with syntax highlighting.
-- **`BIP029-D3` (resolves `BIP029-Q3`) — Explicit `stdout`, `stderr`, and `error` blocks:** Separate expected stdout (`stdout`), expected non-fatal stderr such as `Warning : ...` (`stderr`, excluding duplicated fatal `Error : ...` lines already reported in `error`), and expected fatal compile/runtime failures (`error`). Omitting `stdout` asserts empty stdout; omitting `stderr` asserts empty stderr; omitting `error` asserts `Kind.OK`.
+- **`BIP029-D3` (resolves `BIP029-Q3`) — Explicit `stdout`, `stderr`, and `error` blocks:** Separate expected stdout (`stdout`), expected non-fatal stderr such as `Warning: ...` (`stderr`, excluding duplicated fatal `Error: ...` lines already reported in `error`), and expected fatal compile/runtime failures (`error`). Omitting `stdout` asserts empty stdout; omitting `stderr` asserts empty stderr; omitting `error` asserts `Kind.OK`.
 - **`BIP029-D4` (resolves `BIP029-Q4`) — Uniform `DOTALL` `regex` flag + `check` predicate mode:** Retire v1's `~~ ` line prefix in favor of a uniform `regex` block flag (`Pattern.MULTILINE | Pattern.DOTALL`, full-block `matches()`) on `stdout`, `stderr`, `error`, `hir`, and `mir`. On `hir` and `mir` blocks, also support an opt-in FileCheck-style `check` mode (`contains`, `!contains`, `count N`, `regex <pattern>`), gated by `-Dbatest.minDumpSizeForUsingPartialChecks=<N>` (default `30`, `0` disables) so dumps shorter than 30 lines always use readable exact goldens.
 - **`BIP029-D5` (resolves `BIP029-Q5`) — Canonical IR identifier normalization:** In `HirCanonicalPrinter`, omit `#id` when a user variable name is unique in the target (`var(x)`), append `#1`/`#2` on shadows, locally renumber synthetic temps (`$licm0`, `$inl0`, `$try0`), resolve internal `#id` calls/classes/interfaces to symbolic names, strip `Script$N$` prefixes and JVM-global `|T<N>` type IDs from `babble|<Name>|T<N>` descriptors, and 2-space pretty-print nested control flow. In `BIP014-I3`'s `MirCanonicalPrinter`, use deterministic RPO `bb0..bbN` block numbering, sequential SSA `v0..vN` numbering, and symbolic call/type names.
 - **`BIP029-D6` (resolves `BIP029-Q6`) — Default `stage=final` + per-pass `before`/`after:<Pass>` hooks:** Default `hir` and `mir` blocks to `stage=final` (post-`PassManager` and post-`HirTryNormalize` for `HIR`; post-`MirPassManager` for `MIR`), with explicit `stage=before` and `stage=after:<PassName>` lazily gated via `IrObserver.wants(...)`, unifying `-Dbabble.dumpIr` onto the same `IrObserver` pipeline.
@@ -490,7 +490,7 @@ All eleven design questions (`BIP029-Q1`–`Q11`) have been settled:
 - **`BIP029-D8` (resolves `BIP029-Q8`) — Skip unmatched optimization levels:** IR blocks whose `<opt-levels>` do not include the active run are skipped (so a case may specify only `-O1`, both `-O0` and `-O1`, `-O0,-O1`, or future `-O2` `mir`).
 - **`BIP029-D9` (resolves `BIP029-Q9`) — Guarded `-Dbatest.updateIr=true` fails loudly after writing:** Rewrite only exact-golden `hir`/`mir` blocks on behaviorally-passing verified cases, then fail the test run with a summary of modified files/blocks so CI can never pass silently with auto-blessing enabled.
 - **`BIP029-D10` (resolves `BIP029-Q10`) — Coexistence, full migration to `.batest.md`, v1 retirement, and `OptimizerTestCase` cleanup:** Coexist v1 `.batest` and v2 `.batest.md` parsers in `BIP029-I2` so all 103 existing `.batest` files stay untouched while v2 is proven end-to-end; migrate all 103 `.batest` files (`2,060` cases) to `.batest.md` in `BIP029-I3` and retire the v1 parser once verified; then add compiler HIR goldens and clean up redundant HIR substring checks in [`OptimizerTestCase`](../../src/test/java/org/babblelang/tests/OptimizerTestCase.java) in `BIP029-I4` (keeping API/AOT/bytecode tests in `OptimizerTestCase`).
-- **`BIP029-D11` (resolves `BIP029-Q11`) — Backend-scoped outcome blocks:** A known JVM / WebAssembly 3.0 divergence is declared in the case itself, with `# <kind> backend:jvm` and `# <kind> backend:wasm` outcome blocks (§3.4.1), rather than by skipping the case on Wasm or loosening its expectation with `regex`. A declaration never hides an undeclared divergence (other channels, and the modes of one backend, are still compared) and never outlives its fix (a Wasm outcome satisfying the JVM's blocks fails the case). Only positive selectors exist while there are two backends ; fixing the backend remains the goal.
+- **`BIP029-D11` (resolves `BIP029-Q11`) — Backend-scoped outcome blocks:** A known JVM / WebAssembly 3.0 divergence is declared in the case itself, with `# <kind> backend:jvm` and `# <kind> backend:wasm` outcome blocks (§3.4.1), rather than by skipping the case on Wasm or loosening its expectation with `regex`. A declaration never hides an undeclared divergence (other channels, and the modes of one backend, are still compared) and never outlives its fix (a Wasm outcome satisfying the JVM's blocks fails the case). Only positive selectors exist while there are two backends; fixing the backend remains the goal.
 
 ---
 
@@ -521,9 +521,9 @@ All eleven design questions (`BIP029-Q1`–`Q11`) have been settled:
 - Update `AGENTS.md`, `docs/ARCHITECTURE.md`, and `docs/design/README.md`, and cross-link `BIP014-I3` to implement `MirModule implements IrDumpable` + `MirCanonicalPrinter` against `BIP029`'s `IrObserver` contract.
 
 ### `BIP029-I5` — Backend-scoped outcome blocks
-- `BatestV2Parser` accepts `backend:jvm` / `backend:wasm` on `stdout`, `stderr` and `error` blocks (`OutcomeOptions`) and rejects unknown backends, overlapping blocks of one kind and identical per-backend blocks ; `BatestFile` adds `Backend`, `BackendExpectations`, `BatestCase.jvmOnly`/`wasmOnly`, `forBackend` and `backendScopedChannels` (`BIP029-D11`).
-- `BatestRunner.evaluateBehavioral(case, outcome, backend)` evaluates a backend's blocks and fails a stale Wasm divergence ; `WasmBatestTestCase` and the `-crib` Wasm modes pass `Backend.WASM` and reject `backend:wasm` blocks on non-portable cases ; `CribEvaluator.computeParityDiff` skips the declared channels across backends only.
-- `BatestV2HarnessTestCase` covers parsing, per-backend selection, the uncovered-backend default and the stale check ; `CribServerTestCase` covers parity ; `src/test/batest/runtime/backend_divergences.batest.md` declares the first divergences (builtin conversions and `assert` called through a variable).
+- `BatestV2Parser` accepts `backend:jvm` / `backend:wasm` on `stdout`, `stderr` and `error` blocks (`OutcomeOptions`) and rejects unknown backends, overlapping blocks of one kind and identical per-backend blocks; `BatestFile` adds `Backend`, `BackendExpectations`, `BatestCase.jvmOnly`/`wasmOnly`, `forBackend` and `backendScopedChannels` (`BIP029-D11`).
+- `BatestRunner.evaluateBehavioral(case, outcome, backend)` evaluates a backend's blocks and fails a stale Wasm divergence; `WasmBatestTestCase` and the `-crib` Wasm modes pass `Backend.WASM` and reject `backend:wasm` blocks on non-portable cases; `CribEvaluator.computeParityDiff` skips the declared channels across backends only.
+- `BatestV2HarnessTestCase` covers parsing, per-backend selection, the uncovered-backend default and the stale check; `CribServerTestCase` covers parity; `src/test/batest/runtime/backend_divergences.batest.md` declares the first divergences (builtin conversions and `assert` called through a variable).
 
 ---
 

@@ -4,7 +4,7 @@
 |---|---|
 | **BIP** | 045 |
 | **Date** | 2026-11-28 |
-| **Status** | Active (Reference — informational optimization catalogue ; no code changes) |
+| **Status** | Active (Reference — informational optimization catalogue; no code changes) |
 | **Synthesizes** | Bytecode compiler ([bip001_bytecode-compiler.md](bip001_bytecode-compiler.md)), AOT & tree-shaking ([bip006_module-sources-and-aot.md](bip006_module-sources-and-aot.md)), effects & ownership ([bip007_effects.md](bip007_effects.md), [bip016_consolidating-effect-annotations.md](bip016_consolidating-effect-annotations.md), [bip017_higher-order-function-effects.md](bip017_higher-order-function-effects.md)), static typing & core scalars ([bip008_static-typing.md](bip008_static-typing.md), [bip011_core-types.md](bip011_core-types.md)), HIR Nanopass optimizer & SROA/FBIP ([bip014_optimization-passes.md](bip014_optimization-passes.md)), axioms ([bip019_refactoring-axioms.md](bip019_refactoring-axioms.md), [bip030_axiom-nullability-and-inferred-effects.md](bip030_axiom-nullability-and-inferred-effects.md)), arrays ([bip020_array-types.md](bip020_array-types.md)), tail calls ([bip024_tail-calls.md](bip024_tail-calls.md)), WebAssembly 3.0 ([bip025_compile-to-wasm.md](bip025_compile-to-wasm.md)), shared E-graph & algebraic verification ([bip027_tackling-complexity-in-the-compiler.md](bip027_tackling-complexity-in-the-compiler.md)), exceptions ([bip028_exception-handling.md](bip028_exception-handling.md)), ranges & floored division ([bip031_ranges.md](bip031_ranges.md)), immutable `def` & mutable `var` ([bip034_immutable-def-and-mutable-var.md](bip034_immutable-def-and-mutable-var.md)), pattern matching ([bip038_pattern-matching.md](bip038_pattern-matching.md)), unified structured HIR `-O2` ([bip039_mir-deorbitation.md](bip039_mir-deorbitation.md)), `init` constructors ([bip040_constructors.md](bip040_constructors.md)), E-graph pipeline rewrites ([bip042_egraph-pipeline-rewrites.md](bip042_egraph-pipeline-rewrites.md)), and static hierarchies ([bip044_babble-hierarchies.md](bip044_babble-hierarchies.md)) |
 | **Scope** | Complete field guide to every optimization currently implemented across Babble's HIR optimizer (`-O1`, `-O2`), lowering, JVM bytecode emitter, WebAssembly 3.0 backend, and `babblec` AOT packager — demonstrated strictly at the Babble source level (no HIR, no JVM bytecode, no WAT) |
 
@@ -623,7 +623,7 @@ def Box = class (v0: int) (
 
 def disjoint = fn (unique a: Box, unique b: Box): int -> (
     def x = a.v
-    b.v = 20  ;; disjoint unique param : cannot alias `a`!
+    b.v = 20  ;; disjoint unique param: cannot alias `a`!
     x + a.v
 )
 ```
@@ -1482,7 +1482,7 @@ def bucket = fn (n: int): int -> (
 def bucket = fn (n: int): int -> (
     var acc = 0
     for i in 0..<n then (
-        ;; i mod 8 -> single bitmask ; i // 8 -> single right shift ;
+        ;; i mod 8 -> single bitmask; i // 8 -> single right shift;
         ;; i mod 10 -> direct unsigned-safe remainder (since i >= 0) — zero Math.floor* calls
         acc += (i mod 8) + (i // 8) + (i mod 10)
     )

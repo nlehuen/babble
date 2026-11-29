@@ -94,7 +94,7 @@ public abstract class ArgumentsView implements Iterable<Object> {
             case short[] a -> ofShorts(a);
             case float[] a -> ofFloats(a);
             case char[] a -> ofChars(a);
-            default -> throw new BabbleException("Not a sequence : " + Types.describe(array));
+            default -> throw new BabbleException("Not a sequence: " + Types.describe(array));
         };
     }
 

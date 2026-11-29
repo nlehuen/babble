@@ -1,6 +1,6 @@
-# Constant Folding : Arithmetic and Primitive Widening
+# Constant Folding: Arithmetic and Primitive Widening
 
-References : BIP014-I2, org.babblelang.opt.hir.ConstFoldPass
+References: BIP014-I2, org.babblelang.opt.hir.ConstFoldPass
 
 ```babble
 ;; babble preamble
@@ -15,7 +15,7 @@ def widenSinkD = fn (v: double): double -> (v + 0.5)
 
 ```babble
 def f = fn (): bool -> (
-    def b1 = true ; def b2 = false
+    def b1 = true; def b2 = false
     ((b1 == b2) or (b1 != b2)) and (b1 == b1) and not (b1 != b1) and
     ('a' < 'b') and ('a' <= 'a') and ('b' > 'a') and ('b' >= 'b') and ('a' == 'a') and ('a' != 'b') and
     not (false and b1) and (true and b1) and (true or b2) and (false or b1) and (not false)

@@ -1,6 +1,6 @@
-# Babble object runtime : BabbleObjects, BabbleClass, BabbleInterface, Members, and JavaDefaultCall
+# Babble object runtime: BabbleObjects, BabbleClass, BabbleInterface, Members, and JavaDefaultCall
 
-References : `BIP001` (object model & JVM interfaces), `BabbleObjects`, `BabbleClass`, `BabbleInterface`, `InterpretedInstance`, `Members`, `JavaDefaultCall`.
+References: `BIP001` (object model & JVM interfaces), `BabbleObjects`, `BabbleClass`, `BabbleInterface`, `InterpretedInstance`, `Members`, `JavaDefaultCall`.
 
 ```babble
 ;; babble preamble
@@ -80,7 +80,7 @@ Bad()
 ```
 
 ```error
-Member used before definition : x
+Member used before definition: x
 ```
 
 ## Babble interface default lookup traverses multiple parent interfaces
@@ -113,5 +113,5 @@ mk(b: 5)
 ```
 
 ```error
-Missing parameter : a
+Missing parameter: a
 ```

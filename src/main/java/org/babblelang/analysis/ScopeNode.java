@@ -12,15 +12,15 @@ final class ScopeNode {
     enum Kind {
         FILE,
         FUNCTION,
-        /** A class or object body : the constructor's scope. Its defs are members. */
+        /** A class or object body: the constructor's scope. Its defs are members. */
         CLASS_BODY,
         /** A parameterless {@code init (...)} block inside a class, record, or object body. */
         INIT_BLOCK,
         /** A parameterized {@code init (params) -> (...)} constructor scope ({@code BIP040}). */
         INIT_BODY,
-        /** An interface body : its defs are required members or default methods. */
+        /** An interface body: its defs are required members or default methods. */
         INTERFACE_BODY,
-        /** A static block : its defs are static members of the class or interface value. */
+        /** A static block: its defs are static members of the class or interface value. */
         STATIC_BODY,
         BLOCK
     }
@@ -29,9 +29,7 @@ final class ScopeNode {
     final ScopeNode parent;
     final ParserRuleContext owner;
 
-    /**
-     * Lexical names, in declaration order : DefExpressionContext or ParameterDeclarationContext.
-     */
+    /** Lexical names, in declaration order: DefExpressionContext or ParameterDeclarationContext. */
     final Map<String, ParserRuleContext> names = new LinkedHashMap<>();
 
     /**
@@ -56,10 +54,10 @@ final class ScopeNode {
      */
     final List<Boolean> declaredFinals = new ArrayList<>();
 
-    /** For class, interface and static bodies : the type. */
+    /** For class, interface and static bodies: the type. */
     final TypeNode type;
 
-    /** For a function scope : the type when the function is a method, default or static method. */
+    /** For a function scope: the type when the function is a method, default or static method. */
     TypeNode memberOf;
 
     boolean staticMethod;

@@ -27,12 +27,12 @@ print(ratio(10, 2))
 {{{{{
 print(ratio(10, 0))
 }}}}}
-Out of int range : Infinity
+Out of int range: Infinity
 
 {{{{{
 print(ratio("ten", 2))
 }}}}}
-Type error : expected int, got string
+Type error: expected int, got string
 ```
 
 * **Four-way oracle (`interpret`, `compile -O0`, `compile -O1`, expected).** Every case is evaluated in `INTERPRET` mode, `COMPILE -O1` mode (`babble.verify=true`, checked by `HirVerifier` and ASM's `CheckClassAdapter`), and `COMPILE -O0` mode (`babble.opt=0`, `babble.verify=true`). All three backends must agree on whether the case succeeded or failed, produce identical normalized text, and match the `.batest` golden expectation.
@@ -59,7 +59,7 @@ Babble's main source tree currently comprises **21,736 lines across 86 Java file
 Today's test suite (`15` `.ba` scripts in `src/test/babble/` and `25` JUnit classes in `src/test/java/`) has four structural limitations when driving toward systematic coverage:
 
 1. **`.ba` scripts only test happy paths.** Babble has no in-language exception catching, and any lexer, syntax, scope, or type error aborts compilation of the whole `.ba` file. Error paths can only be tested from Java.
-2. **Java-embedded snippets are high-friction and brittle.** `DifferentialTestCase` embeds ~250 escaped Java string literals without pinning expected output/error text, while `TypeCheckerTestCase` (1,376 lines) pins exact `line:column` coordinates (`"3:28 Type error : ..."`) that break whenever surrounding setup changes and require Java test recompilation on every edit.
+2. **Java-embedded snippets are high-friction and brittle.** `DifferentialTestCase` embeds ~250 escaped Java string literals without pinning expected output/error text, while `TypeCheckerTestCase` (1,376 lines) pins exact `line:column` coordinates (`"3:28 Type error: ..."`) that break whenever surrounding setup changes and require Java test recompilation on every edit.
 3. **No coverage measurement — and naive coverage conflates backends.** `pom.xml` has no JaCoCo instrumentation. Furthermore, Surefire runs twice (`interpret` then `compile`): overwriting or merging a single `.exec` file hides whether shared runtime classes (`Operators`, `Members`, `Arguments`, `Overloads`, `Types`) were actually exercised by compiled bytecode or only by the tree-walking interpreter.
 4. **No single-command agent feedback loop.** Standard Surefire aborts on the first failing test execution before `compiled-tests` or any coverage report runs, depriving an agent of unified pass rates, parity diffs, and uncovered source lines.
 
@@ -113,10 +113,10 @@ print(calc(10, 0))
 Divide by zero
 
 {{{{{
-;; Compile-time error : operator method `div` expects `int`, got `string`
+;; Compile-time error: operator method `div` expects `int`, got `string`
 print(calc(10, "two"))
 }}}}}
-Type error : expected int, got string
+Type error: expected int, got string
 ```
 
 ### 3.2 Whitespace, Comments & Marker Parsing (`BIP009-D1`)
@@ -133,7 +133,7 @@ Type error : expected int, got string
 
 How the preamble combines with each test case is a critical design choice because of Babble's static analysis rules:
 
-* Under `BabbleSession` (`BIP004-D1`, `BIP008-D5`), each input closes call-site parameter inference (`BIP008-I7`) and freezes inferred declaration/member types at the end of the input. Evaluating `def f = (a: int, b) -> ( a / b )` alone as a separate session input fails immediately with `Missing type : b` before any test case is reached, and forces cross-input `Namespace` lookups instead of intra-script `BabbleCallTarget` direct calls (`RM001`).
+* Under `BabbleSession` (`BIP004-D1`, `BIP008-D5`), each input closes call-site parameter inference (`BIP008-I7`) and freezes inferred declaration/member types at the end of the input. Evaluating `def f = (a: int, b) -> ( a / b )` alone as a separate session input fails immediately with `Missing type: b` before any test case is reached, and forces cross-input `Namespace` lookups instead of intra-script `BabbleCallTarget` direct calls (`RM001`).
 * Under source concatenation, mutating preamble state in case 1 cannot leak into case 2 if each case runs on a fresh `ScriptRuntime`.
 
 Therefore (**`BIP009-D2`**): **by default, each test case evaluates `preamble + "\n" + caseCode` (or `caseCode` alone when the preamble is empty) as a fresh, isolated compilation unit on a fresh `ScriptRuntime`.**
@@ -168,25 +168,25 @@ To keep `.batest` files 100% self-contained while keeping simple files free of c
    {{{{{
    print(math.cube(6))
    }}}}}
-   No such export : cube
+   No such export: cube
    ```
 
-   Even without `==========` sections, the harness configures an empty `MapModuleSource` by default so accidental `import("nonexistent.ba")` calls produce the portable `Cannot import nonexistent.ba : no such module` rather than a host-specific `/abs/path/nonexistent.ba` error.
+   Even without `==========` sections, the harness configures an empty `MapModuleSource` by default so accidental `import("nonexistent.ba")` calls produce the portable `Cannot import nonexistent.ba: no such module` rather than a host-specific `/abs/path/nonexistent.ba` error.
 
 2. **Sequential session inputs inside a case (`----------`)**:
    Inside a `{{{{{ ... }}}}}` code block, a line matching `^\s*-{7,}\s*$` splits the case into sequential inputs evaluated on one `BabbleSession` (with the preamble, if non-empty, evaluated first as input 0).
 
    **Why this is needed:** Single-script concatenation (`preamble + "\n" + caseCode`) cannot exercise Babble's multi-input session machinery (`BabbleSession`, `AnalysisSession`, `ScopeNode` chaining, or cross-classloader `RM001` dispatch):
-   * **Shadowing vs lexical capture (`BIP004-D1`):** In a single script, `def x = 1 ; def x = 2` is rejected statically (`Name already defined : x`). Across session inputs, a later `def x = 100` shadows `x` in a nested `Namespace` while closures defined in earlier inputs retain the original `x`, and assignments (`x = 5`) mutate the shared variable across inputs.
+   * **Shadowing vs lexical capture (`BIP004-D1`):** In a single script, `def x = 1; def x = 2` is rejected statically (`Name already defined: x`). Across session inputs, a later `def x = 100` shadows `x` in a nested `Namespace` while closures defined in earlier inputs retain the original `x`, and assignments (`x = 5`) mutate the shared variable across inputs.
    * **Per-input inference freezing (`BIP008-D5`):** `AnalysisSession.commit` freezes inferred `declarationTypes` and `memberTypes` and closes `BIP008-I7` call-site parameter inference at the end of each input — paths never executed in single-script runs.
    * **Cross-`ScriptClassLoader` compiled dispatch (`RM001`):** In `compile` mode, each session input compiles into a distinct `Script$N` class in its own `ScriptClassLoader`. Accessing unboxed `int`/`double`/`bool` fields or calling `$spec` methods on instances created in an earlier input exercises `Bootstrap.SelectCache`'s `MethodHandles.privateLookupIn` cross-loader path and `Bootstrap.call` `$spec` linking.
-   * **Type identity across redefinitions & module persistence:** Re-defining `def P = class ...` creates a distinct nominal type of the same name (`Type error : expected P, got P`), and a module imported across multiple inputs runs only once per session.
+   * **Type identity across redefinitions & module persistence:** Re-defining `def P = class ...` creates a distinct nominal type of the same name (`Type error: expected P, got P`), and a module imported across multiple inputs runs only once per session.
 
    **Example with multiple sequential inputs:**
 
    ```text
    {{{{{
-   ;; Input 1 : define variable, closure over it, and class with unboxed fields + $spec method
+   ;; Input 1: define variable, closure over it, and class with unboxed fields + $spec method
    def x = 1
    def get = (): int -> ( x )
    def P = class (def v: int, def d: double, def b: bool) (
@@ -194,15 +194,15 @@ To keep `.batest` files 100% self-contained while keeping simple files free of c
    )
    def p = P(3, 1.5, true)
    ----------
-   ;; Input 2 : assignment updates earlier closure; re-def shadows x for later inputs only
+   ;; Input 2: assignment updates earlier closure; re-def shadows x for later inputs only
    x = 5
    def x = 100
    println(get(), ":", x)
    ----------
-   ;; Input 3 : cross-classloader $spec method call & unboxed bool field read on p from Input 1
+   ;; Input 3: cross-classloader $spec method call & unboxed bool field read on p from Input 1
    println(p.sum(4), ":", p.b)
    ----------
-   ;; Input 4 : mutate shadowed x (Input 2) without affecting get() (Input 1)
+   ;; Input 4: mutate shadowed x (Input 2) without affecting get() (Input 1)
    x = x + 1
    println(get(), ":", x)
    }}}}}
@@ -211,17 +211,17 @@ To keep `.batest` files 100% self-contained while keeping simple files free of c
    5:101
 
    {{{{{
-   ;; Input 1 : nominal class and function taking it
+   ;; Input 1: nominal class and function taking it
    def P = class (def x: int) ()
    def f = (p: P): int -> ( p.x )
    ----------
-   ;; Input 2 : re-defining P creates a distinct type with the same name
+   ;; Input 2: re-defining P creates a distinct type with the same name
    def P = class (def x: int) ()
    ----------
-   ;; Input 3 : passing new P to old f is rejected statically
+   ;; Input 3: passing new P to old f is rejected statically
    print(f(P(1)))
    }}}}}
-   Type error : expected P, got P
+   Type error: expected P, got P
    ```
 
    Ordinary `.batest` files need neither `==========` nor `----------`; both extensions activate only when present.
@@ -247,7 +247,7 @@ record CaseOutcome(Kind kind, String text, Throwable crash) {
 **Verification rules (`BIP009-D4`):**
 
 1. **`INTERNAL_CRASH` is never matchable.** If either mode returns `INTERNAL_CRASH`, the test fails unconditionally and surfaces the full Java stack trace in the test runner diagnostic report. A `.batest` file can never accidentally "expect" a compiler `VerifyError` or internal `NullPointerException`.
-2. **`OK` and `USER_ERROR` remain distinct across modes.** When comparing `interpret` and `compile`, `interpreted.kind() == compiled.kind()` is asserted alongside `interpreted.text().equals(compiled.text())`. A script that prints `"Not a number : x"` to `stdout` (`OK`) can never match a backend that threw `Not a number : x` (`USER_ERROR`), even without requiring an `Error :` prefix in `.batest` files where unambiguous.
+2. **`OK` and `USER_ERROR` remain distinct across modes.** When comparing `interpret` and `compile`, `interpreted.kind() == compiled.kind()` is asserted alongside `interpreted.text().equals(compiled.text())`. A script that prints `"Not a number: x"` to `stdout` (`OK`) can never match a backend that threw `Not a number: x` (`USER_ERROR`), even without requiring an `Error:` prefix in `.batest` files where unambiguous.
 3. **Both modes must match the `.batest` expected text.**
 
 ### 4.2 Output & Warning Capture
@@ -255,7 +255,7 @@ record CaseOutcome(Kind kind, String text, Throwable crash) {
 * **Script semantics, not REPL echo.** Like `java -jar babble.jar script.ba`, expression return values are **not** implicitly printed; tests write to `stdout` via `print` / `println` (or `affiche` / `afficherc`).
 * **Real Babble `assert` / `suppose`.** Unlike legacy `BabbleTestBase` (which overrides `assert` with JUnit's `org.opentest4j.AssertionFailedError`, bypassing `natives.AssertFunction.fail`), the `.batest` harness uses pure `Implicits.create()` bindings so `assert` and `suppose` both exercise the real Babble runtime.
 * **Warnings and partial `stdout` before failure.**
-  * Non-fatal analysis warnings (`ScopeAnalysis.warnings()` — currently `Redundant cast : ...`, `def is redundant on a value class parameter : ...`, and `equals has no effect on == : use a value class`) are formatted as normalized `Warning : <message>` lines ahead of `stdout`, allowing `.batest` cases to test warning branches directly while keeping ordinary warning-free cases unaffected.
+  * Non-fatal analysis warnings (`ScopeAnalysis.warnings()` — currently `Redundant cast: ...`, `def is redundant on a value class parameter: ...`, and `equals has no effect on ==: use a value class`) are formatted as normalized `Warning: <message>` lines ahead of `stdout`, allowing `.batest` cases to test warning branches directly while keeping ordinary warning-free cases unaffected.
   * If a test writes to `stdout` *before* encountering a runtime error, the flushed `stdout` lines precede the normalized error line (`<stdout>\n<error>`), ensuring evaluation-order side effects before an error are checked for interpreter/compiler parity. When nothing was printed before the error (all compile-time errors and most runtime errors), `text` is simply `<error>`.
 
 ### 4.3 Leak Audit & Error Normalization Rules (`BIP009-D5`, `BIP009-D6`, `BIP009-D7`)
@@ -264,12 +264,12 @@ An audit of all `throw` sites across Babble's 86 classes identifies seven error 
 
 | # | Error Family | Raw `Throwable` Today | Leak / Maintenance Hazard | Normalized `.batest` Text |
 |---|---|---|---|---|
-| 1 | **Lexical error** (`BabbleScriptEngine:89`) | `ScriptException("org.babblelang.runtime.BabbleException: Lexical error at line 4:2 : token recognition error at: '#'")` | `BabbleException` class name; `at line 4:2` shifts whenever preamble lines change | `Lexical error : token recognition error at: '#'` |
-| 2 | **Syntax error** (`ParseFailure:38`) | `ScriptException("org.babblelang.runtime.BabbleException: Syntax error : unexpected '=' in <input> at line number 5 at column number 6")` | `BabbleException` class name; `<input>` source name; line & column suffixes | `Syntax error : unexpected '='` |
+| 1 | **Lexical error** (`BabbleScriptEngine:89`) | `ScriptException("org.babblelang.runtime.BabbleException: Lexical error at line 4:2: token recognition error at: '#'")` | `BabbleException` class name; `at line 4:2` shifts whenever preamble lines change | `Lexical error: token recognition error at: '#'` |
+| 2 | **Syntax error** (`ParseFailure:38`) | `ScriptException("org.babblelang.runtime.BabbleException: Syntax error: unexpected '=' in <input> at line number 5 at column number 6")` | `BabbleException` class name; `<input>` source name; line & column suffixes | `Syntax error: unexpected '='` |
 | 3 | **Static scope / class check** (`BlockScopes`, `TypeChecks`) | `ScriptException("org.babblelang.runtime.BabbleException: this outside of a class in <input> at line number 3")` | `BabbleException` class name; source & line suffix | `this outside of a class` |
-| 4 | **Type error** (`TypeChecker` → `TypeCheckException`) | `TypeCheckException("org.babblelang.runtime.BabbleException: Type error : expected int, got double (x is double because of the assignment at line 4) in <input> at line number 6 at column number 9")` | `BabbleException` class name; cascading secondary diagnostics; embedded widening line `at line 4`; trailing location suffix | `Type error : expected int, got double (x is double because of the assignment)` |
-| 5 | **Babble runtime error** (`Operators`, `Members`, `Arguments`, `Calls`, `Types`, `ConvertFunction`, `Module`, `AssertFunction`) | `ScriptException("org.babblelang.runtime.BabbleException: Out of int range : Infinity in <input> at line number 4")`, or `Assertion failed at line 5 : 1 == 2`, or module trace `... in m.ba at line number 2 in <input> at line number 6` | `BabbleException` class name; `Assertion failed at line N`; chained ` in <src> at line number N` suffixes | `Out of int range : Infinity` ; `Assertion failed : 1 == 2` |
-| 6 | **Host Java exception** (`JavaMethod:47`, `JavaClass:70`, `JavaLinker:211`, `JavaTypes:237`) | `ScriptException("org.babblelang.runtime.BabbleException: java.lang.reflect.InvocationTargetException in <input> at line number 3")` | **Leaks `java.lang.reflect.InvocationTargetException`** (a pure reflection artifact fabricated in `RM001` direct calls!) and swallows the actual Java exception class & message | `java.lang.NumberFormatException : For input string: "nope"` *(see `BIP009-D7`)* |
+| 4 | **Type error** (`TypeChecker` → `TypeCheckException`) | `TypeCheckException("org.babblelang.runtime.BabbleException: Type error: expected int, got double (x is double because of the assignment at line 4) in <input> at line number 6 at column number 9")` | `BabbleException` class name; cascading secondary diagnostics; embedded widening line `at line 4`; trailing location suffix | `Type error: expected int, got double (x is double because of the assignment)` |
+| 5 | **Babble runtime error** (`Operators`, `Members`, `Arguments`, `Calls`, `Types`, `ConvertFunction`, `Module`, `AssertFunction`) | `ScriptException("org.babblelang.runtime.BabbleException: Out of int range: Infinity in <input> at line number 4")`, or `Assertion failed at line 5: 1 == 2`, or module trace `... in m.ba at line number 2 in <input> at line number 6` | `BabbleException` class name; `Assertion failed at line N`; chained ` in <src> at line number N` suffixes | `Out of int range: Infinity`; `Assertion failed: 1 == 2` |
+| 6 | **Host Java exception** (`JavaMethod:47`, `JavaClass:70`, `JavaLinker:211`, `JavaTypes:237`) | `ScriptException("org.babblelang.runtime.BabbleException: java.lang.reflect.InvocationTargetException in <input> at line number 3")` | **Leaks `java.lang.reflect.InvocationTargetException`** (a pure reflection artifact fabricated in `RM001` direct calls!) and swallows the actual Java exception class & message | `java.lang.NumberFormatException: For input string: "nope"` *(see `BIP009-D7`)* |
 | 7 | **Stack overflow** (`Repl:110`, `Main:207`) | Uncaught `java.lang.StackOverflowError` (compiled recursion depth differs ~3–5x from interpreted visitor depth) | Raw JVM `Error` with thousand-frame stack trace and mode-dependent frame count | `Stack overflow` |
 
 Three explicit decisions govern normalization:
@@ -277,18 +277,18 @@ Three explicit decisions govern normalization:
 * **`BIP009-D5` — Strip wrapper classes and location coordinates everywhere.**
   The normalizer applies a deterministic pipeline to the caught `ScriptException`:
   1. Strip leading `org.babblelang.runtime.BabbleException: ` (and `javax.script.ScriptException: `).
-  2. Strip trailing location suffixes ` in <source> at line number \d+(?:(?:,| at column number| column) \d+)?` (repeatedly, so cross-module import traces strip both the outer and inner file/line suffixes while keeping semantic context like `Missing type : x (import cycle with a.ba)`).
+  2. Strip trailing location suffixes ` in <source> at line number \d+(?:(?:,| at column number| column) \d+)?` (repeatedly, so cross-module import traces strip both the outer and inner file/line suffixes while keeping semantic context like `Missing type: x (import cycle with a.ba)`).
   3. Normalize the three embedded-line patterns identified in the codebase audit:
-     * `^Lexical error at line \d+:\d+ : ` → `Lexical error : `
-     * `^Assertion failed at line \d+ : ` → `Assertion failed : `
+     * `^Lexical error at line \d+:\d+: ` → `Lexical error: `
+     * `^Assertion failed at line \d+: ` → `Assertion failed: `
      * ` because of the (assignment|call) at line \d+\)` → ` because of the $1)`
   4. Normalize what depends on the platform rather than on Babble, so the suite passes in any locale and on any JDK 21+:
-     * `^(java\.io\.FileNotFoundException : .*) \([^()]*\)$` → `$1 (<OS error>)` (the operating system's reason, in its own language)
+     * `^(java\.io\.FileNotFoundException: .*) \([^()]*\)$` → `$1 (<OS error>)` (the operating system's reason, in its own language)
      * `object of type \S+ is not an instance of \S+$` → `object is not an instance of declaring class` (JDK 22+ wording of a reflective call on a receiver of the wrong class)
 * **`BIP009-D6` — Primary halting diagnostic per case.**
   When `TypeChecker` records multiple diagnostics on a snippet, `BabbleScriptEngine` already throws `TypeCheckException` carrying the first diagnostic in source order (`scopes.typeDiagnostics().get(0)`). The `.batest` harness uses that primary thrown diagnostic rather than concatenating every secondary follow-on diagnostic from `errorWriter`. Because `.batest` cases are small and synthetic (one error condition per `{{{{{` block), asserting the primary error avoids cascading-diagnostic churn if error recovery in `TypeChecker` evolves.
 * **`BIP009-D7` — Unwrap `InvocationTargetException` at the Java interop boundary.**
-  Today, `JavaMethod`, `JavaClass`, `JavaLinker`, `JavaDefaultCall`, and `JavaTypes.wrapInvocationException` wrap thrown Java exceptions in `new BabbleException(new InvocationTargetException(cause))`, whose `toString()` prints `"org.babblelang.runtime.BabbleException: java.lang.reflect.InvocationTargetException"` — leaking `java.lang.reflect` even on `RM001` direct `INVOKESTATIC` calls and discarding `cause`. Fixing those five sites to wrap the target `Throwable` cleanly (`cause.getClass().getName()` + optional ` : ` + `cause.getMessage()`, while rethrowing `BabbleException` and `Error` causes directly, and normalizing raw JDK Helpful-NPE bytecode detail strings on Java exceptions if `cause instanceof NullPointerException` to `java.lang.NullPointerException`) eliminates the reflection leak across Babble as a whole (no existing test asserts `InvocationTargetException`).
+  Today, `JavaMethod`, `JavaClass`, `JavaLinker`, `JavaDefaultCall`, and `JavaTypes.wrapInvocationException` wrap thrown Java exceptions in `new BabbleException(new InvocationTargetException(cause))`, whose `toString()` prints `"org.babblelang.runtime.BabbleException: java.lang.reflect.InvocationTargetException"` — leaking `java.lang.reflect` even on `RM001` direct `INVOKESTATIC` calls and discarding `cause`. Fixing those five sites to wrap the target `Throwable` cleanly (`cause.getClass().getName()` + optional `: ` + `cause.getMessage()`, while rethrowing `BabbleException` and `Error` causes directly, and normalizing raw JDK Helpful-NPE bytecode detail strings on Java exceptions if `cause instanceof NullPointerException` to `java.lang.NullPointerException`) eliminates the reflection leak across Babble as a whole (no existing test asserts `InvocationTargetException`).
 
 ---
 
@@ -369,11 +369,11 @@ Merging `jacoco-interpret.exec`, `jacoco-compile-O0.exec`, and `jacoco-compile.e
 
 ```text
 === BATEST RESULTS =============================================================
-Files : 57    Cases : 733
-Interpret : 733 / 733 passed (100.0%)
-Compile   : 733 / 733 passed (100.0%)
-Compile -O0 : 733 / 733 passed (100.0%)
-Parity    : 733 / 733 matched (0 divergences)
+Files: 57    Cases: 733
+Interpret: 733 / 733 passed (100.0%)
+Compile:   733 / 733 passed (100.0%)
+Compile -O0: 733 / 733 passed (100.0%)
+Parity:    733 / 733 matched (0 divergences)
 
 === COVERAGE SUMMARY (.batest suite) ===========================================
 Scope                        Lines                 Branches              Gate (80.0% ln/br)
@@ -389,17 +389,17 @@ Shared Runtime (combined)     83.5% ( 2822/3380 )   78.2% ( 2225/2846 )  NEED +5
 
 === UNCOVERED HOTSPOTS BY SCOPE (top 10/scope, ranked by score = (missedBr+1)*(missedLn+1)-1) ===
 
--- Interpreter (impl.*) : 31 missed br, 36 missed ln (2 uncovered files) --
+-- Interpreter (impl.*): 31 missed br, 36 missed ln (2 uncovered files) --
    1. engine.impl.Interpreter          29 br ( 91.5%) |   34 ln ( 95.0%) -> visitCall:L891(12br/15ln), ...
    2. engine.impl.Function              2 br ( 85.7%) |    2 ln ( 96.2%) -> activate:L43(2br/2ln)
 
--- Compiler (-O0) : 1153 missed br [NEED +327 br], 1206 missed ln (28 uncovered files) --
+-- Compiler (-O0): 1153 missed br [NEED +327 br], 1206 missed ln (28 uncovered files) --
    1. compiler.CallEmitter            214 br ( 68.4%) |  198 ln ( 84.1%) -> emitCoreCollectionCall:L54(94br/132ln), ...
    ...
   ... and 18 more uncovered files (240 missed br, 295 missed ln)
 
-Full uncovered line/branch map : target/batest-report/uncovered.txt
-Inspect class(es) (no re-run)  : mvn -q exec:java@batest-report -Pbatest -Dbatest.inspect=<Class[,Class2]> -Dbatest.minLinePct=0 -Dbatest.minBranchPct=0
+Full uncovered line/branch map: target/batest-report/uncovered.txt
+Inspect class(es) (no re-run):  mvn -q exec:java@batest-report -Pbatest -Dbatest.inspect=<Class[,Class2]> -Dbatest.minLinePct=0 -Dbatest.minBranchPct=0
 ```
 
 Passing `-Dbatest.inspect=<Class[,Class2]>` (either on `verify -Pbatest` or directly via `exec:java@batest-report` without re-running tests) or reading `target/batest-report/uncovered.txt` prints ranked uncovered methods and every missed/partial branch line alongside the exact source lines from `src/main/java`, each line named by its `-crib` probe location (`Class:line` for a missed line, `Class:line:br` for a line with missed branches, `BIP041` §9.3), so several `.batest` files across multiple scopes can be planned and written in a single iteration.
@@ -435,7 +435,7 @@ flowchart TD
 3. **Avoid non-deterministic outputs.** Never `print()` a non-`value` Babble instance that lacks a `toString` method (which prints `ClassName@<identityHash>`, `BabbleInstance.java:190`), wall-clock timestamps, hash-iteration orders, or thread schedules. Print fields, booleans, `value class` instances, `classof(...)`, or custom `toString()` results instead.
 4. **Target compiler-specific lowering & cache regimes explicitly.** Naive 2-line snippets only hit monomorphic fast paths and `RM001` unboxed primitives. To close coverage on `CodeGenerator`, `Bootstrap`, `JavaLinker`, and `Resolver`, `.batest` files must systematically cover:
    * **Storage kinds**: uncaptured JVM locals (`int`, `double`, `bool`, reference) vs captured closure cells (`IntCell`, `DoubleCell`, `BoolCell`, `Cell`, including read/assign before `def` → `Name used before definition`) vs scopes containing `package` (fallback to `Namespace`).
-   * **Class layouts**: compiled `Script$N$k$Name` subclasses with unboxed primitive fields, `$defined` bitmask and `isMemberDefined` on forward field reads (`def a = this.b ; def b = 1`), namespace-backed classes (containing `package`), value classes (`equals`/`hashCode`/`toString`), static blocks, and private members.
+   * **Class layouts**: compiled `Script$N$k$Name` subclasses with unboxed primitive fields, `$defined` bitmask and `isMemberDefined` on forward field reads (`def a = this.b; def b = 1`), namespace-backed classes (containing `package`), value classes (`equals`/`hashCode`/`toString`), static blocks, and private members.
    * **Calling conventions**: `$spec` unboxed positional entry points, `$direct` boxed entry points, `$call` array adapters (named arguments, optional defaults referencing earlier parameters, and `> 200` parameter arity fallback).
    * **Inline cache state transitions (`Bootstrap` & `JavaLinker`)**: monomorphic (`1` shape), polymorphic (`2–4` shapes), and **megamorphic fallback (`5+` shapes in a `while` loop)** across call sites, field/method `SelectCache` sites (including cross-classloader `BabbleSession` inputs), operator-method sites, and overloaded Java method sites.
    * **Widening & boundary checks**: `int` → `double` / `double?` widening across assignments, `if`/`while` joins, early `return`s, generics, safe navigation (`?.` short-circuiting arguments on `null`), `as` casts, and Java generic `TypeVariable`/`WildcardType` boundary checks.
@@ -466,14 +466,14 @@ src/test/batest/
   **Proposed (`BIP009-D2`):** Concatenate `preamble + "\n" + case` in a fresh compilation unit and `ScriptRuntime` per case so `BIP008-I7` call-site parameter inference, `BIP008` §4.3 reassignment widening, `RM001` intra-unit direct calls, and strict state isolation all hold (§3.3).
 * **`BIP009-Q3` → `BIP009-D3` (Modules and sessions in `.batest`):** *How should `.batest` cover multi-module imports and `BabbleSession` inputs without external file clutter?*
   **Proposed (`BIP009-D3`):** Support optional `========== name.ba ==========` virtual module headers in the preamble (backed by `MapModuleSource`, with `={8,}` so Git's 7-character `=======` never matches, and an empty `MapModuleSource` as default) and optional `----------` session-input dividers inside a case for sequential `BabbleSession` inputs (§3.4).
-* **`BIP009-Q4` → `BIP009-D4` (Error vs stdout disambiguation & internal crashes):** *Should `.batest` require an `Error :` prefix on expected errors, and what happens on internal JVM/verifier exceptions?*
+* **`BIP009-Q4` → `BIP009-D4` (Error vs stdout disambiguation & internal crashes):** *Should `.batest` require an `Error:` prefix on expected errors, and what happens on internal JVM/verifier exceptions?*
   **Proposed (`BIP009-D4`):** Keep `.batest` expectations clean (plain error text, matching the `Divide by zero` style) while tracking `Kind` (`OK` vs `USER_ERROR` vs `INTERNAL_CRASH`) inside the harness so `OK` never matches `USER_ERROR` across backends and `INTERNAL_CRASH` (`VerifyError`, internal `NPE`/`ISE`) always fails unconditionally (§4.1).
 * **`BIP009-Q5` → `BIP009-D5` (Location stripping):** *Should line or column numbers appear in `.batest` error expectations?*
   **Proposed (`BIP009-D5`):** Strip all ` in <source> at line number ...` suffixes and normalize the three embedded-line patterns (`Lexical error at line L:C`, `Assertion failed at line L`, and `because of the assignment/call at line L`) so adding or editing a preamble never invalidates downstream cases (§4.3). (`TypeCheckerTestCase` already guards exact `line:column` computation.)
 * **`BIP009-Q6` → `BIP009-D6` (Multiple static diagnostics):** *When a snippet triggers several `TypeChecker` diagnostics, compare all of them or the thrown primary diagnostic?*
   **Proposed (`BIP009-D6`):** Compare the primary halting `TypeCheckException` message (`typeDiagnostics().get(0)`), keeping one error per synthetic case and avoiding secondary cascading-error churn (§4.3).
 * **`BIP009-Q7` → `BIP009-D7` (Java interop exceptions):** *How should exceptions thrown by called Java methods/constructors be reported without leaking reflection internals?*
-  **Proposed (`BIP009-D7`):** Unwrap `InvocationTargetException` in `JavaMethod`, `JavaClass`, `JavaLinker`, `JavaDefaultCall`, and `JavaTypes.wrapInvocationException` so both modes report `<ExceptionClass> : <message>` (or `<ExceptionClass>` when `getMessage() == null`) with zero `java.lang.reflect.InvocationTargetException` wrapper leakage and zero stack traces (§4.3).
+  **Proposed (`BIP009-D7`):** Unwrap `InvocationTargetException` in `JavaMethod`, `JavaClass`, `JavaLinker`, `JavaDefaultCall`, and `JavaTypes.wrapInvocationException` so both modes report `<ExceptionClass>: <message>` (or `<ExceptionClass>` when `getMessage() == null`) with zero `java.lang.reflect.InvocationTargetException` wrapper leakage and zero stack traces (§4.3).
 * **`BIP009-Q8` → `BIP009-D8` (Coverage measurement architecture & fast iteration):** *How do we avoid multi-minute feedback loops while keeping full-suite coverage accurate across backends?*
   **Proposed (`BIP009-D8`):** Capture three isolated JaCoCo `.exec` files in `-Pbatest` (`jacoco-interpret.exec`, `jacoco-compile-O0.exec`, and `jacoco-compile.exec`), filter generated classes (`org.babblelang.generated.*`, `babble.*`, `org.babblelang.parser.*`) and `-O0`/`-O1` package boundaries (`org.babblelang.opt.*`) in `pom.xml`, exclude standalone CLI/AOT/formatter/debug tools from the report denominator, report separate coverage across five scopes (`Interpreter`, `Compiler (-O0)`, `Optimizer (-O1)`, `Shared Front-End`, and `Shared Runtime`, §5.2), and support `-Dbatest.filter=<selector>` (both in `mvn test` and `-Pbatest`) for seconds-long single-file/subset iteration (§5.1, §6.1).
 

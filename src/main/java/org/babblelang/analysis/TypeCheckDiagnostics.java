@@ -111,7 +111,7 @@ final class TypeCheckDiagnostics {
 
     /**
      * Why {@code name} (a local, or a member of {@code receiver}) has a type wider than at the line
-     * of the diagnostic : a later call widened the parameter, or a later assignment the slot.
+     * of the diagnostic: a later call widened the parameter, or a later assignment the slot.
      */
     private String noteForName(
             ParserRuleContext occurrence,
@@ -200,7 +200,7 @@ final class TypeCheckDiagnostics {
             return;
         }
         if (tree instanceof BabbleParser.TypeContext type) {
-            // Only annotations are walked to : implements lists, super qualifiers, and is/as
+            // Only annotations are walked to: implements lists, super qualifiers, and is/as
             // targets are handled elsewhere.
             if (type.getParent() instanceof BabbleParser.AsExpressionContext asCtx
                             && asCtx.right == type
@@ -303,7 +303,7 @@ final class TypeCheckDiagnostics {
                     if (inferred == null
                             || TypeChecker.isUnresolved(inferred)
                             || inferred == Type.NULL) {
-                        warn("Missing type : " + def.name.getText(), def);
+                        warn("Missing type: " + def.name.getText(), def);
                     }
                 }
                 return super.visitDefExpression(def);
@@ -314,7 +314,7 @@ final class TypeCheckDiagnostics {
                 if (ScopeAnalysis.paramType(parameter) == null
                         && (type == null || TypeChecker.isUnresolved(type))
                         && !checker.failedDefs.contains(parameter)) {
-                    warn("Missing type : " + ScopeAnalysis.paramId(parameter).getText(), parameter);
+                    warn("Missing type: " + ScopeAnalysis.paramId(parameter).getText(), parameter);
                 }
             }
 
@@ -348,7 +348,7 @@ final class TypeCheckDiagnostics {
             BabbleParser.SimpleTypeContext simple = nonParenSimple.simpleType();
             singleSimple = simple;
             if ("void".equals(simple.typeName().getText())) {
-                warn("Type error : cannot test 'is void'", simple);
+                warn("Type error: cannot test 'is void'", simple);
                 checker.isTargetTypes.put(ctx, Type.ERROR);
                 return Type.ERROR;
             }
@@ -356,7 +356,7 @@ final class TypeCheckDiagnostics {
                     && !"array".equals(simple.typeName().getText())
                     && !checker.annotator.resolvesToArrayAlias(simple, checker.scopeOf(ctx))) {
                 warn(
-                        "Cannot test erased type arguments with 'is' : use 'is "
+                        "Cannot test erased type arguments with 'is': use 'is "
                                 + simple.typeName().getText()
                                 + "'",
                         simple);
@@ -380,7 +380,7 @@ final class TypeCheckDiagnostics {
             return Type.ERROR;
         }
         if (target.hasTypeVar()) {
-            warn("Cannot test type parameter with 'is' : " + target, ctx.right);
+            warn("Cannot test type parameter with 'is': " + target, ctx.right);
             checker.isTargetTypes.put(ctx, Type.ERROR);
             return Type.ERROR;
         }
@@ -392,7 +392,7 @@ final class TypeCheckDiagnostics {
         String erasedGeneric = findErasedGenericName(target);
         if (erasedGeneric != null) {
             warn(
-                    "Cannot test erased type arguments with 'is' : use 'is " + erasedGeneric + "'",
+                    "Cannot test erased type arguments with 'is': use 'is " + erasedGeneric + "'",
                     ctx.right);
             checker.isTargetTypes.put(ctx, Type.ERROR);
             return Type.ERROR;

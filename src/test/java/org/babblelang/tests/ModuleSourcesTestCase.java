@@ -21,12 +21,12 @@ import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
 
 /**
- * Module sources (docs/design/bip006_module-sources-and-aot.md §4) : where imports read modules
+ * Module sources (docs/design/bip006_module-sources-and-aot.md §4): where imports read modules
  * from, when it is not the file system. The source here keeps modules in memory, by "/"-separated
  * path, and records what the engine asks it.
  */
 public class ModuleSourcesTestCase {
-    /** Modules in memory : keys are normalised absolute paths, display names "mem:" + key. */
+    /** Modules in memory: keys are normalised absolute paths, display names "mem:" + key. */
     static final class MemorySource implements ModuleSource {
         final Map<String, String> texts = new HashMap<>();
         final Map<String, Integer> versions = new HashMap<>();
@@ -111,7 +111,7 @@ public class ModuleSourcesTestCase {
     }
 
     private static final String SHAPES =
-            "export def Shape = interface ( def area : fn () : double ; def describe = fn () -> ( \"area \" + this.area() ) )";
+            "export def Shape = interface ( def area: fn (): double; def describe = fn () -> ( \"area \" + this.area() ) )";
 
     @Test
     public void importsReadModulesFromTheSource() throws Exception {
@@ -121,14 +121,14 @@ public class ModuleSourcesTestCase {
                         .put(
                                 "/app/lib/square.ba",
                                 "def shapes = import(\"shapes.ba\")\n"
-                                        + "export def Square = class (def side : int) implements shapes.Shape ( def area = fn () : double -> ( this.side * this.side ) )");
+                                        + "export def Square = class (def side: int) implements shapes.Shape ( def area = fn (): double -> ( this.side * this.side ) )");
         Object result =
                 run(
                         engine(source),
                         "import(\"lib/square.ba\").Square(3).describe()",
                         "/app/main.ba");
         Assertions.assertEquals("area 9.0", result);
-        // Names are resolved by the source, from the importing module : the main script is
+        // Names are resolved by the source, from the importing module: the main script is
         // the module the source identifies its file name as. Each import is resolved when
         // the importing file is analysed (static), then when it runs.
         Assertions.assertEquals(
@@ -153,12 +153,12 @@ public class ModuleSourcesTestCase {
                 new MemorySource()
                         .put(
                                 "/lib/registry.ba",
-                                "export def values : java.util.List of int = java.util.ArrayList()")
+                                "export def values: java.util.List of int = java.util.ArrayList()")
                         .put("/lib/data.ba", "import(\"registry.ba\").values.add(7)")
                         .put(
                                 "/lib/loader.ba",
-                                "def registry = import(\"registry.ba\")\nexport def load = fn io (name : string) : int -> ( import(name) ; registry.values.get(0) as int )");
-        // A dynamic import : resolved when it runs, from the module the function is in.
+                                "def registry = import(\"registry.ba\")\nexport def load = fn io (name: string): int -> ( import(name); registry.values.get(0) as int )");
+        // A dynamic import: resolved when it runs, from the module the function is in.
         Assertions.assertEquals(
                 7, run(engine(source), "import(\"lib/loader.ba\").load(\"data.ba\")", "/main.ba"));
         Assertions.assertTrue(
@@ -192,8 +192,8 @@ public class ModuleSourcesTestCase {
                                         "println(\"started\")\nimport(\"nope.ba\")",
                                         "/main.ba"));
         Assertions.assertTrue(
-                e.getMessage().contains("Cannot import nope.ba : no such module"), e.getMessage());
-        // A static import : found missing before anything runs.
+                e.getMessage().contains("Cannot import nope.ba: no such module"), e.getMessage());
+        // A static import: found missing before anything runs.
         Assertions.assertEquals("", output.toString());
 
         e =
@@ -205,7 +205,7 @@ public class ModuleSourcesTestCase {
                                         "def n = \"nope\"\nimport(n + \".ba\")",
                                         "/main.ba"));
         Assertions.assertTrue(
-                e.getMessage().contains("Cannot import nope.ba : no such module"), e.getMessage());
+                e.getMessage().contains("Cannot import nope.ba: no such module"), e.getMessage());
     }
 
     @Test
@@ -215,7 +215,7 @@ public class ModuleSourcesTestCase {
                         ScriptException.class,
                         () -> run(engine(new MemorySource()), "import(\"broken.ba\")", "/main.ba"));
         Assertions.assertTrue(
-                e.getMessage().contains("Cannot import broken.ba : the database is down"),
+                e.getMessage().contains("Cannot import broken.ba: the database is down"),
                 e.getMessage());
     }
 
@@ -232,7 +232,7 @@ public class ModuleSourcesTestCase {
         Assertions.assertEquals(2, run(engine, "import(\"lib.ba\").answer", "/main.ba"));
         Assertions.assertEquals(2, source.reads);
 
-        // The version is what tells : a text changed under the same version is not seen.
+        // The version is what tells: a text changed under the same version is not seen.
         source.texts.put("/lib.ba", "export def answer = 3");
         Assertions.assertEquals(2, run(engine, "import(\"lib.ba\").answer", "/main.ba"));
     }
@@ -245,15 +245,15 @@ public class ModuleSourcesTestCase {
                         .put(
                                 "/square.ba",
                                 "def shapes = import(\"shapes.ba\")\n"
-                                        + "export def Square = class () implements shapes.Shape ( def area = fn () : double -> ( 4 ) )");
+                                        + "export def Square = class () implements shapes.Shape ( def area = fn (): double -> ( 4 ) )");
         ScriptEngine engine = engine(source);
         Assertions.assertEquals(
                 4.0, run(engine, "import(\"square.ba\").Square().area()", "/main.ba"));
         source.put(
                 "/shapes.ba",
                 SHAPES.replace(
-                        "def area : fn () : double",
-                        "def area : fn () : double ; def perimeter : fn () : double"));
+                        "def area: fn (): double",
+                        "def area: fn (): double; def perimeter: fn (): double"));
         ScriptException e =
                 Assertions.assertThrows(
                         ScriptException.class,

@@ -14,7 +14,7 @@ import org.babblelang.runtime.LogicalPaths;
  * Modules in files, the default source. A relative name is resolved against the directory of the
  * importing module, as its display name gives it, else against the working directory. A module's
  * key is its real path, so every spelling of a file, through {@code ..} or a symbolic link, is one
- * module ; its display name is the path as resolved ; its version, a hash of its content.
+ * module; its display name is the path as resolved; its version, a hash of its content.
  *
  * <p>{@link #rooted} gives a source confined to a directory, whose keys and display names are paths
  * relative to it ({@code lib/vec3.ba}), the same on every machine.
@@ -34,8 +34,8 @@ public final class FileModuleSource implements ModuleSource {
     /**
      * The modules under a directory (docs/design/bip006_module-sources-and-aot.md §4.2), for a host
      * that confines imports, and for ahead-of-time compilation. Names are resolved as by {@link
-     * MapModuleSource} : relative to the importing module's directory, or from the root when they
-     * start with "/" ; an import that would leave the directory, through ".." or a symbolic link,
+     * MapModuleSource}: relative to the importing module's directory, or from the root when they
+     * start with "/"; an import that would leave the directory, through ".." or a symbolic link,
      * finds nothing. Keys and display names are "/"-separated paths relative to the root.
      */
     public static FileModuleSource rooted(Path root) throws IOException {
@@ -65,7 +65,7 @@ public final class FileModuleSource implements ModuleSource {
 
     /**
      * A script named after a file need not be one, as when a host evaluates a string under a file's
-     * name : its imports are still resolved from that file's directory.
+     * name: its imports are still resolved from that file's directory.
      */
     private ModuleId resolveUnderRoot(String name, ModuleId importer) throws IOException {
         String path = LogicalPaths.resolve(name, importer != null ? importer.key() : null);
@@ -104,8 +104,7 @@ public final class FileModuleSource implements ModuleSource {
     }
 
     /**
-     * A script's name : a path under the root, absolute or relative to it, whether it exists or
-     * not.
+     * A script's name: a path under the root, absolute or relative to it, whether it exists or not.
      */
     private ModuleId identifyUnderRoot(String sourceName) {
         String path;
@@ -138,7 +137,7 @@ public final class FileModuleSource implements ModuleSource {
             return root.resolve(module.key());
         }
         if (!module.key().startsWith(SCHEME)) {
-            throw new IOException("Not a file module : " + module.key());
+            throw new IOException("Not a file module: " + module.key());
         }
         return Path.of(module.key().substring(SCHEME.length()));
     }

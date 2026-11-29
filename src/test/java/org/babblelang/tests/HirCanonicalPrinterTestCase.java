@@ -58,14 +58,14 @@ public class HirCanonicalPrinterTestCase {
         IllegalArgumentException mirErr =
                 Assertions.assertThrows(IllegalArgumentException.class, () -> IrTier.parse("mir"));
         Assertions.assertTrue(
-                mirErr.getMessage().contains("Unknown IR tier : mir (expected hir or wat)"),
+                mirErr.getMessage().contains("Unknown IR tier: mir (expected hir or wat)"),
                 mirErr.getMessage());
         IllegalArgumentException cliMirErr =
                 Assertions.assertThrows(
                         IllegalArgumentException.class,
                         () -> org.babblelang.ir.CliIrDumper.forSpec("mir", "Test", 2));
         Assertions.assertTrue(
-                cliMirErr.getMessage().contains("Unknown IR tier : mir (expected hir or wat)"),
+                cliMirErr.getMessage().contains("Unknown IR tier: mir (expected hir or wat)"),
                 cliMirErr.getMessage());
         Assertions.assertThrows(IllegalArgumentException.class, () -> IrTier.parse("llvm"));
 
@@ -116,7 +116,7 @@ public class HirCanonicalPrinterTestCase {
                 ""
                         + "def p1 = 10\n"
                         + "def p2 = 20\n"
-                        + "def helperA = fn (a: int, b: int): int -> ( def t = a + b ; t * 2 )\n"
+                        + "def helperA = fn (a: int, b: int): int -> ( def t = a + b; t * 2 )\n"
                         + "def helperB = fn (s: string): string -> ( s.trim() )\n"
                         + "def Dummy = record (def x: double, def y: double) ()\n"
                         + "assert(helperA(p1, p2) == 60)\n";
@@ -159,7 +159,7 @@ public class HirCanonicalPrinterTestCase {
                         + ")\n"
                         + "def shadow = fn (x: int): int -> (\n"
                         + "    def a = x + 1\n"
-                        + "    def b = (def a = x + 2 ; a)\n"
+                        + "    def b = (def a = x + 2; a)\n"
                         + "    a + b\n"
                         + ")\n"
                         + "assert(norm(-5) == 5)\n"

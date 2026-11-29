@@ -1,33 +1,33 @@
-# HIR Purity : Try/Catch/Finally, Determinism, and Loops
+# HIR Purity: Try/Catch/Finally, Determinism, and Loops
 
-References : `BIP027-D1`, `BIP027-I6`, `org.babblelang.ir.egraph.{EGraph,ENode,AlgebraicRules}`, `org.babblelang.opt.HirPurity`.
+References: `BIP027-D1`, `BIP027-I6`, `org.babblelang.ir.egraph.{EGraph,ENode,AlgebraicRules}`, `org.babblelang.opt.HirPurity`.
 
 ```babble
 ;; babble module=ext_rec.ba
 export def ExtRec = record (v: int) (
-    def getPure = fn nothrow (): int -> (return this.v ; this.v)
-    def getThrow = fn (): int -> (if this.v < 0 then (throw exception("neg")) ; return this.v ; this.v)
-    def getVol = fn volatile nothrow (): int -> (def n = java.lang.System.lineSeparator().length() ; return this.v + n ; this.v)
+    def getPure = fn nothrow (): int -> (return this.v; this.v)
+    def getThrow = fn (): int -> (if this.v < 0 then (throw exception("neg")); return this.v; this.v)
+    def getVol = fn volatile nothrow (): int -> (def n = java.lang.System.lineSeparator().length(); return this.v + n; this.v)
 )
 ```
 
 ```babble
 ;; babble preamble
 var tick = 0
-def bump = fn io (): int -> (tick += 1 ; tick)
-def bigInt = fn nothrow (x: int): int -> (return x ; x)
-def volLen = fn volatile nothrow (): int -> (def n = java.lang.System.lineSeparator().length() ; return n ; n)
+def bump = fn io (): int -> (tick += 1; tick)
+def bigInt = fn nothrow (x: int): int -> (return x; x)
+def volLen = fn volatile nothrow (): int -> (def n = java.lang.System.lineSeparator().length(); return n; n)
 ```
 
 
 
-## HirPurity.isTryPureNothrowTerminating : pure/impure catch and finally before DCE strips catches
+## HirPurity.isTryPureNothrowTerminating: pure/impure catch and finally before DCE strips catches
 
 ```babble
 def run = fn io (x: int): int -> (
-    def a = (try (x + 1) catch : exception then (x + 2)) + 0
-    def b = (try (x + 1) catch : exception then (bump())) + 0
-    def c = (try (x + 1) catch : exception then (x + 2) finally (def z = x + 3 ; discard(z))) + 0
+    def a = (try (x + 1) catch: exception then (x + 2)) + 0
+    def b = (try (x + 1) catch: exception then (bump())) + 0
+    def c = (try (x + 1) catch: exception then (x + 2) finally (def z = x + 3; discard(z))) + 0
     def d = (try (x + 1) finally (discard(bump()))) + 0
     a + b + c + d
 )
@@ -35,9 +35,9 @@ assert(run(2) == 12 and tick == 1)
 ```
 
 ```stderr
-Warning : try block cannot throw; catch clause is unreachable
-Warning : try block cannot throw; catch clause is unreachable
-Warning : try block cannot throw; catch clause is unreachable
+Warning: try block cannot throw; catch clause is unreachable
+Warning: try block cannot throw; catch clause is unreachable
+Warning: try block cannot throw; catch clause is unreachable
 ```
 
 ```hir
@@ -112,18 +112,18 @@ fn run (x:int) -> int {io}
   (+:int (+:int (+:int var(a) var(a)) var(c)) var(d))
 ```
 
-## HirPurity : top-level namespace-scoped block, try, catch, and finally
+## HirPurity: top-level namespace-scoped block, try, catch, and finally
 
 ```babble
-discard((def tb = 1 ; tb))
-def r1 = (try (def ta = 1 ; ta) finally (discard(2))) + 0
-def r2 = (try (1) finally (def tf = 2 ; discard(tf))) + 0
-def r3 = (try (1) catch : exception then (def tc = 2 ; tc)) + 0
+discard((def tb = 1; tb))
+def r1 = (try (def ta = 1; ta) finally (discard(2))) + 0
+def r2 = (try (1) finally (def tf = 2; discard(tf))) + 0
+def r3 = (try (1) catch: exception then (def tc = 2; tc)) + 0
 assert(r1 == 1 and r2 == 1 and r3 == 1)
 ```
 
 ```stderr
-Warning : try block cannot throw; catch clause is unreachable
+Warning: try block cannot throw; catch clause is unreachable
 ```
 
 ```hir
@@ -187,16 +187,16 @@ top-level:
   (call name(assert) (and (and (==:bool name(r1) 1:int) (==:bool name(r2) 1:int)) (==:bool name(r3) 1:int)))
 ```
 
-## HirPurity.isDeterministic : volatile nothrow record and interface methods in while
+## HirPurity.isDeterministic: volatile nothrow record and interface methods in while
 
 ```babble
 def VI = interface (def vt: fn volatile nothrow (): int)
 def VR = record (k: int) implements VI (
-    def vt = fn volatile nothrow (): int -> (def n = volLen() ; return this.k + n ; this.k)
+    def vt = fn volatile nothrow (): int -> (def n = volLen(); return this.k + n; this.k)
 )
 def run = fn volatile (n: int, vr: VR, vi: VI): int -> (
-    var a = 0 ; var i = 0
-    while i < n then (a += vr.vt() + vi.vt() ; i += 1) ; a
+    var a = 0; var i = 0
+    while i < n then (a += vr.vt() + vi.vt(); i += 1); a
 )
 assert(run(2, VR(1), VR(1)) >= 8)
 ```
@@ -251,15 +251,15 @@ fn run (n:int, vr:obj, vi:obj) -> int {volatile nothrow unique}
   var(a)
 ```
 
-## HirPurity.isDeterministic : volatile nothrow fn, Java call, and nested volatile child in while
+## HirPurity.isDeterministic: volatile nothrow fn, Java call, and nested volatile child in while
 
 ```babble
 def run = fn volatile (n: int): int -> (
-    var a = 0 ; var i = 0
+    var a = 0; var i = 0
     while i < n then (
         a += volLen() + java.lang.System.lineSeparator().length() + bigInt(volLen() + volLen())
         i += 1
-    ) ; a
+    ); a
 )
 assert(run(2) >= 8)
 ```
@@ -316,16 +316,16 @@ fn run (n:int) -> int {volatile nothrow unique}
   var(a)
 ```
 
-## HirPurity : volatile and impure For loops inside blocks
+## HirPurity: volatile and impure For loops inside blocks
 
 ```babble
 def run = fn io (n: int, xs: frozen array of int): int -> (
-    var a = 0 ; var i = 0
+    var a = 0; var i = 0
     while i < n then (
-        a += bigInt((for e in xs then (discard(volLen())) ; 1))
-        def u = (for e in xs then (discard(bump())) ; 1)
-        a += u ; i += 1
-    ) ; a
+        a += bigInt((for e in xs then (discard(volLen())); 1))
+        def u = (for e in xs then (discard(bump())); 1)
+        a += u; i += 1
+    ); a
 )
 assert(run(2, freeze(array.of(1, 2))) == 4 and tick == 4)
 ```

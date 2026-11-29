@@ -21,7 +21,7 @@ import org.babblelang.parser.BabbleParser;
 import org.objectweb.asm.Type;
 
 /**
- * Validation of the curated axioms : the BIP019 §3.4 canonical order of an axiom source, and that
+ * Validation of the curated axioms: the BIP019 §3.4 canonical order of an axiom source, and that
  * every curated member axiom matches a public member of its class (BIP019 §7). {@code
  * AxiomsTestCase} runs it over every {@code curated.ba}; it lives with the tests, in the analysis
  * package for its access to {@link AxiomData}.
@@ -46,7 +46,7 @@ public final class CuratedAxiomValidation {
             BabbleParser.FileContext file = BabbleScriptEngine.parseSource(source, sourceName);
             return checkCanonicalOrder(file, expectedPackage);
         } catch (javax.script.ScriptException e) {
-            return List.of("Failed to parse " + sourceName + " : " + e.getMessage());
+            return List.of("Failed to parse " + sourceName + ": " + e.getMessage());
         }
     }
 
@@ -246,7 +246,7 @@ public final class CuratedAxiomValidation {
                     }
                     if (!matched) {
                         errors.add(
-                                "Curated constructor axiom matches no public constructor : "
+                                "Curated constructor axiom matches no public constructor: "
                                         + cls.getName()
                                         + ".new"
                                         + (m.hasSignature() ? m.paramDescriptors() : ""));
@@ -267,7 +267,7 @@ public final class CuratedAxiomValidation {
                     }
                     if (matchedMethods.isEmpty()) {
                         errors.add(
-                                "Curated method axiom matches no public method : "
+                                "Curated method axiom matches no public method: "
                                         + cls.getName()
                                         + "."
                                         + m.name()
@@ -285,7 +285,7 @@ public final class CuratedAxiomValidation {
                                                 + "."
                                                 + m.name()
                                                 + Type.getMethodDescriptor(jm)
-                                                + " : expected "
+                                                + ": expected "
                                                 + m.returnDescriptor()
                                                 + ", actual "
                                                 + actualRet);

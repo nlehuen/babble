@@ -11,7 +11,7 @@ import java.util.Set;
 import java.util.function.Function;
 
 /**
- * What a file reads of other files ({@code BIP010-D3}) : the detached summaries of the earlier
+ * What a file reads of other files ({@code BIP010-D3}): the detached summaries of the earlier
  * inputs of its session and of every module it loads, directly or not. Classes, interfaces and
  * callables defined elsewhere are typed from these, never from another file's checker.
  */
@@ -45,7 +45,7 @@ final class ImportedSummaries {
     }
 
     /**
-     * The first answer of the session, then of the modules' published summaries ; null if none
+     * The first answer of the session, then of the modules' published summaries; null if none
      * knows.
      */
     private <T> T find(

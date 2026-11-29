@@ -74,7 +74,7 @@ public final class CribProbeResolver {
         for (String location : locations) {
             CribProbeSpec spec = CribProbeSpec.parse(location);
             if (!seen.add(spec.text())) {
-                throw new IllegalArgumentException("Duplicate probe : " + spec.text());
+                throw new IllegalArgumentException("Duplicate probe: " + spec.text());
             }
             resolved.add(resolve(resolved.size(), spec));
         }
@@ -99,7 +99,7 @@ public final class CribProbeResolver {
                         && (spec.descriptor() == null || m.desc.equals(spec.descriptor()))) {
                     if (m.instructions.size() == 0) {
                         throw new IllegalArgumentException(
-                                "Method without code in probe : " + spec.text());
+                                "Method without code in probe: " + spec.text());
                     }
                     found = true;
                     onceOnly &= m.name.equals("<clinit>");
@@ -112,13 +112,13 @@ public final class CribProbeResolver {
                                 + (spec.descriptor() != null ? spec.descriptor() : "")
                                 + " in "
                                 + className
-                                + " : "
+                                + ": "
                                 + spec.text());
             }
             return new ResolvedProbe(index, spec, hostClass, List.of(className), scope, onceOnly);
         }
 
-        // A source line resolves against every class compiled from the same file : the nest host
+        // A source line resolves against every class compiled from the same file: the nest host
         // and its nest members (nested, anonymous and local classes; lambda bodies are methods of
         // the class that declares them).
         ClassNode hostNode = host != null ? read(host, spec) : named;
@@ -149,12 +149,12 @@ public final class CribProbeResolver {
                             + spec.line()
                             + " of "
                             + hostClass
-                            + " : "
+                            + ": "
                             + spec.text());
         }
         if (spec.kind() == CribProbeSpec.Kind.BRANCH && !hasBranch) {
             throw new IllegalArgumentException(
-                    "No branch at line " + spec.line() + " of " + hostClass + " : " + spec.text());
+                    "No branch at line " + spec.line() + " of " + hostClass + ": " + spec.text());
         }
         return new ResolvedProbe(index, spec, hostClass, List.copyOf(classes), scope, onceOnly);
     }
@@ -191,7 +191,7 @@ public final class CribProbeResolver {
         URL url = loader.getResource(resource);
         if (url == null) {
             throw new IllegalArgumentException(
-                    "Unknown class " + className + " in probe : " + spec.text());
+                    "Unknown class " + className + " in probe: " + spec.text());
         }
         String protocol = url.getProtocol();
         if (!"file".equals(protocol) && !"jar".equals(protocol)) {
@@ -200,7 +200,7 @@ public final class CribProbeResolver {
                             + className
                             + " is not on the worker class path ("
                             + protocol
-                            + ") in probe : "
+                            + ") in probe: "
                             + spec.text());
         }
         try (InputStream in = url.openStream()) {
@@ -209,7 +209,7 @@ public final class CribProbeResolver {
             return node;
         } catch (IOException e) {
             throw new IllegalArgumentException(
-                    "Cannot read class " + className + " in probe : " + spec.text());
+                    "Cannot read class " + className + " in probe: " + spec.text());
         }
     }
 
@@ -220,7 +220,7 @@ public final class CribProbeResolver {
             throw new IllegalArgumentException(
                     "No class compiled from "
                             + spec.sourceFile()
-                            + " on the worker class path : "
+                            + " on the worker class path: "
                             + spec.text());
         }
         if (candidates.size() > 1) {
@@ -229,7 +229,7 @@ public final class CribProbeResolver {
                             + spec.sourceFile()
                             + " ("
                             + String.join(", ", candidates)
-                            + ") : "
+                            + "): "
                             + spec.text());
         }
         return candidates.get(0);

@@ -489,7 +489,7 @@ public final class WatPrinter {
                     if (!sb.isEmpty()) {
                         return sb.toString().strip();
                     }
-                    throw new IllegalArgumentException("No WAT function matching : " + f.format());
+                    throw new IllegalArgumentException("No WAT function matching: " + f.format());
                 }
                 if (target instanceof org.babblelang.ir.IrTarget.Method m) {
                     String marker = "_" + sanitize(m.ownerName()) + "$" + sanitize(m.methodName());
@@ -504,7 +504,7 @@ public final class WatPrinter {
                     if (!sb.isEmpty()) {
                         return sb.toString().strip();
                     }
-                    throw new IllegalArgumentException("No WAT method matching : " + m.format());
+                    throw new IllegalArgumentException("No WAT method matching: " + m.format());
                 }
                 if (target instanceof org.babblelang.ir.IrTarget.TypeDef td) {
                     String suffix = "_" + sanitize(td.name());
@@ -530,7 +530,7 @@ public final class WatPrinter {
                     if (!sb.isEmpty()) {
                         return sb.toString().strip();
                     }
-                    throw new IllegalArgumentException("No WAT type matching : " + td.format());
+                    throw new IllegalArgumentException("No WAT type matching: " + td.format());
                 }
                 return print(module).strip();
             }

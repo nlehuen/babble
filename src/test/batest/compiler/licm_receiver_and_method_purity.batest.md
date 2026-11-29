@@ -1,12 +1,12 @@
 # LICM Receiver Purity, Frozen Fields, and Method Calls
 
-References : BIP014-I2, org.babblelang.opt.hir.HirLicmPass, org.babblelang.opt.HirPurity
+References: BIP014-I2, org.babblelang.opt.hir.HirLicmPass, org.babblelang.opt.HirPurity
 Non-trailing return prevents InlinePass from inlining in round 1 while HirPurity still sees pure/nothrow bodies
 
 ```babble
 ;; babble preamble
-def bigInt = fn nothrow (x: int): int -> (return x ; x)
-def bigSink = fn nothrow (x: double): double -> (return x ; x)
+def bigInt = fn nothrow (x: int): int -> (return x; x)
+def bigSink = fn nothrow (x: double): double -> (return x; x)
 ```
 
 
@@ -58,12 +58,12 @@ fn run (a:int, b:int, flag:bool, xs:obj) -> double {pure unique}
   var(acc)
 ```
 
-## HirPurity.isDeterministic : loop-invariant non-static String.length, If, FunctionRef, CoreCollectionRef
+## HirPurity.isDeterministic: loop-invariant non-static String.length, If, FunctionRef, CoreCollectionRef
 
 ```babble
-def useRef = fn nothrow (f: fn nothrow (int): int, c: any): int -> (return f(1) ; 0)
+def useRef = fn nothrow (f: fn nothrow (int): int, c: any): int -> (return f(1); 0)
 def run = fn (s: string, flag: bool, n: int): int -> (
-  var i = 0 ; var acc = 0
+  var i = 0; var acc = 0
   while i < n then (
     acc += s.length() + (if flag then (1) else (2)) + useRef(fn nothrow (x: int): int -> (x + 1), list)
     i += 1
@@ -109,7 +109,7 @@ fn run (s:obj, flag:bool, n:int) -> int {nothrow unique}
   var(acc)
 ```
 
-## HirEGraphSimplifyPass : byte/short constant widening and char/bool comparisons
+## HirEGraphSimplifyPass: byte/short constant widening and char/bool comparisons
 
 ```babble
 def run = fn (p: byte): bool -> (
@@ -144,7 +144,7 @@ fn run (p:byte) -> bool {pure unique}
   (==:bool var(s) (call name(short) 3:int))
 ```
 
-## Canonical HIR golden : loop-invariant Math.cos hoisted to preheader (-O0 vs -O1)
+## Canonical HIR golden: loop-invariant Math.cos hoisted to preheader (-O0 vs -O1)
 
 ```babble
 def sumScaled = fn (n: int, angle: double): double -> (
@@ -199,16 +199,16 @@ fn sumScaled (n:int, angle:double) -> double {nothrow unique}
   var(acc)
 ```
 
-## HirLicmPass : frozen class field read and unary negation
+## HirLicmPass: frozen class field read and unary negation
 
 ```babble
 def FC = class (def v: int) ()
 def run = fn (n: int, fc: frozen FC): int -> (
-    var a = 0 ; var i = 0
+    var a = 0; var i = 0
     while i < n then (
         a += fc.v + (-fc.v) + 1
         i += 1
-    ) ; a
+    ); a
 )
 assert(run(3, freeze(FC(5))) == 3)
 ```
@@ -255,15 +255,15 @@ fn run (n:int, fc:obj) -> int {nothrow unique}
   var(a)
 ```
 
-## HirLicmPass : captured this (cell ThisRef) and immediately-invoked FunctionRef callee
+## HirLicmPass: captured this (cell ThisRef) and immediately-invoked FunctionRef callee
 
 ```babble
 def CR = record (x: int) (
     def run = fn (n: int): int -> (
         def cap = fn (): int -> (this.x)
-        var a = 0 ; var i = 0
+        var a = 0; var i = 0
         while i < n then (
-            a += this.x + (fn nothrow (k: int): int -> (return k + 1 ; k))(n)
+            a += this.x + (fn nothrow (k: int): int -> (return k + 1; k))(n)
             i += 1
         )
         a + cap()

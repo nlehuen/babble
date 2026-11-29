@@ -1,25 +1,25 @@
 # Java interface default methods, Babble interface inheritance/super, and SAM adapter Object/arity checks
 
-References : BIP002 (interfaces & super), BIP001 (JavaDefaultCall)
-Targets : Faces, JavaDefaultCall, Supers, Values.arity
+References: BIP002 (interfaces & super), BIP001 (JavaDefaultCall)
+Targets: Faces, JavaDefaultCall, Supers, Values.arity
 
 ```babble
 ;; babble preamble
 def EvenPred = class () implements java.util.function.IntPredicate (
-    def test = fn (x : int) : bool -> ( int(x / 2) * 2 == x )
-    def testInverted = fn io shared (x : int) : bool -> ( super(java.util.function.IntPredicate).negate().test(x) )
+    def test = fn (x: int): bool -> ( int(x / 2) * 2 == x )
+    def testInverted = fn io shared (x: int): bool -> ( super(java.util.function.IntPredicate).negate().test(x) )
 )
 
 def Base = interface (
-    def req : fn () : int
-    def tag = fn () : string -> ( "base" )
+    def req: fn (): int
+    def tag = fn (): string -> ( "base" )
 )
 def Mid = interface extends Base (
-    def midTag = fn () : string -> ( super(Base).tag() + "+mid" )
+    def midTag = fn (): string -> ( super(Base).tag() + "+mid" )
 )
-def Impl = class (def v : int) implements Mid (
-    def req = fn () : int -> ( this.v )
-    def full = fn () : string -> ( super(Mid).midTag() )
+def Impl = class (def v: int) implements Mid (
+    def req = fn (): int -> ( this.v )
+    def full = fn (): string -> ( super(Mid).midTag() )
 )
 def IntOp = type java.util.function.IntUnaryOperator
 ```
@@ -39,8 +39,8 @@ assert(not p.testInverted(4))
 
 ```babble
 def p = EvenPred()
-def pred : java.util.function.IntPredicate = p
-def predObj : any = pred
+def pred: java.util.function.IntPredicate = p
+def predObj: any = pred
 assert(java.util.Objects.equals(predObj, p))
 assert(java.util.Objects.hashCode(predObj) == java.util.Objects.hashCode(p))
 assert(java.util.Objects.toString(predObj) == java.util.Objects.toString(p))
@@ -49,8 +49,8 @@ assert(java.util.Objects.toString(predObj) == java.util.Objects.toString(p))
 ## Case 3
 
 ```babble
-def sam = java.util.function.IntUnaryOperator(fn (x : int) : int -> ( x + 10 ))
-def samObj : any = sam
+def sam = java.util.function.IntUnaryOperator(fn (x: int): int -> ( x + 10 ))
+def samObj: any = sam
 assert(java.util.Objects.equals(samObj, samObj))
 assert(java.util.Objects.hashCode(samObj) == java.util.Objects.hashCode(samObj))
 assert(java.util.Objects.toString(samObj) != "")
@@ -75,14 +75,14 @@ assert(string(Base) == "interface Base")
 assert(string(Impl) == "class Impl")
 ```
 
-## Error : I.m has no default
+## Error: I.m has no default
 
 ```babble
 def I = interface (
-    def m : fn () : int
+    def m: fn (): int
 )
 def C = class () implements I (
-    def m = fn () : int -> ( super(I).m() )
+    def m = fn (): int -> ( super(I).m() )
 )
 C().m()
 ```
@@ -95,7 +95,7 @@ I.m has no default
 
 ```babble
 def p1 = EvenPred()
-def pred1 : java.util.function.IntPredicate = p1
+def pred1: java.util.function.IntPredicate = p1
 assert(java.util.Objects.equals(pred1, p1))
 assert(not java.util.Objects.equals(pred1, EvenPred()))
 ```
@@ -103,17 +103,17 @@ assert(not java.util.Objects.equals(pred1, EvenPred()))
 ## Case 8
 
 ```babble
-def fn1 = java.util.function.IntUnaryOperator(fn (x : int) : int -> ( x + 1 ))
-def fn2 = java.util.function.IntUnaryOperator(fn (x : int) : int -> ( x * 2 ))
+def fn1 = java.util.function.IntUnaryOperator(fn (x: int): int -> ( x + 1 ))
+def fn2 = java.util.function.IntUnaryOperator(fn (x: int): int -> ( x * 2 ))
 assert(java.util.Objects.equals(fn1, fn1))
 assert(not java.util.Objects.equals(fn1, fn2))
 assert(fn1.andThen(fn2).applyAsInt(3) == 8)
 ```
 
-## Error : IntUnaryOperator.applyAsInt takes 1 arguments, function takes 2
+## Error: IntUnaryOperator.applyAsInt takes 1 arguments, function takes 2
 
 ```babble
-def add2 = fn (a : int, b : int) : int -> ( a + b )
+def add2 = fn (a: int, b: int): int -> ( a + b )
 def p = java.util.function.IntUnaryOperator(add2)
 ```
 
@@ -121,11 +121,11 @@ def p = java.util.function.IntUnaryOperator(add2)
 IntUnaryOperator.applyAsInt takes 1 arguments, function takes 2
 ```
 
-## Error : IntUnaryOperator.applyAsInt takes 1 arguments, function takes 2 (2)
+## Error: IntUnaryOperator.applyAsInt takes 1 arguments, function takes 2 (2)
 
 ```babble
-def Box = class (def a : int, def b : int) (
-    def m = fn (x : int, y : int) : int -> ( x + y )
+def Box = class (def a: int, def b: int) (
+    def m = fn (x: int, y: int): int -> ( x + y )
 )
 def bm = Box(1, 2).m
 def p = java.util.function.IntUnaryOperator(bm)
@@ -135,10 +135,10 @@ def p = java.util.function.IntUnaryOperator(bm)
 IntUnaryOperator.applyAsInt takes 1 arguments, function takes 2
 ```
 
-## Error : IntUnaryOperator.applyAsInt takes 1 arguments, function takes 2 (3)
+## Error: IntUnaryOperator.applyAsInt takes 1 arguments, function takes 2 (3)
 
 ```babble
-def Pair = class (def a : int, def b : int) ()
+def Pair = class (def a: int, def b: int) ()
 def p = java.util.function.IntUnaryOperator(Pair)
 ```
 
@@ -150,11 +150,11 @@ IntUnaryOperator.applyAsInt takes 1 arguments, function takes 2
 
 ```babble
 def CustomOp = class () implements java.util.function.IntUnaryOperator (
-    def applyAsInt = fn (x : int) : int -> ( x + 1 )
-    def andThen = fn (after : IntOp) : IntOp -> ( after )
+    def applyAsInt = fn (x: int): int -> ( x + 1 )
+    def andThen = fn (after: IntOp): IntOp -> ( after )
 )
-def op : IntOp = CustomOp()
-def dbl = java.util.function.IntUnaryOperator(fn (x : int) : int -> ( x * 2 ))
+def op: IntOp = CustomOp()
+def dbl = java.util.function.IntUnaryOperator(fn (x: int): int -> ( x * 2 ))
 assert(op.andThen(dbl).applyAsInt(5) == 10)
 ```
 
@@ -162,10 +162,10 @@ assert(op.andThen(dbl).applyAsInt(5) == 10)
 
 ```babble
 def RestOp = class () implements java.util.function.IntUnaryOperator (
-    def applyAsInt = fn (x : int) : int -> ( x + 1 )
-    def andThen = fn (after : IntOp, extra : any...) : IntOp -> ( after )
+    def applyAsInt = fn (x: int): int -> ( x + 1 )
+    def andThen = fn (after: IntOp, extra: any...): IntOp -> ( after )
 )
-def op : IntOp = RestOp()
-def dbl = java.util.function.IntUnaryOperator(fn (x : int) : int -> ( x * 2 ))
+def op: IntOp = RestOp()
+def dbl = java.util.function.IntUnaryOperator(fn (x: int): int -> ( x * 2 ))
 assert(op.andThen(dbl).applyAsInt(5) == 10)
 ```

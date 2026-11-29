@@ -1,24 +1,24 @@
 # LICM Operand Invariance, Blocks, Casts, and Overloads
 
-References : BIP014-I2, org.babblelang.opt.hir.HirLicmPass, org.babblelang.opt.HirPurity
+References: BIP014-I2, org.babblelang.opt.hir.HirLicmPass, org.babblelang.opt.HirPurity
 Non-trailing return prevents InlinePass from inlining in round 1 while HirPurity still sees pure/nothrow bodies
 
 ```babble
 ;; babble preamble
-def bigInt = fn nothrow (x: int): int -> (return x ; x)
-def bigSink = fn nothrow (x: double): double -> (return x ; x)
+def bigInt = fn nothrow (x: int): int -> (return x; x)
+def bigSink = fn nothrow (x: double): double -> (return x; x)
 ```
 
 
 
-## HirPurity.collectModifiedVars : SelfRecurseCall and nested while inside a while loop
+## HirPurity.collectModifiedVars: SelfRecurseCall and nested while inside a while loop
 
 ```babble
 def recWhile = fn (n: int): int -> (
-  var i = 0 ; var s = 0
+  var i = 0; var s = 0
   while i < 1 then (
-    var j = 0 ; while j < 2 then (j += 1)
-    if n > 0 then (s += recurse(n - 1) + 1) ; s += j ; i += 1
+    var j = 0; while j < 2 then (j += 1)
+    if n > 0 then (s += recurse(n - 1) + 1); s += j; i += 1
   )
   s
 )
@@ -73,15 +73,15 @@ fn recWhile (n:int) -> int {nothrow unique}
   var(s)
 ```
 
-## HirLicmPass.checkOperandsInvariant & HirPurity.isDeterministic : Logic, Unary.NOT, Block, and ArrayOp.SIZE
+## HirLicmPass.checkOperandsInvariant & HirPurity.isDeterministic: Logic, Unary.NOT, Block, and ArrayOp.SIZE
 
 ```babble
-def bigBool = fn nothrow (b: bool): int -> (def r = if b then (1) else (0) ; return r ; r)
+def bigBool = fn nothrow (b: bool): int -> (def r = if b then (1) else (0); return r; r)
 def run = fn (f: bool, i: int, arr: frozen array of int): int -> (
-  var a = 0 ; var k = 0
+  var a = 0; var k = 0
   while k < 2 then (
-    a += bigBool(f and (i > 0)) + bigBool(not f) + bigInt((discard(i + 1) ; i + 2)) + bigInt(arr.size()) ; k += 1
-  ) ; a
+    a += bigBool(f and (i > 0)) + bigBool(not f) + bigInt((discard(i + 1); i + 2)) + bigInt(arr.size()); k += 1
+  ); a
 )
 assert(run(true, 3, freeze(array.of(1, 2))) == 16)
 ```
@@ -146,15 +146,15 @@ fn run (f:bool, i:int, arr:obj) -> int {nothrow unique}
   var(a)
 ```
 
-## HirLicmPass.checkOperandsInvariant : Block with declaredVars, As (checked & unchecked), NameRead, and Const...
+## HirLicmPass.checkOperandsInvariant: Block with declaredVars, As (checked & unchecked), NameRead, and Const...
 
 ```babble
 def topRO = 4
 def run = fn (b: byte, raw: any): double -> (
-  var a = 0.0 ; var k = 0
+  var a = 0.0; var k = 0
   while k < 2 then (
-    a += bigSink(b as double) + double(bigInt(topRO) + bigInt((def t = int(b) ; t)) + bigInt(raw as int) + "  hi  ".trim().length()) ; k += 1
-  ) ; a
+    a += bigSink(b as double) + double(bigInt(topRO) + bigInt((def t = int(b); t)) + bigInt(raw as int) + "  hi  ".trim().length()); k += 1
+  ); a
 )
 assert(run(byte(2), 3) == 26.0)
 ```
@@ -222,14 +222,14 @@ fn run (b:byte, raw:obj) -> double {pure unique}
   var(a)
 ```
 
-## HirLicmPass : local non-capturing fn (DirectBabbleCall with VarRead callee) and non-value class ThisFieldGet
+## HirLicmPass: local non-capturing fn (DirectBabbleCall with VarRead callee) and non-value class ThisFieldGet
 
 ```babble
 def C = class (def v: int) (
   def run = fn (n: int): int -> (
-    def loc = fn nothrow (x: int): int -> (return x + 1 ; x)
-    var a = 0 ; var k = 0
-    while k < n then (a += loc(n) + this.v ; k += 1) ; a
+    def loc = fn nothrow (x: int): int -> (return x + 1; x)
+    var a = 0; var k = 0
+    while k < n then (a += loc(n) + this.v; k += 1); a
   )
 )
 assert(C(3).run(2) == 12)
@@ -276,14 +276,14 @@ fn C.run (n:int) -> int {nothrow unique}
   var(a)
 ```
 
-## LICM / HirPurity : loop-invariant as, TypeApply, array.size(), and pure overloaded helper
+## LICM / HirPurity: loop-invariant as, TypeApply, array.size(), and pure overloaded helper
 
 ```babble
 def id of T = fn (x: T): int -> (1)
 def ov = overload (fn (a: int): int -> (a + 1), fn (a: int, b: int): int -> (a + b))
 def run = fn (x: any, arr: array of int): int -> (
-  var i = 0 ; var acc = 0
-  while i < 4 then (acc += (x as int) + (id of int)(x as int) + arr.size() + ov(2) + ov(1, 2) ; i += 1) ; acc
+  var i = 0; var acc = 0
+  while i < 4 then (acc += (x as int) + (id of int)(x as int) + arr.size() + ov(2) + ov(1, 2); i += 1); acc
 )
 assert(run(5, array.of(10, 20, 30)) == 60)
 ```

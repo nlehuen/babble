@@ -7,7 +7,7 @@ import java.lang.reflect.Field;
 import java.lang.reflect.Modifier;
 
 /**
- * Runtime view of Babble instances across both modes : {@link InterpretedInstance} for the
+ * Runtime view of Babble instances across both modes: {@link InterpretedInstance} for the
  * interpreter, and plain compiled classes whose {@code $babble$*} metadata hooks are cached once
  * per class via {@link ClassValue} (BIP020-D18).
  */
@@ -99,7 +99,7 @@ public final class BabbleObjects {
                                 babbleClass, runtime, field, setField, isDefined, lookup);
                     } catch (ReflectiveOperationException e) {
                         throw new IllegalStateException(
-                                "Malformed compiled Babble class : " + type.getName(), e);
+                                "Malformed compiled Babble class: " + type.getName(), e);
                     }
                 }
             };

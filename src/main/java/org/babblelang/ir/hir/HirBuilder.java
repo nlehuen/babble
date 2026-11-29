@@ -498,7 +498,7 @@ public final class HirBuilder {
                         case BabbleLexer.NEQ -> HirExpr.BinaryOp.NEQ;
                         case BabbleLexer.GTE -> HirExpr.BinaryOp.GTE;
                         case BabbleLexer.GT -> HirExpr.BinaryOp.GT;
-                        default -> throw new IllegalStateException("Bad op : " + bin.op.getText());
+                        default -> throw new IllegalStateException("Bad op: " + bin.op.getText());
                     };
             return new HirExpr.Binary(
                     op,
@@ -582,12 +582,12 @@ public final class HirBuilder {
                     metaOf(isCtx));
         }
         if (ctx instanceof BabbleParser.TypeAliasExpressionContext alias) {
-            // A type alias (BIP023) only stands for a type : its def's value, which nothing can
+            // A type alias (BIP023) only stands for a type: its def's value, which nothing can
             // read, is null.
             return new HirExpr.Const(null, metaOf(alias).withKind(PrimitiveKind.NONE));
         }
         if (ctx instanceof BabbleParser.AxiomExpressionContext axiom) {
-            // An axiom (BIP019) is a compile-time assumption : it declares nothing at runtime and
+            // An axiom (BIP019) is a compile-time assumption: it declares nothing at runtime and
             // evaluates to null.
             return new HirExpr.Const(null, metaOf(axiom).withKind(PrimitiveKind.NONE));
         }
@@ -676,7 +676,7 @@ public final class HirBuilder {
                     metaOf(th));
         }
         if (ctx instanceof BabbleParser.ForeverExpressionContext f) {
-            // An acknowledgement for the analysis only (BIP024) : the expression itself.
+            // An acknowledgement for the analysis only (BIP024): the expression itself.
             return lowerExpr(f.expression());
         }
         if (ctx instanceof BabbleParser.DefExpressionContext def) {
@@ -725,7 +725,7 @@ public final class HirBuilder {
             throw new IllegalStateException("super must be called directly");
         }
         throw new IllegalStateException(
-                "Unsupported expression in HirBuilder : " + ctx.getClass().getSimpleName());
+                "Unsupported expression in HirBuilder: " + ctx.getClass().getSimpleName());
     }
 
     private HirExpr lowerResolvedLiteral(ParserRuleContext ctx) {

@@ -13,7 +13,7 @@ import java.util.stream.Collectors;
  * Overload resolution for the Java interop.
  *
  * <p>Reflection's own {@code getMethod} / {@code getConstructor} demand an exact parameter-type
- * match, which almost never happens when the arguments come from Babble : "list.add(&quot;a&quot;)"
+ * match, which almost never happens when the arguments come from Babble: "list.add(&quot;a&quot;)"
  * hands a String to add(Object), and "abs(2)" an Integer to abs(int). So candidates are filtered by
  * applicability, as the Java compiler does, and the most specific of them wins.
  *
@@ -74,7 +74,7 @@ public final class Overloads {
 
     /**
      * The overloads a Java method or constructor resolved to, by the kinds of the arguments
-     * (compiler phase 3, but the interpreter uses it too) : resolution only depends on them, so a
+     * (compiler phase 3, but the interpreter uses it too): resolution only depends on them, so a
      * call with arguments of the same kinds as an earlier one picks the same overload. A kind is
      * the argument's class, or for a Babble instance its class value, whose Java interfaces it
      * passes for. Errors are not cached, and only the first {@link #CACHE_SIZE} kinds of argument
@@ -179,7 +179,7 @@ public final class Overloads {
                             + description
                             + " for "
                             + signature(arguments)
-                            + " : candidates are "
+                            + ": candidates are "
                             + describe(candidates));
         }
 
@@ -198,7 +198,7 @@ public final class Overloads {
             }
         }
 
-        // The scan above finds a maximum, but nothing guarantees it is the only one :
+        // The scan above finds a maximum, but nothing guarantees it is the only one:
         // "append(null)" fits both append(String) and append(char[]), which are unrelated.
         for (E candidate : applicable) {
             if (candidate == best) {
@@ -220,7 +220,7 @@ public final class Overloads {
                                 + description
                                 + " for "
                                 + signature(arguments)
-                                + " : candidates are "
+                                + ": candidates are "
                                 + describe(applicable));
             }
         }
@@ -262,7 +262,7 @@ public final class Overloads {
     }
 
     /**
-     * A null argument is a wildcard : it fits any reference parameter and no primitive one. It is
+     * A null argument is a wildcard: it fits any reference parameter and no primitive one. It is
      * never dereferenced, so a null never escapes as a bare NullPointerException from the
      * resolution itself.
      */

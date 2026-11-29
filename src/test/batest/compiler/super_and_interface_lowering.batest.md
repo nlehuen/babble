@@ -1,15 +1,15 @@
 # Super Dispatch, Interface Bridges, and Safe-Navigation Lowering
 
-References : BIP001, BIP002, BIP021 ; targets CodeGenerator, InterfaceGen, HirBuilder, HirEmitter
+References: BIP001, BIP002, BIP021; targets CodeGenerator, InterfaceGen, HirBuilder, HirEmitter
 
 ```babble
 ;; babble preamble
-def Vec = class (def n : int) (
-    def neg = fn () : Vec -> ( Vec(-this.n) )
-    def plus = fn (o : any) : Vec -> ( Vec(this.n + (o as int)) )
-    def minus = fn (o : any) : Vec -> ( Vec(this.n - (o as int)) )
-    def times = fn (o : any) : Vec -> ( Vec(this.n * (o as int)) )
-    def div = fn (o : any) : Vec -> ( Vec(int(this.n / (o as int))) )
+def Vec = class (def n: int) (
+    def neg = fn (): Vec -> ( Vec(-this.n) )
+    def plus = fn (o: any): Vec -> ( Vec(this.n + (o as int)) )
+    def minus = fn (o: any): Vec -> ( Vec(this.n - (o as int)) )
+    def times = fn (o: any): Vec -> ( Vec(this.n * (o as int)) )
+    def div = fn (o: any): Vec -> ( Vec(int(this.n / (o as int))) )
 )
 ```
 
@@ -17,12 +17,12 @@ def Vec = class (def n : int) (
 ## 2-level interface inheritance super(G2) and ancestor is/as checks
 
 ```babble
-def G0 = interface ( def deep = fn () : string -> ( "g0" ) )
+def G0 = interface ( def deep = fn (): string -> ( "g0" ) )
 def G1 = interface extends G0 ()
 def G2 = interface extends G1 ()
-def GG = class () implements G2 ( def deep = fn () : string -> ( super(G2).deep() + ":gg" ) )
-def dyn = fn (v : any) : any -> ( v )
-def gVal : G0 = dyn(GG()) as G0
+def GG = class () implements G2 ( def deep = fn (): string -> ( super(G2).deep() + ":gg" ) )
+def dyn = fn (v: any): any -> ( v )
+def gVal: G0 = dyn(GG()) as G0
 assert(gVal.deep() == "g0:gg" and (GG() is G0) and (GG() is G1))
 ```
 
@@ -46,7 +46,7 @@ class GG
 
 ```babble
 def SubP = interface extends java.util.function.IntPredicate (
-    def test = fn (x : int) : bool -> ( x > 0 )
+    def test = fn (x: int): bool -> ( x > 0 )
 )
 def sp = (class () implements SubP ())()
 assert(sp is java.util.function.IntPredicate and sp.test(3))
@@ -72,10 +72,10 @@ interface SubP
 
 ```babble
 def CalcIface = interface (
-    def base = fn () : int -> ( 10 )
-    def plusBase = fn (k : int) : double -> ( def mul = 2 ; this.base() * mul + k )
+    def base = fn (): int -> ( 10 )
+    def plusBase = fn (k: int): double -> ( def mul = 2; this.base() * mul + k )
 )
-def ci : CalcIface = (class () implements CalcIface ())()
+def ci: CalcIface = (class () implements CalcIface ())()
 assert(ci.plusBase(5) == 25.0)
 ```
 
@@ -101,11 +101,11 @@ fn plusBase (k:int) -> double {pure}
 ## InterfaceGen signature adaptation bridge inherited through intermediate interface
 
 ```babble
-def IBase = interface ( def calc = fn (x : int) : any -> ( x * 0 ) )
-def IMid = interface extends IBase ( def calc = fn (x : any) : int -> ( 5 ) )
+def IBase = interface ( def calc = fn (x: int): any -> ( x * 0 ) )
+def IMid = interface extends IBase ( def calc = fn (x: any): int -> ( 5 ) )
 def ILeaf = interface extends IMid ()
 def C1 = class () implements ILeaf ()
-def c1 : IBase = C1()
+def c1: IBase = C1()
 assert(c1.calc(4) == 5)
 assert(C1().calc(4) == 5)
 ```
@@ -137,11 +137,11 @@ interface IBase
 ## super call inside Babble interface default method, inside nested lambda in class, and with positional assig...
 
 ```babble
-def I1 = interface ( def calc = fn (x : int) : int -> ( x + 10 ) )
-def I2 = interface extends I1 ( def calc = fn (x : int) : int -> ( super.calc(x) + 2 ) )
+def I1 = interface ( def calc = fn (x: int): int -> ( x + 10 ) )
+def I2 = interface extends I1 ( def calc = fn (x: int): int -> ( super.calc(x) + 2 ) )
 def C2 = class () implements I2 (
-    def run = fn (var x : int) : int -> (
-        def inner = fn () : int -> ( super.calc(x) + 1 )
+    def run = fn (var x: int): int -> (
+        def inner = fn (): int -> ( super.calc(x) + 1 )
         inner() + super.calc(x = x + 1)
     )
 )
@@ -165,10 +165,10 @@ fn C2.run (x:int) -> int {nothrow unique}
 ## Safe-navigation call on nullable Babble receiver with super default call through intermediate interface
 
 ```babble
-def I1 = interface ( def greet = fn (x : int) : int -> ( x + 10 ) )
+def I1 = interface ( def greet = fn (x: int): int -> ( x + 10 ) )
 def I2 = interface extends I1 ()
-def C = class (def v : int) implements I2 ( def greet = fn (x : int) : int -> ( super.greet(x) + this.v ) )
-def opt : C? = C(5) ; def nil : C? = null
+def C = class (def v: int) implements I2 ( def greet = fn (x: int): int -> ( super.greet(x) + this.v ) )
+def opt: C? = C(5); def nil: C? = null
 assert(opt?.greet(2) == 17 and nil?.greet(2) == null)
 ```
 
@@ -191,8 +191,8 @@ class C (v:int)
 ## Safe-navigation call on nullable Java receiver
 
 ```babble
-def s1 : java.lang.StringBuilder? = java.lang.StringBuilder("abc")
-def s2 : java.lang.StringBuilder? = null
+def s1: java.lang.StringBuilder? = java.lang.StringBuilder("abc")
+def s2: java.lang.StringBuilder? = null
 assert(s1?.length() == 3 and s2?.length() == null)
 ```
 
@@ -217,12 +217,12 @@ top-level:
 ## emitReturnToJava double->void POP2 on Runnable and Object->double on DoubleSupplier
 
 ```babble
-def dyn = fn (v : any) : any -> ( v )
+def dyn = fn (v: any): any -> ( v )
 def DS = class () implements java.util.function.DoubleSupplier (
-    def getAsDouble = fn () : any -> ( dyn(3.5) )
+    def getAsDouble = fn (): any -> ( dyn(3.5) )
 )
-def f2 : java.util.function.DoubleSupplier = DS()
-def r : java.lang.Runnable = fn () -> ( 1.5 + 2.5 )
+def f2: java.util.function.DoubleSupplier = DS()
+def r: java.lang.Runnable = fn () -> ( 1.5 + 2.5 )
 r.run()
 assert(f2.getAsDouble() == 3.5)
 ```
@@ -261,13 +261,13 @@ fn DS.getAsDouble () -> obj {nothrow unique}
     var(v))
 ```
 
-## Java primitive bridge args : DoublePredicate and IntPredicate
+## Java primitive bridge args: DoublePredicate and IntPredicate
 
 ```babble
-def DP = class () implements java.util.function.DoublePredicate ( def test = fn (d : double) : bool -> ( d > 0.0 ) )
-def IP = class () implements java.util.function.IntPredicate ( def test = fn (i : int) : bool -> ( i > 0 ) )
-def dp : java.util.function.DoublePredicate = DP()
-def ip : java.util.function.IntPredicate = IP()
+def DP = class () implements java.util.function.DoublePredicate ( def test = fn (d: double): bool -> ( d > 0.0 ) )
+def IP = class () implements java.util.function.IntPredicate ( def test = fn (i: int): bool -> ( i > 0 ) )
+def dp: java.util.function.DoublePredicate = DP()
+def ip: java.util.function.IntPredicate = IP()
 assert(dp.test(1.5) and ip.test(3))
 ```
 
@@ -287,13 +287,13 @@ class DP
     (>:bool var(d) 0.0:double)
 ```
 
-## Java primitive bridge args : IntToDoubleFunction
+## Java primitive bridge args: IntToDoubleFunction
 
 ```babble
 def I2D = class () implements java.util.function.IntToDoubleFunction (
-    def applyAsDouble = fn (i : int) : double -> ( i + 0.5 )
+    def applyAsDouble = fn (i: int): double -> ( i + 0.5 )
 )
-def i2d : java.util.function.IntToDoubleFunction = I2D()
+def i2d: java.util.function.IntToDoubleFunction = I2D()
 assert(i2d.applyAsDouble(2) == 2.5)
 ```
 
@@ -386,9 +386,9 @@ class C
 
 ```babble
 def Res = class () implements java.io.Closeable, java.lang.AutoCloseable ( def close = fn () -> () )
-def r = Res() ; r.close()
-def C1 = ( def tag = 1 ; class (def v : int) ( def get = fn () : int -> ( this.v + tag ) ) )
-def r2 = ( def C2 = class (def v : int) () ; C2(9).v )
+def r = Res(); r.close()
+def C1 = ( def tag = 1; class (def v: int) ( def get = fn (): int -> ( this.v + tag ) ) )
+def r2 = ( def C2 = class (def v: int) (); C2(9).v )
 assert(C1(4).get() == 5 and r2 == 9)
 ```
 

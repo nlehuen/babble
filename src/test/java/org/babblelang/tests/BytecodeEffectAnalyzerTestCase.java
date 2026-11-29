@@ -11,7 +11,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.parallel.ResourceLock;
 import org.junit.jupiter.api.parallel.Resources;
 
-/** Tests for RM007 (BIP007-I3) : opt-in ASM {@link BytecodeEffectAnalyzer}. */
+/** Tests for RM007 (BIP007-I3): opt-in ASM {@link BytecodeEffectAnalyzer}. */
 public class BytecodeEffectAnalyzerTestCase {
 
     public static final class SampleHelpers {
@@ -285,7 +285,7 @@ public class BytecodeEffectAnalyzerTestCase {
                 listDump.startsWith("axiom java.util.ArrayList of E: class notnull (\n"), listDump);
         Assertions.assertTrue(
                 listDump.contains("def clear: fn mut shared shallow (): void"), listDump);
-        // Not nothrow : the curated Collection contract covers stale subList views (BIP032 J2)
+        // Not nothrow: the curated Collection contract covers stale subList views (BIP032 J2)
         Assertions.assertTrue(listDump.contains("def isEmpty: fn (): bool"), listDump);
         Assertions.assertTrue(
                 listDump.contains("def iterator: fn shared view (): (java.util.Iterator of any?)!"),
@@ -296,7 +296,7 @@ public class BytecodeEffectAnalyzerTestCase {
     }
 
     /**
-     * JDK 22+ constructors read Throwable.jfrTracing for JFR : the curated Throwable and Error
+     * JDK 22+ constructors read Throwable.jfrTracing for JFR: the curated Throwable and Error
      * constructors keep exceptions nothrow on every JDK.
      */
     @Test
@@ -356,7 +356,7 @@ public class BytecodeEffectAnalyzerTestCase {
                     err.contains(
                             "axiom org.babblelang.tests.BytecodeEffectAnalyzerTestCase.StatefulBox: class"),
                     err);
-            Assertions.assertTrue(err.contains("Axiom report :"), err);
+            Assertions.assertTrue(err.contains("Axiom report:"), err);
         } finally {
             System.setErr(oldErr);
             if (oldDump == null) System.clearProperty("babble.dumpAxioms");
@@ -405,7 +405,7 @@ public class BytecodeEffectAnalyzerTestCase {
 
     @Test
     public void testInferredEffectsOverlayAndRedundancyCheck() throws Exception {
-        // BIP030 : StringWriter.getBuffer has `fn ... : java.lang.StringBuffer!`; bytecode infers
+        // BIP030: StringWriter.getBuffer has `fn ...: java.lang.StringBuffer!`; bytecode infers
         // `pure nothrow view`, curated nullness overlays `returnNonNull == true`, and bytecode
         // alone
         // cannot prove the `buf` field non-null so AxiomDumper prints `;; curated nullness,
@@ -429,9 +429,9 @@ public class BytecodeEffectAnalyzerTestCase {
                 java.util.List.of(),
                 CuratedAxiomValidation.checkCanonicalOrder(swDump, "StringWriter"));
 
-        // BIP030-D6 : isAtLeastAsStrongAs must check curated nullness even for `io` and `...`
+        // BIP030-D6: isAtLeastAsStrongAs must check curated nullness even for `io` and `...`
         // axioms.
-        // 1. `fn ... : StatefulBox!` on freshCopy() IS proved non-null by bytecode (`new`) -> `;;
+        // 1. `fn ...: StatefulBox!` on freshCopy() IS proved non-null by bytecode (`new`) -> `;;
         // curated, inferred the same`.
         // 2. `fn io (): java.lang.StringBuffer!` on StringWriter.getBuffer() is NOT proved non-null
         // by bytecode -> `;; curated` (not `inferred the same`).
@@ -439,7 +439,7 @@ public class BytecodeEffectAnalyzerTestCase {
                 org.babblelang.analysis.BuiltinAxioms.fromSource(
                         """
                         axiom org.babblelang.tests.BytecodeEffectAnalyzerTestCase.StatefulBox: class (
-                            def freshCopy: fn ... : org.babblelang.tests.BytecodeEffectAnalyzerTestCase.StatefulBox!
+                            def freshCopy: fn ...: org.babblelang.tests.BytecodeEffectAnalyzerTestCase.StatefulBox!
                         )
                         """,
                         "fresh.ba");

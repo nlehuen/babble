@@ -1,6 +1,6 @@
 # Overloaded methods, interface members, Java interface bridges, and operator methods.
 
-References : BIP021-I6 (BIP021-D16..D20), BIP002 §9.5, OverloadSet, CallSolver, HirEmitter
+References: BIP021-I6 (BIP021-D16..D20), BIP002 §9.5, OverloadSet, CallSolver, HirEmitter
 
 ```babble
 ;; babble preamble
@@ -9,9 +9,9 @@ def CS = type java.lang.CharSequence?
 def Log = class () implements java.lang.Appendable (
     private def b = java.lang.StringBuilder()
     def append = overload (
-        fn io mut shared (c: char): App -> ( this.b.append(c) ; this ),
-        fn io mut shared (shared s: CS): App -> ( this.b.append("" + s) ; this ),
-        fn io mut shared (shared s: CS, i: int, j: int): App -> ( this.b.append("" + s, i, j) ; this )
+        fn io mut shared (c: char): App -> ( this.b.append(c); this ),
+        fn io mut shared (shared s: CS): App -> ( this.b.append("" + s); this ),
+        fn io mut shared (shared s: CS, i: int, j: int): App -> ( this.b.append("" + s, i, j); this )
     )
     def text = fn (): string -> ( this.b.toString() )
 )
@@ -60,7 +60,7 @@ def p = Pt(2.0, 3.0)
 assert(p == Pt(2.0, 3.0) and "" + p == "Pt(x: 2.0, y: 3.0)" and p.scale(2) == Pt(4.0, 6.0) and p.scale(2.0, 4.0) == Pt(4.0, 12.0))
 ```
 
-## Error : Cannot assign method : m
+## Error: Cannot assign method: m
 
 ```babble
 def Box = class () ( def m = overload ( fn (x: int): int -> ( x ), fn (s: string): string -> ( s ) ) )
@@ -69,7 +69,7 @@ b.m = b.m
 ```
 
 ```error
-Cannot assign method : m
+Cannot assign method: m
 ```
 
 ## Case 5
@@ -145,7 +145,7 @@ java.util.Formatter(app).format("(%d)", 7)
 assert(log.text() == "Acd!(7)")
 ```
 
-## Error : BadLog.append has no alternative for java.lang.Appendable.append(java...
+## Error: BadLog.append has no alternative for java.lang.Appendable.append(java...
 
 ```babble
 def BadLog = class () implements java.lang.Appendable (
@@ -164,7 +164,7 @@ BadLog.append has no alternative for java.lang.Appendable.append(java.lang.CharS
 def Vec2 = record (x: double, y: double) (
     def times = overload ( fn (t: double): Vec2 -> ( Vec2(this.x * t, this.y * t) ), fn (v: Vec2): Vec2 -> ( Vec2(this.x * v.x, this.y * v.y) ) )
 )
-def a = Vec2(2.0, 3.0) ; def b = Vec2(4.0, 5.0) ; var m = Vec2(1.0, 2.0) ; m *= 3 ; m *= Vec2(2.0, 5.0)
+def a = Vec2(2.0, 3.0); def b = Vec2(4.0, 5.0); var m = Vec2(1.0, 2.0); m *= 3; m *= Vec2(2.0, 5.0)
 assert(a * 2 == Vec2(4.0, 6.0) and a * b == Vec2(8.0, 15.0) and m == Vec2(6.0, 30.0))
 ```
 
@@ -190,7 +190,7 @@ def a = Vec2(2.0, 3.0)
 assert(a + 1.5 == Vec2(3.5, 4.5) and a + Vec2(1.0, 2.0) == Vec2(3.0, 5.0) and -a == Vec2(-2.0, -3.0))
 ```
 
-## Error : No applicable overload of Vec2(1.0,2.0).times for (string) : candidat...
+## Error: No applicable overload of Vec2(1.0,2.0).times for (string): candidat...
 
 ```babble
 def Vec2 = record (x: double, y: double) (
@@ -200,7 +200,7 @@ Vec2(1.0, 2.0) * "nope"
 ```
 
 ```error
-No applicable overload of Vec2(1.0,2.0).times for (string) : candidates are (t : double), (v : Vec2)
+No applicable overload of Vec2(1.0,2.0).times for (string): candidates are (t: double), (v: Vec2)
 ```
 
 ## Case 17
@@ -209,7 +209,7 @@ No applicable overload of Vec2(1.0,2.0).times for (string) : candidates are (t :
 def Num = record (v: double) (
     def minus = overload ( fn (d: double): Num -> ( Num(this.v - d) ), fn (o: Num): Num -> ( Num(this.v - o.v) ) )
 )
-def a = Num(10.0) ; def u: double | Num = Num(2.0) ; var m = Num(20.0) ; m -= 5 ; m -= Num(3.0)
+def a = Num(10.0); def u: double | Num = Num(2.0); var m = Num(20.0); m -= 5; m -= Num(3.0)
 assert(a - 3 == Num(7.0) and a - Num(2.0) == Num(8.0) and a - u == Num(8.0) and m == Num(12.0))
 ```
 
@@ -219,7 +219,7 @@ assert(a - 3 == Num(7.0) and a - Num(2.0) == Num(8.0) and a - u == Num(8.0) and 
 def Num = record (v: double) (
     def div = overload ( fn (d: double): Num -> ( Num(this.v / d) ), fn (o: Num): Num -> ( Num(this.v / o.v) ) )
 )
-def a = Num(10.0) ; var m = Num(12.0) ; m /= 2 ; m /= Num(3.0)
+def a = Num(10.0); var m = Num(12.0); m /= 2; m /= Num(3.0)
 assert(a / 4 == Num(2.5) and a / Num(2.0) == Num(5.0) and m == Num(2.0))
 ```
 
@@ -243,7 +243,7 @@ def I = interface (
 def S = interface extends I ()
 def C = class (def n: int) implements S ( def v = fn (): int -> ( this.n ) )
 def go = fn (x: I, r: int | string): int | string -> ( x + r )
-def o: S = C(7) ; assert(o + 3 == 10 and go(o, "?") == "7?")
+def o: S = C(7); assert(o + 3 == 10 and go(o, "?") == "7?")
 ```
 
 ## Dynamic super.f dispatch across widening alternatives (OverloadSet.call)
@@ -271,7 +271,7 @@ assert(C().run() == "a:null|a:true")
 ## Dynamic super.f dispatch forwarding a packed rest parameter via ...xs
 
 ```babble
-def S = interface ( def f = overload ( fn (n: int): string -> ( "i:" + n ), fn (s: string, xs: int...): string -> ( var t = 0 ; for x in xs then ( t += x ) ; s + ":" + t ) ) )
+def S = interface ( def f = overload ( fn (n: int): string -> ( "i:" + n ), fn (s: string, xs: int...): string -> ( var t = 0; for x in xs then ( t += x ); s + ":" + t ) ) )
 def C = class () implements S (
     def f = overload ( fn (n: int): string -> ( "[" + super.f(n) + "]" ), fn (s: string, xs: int...): string -> ( "[" + super.f(s, ...xs) + "]" ) )
 )
@@ -289,7 +289,7 @@ def go = fn (m: M, r: IA | IB): string -> ( m + r )
 assert(go(M(), CA()) == "A" and go(M(), CB()) == "B" and go(M(), CAB()) == "AB")
 ```
 
-## Error : Cannot dispatch b.plus on list of int | list of string : its alternat...
+## Error: Cannot dispatch b.plus on list of int | list of string: its alternat...
 
 ```babble
 def Box = class () ( def plus = overload ( fn (xs: list of int): string -> ( "i" ), fn (xs: list of string): string -> ( "s" ) ) )
@@ -298,7 +298,7 @@ run(Box(), list(1))
 ```
 
 ```error
-Cannot dispatch b.plus on list of int | list of string : its alternatives are not told apart at runtime
+Cannot dispatch b.plus on list of int | list of string: its alternatives are not told apart at runtime
 ```
 
 ## Overloaded operator splitting on a nullable operand exercises non-null check fallthrough on null

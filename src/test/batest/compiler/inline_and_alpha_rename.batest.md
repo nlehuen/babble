@@ -1,6 +1,6 @@
 # Intra-module inlining, alpha-renaming, devirtualization guards, and constructor leak scans
 
-References : `BIP014-I2`, `BIP027-I4`, `org.babblelang.opt.hir.InlinePass`.
+References: `BIP014-I2`, `BIP027-I4`, `org.babblelang.opt.hir.InlinePass`.
 
 ```babble
 ;; babble preamble
@@ -13,7 +13,7 @@ def widen = fn (x: int): double -> (x + 0.5)
 def idG of T = fn (x: T): T -> (x)
 ```
 
-## InlinePass.isMethodInlineCandidate : local class capturing outer var is not inlined
+## InlinePass.isMethodInlineCandidate: local class capturing outer var is not inlined
 
 ```babble
 def make = fn (k: int): int -> (
@@ -39,7 +39,7 @@ fn make (k:int) -> int {nothrow unique}
   (call-method (call var(Local) 3:int).addK 4:int)
 ```
 
-## InlinePass.checkParamsAndBody : Java SAM parameter disqualifies inlining
+## InlinePass.checkParamsAndBody: Java SAM parameter disqualifies inlining
 
 ```babble
 def applyOp = fn io (x: int, shared op: java.util.function.IntUnaryOperator): int -> (op.applyAsInt(x))
@@ -59,7 +59,7 @@ fn run (n:int) -> int {io}
   (call-fn applyOp var(n) (java-sam IntUnaryOperator (fn-ref <anon#0>)))
 ```
 
-## InlinePass.scanCalleeBody : self-recursive method call and for-body cell capture
+## InlinePass.scanCalleeBody: self-recursive method call and for-body cell capture
 
 ```babble
 def Counter = record (n: int) (
@@ -67,7 +67,7 @@ def Counter = record (n: int) (
 )
 def forBodyCell = fn (xs: list of int): int -> (
     def fs = (list of (fn (): int))()
-    for e in xs then (def d = e * 2 ; fs.add(fn (): int -> (d)))
+    for e in xs then (def d = e * 2; fs.add(fn (): int -> (d)))
     fs.get(0)()
 )
 assert(Counter(1).sum(3) == 7 and forBodyCell(list(5, 6)) == 10 and inc(1) == 2)
@@ -97,11 +97,11 @@ record Counter (n:int)
     (if (<=:bool var(k) 0:int) (get-this-field n) (+:int var(k) (call-method this.sum (-:int var(k) 1:int))))
 ```
 
-## InlinePass.scanCalleeBody and alphaRename : mutable class method ThisFieldAssign inlined
+## InlinePass.scanCalleeBody and alphaRename: mutable class method ThisFieldAssign inlined
 
 ```babble
 def MutBox = class (var x: int) (
-    def setGet = fn mut (v: int): int -> (this.x = v ; this.x)
+    def setGet = fn mut (v: int): int -> (this.x = v; this.x)
 )
 def run = fn (n: int): int -> (
     def b = MutBox(1)
@@ -146,7 +146,7 @@ fn run (n:int) -> int {nothrow unique}
   (+:int var(a) 7:int)
 ```
 
-## InlinePass.inlineExpr : per-owner inline budget exhaustion (>32 calls)
+## InlinePass.inlineExpr: per-owner inline budget exhaustion (>32 calls)
 
 ```babble
 def f = fn (x: int): int -> (
@@ -196,7 +196,7 @@ fn f (x:int) -> int {nothrow unique}
   (+:int (+:int var(a) var(a)) var(c))
 ```
 
-## InlinePass.inlineExpr : identity-order named args on record method skip inlining
+## InlinePass.inlineExpr: identity-order named args on record method skip inlining
 
 ```babble
 def run = fn (x: int, y: int): int -> (
@@ -220,7 +220,7 @@ fn run (x:int, y:int) -> int {nothrow unique}
   (call-method var(p).add a=var(x) b=var(y))
 ```
 
-## InlinePass.canInlineReturnKind and performInline : generic return kind mismatch and boxed any result
+## InlinePass.canInlineReturnKind and performInline: generic return kind mismatch and boxed any result
 
 ```babble
 def run = fn (p: int): int -> (
@@ -255,13 +255,13 @@ fn run (p:int) -> int {pure unique}
   (+:int var(g) (as var(boxed) int|int|))
 ```
 
-## InlinePass.performInline : cell receiver spill, arg mutated in later arg, and conditional local
+## InlinePass.performInline: cell receiver spill, arg mutated in later arg, and conditional local
 
 ```babble
 def combine = fn (a: int, b: int): int -> (a * 10 + b)
 def run = fn (n: int, fl: bool): int -> (
-    def p = Pair(n, 0) ; def cap = fn (): int -> (p.x) ; var x = n
-    def r1 = combine(x, (x = x + 1 ; x))
+    def p = Pair(n, 0); def cap = fn (): int -> (p.x); var x = n
+    def r1 = combine(x, (x = x + 1; x))
     def g = if false then (combine(y, 1)) else (0)
     def y = if fl then (2) else (3)
     r1 + g + p.add(1, y) + cap()
@@ -321,11 +321,11 @@ fn run (n:int, fl:bool) -> int {nothrow unique}
         (+:int (+:int (get-field var(p).x) 1:int) var(b#2)))) (call-fn cap))
 ```
 
-## InlinePass.alphaRename : VarRead widening substitution, uninitialized Def, and for-body local def
+## InlinePass.alphaRename: VarRead widening substitution, uninitialized Def, and for-body local def
 
 ```babble
-def choose = fn (fl: bool, a: int, b: int): int -> (var y: int? = null ; if fl then (y = a) else (y = b) ; y!)
-def sum2 = fn (xs: list of int): int -> (var s = 0 ; for e in xs then (def d = e * 2 ; s += d) ; s)
+def choose = fn (fl: bool, a: int, b: int): int -> (var y: int? = null; if fl then (y = a) else (y = b); y!)
+def sum2 = fn (xs: list of int): int -> (var s = 0; for e in xs then (def d = e * 2; s += d); s)
 def run = fn (p: int, fl: bool): double -> (
     widen(p) + double(choose(fl, p, 9) + sum2(list(1, 2)))
 )
@@ -368,7 +368,7 @@ fn run (p:int, fl:bool) -> double {pure unique}
           var(s)))))
 ```
 
-## InlinePass.alphaRename : Move with unique parameter substitution
+## InlinePass.alphaRename: Move with unique parameter substitution
 
 ```babble
 def mvUniq = fn (unique xs: list of int): list of int -> (move(xs))
@@ -411,7 +411,7 @@ fn run (n:int) -> int {pure unique}
   (+:int (+:int (jcall List.get var(xs#1) 0:int) (jcall List.get var(xs#1) 1:int)) (if (==:bool var(nl) null) 0:int 1:int))
 ```
 
-## InlinePass.alphaRename : borrow-lambda devirtualization guards for named arguments
+## InlinePass.alphaRename: borrow-lambda devirtualization guards for named arguments
 
 ```babble
 def apReord = fn (x: int, f: fn (a: int, b: int): int): int -> (f(b: 2, a: x))
@@ -441,7 +441,7 @@ fn run (x:int) -> int {nothrow unique}
   (+:int (call (fn-ref <anon#0>) b=2:int a=var(x)) (call (fn-ref <anon#1>) a=var(x) b=3:int))
 ```
 
-## InlinePass.alphaRename : borrow-lambda devirtualization guards for arity mismatch and non-literal callee
+## InlinePass.alphaRename: borrow-lambda devirtualization guards for arity mismatch and non-literal callee
 
 ```babble
 def apOpt = fn (x: int, f: fn (int): int): int -> (f(x))
@@ -469,15 +469,15 @@ fn run (x:int, dyn:obj) -> int {pure unique}
   (+:int (call (fn-ref <anon#0>) var(x)) (call var(dyn) var(x)))
 ```
 
-## InlinePass.isMethodDefinitelyDefinedForInline and scanThisLeak : statements, default method, and sibling leak
+## InlinePass.isMethodDefinitelyDefinedForInline and scanThisLeak: statements, default method, and sibling leak
 
 ```babble
 def Tag = interface (def tag = fn (): int -> (7))
 def Good = class (p: Pair) implements Tag (
-    def y = p.x + 1 ; init ( assert(p.x > 0) ) ; def get = fn (): int -> (this.y)
+    def y = p.x + 1; init ( assert(p.x > 0) ); def get = fn (): int -> (this.y)
 )
 def Leak2 = class (var x: int) (
-    def box = list(this, 1) ; def get = fn (): int -> (this.x)
+    def box = list(this, 1); def get = fn (): int -> (this.x)
 )
 assert(Good(Pair(3, 0)).get() + Good(Pair(3, 0)).tag() + Leak2(3).get() == 14)
 ```
@@ -525,7 +525,7 @@ top-level:
             (get-field var($this).y)) (call (select (call name(Good) (record-new Pair 3:int 0:int)).tag))) (call-method (call name(Leak2) 3:int).get)) 14:int))
 ```
 
-## InlinePass.isDefinitelyDefinedPureCallee : local definitely-defined vs forward-referenced function
+## InlinePass.isDefinitelyDefinedPureCallee: local definitely-defined vs forward-referenced function
 
 ```babble
 def run = fn (n: int, fl: bool): int -> (

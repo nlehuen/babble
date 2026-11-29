@@ -15,7 +15,7 @@ import org.babblelang.runtime.ClassShape;
 import org.babblelang.runtime.JavaTypes;
 
 /**
- * The second pass of the analysis, which needs the whole file : it resolves the {@code implements}
+ * The second pass of the analysis, which needs the whole file: it resolves the {@code implements}
  * and {@code extends} lists statically, checks that classes implement their interfaces completely
  * and without conflicting defaults, resolves {@code super} calls, and reports private members and
  * value-class members reached in ways the rules forbid, where the receiver's class is known
@@ -23,7 +23,7 @@ import org.babblelang.runtime.JavaTypes;
  */
 final class TypeChecks {
     /**
-     * A default method : a Babble one, or a Java one. Two providers are the same default when owner
+     * A default method: a Babble one, or a Java one. Two providers are the same default when owner
      * and name match.
      */
     record Provider(
@@ -89,29 +89,29 @@ final class TypeChecks {
             ParserRuleContext definition = resolveName(assignment.name(), assignment.scope());
             if (definition instanceof BabbleParser.ForExpressionContext) {
                 throw new AnalysisException(
-                        "Cannot assign to loop variable : " + assignment.name(),
+                        "Cannot assign to loop variable: " + assignment.name(),
                         assignment.ctx().lhs.getStart().getLine());
             }
             if (definition instanceof BabbleParser.CatchClauseContext) {
                 throw new AnalysisException(
-                        "Cannot assign to catch parameter : " + assignment.name(),
+                        "Cannot assign to catch parameter: " + assignment.name(),
                         assignment.ctx().lhs.getStart().getLine());
             }
             if (definition instanceof BabbleParser.BindingPatternContext
                     || definition instanceof BabbleParser.RestPatternContext
                     || definition instanceof BabbleParser.ElseClauseContext) {
                 throw new AnalysisException(
-                        "Cannot assign to pattern variable : " + assignment.name(),
+                        "Cannot assign to pattern variable: " + assignment.name(),
                         assignment.ctx().lhs.getStart().getLine());
             }
             if (definition instanceof BabbleParser.DefExpressionContext def && def.VAR() == null) {
                 throw new AnalysisException(
-                        "Cannot assign to def : " + assignment.name(),
+                        "Cannot assign to def: " + assignment.name(),
                         assignment.ctx().lhs.getStart().getLine());
             }
             if (ScopeAnalysis.isParamDecl(definition) && !ScopeAnalysis.isVar(definition)) {
                 throw new AnalysisException(
-                        "Cannot assign to parameter : " + assignment.name(),
+                        "Cannot assign to parameter: " + assignment.name(),
                         assignment.ctx().lhs.getStart().getLine());
             }
         }
@@ -146,7 +146,7 @@ final class TypeChecks {
 
     // ---------------------------------------------------------------- name resolution
 
-    /** The definition a name refers to from a scope : a def or a parameter, or null. */
+    /** The definition a name refers to from a scope: a def or a parameter, or null. */
     static ParserRuleContext resolveName(String name, ScopeNode scope) {
         for (ScopeNode s = scope; s != null; s = s.parent) {
             ParserRuleContext definition = s.names.get(name);
@@ -159,7 +159,7 @@ final class TypeChecks {
 
     /**
      * Resolves an entry of an {@code implements} or {@code extends} list, or a {@code super}
-     * qualifier : a def initialised with an interface literal and never reassigned, or a Java
+     * qualifier: a def initialised with an interface literal and never reassigned, or a Java
      * interface.
      */
     private Object resolveType(
@@ -180,7 +180,7 @@ final class TypeChecks {
     }
 
     /**
-     * The interface {@code path[index…]} names inside what a definition holds : the definition
+     * The interface {@code path[index…]} names inside what a definition holds: the definition
      * itself when the path ends there, else a member of a Java package or of a module it holds.
      */
     private Object resolveDefinition(
@@ -209,7 +209,7 @@ final class TypeChecks {
                     forInterface);
         }
         ScopeNode scope = pass.definitionScopes.get(def);
-        // def Shape = shapes.Shape, or import("shapes.ba").Shape : an export of a module.
+        // def Shape = shapes.Shape, or import("shapes.ba").Shape: an export of a module.
         if (value instanceof BabbleParser.SelectorContext selector
                 && selector.expression() != null) {
             ModuleInterface module = moduleOf(selector.expression(), scope, depth + 1);
@@ -235,7 +235,7 @@ final class TypeChecks {
     }
 
     /**
-     * For a file imported statically : the interface {@code path[index…]} names among its exports.
+     * For a file imported statically: the interface {@code path[index…]} names among its exports.
      * Only exported names are reachable.
      */
     Object resolveExport(
@@ -252,7 +252,7 @@ final class TypeChecks {
     }
 
     /**
-     * The module an expression holds, when it is known statically : a static import, a {@code def}
+     * The module an expression holds, when it is known statically: a static import, a {@code def}
      * holding one, or an export of a module that is one.
      */
     private ModuleInterface moduleOf(
@@ -278,7 +278,7 @@ final class TypeChecks {
         return null;
     }
 
-    /** For a file imported statically : the module one of its exports holds, or null. */
+    /** For a file imported statically: the module one of its exports holds, or null. */
     ModuleInterface exportedModule(String export, int depth) {
         if (!analysis.exportsName(export)) {
             return null;
@@ -323,7 +323,7 @@ final class TypeChecks {
                 }
                 return java;
             } catch (ClassNotFoundException e) {
-                // Nested classes : java.util.Map.Entry is java.util.Map$Entry.
+                // Nested classes: java.util.Map.Entry is java.util.Map$Entry.
                 int dot = candidate.lastIndexOf('.');
                 if (dot < 0) {
                     throw notStatic(type);
@@ -356,7 +356,7 @@ final class TypeChecks {
             return iface.defaults;
         }
         if (iface.resolving) {
-            throw new AnalysisException("Interface extends itself : " + iface.name, iface.line());
+            throw new AnalysisException("Interface extends itself: " + iface.name, iface.line());
         }
         iface.resolving = true;
         Map<String, Provider> result = mergeDefaults(iface, iface.parents);
@@ -443,7 +443,7 @@ final class TypeChecks {
             throw new AnalysisException(
                     "Conflicting defaults for "
                             + conflict.getKey()
-                            + " : "
+                            + ": "
                             + String.join(", ", conflict.getValue()),
                     type.line());
         }
@@ -509,7 +509,7 @@ final class TypeChecks {
                                     + required,
                             member.declaration.getStart().getLine());
                 }
-                // A Java method needs a Babble method : a field holding a function doesn't count.
+                // A Java method needs a Babble method: a field holding a function doesn't count.
                 if (requirement.java() == null || member.isMethod()) {
                     continue;
                 }
@@ -532,9 +532,9 @@ final class TypeChecks {
     }
 
     /**
-     * The Babble method that answers a Java method must accept every overload's arity : its
-     * required parameters can't outnumber the shortest's, and its parameters can't be fewer than
-     * the longest's. Overloaded Babble methods are checked with full static types in {@link
+     * The Babble method that answers a Java method must accept every overload's arity: its required
+     * parameters can't outnumber the shortest's, and its parameters can't be fewer than the
+     * longest's. Overloaded Babble methods are checked with full static types in {@link
      * MemberTypes} (BIP021-D13).
      */
     private void checkJavaArity(
@@ -653,7 +653,7 @@ final class TypeChecks {
             throw new AnalysisException(
                     "Ambiguous super."
                             + member
-                            + " : "
+                            + ": "
                             + String.join(", ", names)
                             + ". Write super("
                             + names.get(0)
@@ -709,8 +709,8 @@ final class TypeChecks {
 
     /**
      * Private members can only be reached as {@code this.x}, and members of a value can't be
-     * assigned. Where the receiver's class is statically known, that is reported now ; otherwise
-     * the runtime reports it with the same message.
+     * assigned. Where the receiver's class is statically known, that is reported now; otherwise the
+     * runtime reports it with the same message.
      */
     private void checkAccess(BlockScopes.PendingAccess access) {
         int line = access.ctx().getStart().getLine();
@@ -726,10 +726,10 @@ final class TypeChecks {
                             MemberTypes.findMember(thisScope.type, access.member());
                     if (member == null || member.isMethod()) {
                         throw new AnalysisException(
-                                "Cannot assign method : " + access.member(), line);
+                                "Cannot assign method: " + access.member(), line);
                     }
                     throw new AnalysisException(
-                            "Cannot assign to def member : " + access.member(), line);
+                            "Cannot assign to def member: " + access.member(), line);
                 }
             } else if (access.assignment()
                     && (thisScope.kind == ScopeNode.Kind.CLASS_BODY
@@ -737,7 +737,7 @@ final class TypeChecks {
                             || thisScope.kind == ScopeNode.Kind.INIT_BODY)) {
                 TypeNode.Member member = thisScope.type.members.get(access.member());
                 if (member != null && member.isMethod()) {
-                    throw new AnalysisException("Cannot assign method : " + access.member(), line);
+                    throw new AnalysisException("Cannot assign method: " + access.member(), line);
                 }
                 boolean inDirectInit = BlockScopes.isInDirectInit(access.scope());
                 boolean isUninitializedField =
@@ -746,22 +746,22 @@ final class TypeChecks {
                 if (thisScope.type.kind == ClassShape.Kind.VALUE_CLASS) {
                     if (!isUninitializedField) {
                         throw new AnalysisException(
-                                "Value members are read-only : " + access.member(), line);
+                                "Value members are read-only: " + access.member(), line);
                     }
                 } else if (member != null && !member.isMutable() && !isUninitializedField) {
                     throw new AnalysisException(
-                            "Cannot assign to def member : " + access.member(), line);
+                            "Cannot assign to def member: " + access.member(), line);
                 }
             } else if (access.assignment() && thisScope.kind == ScopeNode.Kind.STATIC_BODY) {
                 TypeNode.Member member = thisScope.type.statics.get(access.member());
                 if (member != null) {
                     if (member.isMethod()) {
                         throw new AnalysisException(
-                                "Cannot assign method : " + access.member(), line);
+                                "Cannot assign method: " + access.member(), line);
                     }
                     if (!member.isMutable()) {
                         throw new AnalysisException(
-                                "Cannot assign to def member : " + access.member(), line);
+                                "Cannot assign to def member: " + access.member(), line);
                     }
                 }
             }
@@ -789,31 +789,31 @@ final class TypeChecks {
         }
         if (access.assignment()) {
             if (member.isMethod()) {
-                throw new AnalysisException("Cannot assign method : " + access.member(), line);
+                throw new AnalysisException("Cannot assign method: " + access.member(), line);
             }
             if (type.kind == ClassShape.Kind.VALUE_CLASS) {
                 throw new AnalysisException(
-                        "Value members are read-only : " + access.member(), line);
+                        "Value members are read-only: " + access.member(), line);
             }
             if (!member.isMutable()) {
                 throw new AnalysisException(
-                        "Cannot assign to def member : " + access.member(), line);
+                        "Cannot assign to def member: " + access.member(), line);
             }
         }
     }
 
     /**
-     * {@code m.x} on a module known statically : a missing export, or an assignment to one, is
-     * bound to fail at runtime. Like the type checker's bound-to-fail diagnostics, it is an error
+     * {@code m.x} on a module known statically: a missing export, or an assignment to one, is bound
+     * to fail at runtime. Like the type checker's bound-to-fail diagnostics, it is an error
      * (docs/design/bip005_modules.md §8.1).
      */
     private void checkExport(BlockScopes.PendingAccess access, ModuleInterface module) {
         String member = access.member();
         String message;
         if (!module.exports().contains(member)) {
-            message = "No such export : " + member + " in " + module.name();
+            message = "No such export: " + member + " in " + module.name();
         } else if (access.assignment()) {
-            message = "Cannot assign to an export : " + member;
+            message = "Cannot assign to an export: " + member;
         } else {
             return;
         }
@@ -826,7 +826,7 @@ final class TypeChecks {
     }
 
     /**
-     * What {@code this.x} can reach in a default method : the interface's own members, inherited
+     * What {@code this.x} can reach in a default method: the interface's own members, inherited
      * ones included.
      */
     private boolean isInterfaceMember(TypeNode iface, String member) {
@@ -853,7 +853,7 @@ final class TypeChecks {
     }
 
     /**
-     * The class of an expression's value when it is statically known : an object literal, a
+     * The class of an expression's value when it is statically known: an object literal, a
      * construction through a name bound to a class literal, or a name bound to one of these, none
      * of them mutable.
      */

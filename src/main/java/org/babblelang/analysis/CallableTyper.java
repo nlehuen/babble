@@ -279,7 +279,7 @@ final class CallableTyper {
 
     /**
      * The inferred result of an unannotated function. A self-recursive function reads its own
-     * result from its result cell, NOTHING at first : while the checker.slots converge, each
+     * result from its result cell, NOTHING at first: while the checker.slots converge, each
      * evaluation records the result it finds, waking the unit until the result is stable, and the
      * final walk checker.types the body once against the converged result. A function whose result
      * comes only from its recursive calls has none.
@@ -315,10 +315,10 @@ final class CallableTyper {
             } else if (result == Type.NOTHING) {
                 BabbleParser.DefExpressionContext def = checker.owningDef(literal);
                 if (def != null) {
-                    checker.warn("Missing type : " + def.name.getText() + " (recursive)", def);
+                    checker.warn("Missing type: " + def.name.getText() + " (recursive)", def);
                     checker.failedDefs.add(def);
                 } else {
-                    checker.warn("Missing type : function (recursive)", literal);
+                    checker.warn("Missing type: function (recursive)", literal);
                 }
             }
         }
@@ -342,7 +342,7 @@ final class CallableTyper {
             if (next == null) {
                 if (!TypeChecker.isUnresolved(result) && !TypeChecker.isUnresolved(retType)) {
                     checker.warn(
-                            "Type error : incompatible return checker.types : "
+                            "Type error: incompatible return checker.types: "
                                     + result
                                     + " and "
                                     + retType,
@@ -503,7 +503,7 @@ final class CallableTyper {
     }
 
     /**
-     * The one coercion point : records that the value {@code site} produces is checker.widened
+     * The one coercion point: records that the value {@code site} produces is checker.widened
      * numerically along {@code byte < short < int < long < float < double} where {@code target} is
      * expected.
      */
@@ -925,7 +925,7 @@ final class CallableTyper {
     }
 
     /**
-     * A value flowing into an unannotated def or member : recorded in its slot, and coerced to the
+     * A value flowing into an unannotated def or member: recorded in its slot, and coerced to the
      * slot's type.
      */
     void flowInto(
@@ -949,25 +949,25 @@ final class CallableTyper {
         if (TypeAlgebra.isCallable(actual)
                 && JavaTypeBridge.resolveJavaSam(expected)
                         instanceof JavaTypeBridge.JavaSamResolution.NotFunctional nf) {
-            checker.warn("Not a functional interface : " + nf.intersection(), at);
+            checker.warn("Not a functional interface: " + nf.intersection(), at);
         } else if (actual instanceof Type.Function aFn
                 && expected instanceof Type.Function eFn
                 && (checker.algebra.assignableIgnoringEffects(aFn, eFn)
                         || !eFn.typeParameters().isEmpty()
                         || !aFn.typeParameters().isEmpty())) {
             checker.warn(
-                    "Type error : expected "
+                    "Type error: expected "
                             + eFn.describeAgainst(eFn)
                             + ", got "
                             + aFn.describeAgainst(eFn),
                     at);
         } else {
-            checker.warn("Type error : expected " + expected + ", got " + actual, at);
+            checker.warn("Type error: expected " + expected + ", got " + actual, at);
         }
     }
 
     /**
-     * The type of {@code this} : the class or interface whose body or method it is in, or the class
+     * The type of {@code this}: the class or interface whose body or method it is in, or the class
      * value in a static block.
      */
     Type thisType(ScopeNode scope) {

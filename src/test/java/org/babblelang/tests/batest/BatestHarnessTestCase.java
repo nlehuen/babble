@@ -50,7 +50,7 @@ public class BatestHarnessTestCase {
 
                 ```babble
                 ;; babble module=lib/math.ba
-                export def sq = fn (n : int) : int -> ( n * n )
+                export def sq = fn (n: int): int -> ( n * n )
                 ```
 
                 ```babble
@@ -79,8 +79,7 @@ public class BatestHarnessTestCase {
                 """;
         BatestFile file = BatestParser.parseString(content, "mod_session.batest.md");
         Assertions.assertEquals(
-                "export def sq = fn (n : int) : int -> ( n * n )",
-                file.modules().get("lib/math.ba"));
+                "export def sq = fn (n: int): int -> ( n * n )", file.modules().get("lib/math.ba"));
         Assertions.assertEquals("def math = import(\"lib/math.ba\")", file.preamble());
         Assertions.assertEquals(1, file.cases().size());
         BatestFile.BatestCase c = file.cases().get(0);
@@ -160,7 +159,7 @@ public class BatestHarnessTestCase {
                 BatestRunner.CaseOutcome outcome = BatestRunner.run(file, c, mode);
                 Assertions.assertNull(
                         BatestRunner.evaluateBehavioral(c, outcome),
-                        c.name() + " " + mode + " : " + outcome.text());
+                        c.name() + " " + mode + ": " + outcome.text());
             }
         }
         IllegalArgumentException invalid =
@@ -179,41 +178,41 @@ public class BatestHarnessTestCase {
     @Test
     public void testErrorMessageNormalizationRules() {
         Assertions.assertEquals(
-                "Lexical error : token recognition error at: '#'",
+                "Lexical error: token recognition error at: '#'",
                 BatestRunner.normalizeMessage(
-                        "org.babblelang.runtime.BabbleException: Lexical error at line 4:2 : token recognition error at: '#'"));
+                        "org.babblelang.runtime.BabbleException: Lexical error at line 4:2: token recognition error at: '#'"));
         Assertions.assertEquals(
-                "Syntax error : unexpected '='",
+                "Syntax error: unexpected '='",
                 BatestRunner.normalizeMessage(
-                        "org.babblelang.runtime.BabbleException: Syntax error : unexpected '=' in <input> at line number 5 at column number 6"));
+                        "org.babblelang.runtime.BabbleException: Syntax error: unexpected '=' in <input> at line number 5 at column number 6"));
         Assertions.assertEquals(
-                "Assertion failed : 1 == 2",
+                "Assertion failed: 1 == 2",
                 BatestRunner.normalizeMessage(
-                        "org.babblelang.runtime.BabbleException: Assertion failed at line 5 : 1 == 2 in <input> at line number 5"));
+                        "org.babblelang.runtime.BabbleException: Assertion failed at line 5: 1 == 2 in <input> at line number 5"));
         Assertions.assertEquals(
-                "Type error : expected int, got double (x is double because of the assignment)",
+                "Type error: expected int, got double (x is double because of the assignment)",
                 BatestRunner.normalizeMessage(
-                        "javax.script.ScriptException: org.babblelang.runtime.BabbleException: Type error : expected int, got double (x is double because of the assignment at line 4) in <input> at line number 6, column 9"));
+                        "javax.script.ScriptException: org.babblelang.runtime.BabbleException: Type error: expected int, got double (x is double because of the assignment at line 4) in <input> at line number 6, column 9"));
         Assertions.assertEquals(
-                "No such export : cube in m.ba",
+                "No such export: cube in m.ba",
                 BatestRunner.normalizeMessage(
-                        "org.babblelang.runtime.BabbleException: No such export : cube in m.ba in m.ba at line number 2 in <input> at line number 6"));
+                        "org.babblelang.runtime.BabbleException: No such export: cube in m.ba in m.ba at line number 2 in <input> at line number 6"));
         Assertions.assertEquals(
-                "java.io.FileNotFoundException : missing.txt (<OS error>)",
+                "java.io.FileNotFoundException: missing.txt (<OS error>)",
                 BatestRunner.normalizeMessage(
-                        "org.babblelang.runtime.BabbleException: java.io.FileNotFoundException : missing.txt (Aucun fichier ou dossier de ce nom) in <input> at line number 2"));
+                        "org.babblelang.runtime.BabbleException: java.io.FileNotFoundException: missing.txt (Aucun fichier ou dossier de ce nom) in <input> at line number 2"));
         Assertions.assertEquals(
-                "java.io.FileNotFoundException : missing.txt (<OS error>)",
+                "java.io.FileNotFoundException: missing.txt (<OS error>)",
                 BatestRunner.normalizeMessage(
-                        "java.io.FileNotFoundException : missing.txt (No such file or directory)"));
+                        "java.io.FileNotFoundException: missing.txt (No such file or directory)"));
         Assertions.assertEquals(
-                "java.lang.IllegalArgumentException : object is not an instance of declaring class",
+                "java.lang.IllegalArgumentException: object is not an instance of declaring class",
                 BatestRunner.normalizeMessage(
-                        "java.lang.IllegalArgumentException : object of type org.babblelang.engine.impl.Function is not an instance of java.util.function.IntPredicate"));
+                        "java.lang.IllegalArgumentException: object of type org.babblelang.engine.impl.Function is not an instance of java.util.function.IntPredicate"));
         Assertions.assertEquals(
-                "java.lang.IllegalArgumentException : object is not an instance of declaring class",
+                "java.lang.IllegalArgumentException: object is not an instance of declaring class",
                 BatestRunner.normalizeMessage(
-                        "java.lang.IllegalArgumentException : object is not an instance of declaring class"));
+                        "java.lang.IllegalArgumentException: object is not an instance of declaring class"));
     }
 
     @Test
@@ -229,7 +228,7 @@ public class BatestHarnessTestCase {
                 ```
 
                 ```error
-                java.lang.NumberFormatException : For input string: "nope"
+                java.lang.NumberFormatException: For input string: "nope"
                 ```
 
                 ## ClassNotFoundException
@@ -239,17 +238,17 @@ public class BatestHarnessTestCase {
                 ```
 
                 ```error
-                java.lang.ClassNotFoundException : no.such.Class
+                java.lang.ClassNotFoundException: no.such.Class
                 ```
 
                 ## IllegalArgumentException
 
                 ```babble
-                def l : java.util.List of int = java.util.ArrayList(-1)
+                def l: java.util.List of int = java.util.ArrayList(-1)
                 ```
 
                 ```error
-                java.lang.IllegalArgumentException : Illegal Capacity: -1
+                java.lang.IllegalArgumentException: Illegal Capacity: -1
                 ```
 
                 ## NullPointerException
@@ -266,23 +265,23 @@ public class BatestHarnessTestCase {
 
                 ```babble
                 def It = class () implements java.util.Iterator of int (
-                    def hasNext = fn () : bool -> ( false )
-                    def next = fn () : int -> ( 0 )
+                    def hasNext = fn (): bool -> ( false )
+                    def next = fn (): int -> ( 0 )
                 )
                 It().remove()
                 ```
 
                 ```error
-                java.lang.UnsupportedOperationException : remove
+                java.lang.UnsupportedOperationException: remove
                 ```
 
                 ## Callback BabbleException unwrapped
 
                 ```babble
-                def l : java.util.List of int = java.util.ArrayList()
+                def l: java.util.List of int = java.util.ArrayList()
                 l.add(2)
                 l.add(1)
-                l.sort(fn (a : int, b : int) : int -> ( assert(false, "boom") ; 0 ))
+                l.sort(fn (a: int, b: int): int -> ( assert(false, "boom"); 0 ))
                 ```
 
                 ```error
@@ -292,7 +291,7 @@ public class BatestHarnessTestCase {
                 ## StackOverflowError
 
                 ```babble
-                def loop = fn (n : int) : int -> ( 1 + recurse(n + 1) )
+                def loop = fn (n: int): int -> ( 1 + recurse(n + 1) )
                 loop(0)
                 ```
 
@@ -345,11 +344,11 @@ public class BatestHarnessTestCase {
         BatestRunner.CaseOutcome bootstrapUserErr =
                 BatestRunner.classifyFailure(
                         new BootstrapMethodError(
-                                new org.babblelang.runtime.BabbleException("No such member : x")),
+                                new org.babblelang.runtime.BabbleException("No such member: x")),
                         List.of(),
                         "");
         Assertions.assertEquals(BatestRunner.Kind.USER_ERROR, bootstrapUserErr.kind());
-        Assertions.assertEquals("No such member : x", bootstrapUserErr.text());
+        Assertions.assertEquals("No such member: x", bootstrapUserErr.text());
     }
 
     @Test
@@ -360,7 +359,7 @@ public class BatestHarnessTestCase {
 
                 ```babble
                 ;; babble module=helper.ba
-                export def twice = fn (n : int) : int -> ( n * 2 )
+                export def twice = fn (n: int): int -> ( n * 2 )
                 ```
 
                 ```babble
@@ -380,7 +379,7 @@ public class BatestHarnessTestCase {
                 ```
 
                 ```stderr
-                Warning : Redundant cast : int
+                Warning: Redundant cast: int
                 ```
 
                 ## Pre-error stdout plus runtime error
@@ -396,7 +395,7 @@ public class BatestHarnessTestCase {
                 ```
 
                 ```error
-                Out of the int range : 1/zero = Infinity
+                Out of the int range: 1/zero = Infinity
                 ```
 
                 ## Missing module import
@@ -406,7 +405,7 @@ public class BatestHarnessTestCase {
                 ```
 
                 ```error
-                Cannot import missing.ba : no such module
+                Cannot import missing.ba: no such module
                 ```
 
                 ## Session shadowing and closure capture
@@ -414,7 +413,7 @@ public class BatestHarnessTestCase {
                 ```babble
                 ;; babble session
                 var x = 1
-                def get = fn volatile () : int -> ( x )
+                def get = fn volatile (): int -> ( x )
                 ```
 
                 ```babble
@@ -496,9 +495,9 @@ public class BatestHarnessTestCase {
                 "comments_ok.batest.md");
 
         // String containing ;; and char literal '"' must not confuse comment stripping
-        String quoted = "def q = '\"' ; def s = \";; not a comment\" ;; real comment";
+        String quoted = "def q = '\"'; def s = \";; not a comment\" ;; real comment";
         Assertions.assertEquals(
-                "def q = '\"' ; def s = \";; not a comment\"", BatestParser.stripComments(quoted));
+                "def q = '\"'; def s = \";; not a comment\"", BatestParser.stripComments(quoted));
 
         // 400 code chars fails without large="<reason>"
         String code400 = "def x = \"" + "a".repeat(390) + "\"";
@@ -683,11 +682,11 @@ public class BatestHarnessTestCase {
                 Assertions.assertEquals(
                         1,
                         hits,
-                        "Each case must belong to exactly one shard : " + file + "#" + caseIdx);
+                        "Each case must belong to exactly one shard: " + file + "#" + caseIdx);
             }
             Assertions.assertTrue(
                     shardsSeen.size() >= 4,
-                    "Cases within one file should spread across shards : " + file);
+                    "Cases within one file should spread across shards: " + file);
         }
 
         Assertions.assertThrows(IllegalArgumentException.class, () -> BatestShard.parse("0"));

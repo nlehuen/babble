@@ -58,7 +58,7 @@ def selfAttention of (B: dim, T: dim, H: dim, K: dim, D: dim == H * K) = fn (
     def k = x.matmul(wk).reshape of (batch: B, seqK: T, heads: H, headDim: K) ()
     def v = x.matmul(wv).reshape of (batch: B, seqK: T, heads: H, headDim: K) ()
 
-    ;; Compile-time checked einsum; scores : tensor of (bfloat16, batch: B, heads: H, seqQ: T, seqK: T)
+    ;; Compile-time checked einsum; scores: tensor of (bfloat16, batch: B, heads: H, seqQ: T, seqK: T)
     ;; K is an in-scope dim parameter, readable as a read-only int in value expressions
     def scale = bfloat16(1.0 / java.lang.Math.sqrt(double(K)))
     def scores = tensor.einsum("bqhd,bkhd->bhqk", q, k) * scale
@@ -289,18 +289,18 @@ flowchart LR
 ```
 
   * `float16` and `bfloat16` **never implicitly convert to each other** (neither is a precision/range superset of the other; `float16(x)` or `bfloat16(x)` must be written explicitly).
-  * Binary arithmetic between `float16` and `float16` yields `float16`; between `bfloat16` and `bfloat16` yields `bfloat16`; between `float16` and `bfloat16` is a **type error** (`Cannot mix float16 and bfloat16 : convert explicitly`); between either 16-bit float and `float`/`double` widens to `float`/`double` (and with `byte`/`short`/`int`/`long` widens to `float`, preserving integer precision rather than silently losing bits in `bfloat16`'s 7-bit mantissa).
+  * Binary arithmetic between `float16` and `float16` yields `float16`; between `bfloat16` and `bfloat16` yields `bfloat16`; between `float16` and `bfloat16` is a **type error** (`Cannot mix float16 and bfloat16: convert explicitly`); between either 16-bit float and `float`/`double` widens to `float`/`double` (and with `byte`/`short`/`int`/`long` widens to `float`, preserving integer precision rather than silently losing bits in `bfloat16`'s 7-bit mantissa).
   * In `org.babblelang.analysis.PrimitiveKind`, binary promotion replaces the linear `numericRank()` lookup with `PrimitiveKind.binaryPromote(PrimitiveKind a, PrimitiveKind b)` reflecting this DAG directly.
 * **Strict tensor mixed-dtype rule:** Unlike scalars, **tensor-tensor binary operations and contractions require identical element dtypes**:
 
 ```babble
 def a: tensor of (bfloat16, 4, 8) = ...
 def b: tensor of (float, 4, 8) = ...
-;; a + b                       ;; Type error : tensor dtype mismatch (bfloat16 vs float ; use .cast of float ())
-def c = a.cast of float () + b ;; OK : tensor of (float, 4, 8)
-def d = a * 0.5                ;; OK : contextual literal 0.5 adapts to bfloat16 -> tensor of (bfloat16, 4, 8)
+;; a + b                       ;; Type error: tensor dtype mismatch (bfloat16 vs float; use .cast of float ())
+def c = a.cast of float () + b ;; OK: tensor of (float, 4, 8)
+def d = a * 0.5                ;; OK: contextual literal 0.5 adapts to bfloat16 -> tensor of (bfloat16, 4, 8)
 def s: bfloat16 = 2.0bf16
-def e = a * s                  ;; OK : matching scalar -> tensor of (bfloat16, 4, 8)
+def e = a * s                  ;; OK: matching scalar -> tensor of (bfloat16, 4, 8)
 ```
 
 ### 4.3 JVM representation, `PrimitiveKind` & `Bootstrap` disambiguation
@@ -458,10 +458,10 @@ sealed interface DimExpr {
 
 * **`Type.Tensor` validity rules:**
   * `element` must be one of the 9 tensor dtypes (`byte`, `short`, `int`, `long`, `float16`, `bfloat16`, `float`, `double`, `bool`) or an in-scope `TypeVar` (rejected at instantiation if bound to a non-dtype such as `string`, `char`, `T?`, or a class).
-  * Bare `tensor` without `of` in a type annotation is rejected (`tensor requires at least a dtype argument : tensor of (T, ...)`).
+  * Bare `tensor` without `of` in a type annotation is rejected (`tensor requires at least a dtype argument: tensor of (T, ...)`).
   * At most one `Spread` (`...Batch` or `...dyn`) may appear in a single `Shape` (prevents ambiguous split unification such as `(...A, ...B)` matching `(3, 4, 5)`).
-  * Duplicate non-null axis labels in the same `Shape` are a **compile error** (`Duplicate axis label in tensor shape : seq`).
-  * Constant dim expressions evaluating to `< 0` (e.g., `2 - 5`) are a compile error (`Negative tensor dimension : -3`); `0` is allowed for empty tensors. Constant division by zero (e.g., `N / 0`) is a compile error (`Division by zero in tensor dimension`).
+  * Duplicate non-null axis labels in the same `Shape` are a **compile error** (`Duplicate axis label in tensor shape: seq`).
+  * Constant dim expressions evaluating to `< 0` (e.g., `2 - 5`) are a compile error (`Negative tensor dimension: -3`); `0` is allowed for empty tensors. Constant division by zero (e.g., `N / 0`) is a compile error (`Division by zero in tensor dimension`).
   * `Type.Frozen(Type.Tensor(...))` simplifies directly to `Type.Tensor(...)` (`BIP033-D8`, `BIP007-D7`).
   * **Intersections (`BIP022`):** `tensor of ...` is a concrete final value type (not an interface), so it cannot be an operand of `&` (`Only interfaces intersect`).
 
@@ -482,7 +482,7 @@ Dimension equivalence (`d1 == d2`) is checked by a deterministic two-layer solve
    * Structural matching solves `Var = d` directly.
    * Linear/monomial matching handles common ML splits such as matching `tensor of (float, 768)` against `tensor of (float, H * 64)` → solves `H = 12` (exact integer division; rejects if non-divisible).
    * Matching `(...Batch, In)` against `(B, T, 768)` aligns from the right (suffix `In = 768`, prefix `Batch = (B, T)`); prefix-spread + suffix-axis matching is unique because at most one `Spread` is allowed per `Shape`.
-   * Side constraints (`D == H * K`) are verified at every call site once type/dim arguments are solved (`Dimension constraint failed : expected D == H * K, got 768 == 12 * 32`).
+   * Side constraints (`D == H * K`) are verified at every call site once type/dim arguments are solved (`Dimension constraint failed: expected D == H * K, got 768 == 12 * 32`).
 
 ### 6.3 Optional nominal axis labels (`BIP033-D6`)
 
@@ -491,9 +491,9 @@ Nominal axis labels give NamedTensor-level protection against axis swaps while k
 | Source axis | Target axis | Static relation |
 |---|---|---|
 | `batch: B` | `batch: B` | **Exact match** |
-| `batch: B` | `seq: B` | **Compile error** (`Axis label mismatch : expected seq, got batch`) — even if `B` is the same constant `32`! |
+| `batch: B` | `seq: B` | **Compile error** (`Axis label mismatch: expected seq, got batch`) — even if `B` is the same constant `32`! |
 | `batch: B` | `B` (unlabeled) | **Allowed** (covariant label erasure when passing to concrete unlabeled param; **label-preserving** when bound to a polymorphic `dim` or `shape` var!) |
-| `B` (unlabeled) | `batch: B` | **Compile error** (`Missing axis label : expected batch: B, got unlabeled B — use .relabel of (...) ()`) |
+| `B` (unlabeled) | `batch: B` | **Compile error** (`Missing axis label: expected batch: B, got unlabeled B — use .relabel of (...) ()`) |
 
 **Label preservation through generics:** When `def relu of (T, S: shape) = fn (x: tensor of (T, ...S)): tensor of (T, ...S)` is called with `tensor of (float, batch: B, seq: T, d: 768)`, `S` captures `(batch: B, seq: T, d: 768)` *with its labels*, so the return type is `tensor of (float, batch: B, seq: T, d: 768)`. Similarly, `def linear of (Batch: shape, In: dim, Out: dim)` preserves all labels inside `Batch`. Explicit `x.relabel of (batch: B, seq: T, d: 768) ()` (zero-copy, pure `nothrow`, compile-time no-op at runtime!) attaches, renames, or strips labels (`x.relabel of (B, T, 768) ()`).
 
@@ -504,7 +504,7 @@ Because `tensor` is immutable (`BIP033-D8`), shape widening is sound in **all** 
 * **One-way subtyping:**
   * For every static `DimExpr d`, `d <: dyn` (and `label: d <: label: dyn <: dyn`).
   * Any fixed-rank `Shape` (and any `Shape` with `...Batch`) is a subtype of `(...dyn)`.
-  * **`dyn` is NEVER a subtype of any static constant `768` or in-scope symbolic `B`.** Passing `tensor of (float, dyn, 768)` to `fn (x: tensor of (float, 32, 768))` is a compile error (`Dimension mismatch : expected 32, got dyn — narrow with 'is' or 'as'`).
+  * **`dyn` is NEVER a subtype of any static constant `768` or in-scope symbolic `B`.** Passing `tensor of (float, dyn, 768)` to `fn (x: tensor of (float, 32, 768))` is a compile error (`Dimension mismatch: expected 32, got dyn — narrow with 'is' or 'as'`).
 * **Runtime narrowing (`is` and `as`) and `BIP020-D9` unchecked-cast parity:**
   * `x is tensor of (float, 32, 768)` checks runtime dtype, rank (`== 2`), and exact dimensions (`shape[0] == 32 && shape[1] == 768`), narrowing `x` flow-sensitively in the `then` branch (`Narrowing`) with **zero** unchecked warning.
   * `x as tensor of (float, B, dyn, 768)` checks runtime dtype, rank (`== 3`), `shape[0] == B` (using the reified runtime `int` value of in-scope `B`, §9.3), and `shape[2] == 768`, throwing `TensorShapeException` (a subclass of `BabbleException`, catchable via `catch e: exception` per `BIP028-D2`) on mismatch.
@@ -514,7 +514,7 @@ Because `tensor` is immutable (`BIP033-D8`), shape widening is sound in **all** 
   * Runtime union splits (`BIP021-D11`) distinguish tensors by dtype, rank, and concrete numeric dims, never by erased axis labels.
 * **Call-site existential capture (ergonomic single-tensor path):**
   * When calling `f of (B: dim, T: dim)` with `raw: tensor of (float, dyn, dyn, 768)`, if `B` and `T` are each bound by **a single `dyn` argument position** and appear in **no unchecked multi-argument equality constraint**, `CallSolver` binds fresh existential dims `B#1`, `T#1` for the call (passing `raw.dim(0)` and `raw.dim(1)` as runtime dim arguments), and widens any occurrence of `B#1` / `T#1` in the return type back to `dyn`.
-  * If **two** `dyn` positions both bind the **same** dim variable `B` (e.g., `crossAttention(rawQ, rawK)` where both `q` and `k` have `dyn` batch), call-site capture is **rejected** (`Cannot unify distinct dyn dimensions for dim B : unpack with .withDims(...) and narrow with 'as'`)!
+  * If **two** `dyn` positions both bind the **same** dim variable `B` (e.g., `crossAttention(rawQ, rawK)` where both `q` and `k` have `dyn` batch), call-site capture is **rejected** (`Cannot unify distinct dyn dimensions for dim B: unpack with .withDims(...) and narrow with 'as'`)!
 * **Scoped `withDims` combinator (zero-allocation multi-tensor path):**
   * `raw.withDims(fn of (B: dim, T: dim) (t: tensor of (float, B, T, 768)) -> ( ... ))` binds fresh symbolic `dim` variables to `raw`'s runtime `dyn` positions inside the callback scope, forwarding callback effects via `BIP017` `calling f` (so `withDims` is `pure` when the callback is `pure`, and `-O1` `InlinePass` inlines the `borrow` lambda to zero allocation!).
   * Any symbolic dim introduced by `withDims` that would escape the callback's return type widens cleanly back to `dyn`.
@@ -525,7 +525,7 @@ Because `tensor` is immutable (`BIP033-D8`), shape widening is sound in **all** 
 In ML code, functions frequently need the numeric value of a symbolic `dim` parameter inside expressions (e.g., `double(K)` for attention scaling $1/\sqrt{K}$, `T - 1` for causal slicing, or `tensor.arange(0, T)`):
 
 * Every in-scope `dim` parameter `K` is bound in `BlockScopes` / `Resolver` as a **read-only `int` value** in expression positions (as well as a `DimVar` in type/dim positions).
-* Reassigning a `dim` parameter (`K = 4`) is a compile error (`Cannot reassign dim parameter : K`), matching `for`-loop variables (`BIP013`).
+* Reassigning a `dim` parameter (`K = 4`) is a compile error (`Cannot reassign dim parameter: K`), matching `for`-loop variables (`BIP013`).
 * Reading `K` in a value expression marks `K` as **runtime-needed** in `LoweringAnalyzer` (§9.3).
 * In `slice(axis, start, end, step)` and `tensor.arange(start, end, step)`, arguments built purely from `INT` literals, in-scope `dim` parameters, and `+`, `-`, `*`, `/` are extracted directly as static `DimExpr`s by `TensorTypes` (so `x.slice(1, 0, T - 1)` statically has dim `T - 1` and `tensor.arange(0, T)` statically has dim `T`), falling back cleanly to `dyn` for arbitrary runtime `int` expressions.
 * By contrast, a `shape` parameter (`Batch: shape`) is NOT an `int` expression; its runtime dims are accessed via a tensor carrying it (`x.shape()`, `x.rank()`) or reified automatically inside `of (...Batch, ...)` factories and `.broadcast of (...Batch, ...) ()` (§9.3).
@@ -604,12 +604,12 @@ def c = (tensor of (float, batch: B, d: D)).full(0.5)          ;; runtime dims B
 def d = tensor.of(1.0f, 2.0f, 3.0f)                            ;; tensor of (float, 3)
 def e = (tensor of (bfloat16, 3)).of(1.0, 2.0, 3.0)            ;; contextual literal adaptation + count check
 def f = (tensor of (float, 2, 2)).of(1.0, 2.0, 3.0, 4.0)       ;; flat row-major init (checks 4 == 2 * 2)
-def m = tensor.of(tensor.of(1, 2), tensor.of(3, 4))            ;; nested init : tensor of (int, 2, 2)
+def m = tensor.of(tensor.of(1, 2), tensor.of(3, 4))            ;; nested init: tensor of (int, 2, 2)
 def eye = (tensor of (float, N, N)).eye()                      ;; identity matrix
 def idx = tensor.arange(0, T)                                  ;; tensor of (int, T) (or dyn if runtime end)
 def t1 = (tensor of (float, 2, 3)).fromArray(arr)              ;; copies & checks arr.size() == 6
 def t2 = (tensor of (float, 2, 3)).fromUnique(move(arr))       ;; zero-copy ownership transfer
-def t3 = tensor.fromUnique(move(arr))                          ;; 1-D zero-copy : tensor of (T, dyn)
+def t3 = tensor.fromUnique(move(arr))                          ;; 1-D zero-copy: tensor of (T, dyn)
 def bld = (tensor of (float, 2, 3)).builder()                  ;; mutable TensorBuilder -> .build()
 ```
 
@@ -617,7 +617,7 @@ def bld = (tensor of (float, 2, 3)).builder()                  ;; mutable Tensor
 
 ### 8.2 Structural, view & iteration operations
 
-Axis arguments accept either a **compile-time constant `int` index** (`0`, `1`, `-1` for last axis) OR a **compile-time constant `string` axis label** (`"seqK"`, `"batch"`) when the tensor carries that label (a non-constant `string` variable is a compile error; an unknown label is a compile error `Unknown axis label : nope in ...`). Shape/label-transforming methods use Babble's standard `of (...) ()` type-argument syntax (§5.2).
+Axis arguments accept either a **compile-time constant `int` index** (`0`, `1`, `-1` for last axis) OR a **compile-time constant `string` axis label** (`"seqK"`, `"batch"`) when the tensor carries that label (a non-constant `string` variable is a compile error; an unknown label is a compile error `Unknown axis label: nope in ...`). Shape/label-transforming methods use Babble's standard `of (...) ()` type-argument syntax (§5.2).
 
 | Operation | Signature / Shape transformation | Zero-copy? |
 |---|---|---|
@@ -649,7 +649,7 @@ flowchart TD
     SameShape -->|Yes| Direct["Elementwise op\nResult shape = unified shape"]
     SameShape -->|No| Labeled{"Are BOTH shapes fully labeled,\nis one label-set a subset of the other,\nand does every shared label match\n(equal dim OR static 1 on one side)?"}
     Labeled -->|Yes| LabelBC["Align by axis label & broadcast missing\nor static-1 axes (stride 0)\nResult shape = superset shape with non-1 dims"]
-    Labeled -->|No| Error["Compile error :\nShape mismatch (use .broadcast of (...) () explicitly)"]
+    Labeled -->|No| Error["Compile error:\nShape mismatch (use .broadcast of (...) () explicitly)"]
 ```
 
 **Why this rule is ideal for ML:**

@@ -1,6 +1,6 @@
 # Arrays with generics, intersections, modules, effects/ownership, Java bridges, for-loops, and java.base ove...
 
-References : BIP020 (arrays & reifiable generics), BIP016 (effects/unique/frozen), BIP019 (java.base axioms), BIP022 (intersections), BIP023 (type aliases)
+References: BIP020 (arrays & reifiable generics), BIP016 (effects/unique/frozen), BIP019 (java.base axioms), BIP022 (intersections), BIP023 (type aliases)
 
 ```babble
 ;; babble module=arr_mod.ba
@@ -104,7 +104,7 @@ assert(string(tests.JavaClassDemo.invokeArrayTransformer(Upper(), parts)) == "[A
 ```babble
 def Exp = class () implements tests.JavaClassDemo.ArrayExportable of string (
     def toArray = fn io (mut dst: array of string): array of string -> (
-        if dst.size() >= 2 then ( dst.set(0, "p") ; dst.set(1, "q") ; dst )
+        if dst.size() >= 2 then ( dst.set(0, "p"); dst.set(1, "q"); dst )
         else ( array.of("p", "q") )
     )
 )
@@ -115,13 +115,13 @@ assert(string(tests.JavaClassDemo.invokeExportableStrings(Exp())) == "[p, q]")
 
 ```babble
 def ExpAny = class () implements tests.JavaClassDemo.ArrayExportable of string (
-    def toArray = fn io (mut dst: array of any?): array of any? -> ( dst.set(0, "p") ; dst )
+    def toArray = fn io (mut dst: array of any?): array of any? -> ( dst.set(0, "p"); dst )
 )
 def expJava: tests.JavaClassDemo.ArrayExportable of string = ExpAny()
 assert(expJava.toArray() == 2)
 ```
 
-## Error : Type error : expected array of string, got array of int?
+## Error: Type error: expected array of string, got array of int?
 
 ```babble
 def Upper = class () implements tests.JavaClassDemo.ArrayTransformer of string (
@@ -132,10 +132,10 @@ tests.JavaClassDemo.invokeArrayTransformerRaw(Upper(), badRaw)
 ```
 
 ```error
-Type error : expected array of string, got array of int?
+Type error: expected array of string, got array of int?
 ```
 
-## Error : Type error : expected array of T, got array of char
+## Error: Type error: expected array of T, got array of char
 
 ```babble
 def first of T = fn io (a: array of T): T -> (a.get(0))
@@ -143,10 +143,10 @@ first("abc".toCharArray())
 ```
 
 ```error
-Type error : expected array of T, got array of char
+Type error: expected array of T, got array of char
 ```
 
-## Error : Type error : type argument int cannot be a primitive in array of T
+## Error: Type error: type argument int cannot be a primitive in array of T
 
 ```babble
 def first of T = fn io (a: array of T): T -> (a.get(0))
@@ -154,10 +154,10 @@ def f = first of int
 ```
 
 ```error
-Type error : type argument int cannot be a primitive in array of T
+Type error: type argument int cannot be a primitive in array of T
 ```
 
-## Error : Type error : type argument int cannot be a primitive in array of T (2)
+## Error: Type error: type argument int cannot be a primitive in array of T (2)
 
 ```babble
 def Bag of T = class (def data: array of T) ()
@@ -165,10 +165,10 @@ def B = Bag of int
 ```
 
 ```error
-Type error : type argument int cannot be a primitive in array of T
+Type error: type argument int cannot be a primitive in array of T
 ```
 
-## Error : Type error : type argument int cannot be a primitive in array of E
+## Error: Type error: type argument int cannot be a primitive in array of E
 
 ```babble
 def Bad = class () implements tests.JavaClassDemo.ArrayTransformer of int (
@@ -177,10 +177,10 @@ def Bad = class () implements tests.JavaClassDemo.ArrayTransformer of int (
 ```
 
 ```error
-Type error : type argument int cannot be a primitive in array of E
+Type error: type argument int cannot be a primitive in array of E
 ```
 
-## Error : Type error : type argument int cannot be a primitive in array of T (3)
+## Error: Type error: type argument int cannot be a primitive in array of T (3)
 
 ```babble
 def xs = list(1, 2)
@@ -188,40 +188,40 @@ xs.toArray of int
 ```
 
 ```error
-Type error : type argument int cannot be a primitive in array of T
+Type error: type argument int cannot be a primitive in array of T
 ```
 
-## Error : Generic array creation : array of T
+## Error: Generic array creation: array of T
 
 ```babble
 def make of T = fn (x: T): array of T -> (array.of(x))
 ```
 
 ```error
-Generic array creation : array of T
+Generic array creation: array of T
 ```
 
-## Error : Cannot test type parameter with 'is' : array of T
+## Error: Cannot test type parameter with 'is': array of T
 
 ```babble
 def check of T = fn (x: any): bool -> (x is array of T)
 ```
 
 ```error
-Cannot test type parameter with 'is' : array of T
+Cannot test type parameter with 'is': array of T
 ```
 
-## Error : Type error : type argument int cannot be a primitive in array of T (4)
+## Error: Type error: type argument int cannot be a primitive in array of T (4)
 
 ```babble
 def B = arrMod.ModBag of int
 ```
 
 ```error
-Type error : type argument int cannot be a primitive in array of T
+Type error: type argument int cannot be a primitive in array of T
 ```
 
-## Error : Type error : type argument int cannot be a primitive in array of T (5)
+## Error: Type error: type argument int cannot be a primitive in array of T (5)
 
 ```babble
 def IArr of T = interface (def take: fn (xs: array of T): int)
@@ -232,17 +232,17 @@ def Impl = class () implements IChild of int (
 ```
 
 ```error
-Type error : type argument int cannot be a primitive in array of T
+Type error: type argument int cannot be a primitive in array of T
 ```
 
 ## Case 20
 
 ```babble
 def sumUnion = fn (seq: list of int | array of int): int -> (
-    var s = 0 ; for x in seq then (s += x) ; s
+    var s = 0; for x in seq then (s += x); s
 )
 def sumJavaUnion = fn (seq: list of int | set of int): int -> (
-    var s = 0 ; for x in seq then (s += x) ; s
+    var s = 0; for x in seq then (s += x); s
 )
 assert(sumUnion(array.of(1, 2)) == 3 and sumUnion(list(3, 4)) == 7)
 assert(sumJavaUnion(list(5, 6)) == 11)
@@ -267,7 +267,7 @@ def rawIt = list(10, 20).iterator()
 for x in rawIt then (total += x)
 def MyIter = class (var i: int = 0) (
     def hasNext = fn shared (): bool -> (this.i < 2)
-    def next = fn mut (): int -> (this.i += 1 ; this.i)
+    def next = fn mut (): int -> (this.i += 1; this.i)
 )
 def MySeq = class () (
     def iterator = fn (): MyIter -> (MyIter())
@@ -307,7 +307,7 @@ assert(opt1.get() == "ok" and opt2.orElse("d") == "d" and opt3.isEmpty())
 
 ```babble
 def tm = (java.util.TreeMap of (string, int))()
-tm.put("b", 2) ; tm.putIfAbsent("a", 1) ; tm.replace("b", 20)
+tm.put("b", 2); tm.putIfAbsent("a", 1); tm.replace("b", 20)
 tm.putAll(map(entry("c", 3)))
 def tmSub = tm.headMap("c").tailMap("a").subMap("a", "c")
 assert(tm.firstKey() == "a" and tm.lastKey() == "c" and tm.getOrDefault("z", 9) == 9 and tmSub.size() == 2)

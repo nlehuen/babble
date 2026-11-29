@@ -15,11 +15,11 @@ public class Slot<T> {
         return isFinal;
     }
 
-    /** Gives the slot its value : the initial write of a definition, or a later write. */
+    /** Gives the slot its value: the initial write of a definition, or a later write. */
     public void set(T value) {
         if (set) {
             if (isFinal) {
-                throw new BabbleException("Cannot assign to def : " + name);
+                throw new BabbleException("Cannot assign to def: " + name);
             }
         } else {
             set = true;
@@ -28,7 +28,7 @@ public class Slot<T> {
     }
 
     /**
-     * An assignment, {@code x = v} : unlike {@link #set}, it requires the definition to have run
+     * An assignment, {@code x = v}: unlike {@link #set}, it requires the definition to have run
      * already.
      */
     public void assign(T value) {
@@ -39,7 +39,7 @@ public class Slot<T> {
     }
 
     /**
-     * A declared slot is unset until its definition runs : block scope hoists every name defined in
+     * A declared slot is unset until its definition runs: block scope hoists every name defined in
      * a scope, so reading it any earlier is an error.
      */
     public T get() {
@@ -51,6 +51,6 @@ public class Slot<T> {
     }
 
     private BabbleException notDefined() {
-        return new BabbleException("Name used before definition : " + name);
+        return new BabbleException("Name used before definition: " + name);
     }
 }

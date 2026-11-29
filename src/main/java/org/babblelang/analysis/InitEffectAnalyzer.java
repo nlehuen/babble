@@ -65,7 +65,7 @@ final class InitEffectAnalyzer {
             EffectChecker.ParamMods pm = ec.parseParamMods(params.get(i), true);
             if (isValue && pm.mut()) {
                 ec.checker.effectDiagnostic(
-                        "value class constructor parameter cannot be mut : "
+                        "value class constructor parameter cannot be mut: "
                                 + params.get(i).ID().getText(),
                         params.get(i));
             }
@@ -209,16 +209,16 @@ final class InitEffectAnalyzer {
             if (!actual.isHermetic()) {
                 if (prefix.explicitVolatile()) {
                     ec.checker.effectDiagnostic(
-                            "Constructor declared volatile violates hermetic guarantee : mark init as io",
+                            "Constructor declared volatile violates hermetic guarantee: mark init as io",
                             init);
                 } else {
                     ec.checker.effectDiagnostic(
-                            "Constructor violates pure guarantee (performs I/O or external mutation) : mark init as io",
+                            "Constructor violates pure guarantee (performs I/O or external mutation): mark init as io",
                             init);
                 }
             } else if (!prefix.explicitVolatile() && !actual.isDeterministic()) {
                 ec.checker.effectDiagnostic(
-                        "Constructor violates deterministic guarantee : mark init as volatile (or io)",
+                        "Constructor violates deterministic guarantee: mark init as volatile (or io)",
                         init);
             }
         }
@@ -296,16 +296,16 @@ final class InitEffectAnalyzer {
                         if (!initHerm) {
                             if (initPrefix.explicitVolatile()) {
                                 w.reportOnce(
-                                        "Constructor declared volatile violates hermetic guarantee : mark init as io",
+                                        "Constructor declared volatile violates hermetic guarantee: mark init as io",
                                         initExpr);
                             } else {
                                 w.reportOnce(
-                                        "Constructor violates pure guarantee (performs I/O or external mutation) : mark init as io",
+                                        "Constructor violates pure guarantee (performs I/O or external mutation): mark init as io",
                                         initExpr);
                             }
                         } else if (!initPrefix.explicitVolatile() && !initDet) {
                             w.reportOnce(
-                                    "Constructor violates deterministic guarantee : mark init as volatile (or io)",
+                                    "Constructor violates deterministic guarantee: mark init as volatile (or io)",
                                     initExpr);
                         }
                     }
@@ -441,7 +441,7 @@ final class InitEffectAnalyzer {
     }
 
     /**
-     * The origin of a closure value (BIP017-D6) : capturing a parameter or {@code this} aliases it,
+     * The origin of a closure value (BIP017-D6): capturing a parameter or {@code this} aliases it,
      * like returning it does (BIP016-D10), so the closure carries their provenance and escapes only
      * where the closure itself is stored. Captured locals are still stored on capture, their later
      * assignments being outer-variable stores. Any capture of a {@code unique} variable invalidates
@@ -469,7 +469,7 @@ final class InitEffectAnalyzer {
                     w.mutThis = true;
                 } else {
                     w.reportOnce(
-                            "Inner closure mutates this : enclosing function is not declared mut",
+                            "Inner closure mutates this: enclosing function is not declared mut",
                             inner);
                 }
             }
@@ -810,7 +810,7 @@ final class InitEffectAnalyzer {
                     false);
             if (!defOrig.params.isEmpty() || defOrig.aliasesThis) {
                 w.reportOnce(
-                        "Exclusivity error : default value for mut parameter "
+                        "Exclusivity error: default value for mut parameter "
                                 + paramName
                                 + " aliases another parameter or this",
                         defaultExpr);

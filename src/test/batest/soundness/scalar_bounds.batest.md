@@ -1,6 +1,6 @@
 # Scalar Bounds Soundness and Cross-Type Parity
 
-References : `BIP047-I1`, `BIP047-I2`, `BIP047-I3`, `BIP047-I4`, `org.babblelang.analysis.IntBounds`, `org.babblelang.opt.hir.{HirSccpPass,HirSccpBounds,HirRangeBounds,HirLicmPass}`.
+References: `BIP047-I1`, `BIP047-I2`, `BIP047-I3`, `BIP047-I4`, `org.babblelang.analysis.IntBounds`, `org.babblelang.opt.hir.{HirSccpPass,HirSccpBounds,HirRangeBounds,HirLicmPass}`.
 
 ## Long arithmetic bounds, holes, and division/mod edge cases
 
@@ -493,7 +493,7 @@ badStep(0)
 ```
 
 ```error
-Range step must be positive : 0
+Range step must be positive: 0
 ```
 
 ## Inner match guard inside loop must not hoist division
@@ -524,7 +524,7 @@ capturedDiv()
 ```
 
 ```error
-java.lang.ArithmeticException : / by zero
+java.lang.ArithmeticException: / by zero
 ```
 
 ## Side-effecting arguments in Math.min and range.contains are preserved

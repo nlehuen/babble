@@ -1,6 +1,6 @@
 # Injective and Monotone Comparison Cancellation
 
-References : BIP042-I1, BIP014-I5, org.babblelang.ir.egraph.AlgebraicRules, org.babblelang.opt.hir.HirAeGraphPass
+References: BIP042-I1, BIP014-I5, org.babblelang.ir.egraph.AlgebraicRules, org.babblelang.opt.hir.HirAeGraphPass
 
 ```babble
 ;; babble preamble
@@ -212,7 +212,7 @@ checkThrow(-1)
 ```
 
 ```error
-Assertion failed : false
+Assertion failed: false
 ```
 
 ```hir

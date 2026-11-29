@@ -16,7 +16,7 @@ import org.babblelang.runtime.JavaTypes;
 
 /**
  * The algebra of {@link Type}s ({@code docs/design/bip010_type-checker-simplification.md} §4.1),
- * bound to the {@link Env} of one analysis : a cycle-guarded polarized {@link #relate} with its
+ * bound to the {@link Env} of one analysis: a cycle-guarded polarized {@link #relate} with its
  * local {@link ConstraintStore}, erased runtime overlap ({@link #overlapsErased}), directional
  * {@link #canCast}, union elimination ({@link #narrowTarget} / {@link #subtractType}), the two
  * joins, projections onto Babble and Java supertypes, and type-variable substitution.
@@ -188,7 +188,7 @@ final class TypeAlgebra {
         }
 
         /**
-         * The current solution of {@code tv} : its lower bound, else its first upper bound, else
+         * The current solution of {@code tv}: its lower bound, else its first upper bound, else
          * null.
          */
         Type solution(Type.TypeVar tv) {
@@ -216,7 +216,7 @@ final class TypeAlgebra {
     }
 
     /**
-     * A constraint store solving {@code solving} ; {@code allowNumericWidening} joins {@code int}
+     * A constraint store solving {@code solving}; {@code allowNumericWidening} joins {@code int}
      * and {@code double} lower bounds.
      */
     ConstraintStore store(Set<Type.TypeVar> solving, boolean allowNumericWidening) {
@@ -394,7 +394,7 @@ final class TypeAlgebra {
                 }
                 return true;
             }
-            // Right intersection : a value of every member (BIP022-D3), or a Babble callable -> SAM
+            // Right intersection: a value of every member (BIP022-D3), or a Babble callable -> SAM
             // + markers (BIP022-D7)
             if (sup instanceof Type.Intersection intersection) {
                 Type callableSub =
@@ -466,7 +466,7 @@ final class TypeAlgebra {
                 return anyMemberRelates(
                         sub, union, mode, store, active, borrowCovariant, waiveArrayNullness);
             }
-            // Left intersection : one member suffices (BIP022-D3) ; union members were distributed
+            // Left intersection: one member suffices (BIP022-D3); union members were distributed
             // above
             if (sub instanceof Type.Intersection intersection) {
                 for (Type member : intersection.members()) {
@@ -692,7 +692,7 @@ final class TypeAlgebra {
     }
 
     /**
-     * {@code (A | B) & C} as {@code (A & C) | (B & C)} ; an intersection without union members as
+     * {@code (A | B) & C} as {@code (A & C) | (B & C)}; an intersection without union members as
      * is.
      */
     static Type distribute(Type.Intersection intersection) {
@@ -723,7 +723,7 @@ final class TypeAlgebra {
     }
 
     /**
-     * The members of a union, with intersections of unions distributed : {@code Shape & (Named |
+     * The members of a union, with intersections of unions distributed: {@code Shape & (Named |
      * Label)} has two.
      */
     static List<Type> alternatives(Type type) {
@@ -738,7 +738,7 @@ final class TypeAlgebra {
         return out;
     }
 
-    /** Interface types and intersections of them : what {@code is} can intersect (BIP022-D5). */
+    /** Interface types and intersections of them: what {@code is} can intersect (BIP022-D5). */
     static boolean isInterfaceLike(Type type) {
         return type instanceof Type.Intersection
                 || type instanceof Type.Instance instance && instance.node().isInterface()
@@ -856,9 +856,9 @@ final class TypeAlgebra {
 
     /**
      * A function can stand for another when it accepts the other's arguments by position, at types
-     * at least as wide, needs no more of them, and returns a narrower result ; with {@code
+     * at least as wide, needs no more of them, and returns a narrower result; with {@code
      * withEffects}, its effects must also satisfy the other's, and it may not mutate a parameter
-     * the other doesn't, nor keep one the other only borrows. Parameter names aren't compared : a
+     * the other doesn't, nor keep one the other only borrows. Parameter names aren't compared: a
      * callback is normally called by position.
      *
      * <p>Polymorphic functions ({@code BIP021-D20}): polymorphic &lt;= polymorphic by renaming of
@@ -1040,7 +1040,7 @@ final class TypeAlgebra {
                 Type.Parameter fp = from.parameters().get(i);
                 if (i < to.parameters().size()) {
                     Type.Parameter tp = to.parameters().get(i);
-                    // BIP021-D3 : a required parameter cannot satisfy an optional one,
+                    // BIP021-D3: a required parameter cannot satisfy an optional one,
                     // and a keyword-only parameter cannot satisfy a positional one.
                     if (tp.optional() && !fp.optional()) {
                         return false;
@@ -1163,7 +1163,7 @@ final class TypeAlgebra {
 
     /**
      * Whether the JVM array store check on an array of {@code base} checks the whole static element
-     * type : a non-generic class or Java type, a non-top scalar, or a nested array whose inner
+     * type: a non-generic class or Java type, a non-top scalar, or a nested array whose inner
      * element is primitive or a nullable reifiable non-frozen type.
      */
     static boolean isReifiableArrayElement(Type base) {
@@ -1254,7 +1254,7 @@ final class TypeAlgebra {
         return false;
     }
 
-    /** Symmetric erased runtime-value inhabitation : whether some value can have both types. */
+    /** Symmetric erased runtime-value inhabitation: whether some value can have both types. */
     boolean overlapsErased(Type a, Type b) {
         if (a == Type.ERROR
                 || b == Type.ERROR
@@ -1332,7 +1332,7 @@ final class TypeAlgebra {
         return false;
     }
 
-    /** Directional runtime castability : whether {@code from as to} can succeed. */
+    /** Directional runtime castability: whether {@code from as to} can succeed. */
     boolean canCast(Type from, Type to) {
         if (from == Type.ERROR || to == Type.ERROR || from == Type.NOTHING) {
             return true;
@@ -1400,7 +1400,7 @@ final class TypeAlgebra {
             } else if (runtimeSubtype(member, target)) {
                 narrowed.add(member);
             } else if (overlapsErased(member, target)) {
-                // An interface tested against an interface keeps what it was : Shape is Named gives
+                // An interface tested against an interface keeps what it was: Shape is Named gives
                 // Shape & Named (BIP022-D5).
                 narrowed.add(
                         isInterfaceLike(member) && isInterfaceLike(target)
@@ -1430,7 +1430,7 @@ final class TypeAlgebra {
 
     /**
      * The type of a value that is one of two ({@code if} branches, a loop or null), widening along
-     * {@code byte < short < int < long < float < double} and uniting other types ; null when an
+     * {@code byte < short < int < long < float < double} and uniting other types; null when an
      * error prevents joining.
      */
     Type join(Type a, Type b) {
@@ -1460,9 +1460,9 @@ final class TypeAlgebra {
     }
 
     /**
-     * Widening allowed across the reassignments of an unannotated def or member : numeric widening
+     * Widening allowed across the reassignments of an unannotated def or member: numeric widening
      * along {@code byte..double}, {@code T <-> null}, and compatible functions (intersecting their
-     * effects) ; null for heterogeneous types.
+     * effects); null for heterogeneous types.
      */
     Type reassignmentJoin(Type current, Type value) {
         if (current == Type.ERROR || value == Type.ERROR) {
@@ -1521,11 +1521,10 @@ final class TypeAlgebra {
     }
 
     /**
-     * The function type both {@code first} and {@code second} can stand for : the first's
-     * signature, a parameter {@code rest} only if both are (a variadic function also accepts a
-     * single argument, not the other way round), {@code mut} if either mutates it and borrowed if
-     * both borrow it, and the effects both guarantee (not {@code pure} once a parameter is
-     * mutated).
+     * The function type both {@code first} and {@code second} can stand for: the first's signature,
+     * a parameter {@code rest} only if both are (a variadic function also accepts a single
+     * argument, not the other way round), {@code mut} if either mutates it and borrowed if both
+     * borrow it, and the effects both guarantee (not {@code pure} once a parameter is mutated).
      */
     private static Type.Function mergeFunctions(Type.Function first, Type.Function second) {
         List<Type.Parameter> params = new ArrayList<>(first.parameters().size());
@@ -1573,7 +1572,7 @@ final class TypeAlgebra {
             inter.retainAll(second.forwardedEffectParams());
             commonForwarded = inter;
         }
-        // Forwarding a captured callback weakens a function : the join forwards those of both.
+        // Forwarding a captured callback weakens a function: the join forwards those of both.
         Set<String> captured = new java.util.TreeSet<>(first.capturedCallings());
         captured.addAll(second.capturedCallings());
         return new Type.Function(
@@ -1721,7 +1720,7 @@ final class TypeAlgebra {
     // ---------------------------------------------------------------- structural predicates
 
     /**
-     * Whether a value of this type can be called : functions, overload sets, Java methods, and
+     * Whether a value of this type can be called: functions, overload sets, Java methods, and
      * classes.
      */
     static boolean isCallable(Type type) {
@@ -1846,7 +1845,7 @@ final class TypeAlgebra {
     record BadArraySubstitution(
             Type.TypeVar cause, Type.Array patternArray, Type substitutedElement) {
         String message() {
-            return "Type error : type argument "
+            return "Type error: type argument "
                     + substitutedElement
                     + " cannot be a primitive in "
                     + patternArray;
@@ -1854,7 +1853,7 @@ final class TypeAlgebra {
     }
 
     /**
-     * Checks BIP020-D13 (§2.6) : whether substituting {@code env} into {@code pattern} turns any
+     * Checks BIP020-D13 (§2.6): whether substituting {@code env} into {@code pattern} turns any
      * generic reference array ({@code Object[]} in generic code) into a primitive array ({@code
      * int[]}, etc.).
      */

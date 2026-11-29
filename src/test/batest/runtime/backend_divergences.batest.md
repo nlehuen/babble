@@ -2,7 +2,7 @@
 
 Each case below behaves differently on the JVM (interpret, `-O0`, `-O1`, `-O2`) and on WebAssembly 3.0 (`wasm-O1`, `wasm-O2`), and says so with a `# <kind> backend:jvm` block and a `# <kind> backend:wasm` block (`BIP029-D11`). A case fails once the backends agree again, so fixing a divergence means merging its two blocks into one.
 
-References : BIP029 (backend-scoped outcome blocks), BIP025 (WebAssembly 3.0 backend), ConvertFunction, AssertFunction
+References: BIP029 (backend-scoped outcome blocks), BIP025 (WebAssembly 3.0 backend), ConvertFunction, AssertFunction
 
 ## Builtin conversion called through a variable names its operand only on the JVM
 
@@ -16,17 +16,17 @@ println(f(byte(127)))
 
 ```error
 # error backend:jvm
-Out of the byte range : b+1 = 128
+Out of the byte range: b+1 = 128
 ```
 
 ```error
 # error backend:wasm
-Out of the byte range : byte = 128
+Out of the byte range: byte = 128
 ```
 
 ## Assert called through a variable quotes its condition only on the JVM
 
-Same cause : the failed condition's text does not reach `assert` through Wasm's generic call signature.
+Same cause: the failed condition's text does not reach `assert` through Wasm's generic call signature.
 
 ```babble
 def check = assert
@@ -36,24 +36,24 @@ f(1)
 
 ```error
 # error backend:jvm
-Assertion failed : x>3
+Assertion failed: x>3
 ```
 
 ```error
 # error backend:wasm
-Assertion failed : assert
+Assertion failed: assert
 ```
 
 ## Wasm collections are not fail-fast on concurrent modification
 
-The WebAssembly 3.0 list, map and set runtime has no modification count, and its `subList` is a write-through copy rather than a live view (`BIP032` round 13, `opt_r5_wasm_collection_comodification_parity`) : adding to a list while iterating it, or reading a `subList` after a structural change of its backing list, completes on Wasm where the JVM throws `ConcurrentModificationException`.
+The WebAssembly 3.0 list, map and set runtime has no modification count, and its `subList` is a write-through copy rather than a live view (`BIP032` round 13, `opt_r5_wasm_collection_comodification_parity`): adding to a list while iterating it, or reading a `subList` after a structural change of its backing list, completes on Wasm where the JVM throws `ConcurrentModificationException`.
 
 ```babble
 def l = list of int ()
 l.add(1)
 l.add(2)
 def v = l.subList(0, 2)
-println(try (for x in l then (if x == 1 then (l.add(9))) ; "done") catch e then ("ERR"))
+println(try (for x in l then (if x == 1 then (l.add(9))); "done") catch e then ("ERR"))
 l.remove(0)
 println(try ("" + v.get(1)) catch e then ("ERR"))
 ```
@@ -72,7 +72,7 @@ done
 
 ## Wasm exceptions carry a preformatted message instead of a class and a detail message
 
-A Wasm exception holds one message string (`BIP032` round 13, `opt_r5_wasm_throwable_message_and_tostring_parity`) : `getMessage()` of a runtime `ArithmeticException` includes its class name, the string of a Babble `exception` omits `org.babblelang.runtime.BabbleException: `, and an empty `getFirst()` or a string bounds failure reports Wasm's own message.
+A Wasm exception holds one message string (`BIP032` round 13, `opt_r5_wasm_throwable_message_and_tostring_parity`): `getMessage()` of a runtime `ArithmeticException` includes its class name, the string of a Babble `exception` omits `org.babblelang.runtime.BabbleException: `, and an empty `getFirst()` or a string bounds failure reports Wasm's own message.
 
 ```babble
 def div = fn (n: int, z: int): int -> (n // z)
@@ -92,7 +92,7 @@ Range [2, 1) out of bounds for length 3
 
 ```stdout
 # stdout backend:wasm
-java.lang.ArithmeticException : / by zero
+java.lang.ArithmeticException: / by zero
 boom
 Index out of bounds
 String index out of bounds
@@ -100,7 +100,7 @@ String index out of bounds
 
 ## An exhausted range iterator reports Wasm's own message
 
-Same cause : `next()` past the end of a range throws a message-less `NoSuchElementException` on the JVM, reported by its class name, while the Wasm range iterator (`WasmRangeOpsGen`) raises a preformatted `No more elements`.
+Same cause: `next()` past the end of a range throws a message-less `NoSuchElementException` on the JVM, reported by its class name, while the Wasm range iterator (`WasmRangeOpsGen`) raises a preformatted `No more elements`.
 
 ```babble
 def li = (1l..1l).iterator()

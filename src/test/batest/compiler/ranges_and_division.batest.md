@@ -1,6 +1,6 @@
 # Ranges, Counted Loops, and Floored Division Lowering and Optimization
 
-References : `BIP031`, `BIP039`, `org.babblelang.opt.hir.{HirEGraphSimplifyPass,HirConstFolder,HirDcePass,HirSccpPass,HirAeGraphPass}`.
+References: `BIP031`, `BIP039`, `org.babblelang.opt.hir.{HirEGraphSimplifyPass,HirConstFolder,HirDcePass,HirSccpPass,HirAeGraphPass}`.
 
 ## Floored mod and integer division constant folding and algebraic identities
 
@@ -50,7 +50,7 @@ divZero(7)
 ```
 
 ```error
-java.lang.ArithmeticException : / by zero
+java.lang.ArithmeticException: / by zero
 ```
 
 ```hir
@@ -193,7 +193,7 @@ fn checkRange (x:int) -> bool {nothrow unique}
 def dropPure = fn (n: int): int -> (
     def unused = 0..<n
     def unusedMod = n mod 5
-    def unusedLoop = for i in 0..<n then ( def tmp = i * 2 ; tmp )
+    def unusedLoop = for i in 0..<n then ( def tmp = i * 2; tmp )
     42
 )
 assert(dropPure(10) == 42)
@@ -332,10 +332,10 @@ fn longOps (flag:bool, x:int) -> long {nothrow unique}
 
 ```babble
 var ticks = 0
-def bump = fn io (): int -> (ticks += 1 ; ticks)
+def bump = fn io (): int -> (ticks += 1; ticks)
 def runDiv = fn io (): int -> (
     def z = 0
-    try (bump() // z) catch : java.lang.ArithmeticException then (-1)
+    try (bump() // z) catch: java.lang.ArithmeticException then (-1)
 )
 assert(runDiv() == -1 and ticks == 1)
 ```

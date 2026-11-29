@@ -1,6 +1,6 @@
 # Overload overlap, static meet, target selection, and overload call resolution
 
-References : `BIP026` (overload sets), `analysis.OverloadSolver`, `analysis.OverloadCallResolver`.
+References: `BIP026` (overload sets), `analysis.OverloadSolver`, `analysis.OverloadCallResolver`.
 
 ```babble
 ;; babble preamble
@@ -22,7 +22,7 @@ def GenC = record (v: string) implements GenI of string ( def get = fn (): strin
 def MySink = class () implements tests.JavaClassDemo.VarArgsSink (
     def sum = overload (
         fn (s: string): int -> ( s.length() ),
-        fn (xs: int...): int -> ( var t = 0 ; for x in xs then ( t += x ) ; t )
+        fn (xs: int...): int -> ( var t = 0; for x in xs then ( t += x ); t )
     )
 )
 assert(Demo.invokeVarArgsSink(MySink(), 1, 2, 3) == 6)
@@ -93,7 +93,7 @@ def bad = overload ( fn (x: int?): int -> ( 1 ), fn (x: string?): int -> ( 2 ) )
 ```
 
 ```error
-Ambiguous overloads of bad : bad(null) fits fn (x : int?) : int and fn (x : string?) : int
+Ambiguous overloads of bad: bad(null) fits fn (x: int?): int and fn (x: string?): int
 ```
 
 ## Cross-generic alternatives hit typeVarMeet
@@ -103,7 +103,7 @@ def bad = overload ( fn of T (x: T, y: int): int -> ( 1 ), fn of U (x: int, y: U
 ```
 
 ```error
-Ambiguous overloads of bad : bad(int, int) fits fn of T (x : T, y : int) : int and fn of U (x : int, y : U) : int
+Ambiguous overloads of bad: bad(int, int) fits fn of T (x: T, y: int): int and fn of U (x: int, y: U): int
 ```
 
 ## Cross-specificity pair hits paramAccepts in staticMeet
@@ -113,7 +113,7 @@ def bad = overload ( fn (x: C1, y: I1): int -> ( 1 ), fn (x: I1, y: C1): int -> 
 ```
 
 ```error
-Ambiguous overloads of bad : bad(C1, C1) fits fn (x : C1, y : I1) : int and fn (x : I1, y : C1) : int
+Ambiguous overloads of bad: bad(C1, C1) fits fn (x: C1, y: I1): int and fn (x: I1, y: C1): int
 ```
 
 ## Frozen interface and mutable interface meet at frozen intersection
@@ -123,14 +123,14 @@ def bad = overload ( fn (x: frozen I1): int -> ( 1 ), fn (x: I2): int -> ( 2 ) )
 ```
 
 ```error
-Ambiguous overloads of bad : bad(frozen (I1 & I2)) fits fn (x : frozen I1) : int and fn (x : I2) : int
+Ambiguous overloads of bad: bad(frozen (I1 & I2)) fits fn (x: frozen I1): int and fn (x: I2): int
 ```
 
 ## Rest-first alternative with fixed alternative and keyword-only options
 
 ```babble
 def f = overload (
-    fn (xs: int...): int -> ( var s = 0 ; for x in xs then ( s += x ) ; s ),
+    fn (xs: int...): int -> ( var s = 0; for x in xs then ( s += x ); s ),
     fn (a: int, ..., tag: string): int -> ( a + tag.length() )
 )
 assert(f(1, 2, 3) == 6 and f(5, tag: "hi") == 7)
@@ -154,7 +154,7 @@ def go = fn (u: (fn (int): int) | (fn (int, int): int)): int -> ( f(u) )
 ```
 
 ```error
-Cannot dispatch f on (fn (p0 : int) : int) | (fn (p0 : int, p1 : int) : int) : its alternatives are not told apart at runtime
+Cannot dispatch f on (fn (p0: int): int) | (fn (p0: int, p1: int): int): its alternatives are not told apart at runtime
 ```
 
 ## Generic overload alternative infers untyped lambda parameter
@@ -178,7 +178,7 @@ applyOv("hi", fn (a, b) -> ( 1 ))
 ```
 
 ```error
-No applicable overload of applyOv for (string, fn (...)) : candidates are (x : T, f : fn (p0 : T) : int), (x : int)
+No applicable overload of applyOv for (string, fn (...)): candidates are (x: T, f: fn (p0: T): int), (x: int)
 ```
 
 ## Generic overload alternative accepts matching bound and skips non-matching
@@ -202,7 +202,7 @@ f(42)
 ```
 
 ```error
-No applicable overload of f for (int) : candidates are (T : I1) (x : T), (x : string)
+No applicable overload of f for (int): candidates are (T: I1) (x: T), (x: string)
 ```
 
 ## Generic overload alternative rejects primitive array substitution
@@ -216,14 +216,14 @@ f(array.of(1, 2))
 ```
 
 ```error
-No applicable overload of f for (array of int) : candidates are (xs : array of T), (x : string)
+No applicable overload of f for (array of int): candidates are (xs: array of T), (x: string)
 ```
 
 ## Generic rest and sequence overload alternatives accept list and array spreads
 
 ```babble
 def g = overload (
-    fn of T (xs: T...): int -> ( var n = 0 ; for x in xs then ( n += 1 ) ; n ),
+    fn of T (xs: T...): int -> ( var n = 0; for x in xs then ( n += 1 ); n ),
     fn (tag: string, xs: list of int): int -> ( tag.length() + xs.size() )
 )
 assert(g(...list(1, 2)) == 2 and g(...array.of("a", "b", "c")) == 3 and g("k", ...array.of(1, 2)) == 3)
@@ -237,7 +237,7 @@ g(...42)
 ```
 
 ```error
-No applicable overload of g for (...int) : candidates are (xs : int...), (s : string)
+No applicable overload of g for (...int): candidates are (xs: int...), (s: string)
 ```
 
 ## Overload call with named argument formats name in miss diagnostic
@@ -248,7 +248,7 @@ g(bad: 1)
 ```
 
 ```error
-No applicable overload of g for (bad: int) : candidates are (a : int), (s : string)
+No applicable overload of g for (bad: int): candidates are (a: int), (s: string)
 ```
 
 ## Union split product cap falls through to No applicable overload
@@ -262,7 +262,7 @@ def go = fn (u: int | string): int -> ( g(u, u, u, u, u, u, u) )
 ```
 
 ```error
-No applicable overload of g for (int | string, int | string, int | string, int | string, int | string, int | string, int | string) : candidates are (a : int, b : int, c : int, d : int, e : int, f : int, h : int), (a : string, b : string, c : string, d : string, e : string, f : string, h : string)
+No applicable overload of g for (int | string, int | string, int | string, int | string, int | string, int | string, int | string): candidates are (a: int, b: int, c: int, d: int, e: int, f: int, h: int), (a: string, b: string, c: string, d: string, e: string, f: string, h: string)
 ```
 
 ## Overloaded operator splits nullable union with bounded generic alternative
@@ -289,7 +289,7 @@ def go = fn (a: Acc, v: int | bool): int -> ( a + v )
 ```
 
 ```error
-No applicable overload of a.plus for (int | bool) : candidates are (n : int), (s : string)
+No applicable overload of a.plus for (int | bool): candidates are (n: int), (s: string)
 ```
 
 ## Overloaded unary operator neg with no zero-arg alternative reports empty arg list
@@ -303,5 +303,5 @@ def a = Acc()
 ```
 
 ```error
-No applicable overload of a.neg for () : candidates are (n : int), (s : string)
+No applicable overload of a.neg for (): candidates are (n: int), (s: string)
 ```

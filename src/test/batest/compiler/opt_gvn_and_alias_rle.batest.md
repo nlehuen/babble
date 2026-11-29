@@ -273,17 +273,17 @@ fn condWrite (flag:bool, b:obj) -> int {nothrow unique}
   (+:int var(before) (get-field var(b).v))
 ```
 
-## Convert simplification : unbox(box(a)) -> a through CheckCast and Narrow (with IEEE-754 -0.0)
+## Convert simplification: unbox(box(a)) -> a through CheckCast and Narrow (with IEEE-754 -0.0)
 
 ```babble
 def roundTrip = fn (x: int, d: double): double -> (
-    def a: any = x ; def b: int? = x ; def c: any = d
+    def a: any = x; def b: int? = x; def c: any = d
     def r1: int = a as int
     def r2: int = if b != null then (b + 1) else (0)
     def r3: double = if c is double then (c) else (0.0)
     r3 + (r1 + r2)
 )
-assert(roundTrip(5, 2.5) == 13.5 and 1.0 / ((fn (d: double): double -> (def a: any = d ; a as double))(-0.0)) < 0.0)
+assert(roundTrip(5, 2.5) == 13.5 and 1.0 / ((fn (d: double): double -> (def a: any = d; a as double))(-0.0)) < 0.0)
 ```
 
 ```hir
@@ -320,14 +320,14 @@ fn roundTrip (x:int, d:double) -> double {pure unique}
   (+:double var(r3) (convert[double] (+:int var(x) var(r2))))
 ```
 
-## Convert simplification : sound box(unbox(a)) -> a on CheckCast, Narrow, and NonNull
+## Convert simplification: sound box(unbox(a)) -> a on CheckCast, Narrow, and NonNull
 
 ```babble
-def rbCheck = fn (xs: list of int): any -> (def y: int = xs.get(0) ; y)
+def rbCheck = fn (xs: list of int): any -> (def y: int = xs.get(0); y)
 def rbNarrow = fn (x: int?, z: any?): any? -> (
-    if x != null then (def y: int = x ; y) else if z is double then (def d: double = z ; d) else (null)
+    if x != null then (def y: int = x; y) else if z is double then (def d: double = z; d) else (null)
 )
-def rbNN = fn (x: int?): any -> (def y: int = x! ; y)
+def rbNN = fn (x: int?): any -> (def y: int = x!; y)
 assert(rbCheck(list(42)) == 42 and rbNarrow(7, null) == 7 and rbNarrow(null, 3.5) == 3.5 and rbNN(9) == 9)
 ```
 
@@ -365,18 +365,18 @@ fn rbNN (x:obj) -> obj {pure unique}
   var(x)
 ```
 
-## Convert simplification : box(nonnull(null)) still throws expected int error
+## Convert simplification: box(nonnull(null)) still throws expected int error
 
 ```babble
-def rbNN = fn (x: int?): any -> (def y: int = x! ; y)
+def rbNN = fn (x: int?): any -> (def y: int = x!; y)
 rbNN(null)
 ```
 
 ```error
-Type error : expected int, got null
+Type error: expected int, got null
 ```
 
-## Convert simplification : cross-pass AliasRLE + GVN unbox(narrow(box(x))) -> x
+## Convert simplification: cross-pass AliasRLE + GVN unbox(narrow(box(x))) -> x
 
 ```babble
 def Holder = class (var v: any) (
@@ -413,14 +413,14 @@ fn Holder.setAndRead (x:int) -> int {nothrow mut}
   (if (is var(cur) int) (+:int var(x) 10:int) 0:int)
 ```
 
-## Convert simplification : soundness guards (lossy int->float->double, NonNull Narrow + CheckCast, int as double)
+## Convert simplification: soundness guards (lossy int->float->double, NonNull Narrow + CheckCast, int as double)
 
 ```babble
-def lossy = fn (x: int): double -> (def f: float = x ; def d: double = f ; d)
+def lossy = fn (x: int): double -> (def f: float = x; def d: double = f; d)
 def widenAs = fn (x: int): any -> (x as double)
 def nc = fn (x: any?): int -> (if x != null then (x as int) else (-1))
 assert(lossy(16777217) == 16777216.0 and widenAs(3) is double and nc(4) == 4 and nc(null) == -1)
-var bad = false ; try (nc("oops")) catch e: exception then (bad = true) ; assert(bad)
+var bad = false; try (nc("oops")) catch e: exception then (bad = true); assert(bad)
 ```
 
 ```hir

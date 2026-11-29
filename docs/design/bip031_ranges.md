@@ -36,7 +36,7 @@ assert(sum == 45)
 
 ;; Inclusive, stepped (`.step`), and reversed discrete ranges
 def stepped = (3..<10).step(5)       ;; contains 3, 8
-;; 3..<10.step(5) is an error : it calls step on 10 (parenthesize the range)
+;; 3..<10.step(5) is an error: it calls step on 10 (parenthesize the range)
 assert(stepped.contains(3) and stepped.contains(8))
 assert(not stepped.contains(5) and not stepped.contains(13))
 
@@ -55,7 +55,7 @@ for ch in 'a'..'z' then (
 
 ;; 2. Floored modulo (`mod`) and integer division (`//`), as Math.floorMod / Math.floorDiv
 assert(10 mod 3 == 1)
-assert(-1 mod 5 == 4)                ;; takes the divisor's sign : wrap-around indices just work
+assert(-1 mod 5 == 4)                ;; takes the divisor's sign: wrap-around indices just work
 assert(7 // 2 == 3)
 assert(-7 // 2 == -4)                ;; rounds down, not toward zero
 assert(-7 == 2 * (-7 // 2) + -7 mod 2)
@@ -157,7 +157,7 @@ In `expression`, `RANGE`/`RANGE_EXCL` bind **tighter than `*`/`/`/`//`/`mod` and
 ```
 
 Precedence examples:
-- `a + 1..b - 1` parses as `(a + (1..b)) - 1`, matching the visual grouping of no-space `1..b` versus spaced `+`/`-`. It is a type error since `+(int, range of int)` is not defined, and `TypeChecker` words it with a hint: `Operator + : int and range of int. Parenthesize arithmetic range bounds : (a + 1)..(b - 1)` (likewise for `-`, `*`, `/`, and `//` with a range operand). Write `(a + 1)..(b - 1)` when endpoints are arithmetic expressions.
+- `a + 1..b - 1` parses as `(a + (1..b)) - 1`, matching the visual grouping of no-space `1..b` versus spaced `+`/`-`. It is a type error since `+(int, range of int)` is not defined, and `TypeChecker` words it with a hint: `Operator +: int and range of int. Parenthesize arithmetic range bounds: (a + 1)..(b - 1)` (likewise for `-`, `*`, `/`, and `//` with a range operand). Write `(a + 1)..(b - 1)` when endpoints are arithmetic expressions.
 - `-5..5` parses as `(-5)..5` and `0..-1` parses as `0..(-1)` (unary `-` binds tighter than `..`/`..<`).
 - `1 + 5 mod 3` parses as `1 + (5 mod 3)` (`== 3`, standard multiplicative precedence for `mod`).
 - `7 // 2 * 2` parses as `(7 // 2) * 2` (`== 6`), and `a // b mod c` as `(a // b) mod c` (left-associative).
@@ -166,7 +166,7 @@ Precedence examples:
 - `(3..<10).step(5)` is the stepped range containing `3, 8`, and `for i in (3..<10).step(5) then (...)` iterates it.
 - `3..<10.step(5)` parses as `3..<(10.step(5))`, because member access (`selector`) binds tighter than every binary operator; it is rejected with a hint to parenthesize the range (§3.4).
 - `1..10 is range of int` parses as `(1..10) is range of int`.
-- `a..b..c` parses as `(a..b)..c` (left-associative) and is rejected, since a range and its element type are not comparable: `Not comparable : range of int and int`.
+- `a..b..c` parses as `(a..b)..c` (left-associative) and is rejected, since a range and its element type are not comparable: `Not comparable: range of int and int`.
 - `NL*` after `..`, `..<`, `//`, `//=`, and `mod` matches all other binary operators in `Babble.g4`.
 
 ### 3.3 Canonical formatting (`Formatter`) & REPL (`BabbleSession.classify`)
@@ -179,7 +179,7 @@ Precedence examples:
 Member access binds tighter than `..`/`..<`, so `1..10.step(5)` parses as `1..(10.step(5))` and `0..<n.reversed()` as `0..<(n.reversed())`. The grammar has no special rule for them (it stays predicate-free `SLL`), and they fail to type-check. As it does for arithmetic bounds (§3.2), `TypeChecker` words the error with a hint: when a member access (or a call on one) is the unparenthesized right operand of a `rangeExpression`, its receiver's type lacks the member, and `range of T` has it (`step`, `reversed`, `contains`, `isEmpty`, `start`, `end`, `inclusive`), the missing-member error gains the parenthesized form:
 
 ```
-Error : No such member : step. Parenthesize the range : (1..10).step(5)
+Error: No such member: step. Parenthesize the range: (1..10).step(5)
 ```
 
 Both modes report the same message (the snippet goes in `DifferentialTestCase` and the golden in `TypeCheckerTestCase`). When the bound's type does have the member (`0..<s.length()` with `s: string`), the expression is well-typed and no hint applies.
@@ -195,12 +195,12 @@ Both modes report the same message (the snippet goes in `DifferentialTestCase` a
 - `frozen (range of T)` simplifies to `range of (frozen T)` (and stays `range of int` for scalar `T`, per `BIP007-D7`).
 
 **Typing `lo..hi` and `lo..<hi`:**
-1. Both `lo` and `hi` must be non-null (nullable endpoints are a compile error: `Range bound cannot be null : <type>`).
+1. Both `lo` and `hi` must be non-null (nullable endpoints are a compile error: `Range bound cannot be null: <type>`).
 2. Element type `T` is resolved by:
    - **Numeric scalars (`byte`..`double`):** common widened numeric type per `BIP011-D4` (e.g., `0..10L` → `range of long`; `0..<1.5` → `range of double`; contextual narrowing applies when an expected type like `range of byte` is supplied and both literals fit in `byte`).
    - **`char`:** `char..char` → `range of char` (strictly non-numeric per `BIP011-D4`, never widens with `int`).
    - **`string` and `Comparable` types:** if `OperatorTypes.comparable(lo, hi)` holds (both numeric, or a common type `T` whose Java class implements `java.lang.Comparable`, such as `string`, `char`, `java.math.BigDecimal`, or `java.time.LocalDate`), result is `range of T`. Babble classes have no comparison operator methods today (`Operators.method` maps only arithmetic operators), so `BIP031` does not range over Babble instances; adding `lt`/`lte`/`gt`/`gte` operator methods is left to a separate proposal, which would extend `OperatorTypes.comparable` and `ComparableRange` together.
-   - Otherwise: compile error (`Not comparable : <lo> and <hi>`).
+   - Otherwise: compile error (`Not comparable: <lo> and <hi>`).
 
 ### 4.2 Core members on `range of T`
 
@@ -220,11 +220,11 @@ All members are exposed via `org.babblelang.runtime.Range` and declared in `src/
 A `range of T` is **discrete** iff `T` is one of `byte`, `short`, `int`, `long`, or `char`:
 
 - **Iterable contract:** Discrete ranges are valid iterables in `for x in r then (...)` (loop variable `x` has unboxed primitive type `T`) and are subtypes of `java.lang.Iterable of T` (so they pass cleanly to any Java or Babble function expecting `Iterable of int`). An annotated loop variable widens each element as for any iterable (`BIP013`'s `subsumes` check and `NumericCoercion`): `for i: long in 0..<n` keeps an `int` counter and widens it when binding `i`, while a narrowing annotation such as `for b: byte in 0..<n` is a type error.
-- **Non-discrete ranges (`float`, `double`, `string`, arbitrary `Comparable`):** Trying to iterate in `for x in 0.0..1.0` or call `.step(k)` / `.reversed()` is a **compile-time error**: `Not iterable : range of <T> is not discrete`.
+- **Non-discrete ranges (`float`, `double`, `string`, arbitrary `Comparable`):** Trying to iterate in `for x in 0.0..1.0` or call `.step(k)` / `.reversed()` is a **compile-time error**: `Not iterable: range of <T> is not discrete`.
 - **Stepped ranges (`r.step(k)`):**
   - `(lo..hi).step(k)` and `(lo..<hi).step(k)` (or `r.step(k)` on any discrete `r: range of T`) select elements `start, start + k, start + 2k, ...` within the range bounds. For example, **`(3..<10).step(5)` contains `3, 8`** (starting at `3`, stepping by `5`, stopping before `10`), and **`(0..10).step(2)` contains `0, 2, 4, 6, 8, 10`**. The parentheses are required (§3.4).
   - `k: int` for `byte`/`short`/`int`/`char` ranges; `k: long` (widening from `int`) for `long` ranges.
-  - Requires `k > 0`; throws `BabbleException("Range step must be positive : " + k)` if `k <= 0`. Direction comes only from `.reversed()`, so a negative step would be a second spelling of the same progression; Kotlin's `step` likewise requires a positive value and spells descent `downTo`.
+  - Requires `k > 0`; throws `BabbleException("Range step must be positive: " + k)` if `k <= 0`. Direction comes only from `.reversed()`, so a negative step would be a second spelling of the same progression; Kotlin's `step` likewise requires a positive value and spells descent `downTo`.
   - Returns a new immutable `range of T` progression with the given step.
 - **`.reversed()`:**
   - Returns a new immutable `range of T` progression iterating from the last included element down to `start` (e.g., `(0..<5).reversed()` yields `4, 3, 2, 1, 0`; `(3..<10).step(5).reversed()` yields `8, 3`).
@@ -240,7 +240,7 @@ A `range of T` is **discrete** iff `T` is one of `byte`, `short`, `int`, `long`,
    - `a mod b` takes the sign of the divisor and lies in `0..<b` for `b > 0` (and in `(b + 1)..0` for `b < 0`): `10 mod 3 == 1`, `-1 mod 5 == 4`, `10 mod -3 == -2`, `-10 mod -3 == -1`.
    - The two always agree: `a == b * (a // b) + a mod b` for every `b != 0`, including `MIN_VALUE // -1 == MIN_VALUE` (wrapping like `IDIV`, never throwing) and `MIN_VALUE mod -1 == 0`.
    - Divisor `0` throws `java.lang.ArithmeticException` (`/ by zero`, as `Math.floorDiv` / `floorMod` do).
-   - Floating-point operands (`float`, `double`) are **rejected at compile time** (`Not an integer : <operand>`); `/` remains the floating-point division.
+   - Floating-point operands (`float`, `double`) are **rejected at compile time** (`Not an integer: <operand>`); `/` remains the floating-point division.
    - Compiled mode calls the `java.base` intrinsic-friendly `Math.floorMod(II)I` / `(JJ)J` and `Math.floorDiv` (HotSpot inlines them into `IDIV`/`IREM` plus a sign fix-up), and the optimizer emits bare `IREM`/`IDIV` (`LREM`/`LDIV`) when the dividend is statically non-negative and the divisor a positive constant, where floored and truncated division coincide (§4.4.1).
 2. **Babble instances:** `a mod b` calls the operator method `a.mod(b)` and `a // b` calls `a.floorDiv(b)` (`Operators.method("mod") -> "mod"`, `Operators.method("//") -> "floorDiv"`, alongside `plus`, `minus`, `times`, and `div` for `/`; overload sets supported via `BIP021`). Because `MOD` is in `memberName`, calling `.mod(...)` directly on Java classes such as `java.math.BigInteger` (`bi.mod(bi2)`) continues working unchanged; `BigInteger` and `BigDecimal` operands are not integral scalars, so `bi mod bi2` is a type error and they keep their own methods.
 3. **Compound assignment:** `n //= k` is `n = n // k`, with the target's receiver evaluated once (`Operators.compound("//=") -> "//"`), on `var` bindings and fields only (`BIP034`). `mod` has no compound form.
@@ -260,7 +260,7 @@ A `range of T` is **discrete** iff `T` is one of `byte`, `short`, `int`, `long`,
 | **Division identity:** `b * (a // b) + a mod b` → `a` | Sound for pure `a` and `b` proven non-zero (it holds in wrapping arithmetic for every `a`, `MIN_VALUE // -1` included). Lets `AlgebraicVerifier` reason about digit and index decompositions. | `AlgebraicRules::integralModRules` (`verifierRules`) |
 | **Power-of-two strength reduction:** `a mod 2^k` → `a & (2^k - 1)`, `a // 2^k` → `a >> k` | Exact for **every** `a`, negatives included, because floored division by a positive power of two *is* the arithmetic shift and its remainder *is* the low-bit mask (truncated `%` and `/` would need extra sign fix-ups). Babble has no bitwise operators, so this is a code-generation rule, not an `EGraph` equivalence. | `ControlAndOpEmitter`, `MirEmitter` (`IAND`/`ISHR`, `LAND`/`LSHR`), Wasm `i32.and` / `i32.shr_s` |
 | **Non-negative dividend:** floored `mod` / `//` → truncated `IREM` / `IDIV` | Sound when the dividend is statically non-negative (a non-negative constant, a `size()`/`length` result, or a counted-loop index with a non-negative start and positive step) and the divisor a positive constant, where the two roundings agree. | `ControlAndOpEmitter`, `MirEmitter`, `SccpPass` |
-| **Zero divisor:** `a mod 0` and `a // 0` → raise `java.lang.ArithmeticException` | **Yes — expressible outside pure `EGraph` value equivalences** across three existing compiler layers: (1) **`EffectChecker`** marks `a mod 0` and `a // 0` as definitely throwing (rejecting them at compile time inside `fn nothrow`); (2) **`TypeChecker`** emits a non-fatal `analysisWarn` (`Modulo by zero : always throws java.lang.ArithmeticException`, or `Division by zero : always throws java.lang.ArithmeticException` for `//`) for literal `0` divisors (keeping `try (x mod 0) catch : java.lang.ArithmeticException` legal in every mode); (3) **`HirEGraphSimplifyPass` (`-O1`) & `SccpPass` (`-O2`)** fold `a mod 0` and `a // 0` (including after constant propagation, e.g. `def d = 0 ; x mod d`) to evaluate any side-effecting `a` and then execute `HirExpr.Throw(new ArithmeticException("/ by zero"))` / `MirTerminator.Throw` (`Type.NOTHING`), enabling `HirDcePass` / `MirDcePass` to prune unreachable code after it. | `EffectChecker`, `TypeChecker` (`analysisWarn`), `HirEGraphSimplifyPass` (`HirExpr.Throw`), `-O2` `SccpPass` (`MirTerminator.Throw`) |
+| **Zero divisor:** `a mod 0` and `a // 0` → raise `java.lang.ArithmeticException` | **Yes — expressible outside pure `EGraph` value equivalences** across three existing compiler layers: (1) **`EffectChecker`** marks `a mod 0` and `a // 0` as definitely throwing (rejecting them at compile time inside `fn nothrow`); (2) **`TypeChecker`** emits a non-fatal `analysisWarn` (`Modulo by zero: always throws java.lang.ArithmeticException`, or `Division by zero: always throws java.lang.ArithmeticException` for `//`) for literal `0` divisors (keeping `try (x mod 0) catch: java.lang.ArithmeticException` legal in every mode); (3) **`HirEGraphSimplifyPass` (`-O1`) & `SccpPass` (`-O2`)** fold `a mod 0` and `a // 0` (including after constant propagation, e.g. `def d = 0; x mod d`) to evaluate any side-effecting `a` and then execute `HirExpr.Throw(new ArithmeticException("/ by zero"))` / `MirTerminator.Throw` (`Type.NOTHING`), enabling `HirDcePass` / `MirDcePass` to prune unreachable code after it. | `EffectChecker`, `TypeChecker` (`analysisWarn`), `HirEGraphSimplifyPass` (`HirExpr.Throw`), `-O2` `SccpPass` (`MirTerminator.Throw`) |
 
 ### 4.5 Effects, purity & `@TERMINATING` (`BIP031-D4`)
 
@@ -389,7 +389,7 @@ classDiagram
 |---|---|---|
 | **`BIP031-D1`** | `Q1` — Range syntax & tokens | Core type keyword `range` (in `coreTypeKeyword` and `memberName`) and binary operators `..` (inclusive, `RANGE`) and `..<` (half-open, `RANGE_EXCL`), binding tighter than `*`/`/`/`//`/`mod` and `+`/`-` (directly below member access, unary `-` and `as`, so `a + 1..b - 1` parses as `(a + (1..b)) - 1` and `-5..5` as `(-5)..5`), pure `SLL` with zero predicates. |
 | **`BIP031-D2`** | `Q2` — Supported element types & variance | Immutable covariant `range of T` across all ordered types (`byte`..`double`, `char`, `string`, `Comparable`) for `.start()`, `.end()`, `.inclusive()`, `.isEmpty()`, and `.contains(x)`; `contains` returns `false` for a value of another type, keeping covariance sound. |
-| **`BIP031-D3`** | `Q3` — Discrete iteration, `.step(k)` & `.reversed()` | Discrete scalar ranges (`byte`, `short`, `int`, `long`, `char`) are iterable in `for` (subtypes of `Iterable of T`) with positive `.step(k)` (e.g., `(3..<10).step(5)` contains `3, 8`) and `.reversed()`; stepping is a method, never `mod`, and since member access binds tighter than `..`/`..<`, the unparenthesized `1..10.step(5)` calls `step` on `10` and is rejected with `No such member : step. Parenthesize the range : (1..10).step(5)` (§3.4); and overflow-safe `MAX_VALUE` termination; iterating or stepping non-discrete ranges is a compile-time error. |
+| **`BIP031-D3`** | `Q3` — Discrete iteration, `.step(k)` & `.reversed()` | Discrete scalar ranges (`byte`, `short`, `int`, `long`, `char`) are iterable in `for` (subtypes of `Iterable of T`) with positive `.step(k)` (e.g., `(3..<10).step(5)` contains `3, 8`) and `.reversed()`; stepping is a method, never `mod`, and since member access binds tighter than `..`/`..<`, the unparenthesized `1..10.step(5)` calls `step` on `10` and is rejected with `No such member: step. Parenthesize the range: (1..10).step(5)` (§3.4); and overflow-safe `MAX_VALUE` termination; iterating or stepping non-discrete ranges is a compile-time error. |
 | **`BIP031-D4`** | `Q4` — Effects & termination | Scalar range creation and queries are `pure nothrow @TERMINATING`; `for i in r` over any discrete range is statically certified `@TERMINATING` (`BIP027-I6` / `BIP007-D8`); integral `a mod b` and `a // b` are `pure` (`nothrow` for a non-zero constant divisor). |
 | **`BIP031-D5`** | `Q5` — Zero-allocation counted-loop lowering | Direct `for i in lo..hi` / `lo..<hi` (including `.step(k)` and `.reversed()`) lowers via `HirExpr.For` `CountedRangeLoop` to pure primitive JVM loops in `HirEmitter` and SSA block-parameter loops in `-O2` `MirLowerer`/`MirEmitter`, with zero `Range` or `Iterator` allocation; target-neutral for `BIP025` Wasm. |
 | **`BIP031-D6`** | `Q6` — Runtime boundary & axioms | Primitive-specialized `Range` subclasses (`IntRange`, `LongRange`, `CharRange`, `DoubleRange`, `ComparableRange`) and `Operators.mod` / `Operators.floorDiv` live in `org.babblelang.runtime` (`java.base`-only) with all range contracts declared in `src/main/java/org/babblelang/axioms/`. |

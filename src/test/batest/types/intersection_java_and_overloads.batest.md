@@ -1,6 +1,6 @@
 # Java intersections, multi-bound TypeVariables, SAM+markers, conflicts, and overload meets
 
-References : BIP022 (D4, D6-D8)
+References: BIP022 (D4, D6-D8)
 
 ```babble
 ;; babble preamble
@@ -15,7 +15,7 @@ def Tile = class () implements Shape, Named (
 def Disk = class () implements Shape ( def area = fn (): double -> ( 3.0 ) )
 def Note = class () implements Named ( def name = fn (): string -> ( "note" ) )
 def SubShape = interface extends Shape ()
-def SubTile = class () implements SubShape, Named ( def area = fn (): double -> ( 1.0 ) ; def name = fn (): string -> ( "s" ) )
+def SubTile = class () implements SubShape, Named ( def area = fn (): double -> ( 1.0 ); def name = fn (): string -> ( "s" ) )
 ```
 
 ## Collections.max translates <T extends Object & Comparable<? super T>>
@@ -62,7 +62,7 @@ assert(Demo.isSerializableRunnable(d) and pass(fn () -> ()) and pass(mk()))
 ```babble
 var hits = 0
 def pass = fn io (shared r: java.lang.Runnable & java.io.Serializable = fn io () -> ( hits += 10 )): bool -> (
-    r.run() ; Demo.isSerializableRunnable(r)
+    r.run(); Demo.isSerializableRunnable(r)
 )
 assert(pass() and hits == 10)
 ```
@@ -75,7 +75,7 @@ var r: java.lang.Runnable & java.io.Serializable = fn () -> ()
 r = if hits == 0 then ( fn io () -> ( hits += 1 ) ) else ( fn () -> () )
 def cR = (fn io () -> ( hits += 2 )) as (java.lang.Runnable & java.io.Serializable)
 assert(Demo.isSerializableRunnable(r) and Demo.isSerializableRunnable(cR))
-r.run() ; cR.run() ; assert(hits == 3)
+r.run(); cR.run(); assert(hits == 3)
 ```
 
 ## Eager SAM+markers in typed for-loop variable
@@ -83,7 +83,7 @@ r.run() ; cR.run() ; assert(hits == 3)
 ```babble
 var hits = 0
 for x: java.lang.Runnable & java.io.Serializable in list(fn io () -> ( hits += 4 )) then (
-    assert(Demo.isSerializableRunnable(x)) ; x.run()
+    assert(Demo.isSerializableRunnable(x)); x.run()
 )
 assert(hits == 4)
 ```
@@ -102,7 +102,7 @@ assert(adapted(fn () -> ()))
 var n = 0
 def md: java.lang.Runnable & Demo.MarkerWithDefault = fn io () -> ( n += 1 )
 def ss: java.lang.Runnable & Demo.SameSigRunnable = fn io () -> ( n += 2 )
-md.run() ; ss.run()
+md.run(); ss.run()
 assert(n == 3 and md.markerTag() == 77)
 assert(Demo.invokeHiddenSerializable(fn (x: int): int -> ( x * 3 ), 7) == 21)
 ```
@@ -116,37 +116,37 @@ dyn(fn () -> ()) as (java.lang.Runnable & java.lang.AutoCloseable)
 ```
 
 ```error
-Type error : expected java.lang.Runnable & java.lang.AutoCloseable, got function
+Type error: expected java.lang.Runnable & java.lang.AutoCloseable, got function
 ```
 
-## Error : Not a functional interface : java.lang.Runnable & java.lang.AutoClose...
+## Error: Not a functional interface: java.lang.Runnable & java.lang.AutoClose...
 
 ```babble
 def bad: java.lang.Runnable & java.lang.AutoCloseable = fn () -> ()
 ```
 
 ```error
-Not a functional interface : java.lang.Runnable & java.lang.AutoCloseable
+Not a functional interface: java.lang.Runnable & java.lang.AutoCloseable
 ```
 
-## Error : Not a functional interface : Shape & java.lang.Runnable
+## Error: Not a functional interface: Shape & java.lang.Runnable
 
 ```babble
 def bad: Shape & java.lang.Runnable = fn () -> ()
 ```
 
 ```error
-Not a functional interface : Shape & java.lang.Runnable
+Not a functional interface: Shape & java.lang.Runnable
 ```
 
-## Error : Not a functional interface : java.lang.Runnable & java.lang.AutoClose... (2)
+## Error: Not a functional interface: java.lang.Runnable & java.lang.AutoClose... (2)
 
 ```babble
 def bad = (fn () -> ()) as (java.lang.Runnable & java.lang.AutoCloseable)
 ```
 
 ```error
-Not a functional interface : java.lang.Runnable & java.lang.AutoCloseable
+Not a functional interface: java.lang.Runnable & java.lang.AutoCloseable
 ```
 
 ## Java field assignment still requires explicit conversion constructor
@@ -156,7 +156,7 @@ Demo().action = fn () -> ( 1 )
 ```
 
 ```error
-Cannot assign a function to org.babblelang.tests.JavaClassDemo.action : convert it first, as Runnable(f)
+Cannot assign a function to org.babblelang.tests.JavaClassDemo.action: convert it first, as Runnable(f)
 ```
 
 ## Java-to-Java covariant agreement (LeftObj & RightStr -> string?)
@@ -208,7 +208,7 @@ def pick = fn (k: int): Shape | Named -> ( if k == 0 then ( Disk() ) else if k =
 assert(f(pick(0)) == "S:3.0" and f(pick(1)) == "N:note" and f(pick(2)) == "SN:tile")
 ```
 
-## Error : Ambiguous overloads of f : f(Shape & Named) fits fn (s : Shape) : int...
+## Error: Ambiguous overloads of f: f(Shape & Named) fits fn (s: Shape): int...
 
 ```babble
 def f = overload ( fn (s: Shape): int -> ( 1 ), fn (n: Named): int -> ( 2 ) )
@@ -217,7 +217,7 @@ f(x)
 ```
 
 ```error
-Ambiguous overloads of f : f(Shape & Named) fits fn (s : Shape) : int and fn (n : Named) : int
+Ambiguous overloads of f: f(Shape & Named) fits fn (s: Shape): int and fn (n: Named): int
 ```
 
 ## Union callable-to-SAM+markers across def, param, and as (BIP022-D7)
@@ -240,14 +240,14 @@ def n = dyn(42) as (java.lang.Runnable | int)
 assert(Demo.isSerializableRunnable(a) and b is java.lang.Runnable and n == 42)
 ```
 
-## Error : Type error : expected java.lang.Runnable | java.lang.AutoCloseable, g...
+## Error: Type error: expected java.lang.Runnable | java.lang.AutoCloseable, g...
 
 ```babble
 dyn(fn () -> ()) as (java.lang.Runnable | java.lang.AutoCloseable)
 ```
 
 ```error
-Type error : expected java.lang.Runnable | java.lang.AutoCloseable, got function
+Type error: expected java.lang.Runnable | java.lang.AutoCloseable, got function
 ```
 
 ## Class and static SAM-typed def with direct fn RHS materialize as fields
@@ -268,21 +268,21 @@ def o = object ( def orr: java.lang.Runnable & java.io.Serializable = fn () -> (
 assert(Demo.isSerializableRunnable(o.orr))
 ```
 
-## Error : An interface default must have a function type : ir
+## Error: An interface default must have a function type: ir
 
 ```babble
 def I = interface ( def ir: java.lang.Runnable & java.io.Serializable = fn () -> () )
 ```
 
 ```error
-An interface default must have a function type : ir
+An interface default must have a function type: ir
 ```
 
 ## Operator overload union split on frozen Shape | frozen Named (BIP022-D8)
 
 ```babble
 def R = record (n: string) implements Shape, Named (
-    def area = fn (): double -> ( 1.0 ) ; def name = fn (): string -> ( this.n )
+    def area = fn (): double -> ( 1.0 ); def name = fn (): string -> ( this.n )
 )
 def B = class () ( def plus = overload ( fn (s: frozen Shape): string -> ( "S" ), fn (n: frozen Named): string -> ( "N" ), fn (x: frozen (Shape & Named)): string -> ( "SN" ) ) )
 def x: frozen Shape | frozen Named = R("t")
@@ -296,13 +296,13 @@ def bad = fn () -> ( Demo.runSameSigGeneric(fn io () -> ( println("io") )) )
 ```
 
 ```error
-Function bad violates pure guarantee (performs I/O or external mutation) : mark function as io
+Function bad violates pure guarantee (performs I/O or external mutation): mark function as io
 ```
 
 ## -O1 ConstFold/DCE/Inline preserve HirExpr.For.elemSamTarget
 
 ```babble
-def k = 1 + 2 ; def f1: (fn ()) | int = fn () -> ()
+def k = 1 + 2; def f1: (fn ()) | int = fn () -> ()
 def run = fn (xs: list of ((fn ()) | int)): bool -> (
     var ok = false
     for x: (java.lang.Runnable & java.io.Serializable) | int in xs then (
@@ -327,7 +327,7 @@ assert(res!(41) == 42)
 
 ```babble
 var ran = false
-def take = fn io (shared r: java.lang.Runnable?): bool -> ( if r != null then ( r.run() ; true ) else ( false ) )
+def take = fn io (shared r: java.lang.Runnable?): bool -> ( if r != null then ( r.run(); true ) else ( false ) )
 assert(take(for i in list.of(1) then ( fn io () -> ( ran = true ) )) and ran)
 ```
 
@@ -372,23 +372,23 @@ assert(B() + p(0) == "S" and B() + p(1) == "Z" and B() + p(2) == "SN")
 
 ```babble
 def f = overload ( fn (x: Shape): int -> (1), fn (x: SubShape): int -> (2), fn (x: int): int -> (3), fn (x: string): int -> (4), fn (x: double): int -> (5), fn (x: null): int -> (6) )
-def p: Shape | int | string | double | null | SubShape = SubTile() ; assert(f(p) == 2)
+def p: Shape | int | string | double | null | SubShape = SubTile(); assert(f(p) == 2)
 ```
 
 ## Non-operator union split orders Sub before Shape & Named
 
 ```babble
 def I = interface extends Shape, Named ()
-def S = class () implements I ( def area = fn () -> (1.0) ; def name = fn () -> ("s") )
+def S = class () implements I ( def area = fn () -> (1.0); def name = fn () -> ("s") )
 def f = overload ( fn (x: Shape): int -> (1), fn (x: Named): int -> (2), fn (x: Shape & Named): int -> (3), fn (x: I): int -> (4), fn (x: int): int -> (5), fn (x: null): int -> (6) )
-def p: Shape | int | (Shape & Named) | Named | I | null = S() ; assert(f(p) == 4)
+def p: Shape | int | (Shape & Named) | Named | I | null = S(); assert(f(p) == 4)
 ```
 
 ## Two-arg non-operator union split orders (Shape & Named, SubShape) first
 
 ```babble
 def g = overload ( fn (x: Shape, y: any): int -> (1), fn (x: Named, y: any): int -> (2), fn (x: Shape & Named, y: Shape): int -> (3), fn (x: Shape & Named, y: SubShape): int -> (4), fn (x: Shape & Named, y: any): int -> (5) )
-def px: Shape | Named = SubTile() ; def py: double | Shape | SubShape | int = SubTile() ; assert(g(px, py) == 4)
+def px: Shape | Named = SubTile(); def py: double | Shape | SubShape | int = SubTile(); assert(g(px, py) == 4)
 ```
 
 ## Overloaded operator default-borrowed param accepts frozen and frozen union
@@ -404,7 +404,7 @@ assert(Op() + fs == 1 and Op() + p(0) == 1 and Op() + p(1) == 3)
 
 ```babble
 def Base = interface ( def m = fn (): int -> ( 1 ) )
-def Sub = class () implements Base ( def r: java.lang.Runnable = fn () -> ( def g = fn (): int -> ( super.m() ) ; () ) )
+def Sub = class () implements Base ( def r: java.lang.Runnable = fn () -> ( def g = fn (): int -> ( super.m() ); () ) )
 ```
 
 ```error
@@ -415,7 +415,7 @@ super outside of a method
 
 ```babble
 def Base = interface ( def m = fn (): int -> ( 1 ) )
-def Sub = record () implements Base ( def r: java.lang.Runnable = fn () -> ( def g = fn (): int -> ( super.m() ) ; () ) )
+def Sub = record () implements Base ( def r: java.lang.Runnable = fn () -> ( def g = fn (): int -> ( super.m() ); () ) )
 ```
 
 ```error
@@ -426,7 +426,7 @@ super outside of a method
 
 ```babble
 def Base = interface ( def m = fn (): int -> ( 1 ) )
-def Sub = class () implements Base ( def r: java.lang.Runnable | (fn (int): int) = fn () -> ( def g = fn (): int -> ( super.m() ) ; () ) )
+def Sub = class () implements Base ( def r: java.lang.Runnable | (fn (int): int) = fn () -> ( def g = fn (): int -> ( super.m() ); () ) )
 ```
 
 ```error
@@ -438,8 +438,8 @@ super outside of a method
 ```babble
 def Base = interface ( def m = fn (): int -> ( 42 ) )
 var out = 0
-def Sub = class () implements Base ( def r: java.lang.Runnable = fn io () -> ( def Inner = class () implements Base ( def g = fn (): int -> ( super.m() ) ) ; out = Inner().g() ) )
-Sub().r.run() ; assert(out == 42)
+def Sub = class () implements Base ( def r: java.lang.Runnable = fn io () -> ( def Inner = class () implements Base ( def g = fn (): int -> ( super.m() ) ); out = Inner().g() ) )
+Sub().r.run(); assert(out == 42)
 ```
 
 ## Non-operator overload union split rejects frozen arg into mutable return
@@ -452,7 +452,7 @@ f(u)
 ```
 
 ```error
-No applicable overload of f for (frozen Shape | int) : candidates are (x : Shape), (x : int)
+No applicable overload of f for (frozen Shape | int): candidates are (x: Shape), (x: int)
 ```
 
 ## Generic non-operator union split rejects frozen list into Box of T
@@ -465,21 +465,21 @@ f(u)
 ```
 
 ```error
-No applicable overload of f for (frozen list of int | int) : candidates are (xs : list of T), (x : int)
+No applicable overload of f for (frozen list of int | int): candidates are (xs: list of T), (x: int)
 ```
 
 ## Spread frozen array into mutable-return overload union split is rejected
 
 ```babble
 def Box = class (def s: Shape) ()
-def mk = fn (xs: Shape...): Box -> ( var b = Box(Disk()) ; for s in xs then ( b = Box(s) ) ; b )
+def mk = fn (xs: Shape...): Box -> ( var b = Box(Disk()); for s in xs then ( b = Box(s) ); b )
 def f = overload ( fn (k: int, xs: Shape...): Box -> ( mk(...xs) ), fn (k: string, xs: Shape...): Box -> ( Box(Disk()) ) )
-def u: int | string = 1 ; def fa: frozen array of Shape = freeze((array of Shape).of(Disk()))
+def u: int | string = 1; def fa: frozen array of Shape = freeze((array of Shape).of(Disk()))
 f(u, ...fa)
 ```
 
 ```error
-No applicable overload of f for (int | string, ...frozen array of Shape) : candidates are (k : int, xs : Shape...), (k : string, xs : Shape...)
+No applicable overload of f for (int | string, ...frozen array of Shape): candidates are (k: int, xs: Shape...), (k: string, xs: Shape...)
 ```
 
 ## Generic operator overload accepts frozen list in direct call
@@ -487,7 +487,7 @@ No applicable overload of f for (int | string, ...frozen array of Shape) : candi
 ```babble
 def Op = class () ( def plus = overload ( fn of T (x: list of T): int -> ( x.size() ), fn (x: int): int -> ( x ) ) )
 def fl: frozen list of int = freeze(list.of(4, 5))
-def a: int = Op() + fl ; assert(a == 2)
+def a: int = Op() + fl; assert(a == 2)
 ```
 
 ## Generic operator overload instantiates T in union split
@@ -496,7 +496,7 @@ def a: int = Op() + fl ; assert(a == 2)
 def OpT = class () ( def plus = overload ( fn of T (x: list of T): T -> ( x.get(0) ), fn (x: int): int -> ( x ) ) )
 def p1 = fn (b: bool): frozen list of int | int -> ( if b then ( freeze(list.of(4)) ) else ( 9 ) )
 def p2 = fn (b: bool): list of int | int -> ( if b then ( list.of(7) ) else ( 9 ) )
-def b: int = OpT() + p1(true) ; def c: int = OpT() + p2(true)
+def b: int = OpT() + p1(true); def c: int = OpT() + p2(true)
 assert(b == 4 and c == 7)
 ```
 
@@ -506,8 +506,8 @@ assert(b == 4 and c == 7)
 def Box = class (def xs: array of int) ()
 def f = overload ( fn (k: int, xs: array of int): Box -> ( Box(xs) ), fn (k: string, xs: array of int): int -> ( 0 ) )
 def fa: frozen array of int = freeze(array.of(5, 6))
-def u: int | string = 1 ; def r = f(u, ...fa)
-if r is Box then ( r.xs.set(0, 99) ) ; assert(fa.get(0) == 5)
+def u: int | string = 1; def r = f(u, ...fa)
+if r is Box then ( r.xs.set(0, 99) ); assert(fa.get(0) == 5)
 ```
 
 ## Spread frozen array of string copies via TO_ARRAY without mutating source
@@ -515,8 +515,8 @@ if r is Box then ( r.xs.set(0, 99) ) ; assert(fa.get(0) == 5)
 ```babble
 def B = class (def xs: array of string) ()
 def f = overload ( fn (k: int, xs: array of string): B -> ( B(xs) ), fn (k: string, xs: array of string): int -> ( 0 ) )
-def fs: frozen array of string = freeze(array.of("ok", "b")) ; def u: int | string = 1
-def r = f(u, ...fs) ; if r is B then ( r.xs.set(0, "pwned") )
+def fs: frozen array of string = freeze(array.of("ok", "b")); def u: int | string = 1
+def r = f(u, ...fs); if r is B then ( r.xs.set(0, "pwned") )
 assert(fs.get(0) == "ok")
 ```
 
@@ -525,8 +525,8 @@ assert(fs.get(0) == "ok")
 ```babble
 def Box = class (def xs: list of int) ()
 def f = overload ( fn (k: int, xs: list of int): Box -> ( Box(xs) ), fn (k: string, xs: list of int): int -> ( 0 ) )
-def fl: frozen list of int = freeze(list(5, 6)) ; def u: int | string = 1
-def r = f(u, ...fl) ; if r is Box then ( r.xs.set(0, 99) )
+def fl: frozen list of int = freeze(list(5, 6)); def u: int | string = 1
+def r = f(u, ...fl); if r is Box then ( r.xs.set(0, 99) )
 assert(fl.get(0) == 5)
 ```
 
@@ -535,8 +535,8 @@ assert(fl.get(0) == 5)
 ```babble
 def MutA = class (def v: int) ()
 def f = overload ( fn of T (k: int, xs: list of T): list of T -> ( xs ), fn of T (k: string, xs: list of T): int -> ( 0 ) )
-def fl: frozen list of MutA = freeze(list(MutA(5))) ; def u: int | string = 1
-def r = f(u, ...fl) ; if not (r is int) then ( r.clear() )
+def fl: frozen list of MutA = freeze(list(MutA(5))); def u: int | string = 1
+def r = f(u, ...fl); if not (r is int) then ( r.clear() )
 assert(fl.size() == 1 and fl.get(0).v == 5)
 ```
 
@@ -547,7 +547,7 @@ def id of T = fn (xs: list of T): list of T -> ( xs )
 def gs = fn (xs: array of string): array of string -> ( xs )
 def fa: frozen array of int = freeze(array.of(5, 6))
 def fs: frozen array of string = freeze(array.of("ok", "b"))
-def ra = id(...fa) ; ra.set(0, 99) ; gs(...fs).set(0, "x")
+def ra = id(...fa); ra.set(0, 99); gs(...fs).set(0, "x")
 assert(fa.get(0) == 5 and ra.get(0) == 99 and fs.get(0) == "ok")
 ```
 
@@ -555,8 +555,8 @@ assert(fa.get(0) == 5 and ra.get(0) == 99 and fs.get(0) == "ok")
 
 ```babble
 def f = overload ( fn (k: int, xs: list of string): list of string -> ( xs ), fn (k: string, xs: list of string): int -> ( 0 ) )
-def fl: frozen list of string = freeze(list("ok", "b")) ; def u: int | string = 1
-def r = f(u, ...fl) ; if not (r is int) then ( r.add("pwned") )
+def fl: frozen list of string = freeze(list("ok", "b")); def u: int | string = 1
+def r = f(u, ...fl); if not (r is int) then ( r.add("pwned") )
 assert(fl.size() == 2 and fl.get(0) == "ok")
 ```
 
@@ -566,8 +566,8 @@ assert(fl.size() == 2 and fl.get(0) == "ok")
 def leak = fn (shared xs: java.lang.Iterable of int): java.lang.Iterable of int -> ( xs )
 def gen of T = fn (shared xs: java.lang.Iterable of T): java.lang.Iterable of T -> ( xs )
 def fl: frozen list of int = freeze(list(10, 20, 30))
-def i1 = leak(...fl).iterator() ; i1.next() ; i1.remove()
-def i2 = gen(...fl).iterator() ; i2.next() ; i2.remove()
+def i1 = leak(...fl).iterator(); i1.next(); i1.remove()
+def i2 = gen(...fl).iterator(); i2.next(); i2.remove()
 assert(fl.size() == 3 and fl.get(0) == 10)
 ```
 
@@ -577,7 +577,7 @@ assert(fl.size() == 3 and fl.get(0) == 10)
 def M = class (def v: int) ()
 def leak = fn (shared xs: java.lang.Iterable of (frozen M)): java.lang.Iterable of (frozen M) -> ( xs )
 def fl: frozen list of M = freeze(list(M(10), M(20)))
-def it = leak(...fl).iterator() ; it.next() ; it.remove()
+def it = leak(...fl).iterator(); it.next(); it.remove()
 assert(fl.size() == 2 and fl.get(0).v == 10)
 ```
 
@@ -591,7 +591,7 @@ leak(...fl)
 ```
 
 ```error
-Type error : expected M elements, got frozen M
+Type error: expected M elements, got frozen M
 ```
 
 ## Spread frozen list into shared T... rest view is unmodifiable
@@ -599,7 +599,7 @@ Type error : expected M elements, got frozen M
 ```babble
 def leakRest = fn (shared xs: int...): java.lang.Iterable of int -> ( xs )
 def fl: frozen list of int = freeze(list(10, 20, 30))
-def it = leakRest(...fl).iterator() ; it.next() ; it.remove()
+def it = leakRest(...fl).iterator(); it.next(); it.remove()
 ```
 
 ```error
@@ -612,7 +612,7 @@ java.lang.UnsupportedOperationException
 def leakRest = fn (shared xs: int...): java.lang.Iterable of int -> ( xs )
 def g: fn (shared xs: int...): java.lang.Iterable of int = leakRest
 def fl: frozen list of int = freeze(list(10, 20, 30))
-def it = g(...fl).iterator() ; it.next() ; it.remove()
+def it = g(...fl).iterator(); it.next(); it.remove()
 ```
 
 ```error
@@ -625,7 +625,7 @@ java.lang.UnsupportedOperationException
 var ran = false
 def take = fn io (xs: array of java.lang.Runnable): array of java.lang.Runnable -> ( xs )
 def rs = list.of(fn io () -> ( ran = true ))
-def ar = take(...rs) ; ar.get(0).run()
+def ar = take(...rs); ar.get(0).run()
 assert(ran)
 ```
 
@@ -634,8 +634,8 @@ assert(ran)
 ```babble
 def takeD = fn (xs: array of (double?)): array of (double?) -> ( xs )
 def takeL = fn (xs: array of (long?)): array of (long?) -> ( xs )
-def ai = array.of(1, 2) ; def li = list.of(3, 4)
-def d1 = takeD(...ai) ; def d2 = takeD(...li) ; def l1 = takeL(...ai)
+def ai = array.of(1, 2); def li = list.of(3, 4)
+def d1 = takeD(...ai); def d2 = takeD(...li); def l1 = takeL(...ai)
 assert(d1.get(0) == 1.0 and d2.get(1) == 4.0 and l1.get(1) == 2L)
 ```
 
@@ -647,7 +647,7 @@ def x = -Op()
 ```
 
 ```error
-Missing type : cannot infer type arguments for Op().neg
+Missing type: cannot infer type arguments for Op().neg
 ```
 
 ## 0-arg overloaded neg returning list of T checks ownVars completeness
@@ -658,16 +658,16 @@ def xs = -OpL()
 ```
 
 ```error
-Missing type : cannot infer type arguments for OpL().neg
+Missing type: cannot infer type arguments for OpL().neg
 ```
 
 ## Spread frozen array/list into unique parameter succeeds via fresh copy
 
 ```babble
-def takeU = fn (unique xs: list of int): list of int -> ( xs.set(0, 77) ; xs )
+def takeU = fn (unique xs: list of int): list of int -> ( xs.set(0, 77); xs )
 def fa: frozen array of int = freeze(array.of(10, 20))
 def fl: frozen list of int = freeze(list(30, 40))
-def u1 = takeU(...fa) ; def u2 = takeU(...fl)
+def u1 = takeU(...fa); def u2 = takeU(...fl)
 assert(u1.get(0) == 77 and fa.get(0) == 10 and u2.get(0) == 77 and fl.get(0) == 30)
 ```
 
@@ -675,7 +675,7 @@ assert(u1.get(0) == 77 and fa.get(0) == 10 and u2.get(0) == 77 and fl.get(0) == 
 
 ```babble
 def idL = fn (xs: list of int): list of int -> ( xs )
-def copyMut = fn (xs: int...): int -> ( def l = idL(...xs) ; l.add(99) ; l.size() )
+def copyMut = fn (xs: int...): int -> ( def l = idL(...xs); l.add(99); l.size() )
 assert(copyMut(1, 2) == 3)
 ```
 
@@ -685,8 +685,8 @@ assert(copyMut(1, 2) == 3)
 def It = class () implements java.lang.Iterable of int (
     def iterator = fn (): java.util.Iterator of int -> ( list(1, 2, 3).iterator() )
 )
-def sumL = fn (shared xs: list of int): int -> ( var s = 0 ; for x in xs then ( s += x ) ; s )
-def m = It() ; assert(sumL(...m) == 6 and list(from: m).size() == 3)
+def sumL = fn (shared xs: list of int): int -> ( var s = 0; for x in xs then ( s += x ); s )
+def m = It(); assert(sumL(...m) == 6 and list(from: m).size() == 3)
 ```
 
 ## Frozen/mutable Iterable in rest and for
@@ -695,8 +695,8 @@ def m = It() ; assert(sumL(...m) == 6 and list(from: m).size() == 3)
 def It = class () implements java.lang.Iterable of int (
     def iterator = fn (): java.util.Iterator of int -> ( list(2, 4).iterator() )
 )
-def sumR = fn (shared xs: int...): int -> ( var s = 0 ; for x in xs then ( s += x ) ; s )
-def fm = freeze(It()) ; var t = 0 ; for x in fm then ( t += x )
+def sumR = fn (shared xs: int...): int -> ( var s = 0; for x in xs then ( s += x ); s )
+def fm = freeze(It()); var t = 0; for x in fm then ( t += x )
 assert(sumR(...It()) == 6 and sumR(...fm) == 6 and t == 6)
 ```
 
@@ -713,7 +713,7 @@ assert(Demo.sumHiddenSer(...hfns) == 23)
 ## Babble SAM+markers array spreads adapt callables eagerly
 
 ```babble
-def fns = list(fn () -> ()) ; def fa = (array of (fn ())).of(fn () -> ())
+def fns = list(fn () -> ()); def fa = (array of (fn ())).of(fn () -> ())
 def chk = fn (shared xs: array of (java.lang.Runnable & java.io.Serializable)): bool -> (
     xs.get(0) is java.lang.Runnable and xs.get(0) is java.io.Serializable
 )
@@ -736,10 +736,10 @@ assert(chkL(...fns) and chkB(...fns))
 ```babble
 def f = overload (
     fn (s: Shape, xs: list of int): list of int -> ( xs ),
-    fn (n: Named, unique xs: list of int): list of int -> ( xs.add(7) ; xs ),
-    fn (sn: Shape & Named, unique xs: list of int): list of int -> ( xs.add(8) ; xs )
+    fn (n: Named, unique xs: list of int): list of int -> ( xs.add(7); xs ),
+    fn (sn: Shape & Named, unique xs: list of int): list of int -> ( xs.add(8); xs )
 )
-def u: Shape | Named = Tile() ; def fa = freeze(array.of(1, 2))
+def u: Shape | Named = Tile(); def fa = freeze(array.of(1, 2))
 assert(f(u, ...fa).size() == 3)
 ```
 
@@ -751,7 +751,7 @@ def f = overload (
     fn (n: Named, xs: list of int): list of int -> ( xs ),
     fn (sn: Shape & Named, xs: list of int): list of int -> ( xs )
 )
-def go = fn (xs: int...): int -> ( def u: Shape | Named = Tile() ; def l = f(u, ...xs) ; l.add(9) ; l.size() )
+def go = fn (xs: int...): int -> ( def u: Shape | Named = Tile(); def l = f(u, ...xs); l.add(9); l.size() )
 assert(go(1, 2) == 3)
 ```
 
@@ -770,15 +770,15 @@ def bad = -OpNeg()
 ```
 
 ```error
-Missing type : cannot infer type arguments for OpNeg().neg
+Missing type: cannot infer type arguments for OpNeg().neg
 ```
 
 ## Variadic SAM and SAM+markers rest spreads and forwarding
 
 ```babble
-def fns = list(fn io () -> ()) ; var n = 0
+def fns = list(fn io () -> ()); var n = 0
 def rs = fn io (shared xs: (java.lang.Runnable & java.io.Serializable)...): bool -> (
-    for x in xs then ( x.run() ; n += 1 ) ; true
+    for x in xs then ( x.run(); n += 1 ); true
 )
 def fwd = fn io (shared xs: (java.lang.Runnable & java.io.Serializable)...): bool -> ( rs(...xs) )
 assert(rs(...fns) and fwd(...fns) and n == 2)
@@ -799,10 +799,10 @@ assert(chk(...ffns))
 ## Union-split overload non-spread and mixed TO_SAM rest adaptation
 
 ```babble
-def fns = list(fn io () -> ()) ; var n = 0
+def fns = list(fn io () -> ()); var n = 0
 def ov = overload (
     fn io (k: int, shared xs: (java.lang.Runnable & java.io.Serializable)...): int -> ( 0 ),
-    fn io (k: string, shared xs: (java.lang.Runnable & java.io.Serializable)...): int -> ( for x in xs then ( x.run() ; n += 1 ) ; n )
+    fn io (k: string, shared xs: (java.lang.Runnable & java.io.Serializable)...): int -> ( for x in xs then ( x.run(); n += 1 ); n )
 )
 def u: int | string = "s"
 assert(ov(u, fn io () -> (), ...fns) == 2 and ov(u, fn io () -> ()) == 3)
@@ -814,20 +814,20 @@ assert(ov(u, fn io () -> (), ...fns) == 2 and ov(u, fn io () -> ()) == 3)
 def ov = overload (
     fn io (k: int, shared r: java.lang.Runnable & java.io.Serializable): bool -> ( false ),
     fn io (k: string, shared r: java.lang.Runnable & java.io.Serializable): bool -> (
-        r.run() ; r is java.lang.Runnable and r is java.io.Serializable
+        r.run(); r is java.lang.Runnable and r is java.io.Serializable
     )
 )
-def u: int | string = "s" ; assert(ov(u, fn io () -> ()))
+def u: int | string = "s"; assert(ov(u, fn io () -> ()))
 ```
 
 ## Generic union-split overload SAM+markers rest adaptation
 
 ```babble
 def RS = type java.lang.Runnable & java.io.Serializable
-def fns = list(fn io () -> ()) ; def u: int | string = "s" ; var n = 0
+def fns = list(fn io () -> ()); def u: int | string = "s"; var n = 0
 def ovG = overload (
     fn of (T: RS) io (k: int, shared xs: T...): int -> ( 0 ),
-    fn of (T: RS) io (k: string, shared xs: T...): int -> ( for x in xs then ( x.run() ; n += 1 ) ; n )
+    fn of (T: RS) io (k: string, shared xs: T...): int -> ( for x in xs then ( x.run(); n += 1 ); n )
 )
 assert(ovG(u, ...fns) == 1)
 ```
@@ -836,10 +836,10 @@ assert(ovG(u, ...fns) == 1)
 
 ```babble
 def RS = type java.lang.Runnable & java.io.Serializable
-def u: int | string = "s" ; var n = 0
+def u: int | string = "s"; var n = 0
 def ovN = overload (
     fn of (T: RS) io (k: int, shared r: T): int -> ( 0 ),
-    fn of (T: RS) io (k: string, shared r: T): int -> ( r.run() ; n += 1 ; n )
+    fn of (T: RS) io (k: string, shared r: T): int -> ( r.run(); n += 1; n )
 )
 assert(ovN(u, fn io () -> ()) == 1)
 ```
@@ -848,10 +848,10 @@ assert(ovN(u, fn io () -> ()) == 1)
 
 ```babble
 def RS = type java.lang.Runnable & java.io.Serializable
-def fns = list(fn io () -> ()) ; def u: int | string = "s" ; var n = 0
+def fns = list(fn io () -> ()); def u: int | string = "s"; var n = 0
 def ovL = overload (
     fn of (T: RS) io (k: int, shared xs: list of T): int -> ( 0 ),
-    fn of (T: RS) io (k: string, shared xs: list of T): int -> ( for x in xs then ( x.run() ; n += 1 ) ; n )
+    fn of (T: RS) io (k: string, shared xs: list of T): int -> ( for x in xs then ( x.run(); n += 1 ); n )
 )
 assert(ovL(u, ...fns) == 1)
 ```
@@ -874,8 +874,8 @@ assert((Op() + (fn () -> ())) == true and (Op() + 41) == 42)
 
 ```babble
 def RS = type java.lang.Runnable & java.io.Serializable
-def e: RS = fn io () -> () ; def fns = list(fn io () -> ())
-def g = fn of (T: RS) io (shared xs: T...): int -> ( for x in xs then ( assert(Demo.runSerializable(x)) ) ; 1 )
+def e: RS = fn io () -> (); def fns = list(fn io () -> ())
+def g = fn of (T: RS) io (shared xs: T...): int -> ( for x in xs then ( assert(Demo.runSerializable(x)) ); 1 )
 assert(g(e, fn io () -> (), ...fns) == 1 and Demo.runSerVarargs(e, fn () -> ()) == 2)
 ```
 
@@ -883,8 +883,8 @@ assert(g(e, fn io () -> (), ...fns) == 1 and Demo.runSerVarargs(e, fn () -> ()) 
 
 ```babble
 def R = type java.lang.Runnable & java.io.Serializable
-def e: R = fn io () -> () ; def f = list(fn io () -> ()) ; def u: int | string = "s"
-def o = overload ( fn of (T: R) io (k: int, xs: T...): int -> ( 0 ), fn of (T: R) io (k: string, xs: T...): int -> ( for x in xs then ( assert(x is R) ) ; 3 ) )
+def e: R = fn io () -> (); def f = list(fn io () -> ()); def u: int | string = "s"
+def o = overload ( fn of (T: R) io (k: int, xs: T...): int -> ( 0 ), fn of (T: R) io (k: string, xs: T...): int -> ( for x in xs then ( assert(x is R) ); 3 ) )
 assert(o(u, e, fn io () -> (), ...f) == 3)
 ```
 
@@ -894,8 +894,8 @@ assert(o(u, e, fn io () -> (), ...f) == 3)
 def R = type java.lang.Runnable & java.io.Serializable
 def f1 = fn of (T: R) io (r: T): bool -> ( Demo.isSerializableRunnable(r) )
 def f2 = fn of (T: R?) io (r: T): T -> ( r )
-def u: (fn io ()) | R = fn io () -> () ; def o: (fn io ())? = fn io () -> ()
-def n: R = f2(fn () -> ()) ; assert(f1(u) and f2(o) != null and Demo.runSerializable(n))
+def u: (fn io ()) | R = fn io () -> (); def o: (fn io ())? = fn io () -> ()
+def n: R = f2(fn () -> ()); assert(f1(u) and f2(o) != null and Demo.runSerializable(n))
 ```
 
 ## Mixed C and fn into T: RS, array, field
@@ -903,8 +903,8 @@ def n: R = f2(fn () -> ()) ; assert(f1(u) and f2(o) != null and Demo.runSerializ
 ```babble
 def R = type java.lang.Runnable & java.io.Serializable
 def C = class () implements java.lang.Runnable, java.io.Serializable ( def run = fn () -> () )
-def f = fn of (T: R) (a: T, b: T): R -> ( b ) ; def r: R = f(C(), fn () -> ())
-def d = Demo() ; d.action = r ; d.runAction() ; assert(Demo.runSerArray(...list.of(r)) == 1)
+def f = fn of (T: R) (a: T, b: T): R -> ( b ); def r: R = f(C(), fn () -> ())
+def d = Demo(); d.action = r; d.runAction(); assert(Demo.runSerArray(...list.of(r)) == 1)
 ```
 
 ## Mixed C and fn into Java varargs T...
@@ -930,7 +930,7 @@ assert((O() + u) and Demo.runSerializable(u))
 def R = type java.lang.Runnable & java.io.Serializable
 def C = class () implements java.lang.Runnable, java.io.Serializable ( def run = fn () -> () )
 def k: int | string = "s"
-def o = overload ( fn of (T: R) (k: int, xs: T...): int -> ( 0 ), fn of (T: R) (k: string, xs: T...): int -> ( for x in xs then ( assert(x is R) ) ; 1 ) )
+def o = overload ( fn of (T: R) (k: int, xs: T...): int -> ( 0 ), fn of (T: R) (k: string, xs: T...): int -> ( for x in xs then ( assert(x is R) ); 1 ) )
 assert(o(k, C(), fn () -> ()) == 1)
 ```
 
@@ -938,27 +938,27 @@ assert(o(k, C(), fn () -> ()) == 1)
 
 ```babble
 def idT = fn of T (x: T): T -> ( x )
-def u: (fn ()) | int = fn () -> () ; def r: (fn ()) | int = idT(u) ; assert(not (r is int))
+def u: (fn ()) | int = fn () -> (); def r: (fn ()) | int = idT(u); assert(not (r is int))
 ```
 
 ## TypeVar with SAM+markers bound rejects any without spurious promotion
 
 ```babble
 def RS = type java.lang.Runnable & java.io.Serializable
-def f = fn of (T: RS) (x: T): bool -> ( true ) ; def a: any = fn () -> () ; f(a)
+def f = fn of (T: RS) (x: T): bool -> ( true ); def a: any = fn () -> (); f(a)
 ```
 
 ```error
-Type error : type argument any does not satisfy bound java.lang.Runnable & java.io.Serializable
+Type error: type argument any does not satisfy bound java.lang.Runnable & java.io.Serializable
 ```
 
 ## TypeVar with SAM+markers bound rejects (fn ())|int without spurious promotion
 
 ```babble
 def RS = type java.lang.Runnable & java.io.Serializable
-def f = fn of (T: RS) (x: T): bool -> ( true ) ; def u: (fn ()) | int = fn () -> () ; f(u)
+def f = fn of (T: RS) (x: T): bool -> ( true ); def u: (fn ()) | int = fn () -> (); f(u)
 ```
 
 ```error
-Type error : type argument (() : any?) | int does not satisfy bound java.lang.Runnable & java.io.Serializable
+Type error: type argument ((): any?) | int does not satisfy bound java.lang.Runnable & java.io.Serializable
 ```

@@ -17,7 +17,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 /**
- * What is particular to modules in files and in the class path : the default source's real paths, a
+ * What is particular to modules in files and in the class path: the default source's real paths, a
  * rooted source confining imports to a directory, and modules shipped as resources
  * (docs/design/bip006_module-sources-and-aot.md §4.2). Everything else about modules is
  * BabbleModulesTestCase's, in memory.
@@ -99,7 +99,7 @@ public class FileModulesTestCase {
         message = failure(null, "import(\"nowhere.ba\")", directory.resolve("main.ba").toString());
         Assertions.assertTrue(
                 message.contains(
-                        "Cannot import nowhere.ba : no such file : "
+                        "Cannot import nowhere.ba: no such file: "
                                 + directory.resolve("nowhere.ba")),
                 message);
     }
@@ -108,10 +108,10 @@ public class FileModulesTestCase {
 
     @Test
     public void aRootedSourceNamesModulesFromItsRoot() throws Exception {
-        file("app/lib/shapes.ba", "export def Shape = interface ( def area : fn () : double )");
+        file("app/lib/shapes.ba", "export def Shape = interface ( def area: fn (): double )");
         file("app/lib/broken.ba", "def shapes = import(\"shapes.ba\")\nexport def y = 1 + null");
         FileModuleSource source = FileModuleSource.rooted(directory.resolve("app"));
-        // Display names are relative to the root : the same on every machine.
+        // Display names are relative to the root: the same on every machine.
         String message =
                 failure(
                         source,
@@ -137,10 +137,10 @@ public class FileModulesTestCase {
         String main = directory.resolve("app/main.ba").toString();
         Assertions.assertTrue(
                 failure(source, "import(\"../secret.ba\")", main)
-                        .contains("Cannot import ../secret.ba : no such module"));
+                        .contains("Cannot import ../secret.ba: no such module"));
         Assertions.assertTrue(
                 failure(source, "import(\"escape.ba\")", main)
-                        .contains("Cannot import escape.ba : no such module"));
+                        .contains("Cannot import escape.ba: no such module"));
         Assertions.assertTrue(
                 failure(source, "import(\"" + directory.resolve("secret.ba") + "\")", main)
                         .contains("no such"));
@@ -170,7 +170,7 @@ public class FileModulesTestCase {
                 run(source, "import(\"lib/square.ba\").Square(3).describe()", "main.ba"));
         Assertions.assertTrue(
                 failure(source, "import(\"lib/nope.ba\")", "main.ba")
-                        .contains("Cannot import lib/nope.ba : no such module"));
+                        .contains("Cannot import lib/nope.ba: no such module"));
         Assertions.assertTrue(
                 failure(source, "import(\"../babble-modules/lib/shapes.ba\")", "main.ba")
                         .contains("no such module"));

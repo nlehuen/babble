@@ -37,7 +37,7 @@ final class WasmTrampolineEmitter {
 
     /**
      * Emits a bound-method generic trampoline that unwraps {@code $BoundMethod.receiver} as {@code
-     * $this : (ref $Struct_C)} and invokes {@code mfi.directFuncIdx}.
+     * $this: (ref $Struct_C)} and invokes {@code mfi.directFuncIdx}.
      */
     void emitBoundMethodTrampoline(
             WasmModule.FuncDef fn, WasmObjectSystem.ClassInfo ci, WasmProgramLinker.FuncInfo mfi) {

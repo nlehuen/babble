@@ -125,7 +125,7 @@ final class SlotInference {
         return cell != null ? cell.value : null;
     }
 
-    /** The unit being evaluated reads a function's result ; its current value, or null. */
+    /** The unit being evaluated reads a function's result; its current value, or null. */
     Type readResult(BabbleParser.FunctionLiteralContext literal) {
         SlotCell cell = resultCells.get(literal);
         if (cell != null && inferenceMode) {
@@ -326,7 +326,7 @@ final class SlotInference {
     /**
      * A value contributed to the slot of an unannotated def, member, or inferred parameter. While
      * the slots converge, it is recorded in the slot's cell (waking the units that read it when the
-     * slot changes) ; in the final walk, it is checked against the contributions that precede it in
+     * slot changes); in the final walk, it is checked against the contributions that precede it in
      * the source, which must join with it.
      */
     void contribute(int slots, ParserRuleContext decl, Type valueType, ParserRuleContext at) {
@@ -365,7 +365,7 @@ final class SlotInference {
             SlotCell cell = cells.get(decl);
             Type before = cell != null ? cell.foldBefore(key) : null;
             if (before != null && checker.algebra().reassignmentJoin(before, valueType) == null) {
-                checker.warn("Type error : expected " + before + ", got " + valueType, at);
+                checker.warn("Type error: expected " + before + ", got " + valueType, at);
             }
             return;
         }

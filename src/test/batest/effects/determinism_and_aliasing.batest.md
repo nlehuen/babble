@@ -1,13 +1,13 @@
 # Reads-of-mutable-state determinism model, aliasing demotion, and EffectSet lattice
 
-References : BIP019 (reads-of-mutable-state determinism), BIP007 (unique/frozen/aliasing),
+References: BIP019 (reads-of-mutable-state determinism), BIP007 (unique/frozen/aliasing),
 BIP016 (pure/volatile/io), EffectChecker, EffectSet
 
 ```babble
 ;; babble preamble
 def Box = class (var v: int) (
     def get = fn (): int -> (this.v)
-    def bump = fn mut (): int -> (this.v += 1 ; this.v)
+    def bump = fn mut (): int -> (this.v += 1; this.v)
 )
 
 def Holder = class (var child: Box?) (
@@ -32,7 +32,7 @@ b.bump()
 assert(readBox(b) == 11)
 ```
 
-## Error : Function badRead violates deterministic guarantee : mark function as ...
+## Error: Function badRead violates deterministic guarantee: mark function as ...
 
 ```babble
 var counter = 0
@@ -41,7 +41,7 @@ def badRead = fn (): int -> (counter)
 ```
 
 ```error
-Function badRead violates deterministic guarantee : mark function as volatile (or io)
+Function badRead violates deterministic guarantee: mark function as volatile (or io)
 ```
 
 ## Case 3
@@ -77,7 +77,7 @@ def readGlobalVolatile = fn volatile (): int -> (gBox.v)
 assert(readGlobalVolatile() == 5)
 ```
 
-## Error : Function badReadExt violates deterministic guarantee : mark function ...
+## Error: Function badReadExt violates deterministic guarantee: mark function ...
 
 ```babble
 def gBox = Box(1)
@@ -85,7 +85,7 @@ def badReadExt = fn (): int -> (gBox.v)
 ```
 
 ```error
-Function badReadExt violates deterministic guarantee : mark function as volatile (or io)
+Function badReadExt violates deterministic guarantee: mark function as volatile (or io)
 ```
 
 ## Local aliasing demotes uniqueness without breaking purity when nothing escapes
@@ -111,7 +111,7 @@ def leakInVolatile = fn volatile (): int -> (
 ```
 
 ```error
-Function leakInVolatile declared volatile violates hermetic guarantee : mark function as io
+Function leakInVolatile declared volatile violates hermetic guarantee: mark function as io
 ```
 
 ## Storing a local fresh object into an external holder demotes it so it can no longer be frozen as unique
@@ -126,7 +126,7 @@ def leakAndFreeze = fn io (): frozen Box -> (
 ```
 
 ```error
-Cannot freeze expression : value is not unique or deeply immutable
+Cannot freeze expression: value is not unique or deeply immutable
 ```
 
 ## Storing a local fresh object into an external holder in fn io aliases it externally
@@ -156,17 +156,17 @@ assert(pickFn(1)(10) == 12)
 assert(pickFn(2)(10) == 13)
 ```
 
-## EffectSet.satisfies : non-unique return assigned to unique fn type with matching purity
+## EffectSet.satisfies: non-unique return assigned to unique fn type with matching purity
 
 ```babble
 def badUnique: fn (b: Box): unique Box = fn (b: Box): Box -> (b)
 ```
 
 ```error
-Type error : expected (b : Box) : unique Box, got (b : Box) : Box
+Type error: expected (b: Box): unique Box, got (b: Box): Box
 ```
 
-## EffectSet.satisfies : volatile fn assigned to pure fn type is rejected
+## EffectSet.satisfies: volatile fn assigned to pure fn type is rejected
 
 ```babble
 def gBox = Box(1)
@@ -174,5 +174,5 @@ def badVol: fn (): Box = fn volatile (): Box -> (gBox)
 ```
 
 ```error
-Type error : expected () : Box, got volatile () : Box
+Type error: expected (): Box, got volatile (): Box
 ```

@@ -1,6 +1,6 @@
 # Control-flow, exception, member-field, and array bytecode lowering
 
-References : BIP001, BIP011, BIP020, BIP028 ; targets `ControlAndOpEmitter`, `AssignAndMemberEmitter`, `HirExpr$Block`
+References: BIP001, BIP011, BIP020, BIP028; targets `ControlAndOpEmitter`, `AssignAndMemberEmitter`, `HirExpr$Block`
 
 ```babble
 ;; babble module=ext_rec.ba
@@ -201,7 +201,7 @@ assert((x as any?) == 7)
 ```
 
 ```stderr
-Warning : Redundant cast : any?
+Warning: Redundant cast: any?
 ```
 
 ```hir
@@ -238,14 +238,14 @@ def f = fn (flag: bool): int -> (
     try (
         if flag then ( return 10 )
         20
-    ) catch : java.lang.RuntimeException then ( 30 )
+    ) catch: java.lang.RuntimeException then ( 30 )
 )
 def g = try ( 42 ) finally ()
 assert(f(true) == 10 and f(false) == 20 and g == 42)
 ```
 
 ```stderr
-Warning : try block cannot throw; catch clause is unreachable
+Warning: try block cannot throw; catch clause is unreachable
 ```
 
 ```hir
@@ -291,7 +291,7 @@ def run = fn (k: int): int -> (
         else ( throw java.io.IOException("x") )
     ) catch a: TopErrA then ( a.code )
       catch b: TopErrB then ( b.code )
-      catch : java.io.IOException then ( def r = 33; r )
+      catch: java.io.IOException then ( def r = 33; r )
 )
 assert(run(1) == 11 and run(2) == 22 and run(3) == 33)
 ```

@@ -21,7 +21,7 @@ import org.babblelang.runtime.ScriptRuntime;
 /**
  * Compiles a parsed and analysed Babble file to a JVM class, and loads it.
  *
- * <p>Debugging switches, as system properties :
+ * <p>Debugging switches, as system properties:
  *
  * <ul>
  *   <li>{@code babble.dumpClasses=<dir>} writes each generated class file under {@code dir}, for
@@ -77,11 +77,11 @@ public final class BabbleCompiler {
             try {
                 parsed = Integer.parseInt(text);
             } catch (NumberFormatException e) {
-                throw new IllegalArgumentException("Invalid optimization level : " + value);
+                throw new IllegalArgumentException("Invalid optimization level: " + value);
             }
         }
         if (parsed < 0 || parsed > 2) {
-            throw new IllegalArgumentException("Invalid optimization level : " + value);
+            throw new IllegalArgumentException("Invalid optimization level: " + value);
         }
         return parsed;
     }
@@ -257,7 +257,7 @@ public final class BabbleCompiler {
             throw new BabbleException("Cannot load the compiled script", e);
         }
         if (resolveVerify(engine)) {
-            // After loading : the verifier resolves the compiled classes through their loader.
+            // After loading: the verifier resolves the compiled classes through their loader.
             for (byte[] bytes : classes.values()) {
                 Debugging.verify(bytes, loader);
             }
@@ -377,10 +377,10 @@ public final class BabbleCompiler {
     }
 
     /**
-     * The internal name of a module's script class, from its key : the same every time the module
-     * is compiled (docs/design/bip006_module-sources-and-aot.md §5.2). {@code lib/vec3.ba} is
-     * {@code babble/lib/vec3$ba} ; a scheme ({@code file:}, {@code classpath:}) is dropped, each
-     * "." becomes "$", and a character a class name can't hold, "_".
+     * The internal name of a module's script class, from its key: the same every time the module is
+     * compiled (docs/design/bip006_module-sources-and-aot.md §5.2). {@code lib/vec3.ba} is {@code
+     * babble/lib/vec3$ba}; a scheme ({@code file:}, {@code classpath:}) is dropped, each "."
+     * becomes "$", and a character a class name can't hold, "_".
      */
     public static String className(String moduleKey) {
         String path = moduleKey.replaceFirst("^[a-z]+:", "");

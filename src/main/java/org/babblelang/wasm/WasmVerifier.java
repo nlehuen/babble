@@ -24,7 +24,7 @@ public final class WasmVerifier {
         int expectedTypeIdx = 0;
         for (WasmTypeDef.RecGroup group : module.recGroups()) {
             if (group.types().isEmpty()) {
-                throw new IllegalStateException("WasmVerifier : empty rec group");
+                throw new IllegalStateException("WasmVerifier: empty rec group");
             }
             for (WasmTypeDef.SubType st : group.types()) {
                 if (st == null
@@ -32,7 +32,7 @@ public final class WasmVerifier {
                         || expectedTypeIdx >= typeCount
                         || module.typeAt(expectedTypeIdx) != st) {
                     throw new IllegalStateException(
-                            "WasmVerifier : rec group type order mismatch at index "
+                            "WasmVerifier: rec group type order mismatch at index "
                                     + expectedTypeIdx);
                 }
                 expectedTypeIdx++;
@@ -40,7 +40,7 @@ public final class WasmVerifier {
         }
         if (expectedTypeIdx != typeCount) {
             throw new IllegalStateException(
-                    "WasmVerifier : rec groups cover "
+                    "WasmVerifier: rec groups cover "
                             + expectedTypeIdx
                             + " types, expected "
                             + typeCount);
@@ -50,10 +50,10 @@ public final class WasmVerifier {
             WasmTypeDef.SubType st = module.typeAt(i);
             if (st == null) {
                 throw new IllegalStateException(
-                        "WasmVerifier : uncommitted reserved type index " + i);
+                        "WasmVerifier: uncommitted reserved type index " + i);
             }
             if (st.index() != i) {
-                throw new IllegalStateException("WasmVerifier : type index mismatch at " + i);
+                throw new IllegalStateException("WasmVerifier: type index mismatch at " + i);
             }
             switch (st.body()) {
                 case WasmTypeDef.FuncType ft -> {
@@ -79,7 +79,7 @@ public final class WasmVerifier {
             if (st.hasSuper()) {
                 if (st.superTypeIndex() < 0 || st.superTypeIndex() >= i) {
                     throw new IllegalStateException(
-                            "WasmVerifier : invalid supertype "
+                            "WasmVerifier: invalid supertype "
                                     + st.superTypeIndex()
                                     + " for type "
                                     + i);
@@ -87,20 +87,20 @@ public final class WasmVerifier {
                 WasmTypeDef.SubType sup = module.typeAt(st.superTypeIndex());
                 if (sup.isFinal()) {
                     throw new IllegalStateException(
-                            "WasmVerifier : type "
+                            "WasmVerifier: type "
                                     + i
                                     + " extends final supertype "
                                     + st.superTypeIndex());
                 }
                 if (sup.body().getClass() != st.body().getClass()) {
                     throw new IllegalStateException(
-                            "WasmVerifier : subtype kind mismatch at type " + i);
+                            "WasmVerifier: subtype kind mismatch at type " + i);
                 }
                 if (sup.body() instanceof WasmTypeDef.StructType supS
                         && st.body() instanceof WasmTypeDef.StructType subS) {
                     if (subS.fields().size() < supS.fields().size()) {
                         throw new IllegalStateException(
-                                "WasmVerifier : struct subtype "
+                                "WasmVerifier: struct subtype "
                                         + i
                                         + " has fewer fields than supertype "
                                         + st.superTypeIndex());
@@ -110,7 +110,7 @@ public final class WasmVerifier {
                         WasmTypeDef.Field cf = subS.fields().get(f);
                         if (sf.mutable() != cf.mutable()) {
                             throw new IllegalStateException(
-                                    "WasmVerifier : field "
+                                    "WasmVerifier: field "
                                             + f
                                             + " mutability mismatch on struct subtype "
                                             + i);
@@ -130,7 +130,7 @@ public final class WasmVerifier {
             WasmTypeDef.FuncType ft = requireFuncType(module, tag.typeIndex(), "tag " + tag.name());
             if (!ft.results().isEmpty()) {
                 throw new IllegalStateException(
-                        "WasmVerifier : tag " + tag.name() + " must have empty result type");
+                        "WasmVerifier: tag " + tag.name() + " must have empty result type");
             }
         }
 
@@ -139,7 +139,7 @@ public final class WasmVerifier {
         for (WasmModule.ExportDef exp : module.exports()) {
             if (!exportNames.add(exp.name())) {
                 throw new IllegalStateException(
-                        "WasmVerifier : duplicate export name : " + exp.name());
+                        "WasmVerifier: duplicate export name: " + exp.name());
             }
             switch (exp.kind()) {
                 case FUNC ->
@@ -169,7 +169,7 @@ public final class WasmVerifier {
                             module, module.funcTypeIndex(module.startFuncIndex()), "start func");
             if (!ft.params().isEmpty() || !ft.results().isEmpty()) {
                 throw new IllegalStateException(
-                        "WasmVerifier : start function must have type () -> ()");
+                        "WasmVerifier: start function must have type () -> ()");
             }
         }
 
@@ -225,14 +225,14 @@ public final class WasmVerifier {
                                     case GLOBAL_GET -> {
                                         if (i.index() < 0 || i.index() >= g.globalIndex()) {
                                             throw new IllegalStateException(
-                                                    "WasmVerifier : "
+                                                    "WasmVerifier: "
                                                             + owner
                                                             + " global.get must reference an earlier global, got "
                                                             + i.index());
                                         }
                                         if (module.globals().get(i.index()).mutable()) {
                                             throw new IllegalStateException(
-                                                    "WasmVerifier : "
+                                                    "WasmVerifier: "
                                                             + owner
                                                             + " global.get in const init cannot reference mutable global "
                                                             + i.index());
@@ -246,9 +246,9 @@ public final class WasmVerifier {
                     };
             if (!allowed) {
                 throw new IllegalStateException(
-                        "WasmVerifier : "
+                        "WasmVerifier: "
                                 + owner
-                                + " init contains non-constant instruction : "
+                                + " init contains non-constant instruction: "
                                 + ins);
             }
         }
@@ -277,9 +277,9 @@ public final class WasmVerifier {
                         }
                         if (c.labelIndex() < 0 || c.labelIndex() > blocks.size()) {
                             throw new IllegalStateException(
-                                    "WasmVerifier : "
+                                    "WasmVerifier: "
                                             + owner
-                                            + " try_table label out of bounds : "
+                                            + " try_table label out of bounds: "
                                             + c.labelIndex());
                         }
                     }
@@ -289,14 +289,14 @@ public final class WasmVerifier {
                     if (s.op() == WasmInstr.SimpleOp.ELSE) {
                         if (blocks.isEmpty() || !"if".equals(blocks.peek())) {
                             throw new IllegalStateException(
-                                    "WasmVerifier : " + owner + " else without matching if");
+                                    "WasmVerifier: " + owner + " else without matching if");
                         }
                         blocks.pop();
                         blocks.push("else");
                     } else if (s.op() == WasmInstr.SimpleOp.END) {
                         if (blocks.isEmpty()) {
                             throw new IllegalStateException(
-                                    "WasmVerifier : " + owner + " unmatched end");
+                                    "WasmVerifier: " + owner + " unmatched end");
                         }
                         blocks.pop();
                     }
@@ -312,7 +312,7 @@ public final class WasmVerifier {
                                 case STRUCT_NEW, STRUCT_NEW_DEFAULT -> {
                                     if (!(body instanceof WasmTypeDef.StructType)) {
                                         throw new IllegalStateException(
-                                                "WasmVerifier : "
+                                                "WasmVerifier: "
                                                         + owner
                                                         + " "
                                                         + i.op().wat()
@@ -329,7 +329,7 @@ public final class WasmVerifier {
                                         ARRAY_FILL -> {
                                     if (!(body instanceof WasmTypeDef.ArrayType arr)) {
                                         throw new IllegalStateException(
-                                                "WasmVerifier : "
+                                                "WasmVerifier: "
                                                         + owner
                                                         + " "
                                                         + i.op().wat()
@@ -340,7 +340,7 @@ public final class WasmVerifier {
                                             arr.element().type() instanceof WasmValType.Packed;
                                     if (i.op() == WasmInstr.IdxOp.ARRAY_GET && packed) {
                                         throw new IllegalStateException(
-                                                "WasmVerifier : "
+                                                "WasmVerifier: "
                                                         + owner
                                                         + " array.get on packed array type "
                                                         + i.index()
@@ -350,7 +350,7 @@ public final class WasmVerifier {
                                                     || i.op() == WasmInstr.IdxOp.ARRAY_GET_U)
                                             && !packed) {
                                         throw new IllegalStateException(
-                                                "WasmVerifier : "
+                                                "WasmVerifier: "
                                                         + owner
                                                         + " "
                                                         + i.op().wat()
@@ -361,7 +361,7 @@ public final class WasmVerifier {
                                                     || i.op() == WasmInstr.IdxOp.ARRAY_FILL)
                                             && !arr.element().mutable()) {
                                         throw new IllegalStateException(
-                                                "WasmVerifier : "
+                                                "WasmVerifier: "
                                                         + owner
                                                         + " mutates immutable array type "
                                                         + i.index());
@@ -370,7 +370,7 @@ public final class WasmVerifier {
                                 case CALL_REF, RETURN_CALL_REF -> {
                                     if (!(body instanceof WasmTypeDef.FuncType)) {
                                         throw new IllegalStateException(
-                                                "WasmVerifier : "
+                                                "WasmVerifier: "
                                                         + owner
                                                         + " "
                                                         + i.op().wat()
@@ -388,7 +388,7 @@ public final class WasmVerifier {
                             if (i.op() == WasmInstr.IdxOp.GLOBAL_SET
                                     && !module.globals().get(i.index()).mutable()) {
                                 throw new IllegalStateException(
-                                        "WasmVerifier : "
+                                        "WasmVerifier: "
                                                 + owner
                                                 + " sets immutable global "
                                                 + i.index());
@@ -398,9 +398,9 @@ public final class WasmVerifier {
                         case LABEL -> {
                             if (i.index() < 0 || i.index() > blocks.size()) {
                                 throw new IllegalStateException(
-                                        "WasmVerifier : "
+                                        "WasmVerifier: "
                                                 + owner
-                                                + " branch label out of bounds : "
+                                                + " branch label out of bounds: "
                                                 + i.index()
                                                 + " (depth "
                                                 + blocks.size()
@@ -417,7 +417,7 @@ public final class WasmVerifier {
                             if (!(module.typeAt(i.index1()).body()
                                     instanceof WasmTypeDef.StructType st)) {
                                 throw new IllegalStateException(
-                                        "WasmVerifier : "
+                                        "WasmVerifier: "
                                                 + owner
                                                 + " "
                                                 + i.op().wat()
@@ -432,7 +432,7 @@ public final class WasmVerifier {
                             boolean packed = fld.type() instanceof WasmValType.Packed;
                             if (i.op() == WasmInstr.Idx2Op.STRUCT_GET && packed) {
                                 throw new IllegalStateException(
-                                        "WasmVerifier : "
+                                        "WasmVerifier: "
                                                 + owner
                                                 + " struct.get on packed field "
                                                 + i.index2()
@@ -444,7 +444,7 @@ public final class WasmVerifier {
                                             || i.op() == WasmInstr.Idx2Op.STRUCT_GET_U)
                                     && !packed) {
                                 throw new IllegalStateException(
-                                        "WasmVerifier : "
+                                        "WasmVerifier: "
                                                 + owner
                                                 + " "
                                                 + i.op().wat()
@@ -455,7 +455,7 @@ public final class WasmVerifier {
                             }
                             if (i.op() == WasmInstr.Idx2Op.STRUCT_SET && !fld.mutable()) {
                                 throw new IllegalStateException(
-                                        "WasmVerifier : "
+                                        "WasmVerifier: "
                                                 + owner
                                                 + " struct.set on immutable field "
                                                 + i.index2()
@@ -468,16 +468,16 @@ public final class WasmVerifier {
                             if (!(module.typeAt(i.index1()).body()
                                     instanceof WasmTypeDef.ArrayType)) {
                                 throw new IllegalStateException(
-                                        "WasmVerifier : "
+                                        "WasmVerifier: "
                                                 + owner
                                                 + " array.new_fixed expects array type "
                                                 + i.index1());
                             }
                             if (i.index2() < 0) {
                                 throw new IllegalStateException(
-                                        "WasmVerifier : "
+                                        "WasmVerifier: "
                                                 + owner
-                                                + " array.new_fixed negative length : "
+                                                + " array.new_fixed negative length: "
                                                 + i.index2());
                             }
                         }
@@ -486,7 +486,7 @@ public final class WasmVerifier {
                             if (!(module.typeAt(i.index1()).body()
                                     instanceof WasmTypeDef.ArrayType arr)) {
                                 throw new IllegalStateException(
-                                        "WasmVerifier : "
+                                        "WasmVerifier: "
                                                 + owner
                                                 + " array.new_data expects array type "
                                                 + i.index1());
@@ -494,7 +494,7 @@ public final class WasmVerifier {
                             if (!(arr.element().type() instanceof WasmValType.Num
                                     || arr.element().type() instanceof WasmValType.Packed)) {
                                 throw new IllegalStateException(
-                                        "WasmVerifier : "
+                                        "WasmVerifier: "
                                                 + owner
                                                 + " array.new_data requires numeric or packed array element type at "
                                                 + i.index1());
@@ -507,7 +507,7 @@ public final class WasmVerifier {
                             if (!(module.typeAt(i.index1()).body()
                                     instanceof WasmTypeDef.ArrayType dstArr)) {
                                 throw new IllegalStateException(
-                                        "WasmVerifier : "
+                                        "WasmVerifier: "
                                                 + owner
                                                 + " array.copy expects dst array type "
                                                 + i.index1());
@@ -515,14 +515,14 @@ public final class WasmVerifier {
                             if (!(module.typeAt(i.index2()).body()
                                     instanceof WasmTypeDef.ArrayType)) {
                                 throw new IllegalStateException(
-                                        "WasmVerifier : "
+                                        "WasmVerifier: "
                                                 + owner
                                                 + " array.copy expects src array type "
                                                 + i.index2());
                             }
                             if (!dstArr.element().mutable()) {
                                 throw new IllegalStateException(
-                                        "WasmVerifier : "
+                                        "WasmVerifier: "
                                                 + owner
                                                 + " array.copy mutates immutable dst array type "
                                                 + i.index1());
@@ -534,17 +534,17 @@ public final class WasmVerifier {
                     for (int lbl : b.labels()) {
                         if (lbl < 0 || lbl > blocks.size()) {
                             throw new IllegalStateException(
-                                    "WasmVerifier : "
+                                    "WasmVerifier: "
                                             + owner
-                                            + " br_table label out of bounds : "
+                                            + " br_table label out of bounds: "
                                             + lbl);
                         }
                     }
                     if (b.defaultLabel() < 0 || b.defaultLabel() > blocks.size()) {
                         throw new IllegalStateException(
-                                "WasmVerifier : "
+                                "WasmVerifier: "
                                         + owner
-                                        + " br_table default label out of bounds : "
+                                        + " br_table default label out of bounds: "
                                         + b.defaultLabel());
                     }
                 }
@@ -553,9 +553,9 @@ public final class WasmVerifier {
                 case WasmInstr.BrOnCast b -> {
                     if (b.labelIndex() < 0 || b.labelIndex() > blocks.size()) {
                         throw new IllegalStateException(
-                                "WasmVerifier : "
+                                "WasmVerifier: "
                                         + owner
-                                        + " br_on_cast label out of bounds : "
+                                        + " br_on_cast label out of bounds: "
                                         + b.labelIndex());
                     }
                     verifyHeapType(typeCount, owner, b.srcType());
@@ -571,11 +571,11 @@ public final class WasmVerifier {
         }
         if (!blocks.isEmpty()) {
             throw new IllegalStateException(
-                    "WasmVerifier : "
+                    "WasmVerifier: "
                             + owner
                             + " has "
                             + blocks.size()
-                            + " unclosed block(s) : "
+                            + " unclosed block(s): "
                             + blocks);
         }
     }
@@ -591,7 +591,7 @@ public final class WasmVerifier {
     private static void verifyValType(int typeCount, String owner, WasmValType type) {
         if (type instanceof WasmValType.Packed p) {
             throw new IllegalStateException(
-                    "WasmVerifier : "
+                    "WasmVerifier: "
                             + owner
                             + " cannot use packed storage type "
                             + p.wat()
@@ -618,7 +618,7 @@ public final class WasmVerifier {
         WasmTypeDef body = module.typeAt(typeIdx).body();
         if (!(body instanceof WasmTypeDef.FuncType ft)) {
             throw new IllegalStateException(
-                    "WasmVerifier : " + context + " expected func type at " + typeIdx);
+                    "WasmVerifier: " + context + " expected func type at " + typeIdx);
         }
         return ft;
     }
@@ -626,7 +626,7 @@ public final class WasmVerifier {
     private static void requireBounds(int idx, int limit, String context) {
         if (idx < 0 || idx >= limit) {
             throw new IllegalStateException(
-                    "WasmVerifier : "
+                    "WasmVerifier: "
                             + context
                             + " index "
                             + idx

@@ -1,6 +1,6 @@
-# Try-Expression Stack-Empty Normalization : Arrays, Collections, and Calls
+# Try-Expression Stack-Empty Normalization: Arrays, Collections, and Calls
 
-References : `BIP001-I2`, `BIP014-I2`, `org.babblelang.opt.hir.HirTryNormalize`.
+References: `BIP001-I2`, `BIP014-I2`, `org.babblelang.opt.hir.HirTryNormalize`.
 
 ```babble
 ;; babble preamble
@@ -10,14 +10,14 @@ def fail of T = fn io (f: bool, v: T): T -> (if f then (throw exception("e")) el
 def Box = class (var v: int) (
     def addIO = fn io (a: int, b: int): int -> (this.v + a + b)
     def bumpCompound = fn mut io (s: string): int -> (
-        this.v += try (parse(s)) catch : exception then (5)
+        this.v += try (parse(s)) catch: exception then (5)
         this.v
     )
 )
 def Calc = interface (def calc = fn io (a: int, b: int): int -> (a + b))
 def SubCalc = class () implements Calc (
     def calc = fn io (a: int, b: int): int -> (
-        super.calc(a, try (parse("" + b)) catch : exception then (0)) + 1
+        super.calc(a, try (parse("" + b)) catch: exception then (0)) + 1
     )
 )
 ```
@@ -27,9 +27,9 @@ def SubCalc = class () implements Calc (
 
 ```babble
 def run = fn io (s: string, f: bool): int -> (
-    def a = (array of int).of(1, try (parse(s)) catch : exception then (2), 9)
-    a.set(0, try (parse(s)) catch : exception then (4))
-    var v = (try (fail(f, a)) catch : exception then (a)).get(0)
+    def a = (array of int).of(1, try (parse(s)) catch: exception then (2), 9)
+    a.set(0, try (parse(s)) catch: exception then (4))
+    var v = (try (fail(f, a)) catch: exception then (a)).get(0)
     v + a.get(1) + a.get(2)
 )
 assert(run("3", false) == 15 and run("x", true) == 15)
@@ -133,7 +133,7 @@ fn run (s:obj, f:bool) -> int {io}
 
 ```babble
 def run = fn io (s: string): int -> (
-    def xs = list(1, try (parse(s)) catch : exception then (5), 10)
+    def xs = list(1, try (parse(s)) catch: exception then (5), 10)
     xs.get(0) + xs.get(1) + xs.get(2)
 )
 assert(run("4") == 15 and run("bad") == 16)
@@ -176,8 +176,8 @@ fn run (s:obj) -> int {io}
 ```babble
 def run = fn io (s: string, f: bool): int -> (
     def c: Calc = SubCalc()
-    def a = c.calc(1, try (parse(s)) catch : exception then (2))
-    def b = (try (fail(f, c)) catch : exception then (c)).calc(3, 4)
+    def a = c.calc(1, try (parse(s)) catch: exception then (2))
+    def b = (try (fail(f, c)) catch: exception then (c)).calc(3, 4)
     a + b
 )
 assert(run("5", false) == 15 and run("bad", true) == 12)
@@ -258,11 +258,11 @@ fn run (s:obj, f:bool) -> int {io}
 ```babble
 def nonT = fn io (n: int, s: string): int -> (
   if n <= 0 then (0)
-  else (1 + recurse(n - 1, try (fail(s == "x", s)) catch : exception then ("1")))
+  else (1 + recurse(n - 1, try (fail(s == "x", s)) catch: exception then ("1")))
 )
 def tailR = fn io (n: int, a: int, s: string): int -> (
   if n <= 0 then (a)
-  else (tailR(n - 1, a + try (parse(s)) catch : exception then (2), s))
+  else (tailR(n - 1, a + try (parse(s)) catch: exception then (2), s))
 )
 assert(nonT(3, "x") == 3 and tailR(3, 0, "4") == 12 and tailR(3, 0, "b") == 6)
 ```
@@ -374,9 +374,9 @@ fn tailR (n:int, a:int, s:obj) -> int {io}
 ```babble
 def run = fn io (s: string, f: bool): int -> (
     def b = Box(10)
-    def r1 = addIO(1, try (parse(s)) catch : exception then (2))
-    def r2 = b.addIO(1, try (parse(s)) catch : exception then (3))
-    def r3 = (try (fail(f, b)) catch : exception then (b)).addIO(2, 3)
+    def r1 = addIO(1, try (parse(s)) catch: exception then (2))
+    def r2 = b.addIO(1, try (parse(s)) catch: exception then (3))
+    def r3 = (try (fail(f, b)) catch: exception then (b)).addIO(2, 3)
     r1 + r2 + r3
 )
 assert(run("5", false) == 37 and run("bad", true) == 32)

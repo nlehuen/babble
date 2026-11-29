@@ -422,7 +422,7 @@ public final class HirPurity {
     /**
      * Whether a direct call of {@code fn} can be pure, as far as its callable arguments go. A
      * function that calls or passes on a function-typed parameter ({@code fn calling f}, {@code
-     * BIP017}) has its own effects only on condition of what each call passes : a callback may
+     * BIP017}) has its own effects only on condition of what each call passes: a callback may
      * reassign a local of the caller's frame (a {@code borrow} closure, {@code BIP016} §4.5), which
      * is no effect of the caller as a whole, but makes the call itself impure. Only the call site's
      * effects know, so they must be pure too.

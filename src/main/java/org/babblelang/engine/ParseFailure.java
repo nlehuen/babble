@@ -12,8 +12,8 @@ final class ParseFailure extends RuntimeException {
 
     /**
      * @param column from 1
-     * @param atEnd whether the text only fails for stopping where it does : more text could
-     *     complete it
+     * @param atEnd whether the text only fails for stopping where it does: more text could complete
+     *     it
      */
     ParseFailure(String message, int line, int column, boolean lexical, boolean atEnd) {
         super(message);

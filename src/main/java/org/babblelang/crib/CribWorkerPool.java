@@ -131,7 +131,7 @@ public final class CribWorkerPool implements Closeable {
                 }
                 Map<String, Object> ready = CribProtocol.parseObject(readyLine);
                 if (!Boolean.TRUE.equals(ready.get("ready"))) {
-                    throw new IOException("Unexpected worker ready payload : " + readyLine);
+                    throw new IOException("Unexpected worker ready payload: " + readyLine);
                 }
                 this.asmVerifyAvailable = Boolean.TRUE.equals(ready.get("asmVerifyAvailable"));
                 this.wasmAvailable = Boolean.TRUE.equals(ready.get("wasmAvailable"));
@@ -140,7 +140,7 @@ public final class CribWorkerPool implements Closeable {
                 if (e instanceof IOException io) {
                     throw io;
                 }
-                throw new IOException("Failed to initialize worker JVM : " + e.getMessage(), e);
+                throw new IOException("Failed to initialize worker JVM: " + e.getMessage(), e);
             }
         }
 
@@ -306,7 +306,7 @@ public final class CribWorkerPool implements Closeable {
                 return syntheticFailure(
                         req,
                         CribProtocol.STATUS_WORKER_CRASHED,
-                        "Worker I/O failure : " + ee.getCause(),
+                        "Worker I/O failure: " + ee.getCause(),
                         elapsedMs);
             }
 
@@ -376,7 +376,7 @@ public final class CribWorkerPool implements Closeable {
             List<CribDebugSession.WindowKey> windows,
             CribDebugSession.ProbeRun run) {}
 
-    /** A worker that stopped answering : its synthetic status and reason. */
+    /** A worker that stopped answering: its synthetic status and reason. */
     private static final class WorkerFailure extends Exception {
         final String status;
 
@@ -398,7 +398,7 @@ public final class CribWorkerPool implements Closeable {
                     "Coordinator watchdog timed out after " + deadlineMs + "ms");
         } catch (ExecutionException ee) {
             throw new WorkerFailure(
-                    CribProtocol.STATUS_WORKER_CRASHED, "Worker I/O failure : " + ee.getCause());
+                    CribProtocol.STATUS_WORKER_CRASHED, "Worker I/O failure: " + ee.getCause());
         } catch (InterruptedException ie) {
             Thread.currentThread().interrupt();
             throw new WorkerFailure(CribProtocol.STATUS_WORKER_CRASHED, "Interrupted");
@@ -414,7 +414,7 @@ public final class CribWorkerPool implements Closeable {
     }
 
     /**
-     * Executes a trial with coverage probes ({@code BIP041-D11}) : the worker receives a {@code
+     * Executes a trial with coverage probes ({@code BIP041-D11}): the worker receives a {@code
      * begin} frame, then one {@code window} frame per {@code (case, mode)}, then {@code end}. Each
      * window's probes are armed while the worker waits for its frame, so no worker thread ever
      * waits for the debugger.
@@ -507,7 +507,7 @@ public final class CribWorkerPool implements Closeable {
                 returnHealthy = !recycle;
                 return new ProbedOutcome(finished, begun, keys, run);
             } catch (WorkerFailure failure) {
-                // The worker hung or died : kill it, drain the events it already sent, and keep
+                // The worker hung or died: kill it, drain the events it already sent, and keep
                 // what its probes recorded (BIP041-D18).
                 worker.process.destroyForcibly();
                 CribDebugSession.ProbeRun run = null;

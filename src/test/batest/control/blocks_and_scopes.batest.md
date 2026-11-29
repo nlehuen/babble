@@ -1,6 +1,6 @@
 # Block scoping, shadowing, variable hoisting, forward reference errors, and block expressions
 
-References : BlockScopes, Resolver
+References: BlockScopes, Resolver
 
 ## Case 1
 
@@ -15,7 +15,7 @@ assert(x == 10)
 assert(y == 25)
 ```
 
-## Error : No such name : inner
+## Error: No such name: inner
 
 ```babble
 def y = (
@@ -26,10 +26,10 @@ print(inner)
 ```
 
 ```error
-No such name : inner
+No such name: inner
 ```
 
-## Error : Name already defined : x
+## Error: Name already defined: x
 
 ```babble
 def x = 1
@@ -37,7 +37,7 @@ def x = 2
 ```
 
 ```error
-Name already defined : x
+Name already defined: x
 ```
 
 ## Variable read before definition in same block (hoisted slot)
@@ -52,7 +52,7 @@ print(g())
 ```
 
 ```error
-Name used before definition : a
+Name used before definition: a
 ```
 
 ## Assignment before definition in same block
@@ -66,14 +66,14 @@ print(f())
 ```
 
 ```error
-Name used before definition : a
+Name used before definition: a
 ```
 
 ## Read captured variable from closure before def runs
 
 ```babble
 def maker = fn () -> (
-    def readA = fn () : int -> ( a )
+    def readA = fn (): int -> ( a )
     def r = readA()
     def a = 1
     r
@@ -82,15 +82,15 @@ print(maker())
 ```
 
 ```error
-Name used before definition : a
+Name used before definition: a
 ```
 
 ## Empty, single-expression, and semicolon-separated blocks
 
 ```babble
-def a : any? = ( ; ; )
+def a: any? = ( ; ; )
 def b = ( 7 )
-def c = ( discard(1) ; discard(2) ; 3 )
+def c = ( discard(1); discard(2); 3 )
 assert(a == null)
 assert(b == 7)
 assert(c == 3)
@@ -102,11 +102,11 @@ assert(c == 3)
 ()
 ```
 
-## Function type parameter validation : nullable rest and optional before keyword-only
+## Function type parameter validation: nullable rest and optional before keyword-only
 
 ```babble
 def f: fn (a: int = ..., ..., b: int): int = fn (a: int = 1, ..., b: int): int -> ( a + b )
-def g: fn (xs: int?...): int = fn (xs: int?...): int -> ( var n = 0 ; for x in xs then ( n += 1 ) ; n )
+def g: fn (xs: int?...): int = fn (xs: int?...): int -> ( var n = 0; for x in xs then ( n += 1 ); n )
 assert(f(b: 4) == 5 and g(1, null) == 2)
 ```
 
@@ -117,7 +117,7 @@ def f: fn (a: int..., b: int...): int = fn (a: int): int -> ( a )
 ```
 
 ```error
-More than one variadic parameter : b
+More than one variadic parameter: b
 ```
 
 ## Function type rejects variadic parameter with keyword-only separator
@@ -127,7 +127,7 @@ def f: fn (..., a: int...): int = fn (a: int): int -> ( a )
 ```
 
 ```error
-More than one variadic parameter : a
+More than one variadic parameter: a
 ```
 
 ## Function type rejects variadic parameter with default
@@ -137,7 +137,7 @@ def f: fn (a: int... = ...): int = fn (a: int): int -> ( a )
 ```
 
 ```error
-Variadic parameter with a default : a
+Variadic parameter with a default: a
 ```
 
 ## Function type rejects required parameter after optional positional parameter
@@ -147,7 +147,7 @@ def f: fn (a: int = ..., b: int): int = fn (a: int, b: int): int -> ( a + b )
 ```
 
 ```error
-Required parameter after an optional one : b
+Required parameter after an optional one: b
 ```
 
 ## Axiom declaration inside a while test is rejected
@@ -213,30 +213,30 @@ def g = f
 ```
 
 ```error
-Missing type : x
+Missing type: x
 ```
 
 ## Unannotated function using recurse as value requires parameter annotation
 
 ```babble
-def f = fn (x) -> ( def self = recurse ; x + 1 )
+def f = fn (x) -> ( def self = recurse; x + 1 )
 f(1)
 ```
 
 ```error
-Missing type : x
+Missing type: x
 ```
 
 ## Multi-variable narrowing eviction and branch joins preserve surviving narrowings
 
 ```babble
 def f = fn (b: bool): int -> (
-  def a: int? = 1 ; var x: int? = 2 ; var y: int? = 3 ; var z = 0 ; z = 1
+  def a: int? = 1; var x: int? = 2; var y: int? = 3; var z = 0; z = 1
   if a != null and x != null and y != null then (
     def r1 = fn (): int -> (a + 1)
     if b then (x = null) else (y = null)
     def k = a + r1()
-    x = null ; y = null
+    x = null; y = null
     def r2 = fn (): int -> (z)
     k + r2()
   ) else (0)

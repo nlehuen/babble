@@ -538,7 +538,7 @@ final class LoweringAnalyzer {
     }
 
     /**
-     * Records the declared type each boundary checks at runtime : parameters of functions and class
+     * Records the declared type each boundary checks at runtime: parameters of functions and class
      * headers, results of functions, defs, and unqualified assignments to annotated names. Members
      * and statics also carry theirs in the class shape, for assignments through a receiver.
      */

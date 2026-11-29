@@ -20,7 +20,7 @@ import org.objectweb.asm.Opcodes;
 import org.objectweb.asm.util.CheckClassAdapter;
 
 /**
- * Tests for BIP020-I2 : the type {@code array of T}, JVM representation, aliases, intersections,
+ * Tests for BIP020-I2: the type {@code array of T}, JVM representation, aliases, intersections,
  * variance, Java parameter waiver, {@code is}/{@code as} and warnings.
  */
 public class Bip020P2ArrayTypesTestCase {
@@ -44,7 +44,7 @@ public class Bip020P2ArrayTypesTestCase {
 
     private static void assertNoErrors(String source) {
         List<String> diags = diagnosticsOf(source);
-        List<String> errors = diags.stream().filter(d -> d.startsWith("Error :")).toList();
+        List<String> errors = diags.stream().filter(d -> d.startsWith("Error:")).toList();
         Assertions.assertEquals(List.of(), errors, "Unexpected errors for:\n" + source);
     }
 
@@ -115,20 +115,20 @@ public class Bip020P2ArrayTypesTestCase {
                 def Ints = type array of int
                 def badCtor = Ints(10)
                 """,
-                "Missing type arguments : array",
-                "Wrong number of type arguments : expected 1, got 2",
-                "A type alias is not a value : Ints");
+                "Missing type arguments: array",
+                "Wrong number of type arguments: expected 1, got 2",
+                "A type alias is not a value: Ints");
     }
 
     @Test
     public void testIntersectionsWithArraysAndJavaInterfaces() throws Exception {
         String assignInterfaces =
                 """
-                def Shape = interface ( def area : fn () : int )
-                def Named = interface ( def name : fn () : string )
+                def Shape = interface ( def area: fn (): int )
+                def Named = interface ( def name: fn (): string )
                 def Circle = class () implements Shape, Named (
-                    def area = fn () : int -> ( 1 )
-                    def name = fn () : string -> ( "c" )
+                    def area = fn (): int -> ( 1 )
+                    def name = fn (): string -> ( "c" )
                 )
                 def parts: array of string = java.util.regex.Pattern.compile(",").split("a,b")
                 def chars: array of char = "abc".toCharArray()
@@ -149,7 +149,7 @@ public class Bip020P2ArrayTypesTestCase {
 
         assertDiagnostics(
                 """
-                def Shape = interface ( def area : fn () : int )
+                def Shape = interface ( def area: fn (): int )
                 def bad: (array of int) & Shape = null
                 def bad2: array of int & Shape = null
                 """,
@@ -163,8 +163,8 @@ public class Bip020P2ArrayTypesTestCase {
         // relaxation, Java non-mut waiver.
         String valid =
                 """
-                def Shape = interface ( def area : fn () : int )
-                def Circle = class () implements Shape ( def area = fn () : int -> ( 1 ) )
+                def Shape = interface ( def area: fn (): int )
+                def Circle = class () implements Shape ( def area = fn (): int -> ( 1 ) )
                 def Demo = import("org.babblelang.tests").JavaClassDemo
                 def parts: array of string = java.util.regex.Pattern.compile(",").split("a,b")
                 def boxed: array of int? = Demo.boxedIntArray()
@@ -183,9 +183,9 @@ public class Bip020P2ArrayTypesTestCase {
         // Rejected variance cases under BIP020-D8 and BIP020-D12:
         assertDiagnostics(
                 """
-                def Shape = interface ( def area : fn () : int )
-                def Named = interface ( def name : fn () : string )
-                def Square = class () implements Shape ( def area = fn () : int -> ( 2 ) )
+                def Shape = interface ( def area: fn (): int )
+                def Named = interface ( def name: fn (): string )
+                def Square = class () implements Shape ( def area = fn (): int -> ( 2 ) )
                 def Demo = import("org.babblelang.tests").JavaClassDemo
                 def chars: array of char = "abc".toCharArray()
                 def parts: array of string = java.util.regex.Pattern.compile(",").split("a,b")
@@ -210,16 +210,16 @@ public class Bip020P2ArrayTypesTestCase {
                 Demo.mutateObjectArray(parts)
                 writeAny(boxed)
                 """,
-                "Type error : expected array of long, got array of char",
-                "Type error : expected array of char?, got array of char",
-                "Type error : expected array of any, got array of char",
-                "Type error : expected array of string?, got array of string",
-                "Type error : expected array of any?, got array of string",
-                "Type error : expected array of Shape, got array of (Square | Shape)",
-                "Type error : expected array of Shape, got array of (Shape & Named)",
-                "Type error : expected array of any?, got array of any",
+                "Type error: expected array of long, got array of char",
+                "Type error: expected array of char?, got array of char",
+                "Type error: expected array of any, got array of char",
+                "Type error: expected array of string?, got array of string",
+                "Type error: expected array of any?, got array of string",
+                "Type error: expected array of Shape, got array of (Square | Shape)",
+                "Type error: expected array of Shape, got array of (Shape & Named)",
+                "Type error: expected array of any?, got array of any",
                 "No applicable overload of org.babblelang.tests.JavaClassDemo.mutateObjectArray",
-                "Type error : expected array of any, got array of int?");
+                "Type error: expected array of any, got array of int?");
     }
 
     @Test
@@ -231,16 +231,16 @@ public class Bip020P2ArrayTypesTestCase {
                 def chars: array of char = "abc".toCharArray()
                 borrowInts(chars)
                 """,
-                "Type error : expected array of int, got array of char");
+                "Type error: expected array of int, got array of char");
 
         // Mutable vs borrowed exact-source-class for Circle[] -> (Shape & Named)[]
         assertNoErrors(
                 """
-                def Shape = interface ( def area : fn () : int )
-                def Named = interface ( def name : fn () : string )
+                def Shape = interface ( def area: fn (): int )
+                def Named = interface ( def name: fn (): string )
                 def Circle = class () implements Shape, Named (
-                    def area = fn () : int -> ( 1 )
-                    def name = fn () : string -> ( "c" )
+                    def area = fn (): int -> ( 1 )
+                    def name = fn (): string -> ( "c" )
                 )
                 def takeInter = fn (mut xs: array of (Shape & Named)) -> ( xs.size() )
                 def checkCircle = fn (mut cs: array of Circle) -> ( takeInter(cs) )
@@ -289,19 +289,19 @@ public class Bip020P2ArrayTypesTestCase {
                 def maybeStr: (array of string)? = java.util.regex.Pattern.compile(",").split("a,b")
                 def okNull = maybeStr as (array of int)?
                 """,
-                "Unchecked cast : array of string",
-                "Unchecked cast : array of string",
-                "Unchecked cast : array of any",
-                "Unchecked cast : array of Point",
-                "Unchecked cast : array of Point",
-                "Unchecked cast : array of (array of int)",
-                "Unchecked cast : (array of Point)?");
+                "Unchecked cast: array of string",
+                "Unchecked cast: array of string",
+                "Unchecked cast: array of any",
+                "Unchecked cast: array of Point",
+                "Unchecked cast: array of Point",
+                "Unchecked cast: array of (array of int)",
+                "Unchecked cast: (array of Point)?");
 
         // Static rejections for disjoint array casts (BIP008 §11 & BIP020-D9)
         assertDiagnostics(
                 """
                 def Point = class () ()
-                def Shape = interface ( def m : fn () : int )
+                def Shape = interface ( def m: fn (): int )
                 def f = fn (xs: array of string?, ps: array of Point) -> (
                     def a = xs as array of int
                     def b = xs as array of int?
@@ -309,9 +309,9 @@ public class Bip020P2ArrayTypesTestCase {
                     1
                 )
                 """,
-                "Type error : expected array of int, got array of string?",
-                "Type error : expected array of int?, got array of string?",
-                "Type error : expected array of Shape, got array of Point");
+                "Type error: expected array of int, got array of string?",
+                "Type error: expected array of int?, got array of string?",
+                "Type error: expected array of Shape, got array of Point");
 
         // Runtime execution parity & bytecode verification (`INSTANCEOF [C`, `[Ljava/lang/String;`,
         // `[Ljava/lang/Object;`)
@@ -413,7 +413,7 @@ public class Bip020P2ArrayTypesTestCase {
         Assertions.assertTrue(
                 interpErr
                         .getMessage()
-                        .contains("Type error : expected (array of int)?, got array of string"),
+                        .contains("Type error: expected (array of int)?, got array of string"),
                 interpErr.getMessage());
         Assertions.assertEquals(interpErr.getMessage(), compErr.getMessage());
     }

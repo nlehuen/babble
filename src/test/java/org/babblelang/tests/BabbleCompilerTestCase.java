@@ -28,7 +28,7 @@ import org.objectweb.asm.MethodVisitor;
 import org.objectweb.asm.Opcodes;
 import org.objectweb.asm.util.CheckClassAdapter;
 
-/** Tests of compiled mode itself : whatever the babble.mode property, these compile. */
+/** Tests of compiled mode itself: whatever the babble.mode property, these compile. */
 public class BabbleCompilerTestCase {
     private static ScriptEngine compilingEngine() {
         ScriptEngine engine = BabbleScriptEngineFactory.INSTANCE.getScriptEngine();
@@ -122,7 +122,7 @@ public class BabbleCompilerTestCase {
     public void testMethodsAreNamedAfterTheirDefinitions() throws Exception {
         CompiledBabbleScript script =
                 compile(
-                        "def add = fn (a : int, b : int) -> ( a + b ) ; def twice = fn (shared f : fn () : int) -> ( fn () -> ( f() + f() ) ) ; add(1, 2)");
+                        "def add = fn (a: int, b: int) -> ( a + b ); def twice = fn (shared f: fn (): int) -> ( fn () -> ( f() + f() ) ); add(1, 2)");
         List<String> names = methodNames(script);
         Assertions.assertTrue(
                 names.containsAll(List.of("run", "fn$0$add", "fn$1$twice", "fn$2")),
@@ -172,7 +172,7 @@ public class BabbleCompilerTestCase {
     }
 
     /**
-     * A record's methods are per-class constants : its instances have no field for them, and every
+     * A record's methods are per-class constants: its instances have no field for them, and every
      * way of reaching a method still works (direct calls, the generic constructor of an omitted
      * default, a selected method value, an interface call, an operator method, overloads).
      */
@@ -181,15 +181,15 @@ public class BabbleCompilerTestCase {
         CompiledBabbleScript script =
                 compile(
                         "def Shape = interface ( def area: fn (): double )\n"
-                                + "def R = record (w : double, h : double = 2.0) implements Shape (\n"
-                                + "  def area = fn () : double -> ( this.w * this.h )\n"
-                                + "  def plus = fn (o : R) : R -> ( R(this.w + o.w, this.h + o.h) )\n"
+                                + "def R = record (w: double, h: double = 2.0) implements Shape (\n"
+                                + "  def area = fn (): double -> ( this.w * this.h )\n"
+                                + "  def plus = fn (o: R): R -> ( R(this.w + o.w, this.h + o.h) )\n"
                                 + "  def scale = overload (\n"
-                                + "    fn (k : double) : R -> ( R(this.w * k, this.h * k) ),\n"
-                                + "    fn (k : int) : R -> ( R(this.w * k, this.h * k) )\n"
+                                + "    fn (k: double): R -> ( R(this.w * k, this.h * k) ),\n"
+                                + "    fn (k: int): R -> ( R(this.w * k, this.h * k) )\n"
                                 + "  )\n"
                                 + ")\n"
-                                + "def a = R(1.0, 3.0) ; def b = R(2.0) ; def s : Shape = a ; def f = a.area\n"
+                                + "def a = R(1.0, 3.0); def b = R(2.0); def s: Shape = a; def f = a.area\n"
                                 + "\"\" + (a + b).area() + \" \" + s.area() + \" \" + f() + \" \" + a.scale(2).area() + \" \" + a.scale(0.5).area()");
         assertVerifies(script);
         Assertions.assertEquals("15.0 3.0 3.0 12.0 0.75", script.eval(new SimpleBindings()));
@@ -209,8 +209,8 @@ public class BabbleCompilerTestCase {
     public void testClassesCompileToJvmClasses() throws Exception {
         CompiledBabbleScript script =
                 compile(
-                        "def Point = record (x : int, y : int) ( def norm = fn () -> ( this.x + this.y ) ) static ( def o = this(0, 0) )\n"
-                                + "def S = interface ( def d = fn () -> ( 1 ) ) ; def o = object implements S () ; Point(1, 2).norm() + o.d()");
+                        "def Point = record (x: int, y: int) ( def norm = fn () -> ( this.x + this.y ) ) static ( def o = this(0, 0) )\n"
+                                + "def S = interface ( def d = fn () -> ( 1 ) ); def o = object implements S (); Point(1, 2).norm() + o.d()");
         Assertions.assertEquals(4, script.eval(new SimpleBindings()));
         assertVerifies(script);
 
@@ -224,7 +224,7 @@ public class BabbleCompilerTestCase {
         }
         // Each class expression has its own class, with a field per member and its methods. A
         // record's
-        // methods are per-class constants, read through their $m$ accessor : no field per instance.
+        // methods are per-class constants, read through their $m$ accessor: no field per instance.
         Map.Entry<String, byte[]> point =
                 script.getClasses().entrySet().stream()
                         .filter(e -> e.getKey().endsWith("$Point"))
@@ -249,7 +249,7 @@ public class BabbleCompilerTestCase {
     public void testConstructorVariablesCapturedByMethodsAreHiddenFields() throws Exception {
         CompiledBabbleScript script =
                 compile(
-                        "def C = class (start : int) ( def next = fn () -> ( start + 1 ) ) ; def c = C(10) ; c.next()");
+                        "def C = class (start: int) ( def next = fn () -> ( start + 1 ) ); def c = C(10); c.next()");
         Assertions.assertEquals(11, script.eval(new SimpleBindings()));
         byte[] c =
                 script.getClasses().entrySet().stream()
@@ -304,7 +304,7 @@ public class BabbleCompilerTestCase {
                 Assertions.assertThrows(
                         ScriptException.class, () -> engine.eval("1\nnosuchname", bindings));
         Assertions.assertEquals(
-                "org.babblelang.runtime.BabbleException: No such name : nosuchname in named.ba at line number 2 at column number 1",
+                "org.babblelang.runtime.BabbleException: No such name: nosuchname in named.ba at line number 2 at column number 1",
                 e.getMessage());
     }
 
@@ -312,7 +312,7 @@ public class BabbleCompilerTestCase {
     public void testACompiledScriptCanBeEvaluatedManyTimes() throws Exception {
         CompiledBabbleScript script =
                 compile(
-                        "axiom start: int ; def counter = fn () -> ( var c = 0 ; fn () -> ( c = c + 1 ) ) ; def c = counter() ; c() ; c() + start");
+                        "axiom start: int; def counter = fn () -> ( var c = 0; fn () -> ( c = c + 1 ) ); def c = counter(); c(); c() + start");
         Bindings first = new SimpleBindings();
         first.put("start", 10);
         Bindings second = new SimpleBindings();
@@ -324,13 +324,13 @@ public class BabbleCompilerTestCase {
     @Test
     public void testTrickyShapesVerify() throws Exception {
         String[] scripts = {
-            "def g = fn (a : int, b : int) -> ( a + b ) ; def f = fn () : int -> ( g(1, return 2) ) ; f()",
-            "def f = fn (var n : int) : int -> ( var r = 0 ; while n > 0 then ( if n == 3 then ( return n ) ; r = r + n ; n = n - 1 ) ; r ) ; f(5)",
-            "var i = 0 ; while i < 3 then ( i = i + 1 ) ; null",
-            "var a = 1 ; a == 0 and ( a = 2 ; true ) ; a == 1 or ( a = 3 ; true ) ; not (a == 1)",
-            "def f = fn (a : int, b = a + 1, c : fn () : int = fn () -> ( b )) -> ( a + c() ) ; f(1) + f(1, c: fn () -> ( 10 ))",
-            "def C = class (def v : int) ( def m = fn () -> ( this.v ) ) ; C(4).m()",
-            "( def a = 1 ; ( def b = a + 1 ; ( def c = b + 1 ; c ) ) )",
+            "def g = fn (a: int, b: int) -> ( a + b ); def f = fn (): int -> ( g(1, return 2) ); f()",
+            "def f = fn (var n: int): int -> ( var r = 0; while n > 0 then ( if n == 3 then ( return n ); r = r + n; n = n - 1 ); r ); f(5)",
+            "var i = 0; while i < 3 then ( i = i + 1 ); null",
+            "var a = 1; a == 0 and ( a = 2; true ); a == 1 or ( a = 3; true ); not (a == 1)",
+            "def f = fn (a: int, b = a + 1, c: fn (): int = fn () -> ( b )) -> ( a + c() ); f(1) + f(1, c: fn () -> ( 10 ))",
+            "def C = class (def v: int) ( def m = fn () -> ( this.v ) ); C(4).m()",
+            "( def a = 1; ( def b = a + 1; ( def c = b + 1; c ) ) )",
         };
         Object[] expected = {2, 3, null, false, 14, 4, 3};
         for (int i = 0; i < scripts.length; i++) {
@@ -364,10 +364,10 @@ public class BabbleCompilerTestCase {
     public void testFunctionsAndMethodsHaveDirectEntryPoints() throws Exception {
         CompiledBabbleScript script =
                 compile(
-                        "def add = fn (a : int, b = 1) -> ( a + b ) ; def C = class () ( def m = fn (x : int) -> ( x ) ) ; add(1) + add(b: 2, a: 3) + C().m(4)");
+                        "def add = fn (a: int, b = 1) -> ( a + b ); def C = class () ( def m = fn (x: int) -> ( x ) ); add(1) + add(b: 2, a: 3) + C().m(4)");
         Assertions.assertEquals(11, script.eval(new SimpleBindings()));
         assertVerifies(script);
-        // The direct entry point takes the arguments spread ; the $call adapter takes an array.
+        // The direct entry point takes the arguments spread; the $call adapter takes an array.
         Assertions.assertTrue(
                 methodNames(script).containsAll(List.of("fn$0$add", "fn$0$add$call")),
                 methodNames(script).toString());
@@ -382,7 +382,7 @@ public class BabbleCompilerTestCase {
 
         CompiledFunction add =
                 (CompiledFunction)
-                        compile("def add = fn (a : int, b = 1) -> ( a + b ) ; add")
+                        compile("def add = fn (a: int, b = 1) -> ( a + b ); add")
                                 .eval(new SimpleBindings());
         Assertions.assertEquals(
                 MethodType.methodType(
@@ -419,7 +419,7 @@ public class BabbleCompilerTestCase {
                         + parameters
                         + ") -> ( "
                         + sum
-                        + " ) ; def n = fn () -> ( this.m("
+                        + " ); def n = fn () -> ( this.m("
                         + arguments
                         + ") ) )\n";
         CompiledBabbleScript script =
@@ -440,9 +440,9 @@ public class BabbleCompilerTestCase {
         ScriptException e =
                 Assertions.assertThrows(
                         ScriptException.class,
-                        () -> run("def g = fn (a : int) -> ( a ) ; g(" + arguments + ")"));
+                        () -> run("def g = fn (a: int) -> ( a ); g(" + arguments + ")"));
         Assertions.assertTrue(
-                e.getMessage().contains("Too many parameters : 1 declared, " + count + " given"),
+                e.getMessage().contains("Too many parameters: 1 declared, " + count + " given"),
                 e.getMessage());
     }
 
@@ -451,15 +451,15 @@ public class BabbleCompilerTestCase {
         // More function literals than a site caches, each called many times from the same site.
         StringBuilder source =
                 new StringBuilder(
-                        "def Box = class (def f : fn (x : int) : int) ()\ndef fs : java.util.List of Box = java.util.ArrayList()\n");
+                        "def Box = class (def f: fn (x: int): int) ()\ndef fs: java.util.List of Box = java.util.ArrayList()\n");
         for (int i = 0; i < 10; i++) {
-            source.append("fs.add(Box(fn (x : int, y : int = ")
+            source.append("fs.add(Box(fn (x: int, y: int = ")
                     .append(i)
                     .append(") -> ( x * y )))\n");
         }
         source.append(
-                "var total = 0 ; var i = 0 ; var k = 0\n"
-                        + "while i < 1000 then ( total = total + (fs.get(k) as Box).f(i) ; i = i + 1 ; k = if k == 9 then ( 0 ) else ( k + 1 ) ) ; total");
+                "var total = 0; var i = 0; var k = 0\n"
+                        + "while i < 1000 then ( total = total + (fs.get(k) as Box).f(i); i = i + 1; k = if k == 9 then ( 0 ) else ( k + 1 ) ); total");
         long expected = 0;
         for (int i = 0; i < 1000; i++) {
             expected += (long) i * (i % 10);
@@ -471,8 +471,7 @@ public class BabbleCompilerTestCase {
 
     @Test
     public void testManyCallSitesAndLongTexts() throws Exception {
-        StringBuilder source =
-                new StringBuilder("def f = fn (a : any) : any -> ( a )\nvar n = 0\n");
+        StringBuilder source = new StringBuilder("def f = fn (a: any): any -> ( a )\nvar n = 0\n");
         for (int i = 0; i < 3000; i++) {
             source.append("n = n + (f(").append(i).append(") as int)\n");
         }
@@ -510,8 +509,8 @@ public class BabbleCompilerTestCase {
     }
 
     private static final String VEC3 =
-            "export def Vec3 = record (x : double, y : double) (\n"
-                    + "    def plus = fn (o : Vec3) : Vec3 -> ( Vec3(this.x + o.x, this.y + o.y) )\n"
+            "export def Vec3 = record (x: double, y: double) (\n"
+                    + "    def plus = fn (o: Vec3): Vec3 -> ( Vec3(this.x + o.x, this.y + o.y) )\n"
                     + ")\n"
                     + "export def zero = Vec3(0.0, 0.0)\n";
 
@@ -535,7 +534,7 @@ public class BabbleCompilerTestCase {
             for (java.nio.file.Path dump : List.of(first, second)) {
                 System.setProperty(
                         org.babblelang.compiler.BabbleCompiler.DUMP_CLASSES, dump.toString());
-                // A new engine and source each time : nothing is shared but the module's text.
+                // A new engine and source each time: nothing is shared but the module's text.
                 moduleEngine(new org.babblelang.engine.MapModuleSource().put("lib/vec3.ba", VEC3))
                         .eval("import(\"lib/vec3.ba\").zero");
             }
@@ -598,18 +597,18 @@ public class BabbleCompilerTestCase {
     public void testP5OmitsRedundantRuntimeTypeChecksAndKeepsAsCasts() throws Exception {
         CompiledBabbleScript checked =
                 compile(
-                        "def Box = class (var x : double = 1) (\n"
-                                + "  def putVal = fn mut (v : double = 2) : double -> (\n"
+                        "def Box = class (var x: double = 1) (\n"
+                                + "  def putVal = fn mut (v: double = 2): double -> (\n"
                                 + "    this.x = v\n"
                                 + "    this.x += 1\n"
                                 + "    if v > 0.0 then ( return 1 )\n"
                                 + "    2\n"
                                 + "  )\n"
                                 + ")\n"
-                                + "var d : double = 1\n"
+                                + "var d: double = 1\n"
                                 + "d = 2\n"
                                 + "d += 3\n"
-                                + "def f = fn (a : int, b : double = 4) : double -> ( a + b )\n"
+                                + "def f = fn (a: int, b: double = 4): double -> ( a + b )\n"
                                 + "def b = Box()\n"
                                 + "d + f(1) + b.putVal(3) + b.putVal() + b.x");
         assertVerifies(checked);
@@ -625,8 +624,8 @@ public class BabbleCompilerTestCase {
         // inlines id and folds a cast of a constant such as id(7) as int away).
         CompiledBabbleScript cast =
                 compile(
-                        "def id = fn (x : any) : any -> ( x )\n"
-                                + "def g = fn (y : any) : int -> ( id(y) as int )\n"
+                        "def id = fn (x: any): any -> ( x )\n"
+                                + "def g = fn (y: any): int -> ( id(y) as int )\n"
                                 + "g(7)");
         assertVerifies(cast);
         Assertions.assertTrue(
@@ -665,10 +664,10 @@ public class BabbleCompilerTestCase {
     public void testP6aUnionsAndNullablesCompileCleanly() throws Exception {
         CompiledBabbleScript verified =
                 compile(
-                        "def f = fn (x : int | string?, flag : bool) : double? -> (\n"
+                        "def f = fn (x: int | string?, flag: bool): double? -> (\n"
                                 + "  if x is int then ( x ) else if flag then ( 2.5 ) else ( null )\n"
                                 + ")\n"
-                                + "def cb : (fn (n : int) : int)? = null\n"
+                                + "def cb: (fn (n: int): int)? = null\n"
                                 + "def r1 = f(3, false)\n"
                                 + "def r2 = f(\"a\", true)\n"
                                 + "def r3 = f(null, false)\n"
@@ -681,7 +680,7 @@ public class BabbleCompilerTestCase {
 
         CompiledBabbleScript checked =
                 compile(
-                        "def id = fn (v : any?) : any? -> ( v )\n"
+                        "def id = fn (v: any?): any? -> ( v )\n"
                                 + "def n = id(5) as int?\n"
                                 + "def u = id(\"hi\") as (int | string)\n"
                                 + "\"\" + n + \":\" + u");
@@ -696,19 +695,19 @@ public class BabbleCompilerTestCase {
     public void testP6bGenericsCompileCleanly() throws Exception {
         CompiledBabbleScript babbleGenerics =
                 compile(
-                        "def Box of T = class (def v : T) (\n"
-                                + "  def mapBox of U = fn (f : fn (x : T) : U) : Box of U -> ( Box(f(this.v)) )\n"
+                        "def Box of T = class (def v: T) (\n"
+                                + "  def mapBox of U = fn (f: fn (x: T): U): Box of U -> ( Box(f(this.v)) )\n"
                                 + ")\n"
-                                + "def id of T = fn (x : T) : T -> ( x )\n"
-                                + "def db : Box of double = Box(3)\n"
-                                + "def sb : Box of string = db.mapBox(fn (d) -> ( \"\" + id(d) ))\n"
+                                + "def id of T = fn (x: T): T -> ( x )\n"
+                                + "def db: Box of double = Box(3)\n"
+                                + "def sb: Box of string = db.mapBox(fn (d) -> ( \"\" + id(d) ))\n"
                                 + "\"\" + classof(db.v) + \":\" + sb.v");
         assertVerifies(babbleGenerics);
         Assertions.assertEquals(List.of(), typesCalls(babbleGenerics));
         Assertions.assertEquals("java.lang.Double:3.0", babbleGenerics.eval(new SimpleBindings()));
 
         CompiledBabbleScript javaBoundary =
-                compile("def l : java.util.List of int = java.util.List.of(42)\n" + "l.get(0)");
+                compile("def l: java.util.List of int = java.util.List.of(42)\n" + "l.get(0)");
         assertVerifies(javaBoundary);
         Assertions.assertTrue(
                 typesCalls(javaBoundary).stream().anyMatch(c -> c.endsWith("->check")),
@@ -720,19 +719,19 @@ public class BabbleCompilerTestCase {
     public void testSafeNavigationCompilesCleanly() throws Exception {
         CompiledBabbleScript safe =
                 compile(
-                        "def B = class (def v : int) ()\n"
-                                + "def A = class (def next : A? = null, def x : int = 7) (\n"
-                                + "  def f = fn () : B -> ( B(this.x) )\n"
-                                + "  def getInt = fn () : int -> ( this.x )\n"
+                        "def B = class (def v: int) ()\n"
+                                + "def A = class (def next: A? = null, def x: int = 7) (\n"
+                                + "  def f = fn (): B -> ( B(this.x) )\n"
+                                + "  def getInt = fn (): int -> ( this.x )\n"
                                 + ")\n"
-                                + "def mk = fn (flag : bool) : A? -> ( if flag then ( A(A(null, 5), 3) ) else ( null ) )\n"
+                                + "def mk = fn (flag: bool): A? -> ( if flag then ( A(A(null, 5), 3) ) else ( null ) )\n"
                                 + "def a1 = mk(true)\n"
                                 + "def a0 = mk(false)\n"
-                                + "def b1 : B? = a1?.f()\n"
-                                + "def b0 : B? = a0?.f()\n"
-                                + "def chained : int? = a1?.next?.f()?.v\n"
-                                + "def d1 : double? = a1?.getInt()\n"
-                                + "def d0 : double? = a0?.getInt()\n"
+                                + "def b1: B? = a1?.f()\n"
+                                + "def b0: B? = a0?.f()\n"
+                                + "def chained: int? = a1?.next?.f()?.v\n"
+                                + "def d1: double? = a1?.getInt()\n"
+                                + "def d0: double? = a0?.getInt()\n"
                                 + "\"\" + b1?.v + \":\" + b0?.v + \":\" + chained + \":\" + classof(d1) + \":\" + d1 + \":\" + d0");
         assertVerifies(safe);
         Assertions.assertEquals(List.of(), typesCalls(safe));
@@ -740,7 +739,7 @@ public class BabbleCompilerTestCase {
                 "3:null:5:java.lang.Double:3.0:null", safe.eval(new SimpleBindings()));
     }
 
-    // ---------------------------------------------------------------- RM001 : typed lowering &
+    // ---------------------------------------------------------------- RM001: typed lowering &
     // static dispatch
 
     private static List<String> fieldEntries(byte[] classFile) {
@@ -784,7 +783,7 @@ public class BabbleCompilerTestCase {
     }
 
     /**
-     * An {@code invokedynamic} call or member access : the name reads of {@code -O2} ({@code
+     * An {@code invokedynamic} call or member access: the name reads of {@code -O2} ({@code
      * Bootstrap.name}, a cached scope lookup) call nothing.
      */
     private static boolean isDynamicCall(String op) {
@@ -877,29 +876,29 @@ public class BabbleCompilerTestCase {
     public void testRm001UnboxedPrimitivesSpecEntryPointsAndFields() throws Exception {
         CompiledBabbleScript script =
                 compile(
-                        "def Point = record (x : int, y : int) (\n"
-                                + "  def norm = fn () : int -> ( this.x * this.x + this.y * this.y )\n"
+                        "def Point = record (x: int, y: int) (\n"
+                                + "  def norm = fn (): int -> ( this.x * this.x + this.y * this.y )\n"
                                 + ")\n"
                                 + "def Early = class () (\n"
-                                + "  def readBefore = fn () : int -> ( this.late )\n"
-                                + "  def late : int = 7\n"
+                                + "  def readBefore = fn (): int -> ( this.late )\n"
+                                + "  def late: int = 7\n"
                                 + ")\n"
-                                + "def Lazy = class (early : bool) (\n"
-                                + "  def a : int = if early then ( this.b ) else ( 0 )\n"
-                                + "  def b : int = 5\n"
+                                + "def Lazy = class (early: bool) (\n"
+                                + "  def a: int = if early then ( this.b ) else ( 0 )\n"
+                                + "  def b: int = 5\n"
                                 + ")\n"
-                                + "def fib = fn (n : int) : int -> ( if n < 2 then ( n ) else ( recurse(n - 1) + recurse(n - 2) ) )\n"
-                                + "def loop = fn (n : int) : int -> ( var i = 0 ; var s = 0 ; while i < n then ( s += i ; i += 1 ) ; s )\n"
-                                + "def counter = fn () -> ( var c = 0 ; fn io () : int -> ( c = c + 1 ) )\n"
-                                + "def widenJoin = fn (c : bool) : double -> ( if c then ( 1 ) else ( 2.5 ) )\n"
-                                + "def foldCheck = fn (n : int) : int -> (\n"
+                                + "def fib = fn (n: int): int -> ( if n < 2 then ( n ) else ( recurse(n - 1) + recurse(n - 2) ) )\n"
+                                + "def loop = fn (n: int): int -> ( var i = 0; var s = 0; while i < n then ( s += i; i += 1 ); s )\n"
+                                + "def counter = fn () -> ( var c = 0; fn io (): int -> ( c = c + 1 ) )\n"
+                                + "def widenJoin = fn (c: bool): double -> ( if c then ( 1 ) else ( 2.5 ) )\n"
+                                + "def foldCheck = fn (n: int): int -> (\n"
                                 + "  var touched = 0\n"
-                                + "  def inc = fn () : int -> ( touched = touched + 1 ; 99 )\n"
+                                + "  def inc = fn (): int -> ( touched = touched + 1; 99 )\n"
                                 + "  def z = inc() * 0\n"
                                 + "  def folded = 1 + 2 * 3\n"
                                 + "  touched * 100 + z + folded + n\n"
                                 + ")\n"
-                                + "def pureFold = fn () : int -> ( 1 + 2 * 3 )\n"
+                                + "def pureFold = fn (): int -> ( 1 + 2 * 3 )\n"
                                 + "def c = counter()\n"
                                 + "\"\" + Point(3, 4).norm() + \":\" + Early().readBefore() + \":\" + Lazy(false).b + \":\" + fib(6) + \":\" + loop(5) + \":\" + (c() + c()) + \":\" + widenJoin(true) + \":\" + foldCheck(4) + \":\" + pureFold() + \":\" + classof(1) + \":\" + classof(1.5) + \":\" + classof(true)");
         assertVerifies(script);
@@ -977,13 +976,13 @@ public class BabbleCompilerTestCase {
 
         CompiledBabbleScript earlyFail =
                 compile(
-                        "def Bad = class (early : bool) ( def a : int = if early then ( this.b ) else ( 0 ) ; def b : int = 5 ) ; Bad(true)");
+                        "def Bad = class (early: bool) ( def a: int = if early then ( this.b ) else ( 0 ); def b: int = 5 ); Bad(true)");
         assertVerifies(earlyFail);
         ScriptException err =
                 Assertions.assertThrows(
                         ScriptException.class, () -> earlyFail.eval(new SimpleBindings()));
         Assertions.assertTrue(
-                err.getMessage().contains("Member used before definition : b"), err.getMessage());
+                err.getMessage().contains("Member used before definition: b"), err.getMessage());
     }
 
     @Test
@@ -991,11 +990,11 @@ public class BabbleCompilerTestCase {
     public void testRm001StaticJavaDispatchAndIndexedModuleExports() throws Exception {
         CompiledBabbleScript typedJava =
                 compile(
-                        "def work = fn io (shared sb : java.lang.StringBuilder, items : java.util.List of int, xs) : double -> (\n"
+                        "def work = fn io (shared sb: java.lang.StringBuilder, items: java.util.List of int, xs): double -> (\n"
                                 + "  sb.append(\"a\")\n"
                                 + "  sb.length() + items.size() + xs.size() + java.lang.Math.sqrt(items.size() + 8)\n"
                                 + ")\n"
-                                + "def l : java.util.List of int = java.util.ArrayList() ; l.add(10)\n"
+                                + "def l: java.util.List of int = java.util.ArrayList(); l.add(10)\n"
                                 + "def arr = java.util.regex.Pattern.compile(\",\").split(\"x,y\")\n"
                                 + "work(java.lang.StringBuilder(\"ok\"), l, arr)");
         assertVerifies(typedJava);
@@ -1024,16 +1023,16 @@ public class BabbleCompilerTestCase {
         Assertions.assertTrue(nullErr.getMessage().contains("Not a scope"), nullErr.getMessage());
 
         CompiledBabbleScript retInJavaArg =
-                compile("def g = fn () : int -> ( java.lang.Math.max(1, return 42) ) ; g()");
+                compile("def g = fn (): int -> ( java.lang.Math.max(1, return 42) ); g()");
         assertVerifies(retInJavaArg);
         Assertions.assertEquals(42, retInJavaArg.eval(new SimpleBindings()));
 
         String modSource =
-                "export def scale : int = 3\n"
-                        + "export def Vec = record (x : double, y : double) (\n"
-                        + "  def dot = fn (o : Vec) : double -> ( this.x * o.x + this.y * o.y )\n"
+                "export def scale: int = 3\n"
+                        + "export def Vec = record (x: double, y: double) (\n"
+                        + "  def dot = fn (o: Vec): double -> ( this.x * o.x + this.y * o.y )\n"
                         + ")\n"
-                        + "export def addInts = fn (a : int, b : int) : int -> ( a + b )\n";
+                        + "export def addInts = fn (a: int, b: int): int -> ( a + b )\n";
         String mainSource =
                 "def m = import(\"lib/vec.ba\")\n"
                         + "def p = m.Vec(1.0, 2.0)\n"
@@ -1087,10 +1086,10 @@ public class BabbleCompilerTestCase {
     public void testBip021P1OptionalSpecMaskAndStaticNamedBinding() throws Exception {
         CompiledBabbleScript script =
                 compile(
-                        "def add = fn (a : int, b : int = 10, ..., c : int = 100) : int -> ( a + b + c )\n"
-                                + "def indirect : fn (x : int, y : int = ..., ..., z : int = ...) : int = add\n"
-                                + "def directCalls = fn () : int -> ( add(1) + add(1, 2) + add(c: 200, a: 3) )\n"
-                                + "def indirectCalls = fn () : int -> ( indirect(1) + indirect(z: 200, x: 3) )\n"
+                        "def add = fn (a: int, b: int = 10, ..., c: int = 100): int -> ( a + b + c )\n"
+                                + "def indirect: fn (x: int, y: int = ..., ..., z: int = ...): int = add\n"
+                                + "def directCalls = fn (): int -> ( add(1) + add(1, 2) + add(c: 200, a: 3) )\n"
+                                + "def indirectCalls = fn (): int -> ( indirect(1) + indirect(z: 200, x: 3) )\n"
                                 + "directCalls() + indirectCalls()");
         assertVerifies(script);
         Assertions.assertEquals(111 + 103 + 213 + 111 + 213, script.eval(new SimpleBindings()));
@@ -1117,7 +1116,7 @@ public class BabbleCompilerTestCase {
     public void testBip021P2JavaVarargsDirectArrayEmission() throws Exception {
         CompiledBabbleScript script =
                 compile(
-                        "def run = fn io (a : int, b : int) : string -> (\n"
+                        "def run = fn io (a: int, b: int): string -> (\n"
                                 + "  def s = java.util.stream.IntStream.of(a, b, 3).sum()\n"
                                 + "  java.lang.String.format(\"%d:%s\", s, \"ok\")\n"
                                 + ")\n"
@@ -1137,7 +1136,7 @@ public class BabbleCompilerTestCase {
     public void testBip021P3BoundedTypeVarInterfaceLowering() throws Exception {
         CompiledBabbleScript script =
                 compile(
-                        "def biggest = fn of (T : java.lang.Comparable of T) (a : T, b : T) : T -> (\n"
+                        "def biggest = fn of (T: java.lang.Comparable of T) (a: T, b: T): T -> (\n"
                                 + "  if a.compareTo(b) > 0 then ( a ) else ( b )\n"
                                 + ")\n"
                                 + "biggest(3, 7)");
@@ -1155,8 +1154,8 @@ public class BabbleCompilerTestCase {
     public void testBip021P4PrimitiveRestArrayEmission() throws Exception {
         CompiledBabbleScript script =
                 compile(
-                        "def sumInts = fn (xs : int...) : int -> ( var s = 0 ; for x in xs then ( s += x ) ; s )\n"
-                                + "def run = fn (a : int, b : int) : int -> ( sumInts(a, b, 3) )\n"
+                        "def sumInts = fn (xs: int...): int -> ( var s = 0; for x in xs then ( s += x ); s )\n"
+                                + "def run = fn (a: int, b: int): int -> ( sumInts(a, b, 3) )\n"
                                 + "run(10, 20)");
         assertVerifies(script);
         Assertions.assertEquals(33, script.eval(new SimpleBindings()));
@@ -1174,10 +1173,10 @@ public class BabbleCompilerTestCase {
         CompiledBabbleScript script =
                 compile(
                         "def bump = overload (\n"
-                                + "  fn (x : int) : int -> ( x + 1 ),\n"
-                                + "  fn (s : string) : int -> ( s.length() )\n"
+                                + "  fn (x: int): int -> ( x + 1 ),\n"
+                                + "  fn (s: string): int -> ( s.length() )\n"
                                 + ")\n"
-                                + "def run = fn (a : int) : int -> ( bump(a) + bump(\"hi\") )\n"
+                                + "def run = fn (a: int): int -> ( bump(a) + bump(\"hi\") )\n"
                                 + "run(40)");
         assertVerifies(script);
         Assertions.assertEquals(43, script.eval(new SimpleBindings()));
@@ -1191,16 +1190,16 @@ public class BabbleCompilerTestCase {
         CompiledBabbleScript script =
                 compile(
                         "def I = interface (\n"
-                                + "  def f : overload (fn (x : int) : int, fn (s : string) : int)\n"
+                                + "  def f: overload (fn (x: int): int, fn (s: string): int)\n"
                                 + ")\n"
-                                + "def C = class (def k : int) implements I (\n"
+                                + "def C = class (def k: int) implements I (\n"
                                 + "  def f = overload (\n"
-                                + "    fn (x : int) : int -> ( this.k + x ),\n"
-                                + "    fn (s : string) : int -> ( this.k + s.length() )\n"
+                                + "    fn (x: int): int -> ( this.k + x ),\n"
+                                + "    fn (s: string): int -> ( this.k + s.length() )\n"
                                 + "  )\n"
                                 + ")\n"
-                                + "def callClass = fn (c : C) : int -> ( c.f(10) + c.f(\"hi\") )\n"
-                                + "def callIface = fn (i : I) : int -> ( i.f(10) + i.f(\"hi\") )\n"
+                                + "def callClass = fn (c: C): int -> ( c.f(10) + c.f(\"hi\") )\n"
+                                + "def callIface = fn (i: I): int -> ( i.f(10) + i.f(\"hi\") )\n"
                                 + "def c = C(5)\n"
                                 + "callClass(c) * 100 + callIface(c)");
         assertVerifies(script);
@@ -1224,16 +1223,16 @@ public class BabbleCompilerTestCase {
                         ((BabbleScriptEngine) o0Engine)
                                 .compile(
                                         "def I = interface (\n"
-                                                + "  def f : overload (fn (x : int) : int, fn (s : string) : int)\n"
+                                                + "  def f: overload (fn (x: int): int, fn (s: string): int)\n"
                                                 + ")\n"
-                                                + "def C = class (def k : int) implements I (\n"
+                                                + "def C = class (def k: int) implements I (\n"
                                                 + "  def f = overload (\n"
-                                                + "    fn (x : int) : int -> ( this.k + x ),\n"
-                                                + "    fn (s : string) : int -> ( this.k + s.length() )\n"
+                                                + "    fn (x: int): int -> ( this.k + x ),\n"
+                                                + "    fn (s: string): int -> ( this.k + s.length() )\n"
                                                 + "  )\n"
                                                 + ")\n"
-                                                + "def callClass = fn (c : C) : int -> ( c.f(10) + c.f(\"hi\") )\n"
-                                                + "def callIface = fn (i : I) : int -> ( i.f(10) + i.f(\"hi\") )\n"
+                                                + "def callClass = fn (c: C): int -> ( c.f(10) + c.f(\"hi\") )\n"
+                                                + "def callIface = fn (i: I): int -> ( i.f(10) + i.f(\"hi\") )\n"
                                                 + "def c = C(5)\n"
                                                 + "callClass(c) * 100 + callIface(c)");
         List<String> o0ClsOps = methodInstructions(o0Script.getClassBytes(), "fn$0$callClass$spec");
@@ -1254,7 +1253,7 @@ public class BabbleCompilerTestCase {
     }
 
     /**
-     * Per method of every generated class : whether it jumps backwards, and the methods it calls.
+     * Per method of every generated class: whether it jumps backwards, and the methods it calls.
      */
     private static Map<String, Map.Entry<Boolean, List<String>>> jumpsAndCalls(
             CompiledBabbleScript script) {
@@ -1314,12 +1313,12 @@ public class BabbleCompilerTestCase {
     public void testBip024SelfTailCallsJumpBack() throws Exception {
         CompiledBabbleScript script =
                 compile(
-                        "def sum = fn (n : int, acc : int) : int -> ( if n == 0 then ( acc ) else ( sum(n - 1, acc + n) ) )\n"
-                                + "def boxed = fn (n : int?, s : string) : string -> ( if n == null or n == 0 then ( s ) else ( recurse(n - 1, s) ) )\n"
-                                + "def many = fn (n : int, a : int, b : int, c : int, d : int, e : int, f : int, g : int, h : int) : int -> (\n"
+                        "def sum = fn (n: int, acc: int): int -> ( if n == 0 then ( acc ) else ( sum(n - 1, acc + n) ) )\n"
+                                + "def boxed = fn (n: int?, s: string): string -> ( if n == null or n == 0 then ( s ) else ( recurse(n - 1, s) ) )\n"
+                                + "def many = fn (n: int, a: int, b: int, c: int, d: int, e: int, f: int, g: int, h: int): int -> (\n"
                                 + "  if n == 0 then ( a ) else ( recurse(n - 1, b, c, d, e, f, g, h, a) ) )\n"
-                                + "def Walker = class () ( def walk = fn (n : int) : int -> ( if n == 0 then ( 0 ) else ( this.walk(n - 1) ) ) )\n"
-                                + "def fact = fn (n : int) : int -> ( if n < 2 then ( 1 ) else ( n * recurse(n - 1) ) )\n"
+                                + "def Walker = class () ( def walk = fn (n: int): int -> ( if n == 0 then ( 0 ) else ( this.walk(n - 1) ) ) )\n"
+                                + "def fact = fn (n: int): int -> ( if n < 2 then ( 1 ) else ( n * recurse(n - 1) ) )\n"
                                 + "\"\" + sum(100000, 0) + boxed(100000, \"x\") + many(100000, 1, 2, 3, 4, 5, 6, 7, 8) + Walker().walk(100000) + fact(5)");
         assertVerifies(script);
         Assertions.assertEquals("705082704x10120", script.eval(new SimpleBindings()));
@@ -1337,7 +1336,7 @@ public class BabbleCompilerTestCase {
             Assertions.assertFalse(
                     methods.get(name).getValue().stream()
                             .anyMatch(c -> c.startsWith(name.replace("$spec", ""))),
-                    name + " calls itself : " + methods.get(name).getValue());
+                    name + " calls itself: " + methods.get(name).getValue());
         }
         for (String suffix : List.of("$sum", "walk")) {
             String boxed =
@@ -1348,7 +1347,7 @@ public class BabbleCompilerTestCase {
             Assertions.assertTrue(
                     methods.get(boxed).getValue().stream()
                             .anyMatch(c -> c.endsWith(suffix + "$spec")),
-                    boxed + " forwards to $spec : " + methods.get(boxed).getValue());
+                    boxed + " forwards to $spec: " + methods.get(boxed).getValue());
         }
         String fact =
                 methods.keySet().stream()
@@ -1365,21 +1364,21 @@ public class BabbleCompilerTestCase {
     public void testBip022IntersectionLoweringAndSamMarkers() throws Exception {
         CompiledBabbleScript script =
                 compile(
-                        "def Shape = interface ( def area : fn () : double )\n"
-                                + "def Named = interface ( def name : fn () : string )\n"
-                                + "def Label = interface ( def text : fn () : string )\n"
-                                + "def Tile = class () implements Shape, Named ( def area = fn () : double -> ( 1.5 ) ; def name = fn () : string -> ( \"tile\" ) )\n"
-                                + "def A = interface ( def m : fn () : any? )\n"
-                                + "def B = interface ( def m : fn () : int )\n"
-                                + "def C = class () implements A, B ( def m = fn () : int -> ( 41 ) )\n"
-                                + "def isBabble = fn (x : any) : bool -> ( x is Shape & Named )\n"
-                                + "def isMixed = fn (x : any) : bool -> ( x is Shape & java.io.Serializable )\n"
-                                + "def isUnionFallBack = fn (x : any) : bool -> ( x is Shape & (Named | Label) )\n"
-                                + "def isLocalFallBack = fn (x : any) : bool -> ( def L = interface ( def k : int ) ; x is L & Shape )\n"
-                                + "def secondOp = fn (x : Shape & Named) : string -> ( x.name() )\n"
-                                + "def javaSecond = fn (x : java.io.Serializable & java.lang.Comparable of int) : int -> ( x.compareTo(1) )\n"
-                                + "def covCall = fn (x : A & B) : int -> ( x.m() )\n"
-                                + "def r : java.lang.Runnable & java.io.Serializable = fn () -> ()\n"
+                        "def Shape = interface ( def area: fn (): double )\n"
+                                + "def Named = interface ( def name: fn (): string )\n"
+                                + "def Label = interface ( def text: fn (): string )\n"
+                                + "def Tile = class () implements Shape, Named ( def area = fn (): double -> ( 1.5 ); def name = fn (): string -> ( \"tile\" ) )\n"
+                                + "def A = interface ( def m: fn (): any? )\n"
+                                + "def B = interface ( def m: fn (): int )\n"
+                                + "def C = class () implements A, B ( def m = fn (): int -> ( 41 ) )\n"
+                                + "def isBabble = fn (x: any): bool -> ( x is Shape & Named )\n"
+                                + "def isMixed = fn (x: any): bool -> ( x is Shape & java.io.Serializable )\n"
+                                + "def isUnionFallBack = fn (x: any): bool -> ( x is Shape & (Named | Label) )\n"
+                                + "def isLocalFallBack = fn (x: any): bool -> ( def L = interface ( def k: int ); x is L & Shape )\n"
+                                + "def secondOp = fn (x: Shape & Named): string -> ( x.name() )\n"
+                                + "def javaSecond = fn (x: java.io.Serializable & java.lang.Comparable of int): int -> ( x.compareTo(1) )\n"
+                                + "def covCall = fn (x: A & B): int -> ( x.m() )\n"
+                                + "def r: java.lang.Runnable & java.io.Serializable = fn () -> ()\n"
                                 + "def Demo = import(\"org.babblelang.tests\").JavaClassDemo\n"
                                 + "assert(isBabble(Tile()) and not isMixed(Tile()) and isUnionFallBack(Tile()) and not isLocalFallBack(Tile()))\n"
                                 + "assert(secondOp(Tile()) == \"tile\" and javaSecond(5) > 0 and covCall(C()) == 41)\n"
@@ -1442,16 +1441,16 @@ public class BabbleCompilerTestCase {
     public void testBip028ExceptionTableAndDirectPropagation() throws Exception {
         CompiledBabbleScript script =
                 compile(
-                        "def ParseErr = record (line : int) ()\n"
-                                + "def parseJava = fn io (s : string) : int -> (\n"
+                        "def ParseErr = record (line: int) ()\n"
+                                + "def parseJava = fn io (s: string): int -> (\n"
                                 + "  try ( java.lang.Integer.parseInt(s) )\n"
-                                + "  catch : java.lang.NumberFormatException then ( -1 )\n"
+                                + "  catch: java.lang.NumberFormatException then ( -1 )\n"
                                 + ")\n"
-                                + "def parseBabble = fn (x : int) : int -> (\n"
+                                + "def parseBabble = fn (x: int): int -> (\n"
                                 + "  try ( if x < 0 then ( throw ParseErr(x) ) else ( x ) )\n"
-                                + "  catch e : ParseErr then ( -e.line )\n"
+                                + "  catch e: ParseErr then ( -e.line )\n"
                                 + ")\n"
-                                + "def plainJava = fn io (s : string) : int -> ( java.lang.Integer.parseInt(s) )\n"
+                                + "def plainJava = fn io (s: string): int -> ( java.lang.Integer.parseInt(s) )\n"
                                 + "assert(parseJava(\"bad\") == -1 and parseJava(\"7\") == 7)\n"
                                 + "assert(parseBabble(-4) == 4 and parseBabble(3) == 3)\n"
                                 + "plainJava(\"9\")");
@@ -1582,9 +1581,9 @@ public class BabbleCompilerTestCase {
                         "def C = class () () static (\n"
                                 + "  def zero = 0\n"
                                 + "  private var hits = 0\n"
-                                + "  def bump = fn io () : int -> ( this.hits += 1 ; this.hits )\n"
+                                + "  def bump = fn io (): int -> ( this.hits += 1; this.hits )\n"
                                 + ")\n"
-                                + "def readBoth = fn io () : int -> ( C.zero + C.bump() )\n"
+                                + "def readBoth = fn io (): int -> ( C.zero + C.bump() )\n"
                                 + "def firstRef = C.bump\n"
                                 + "def secondRef = C.bump\n"
                                 + "assert(same(firstRef, secondRef) or firstRef() + secondRef() >= 3)\n"
@@ -1595,9 +1594,9 @@ public class BabbleCompilerTestCase {
         // Direct SelectCache identity check on a compiled BabbleType static def method.
         CompiledBabbleScript typeScript =
                 compile(
-                        "def V = record (x : int) () static (\n"
+                        "def V = record (x: int) () static (\n"
                                 + "  def zero = this(0)\n"
-                                + "  def make = fn (n : int) : V -> ( this(n) )\n"
+                                + "  def make = fn (n: int): V -> ( this(n) )\n"
                                 + ")\n"
                                 + "V");
         Object vType = typeScript.eval(new SimpleBindings());
@@ -1620,22 +1619,22 @@ public class BabbleCompilerTestCase {
     public void testBip034P5ValueCaptureAndAccFinalConstructors() throws Exception {
         CompiledBabbleScript script =
                 compile(
-                        "def Point = record (x : int, y : int) (\n"
-                                + "  def sum = fn () : int -> ( this.x + this.y )\n"
+                        "def Point = record (x: int, y: int) (\n"
+                                + "  def sum = fn (): int -> ( this.x + this.y )\n"
                                 + ")\n"
-                                + "def Counter = class (def step : int, var bonus : int, secret : int) (\n"
-                                + "  def run = fn mut (n : int) : int -> ( this.bonus += this.step * n + secret ; this.bonus )\n"
+                                + "def Counter = class (def step: int, var bonus: int, secret: int) (\n"
+                                + "  def run = fn mut (n: int): int -> ( this.bonus += this.step * n + secret; this.bonus )\n"
                                 + ")\n"
-                                + "def makeAdder = fn (base : int) -> (\n"
+                                + "def makeAdder = fn (base: int) -> (\n"
                                 + "  def doubled = base * 2\n"
-                                + "  fn (k : int) : int -> ( base + doubled + k )\n"
+                                + "  fn (k: int): int -> ( base + doubled + k )\n"
                                 + ")\n"
                                 + "def makeMut = fn () -> (\n"
                                 + "  var acc = 0\n"
-                                + "  fn io (k : int) : int -> ( acc += k ; acc )\n"
+                                + "  fn io (k: int): int -> ( acc += k; acc )\n"
                                 + ")\n"
                                 + "def makeRec = fn () -> (\n"
-                                + "  def fact = fn (n : int) : int -> ( if n <= 1 then ( 1 ) else ( n * fact(n - 1) ) )\n"
+                                + "  def fact = fn (n: int): int -> ( if n <= 1 then ( 1 ) else ( n * fact(n - 1) ) )\n"
                                 + "  fact(5)\n"
                                 + ")\n"
                                 + "def p1 = Point(3, 4)\n"

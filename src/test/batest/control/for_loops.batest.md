@@ -1,18 +1,18 @@
 # For loops, multi-tier iterables/iterators, parameterized static factories, break/continue, narrowing, and l...
 
-References : BIP013 (iterators and for loops), BIP016 (effect checks)
+References: BIP013 (iterators and for loops), BIP016 (effect checks)
 Shared custom iterable fixture for loop-variable type narrowing cases
 
 ```babble
 ;; babble preamble
-def Item = interface ( def k : fn () : int )
-def Sub = class (def r : double) implements Item ( def k = fn () : int -> ( 1 ) )
-def Other = class () implements Item ( def k = fn () : int -> ( 2 ) )
-def ItemIter = class (private var i : int) (
-    def hasNext = fn () : bool -> ( this.i < 2 )
-    def next = fn mut () : Item -> ( this.i += 1 ; if this.i == 1 then ( Other() ) else ( Sub(2.5) ) )
+def Item = interface ( def k: fn (): int )
+def Sub = class (def r: double) implements Item ( def k = fn (): int -> ( 1 ) )
+def Other = class () implements Item ( def k = fn (): int -> ( 2 ) )
+def ItemIter = class (private var i: int) (
+    def hasNext = fn (): bool -> ( this.i < 2 )
+    def next = fn mut (): Item -> ( this.i += 1; if this.i == 1 then ( Other() ) else ( Sub(2.5) ) )
 )
-def Items = class () ( def iterator = fn () : ItemIter -> ( ItemIter(0) ) )
+def Items = class () ( def iterator = fn (): ItemIter -> ( ItemIter(0) ) )
 ```
 
 ## Case 1
@@ -91,17 +91,17 @@ assert(acc == 10)
 ## Duck-typed custom iterable with unboxed int next()
 
 ```babble
-def CounterIter = class (n : int) (
-    var i : int = 0
-    def hasNext = fn () : bool -> ( this.i < n )
-    def next = fn mut () : int -> (
+def CounterIter = class (n: int) (
+    var i: int = 0
+    def hasNext = fn (): bool -> ( this.i < n )
+    def next = fn mut (): int -> (
         def cur = this.i
         this.i += 1
         cur
     )
 )
-def Counter = record (n : int) (
-    def iterator = fn () : CounterIter -> ( CounterIter(this.n) )
+def Counter = record (n: int) (
+    def iterator = fn (): CounterIter -> ( CounterIter(this.n) )
 )
 var s = 0
 for v in Counter(5) then ( s += v )
@@ -111,10 +111,10 @@ assert(s == 10)
 ## Duck-typed custom iterator used directly without iterator()
 
 ```babble
-def Countdown = class (n : int) (
-    var cur : int = n
-    def hasNext = fn () : bool -> ( this.cur > 0 )
-    def next = fn mut () : int -> (
+def Countdown = class (n: int) (
+    var cur: int = n
+    def hasNext = fn (): bool -> ( this.cur > 0 )
+    def next = fn mut (): int -> (
         def v = this.cur
         this.cur -= 1
         v
@@ -128,9 +128,9 @@ assert(acc == 4321)
 ## Per-iteration binding is fresh for closures
 
 ```babble
-def fns = list of (fn () : int) ()
+def fns = list of (fn (): int) ()
 for v in (list of int).of(10, 20, 30) then (
-    fns.add(fn () : int -> ( v ))
+    fns.add(fn (): int -> ( v ))
 )
 assert(fns.get(0)() == 10)
 assert(fns.get(1)() == 20)
@@ -151,7 +151,7 @@ assert(x.size() == 3)
 
 ```babble
 var sum = 0.0
-for x : double in (list of int).of(1, 2, 3) then ( sum += x )
+for x: double in (list of int).of(1, 2, 3) then ( sum += x )
 assert(sum == 6.0)
 ```
 
@@ -208,7 +208,7 @@ assert(total == 60)
 ## Case 15
 
 ```babble
-def sumFrozen = fn (xs : frozen list of int) : int -> (
+def sumFrozen = fn (xs: frozen list of int): int -> (
     var s = 0
     for v in xs then ( s += v )
     s
@@ -217,21 +217,21 @@ def f = freeze(list(3, 4, 5))
 assert(sumFrozen(f) == 12)
 ```
 
-## memberName compatibility : `in` remains valid after `.`
+## memberName compatibility: `in` remains valid after `.`
 
 ```babble
 assert(java.lang.System.in != null)
 ```
 
-## Error : Type error : cannot iterate over nullable type list(int)?
+## Error: Type error: cannot iterate over nullable type list(int)?
 
 ```babble
-def xs : (list of int)? = null
+def xs: (list of int)? = null
 for v in xs then ( println(v) )
 ```
 
 ```error
-Type error : cannot iterate over nullable type list(int)?
+Type error: cannot iterate over nullable type list(int)?
 ```
 
 ## string is not directly iterable (BIP013-D4)
@@ -241,7 +241,7 @@ for c in "hello" then ( println(c) )
 ```
 
 ```error
-Not iterable : string
+Not iterable: string
 ```
 
 ## map is not directly iterable (BIP013-D5)
@@ -252,10 +252,10 @@ for e in m then ( println(e) )
 ```
 
 ```error
-Not iterable : map(string, int)
+Not iterable: map(string, int)
 ```
 
-## Error : Cannot assign to loop variable : v
+## Error: Cannot assign to loop variable: v
 
 ```babble
 for v in (list of int).of(1, 2) then (
@@ -264,10 +264,10 @@ for v in (list of int).of(1, 2) then (
 ```
 
 ```error
-Cannot assign to loop variable : v
+Cannot assign to loop variable: v
 ```
 
-## Error : Name already defined : v
+## Error: Name already defined: v
 
 ```babble
 for v in (list of int).of(1, 2) then (
@@ -276,10 +276,10 @@ for v in (list of int).of(1, 2) then (
 ```
 
 ```error
-Name already defined : v
+Name already defined: v
 ```
 
-## Error : break outside of a loop
+## Error: break outside of a loop
 
 ```babble
 break
@@ -289,7 +289,7 @@ break
 break outside of a loop
 ```
 
-## Error : continue outside of a loop
+## Error: continue outside of a loop
 
 ```babble
 continue
@@ -315,7 +315,7 @@ break outside of a loop
 ## Mutating a collection while iterating over it in a pure/hermetic function (BIP013-D8)
 
 ```babble
-def bad = fn (mut xs : list of int) -> (
+def bad = fn (mut xs: list of int) -> (
     for v in xs then (
         xs.add(v)
     )
@@ -349,14 +349,14 @@ for h in Items() then (
 ```
 
 ```error
-No such member : r
+No such member: r
 ```
 
-## Babble custom iterable returning a Java Iterator (BABBLE_TO_JAVA_ITERABLE) : normal, continue, and break
+## Babble custom iterable returning a Java Iterator (BABBLE_TO_JAVA_ITERABLE): normal, continue, and break
 
 ```babble
-def Bag = class (def xs : list of int) (
-    def iterator = fn () : java.util.Iterator of int -> ( this.xs.iterator() )
+def Bag = class (def xs: list of int) (
+    def iterator = fn (): java.util.Iterator of int -> ( this.xs.iterator() )
 )
 var all = 0
 for v in Bag(list(1, 2, 3)) then ( all += v )
@@ -386,8 +386,8 @@ assert(skipped == 1 and hit == 77)
 ## Iterable intersection (`Iterable & Serializable`)
 
 ```babble
-def sumInter = fn (xs : java.lang.Iterable of int & java.io.Serializable) : int -> (
-    var s = 0 ; for v in xs then ( s += v ) ; s
+def sumInter = fn (xs: java.lang.Iterable of int & java.io.Serializable): int -> (
+    var s = 0; for v in xs then ( s += v ); s
 )
 assert(sumInter(java.util.ArrayList of int (list(2, 3))) == 5)
 ```
@@ -395,8 +395,8 @@ assert(sumInter(java.util.ArrayList of int (list(2, 3))) == 5)
 ## Frozen bounded-TypeVar iterable
 
 ```babble
-def sumBound of (T : java.lang.Iterable of int) = fn (xs : frozen T) : int -> (
-    var s = 0 ; for v in xs then ( s += v ) ; s
+def sumBound of (T: java.lang.Iterable of int) = fn (xs: frozen T): int -> (
+    var s = 0; for v in xs then ( s += v ); s
 )
 assert(sumBound(freeze(java.util.ArrayList of int (list(4, 5)))) == 9)
 ```
@@ -404,34 +404,34 @@ assert(sumBound(freeze(java.util.ArrayList of int (list(4, 5)))) == 9)
 ## Union with a non-iterable branch is rejected
 
 ```babble
-def bad = fn (x : list of int | int) -> ( for v in x then ( discard(v) ) )
+def bad = fn (x: list of int | int) -> ( for v in x then ( discard(v) ) )
 ```
 
 ```error
-Not iterable : list(int) | int
+Not iterable: list(int) | int
 ```
 
 ## Babble class with wrong hasNext return type is not iterable
 
 ```babble
 def BadIt = class () (
-    def hasNext = fn () : int -> ( 0 )
-    def next = fn () : int -> ( 0 )
+    def hasNext = fn (): int -> ( 0 )
+    def next = fn (): int -> ( 0 )
 )
 for v in BadIt() then ( discard(v) )
 ```
 
 ```error
-Not iterable : BadIt
+Not iterable: BadIt
 ```
 
 ## Babble class whose iterator() takes a required parameter is not iterable
 
 ```babble
-def BadCol = class () ( def iterator = fn (k : int) : int -> ( k ) )
+def BadCol = class () ( def iterator = fn (k: int): int -> ( k ) )
 for v in BadCol() then ( discard(v) )
 ```
 
 ```error
-Not iterable : BadCol
+Not iterable: BadCol
 ```

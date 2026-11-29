@@ -3,7 +3,7 @@ package org.babblelang.runtime;
 import java.util.Set;
 
 /**
- * What {@code import("file.ba")} returns : the exported names of a file, as read-only members. A
+ * What {@code import("file.ba")} returns: the exported names of a file, as read-only members. A
  * member reads the current value of the definition, so a module imported in a cycle, before its
  * definitions ran, fails with "Name used before definition" like any other early use.
  */
@@ -49,7 +49,7 @@ public final class Module implements HasMembers {
 
     public Object exportAt(int index) {
         if (index < 0 || index >= exportNames.length) {
-            throw new BabbleException("No such export index : " + index + " in " + name);
+            throw new BabbleException("No such export index: " + index + " in " + name);
         }
         Slot<Object> slot = exportSlots[index];
         if (slot == null) {
@@ -74,7 +74,7 @@ public final class Module implements HasMembers {
     @Override
     public Object getMember(String member, boolean own) {
         if (!exports.contains(member)) {
-            throw new BabbleException("No such export : " + member + " in " + name);
+            throw new BabbleException("No such export: " + member + " in " + name);
         }
         return root.lookup(member);
     }
@@ -83,8 +83,8 @@ public final class Module implements HasMembers {
     public void setMember(String member, Object value, boolean own) {
         throw new BabbleException(
                 exports.contains(member)
-                        ? "Cannot assign to an export : " + member
-                        : "No such export : " + member + " in " + name);
+                        ? "Cannot assign to an export: " + member
+                        : "No such export: " + member + " in " + name);
     }
 
     @Override

@@ -11,7 +11,7 @@ public final class ProbeFixture {
 
     private ProbeFixture() {}
 
-    /** An {@code if} without {@code else} : the jump arm targets a join point. */
+    /** An {@code if} without {@code else}: the jump arm targets a join point. */
     public static int classify(int x) {
         int r = 0; // probe:classify-start
         if (x > 0) { // probe:classify-if

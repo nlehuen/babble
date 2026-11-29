@@ -5,7 +5,7 @@ import java.util.Map;
 import java.util.Set;
 
 /**
- * The value of an {@code interface} expression : required members, default methods, and the
+ * The value of an {@code interface} expression: required members, default methods, and the
  * interfaces it extends, Babble ones or Java ones.
  */
 public final class BabbleInterface extends BabbleType {
@@ -13,7 +13,7 @@ public final class BabbleInterface extends BabbleType {
     private final Callable[] defaults;
 
     /**
-     * @param parents the extended interfaces : BabbleInterface values or Java interface classes
+     * @param parents the extended interfaces: BabbleInterface values or Java interface classes
      */
     public BabbleInterface(ClassShape shape, Object[] parents) {
         super(shape);
@@ -28,7 +28,7 @@ public final class BabbleInterface extends BabbleType {
     }
 
     /**
-     * The default method this interface provides for a name : its own, or one it inherits. A member
+     * The default method this interface provides for a name: its own, or one it inherits. A member
      * of its own, required or not, hides what its parents provide.
      */
     public Callable findDefault(String name) {

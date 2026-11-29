@@ -16,7 +16,7 @@ import org.junit.jupiter.api.Test;
  * These tests drive a single Interpreter across two evaluations to check that a failed evaluation
  * leaves it where it started.
  *
- * <p>They cannot go through BabbleTestBase : the engine builds a fresh Interpreter for every script
+ * <p>They cannot go through BabbleTestBase: the engine builds a fresh Interpreter for every script
  * and aborts on the first error, so a leaked scope is invisible from javax.script.
  */
 public class InterpreterNamespaceTest {
@@ -39,7 +39,7 @@ public class InterpreterNamespaceTest {
         Assertions.assertThrows(
                 BabbleException.class,
                 () -> interpreter.visit(parse(failing)),
-                "expected this snippet to fail : " + failing);
+                "expected this snippet to fail: " + failing);
 
         interpreter.visit(parse("def marker = 1"));
         Assertions.assertTrue(
@@ -54,11 +54,11 @@ public class InterpreterNamespaceTest {
 
     @Test
     public void testCallFailureRestoresNamespace() {
-        assertNamespaceRestored("def f = fn () -> ( nosuchname ) ; f()");
+        assertNamespaceRestored("def f = fn () -> ( nosuchname ); f()");
     }
 
     @Test
     public void testParameterBindingFailureRestoresNamespace() {
-        assertNamespaceRestored("def f = fn (a) -> ( a ) ; f()");
+        assertNamespaceRestored("def f = fn (a) -> ( a ); f()");
     }
 }

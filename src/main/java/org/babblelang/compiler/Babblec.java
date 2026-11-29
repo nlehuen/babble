@@ -30,8 +30,8 @@ import org.babblelang.runtime.Launcher;
 import org.babblelang.runtime.ProgramIndex;
 
 /**
- * {@code babblec} : compiles a Babble program ahead of time into a jar that runs on a plain JRE
- * (docs/design/bip006_module-sources-and-aot.md §5) :
+ * {@code babblec}: compiles a Babble program ahead of time into a jar that runs on a plain JRE
+ * (docs/design/bip006_module-sources-and-aot.md §5):
  *
  * <pre>
  * java -jar babble.jar -compile main.ba -o app.jar [-root dir]
@@ -40,11 +40,11 @@ import org.babblelang.runtime.ProgramIndex;
  *
  * The jar holds the program's modules (its main script and every module it imports statically,
  * under {@code root}, by default the main script's directory), their {@link ProgramIndex}, the
- * runtime, and a manifest naming {@link Launcher}. Nothing in it parses, analyses or compiles : no
+ * runtime, and a manifest naming {@link Launcher}. Nothing in it parses, analyses or compiles: no
  * ANTLR, no ASM. The same program compiles to the same jar.
  */
 public final class Babblec {
-    /** Every entry's time : what makes two compilations of one program the same bytes. */
+    /** Every entry's time: what makes two compilations of one program the same bytes. */
     private static final long ENTRY_TIME = 946_684_800_000L;
 
     private Babblec() {}
@@ -211,8 +211,8 @@ public final class Babblec {
 
     /**
      * The root seen from the jar's directory, for the modules the jar doesn't hold, compiled when
-     * Babble is on the class path : "." when the jar is next to the main script, as by default.
-     * None when there is no relative path between them.
+     * Babble is on the class path: "." when the jar is next to the main script, as by default. None
+     * when there is no relative path between them.
      */
     private static String relativeRoot(Path root, Path jar) throws IOException {
         Path directory = jar.toAbsolutePath().normalize().getParent();
@@ -277,7 +277,7 @@ public final class Babblec {
     }
 
     /**
-     * The runtime's class files, from wherever this Babble's classes are : a jar, or a directory.
+     * The runtime's class files, from wherever this Babble's classes are: a jar, or a directory.
      */
     static Map<String, byte[]> runtimeClasses() throws IOException {
         Path location;

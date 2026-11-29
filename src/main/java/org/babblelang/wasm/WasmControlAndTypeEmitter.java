@@ -298,7 +298,7 @@ final class WasmControlAndTypeEmitter {
                     .refTest(ts.objectType)
                     .op(WasmInstr.SimpleOp.I32_AND)
                     .if_();
-            rt.emitStringLit(c, "Type error : expected " + desc.display() + ", got ");
+            rt.emitStringLit(c, "Type error: expected " + desc.display() + ", got ");
             c.localGet(gotStr).refAsNonNull().call(rt.fnStrConcat);
             rt.emitStringLit(c, " (expected " + desc.payload() + ", got ");
             c.call(rt.fnStrConcat)
@@ -313,7 +313,7 @@ final class WasmControlAndTypeEmitter {
                     .call(rt.fnThrowMsg)
                     .unreachable()
                     .end();
-            rt.emitStringLit(c, "Type error : expected " + desc.display() + ", got ");
+            rt.emitStringLit(c, "Type error: expected " + desc.display() + ", got ");
             c.localGet(gotStr)
                     .refAsNonNull()
                     .call(rt.fnStrConcat)
@@ -321,7 +321,7 @@ final class WasmControlAndTypeEmitter {
                     .call(rt.fnThrowMsg)
                     .unreachable();
         } else {
-            rt.emitStringLit(c, "Type error : expected " + desc.display() + ", got ");
+            rt.emitStringLit(c, "Type error: expected " + desc.display() + ", got ");
             c.localGet(tmp).call(ops.fnDescribeType).call(rt.fnStrConcat);
             c.i32Const(a.meta().line()).call(rt.fnThrowMsg).unreachable();
         }
@@ -418,7 +418,7 @@ final class WasmControlAndTypeEmitter {
         c.localTee(tmp).refIsNull().if_();
         rt.emitStringLit(
                 c,
-                "Type error : expected "
+                "Type error: expected "
                         + (n.expectedType() != null ? n.expectedType() : "any")
                         + ", got null");
         c.i32Const(n.meta().line()).call(rt.fnThrowMsg).unreachable().end();

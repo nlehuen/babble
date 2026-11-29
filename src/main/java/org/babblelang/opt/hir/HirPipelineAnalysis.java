@@ -299,7 +299,7 @@ final class HirPipelineAnalysis {
 
     /**
      * Collects the locals assigned in the body of any {@link HirExpr.For} in {@code stmts}
-     * (including nested loops) : the values a lifted pipeline must not treat as loop-invariant.
+     * (including nested loops): the values a lifted pipeline must not treat as loop-invariant.
      */
     static Set<Integer> collectLoopVariantVars(List<HirExpr> stmts) {
         Set<Integer> out = new HashSet<>();

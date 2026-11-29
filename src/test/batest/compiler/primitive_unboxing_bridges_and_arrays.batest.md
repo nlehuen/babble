@@ -1,6 +1,6 @@
-# Primitive Unboxing : Interface Bridges and Primitive Array Loops
+# Primitive Unboxing: Interface Bridges and Primitive Array Loops
 
-References : BIP011 (§7 primitive unboxing), BIP001 (RM001/RM003 lowering)
+References: BIP011 (§7 primitive unboxing), BIP001 (RM001/RM003 lowering)
 
 
 ## Generic Babble interface bridge unboxing for byte and short
@@ -9,7 +9,7 @@ References : BIP011 (§7 primitive unboxing), BIP001 (RM001/RM003 lowering)
 def Box of T = interface ( def id: fn (x: T): T )
 def BB = class () implements Box of byte ( def id = fn (x: byte): byte -> ( x ) )
 def SB = class () implements Box of short ( def id = fn (x: short): short -> ( x ) )
-def b: Box of byte = BB() ; def s: Box of short = SB()
+def b: Box of byte = BB(); def s: Box of short = SB()
 assert(b.id(byte(2)) == byte(2) and s.id(short(3)) == short(3))
 ```
 
@@ -35,7 +35,7 @@ class BB
 def Box of T = interface ( def id: fn (x: T): T )
 def LB = class () implements Box of long ( def id = fn (x: long): long -> ( x ) )
 def FB = class () implements Box of float ( def id = fn (x: float): float -> ( x ) )
-def l: Box of long = LB() ; def f: Box of float = FB()
+def l: Box of long = LB(); def f: Box of float = FB()
 assert(l.id(4L) == 4L and f.id(1.5f) == 1.5f)
 ```
 
@@ -61,7 +61,7 @@ class LB
 def Box of T = interface ( def id: fn (x: T): T )
 def ZB = class () implements Box of bool ( def id = fn (x: bool): bool -> ( x ) )
 def CB = class () implements Box of char ( def id = fn (x: char): char -> ( x ) )
-def z: Box of bool = ZB() ; def c: Box of char = CB()
+def z: Box of bool = ZB(); def c: Box of char = CB()
 assert(z.id(true) and c.id('K') == 'K')
 ```
 
@@ -84,7 +84,7 @@ class ZB
 ## Babble interface bridge primitive adaptation across int, double, and boxed unions
 
 ```babble
-def W = interface ( def a: fn (x: int): any ; def b: fn (x: int): double? )
+def W = interface ( def a: fn (x: int): any; def b: fn (x: int): double? )
 def C = class () implements W (
     def a = fn (x: int | double): int -> ( if x is int then ( x ) else ( int(x) ) )
     def b = fn (x: int | double): double -> ( if x is int then ( double(x) ) else ( x ) )
@@ -156,7 +156,7 @@ class C
 ## Optional union bridge null-guard adaptation and non-optional boxed widening into nullable double
 
 ```babble
-def OptN = interface ( def g: fn (x: int | double = ...): bool ; def h: fn (x: int): bool )
+def OptN = interface ( def g: fn (x: int | double = ...): bool; def h: fn (x: int): bool )
 def C = class () implements OptN (
     def g = fn (x: double? = 10.0): bool -> ( x != null and x == 10.0 )
     def h = fn (x: double?): bool -> ( x != null and x == 5.0 )
@@ -192,7 +192,7 @@ class C
 ```babble
 def PInt = class () implements java.util.function.IntPredicate ( def test = fn (x: long?): bool -> ( x == 7L ) )
 def PRef = class () implements java.util.function.Predicate of int ( def test = fn (x: long?): bool -> ( x == 7L ) )
-def a: java.util.function.IntPredicate = PInt() ; def b: java.util.function.Predicate of int = PRef()
+def a: java.util.function.IntPredicate = PInt(); def b: java.util.function.Predicate of int = PRef()
 assert(a.test(7) and not a.test(2) and b.test(7))
 ```
 

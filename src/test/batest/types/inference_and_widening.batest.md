@@ -1,6 +1,6 @@
 # Type inference, numeric int -> double widening across locals/fields/nullables, and call-site parameter infe...
 
-References : BIP008 (D6 reassignment widening, P7 call-site parameter inference)
+References: BIP008 (D6 reassignment widening, P7 call-site parameter inference)
 
 ## Reassignment to double widens the local across its entire scope (BIP008-D6)
 
@@ -27,7 +27,7 @@ assert(z == 4.0)
 assert(string(classof(y)) == "java.lang.Double")
 ```
 
-## Error : Type error : expected int, got double
+## Error: Type error: expected int, got double
 
 ```babble
 def Box = class (var x: int) ()
@@ -36,7 +36,7 @@ b.x = 2.5
 ```
 
 ```error
-Type error : expected int, got double
+Type error: expected int, got double
 ```
 
 ## Case 4
@@ -48,14 +48,14 @@ assert(res == 12.5)
 assert(string(classof(res)) == "java.lang.Double")
 ```
 
-## Error : Missing type : x
+## Error: Missing type: x
 
 ```babble
 def unused = fn (x) -> ( x + 1 )
 ```
 
 ```error
-Missing type : x
+Missing type: x
 ```
 
 ## Int to double widening on if and early return joins

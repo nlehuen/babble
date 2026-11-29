@@ -250,7 +250,7 @@ public final class WasmMemberEmitter {
                 objects.resolveClass(
                         ctx.modInfo.index, rn.classId(), rn.classTypeId(), rn.classJvmName());
         if (ci == null) {
-            rt.emitStringLit(c, "Unknown record class : " + rn.classTypeId());
+            rt.emitStringLit(c, "Unknown record class: " + rn.classTypeId());
             c.i32Const(rn.meta().line()).call(rt.fnThrowMsg).unreachable();
             ctx.stackKind = PrimitiveKind.NONE;
             return;
@@ -363,13 +363,13 @@ public final class WasmMemberEmitter {
                     .op(WasmInstr.SimpleOp.I32_AND)
                     .op(WasmInstr.SimpleOp.I32_EQZ)
                     .if_();
-            rt.emitStringLit(c, "Member used before definition : " + g.memberName());
+            rt.emitStringLit(c, "Member used before definition: " + g.memberName());
             c.i32Const(g.meta().line()).call(rt.fnThrowMsg).unreachable().end();
             c.localGet(recv).refAsNonNull().structGet(ci.structTypeIdx, fi);
         } else if (needsCheck && mk == PrimitiveKind.NONE) {
             int tmp = ctx.newLocal("$tfGetV", ts.anyRef());
             c.structGet(ci.structTypeIdx, fi).localTee(tmp).globalGet(rt.gUndefined).refEq().if_();
-            rt.emitStringLit(c, "Member used before definition : " + g.memberName());
+            rt.emitStringLit(c, "Member used before definition: " + g.memberName());
             c.i32Const(g.meta().line()).call(rt.fnThrowMsg).unreachable().end();
             c.localGet(tmp);
         } else {
@@ -432,9 +432,9 @@ public final class WasmMemberEmitter {
                     ci.shape.isValue()
                             ? "Cannot reassign field of record "
                                     + ci.shape.name()
-                                    + " : "
+                                    + ": "
                                     + a.memberName()
-                            : "Cannot assign to def member : " + a.memberName();
+                            : "Cannot assign to def member: " + a.memberName();
             rt.emitStringLit(c, msg);
             c.i32Const(a.meta().line()).call(rt.fnThrowMsg).unreachable();
             ctx.stackKind = fk;
@@ -461,7 +461,7 @@ public final class WasmMemberEmitter {
                     .op(WasmInstr.SimpleOp.I32_AND)
                     .op(WasmInstr.SimpleOp.I32_EQZ)
                     .if_();
-            rt.emitStringLit(c, "Member used before definition : " + a.memberName());
+            rt.emitStringLit(c, "Member used before definition: " + a.memberName());
             c.i32Const(a.meta().line()).call(rt.fnThrowMsg).unreachable().end();
         } else if (fk == PrimitiveKind.NONE) {
             c.localGet(recv)
@@ -470,7 +470,7 @@ public final class WasmMemberEmitter {
                     .globalGet(rt.gUndefined)
                     .refEq()
                     .if_();
-            rt.emitStringLit(c, "Member used before definition : " + a.memberName());
+            rt.emitStringLit(c, "Member used before definition: " + a.memberName());
             c.i32Const(a.meta().line()).call(rt.fnThrowMsg).unreachable().end();
         }
 
@@ -828,7 +828,7 @@ public final class WasmMemberEmitter {
                 return;
             }
         }
-        rt.emitStringLit(c, "Cannot resolve super method : " + call.memberName());
+        rt.emitStringLit(c, "Cannot resolve super method: " + call.memberName());
         c.i32Const(line).call(rt.fnThrowMsg).unreachable();
         ctx.stackKind = PrimitiveKind.NONE;
     }
@@ -1177,7 +1177,7 @@ public final class WasmMemberEmitter {
                     .globalGet(rt.gUndefined)
                     .refEq()
                     .if_();
-            rt.emitStringLit(c, "Member used before definition : " + memberName);
+            rt.emitStringLit(c, "Member used before definition: " + memberName);
             c.i32Const(line).call(rt.fnThrowMsg).unreachable().end();
             c.localGet(stVal).br(ctx.relDepth(done));
             ctx.popBlock();
@@ -1210,7 +1210,7 @@ public final class WasmMemberEmitter {
                     .globalGet(rt.gUndefined)
                     .refEq()
                     .if_();
-            rt.emitStringLit(c, "Member used before definition : " + memberName);
+            rt.emitStringLit(c, "Member used before definition: " + memberName);
             c.i32Const(line).call(rt.fnThrowMsg).unreachable().end();
             c.localGet(stVal).br(ctx.relDepth(done));
             ctx.popBlock();
@@ -1231,7 +1231,7 @@ public final class WasmMemberEmitter {
             c.end();
         }
 
-        rt.emitStringLit(c, "No such member : " + memberName);
+        rt.emitStringLit(c, "No such member: " + memberName);
         c.i32Const(line).call(rt.fnThrowMsg).unreachable();
         ctx.popBlock();
         c.end();
@@ -1290,7 +1290,7 @@ public final class WasmMemberEmitter {
                     .op(WasmInstr.SimpleOp.I32_EQ)
                     .if_();
             if (ci.shape.isStaticMethod(sIdx)) {
-                rt.emitStringLit(c, "Cannot assign method : " + a.memberName());
+                rt.emitStringLit(c, "Cannot assign method: " + a.memberName());
                 c.i32Const(a.meta().line()).call(rt.fnThrowMsg).unreachable();
             } else {
                 c.localGet(recv)
@@ -1302,7 +1302,7 @@ public final class WasmMemberEmitter {
                         .globalGet(rt.gUndefined)
                         .refEq()
                         .if_();
-                rt.emitStringLit(c, "Member used before definition : " + a.memberName());
+                rt.emitStringLit(c, "Member used before definition: " + a.memberName());
                 c.i32Const(a.meta().line()).call(rt.fnThrowMsg).unreachable().end();
                 c.localGet(recv)
                         .refCast(ts.classValType)
@@ -1327,7 +1327,7 @@ public final class WasmMemberEmitter {
                     .op(WasmInstr.SimpleOp.I32_EQ)
                     .if_();
             if (ii.hir.shape().isStaticMethod(sIdx)) {
-                rt.emitStringLit(c, "Cannot assign method : " + a.memberName());
+                rt.emitStringLit(c, "Cannot assign method: " + a.memberName());
                 c.i32Const(a.meta().line()).call(rt.fnThrowMsg).unreachable();
             } else {
                 c.localGet(recv)
@@ -1339,7 +1339,7 @@ public final class WasmMemberEmitter {
                         .globalGet(rt.gUndefined)
                         .refEq()
                         .if_();
-                rt.emitStringLit(c, "Member used before definition : " + a.memberName());
+                rt.emitStringLit(c, "Member used before definition: " + a.memberName());
                 c.i32Const(a.meta().line()).call(rt.fnThrowMsg).unreachable().end();
                 c.localGet(recv)
                         .refCast(ts.ifaceValType)
@@ -1379,7 +1379,7 @@ public final class WasmMemberEmitter {
                 .refCast(ts.stringType);
         rt.emitStringLit(c, a.memberName());
         c.call(rt.fnStrEq).if_();
-        rt.emitStringLit(c, "Cannot assign to an export : " + a.memberName());
+        rt.emitStringLit(c, "Cannot assign to an export: " + a.memberName());
         c.i32Const(a.meta().line())
                 .call(rt.fnThrowMsg)
                 .unreachable()
@@ -1391,7 +1391,7 @@ public final class WasmMemberEmitter {
                 .br(0)
                 .end()
                 .end();
-        rt.emitStringLit(c, "No such export : " + a.memberName() + " in ");
+        rt.emitStringLit(c, "No such export: " + a.memberName() + " in ");
         c.localGet(mv)
                 .refAsNonNull()
                 .structGet(ts.moduleValType, 1)
@@ -1400,7 +1400,7 @@ public final class WasmMemberEmitter {
                 .call(rt.fnThrowMsg)
                 .unreachable();
         c.else_();
-        rt.emitStringLit(c, "Cannot assign member : " + a.memberName());
+        rt.emitStringLit(c, "Cannot assign member: " + a.memberName());
         c.i32Const(a.meta().line()).call(rt.fnThrowMsg).unreachable();
         c.end().end().end().end();
 

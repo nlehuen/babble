@@ -1,15 +1,15 @@
 # Method Dispatch, Recurse, and Record Fast-Class Lowering
 
-References : BIP001, BIP002, BIP021 ; targets CodeGenerator, InterfaceGen, HirBuilder, HirEmitter
+References: BIP001, BIP002, BIP021; targets CodeGenerator, InterfaceGen, HirBuilder, HirEmitter
 
 ```babble
 ;; babble preamble
-def Vec = class (def n : int) (
-    def neg = fn () : Vec -> ( Vec(-this.n) )
-    def plus = fn (o : any) : Vec -> ( Vec(this.n + (o as int)) )
-    def minus = fn (o : any) : Vec -> ( Vec(this.n - (o as int)) )
-    def times = fn (o : any) : Vec -> ( Vec(this.n * (o as int)) )
-    def div = fn (o : any) : Vec -> ( Vec(int(this.n / (o as int))) )
+def Vec = class (def n: int) (
+    def neg = fn (): Vec -> ( Vec(-this.n) )
+    def plus = fn (o: any): Vec -> ( Vec(this.n + (o as int)) )
+    def minus = fn (o: any): Vec -> ( Vec(this.n - (o as int)) )
+    def times = fn (o: any): Vec -> ( Vec(this.n * (o as int)) )
+    def div = fn (o: any): Vec -> ( Vec(int(this.n / (o as int))) )
 )
 ```
 
@@ -18,8 +18,8 @@ def Vec = class (def n : int) (
 
 ```babble
 def C = class () (
-    def specM = fn (a : int) : int -> ( a + 1 )
-    def optM = fn (a : int, b : int = 10) : int -> ( a + b )
+    def specM = fn (a: int): int -> ( a + 1 )
+    def optM = fn (a: int, b: int = 10): int -> ( a + b )
     def run = fn () -> (
         assert(this.specM(2) == 3 and this.optM(2) == 12 and this.optM(a: 3) == 13)
     )
@@ -48,10 +48,10 @@ fn C.run () -> bool {pure unique}
 ## this.field assign, compound assign, and spread-to-double field assign
 
 ```babble
-def C = class (var d : double, var label : string, var n : int) (
-    def optM = fn (a : int, b : int = 10) : int -> ( a + b )
+def C = class (var d: double, var label: string, var n: int) (
+    def optM = fn (a: int, b: int = 10): int -> ( a + b )
     def run = fn mut () -> (
-        this.label = "abc" ; this.label += "!" ; this.n += 5
+        this.label = "abc"; this.label += "!"; this.n += 5
         this.d = this.optM(1)
         assert(this.d == 11.0 and this.label == "abc!" and this.n == 15)
     )
@@ -86,10 +86,10 @@ fn C.run () -> bool {mut unique}
 ```babble
 var enclosing = 10
 def C = class () (
-    def recOpt = fn (n : int, step : int = 1) : int -> ( if n <= 0 then ( 0 ) else ( step + recurse(n - 1) ) )
-    def bump = fn io () : int -> ( enclosing += 1 ; this.recOpt(3) )
+    def recOpt = fn (n: int, step: int = 1): int -> ( if n <= 0 then ( 0 ) else ( step + recurse(n - 1) ) )
+    def bump = fn io (): int -> ( enclosing += 1; this.recOpt(3) )
 )
-def sumDown = fn (n : int, step : int = 2) : int -> ( if n <= 0 then ( 0 ) else ( step + recurse(n - 1) ) )
+def sumDown = fn (n: int, step: int = 2): int -> ( if n <= 0 then ( 0 ) else ( step + recurse(n - 1) ) )
 assert(C().bump() == 3 and enclosing == 11 and sumDown(3) == 6)
 ```
 
@@ -114,10 +114,10 @@ fn sumDown (n:int, step:int=2:int) -> int {nothrow}
 ## Captured outer and class-constructor double cells inside enclosing function (DoubleCell.of)
 
 ```babble
-def make = fn (start : double) -> (
+def make = fn (start: double) -> (
     var outer = start
-    def C = class (p : double) (
-        def bump = fn io () : double -> ( outer += 1.0 ; outer + p )
+    def C = class (p: double) (
+        def bump = fn io (): double -> ( outer += 1.0; outer + p )
     )
     C(2.0)
 )
@@ -144,10 +144,10 @@ fn C.bump () -> double {io}
 
 ```babble
 def C = class () (
-    def getV = fn () : int -> ( 7 )
+    def getV = fn (): int -> ( 7 )
 ) static (
     private var x = 1
-    def bump = fn io () : int -> ( this.x = 2 ; this.x += 3 ; this.x )
+    def bump = fn io (): int -> ( this.x = 2; this.x += 3; this.x )
     def me = fn () -> ( this )
 )
 assert(C().getV() == 7 and C.bump() == 5 and C.me() == C)
@@ -172,10 +172,10 @@ fn bump () -> int {io}
 ## Paren-wrapped class expression with method recurse and interface default
 
 ```babble
-def Box = ( class (def v : int) (
-    def fact = fn (n : int) : int -> ( if n <= 1 then ( 1 ) else ( n * recurse(n - 1) ) )
+def Box = ( class (def v: int) (
+    def fact = fn (n: int): int -> ( if n <= 1 then ( 1 ) else ( n * recurse(n - 1) ) )
 ) )
-def IWithConst = interface ( def get = fn () : int -> ( 3 ) )
+def IWithConst = interface ( def get = fn (): int -> ( 3 ) )
 def Impl = class () implements IWithConst ()
 assert(Box(5).fact(4) == 24)
 assert(Impl().get() == 3)
@@ -200,7 +200,7 @@ interface IWithConst
 ## BabbleInstance operator methods (neg, plus, minus, times, div, compound +=) and folded unary minus
 
 ```babble
-def v = Vec(10) ; var c = Vec(5) ; c += 3
+def v = Vec(10); var c = Vec(5); c += 3
 assert((-v).n == -10 and -(1 + 1) == -2 and (v + 2).n == 12 and (v - 3).n == 7)
 assert((v * 4).n == 40 and (v / 2).n == 5 and c.n == 8)
 ```
@@ -325,10 +325,10 @@ fn r9 (n:int, a:int, b:int, c:int, d:int, e:int, f:int, g:int, h:int) -> int {no
 
 ```babble
 def Big = class () (
-    def s9 = fn (a:int=1, b:int=1, c:int=1, d:int=1, e:int=1, f:int=1, g:int=1, h:int=1, i:int=1) : int -> (
+    def s9 = fn (a:int=1, b:int=1, c:int=1, d:int=1, e:int=1, f:int=1, g:int=1, h:int=1, i:int=1): int -> (
         a + b + c + d + e + f + g + h + i
     )
-    def run = fn () : int -> ( this.s9() + this.s9(2, 2, 2, 2, 2, 2, 2, 2, 2) + this.s9(i: 10) )
+    def run = fn (): int -> ( this.s9() + this.s9(2, 2, 2, 2, 2, 2, 2, 2, 2) + this.s9(i: 10) )
 )
 assert(Big().run() == 45)
 ```
@@ -383,7 +383,7 @@ fn C.run () -> int {pure unique}
 ## Object literal this.method dispatch
 
 ```babble
-def obj = object ( def m = fn (): int -> ( 7 ) ; def go = fn (): int -> ( this.m() ) )
+def obj = object ( def m = fn (): int -> ( 7 ); def go = fn (): int -> ( this.m() ) )
 assert(obj.go() == 7)
 ```
 
@@ -411,13 +411,13 @@ top-level:
   (call name(assert) true:bool)
 ```
 
-## Record fast-class disqualifiers : >8 fields, captured outer cell, and Java SAM param
+## Record fast-class disqualifiers: >8 fields, captured outer cell, and Java SAM param
 
 ```babble
 def R9 = record (a:int, b:int, c:int, d:int, e:int, f:int, g:int, h:int, i:int) ()
-def k = 3 ; def CellRec = record (x: int) ( def get = fn (): int -> ( this.x + k ) )
+def k = 3; def CellRec = record (x: int) ( def get = fn (): int -> ( this.x + k ) )
 def SamRec = record (r: java.lang.Runnable) ()
-var hits = 0 ; def sr = SamRec(fn io () -> ( hits += 1 )) ; sr.r.run()
+var hits = 0; def sr = SamRec(fn io () -> ( hits += 1 )); sr.r.run()
 assert(R9(1, 2, 3, 4, 5, 6, 7, 8, 9).i == 9 and CellRec(4).get() == 7 and hits == 1)
 ```
 
@@ -442,7 +442,7 @@ record CellRec (x:int)
     (+:int (get-this-field x) name(k))
 ```
 
-## Record fast-class disqualifiers : body assert, body field, and nested overload
+## Record fast-class disqualifiers: body assert, body field, and nested overload
 
 ```babble
 def ChkR = record (x: int) ( init ( assert(this.x >= 0) ) )
@@ -490,8 +490,8 @@ record OvR (x:int)
 def extI = fn (x: int): int -> ( x + 1 )
 def extS = fn (s: string): int -> ( s.length() )
 def C = class () (
-    def r1 : int = ( def loc = overload ( extI, extS ) ; loc(3) + loc("abc") )
-    def r2 : int = ( def loc = overload ( fn (x : int) : int -> ( x * 2 ), fn (s : string) : int -> ( s.length() ) ) ; loc(5) + loc("hi") )
+    def r1: int = ( def loc = overload ( extI, extS ); loc(3) + loc("abc") )
+    def r2: int = ( def loc = overload ( fn (x: int): int -> ( x * 2 ), fn (s: string): int -> ( s.length() ) ); loc(5) + loc("hi") )
 )
 def c = C()
 assert(c.r1 == 7 and c.r2 == 12)

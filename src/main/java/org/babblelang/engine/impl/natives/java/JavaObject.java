@@ -19,7 +19,7 @@ public class JavaObject implements Scope<Object>, JavaValue {
     }
 
     /**
-     * A Java object a host hands to a script, as if the script had constructed it : its methods can
+     * A Java object a host hands to a script, as if the script had constructed it: its methods can
      * be called. Its class must be public, as they are found through it.
      */
     public static JavaObject of(Object value) {
@@ -51,12 +51,12 @@ public class JavaObject implements Scope<Object>, JavaValue {
         Slot<Object> slot = new Slot<>(key, true);
         Object member = member(clazz, value, key);
         slot.set(member);
-        // A bound method is the same every time ; a static field may not be.
+        // A bound method is the same every time; a static field may not be.
         return member instanceof BoundJavaMethod ? methods.computeIfAbsent(key, k -> slot) : slot;
     }
 
     /**
-     * {@code value.name} on any Java object, wrapped or not (as Java calls return them) : a method
+     * {@code value.name} on any Java object, wrapped or not (as Java calls return them): a method
      * bound to it, or a member of its class, a static field or a member class.
      */
     public static Object member(Object value, String name) {

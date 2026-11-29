@@ -77,7 +77,7 @@ class ChainItem:
 def parse_phase_token(tok: str) -> tuple[int, str]:
     m = PHASE_TOKEN_RE.match(tok)
     if not m:
-        raise ValueError(f"Invalid phase token : {tok}")
+        raise ValueError(f"Invalid phase token: {tok}")
     return int(m.group(1)), m.group(2)
 
 
@@ -92,12 +92,12 @@ def parse_cli_spec(spec: str) -> list[tuple[str, str]]:
         bip = m.group(1).upper()
         end_bip = m.group(3).upper() if m.group(3) else bip
         if end_bip != bip:
-            raise ValueError(f"Range endpoints must share the same BIP : {spec}")
+            raise ValueError(f"Range endpoints must share the same BIP: {spec}")
         start_num, start_suf = parse_phase_token(m.group(2).lower())
         end_num, end_suf = parse_phase_token(m.group(4).lower())
         if not start_suf and not end_suf:
             if start_num > end_num:
-                raise ValueError(f"Range start exceeds end : {spec}")
+                raise ValueError(f"Range start exceeds end: {spec}")
             return [(bip, str(n)) for n in range(start_num, end_num + 1)]
         if start_num == end_num and start_suf and end_suf and start_suf <= end_suf:
             return [
@@ -105,7 +105,7 @@ def parse_cli_spec(spec: str) -> list[tuple[str, str]]:
                 for c in range(ord(start_suf), ord(end_suf) + 1)
             ]
         raise ValueError(
-            f"Cannot expand mixed sub-phase range '{spec}' : list sub-phases explicitly"
+            f"Cannot expand mixed sub-phase range '{spec}': list sub-phases explicitly"
         )
 
     raise ValueError(
@@ -522,7 +522,7 @@ def list_planned(root: Path, skip_paths: set[Path], verbose: bool) -> int:
     for pid in sorted(counts):
         if verbose:
             flist = ", ".join(sorted(files_by_id[pid]))
-            print(f"{pid:12s} ({counts[pid]:3d} refs) : {flist}")
+            print(f"{pid:12s} ({counts[pid]:3d} refs): {flist}")
         else:
             print(f"{pid:12s} ({counts[pid]:3d} refs across {len(files_by_id[pid]):2d} files)")
     return 0
@@ -586,7 +586,7 @@ def find_bare_phase_hints(
         if found:
             rel = str(path.relative_to(root))
             hints.append(
-                f"Note : {rel} still contains bare shorthand {', '.join(found)} "
+                f"Note: {rel} still contains bare shorthand {', '.join(found)} "
                 "(review manually if these refer to implemented phases)"
             )
     return hints
@@ -648,7 +648,7 @@ def main(argv: list[str] | None = None) -> int:
         try:
             targets.update(parse_cli_spec(spec))
         except ValueError as e:
-            print(f"Error : {e}", file=sys.stderr)
+            print(f"Error: {e}", file=sys.stderr)
             return 2
 
     warnings: list[str] = []
@@ -682,7 +682,7 @@ def main(argv: list[str] | None = None) -> int:
             path.write_text(new_text, encoding="utf-8")
 
     for w in warnings:
-        print(f"Warning : {w}", file=sys.stderr)
+        print(f"Warning: {w}", file=sys.stderr)
 
     action = "Would update" if args.dry_run else "Updated"
     print(

@@ -1,6 +1,6 @@
 # Scalar Bounds Adversarial Soundness Regressions (BIP047 / BIP032)
 
-References : `BIP047-I1`, `BIP047-I2`, `BIP047-I3`, `BIP047-I4`, `BIP032`, `org.babblelang.opt.hir.{HirSccpPass,HirSccpBounds,HirRangeBounds,HirLicmPass}`.
+References: `BIP047-I1`, `BIP047-I2`, `BIP047-I3`, `BIP047-I4`, `BIP032`, `org.babblelang.opt.hir.{HirSccpPass,HirSccpBounds,HirRangeBounds,HirLicmPass}`.
 
 ## Short-circuit AND RHS clobbering LHS-narrowed variable invalidates guard
 
@@ -75,7 +75,7 @@ cmpRhsZero(1)
 ```
 
 ```error
-java.lang.ArithmeticException : / by zero
+java.lang.ArithmeticException: / by zero
 ```
 
 ## Short-circuit RHS clobbering compared variable y must not corrupt x refinement
@@ -170,7 +170,7 @@ throwGuard(2, 0)
 ```
 
 ```error
-java.lang.RuntimeException : boom
+java.lang.RuntimeException: boom
 ```
 
 ## Short-circuit and/or guards inside loop prevent unsafe division hoisting

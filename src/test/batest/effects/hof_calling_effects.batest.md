@@ -1,6 +1,6 @@
 # Higher-order function callback-effect forwarding (`fn calling f`), subtyping, bound-method mut, and escape...
 
-References : BIP017 (BIP017-D1..D6), BIP016
+References: BIP017 (BIP017-D1..D6), BIP016
 
 ```babble
 ;; babble preamble
@@ -46,17 +46,17 @@ assert(ioUse(1) == 2)
 io:1
 ```
 
-## Error : Function bad violates pure guarantee (performs I/O or external mutati...
+## Error: Function bad violates pure guarantee (performs I/O or external mutati...
 
 ```babble
 def bad = fn (x: int): int -> (apply(fn io (n: int): int -> (println(n); n), x))
 ```
 
 ```error
-Function bad violates pure guarantee (performs I/O or external mutation) : mark function as io
+Function bad violates pure guarantee (performs I/O or external mutation): mark function as io
 ```
 
-## Error : Function bad violates deterministic guarantee : mark function as vola...
+## Error: Function bad violates deterministic guarantee: mark function as vola...
 
 ```babble
 var g: int = 1
@@ -65,7 +65,7 @@ def bad = fn (x: int): int -> (apply(fn volatile (n: int): int -> (n + g), x))
 ```
 
 ```error
-Function bad violates deterministic guarantee : mark function as volatile (or io)
+Function bad violates deterministic guarantee: mark function as volatile (or io)
 ```
 
 ## Case 5
@@ -89,14 +89,14 @@ assert(logPipe2(4, fn (a: int): int -> (a + 1), fn (b: int): int -> (b * 2)) == 
 pipe
 ```
 
-## Error : Function bad violates pure guarantee (performs I/O or external mutati... (2)
+## Error: Function bad violates pure guarantee (performs I/O or external mutati... (2)
 
 ```babble
 def bad = fn (x: int): int -> (pipe2(x, fn (a: int): int -> (a + 1), fn io (b: int): int -> (println(b); b)))
 ```
 
 ```error
-Function bad violates pure guarantee (performs I/O or external mutation) : mark function as io
+Function bad violates pure guarantee (performs I/O or external mutation): mark function as io
 ```
 
 ## Case 8
@@ -109,7 +109,7 @@ def res = doubled((list of int).of(1, 2, 3))
 assert(res.get(0) == 2 and res.get(1) == 4 and res.get(2) == 6)
 ```
 
-## Error : Function bad violates pure guarantee (performs I/O or external mutati... (3)
+## Error: Function bad violates pure guarantee (performs I/O or external mutati... (3)
 
 ```babble
 def bad = fn (shared xs: list of int): list of int -> (
@@ -118,7 +118,7 @@ def bad = fn (shared xs: list of int): list of int -> (
 ```
 
 ```error
-Function bad violates pure guarantee (performs I/O or external mutation) : mark function as io
+Function bad violates pure guarantee (performs I/O or external mutation): mark function as io
 ```
 
 ## Frame-local mutating closure through interface fn calling f
@@ -147,7 +147,7 @@ assert(collect(RangeSeq(5)) == 10)
 assert(b.total == 6)
 ```
 
-## Error : Cannot mutate parameter out (forwarded mut callback out.append) : mar...
+## Error: Cannot mutate parameter out (forwarded mut callback out.append): mar...
 
 ```babble
 def applyToOne = fn calling f (f: fn (x: int): any?) -> (f(1))
@@ -155,7 +155,7 @@ def bad = fn (out: IntBuf) -> ( applyToOne(out.append) )
 ```
 
 ```error
-Cannot mutate parameter out (forwarded mut callback out.append) : mark parameter as mut out
+Cannot mutate parameter out (forwarded mut callback out.append): mark parameter as mut out
 ```
 
 ## Bound mutating method enforces static exclusivity with receiver
@@ -170,7 +170,7 @@ def bad = fn (mut s: SelfSeq) -> ( s.forEach(s.append) )
 ```
 
 ```error
-Exclusivity error : mut target s aliases argument s
+Exclusivity error: mut target s aliases argument s
 ```
 
 ## Nested forwarding through direct pass-through and capturing closure
@@ -210,7 +210,7 @@ def run = fn (h: fn calling f (f: fn (x: int): int, v: int): int): int -> (
 assert(run(asPoly) == 7)
 ```
 
-## Error : Type error : expected calling f (f : (x : int) : int, v : int) : int,...
+## Error: Type error: expected calling f (f: (x: int): int, v: int): int,...
 
 ```babble
 def mono = fn (f: fn (x: int): int, v: int): int -> (f(v))
@@ -218,17 +218,17 @@ def bad: fn calling f (f: fn (x: int): int, v: int): int = mono
 ```
 
 ```error
-Type error : expected calling f (f : (x : int) : int, v : int) : int, got (f : (x : int) : int, v : int) : int
+Type error: expected calling f (f: (x: int): int, v: int): int, got (f: (x: int): int, v: int): int
 ```
 
-## Error : Type error : expected (f : io (x : int) : int, v : int) : int, got ca...
+## Error: Type error: expected (f: io (x: int): int, v: int): int, got ca...
 
 ```babble
 def bad: fn (f: fn io (x: int): int, v: int): int = apply
 ```
 
 ```error
-Type error : expected (f : io (x : int) : int, v : int) : int, got calling f (f : (x : int) : int, v : int) : int
+Type error: expected (f: io (x: int): int, v: int): int, got calling f (f: (x: int): int, v: int): int
 ```
 
 ## `with` is a normal identifier (BIP017 uses `calling`), and LocalDate.with works freely
@@ -239,54 +239,54 @@ def d = java.time.LocalDate.of(2026, 1, 15).with(java.time.DayOfWeek.MONDAY)
 assert(with + d.getDayOfMonth() == 42)
 ```
 
-## Error : Unknown parameter in calling clause : g
+## Error: Unknown parameter in calling clause: g
 
 ```babble
 def bad = fn calling g (f: fn (x: int): int): int -> (f(1))
 ```
 
 ```error
-Unknown parameter in calling clause : g
+Unknown parameter in calling clause: g
 ```
 
-## Error : Duplicate parameter in calling clause : f
+## Error: Duplicate parameter in calling clause: f
 
 ```babble
 def bad = fn calling (f, f) (f: fn (x: int): int): int -> (f(1))
 ```
 
 ```error
-Duplicate parameter in calling clause : f
+Duplicate parameter in calling clause: f
 ```
 
-## Error : Parameter in calling clause must be a function : n
+## Error: Parameter in calling clause must be a function: n
 
 ```babble
 def bad = fn calling n (n: int): int -> (n)
 ```
 
 ```error
-Parameter in calling clause must be a function : n
+Parameter in calling clause must be a function: n
 ```
 
-## Error : Parameter in calling clause must be borrowed : f
+## Error: Parameter in calling clause must be borrowed: f
 
 ```babble
 def bad = fn calling f (shared f: fn (x: int): int): int -> (f(1))
 ```
 
 ```error
-Parameter in calling clause must be borrowed : f
+Parameter in calling clause must be borrowed: f
 ```
 
-## Error : Parameter in calling clause must be borrowed : f (2)
+## Error: Parameter in calling clause must be borrowed: f (2)
 
 ```babble
 def bad = fn calling f (unique f: fn (x: int): int): int -> (f(1))
 ```
 
 ```error
-Parameter in calling clause must be borrowed : f
+Parameter in calling clause must be borrowed: f
 ```
 
 ## A callback in calling captured by a returned plain closure escapes by return
@@ -296,7 +296,7 @@ def compose of (A, B, C) = fn calling (f, g) (f: fn (A): B, g: fn (B): C): fn (A
 ```
 
 ```error
-Parameter in calling clause escapes via return : remove f from calling
+Parameter in calling clause escapes via return: remove f from calling
 ```
 
 ## Returning a calling callback directly would let it run unaccounted
@@ -306,7 +306,7 @@ def leak = fn calling f (f: fn (x: int): int): fn (x: int): int -> (f)
 ```
 
 ```error
-Parameter in calling clause escapes via return : remove f from calling
+Parameter in calling clause escapes via return: remove f from calling
 ```
 
 ## compose capturing its callbacks without calling uses shared
@@ -316,7 +316,7 @@ def compose of (A, B, C) = fn (shared f: fn (A): B, shared g: fn (B): C): fn (A)
 assert(compose(fn (x: int): int -> (x + 1), fn (x: int): string -> ("v" + x))(41) == "v42")
 ```
 
-## BIP017-D4 : fn io HOF is not implicitly specialized intra-file when given a pure callback
+## BIP017-D4: fn io HOF is not implicitly specialized intra-file when given a pure callback
 
 ```babble
 def applyIo = fn io (f: fn io (x: int): int, v: int): int -> (f(v))
@@ -324,10 +324,10 @@ def bad = fn (x: int): int -> (applyIo(fn (n: int): int -> (n + 1), x))
 ```
 
 ```error
-Function bad violates pure guarantee (performs I/O or external mutation) : mark function as io
+Function bad violates pure guarantee (performs I/O or external mutation): mark function as io
 ```
 
-## SymbolicEffectSummary : thisFlow (mutThis propagation) and extFlow (external mutation -> io)
+## SymbolicEffectSummary: thisFlow (mutThis propagation) and extFlow (external mutation -> io)
 
 ```babble
 def Cell = class (var v: int) (
@@ -335,17 +335,17 @@ def Cell = class (var v: int) (
 )
 def g = Cell(1)
 def applyGlobal = fn io calling f (f: fn (mut Cell): int): int -> (f(g))
-def inc = fn (mut c: Cell): int -> (c.v += 1 ; c.v)
+def inc = fn (mut c: Cell): int -> (c.v += 1; c.v)
 def c = Cell(10)
 assert(c.applySelf(inc) == 11 and applyGlobal(inc) == 2)
 ```
 
-## SymbolicEffectSummary : non-borrowed (`shared`) callback parameter propagates shared to HOF arg
+## SymbolicEffectSummary: non-borrowed (`shared`) callback parameter propagates shared to HOF arg
 
 ```babble
 def sink = (list of (java.lang.StringBuilder))()
 def passTo = fn calling f (shared b: java.lang.StringBuilder, f: fn io (shared java.lang.StringBuilder)) -> (f(b))
-def keep = fn io (shared b: java.lang.StringBuilder) -> (sink.add(b) ; null)
+def keep = fn io (shared b: java.lang.StringBuilder) -> (sink.add(b); null)
 passTo(java.lang.StringBuilder("hi"), keep)
 assert(sink.size() == 1)
 ```

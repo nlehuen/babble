@@ -584,7 +584,7 @@ public final class WasmFuncEmitter {
             default -> {
                 rt.emitStringLit(
                         ctx.code,
-                        "Not yet implemented in Wasm backend : " + expr.getClass().getSimpleName());
+                        "Not yet implemented in Wasm backend: " + expr.getClass().getSimpleName());
                 ctx.code.i32Const(expr.meta().line()).call(rt.fnThrowMsg).unreachable();
                 ctx.stackKind = PrimitiveKind.NONE;
             }
@@ -751,7 +751,7 @@ public final class WasmFuncEmitter {
             rt.emitStringLit(b, sv);
             ctx.stackKind = PrimitiveKind.NONE;
         } else {
-            rt.emitStringLit(b, "Unsupported constant : " + v);
+            rt.emitStringLit(b, "Unsupported constant: " + v);
             b.i32Const(line).call(rt.fnThrowMsg).unreachable();
             ctx.stackKind = PrimitiveKind.NONE;
         }
@@ -828,7 +828,7 @@ public final class WasmFuncEmitter {
                     case "//", "//=" -> HirExpr.BinaryOp.FLOOR_DIV;
                     default ->
                             throw new IllegalArgumentException(
-                                    "Unknown compound operator : " + assignOp);
+                                    "Unknown compound operator: " + assignOp);
                 };
         PrimitiveKind rk = rhs.meta().kind();
         if (lhsKind.numericRank() >= 0 && rk.numericRank() >= 0) {
@@ -1069,7 +1069,7 @@ public final class WasmFuncEmitter {
                                 case ADD -> WasmInstr.SimpleOp.I32_ADD;
                                 case SUB -> WasmInstr.SimpleOp.I32_SUB;
                                 case MUL -> WasmInstr.SimpleOp.I32_MUL;
-                                default -> throw new IllegalStateException("Int op : " + op);
+                                default -> throw new IllegalStateException("Int op: " + op);
                             });
             case LONG ->
                     c.op(
@@ -1077,7 +1077,7 @@ public final class WasmFuncEmitter {
                                 case ADD -> WasmInstr.SimpleOp.I64_ADD;
                                 case SUB -> WasmInstr.SimpleOp.I64_SUB;
                                 case MUL -> WasmInstr.SimpleOp.I64_MUL;
-                                default -> throw new IllegalStateException("Long op : " + op);
+                                default -> throw new IllegalStateException("Long op: " + op);
                             });
             case FLOAT ->
                     c.op(
@@ -1086,7 +1086,7 @@ public final class WasmFuncEmitter {
                                 case SUB -> WasmInstr.SimpleOp.F32_SUB;
                                 case MUL -> WasmInstr.SimpleOp.F32_MUL;
                                 case DIV -> WasmInstr.SimpleOp.F32_DIV;
-                                default -> throw new IllegalStateException("Float op : " + op);
+                                default -> throw new IllegalStateException("Float op: " + op);
                             });
             case DOUBLE ->
                     c.op(
@@ -1095,9 +1095,9 @@ public final class WasmFuncEmitter {
                                 case SUB -> WasmInstr.SimpleOp.F64_SUB;
                                 case MUL -> WasmInstr.SimpleOp.F64_MUL;
                                 case DIV -> WasmInstr.SimpleOp.F64_DIV;
-                                default -> throw new IllegalStateException("Double op : " + op);
+                                default -> throw new IllegalStateException("Double op: " + op);
                             });
-            default -> throw new IllegalStateException("Non-numeric target : " + target);
+            default -> throw new IllegalStateException("Non-numeric target: " + target);
         }
     }
 
@@ -1109,7 +1109,7 @@ public final class WasmFuncEmitter {
             case DIV -> ops.fnDynDiv;
             case FLOOR_DIV -> ops.fnDynFloorDiv;
             case MOD -> ops.fnDynMod;
-            default -> throw new IllegalStateException("Not arithmetic : " + op);
+            default -> throw new IllegalStateException("Not arithmetic: " + op);
         };
     }
 

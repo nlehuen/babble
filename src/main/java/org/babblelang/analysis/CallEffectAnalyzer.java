@@ -168,7 +168,7 @@ final class CallEffectAnalyzer {
             Reachability.Origin orig = argOrigins[0];
             if (decl == null) {
                 w.reportOnce(
-                        "Cannot move expression : target must be a unique local variable",
+                        "Cannot move expression: target must be a unique local variable",
                         argExprs[0]);
                 return Reachability.Origin.ofExternal(
                         call, ec.javaResolver.isDeeplyImmutable(resType));
@@ -186,7 +186,7 @@ final class CallEffectAnalyzer {
             }
             if (!orig.unique) {
                 w.reportOnce(
-                        "Cannot move " + argExprs[0].getText() + " : variable is not unique",
+                        "Cannot move " + argExprs[0].getText() + ": variable is not unique",
                         argExprs[0]);
                 return Reachability.Origin.ofExternal(
                         call, ec.javaResolver.isDeeplyImmutable(resType));
@@ -222,7 +222,7 @@ final class CallEffectAnalyzer {
                         && orig != Reachability.Origin.IMMUTABLE
                         && argType != Type.ERROR) {
                     w.reportOnce(
-                            "Cannot freeze expression : value is not unique or deeply immutable",
+                            "Cannot freeze expression: value is not unique or deeply immutable",
                             argExprs[0]);
                 }
             }
@@ -994,7 +994,7 @@ final class CallEffectAnalyzer {
 
     /**
      * The effects of calling a function value that still forwards captured callbacks (inside the
-     * function that captures them, before a call instantiates them, BIP017-D5) : those of each
+     * function that captures them, before a call instantiates them, BIP017-D5): those of each
      * callback, unless the current function forwards it in turn.
      */
     private EffectSet withCapturedCallbackEffects(
@@ -1095,7 +1095,7 @@ final class CallEffectAnalyzer {
                             if (receiverExpr != null
                                     && Reachability.staticallySameObject(boundRecvOrig, recvOrig)) {
                                 w.reportOnce(
-                                        "Exclusivity error : mut target "
+                                        "Exclusivity error: mut target "
                                                 + s.expression().getText()
                                                 + " aliases argument "
                                                 + receiverExpr.getText(),
@@ -1106,7 +1106,7 @@ final class CallEffectAnalyzer {
                                         && Reachability.staticallySameObject(
                                                 boundRecvOrig, argOrigins[j])) {
                                     w.reportOnce(
-                                            "Exclusivity error : mut target "
+                                            "Exclusivity error: mut target "
                                                     + s.expression().getText()
                                                     + " aliases argument "
                                                     + argExprs[j].getText(),
@@ -1225,7 +1225,7 @@ final class CallEffectAnalyzer {
         BabbleParser.FunctionLiteralContext targetLit =
                 resolveConcreteBabbleTarget(fn, calleeExpr, receiverExpr);
         if (targetLit != null && EffectModifiers.capturesCallbacks(targetLit)) {
-            // Its summary takes the captured callbacks as pure : the type has their effects
+            // Its summary takes the captured callbacks as pure: the type has their effects
             // (BIP017-D5).
             targetLit = null;
         } else if (targetLit != null) {
@@ -1645,7 +1645,7 @@ final class CallEffectAnalyzer {
         Set<ParserRuleContext> returnedLocals =
                 calleeLiteral != null ? ec.returnedFrameLocals.get(calleeLiteral) : null;
         if (includeExternal && returnedLocals != null) {
-            // A local closure may return a frame local it captures (fn () -> (b)) : here its
+            // A local closure may return a frame local it captures (fn () -> (b)): here its
             // result aliases that local's current value.
             for (ParserRuleContext decl : returnedLocals) {
                 Reachability.Origin captured =
@@ -1794,7 +1794,7 @@ final class CallEffectAnalyzer {
                 }
                 if (Reachability.staticallyAliases(origins[i], shallows[i], origins[j], false)) {
                     w.reportOnce(
-                            "Exclusivity error : mut target "
+                            "Exclusivity error: mut target "
                                     + labels[i]
                                     + " aliases argument "
                                     + labels[j],

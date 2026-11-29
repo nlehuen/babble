@@ -1,6 +1,6 @@
 # Higher-order calling clauses naming callbacks captured from an enclosing function (compose, currying, escap...
 
-References : BIP017 (BIP017-D5, BIP017-D6), BIP016 (BIP016-D10)
+References: BIP017 (BIP017-D5, BIP017-D6), BIP016 (BIP016-D10)
 
 ```babble
 ;; babble module=combinators.ba
@@ -40,27 +40,27 @@ assert(loud(3) == 8)
 in 3
 ```
 
-## Error : Type error : expected (x : int) : int, got io (p0 : int) : int
+## Error: Type error: expected (x: int): int, got io (p0: int): int
 
 ```babble
 def bad: fn (x: int): int = compose(ioId, dbl)
 ```
 
 ```error
-Type error : expected (x : int) : int, got io (p0 : int) : int
+Type error: expected (x: int): int, got io (p0: int): int
 ```
 
-## Error : Function p violates pure guarantee (performs I/O or external mutation...
+## Error: Function p violates pure guarantee (performs I/O or external mutation...
 
 ```babble
 def p = fn (x: int): int -> (compose(ioId, inc)(x))
 ```
 
 ```error
-Function p violates pure guarantee (performs I/O or external mutation) : mark function as io
+Function p violates pure guarantee (performs I/O or external mutation): mark function as io
 ```
 
-## Inferred result type : the closure's own summary takes f and g as pure, yet io still reaches p
+## Inferred result type: the closure's own summary takes f and g as pure, yet io still reaches p
 
 ```babble
 def composeInf = fn (f: fn (int): int, g: fn (int): int) -> (fn calling (f, g) (a: int): int -> (g(f(a))))
@@ -68,7 +68,7 @@ def p = fn (x: int): int -> (composeInf(ioId, inc)(x))
 ```
 
 ```error
-Function p violates pure guarantee (performs I/O or external mutation) : mark function as io
+Function p violates pure guarantee (performs I/O or external mutation): mark function as io
 ```
 
 ## A closure forwarding captured callbacks is not a subtype of a plain function type
@@ -78,17 +78,17 @@ def badCompose of (A, B, C) = fn (f: fn (A): B, g: fn (B): C): fn (A): C -> (fn 
 ```
 
 ```error
-Type error : expected (p0 : A) : C, got calling (f, g) (a : A) : C
+Type error: expected (p0: A): C, got calling (f, g) (a: A): C
 ```
 
-## Error : Parameter in calling clause must be a function : n
+## Error: Parameter in calling clause must be a function: n
 
 ```babble
 def k = fn (f: fn (int): int, n: int): fn calling (f, n) (int): int -> (fn calling (f, n) (a: int): int -> (f(a) + n))
 ```
 
 ```error
-Parameter in calling clause must be a function : n
+Parameter in calling clause must be a function: n
 ```
 
 ## A parameter type cannot name a sibling parameter in its calling clause
@@ -98,10 +98,10 @@ def k = fn (f: fn (int): int, h: fn calling f (int): int): int -> (h(f(1)))
 ```
 
 ```error
-Unknown parameter in calling clause : f
+Unknown parameter in calling clause: f
 ```
 
-## Currying : captured callbacks of nested function types are instantiated one call at a time (pure)
+## Currying: captured callbacks of nested function types are instantiated one call at a time (pure)
 
 ```babble
 def curry = fn (f: fn (int): int): fn (g: fn (int): int): fn calling (f, g) (int): int -> (
@@ -111,7 +111,7 @@ def p = fn (x: int): int -> (curry(inc)(fn (y: int): int -> (y * 10))(x))
 assert(p(1) == 20)
 ```
 
-## Currying : captured callbacks of nested function types are instantiated one call at a time (io)
+## Currying: captured callbacks of nested function types are instantiated one call at a time (io)
 
 ```babble
 def curry = fn (f: fn (int): int): fn (g: fn (int): int): fn calling (f, g) (int): int -> (
@@ -145,7 +145,7 @@ def bad = fn (f: fn io (int): int): int -> (
 ```
 
 ```error
-Function bad violates pure guarantee (performs I/O or external mutation) : mark function as io
+Function bad violates pure guarantee (performs I/O or external mutation): mark function as io
 ```
 
 ## Case 13
@@ -162,7 +162,7 @@ assert(loud(1) == 2)
 in 1
 ```
 
-## Error : Function p violates pure guarantee (performs I/O or external mutation... (2)
+## Error: Function p violates pure guarantee (performs I/O or external mutation... (2)
 
 ```babble
 def combinators = import("combinators.ba")
@@ -170,7 +170,7 @@ def p = fn (x: int): int -> (combinators.compose(ioId, inc)(x))
 ```
 
 ```error
-Function p violates pure guarantee (performs I/O or external mutation) : mark function as io
+Function p violates pure guarantee (performs I/O or external mutation): mark function as io
 ```
 
 ## Across session inputs (compose comes from preamble input 0)
@@ -204,7 +204,7 @@ def p = fn (x: int): int -> (twice(fn (y: int): int -> (y * 3), x))
 assert(p(2) == 18)
 ```
 
-## Error : Function p violates pure guarantee (performs I/O or external mutation... (3)
+## Error: Function p violates pure guarantee (performs I/O or external mutation... (3)
 
 ```babble
 def twice = fn calling f (f: fn (x: int): int, x: int): int -> (compose(f, f)(x))
@@ -212,7 +212,7 @@ def p = fn (x: int): int -> (twice(ioId, x))
 ```
 
 ```error
-Function p violates pure guarantee (performs I/O or external mutation) : mark function as io
+Function p violates pure guarantee (performs I/O or external mutation): mark function as io
 ```
 
 ## Returning the composition of a calling callback lets it escape by return
@@ -222,27 +222,27 @@ def both = fn calling f (f: fn (x: int): int): fn (x: int): int -> (compose(f, f
 ```
 
 ```error
-Parameter in calling clause escapes via return : remove f from calling
+Parameter in calling clause escapes via return: remove f from calling
 ```
 
-## Error : Parameter in calling clause escapes via return : remove f from calling
+## Error: Parameter in calling clause escapes via return: remove f from calling
 
 ```babble
 def back = fn (f: fn (x: int): int): fn calling f (x: int): fn (y: int): int -> (fn calling f (x: int) -> (f))
 ```
 
 ```error
-Parameter in calling clause escapes via return : remove f from calling
+Parameter in calling clause escapes via return: remove f from calling
 ```
 
-## Error : Parameter in calling clause escapes via call to h.put : remove f from...
+## Error: Parameter in calling clause escapes via call to h.put: remove f from...
 
 ```babble
 def keep = fn (mut h: Holder, f: fn (x: int): int): fn io calling f (x: int): int -> (fn io calling f (x: int): int -> (h.put(f); f(x)))
 ```
 
 ```error
-Parameter in calling clause escapes via call to h.put : remove f from calling and mark it as shared
+Parameter in calling clause escapes via call to h.put: remove f from calling and mark it as shared
 ```
 
 ## A closure capturing a borrowed parameter may be returned (BIP017-D6)
@@ -260,5 +260,5 @@ def stash = fn (mut h: Holder, f: fn (x: int): int) -> (h.put(wrap(f)))
 ```
 
 ```error
-Borrowed parameter f escapes via call to h.put : mark parameter as shared f
+Borrowed parameter f escapes via call to h.put: mark parameter as shared f
 ```

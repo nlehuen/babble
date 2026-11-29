@@ -1,10 +1,10 @@
-# Bytecode Lowering : Constant Folding, Truthiness, and Comparisons
+# Bytecode Lowering: Constant Folding, Truthiness, and Comparisons
 
-References : BIP001, BIP014 ; targets CodeGenerator, HirBuilder, HirEmitter
+References: BIP001, BIP014; targets CodeGenerator, HirBuilder, HirEmitter
 
 ```babble
 ;; babble preamble
-def dynNum = fn (v : int | double) : int | double -> ( v )
+def dynNum = fn (v: int | double): int | double -> ( v )
 ```
 
 
@@ -12,7 +12,7 @@ def dynNum = fn (v : int | double) : int | double -> ( v )
 ## Constant folding arithmetic and algebraic identities (x passed as parameter to prevent full -O1 folding)
 
 ```babble
-def fold = fn (x : int) -> (
+def fold = fn (x: int) -> (
     assert(x + 0 == 5 and 0 + x == 5 and x - 0 == 5)
     assert(x * 0 == 0 and 0 * x == 0 and x * 1 == 5 and 1 * x == 5)
     assert((1 + 2) * (3 + 4) == 21 and -(10 - 3) == -7)
@@ -53,7 +53,7 @@ fn fold (x:int) -> bool {pure unique}
 def x = 4
 def z = (0 - x) + (10 * 2 + 1) + -(-3) + -(-2147483647 - 1) + -(0 - x)
 def dm = 1 + 2.0
-def dmin : double = -2147483648
+def dmin: double = -2147483648
 assert(z == -2147483624)
 assert(dm == 3.0)
 assert(dmin == -2147483648)
@@ -103,7 +103,7 @@ top-level:
 ## Boolean equality, not/or/and conditions, mixed comparisons, and parenthesized condition
 
 ```babble
-def b1 = true ; def b2 = false ; def x = 8 ; def y = 9
+def b1 = true; def b2 = false; def x = 8; def y = 9
 assert((b1 == b2) == false and (b1 != b2) == true)
 assert(if not (x < 5) then ( true ) else ( false ))
 assert(if (x < 5) or (y < 5) then ( false ) else ( true ))
@@ -158,7 +158,7 @@ top-level:
 ## Numeric truthiness in if conditions (int and double)
 
 ```babble
-def check = fn (d1 : double, d0 : double, i1 : int, i0 : int) : string -> (
+def check = fn (d1: double, d0: double, i1: int, i0: int): string -> (
     var out = ""
     out += if d1 then ( "1" ) else ( "0" )
     out += if d0 then ( "1" ) else ( "0" )
@@ -205,7 +205,7 @@ fn check (d1:double, d0:double, i1:int, i0:int) -> obj {nothrow unique}
 ## Double comparisons in control flow
 
 ```babble
-def checkD = fn (d : double) : int -> (
+def checkD = fn (d: double): int -> (
     var hits = 0
     if d < 3.0 then ( hits += 1 )
     if d <= 2.5 then ( hits += 1 )
@@ -260,7 +260,7 @@ fn checkD (d:double) -> int {nothrow unique}
 ## Int condition lowering (==, !=, and, or) across true and false branches
 
 ```babble
-def checkI = fn (a : int, b : int) : string -> (
+def checkI = fn (a: int, b: int): string -> (
     var o = ""
     o += if a == b then ( "1" ) else ( "0" )
     o += if a != b then ( "1" ) else ( "0" )

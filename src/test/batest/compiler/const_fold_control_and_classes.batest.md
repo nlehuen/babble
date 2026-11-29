@@ -1,6 +1,6 @@
-# Constant Folding : Control Flow, Try/Catch/Finally, and Classes
+# Constant Folding: Control Flow, Try/Catch/Finally, and Classes
 
-References : BIP014-I2, org.babblelang.opt.hir.ConstFoldPass
+References: BIP014-I2, org.babblelang.opt.hir.ConstFoldPass
 
 ```babble
 ;; babble preamble
@@ -139,7 +139,7 @@ interface IFold
     14:int
 ```
 
-## HirRewriter & ConstFoldPass : folded default parameter, break value, super arg, and recurse arg
+## HirRewriter & ConstFoldPass: folded default parameter, break value, super arg, and recurse arg
 
 ```babble
 def IBase = interface (def g = fn (k: int): int -> (k + 1))
@@ -199,7 +199,7 @@ class Sub
     (super.g 3:int)
 ```
 
-## ConstFoldPass : non-constant Math/String args do not fold; widened constant if-pruning
+## ConstFoldPass: non-constant Math/String args do not fold; widened constant if-pruning
 
 ```babble
 def check = fn (x: double, s: string): bool -> (
@@ -230,10 +230,10 @@ fn check (x:double, s:obj) -> bool {nothrow unique}
   (and (and (==:bool (jcall Math.sqrt var(x)) 2.0:double) (==:bool (jcall String.trim var(s)) "a")) (==:bool var(d) 9.0:double))
 ```
 
-## Canonical HIR golden : arithmetic, string, and whitelisted JDK folding (-O0 vs -O1)
+## Canonical HIR golden: arithmetic, string, and whitelisted JDK folding (-O0 vs -O1)
 
 ```babble
-def arith = fn (): int -> ( def k = 10 ; k * k + 2 * 3 )
+def arith = fn (): int -> ( def k = 10; k * k + 2 * 3 )
 def trimmed = fn (): string -> ( ("  bab" + "ble  ").trim() )
 def root = fn (): double -> ( java.lang.Math.sqrt(9.0) )
 assert(arith() == 106 and trimmed() == "babble" and root() == 3.0)
@@ -276,11 +276,11 @@ fn trimmed () -> obj {nothrow unique}
   "babble"
 ```
 
-## Canonical HIR golden : constant if and dead while-false pruning
+## Canonical HIR golden: constant if and dead while-false pruning
 
 ```babble
 def branch = fn (): int -> ( if 2 < 3 then (42) else (99) )
-def deadLoop = fn (): int -> ( var x = 7 ; while false then (x = 99) ; x )
+def deadLoop = fn (): int -> ( var x = 7; while false then (x = 99); x )
 assert(branch() == 42 and deadLoop() == 7)
 ```
 
@@ -369,8 +369,8 @@ fn run (k:int) -> int {pure}
 
 ```babble
 def run = fn (k: int, xs: list of int, ys: list of int): int -> (
-    def a = try (if k == 0 then (throw exception("e")) else (k)) catch : exception then (2 + 3)
-    def b = try (k) finally (def z = 4 + 5 ; discard(z))
+    def a = try (if k == 0 then (throw exception("e")) else (k)) catch: exception then (2 + 3)
+    def b = try (k) finally (def z = 4 + 5; discard(z))
     var s = 0
     for e in (if true then (xs) else (ys)) then (s += e)
     a + b + s
@@ -491,9 +491,9 @@ fn widenIf (p:int, x:double) -> double {nothrow unique}
 ```babble
 def bigConcat = fn (): int -> (
     def s1 = "01234567890123456789012345678901"
-    def s2 = s1 + s1 ; def s3 = s2 + s2 ; def s4 = s3 + s3
-    def s5 = s4 + s4 ; def s6 = s5 + s5 ; def s7 = s6 + s6
-    def s8 = s7 + s7 ; def s9 = s8 + s1
+    def s2 = s1 + s1; def s3 = s2 + s2; def s4 = s3 + s3
+    def s5 = s4 + s4; def s6 = s5 + s5; def s7 = s6 + s6
+    def s8 = s7 + s7; def s9 = s8 + s1
     s9.length()
 )
 assert(bigConcat() == 4128)

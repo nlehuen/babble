@@ -413,14 +413,14 @@ public final class BuiltinAxioms {
             file = BabbleScriptEngine.parseSource(source, sourceName);
         } catch (javax.script.ScriptException e) {
             throw new IllegalStateException(
-                    "Failed to parse axiom file " + sourceName + " : " + e.getMessage(), e);
+                    "Failed to parse axiom file " + sourceName + ": " + e.getMessage(), e);
         }
         AxiomData.Builder builder = new AxiomData.Builder();
         List<String> errors = new ArrayList<>();
         AxiomData.ErrorSink sink =
                 (msg, at) -> {
                     int line = at != null && at.getStart() != null ? at.getStart().getLine() : 0;
-                    errors.add(sourceName + ":" + line + " : " + msg);
+                    errors.add(sourceName + ":" + line + ": " + msg);
                 };
         for (BabbleParser.ExpressionContext expr : file.expression()) {
             if (!(expr instanceof BabbleParser.AxiomExpressionContext ax)) {
@@ -434,7 +434,7 @@ public final class BuiltinAxioms {
                                 ax, t -> AxiomData.resolveStandaloneType(t, sink), sink);
                 if (fn != null && babbleBuiltinsOut != null) {
                     if (babbleBuiltinsOut.containsKey(bName)) {
-                        sink.report("Duplicate built-in axiom : " + bName, ax);
+                        sink.report("Duplicate built-in axiom: " + bName, ax);
                     } else {
                         babbleBuiltinsOut.put(bName, fn);
                     }
@@ -443,7 +443,7 @@ public final class BuiltinAxioms {
             }
             if (AxiomData.isBabbleValueAxiom(ax)) {
                 sink.report(
-                        "Built-in prelude axiom must be a function : " + AxiomData.babbleName(ax),
+                        "Built-in prelude axiom must be a function: " + AxiomData.babbleName(ax),
                         ax);
                 continue;
             }
@@ -454,14 +454,13 @@ public final class BuiltinAxioms {
             if (parsed.classAxiom() != null) {
                 if (builder.hasClassAxiom(parsed.classAxiom().targetClass())) {
                     sink.report(
-                            "Duplicate class axiom : "
-                                    + parsed.classAxiom().targetClass().getName(),
+                            "Duplicate class axiom: " + parsed.classAxiom().targetClass().getName(),
                             ax);
                 } else {
                     for (AxiomData.MemberAxiom m : parsed.classAxiom().members()) {
                         if (builder.hasMemberConflict(m)) {
                             sink.report(
-                                    "Duplicate axiom for member : "
+                                    "Duplicate axiom for member: "
                                             + m.ownerClass().getName()
                                             + "."
                                             + m.name(),
@@ -473,7 +472,7 @@ public final class BuiltinAxioms {
             } else if (parsed.memberAxiom() != null) {
                 if (builder.hasMemberConflict(parsed.memberAxiom())) {
                     sink.report(
-                            "Duplicate axiom for member : "
+                            "Duplicate axiom for member: "
                                     + parsed.memberAxiom().ownerClass().getName()
                                     + "."
                                     + parsed.memberAxiom().name(),

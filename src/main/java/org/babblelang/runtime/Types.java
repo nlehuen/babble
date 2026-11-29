@@ -4,17 +4,17 @@ import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 
 /**
- * The runtime side of declared types (T9, docs/design/bip003_type-system.md) : wherever a value
+ * The runtime side of declared types (T9, docs/design/bip003_type-system.md): wherever a value
  * meets a declared type (an argument, a result, a definition or an assignment), both modes check it
- * here, and fail the same way : {@code Type error : expected int, got string}.
+ * here, and fail the same way: {@code Type error: expected int, got string}.
  *
- * <p>The analysis describes each declared type with a string, {@code kind|display|payload} :
+ * <p>The analysis describes each declared type with a string, {@code kind|display|payload}:
  *
  * <ul>
- *   <li>{@code int}, {@code double}, {@code bool}, {@code string} : the built-in types ;
- *   <li>{@code fn} : a function type, which any callable value satisfies ;
- *   <li>{@code java}, with the Java class's name ;
- *   <li>{@code babble}, with the id of the class or interface expression (nominal) ;
+ *   <li>{@code int}, {@code double}, {@code bool}, {@code string}: the built-in types;
+ *   <li>{@code fn}: a function type, which any callable value satisfies;
+ *   <li>{@code java}, with the Java class's name;
+ *   <li>{@code babble}, with the id of the class or interface expression (nominal);
  *   <li>{@code union} and {@code inter}, with their members' encoded descriptors (BIP022).
  * </ul>
  *
@@ -53,7 +53,7 @@ public final class Types {
             return accepts(value);
         }
 
-        /** The value to store : the value itself, or an int widened to a double. */
+        /** The value to store: the value itself, or an int widened to a double. */
         Object convert(Object value) {
             return value;
         }
@@ -219,7 +219,7 @@ public final class Types {
         }
     }
 
-    /** An intersection of interfaces (BIP022-D6) : a value has it when it has every member. */
+    /** An intersection of interfaces (BIP022-D6): a value has it when it has every member. */
     static final class IntersectionType extends Type {
         private final Type[] members;
 
@@ -337,7 +337,7 @@ public final class Types {
         int first = descriptor.indexOf('|');
         int last = descriptor.lastIndexOf('|');
         if (first < 0 || first == last) {
-            throw new IllegalArgumentException("Bad type descriptor : " + descriptor);
+            throw new IllegalArgumentException("Bad type descriptor: " + descriptor);
         }
         String kind = descriptor.substring(0, first);
         String display = descriptor.substring(first + 1, last);
@@ -373,7 +373,7 @@ public final class Types {
                 }
                 yield new IntersectionType(display, members);
             }
-            default -> throw new IllegalArgumentException("Bad type descriptor : " + descriptor);
+            default -> throw new IllegalArgumentException("Bad type descriptor: " + descriptor);
         };
     }
 
@@ -381,7 +381,7 @@ public final class Types {
         try {
             return Class.forName(name, false, Types.class.getClassLoader());
         } catch (ClassNotFoundException e) {
-            throw new IllegalArgumentException("Unknown class in a type descriptor : " + name, e);
+            throw new IllegalArgumentException("Unknown class in a type descriptor: " + name, e);
         }
     }
 
@@ -394,21 +394,21 @@ public final class Types {
                             ? BabbleObjects.babbleClass(value)
                             : null;
             if (type instanceof NominalType nominal && cls != null) {
-                // Two classes of one name, as two modules may define : their ids tell which.
+                // Two classes of one name, as two modules may define: their ids tell which.
                 got += " (expected " + nominal.id + ", got " + cls.shape().id() + ")";
             }
-            throw new BabbleException("Type error : expected " + type + ", got " + got);
+            throw new BabbleException("Type error: expected " + type + ", got " + got);
         }
         return type.convert(value);
     }
 
-    /** The same, by descriptor : no check for a null one. */
+    /** The same, by descriptor: no check for a null one. */
     public static Object check(Object value, String descriptor) {
         return descriptor == null ? value : check(value, parse(descriptor));
     }
 
     /**
-     * Exact runtime type test for {@code is} : null descriptor means {@code any?}, matching
+     * Exact runtime type test for {@code is}: null descriptor means {@code any?}, matching
      * everything.
      */
     public static boolean matches(Object value, String descriptor) {

@@ -13,9 +13,9 @@ import org.babblelang.engine.impl.natives.SameFunction;
 import org.babblelang.engine.impl.natives.java.ImportFunction;
 
 /**
- * The names every script sees without defining them : {@code print}, {@code assert}, {@code
- * import}, {@code int} and {@code double}, the {@code java} and {@code javax} packages, … (several
- * with French aliases). The engine and a compiled program's launcher build them the same way.
+ * The names every script sees without defining them: {@code print}, {@code assert}, {@code import},
+ * {@code int} and {@code double}, the {@code java} and {@code javax} packages, … (several with
+ * French aliases). The engine and a compiled program's launcher build them the same way.
  */
 public final class Implicits {
     private static final Set<String> IMPLICIT_NAMES =
@@ -88,8 +88,8 @@ public final class Implicits {
     }
 
     /**
-     * The namespace of one eval's output, under the built-ins : {@code STDOUT}, bound to the
-     * writer. A script's root namespace goes under it.
+     * The namespace of one eval's output, under the built-ins: {@code STDOUT}, bound to the writer.
+     * A script's root namespace goes under it.
      */
     public static Namespace withOutput(Namespace implicits, Writer writer) {
         Namespace output = implicits.enter();

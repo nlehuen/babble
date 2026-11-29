@@ -199,7 +199,7 @@ public final class WasmExecWorker implements Closeable {
             } catch (ExecutionException ee) {
                 destroyProcess();
                 return new RunOutcome(
-                        false, false, "", "", "Wasm worker I/O error : " + ee.getCause());
+                        false, false, "", "", "Wasm worker I/O error: " + ee.getCause());
             }
 
             if (line == null) {
@@ -219,8 +219,7 @@ public final class WasmExecWorker implements Closeable {
             return new RunOutcome(ok, false, stdout, stderr, error);
         } catch (IOException e) {
             destroyProcess();
-            return new RunOutcome(
-                    false, false, "", "", "Wasm worker I/O error : " + e.getMessage());
+            return new RunOutcome(false, false, "", "", "Wasm worker I/O error: " + e.getMessage());
         }
     }
 

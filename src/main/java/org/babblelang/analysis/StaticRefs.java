@@ -6,10 +6,10 @@ import org.antlr.v4.runtime.ParserRuleContext;
 import org.babblelang.parser.BabbleParser;
 
 /**
- * Static singletons ({@code RM003}) : what an expression names when it can only ever be one class
- * or interface, or module — a top-level class or interface expression, through defs that are never
+ * Static singletons ({@code RM003}): what an expression names when it can only ever be one class or
+ * interface, or module — a top-level class or interface expression, through defs that are never
  * reassigned and module exports. {@code LoweringAnalyzer} turns {@code x is C} into {@code
- * INSTANCEOF} with them ; module and session summaries keep them detached from the parse tree
+ * INSTANCEOF} with them; module and session summaries keep them detached from the parse tree
  * ({@link #freeze}).
  */
 final class StaticRefs {

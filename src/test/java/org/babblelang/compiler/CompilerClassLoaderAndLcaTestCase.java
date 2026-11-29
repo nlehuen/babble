@@ -265,7 +265,7 @@ public class CompilerClassLoaderAndLcaTestCase {
         Object callable =
                 BabbleScriptEngineFactory.INSTANCE
                         .getScriptEngine()
-                        .eval("fn (x : int) : int -> ( x + 40 )");
+                        .eval("fn (x: int): int -> ( x + 40 )");
         ScriptRuntime rt =
                 new ScriptRuntime(Implicits.create(), new PrintWriter(Writer.nullWriter()), null);
         Object adapted = org.babblelang.runtime.Faces.toJava(callable, childSam, rt);

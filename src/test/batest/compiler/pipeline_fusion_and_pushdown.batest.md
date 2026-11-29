@@ -1,6 +1,6 @@
 # E-Graph Pipeline Fusion, Filter Reordering, Map Push-Down & Distinct Push-Down
 
-References : BIP042-I3, BIP014-I5, org.babblelang.opt.hir.PipelineRewritePass, org.babblelang.ir.egraph.PipelineRules
+References: BIP042-I3, BIP014-I5, org.babblelang.opt.hir.PipelineRewritePass, org.babblelang.ir.egraph.PipelineRules
 
 ```babble
 ;; babble preamble
@@ -305,10 +305,10 @@ fn distinctPush (xs:obj) -> int {pure unique}
 def distinctBailout = fn (xs: list of int): int -> (
     def s1 = set of int ()
     var c1 = 0
-    for x in xs then ( def y = clampPos(x) ; if s1.add(y) then ( c1 += 1 ) )
+    for x in xs then ( def y = clampPos(x); if s1.add(y) then ( c1 += 1 ) )
     def s2 = set of double ()
     var c2 = 0
-    for x in xs then ( def y = encode(x) ; if s2.add(y) then ( c2 += 1 ) )
+    for x in xs then ( def y = encode(x); if s2.add(y) then ( c2 += 1 ) )
     c1 + c2 + s2.size()
 )
 assert(distinctBailout(list of int (-5, -2, 0, 1, 1)) == 10)

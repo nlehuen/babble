@@ -88,7 +88,7 @@ public final class CribServer implements Closeable {
     private void handleHealth(HttpExchange exchange) throws IOException {
         try {
             if (!"GET".equalsIgnoreCase(exchange.getRequestMethod())) {
-                sendError(exchange, 405, "Method not allowed : expected GET", false);
+                sendError(exchange, 405, "Method not allowed: expected GET", false);
                 return;
             }
             CribWorkerPool.HealthStats stats = pool.health();
@@ -115,7 +115,7 @@ public final class CribServer implements Closeable {
     private void handleRecycle(HttpExchange exchange) throws IOException {
         try {
             if (!"POST".equalsIgnoreCase(exchange.getRequestMethod())) {
-                sendError(exchange, 405, "Method not allowed : expected POST", false);
+                sendError(exchange, 405, "Method not allowed: expected POST", false);
                 return;
             }
             if (closed.get()) {
@@ -129,7 +129,7 @@ public final class CribServer implements Closeable {
                     "application/json; charset=utf-8",
                     "{\"ok\":true,\"recycled\":" + recycled + "}");
         } catch (IOException e) {
-            sendError(exchange, 500, "Recycle failed : " + e.getMessage(), false);
+            sendError(exchange, 500, "Recycle failed: " + e.getMessage(), false);
         } finally {
             exchange.close();
         }
@@ -139,7 +139,7 @@ public final class CribServer implements Closeable {
         boolean textFormat = false;
         try {
             if (!"POST".equalsIgnoreCase(exchange.getRequestMethod())) {
-                sendError(exchange, 405, "Method not allowed : expected POST", false);
+                sendError(exchange, 405, "Method not allowed: expected POST", false);
                 return;
             }
             if (closed.get()) {
@@ -180,7 +180,7 @@ public final class CribServer implements Closeable {
                     sendError(
                             exchange,
                             400,
-                            "Too many probes : "
+                            "Too many probes: "
                                     + query.probes().size()
                                     + " (--max-probes is "
                                     + config.maxProbes()
@@ -213,7 +213,7 @@ public final class CribServer implements Closeable {
             }
 
             if (!pendingPermits.tryAcquire()) {
-                sendError(exchange, 503, "Server busy : request queue saturated", textFormat);
+                sendError(exchange, 503, "Server busy: request queue saturated", textFormat);
                 return;
             }
             try {
@@ -261,7 +261,7 @@ public final class CribServer implements Closeable {
             }
         } catch (IOException e) {
             try {
-                sendError(exchange, 500, "Internal server error : " + e.getMessage(), textFormat);
+                sendError(exchange, 500, "Internal server error: " + e.getMessage(), textFormat);
             } catch (IOException ignored) {
                 // Client may have disconnected.
             }
@@ -367,11 +367,10 @@ public final class CribServer implements Closeable {
                         try {
                             parsed = Long.parseLong(val);
                         } catch (NumberFormatException e) {
-                            throw new IllegalArgumentException("Invalid timeout : '" + val + "'");
+                            throw new IllegalArgumentException("Invalid timeout: '" + val + "'");
                         }
                         if (parsed <= 0) {
-                            throw new IllegalArgumentException(
-                                    "timeout must be > 0 ms : " + parsed);
+                            throw new IllegalArgumentException("timeout must be > 0 ms: " + parsed);
                         }
                         timeoutMs = Math.max(50L, Math.min(config.maxTimeoutMs(), parsed));
                     }
@@ -391,9 +390,7 @@ public final class CribServer implements Closeable {
                             confirmFresh = false;
                         } else {
                             throw new IllegalArgumentException(
-                                    "Unknown probeConfirm : '"
-                                            + val
-                                            + "' (expected fresh or none)");
+                                    "Unknown probeConfirm: '" + val + "' (expected fresh or none)");
                         }
                     }
                     case "name" -> {
@@ -409,12 +406,12 @@ public final class CribServer implements Closeable {
                             textFormat = true;
                         } else {
                             throw new IllegalArgumentException(
-                                    "Unknown format : '" + val + "' (expected json or text)");
+                                    "Unknown format: '" + val + "' (expected json or text)");
                         }
                     }
                     default ->
                             throw new IllegalArgumentException(
-                                    "Unknown query parameter : '" + key + "'");
+                                    "Unknown query parameter: '" + key + "'");
                 }
             }
         }
@@ -443,7 +440,7 @@ public final class CribServer implements Closeable {
             return false;
         }
         throw new IllegalArgumentException(
-                "Invalid boolean for '" + name + "' : '" + value + "' (expected true or false)");
+                "Invalid boolean for '" + name + "': '" + value + "' (expected true or false)");
     }
 
     private static String decodeUrl(String raw) {
@@ -476,10 +473,7 @@ public final class CribServer implements Closeable {
             throws IOException {
         if (text) {
             sendBody(
-                    exchange,
-                    status,
-                    "text/plain; charset=utf-8",
-                    "CRIB ERROR : " + message + "\n");
+                    exchange, status, "text/plain; charset=utf-8", "CRIB ERROR: " + message + "\n");
         } else {
             StringBuilder sb = new StringBuilder(message.length() + 48);
             sb.append("{\"ok\":false,\"parseError\":");

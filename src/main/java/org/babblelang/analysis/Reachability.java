@@ -20,7 +20,7 @@ final class Reachability {
     static final String ANY_FIELD = "*";
 
     /**
-     * What a value reaches : parameters (by index), {@code this}, or state external to the frame.
+     * What a value reaches: parameters (by index), {@code this}, or state external to the frame.
      * {@link Origin} holds one for the value itself and, under the shallow modality, one for the
      * elements of a fresh local container.
      */
@@ -83,7 +83,7 @@ final class Reachability {
         final boolean unique;
 
         /**
-         * The shallow modality (BIP016-D9, {@code BIP027-I5}) : non-null for a fresh local
+         * The shallow modality (BIP016-D9, {@code BIP027-I5}): non-null for a fresh local
          * allocation whose own shell has not escaped (even after storing non-unique elements),
          * holding what its elements reach — propagated on reads, deep mutations, or escapes, never
          * to the shell itself.
@@ -293,7 +293,7 @@ final class Reachability {
             return shallow != null;
         }
 
-        /** The uniqueness axis : {@code unique}, or a fresh local shell. */
+        /** The uniqueness axis: {@code unique}, or a fresh local shell. */
         boolean owned() {
             return unique || shallow != null;
         }
@@ -377,7 +377,7 @@ final class Reachability {
         /**
          * A projection of a container that absorbed other values as elements (an {@code
          * Optional.of(a)}, a {@code List.of(a)}) may be one of them, still reachable from where it
-         * came from : it is not unique, though the container is.
+         * came from: it is not unique, though the container is.
          */
         private Origin projectedOwnership(Origin projected) {
             return elementPaths.isEmpty() || !projected.unique

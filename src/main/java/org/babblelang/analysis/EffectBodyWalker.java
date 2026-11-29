@@ -1169,7 +1169,7 @@ final class EffectBodyWalker {
                                         + pName
                                         + " (bound mut method "
                                         + fieldName
-                                        + ") : mark parameter as mut "
+                                        + "): mark parameter as mut "
                                         + pName,
                                 sel);
                     }
@@ -1335,15 +1335,14 @@ final class EffectBodyWalker {
             } else if (inferMut) {
                 mutThis = true;
             } else {
-                reportOnce(
-                        "Cannot mutate this (" + reason + ") : function is not declared mut", at);
+                reportOnce("Cannot mutate this (" + reason + "): function is not declared mut", at);
             }
         }
         for (int p = effectiveTarget.params.nextSetBit(0);
                 p >= 0;
                 p = effectiveTarget.params.nextSetBit(p + 1)) {
             if (p >= params.size()) {
-                continue; // a captured callback (pseudo-parameter) : outer state
+                continue; // a captured callback (pseudo-parameter): outer state
             }
             hitParamOrThis = true;
             if (mutParams[p]) {
@@ -1357,7 +1356,7 @@ final class EffectBodyWalker {
                                 + pName
                                 + " ("
                                 + reason
-                                + ") : mark parameter as mut "
+                                + "): mark parameter as mut "
                                 + pName,
                         at);
             }
@@ -1370,7 +1369,7 @@ final class EffectBodyWalker {
                                 + (declaredPrefix.explicitVolatile() ? "volatile" : "pure")
                                 + " function ("
                                 + reason
-                                + ") : mark function as io",
+                                + "): mark function as io",
                         at);
             }
         }
@@ -1416,7 +1415,7 @@ final class EffectBodyWalker {
             return;
         }
         if (value.owned() && value.uniqueOwner != null) {
-            // The stored local is now reachable from the target : it inherits the target's
+            // The stored local is now reachable from the target: it inherits the target's
             // provenance, so returning it later is not a fresh unique result (BIP032 round 10).
             demoteUniqueOwner(value.uniqueOwner, target);
         }
@@ -1449,7 +1448,7 @@ final class EffectBodyWalker {
                     && owner instanceof BabbleParser.FunctionLiteralContext
                     && !declaredPrefix.explicitSharedThis()) {
                 reportOnce(
-                        "Borrowed this escapes via " + destination + " : mark function as shared",
+                        "Borrowed this escapes via " + destination + ": mark function as shared",
                         at);
             }
         }
@@ -1475,7 +1474,7 @@ final class EffectBodyWalker {
                 reportOnce(
                         "Parameter in calling clause escapes via "
                                 + destination
-                                + " : remove "
+                                + ": remove "
                                 + name
                                 + " from calling and mark it as shared",
                         at);
@@ -1502,7 +1501,7 @@ final class EffectBodyWalker {
                     reportOnce(
                             "Parameter in calling clause escapes via "
                                     + destination
-                                    + " : remove "
+                                    + ": remove "
                                     + pName
                                     + " from calling and mark it as shared",
                             at);
@@ -1513,7 +1512,7 @@ final class EffectBodyWalker {
                                 + pName
                                 + " escapes via "
                                 + destination
-                                + " : mark parameter as shared "
+                                + ": mark parameter as shared "
                                 + pName,
                         at);
             }
@@ -1535,7 +1534,7 @@ final class EffectBodyWalker {
                 && retOrigin.uniqueOwner instanceof ParserRuleContext decl) {
             env.put(decl, Reachability.Origin.MOVED);
         }
-        // A forwarded callback is only accounted for while the call runs : returning it (or a
+        // A forwarded callback is only accounted for while the call runs: returning it (or a
         // value aliasing it, such as a closure capturing it) would let it run unaccounted
         // (BIP017-D6).
         if (!inferMut) {
@@ -1548,7 +1547,7 @@ final class EffectBodyWalker {
                                         : null;
                 if (name != null) {
                     reportOnce(
-                            "Parameter in calling clause escapes via return : remove "
+                            "Parameter in calling clause escapes via return: remove "
                                     + name
                                     + " from calling",
                             at);

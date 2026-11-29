@@ -1,6 +1,6 @@
 # Java type bridge, wildcard bounds, generic Java call solving, and local nullability axioms
 
-References : `BIP008` (Java interop & generics), `BIP022` (intersections & SAMs), `analysis.JavaTypeBridge`, `analysis.JavaCallSolver`, `analysis.JavaNullability`.
+References: `BIP008` (Java interop & generics), `BIP022` (intersections & SAMs), `analysis.JavaTypeBridge`, `analysis.JavaCallSolver`, `analysis.JavaNullability`.
 
 ```babble
 ;; babble preamble
@@ -21,7 +21,7 @@ f(fn () -> ( null ))
 ```
 
 ```error
-Not a functional interface : java.lang.Runnable & DiamondI
+Not a functional interface: java.lang.Runnable & DiamondI
 ```
 
 ## Lambda rejected for Runnable intersected with Java-extending abstract Babble interface
@@ -32,7 +32,7 @@ f(fn () -> ( null ))
 ```
 
 ```error
-Not a functional interface : java.lang.Runnable & CloseAbsI
+Not a functional interface: java.lang.Runnable & CloseAbsI
 ```
 
 ## Lambda rejected for Runnable intersected with multi-method Java CharSequence
@@ -43,7 +43,7 @@ h(fn () -> ( null ))
 ```
 
 ```error
-Not a functional interface : java.lang.Runnable & java.lang.CharSequence
+Not a functional interface: java.lang.Runnable & java.lang.CharSequence
 ```
 
 ## Lambda accepted for Runnable intersected with Babble interface providing Java default
@@ -54,7 +54,7 @@ g(fn () -> ( null ))
 ```
 
 ```error
-Type error : expected java.lang.Runnable & CloseDefI, got () : null
+Type error: expected java.lang.Runnable & CloseDefI, got (): null
 ```
 
 ## Non-public Java return type widens to closest accessible supertype
@@ -64,7 +64,7 @@ def f = fn io (shared x: java.lang.AbstractStringBuilder): int -> ( x.append("a"
 ```
 
 ```error
-Type error : expected int, got java.lang.Appendable
+Type error: expected int, got java.lang.Appendable
 ```
 
 ## Collections.sort rejects element failing Comparable super wildcard bound
@@ -74,7 +74,7 @@ java.util.Collections.sort(list(java.lang.Object()))
 ```
 
 ```error
-Type error : type argument java.lang.Object does not satisfy bound T of java.util.Collections.sort
+Type error: type argument java.lang.Object does not satisfy bound T of java.util.Collections.sort
 ```
 
 ## Collection.addAll rejects incompatible extends wildcard argument
@@ -124,7 +124,7 @@ java.util.Optional.of("hi").map(ov)
 ```
 
 ```error
-No applicable overload of java.util.Optional.map for (overload (fn () : int, fn (a : string, b : string) : int))
+No applicable overload of java.util.Optional.map for (overload (fn (): int, fn (a: string, b: string): int))
 ```
 
 ## Wrong-arity lambda rejected by bounded Java SAM
@@ -134,7 +134,7 @@ Demo.runSerializable(fn (x: int) -> ( x ))
 ```
 
 ```error
-No applicable overload of org.babblelang.tests.JavaClassDemo.runSerializable for ((x : int) : int)
+No applicable overload of org.babblelang.tests.JavaClassDemo.runSerializable for ((x: int): int)
 ```
 
 ## Lambda rejected by non-SAM Java generic bound
@@ -144,7 +144,7 @@ Demo.maxPair(fn (): int -> ( 1 ), fn (): int -> ( 2 ))
 ```
 
 ```error
-No applicable overload of org.babblelang.tests.JavaClassDemo.maxPair for (() : int, () : int)
+No applicable overload of org.babblelang.tests.JavaClassDemo.maxPair for ((): int, (): int)
 ```
 
 ## Java overload with two distinct SAM types exercises multi-SAM expectation
@@ -154,14 +154,14 @@ def f = fn io (es: java.util.concurrent.ExecutorService): int -> ( es.submit(fn 
 ```
 
 ```error
-Ambiguous call to java.util.concurrent.ExecutorService.submit for (() : int)
+Ambiguous call to java.util.concurrent.ExecutorService.submit for ((): int)
 ```
 
 ## Deferred untyped lambda inference on generic Java spread method and TreeSet comparator
 
 ```babble
 def ts: java.util.TreeSet of string = java.util.TreeSet(fn (a: string, b: string): int -> ( b.compareTo(a) ))
-ts.add("a") ; ts.add("z")
+ts.add("a"); ts.add("z")
 def out: (array of string)? = Demo.invokeArrayTransformer(fn (arr) -> ( arr ), ...list("x", "y"))
 assert(ts.first() == "z" and out != null and out.size() == 2 and out.get(0) == "x")
 ```
@@ -173,7 +173,7 @@ java.util.function.Function(42)
 ```
 
 ```error
-No applicable overload of java.util.function.Function for (java.lang.Integer) : candidates are
+No applicable overload of java.util.function.Function for (java.lang.Integer): candidates are
 ```
 
 ## Generic Java SAM rejects primitive element in array parameter
@@ -183,7 +183,7 @@ Demo.ArrayTransformer(fn (a: array of int): array of int -> ( a ))
 ```
 
 ```error
-Missing type : cannot infer type arguments for org.babblelang.tests.JavaClassDemo.ArrayTransformer
+Missing type: cannot infer type arguments for org.babblelang.tests.JavaClassDemo.ArrayTransformer
 ```
 
 ## Inferred primitive type arg for array parameter rejected by solveJava
@@ -203,7 +203,7 @@ No applicable overload of org.babblelang.tests.JavaClassDemo.echoArrayWithSample
 ```
 
 ```error
-Type error : type argument int cannot be a primitive in array of T
+Type error: type argument int cannot be a primitive in array of T
 ```
 
 ## Spreading callable list into Java SAM array and array into Java List
@@ -225,7 +225,7 @@ java.lang.Math.abs(...list(1))
 ```
 
 ```error
-Spread into a parameter that takes no sequence : arg0
+Spread into a parameter that takes no sequence: arg0
 ```
 
 ## Spreading incompatible list into overloaded Java array method formats spread arg
@@ -277,7 +277,7 @@ a.length = 2
 ```
 
 ```error
-No such field in array of int : length (use size())
+No such field in array of int: length (use size())
 ```
 
 ## Assigning unknown field on array fails
@@ -288,7 +288,7 @@ a.foo = 2
 ```
 
 ```error
-No such field in array of int : foo
+No such field in array of int: foo
 ```
 
 ## Assigning missing field on Java instance fails
@@ -299,7 +299,7 @@ d.missing = 1
 ```
 
 ```error
-No such field in org.babblelang.tests.JavaClassDemo : missing
+No such field in org.babblelang.tests.JavaClassDemo: missing
 ```
 
 ## Assigning instance field on Java class fails
@@ -309,7 +309,7 @@ Demo.count = 1
 ```
 
 ```error
-Not a static field : org.babblelang.tests.JavaClassDemo.count
+Not a static field: org.babblelang.tests.JavaClassDemo.count
 ```
 
 ## Assigning untyped any to Java int field fails static type check
@@ -321,7 +321,7 @@ d.count = v
 ```
 
 ```error
-Type error : expected int, got any
+Type error: expected int, got any
 ```
 
 ## Static final null Java field remains nullable without nullmarked

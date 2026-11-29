@@ -14,7 +14,7 @@ public final class Members {
 
     /**
      * Objects, class and interface values, namespaces, Java scopes and Java objects have members.
-     * Babble's own values (null, numbers, booleans, strings, functions) have none : selecting on
+     * Babble's own values (null, numbers, booleans, strings, functions) have none: selecting on
      * them is a language-level error, not a ClassCastException escaping the runtime.
      */
     public static Object select(Object target, String name, String targetText) {
@@ -32,13 +32,13 @@ public final class Members {
             return ArraySupport.member(unwrapped, name);
         }
         if (isJavaObject(target)) {
-            // As Java calls return them : not wrapped, but their methods are as callable.
+            // As Java calls return them: not wrapped, but their methods are as callable.
             return JavaObject.member(target, name);
         }
         if (isBoxedPrimitive(target) && JavaClass.of(target.getClass()).isDeclared(name)) {
             return JavaObject.member(target, name);
         }
-        throw new BabbleException("Not a scope : " + targetText);
+        throw new BabbleException("Not a scope: " + targetText);
     }
 
     private static boolean isBoxedPrimitive(Object target) {
@@ -99,7 +99,7 @@ public final class Members {
                 && !BabbleObjects.isCompiledInstance(target)
                 && !(target instanceof Scope<?>)
                 && !isJavaObject(target)) {
-            throw new BabbleException("Not an assignable scope : " + targetText);
+            throw new BabbleException("Not an assignable scope: " + targetText);
         }
         return target;
     }
@@ -113,7 +113,7 @@ public final class Members {
         } else if (target instanceof JavaClass
                 || target instanceof JavaValue
                 || isJavaObject(target)) {
-            // A Java field : a class's static one, or an object's.
+            // A Java field: a class's static one, or an object's.
             JavaObject.assign(target, name, value);
         } else {
             ((Scope<Object>) target).get(name).assign(value);
@@ -135,15 +135,15 @@ public final class Members {
     }
 
     public static BabbleException notAScope(String targetText) {
-        return new BabbleException("Not a scope : " + targetText);
+        return new BabbleException("Not a scope: " + targetText);
     }
 
     public static BabbleException notAssignable(String targetText) {
-        return new BabbleException("Not an assignable scope : " + targetText);
+        return new BabbleException("Not an assignable scope: " + targetText);
     }
 
     static BabbleException noSuchMember(String name) {
-        return new BabbleException("No such member : " + name);
+        return new BabbleException("No such member: " + name);
     }
 
     static BabbleException isPrivate(String name) {
@@ -151,18 +151,18 @@ public final class Members {
     }
 
     public static BabbleException usedBeforeDefinition(String name) {
-        return new BabbleException("Member used before definition : " + name);
+        return new BabbleException("Member used before definition: " + name);
     }
 
     static BabbleException cannotAssignMethod(String name) {
-        return new BabbleException("Cannot assign method : " + name);
+        return new BabbleException("Cannot assign method: " + name);
     }
 
     static BabbleException readOnly(String name) {
-        return new BabbleException("Value members are read-only : " + name);
+        return new BabbleException("Value members are read-only: " + name);
     }
 
     static BabbleException cannotAssignDef(String name) {
-        return new BabbleException("Cannot assign to def member : " + name);
+        return new BabbleException("Cannot assign to def member: " + name);
     }
 }

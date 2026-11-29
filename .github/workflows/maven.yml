@@ -1,12 +1,12 @@
 # Build Once, Fan Out, Then Gate CI workflow for Babble:
-#   0. changes       (1 runner)  : checks whether all changed files live under docs/ or root README.md; if so, skips build/tests/batest
-#   1. build         (1 runner)  : compiles src/main + src/test and packages jars once, uploads target/
-#   2. unit-tests    (4 runners) : downloads target/ and runs src/test/java (excluding batest runners), one runner per mode :
+#   0. changes       (1 runner):  checks whether all changed files live under docs/ or root README.md; if so, skips build/tests/batest
+#   1. build         (1 runner):  compiles src/main + src/test and packages jars once, uploads target/
+#   2. unit-tests    (4 runners): downloads target/ and runs src/test/java (excluding batest runners), one runner per mode:
 #                                  interpreter, compiler-jvm-O0, compiler-jvm-O1, compiler-jvm-O2
-#   3. batest        (6 runners) : downloads target/, runs -Pbatest JVM specs (interpreter, compiler-jvm-O0, compiler-jvm-O1, compiler-jvm-O2
+#   3. batest        (6 runners): downloads target/, runs -Pbatest JVM specs (interpreter, compiler-jvm-O0, compiler-jvm-O1, compiler-jvm-O2
 #                                  with JaCoCo) and Wasm 3.0 parity (compiler-wasm-O1) for -Dbatest.shard=<N>/6, and uploads per-shard JaCoCo .exec + outcomes
-#   4. batest-report (1 runner)  : merges JaCoCo .exec and outcomes-*.jsonl across all 6 shards and enforces 4-way parity + >= 80% 6-scope coverage gate
-#   5. ci            (1 runner)  : single required status-check gate aggregating changes, build, unit-tests, batest, and batest-report
+#   4. batest-report (1 runner):  merges JaCoCo .exec and outcomes-*.jsonl across all 6 shards and enforces 4-way parity + >= 80% 6-scope coverage gate
+#   5. ci            (1 runner):  single required status-check gate aggregating changes, build, unit-tests, batest, and batest-report
 
 name: Java CI with Maven
 

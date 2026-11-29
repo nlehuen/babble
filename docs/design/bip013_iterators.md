@@ -230,12 +230,12 @@ And if the author *also* wants the class to be passed to Java APIs expecting `ja
 If the iterable expression has a union type $A \mid B$ (e.g., `list of int | set of int` or `list of int | array of int`):
 
 * If **every** member of the union is non-null and iterable with element types $T_1, \dots, T_k$, then the union is iterable with element type $\text{join}(T_1, \dots, T_k)$ (e.g., `list of int | set of int` yields `int`; `list of int | list of double` yields `double` per `TypeAlgebra.join`).
-* If any union branch is `null` (`(list of int)?`) or non-iterable (`list of int | string`), `TypeChecker` rejects it at compile time (`Type error : cannot iterate over nullable type (list of int)?` or `Not iterable : <type>`).
+* If any union branch is `null` (`(list of int)?`) or non-iterable (`list of int | string`), `TypeChecker` rejects it at compile time (`Type error: cannot iterate over nullable type (list of int)?` or `Not iterable: <type>`).
 
 ### 4.5 Explicit Non-Iterables (`string`, `map`) & Deferred `range` (`BIP013-D4`, `D5`, `D7`)
 
-* **`string` is not directly iterable (`BIP013-D4`):** Iterating over a string is inherently ambiguous (UTF-16 `char` code units vs Unicode code points vs grapheme clusters / runes). Matching Java, `for c in "abc"` is rejected statically (`Not iterable : string`); callers explicitly pick the representation via methods or helpers (e.g., `"abc".toCharArray()`, or future `std/` helpers returning the desired `Iterable`).
-* **`map of (K, V)` is not directly iterable (`BIP013-D5`):** Matching Java, `for e in m` is rejected statically (`Not iterable : map of (K, V)`); callers iterate `m.entrySet()`, `m.keySet()`, or `m.values()` explicitly. Direct map iteration may be revisited once destructuring `for (k, v) in m` (`BIP005-D3`) lands.
+* **`string` is not directly iterable (`BIP013-D4`):** Iterating over a string is inherently ambiguous (UTF-16 `char` code units vs Unicode code points vs grapheme clusters / runes). Matching Java, `for c in "abc"` is rejected statically (`Not iterable: string`); callers explicitly pick the representation via methods or helpers (e.g., `"abc".toCharArray()`, or future `std/` helpers returning the desired `Iterable`).
+* **`map of (K, V)` is not directly iterable (`BIP013-D5`):** Matching Java, `for e in m` is rejected statically (`Not iterable: map of (K, V)`); callers iterate `m.entrySet()`, `m.keySet()`, or `m.values()` explicitly. Direct map iteration may be revisited once destructuring `for (k, v) in m` (`BIP005-D3`) lands.
 * **`range(...)` deferred to `std/` (`BIP013-D7`):** Built-in numeric `range` helpers are deferred to `std/` rather than added as keywords or implicits in `BIP013`.
 
 ---
@@ -266,7 +266,7 @@ Babble's block-scoping discipline (`CLAUDE.md` §Block scope) applies cleanly to
 * **`BlockScopes`:**
   * `iterable` is visited in the **enclosing scope** (NOT the `forBlock` scope). Therefore `for x in x then ( ... )` reads the outer `x` as the iterable and binds a new inner `x` inside `forBlock` — no self-shadowing hazard!
   * `forBlock` is a child `ScopeNode` whose declared names include `name` (pre-initialized on entry to each iteration, like a function parameter) plus any top-level `def`s inside `forBlock`.
-  * Declaring `def <name> = ...` at the top level of `forBlock` is a compile-time error (`Name already defined : <name>`), matching function parameters vs function-body `def`s.
+  * Declaring `def <name> = ...` at the top level of `forBlock` is a compile-time error (`Name already defined: <name>`), matching function parameters vs function-body `def`s.
   * `name` is **not** visible after the `for` expression ends.
 * **Per-iteration fresh binding (closure safety):**
   * If a function/class/object literal inside `forBlock` captures `name`, each iteration allocates a fresh `Cell` (or `ByteCell`..`CharCell` per `RM001`/`RM005`) in `CodeGenerator`, and a fresh child `Namespace` in `Interpreter`:
@@ -279,7 +279,7 @@ Babble's block-scoping discipline (`CLAUDE.md` §Block scope) applies cleanly to
     ```
     Every closure captures its own iteration's `v` (`1`, `2`, `3`) — never the final value `3`!
 * **Read-only loop variable (`BIP013-D6`):**
-  * `name` is **read-only**: assigning `value = ...` or `value += ...` inside `forBlock` is rejected at compile time with `Cannot assign to loop variable : value`.
+  * `name` is **read-only**: assigning `value = ...` or `value += ...` inside `forBlock` is rejected at compile time with `Cannot assign to loop variable: value`.
   * Rationale: (1) prevents the classic beginner mistake of thinking `value += 1` modifies the list element in place, (2) guarantees `name`'s static type never widens mid-body, and (3) keeps `Narrowing` and `EffectChecker` alias origins for `name` exact throughout each iteration. (If a user wants a mutable local copy, `def x = value` is one line.)
 
 ### 5.3 Type Checking (`TypeChecker`, `TypeAlgebra`, `Narrowing`, `SlotInference`)
@@ -293,13 +293,13 @@ Integrating `for` into `RM004`'s modular `org.babblelang.analysis` architecture 
 2. **Iterable resolution:**
    Synthesize `Type iterType = synth(ctx.iterable)`.
    * If `iterType == Type.ERROR`, bind `name` to `Type.ERROR` and check `forBlock` to avoid cascading diagnostics.
-   * If `algebra.admitsNull(iterType)`, emit `Type error : cannot iterate over nullable type <iterType>`.
+   * If `algebra.admitsNull(iterType)`, emit `Type error: cannot iterate over nullable type <iterType>`.
    * Otherwise resolve the iteration protocol (§4) to obtain `(ForKind, elemType)`:
      * `array of T` $\to$ `elemType = T`
      * `iterType <: java.lang.Iterable of T` or `java.util.Iterator of T` $\to$ `elemType = T` (via `JavaTypeBridge` + `RM005` overlay)
      * Babble custom iterable/iterator (`iterator()` / `hasNext(): bool` / `next(): T`) $\to$ `elemType = T` (via `MemberTypes` + `CallSolver`)
      * Union of valid iterables $\to$ joined `elemType`
-     * Anything else $\to$ emit `Not iterable : <iterType>`.
+     * Anything else $\to$ emit `Not iterable: <iterType>`.
 3. **Optional explicit loop variable annotation (`for name: U in iterable`):**
    * If `: type` is present, resolve `U = annotations.resolve(ctx.type())`.
    * Check `subsumes(ctx.iterable, elemType, U)` (allowing numeric widening like `for x: double in list.of(1, 2, 3)` and recording `NumericCoercion` on `ctx`!).
@@ -308,7 +308,7 @@ Integrating `for` into `RM004`'s modular `org.babblelang.analysis` architecture 
    Identical to `visitWhileExpression`:
    * Type `forBlock` with `blockExpected = (expected == Type.ANY || expected == Type.NULLABLE_ANY) ? expected : null` and `role`.
    * Join post-loop `TypeEnv` with pre-loop `TypeEnv` (`TypeEnv.joinBranches(beforeLoop, env, beforeLoop)` — because the loop may run 0 times!).
-   * If `expected != null && expected != Type.ERROR && role.isUsed()`: check `subsumes(ctx.forBlock, bodyType, expected)` and verify `algebra.assignable(Type.NULL, expected)` (else `Type error : expected <expected>, got null`).
+   * If `expected != null && expected != Type.ERROR && role.isUsed()`: check `subsumes(ctx.forBlock, bodyType, expected)` and verify `algebra.assignable(Type.NULL, expected)` (else `Type error: expected <expected>, got null`).
    * Otherwise compute `joined = algebra.join(bodyType, Type.NULL)`: if unused (`!role.isUsed()`), return `Type.NULL`; else coerce `ctx.forBlock` to `joined` and return `joined`.
 
 ### 5.4 Type Checking Static Member Selection on Specialized Types (`BIP013-D2`)
@@ -489,11 +489,11 @@ Because `Interpreter` uses only `java.lang.Iterable`, `java.util.Iterator`, `jav
 * **`BIP013-Q3` → `BIP013-D3` (Bare `java.util.Iterator of T` in `for`):** *Should `for x in it then (...)` accept a `java.util.Iterator of T` directly, or require an `Iterable of T`?*
   **Decided (`BIP013-D3`):** Accept bare `java.util.Iterator of T` directly in `for` (as well as Babble objects exposing `hasNext(): bool` and `next(): T` directly without `iterator()`), consuming one-shot iterators in place (§4.1, §4.3).
 * **`BIP013-Q4` → `BIP013-D4` (Iterating over `string`):** *Should `for c in "hello" then (...)` iterate `char`s directly, or match Java?*
-  **Decided (`BIP013-D4`):** Do **not** make `string` directly iterable — string iteration is ambiguous across UTF-16 `char` code units, Unicode code points, and runes/grapheme clusters. Match Java (`Not iterable : string`) and rely on explicit methods or helpers (e.g., `s.toCharArray()` or future `std/` helpers) to provide the desired `Iterable` (§4.5).
+  **Decided (`BIP013-D4`):** Do **not** make `string` directly iterable — string iteration is ambiguous across UTF-16 `char` code units, Unicode code points, and runes/grapheme clusters. Match Java (`Not iterable: string`) and rely on explicit methods or helpers (e.g., `s.toCharArray()` or future `std/` helpers) to provide the desired `Iterable` (§4.5).
 * **`BIP013-Q5` → `BIP013-D5` (Iterating over `map of (K, V)` directly):** *Should `for e in m then (...)` iterate `entry of (K, V)`, keys, or require explicit views?*
   **Decided (`BIP013-D5`):** Require explicit `m.entrySet()`, `m.keySet()`, or `m.values()` for now, revisiting once destructuring `for (k, v) in m` (`BIP005-D3`) lands (§4.5).
 * **`BIP013-Q6` → `BIP013-D6` (Loop variable mutability):** *Should the loop variable `value` in `for value in foo then (...)` be read-only or reassignable?*
-  **Decided (`BIP013-D6`):** Read-only (`Cannot assign to loop variable : value`), preventing accidental confusion with in-place collection mutation and keeping narrowing/alias tracking simple (§5.2).
+  **Decided (`BIP013-D6`):** Read-only (`Cannot assign to loop variable: value`), preventing accidental confusion with in-place collection mutation and keeping narrowing/alias tracking simple (§5.2).
 * **`BIP013-Q7` → `BIP013-D7` (Built-in `range` helper):** *Should `BIP013` include a built-in `range(...)` helper or defer it to `std/`?*
   **Decided (`BIP013-D7`):** Defer `range(...)` to `std/`, keeping `BIP013` focused on `for` and the iteration protocol (§4.5, §8).
 * **`BIP013-Q8` → `BIP013-D8` (Static check on mutating an iterated collection & `BIP016` alignment):** *How should mutating `foo` inside `for v in foo then ( foo.add(v) )` be checked?*

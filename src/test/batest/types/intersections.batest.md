@@ -1,6 +1,6 @@
-# Intersection types of interfaces : normal form, subtyping, members, narrowing, runtime checks, and errors
+# Intersection types of interfaces: normal form, subtyping, members, narrowing, runtime checks, and errors
 
-References : BIP022 (P1, D1-D8)
+References: BIP022 (P1, D1-D8)
 
 ```babble
 ;; babble preamble
@@ -34,17 +34,17 @@ assert(t.name() == "tile")
 assert(t.area() == 1.5)
 ```
 
-## Error : Type error : expected Shape & Named, got Disk
+## Error: Type error: expected Shape & Named, got Disk
 
 ```babble
 def t: Shape & Named = Disk()
 ```
 
 ```error
-Type error : expected Shape & Named, got Disk
+Type error: expected Shape & Named, got Disk
 ```
 
-## `is` retains known interface type : Shape narrowed by `is Named` becomes Shape & Named
+## `is` retains known interface type: Shape narrowed by `is Named` becomes Shape & Named
 
 ```babble
 def s: Shape = Tile()
@@ -81,7 +81,7 @@ assert(run(Tile()) == "tile/1.5")
 assert(run(Sign()) == "sign/2.0")
 ```
 
-## Error : Type error : expected Named, got Shape & (Named | Label)
+## Error: Type error: expected Named, got Shape & (Named | Label)
 
 ```babble
 def name = fn (n: Named): string -> ( n.name() )
@@ -89,7 +89,7 @@ def run = fn (x: Shape & (Named | Label)): string -> ( name(x) )
 ```
 
 ```error
-Type error : expected Named, got Shape & (Named | Label)
+Type error: expected Named, got Shape & (Named | Label)
 ```
 
 ## Case 8
@@ -101,7 +101,7 @@ assert(not (Disk() is Shape & Named))
 assert((a as Shape & Named).name() == "tile")
 ```
 
-## Error : Type error : expected Shape & Named, got Disk (2)
+## Error: Type error: expected Shape & Named, got Disk (2)
 
 ```babble
 def a: any = Disk()
@@ -109,37 +109,37 @@ print((a as Shape & Named).name())
 ```
 
 ```error
-Type error : expected Shape & Named, got Disk
+Type error: expected Shape & Named, got Disk
 ```
 
-## Error : Only interfaces intersect : Disk & Named
+## Error: Only interfaces intersect: Disk & Named
 
 ```babble
 def d: Disk & Named = Disk()
 ```
 
 ```error
-Only interfaces intersect : Disk & Named
+Only interfaces intersect: Disk & Named
 ```
 
-## Error : Only interfaces intersect : Named & int
+## Error: Only interfaces intersect: Named & int
 
 ```babble
 def d: Named & int = 1
 ```
 
 ```error
-Only interfaces intersect : Named & int
+Only interfaces intersect: Named & int
 ```
 
-## Error : Nullable inside an intersection : Named? (write (Shape & Named)?)
+## Error: Nullable inside an intersection: Named? (write (Shape & Named)?)
 
 ```babble
 def d: Shape & Named? = null
 ```
 
 ```error
-Nullable inside an intersection : Named? (write (Shape & Named)?)
+Nullable inside an intersection: Named? (write (Shape & Named)?)
 ```
 
 ## Case 13
@@ -154,8 +154,8 @@ assert(m?.name() == "tile")
 ## Case 14
 
 ```babble
-def A = interface ( def name: fn (): string ; def a: fn (): int )
-def B = interface ( def name: fn (): string ; def b: fn (): int )
+def A = interface ( def name: fn (): string; def a: fn (): int )
+def B = interface ( def name: fn (): string; def b: fn (): int )
 def AB = class () implements A, B (
     def name = fn (): string -> ( "ab" )
     def a = fn (): int -> ( 1 )
@@ -165,7 +165,7 @@ def f = fn (x: A & B): string -> ( x.name() + ":" + x.a() + ":" + x.b() )
 assert(f(AB()) == "ab:1:2")
 ```
 
-## Error : Conflicting member m in A & B
+## Error: Conflicting member m in A & B
 
 ```babble
 def A = interface ( def m: fn (): int )
@@ -177,23 +177,23 @@ def f = fn (x: A & B): string -> ( "" + x.m() )
 Conflicting member m in A & B
 ```
 
-## Error : No such member : title
+## Error: No such member: title
 
 ```babble
 def f = fn (x: Shape & Named): string -> ( x.title() )
 ```
 
 ```error
-No such member : title
+No such member: title
 ```
 
-## Normal form : order is ignored, implied super-interfaces and any / Object drop out
+## Normal form: order is ignored, implied super-interfaces and any / Object drop out
 
 ```babble
 def Base = interface ( def id: fn (): int )
 def Tagged = interface extends Base ( def tag: fn (): string )
 def o = object implements Tagged, Named (
-    def id = fn () -> ( 7 ) ; def tag = fn () -> ( "t" ) ; def name = fn () -> ( "o" )
+    def id = fn () -> ( 7 ); def tag = fn () -> ( "t" ); def name = fn () -> ( "o" )
 )
 def a: Tagged & Base & any = o
 def b: Named & Tagged = o

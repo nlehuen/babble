@@ -304,7 +304,7 @@ final class WasmNumericRuntimeGen {
      * status: i32)} where {@code 0 = OK}, {@code 1 = NOT_INT}, {@code 2 = OVERFLOW}.
      */
     /**
-     * The non-ASCII BMP characters {@code Character.digit(ch, 10)} reads as {@code 0} : each starts
+     * The non-ASCII BMP characters {@code Character.digit(ch, 10)} reads as {@code 0}: each starts
      * a run of ten decimal digits (general category {@code Nd}).
      */
     private static final int[] NON_ASCII_DECIMAL_ZEROS = nonAsciiDecimalZeros();
@@ -399,7 +399,7 @@ final class WasmNumericRuntimeGen {
                 .i32Const('0')
                 .op(WasmInstr.SimpleOp.I32_SUB)
                 .localSet(ch);
-        // Like Integer.parseInt / Long.parseLong (Character.digit) : any Unicode decimal digit
+        // Like Integer.parseInt / Long.parseLong (Character.digit): any Unicode decimal digit
         // (general category Nd) counts, not only ASCII (BIP032 R5).
         for (int zero : NON_ASCII_DECIMAL_ZEROS) {
             c.localGet(ch)

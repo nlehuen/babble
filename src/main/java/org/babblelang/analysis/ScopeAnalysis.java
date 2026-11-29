@@ -14,7 +14,7 @@ import org.babblelang.parser.BabbleLexer;
 import org.babblelang.parser.BabbleParser;
 
 /**
- * Root analysis record for a file : declared scope names, exports, diagnostics, session/module
+ * Root analysis record for a file: declared scope names, exports, diagnostics, session/module
  * links, and four focused sub-views ({@link #lowering()}, {@link #calls()}, {@link #hierarchy()},
  * and {@link #effects()}) (BIP027-D3).
  */
@@ -79,7 +79,7 @@ public final class ScopeAnalysis {
         this.moduleInterface = moduleInterface;
     }
 
-    /** What a file importing this one knows of it : its exports, and the interfaces among them. */
+    /** What a file importing this one knows of it: its exports, and the interfaces among them. */
     public ModuleInterface moduleInterface() {
         return moduleInterface;
     }
@@ -110,7 +110,7 @@ public final class ScopeAnalysis {
         return exports.contains(name);
     }
 
-    /** The names the file exports, in source order : what a module importing it can read. */
+    /** The names the file exports, in source order: what a module importing it can read. */
     public String[] exports() {
         return exports.toArray(NONE);
     }
@@ -140,7 +140,7 @@ public final class ScopeAnalysis {
     }
 
     /**
-     * Whether a block needs a namespace of its own : it is a scope, rather than the body of a
+     * Whether a block needs a namespace of its own: it is a scope, rather than the body of a
      * function, class or object, and it defines names. A block that defines nothing behaves the
      * same without one.
      */
@@ -176,8 +176,7 @@ public final class ScopeAnalysis {
 
     /**
      * The static type of the file's last statement, as type diagnostics show it, or null for an
-     * empty file : what {@code :type} shows in the interactive mode (docs/design/bip004_repl.md
-     * §9).
+     * empty file: what {@code :type} shows in the interactive mode (docs/design/bip004_repl.md §9).
      */
     public String resultType() {
         return resultType;

@@ -19,7 +19,7 @@ import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
 
 /**
- * Verifies RM006 / BIP012 parser invariants :
+ * Verifies RM006 / BIP012 parser invariants:
  *
  * <ul>
  *   <li>Zero {@code @parser::members}, zero {@code @lexer::members}, and zero semantic predicates
@@ -153,38 +153,38 @@ public class ParserGrammarTestCase extends BabbleTestBase {
         Assertions.assertEquals(-2.0, interpret("-2 as double"));
 
         // `is` binds tighter than comparisons (`==`, `!=`, `<`, ...).
-        Assertions.assertEquals(true, interpret("def x : any = 42 ; x is int == true"));
-        Assertions.assertEquals(false, interpret("def x : any = 42 ; x is string == true"));
+        Assertions.assertEquals(true, interpret("def x: any = 42; x is int == true"));
+        Assertions.assertEquals(false, interpret("def x: any = 42; x is string == true"));
         Assertions.assertEquals(true, interpret("1 + 2 is int == true"));
 
         // `not` binds looser than comparisons and `is`, tighter than `and` / `or`.
         Assertions.assertEquals(true, interpret("not 1 == 2"));
         Assertions.assertEquals(false, interpret("not 1 == 1"));
-        Assertions.assertEquals(true, interpret("def x : any = \"hi\" ; not x is int"));
-        Assertions.assertEquals(false, interpret("def x : any = 42 ; not x is int"));
+        Assertions.assertEquals(true, interpret("def x: any = \"hi\"; not x is int"));
+        Assertions.assertEquals(false, interpret("def x: any = 42; not x is int"));
         Assertions.assertEquals(false, interpret("not false and false"));
         Assertions.assertEquals(true, interpret("not true or true"));
     }
 
     @Test
     public void testUnifiedIsTypeSemantics() throws Exception {
-        Assertions.assertEquals(true, interpret("def x : any = 1 ; x is int | string"));
-        Assertions.assertEquals(true, interpret("def x : any = \"a\" ; x is int | string"));
-        Assertions.assertEquals(false, interpret("def x : any = 1.5 ; x is int | string"));
-        Assertions.assertEquals(true, interpret("def x : any? = null ; x is null"));
-        Assertions.assertEquals(true, interpret("def x : any? = null ; x is int?"));
-        Assertions.assertEquals(false, interpret("def x : any = 1 ; x is double"));
-        assertTypeCheckFails("def x : any = 1 ; x is void", "Type error : cannot test 'is void'");
+        Assertions.assertEquals(true, interpret("def x: any = 1; x is int | string"));
+        Assertions.assertEquals(true, interpret("def x: any = \"a\"; x is int | string"));
+        Assertions.assertEquals(false, interpret("def x: any = 1.5; x is int | string"));
+        Assertions.assertEquals(true, interpret("def x: any? = null; x is null"));
+        Assertions.assertEquals(true, interpret("def x: any? = null; x is int?"));
+        Assertions.assertEquals(false, interpret("def x: any = 1; x is double"));
+        assertTypeCheckFails("def x: any = 1; x is void", "Type error: cannot test 'is void'");
         assertTypeCheckFails(
-                "def x : any = list(1) ; x is list of int",
-                "Cannot test erased type arguments with 'is' : use 'is list'");
+                "def x: any = list(1); x is list of int",
+                "Cannot test erased type arguments with 'is': use 'is list'");
         assertTypeCheckFails(
-                "def f of T = fn (x : any) -> ( x is T )",
-                "Cannot test type parameter with 'is' : T");
+                "def f of T = fn (x: any) -> ( x is T )",
+                "Cannot test type parameter with 'is': T");
         assertTypeCheckFails(
-                "def x : any = 1 ; x is fn () : int", "Cannot test a function type with 'is'");
+                "def x: any = 1; x is fn (): int", "Cannot test a function type with 'is'");
         assertTypeCheckFails(
-                "def Box = class (def x: int) () ; def f = fn (x: any) -> ( x is frozen Box )",
+                "def Box = class (def x: int) (); def f = fn (x: any) -> ( x is frozen Box )",
                 "frozen");
     }
 
@@ -212,7 +212,7 @@ public class ParserGrammarTestCase extends BabbleTestBase {
 
     @Test
     public void testDeprecatedAxiomOnSyntaxIsGone() {
-        // BIP027-D6 : `axiom ... on ...`, `io on ...` and `def x = axiom ... on ...` no longer
+        // BIP027-D6: `axiom ... on ...`, `io on ...` and `def x = axiom ... on ...` no longer
         // parse,
         // and `on` is an ordinary name.
         for (String retired :
@@ -233,7 +233,7 @@ public class ParserGrammarTestCase extends BabbleTestBase {
         parsePureSll(
                 """
                 def r1 = try (1) catch e: exception then (2) finally (3)
-                def r2 = try (1) catch : java.io.IOException | exception then (2)
+                def r2 = try (1) catch: java.io.IOException | exception then (2)
                 def r3 = try (1) catch e then (throw e)
                 def r4 = try (1) catch then (0)
                 def r5 = try (1) finally (2)
@@ -270,14 +270,14 @@ public class ParserGrammarTestCase extends BabbleTestBase {
                 def c7 = g of string!(1)
                 def c8 = a != b
                 axiom java.io.StringWriter: class notnull (
-                    def getBuffer: fn ... : java.lang.StringBuffer!
+                    def getBuffer: fn ...: java.lang.StringBuffer!
                     def append: fn ... (a: string!): java.io.StringWriter!
                     def empty: fn ... (): string!
                     def sigOnly: fn (): string!
-                    def retOnly: fn : string!
-                    def nothrowRet: fn nothrow : string!
-                    def genericRet: fn of T ... : T!
-                    def uniqueRet: fn : unique string!
+                    def retOnly: fn: string!
+                    def nothrowRet: fn nothrow: string!
+                    def genericRet: fn of T ...: T!
+                    def uniqueRet: fn: unique string!
                 ) static (
                     def new: fn pure unique (): java.io.StringWriter!
                 )
@@ -350,11 +350,11 @@ public class ParserGrammarTestCase extends BabbleTestBase {
                         .simpleType();
         Assertions.assertEquals(BabbleLexer.BANG, isBangSimple.nullMod.getType());
 
-        // AST shape: `fn ... : T!` has `ELLIPSIS` effect word, null `fnTypeParameters`, non-null
+        // AST shape: `fn ...: T!` has `ELLIPSIS` effect word, null `fnTypeParameters`, non-null
         // return `type`.
         BabbleParser.FileContext inferredAxiom =
                 parsePureSll(
-                        "axiom java.io.StringWriter.getBuffer: fn ... : java.lang.StringBuffer!");
+                        "axiom java.io.StringWriter.getBuffer: fn ...: java.lang.StringBuffer!");
         BabbleParser.AxiomExpressionContext axiomExpr =
                 Assertions.assertInstanceOf(
                         BabbleParser.AxiomExpressionContext.class, inferredAxiom.expression(0));
@@ -363,10 +363,10 @@ public class ParserGrammarTestCase extends BabbleTestBase {
         Assertions.assertNotNull(axiomType.type());
         Assertions.assertNotNull(axiomType.axiomEffectPrefix().axiomEffectWord(0).ELLIPSIS());
 
-        // AST shape: bare return-only `fn : string!` has null prefix, null params, non-null return
+        // AST shape: bare return-only `fn: string!` has null prefix, null params, non-null return
         // type.
         BabbleParser.FileContext retOnlyAxiom =
-                parsePureSll("axiom java.lang.Foo.bar: fn : string!");
+                parsePureSll("axiom java.lang.Foo.bar: fn: string!");
         BabbleParser.AxiomExpressionContext retOnlyExpr =
                 Assertions.assertInstanceOf(
                         BabbleParser.AxiomExpressionContext.class, retOnlyAxiom.expression(0));
@@ -389,10 +389,10 @@ public class ParserGrammarTestCase extends BabbleTestBase {
                 () -> parsePureSll("def f = fn (): null! -> (null)"));
 
         // Runtime `is` and `as` with `T!`.
-        Assertions.assertEquals(true, interpret("def x : any = \"hi\" ; x is string! == true"));
-        Assertions.assertEquals(false, interpret("def x : any? = null ; x is string! == true"));
-        Assertions.assertEquals("hi", interpret("def x : any = \"hi\" ; x as string!"));
-        Assertions.assertEquals("hi", interpret("def x : any? = \"hi\" ; (x as string?)!"));
+        Assertions.assertEquals(true, interpret("def x: any = \"hi\"; x is string! == true"));
+        Assertions.assertEquals(false, interpret("def x: any? = null; x is string! == true"));
+        Assertions.assertEquals("hi", interpret("def x: any = \"hi\"; x as string!"));
+        Assertions.assertEquals("hi", interpret("def x: any? = \"hi\"; (x as string?)!"));
     }
 
     @Test
@@ -508,7 +508,7 @@ public class ParserGrammarTestCase extends BabbleTestBase {
                         case is list(...) then ("anylist")
                         case is (array of int)(1, 2, ...def rest) then ("arr")
                         case def u: int | string then ("u")
-                        else def other then ("other : " + other)
+                        else def other then ("other: " + other)
                 )
                 def mem = a.match + a.case + f(match: 1, case: 2)
                 def nested = 1 + match x case 1 then (2) else (3)

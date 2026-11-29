@@ -386,7 +386,7 @@ final class EffectChecker {
      * state).
      */
     /**
-     * The frame locals of enclosing functions that each local closure (by literal) may return : a
+     * The frame locals of enclosing functions that each local closure (by literal) may return: a
      * call to it aliases them in the caller's frame ({@code fn () -> (b)}).
      */
     final Map<ParserRuleContext, Set<ParserRuleContext>> returnedFrameLocals =
@@ -569,8 +569,8 @@ final class EffectChecker {
     }
 
     /**
-     * Whether a {@code while} loop (its test and body) cannot throw, as last walked ; false if
-     * never walked.
+     * Whether a {@code while} loop (its test and body) cannot throw, as last walked; false if never
+     * walked.
      */
     boolean loopNothrow(BabbleParser.WhileExpressionContext loop) {
         return loopNothrow.getOrDefault(loop, false);
@@ -588,7 +588,7 @@ final class EffectChecker {
 
     /**
      * Whether a callable that is not a Babble function — print, a Java method, or a class
-     * constructor — satisfies the effects of {@code target} : its effects, and per parameter no
+     * constructor — satisfies the effects of {@code target}: its effects, and per parameter no
      * mutation the target doesn't allow and no retention of a parameter the target only borrows.
      */
     boolean callableSatisfies(Type from, Type.Function target) {
@@ -943,7 +943,7 @@ final class EffectChecker {
             ParamMods pm = parseParamMods(params.get(i), true);
             if (isValue && pm.mut()) {
                 checker.effectDiagnostic(
-                        "value class constructor parameter cannot be mut : "
+                        "value class constructor parameter cannot be mut: "
                                 + params.get(i).ID().getText(),
                         params.get(i));
             }
@@ -1660,18 +1660,18 @@ final class EffectChecker {
                         if (prefix.explicitVolatile()) {
                             checker.effectDiagnostic(
                                     prefixMsg
-                                            + " declared volatile violates hermetic guarantee : mark function as io",
+                                            + " declared volatile violates hermetic guarantee: mark function as io",
                                     fn);
                         } else {
                             checker.effectDiagnostic(
                                     prefixMsg
-                                            + " violates pure guarantee (performs I/O or external mutation) : mark function as io",
+                                            + " violates pure guarantee (performs I/O or external mutation): mark function as io",
                                     fn);
                         }
                     } else if (!prefix.explicitVolatile() && !actual.isDeterministic()) {
                         checker.effectDiagnostic(
                                 prefixMsg
-                                        + " violates deterministic guarantee : mark function as volatile (or io)",
+                                        + " violates deterministic guarantee: mark function as volatile (or io)",
                                 fn);
                     }
                 }

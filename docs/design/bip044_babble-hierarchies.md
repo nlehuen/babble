@@ -4,7 +4,7 @@
 |---|---|
 | **BIP** | 044 |
 | **Date** | 2026-11-28 |
-| **Status** | Active (Reference — informational conceptual & terminology specification ; no code changes) |
+| **Status** | Active (Reference — informational conceptual & terminology specification; no code changes) |
 | **Synthesizes** | Object model ([bip002_object-model.md](bip002_object-model.md)), function effects & ownership ([bip007_effects.md](bip007_effects.md)), static typing ([bip008_static-typing.md](bip008_static-typing.md)), core types & variance ([bip011_core-types.md](bip011_core-types.md)), HIR optimizations ([bip014_optimization-passes.md](bip014_optimization-passes.md)), pure-by-default effects & return-through-borrow ([bip016_consolidating-effect-annotations.md](bip016_consolidating-effect-annotations.md)), higher-order effect forwarding ([bip017_higher-order-function-effects.md](bip017_higher-order-function-effects.md)), axioms & bytecode analysis ([bip019_refactoring-axioms.md](bip019_refactoring-axioms.md), [bip030_axiom-nullability-and-inferred-effects.md](bip030_axiom-nullability-and-inferred-effects.md)), arrays, arguments, intersections & type aliases ([bip020_array-types.md](bip020_array-types.md), [bip021_optional-variadic-overloaded-arguments.md](bip021_optional-variadic-overloaded-arguments.md), [bip022_intersection-types.md](bip022_intersection-types.md), [bip023_type-aliases.md](bip023_type-aliases.md)), tail calls & `forever` ([bip024_tail-calls.md](bip024_tail-calls.md)), modular analysis & mode crossing ([bip027_tackling-complexity-in-the-compiler.md](bip027_tackling-complexity-in-the-compiler.md)), exceptions ([bip028_exception-handling.md](bip028_exception-handling.md)), ranges ([bip031_ranges.md](bip031_ranges.md)), immutable `def` & mutable `var` ([bip034_immutable-def-and-mutable-var.md](bip034_immutable-def-and-mutable-var.md)), pattern matching ([bip038_pattern-matching.md](bip038_pattern-matching.md)), `init` constructors ([bip040_constructors.md](bip040_constructors.md)), E-graph pipeline rewrites ([bip042_egraph-pipeline-rewrites.md](bip042_egraph-pipeline-rewrites.md)), and draft verified parallelism ([bip043_parallelism.md](bip043_parallelism.md)) |
 | **Scope** | Authoritative terminology, subtyping & variance rules, Layer 1 vs. Layer 2 mapping, cross-hierarchy bridges, conceptual seams, and placement guidelines unifying Babble's three static hierarchies — **Data Types**, **Reference Capabilities**, and **Function Effects** — across today's implemented language (§2–§6) and the draft `BIP043` parallelism extension (§7) |
 
@@ -93,18 +93,18 @@ The single most common mental-model trap in Babble is conflating **binding**, **
 
 ```babble
 def b = Box(1)          ;; 1. Binding is immutable (`def`), object is mutable & `unique`
-b.val = 2               ;; OK : mutating `unique` local object
-;; b = Box(3)           ;; ERROR : Cannot assign to immutable binding b (`def`)
+b.val = 2               ;; OK: mutating `unique` local object
+;; b = Box(3)           ;; ERROR: Cannot assign to immutable binding b (`def`)
 
 def readOnly = fn (x: Box): int -> (
-    ;; x.val = 9        ;; ERROR : Cannot mutate parameter x (reference is @CONST)
-    x.val               ;; OK : reading through @CONST @BORROWED reference
+    ;; x.val = 9        ;; ERROR: Cannot mutate parameter x (reference is @CONST)
+    x.val               ;; OK: reading through @CONST @BORROWED reference
 )
 
 def fb: frozen Box = freeze(b)  ;; 3. Deep type immutability (`b` is now @MOVED)
-;; b.val                ;; ERROR : Variable b was moved/frozen
-;; fb.val = 9           ;; ERROR : Cannot mutate frozen value
-;; def m: Box = fb      ;; ERROR : frozen Box is NOT assignable to mutable Box
+;; b.val                ;; ERROR: Variable b was moved/frozen
+;; fb.val = 9           ;; ERROR: Cannot mutate frozen value
+;; def m: Box = fb      ;; ERROR: frozen Box is NOT assignable to mutable Box
 ```
 
 ### 2.3 Master Layer 1 ↔ Layer 2 Translation Table
@@ -185,10 +185,10 @@ Babble computes **per-type-parameter covariance** (`BIP011-D8`, `BIP032`) based 
 ```babble
 def printNames = fn (animals: list of Animal): null -> ( ... )
 def dogs = list of Dog ()
-printNames(dogs)     ;; OK : `animals` is @CONST @BORROWED -> read-only covariant!
+printNames(dogs)     ;; OK: `animals` is @CONST @BORROWED -> read-only covariant!
 
 def addCat = fn (mut animals: list of Animal, c: Cat): null -> ( animals.add(c); null )
-;; addCat(dogs, Cat()) ;; ERROR : `mut` slot is invariant (prevents storing a Cat in `list of Dog`)
+;; addCat(dogs, Cat()) ;; ERROR: `mut` slot is invariant (prevents storing a Cat in `list of Dog`)
 ```
 
 ### 3.3 Deep Immutability via Mode Crossing
@@ -241,14 +241,14 @@ Reference capabilities describe **how a specific binding, parameter, receiver (`
 
 ```mermaid
 stateDiagram-v2
-    [*] --> unique : "fresh alloc / pure init / : unique R"
-    unique --> unique : "move(x) — invalidates source (@MOVED)"
-    unique --> frozen : "freeze(x) — consumes, irreversible -> frozen T"
-    unique --> shared : "alias / store / pass to shared (irreversible)"
-    unique --> borrowed : "pass to @BORROWED slot (stays unique after call*)"
-    shared --> borrowed : "pass to @BORROWED slot (stays shared after call)"
-    frozen --> borrowed : "pass to @CONST @BORROWED slot (stays frozen*)"
-    borrowed --> borrowed : "re-borrow to nested @BORROWED callee"
+    [*] --> unique: "fresh alloc / pure init /: unique R"
+    unique --> unique: "move(x) — invalidates source (@MOVED)"
+    unique --> frozen: "freeze(x) — consumes, irreversible -> frozen T"
+    unique --> shared: "alias / store / pass to shared (irreversible)"
+    unique --> borrowed: "pass to @BORROWED slot (stays unique after call*)"
+    shared --> borrowed: "pass to @BORROWED slot (stays shared after call)"
+    frozen --> borrowed: "pass to @CONST @BORROWED slot (stays frozen*)"
+    borrowed --> borrowed: "re-borrow to nested @BORROWED callee"
 ```
 
 - *`unique --> borrowed`:* stays `unique` after a `@CONST` call and after a `hermetic mut` call whose arguments are `unique` or deeply immutable; demotes to `shared` if a `shared` reference may be stored into the graph (`BIP007-D6`) or if a non-`unique` mutable alias is returned via return-through-borrow (`BIP016-D10`).
@@ -268,7 +268,7 @@ Storing a `@BORROWED` or `shared` element into a freshly allocated local `list` 
 def swap = fn (mut a: Box, mut b: Box): null -> ( ... )
 def x = Box(1)
 def alias = x
-;; swap(x, alias)   ;; ERROR : Exclusivity error — `x` and `alias` may refer to the same object
+;; swap(x, alias)   ;; ERROR: Exclusivity error — `x` and `alias` may refer to the same object
 ```
 
 > **Compiler realization:**
@@ -362,11 +362,11 @@ def sum = fn (xs: list of int): int -> ( ... )
 def unwrap = fn (b: Box): Box -> ( b )
 
 def fxs: frozen list of int = freeze(list of int ())
-sum(fxs)              ;; OK : `xs` is @CONST @BORROWED and return `int` is deeply immutable
+sum(fxs)              ;; OK: `xs` is @CONST @BORROWED and return `int` is deeply immutable
 
 def fb: frozen Box = freeze(Box(1))
-;; def m: Box = unwrap(fb)  ;; REJECTED : return type `Box` could smuggle mutable alias to `fb`!
-def fb2 = id(fb)            ;; OK : generic `id of T` infers `T = frozen Box` directly
+;; def m: Box = unwrap(fb)  ;; REJECTED: return type `Box` could smuggle mutable alias to `fb`!
+def fb2 = id(fb)            ;; OK: generic `id of T` infers `T = frozen Box` directly
 ```
 
 #### Bridge 4 — `unique` + `hermetic mut` Inside Pure Functions *(Hierarchy 2 → Hierarchy 3, `BIP007-D6`)*

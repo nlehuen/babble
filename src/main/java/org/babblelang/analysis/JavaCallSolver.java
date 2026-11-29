@@ -79,7 +79,7 @@ final class JavaCallSolver {
                         List.of(argExpr));
         if (inferred == null) {
             checker.warn(
-                    "Missing type : cannot infer type arguments for " + java.getCanonicalName(),
+                    "Missing type: cannot infer type arguments for " + java.getCanonicalName(),
                     ctx);
             return Type.ERROR;
         }
@@ -93,7 +93,7 @@ final class JavaCallSolver {
             if (!JavaTypeBridge.satisfiesJavaBounds(
                     solvedArgs.get(i), typeParams[i], env, checker.algebra())) {
                 checker.warn(
-                        "Type error : type argument "
+                        "Type error: type argument "
                                 + solvedArgs.get(i)
                                 + " does not satisfy bound "
                                 + typeParams[i].getName()
@@ -269,7 +269,7 @@ final class JavaCallSolver {
      * Solves the type {@code variables} of the winning Java {@code executable} (its class's and its
      * own) from the argument types and the expected result ({@code resultPattern} over their
      * synthetic variables), checks their bounds, and records the {@code int -> double} argument
-     * widenings ; the solved environment (with {@code knownEnv}), or null after reporting why not.
+     * widenings; the solved environment (with {@code knownEnv}), or null after reporting why not.
      */
     private Map<TypeVariable<?>, Type> solveJava(
             Executable executable,
@@ -350,7 +350,7 @@ final class JavaCallSolver {
                 solver.solveAll(solvingList, store, retHints, paramPatterns, argExprs);
         if (inferred == null) {
             if (argumentTypes.stream().noneMatch(TypeChecker::isUnresolved)) {
-                checker.warn("Missing type : cannot infer type arguments for " + description, ctx);
+                checker.warn("Missing type: cannot infer type arguments for " + description, ctx);
             }
             return null;
         }
@@ -379,7 +379,7 @@ final class JavaCallSolver {
             }
             if (!JavaTypeBridge.satisfiesJavaBounds(resolved, tp, solved, checker.algebra())) {
                 checker.warn(
-                        "Type error : type argument "
+                        "Type error: type argument "
                                 + resolved
                                 + " does not satisfy bound "
                                 + tp.getName()
@@ -550,8 +550,7 @@ final class JavaCallSolver {
                             ? findNonSequenceJavaSpreadParam(fixedCandidates, arguments, argTypes)
                             : null;
             if (nonSeqParam != null) {
-                checker.warn(
-                        "Spread into a parameter that takes no sequence : " + nonSeqParam, ctx);
+                checker.warn("Spread into a parameter that takes no sequence: " + nonSeqParam, ctx);
             } else {
                 checker.warn(
                         "No applicable overload of "

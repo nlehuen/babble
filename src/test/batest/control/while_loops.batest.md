@@ -1,6 +1,6 @@
-# While loops : zero/N iterations, nested loops, nullable return, any truthiness, and loop-local closure capture
+# While loops: zero/N iterations, nested loops, nullable return, any truthiness, and loop-local closure capture
 
-References : TypeChecker, Interpreter, HirBuilder
+References: TypeChecker, Interpreter, HirBuilder
 
 ## Case 1
 
@@ -44,7 +44,7 @@ assert(r == 30)
 ## Truthy condition of type any stops when value becomes 0
 
 ```babble
-def asAny = fn (v : int) : any -> ( v )
+def asAny = fn (v: int): any -> ( v )
 var n = 3
 var sum = 0
 while asAny(n) then (
@@ -59,10 +59,10 @@ assert(n == 0)
 
 ```babble
 var i = 0
-var lastFn : fn () : int = fn () -> ( 0 )
+var lastFn: fn (): int = fn () -> ( 0 )
 while i < 3 then (
     def snap = i * 2
-    lastFn = fn () : int -> ( snap )
+    lastFn = fn (): int -> ( snap )
     i += 1
 )
 assert(lastFn() == 4)

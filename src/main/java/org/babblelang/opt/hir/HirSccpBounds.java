@@ -162,7 +162,7 @@ final class HirSccpBounds {
             case CHAR -> Character.valueOf((char) v);
             case INT -> Integer.valueOf((int) v);
             case LONG -> Long.valueOf(v);
-            default -> throw new IllegalArgumentException("Not discrete integral : " + kind);
+            default -> throw new IllegalArgumentException("Not discrete integral: " + kind);
         };
     }
 

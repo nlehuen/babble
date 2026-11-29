@@ -1,6 +1,6 @@
 # Runtime collections, arrays, and print dynamic dispatch
 
-References : `BIP001` (runtime collections & arrays), `BIP008` (strict typing & casts), `ArraySupport`, `CoreCollections`, `PrintFunction`.
+References: `BIP001` (runtime collections & arrays), `BIP008` (strict typing & casts), `ArraySupport`, `CoreCollections`, `PrintFunction`.
 
 ```babble
 ;; babble preamble
@@ -134,7 +134,7 @@ coerce of (fn (): any?)(a.get)()
 ```
 
 ```error
-Missing parameter : index
+Missing parameter: index
 ```
 
 ## Array method set rejects missing index parameter
@@ -145,7 +145,7 @@ coerce of (fn io (): any?)(a.set)()
 ```
 
 ```error
-Missing parameter : index
+Missing parameter: index
 ```
 
 ## Array method set rejects missing value parameter
@@ -156,7 +156,7 @@ coerce of (fn io (i: int): any?)(a.set)(0)
 ```
 
 ```error
-Missing parameter : value
+Missing parameter: value
 ```
 
 ## Array method equals rejects missing other parameter
@@ -167,7 +167,7 @@ coerce of (fn (): any?)(a.equals)()
 ```
 
 ```error
-Missing parameter : other
+Missing parameter: other
 ```
 
 ## Array method size rejects extra argument
@@ -178,7 +178,7 @@ coerce of (fn (x: int): any?)(a.size)(1)
 ```
 
 ```error
-Too many parameters : 0 declared, 1 given
+Too many parameters: 0 declared, 1 given
 ```
 
 ## Core set from non-Collection iterable and sortedset with Babble Comparable keys
@@ -259,7 +259,7 @@ set of int(capacity: n)
 ```
 
 ```error
-java.lang.IllegalArgumentException : Illegal Capacity: -1
+java.lang.IllegalArgumentException: Illegal Capacity: -1
 ```
 
 ## Negative capacity rejected for map
@@ -270,7 +270,7 @@ map of (string, int)(capacity: n)
 ```
 
 ```error
-java.lang.IllegalArgumentException : Illegal Capacity: -1
+java.lang.IllegalArgumentException: Illegal Capacity: -1
 ```
 
 ## Dynamic entry rejects wrong argument count
@@ -280,7 +280,7 @@ coerce of (fn (a: any?): any?)(entry)(1)
 ```
 
 ```error
-Wrong number of arguments for entry : expected 2, got 1
+Wrong number of arguments for entry: expected 2, got 1
 ```
 
 ## Dynamic sortedset rejects capacity parameter
@@ -325,7 +325,7 @@ f(comparator: "bad")
 ```
 
 ```error
-Type error : expected java.util.Comparator, got java.lang.String
+Type error: expected java.util.Comparator, got java.lang.String
 ```
 
 ## Print via dynamic zero-arg, single-arg, and rest-arg signatures
@@ -372,7 +372,7 @@ print("x", to: java.io.PipedWriter())
 ```
 
 ```error
-java.io.IOException : Pipe not connected
+java.io.IOException: Pipe not connected
 ```
 
 ## Print propagates IOException from Appendable in named-arg path
@@ -383,5 +383,5 @@ pn("x", to: java.io.PipedWriter())
 ```
 
 ```error
-java.io.IOException : Pipe not connected
+java.io.IOException: Pipe not connected
 ```

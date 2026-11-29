@@ -12,8 +12,8 @@ import org.babblelang.runtime.JavaValue;
 import org.babblelang.runtime.ScriptRuntime;
 
 /**
- * {@code classof(v)} : the class value that created a Babble instance, or the Java class of a Java
- * value. It is not privileged : private statics stay with the static block.
+ * {@code classof(v)}: the class value that created a Babble instance, or the Java class of a Java
+ * value. It is not privileged: private statics stay with the static block.
  */
 public class ClassofFunction implements Callable {
     @Override
@@ -32,18 +32,18 @@ public class ClassofFunction implements Callable {
         if (value instanceof JavaValue wrapper) {
             return JavaClass.of(wrapper.javaValue().getClass());
         }
-        // These have no class : their representation differs between modes.
+        // These have no class: their representation differs between modes.
         if (value instanceof BabbleClass || value instanceof JavaClass) {
-            throw new BabbleException("classof : a class has no class");
+            throw new BabbleException("classof: a class has no class");
         }
         if (value instanceof BabbleInterface) {
-            throw new BabbleException("classof : an interface has no class");
+            throw new BabbleException("classof: an interface has no class");
         }
         if (value instanceof JavaPackage) {
-            throw new BabbleException("classof : a package has no class");
+            throw new BabbleException("classof: a package has no class");
         }
         if (value instanceof Callable) {
-            throw new BabbleException("classof : a function has no class");
+            throw new BabbleException("classof: a function has no class");
         }
         return JavaClass.of(value.getClass());
     }

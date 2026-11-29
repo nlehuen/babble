@@ -1,6 +1,6 @@
 # ClassGen and Java Interface Default Bridges
 
-References : BIP001, BIP011, BIP020 ; targets `ClassGen`, `InterfaceGen`, `BridgeHelpers`, `JvmPrimitives`
+References: BIP001, BIP011, BIP020; targets `ClassGen`, `InterfaceGen`, `BridgeHelpers`, `JvmPrimitives`
 
 ```babble
 ;; babble module=ext_calc.ba
@@ -32,7 +32,7 @@ export def Cb = class () implements t.JavaClassDemo.TypedCallback (
     def acceptDouble = fn (v: double?): double -> ( (v!) * 2.0 )
     def acceptBool = fn (v: bool?): bool -> ( not (v!) )
     def acceptString = fn (v: string?): string -> ( (v!) + "!" )
-    def acceptRunnable = fn io (shared r: java.lang.Runnable?): int -> ( (r!).run() ; 1 )
+    def acceptRunnable = fn io (shared r: java.lang.Runnable?): int -> ( (r!).run(); 1 )
 )
 ```
 
@@ -116,12 +116,12 @@ record R (b:byte, s:short, i:int, l:long, f:float, d:double, z:bool, c:char, u:o
   (def k (*:int (get-this-field i) 2:int))
 ```
 
-## Babble interface bridge fallback : non-literal overload alt and overload-holding field
+## Babble interface bridge fallback: non-literal overload alt and overload-holding field
 
 ```babble
 def NonLit = class () implements Fmt ( def f = overload ( fmtInt, fn (s: string): string -> ( "l:" + s ) ) )
 def FieldOv = class (ov: overload (fn (x: int): string, fn (s: string): string)) implements Fmt ( def f = ov )
-def a: Fmt = NonLit() ; def b: Fmt = FieldOv(overload ( fmtInt, fmtStr ))
+def a: Fmt = NonLit(); def b: Fmt = FieldOv(overload ( fmtInt, fmtStr ))
 assert(a.f(7) == "i:7" and a.f("x") == "l:x" and b.f(8) == "i:8" and b.f("y") == "s:y")
 ```
 
@@ -145,14 +145,14 @@ class FieldOv (ov:obj)
   (def f var(ov))
 ```
 
-## Babble interface bridge : 0-arg field fallback and ref-only spread with extra optional param
+## Babble interface bridge: 0-arg field fallback and ref-only spread with extra optional param
 
 ```babble
 def Zero = interface ( def get: fn (): int )
 def StrOp = interface ( def op: fn (x: string): string )
 def ZC = class (g: fn (): int) implements Zero ( def get = g )
 def SC = class () implements StrOp ( def op = fn (x: string, suf: string = "!"): string -> ( x + suf ) )
-def z: Zero = ZC(fn (): int -> ( 9 )) ; def s: StrOp = SC()
+def z: Zero = ZC(fn (): int -> ( 9 )); def s: StrOp = SC()
 assert(z.get() == 9 and s.op("hi") == "hi!")
 ```
 
@@ -178,7 +178,7 @@ class SC
     (+:obj var(x) var(suf))
 ```
 
-## Babble interface bridge : variadic rest parameter packing on mismatched restIndex
+## Babble interface bridge: variadic rest parameter packing on mismatched restIndex
 
 ```babble
 def VarI = interface ( def sum: fn (a: int, xs: int...): int )
@@ -217,12 +217,12 @@ class VarC
     var(acc)
 ```
 
-## Babble interface bridge : rest method implementing fixed 2-arg interface
+## Babble interface bridge: rest method implementing fixed 2-arg interface
 
 ```babble
 def Pair = interface ( def join: fn (a: int, b: int): int )
 def RestC = class () implements Pair (
-    def join = fn (xs: int...): int -> ( var s = 0 ; for x in xs then ( s += x ) ; s )
+    def join = fn (xs: int...): int -> ( var s = 0; for x in xs then ( s += x ); s )
 )
 def p: Pair = RestC()
 assert(p.join(4, 9) == 13)
@@ -252,7 +252,7 @@ class RestC
     var(s)
 ```
 
-## Java varargs interface bridge : Babble class implementing VarArgsSink with rest parameter
+## Java varargs interface bridge: Babble class implementing VarArgsSink with rest parameter
 
 ```babble
 def SumSink = class () implements t.JavaClassDemo.VarArgsSink (
@@ -290,7 +290,7 @@ class SumSink
     var(acc)
 ```
 
-## Java covariant and generic bridge methods : StringCriterion and CovariantSupplier
+## Java covariant and generic bridge methods: StringCriterion and CovariantSupplier
 
 ```babble
 def NonEmpty = class () implements t.JavaClassDemo.StringCriterion (
@@ -327,7 +327,7 @@ class HiSup
     "hi"
 ```
 
-## Java interface with boxed wrapper parameters : TypedCallback
+## Java interface with boxed wrapper parameters: TypedCallback
 
 ```babble
 def c = jCb.Cb()
@@ -377,7 +377,7 @@ top-level:
   (call name(assert) (==:bool (jcall JavaClassDemo.invokeAcceptString name(c) "ok") "ok!"))
 ```
 
-## Java interface bridge : ref-only spread with extra optional param
+## Java interface bridge: ref-only spread with extra optional param
 
 ```babble
 def Tag = class () implements java.util.function.UnaryOperator of string (
@@ -407,9 +407,9 @@ class Tag
 
 ```babble
 def WideVoid = class (var n: int) implements java.lang.Runnable (
-    def run = fn mut (): double -> ( this.n += 1 ; 2.5 )
+    def run = fn mut (): double -> ( this.n += 1; 2.5 )
 )
-def w = WideVoid(0) ; def r: java.lang.Runnable = w
+def w = WideVoid(0); def r: java.lang.Runnable = w
 r.run()
 assert(w.n == 1)
 ```
@@ -500,7 +500,7 @@ interface IL
     42:long
 ```
 
-## Java re-abstracted default method : AnnotatedType and AnnotatedArrayType
+## Java re-abstracted default method: AnnotatedType and AnnotatedArrayType
 
 ```babble
 def a: java.lang.reflect.AnnotatedArrayType = jFix.MyAAT()
@@ -562,7 +562,7 @@ top-level:
 
 ```babble
 def OvIter = class () implements java.util.Iterator of int (
-    def hasNext = fn (): bool -> ( false ) ; def next = fn (): int -> ( 0 )
+    def hasNext = fn (): bool -> ( false ); def next = fn (): int -> ( 0 )
     def remove = overload ( fn (n: int): int -> ( n ), fn (s: string): string -> ( s ) )
 )
 assert(OvIter().remove(5) == 5 and OvIter().remove("a") == "a")
@@ -604,7 +604,7 @@ class OvIter
 
 ```babble
 def ArityIter = class () implements java.util.Iterator of int (
-    def hasNext = fn (): bool -> ( false ) ; def next = fn (): int -> ( 0 )
+    def hasNext = fn (): bool -> ( false ); def next = fn (): int -> ( 0 )
     def remove = fn (n: int): int -> ( n )
     def forEachRemaining = fn (): int -> ( 1 )
 )
@@ -651,7 +651,7 @@ class ArityIter
 def MixIter = interface extends java.util.Iterator of int (
     def remove = overload ( fn (n: int): int -> ( n ), fn (s: string): string -> ( s ) )
 )
-def C1 = class () implements MixIter ( def hasNext = fn (): bool -> ( false ) ; def next = fn (): int -> ( 0 ) )
+def C1 = class () implements MixIter ( def hasNext = fn (): bool -> ( false ); def next = fn (): int -> ( 0 ) )
 assert(C1().remove(3) == 3 and C1().remove("x") == "x")
 ```
 

@@ -1,17 +1,17 @@
-# Records : structural equality, hashCode, toString, read-only fields, and invalid modifier error
+# Records: structural equality, hashCode, toString, read-only fields, and invalid modifier error
 
-References : BIP002 (value classes), BIP012-D6 (`record` keyword)
+References: BIP002 (value classes), BIP012-D6 (`record` keyword)
 
 ```babble
 ;; babble preamble
-def Point = record (x : int, y : double, flag : bool = true) ()
+def Point = record (x: int, y: double, flag: bool = true) ()
 def AllPrimitives = record (
-    b : byte, s : short, i : int, l : long, f : float, d : double, flag : bool, c : char, name : string
+    b: byte, s: short, i: int, l: long, f: float, d: double, flag: bool, c: char, name: string
 ) (
     private def hidden = 99
-    def sum = fn () : int -> ( this.i + this.hidden )
+    def sum = fn (): int -> ( this.i + this.hidden )
 )
-def mkAll = fn (f : float, d : double) : AllPrimitives -> (
+def mkAll = fn (f: float, d: double): AllPrimitives -> (
     AllPrimitives(byte(1), short(2), 3, 4L, f, d, true, 'z', "ok")
 )
 ```
@@ -41,7 +41,7 @@ assert(java.util.Objects.hashCode(p1) == java.util.Objects.hashCode(p2))
 ## Case 3
 
 ```babble
-def Pair = record (left : string, right : int) ()
+def Pair = record (left: string, right: int) ()
 def a = Pair("k", 1)
 def b = Pair("k", 1)
 assert(a == b)
@@ -49,7 +49,7 @@ assert(a.left == "k")
 assert(a.right == 1)
 ```
 
-## Error : Value members are read-only : x
+## Error: Value members are read-only: x
 
 ```babble
 def p = Point(1, 2.0)
@@ -57,17 +57,17 @@ p.x = 2
 ```
 
 ```error
-Value members are read-only : x
+Value members are read-only: x
 ```
 
-## BIP012-D6 : only class and record exist, no modifier keywords before class
+## BIP012-D6: only class and record exist, no modifier keywords before class
 
 ```babble
-def Bad = final class (x : int) ()
+def Bad = final class (x: int) ()
 ```
 
 ```error
-Syntax error : unexpected 'class'
+Syntax error: unexpected 'class'
 ```
 
 ## Record with all 8 primitives, private hidden field, and toString
@@ -80,7 +80,7 @@ assert(java.util.Objects.toString(a) == exp)
 assert(a.sum() == 102)
 ```
 
-## Record floating-point equality : NaN equals NaN and -0.0 differs from 0.0
+## Record floating-point equality: NaN equals NaN and -0.0 differs from 0.0
 
 ```babble
 def a = mkAll(0.0f / 0.0f, 0.0 / 0.0)
@@ -96,11 +96,11 @@ assert(nz != pz and not java.util.Objects.equals(nz, pz))
 
 ```babble
 def O = java.util.Objects
-def Box = record (n : any) ()
-def b1 = Box(1) ; def b2 = Box(1.0)
+def Box = record (n: any) ()
+def b1 = Box(1); def b2 = Box(1.0)
 assert(b1 == b2 and O.equals(b1, b2) and O.hashCode(b1) == O.hashCode(b2))
-def Named = record (x : int) (
-    def toString = fn () : string -> ( "Named<" + this.x + ">" )
+def Named = record (x: int) (
+    def toString = fn (): string -> ( "Named<" + this.x + ">" )
 )
 assert(("" + Named(7)) == "Named<7>" and O.toString(Named(7)) == "Named<7>")
 ```
@@ -108,9 +108,9 @@ assert(("" + Named(7)) == "Named<7>" and O.toString(Named(7)) == "Named<7>")
 ## Closure-generated record classes have distinct nominal identity
 
 ```babble
-def mk = fn (offset : int) -> (
-    record (x : int) (
-        def tag = fn () : int -> ( this.x + offset )
+def mk = fn (offset: int) -> (
+    record (x: int) (
+        def tag = fn (): int -> ( this.x + offset )
     )
 )
 def R1 = mk(1)

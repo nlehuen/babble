@@ -22,14 +22,14 @@ import org.babblelang.parser.BabbleParser;
 /**
  * Babble's code formatter, behind the {@code babblefmt} command.
  *
- * <p>It keeps the line breaks of the source, and settles everything else : indentation (four spaces
+ * <p>It keeps the line breaks of the source, and settles everything else: indentation (four spaces
  * a level, from the nesting of parentheses, plus one level for a line continuing an expression),
  * the spaces between tokens, blank lines (one at most, none at the edges of a block), semicolons
  * (only between two expressions of one line), trailing spaces, and the alignment of comments ending
  * consecutive lines. A block's opening parenthesis is brought back on the line of what it belongs
  * to, as are {@code else} and {@code static}.
  *
- * <p>It works on the tokens, comments included, and reads in the parse tree what each one is : a
+ * <p>It works on the tokens, comments included, and reads in the parse tree what each one is: a
  * call's parenthesis or a block's, a newline separating expressions or continuing one. The result
  * is parsed again, and must give the same tree.
  */
@@ -42,33 +42,33 @@ public final class Formatter {
     private static final int OPEN = BabbleLexer.LPAREN;
     private static final int CLOSE = BabbleLexer.RPAREN;
 
-    /** What a newline does. The first is the default, for a text with no tree : only comments. */
+    /** What a newline does. The first is the default, for a text with no tree: only comments. */
     private static final byte SEPARATES = 0;
 
-    /** Continues an expression : the next line is indented one level more. */
+    /** Continues an expression: the next line is indented one level more. */
     private static final byte CONTINUES = 1;
 
     /** Continues a list between parentheses, which indent it already. */
     private static final byte IN_LIST = 2;
 
-    /** Before a block's parenthesis, {@code else} or {@code static} : not kept. */
+    /** Before a block's parenthesis, {@code else} or {@code static}: not kept. */
     private static final byte JOINS = 3;
 
     private final List<Token> tokens;
     private final byte[] newlines;
 
-    /** The semicolons to keep : those between two expressions of one line. */
+    /** The semicolons to keep: those between two expressions of one line. */
     private final boolean[] keptSemicolons;
 
     private final boolean[] callParentheses;
 
-    /** The "-" of a negation, which sticks to its operand : {@code -x}. */
+    /** The "-" of a negation, which sticks to its operand: {@code -x}. */
     private final boolean[] unaryMinus;
 
-    /** The "..." / "?..." of a variadic parameter, which sticks to its type : {@code T...}. */
+    /** The "..." / "?..." of a variadic parameter, which sticks to its type: {@code T...}. */
     private final boolean[] restEllipsis;
 
-    /** The "..." of a spread call argument, which sticks to its operand : {@code ...e}. */
+    /** The "..." of a spread call argument, which sticks to its operand: {@code ...e}. */
     private final boolean[] spreadEllipsis;
 
     /** For each "(", the token whose line gives the indentation of what it encloses. */
@@ -121,9 +121,9 @@ public final class Formatter {
 
     /**
      * @param sourceName the name of the text in error messages
-     * @throws ScriptException on a lexical or syntax error : only a text that parses is formatted
+     * @throws ScriptException on a lexical or syntax error: only a text that parses is formatted
      * @throws IllegalStateException if the result does not parse as the source does, which is a bug
-     *     of the formatter : the source is then best left as it is
+     *     of the formatter: the source is then best left as it is
      */
     public static String format(String source, String sourceName) throws ScriptException {
         Lexed lexed = lex(source);
@@ -134,7 +134,7 @@ public final class Formatter {
             if (!lexed.valid || lexed.code) {
                 throw e;
             }
-            // Comments and nothing else : not a program, but something to format.
+            // Comments and nothing else: not a program, but something to format.
             file = null;
         }
         String result = new Formatter(lexed.tokens, file).run();
@@ -301,9 +301,7 @@ public final class Formatter {
         return CONTINUES;
     }
 
-    /**
-     * Whether a comment stands between the tokens a newline separates : it then keeps its lines.
-     */
+    /** Whether a comment stands between the tokens a newline separates: it then keeps its lines. */
     private boolean commentAround(int newline) {
         for (int step = -1; step <= 1; step += 2) {
             for (int i = newline + step; i >= 0 && i < tokens.size(); i += step) {
@@ -481,9 +479,7 @@ public final class Formatter {
                 || type == CLOSE
                 || type == BabbleLexer.COMMA
                 || type == BabbleLexer.SEMICOLON
-                || (type == BabbleLexer.COLON
-                        && before.getType() != BabbleLexer.CATCH
-                        && before.getType() != BabbleLexer.ELLIPSIS)
+                || type == BabbleLexer.COLON
                 || type == BabbleLexer.DOT
                 || before.getType() == BabbleLexer.DOT
                 || type == BabbleLexer.SAFE_DOT
@@ -530,7 +526,7 @@ public final class Formatter {
         return out.toString();
     }
 
-    /** A comment of several lines starting a line : its other lines move as its first one does. */
+    /** A comment of several lines starting a line: its other lines move as its first one does. */
     private static String moved(Token comment, int column) {
         int start = comment.getStartIndex();
         int inLine = comment.getCharPositionInLine();
@@ -589,11 +585,11 @@ public final class Formatter {
             throw new IllegalStateException(
                     "babblefmt would change what "
                             + sourceName
-                            + " means : this is a bug of babblefmt");
+                            + " means: this is a bug of babblefmt");
         }
     }
 
-    /** A parse tree without what the formatter may change : newlines and semicolons. */
+    /** A parse tree without what the formatter may change: newlines and semicolons. */
     private static String shape(ParseTree tree) {
         StringBuilder shape = new StringBuilder();
         shape(tree, shape);

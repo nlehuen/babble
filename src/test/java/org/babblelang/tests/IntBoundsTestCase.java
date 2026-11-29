@@ -530,13 +530,13 @@ public class IntBoundsTestCase {
         String strDump = AxiomDumper.dumpClass(String.class, BuiltinAxioms.standard());
         assertTrue(
                 strDump.contains("def length: fn nothrow foldable nonneg (): int"),
-                "Expected nonneg on String.length :\n" + strDump);
+                "Expected nonneg on String.length:\n" + strDump);
         String rangeDump =
                 AxiomDumper.dumpClass(
                         org.babblelang.runtime.IntRange.class, BuiltinAxioms.standard());
         assertTrue(
                 rangeDump.contains("def step: fn nothrow positive (): int"),
-                "Expected positive on IntRange.step :\n" + rangeDump);
+                "Expected positive on IntRange.step:\n" + rangeDump);
     }
 
     @Test
@@ -587,28 +587,28 @@ public class IntBoundsTestCase {
                 long addC = kind == PrimitiveKind.INT ? (long) ((int) av + (int) bv) : (av + bv);
                 assertTrue(
                         addB.contains(addC),
-                        "add unsound : " + a + " + " + b + " -> " + addB + " missed " + addC);
+                        "add unsound: " + a + " + " + b + " -> " + addB + " missed " + addC);
 
                 // sub
                 IntBounds subB = IntBounds.sub(a, b, kind);
                 long subC = kind == PrimitiveKind.INT ? (long) ((int) av - (int) bv) : (av - bv);
                 assertTrue(
                         subB.contains(subC),
-                        "sub unsound : " + a + " - " + b + " -> " + subB + " missed " + subC);
+                        "sub unsound: " + a + " - " + b + " -> " + subB + " missed " + subC);
 
                 // negate
                 IntBounds negB = IntBounds.negate(a, kind);
                 long negC = kind == PrimitiveKind.INT ? (long) (-(int) av) : (-av);
                 assertTrue(
                         negB.contains(negC),
-                        "neg unsound : -" + a + " -> " + negB + " missed " + negC);
+                        "neg unsound: -" + a + " -> " + negB + " missed " + negC);
 
                 // mul
                 IntBounds mulB = IntBounds.mul(a, b, kind);
                 long mulC = kind == PrimitiveKind.INT ? (long) ((int) av * (int) bv) : (av * bv);
                 assertTrue(
                         mulB.contains(mulC),
-                        "mul unsound : " + a + " * " + b + " -> " + mulB + " missed " + mulC);
+                        "mul unsound: " + a + " * " + b + " -> " + mulB + " missed " + mulC);
 
                 // mulCannotOverflow soundness
                 if (IntBounds.mulCannotOverflow(a, b, kind)) {
@@ -636,10 +636,10 @@ public class IntBoundsTestCase {
                             kind == PrimitiveKind.INT
                                     ? (long) Math.floorDiv((int) av, (int) bv)
                                     : Math.floorDiv(av, bv);
-                    assertNotNull(divB, "floorDiv null when bv != 0 : " + a + " // " + b);
+                    assertNotNull(divB, "floorDiv null when bv != 0: " + a + " // " + b);
                     assertTrue(
                             divB.contains(divC),
-                            "floorDiv unsound : "
+                            "floorDiv unsound: "
                                     + a
                                     + " // "
                                     + b
@@ -653,10 +653,10 @@ public class IntBoundsTestCase {
                             kind == PrimitiveKind.INT
                                     ? (long) Math.floorMod((int) av, (int) bv)
                                     : Math.floorMod(av, bv);
-                    assertNotNull(modB, "floorMod null when bv != 0 : " + a + " mod " + b);
+                    assertNotNull(modB, "floorMod null when bv != 0: " + a + " mod " + b);
                     assertTrue(
                             modB.contains(modC),
-                            "floorMod unsound : "
+                            "floorMod unsound: "
                                     + a
                                     + " mod "
                                     + b
@@ -674,13 +674,13 @@ public class IntBoundsTestCase {
                         assertEquals(
                                 concrete,
                                 abs.booleanValue(),
-                                "evalCmp unsound : " + a + " " + op + " " + b);
+                                "evalCmp unsound: " + a + " " + op + " " + b);
                     }
                     IntBounds ref = IntBounds.refineLeft(op, a, b, concrete, kind);
                     assertNotNull(ref, "refineLeft null for true witness");
                     assertTrue(
                             ref.contains(av),
-                            "refineLeft unsound : " + op + " " + concrete + " on " + a + "," + b);
+                            "refineLeft unsound: " + op + " " + concrete + " on " + a + "," + b);
                 }
             }
         }
@@ -757,8 +757,7 @@ public class IntBoundsTestCase {
         String hir = HirCanonicalPrinter.print(mainMod.hir(), new IrTarget.Fn("useLib"));
         assertFalse(
                 hir.contains("-999"),
-                "Expected dead d <= 0 branch to be pruned via cross-module return bounds :\n"
-                        + hir);
+                "Expected dead d <= 0 branch to be pruned via cross-module return bounds:\n" + hir);
 
         List<WasmProgramLinker.ModuleInput> inputs =
                 mods.stream()
@@ -780,10 +779,10 @@ public class IntBoundsTestCase {
                 WatPrinter.asDumpable(wasmRes.module()).printCanonical(new IrTarget.Fn("useLib"));
         assertTrue(
                 useLibWat.contains("i32.div_u"),
-                "Expected inline i32.div_u from cross-module positive divisor :\n" + useLibWat);
+                "Expected inline i32.div_u from cross-module positive divisor:\n" + useLibWat);
         assertFalse(
                 useLibWat.contains("$floor_div_i"),
-                "Should not call $floor_div_i when dividend >= 0 and divisor >= 1 :\n" + useLibWat);
+                "Should not call $floor_div_i when dividend >= 0 and divisor >= 1:\n" + useLibWat);
     }
 
     private static boolean evalConcreteCmp(CmpOp op, long a, long b) {

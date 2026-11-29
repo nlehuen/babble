@@ -105,7 +105,7 @@ while [[ $# -gt 0 ]]; do
             ;;
         --workflow)
             if [[ $# -lt 2 ]]; then
-                echo "Error : --workflow requires a workflow file or name" >&2
+                echo "Error: --workflow requires a workflow file or name" >&2
                 exit 2
             fi
             GH_WORKFLOW="$2"
@@ -113,7 +113,7 @@ while [[ $# -gt 0 ]]; do
             ;;
         --ref)
             if [[ $# -lt 2 ]]; then
-                echo "Error : --ref requires a branch or ref argument" >&2
+                echo "Error: --ref requires a branch or ref argument" >&2
                 exit 2
             fi
             GH_REF="$2"
@@ -131,7 +131,7 @@ while [[ $# -gt 0 ]]; do
             ;;
         --batest-filter)
             if [[ $# -lt 2 ]]; then
-                echo "Error : --batest-filter requires a pattern argument" >&2
+                echo "Error: --batest-filter requires a pattern argument" >&2
                 exit 2
             fi
             BATEST_FILTER="$2"
@@ -193,7 +193,7 @@ while [[ $# -gt 0 ]]; do
             exit 0
             ;;
         *)
-            echo "Error : unknown option : $1" >&2
+            echo "Error: unknown option: $1" >&2
             usage >&2
             exit 2
             ;;
@@ -201,12 +201,12 @@ while [[ $# -gt 0 ]]; do
 done
 
 if [[ "${UNIT_ONLY}" -eq 1 && "${BATEST_ONLY}" -eq 1 ]]; then
-    echo "Error : --unit-only and --batest-only are mutually exclusive" >&2
+    echo "Error: --unit-only and --batest-only are mutually exclusive" >&2
     exit 2
 fi
 
 if [[ "${DELEGATE_GITHUB}" -eq 1 && "${FORCE_LOCAL}" -eq 1 ]]; then
-    echo "Error : --github and --local are mutually exclusive" >&2
+    echo "Error: --github and --local are mutually exclusive" >&2
     exit 2
 fi
 
@@ -216,7 +216,7 @@ if [[ "${FAST_MODE}" -eq 1 || "${UNIT_ONLY}" -eq 1 || "${BATEST_ONLY}" -eq 1 || 
 fi
 
 if [[ "${DELEGATE_GITHUB}" -eq 1 && "${IS_FULL_GATE}" -eq 0 ]]; then
-    echo "Error : --github always runs the full GitHub Actions workflow and cannot be combined with --fast, --unit-only, --batest-only, or --batest-filter" >&2
+    echo "Error: --github always runs the full GitHub Actions workflow and cannot be combined with --fast, --unit-only, --batest-only, or --batest-filter" >&2
     exit 2
 fi
 
@@ -273,7 +273,7 @@ detect_ram_mb() {
 }
 
 check_protect_batest() {
-    banner "Phase 0 : Protecting src/test/batest"
+    banner "Phase 0: Protecting src/test/batest"
     git config --global --add safe.directory "${REPO_ROOT}" >/dev/null 2>&1 || true
     local wt_diff br_diff=""
     wt_diff="$(git status --porcelain -- src/test/batest)"
@@ -281,7 +281,7 @@ check_protect_batest() {
         br_diff="$(git diff --name-only origin/master..HEAD -- src/test/batest)"
     fi
     if [[ -n "${wt_diff}" || -n "${br_diff}" ]]; then
-        echo "${C_RED}FAILED : src/test/batest was modified!${C_RESET}" >&2
+        echo "${C_RED}FAILED: src/test/batest was modified!${C_RESET}" >&2
         [[ -n "${wt_diff}" ]] && echo "${wt_diff}" >&2
         [[ -n "${br_diff}" ]] && echo "${br_diff}" >&2
         exit 1
@@ -295,15 +295,15 @@ run_github_ci_gate() {
         check_protect_batest
     fi
     if [[ "${FORMAT_APPLY}" -eq 1 ]]; then
-        echo "Error : --format-apply modifies local files and cannot be combined with GitHub Actions delegation; apply formatting, commit, and push first." >&2
+        echo "Error: --format-apply modifies local files and cannot be combined with GitHub Actions delegation; apply formatting, commit, and push first." >&2
         exit 2
     fi
     if ! command -v gh >/dev/null 2>&1; then
-        echo "Error : gh CLI is required to delegate CI to GitHub Actions (pass --local to run locally)." >&2
+        echo "Error: gh CLI is required to delegate CI to GitHub Actions (pass --local to run locally)." >&2
         exit 1
     fi
     if ! gh auth status >/dev/null 2>&1; then
-        echo "Error : gh CLI is not authenticated; sign in to GitHub or pass --local to run locally." >&2
+        echo "Error: gh CLI is not authenticated; sign in to GitHub or pass --local to run locally." >&2
         exit 1
     fi
 
@@ -311,13 +311,13 @@ run_github_ci_gate() {
     current_branch="$(git symbolic-ref --short HEAD 2>/dev/null || true)"
     local target_ref="${GH_REF:-${current_branch}}"
     if [[ -z "${target_ref}" ]]; then
-        echo "Error : detached HEAD; checkout a branch or pass --ref <branch> when delegating to GitHub Actions." >&2
+        echo "Error: detached HEAD; checkout a branch or pass --ref <branch> when delegating to GitHub Actions." >&2
         exit 2
     fi
 
     if [[ -z "${GH_REF}" || "${target_ref}" == "${current_branch}" ]]; then
         if [[ -n "$(git status --porcelain)" ]]; then
-            echo "Error : working tree has uncommitted changes; commit and push before delegating CI to GitHub Actions (or pass --local)." >&2
+            echo "Error: working tree has uncommitted changes; commit and push before delegating CI to GitHub Actions (or pass --local)." >&2
             exit 1
         fi
     fi
@@ -327,30 +327,30 @@ run_github_ci_gate() {
     local remote_sha=""
     remote_sha="$(git ls-remote origin "refs/heads/${target_ref}" "refs/tags/${target_ref}" 2>/dev/null | awk 'NR==1 {print $1}')"
     if [[ -z "${remote_sha}" ]]; then
-        echo "Error : ref '${target_ref}' is not pushed to origin; run 'git push -u origin ${target_ref}' first (or pass --local)." >&2
+        echo "Error: ref '${target_ref}' is not pushed to origin; run 'git push -u origin ${target_ref}' first (or pass --local)." >&2
         exit 1
     fi
 
     if [[ -z "${GH_REF}" || "${target_ref}" == "${current_branch}" ]]; then
         if [[ "${remote_sha}" != "${head_sha}" ]]; then
-            echo "Error : local HEAD (${head_sha:0:8}) differs from origin/${target_ref} (${remote_sha:0:8}); push your commits before delegating CI to GitHub Actions." >&2
+            echo "Error: local HEAD (${head_sha:0:8}) differs from origin/${target_ref} (${remote_sha:0:8}); push your commits before delegating CI to GitHub Actions." >&2
             exit 1
         fi
     fi
 
     echo "${C_BOLD}Babble CI Gate (GitHub Actions delegation)${C_RESET}"
-    echo "  Reason   : ${reason}"
-    echo "  Workflow : ${GH_WORKFLOW}"
-    echo "  Ref      : ${target_ref} (${remote_sha:0:8})"
+    echo "  Reason:   ${reason}"
+    echo "  Workflow: ${GH_WORKFLOW}"
+    echo "  Ref:      ${target_ref} (${remote_sha:0:8})"
     if [[ "${RUN_ARGON}" -eq 1 ]]; then
-        echo "${C_YELLOW}  Note     : --argon is not part of ${GH_WORKFLOW}; run the raytracer byte-for-byte check separately if needed.${C_RESET}"
+        echo "${C_YELLOW}  Note:     --argon is not part of ${GH_WORKFLOW}; run the raytracer byte-for-byte check separately if needed.${C_RESET}"
     fi
 
     banner "Dispatching ${GH_WORKFLOW} on ref ${target_ref}"
     local dispatch_start dispatch_out
     dispatch_start="$(now_s)"
     if ! dispatch_out="$(gh workflow run "${GH_WORKFLOW}" --ref "${target_ref}" 2>&1)"; then
-        echo "${C_RED}Error : gh workflow run failed :${C_RESET}" >&2
+        echo "${C_RED}Error: gh workflow run failed :${C_RESET}" >&2
         echo "${dispatch_out}" >&2
         exit 1
     fi
@@ -375,14 +375,14 @@ run_github_ci_gate() {
     fi
 
     if [[ -z "${run_id}" ]]; then
-        echo "${C_RED}Error : workflow was dispatched, but could not determine the run ID.${C_RESET}" >&2
-        echo "Check manually with : gh run list --workflow ${GH_WORKFLOW} --branch ${target_ref}" >&2
+        echo "${C_RED}Error: workflow was dispatched, but could not determine the run ID.${C_RESET}" >&2
+        echo "Check manually with: gh run list --workflow ${GH_WORKFLOW} --branch ${target_ref}" >&2
         exit 1
     fi
 
     if [[ "${GH_WATCH}" -eq 0 ]]; then
         echo "${C_GREEN}✓${C_RESET} Dispatched GitHub Actions run ${run_id}${run_url:+ (${run_url})}"
-        echo "  Watch : gh run watch ${run_id} --compact --exit-status --interval ${GH_WATCH_INTERVAL}"
+        echo "  Watch: gh run watch ${run_id} --compact --exit-status --interval ${GH_WATCH_INTERVAL}"
         exit 0
     fi
 
@@ -402,7 +402,7 @@ run_github_ci_gate() {
         fi
         run_status="$(gh run view "${run_id}" --json status --jq .status 2>/dev/null || echo "unknown")"
         if [[ "${run_status}" != "completed" && "${attempt}" -lt 4 ]]; then
-            echo "${C_YELLOW}Note : gh run watch exited early while run is '${run_status}'; retrying (${attempt}/3)...${C_RESET}"
+            echo "${C_YELLOW}Note: gh run watch exited early while run is '${run_status}'; retrying (${attempt}/3)...${C_RESET}"
             sleep 5
             continue
         fi
@@ -420,7 +420,7 @@ run_github_ci_gate() {
     gh run view "${run_id}" --json jobs \
         --jq '.jobs[] | select(.conclusion != "success" and .conclusion != "skipped") | "  ✗ \(.name) (\(.conclusion))"' 2>/dev/null || true
     echo ""
-    echo "Inspect failed step logs : gh run view ${run_id} --log-failed"
+    echo "Inspect failed step logs: gh run view ${run_id} --log-failed"
     exit 1
 }
 
@@ -444,7 +444,7 @@ if [[ "${USE_CONTAINER}" -eq 1 && "${IN_CONTAINER}" -ne 1 ]]; then
     elif command -v docker >/dev/null 2>&1; then
         RUNTIME="docker"
     else
-        echo "Error : --container requested but neither podman nor docker is installed" >&2
+        echo "Error: --container requested but neither podman nor docker is installed" >&2
         exit 1
     fi
 
@@ -555,13 +555,13 @@ LOG_DIR="${REPO_ROOT}/target/ci-local"
 mkdir -p "${LOG_DIR}"
 
 echo "${C_BOLD}Babble Local CI Gate${C_RESET}"
-echo "  Hardware : ${NUM_CPUS} CPUs, $(( RAM_MB / 1024 )) GiB RAM"
-echo "  Budget   : ${MAX_CONCURRENT} concurrent JVMs x ${THREADS_PER_JOB} JUnit threads, -Xmx${HEAP_MB}m each"
-echo "  Runtime  : ${JAVA_VER_LINE} | node ${NODE_VERSION}"
-echo "  Jobs (${TOTAL_JOBS}) : ${PLANNED_JOBS[*]}"
+echo "  Hardware: ${NUM_CPUS} CPUs, $(( RAM_MB / 1024 )) GiB RAM"
+echo "  Budget:   ${MAX_CONCURRENT} concurrent JVMs x ${THREADS_PER_JOB} JUnit threads, -Xmx${HEAP_MB}m each"
+echo "  Runtime:  ${JAVA_VER_LINE} | node ${NODE_VERSION}"
+echo "  Jobs (${TOTAL_JOBS}): ${PLANNED_JOBS[*]}"
 
 if [[ "${SKIP_WASM}" -eq 0 && "${NODE_VERSION}" != v22.* ]]; then
-    echo "${C_YELLOW}  Note     : GitHub CI runs Node 22 for Wasm 3.0 (current: ${NODE_VERSION}). Omit --host for exact JDK 21 + Node 22 container parity, or pass --skip-wasm.${C_RESET}"
+    echo "${C_YELLOW}  Note:     GitHub CI runs Node 22 for Wasm 3.0 (current: ${NODE_VERSION}). Omit --host for exact JDK 21 + Node 22 container parity, or pass --skip-wasm.${C_RESET}"
 fi
 
 # ------------------------------------------------------------------ trap cleanup
@@ -570,7 +570,7 @@ cleanup() {
     local sig="$1"
     if (( ${#ACTIVE_PIDS[@]} > 0 )); then
         echo ""
-        echo "${C_YELLOW}Interrupted (${sig}) : stopping ${#ACTIVE_PIDS[@]} running job(s)...${C_RESET}" >&2
+        echo "${C_YELLOW}Interrupted (${sig}): stopping ${#ACTIVE_PIDS[@]} running job(s)...${C_RESET}" >&2
         kill "${ACTIVE_PIDS[@]}" 2>/dev/null || true
         wait "${ACTIVE_PIDS[@]}" 2>/dev/null || true
     fi
@@ -585,12 +585,12 @@ if [[ "${PROTECT_BATEST}" -eq 1 ]]; then
 fi
 
 if [[ "${FORMAT_APPLY}" -eq 1 ]]; then
-    banner "Pre-build : Applying Spotless Java formatting"
+    banner "Pre-build: Applying Spotless Java formatting"
     "${MVN_BASE[@]}" -q com.diffplug.spotless:spotless-maven-plugin:apply
 fi
 
 # ------------------------------------------------------------------ Phase 1: build once + hygiene
-banner "Phase 1 : Build once (Spotless check + compile + package)"
+banner "Phase 1: Build once (Spotless check + compile + package)"
 P1_START="$(now_s)"
 
 # Run hard file-size audit alongside or just before packaging.
@@ -608,7 +608,7 @@ rm -rf target/jacoco-*.exec target/batest-report target/batest-shards "${LOG_DIR
 mkdir -p target/batest-report "${LOG_DIR}"
 
 # ------------------------------------------------------------------ Phase 2: parallel fan-out
-banner "Phase 2 : Running ${TOTAL_JOBS} test jobs in parallel (max ${MAX_CONCURRENT} concurrent)"
+banner "Phase 2: Running ${TOTAL_JOBS} test jobs in parallel (max ${MAX_CONCURRENT} concurrent)"
 P2_START="$(now_s)"
 
 UNIT_EXCLUDES="!BatestTestCase,!WasmBatestTestCase"
@@ -714,7 +714,7 @@ run_job_cmd() {
             ) >"${log}" 2>&1 || rc=$?
             ;;
         *)
-            echo "Unknown job : ${job}" >"${log}"
+            echo "Unknown job: ${job}" >"${log}"
             rc=2
             ;;
     esac
@@ -778,7 +778,7 @@ fi
 REPORT_RC=0
 P3_DUR=0
 if [[ "${RUN_REPORT}" -eq 1 ]]; then
-    banner "Phase 3 : 6-scope JaCoCo coverage & 4-way batest parity gate"
+    banner "Phase 3: 6-scope JaCoCo coverage & 4-way batest parity gate"
     P3_START="$(now_s)"
     REPORT_LOG="${LOG_DIR}/batest-report.log"
     if "${MVN_BASE[@]}" -Pbatest \
@@ -811,14 +811,14 @@ fi
 END_ALL="$(now_s)"
 TOTAL_DUR=$((END_ALL - START_ALL))
 
-banner "Summary (total $(fmt_duration "${TOTAL_DUR}") : build $(fmt_duration $((P1_END - P1_START))), parallel $(fmt_duration $((P2_END - P2_START)))$( (( RUN_REPORT )) && printf ', report %s' "$(fmt_duration "${P3_DUR}")" ))"
+banner "Summary (total $(fmt_duration "${TOTAL_DUR}"): build $(fmt_duration $((P1_END - P1_START))), parallel $(fmt_duration $((P2_END - P2_START)))$( (( RUN_REPORT )) && printf ', report %s' "$(fmt_duration "${P3_DUR}")" ))"
 
 if (( ${#FAILED_JOBS[@]} == 0 )); then
     echo "${C_BOLD}${C_GREEN}ALL CI CHECKS PASSED${C_RESET}"
     exit 0
 fi
 
-echo "${C_BOLD}${C_RED}FAILED JOBS (${#FAILED_JOBS[@]}) : ${FAILED_JOBS[*]}${C_RESET}"
+echo "${C_BOLD}${C_RED}FAILED JOBS (${#FAILED_JOBS[@]}): ${FAILED_JOBS[*]}${C_RESET}"
 for job in "${FAILED_JOBS[@]}"; do
     log="${LOG_DIR}/${job}.log"
     echo ""

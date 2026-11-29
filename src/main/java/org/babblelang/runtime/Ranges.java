@@ -66,10 +66,10 @@ public final class Ranges {
     public static Range<?> of(
             Object start, Object end, boolean inclusive, String leftText, String rightText) {
         if (start == null) {
-            throw new BabbleException("Range bound cannot be null : " + leftText);
+            throw new BabbleException("Range bound cannot be null: " + leftText);
         }
         if (end == null) {
-            throw new BabbleException("Range bound cannot be null : " + rightText);
+            throw new BabbleException("Range bound cannot be null: " + rightText);
         }
         if (start instanceof Number na && end instanceof Number nb) {
             if (na instanceof Byte && nb instanceof Byte) {
@@ -98,7 +98,7 @@ public final class Ranges {
             return new ComparableRange<>(
                     (Comparable<Object>) start, (Comparable<Object>) end, inclusive);
         }
-        throw new BabbleException("Not comparable : " + leftText + " and " + rightText);
+        throw new BabbleException("Not comparable: " + leftText + " and " + rightText);
     }
 
     private static boolean isSubInt(Number n) {

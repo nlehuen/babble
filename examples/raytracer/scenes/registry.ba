@@ -56,6 +56,6 @@ export def buildScene = fn (
             )
         )
         else (
-            throw exception("Unknown scene : " + name + " (expected cover, three-spheres, triceratops, cornell-box, or sdf-cube)")
+            throw exception("Unknown scene: " + name + " (expected cover, three-spheres, triceratops, cornell-box, or sdf-cube)")
         )
 )

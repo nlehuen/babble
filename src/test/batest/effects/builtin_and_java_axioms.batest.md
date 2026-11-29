@@ -1,6 +1,6 @@
-# Builtin and Java axioms : annotations, SAM effects, hierarchy specificity, and modal kinds
+# Builtin and Java axioms: annotations, SAM effects, hierarchy specificity, and modal kinds
 
-References : `BIP007` (effects & Java axioms), `BIP027` (`JavaEffectResolver`, `AxiomData`, `BuiltinAxioms`, `EffectModifiers`, `ModalKindTable`).
+References: `BIP007` (effects & Java axioms), `BIP027` (`JavaEffectResolver`, `AxiomData`, `BuiltinAxioms`, `EffectModifiers`, `ModalKindTable`).
 
 ```babble
 ;; babble module=mod_tostring.ba
@@ -37,7 +37,7 @@ def badVol = fn (x: int): int -> ( HF.volatileRead(x) )
 ```
 
 ```error
-Function badVol violates deterministic guarantee : mark function as volatile (or io)
+Function badVol violates deterministic guarantee: mark function as volatile (or io)
 ```
 
 ## Shared Java parameter annotation accepts shared parameter
@@ -55,7 +55,7 @@ def badBorrow = fn (h: MHT): MHT -> ( HF.echoShared(h) )
 
 ```error
 # error regex
-Borrowed parameter h escapes via .* : mark parameter as shared h
+Borrowed parameter h escapes via .*: mark parameter as shared h
 ```
 
 ## Unique Java method annotation returns unique freezable list
@@ -103,7 +103,7 @@ assert(true)
 axiom java.util.function.Consumer.accept: fn (shared x: any!): void
 def c1: java.util.function.Consumer of Box = fn (shared b: Box) -> ( discard(b) )
 def r: java.lang.Runnable = fn () -> ( discard(1) )
-c1.accept(Box(1)) ; r.run()
+c1.accept(Box(1)); r.run()
 assert(true)
 ```
 
@@ -202,7 +202,7 @@ axiom n.foo: fn pure
 ```
 
 ```error
-Unknown class in axiom : n
+Unknown class in axiom: n
 ```
 
 ## Axiom class path resolution rejects selector on non-selector receiver
@@ -213,7 +213,7 @@ axiom s.foo: fn pure
 ```
 
 ```error
-Unknown class in axiom : s
+Unknown class in axiom: s
 ```
 
 ## Axiom class path resolution rejects Babble module import
@@ -224,7 +224,7 @@ axiom bm.ExtTag.toString: fn pure
 ```
 
 ```error
-Unknown class in axiom : bm.ExtTag
+Unknown class in axiom: bm.ExtTag
 ```
 
 ## Axiom class path resolution rejects non-import call binding
@@ -235,10 +235,10 @@ axiom g.foo: fn pure
 ```
 
 ```error
-Unknown class in axiom : g
+Unknown class in axiom: g
 ```
 
-## Axiom hierarchy specificity : concrete class beats unrelated interface
+## Axiom hierarchy specificity: concrete class beats unrelated interface
 
 ```babble
 axiom java.util.AbstractCollection.size: fn pure
@@ -247,7 +247,7 @@ def f = fn (): int -> ( java.util.ArrayList of int ().size() )
 assert(f() == 0)
 ```
 
-## Axiom hierarchy specificity : unrelated interfaces resolved by intra-class rank
+## Axiom hierarchy specificity: unrelated interfaces resolved by intra-class rank
 
 ```babble
 axiom java.io.Serializable: class ( def *: fn io )
@@ -256,7 +256,7 @@ def f = fn (s: string): int -> ( s.length() )
 assert(f("abc") == 3)
 ```
 
-## Axiom hierarchy specificity : equal-rank unrelated interfaces preserve deterministic winner
+## Axiom hierarchy specificity: equal-rank unrelated interfaces preserve deterministic winner
 
 ```babble
 axiom java.lang.Comparable: class ( def *: fn io )
@@ -265,7 +265,7 @@ def f = fn io (s: string): int -> ( s.length() )
 assert(f("ab") == 2)
 ```
 
-## Axiom hierarchy specificity : subtype interface beats supertype interface
+## Axiom hierarchy specificity: subtype interface beats supertype interface
 
 ```babble
 axiom java.util.List.size: fn pure
@@ -324,7 +324,7 @@ axiom java.lang.String.length: fn pure
 ```
 
 ```error
-Duplicate axiom for member : java.lang.String.length
+Duplicate axiom for member: java.lang.String.length
 ```
 
 ## Axiom member conflict rejects standalone any axiom followed by instance class axiom
@@ -335,7 +335,7 @@ axiom java.lang.String: class ( def length: fn pure )
 ```
 
 ```error
-Duplicate axiom for member : java.lang.String.length
+Duplicate axiom for member: java.lang.String.length
 ```
 
 ## Axiom member conflict rejects duplicate member inside single class axiom
@@ -348,7 +348,7 @@ axiom java.lang.Math: class () static (
 ```
 
 ```error
-Duplicate axiom for member : java.lang.Math.abs
+Duplicate axiom for member: java.lang.Math.abs
 ```
 
 ## Babble-name axioms support mut receiver, mut param, unique word, nullable rest, and io shared
@@ -372,7 +372,7 @@ def keep = fn (mut h: Holder, e: java.util.Map.Entry of (any?, any?)) -> ( h.x =
 ```
 
 ```error
-Borrowed parameter e escapes via field .x : mark parameter as shared e
+Borrowed parameter e escapes via field .x: mark parameter as shared e
 ```
 
 ## ModalKindTable allows record with method and mutually recursive immutable records to cross
@@ -381,7 +381,7 @@ Borrowed parameter e escapes via field .x : mark parameter as shared e
 def RecM = record (v: int) ( def get = fn (): int -> ( this.v ) )
 def RecA = record (v: int, b: RecB?) ()
 def RecB = record (v: int, a: RecA?) ()
-def keep = fn (mut h: Holder, r: RecM, a: RecA) -> ( h.x = r ; h.x = a )
+def keep = fn (mut h: Holder, r: RecM, a: RecA) -> ( h.x = r; h.x = a )
 def h = Holder(null)
 keep(h, RecM(1), RecA(2, RecB(3, null)))
 assert(h.x != null)
@@ -396,7 +396,7 @@ def keep = fn (mut h: Holder, a: MutA) -> ( h.x = a )
 ```
 
 ```error
-Borrowed parameter a escapes via field .x : mark parameter as shared a
+Borrowed parameter a escapes via field .x: mark parameter as shared a
 ```
 
 ## ModalKindTable allows stateless method-only object to cross
@@ -412,13 +412,13 @@ assert(h.x != null)
 ## ModalKindTable rejects stateful object with field and method escaping borrowed param
 
 ```babble
-def Stateful = object ( def tag = fn (): int -> ( this.n ) ; def n = 1 )
+def Stateful = object ( def tag = fn (): int -> ( this.n ); def n = 1 )
 def keep = fn (mut h: Holder, s) -> ( h.x = s )
 def outer = fn (mut h: Holder) -> ( keep(h, Stateful) )
 ```
 
 ```error
-Borrowed parameter s escapes via field .x : mark parameter as shared s
+Borrowed parameter s escapes via field .x: mark parameter as shared s
 ```
 
 ## ModalKindTable rejects generic record with uninstantiated type variable
@@ -429,5 +429,5 @@ def keep of T = fn (mut h: Holder, p: Pair2 of (T, int)) -> ( h.x = p )
 ```
 
 ```error
-Borrowed parameter p escapes via field .x : mark parameter as shared p
+Borrowed parameter p escapes via field .x: mark parameter as shared p
 ```

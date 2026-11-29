@@ -226,19 +226,19 @@ final class MatchTyper {
             for (int idx : res.unreachableArms()) {
                 if (!armHadError[idx]) {
                     checker.warn(
-                            "Unreachable case : already matched by earlier case", clauses.get(idx));
+                            "Unreachable case: already matched by earlier case", clauses.get(idx));
                 }
             }
             if (!anyPatternError) {
                 if (!res.exhaustive() && !hasElse) {
                     String msg =
                             res.missingWitness() != null
-                                    ? "Non-exhaustive match : missing " + res.missingWitness()
-                                    : "Non-exhaustive match : add an else branch";
+                                    ? "Non-exhaustive match: missing " + res.missingWitness()
+                                    : "Non-exhaustive match: add an else branch";
                     checker.warn(msg, ctx);
                 } else if (res.redundantElse()) {
                     checker.analysisWarn(
-                            "Redundant else : match is already exhaustive", ctx.elseClause());
+                            "Redundant else: match is already exhaustive", ctx.elseClause());
                 }
             }
             exhaustive = res.exhaustive() || hasElse;
@@ -367,7 +367,7 @@ final class MatchTyper {
             return new PatternTyping(remaining, remaining);
         }
         if (!overlapsValue(domain, patType)) {
-            checker.warn("Impossible pattern : " + domain + " cannot match " + vp.getText(), vp);
+            checker.warn("Impossible pattern: " + domain + " cannot match " + vp.getText(), vp);
             return new PatternTyping(Type.ERROR, remaining);
         }
         LoweringTargets.PatternConst constant = resolvePatternConst(vp.expr, patType);
@@ -443,7 +443,7 @@ final class MatchTyper {
         }
         if (isAnyOrVar || (hasRange && hasNonRange)) {
             checker.warn(
-                    "Ambiguous range pattern : "
+                    "Ambiguous range pattern: "
                             + active
                             + ". Use case in lo..hi or case == (lo..hi)",
                     vp);
@@ -454,8 +454,7 @@ final class MatchTyper {
             // Pure range scrutinee: bare range pattern is range equality `v == (lo..hi)`.
             Type patType = checker.synth(vp.expr);
             if (!overlapsValue(domain, patType)) {
-                checker.warn(
-                        "Impossible pattern : " + domain + " cannot match " + vp.getText(), vp);
+                checker.warn("Impossible pattern: " + domain + " cannot match " + vp.getText(), vp);
             }
             return new PatternTyping(nonNullRem, remaining);
         }
@@ -476,26 +475,26 @@ final class MatchTyper {
             return new PatternTyping(Type.ERROR, remaining);
         }
         if (Type.containsNull(loType)) {
-            checker.warn("Range bound cannot be null : " + loType, r.left);
+            checker.warn("Range bound cannot be null: " + loType, r.left);
             return new PatternTyping(Type.ERROR, remaining);
         }
         if (Type.containsNull(hiType)) {
-            checker.warn("Range bound cannot be null : " + hiType, r.right);
+            checker.warn("Range bound cannot be null: " + hiType, r.right);
             return new PatternTyping(Type.ERROR, remaining);
         }
         if (nonNullRem == Type.NOTHING
                 || !OperatorTypes.comparable(nonNullRem, loType)
                 || !OperatorTypes.comparable(nonNullRem, hiType)) {
-            checker.warn("Impossible pattern : " + active + " cannot match " + vp.getText(), vp);
+            checker.warn("Impossible pattern: " + active + " cannot match " + vp.getText(), vp);
             return new PatternTyping(Type.ERROR, remaining);
         }
         if (extracted.step() != null) {
             if (!OperatorTypes.isIntegral(stepType)) {
-                checker.warn("Not an integer : " + extracted.step().getText(), extracted.step());
+                checker.warn("Not an integer: " + extracted.step().getText(), extracted.step());
                 return new PatternTyping(Type.ERROR, remaining);
             }
             if (!Type.isDiscreteRangeElement(nonNullRem)) {
-                checker.warn("Cannot step non-discrete range pattern : " + nonNullRem, vp);
+                checker.warn("Cannot step non-discrete range pattern: " + nonNullRem, vp);
                 return new PatternTyping(Type.ERROR, remaining);
             }
         }
@@ -539,8 +538,7 @@ final class MatchTyper {
         }
         if (opType == BabbleLexer.EQ || opType == BabbleLexer.NEQ) {
             if (!overlapsValue(domain, rhsType)) {
-                checker.warn(
-                        "Impossible pattern : " + domain + " cannot match " + rp.getText(), rp);
+                checker.warn("Impossible pattern: " + domain + " cannot match " + rp.getText(), rp);
                 return new PatternTyping(Type.ERROR, remaining);
             }
             relationalKinds.put(rp, PrimitiveKind.of(active));
@@ -550,7 +548,7 @@ final class MatchTyper {
         if (nonNullActive == Type.NOTHING
                 || Type.containsNull(rhsType)
                 || !OperatorTypes.comparable(nonNullActive, rhsType)) {
-            checker.warn("Impossible pattern : " + active + " cannot match " + rp.getText(), rp);
+            checker.warn("Impossible pattern: " + active + " cannot match " + rp.getText(), rp);
             return new PatternTyping(Type.ERROR, remaining);
         }
         relationalKinds.put(rp, PrimitiveKind.of(active));
@@ -568,7 +566,7 @@ final class MatchTyper {
         Type unwrapped = TypeAlgebra.unwrapFrozen(containerType);
         if (Type.containsNull(unwrapped)) {
             checker.warn(
-                    "Type error : expected range, collection, map, or array, got " + containerType,
+                    "Type error: expected range, collection, map, or array, got " + containerType,
                     mp.container);
             return new PatternTyping(Type.ERROR, remaining);
         }
@@ -599,7 +597,7 @@ final class MatchTyper {
             elemType = Type.NULLABLE_ANY;
         } else {
             checker.warn(
-                    "Type error : expected range, collection, map, or array, got " + containerType,
+                    "Type error: expected range, collection, map, or array, got " + containerType,
                     mp.container);
             return new PatternTyping(Type.ERROR, remaining);
         }
@@ -607,7 +605,7 @@ final class MatchTyper {
         if (!TypeChecker.isUnresolved(domain)
                 && domain != Type.ERROR
                 && !overlapsValue(domain, elemType)) {
-            checker.warn("Impossible pattern : " + domain + " cannot match " + mp.getText(), mp);
+            checker.warn("Impossible pattern: " + domain + " cannot match " + mp.getText(), mp);
             return new PatternTyping(Type.ERROR, remaining);
         }
         return new PatternTyping(remaining != Type.NOTHING ? remaining : domain, remaining);
@@ -638,7 +636,7 @@ final class MatchTyper {
         if (!TypeChecker.isUnresolved(domain)
                 && domain != Type.ERROR
                 && !checker.algebra().overlapsErased(domain, target)) {
-            checker.warn("Impossible pattern : " + domain + " cannot match is " + target, tp);
+            checker.warn("Impossible pattern: " + domain + " cannot match is " + target, tp);
             return new PatternTyping(Type.ERROR, remaining);
         }
         Type narrowBase =
@@ -681,7 +679,7 @@ final class MatchTyper {
                 && domain != Type.ERROR
                 && !checker.algebra().overlapsErased(domain, target)) {
             checker.warn(
-                    "Impossible pattern : "
+                    "Impossible pattern: "
                             + domain
                             + " cannot match def "
                             + bp.name.getText()
@@ -753,7 +751,7 @@ final class MatchTyper {
         if (baseTarget instanceof Type.JavaInstance ji && ji.type().isRecord()) {
             return typeJavaRecordDestructure(owner, target, ji, args, domain, remaining, bindCtx);
         }
-        checker.warn("Not a record type : " + baseTarget, owner);
+        checker.warn("Not a record type: " + baseTarget, owner);
         if (bindCtx != null) {
             checker.declarationTypes().put(bindCtx, Type.ERROR);
         }
@@ -771,7 +769,7 @@ final class MatchTyper {
         if (!TypeChecker.isUnresolved(domain)
                 && domain != Type.ERROR
                 && !checker.algebra().overlapsErased(domain, target)) {
-            checker.warn("Impossible pattern : " + domain + " cannot match is " + target, owner);
+            checker.warn("Impossible pattern: " + domain + " cannot match is " + target, owner);
             if (bindCtx != null) {
                 checker.declarationTypes().put(bindCtx, Type.ERROR);
             }
@@ -796,7 +794,7 @@ final class MatchTyper {
 
         if (args.restPattern() != null && args.restPattern().name != null) {
             checker.warn(
-                    "Rest binding is not allowed in record pattern : use ... without def",
+                    "Rest binding is not allowed in record pattern: use ... without def",
                     args.restPattern());
             checker.declarationTypes().put(args.restPattern(), Type.ERROR);
             return new PatternTyping(Type.ERROR, remaining);
@@ -820,12 +818,12 @@ final class MatchTyper {
                 fieldName = arg.memberName().getText();
                 int paramPos = params.indexOf(fieldName);
                 if (paramPos < 0) {
-                    checker.warn("Unknown record field : " + fieldName + " on " + node.name, arg);
+                    checker.warn("Unknown record field: " + fieldName + " on " + node.name, arg);
                     hadError = true;
                     continue;
                 }
                 if (!seenFields.add(fieldName)) {
-                    checker.warn("Duplicate record field : " + fieldName, arg);
+                    checker.warn("Duplicate record field: " + fieldName, arg);
                     hadError = true;
                     continue;
                 }
@@ -838,7 +836,7 @@ final class MatchTyper {
                 }
                 if (posIdx >= params.size()) {
                     checker.warn(
-                            "Too many fields in record pattern : "
+                            "Too many fields in record pattern: "
                                     + node.name
                                     + " has "
                                     + params.size(),
@@ -877,7 +875,7 @@ final class MatchTyper {
         }
         if (!sawNamed && args.restPattern() == null && !hadError && posIdx != params.size()) {
             checker.warn(
-                    "Wrong number of fields in record pattern : "
+                    "Wrong number of fields in record pattern: "
                             + node.name
                             + " expects "
                             + params.size()
@@ -957,7 +955,7 @@ final class MatchTyper {
         if (!TypeChecker.isUnresolved(domain)
                 && domain != Type.ERROR
                 && !checker.algebra().overlapsErased(domain, target)) {
-            checker.warn("Impossible pattern : " + domain + " cannot match is " + target, owner);
+            checker.warn("Impossible pattern: " + domain + " cannot match is " + target, owner);
             if (bindCtx != null) {
                 checker.declarationTypes().put(bindCtx, Type.ERROR);
             }
@@ -982,7 +980,7 @@ final class MatchTyper {
 
         if (args.restPattern() != null && args.restPattern().name != null) {
             checker.warn(
-                    "Rest binding is not allowed in record pattern : use ... without def",
+                    "Rest binding is not allowed in record pattern: use ... without def",
                     args.restPattern());
             checker.declarationTypes().put(args.restPattern(), Type.ERROR);
             return new PatternTyping(Type.ERROR, remaining);
@@ -1011,13 +1009,12 @@ final class MatchTyper {
                 comp = byName.get(fn);
                 if (comp == null) {
                     checker.warn(
-                            "Unknown record field : " + fn + " on " + recClass.getSimpleName(),
-                            arg);
+                            "Unknown record field: " + fn + " on " + recClass.getSimpleName(), arg);
                     hadError = true;
                     continue;
                 }
                 if (!seenFields.add(fn)) {
-                    checker.warn("Duplicate record field : " + fn, arg);
+                    checker.warn("Duplicate record field: " + fn, arg);
                     hadError = true;
                     continue;
                 }
@@ -1029,7 +1026,7 @@ final class MatchTyper {
                 }
                 if (posIdx >= comps.length) {
                     checker.warn(
-                            "Too many fields in record pattern : "
+                            "Too many fields in record pattern: "
                                     + recClass.getSimpleName()
                                     + " has "
                                     + comps.length,
@@ -1066,7 +1063,7 @@ final class MatchTyper {
         }
         if (!sawNamed && args.restPattern() == null && !hadError && posIdx != comps.length) {
             checker.warn(
-                    "Wrong number of fields in record pattern : "
+                    "Wrong number of fields in record pattern: "
                             + recClass.getSimpleName()
                             + " expects "
                             + comps.length
@@ -1139,7 +1136,7 @@ final class MatchTyper {
         if (!TypeChecker.isUnresolved(domain)
                 && domain != Type.ERROR
                 && !checker.algebra().overlapsErased(domain, target)) {
-            checker.warn("Impossible pattern : " + domain + " cannot match is " + target, owner);
+            checker.warn("Impossible pattern: " + domain + " cannot match is " + target, owner);
             if (bindCtx != null) {
                 checker.declarationTypes().put(bindCtx, Type.ERROR);
             }
@@ -1225,8 +1222,7 @@ final class MatchTyper {
             if (!TypeChecker.isUnresolved(domain)
                     && domain != Type.ERROR
                     && !checker.algebra().overlapsErased(domain, target)) {
-                checker.warn(
-                        "Impossible pattern : " + domain + " cannot match is " + target, owner);
+                checker.warn("Impossible pattern: " + domain + " cannot match is " + target, owner);
                 if (bindCtx != null) {
                     checker.declarationTypes().put(bindCtx, Type.ERROR);
                 }
@@ -1259,7 +1255,7 @@ final class MatchTyper {
                     && !hasAny
                     && !TypeChecker.isUnresolved(domain)
                     && domain != Type.ERROR) {
-                checker.warn("Impossible pattern : " + domain + " cannot match is array", owner);
+                checker.warn("Impossible pattern: " + domain + " cannot match is array", owner);
                 if (bindCtx != null) {
                     checker.declarationTypes().put(bindCtx, Type.ERROR);
                 }
@@ -1417,7 +1413,7 @@ final class MatchTyper {
             BabbleParser.SimpleTypeContext simple, ScopeNode scope, boolean hasArgs) {
         String name = simple.typeName().getText();
         if ("void".equals(name)) {
-            checker.warn("Type error : cannot test 'is void'", simple);
+            checker.warn("Type error: cannot test 'is void'", simple);
             return false;
         }
         if (simple.frozen != null) {
@@ -1428,7 +1424,7 @@ final class MatchTyper {
                 && !"array".equals(name)
                 && !checker.annotator().resolvesToArrayAlias(simple, scope)) {
             checker.warn(
-                    "Cannot test erased type arguments with 'is' : use 'is " + name + "'", simple);
+                    "Cannot test erased type arguments with 'is': use 'is " + name + "'", simple);
             return false;
         }
         return true;
@@ -1443,7 +1439,7 @@ final class MatchTyper {
             return false;
         }
         if (target.hasTypeVar()) {
-            checker.warn("Cannot test type parameter with 'is' : " + target, at);
+            checker.warn("Cannot test type parameter with 'is': " + target, at);
             return false;
         }
         if (TypeAlgebra.containsFunction(target)) {
@@ -1453,7 +1449,7 @@ final class MatchTyper {
         String erasedGeneric = TypeCheckDiagnostics.findErasedGenericName(target);
         if (erasedGeneric != null) {
             checker.warn(
-                    "Cannot test erased type arguments with 'is' : use 'is " + erasedGeneric + "'",
+                    "Cannot test erased type arguments with 'is': use 'is " + erasedGeneric + "'",
                     at);
             return false;
         }

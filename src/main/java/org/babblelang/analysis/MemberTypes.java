@@ -14,7 +14,7 @@ import org.babblelang.effects.Effect;
 import org.babblelang.parser.BabbleParser;
 
 /**
- * Member resolution : the type of {@code receiver.name} read or assigned, on instances (with their
+ * Member resolution: the type of {@code receiver.name} read or assigned, on instances (with their
  * type arguments and inherited defaults), classes, modules, and Java classes, objects and arrays,
  * reporting what the runtime would refuse ({@code No such member}, {@code is private}, {@code Not a
  * scope}).
@@ -71,7 +71,7 @@ final class MemberTypes {
         }
         if (receiver instanceof Type.Union union) {
             if (Type.containsNull(union)) {
-                checker.warn("Not a scope : " + receiverText, at);
+                checker.warn("Not a scope: " + receiverText, at);
                 return Type.ERROR;
             }
             List<Type> memberTypes = new ArrayList<>(union.members().size());
@@ -88,7 +88,7 @@ final class MemberTypes {
             if (tv.bound() != null && tv.bound() != Type.ERROR) {
                 return member(tv.bound(), name, own, at, receiverText);
             }
-            checker.warn("Not a scope : " + receiverText, at);
+            checker.warn("Not a scope: " + receiverText, at);
             return Type.ERROR;
         }
         if (receiver instanceof Type.Intersection intersection) {
@@ -135,7 +135,7 @@ final class MemberTypes {
             if (inherited != null) {
                 return inherited;
             }
-            checker.warn("No such member : " + name, at);
+            checker.warn("No such member: " + name, at);
             return Type.ERROR;
         }
         if (receiver instanceof Type.ClassValue value) {
@@ -147,13 +147,13 @@ final class MemberTypes {
                 }
                 return checker.memberType(value.node(), member);
             }
-            checker.warn("No such member : " + name, at);
+            checker.warn("No such member: " + name, at);
             return Type.ERROR;
         }
         if (receiver instanceof Type.Module module) {
             if (module.module().summary() == null && module.module().exports().contains(name)) {
                 checker.warn(
-                        "Missing type : "
+                        "Missing type: "
                                 + name
                                 + " (import cycle with "
                                 + module.module().name()
@@ -179,7 +179,7 @@ final class MemberTypes {
                     return new Type.ArrayOfFactory(
                             cc.typeArguments().isEmpty() ? null : cc.typeArguments().get(0));
                 }
-                checker.warn("No such name in " + receiver + " : " + name, at);
+                checker.warn("No such name in " + receiver + ": " + name, at);
                 return Type.ERROR;
             }
             Class<?> javaClass =
@@ -224,7 +224,7 @@ final class MemberTypes {
         }
         if (receiver instanceof Type.Array array) {
             if ("length".equals(name)) {
-                checker.warn("No such name in " + array + " : length (use size())", at);
+                checker.warn("No such name in " + array + ": length (use size())", at);
                 return Type.ERROR;
             }
             switch (name) {
@@ -269,11 +269,11 @@ final class MemberTypes {
                 return new Type.JavaMethod(
                         JavaTypeBridge.checkedArrayClass(array), List.of(), name);
             }
-            checker.warn("No such name in " + array + " : " + name, at);
+            checker.warn("No such name in " + array + ": " + name, at);
             return Type.ERROR;
         }
-        // The 8 primitives, null, functions, any : memberless.
-        checker.warn("Not a scope : " + receiverText, at);
+        // The 8 primitives, null, functions, any: memberless.
+        checker.warn("Not a scope: " + receiverText, at);
         return Type.ERROR;
     }
 
@@ -309,8 +309,7 @@ final class MemberTypes {
             case "step":
                 if (!discrete) {
                     checker.warn(
-                            "Not iterable : " + TypeDisplay.display(range) + " is not discrete",
-                            at);
+                            "Not iterable: " + TypeDisplay.display(range) + " is not discrete", at);
                     return Type.ERROR;
                 }
                 Type stepParam = elem == Type.LONG ? Type.LONG : Type.INT;
@@ -321,16 +320,14 @@ final class MemberTypes {
             case "reversed":
                 if (!discrete) {
                     checker.warn(
-                            "Not iterable : " + TypeDisplay.display(range) + " is not discrete",
-                            at);
+                            "Not iterable: " + TypeDisplay.display(range) + " is not discrete", at);
                     return Type.ERROR;
                 }
                 return new Type.Function(List.of(), range, pureNothrow);
             case "iterator":
                 if (!discrete) {
                     checker.warn(
-                            "Not iterable : " + TypeDisplay.display(range) + " is not discrete",
-                            at);
+                            "Not iterable: " + TypeDisplay.display(range) + " is not discrete", at);
                     return Type.ERROR;
                 }
                 return new Type.Function(
@@ -354,13 +351,13 @@ final class MemberTypes {
             case "toString":
                 return new Type.Function(List.of(), Type.STRING, elemEffect);
             default:
-                checker.warn("No such member : " + name, at);
+                checker.warn("No such member: " + name, at);
                 return Type.ERROR;
         }
     }
 
     /**
-     * A member of {@code A & B} (BIP022-D4) : the member of the operands that declare it ; two that
+     * A member of {@code A & B} (BIP022-D4): the member of the operands that declare it; two that
      * declare it must agree, one type being a subtype of the other, which is then the member's
      * type. A union operand distributes first.
      */
@@ -401,7 +398,7 @@ final class MemberTypes {
             }
         }
         if (found == null) {
-            checker.warn("No such member : " + name, at);
+            checker.warn("No such member: " + name, at);
             return Type.ERROR;
         }
         return found;
@@ -499,8 +496,8 @@ final class MemberTypes {
     }
 
     /**
-     * What {@code receiver.name = value} must assign : the member's declared or closed type, or
-     * null if inferred locally.
+     * What {@code receiver.name = value} must assign: the member's declared or closed type, or null
+     * if inferred locally.
      */
     Type assignedMemberType(Type receiver, String name, boolean own, ParserRuleContext at) {
         while (receiver instanceof Type.TypeVar tv
@@ -524,15 +521,15 @@ final class MemberTypes {
                 member = resolved.member();
                 env = resolved.env();
             } else if (inheritedMember(instance, name) != null) {
-                checker.warn("Cannot assign method : " + name, at);
+                checker.warn("Cannot assign method: " + name, at);
             } else {
-                checker.warn("No such member : " + name, at);
+                checker.warn("No such member: " + name, at);
             }
         } else if (receiver instanceof Type.ClassValue value) {
             ownerNode = value.node();
             member = value.node().statics.get(name);
             if (member == null) {
-                checker.warn("No such member : " + name, at);
+                checker.warn("No such member: " + name, at);
             }
         } else if (!(receiver instanceof Type.Module
                 || receiver instanceof Type.JavaPackage
@@ -544,7 +541,7 @@ final class MemberTypes {
                     at instanceof BabbleParser.AssignExpressionContext assign
                             ? ScopeAnalysis.assignReceiver(assign).getText()
                             : name;
-            checker.warn("Not a scope : " + receiverText, at);
+            checker.warn("Not a scope: " + receiverText, at);
         }
         if (member == null) {
             return null;
@@ -554,7 +551,7 @@ final class MemberTypes {
             return null;
         }
         if (member.isMethod()) {
-            checker.warn("Cannot assign method : " + name, at);
+            checker.warn("Cannot assign method: " + name, at);
             return null;
         }
         boolean allowInitWrite =
@@ -567,11 +564,11 @@ final class MemberTypes {
                 && ownerNode.kind == org.babblelang.runtime.ClassShape.Kind.VALUE_CLASS
                 && receiver instanceof Type.Instance
                 && !allowInitWrite) {
-            checker.warn("Value members are read-only : " + name, at);
+            checker.warn("Value members are read-only: " + name, at);
             return null;
         }
         if (!member.isMutable() && !allowInitWrite) {
-            checker.warn("Cannot assign to def member : " + name, at);
+            checker.warn("Cannot assign to def member: " + name, at);
             return null;
         }
         if (!checker.isLocal(member.declaration)
@@ -653,8 +650,8 @@ final class MemberTypes {
     }
 
     /**
-     * A member the class or interface gets from what it implements or extends : a Babble default,
-     * or any method of a Java interface. Null when there is none.
+     * A member the class or interface gets from what it implements or extends: a Babble default, or
+     * any method of a Java interface. Null when there is none.
      */
     Type inheritedMember(Type.Instance instance, String name) {
         TypeNode node = instance.node();
@@ -684,8 +681,8 @@ final class MemberTypes {
     }
 
     /**
-     * The type of a module's export : from its published {@link TypedModuleSummary}. Null when the
-     * module doesn't export the name ; error when its file can't be typed (a cycle).
+     * The type of a module's export: from its published {@link TypedModuleSummary}. Null when the
+     * module doesn't export the name; error when its file can't be typed (a cycle).
      */
     static Type exportType(ModuleInterface module, String name) {
         if (!module.exports().contains(name)) {
@@ -809,7 +806,7 @@ final class MemberTypes {
                 if (implType instanceof Type.Function implFn
                         && implFn.parameters().size() == jm.getParameterCount()
                         && implFn.parameters().stream().anyMatch(Type.Parameter::unique)) {
-                    // A Java caller passes ordinary shared references : an implementation cannot
+                    // A Java caller passes ordinary shared references: an implementation cannot
                     // consume its argument, as for a Babble interface method or a SAM adaptation.
                     checker.reportTypeMismatch(
                             implFn, JavaTypeBridge.javaMethodFunctionType(jm, javaEnv), errorSite);

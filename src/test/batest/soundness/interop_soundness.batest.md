@@ -1,4 +1,4 @@
-# Soundness regressions : `interop` (`J2`, `J3`) curated determinism, iterator views, Java varargs parity & array element nullness
+# Soundness regressions: `interop` (`J2`, `J3`) curated determinism, iterator views, Java varargs parity & array element nullness
 
 Promoted from `BIP032` quarantine (`interop_j2_container_element_tostring_hashcode.batest.md`, `interop_j2_string_format_volatile_tostring.batest.md`, `interop_j3_varargs_array_double_wrap_parity.batest.md`, `interop_j2_string_case_mapping_default_locale.batest.md`, `interop_j3_java_array_return_null_elements.batest.md`, `interop_j2_curated_nullability_and_map_entry_immutability.batest.md`, `interop_j2_java_iterable_next_io.batest.md`, `interop_j3_sam_adapter_missing_inbound_check.batest.md`, `interop_j2_iterator_view_unique_alias.batest.md`, `interop_j2_escaped_iterator_fresh_return.batest.md`, `interop_j3_java_interface_unique_parameter.batest.md`, `interop_j2_curated_string_and_nullability_axioms.batest.md`, `interop_j3_collection_toarray_array_nullness.batest.md`, `interop_j3_sam_mut_this_frozen.batest.md`, `interop_j3_java_bridge_inherited_default_null.batest.md`, `interop_j2_jdk_implementations_break_interface_nothrow.batest.md`) and sister vectors covering `java/lang/curated.ba`, `java/util/curated.ba`, `AxiomData`, `JavaNullability`, `JavaTypeBridge`, `JavaCallResultOrigins`, `JavaCallSolver`, `CallEffectAnalyzer`, `ClassGen`, `JvmPrimitives`, `StoredValueEscapes`, `MemberTypes`, `ControlAndOpEmitter`, and `Faces`.
 
@@ -15,7 +15,7 @@ pureDet(Vol())
 ```
 
 ```error
-Function pureDet violates deterministic guarantee : mark function as volatile (or io)
+Function pureDet violates deterministic guarantee: mark function as volatile (or io)
 ```
 
 ## String.formatted with volatile toString must not be accepted in deterministic function
@@ -31,7 +31,7 @@ pureDet(Vol())
 ```
 
 ```error
-Function pureDet violates deterministic guarantee : mark function as volatile (or io)
+Function pureDet violates deterministic guarantee: mark function as volatile (or io)
 ```
 
 ## String.format and String.formatted remain allowed inside volatile functions
@@ -64,7 +64,7 @@ def up = fn (s: string): string -> (s.toUpperCase())
 ```
 
 ```error
-Function up violates deterministic guarantee : mark function as volatile (or io)
+Function up violates deterministic guarantee: mark function as volatile (or io)
 ```
 
 ## No-argument toLowerCase reads the default locale and is not deterministic
@@ -74,7 +74,7 @@ def down = fn (s: string): string -> (s.toLowerCase())
 ```
 
 ```error
-Function down violates deterministic guarantee : mark function as volatile (or io)
+Function down violates deterministic guarantee: mark function as volatile (or io)
 ```
 
 ## Case mapping with an explicit locale stays pure
@@ -94,7 +94,7 @@ println(s.length())
 ```
 
 ```error
-Type error : expected string, got string?
+Type error: expected string, got string?
 ```
 
 ## List.toArray of nullable elements must not yield non-null elements
@@ -107,7 +107,7 @@ println(s.length())
 ```
 
 ```error
-Type error : expected string, got string?
+Type error: expected string, got string?
 ```
 
 ## Collection.toArray() elements are nullable and curated non-null array returns stay non-null
@@ -128,7 +128,7 @@ def s: any = a.get(0)
 ```
 
 ```error
-Type error : expected any, got any?
+Type error: expected any, got any?
 ```
 
 ## ArrayDeque.poll must be typed nullable E?
@@ -140,7 +140,7 @@ println(s.length())
 ```
 
 ```error
-Type error : expected string, got string?
+Type error: expected string, got string?
 ```
 
 ## Integer.getInteger with nullable fallback must return nullable int?
@@ -151,7 +151,7 @@ println(n)
 ```
 
 ```error
-Type error : expected int, got int?
+Type error: expected int, got int?
 ```
 
 ## Map.Entry must not be immutable when live map mutations update its value
@@ -165,7 +165,7 @@ println(fr.getValue())
 ```
 
 ```error
-Cannot freeze expression : value is not unique or deeply immutable
+Cannot freeze expression: value is not unique or deeply immutable
 ```
 
 ## Java Iterator implementation with io next() is rejected by Iterator.next axiom
@@ -190,7 +190,7 @@ println(m.compute("missing", f))
 ```
 
 ```error
-Type error : expected string, got null
+Type error: expected string, got null
 ```
 
 ## String of a list of identity-printed objects is not deterministic
@@ -200,7 +200,7 @@ def f = fn (): string -> (string(list(java.lang.Object())))
 ```
 
 ```error
-Function f violates deterministic guarantee : mark function as volatile (or io)
+Function f violates deterministic guarantee: mark function as volatile (or io)
 ```
 
 ## Hash code of a list of identity-hashed objects is not deterministic
@@ -210,7 +210,7 @@ def f = fn (): int -> (list(java.lang.Object()).hashCode())
 ```
 
 ```error
-Function f violates deterministic guarantee : mark function as volatile (or io)
+Function f violates deterministic guarantee: mark function as volatile (or io)
 ```
 
 ## Hash code of an array of identity-hashed objects is not deterministic
@@ -220,7 +220,7 @@ def f = fn (): int -> (array.of(java.lang.Object()).hashCode())
 ```
 
 ```error
-Function f violates deterministic guarantee : mark function as volatile (or io)
+Function f violates deterministic guarantee: mark function as volatile (or io)
 ```
 
 ## String of a map entry with an identity-printed value is not deterministic
@@ -230,7 +230,7 @@ def f = fn (): string -> (string(java.util.Map.entry("k", java.lang.Object())))
 ```
 
 ```error
-Function f violates deterministic guarantee : mark function as volatile (or io)
+Function f violates deterministic guarantee: mark function as volatile (or io)
 ```
 
 ## String of a set of identity-hashed objects follows identity order and is not deterministic
@@ -240,7 +240,7 @@ def f = fn (): string -> (string(set(java.lang.Object(), java.lang.Object())))
 ```
 
 ```error
-Function f violates deterministic guarantee : mark function as volatile (or io)
+Function f violates deterministic guarantee: mark function as volatile (or io)
 ```
 
 ## Containers of scalars, strings and records of scalars stay deterministic
@@ -256,7 +256,7 @@ assert(f(list(1, 2)) == f(list(1, 2)) and string(java.util.Map.entry("a", 2)) ==
 ## A live iterator over a unique list keeps it from being consumed
 
 ```babble
-def take = fn (unique xs: list of int): list of int -> (def r = list(from: move(xs)) ; r.add(9) ; r)
+def take = fn (unique xs: list of int): list of int -> (def r = list(from: move(xs)); r.add(9); r)
 def t = fn (): string -> (
     def a = list(1, 2)
     def it = a.iterator()
@@ -274,7 +274,7 @@ Argument for unique parameter xs must be unique
 ## A live listIterator over a unique list keeps it from being consumed
 
 ```babble
-def take = fn (unique xs: list of int): list of int -> (def r = list(from: move(xs)) ; r.add(9) ; r)
+def take = fn (unique xs: list of int): list of int -> (def r = list(from: move(xs)); r.add(9); r)
 def t = fn (): string -> (
     def a = list(1)
     def it = a.listIterator()
@@ -289,7 +289,7 @@ Argument for unique parameter xs must be unique
 ## A live entry set iterator over a unique map keeps it from being consumed
 
 ```babble
-def take = fn (unique m: map of (string, int)): int -> (def r = map(from: move(m)) ; r.size())
+def take = fn (unique m: map of (string, int)): int -> (def r = map(from: move(m)); r.size())
 def t = fn (): string -> (
     def m = map of (string, int) ()
     m.put("a", 1)
@@ -305,8 +305,8 @@ Argument for unique parameter m must be unique
 ## Live iterators over a view, a key set or a set keep their unique owner from being consumed
 
 ```babble
-def takeL = fn (unique xs: list of int): int -> (def r = list(from: move(xs)) ; r.size())
-def takeS = fn (unique s: set of int): int -> (def r = set(from: move(s)) ; r.size())
+def takeL = fn (unique xs: list of int): int -> (def r = list(from: move(xs)); r.size())
+def takeS = fn (unique s: set of int): int -> (def r = set(from: move(s)); r.size())
 def t = fn (): int -> (
     def a = list(1, 2)
     def s = set(1)
@@ -323,7 +323,7 @@ Argument for unique parameter xs must be unique
 ## A live key set iterator over a unique map keeps it from being consumed
 
 ```babble
-def take = fn (unique m: map of (string, int)): int -> (def r = map(from: move(m)) ; r.size())
+def take = fn (unique m: map of (string, int)): int -> (def r = map(from: move(m)); r.size())
 def t = fn (): string -> (
     def m = map of (string, int) ()
     m.put("a", 1)
@@ -339,7 +339,7 @@ Argument for unique parameter m must be unique
 ## A list whose iterator escaped into a mut sink is not a unique result
 
 ```babble
-def take = fn (unique xs: list of int): list of int -> (def r = list(from: move(xs)) ; r.add(9) ; r)
+def take = fn (unique xs: list of int): list of int -> (def r = list(from: move(xs)); r.add(9); r)
 def mk = fn (mut sink: list of (java.util.Iterator of int)): list of int -> (
     def a = list(1, 2)
     sink.add(a.iterator())
@@ -383,36 +383,36 @@ println(sumIt(list(4, 5)) + local())
 
 ```babble
 def C = class () implements java.util.function.Consumer of (list of int) (
-    def accept = fn (unique xs: list of int) -> (def r = list(from: move(xs)) ; r.add(9) ; discard(r))
+    def accept = fn (unique xs: list of int) -> (def r = list(from: move(xs)); r.add(9); discard(r))
 )
 ```
 
 ```error
-Type error : expected (p0 : list(int)) : null, got (unique xs : list(int)) : null
+Type error: expected (p0: list(int)): null, got (unique xs: list(int)): null
 ```
 
 ## A Java Predicate implementation cannot take a unique parameter
 
 ```babble
 def C = class () implements java.util.function.Predicate of (list of int) (
-    def test = fn (unique xs: list of int): bool -> (def r = list(from: move(xs)) ; r.add(9) ; r.size() > 0)
+    def test = fn (unique xs: list of int): bool -> (def r = list(from: move(xs)); r.add(9); r.size() > 0)
 )
 ```
 
 ```error
-Type error : expected (p0 : list(int)) : bool, got (unique xs : list(int)) : bool
+Type error: expected (p0: list(int)): bool, got (unique xs: list(int)): bool
 ```
 
 ## A Java BiConsumer implementation cannot take a unique parameter
 
 ```babble
 def o = object implements java.util.function.BiConsumer of (int, list of int) (
-    def accept = fn (k: int, unique xs: list of int) -> (def r = list(from: move(xs)) ; r.add(k) ; discard(r))
+    def accept = fn (k: int, unique xs: list of int) -> (def r = list(from: move(xs)); r.add(k); discard(r))
 )
 ```
 
 ```error
-Type error : expected (p0 : int, p1 : list(int)) : null, got (k : int, unique xs : list(int)) : null
+Type error: expected (p0: int, p1: list(int)): null, got (k: int, unique xs: list(int)): null
 ```
 
 ## Java interface implementations with plain parameters still run through Java
@@ -421,7 +421,7 @@ Type error : expected (p0 : int, p1 : list(int)) : null, got (k : int, unique xs
 def C = class () implements java.util.function.Consumer of (list of int) (
     def accept = fn io (xs: list of int) -> (println(string(xs.size())))
 )
-def t = fn io (): string -> (def inner = list(1) ; list(inner).forEach(C()) ; string(inner))
+def t = fn io (): string -> (def inner = list(1); list(inner).forEach(C()); string(inner))
 println(t())
 ```
 
@@ -469,7 +469,7 @@ println(s.length())
 ```
 
 ```error
-Type error : expected string, got string?
+Type error: expected string, got string?
 ```
 
 ## ProcessBuilder.directory must be typed nullable File?
@@ -481,7 +481,7 @@ println(d.getName())
 ```
 
 ```error
-Type error : expected java.io.File, got java.io.File?
+Type error: expected java.io.File, got java.io.File?
 ```
 
 ## SequencedMap.firstEntry must be typed nullable Entry?
@@ -493,7 +493,7 @@ println(e.getKey())
 ```
 
 ```error
-Not a scope : e
+Not a scope: e
 ```
 
 ## Collection.toArray must not accept non-null array of string for nullable array parameter
@@ -538,7 +538,7 @@ println(m.compute("missing", C()))
 ```
 
 ```error
-Type error : expected string, got null
+Type error: expected string, got null
 ```
 
 ## Collection.addAll must reject frozen list argument so frozen elements cannot be mutated
@@ -610,7 +610,7 @@ def bad = fn (a: java.net.URL, b: java.net.URL): bool -> (a.equals(b))
 ```
 
 ```error
-Function bad violates pure guarantee (performs I/O or external mutation) : mark function as io
+Function bad violates pure guarantee (performs I/O or external mutation): mark function as io
 ```
 
 ## java.net.URL hashCode is io and rejected in volatile functions
@@ -620,7 +620,7 @@ def bad = fn volatile (a: java.net.URL): int -> (a.hashCode())
 ```
 
 ```error
-Function bad declared volatile violates hermetic guarantee : mark function as io
+Function bad declared volatile violates hermetic guarantee: mark function as io
 ```
 
 ## java.util.Scanner hasNext is io and rejected in pure functions
@@ -630,7 +630,7 @@ def bad = fn (s: java.util.Scanner): bool -> (s.hasNext())
 ```
 
 ```error
-Function bad violates pure guarantee (performs I/O or external mutation) : mark function as io
+Function bad violates pure guarantee (performs I/O or external mutation): mark function as io
 ```
 
 ## java.util.Scanner next is io and rejected in mut functions
@@ -640,7 +640,7 @@ def bad = fn (mut s: java.util.Scanner): string -> (s.next())
 ```
 
 ```error
-Function bad violates pure guarantee (performs I/O or external mutation) : mark function as io
+Function bad violates pure guarantee (performs I/O or external mutation): mark function as io
 ```
 
 ## java.util.ServiceLoader iterator and findFirst are io and rejected in pure functions
@@ -650,7 +650,7 @@ def bad = fn (sl: java.util.ServiceLoader of any): bool -> (sl.iterator().hasNex
 ```
 
 ```error
-Function bad violates pure guarantee (performs I/O or external mutation) : mark function as io
+Function bad violates pure guarantee (performs I/O or external mutation): mark function as io
 ```
 
 ## java.util.ServiceLoader findFirst inherits io from ServiceLoader.iterator
@@ -660,7 +660,7 @@ def bad = fn (sl: java.util.ServiceLoader of any): bool -> (sl.findFirst().isPre
 ```
 
 ```error
-Function bad violates pure guarantee (performs I/O or external mutation) : mark function as io
+Function bad violates pure guarantee (performs I/O or external mutation): mark function as io
 ```
 
 ## java.nio.file.DirectoryStream iterator is io and rejected in pure functions
@@ -670,7 +670,7 @@ def bad = fn (ds: java.nio.file.DirectoryStream of java.nio.file.Path): bool -> 
 ```
 
 ```error
-Function bad violates pure guarantee (performs I/O or external mutation) : mark function as io
+Function bad violates pure guarantee (performs I/O or external mutation): mark function as io
 ```
 
 ## java.util.WeakHashMap get is volatile mut and rejected in deterministic borrow functions
@@ -680,7 +680,7 @@ def bad = fn (m: java.util.WeakHashMap of (string, int)): int? -> (m.get("a"))
 ```
 
 ```error
-Function bad violates deterministic guarantee : mark function as volatile (or io)
+Function bad violates deterministic guarantee: mark function as volatile (or io)
 ```
 
 ## java.util.IdentityHashMap hashCode and toString are volatile and rejected in deterministic functions
@@ -690,7 +690,7 @@ def bad = fn (m: java.util.IdentityHashMap of (string, int)): int -> (m.hashCode
 ```
 
 ```error
-Function bad violates deterministic guarantee : mark function as volatile (or io)
+Function bad violates deterministic guarantee: mark function as volatile (or io)
 ```
 
 ## Stale subList size, isEmpty, iterator and reversed size are not nothrow
@@ -713,7 +713,7 @@ Function f declared nothrow violates nothrow guarantee
 ## Iterable iterator over a stale subList is not nothrow
 
 ```babble
-def f = fn nothrow (x: java.lang.Iterable of int): int -> (def k = x.iterator() ; 0)
+def f = fn nothrow (x: java.lang.Iterable of int): int -> (def k = x.iterator(); 0)
 ```
 
 ```error
@@ -747,7 +747,7 @@ def l: java.util.List of int = java.util.ArrayList()
 l.add(1)
 def v = l.subList(0, 1)
 l.add(2)
-def f = fn (x: java.util.List of int): int -> (var n = x.size() ; for e in x then (n += e) ; n)
+def f = fn (x: java.util.List of int): int -> (var n = x.size(); for e in x then (n += e); n)
 println(try ("" + f(v)) catch t: java.lang.Throwable then ("" + t))
 ```
 

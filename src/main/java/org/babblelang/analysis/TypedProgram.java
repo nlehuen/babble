@@ -7,10 +7,10 @@ import org.antlr.v4.runtime.ParserRuleContext;
 import org.babblelang.parser.BabbleParser;
 
 /**
- * The typed program {@link EffectChecker} reads ({@code BIP010-D6}) : the type of every expression
+ * The typed program {@link EffectChecker} reads ({@code BIP010-D6}): the type of every expression
  * where it occurs (narrowed by the tests that guard it), the declarations names resolve to and
  * their converged types, members, the Babble and Java callables each call resolved to, and the
- * summaries of other files. Queries only : effects never change types.
+ * summaries of other files. Queries only: effects never change types.
  */
 final class TypedProgram {
     private final TypeChecker checker;
@@ -55,7 +55,7 @@ final class TypedProgram {
         return null;
     }
 
-    /** What a name refers to from a scope : a declaration, or null. */
+    /** What a name refers to from a scope: a declaration, or null. */
     Object resolveNameForEffects(String name, ScopeNode scope) {
         return TypeChecker.resolveName(null, name, scope);
     }

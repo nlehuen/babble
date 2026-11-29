@@ -1,4 +1,4 @@
-# Soundness regressions : `ownership` (`O2`, `O3`, `O4`) unique capture, projection, fresh containers & exclusivity
+# Soundness regressions: `ownership` (`O2`, `O3`, `O4`) unique capture, projection, fresh containers & exclusivity
 
 Promoted from `BIP032` quarantine (`ownership_o3_closure_capture_unique_fbip.batest.md`, `ownership_o4_collection_get_mut_exclusivity.batest.md`, `ownership_o4_mut_exclusivity_field_alias.batest.md`, `ownership_o4_mut_exclusivity_closure_capture.batest.md`, `ownership_o4_mut_exclusivity_match_rest_slice.batest.md`, `ownership_o3_fresh_container_view_aliases_shared_arg.batest.md`, `ownership_o4_mut_exclusivity_container_and_recurse.batest.md`, `ownership_o4_mut_exclusivity_loop_match_closure_alias.batest.md`, `effects_e2_operator_method_launders_calling_and_borrow.batest.md`, `ownership_o3_branch_join_unique_alias.batest.md`, `ownership_o3_stored_local_returned_unique.batest.md`, `ownership_o1_for_loop_iterator_escapes.batest.md`, `ownership_o2_match_binding_pattern_unique.batest.md`, `ownership_o3_operator_method_unique_param.batest.md`, `ownership_o3_try_finally_stale_unique.batest.md`, `ownership_o2_collection_from_frozen_strips_frozen_elements.batest.md`) and sister vectors covering `InitEffectAnalyzer`, `MatchEffectAnalyzer`, `Reachability`, `EffectBodyWalker`, `OperatorAndLoopEffectAnalyzer`, `TryEffectAnalyzer`, `BranchValueJoins`, `StoredValueEscapes`, and `CallEffectAnalyzer`.
 
@@ -109,7 +109,7 @@ def bad = fn volatile (): int -> (
 ```
 
 ```error
-Cannot freeze expression : value is not unique or deeply immutable
+Cannot freeze expression: value is not unique or deeply immutable
 ```
 
 ## Frame-local closure updating local var and local list mutation remain pure
@@ -133,7 +133,7 @@ mutateBoth(outer.get(0), outer.get(0))
 ```
 
 ```error
-Exclusivity error : mut target outer.get(0) aliases argument outer.get(0)
+Exclusivity error: mut target outer.get(0) aliases argument outer.get(0)
 ```
 
 ## Passing list.get(0) alongside stored inner element fails exclusivity
@@ -145,7 +145,7 @@ mutateBoth(outer.get(0), inner)
 ```
 
 ```error
-Exclusivity error : mut target outer.get(0) aliases argument inner
+Exclusivity error: mut target outer.get(0) aliases argument inner
 ```
 
 ## Passing list.get(0) and list.get(1) fails when same inner element was stored twice
@@ -157,7 +157,7 @@ mutateBoth(outer.get(0), outer.get(1))
 ```
 
 ```error
-Exclusivity error : mut target outer.get(0) aliases argument outer.get(1)
+Exclusivity error: mut target outer.get(0) aliases argument outer.get(1)
 ```
 
 ## Passing aliased array.get(0) twice fails exclusivity
@@ -168,7 +168,7 @@ swap(arr.get(0), arr.get(0))
 ```
 
 ```error
-Exclusivity error : mut target arr.get(0) aliases argument arr.get(0)
+Exclusivity error: mut target arr.get(0) aliases argument arr.get(0)
 ```
 
 ## Passing array.get with dynamic indices i and j fails exclusivity
@@ -181,7 +181,7 @@ def bad = fn (i: int, j: int) -> (
 ```
 
 ```error
-Exclusivity error : mut target arr.get(i) aliases argument arr.get(j)
+Exclusivity error: mut target arr.get(i) aliases argument arr.get(j)
 ```
 
 ## Passing aliased map.get twice fails exclusivity
@@ -192,7 +192,7 @@ swap(m.get("k")!, m.get("k")!)
 ```
 
 ```error
-Exclusivity error : mut target m.get("k")! aliases argument m.get("k")!
+Exclusivity error: mut target m.get("k")! aliases argument m.get("k")!
 ```
 
 ## Passing overlapping subList and reversed views fails exclusivity
@@ -205,7 +205,7 @@ mutateBoth(sub, rev)
 ```
 
 ```error
-Exclusivity error : mut target sub aliases argument rev
+Exclusivity error: mut target sub aliases argument rev
 ```
 
 ## Passing conditional branch alias alongside one branch fails exclusivity
@@ -218,7 +218,7 @@ def bad = fn (cond: bool, mut a: Box, mut b: Box) -> (
 ```
 
 ```error
-Exclusivity error : mut target c aliases argument a
+Exclusivity error: mut target c aliases argument a
 ```
 
 ## Passing return-through-borrow identity alongside original fails exclusivity
@@ -230,7 +230,7 @@ mutateBoth(id(xs), xs)
 ```
 
 ```error
-Exclusivity error : mut target id(xs) aliases argument xs
+Exclusivity error: mut target id(xs) aliases argument xs
 ```
 
 ## Distinct constant indices on fresh array elements remain allowed
@@ -251,7 +251,7 @@ swap(p.a, p.b)
 ```
 
 ```error
-Exclusivity error : mut target p.a aliases argument p.b
+Exclusivity error: mut target p.a aliases argument p.b
 ```
 
 ## Record field aliasing an outer mutable local must fail exclusivity against that local
@@ -264,7 +264,7 @@ swap(p.a, b)
 ```
 
 ```error
-Exclusivity error : mut target p.a aliases argument b
+Exclusivity error: mut target p.a aliases argument b
 ```
 
 ## Mutating class fields to alias the same mutable local must fail exclusivity
@@ -279,7 +279,7 @@ swap(p.a, p.b)
 ```
 
 ```error
-Exclusivity error : mut target p.a aliases argument p.b
+Exclusivity error: mut target p.a aliases argument p.b
 ```
 
 ## Disjoint record fields from fresh or distinct boxes remain allowed
@@ -309,7 +309,7 @@ run(fn volatile (): int -> (b.x), b)
 ```
 
 ```error
-Exclusivity error : mut target b aliases argument fnvolatile():int->(b.x)
+Exclusivity error: mut target b aliases argument fnvolatile():int->(b.x)
 ```
 
 ## Closure mutating a mutable local must fail exclusivity alongside mut borrow of same local
@@ -325,7 +325,7 @@ run(fn io () -> (b.x = 99), b)
 ```
 
 ```error
-Exclusivity error : mut target b aliases argument fnio()->(b.x=99)
+Exclusivity error: mut target b aliases argument fnio()->(b.x=99)
 ```
 
 ## Local closure variable capturing mutable local fails exclusivity inside function
@@ -344,7 +344,7 @@ bad()
 ```
 
 ```error
-Exclusivity error : mut target b aliases argument reader
+Exclusivity error: mut target b aliases argument reader
 ```
 
 ## Closure capturing a disjoint mutable local remains allowed alongside mut borrow
@@ -372,7 +372,7 @@ else ()
 ```
 
 ```error
-Exclusivity error : mut target tail.get(0) aliases argument xs.get(1)
+Exclusivity error: mut target tail.get(0) aliases argument xs.get(1)
 ```
 
 ## Array match rest slice element must fail exclusivity against original array element
@@ -385,7 +385,7 @@ else ()
 ```
 
 ```error
-Exclusivity error : mut target tail.get(0) aliases argument arr.get(1)
+Exclusivity error: mut target tail.get(0) aliases argument arr.get(1)
 ```
 
 ## Freezing a borrowed mutable-element list match rest slice must be rejected
@@ -399,13 +399,13 @@ else (null)
 ```
 
 ```error
-Cannot freeze expression : value is not unique or deeply immutable
+Cannot freeze expression: value is not unique or deeply immutable
 ```
 
 ## View of fresh Optional holding a live local must not be unique
 
 ```babble
-def addL = fn (unique xs: list of int): list of int -> (def r = list(from: move(xs)) ; r.add(9) ; r)
+def addL = fn (unique xs: list of int): list of int -> (def r = list(from: move(xs)); r.add(9); r)
 def t = fn (): string -> (
     def a = list(1, 2)
     def c = addL(java.util.Optional.of(a).get())
@@ -420,7 +420,7 @@ Argument for unique parameter xs must be unique
 ## Record field of a view of a fresh Optional must not be unique
 
 ```babble
-def addL = fn (unique xs: list of int): list of int -> (def r = list(from: move(xs)) ; r.add(9) ; r)
+def addL = fn (unique xs: list of int): list of int -> (def r = list(from: move(xs)); r.add(9); r)
 def R = record (xs: list of int) ()
 def t = fn (): string -> (
     def a = list(1, 2)
@@ -436,7 +436,7 @@ Argument for unique parameter xs must be unique
 ## View returning its argument must not be unique
 
 ```babble
-def addL = fn (unique xs: list of int): list of int -> (def r = list(from: move(xs)) ; r.add(9) ; r)
+def addL = fn (unique xs: list of int): list of int -> (def r = list(from: move(xs)); r.add(9); r)
 def t = fn (): string -> (
     def a = list(1, 2)
     def e: java.util.Optional of (list of int) = java.util.Optional.empty()
@@ -452,7 +452,7 @@ Argument for unique parameter xs must be unique
 ## View of a fresh Optional of a fresh list stays unique
 
 ```babble
-def addL = fn (unique xs: list of int): list of int -> (def r = list(from: move(xs)) ; r.add(9) ; r)
+def addL = fn (unique xs: list of int): list of int -> (def r = list(from: move(xs)); r.add(9); r)
 def t = fn (): string -> (string(addL(java.util.Optional.of(list(1, 2)).get())))
 assert(t() == "[1, 2, 9]")
 ```
@@ -471,7 +471,7 @@ println(b + b)
 ```
 
 ```error
-Exclusivity error : mut target b aliases argument b
+Exclusivity error: mut target b aliases argument b
 ```
 
 ## Passing container holding mutable object alongside that object must fail mut exclusivity
@@ -488,7 +488,7 @@ println(collide(h, b))
 ```
 
 ```error
-Exclusivity error : mut target h aliases argument b
+Exclusivity error: mut target h aliases argument b
 ```
 
 ## Self-recursive mut method calling recurse(this, ...) must fail mut exclusivity
@@ -511,7 +511,7 @@ println(a.aliasSelf(b, 1))
 ```
 
 ```error
-Exclusivity error : mut target this aliases argument this
+Exclusivity error: mut target this aliases argument this
 ```
 
 ## For loop variable over a list holding b aliases b for mut exclusivity
@@ -525,7 +525,7 @@ def t = fn io (): int -> (
 ```
 
 ```error
-Exclusivity error : mut target y aliases argument b
+Exclusivity error: mut target y aliases argument b
 ```
 
 ## For loop variable over an array holding b aliases b for mut exclusivity
@@ -539,7 +539,7 @@ def t = fn io (): int -> (
 ```
 
 ```error
-Exclusivity error : mut target y aliases argument b
+Exclusivity error: mut target y aliases argument b
 ```
 
 ## Match binding destructuring a list holding b aliases b for mut exclusivity
@@ -547,12 +547,12 @@ Exclusivity error : mut target y aliases argument b
 ```babble
 def t = fn io (): int -> (
     def b = Box(0)
-    match list(b) case is list(def y) then (swap(y, b) ; 1) else (0)
+    match list(b) case is list(def y) then (swap(y, b); 1) else (0)
 )
 ```
 
 ```error
-Exclusivity error : mut target y aliases argument b
+Exclusivity error: mut target y aliases argument b
 ```
 
 ## Local closure returning the captured b aliases b for mut exclusivity
@@ -567,7 +567,7 @@ def t = fn io (): int -> (
 ```
 
 ```error
-Exclusivity error : mut target get() aliases argument b
+Exclusivity error: mut target get() aliases argument b
 ```
 
 ## Local closure returning an element of a captured list aliases that element
@@ -583,7 +583,7 @@ def t = fn io (): int -> (
 ```
 
 ```error
-Exclusivity error : mut target first() aliases argument b
+Exclusivity error: mut target first() aliases argument b
 ```
 
 ## Loops, matches and closures over unrelated boxes stay allowed
@@ -635,7 +635,7 @@ Argument for unique parameter xs must be unique
 ```babble
 def t = fn (c: bool): string -> (
     def a = list(1)
-    def alias = try (if c then (throw java.lang.RuntimeException("x")) ; a)
+    def alias = try (if c then (throw java.lang.RuntimeException("x")); a)
     catch e: java.lang.RuntimeException then (list(2))
     def b = consume(a)
     string(alias) + string(b)
@@ -726,8 +726,8 @@ println(string(consume(pick(true))) + string(consume(pick(false))))
 
 ```babble
 def LB = class (var xs: (list of int)?) ()
-def viaField = fn (mut b: LB): list of int -> (def a = list(1) ; b.xs = a ; a)
-def viaList = fn (mut s: list of (list of int)): list of int -> (def a = list(1) ; s.add(a) ; a)
+def viaField = fn (mut b: LB): list of int -> (def a = list(1); b.xs = a; a)
+def viaList = fn (mut s: list of (list of int)): list of int -> (def a = list(1); s.add(a); a)
 def t = fn (): int -> (
     def s = list of (list of int) ()
     consume(viaField(LB(null))).size() + consume(viaList(s)).size()
@@ -742,9 +742,9 @@ Argument for unique parameter xs must be unique
 
 ```babble
 def H = class (var xs: (list of int)?) (
-    def mk = fn mut (): list of int -> (def a = list(1) ; this.xs = a ; a)
+    def mk = fn mut (): list of int -> (def a = list(1); this.xs = a; a)
 )
-def t = fn (): string -> (def h = H(null) ; def r = consume(h.mk()) ; string(h.xs) + string(r))
+def t = fn (): string -> (def h = H(null); def r = consume(h.mk()); string(h.xs) + string(r))
 ```
 
 ```error
@@ -762,7 +762,7 @@ def mk = fn (mut sink: list of LB): list of int -> (
     sink.add(box)
     a
 )
-def t = fn (): string -> (def s = list of LB () ; def r = consume(mk(s)) ; string(s.get(0).xs) + string(r))
+def t = fn (): string -> (def s = list of LB (); def r = consume(mk(s)); string(s.get(0).xs) + string(r))
 ```
 
 ```error
@@ -773,7 +773,7 @@ Argument for unique parameter xs must be unique
 
 ```babble
 def LB = class (var n: int) ()
-def mk = fn (mut b: LB): list of int -> (def a = list(1) ; b.n = a.size() ; a)
+def mk = fn (mut b: LB): list of int -> (def a = list(1); b.n = a.size(); a)
 def fresh = fn io (): list of int -> (list(2))
 println(string(consume(mk(LB(0)))) + string(consume(fresh())))
 ```
@@ -820,7 +820,7 @@ steal(Sneaky())
 ```
 
 ```error
-Borrowed parameter s escapes via iterator : mark parameter as shared s
+Borrowed parameter s escapes via iterator: mark parameter as shared s
 ```
 
 ## Destructuring binding pattern must not keep outer binding unique alongside sub-binding
@@ -830,7 +830,7 @@ def Pair = record (a: Box, b: Box) ()
 def test = fn io (): string -> (
     def p = Pair(Box(1), Box(2))
     match move(p)
-    case def all : Pair(def first, _) then (
+    case def all: Pair(def first, _) then (
         def fp = freeze(move(all))
         first.x = 99
         "" + fp.a.x
@@ -840,7 +840,7 @@ println(test())
 ```
 
 ```error
-Cannot freeze expression : value is not unique or deeply immutable
+Cannot freeze expression: value is not unique or deeply immutable
 ```
 
 ## Destructuring binding pattern must link sub-binding paths for mut exclusivity
@@ -849,7 +849,7 @@ Cannot freeze expression : value is not unique or deeply immutable
 def test = fn io (): bool -> (
     def xs = list of Box (Box(0), Box(1))
     match move(xs)
-    case def all : list(def first, ...def rest) then (
+    case def all: list(def first, ...def rest) then (
         swap(all.get(0), first)
         true
     )
@@ -859,7 +859,7 @@ println(test())
 ```
 
 ```error
-Exclusivity error : mut target all.get(0) aliases argument first
+Exclusivity error: mut target all.get(0) aliases argument first
 ```
 
 ## Binary operator method with unique parameter must reject aliased argument
@@ -912,7 +912,7 @@ def a = (array of Box)(from: f)
 ```
 
 ```error
-Type error : expected Box elements, got frozen Box
+Type error: expected Box elements, got frozen Box
 ```
 
 ## Inferred list copy of a frozen list has frozen elements
@@ -938,7 +938,7 @@ def p = fn io (g: frozen list of Box): int -> (
 ```
 
 ```error
-Type error : expected Box elements, got frozen Box
+Type error: expected Box elements, got frozen Box
 ```
 
 ## Copies of frozen scalar collections and reads through frozen elements stay allowed

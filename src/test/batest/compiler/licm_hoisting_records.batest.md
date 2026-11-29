@@ -1,28 +1,28 @@
-# LICM Hoisting : Record Fields, As-Widening, and Frozen Arrays
+# LICM Hoisting: Record Fields, As-Widening, and Frozen Arrays
 
-References : BIP014-I2, org.babblelang.opt.hir.HirLicmPass, org.babblelang.opt.HirPurity
+References: BIP014-I2, org.babblelang.opt.hir.HirLicmPass, org.babblelang.opt.HirPurity
 Non-trailing return prevents InlinePass from inlining in round 1 while HirPurity still sees pure/nothrow bodies
 
 ```babble
 ;; babble preamble
-def bigByte = fn nothrow (x: byte): byte -> (return x ; x)
-def bigInt = fn nothrow (x: int): int -> (return x ; x)
-def bigFloat = fn nothrow (x: float): float -> (return x ; x)
-def bigSink = fn nothrow (x: double): double -> (return x ; x)
-def bigImpl = fn (x: double): double -> (def s = java.lang.Math.sin(x) ; return s ; s)
-def nonPureThrow = fn (x: int): double -> (def q = 10 / x ; return double(q) ; double(q))
+def bigByte = fn nothrow (x: byte): byte -> (return x; x)
+def bigInt = fn nothrow (x: int): int -> (return x; x)
+def bigFloat = fn nothrow (x: float): float -> (return x; x)
+def bigSink = fn nothrow (x: double): double -> (return x; x)
+def bigImpl = fn (x: double): double -> (def s = java.lang.Math.sin(x); return s; s)
+def nonPureThrow = fn (x: int): double -> (def q = 10 / x; return double(q); double(q))
 ```
 
 
 
-## Class-based LICM hoisting : As widening, Block, and dead cell-bump branch
+## Class-based LICM hoisting: As widening, Block, and dead cell-bump branch
 
 ```babble
 def run = fn io (n: int, b: byte, f: bool): double -> (
-  var a = 0.0 ; var i = 0 ; var c = 1 ; def bump = fn io (): int -> (c += 1 ; c)
+  var a = 0.0; var i = 0; var c = 1; def bump = fn io (): int -> (c += 1; c)
   while i < n then (
-    a += (byte(2) as double) + (def t = int(b) + 1 ; double(t))
-    if f and false then (a += double(bump())) ; i += 1
+    a += (byte(2) as double) + (def t = int(b) + 1; double(t))
+    if f and false then (a += double(bump())); i += 1
   )
   a
 )
@@ -78,15 +78,15 @@ fn run (n:int, b:byte, f:bool) -> double {io}
   var(a)
 ```
 
-## Record-based LICM : ThisFieldGet + DirectBabbleCall across effectiveKind 1..3 (short/int/long)
+## Record-based LICM: ThisFieldGet + DirectBabbleCall across effectiveKind 1..3 (short/int/long)
 
 ```babble
 def RV = record (a: byte, i: int) (
   def run = fn (n: int): long -> (
-    var r = 0L ; var k = 0
+    var r = 0L; var k = 0
     while k < n then (
-      def hs: short = bigByte(this.a) ; def hi: int = bigByte(this.a) ; def hl: long = bigInt(this.i)
-      r += long(hs) + long(hi) + hl ; k += 1
+      def hs: short = bigByte(this.a); def hi: int = bigByte(this.a); def hl: long = bigInt(this.i)
+      r += long(hs) + long(hi) + hl; k += 1
     )
     r
   )
@@ -157,15 +157,15 @@ fn RV.run (n:int) -> long {nothrow unique}
   var(r)
 ```
 
-## Record-based LICM : ThisFieldGet + DirectBabbleCall across effectiveKind 4..5 (float/double)
+## Record-based LICM: ThisFieldGet + DirectBabbleCall across effectiveKind 4..5 (float/double)
 
 ```babble
 def RV = record (i: int, fl: float) (
   def run = fn (n: int): double -> (
-    var r = 0.0 ; var k = 0
+    var r = 0.0; var k = 0
     while k < n then (
-      def hf: float = bigInt(this.i) ; def hd: double = bigFloat(this.fl)
-      r += double(hf) + hd ; k += 1
+      def hf: float = bigInt(this.i); def hd: double = bigFloat(this.fl)
+      r += double(hf) + hd; k += 1
     )
     r
   )
@@ -231,13 +231,13 @@ fn RV.run (n:int) -> double {nothrow unique}
   var(r)
 ```
 
-## Record-based LICM : while loop with fnDyn and Logic + frozen array.size
+## Record-based LICM: while loop with fnDyn and Logic + frozen array.size
 
 ```babble
 def RV = record (d: double, f: bool, xs: frozen array of int) (
   def run = fn (n: int): double -> (
-    var a = 0.0 ; var k = 0 ; def fnD = fn (v: double): double -> (java.lang.Math.sin(v))
-    while k < n then (a += fnD(this.d) + (if this.f and (this.xs.size() > 0) then (1.0) else (2.0)) ; k += 1) ; a
+    var a = 0.0; var k = 0; def fnD = fn (v: double): double -> (java.lang.Math.sin(v))
+    while k < n then (a += fnD(this.d) + (if this.f and (this.xs.size() > 0) then (1.0) else (2.0)); k += 1); a
   )
 )
 assert(java.lang.Math.round(RV(1.0, true, freeze(array.of(5))).run(2) * 100.0) == 368L)
@@ -292,7 +292,7 @@ fn RV.run (n:int) -> double {nothrow unique}
   var(a)
 ```
 
-## Record-based LICM : for loop over frozen array hoisting Math.sin(this.d)
+## Record-based LICM: for loop over frozen array hoisting Math.sin(this.d)
 
 ```babble
 def RV = record (d: double, arr: frozen array of int) (

@@ -115,7 +115,7 @@ public final class CribWorkerMain {
                         CribProtocol.TrialRequest req = CribProtocol.decodeRequest(line);
                         List<String> failures = CribEvaluator.preload(stringList(frame));
                         trial = evaluator.begin(req);
-                        // A barrier for the coordinator's debugger : every event before this one
+                        // A barrier for the coordinator's debugger: every event before this one
                         // has been handled once it sees this marker outside a window.
                         CribEvaluator.probeWindowClose();
                         if (trial.early() == null) {
@@ -169,7 +169,7 @@ public final class CribWorkerMain {
                                 response.withWorkerStatus(true, poisonReason, response.elapsedMs());
                     }
                 } catch (Throwable t) {
-                    poisonReason = "Worker exception : " + t;
+                    poisonReason = "Worker exception: " + t;
                     response =
                             new CribProtocol.TrialResponse(
                                     false,

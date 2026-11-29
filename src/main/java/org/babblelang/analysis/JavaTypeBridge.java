@@ -646,8 +646,8 @@ final class JavaTypeBridge {
     record BadJavaArrayTypeArg(int index, String message) {}
 
     /**
-     * Checks BIP020-D13 (§2.6) on a generic Java class instantiation : rejects primitive scalar
-     * type arguments for any class type parameter used directly as an array element {@code T[]}.
+     * Checks BIP020-D13 (§2.6) on a generic Java class instantiation: rejects primitive scalar type
+     * arguments for any class type parameter used directly as an array element {@code T[]}.
      */
     static BadJavaArrayTypeArg checkJavaClassArrayTypeArgs(
             Class<?> java, List<Type> args, TypeAlgebra algebra) {
@@ -825,7 +825,7 @@ final class JavaTypeBridge {
 
     /**
      * Checks BIP020-D13 (§2.6) on a generic Java method or constructor call with solved/explicit
-     * type arguments : rejects primitive scalars bound to a type parameter used in {@code T[]}.
+     * type arguments: rejects primitive scalars bound to a type parameter used in {@code T[]}.
      */
     static BadJavaArrayTypeArg checkJavaExecutableArrayTypeArgs(
             Executable exec,
@@ -893,7 +893,7 @@ final class JavaTypeBridge {
 
     /**
      * {@code type} (an array, or a nullable array) with its reference elements made nullable or
-     * non-null as an axiom states ; other types, primitive elements and {@code null} unchanged.
+     * non-null as an axiom states; other types, primitive elements and {@code null} unchanged.
      */
     static Type withArrayElementNullness(Type type, JavaNullability.Nullness elementNullness) {
         if (elementNullness != JavaNullability.Nullness.NULLABLE
@@ -1202,7 +1202,7 @@ final class JavaTypeBridge {
     }
 
     /**
-     * The Babble function type of a Java method under a type-variable environment : its parameters
+     * The Babble function type of a Java method under a type-variable environment: its parameters
      * and the Java return type. A Java caller keeps the references it passes, so an implementation
      * may borrow or retain them but never demand their ownership ({@code unique}).
      */
@@ -1274,7 +1274,7 @@ final class JavaTypeBridge {
 
     /**
      * A class by its qualified name, trying each trailing dot as a nested class ({@code a.B.C} as
-     * {@code a.B$C}) ; null if none.
+     * {@code a.B$C}); null if none.
      */
     static Class<?> loadClass(String name) {
         String candidate = name;
@@ -1291,7 +1291,7 @@ final class JavaTypeBridge {
         }
     }
 
-    /** As {@code JavaPackage} finds them : a class with that exact name, or null. */
+    /** As {@code JavaPackage} finds them: a class with that exact name, or null. */
     static Class<?> loadTopLevel(String name) {
         try {
             return Class.forName(name, false, JavaTypeBridge.class.getClassLoader());
@@ -1319,8 +1319,8 @@ final class JavaTypeBridge {
     }
 
     /**
-     * A Java member read through a class or an instance : its {@code type}, or the {@code error} to
-     * report ; {@code checked} when it is a field whose generic type needs a runtime check ({@code
+     * A Java member read through a class or an instance: its {@code type}, or the {@code error} to
+     * report; {@code checked} when it is a field whose generic type needs a runtime check ({@code
      * T9}), and the static {@code fieldTarget} of a public, accessible field.
      */
     record JavaMember(
@@ -1330,7 +1330,7 @@ final class JavaTypeBridge {
             LoweringTargets.JavaFieldTarget fieldTarget) {}
 
     /**
-     * A method or a public field of a Java class, as {@code JavaClass} looks them up : through the
+     * A method or a public field of a Java class, as {@code JavaClass} looks them up: through the
      * class itself, only a static field.
      */
     static JavaMember javaMember(
@@ -1350,7 +1350,7 @@ final class JavaTypeBridge {
         if (field == null) {
             return new JavaMember(
                     Type.ERROR,
-                    "No such name in " + java.getCanonicalName() + " : " + name,
+                    "No such name in " + java.getCanonicalName() + ": " + name,
                     false,
                     null);
         }
@@ -1358,7 +1358,7 @@ final class JavaTypeBridge {
         if (onClass && !isStatic) {
             return new JavaMember(
                     Type.ERROR,
-                    "Not a static field : " + java.getCanonicalName() + "." + name,
+                    "Not a static field: " + java.getCanonicalName() + "." + name,
                     false,
                     null);
         }
@@ -1387,8 +1387,8 @@ final class JavaTypeBridge {
     /** A Java field an assignment writes. */
     record AssignedField(Field field) {
         /**
-         * Its type read through {@code receiver} ; {@code widenTopTypeVar} for the value read
-         * before a compound assignment.
+         * Its type read through {@code receiver}; {@code widenTopTypeVar} for the value read before
+         * a compound assignment.
          */
         Type type(Type receiver, boolean widenTopTypeVar, TypeAlgebra algebra) {
             return javaFieldType(receiver, field, widenTopTypeVar, algebra);
@@ -1396,7 +1396,7 @@ final class JavaTypeBridge {
 
         /**
          * The error assigning a function to a functional-interface field, which needs an explicit
-         * conversion ; null otherwise.
+         * conversion; null otherwise.
          */
         String functionError(Type value, String name) {
             if (TypeAlgebra.isCallable(value) && JavaTypes.isFunctionalInterface(field.getType())) {
@@ -1404,7 +1404,7 @@ final class JavaTypeBridge {
                         + field.getDeclaringClass().getCanonicalName()
                         + "."
                         + name
-                        + " : convert it first, as "
+                        + ": convert it first, as "
                         + field.getType().getSimpleName()
                         + "(f)";
             }
@@ -1430,15 +1430,15 @@ final class JavaTypeBridge {
 
     /**
      * The field {@code receiver.name = value} assigns when the receiver is a Java class, object or
-     * array : the field, or the error {@code JavaClass.assign} would report (as {@code [error]}).
+     * array: the field, or the error {@code JavaClass.assign} would report (as {@code [error]}).
      * Null when the receiver isn't Java.
      */
     static Object assignedField(Type receiver, String name) {
         if (receiver instanceof Type.Array array) {
             String owner = array.toString();
             return "length".equals(name)
-                    ? "No such field in " + owner + " : length (use size())"
-                    : "No such field in " + owner + " : " + name;
+                    ? "No such field in " + owner + ": length (use size())"
+                    : "No such field in " + owner + ": " + name;
         }
         boolean onClass = receiver instanceof Type.JavaClassValue;
         Class<?> java =
@@ -1451,13 +1451,13 @@ final class JavaTypeBridge {
         Field field = javaField(java, name);
         String description = java.getCanonicalName() + "." + name;
         if (field == null) {
-            return "No such field in " + java.getCanonicalName() + " : " + name;
+            return "No such field in " + java.getCanonicalName() + ": " + name;
         }
         if (onClass && !Modifier.isStatic(field.getModifiers())) {
-            return "Not a static field : " + description;
+            return "Not a static field: " + description;
         }
         if (Modifier.isFinal(field.getModifiers())) {
-            return "Cannot assign final field : " + description;
+            return "Cannot assign final field: " + description;
         }
         return new AssignedField(field);
     }
@@ -1482,7 +1482,7 @@ final class JavaTypeBridge {
 
     /**
      * The JVM array class checked at runtime for {@code array} ({@code BIP020-D5}, {@code
-     * BIP020-D9}) : primitive arrays, boxed arrays for nullable primitives, {@code C[]} for core
+     * BIP020-D9}): primitive arrays, boxed arrays for nullable primitives, {@code C[]} for core
      * scalars and Java classes, and {@code Object[]} for Babble-defined elements, intersections,
      * unions, functions, {@code any} and type variables.
      */

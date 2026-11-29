@@ -24,10 +24,10 @@ import org.babblelang.runtime.Members;
 import org.babblelang.runtime.Module;
 
 /**
- * What Tab offers in the interactive mode (docs/design/bip004_repl.md §9, {@code BIP004-D5}) :
+ * What Tab offers in the interactive mode (docs/design/bip004_repl.md §9, {@code BIP004-D5}):
  * commands, file names after {@code :load}, the names an input can use and the keywords, and the
  * members after a chain of plain names ({@code p.}, {@code java.lang.Math.}). Completion never runs
- * code : a chain is followed by looking names and members up, never by calling, so nothing is
+ * code: a chain is followed by looking names and members up, never by calling, so nothing is
  * offered after a call ({@code f().}).
  */
 public final class Completions {
@@ -38,10 +38,10 @@ public final class Completions {
     private static final SortedSet<String> KEYWORDS = keywords();
 
     /**
-     * @param start where the text the candidates replace begins : it ends at the cursor
+     * @param start where the text the candidates replace begins: it ends at the cursor
      * @param candidates what can replace it, sorted
      * @param shared how many characters every candidate starts with that a list of them needn't
-     *     show : the receiver of members ({@code java.lang.Math.}), or the directory of files
+     *     show: the receiver of members ({@code java.lang.Math.}), or the directory of files
      */
     public record Completion(int start, List<String> candidates, int shared) {
         public Completion(int start, List<String> candidates) {
@@ -98,7 +98,7 @@ public final class Completions {
         if (chain.startsWith(".")
                 || !chain.isEmpty() && Character.isDigit(chain.charAt(0))
                 || chain.contains("..")) {
-            // After a call, a parenthesis or a number : completing would mean running something.
+            // After a call, a parenthesis or a number: completing would mean running something.
             return new Completion(before.length(), List.of());
         }
         int dot = chain.lastIndexOf('.');
@@ -168,7 +168,7 @@ public final class Completions {
             case Character character -> {}
             case Callable callable -> {}
             default -> {
-                // A Java object, as Java calls return them : not one of Babble's own values.
+                // A Java object, as Java calls return them: not one of Babble's own values.
                 if (!value.getClass().getName().startsWith("org.babblelang.")) {
                     javaMembers(value.getClass(), false, members);
                 }
@@ -177,7 +177,7 @@ public final class Completions {
         return members;
     }
 
-    /** Public methods and fields, static ones for a class ; and its public member classes. */
+    /** Public methods and fields, static ones for a class; and its public member classes. */
     private static void javaMembers(Class<?> type, boolean statics, SortedSet<String> members) {
         try {
             for (Method method : type.getMethods()) {
@@ -246,7 +246,7 @@ public final class Completions {
         return -1;
     }
 
-    /** The lexer's words : {@code def}, {@code fn}, {@code if}... */
+    /** The lexer's words: {@code def}, {@code fn}, {@code if}... */
     private static SortedSet<String> keywords() {
         SortedSet<String> keywords = new TreeSet<>();
         for (int type = 0; type <= BabbleLexer.VOCABULARY.getMaxTokenType(); type++) {

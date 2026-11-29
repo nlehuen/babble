@@ -11,21 +11,21 @@ public final class CribCli {
 
     public static final String USAGE =
             """
-            Usage : java -jar babble.jar -crib [options]
+            Usage: java -jar babble.jar -crib [options]
               Starts a fast, isolated HTTP .batest.md runner for adversarial testing (BIP041).
-              --host <addr>                    bind address (default : 127.0.0.1)
-              --port <n>                       listen port, 0 for ephemeral (default : 7331)
-              --workers <n>                    warm worker JVM pool size (default : 1)
-              --timeout <ms>                   default per-(case, mode) timeout in ms (default : 5000)
-              --max-timeout <ms>               maximum client-requested timeout in ms (default : 60000)
-              --max-requests-per-worker <n>    recycle a worker after N trials, 0 disables (default : 200)
-              --max-body-bytes <n>             maximum POST /crib payload size (default : 1048576)
-              --worker-xmx <size>              worker JVM -Xmx heap cap (default : 512m)
-              --worker-metaspace <size>        worker JVM -XX:MaxMetaspaceSize cap (default : 256m)
+              --host <addr>                    bind address (default: 127.0.0.1)
+              --port <n>                       listen port, 0 for ephemeral (default: 7331)
+              --workers <n>                    warm worker JVM pool size (default: 1)
+              --timeout <ms>                   default per-(case, mode) timeout in ms (default: 5000)
+              --max-timeout <ms>               maximum client-requested timeout in ms (default: 60000)
+              --max-requests-per-worker <n>    recycle a worker after N trials, 0 disables (default: 200)
+              --max-body-bytes <n>             maximum POST /crib payload size (default: 1048576)
+              --worker-xmx <size>              worker JVM -Xmx heap cap (default: 512m)
+              --worker-metaspace <size>        worker JVM -XX:MaxMetaspaceSize cap (default: 256m)
               --no-wasm                        disable optional wasm/wasm-O1/wasm-O2 modes
               --no-probes                      launch workers without the JDWP agent (no probe=)
-              --max-probes <n>                 maximum probe= locations per request (default : 64)
-              --probe-event-budget <n>         events per branch probe and window (default : 10000)
+              --max-probes <n>                 maximum probe= locations per request (default: 64)
+              --probe-event-budget <n>         events per branch probe and window (default: 10000)
               -help                            this text\
             """;
 
@@ -80,7 +80,7 @@ public final class CribCli {
                 case "--worker-xmx", "-worker-xmx" -> workerXmx = requireValue(args, ++i, opt);
                 case "--worker-metaspace", "-worker-metaspace" ->
                         workerMetaspace = requireValue(args, ++i, opt);
-                default -> throw new IllegalArgumentException("Unknown option : " + opt);
+                default -> throw new IllegalArgumentException("Unknown option: " + opt);
             }
         }
         return new CribConfig(
@@ -105,7 +105,7 @@ public final class CribCli {
         try {
             config = parseArgs(args);
         } catch (IllegalArgumentException e) {
-            err.println("Error : " + e.getMessage());
+            err.println("Error: " + e.getMessage());
             err.println(USAGE);
             err.flush();
             return USAGE_ERROR;
@@ -118,7 +118,7 @@ public final class CribCli {
 
         if (!config.isLoopbackHost()) {
             err.println(
-                    "Warning : binding -crib to non-loopback address "
+                    "Warning: binding -crib to non-loopback address "
                             + config.host()
                             + " exposes arbitrary Babble/JVM execution over the network");
             err.flush();
@@ -168,7 +168,7 @@ public final class CribCli {
             }
             return 0;
         } catch (IOException e) {
-            err.println("Error : Failed to start -crib server : " + e.getMessage());
+            err.println("Error: Failed to start -crib server: " + e.getMessage());
             err.flush();
             return FAILED;
         }
@@ -185,7 +185,7 @@ public final class CribCli {
         try {
             return Integer.parseInt(raw.trim());
         } catch (NumberFormatException e) {
-            throw new IllegalArgumentException("Invalid " + opt + " : " + raw);
+            throw new IllegalArgumentException("Invalid " + opt + ": " + raw);
         }
     }
 
@@ -193,7 +193,7 @@ public final class CribCli {
         try {
             return Long.parseLong(raw.trim());
         } catch (NumberFormatException e) {
-            throw new IllegalArgumentException("Invalid " + opt + " : " + raw);
+            throw new IllegalArgumentException("Invalid " + opt + ": " + raw);
         }
     }
 }

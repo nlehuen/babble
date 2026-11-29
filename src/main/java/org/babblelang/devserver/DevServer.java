@@ -50,10 +50,10 @@ public final class DevServer implements Closeable {
         this.config = Objects.requireNonNull(config, "config must not be null");
         Path normalized = config.directory().toAbsolutePath().normalize();
         if (!Files.isDirectory(normalized)) {
-            throw new IOException("Not a directory : " + config.directory());
+            throw new IOException("Not a directory: " + config.directory());
         }
         if (!Files.isReadable(normalized)) {
-            throw new IOException("Directory is not readable : " + config.directory());
+            throw new IOException("Directory is not readable: " + config.directory());
         }
         this.rootDirectory = normalized.toRealPath();
 

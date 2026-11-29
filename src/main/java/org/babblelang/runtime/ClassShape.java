@@ -10,13 +10,13 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * The static description of a class, object or interface expression, computed by the analysis : its
+ * The static description of a class, object or interface expression, computed by the analysis: its
  * display name, its members and their kinds, its constructor parameters, and its static members.
  * Every class value created by the same expression shares it.
  *
  * <p>It is encoded as a string so that compiled code can hold it as a single constant.
  *
- * <p>Its id names the expression for nominal type checks (T9) : instances of every class value an
+ * <p>Its id names the expression for nominal type checks (T9): instances of every class value an
  * expression creates have that type. Members and statics declared with a type carry its descriptor
  * ({@link Types}), which an assignment checks.
  */
@@ -29,7 +29,7 @@ public final class ClassShape {
     }
 
     /**
-     * Static description of one constructor ({@code BIP040}) : primary header constructor or
+     * Static description of one constructor ({@code BIP040}): primary header constructor or
      * explicit/secondary {@code init} constructor.
      */
     public record ConstructorShape(
@@ -48,7 +48,7 @@ public final class ClassShape {
         }
     }
 
-    /** A member initialised by a function literal : a method, or an interface default. */
+    /** A member initialised by a function literal: a method, or an interface default. */
     public static final int METHOD = 1;
 
     public static final int PRIVATE = 2;

@@ -286,7 +286,7 @@ To capture the benefits of **all three worlds without their downsides**, `BIP018
 
 1. **Invariant 1 — One Core Language Across All Editions:** Every core Babble feature — including `BIP001`–`BIP017` and `BIP018`'s new `lazy def` and `scoped def` + `with ... then (...)` (§8) — MUST compile and produce **identical observable results** on `Babble 21`, `Babble 25`, and `Babble 28` (verified differentially by `BIP009`'s `.batest` suite). Where a core construct uses a newer JVM primitive (`ScopedValue` on 25+, `LazyConstant` when final, `StructuredTaskScope` on 28+), `PlatformRuntime` supplies a semantically equivalent polyfill on `Babble 21` (`BIP018-D7`).
 2. **Invariant 2 — Progressive Lowering (Invisible Upgrades):** Newer Babble editions transparently improve *how* core Babble features compile and run — e.g., `Babble 25` compiles via `java.lang.classfile` without ASM and runs with `ScopedValue`, Compact Object Headers, and Leyden profiling; `Babble 28-preview` (and future `Babble 29`) lowers `record` to a JVM `value class` and emits `ACC_STRICT_INIT` on immutable header fields — **without requiring a single syntax change in user code**.
-3. **Invariant 3 — Strictly Additive, Target-Gated Native Libraries:** Only capabilities that genuinely cannot be polyfilled on JDK 21 (such as `std/foreign` FFM wrappers requiring `java.lang.foreign` on JDK 22+) live in **explicitly target-gated modules** whose minimum target is enforced statically at compile time (`Error : std/foreign requires target JDK 22 or higher (current target : 21)`).
+3. **Invariant 3 — Strictly Additive, Target-Gated Native Libraries:** Only capabilities that genuinely cannot be polyfilled on JDK 21 (such as `std/foreign` FFM wrappers requiring `java.lang.foreign` on JDK 22+) live in **explicitly target-gated modules** whose minimum target is enforced statically at compile time (`Error: std/foreign requires target JDK 22 or higher (current target: 21)`).
 
 ---
 
@@ -367,7 +367,7 @@ babble/                                      (parent/aggregator pom.xml)
 │   ├── src/main/antlr4/                     (Babble.g4 — or hand-written parser post-BIP015)
 │   └── src/main/java/
 │       ├── org/babblelang/analysis/         (BlockScopes, TypeChecker, EffectChecker, HostEffects, JavaNullability, BytecodeInspector SPI)
-│       ├── org/babblelang/axioms/           (curated.ba, builtins.ba : every built-in assumption about Java and Babble)
+│       ├── org/babblelang/axioms/           (curated.ba, builtins.ba: every built-in assumption about Java and Babble)
 │       ├── org/babblelang/ir/               (unified BIP014/BIP039 HIR — 100% backend-agnostic!)
 │       ├── org/babblelang/opt/              (BIP014/BIP039 Nanopass optimizer — 100% backend-agnostic!)
 │       ├── org/babblelang/compiler/         (BabbleCompiler, Babblec, TargetProfile, BytecodeBackend SPI)
@@ -395,7 +395,7 @@ Notice how cleanly every architectural constraint snaps into place:
 1. **Zero front-end duplication:** `babble-core` stays at `--release 21` and holds the grammar/parser, all of `org.babblelang.analysis`, `Formatter`, `Interpreter`, `BabbleSession`/`Repl`, unified `BIP014`/`BIP039` `HIR` and optimizer passes, and `Babblec`.
 2. **Exact alignment with `BIP014` (`BIP018-D4`):** Because `BIP018-P1` onward starts strictly after `BIP014` completes, `BytecodeBackend` consumes `BIP014`/`BIP039`'s single self-contained `HirModule` directly (`BIP039` retired `MirModule`/`MirEmitter`) — both `AsmBytecodeBackend` (JDK 21) and `ClassFileBytecodeBackend` (JDK 24+) lower the exact same verified IR!
 3. **Clean dependency pruning:** `org.ow2.asm:asm` and `asm-util` exist **only** in `babble-backend-asm`. `babble-25` and `babble-28` do not even have ASM on their classpath.
-4. **Universal `BabbleInstance` refactoring (`BIP018-D8`, superseded by [`BIP020-D18`](bip020_array-types.md)):** *Superseded : compiled classes extend no runtime class at all, and `BabbleInstance` becomes the interpreter's alone (BIP020 §2.10).* Refactoring `BabbleInstance` in `babble-runtime` into a **field-free `abstract class BabbleInstance implements HasMembers`** (moving `Object[] values` and mutable `Object face` into subclasses, while compiled `record`s hold only their payload fields + `static final BabbleClass`) saves 8–16 bytes per compiled `record` immediately on `Babble 21`/`25` and keeps all ~22 `instanceof BabbleInstance` checks across `runtime/` and `Interpreter` untouched when `babble-runtime-valhalla` promotes `BabbleInstance` to `abstract value class BabbleInstance`.
+4. **Universal `BabbleInstance` refactoring (`BIP018-D8`, superseded by [`BIP020-D18`](bip020_array-types.md)):** *Superseded: compiled classes extend no runtime class at all, and `BabbleInstance` becomes the interpreter's alone (BIP020 §2.10).* Refactoring `BabbleInstance` in `babble-runtime` into a **field-free `abstract class BabbleInstance implements HasMembers`** (moving `Object[] values` and mutable `Object face` into subclasses, while compiled `record`s hold only their payload fields + `static final BabbleClass`) saves 8–16 bytes per compiled `record` immediately on `Babble 21`/`25` and keeps all ~22 `instanceof BabbleInstance` checks across `runtime/` and `Interpreter` untouched when `babble-runtime-valhalla` promotes `BabbleInstance` to `abstract value class BabbleInstance`.
 5. **Strict preview isolation:** `babble-runtime-valhalla` and `babble-backend-valhalla` compile only under `-Pjdk28-preview`, so `72.65535` preview classfiles can never leak into `babble-21`, `babble-25`, or non-preview `babble-28`.
 6. **Zero friction for JDK 21 contributors:** Running plain `mvn package` on JDK 21 builds and tests `babble-21` identically to today.
 
@@ -502,11 +502,11 @@ All new syntax introduced by `BIP018` preserves Babble's `BIP012` (`RM006`) gram
     ```
 * **Static Rules (`BlockScopes`, `TypeChecker`, `EffectChecker`):**
   * **Placement:** Allowed at module top level (`export lazy def`), class/object/static bodies (`private lazy def`, `lazy def`), and local blocks (`lazy def`). Forbidden on `classParameters` and `interface` abstract declarations.
-  * **Mandatory initializer & read-only:** A `lazy def` MUST have an `= expr` initializer and is strictly read-only (reassigning it is a compile-time error: `Cannot assign to lazy def : <name>`).
+  * **Mandatory initializer & read-only:** A `lazy def` MUST have an `= expr` initializer and is strictly read-only (reassigning it is a compile-time error: `Cannot assign to lazy def: <name>`).
   * **Pure initializer (`BIP016`):** The initializer expression MUST be **pure** (`@HERMETIC @DETERMINISTIC` — no `io`, no `volatile`, no `mut` writes to captured/outer state). It may still construct fresh `unique` local structures and `freeze(...)` them before returning!
   * **Deeply immutable type:** The inferred or declared type MUST be deeply immutable — one of the 9 core scalars, `null`, a deep `record`, `frozen T`, a pure `Type.Function`, or a nullable/union thereof. (Returning a mutable `list of int` without `freeze(...)` is rejected statically.)
   * **Read effect:** Reading a `lazy def` is **100% pure** (`@HERMETIC @DETERMINISTIC`). If the initializer is also `nothrow @TERMINATING`, reading it inherits `nothrow @TERMINATING` as well.
-  * **Exceptions & cycles:** If a `lazy def` initializer throws, the slot remains uninitialized (matching `LazyConstant`); direct self-recursion inside a `lazy def` initializer is rejected or raises a clear runtime cycle error (`Lazy def cycle : <name>`).
+  * **Exceptions & cycles:** If a `lazy def` initializer throws, the slot remains uninitialized (matching `LazyConstant`); direct self-recursion inside a `lazy def` initializer is rejected or raises a clear runtime cycle error (`Lazy def cycle: <name>`).
 * **Example:**
   ```babble
   export lazy def sinTable: frozen list of double = (
@@ -539,8 +539,8 @@ All new syntax introduced by `BIP018` preserves Babble's `BIP012` (`RM006`) gram
     where `scopedBinding: target=expression '=' NL* value=expression;` (with `BlockScopes`/`TypeChecker` requiring `target` to resolve to a `scoped def`, supporting module-qualified `cfg.traceId = "abc"`!).
 * **Static Rules:**
   * **Placement:** `scoped def` is allowed at module top level (`export scoped def`) and class/object `static` blocks (defining a stable scoped key identity).
-  * **Type restriction:** The declared type `T` MUST be deeply immutable (core scalar, deep `record`, `frozen T`, pure `Type.Function`, or nullable/union thereof). If no `= defaultValue` is provided, `T` MUST be nullable (`T?`) — omitting a default on a non-nullable type is a compile-time error (`Scoped def without default must be nullable : <name>`).
-  * **Read-only binding:** A `scoped def` cannot be assigned with `=` outside a `with ... then (...)` header (`Cannot assign to scoped def : <name>; use with ... then (...)`).
+  * **Type restriction:** The declared type `T` MUST be deeply immutable (core scalar, deep `record`, `frozen T`, pure `Type.Function`, or nullable/union thereof). If no `= defaultValue` is provided, `T` MUST be nullable (`T?`) — omitting a default on a non-nullable type is a compile-time error (`Scoped def without default must be nullable: <name>`).
+  * **Read-only binding:** A `scoped def` cannot be assigned with `=` outside a `with ... then (...)` header (`Cannot assign to scoped def: <name>; use with ... then (...)`).
   * **Effect rules:**
     * Reading a `scoped def` injects `@VOLATILE` (non-`@DETERMINISTIC`, still `@HERMETIC`) into the enclosing function's inferred effects, so typed functions reading a `scoped def` must declare `fn volatile`.
     * `with k = v then ( body )` evaluates `v` in the outer scope, runs `body` in the dynamically rebound scope, and restores the outer binding on normal or exceptional exit; `with` itself is pure if `v` and `body` are pure (note that calling a `volatile` helper inside `body` still propagates `volatile` unless future context-discharge rules apply).
@@ -557,7 +557,7 @@ All new syntax introduced by `BIP018` preserves Babble's `BIP012` (`RM006`) gram
   def out = with locale = "fr-FR", requestId = "req-42" then (
       formatGreeting("Ada")
   )
-  ;; out == "[req-42] Bonjour, Ada" ; outside `with`, locale is "en-US" and requestId is null
+  ;; out == "[req-42] Bonjour, Ada"; outside `with`, locale is "en-US" and requestId is null
   ```
 * **Runtime Lowering (Polyfilled on 21 → Native `ScopedValue` on 25+):**
   * `Babble 21`: `Jdk21PlatformRuntime` backs each `ScopedKey<T>` with a `ThreadLocal<T>` restored in a `try`/`finally` block (with an explicit capture helper when spawning virtual threads via `PlatformRuntime.StructuredExecutor` so child tasks inherit bindings identically to `ScopedValue`!).
@@ -568,7 +568,7 @@ All new syntax introduced by `BIP018` preserves Babble's `BIP012` (`RM006`) gram
 * **Motivation & How It Extends Beyond Java:** Java's Foreign Function & Memory API (`[JEP454]`, JDK 22+) protects against C use-after-free with *runtime* session checks (`IllegalStateException: Already closed`), which fail only when a leaked `MemorySegment` is dereferenced after `Arena.close()`. Babble's `BIP007`/`BIP016`/`BIP017` ownership and effect system can catch arena-escape bugs **at compile time**!
 * **Target Gate (`Invariant 3`):** Importing `std/foreign` requires `TargetProfile.supportsFfm()` (`jdkVersion >= 22`). Compiling against `-target 21` fails cleanly at compile time:
   ```text
-  Error : std/foreign requires target JDK 22 or higher (current target : 21)
+  Error: std/foreign requires target JDK 22 or higher (current target: 21)
   ```
 * **Lifetime-Safe API Design (Zero New Grammar Needed!):**
   * Uses existing `fn calling f`, `@BORROWED` (the unmarked default on parameters in `BIP016`!), `mut`, and `unique`!
@@ -607,7 +607,7 @@ Per `BIP018-D4`, **`BIP018-P1` onward begins strictly after `BIP014` completes**
   * Add JDK 25 LTS and JDK 27 GA legs to [`.github/workflows/maven.yml`](../../.github/workflows/maven.yml) running with `--illegal-final-field-mutation=deny` on JDK 26+ (`JEP 500`).
   * Add `java.lang.IO` (`JEP 512`), `java.util.stream.Gatherer`/`Gatherers` (`JEP 485`), and `java.lang.foreign.*` (`JEP 454`) axioms to `src/main/java/org/babblelang/axioms/` (`curated.ba`, where every built-in assumption about a Java class lives).
   * Document Leyden AOT cache usage (`-XX:AOTCacheOutput=app.aot`) with `babblec` jars on JDK 25+.
-* **`BIP018-P1` — Multi-Module Monorepo Split & SPIs (`BIP018-D1`, `D2` ; `BIP018-D8` superseded by `BIP020-D18`):**
+* **`BIP018-P1` — Multi-Module Monorepo Split & SPIs (`BIP018-D1`, `D2`; `BIP018-D8` superseded by `BIP020-D18`):**
   * Split into `babble-runtime`, `babble-core`, `babble-backend-asm`, `babble-21`, and `babble-tests` with `TargetProfile`, `BytecodeBackend`, `BytecodeInspector`, and `PlatformRuntime` SPIs — **zero behavioral change** on JDK 21 (plain compiled classes without `BabbleInstance` already landed in `BIP020-I1`).
   * Wire `babblec -target N` (`BIP018-D6`) and per-module `RuntimeBoundaryTestCase`.
 * **`BIP018-P2` — `Babble 25` (Modern LTS · Zero ASM) + `lazy def` & `scoped def` + `std/foreign` (`BIP018-D6`, `D7`):**

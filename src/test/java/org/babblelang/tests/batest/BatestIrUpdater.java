@@ -71,7 +71,7 @@ final class BatestIrUpdater {
                 + fileCount
                 + " file(s) ("
                 + String.join(", ", fileNames)
-                + ") : inspect git diff and re-run without -D"
+                + "): inspect git diff and re-run without -D"
                 + PROPERTY
                 + "=true";
     }

@@ -116,7 +116,7 @@ final class HirMatchLowerer {
                             case BabbleLexer.NEQ -> HirExpr.BinaryOp.NEQ;
                             default ->
                                     throw new IllegalStateException(
-                                            "Unexpected relational op : " + rp.op.getText());
+                                            "Unexpected relational op: " + rp.op.getText());
                         };
                 yield new HirPattern.Relational(
                         op,

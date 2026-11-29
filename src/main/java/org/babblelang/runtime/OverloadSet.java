@@ -246,7 +246,7 @@ public final class OverloadSet implements Callable {
         throw new BabbleException(
                 "No applicable overload for ("
                         + String.join(", ", targetDescs)
-                        + ") : candidates are "
+                        + "): candidates are "
                         + candidatesSummary());
     }
 
@@ -336,7 +336,7 @@ public final class OverloadSet implements Callable {
             throw new BabbleException(
                     "No applicable overload for ("
                             + runtimeArgNames(arguments)
-                            + ") : candidates are "
+                            + "): candidates are "
                             + candidatesSummary());
         }
         Callable target = alternatives[best];

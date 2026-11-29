@@ -33,9 +33,9 @@ public final class BatestRunner {
             Pattern.compile(
                     " in \\S+? at line number \\d+(?:(?:, column| at column number| column) \\d+)?$");
     private static final Pattern LEXICAL_LINE =
-            Pattern.compile("^Lexical error at line \\d+:\\d+ : ");
+            Pattern.compile("^Lexical error at line \\d+:\\d+: ");
     private static final Pattern ASSERTION_LINE =
-            Pattern.compile("^Assertion failed at line -?\\d+ : ");
+            Pattern.compile("^Assertion failed at line -?\\d+: ");
     private static final Pattern REASON_LINE =
             Pattern.compile(" because of the (assignment|call) at line \\d+\\)");
     private static final Pattern TYPE_ID_PAIR =
@@ -46,7 +46,7 @@ public final class BatestRunner {
      * to the path.
      */
     private static final Pattern OS_FILE_ERROR =
-            Pattern.compile("^(java\\.io\\.FileNotFoundException : .*) \\([^()]*\\)$");
+            Pattern.compile("^(java\\.io\\.FileNotFoundException: .*) \\([^()]*\\)$");
 
     /** JDK 22+ words a reflective call on a receiver of the wrong class differently from JDK 21. */
     private static final Pattern WRONG_RECEIVER =
@@ -193,7 +193,7 @@ public final class BatestRunner {
     }
 
     /**
-     * Evaluates behavioral expectations as {@code backend} sees them ({@code BIP029-D11}) : its
+     * Evaluates behavioral expectations as {@code backend} sees them ({@code BIP029-D11}): its
      * {@code backend:} blocks replace the unscoped ones. On Wasm, a case whose backend-scoped
      * blocks no longer differ in practice (the Wasm outcome also satisfies the JVM's) fails, so a
      * fixed divergence cannot stay declared.
@@ -210,7 +210,7 @@ public final class BatestRunner {
             return own;
         }
         if (evaluateExpectations(testCase.forBackend(BatestFile.Backend.JVM), outcome) == null) {
-            return "Backend-specific expectations no longer differ : merge the backend: blocks"
+            return "Backend-specific expectations no longer differ: merge the backend: blocks"
                     + " into one";
         }
         return null;
@@ -391,7 +391,7 @@ public final class BatestRunner {
         String normalized = errorText.replace("\r\n", "\n").replace('\r', '\n');
         List<String> warnings = new ArrayList<>();
         for (String line : normalized.split("\n")) {
-            if (line.startsWith("Warning : ")) {
+            if (line.startsWith("Warning: ")) {
                 warnings.add(stripTrailingLocation(line).strip());
             }
         }
@@ -425,8 +425,8 @@ public final class BatestRunner {
         } while (stripped);
 
         text = stripTrailingLocation(text);
-        text = LEXICAL_LINE.matcher(text).replaceFirst("Lexical error : ");
-        text = ASSERTION_LINE.matcher(text).replaceFirst("Assertion failed : ");
+        text = LEXICAL_LINE.matcher(text).replaceFirst("Lexical error: ");
+        text = ASSERTION_LINE.matcher(text).replaceFirst("Assertion failed: ");
         text = REASON_LINE.matcher(text).replaceAll(" because of the $1)");
         text = TYPE_ID_PAIR.matcher(text).replaceFirst(" (expected T#, got T#)");
         text = OS_FILE_ERROR.matcher(text).replaceFirst("$1 (<OS error>)");

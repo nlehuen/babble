@@ -48,7 +48,7 @@ public class WasmCompilerTestCase {
     private static WasmCompiler.CompileResult compile(
             String source, CompilationTarget target, int optLevel) throws Exception {
         WasmCompiler.CompileResult res = compileRaw(source, target, optLevel, true);
-        Assertions.assertTrue(res.ok(), "Portability errors : " + res.portabilityErrors());
+        Assertions.assertTrue(res.ok(), "Portability errors: " + res.portabilityErrors());
         return res;
     }
 
@@ -94,8 +94,8 @@ public class WasmCompilerTestCase {
         for (CompilationTarget t :
                 List.of(CompilationTarget.WASM_BARE, CompilationTarget.WASM_JS)) {
             NodeWasmRunner.RunOutcome out = runWasm(code, t, 1);
-            Assertions.assertTrue(out.ok(), t + " failed : " + out.error());
-            Assertions.assertEquals("\"ok:43\"", out.resultJson(), "Target : " + t);
+            Assertions.assertTrue(out.ok(), t + " failed: " + out.error());
+            Assertions.assertEquals("\"ok:43\"", out.resultJson(), "Target: " + t);
         }
     }
 
@@ -128,7 +128,7 @@ public class WasmCompilerTestCase {
                 found
                 """;
         NodeWasmRunner.RunOutcome out = runWasm(code, CompilationTarget.WASM_BARE, 1);
-        Assertions.assertTrue(out.ok(), "Failed : " + out.error());
+        Assertions.assertTrue(out.ok(), "Failed: " + out.error());
         Assertions.assertEquals("\"100\"", out.resultJson());
     }
 
@@ -156,7 +156,7 @@ public class WasmCompilerTestCase {
                 c1()
                 """;
         NodeWasmRunner.RunOutcome out = runWasm(code, CompilationTarget.WASM_BARE, 1);
-        Assertions.assertTrue(out.ok(), "Failed : " + out.error());
+        Assertions.assertTrue(out.ok(), "Failed: " + out.error());
         Assertions.assertEquals("\"14\"", out.resultJson());
     }
 
@@ -176,7 +176,7 @@ public class WasmCompilerTestCase {
 
         Assumptions.assumeTrue(NodeWasmRunner.isNodeAvailable(), "Node.js not available");
         NodeWasmRunner.RunOutcome out = NodeWasmRunner.runBabbleBare(compiled.wasmBytes());
-        Assertions.assertTrue(out.ok(), "500k tail recursion failed : " + out.error());
+        Assertions.assertTrue(out.ok(), "500k tail recursion failed: " + out.error());
         Assertions.assertEquals("\"125000250000\"", out.resultJson());
     }
 
@@ -205,7 +205,7 @@ public class WasmCompilerTestCase {
                 "ok"
                 """;
         NodeWasmRunner.RunOutcome out = runWasm(code, CompilationTarget.WASM_BARE, 1);
-        Assertions.assertTrue(out.ok(), "Failed : " + out.error());
+        Assertions.assertTrue(out.ok(), "Failed: " + out.error());
         Assertions.assertEquals("\"ok\"", out.resultJson());
     }
 
@@ -232,7 +232,7 @@ public class WasmCompilerTestCase {
                         """,
                         CompilationTarget.WASM_BARE,
                         1);
-        Assertions.assertTrue(o1.ok(), "Subtest 1 (try/catch/finally) failed : " + o1.error());
+        Assertions.assertTrue(o1.ok(), "Subtest 1 (try/catch/finally) failed: " + o1.error());
 
         // 2. Return intercepted by finally
         NodeWasmRunner.RunOutcome o2 =
@@ -252,7 +252,7 @@ public class WasmCompilerTestCase {
                         """,
                         CompilationTarget.WASM_BARE,
                         1);
-        Assertions.assertTrue(o2.ok(), "Subtest 2 (return in try/finally) failed : " + o2.error());
+        Assertions.assertTrue(o2.ok(), "Subtest 2 (return in try/finally) failed: " + o2.error());
 
         // 3. Break intercepted by finally
         NodeWasmRunner.RunOutcome o3 =
@@ -272,7 +272,7 @@ public class WasmCompilerTestCase {
                         """,
                         CompilationTarget.WASM_BARE,
                         1);
-        Assertions.assertTrue(o3.ok(), "Subtest 3 (break in try/finally) failed : " + o3.error());
+        Assertions.assertTrue(o3.ok(), "Subtest 3 (break in try/finally) failed: " + o3.error());
 
         // 4. Exception with cause
         NodeWasmRunner.RunOutcome o4 =
@@ -289,7 +289,7 @@ public class WasmCompilerTestCase {
                         """,
                         CompilationTarget.WASM_BARE,
                         1);
-        Assertions.assertTrue(o4.ok(), "Subtest 4 (exception cause) failed : " + o4.error());
+        Assertions.assertTrue(o4.ok(), "Subtest 4 (exception cause) failed: " + o4.error());
 
         // 5. BIP028-D6: throw in finally attaches suppressed and rethrows primary!
         NodeWasmRunner.RunOutcome o5 =
@@ -309,7 +309,7 @@ public class WasmCompilerTestCase {
                         """,
                         CompilationTarget.WASM_BARE,
                         1);
-        Assertions.assertTrue(o5.ok(), "Subtest 5 (finally suppression) failed : " + o5.error());
+        Assertions.assertTrue(o5.ok(), "Subtest 5 (finally suppression) failed: " + o5.error());
         Assertions.assertEquals("\"primary\"", o5.resultJson());
     }
 
@@ -323,7 +323,7 @@ public class WasmCompilerTestCase {
                 assert(float("1.25") == 1.25f)
                 """;
         NodeWasmRunner.RunOutcome out = runWasm(code, CompilationTarget.WASM_JS, 1);
-        Assertions.assertTrue(out.ok(), "Failed : " + out.error());
+        Assertions.assertTrue(out.ok(), "Failed: " + out.error());
         Assertions.assertEquals("hello 42 1.0 -0.0 1.0E7 1.0E-4\ndone", out.stdout());
     }
 
@@ -356,7 +356,7 @@ public class WasmCompilerTestCase {
                         new java.io.PrintWriter(outBuf),
                         new java.io.PrintWriter(errBuf),
                         false);
-        Assertions.assertEquals(0, status, "CLI compile failed : " + errBuf);
+        Assertions.assertEquals(0, status, "CLI compile failed: " + errBuf);
         Assertions.assertTrue(Files.isRegularFile(wasmOut));
         Assertions.assertTrue(Files.isRegularFile(mjsOut));
 
@@ -386,7 +386,7 @@ public class WasmCompilerTestCase {
         String stdout = new String(p.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
         String stderr = new String(p.getErrorStream().readAllBytes(), StandardCharsets.UTF_8);
         int exit = p.waitFor();
-        Assertions.assertEquals(0, exit, "node hello.mjs failed : " + stderr);
+        Assertions.assertEquals(0, exit, "node hello.mjs failed: " + stderr);
         Assertions.assertEquals("from-cli:42\n", stdout);
     }
 
@@ -438,7 +438,7 @@ public class WasmCompilerTestCase {
 
         Assumptions.assumeTrue(NodeWasmRunner.isNodeAvailable(), "Node.js not available");
         NodeWasmRunner.RunOutcome out = NodeWasmRunner.runBabbleBare(compiled.wasmBytes());
-        Assertions.assertTrue(out.ok(), "Records test failed : " + out.error());
+        Assertions.assertTrue(out.ok(), "Records test failed: " + out.error());
         Assertions.assertEquals("\"Vec2(x: 4.0, y: 6.0)\"", out.resultJson());
     }
 
@@ -494,7 +494,7 @@ public class WasmCompilerTestCase {
                 c1.value
                 """;
         NodeWasmRunner.RunOutcome out = runWasm(code, CompilationTarget.WASM_BARE, 1);
-        Assertions.assertTrue(out.ok(), "Classes/objects test failed : " + out.error());
+        Assertions.assertTrue(out.ok(), "Classes/objects test failed: " + out.error());
         Assertions.assertEquals("\"20\"", out.resultJson());
     }
 
@@ -554,7 +554,7 @@ public class WasmCompilerTestCase {
 
         Assumptions.assumeTrue(NodeWasmRunner.isNodeAvailable(), "Node.js not available");
         NodeWasmRunner.RunOutcome out = NodeWasmRunner.runBabbleBare(compiled.wasmBytes());
-        Assertions.assertTrue(out.ok(), "Interfaces test failed : " + out.error());
+        Assertions.assertTrue(out.ok(), "Interfaces test failed: " + out.error());
         Assertions.assertEquals("\"Dog:<Rex>\"", out.resultJson());
     }
 
@@ -601,7 +601,7 @@ public class WasmCompilerTestCase {
                 string(b)
                 """;
         NodeWasmRunner.RunOutcome out = runWasm(code, CompilationTarget.WASM_BARE, 1);
-        Assertions.assertTrue(out.ok(), "Arrays test failed : " + out.error());
+        Assertions.assertTrue(out.ok(), "Arrays test failed: " + out.error());
         Assertions.assertEquals("\"[10, 20, 30, 40]\"", out.resultJson());
     }
 
@@ -646,7 +646,7 @@ public class WasmCompilerTestCase {
                 handle(NotFound(9))
                 """;
         NodeWasmRunner.RunOutcome out = runWasm(code, CompilationTarget.WASM_BARE, 1);
-        Assertions.assertTrue(out.ok(), "Nominal catch/overload test failed : " + out.error());
+        Assertions.assertTrue(out.ok(), "Nominal catch/overload test failed: " + out.error());
         Assertions.assertEquals("\"nf:9\"", out.resultJson());
     }
 
@@ -704,14 +704,14 @@ public class WasmCompilerTestCase {
                         new java.io.PrintWriter(new java.io.StringWriter()),
                         new java.io.PrintWriter(errBuf),
                         false);
-        Assertions.assertEquals(0, status, "Multi-module compile failed : " + errBuf);
+        Assertions.assertEquals(0, status, "Multi-module compile failed: " + errBuf);
 
         Process p =
                 new ProcessBuilder("node", mjsOut.toString()).redirectErrorStream(false).start();
         String stdout = new String(p.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
         String stderr = new String(p.getErrorStream().readAllBytes(), StandardCharsets.UTF_8);
         int exit = p.waitFor();
-        Assertions.assertEquals(0, exit, "Multi-module node execution failed : " + stderr);
+        Assertions.assertEquals(0, exit, "Multi-module node execution failed: " + stderr);
         Assertions.assertEquals("lenSq=25.0 area=12.0\n", stdout);
     }
 
@@ -760,7 +760,7 @@ public class WasmCompilerTestCase {
                 t.substring(7, 13)
                 """;
         NodeWasmRunner.RunOutcome out = runWasm(code, CompilationTarget.WASM_BARE, 1);
-        Assertions.assertTrue(out.ok(), "Strings test failed : " + out.error());
+        Assertions.assertTrue(out.ok(), "Strings test failed: " + out.error());
         Assertions.assertEquals("\"Babble\"", out.resultJson());
     }
 
@@ -820,7 +820,7 @@ public class WasmCompilerTestCase {
                 string(sm)
                 """;
         NodeWasmRunner.RunOutcome out = runWasm(code, CompilationTarget.WASM_BARE, 1);
-        Assertions.assertTrue(out.ok(), "Collections test failed : " + out.error());
+        Assertions.assertTrue(out.ok(), "Collections test failed: " + out.error());
         Assertions.assertEquals("\"{a=2, m=3, z=1}\"", out.resultJson());
     }
 
@@ -877,7 +877,7 @@ public class WasmCompilerTestCase {
                 (found as int) + rSum
                 """;
         NodeWasmRunner.RunOutcome out = runWasm(code, CompilationTarget.WASM_BARE, 1);
-        Assertions.assertTrue(out.ok(), "For loops test failed : " + out.error());
+        Assertions.assertTrue(out.ok(), "For loops test failed: " + out.error());
         Assertions.assertEquals("\"37\"", out.resultJson());
     }
 
@@ -912,7 +912,7 @@ public class WasmCompilerTestCase {
                 sink.out
                 """;
         NodeWasmRunner.RunOutcome out = runWasm(code, CompilationTarget.WASM_JS, 1);
-        Assertions.assertTrue(out.ok(), "Portable Appendable sink test failed : " + out.error());
+        Assertions.assertTrue(out.ok(), "Portable Appendable sink test failed: " + out.error());
         Assertions.assertEquals("\"line1:42\\nline2\"", out.resultJson());
         Assertions.assertEquals("", out.stdout(), "Custom sink must not write to STDOUT");
     }
@@ -942,7 +942,7 @@ public class WasmCompilerTestCase {
                         new java.io.PrintWriter(new java.io.StringWriter()),
                         new java.io.PrintWriter(compileErr),
                         false);
-        Assertions.assertEquals(0, cmpStatus, "Wasm raytracer_ppm compile failed : " + compileErr);
+        Assertions.assertEquals(0, cmpStatus, "Wasm raytracer_ppm compile failed: " + compileErr);
 
         // 2. Verify exact byte-for-byte PPM parity between JVM and V8 on cover, triceratops,
         // cornell-box & sdf-cube
@@ -970,7 +970,7 @@ public class WasmCompilerTestCase {
                             new java.io.PrintWriter(jvmErr),
                             false);
             Assertions.assertEquals(
-                    0, jvmStatus, "JVM " + scene + " mini render failed : " + jvmErr);
+                    0, jvmStatus, "JVM " + scene + " mini render failed: " + jvmErr);
 
             Process p =
                     new ProcessBuilder("node", mjsOut.toString(), scene, w, spp, depth, grid)
@@ -981,11 +981,11 @@ public class WasmCompilerTestCase {
             String wasmStderr =
                     new String(p.getErrorStream().readAllBytes(), StandardCharsets.UTF_8);
             int exit = p.waitFor();
-            Assertions.assertEquals(0, exit, "V8 " + scene + " mini render failed : " + wasmStderr);
+            Assertions.assertEquals(0, exit, "V8 " + scene + " mini render failed: " + wasmStderr);
 
             Assertions.assertTrue(
                     wasmStdout.startsWith(expectedHeader),
-                    "Expected PPM header for " + scene + " : " + expectedHeader);
+                    "Expected PPM header for " + scene + ": " + expectedHeader);
             Assertions.assertEquals(
                     jvmOut.toString(),
                     wasmStdout,
@@ -1006,7 +1006,7 @@ public class WasmCompilerTestCase {
                         new java.io.PrintWriter(new java.io.StringWriter()),
                         new java.io.PrintWriter(err1),
                         false);
-        Assertions.assertEquals(0, st1, "JVM PNG (1 thread) render failed : " + err1);
+        Assertions.assertEquals(0, st1, "JVM PNG (1 thread) render failed: " + err1);
         Assertions.assertTrue(Files.size(png1) > 0, "Expected non-empty PNG output");
 
         if (!"interpret".equals(System.getProperty("babble.mode"))) {
@@ -1021,7 +1021,7 @@ public class WasmCompilerTestCase {
                             new java.io.PrintWriter(new java.io.StringWriter()),
                             new java.io.PrintWriter(err4),
                             false);
-            Assertions.assertEquals(0, st4, "JVM PNG (4 threads) render failed : " + err4);
+            Assertions.assertEquals(0, st4, "JVM PNG (4 threads) render failed: " + err4);
             Assertions.assertArrayEquals(
                     Files.readAllBytes(png1),
                     Files.readAllBytes(png4),
@@ -1073,11 +1073,11 @@ public class WasmCompilerTestCase {
                 """;
         NodeWasmRunner.RunOutcome out =
                 NodeWasmRunner.runJs(compiled.wasmBytes(), compiled.jsGlue(), List.of(), hostJs);
-        Assertions.assertTrue(out.ok(), "Host import execution failed : " + out.error());
+        Assertions.assertTrue(out.ok(), "Host import execution failed: " + out.error());
         Assertions.assertEquals("[LOG]Hello Wasm=42\n", out.stdout());
         Assertions.assertEquals("\"Hello Wasm:42\"", out.resultJson());
 
-        // Effect enforcement : pure (default) function calling io wasm axiom must be rejected by
+        // Effect enforcement: pure (default) function calling io wasm axiom must be rejected by
         // TypeChecker
         String badEffectCode =
                 """
@@ -1092,14 +1092,14 @@ public class WasmCompilerTestCase {
                 () -> compile(badEffectCode, CompilationTarget.WASM_JS, 1),
                 "Calling io wasm axiom from pure function must fail effect checking");
 
-        // Portability enforcement : wasm-bare must reject axiom wasm.* host imports
+        // Portability enforcement: wasm-bare must reject axiom wasm.* host imports
         WasmCompiler.CompileResult bareRes =
                 compileRaw(code, CompilationTarget.WASM_BARE, 1, false);
         Assertions.assertFalse(bareRes.ok(), "Expected wasm-bare to reject axiom wasm.*");
         Assertions.assertTrue(
                 bareRes.portabilityErrors().stream()
                         .anyMatch(d -> d.detail().contains("wasm.host.add")),
-                "Expected wasm.host.add diagnostic : " + bareRes.portabilityErrors());
+                "Expected wasm.host.add diagnostic: " + bareRes.portabilityErrors());
     }
 
     @Test
@@ -1132,7 +1132,7 @@ public class WasmCompilerTestCase {
                         new java.io.PrintWriter(new java.io.StringWriter()),
                         new java.io.PrintWriter(errBuf),
                         false);
-        Assertions.assertEquals(0, status, "Compile failed : " + errBuf);
+        Assertions.assertEquals(0, status, "Compile failed: " + errBuf);
 
         Process p =
                 new ProcessBuilder("node", mjsOut.toString(), "alpha", "beta", "gamma")
@@ -1141,7 +1141,7 @@ public class WasmCompilerTestCase {
         String stdout = new String(p.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
         String stderr = new String(p.getErrorStream().readAllBytes(), StandardCharsets.UTF_8);
         int exit = p.waitFor();
-        Assertions.assertEquals(0, exit, "Node CLI execution failed : " + stderr);
+        Assertions.assertEquals(0, exit, "Node CLI execution failed: " + stderr);
         Assertions.assertEquals("count=3\narg=alpha\narg=beta\narg=gamma\n", stdout);
     }
 
@@ -1160,8 +1160,7 @@ public class WasmCompilerTestCase {
                 """;
         WasmCompiler.CompileResult compiled =
                 compileRaw(code, CompilationTarget.WASM_BARE, 1, true);
-        Assertions.assertTrue(
-                compiled.ok(), "Portability errors : " + compiled.portabilityErrors());
+        Assertions.assertTrue(compiled.ok(), "Portability errors: " + compiled.portabilityErrors());
 
         // Locate custom section 0 named "name" and inspect subsections 0, 1, 2, 4, 7, 10
         byte[] bytes = compiled.wasmBytes();
@@ -1192,12 +1191,12 @@ public class WasmCompilerTestCase {
         }
         Assertions.assertTrue(
                 nameSubsections.containsAll(List.of(0, 1, 2, 4, 7, 10)),
-                "Expected module(0), func(1), local(2), type(4), global(7), field(10) subsections, got : "
+                "Expected module(0), func(1), local(2), type(4), global(7), field(10) subsections, got: "
                         + nameSubsections);
 
         // Ensure V8 validates and runs the debug-named binary cleanly
         NodeWasmRunner.RunOutcome out = NodeWasmRunner.runBabbleBare(bytes);
-        Assertions.assertTrue(out.ok(), "Debug-named Wasm failed in V8 : " + out.error());
+        Assertions.assertTrue(out.ok(), "Debug-named Wasm failed in V8: " + out.error());
         Assertions.assertEquals("\"4.0\"", out.resultJson());
     }
 
@@ -1237,7 +1236,7 @@ public class WasmCompilerTestCase {
                         new java.io.PrintWriter(new java.io.StringWriter()),
                         new java.io.PrintWriter(compileErr),
                         false);
-        Assertions.assertEquals(0, status, "Unified canvas demo compile failed : " + compileErr);
+        Assertions.assertEquals(0, status, "Unified canvas demo compile failed: " + compileErr);
 
         byte[] wasmBytes = Files.readAllBytes(wasmOut);
         String mjsSource = Files.readString(mjsOut, StandardCharsets.UTF_8);
@@ -1267,7 +1266,7 @@ public class WasmCompilerTestCase {
                 NodeWasmRunner.runJs(
                         wasmBytes, mjsSource, List.of("cover", "16", "2", "4", "1"), mockCoverJs);
         Assertions.assertTrue(
-                coverOut.ok(), "Cover canvas demo execution failed : " + coverOut.error());
+                coverOut.ok(), "Cover canvas demo execution failed: " + coverOut.error());
         Assertions.assertEquals("\"16x9\"", coverOut.resultJson());
         Assertions.assertEquals("pixels=144,rows=9,bad=0\n", coverOut.stdout());
 
@@ -1296,7 +1295,7 @@ public class WasmCompilerTestCase {
                 NodeWasmRunner.runJs(
                         wasmBytes, mjsSource, List.of("triceratops", "16", "2", "4"), mockTriJs);
         Assertions.assertTrue(
-                triOut.ok(), "Triceratops canvas demo execution failed : " + triOut.error());
+                triOut.ok(), "Triceratops canvas demo execution failed: " + triOut.error());
         Assertions.assertEquals("\"16x16\"", triOut.resultJson());
         Assertions.assertEquals("pixels=256,rows=16,bad=0\n", triOut.stdout());
 
@@ -1305,8 +1304,7 @@ public class WasmCompilerTestCase {
                 NodeWasmRunner.runJs(
                         wasmBytes, mjsSource, List.of("cornell-box", "16", "2", "6"), mockTriJs);
         Assertions.assertTrue(
-                cornellOut.ok(),
-                "Cornell box canvas demo execution failed : " + cornellOut.error());
+                cornellOut.ok(), "Cornell box canvas demo execution failed: " + cornellOut.error());
         Assertions.assertEquals("\"16x16\"", cornellOut.resultJson());
         Assertions.assertEquals("pixels=256,rows=16,bad=0\n", cornellOut.stdout());
     }
@@ -1342,7 +1340,7 @@ public class WasmCompilerTestCase {
                 log.size()
                 """;
         NodeWasmRunner.RunOutcome out = runWasm(code, CompilationTarget.WASM_BARE, 1);
-        Assertions.assertTrue(out.ok(), "Finally two-copy capture test failed : " + out.error());
+        Assertions.assertTrue(out.ok(), "Finally two-copy capture test failed: " + out.error());
         Assertions.assertEquals("\"4\"", out.resultJson());
     }
 
@@ -1390,7 +1388,7 @@ public class WasmCompilerTestCase {
                 nia.get(0)
                 """;
         NodeWasmRunner.RunOutcome out = runWasm(code, CompilationTarget.WASM_BARE, 1);
-        Assertions.assertTrue(out.ok(), "Array type check & set test failed : " + out.error());
+        Assertions.assertTrue(out.ok(), "Array type check & set test failed: " + out.error());
         Assertions.assertEquals("\"7\"", out.resultJson());
     }
 
@@ -1434,7 +1432,7 @@ public class WasmCompilerTestCase {
                 """;
         NodeWasmRunner.RunOutcome out = runWasm(code, CompilationTarget.WASM_BARE, 1);
         Assertions.assertTrue(
-                out.ok(), "User replace / safe call / opt-default capture failed : " + out.error());
+                out.ok(), "User replace / safe call / opt-default capture failed: " + out.error());
         Assertions.assertEquals("\"23\"", out.resultJson());
     }
 
@@ -1467,7 +1465,7 @@ public class WasmCompilerTestCase {
                 v2.x
                 """;
         NodeWasmRunner.RunOutcome out = runWasm(code, CompilationTarget.WASM_BARE, 1);
-        Assertions.assertTrue(out.ok(), "Dynamic overload & operator test failed : " + out.error());
+        Assertions.assertTrue(out.ok(), "Dynamic overload & operator test failed: " + out.error());
         Assertions.assertEquals("\"18\"", out.resultJson());
     }
 
@@ -1488,7 +1486,7 @@ public class WasmCompilerTestCase {
                 later()
                 """;
         NodeWasmRunner.RunOutcome out = runWasm(code, CompilationTarget.WASM_BARE, 1);
-        Assertions.assertTrue(out.ok(), "Forward reference test failed : " + out.error());
+        Assertions.assertTrue(out.ok(), "Forward reference test failed: " + out.error());
         Assertions.assertEquals("\"99\"", out.resultJson());
     }
 
@@ -1573,7 +1571,7 @@ public class WasmCompilerTestCase {
                 """;
         NodeWasmRunner.RunOutcome out = runWasm(code, CompilationTarget.WASM_JS, 1);
         Assertions.assertTrue(
-                out.ok(), "String split & collection invariants test failed : " + out.error());
+                out.ok(), "String split & collection invariants test failed: " + out.error());
         Assertions.assertEquals("\"42\"", out.resultJson());
         Assertions.assertEquals("ok", out.stdout());
     }
@@ -1594,10 +1592,10 @@ public class WasmCompilerTestCase {
                 """;
         NodeWasmRunner.RunOutcome out = runWasm(code, CompilationTarget.WASM_BARE, 1);
         Assertions.assertTrue(
-                out.ok(), "Union widening & bare scientific double failed : " + out.error());
+                out.ok(), "Union widening & bare scientific double failed: " + out.error());
         Assertions.assertTrue(
                 out.resultJson().contains("E"),
-                "Expected scientific notation, got : " + out.resultJson());
+                "Expected scientific notation, got: " + out.resultJson());
     }
 
     @Test
@@ -1630,7 +1628,7 @@ public class WasmCompilerTestCase {
         String stdout = new String(p.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
         String stderr = new String(p.getErrorStream().readAllBytes(), StandardCharsets.UTF_8);
         int exit = p.waitFor();
-        Assertions.assertEquals(0, exit, "JS glue check failed : " + stderr);
+        Assertions.assertEquals(0, exit, "JS glue check failed: " + stderr);
         Assertions.assertEquals("GLUE_OK\n", stdout);
     }
 
@@ -1657,8 +1655,8 @@ public class WasmCompilerTestCase {
                         false);
         Assertions.assertEquals(1, status);
         String err = errBuf.toString();
-        Assertions.assertTrue(err.contains("Error : "), "Expected Error prefix : " + err);
-        Assertions.assertFalse(err.contains("Error : Error : "), "Duplicate Error prefix : " + err);
+        Assertions.assertTrue(err.contains("Error: "), "Expected Error prefix: " + err);
+        Assertions.assertFalse(err.contains("Error: Error: "), "Duplicate Error prefix: " + err);
     }
 
     @Test
@@ -1710,28 +1708,27 @@ public class WasmCompilerTestCase {
                 """;
         WasmCompiler.CompileResult compiled =
                 compileRaw(code, CompilationTarget.WASM_BARE, 1, false);
-        Assertions.assertTrue(
-                compiled.ok(), "Portability errors : " + compiled.portabilityErrors());
+        Assertions.assertTrue(compiled.ok(), "Portability errors: " + compiled.portabilityErrors());
         String wat = org.babblelang.wasm.WatPrinter.print(compiled.module());
 
         // 1. Header `def a: int` is strictly immutable in WasmGC struct, while `var b: int` is
         // mutable
         Assertions.assertTrue(
                 wat.contains("(field $f_a i32)"),
-                "Expected immutable header def field $f_a : " + wat);
+                "Expected immutable header def field $f_a: " + wat);
         Assertions.assertTrue(
                 wat.contains("(field $f_b (mut i32))"),
-                "Expected mutable header var field $f_b : " + wat);
+                "Expected mutable header var field $f_b: " + wat);
 
         // 2. BIP034-I5 value-capture: makeAdder's inner closure captures raw `i32` directly (not
         // $IntCell)
         Assertions.assertTrue(
                 wat.contains("(field $cap0 i32)"),
-                "Expected value-captured raw i32 field in closure : " + wat);
+                "Expected value-captured raw i32 field in closure: " + wat);
         // Mutable `var n` in makeCounter still uses a cell capture
         Assertions.assertTrue(
                 wat.contains("(field $cap0 (ref $IntCell))"),
-                "Expected cell-captured $IntCell for var : " + wat);
+                "Expected cell-captured $IntCell for var: " + wat);
 
         // 3. Unboxed primitive top-level global for non-const `DYN_SCALE` + constant-folded `INF` /
         // `K` / `Box.FACTOR`
@@ -1750,7 +1747,7 @@ public class WasmCompilerTestCase {
 
         // 5. Execute in V8 and verify result
         NodeWasmRunner.RunOutcome out = NodeWasmRunner.runBabbleBare(compiled.wasmBytes());
-        Assertions.assertTrue(out.ok(), "V8 execution failed : " + out.error());
+        Assertions.assertTrue(out.ok(), "V8 execution failed: " + out.error());
         Assertions.assertEquals("\"25.5\"", out.resultJson());
     }
 }

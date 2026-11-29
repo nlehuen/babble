@@ -1,14 +1,14 @@
 # Double literals, scientific notation, NaN, signed zero, infinities, and mixed arithmetic
 
-References : BIP011 (core scalar types), Operators.compareNumbers
+References: BIP011 (core scalar types), Operators.compareNumbers
 Runtime arithmetic inputs go through mutable-state helpers so -O1 cannot constant-fold them away.
 
 ```babble
 ;; babble preamble
 var _d = 0.0
 var _i = 0
-def rtD = fn io (x : double) : double -> ( _d = x ; _d )
-def rtI = fn io (x : int) : int -> ( _i = x ; _i )
+def rtD = fn io (x: double): double -> ( _d = x; _d )
+def rtI = fn io (x: int): int -> ( _i = x; _i )
 ```
 
 ## Case 1
@@ -23,14 +23,14 @@ assert(rtD(a) + rtD(b) + rtD(c) == 123.0)
 assert(string(classof(b)) == "java.lang.Double")
 ```
 
-## Error : Syntax error : unexpected '.'
+## Error: Syntax error: unexpected '.'
 
 ```babble
 def a = .5
 ```
 
 ```error
-Syntax error : unexpected '.'
+Syntax error: unexpected '.'
 ```
 
 ## Operators.compareNumbers uses Double.compare (-0.0 < +0.0)
@@ -84,6 +84,6 @@ assert(rtD(2.5) >= rtI(2))
 
 ```babble
 var x = rtD(1.5)
-x += rtI(2) ; x -= rtD(0.5) ; x *= rtI(3) ; x /= rtI(2)
+x += rtI(2); x -= rtD(0.5); x *= rtI(3); x /= rtI(2)
 assert(x == 4.5)
 ```

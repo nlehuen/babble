@@ -1349,7 +1349,7 @@ public final class WasmArrayOpsGen {
                 // Only Babble objects (potential Iterables) are accepted here; reject
                 // primitives/maps/etc.
                 c.localGet(src).refTest(ts.objectType).op(WasmInstr.SimpleOp.I32_EQZ).if_();
-                rt.emitStringLit(c, "Type error : expected iterable or array, got ");
+                rt.emitStringLit(c, "Type error: expected iterable or array, got ");
                 c.localGet(src)
                         .call(ops.fnDescribeType)
                         .call(rt.fnStrConcat)

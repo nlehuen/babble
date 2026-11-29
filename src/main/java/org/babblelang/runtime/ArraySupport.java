@@ -10,7 +10,7 @@ import java.util.regex.Pattern;
 import org.babblelang.engine.impl.natives.java.JavaObject;
 
 /**
- * Runtime support for {@code array of T} (BIP020-I3) : allocation, {@code size}/{@code get}/{@code
+ * Runtime support for {@code array of T} (BIP020-I3): allocation, {@code size}/{@code get}/{@code
  * set}, content equality/hashing/printing, interpreter Babble-element store checking via a weak
  * side table, and dynamic array member dispatch. Depends only on {@code org.babblelang.runtime} and
  * {@code java.base}.
@@ -132,7 +132,7 @@ public final class ArraySupport {
             return dst;
         }
         throw new BabbleException(
-                "Type error : expected iterable or array, got " + Types.describe(raw));
+                "Type error: expected iterable or array, got " + Types.describe(raw));
     }
 
     private static Object widenBoxedNumeric(Class<?> componentType, Object value) {
@@ -184,7 +184,7 @@ public final class ArraySupport {
             return dst;
         }
         throw new BabbleException(
-                "Type error : expected iterable or array, got " + Types.describe(raw));
+                "Type error: expected iterable or array, got " + Types.describe(raw));
     }
 
     // ---------------------------------------------------------------- element access
@@ -432,7 +432,7 @@ public final class ArraySupport {
     public static Object member(Object array, String name) {
         if ("length".equals(name)) {
             throw new BabbleException(
-                    "No such name in " + Types.describe(array) + " : length (use size())");
+                    "No such name in " + Types.describe(array) + ": length (use size())");
         }
         return switch (name) {
             case "size" -> new ArrayMethod(array, "size", 0);
@@ -494,7 +494,7 @@ public final class ArraySupport {
                     checkArity(args, names, 0);
                     yield deepToString(receiver);
                 }
-                default -> throw new IllegalStateException("Unknown array method : " + name);
+                default -> throw new IllegalStateException("Unknown array method: " + name);
             };
         }
 

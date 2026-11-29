@@ -21,7 +21,7 @@ When an object's initialization computes intermediate values shared across multi
 1. **Permanent temporary fields in real Babble code:**
    - In [`examples/raytracer-argon/lib/camera.ba`](../../examples/raytracer-argon/lib/camera.ba), `Camera` declares **26 fields**, of which **8** (`theta`, `h`, `viewportHeight`, `viewportWidth`, `viewportU`, `viewportV`, `viewportUpperLeft`, `defocusRadius`) are never read again after construction.
    - In [`examples/raytracer-fable/camera.ba`](../../examples/raytracer-fable/camera.ba), **10** of `Camera`'s 26 fields (`theta`, `viewportHeight`, `viewportWidth`, `w`, `u`, `v`, `viewportU`, `viewportV`, `viewportUpperLeft`, `defocusRadius`) are construction-only temporaries.
-   - In [`examples/raytracer-argon/lib/hittables.ba`](../../examples/raytracer-argon/lib/hittables.ba), every `Sphere` carries **2** unused temporary fields (`rAbs`, `rVec`) solely to build `bbox` (8 fields instead of 6). Wrapping an inline initializer in a block expression (`private def bbox: AABB = ( def r = ... ; AABB(...) )`, as in `raytracer-fable/sphere.ba`) only helps a single field and cannot share temporaries across multiple fields.
+   - In [`examples/raytracer-argon/lib/hittables.ba`](../../examples/raytracer-argon/lib/hittables.ba), every `Sphere` carries **2** unused temporary fields (`rAbs`, `rVec`) solely to build `bbox` (8 fields instead of 6). Wrapping an inline initializer in a block expression (`private def bbox: AABB = ( def r = ...; AABB(...) )`, as in `raytracer-fable/sphere.ba`) only helps a single field and cannot share temporaries across multiple fields.
 2. **No overloaded constructors or explicit constructor functions:**
    A class can only accept one parameter list in its header `class (params)`. Alternative construction patterns must be pushed into named `static` factories (such as `HitRecord.create(...)` in `examples/raytracer-argon/lib/interfaces.ba` or `AABB.fromPoints(...)`), and there is no way to declare a `private` constructor to make static factories the sole entry point.
 3. **No constructor effect annotations:**
@@ -114,7 +114,7 @@ Calling the class or record as a function — `Sphere(c, r, m)`, `Vec2(1.0)`, `H
 | Language | Primary / compact form | Explicit / secondary constructors | Overloading | Delegation | Pre-delegation code | Definite init of `final`/`val` fields |
 |---|---|---|---|---|---|---|
 | **Java 25** (JEP 513 + records) | `record R(int x) { public R { ... } }` | `ClassName(params) { ... }` | Yes | `this(...)` | **Yes** (JEP 513: statements not referencing `this`) | Compile-time DA/DU check -> `ACC_FINAL` (JEP 500 trusted final) |
-| **Kotlin** | `class C(val x: Int) { init { ... } }` | `constructor(params) : this(...) { ... }` | Yes | Required to primary | Expressions in `this(...)` args only | Compile-time definite assignment of `val` properties |
+| **Kotlin** | `class C(val x: Int) { init { ... } }` | `constructor(params): this(...) { ... }` | Yes | Required to primary | Expressions in `this(...)` args only | Compile-time definite assignment of `val` properties |
 | **Swift** | Struct memberwise `init` | `init(params) { ... }`, `convenience init` | Yes | `self.init(...)` | Yes, before `self.init` | Strict two-phase initialization; no `self` use until all stored properties set |
 | **Scala 3** | `class C(val x: Int) { ... }` (body is ctor) | `def this(params) = this(...)` | Yes | First statement `this(...)` | No | Val fields initialized in primary body (same temporary-field pitfall Babble had!) |
 | **Python** | `@dataclass` + `__post_init__` | `def __init__(self, ...):` | No (`@classmethod`) | N/A | N/A | Dynamic (`self.x` created on assignment; callable on existing instance) |
@@ -135,7 +135,7 @@ Key lessons adopted for Babble:
 |---|---|---|
 | **`BIP040-D1`** | Constructor keyword | Reserve **`init`** (`INIT: 'init'`) and exempt it in `memberName`. Zero collisions in `examples/` and `axioms/`; 6 local/param renames in `src/test/batest/`. |
 | **`BIP040-D2`** | Clause syntax & `class () (...)` | Two dedicated forms inside `class`/`record`/`object` bodies: parameterless `init [effectPrefix] ( body )` (no `->`) and parameterized `[private] init [effectPrefix] (fnParameters) -> ( body )` (with `->`). Keep mandatory `classParameters` (`class () (...)`, `BIP012-D5`) to avoid `class () ()` and `NL*` ambiguities in pure `SLL`. |
-| **`BIP040-D3`** | Calling surface & `private init` | Construct exclusively via `C(args)` (or `this(args)` in `static` blocks / delegating constructors). `init` is not a member: `obj.init(...)` and `C.init(...)` fail with `No such member : init`. Optional `private init` restricts direct construction to `static` blocks/methods of the same class. |
+| **`BIP040-D3`** | Calling surface & `private init` | Construct exclusively via `C(args)` (or `this(args)` in `static` blocks / delegating constructors). `init` is not a member: `obj.init(...)` and `C.init(...)` fail with `No such member: init`. Optional `private init` restricts direct construction to `static` blocks/methods of the same class. |
 | **`BIP040-D4`** | Primary, explicit & overloaded constructors | On `class ()`, explicit `init (params) -> (...)` clauses define the class's constructor(s) directly; multiple clauses form a closed `BIP021` overload set. On `class (params)`, the header is the primary constructor (with optional parameterless `init (...)` body), and any `init (params) -> (...)` is a secondary overloaded constructor that must delegate to `this(...)`. |
 | **`BIP040-D5`** | Delegation (`this(...)`) | Inside a parameterized `init (...) -> (...)`, `this(args)` delegates to another constructor of the same class (or the primary header constructor). Statements before `this(...)` are allowed if they do not reference `this`. Delegation must be acyclic, outside loops, and reached on every normal exit path for secondary constructors. |
 | **`BIP040-D6`** | Declarative class/record/object bodies | Bare executable statements directly inside `class`, `record`, or `object` bodies are rejected at compile time. Bodies allow only field declarations (`def`/`var`, with optional `= expr` or mandatory `: T` when uninitialized), method declarations, and `init` clauses. Inline field initializers run once, in declaration order, before the root constructor's `init` body. |
@@ -226,9 +226,9 @@ Inside `classBlock` (of `class` or `record`) and `createBlock` (of `object`), ev
 
 1. **Field declaration**: `[private] (def | var) name [: Type] [= expr]`
    - If `= expr` is **present**, `: Type` is optional (inferred from `expr`, or checked against `: Type` if given).
-   - If `= expr` is **omitted**, `: Type` is **mandatory** (`Uninitialized field requires a type annotation : <name>`).
-   - On `record`, `var` remains forbidden (`Value class members cannot be var : <name>`).
-   - On `class`, an uninitialized field is only legal if the class has at least one `init` clause (`Field requires an initializer or an init constructor : <name>`).
+   - If `= expr` is **omitted**, `: Type` is **mandatory** (`Uninitialized field requires a type annotation: <name>`).
+   - On `record`, `var` remains forbidden (`Value class members cannot be var: <name>`).
+   - On `class`, an uninitialized field is only legal if the class has at least one `init` clause (`Field requires an initializer or an init constructor: <name>`).
 2. **Method declaration**: `[private] def name [of TypeParams] = fn ... -> (...)` or `[private] def name = overload (...)`.
 3. **Constructor clause**: `[private] init [effectPrefix] [(fnParameters) ->] ( body )`.
 
@@ -250,10 +250,10 @@ A `class` expression has two structural modes depending on whether its `classPar
 Additional rules:
 - **Overload resolution & conflict checks:** When a class/record exposes 2 or more constructors (either primary + secondary, or multiple explicit `init`s on `class ()`), `CallSolver` resolves `C(args)` using `BIP021`'s exact closed-overload rules (arity, positional/named/optional/keyword-only/varargs matching, subtype specificity ranking, generic type-parameter inference `Box(42)` across overloads, and compile-time ambiguity diagnostics). Two constructors with indistinguishable signatures are rejected at declaration time (reusing `BIP021`'s overload conflict check).
 - **`private init` (`BIP040-D3`):**
-  - On a parameterized `init`: `private init (...) -> (...)` makes that overload callable only from inside the class's own `static` block, methods, or other `init` constructors (`this(...)`). External calls fail with `Constructor is private : <ClassName>`.
+  - On a parameterized `init`: `private init (...) -> (...)` makes that overload callable only from inside the class's own `static` block, methods, or other `init` constructors (`this(...)`). External calls fail with `Constructor is private: <ClassName>`.
   - On a parameterless `init`: `private init (...)` makes the primary header constructor private (callable only from `static` blocks/methods or secondary `init`s of the same class).
   - If *all* constructors of a class are `private`, external calls to `C(...)` are rejected, while `C.factory(...)` in `static (...)` calls `this(...)` cleanly.
-- **No member exposure:** `init` is NOT added to `ClassShape.members` or `ClassShape.statics`. `obj.init(...)` and `C.init(...)` both fail with `No such member : init`.
+- **No member exposure:** `init` is NOT added to `ClassShape.members` or `ClassShape.statics`. `obj.init(...)` and `C.init(...)` both fail with `No such member: init`.
 - **Generic classes:** Type parameters declared on `def Box of T = class () (...)` are in scope inside every `init` signature and body. `CallSolver` infers `T` from constructor arguments at `Box(42)` identically across primary and explicit `init` constructors.
 
 ### 5.3 Initialization order & `this(...)` delegation (`BIP040-D5`)
@@ -290,11 +290,11 @@ flowchart LR
     Entry["Root init entry<br/>DA = header ∪ inline fields<br/>DU = uninitialized fields"] --> Stmt{"Statement in init"}
     Stmt -->|"this.f = rhs"| CheckRhs["Check rhs under (DA, DU)"]
     CheckRhs --> CheckDef{"Is f a def field?"}
-    CheckDef -->|"Yes & f ∉ DU"| ErrDup["Error: Cannot assign to def field : f<br/>(or already initialized)"]
+    CheckDef -->|"Yes & f ∉ DU"| ErrDup["Error: Cannot assign to def field: f<br/>(or already initialized)"]
     CheckDef -->|"Yes & f ∈ DU<br/>(not in loop/closure)"| Mark["DA' = DA ∪ {f}<br/>DU' = DU \\ {f}"]
     CheckDef -->|"No (var field)"| Mark
     Stmt -->|"read this.f"| CheckRead{"f ∈ DA?"}
-    CheckRead -->|"No"| ErrRead["Error: Field used before initialization : f"]
+    CheckRead -->|"No"| ErrRead["Error: Field used before initialization: f"]
     CheckRead -->|"Yes"| OkRead["OK"]
     Stmt -->|"this.m(...) or bare this"| CheckAll{"DA == ALL_FIELDS?"}
     CheckAll -->|"No"| ErrEsc["Error: Cannot use this before all fields are initialized"]
@@ -302,7 +302,7 @@ flowchart LR
     Stmt -->|"if / match / try branches"| Join["Merge normal exits:<br/>DA_out = ⋂ DA_i<br/>DU_out = ⋂ DU_i"]
     Stmt -->|"loop (while / for)"| Loop["Loop body cannot assign def fields<br/>(DU shrinks across iteration);<br/>var fields assigned in body stay conservative"]
     Join --> Exit{"Normal exit of init"}
-    Exit -->|"DA != ALL_FIELDS"| ErrMiss["Error: Field may not be initialized by init : f"]
+    Exit -->|"DA != ALL_FIELDS"| ErrMiss["Error: Field may not be initialized by init: f"]
     Exit -->|"DA == ALL_FIELDS"| Done["Verified! All def fields single-assigned → ACC_FINAL / Wasm (field T)"]
 ```
 
@@ -314,13 +314,13 @@ flowchart LR
    - For `if` without `else`: the implicit fall-through has `(DA_before, DU_before)`, so `DA_out = DA_before` while `DU_out = DU_then ∩ DU_before` (preventing a later `this.f = ...` from double-assigning a `def` field!).
    - For `try`/`catch`/`finally`: `catch` starts conservatively with `DA_catch = DA_before` and `DU_catch = DU_before \ assignedInTry`; `finally` runs after the merge of `try` and `catch` (and if `finally` initializes a field on all paths, it contributes to `DA_out`).
 4. **Loops (`while`, `for`):**
-   - Assigning an uninitialized `def` field inside a loop body is always rejected (`Cannot assign to def field in a loop : <name>`), because a loop may execute 0 or >1 times.
+   - Assigning an uninitialized `def` field inside a loop body is always rejected (`Cannot assign to def field in a loop: <name>`), because a loop may execute 0 or >1 times.
    - Assigning a `var` field inside a loop body does not add it to `DA_out` (since a `while`/`for` loop may execute 0 times).
 5. **Nested closures (`fn (...) -> (...)`) inside `init`:**
    - Capturing `this` inside a closure before `DA == ALL_FIELDS` is rejected (`Cannot use this before all fields are initialized`).
-   - Assigning a `def` field inside a closure is always rejected (`Cannot assign to def : <name>`), even if lexically inside `init`.
+   - Assigning a `def` field inside a closure is always rejected (`Cannot assign to def: <name>`), even if lexically inside `init`.
 6. **Reads & `this` escape:**
-   - Reading `this.f` requires `f ∈ DA` (`Field used before initialization : <name>`).
+   - Reading `this.f` requires `f ∈ DA` (`Field used before initialization: <name>`).
    - Calling a method `this.m(...)`, calling `super.m(...)`, or using bare `this` as a value (passing to a function, storing in a collection, returning, capturing in a closure) requires `DA == ALL_FIELDS` (`Cannot use this before all fields are initialized`).
    - On `record`, `BIP002` §4.6's stricter rule continues to hold: bare `this` escape and method calls on `this` are forbidden *anywhere* inside `record` `init` (only reading already-initialized fields `this.f` and assigning uninitialized `def` fields `this.g = expr` are permitted), guaranteeing acyclic immutable value graphs and terminating generated `equals`/`hashCode`/`toString`.
 7. **Forbidden control flow in `init`:**
@@ -334,7 +334,7 @@ flowchart LR
 - **Explicit `init` clauses** parse their `effectPrefix?` and `fnParam` modifiers (`mut`, `shared`, `unique`) through `EffectModifiers` identically to `fn` literals:
   - Unannotated `init` defaults to `{@HERMETIC, @DETERMINISTIC}` (`BIP016-D3`), with `@NOTHROW` and `@TERMINATING` inferred (`BIP016-D2`).
   - Opt-out annotations: `init io`, `init volatile`, `init nothrow`, `init calling f` / `init calling (f, g)`.
-  - Assigning `this.f = expr` inside `init` is treated as fresh-instance construction (`constructingSelf = true`), so it does **not** require `mut` on `init` (writing `init mut` is rejected with `mut is not allowed on init : constructing this is always allowed`).
+  - Assigning `this.f = expr` inside `init` is treated as fresh-instance construction (`constructingSelf = true`), so it does **not** require `mut` on `init` (writing `init mut` is rejected with `mut is not allowed on init: constructing this is always allowed`).
 - **Ownership of `this` inside `init` (`@UNIQUE` vs. aliased fields):**
   - **Reference-unique during construction, graph-`@UNIQUE` modulo stored fields:** At the entry of a root `init`, `this` is a freshly allocated, unaliased reference — no code outside `init` holds a pointer to `this`, and `FieldInitAnalysis` forbids escaping `this` until `DA == ALL_FIELDS`. Accordingly, `this` starts internally as `@UNIQUE` (confining field writes `this.f = ...` to the fresh instance without requiring `mut`). However, in Babble's ownership model (`BIP007-I2`, `BIP016-D5`), `@UNIQUE` is a **deep reachability** property (no external alias exists to *any* mutable state reachable from the value):
     - Storing deeply immutable values (scalars, `record`s like `Vec3`/`AABB`) or freshly allocated / `unique` parameters into `this` keeps `this` deeply `@UNIQUE`.
@@ -347,35 +347,35 @@ flowchart LR
 
 ### 5.6 Diagnostic message catalog
 
-Following Babble's space-before-colon convention:
+Following Babble's `Message: detail` convention:
 
 | Condition | Message |
 |---|---|
 | `init` outside `class`/`record`/`object` body | `init is only allowed in a class, record, or object body` |
 | Bare executable statement in `class`/`record`/`object` body | `Executable statements in a class body must be inside an init block` (or `record body` / `object body`) |
-| Uninitialized field without `: Type` | `Uninitialized field requires a type annotation : <name>` |
-| Uninitialized field in a class with no `init` | `Field requires an initializer or an init constructor : <name>` |
+| Uninitialized field without `: Type` | `Uninitialized field requires a type annotation: <name>` |
+| Uninitialized field in a class with no `init` | `Field requires an initializer or an init constructor: <name>` |
 | Duplicate parameterless `init (...)` | `Duplicate init initializer` |
 | Parameterless `init (...)` + explicit `init (...) -> (...)` on `class ()` | `Cannot mix parameterless init block with explicit init constructors on an empty class header` |
 | Parameterized `init` in `object` | `object literals cannot have parameterized init constructors` |
 | `init` in `interface` | `An interface cannot declare an init constructor` |
-| Calling `private init` from outside its class | `Constructor is private : <ClassName>` |
-| Accessing `obj.init` or `C.init` | `No such member : init` |
+| Calling `private init` from outside its class | `Constructor is private: <ClassName>` |
+| Accessing `obj.init` or `C.init` | `No such member: init` |
 | `this` read/used before `this(...)` delegation | `Cannot use this before delegating constructor call` |
 | Secondary constructor fails to delegate | `Secondary init constructor must delegate to this(...)` |
 | Mixed delegating and non-delegating paths | `Constructor must either delegate on all paths or initialize fields directly` |
 | Delegation inside a loop or closure | `Delegating constructor call cannot appear inside a loop or closure` |
 | Cycle in `this(...)` delegation | `Cyclic constructor delegation` |
-| Field not initialized on all normal paths | `Field may not be initialized by init : <name>` |
-| Reading `this.f` before initialization | `Field used before initialization : <name>` |
-| Reassigning a `def` field in `init` | `Cannot assign to def field : <name>` |
-| Assigning a `def` field inside a loop in `init` | `Cannot assign to def field in a loop : <name>` |
+| Field not initialized on all normal paths | `Field may not be initialized by init: <name>` |
+| Reading `this.f` before initialization | `Field used before initialization: <name>` |
+| Reassigning a `def` field in `init` | `Cannot assign to def field: <name>` |
+| Assigning a `def` field inside a loop in `init` | `Cannot assign to def field in a loop: <name>` |
 | Calling method on / escaping `this` before all fields initialized | `Cannot use this before all fields are initialized` |
 | `move(this)` / `freeze(this)` / `discard(this)` / `unique` sink in `init` | `Cannot move or consume this inside init` |
 | Post-delegation statements in `record` secondary `init` | `Record delegating init cannot have statements after this(...)` |
 | `return` inside `init` | `return in an init constructor` |
 | `recurse` inside `init` | `recurse cannot be used in an init constructor` |
-| `mut` modifier on `init` | `mut is not allowed on init : constructing this is always allowed` |
+| `mut` modifier on `init` | `mut is not allowed on init: constructing this is always allowed` |
 | `io`/`volatile` on `record` `init` | `Record init cannot be io` / `Record init cannot be volatile` |
 
 ---
@@ -476,7 +476,7 @@ Auditing the entire repository reveals a small, cleanly bounded migration surfac
    - `examples/` and `src/main/java/org/babblelang/axioms/`: **0** collisions.
    - `src/test/batest/`: rename 5 local/param bindings named `init` (`call_lowering.batest.md:20`, `opt_gvn_and_alias_rle.batest.md:85,136,244`, `member_and_iterable_typing.batest.md:11`). The single `.init` member access (`call_lowering.batest.md:210`) stays valid because `INIT` is in `memberName`.
 2. **Bare executable statements in existing `class`/`record`/`object` bodies:**
-   - Wrap bare setup/validation statements in existing `.batest.md` tests (e.g. `def RBody = record (x: int) ( assert(this.x >= 0) ; def y = this.x + 1 )` → `def RBody = record (x: int) ( init ( assert(this.x >= 0) ) ; def y = this.x + 1 )`) inside `init (...)`.
+   - Wrap bare setup/validation statements in existing `.batest.md` tests (e.g. `def RBody = record (x: int) ( assert(this.x >= 0); def y = this.x + 1 )` → `def RBody = record (x: int) ( init ( assert(this.x >= 0) ); def y = this.x + 1 )`) inside `init (...)`.
    - Update existing error-message expectations where `Declaration requires an initializer` or `return in a class body` are tested on classes.
 3. **Ray tracer showcase refactors (`examples/raytracer-argon/` & `examples/raytracer-fable/`):**
    - Refactor `Camera` (`examples/raytracer-argon/lib/camera.ba`, `examples/raytracer-fable/camera.ba`) to move all 8–10 construction temporaries into `init (...)` (shrinking `Camera` from 26 fields to 18 fields in Argon and 16 in Fable).

@@ -1,6 +1,6 @@
 # SROA Candidate Verification and Destructured RHS Bailouts
 
-References : `BIP014-I4`, `BIP007-I2`, `ScalarReplacePass`, `FbipReusePass`.
+References: `BIP014-I4`, `BIP007-I2`, `ScalarReplacePass`, `FbipReusePass`.
 
 ```babble
 ;; babble module=ext_rec.ba
@@ -25,15 +25,15 @@ def heavy = fn (a: Vec3, b: Vec3): double -> (
 
 
 
-## SROA candidate discovery bailouts : mismatched union assign, uninitialized def, empty block
+## SROA candidate discovery bailouts: mismatched union assign, uninitialized def, empty block
 
 ```babble
 def run = fn (fl: bool): int -> (
     def u: any? = ()
     var p: Vec3 | Pair = Vec3(1.0, 2.0, 3.0)
     if fl then ( p = Pair(4, 5) )
-    var q: Vec3? = null ; q = Vec3(2.0, 3.0, 4.0)
-    var tmp: int? = null ; tmp = 1
+    var q: Vec3? = null; q = Vec3(2.0, 3.0, 4.0)
+    var tmp: int? = null; tmp = 1
     (if p is Pair then ( p.a ) else ( 0 )) + int(q!.x) + tmp! + (if u == null then ( 0 ) else ( 1 ))
 )
 assert(run(true) == 7 and run(false) == 3)
@@ -73,12 +73,12 @@ fn run (fl:bool) -> int {pure unique}
   (+:int (+:int (+:int (if (is var(p) Pair) (get-field (narrow.is[Pair] var(p)).a) 0:int) (call name(int) (get-field (nonnull var(q)).x))) (nonnull var(tmp))) (if (==:bool null null) 0:int 1:int))
 ```
 
-## SROA verification bailouts : typed def/assign, value-used assign, and statement if/else
+## SROA verification bailouts: typed def/assign, value-used assign, and statement if/else
 
 ```babble
-def valA = fn (): Vec3 -> ( var p = Vec3(1.0, 2.0, 3.0) ; p = Vec3(4.0, 5.0, 6.0) )
+def valA = fn (): Vec3 -> ( var p = Vec3(1.0, 2.0, 3.0); p = Vec3(4.0, 5.0, 6.0) )
 def run = fn (fl: bool): double -> (
-    var t: Vec3 = Vec3(1.0, 2.0, 3.0) ; t = Vec3(2.0, 3.0, 4.0)
+    var t: Vec3 = Vec3(1.0, 2.0, 3.0); t = Vec3(2.0, 3.0, 4.0)
     var s = Vec3(0.0, 0.0, 0.0)
     if fl then ( s = Vec3(1.0, 2.0, 3.0) ) else ( s = Vec3(4.0, 5.0, 6.0) )
     t.x + s.x
@@ -125,7 +125,7 @@ fn run (fl:bool) -> double {nothrow unique}
   (+:double (get-field var(t).x) var($sr_s_0))
 ```
 
-## SROA destructured RHS bailouts : mixed if/else with non-inlined call and assign to call
+## SROA destructured RHS bailouts: mixed if/else with non-inlined call and assign to call
 
 ```babble
 def run = fn (fl: bool): double -> (
@@ -168,13 +168,13 @@ fn run (fl:bool) -> double {nothrow unique}
   (+:double (+:double (get-field var(a).x) (get-field var(b).x)) (get-field var(c).x))
 ```
 
-## SROA destructured RHS bailouts : as-cast, non-candidate copy, and mismatched candidate copy
+## SROA destructured RHS bailouts: as-cast, non-candidate copy, and mismatched candidate copy
 
 ```babble
 def run = fn (x: any, pv: Vec3, fl: bool): double -> (
-    var p = Vec3(1.0, 2.0, 3.0) ; p = (x as Vec3)
-    var q = Vec3(1.0, 2.0, 3.0) ; if fl then ( q = pv )
-    def a = Vec3(1.0, 2.0, 3.0) ; def b = Pair(4, 5)
+    var p = Vec3(1.0, 2.0, 3.0); p = (x as Vec3)
+    var q = Vec3(1.0, 2.0, 3.0); if fl then ( q = pv )
+    def a = Vec3(1.0, 2.0, 3.0); def b = Pair(4, 5)
     def m = if fl then ( a ) else ( b )
     p.x + q.x + (if m is Pair then ( double(m.a) ) else ( a.x ))
 )
@@ -218,7 +218,7 @@ fn run (x:obj, pv:obj, fl:bool) -> double {pure unique}
   (+:double (+:double (get-field var(p).x) (get-field var(q).x)) (if (is var(m) Pair) (call name(double) (get-field (narrow.is[Pair] var(m)).a)) (get-field var(a).x)))
 ```
 
-## SROA destructured RHS bailouts : mismatched RecordNew, empty block, and one-armed if
+## SROA destructured RHS bailouts: mismatched RecordNew, empty block, and one-armed if
 
 ```babble
 def run = fn (f: bool): double -> (

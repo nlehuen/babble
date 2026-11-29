@@ -245,7 +245,7 @@ public final class ImageTools {
         }
         BufferedImage raw = ImageIO.read(real.toFile());
         if (raw == null) {
-            throw new IOException("Unsupported reference image : " + refPath);
+            throw new IOException("Unsupported reference image: " + refPath);
         }
         BufferedImage resized = resizeLanczos3(raw, width, height);
         int[] rgb = resized.getRGB(0, 0, width, height, null, 0, width);

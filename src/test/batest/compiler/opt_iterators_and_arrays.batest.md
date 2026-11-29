@@ -139,11 +139,11 @@ fn sumRef (cs:obj, ps:obj, ts:obj) -> int {nothrow unique}
 
 ```babble
 def Cnt = class (k: int) (
-  def n = k ; var i = 0
+  def n = k; var i = 0
   def hasNext = fn (): bool -> (this.i < this.n)
-  def next = fn mut (): int -> (def v = this.i ; this.i += 1 ; v)
+  def next = fn mut (): int -> (def v = this.i; this.i += 1; v)
 )
-def Rng = class (k: int) (def n = k ; def iterator = fn (): Cnt -> (Cnt(this.n)))
+def Rng = class (k: int) (def n = k; def iterator = fn (): Cnt -> (Cnt(this.n)))
 def sumCustom = fn (): int -> (
   var s = 0
   for x in Rng(3) then (s += x)
@@ -202,7 +202,7 @@ def initAndSwap = fn (flag: bool): int -> (
     var a = u
     var b = t.length()
     var k = 0
-    while k < 3 then (def tmp = a ; a = b ; b = tmp ; k += 1)
+    while k < 3 then (def tmp = a; a = b; b = tmp; k += 1)
     a * 10 + b + r
 )
 assert(initAndSwap(true) == 32)

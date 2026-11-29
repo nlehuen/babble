@@ -39,13 +39,13 @@ public record CribConfig(
             throw new IllegalArgumentException("host must not be blank");
         }
         if (port < 0 || port > 65535) {
-            throw new IllegalArgumentException("port must be in 0..65535 : " + port);
+            throw new IllegalArgumentException("port must be in 0..65535: " + port);
         }
         if (workers < 1 || workers > 64) {
-            throw new IllegalArgumentException("workers must be in 1..64 : " + workers);
+            throw new IllegalArgumentException("workers must be in 1..64: " + workers);
         }
         if (defaultTimeoutMs < 50) {
-            throw new IllegalArgumentException("timeout must be >= 50 ms : " + defaultTimeoutMs);
+            throw new IllegalArgumentException("timeout must be >= 50 ms: " + defaultTimeoutMs);
         }
         if (maxTimeoutMs < defaultTimeoutMs) {
             throw new IllegalArgumentException(
@@ -57,10 +57,10 @@ public record CribConfig(
         }
         if (maxRequestsPerWorker < 0) {
             throw new IllegalArgumentException(
-                    "maxRequestsPerWorker must be >= 0 : " + maxRequestsPerWorker);
+                    "maxRequestsPerWorker must be >= 0: " + maxRequestsPerWorker);
         }
         if (maxBodyBytes < 1024) {
-            throw new IllegalArgumentException("maxBodyBytes must be >= 1024 : " + maxBodyBytes);
+            throw new IllegalArgumentException("maxBodyBytes must be >= 1024: " + maxBodyBytes);
         }
         if (workerXmx == null || workerXmx.isBlank()) {
             throw new IllegalArgumentException("workerXmx must not be blank");
@@ -70,14 +70,14 @@ public record CribConfig(
         }
         if (maxPendingRequests < 1) {
             throw new IllegalArgumentException(
-                    "maxPendingRequests must be >= 1 : " + maxPendingRequests);
+                    "maxPendingRequests must be >= 1: " + maxPendingRequests);
         }
         if (maxProbes < 1) {
-            throw new IllegalArgumentException("maxProbes must be >= 1 : " + maxProbes);
+            throw new IllegalArgumentException("maxProbes must be >= 1: " + maxProbes);
         }
         if (probeEventBudget < 1) {
             throw new IllegalArgumentException(
-                    "probeEventBudget must be >= 1 : " + probeEventBudget);
+                    "probeEventBudget must be >= 1: " + probeEventBudget);
         }
     }
 

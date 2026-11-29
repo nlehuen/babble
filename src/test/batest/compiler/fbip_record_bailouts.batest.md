@@ -1,6 +1,6 @@
 # FBIP Record Reuse Tail Shapes and Purity Bailouts
 
-References : `BIP014-I4`, `BIP007-I2`, `ScalarReplacePass`, `FbipReusePass`.
+References: `BIP014-I4`, `BIP007-I2`, `ScalarReplacePass`, `FbipReusePass`.
 
 ```babble
 ;; babble module=ext_rec.ba
@@ -62,7 +62,7 @@ fn merge (a:obj, b:obj, v:obj) -> obj {pure}
   (record-reuse var(a) Holder (get-field var(a).items) var(c))
 ```
 
-## FBIP record reuse tail shapes : one-armed if and empty block else
+## FBIP record reuse tail shapes: one-armed if and empty block else
 
 ```babble
 def oneArm = fn (unique h: Holder, fl: bool): Holder? -> (
@@ -104,7 +104,7 @@ fn emptyElse (h:obj, fl:bool) -> obj {nothrow}
   (if var(fl) (record-reuse var(h) Holder (get-field var(h).items) (+:int (get-field var(h).count) 1:int)) (block))
 ```
 
-## FBIP record reuse tail shapes : else-only reuse branch
+## FBIP record reuse tail shapes: else-only reuse branch
 
 ```babble
 def onlyElse = fn (unique h: Holder, fl: bool): Holder? -> (
@@ -131,7 +131,7 @@ fn onlyElse (h:obj, fl:bool) -> obj {nothrow}
   (if var(fl) null (record-reuse var(h) Holder (get-field var(h).items) (+:int (get-field var(h).count) 2:int)))
 ```
 
-## FBIP record reuse disqualifiers : captured unique param and cross-module mutable record
+## FBIP record reuse disqualifiers: captured unique param and cross-module mutable record
 
 ```babble
 def m = import("ext_rec.ba")
@@ -165,11 +165,11 @@ fn toExt (h:obj) -> obj {nothrow}
   (record-new ext_rec$ba$C1$ExtHolder (get-field var(h).items) (+:int (get-field var(h).count) 1:int))
 ```
 
-## FBIP record reuse classRef purity : local alias reuses while mutable alias bails out
+## FBIP record reuse classRef purity: local alias reuses while mutable alias bails out
 
 ```babble
 var HRef = Holder
-def pureLocal = fn (unique h: Holder): Holder -> ( def H = Holder ; H(h.items, h.count + 1) )
+def pureLocal = fn (unique h: Holder): Holder -> ( def H = Holder; H(h.items, h.count + 1) )
 def nonInitRef = fn volatile (unique h: Holder): Holder -> ( HRef(h.items, h.count + 2) )
 assert(pureLocal(Holder(list(1), 1)).count == 2 and nonInitRef(Holder(list(1), 1)).count == 3)
 ```
@@ -199,12 +199,12 @@ fn nonInitRef (h:obj) -> obj {volatile nothrow}
   (record-new Holder (get-field var(h).items) (+:int (get-field var(h).count) 2:int))
 ```
 
-## FBIP record reuse classRef purity : impure block classRef bails out
+## FBIP record reuse classRef purity: impure block classRef bails out
 
 ```babble
 def log = java.lang.StringBuilder()
 def impureRef = fn io (unique h: Holder): Holder -> (
-    ( log.append("H") ; Holder )(h.items, h.count + 3)
+    ( log.append("H"); Holder )(h.items, h.count + 3)
 )
 assert(impureRef(Holder(list(1), 1)).count == 4 and log.toString() == "H")
 ```

@@ -173,7 +173,7 @@ public class WasmBatestTestCase {
                                 + testCase.displayName()
                                 + " declares "
                                 + (expectsWat ? "wat expectations" : "backend:wasm blocks")
-                                + " but failed Wasm portability : "
+                                + " but failed Wasm portability: "
                                 + compiled.portabilityErrors());
             }
             // Non-portable (uses java.*, Java interfaces, dynamic import, etc.) — skip cleanly

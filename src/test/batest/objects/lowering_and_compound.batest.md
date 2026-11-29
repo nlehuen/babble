@@ -1,26 +1,26 @@
-# Lowering edges : captured constructor locals (hiddenCells), compound assignments, static fields,
+# Lowering edges: captured constructor locals (hiddenCells), compound assignments, static fields,
 
 constant folding, operators, nested blocks, common superclasses, large strings, and split run methods
-References : BIP001 (lowering, pushString chunking, splitStatements), BIP002 (classes, operators)
+References: BIP001 (lowering, pushString chunking, splitStatements), BIP002 (classes, operators)
 
 ```babble
 ;; babble preamble
-def Vec = class (def x : int, def y : int) (
-    def plus = fn (o : Vec) : Vec -> ( Vec(this.x + o.x, this.y + o.y) )
-    def minus = fn (o : Vec) : Vec -> ( Vec(this.x - o.x, this.y - o.y) )
-    def times = fn (o : Vec) : Vec -> ( Vec(this.x * o.x, this.y * o.y) )
-    def div = fn (o : Vec) : Vec -> ( Vec(int(this.x / o.x), int(this.y / o.y)) )
-    def neg = fn () : Vec -> ( Vec(-this.x, -this.y) )
-    def toString = fn () : string -> ( "V(" + this.x + "," + this.y + ")" )
+def Vec = class (def x: int, def y: int) (
+    def plus = fn (o: Vec): Vec -> ( Vec(this.x + o.x, this.y + o.y) )
+    def minus = fn (o: Vec): Vec -> ( Vec(this.x - o.x, this.y - o.y) )
+    def times = fn (o: Vec): Vec -> ( Vec(this.x * o.x, this.y * o.y) )
+    def div = fn (o: Vec): Vec -> ( Vec(int(this.x / o.x), int(this.y / o.y)) )
+    def neg = fn (): Vec -> ( Vec(-this.x, -this.y) )
+    def toString = fn (): string -> ( "V(" + this.x + "," + this.y + ")" )
 )
 ```
 
 ## Non-def constructor params captured by methods (hiddenCells)
 
 ```babble
-def Account = class (initial : int, rate : double = 1.5, tag : string = "acct") (
-    var balance : int = initial
-    def add = fn mut (amount : int) : string -> (
+def Account = class (initial: int, rate: double = 1.5, tag: string = "acct") (
+    var balance: int = initial
+    def add = fn mut (amount: int): string -> (
         this.balance += amount
         "" + this.balance + ":" + (rate + amount * 0.5) + ":" + tag + "!"
     )
@@ -33,8 +33,8 @@ assert(a.add(5) == "15:4.0:acct!")
 
 ```babble
 def Rec = class () (
-    def sumSpec = fn (n : int) : int -> ( if n <= 0 then ( 0 ) else ( n + recurse(n - 1) ) )
-    def sumDirect = fn (s : string, n : int = 2) : string -> (
+    def sumSpec = fn (n: int): int -> ( if n <= 0 then ( 0 ) else ( n + recurse(n - 1) ) )
+    def sumDirect = fn (s: string, n: int = 2): string -> (
         if n <= 0 then ( s ) else ( recurse(s + ".", n - 1) )
     )
 )
@@ -46,8 +46,8 @@ assert(r.sumDirect("x") == "x..")
 ## Closure in class method capturing this, non-def constructor param (hiddenCell), and method param
 
 ```babble
-def Rec = class (def base : int, extra : int = 100) (
-    def makeAdder = fn shared (k : int) -> ( fn () : int -> ( this.base + extra + k ) )
+def Rec = class (def base: int, extra: int = 100) (
+    def makeAdder = fn shared (k: int) -> ( fn (): int -> ( this.base + extra + k ) )
 )
 def adder = Rec(7).makeAdder(3)
 assert(adder() == 110)
@@ -56,10 +56,10 @@ assert(adder() == 110)
 ## Compound assignments on this.field (int/double/string) and external obj.field
 
 ```babble
-def C = class (var iv : int, var dv : double, var sv : string, def vec : Vec) (
+def C = class (var iv: int, var dv: double, var sv: string, def vec: Vec) (
     def tick = fn mut () -> (
-        this.iv += 2 ; this.iv -= 1 ; this.iv *= 3
-        this.dv += 1.5 ; this.dv -= 0.5 ; this.dv *= 2.0 ; this.dv /= 2.0
+        this.iv += 2; this.iv -= 1; this.iv *= 3
+        this.dv += 1.5; this.dv -= 0.5; this.dv *= 2.0; this.dv /= 2.0
         this.sv += "!"
     )
 )
@@ -74,9 +74,9 @@ assert(c.iv == 11)
 
 ```babble
 var k = 10
-k -= 3 ; k *= 4
+k -= 3; k *= 4
 var d = 2.5
-d -= 0.5 ; d *= 3.0 ; d /= 2.0
+d -= 0.5; d *= 3.0; d /= 2.0
 assert(k == 28)
 assert(d == 3.0)
 ```
@@ -102,34 +102,34 @@ assert(string(nv) == "V(-5,-7)")
 ## Static class fields/methods, static block `this`, mutable static assign & compound assign
 
 ```babble
-def Counter = class (def n : int) (
-    def id = fn () : int -> ( this.n )
+def Counter = class (def n: int) (
+    def id = fn (): int -> ( this.n )
 ) static (
     private var count = 0
-    def bump = fn io () -> ( this.count = 10 ; this.count += 5 )
-    def selfTag = fn volatile () : string -> ( "" + this.count )
-    def peek = fn volatile () : int -> ( this.count )
+    def bump = fn io () -> ( this.count = 10; this.count += 5 )
+    def selfTag = fn volatile (): string -> ( "" + this.count )
+    def peek = fn volatile (): int -> ( this.count )
 )
 Counter.bump()
 assert(Counter.selfTag() == "15")
 assert(Counter.peek() == 15)
 ```
 
-## Error : No such member : missing
+## Error: No such member: missing
 
 ```babble
 def C = class () () static (
     private def sec = 1
-    def func = fn () : int -> ( 2 )
+    def func = fn (): int -> ( 2 )
 )
 C.missing
 ```
 
 ```error
-No such member : missing
+No such member: missing
 ```
 
-## Error : sec is private
+## Error: sec is private
 
 ```babble
 def C = class () () static (
@@ -145,7 +145,7 @@ sec is private
 ## Parameter prevents -O1 from folding the entire expression to a constant
 
 ```babble
-def f = fn (a : int) : int -> (
+def f = fn (a: int): int -> (
     def r1 = (a + 0) + (0 + a) + (a - 0) + (0 - a) + (a * 1) + (1 * a) + (a * 0) + (0 * a)
     def c1 = (10 - 3) + (4 * 5) + (-(-a))
     r1 * 100 + c1
@@ -156,7 +156,7 @@ assert(f(5) == 2032)
 ## Parameters prevent -O1 from constant-folding the comparisons
 
 ```babble
-def check = fn (a : int, b : double, s : any) -> (
+def check = fn (a: int, b: double, s: any) -> (
     assert(a < 10 and a <= 5 and a > 4 and a >= 5 and a == 5 and a != 6)
     assert(b < 3.0 and b <= 2.5 and b > 2.0 and b >= 2.5 and b == 2.5 and b != 1.0)
     assert(s == "k" and s != "z")
@@ -164,34 +164,34 @@ def check = fn (a : int, b : double, s : any) -> (
 check(5, 2.5, "k")
 ```
 
-## Error : Not a number : bad
+## Error: Not a number: bad
 
 ```babble
-def bad : any = "abc"
+def bad: any = "abc"
 println(-bad)
 ```
 
 ```error
-Not a number : bad
+Not a number: bad
 ```
 
-## Error : Integer out of range : 2147483648
+## Error: Integer out of range: 2147483648
 
 ```babble
 println(2147483648)
 ```
 
 ```error
-Integer out of range : 2147483648
+Integer out of range: 2147483648
 ```
 
 ## Common interface frame merging across if/else branches
 
 ```babble
-def I = interface ( def tag : fn () : string )
-def A = class () implements I ( def tag = fn () : string -> ( "A" ) )
-def B = class () implements I ( def tag = fn () : string -> ( "B" ) )
-def pick = fn (flag : bool) : I -> (
+def I = interface ( def tag: fn (): string )
+def A = class () implements I ( def tag = fn (): string -> ( "A" ) )
+def B = class () implements I ( def tag = fn (): string -> ( "B" ) )
+def pick = fn (flag: bool): I -> (
     def a = A()
     def b = B()
     if flag then ( a ) else ( b )
@@ -215,11 +215,11 @@ assert(x == 10)
 
 ```babble
 var n = 0
-def last : string? = while n < 3 then (
+def last: string? = while n < 3 then (
     n += 1
     "step:" + n
 )
-def emptyWhile : string? = while false then ( "never" )
+def emptyWhile: string? = while false then ( "never" )
 assert(last == "step:3")
 assert(emptyWhile == null)
 ```

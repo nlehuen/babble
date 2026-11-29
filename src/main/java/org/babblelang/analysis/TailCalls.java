@@ -8,8 +8,8 @@ import org.babblelang.parser.BabbleParser;
 
 /**
  * Finds the self tail calls of a file (docs/design/bip024_tail-calls.md, {@code BIP024-D1}–{@code
- * D4}) : calls of a function to itself whose value is the function's result, which both backends
- * run as a jump back to the start of the function instead of a nested call.
+ * D4}): calls of a function to itself whose value is the function's result, which both backends run
+ * as a jump back to the start of the function instead of a nested call.
  *
  * <p>A call is a self tail call when it is in tail position (the last expression of the function's
  * block, through block expressions, {@code if} branches and {@code forever}, or the value of a
@@ -21,7 +21,7 @@ import org.babblelang.parser.BabbleParser;
  * nothrow} it reads.
  *
  * <p>It also rejects code that can never end and cannot throw, unless {@code forever} acknowledges
- * it : a function that can only end in a self tail call ({@code BIP024-D7}), and a {@code while
+ * it: a function that can only end in a self tail call ({@code BIP024-D7}), and a {@code while
  * true} loop with no {@code break} or {@code return} ({@code BIP024-D8}).
  */
 final class TailCalls {
@@ -75,7 +75,7 @@ final class TailCalls {
                 && nothrow.test(function)) {
             String name = ScopeAnalysis.functionName(function);
             error(
-                    "Recursion without a base case : "
+                    "Recursion without a base case: "
                             + (name != null ? name : "function")
                             + FOREVER_HINT,
                     tail);
@@ -88,7 +88,7 @@ final class TailCalls {
                 && !exits(loop.whileBlock)
                 && loopNothrow.test(loop)
                 && !acknowledgedLoop(loop)) {
-            error("Loop without an exit : while true" + FOREVER_HINT, loop);
+            error("Loop without an exit: while true" + FOREVER_HINT, loop);
         }
     }
 
@@ -229,7 +229,7 @@ final class TailCalls {
         return false;
     }
 
-    /** A function, class, object or interface inside the code being looked at : its own code. */
+    /** A function, class, object or interface inside the code being looked at: its own code. */
     private static boolean isNested(ParseTree tree) {
         return tree instanceof BabbleParser.FunctionLiteralContext
                 || tree instanceof BabbleParser.ClassExpressionContext
@@ -246,7 +246,7 @@ final class TailCalls {
     }
 
     /**
-     * Whether a loop body may leave the loop : a {@code break} of this loop, or a {@code return}.
+     * Whether a loop body may leave the loop: a {@code break} of this loop, or a {@code return}.
      */
     private static boolean exits(ParseTree tree) {
         return exits(tree, false);
@@ -317,7 +317,7 @@ final class TailCalls {
         }
     }
 
-    /** An expression in statement position : nothing waits on the operand stack below its value. */
+    /** An expression in statement position: nothing waits on the operand stack below its value. */
     private void statement(
             BabbleParser.FunctionLiteralContext function,
             BabbleParser.ExpressionContext expression,
@@ -416,8 +416,8 @@ final class TailCalls {
     }
 
     /**
-     * The arguments are bound at compile time, or positional and as many as the parameters ;
-     * neither a rest parameter nor a spread argument ({@code BIP021}) is involved.
+     * The arguments are bound at compile time, or positional and as many as the parameters; neither
+     * a rest parameter nor a spread argument ({@code BIP021}) is involved.
      */
     private boolean bindsStatically(
             BabbleParser.FunctionLiteralContext function, BabbleParser.CallContext call) {

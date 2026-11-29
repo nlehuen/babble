@@ -1,6 +1,6 @@
 # Idempotent Babble and JDK Call Collapse
 
-References : BIP014-I2, org.babblelang.opt.hir.AlgebraicSimplifyPass
+References: BIP014-I2, org.babblelang.opt.hir.AlgebraicSimplifyPass
 
 ```babble
 ;; babble preamble
@@ -14,7 +14,7 @@ def bigClamp = fn axiom pure nothrow idempotent (x: int): int -> (
 )
 
 var tick = 0
-def bump = fn io (): int -> (tick += 1 ; tick)
+def bump = fn io (): int -> (tick += 1; tick)
 ```
 
 
@@ -181,7 +181,7 @@ fn checkGuard (x:int) -> bool {pure unique}
 ## Non-dropping idempotent collapse on impure arguments (`f(f(impure())) -> f(impure())`)
 
 ```babble
-def bumpStr = fn io (): string -> (tick += 1 ; "  ok  ")
+def bumpStr = fn io (): string -> (tick += 1; "  ok  ")
 def a = bigClamp(bigClamp(bump() - 10))
 def b = java.lang.Math.abs(java.lang.Math.abs(bump() - 10))
 def s = bumpStr().trim().trim()

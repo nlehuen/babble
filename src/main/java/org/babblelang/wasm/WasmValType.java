@@ -109,7 +109,7 @@ public sealed interface WasmValType permits WasmValType.Num, WasmValType.Packed,
         record Indexed(int typeIndex) implements HeapType {
             public Indexed {
                 if (typeIndex < 0) {
-                    throw new IllegalArgumentException("Negative Wasm type index : " + typeIndex);
+                    throw new IllegalArgumentException("Negative Wasm type index: " + typeIndex);
                 }
             }
 

@@ -28,8 +28,8 @@ final class TypedModuleSummary {
     }
 
     /**
-     * What the following inputs of a session read of an input's declarations : the types of its
-     * defs and parameters and of its members, its static singletons, and its effects.
+     * What the following inputs of a session read of an input's declarations: the types of its defs
+     * and parameters and of its members, its static singletons, and its effects.
      */
     record Session(
             Map<ParserRuleContext, Type> declarationTypes,
@@ -102,7 +102,7 @@ final class TypedModuleSummary {
     }
 
     /**
-     * The summary of the file {@code checker} analysed : its exports and static singletons, its
+     * The summary of the file {@code checker} analysed: its exports and static singletons, its
      * classes and interfaces, the effect templates of its callables, and, for a session input, what
      * the following inputs read of its declarations.
      */

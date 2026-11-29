@@ -3,7 +3,7 @@ package org.babblelang.runtime;
 import java.util.Arrays;
 
 /**
- * An instance of a Babble class in the interpreter : its class value, and its member values in an
+ * An instance of a Babble class in the interpreter: its class value, and its member values in an
  * array indexed through the class's shape. Compiled classes are plain JVM classes with fields of
  * their own (BIP020-D18).
  */
@@ -37,7 +37,7 @@ public final class InterpretedInstance implements DynamicInstance {
         return runtime;
     }
 
-    /** Runs the definition of a member : a {@code def} in the body, or a header member. */
+    /** Runs the definition of a member: a {@code def} in the body, or a header member. */
     public Object initMember(int index, Object value) {
         values[index] = value;
         return value;
@@ -114,7 +114,7 @@ public final class InterpretedInstance implements DynamicInstance {
 
     /**
      * The method a name designates, defined by the class or inherited from an interface, or null.
-     * Private methods are included : this is for the instance's own use.
+     * Private methods are included: this is for the instance's own use.
      */
     BabbleFunction method(String name) {
         Object m = methodOrOverload(name);
@@ -136,7 +136,7 @@ public final class InterpretedInstance implements DynamicInstance {
     }
 
     /**
-     * What Java sees of this instance : itself when its class implements no Java interfaces,
+     * What Java sees of this instance: itself when its class implements no Java interfaces,
      * otherwise a cached proxy implementing them.
      */
     public Object face() {
@@ -184,7 +184,7 @@ public final class InterpretedInstance implements DynamicInstance {
     }
 
     /**
-     * A zero-parameter method {@code toString} when the class has one ; otherwise the public fields
+     * A zero-parameter method {@code toString} when the class has one; otherwise the public fields
      * of a value, or the class name and an identity hash.
      */
     @Override

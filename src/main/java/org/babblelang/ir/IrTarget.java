@@ -113,7 +113,7 @@ public sealed interface IrTarget
         int eq = token.indexOf('=');
         if (eq <= 0 || eq == token.length() - 1) {
             throw new IllegalArgumentException(
-                    "Invalid IR target : "
+                    "Invalid IR target: "
                             + token
                             + " (expected fn=<name>, fn=<Type>.<method>, class=<name>, record=<name>, interface=<name>, top-level, or module)");
         }
@@ -124,7 +124,7 @@ public sealed interface IrTarget
                 int dot = val.indexOf('.');
                 if (dot >= 0) {
                     if (dot == 0 || dot == val.length() - 1 || val.indexOf('.', dot + 1) >= 0) {
-                        throw new IllegalArgumentException("Invalid method target : " + token);
+                        throw new IllegalArgumentException("Invalid method target: " + token);
                     }
                     yield new Method(val.substring(0, dot), val.substring(dot + 1));
                 }
@@ -133,7 +133,7 @@ public sealed interface IrTarget
             case "class" -> new TypeDef(TypeKind.CLASS, val);
             case "record" -> new TypeDef(TypeKind.RECORD, val);
             case "interface" -> new TypeDef(TypeKind.INTERFACE, val);
-            default -> throw new IllegalArgumentException("Unknown IR target kind : " + token);
+            default -> throw new IllegalArgumentException("Unknown IR target kind: " + token);
         };
     }
 }

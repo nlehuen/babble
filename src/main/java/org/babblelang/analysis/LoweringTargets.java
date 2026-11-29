@@ -25,7 +25,7 @@ public final class LoweringTargets {
         STATIC,
         /** A default method of an interface. */
         DEFAULT,
-        /** A required member of an interface : nothing happens at runtime. */
+        /** A required member of an interface: nothing happens at runtime. */
         REQUIRED
     }
 

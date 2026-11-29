@@ -14,9 +14,9 @@ import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
 
 /**
- * Tests for RM007 (BIP007-I2) : deep ownership ({@code unique}, {@code move}, {@code freeze},
- * {@code frozen} / {@code Type.Frozen}, {@code @MOVED}, {@code @Unique}, {@code @TERMINATING},
- * unused {@code pure nothrow} diagnostics + {@code discard}, and {@code BIP007-D5}–{@code D9}).
+ * Tests for RM007 (BIP007-I2): deep ownership ({@code unique}, {@code move}, {@code freeze}, {@code
+ * frozen} / {@code Type.Frozen}, {@code @MOVED}, {@code @Unique}, {@code @TERMINATING}, unused
+ * {@code pure nothrow} diagnostics + {@code discard}, and {@code BIP007-D5}–{@code D9}).
  */
 public class OwnershipTestCase {
 
@@ -117,7 +117,7 @@ public class OwnershipTestCase {
                 def a: frozen any = MyRecord(5)
                 def b: MyRecord? = if a is MyRecord then ( a ) else ( null )
                 """,
-                "Type error : expected MyRecord?, got frozen MyRecord");
+                "Type error: expected MyRecord?, got frozen MyRecord");
 
         // User-requested mandatory positive case: narrowing `frozen any` via `is MyRecord` produces
         // `frozen MyRecord`!
@@ -138,7 +138,7 @@ public class OwnershipTestCase {
                 def a: frozen MyRecord = MyRecord(5)
                 def b: MyRecord = a
                 """,
-                "Type error : expected MyRecord, got frozen MyRecord");
+                "Type error: expected MyRecord, got frozen MyRecord");
 
         // `is frozen T` is rejected statically (BIP007-D7)
         assertHasError(
@@ -251,7 +251,7 @@ public class OwnershipTestCase {
         EffectSet eff = analysis.effects().callableEffects(fn);
         Assertions.assertTrue(eff.isPure(), "buildStats should infer pure");
         Assertions.assertTrue(eff.isDeterministic(), "buildStats should infer deterministic");
-        // list.size() is not nothrow : a stale subList view throws (BIP032 J2)
+        // list.size() is not nothrow: a stale subList view throws (BIP032 J2)
         Assertions.assertFalse(eff.isNothrow(), "buildStats reads list.size(), which may throw");
         Assertions.assertTrue(eff.uniqueResult(), "buildStats should infer uniqueResult");
         Assertions.assertTrue(eff.terminating(), "buildStats should infer @TERMINATING");
@@ -492,21 +492,21 @@ public class OwnershipTestCase {
                 def keep = fn (shared b: Box): Box -> ( b )
                 def run = fn (): Box -> ( keep(freeze(Box(1))) )
                 """,
-                "Type error : expected Box, got frozen Box");
+                "Type error: expected Box, got frozen Box");
         assertHasError(
                 """
                 def Box = class (def x: int) ()
                 def inc = fn (mut b: Box) -> ( b.x = b.x + 1 )
                 def run = fn () -> ( inc(freeze(Box(1))) )
                 """,
-                "Type error : expected Box, got frozen Box");
+                "Type error: expected Box, got frozen Box");
         assertHasError(
                 """
                 def Box = class (def x: int) ()
                 def take = fn (unique b: Box): int -> ( b.x )
                 def run = fn (): int -> ( take(freeze(Box(1))) )
                 """,
-                "Type error : expected Box, got frozen Box");
+                "Type error: expected Box, got frozen Box");
 
         // BIP016-D5: `io` is orthogonal to `unique`, `@BORROWED`, and `frozen`
         String ioOrtho =
@@ -649,7 +649,7 @@ public class OwnershipTestCase {
                     fb.x
                 )
                 """,
-                "Type error : expected Box, got frozen Box");
+                "Type error: expected Box, got frozen Box");
         assertHasError(
                 """
                 def Box = class (def x: int) ()
@@ -659,14 +659,14 @@ public class OwnershipTestCase {
                     id of Box (fb)
                 )
                 """,
-                "Type error : expected Box, got frozen Box");
+                "Type error: expected Box, got frozen Box");
         assertHasError(
                 """
                 def Box = class (def x: int) ()
                 def Mapper = interface ( def transform: fn (b: Box): Box )
                 def bad = fn (m: Mapper, fb: frozen Box): Box -> ( m.transform(fb) )
                 """,
-                "Type error : expected Box, got frozen Box");
+                "Type error: expected Box, got frozen Box");
 
         // Positive counterpart: `clone` (inferred `uniqueResult`) and `: unique Box` interface
         // ACCEPT `frozen Box`!
@@ -820,7 +820,7 @@ public class OwnershipTestCase {
                         )
                         def mutFor = fn io (mut xs: list of int): int -> (
                             var s = 0
-                            for x in xs then ( xs.add(x) ; s += x )
+                            for x in xs then ( xs.add(x); s += x )
                             s
                         )
                         def evenGuarded = fn (n: int): bool -> ( if n <= 0 then ( true ) else ( oddGuarded(n - 1) ) )
@@ -836,7 +836,7 @@ public class OwnershipTestCase {
                 analysis.effects().callableEffects(findFn(file, "straight")).terminating());
         Assertions.assertFalse(
                 analysis.effects().callableEffects(findFn(file, "loopy")).terminating());
-        // BIP027-I6 : polynomial SCP certifies guarded integer & acyclic record recursion and
+        // BIP027-I6: polynomial SCP certifies guarded integer & acyclic record recursion and
         // curated finite for-loops!
         Assertions.assertTrue(
                 analysis.effects().callableEffects(findFn(file, "rec")).terminating());
@@ -883,7 +883,7 @@ public class OwnershipTestCase {
                 )
                 """,
                 "Unused pure expression");
-        // An array loop is nothrow ; a list loop is not, since a stale subList view throws
+        // An array loop is nothrow; a list loop is not, since a stale subList view throws
         // ConcurrentModificationException (BIP032 J2)
         assertHasError(
                 """

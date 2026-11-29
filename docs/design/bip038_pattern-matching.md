@@ -23,7 +23,7 @@ Babble already provides the building blocks for expressive, statically typed dat
 
 Yet multi-way data inspection remains verbose and error-prone:
 
-1. **Multi-way branching requires cascading `if`/`else if` chains.** Dispatching on an integer tag, string command, Java `enum`, union `Circle | Rect | Point`, or nested `record` tree forces repeated scrutinee comparisons (`if x == 1 then (...) else if x == 2 then (...)`), repeated field accesses (`if s is Circle then (def r = s.r ; ...)`), and manual `else` branches with **no static exhaustiveness check** when a new union member or Java `enum` constant is added.
+1. **Multi-way branching requires cascading `if`/`else if` chains.** Dispatching on an integer tag, string command, Java `enum`, union `Circle | Rect | Point`, or nested `record` tree forces repeated scrutinee comparisons (`if x == 1 then (...) else if x == 2 then (...)`), repeated field accesses (`if s is Circle then (def r = s.r; ...)`), and manual `else` branches with **no static exhaustiveness check** when a new union member or Java `enum` constant is added.
 2. **No JVM jump-table dispatch.** Even a dense 12-way dispatch on `int`, `char`, `string`, or a Java `enum` compiles to a linear chain of `IF_ICMPNE` / `Objects.equals` tests instead of `TABLESWITCH` or `LOOKUPSWITCH`.
 
 ### 1.2 What this proposal introduces
@@ -52,7 +52,7 @@ def classify = fn (n: int, target: int, specials: set of int): string -> (
         case 4..<10 then ("single digit")
         case 10..99 if n mod 10 == 0 then ("round")
         case in specials then ("special")
-        else def other then ("large : " + other)
+        else def other then ("large: " + other)
 )
 
 ;; 3. Nested record destructuring (positional & partial named) + sequence destructuring
@@ -63,7 +63,7 @@ def describeLine = fn (l: Line): string -> (
     match l
         case is Line(is Point(0, 0), is Point(def x, def y)) then ("from origin to " + x + "," + y)
         case is Line(start: is Point(x: 0)) then ("starts on y-axis")
-        case def whole: Line(is Point(def x1, _), is Point(def x2, _)) if x1 == x2 then ("vertical : " + whole)
+        case def whole: Line(is Point(def x1, _), is Point(def x2, _)) if x1 == x2 then ("vertical: " + whole)
         else ("general")
 )
 
@@ -184,11 +184,11 @@ restPattern: ELLIPSIS (DEF name=ID)?;
 
 #### SLL proof & value-pattern expressions
 
-0. **Value patterns are plain `expression`s, with `bindingPattern` first.** A restricted copy of the left-recursive `expression` rule would duplicate its ~40 alternatives and their precedence, so `valuePattern`, `relationalPattern`, and `membershipPattern` reuse `expression`. The one overlap is `DEF`: `case def x` could start either `bindingPattern` or a `defExpression` value pattern. SLL resolves the conflict deterministically by alternative order (`bindingPattern` is listed first), and this order is part of the grammar's contract; `ParserGrammarTestCase` only checks that sources parse under SLL, so a `FormatterTestCase`/`ParserGrammarTestCase` golden pins `case def x if x > 0` to `bindingPattern`. `BlockScopes` then rejects declaration and control forms in value position (`def`, `var`, `if`, `match`, `while`, `for`, `try`, `return`, `break`, `continue`, `throw`, `fn`, `class`, `record`, `interface`, `object`, `type`, `axiom`) with `Not a value pattern : <form>. Parenthesize it or bind it with def first`; a parenthesized `(if c then (1) else (2))` is a `blockExpression` and is accepted.
+0. **Value patterns are plain `expression`s, with `bindingPattern` first.** A restricted copy of the left-recursive `expression` rule would duplicate its ~40 alternatives and their precedence, so `valuePattern`, `relationalPattern`, and `membershipPattern` reuse `expression`. The one overlap is `DEF`: `case def x` could start either `bindingPattern` or a `defExpression` value pattern. SLL resolves the conflict deterministically by alternative order (`bindingPattern` is listed first), and this order is part of the grammar's contract; `ParserGrammarTestCase` only checks that sources parse under SLL, so a `FormatterTestCase`/`ParserGrammarTestCase` golden pins `case def x if x > 0` to `bindingPattern`. `BlockScopes` then rejects declaration and control forms in value position (`def`, `var`, `if`, `match`, `while`, `for`, `try`, `return`, `break`, `continue`, `throw`, `fn`, `class`, `record`, `interface`, `object`, `type`, `axiom`) with `Not a value pattern: <form>. Parenthesize it or bind it with def first`; a parenthesized `(if c then (1) else (2))` is a `blockExpression` and is accepted.
 1. **`IF` guard disambiguation:** `IF` is a prefix-only keyword in `Babble.g4`, so no expression can continue with `if`: seeing `IF` after a complete `pattern` always starts the guard clause in LL(1).
 2. **Range patterns via `BIP031`'s `rangeExpression` (and `.step(k)`):** Because `lo..hi`, `lo..<hi`, and stepped `(lo..<hi).step(k)` (`BIP031`, e.g., `(3..<10).step(5)`) are already `expression`s, `valuePattern` parses them in pure LL(1)/SLL with zero ambiguity or backtracking! In `TypeChecker` / `HirBuilder`:
    - A bare `BIP031` range expression (`lo..hi`, `lo..<hi`, or `(lo..hi).step(k)` / `(lo..<hi).step(k)`) in `valuePattern` acts as a **zero-allocation range-membership pattern** (`lo <= v and v <= hi` / `< hi`, plus `(v - lo) mod k == 0` when stepped) whenever the scrutinee is an ordered element type (not itself a `range` type), and as **`range` equality** (`v == (lo..hi)`) when the scrutinee's static type is `range of T`.
-   - The choice is static: when the scrutinee's remaining type `S` is `any`, `any?`, or a union that includes both a range type and an ordered element type (`int | range of int`), a bare range pattern is a compile error (`Ambiguous range pattern : <S>. Use case in lo..hi or case == (lo..hi)`), so an `any` scrutinee holding a range at runtime is never compared with `<=`. Explicit range equality is written `case == (1..10)`, and membership `case in 1..10` (or `case in r` against a runtime `r: range of int` variable); `in` on an `any` scrutinee tests membership and simply fails to match a value that is not comparable with the range's elements.
+   - The choice is static: when the scrutinee's remaining type `S` is `any`, `any?`, or a union that includes both a range type and an ordered element type (`int | range of int`), a bare range pattern is a compile error (`Ambiguous range pattern: <S>. Use case in lo..hi or case == (lo..hi)`), so an `any` scrutinee holding a range at runtime is never compared with `<=`. Explicit range equality is written `case == (1..10)`, and membership `case in 1..10` (or `case in r` against a runtime `r: range of int` variable); `in` on an `any` scrutinee tests membership and simply fails to match a value that is not comparable with the range's elements.
 3. **Destructuring `patternArgs` vs `patternType`:** `LPAREN` immediately after `patternType` / `patternBindingType` is LL(1)-unambiguous (no call expression can follow a type).
 4. **Named `patternArg` (`x: pattern`) vs `pattern`:** LL(2) lookahead (`memberName ':'`) — identical to `callParameter` in `Babble.g4:151`.
 5. **No dangling `case` or `else`:** Every `caseClause` and `elseClause` ends in a parenthesized `block` (`(...)`), strictly enclosing nested `match` or `if` expressions.
@@ -202,7 +202,7 @@ restPattern: ELLIPSIS (DEF name=ID)?;
       case 1 | 2 | 3 then ("small")
       case def k: int if k > 10 then (
           def d = k * 2
-          "big : " + d
+          "big: " + d
       )
       else ("other")
   ```
@@ -242,7 +242,7 @@ Given current remaining scrutinee type `S` (starting from the scrutinee's static
 
 ### 4.3 Record destructuring rules (`BIP038-D6`)
 
-`is R(args...)` and `def p: R(args...)` accept **Babble `record`s** (`Type.Instance` with `isRecord == true`) and **Java `record`s** (`Type.Java` where `Class.isRecord()` is true). Passing a non-record `class` or `interface` is a compile error: `Not a record type : <R>`.
+`is R(args...)` and `def p: R(args...)` accept **Babble `record`s** (`Type.Instance` with `isRecord == true`) and **Java `record`s** (`Type.Java` where `Class.isRecord()` is true). Passing a non-record `class` or `interface` is a compile error: `Not a record type: <R>`.
 
 - **Component order:** Declared `classParameters` order for Babble `record`s; `Class.getRecordComponents()` order for Java `record`s (read via component accessor methods).
 - **Positional, named, and partial matching:**
@@ -270,8 +270,8 @@ Given current remaining scrutinee type `S` (starting from the scrutinee's static
 ### 4.6 Scoping, shadowing, and read-only bindings (`BIP038-D9`)
 
 - Each `caseClause` and `elseClause` introduces its own lexical `ScopeNode` in `BlockScopes` (identical to `CatchClauseContext` in `BIP028`).
-- Duplicate `def` binding names within the same `case` pattern (e.g. `case is Point(def x, def x)`) are a compile error (`Duplicate pattern variable : x`).
-- Pattern bindings are **read-only** (`Cannot assign to pattern variable : x` on `x = ...` or `x += ...`), mirroring `for` (`BIP013-D7`) and `catch` (`BIP028-D5`) and aligning directly with `BIP034`'s non-reassignable `def` bindings ([bip034_immutable-def-and-mutable-var.md](bip034_immutable-def-and-mutable-var.md)).
+- Duplicate `def` binding names within the same `case` pattern (e.g. `case is Point(def x, def x)`) are a compile error (`Duplicate pattern variable: x`).
+- Pattern bindings are **read-only** (`Cannot assign to pattern variable: x` on `x = ...` or `x += ...`), mirroring `for` (`BIP013-D7`) and `catch` (`BIP028-D5`) and aligning directly with `BIP034`'s non-reassignable `def` bindings ([bip034_immutable-def-and-mutable-var.md](bip034_immutable-def-and-mutable-var.md)).
 - Pattern bindings may be captured by closures inside the guard or arm block (read-only value capture, no `Cell` boxing required).
 
 ---
@@ -287,9 +287,9 @@ flowchart LR
     S["Scrutinee Type S"] --> P["Expand closed domains<br/>(unions, T?, bool, Java enum, Java sealed)"]
     P --> Loop["For each case arm i"]
     Loop --> Imp{"Overlaps remaining<br/>domain?"}
-    Imp -- "No" --> ErrImp["Error : Impossible pattern"]
+    Imp -- "No" --> ErrImp["Error: Impossible pattern"]
     Imp -- "Yes" --> Use{"Useful against<br/>earlier unguarded rows?"}
-    Use -- "No" --> ErrUnr["Error : Unreachable case"]
+    Use -- "No" --> ErrUnr["Error: Unreachable case"]
     Use -- "Yes" --> Guard{"Has `if` guard?"}
     Guard -- "No" --> Add["Append row to matrix P<br/>& update remaining type"]
     Guard -- "Yes" --> Keep["Keep matrix P unchanged"]
@@ -297,11 +297,11 @@ flowchart LR
     Keep --> Next
     Next --> End{"After all cases:<br/>U(P, wildcard)?"}
     End -- "False (covered)" --> HasElse1{"Has `else`?"}
-    HasElse1 -- "Yes" --> WarnRed["Warning : Redundant else"]
+    HasElse1 -- "Yes" --> WarnRed["Warning: Redundant else"]
     HasElse1 -- "No" --> Ok["Exhaustive ✓"]
     End -- "True (missing witness)" --> HasElse2{"Has `else`?"}
     HasElse2 -- "Yes" --> OkElse["Exhaustive via else ✓<br/>else type = remaining"]
-    HasElse2 -- "No" --> ErrNon["Error : Non-exhaustive match<br/>(with counterexample witness)"]
+    HasElse2 -- "No" --> ErrNon["Error: Non-exhaustive match<br/>(with counterexample witness)"]
 ```
 
 ### 5.2 Closed domains & `permittedSubtypes(Type)` extension hook
@@ -323,20 +323,20 @@ On open domains (`int`, `double`, `string`, open `class`/`interface`, `any`, and
 
 | Condition | Severity | Message format |
 |---|---|---|
-| Missing cases and no `else` | **Compile error** | `Non-exhaustive match : missing <witness>` (or `Non-exhaustive match : add an else branch`) |
-| Arm shadowed by earlier unguarded arm(s) | **Compile error** | `Unreachable case : already matched by earlier case` |
-| Pattern cannot match remaining scrutinee type | **Compile error** | `Impossible pattern : <scrutineeType> cannot match <patternSummary>` |
-| `else` present after exhaustive cases | **Non-fatal warning** (`analysisWarn`) | `Redundant else : match is already exhaustive` |
-| Bare `case _` at top level | **Compile error** | `Wildcard _ is not allowed as a top-level case : use else (...)` |
-| Unguarded bare `case def x` at top level | **Compile error** | `Unconditional binding in case : use else def x then (...) or add a type or guard` |
-| `def` binding inside OR-pattern | **Compile error** | `Pattern binding not allowed in OR-pattern : <name>` |
-| Non-record destructuring `is C(...)` | **Compile error** | `Not a record type : <C>` |
-| Assignment to pattern variable | **Compile error** | `Cannot assign to pattern variable : <name>` |
-| Declaration or control form as a value pattern (`case def x = 1`, `case if c then (1) else (2)`) | **Compile error** | `Not a value pattern : <form>. Parenthesize it or bind it with def first` |
-| Bare range pattern on `any` or a union mixing ranges and elements | **Compile error** | `Ambiguous range pattern : <S>. Use case in lo..hi or case == (lo..hi)` |
-| Impure `case` pattern expression or `if` guard (I/O, mutation of enclosing state, `move`/`freeze`/consume of outer `unique`, `calling` callback, or non-local `return`/`break`/`continue`) | **Compile error** | `Case expression must be pure : <reason>` |
+| Missing cases and no `else` | **Compile error** | `Non-exhaustive match: missing <witness>` (or `Non-exhaustive match: add an else branch`) |
+| Arm shadowed by earlier unguarded arm(s) | **Compile error** | `Unreachable case: already matched by earlier case` |
+| Pattern cannot match remaining scrutinee type | **Compile error** | `Impossible pattern: <scrutineeType> cannot match <patternSummary>` |
+| `else` present after exhaustive cases | **Non-fatal warning** (`analysisWarn`) | `Redundant else: match is already exhaustive` |
+| Bare `case _` at top level | **Compile error** | `Wildcard _ is not allowed as a top-level case: use else (...)` |
+| Unguarded bare `case def x` at top level | **Compile error** | `Unconditional binding in case: use else def x then (...) or add a type or guard` |
+| `def` binding inside OR-pattern | **Compile error** | `Pattern binding not allowed in OR-pattern: <name>` |
+| Non-record destructuring `is C(...)` | **Compile error** | `Not a record type: <C>` |
+| Assignment to pattern variable | **Compile error** | `Cannot assign to pattern variable: <name>` |
+| Declaration or control form as a value pattern (`case def x = 1`, `case if c then (1) else (2)`) | **Compile error** | `Not a value pattern: <form>. Parenthesize it or bind it with def first` |
+| Bare range pattern on `any` or a union mixing ranges and elements | **Compile error** | `Ambiguous range pattern: <S>. Use case in lo..hi or case == (lo..hi)` |
+| Impure `case` pattern expression or `if` guard (I/O, mutation of enclosing state, `move`/`freeze`/consume of outer `unique`, `calling` callback, or non-local `return`/`break`/`continue`) | **Compile error** | `Case expression must be pure: <reason>` |
 
-**Runtime defense-in-depth:** For an exhaustive-without-`else` match over an external Java `enum` or Java `sealed` hierarchy, the implicit fallback throws `new BabbleException("No matching case : " + value)` if the external library adds a new variant at runtime without recompiling the `babblec` jar.
+**Runtime defense-in-depth:** For an exhaustive-without-`else` match over an external Java `enum` or Java `sealed` hierarchy, the implicit fallback throws `new BabbleException("No matching case: " + value)` if the external library adds a new variant at runtime without recompiling the `babblec` jar.
 
 ---
 
@@ -346,7 +346,7 @@ On open domains (`int`, `double`, `string`, open `class`/`interface`, `any`, and
 
 1. **Scrutinee** is evaluated once; its effects contribute unconditionally (the scrutinee may perform `io`, mutate state, or `move(x)`).
 2. **Patterns & guards MUST be pure (side-effect-free):** Every expression inside a `case` pattern (`valuePattern`, `relationalPattern`, `range`, `in container`, nested destructuring/OR expressions, and implicit equality/comparison/operator methods) and every `if` guard is unconditionally checked by `MatchEffectAnalyzer` (at top-level, inside `fn`, `fn io`, `fn volatile`, `fn mut`, untyped lambdas, `init`, `class`/`object` bodies, `static` blocks, and `fn axiom`) and must have no observable side effects outside itself:
-   - **Forbidden (`Case expression must be pure : ...`):** any `io` or external mutation (`!@HERMETIC`), any assignment/compound assignment to a variable declared outside the `case` expression, calling or passing a frame-local closure that mutates outer `var`s, mutating any enclosing object/field/`this`/parameter/collection/array (including enclosing `unique` locals), `move`/`freeze`/`unique`-consuming any outer variable or pattern binding, invoking or forwarding a `calling`-clause callback parameter, and non-local `return`/`break`/`continue` targeting outside the `case` expression.
+   - **Forbidden (`Case expression must be pure: ...`):** any `io` or external mutation (`!@HERMETIC`), any assignment/compound assignment to a variable declared outside the `case` expression, calling or passing a frame-local closure that mutates outer `var`s, mutating any enclosing object/field/`this`/parameter/collection/array (including enclosing `unique` locals), `move`/`freeze`/`unique`-consuming any outer variable or pattern binding, invoking or forwarding a `calling`-clause callback parameter, and non-local `return`/`break`/`continue` targeting outside the `case` expression.
    - **Allowed:** constant literals, `is T`, Babble & pure Java `record` destructuring, scalar `BIP031` range patterns, pure/read-only expressions, confined local `var`/fresh containers/inner loops declared inside the `case` expression, read-only `volatile` reads (`in` on outer collections or `any`, propagating `!@DETERMINISTIC` to the enclosing callable), and exceptions (`nothrow` remains opt-in and propagates to the enclosing callable). Sequence destructuring reads `size()`/`get(i)` (`@BORROWED` `@CONST`, `nothrow` once length-checked) and `...def tail` produces a `@UNIQUE` fresh slice.
    - Because `case` patterns and guards cannot mutate enclosing variables or heap state across fallthrough arms, `MatchTyper` flow narrowing, `-O2` `HirSccpPass`, and dominator-scoped `AeGraphBuilder` stay sound across all arms and `else`.
 3. **Arm bodies:** Joined conservatively across all reachable arms (identical to `if`/`else`). A discarded `match` triggers `BIP007-D8` `Unused pure expression` iff scrutinee, all reachable patterns/guards, and all reachable arms are `pure nothrow @TERMINATING`.

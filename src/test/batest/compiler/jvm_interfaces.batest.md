@@ -1,6 +1,6 @@
 # Babble interfaces compiled to JVM interfaces with INVOKEINTERFACE, INSTANCEOF, and INVOKESPECIAL
 
-References : BIP002, RM003-P2 (JVM interface lowering, bridges, super defaults, cross-module)
+References: BIP002, RM003-P2 (JVM interface lowering, bridges, super defaults, cross-module)
 
 ```babble
 ;; babble module=shapes.ba
@@ -51,7 +51,7 @@ def P2 = interface (def sc: fn (x: int): int = fn (x: int): int -> (x * 10))
 
 ```babble
 def Impl = class (bias: double) implements Calc (
-    def calc = fn (a: int, b: double, neg: bool): double -> (def v = a + b + bias ; if neg then (-v) else (v))
+    def calc = fn (a: int, b: double, neg: bool): double -> (def v = a + b + bias; if neg then (-v) else (v))
 )
 def c: Calc = Impl(1.0)
 assert(c.calc(3, 1.5, false) == 5.5 and c.check(4) == 2.0)
@@ -85,13 +85,13 @@ class Impl (bias:double)
     (if var(neg) (neg var(v)) var(v))
 ```
 
-## Multi-evaluation closure-capturing interface factory : each BabbleInterface keeps its own captured cell
+## Multi-evaluation closure-capturing interface factory: each BabbleInterface keeps its own captured cell
 
 ```babble
 def mk = fn (off: int) -> (
     def I = interface (def add = fn (x: int): int -> (x + off))
     def C = class (m: int) implements I (def run = fn (x: int): int -> (super.add(x) * m))
-    object (def eval = fn (m: int, x: int): int -> (def c = C(m) ; def i: I = c ; i.add(x) + c.run(x)))
+    object (def eval = fn (m: int, x: int): int -> (def c = C(m); def i: I = c; i.add(x) + c.run(x)))
 )
 assert(mk(10).eval(2, 5) == 45 and mk(100).eval(3, 5) == 420)
 ```
@@ -184,7 +184,7 @@ def ReAbstracted = interface extends Root (def val: fn (): int)
 def Kept = interface extends Root ()
 def Sub = interface extends ReAbstracted, Kept ()
 def Impl = class () implements Sub ()
-def r: ReAbstracted = Impl() ; def s: Sub = Impl()
+def r: ReAbstracted = Impl(); def s: Sub = Impl()
 assert(r.val() == 42 and s.val() == 42)
 ```
 
@@ -281,7 +281,7 @@ def TakeDouble = interface (def accept: fn (d: double): double)
 def Sink = class () implements TakeDouble (def accept = fn (d: double): double -> (d * 2.0))
 def sink: TakeDouble = Sink()
 def cond = true
-def boxedIntExpr = if cond then (def a = 3 ; a) else (4)
+def boxedIntExpr = if cond then (def a = 3; a) else (4)
 assert(sink.accept(boxedIntExpr) == 6.0)
 ```
 
@@ -359,8 +359,8 @@ def D = class () implements Opt ()
 def C = class () implements Opt (
     def apply = fn (x: int, s: int = 25): int -> (x + s)
 )
-def u1: Unary = D() ; def w1: Opt = D()
-def u2: Unary = C() ; def w2: Opt = C()
+def u1: Unary = D(); def w1: Opt = D()
+def u2: Unary = C(); def w2: Opt = C()
 assert(u1.apply(5) == 15 and w1.apply(5, 2) == 7 and u2.apply(5) == 30 and w2.apply(5, 3) == 8)
 ```
 
@@ -604,7 +604,7 @@ def Base = interface (def calc = fn (x: int): int -> (x + 1))
 def Other = interface (def calc: fn (x: int): any?)
 def Sub = interface extends Other, Base ()
 def Impl = class () implements Sub ()
-def s: Sub = Impl() ; def b: Base = Impl()
+def s: Sub = Impl(); def b: Base = Impl()
 assert(s.calc(4) == 5 and b.calc(4) == 5)
 ```
 

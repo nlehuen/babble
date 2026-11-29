@@ -83,7 +83,7 @@ public final class BatestCoverageReporter {
                 case "lines", "line" -> LINES;
                 default ->
                         throw new IllegalArgumentException(
-                                "Unknown batest.sort mode : "
+                                "Unknown batest.sort mode: "
                                         + raw
                                         + " (expected score, branches, or lines)");
             };
@@ -254,7 +254,7 @@ public final class BatestCoverageReporter {
     }
 
     /**
-     * A missed or partial line as a {@code -crib} probe location ({@code BIP041} §9.3) : {@code
+     * A missed or partial line as a {@code -crib} probe location ({@code BIP041} §9.3): {@code
      * Class:line} for a missed line, {@code Class:line:br} for a line with missed branches.
      */
     static String probeLocation(FileCoverage fc, LineInfo li) {
@@ -404,7 +404,7 @@ public final class BatestCoverageReporter {
         int parsed = Integer.parseInt(trimmed);
         if (parsed < 0) {
             throw new IllegalArgumentException(
-                    "Invalid batest.top value : " + raw + " (expected >= 0 or 'all')");
+                    "Invalid batest.top value: " + raw + " (expected >= 0 or 'all')");
         }
         return parsed;
     }
@@ -1071,7 +1071,7 @@ public final class BatestCoverageReporter {
                     parts.add(
                             String.format(
                                     Locale.ROOT,
-                                    "Line coverage below %.1f%% threshold : %s",
+                                    "Line coverage below %.1f%% threshold: %s",
                                     minLinePct,
                                     String.join(", ", belowLines)));
                 }
@@ -1079,7 +1079,7 @@ public final class BatestCoverageReporter {
                     parts.add(
                             String.format(
                                     Locale.ROOT,
-                                    "Branch coverage below %.1f%% threshold : %s",
+                                    "Branch coverage below %.1f%% threshold: %s",
                                     minBranchPct,
                                     String.join(", ", belowBranches)));
                 }
@@ -1094,7 +1094,7 @@ public final class BatestCoverageReporter {
      * each one with {@code -crib} probes in milliseconds instead of re-running JaCoCo.
      */
     static final String COVERAGE_SKILL_HINT =
-            " (agents : use the /batest-coverage skill,"
+            " (agents: use the /batest-coverage skill,"
                     + " .agents/skills/batest-coverage/SKILL.md, to write the missing .batest.md"
                     + " cases quickly with -crib coverage probes instead of re-running JaCoCo)";
 
@@ -1371,23 +1371,23 @@ public final class BatestCoverageReporter {
         }
         out.println(
                 "=== BATEST RESULTS =============================================================");
-        out.printf(Locale.ROOT, "Files : %-5d Cases : %d%n", fileCount, caseCount);
+        out.printf(Locale.ROOT, "Files: %-5d Cases: %d%n", fileCount, caseCount);
         out.printf(
                 Locale.ROOT,
-                "Interpret : %d / %d passed (%5.1f%%)%n",
+                "Interpret: %d / %d passed (%5.1f%%)%n",
                 interpPassed,
                 caseCount,
                 pct(interpPassed, caseCount));
         out.printf(
                 Locale.ROOT,
-                "Compile   : %d / %d passed (%5.1f%%)%n",
+                "Compile:   %d / %d passed (%5.1f%%)%n",
                 compilePassed,
                 caseCount,
                 pct(compilePassed, caseCount));
         if (hasCompileO0Outcomes) {
             out.printf(
                     Locale.ROOT,
-                    "Compile -O0 : %d / %d passed (%5.1f%%)%n",
+                    "Compile -O0: %d / %d passed (%5.1f%%)%n",
                     compileO0Passed,
                     caseCount,
                     pct(compileO0Passed, caseCount));
@@ -1395,7 +1395,7 @@ public final class BatestCoverageReporter {
         if (hasCompileO2Outcomes) {
             out.printf(
                     Locale.ROOT,
-                    "Compile -O2 : %d / %d passed (%5.1f%%)%n",
+                    "Compile -O2: %d / %d passed (%5.1f%%)%n",
                     compileO2Passed,
                     caseCount,
                     pct(compileO2Passed, caseCount));
@@ -1403,7 +1403,7 @@ public final class BatestCoverageReporter {
         int divergences = caseCount - parityMatched;
         out.printf(
                 Locale.ROOT,
-                "Parity    : %d / %d matched (%d %s)%n",
+                "Parity:    %d / %d matched (%d %s)%n",
                 parityMatched,
                 caseCount,
                 divergences,
@@ -1411,7 +1411,7 @@ public final class BatestCoverageReporter {
 
         if (!failures.isEmpty()) {
             out.println();
-            out.println("FAILURES (" + failures.size() + ") :");
+            out.println("FAILURES (" + failures.size() + "):");
             int shown = 0;
             for (FailureEntry f : failures) {
                 if (shown >= 15) {
@@ -1433,10 +1433,10 @@ public final class BatestCoverageReporter {
                 out.printf(
                         "  [%s] %s:%d (%s)%n",
                         f.label(), f.key().file(), f.key().line(), caseLabel);
-                out.println("    expected  : " + singleLine(f.expected()));
+                out.println("    expected:  " + singleLine(f.expected()));
                 if (f.interpret() != null) {
                     out.println(
-                            "    interpret : "
+                            "    interpret: "
                                     + singleLine(f.interpret().text())
                                     + " ["
                                     + f.interpret().kind()
@@ -1444,7 +1444,7 @@ public final class BatestCoverageReporter {
                 }
                 if (f.compile() != null) {
                     out.println(
-                            "    compile   : "
+                            "    compile:   "
                                     + singleLine(f.compile().text())
                                     + " ["
                                     + f.compile().kind()
@@ -1576,7 +1576,7 @@ public final class BatestCoverageReporter {
             out.println();
             out.printf(
                     Locale.ROOT,
-                    "-- %s : %d missed br%s, %d missed ln%s (%d uncovered %s) --%n",
+                    "-- %s: %d missed br%s, %d missed ln%s (%d uncovered %s) --%n",
                     scope.label,
                     scB.missed(),
                     brNeedTag,
@@ -1630,9 +1630,9 @@ public final class BatestCoverageReporter {
         printSlowestFiles(out, slowestFiles, hasCompileO0Outcomes, hasCompileO2Outcomes);
 
         out.println();
-        out.println("Full uncovered line/branch map : " + reportDir.resolve("uncovered.txt"));
+        out.println("Full uncovered line/branch map: " + reportDir.resolve("uncovered.txt"));
         out.println(
-                "Inspect class(es) (no re-run)  : mvn -q exec:java@batest-report -Pbatest -Dbatest.inspect=<Class[,Class2]> -Dbatest.minLinePct=0 -Dbatest.minBranchPct=0");
+                "Inspect class(es) (no re-run):  mvn -q exec:java@batest-report -Pbatest -Dbatest.inspect=<Class[,Class2]> -Dbatest.minLinePct=0 -Dbatest.minBranchPct=0");
 
         if (!inspect.isEmpty()) {
             printInspect(out, inspect, canonicalClasses, sortMode, sourceRoot);
@@ -2023,7 +2023,7 @@ public final class BatestCoverageReporter {
             for (FileCoverage fc : matches) {
                 out.printf(
                         Locale.ROOT,
-                        "%s (%s) : branches %s (%d/%d, %d missed), lines %s (%d/%d, %d missed)%n",
+                        "%s (%s): branches %s (%d/%d, %d missed), lines %s (%d/%d, %d missed)%n",
                         fc.qualifiedClass,
                         fc.scope.name(),
                         formatPct(fc.branches).trim(),

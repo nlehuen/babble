@@ -1,6 +1,6 @@
 # Pattern matching on Java enums (`BIP038`)
 
-References : `BIP038` §4.2, §7.4 (AOT-resilient Java `enum` switch-map dispatch, OR patterns, and `else`).
+References: `BIP038` §4.2, §7.4 (AOT-resilient Java `enum` switch-map dispatch, OR patterns, and `else`).
 
 ## Java enum switch-map dispatch and OR patterns
 
@@ -65,7 +65,7 @@ def code = fn (m: java.nio.file.AccessMode): int -> (
 assert(code(AM.READ) == 1 and code(AM.WRITE) == 2 and code(AM.EXECUTE) == 4)
 ```
 
-## Error : non-exhaustive Java enum names missing constant
+## Error: non-exhaustive Java enum names missing constant
 
 ```babble
 def AM = java.nio.file.AccessMode
@@ -78,7 +78,7 @@ def code = fn (m: java.nio.file.AccessMode): int -> (
 
 ```error
 # error regex
-.*Non-exhaustive match : missing AccessMode\.EXECUTE.*
+.*Non-exhaustive match: missing AccessMode\.EXECUTE.*
 ```
 
 ## Exhaustive Java sealed hierarchy with Java records
@@ -97,7 +97,7 @@ assert(eval(pkg.EffectsTestCase.SealedNum(7)) == 7)
 assert(eval(pkg.EffectsTestCase.SealedAdd(3, 9)) == 12)
 ```
 
-## Error : non-exhaustive Java sealed hierarchy names missing subtype
+## Error: non-exhaustive Java sealed hierarchy names missing subtype
 
 ```babble
 def pkg = import("org.babblelang.tests")
@@ -111,7 +111,7 @@ def eval = fn (e: E): int -> (
 
 ```error
 # error regex
-.*Non-exhaustive match : missing SealedAdd.*
+.*Non-exhaustive match: missing SealedAdd.*
 ```
 
 ## Nullable Java enum switch and mixed enum values on any

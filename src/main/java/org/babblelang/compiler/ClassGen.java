@@ -182,10 +182,10 @@ final class ClassGen {
     }
 
     /**
-     * The member {@code def}s of a {@code fastRecord}, by member index : its methods, whose value
-     * is the same per-class {@code CompiledMethod} or {@code OverloadSet} constant for every
-     * instance and can never be assigned. They get no instance field : every reader loads the
-     * script class's constant instead (see {@link #loadStaticMethodMember}).
+     * The member {@code def}s of a {@code fastRecord}, by member index: its methods, whose value is
+     * the same per-class {@code CompiledMethod} or {@code OverloadSet} constant for every instance
+     * and can never be assigned. They get no instance field: every reader loads the script class's
+     * constant instead (see {@link #loadStaticMethodMember}).
      */
     private Map<Integer, org.babblelang.ir.hir.HirExpr.Def> staticMethodDefs;
 
@@ -235,7 +235,7 @@ final class ClassGen {
     }
 
     /**
-     * Pushes method member {@code index} of the instance on the stack, consuming it : the per-class
+     * Pushes method member {@code index} of the instance on the stack, consuming it: the per-class
      * constant, or the instance's field.
      */
     void loadMethodMember(MethodVisitor m, int index) {
@@ -498,7 +498,7 @@ final class ClassGen {
                 slot += p.kind().slots();
             }
         }
-        // The methods are per-class constants (isStaticMethodMember) : nothing to store.
+        // The methods are per-class constants (isStaticMethodMember): nothing to store.
         m.visitInsn(ARETURN);
         m.visitMaxs(0, 0);
         m.visitEnd();
@@ -1198,7 +1198,7 @@ final class ClassGen {
     }
 
     /**
-     * {@code $m$<name>()}, for each method member : its value, the per-class constant or the
+     * {@code $m$<name>()}, for each method member: its value, the per-class constant or the
      * instance's field. Other modules call methods through it, so that they do not depend on which
      * of the two the class keeps.
      */

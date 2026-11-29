@@ -23,7 +23,7 @@ import org.babblelang.engine.impl.natives.java.JavaObject;
 import org.babblelang.repl.TerminalInput;
 
 /**
- * Babble's command line, and the main class of its jar (docs/design/bip004_repl.md) :
+ * Babble's command line, and the main class of its jar (docs/design/bip004_repl.md):
  *
  * <pre>
  * java -jar babble.jar                              the interactive mode
@@ -38,34 +38,34 @@ import org.babblelang.repl.TerminalInput;
  * </pre>
  *
  * A script finds its arguments in {@code args}, a {@code java.util.List} of strings. The mode is
- * the engine's : {@code -Dbabble.mode=interpret} (scripts are compiled by default).
+ * the engine's: {@code -Dbabble.mode=interpret} (scripts are compiled by default).
  */
 public final class Main {
     static final String USAGE =
             """
-            Usage : java -jar babble.jar [-keep-alive] [-O0|-O1|-O2] [script.ba [arguments...]]
+            Usage: java -jar babble.jar [-keep-alive] [-O0|-O1|-O2] [script.ba [arguments...]]
               Without a script, starts the interactive mode.
-              With one, runs it. Its arguments are in the list "args" : args.size(), args.get(0).
+              With one, runs it. Its arguments are in the list "args": args.size(), args.get(0).
               -keep-alive   after the script, continue in the interactive mode, with what it defined
               -O0|-O1|-O2   compiler optimization level
               -help         this text
-            Or : java -jar babble.jar -compile main.ba [-target jvm|wasm-js|wasm-bare] [-o app.jar|app.wasm] [-root dir] [-O0|-O1|-O2] [-dbg] [-wasm-opt]
+            Or: java -jar babble.jar -compile main.ba [-target jvm|wasm-js|wasm-bare] [-o app.jar|app.wasm] [-root dir] [-O0|-O1|-O2] [-dbg] [-wasm-opt]
               Compiles a program, main.ba and the modules it imports, into a jar that runs on a plain JRE
               (java -jar app.jar [arguments...]), or a WebAssembly 3.0 module (-target wasm-js writes app.wasm
-              and a Node.js/browser app.mjs loader ; -target wasm-bare writes a standalone app.wasm).
-              Modules are under -root, by default main.ba's directory ; -dbg keeps runtime LocalVariableTable
-              debug info in the jar ; -wasm-opt runs Binaryen wasm-opt -O3.
-            Or : java -jar babble.jar -format [-w] [-l] [-check] [file.ba | directory]...
-              Formats source files : see java -jar babble.jar -format -help.
-            Or : java -jar babble.jar -axioms [-O0|-O1|-O2] <class-or-package>
+              and a Node.js/browser app.mjs loader; -target wasm-bare writes a standalone app.wasm).
+              Modules are under -root, by default main.ba's directory; -dbg keeps runtime LocalVariableTable
+              debug info in the jar; -wasm-opt runs Binaryen wasm-opt -O3.
+            Or: java -jar babble.jar -format [-w] [-l] [-check] [file.ba | directory]...
+              Formats source files: see java -jar babble.jar -format -help.
+            Or: java -jar babble.jar -axioms [-O0|-O1|-O2] <class-or-package>
               Prints what Babble assumes (curated or inferred) about a Java class or package.
-            Or : java -jar babble.jar -crib [options]
-              Starts a fast, isolated HTTP .batest.md runner : see java -jar babble.jar -crib -help.
-            Or : java -jar babble.jar -dev-server [options] [directory]
-              Starts a simple HTTP dev server (.html, .js, .mjs, .wasm, ...) : see java -jar babble.jar -dev-server -help.\
+            Or: java -jar babble.jar -crib [options]
+              Starts a fast, isolated HTTP .batest.md runner: see java -jar babble.jar -crib -help.
+            Or: java -jar babble.jar -dev-server [options] [directory]
+              Starts a simple HTTP dev server (.html, .js, .mjs, .wasm, ...): see java -jar babble.jar -dev-server -help.\
             """;
 
-    /** The exit statuses : a script that failed, and a command line that can't be used. */
+    /** The exit statuses: a script that failed, and a command line that can't be used. */
     static final int FAILED = 1;
 
     static final int USAGE_ERROR = 2;
@@ -81,14 +81,14 @@ public final class Main {
                         new PrintWriter(System.err, true),
                         isTerminal());
         if (status != 0) {
-            // Not on success : threads the script started may still be working.
+            // Not on success: threads the script started may still be working.
             System.exit(status);
         }
     }
 
     /**
      * Whether a person is typing, at a terminal. Since JDK 22, {@code System.console()} also
-     * returns a console when the input is piped in : {@code Console.isTerminal()} tells, where it
+     * returns a console when the input is piped in: {@code Console.isTerminal()} tells, where it
      * exists (the build targets JDK 21, hence the reflection).
      */
     static boolean isTerminal() {
@@ -99,13 +99,13 @@ public final class Main {
         try {
             return (Boolean) Console.class.getMethod("isTerminal").invoke(console);
         } catch (ReflectiveOperationException | RuntimeException e) {
-            // JDK 21 : a console is a terminal.
+            // JDK 21: a console is a terminal.
             return true;
         }
     }
 
     /**
-     * @param console whether a person is typing : the interactive mode then shows its prompts, and
+     * @param console whether a person is typing: the interactive mode then shows its prompts, and
      *     edits lines with history and completion (docs/design/bip004_repl.md §9)
      * @return the exit status
      */
@@ -132,7 +132,7 @@ public final class Main {
         boolean keepAlive = false;
         Integer optLevel = null;
         int first = 0;
-        // Options come before the script : what follows it is the script's.
+        // Options come before the script: what follows it is the script's.
         for (; first < args.length && args[first].startsWith("-"); first++) {
             switch (args[first]) {
                 case "-keep-alive", "--keep-alive" -> keepAlive = true;
@@ -145,7 +145,7 @@ public final class Main {
                     return 0;
                 }
                 default -> {
-                    err.println("Unknown option : " + args[first]);
+                    err.println("Unknown option: " + args[first]);
                     err.println(USAGE);
                     err.flush();
                     return USAGE_ERROR;
@@ -167,7 +167,7 @@ public final class Main {
         bindings.put("args", JavaObject.of(new ArrayList<>(scriptArguments)));
         context.setBindings(bindings, ScriptContext.ENGINE_SCOPE);
         context.setWriter(out);
-        // A script's errors and warnings go to the error stream ; the interactive mode
+        // A script's errors and warnings go to the error stream; the interactive mode
         // shows everything in one place.
         PrintWriter errors = interactive ? out : err;
         context.setErrorWriter(errors);
@@ -182,7 +182,7 @@ public final class Main {
                 err.println(
                         "Cannot read "
                                 + script
-                                + " : "
+                                + ": "
                                 + (e instanceof NoSuchFileException ? "no such file" : e));
                 err.flush();
                 return USAGE_ERROR;
@@ -199,8 +199,8 @@ public final class Main {
     }
 
     /**
-     * The interactive mode : with the line editor on a terminal, unless {@code
-     * -Dbabble.lineEditing=false} ; with plain lines otherwise, or if the terminal can't be used.
+     * The interactive mode: with the line editor on a terminal, unless {@code
+     * -Dbabble.lineEditing=false}; with plain lines otherwise, or if the terminal can't be used.
      */
     private static void interact(
             BabbleSession session, BufferedReader in, PrintWriter out, boolean console)
@@ -226,7 +226,7 @@ public final class Main {
     }
 
     /**
-     * Where the interactive mode keeps its inputs : {@code -Dbabble.history=file}, else {@code
+     * Where the interactive mode keeps its inputs: {@code -Dbabble.history=file}, else {@code
      * ~/.babble_history}.
      */
     static Path historyFile() {
@@ -238,7 +238,7 @@ public final class Main {
 
     /**
      * {@code -compile main.ba [-target jvm|wasm-js|wasm-bare] [-o app.jar|app.wasm] [-root dir]
-     * [-O0|-O1|-O2] [-dbg] [-wasm-opt]} : babblec.
+     * [-O0|-O1|-O2] [-dbg] [-wasm-opt]}: babblec.
      */
     private static int compile(String[] args, PrintWriter out, PrintWriter err) throws IOException {
         Path main = null;
@@ -264,7 +264,7 @@ public final class Main {
                 try {
                     target = org.babblelang.analysis.CompilationTarget.parse(tVal);
                 } catch (IllegalArgumentException e) {
-                    err.println("Error : " + e.getMessage());
+                    err.println("Error: " + e.getMessage());
                     err.flush();
                     return USAGE_ERROR;
                 }
@@ -281,7 +281,7 @@ public final class Main {
             } else if (!option.startsWith("-") && main == null) {
                 main = Path.of(option);
             } else {
-                err.println("Unknown option : " + option);
+                err.println("Unknown option: " + option);
                 err.println(USAGE);
                 err.flush();
                 return USAGE_ERROR;
@@ -303,7 +303,7 @@ public final class Main {
             output = directory.resolve(stem + (target.isWasm() ? ".wasm" : ".jar"));
         }
         if (!Files.isRegularFile(main)) {
-            err.println("Cannot read " + main + " : no such file");
+            err.println("Cannot read " + main + ": no such file");
             err.flush();
             return USAGE_ERROR;
         }
@@ -316,7 +316,7 @@ public final class Main {
                         org.babblelang.compiler.Babblec.compileWasm(
                                 main, root, output, target, context, optLevel, wasmOpt);
                 out.println(
-                        "Wrote " + output + " : " + count + (count == 1 ? " module" : " modules"));
+                        "Wrote " + output + ": " + count + (count == 1 ? " module" : " modules"));
             } else {
                 org.babblelang.runtime.ProgramIndex index =
                         org.babblelang.compiler.Babblec.compile(
@@ -324,7 +324,7 @@ public final class Main {
                 out.println(
                         "Wrote "
                                 + output
-                                + " : "
+                                + ": "
                                 + index.modules().size()
                                 + (index.modules().size() == 1 ? " module" : " modules"));
             }
@@ -333,10 +333,10 @@ public final class Main {
         } catch (TypeCheckException e) {
             // Its diagnostics are already written.
         } catch (ScriptException e) {
-            err.println("Error : " + Repl.withoutClassNames(e.getMessage()));
+            err.println("Error: " + Repl.withoutClassNames(e.getMessage()));
         } catch (IOException e) {
             if (wasmOpt) {
-                err.println("Error : " + e.getMessage());
+                err.println("Error: " + e.getMessage());
             } else {
                 throw e;
             }
@@ -357,15 +357,15 @@ public final class Main {
         } catch (TypeCheckException e) {
             // Its diagnostics are already written.
         } catch (ScriptException e) {
-            errors.println("Error : " + Repl.withoutClassNames(e.getMessage()));
+            errors.println("Error: " + Repl.withoutClassNames(e.getMessage()));
         } catch (StackOverflowError e) {
-            errors.println("Error : Stack overflow in " + name);
+            errors.println("Error: Stack overflow in " + name);
         }
         return FAILED;
     }
 
     /**
-     * {@code -axioms [-O0|-O1|-O2] <class-or-package>} : dumps assumed/inferred axioms (BIP019
+     * {@code -axioms [-O0|-O1|-O2] <class-or-package>}: dumps assumed/inferred axioms (BIP019
      * §5.1).
      */
     private static int dumpAxioms(String[] args, PrintWriter out, PrintWriter err) {
@@ -383,7 +383,7 @@ public final class Main {
             if (!opt.startsWith("-") && target == null) {
                 target = opt;
             } else {
-                err.println("Unknown option : " + opt);
+                err.println("Unknown option: " + opt);
                 err.println(USAGE);
                 err.flush();
                 return USAGE_ERROR;
@@ -397,7 +397,7 @@ public final class Main {
         }
         if (!org.babblelang.analysis.AxiomDumper.dumpTarget(
                 target, org.babblelang.analysis.BuiltinAxioms.standard(), out)) {
-            err.println("Unknown class or package : " + target);
+            err.println("Unknown class or package: " + target);
             err.flush();
             return USAGE_ERROR;
         }

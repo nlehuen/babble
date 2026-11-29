@@ -41,7 +41,7 @@ class JavaMethod implements Callable {
         return Values.fromJava(result);
     }
 
-    /** The overload these arguments call, by their kinds : what {@link JavaLinker} guards on. */
+    /** The overload these arguments call, by their kinds: what {@link JavaLinker} guards on. */
     Overloads.Resolved<Method> resolveDetailed(Object[] args) {
         Overloads.Resolved<Method> resolved = overloads.findResolved(args);
         if (resolved == null) {

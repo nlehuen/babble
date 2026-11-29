@@ -2,15 +2,14 @@ package org.babblelang.crib;
 
 /**
  * A coverage probe location as written in a {@code probe=} query parameter ({@code BIP041-D12},
- * {@code BIP041} §9.3) :
+ * {@code BIP041} §9.3):
  *
  * <ul>
- *   <li>{@code Class:line} : any bytecode of that source line ({@code Class} is a binary name,
+ *   <li>{@code Class:line}: any bytecode of that source line ({@code Class} is a binary name,
  *       dotted or slashed);
- *   <li>{@code File.java:line} : the same, resolving the source file among the class path's
- *       classes;
- *   <li>{@code Class::method} or {@code Class::method(descriptor)} : entry into the method;
- *   <li>{@code Class:line:br} : each branch arm of the line.
+ *   <li>{@code File.java:line}: the same, resolving the source file among the class path's classes;
+ *   <li>{@code Class::method} or {@code Class::method(descriptor)}: entry into the method;
+ *   <li>{@code Class:line:br}: each branch arm of the line.
  * </ul>
  */
 public record CribProbeSpec(
@@ -51,11 +50,11 @@ public record CribProbeSpec(
                 descriptor = rest.substring(paren);
                 if (descriptor.indexOf(')') < 0) {
                     throw new IllegalArgumentException(
-                            "Invalid method descriptor in probe : " + raw);
+                            "Invalid method descriptor in probe: " + raw);
                 }
             }
             if (!isIdentifier(name)) {
-                throw new IllegalArgumentException("Invalid method name in probe : " + raw);
+                throw new IllegalArgumentException("Invalid method name in probe: " + raw);
             }
             return new CribProbeSpec(
                     raw, Kind.METHOD, className(owner, raw), null, 0, name, descriptor);
@@ -70,7 +69,7 @@ public record CribProbeSpec(
         int colon = body.lastIndexOf(':');
         if (colon <= 0 || colon == body.length() - 1) {
             throw new IllegalArgumentException(
-                    "Invalid probe location : "
+                    "Invalid probe location: "
                             + raw
                             + " (expected Class:line, File.java:line, Class::method or"
                             + " Class:line:br)");
@@ -80,15 +79,15 @@ public record CribProbeSpec(
         try {
             line = Integer.parseInt(body.substring(colon + 1));
         } catch (NumberFormatException e) {
-            throw new IllegalArgumentException("Invalid line number in probe : " + raw);
+            throw new IllegalArgumentException("Invalid line number in probe: " + raw);
         }
         if (line <= 0) {
-            throw new IllegalArgumentException("Line numbers start at 1 : " + raw);
+            throw new IllegalArgumentException("Line numbers start at 1: " + raw);
         }
         if (owner.endsWith(".java")) {
             String file = owner.substring(owner.lastIndexOf('/') + 1);
             if (!isIdentifier(file.substring(0, file.length() - 5))) {
-                throw new IllegalArgumentException("Invalid source file name in probe : " + raw);
+                throw new IllegalArgumentException("Invalid source file name in probe: " + raw);
             }
             return new CribProbeSpec(raw, kind, null, file, line, null, null);
         }
@@ -98,11 +97,11 @@ public record CribProbeSpec(
     private static String className(String owner, String raw) {
         String dotted = owner.replace('/', '.');
         if (dotted.isEmpty()) {
-            throw new IllegalArgumentException("Missing class name in probe : " + raw);
+            throw new IllegalArgumentException("Missing class name in probe: " + raw);
         }
         for (String part : dotted.split("\\.", -1)) {
             if (!isIdentifier(part)) {
-                throw new IllegalArgumentException("Invalid class name in probe : " + raw);
+                throw new IllegalArgumentException("Invalid class name in probe: " + raw);
             }
         }
         return dotted;

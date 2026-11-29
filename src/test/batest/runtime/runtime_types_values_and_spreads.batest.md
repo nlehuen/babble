@@ -1,6 +1,6 @@
 # Runtime types, values, spreads, ArgumentsView, operators, and built-in checks
 
-References : `BIP001` (runtime helpers), `BIP008` (runtime type checks), `Types`, `Values`, `Spreads`, `ArgumentsView`, `Operators`.
+References: `BIP001` (runtime helpers), `BIP008` (runtime type checks), `Types`, `Values`, `Spreads`, `ArgumentsView`, `Operators`.
 
 ```babble
 ;; babble preamble
@@ -14,9 +14,9 @@ def coerce of T = fn io (shared x: any?): T -> (
 def Tag = class (def id: int) ()
 def tests = import("org.babblelang.tests")
 def demo = tests.JavaClassDemo
-def countRest = fn (xs: any?...): int -> ( var n = 0 ; for _ in xs then ( n += 1 ) ; n )
+def countRest = fn (xs: any?...): int -> ( var n = 0; for _ in xs then ( n += 1 ); n )
 def iterRest = fn (xs: int...): java.util.Iterator of int -> ( xs.iterator() )
-def sumRest = fn (xs: int...): int -> ( var s = 0 ; for x in xs then ( s += x ) ; s )
+def sumRest = fn (xs: int...): int -> ( var s = 0; for x in xs then ( s += x ); s )
 def A = type java.lang.annotation.Annotation
 ```
 
@@ -152,7 +152,7 @@ dyn(null) as java.awt.Point
 ```
 
 ```error
-Type error : expected java.awt.Point, got null
+Type error: expected java.awt.Point, got null
 ```
 
 ## Runtime union conversion with multiple widening numeric targets and any? is check
@@ -169,7 +169,7 @@ dyn((array of Tag).of(Tag(1))) as string
 ```
 
 ```error
-Type error : expected string, got array of any
+Type error: expected string, got array of any
 ```
 
 ## Values same on booleans, toDouble on union, and isBabbleCallable on overload and object class
@@ -178,7 +178,7 @@ Type error : expected string, got array of any
 def w = fn (x: int | string): double | string -> ( x )
 def ov = overload ( fn (x: int): int -> ( x + 1 ), fn (x: string): int -> ( 0 ) )
 def oc = classof(object ( def k = 1 ))
-def b1: any = true ; def b2: any = false
+def b1: any = true; def b2: any = false
 assert(same(b1, b1) and not same(b1, b2))
 assert(w(1) == 1.0 and w("a") == "a" and java.util.Objects.toString(ov) != null and java.util.Objects.toString(oc) != null)
 ```
@@ -328,7 +328,7 @@ a < b
 ```
 
 ```error
-Not comparable : a and b
+Not comparable: a and b
 ```
 
 ## Operators compare rejects mismatched Comparable Integer vs string
@@ -340,7 +340,7 @@ a < b
 ```
 
 ```error
-Not comparable : a and b
+Not comparable: a and b
 ```
 
 ## Assert accepts explicit null message when condition holds
@@ -377,7 +377,7 @@ coerce of (fn (a: any?): any?)(assert)(123)
 ```
 
 ```error
-Expression 123 : asserts don't rely on truth values, please make sure that the test has a boolean result
+Expression 123: asserts don't rely on truth values, please make sure that the test has a boolean result
 ```
 
 ## Classof rejects zero arguments at runtime
@@ -427,7 +427,7 @@ coerce of (fn io (): any?)(import)()
 ```
 
 ```error
-import expects one name : a Java package, or a .ba file
+import expects one name: a Java package, or a .ba file
 ```
 
 ## Import rejects non-string argument at runtime
@@ -437,7 +437,7 @@ coerce of (fn io (x: any?): any?)(import)(123)
 ```
 
 ```error
-import expects one name : a Java package, or a .ba file
+import expects one name: a Java package, or a .ba file
 ```
 
 ## Rethrowing same exception in finally skips self-suppression
@@ -448,5 +448,5 @@ try ( throw ex ) finally ( throw ex )
 ```
 
 ```error
-java.lang.IllegalStateException : same
+java.lang.IllegalStateException: same
 ```

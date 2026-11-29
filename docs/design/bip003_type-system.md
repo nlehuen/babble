@@ -4,15 +4,15 @@
 |---|---|
 | **BIP** | 003 |
 | **Date** | 2026-10-24 |
-| **Status** | Gradual rules, `dynamic`, and internal `BIP003-D9` checks replaced by [bip008_static-typing.md](bip008_static-typing.md) (`BIP008-I1`–`BIP008-I7` implemented : strict checking, call-site parameter inference, union types `A | B`, nullable types `T?`, Java and Babble generics with `(...)` syntax) ; runtime checks remain only at `as` casts, Java boundaries (including Java generic `TypeVariable`/`WildcardType` returns and fields), and member writes from Java (`org.babblelang.runtime.Types`, `JavaTypes`). |
+| **Status** | Gradual rules, `dynamic`, and internal `BIP003-D9` checks replaced by [bip008_static-typing.md](bip008_static-typing.md) (`BIP008-I1`–`BIP008-I7` implemented: strict checking, call-site parameter inference, union types `A | B`, nullable types `T?`, Java and Babble generics with `(...)` syntax); runtime checks remain only at `as` casts, Java boundaries (including Java generic `TypeVariable`/`WildcardType` returns and fields), and member writes from Java (`org.babblelang.runtime.Types`, `JavaTypes`). |
 | **Depends on** | [bip001_bytecode-compiler.md](bip001_bytecode-compiler.md) §10 (where the checker sits, `BIP001-Q1`–`BIP001-Q9`), [bip002_object-model.md](bip002_object-model.md) §8 (classes and interfaces are types) |
 | **Unblocks** | Typed code generation (`bip001_bytecode-compiler.md` §10.5) |
-| **Replaced by** | [bip008_static-typing.md](bip008_static-typing.md) (`BIP008-I1`–`BIP008-I7` implemented : `any` / `any?`, unions, `T?`, generics, `as`, call-site parameter inference, strict checking, internal `BIP003-D9` checks removed). |
+| **Replaced by** | [bip008_static-typing.md](bip008_static-typing.md) (`BIP008-I1`–`BIP008-I7` implemented: `any` / `any?`, unions, `T?`, generics, `as`, call-site parameter inference, strict checking, internal `BIP003-D9` checks removed). |
 
 ## 1. Summary
 
-Babble has optional annotations: `def n : int = 0`, `(a : int, b : string = "") : int -> …`,
-`def area : () : double`. Until now nothing read them. The type checker gives them a meaning,
+Babble has optional annotations: `def n: int = 0`, `(a : int, b : string = "") : int -> …`,
+`def area: (): double`. Until now nothing read them. The type checker gives them a meaning,
 gradually:
 
 * **Gradual.** Whatever is unannotated and can't be inferred has the type `dynamic`, which is
@@ -22,11 +22,11 @@ gradually:
   `TypeChecks` and the `Resolver`, on the parse tree. Both interpreter and compiler share the same diagnostics.
 * **Always enforced.** Every type diagnostic goes to the context's error writer before the script
   runs, labelled `Error` (such as
-  `Error : Type error : expected int, got string in <input> at line number 3, column 15`), and the
+  `Error: Type error: expected int, got string in <input> at line number 3, column 15`), and the
   first one fails `compile()` with a `TypeCheckException` (a `ScriptException`) at its line and
   column. Declared types are also checked at runtime (§5).
 * **Wording.** Every diagnostic that predicts a runtime error uses the runtime's message
-  (`Missing parameter : b`, `No such member : x`, `Not a number : "a"`), so the static error and
+  (`Missing parameter: b`, `No such member: x`, `Not a number: "a"`), so the static error and
   a runtime failure read the same.
 
 ## 2. Types
@@ -52,24 +52,24 @@ gradually:
   possibly reached through packages (`shapes.Shape`), as for `implements`. A dotted name
   starting with `java` or `javax`, or with a name bound to `import("…")`, is a Java class;
   `java.lang.String` is `string`, `java.lang.Integer` is `int`, and so on. Anything else is
-  reported as `Unknown type : X` and treated as `dynamic`.
+  reported as `Unknown type: X` and treated as `dynamic`.
 * **`BIP003-D2` (resolves `BIP001-Q2`), `null`.** `int`, `double` and `bool` reject `null`; every other type accepts it. So
-  `def x : int` without a value is reported, and `def s : string` isn't. A `T?` syntax can come
+  `def x: int` without a value is reported, and `def s: string` isn't. A `T?` syntax can come
   later.
 * **`BIP003-D3` (resolves `BIP001-Q3`), operators.** As the runtime does them (`Operators`):
   - `+` with a `string` on the left is `string`;
   - `+ - *` on two `int`s are `int`, on two numbers otherwise `double`, and `/` is always
     `double`;
-  - an operand known not to be a number is `Not a number : …`;
+  - an operand known not to be a number is `Not a number: …`;
   - `< <= > >=` take two numbers, or a `Comparable` and a value of its class, or else report
-    `Not comparable : … and …`;
+    `Not comparable: … and …`;
   - comparisons, `==`, `!=`, `and`, `or`, `not` and `is` are `bool`;
   - `if` and `while` accept any test, since every value has a truth value.
 * **`BIP003-D4` (resolves `BIP001-Q4`), function types.** A function type lists its parameters, their types, and whether each
   is optional (has a default), then its result. Calls are checked against it with the binding
   rules of `Arguments`: by name, then by position, then the default. The reports are those of
   the runtime: `Missing parameter`, `No such parameter`, `Too many parameters`, then
-  `Type error : expected T, got U` per argument.
+  `Type error: expected T, got U` per argument.
   - A function is assignable to a function type when it accepts the target's arguments by
     position, at types at least as wide, needs no more of them, and returns a narrower result.
   - Parameter names are not compared: a callback is normally called by position.
@@ -79,11 +79,11 @@ gradually:
   - Classes and interfaces are nominal. An instance is assignable to its class and to every
     interface it implements, directly or through other interfaces. An object literal has an
     anonymous class type, assignable to its interfaces.
-  - A member's type is its annotation (`def size : int = 0`, `def balance : int` in a class
+  - A member's type is its annotation (`def size: int = 0`, `def balance: int` in a class
     header) or, for a method, its literal's signature. Other members are `dynamic`, since
     `obj.x = …` can change them.
   - Reading or assigning a member the class doesn't have, including inherited defaults and
-    Java interface methods, is `No such member : x`. On an interface type, only the
+    Java interface methods, is `No such member: x`. On an interface type, only the
     interface's members are known.
   - A class value's call is checked against the constructor's header parameters and gives an
     instance. Its statics are its members.
@@ -94,7 +94,7 @@ gradually:
 * **`BIP003-D7` (resolves `BIP001-Q7`), Java.** Overloads are resolved at check time, as `Overloads` does at runtime:
   - a `dynamic` argument fits any parameter;
   - a call no overload can accept is `No applicable overload of C.m for (types)`;
-  - unknown names are `No such name in C : x`.
+  - unknown names are `No such name in C: x`.
   - The result type is that of the applicable overloads when they agree, or of the most
     specific one when every argument's type is known. A constructor gives an instance of its
     class.
@@ -134,11 +134,11 @@ gradually:
   is `dynamic` and not reported.
 * Calls to non-callable values (`1()`, an instance, a string): `X is not callable`.
 * Member selection on values that have no members (numbers, booleans, strings, null,
-  functions): `Not a scope : x`. Narrowed lexical bindings use their narrowed type in branches,
+  functions): `Not a scope: x`. Narrowed lexical bindings use their narrowed type in branches,
   short-circuit operators and post-guard block statements.
 * Operators (`BIP003-D3`), members (`BIP003-D5`), Java calls (`BIP003-D7`).
 * Assigning a package's member from outside (`p.x = …`, `p.x += …`), when the package is known
-  statically: `Cannot assign to a package member : x`. A package changes only through its own
+  statically: `Cannot assign to a package member: x`. A package changes only through its own
   code; the runtime refuses it whatever the receiver.
 * Compound assignment (`x += v`, `obj.x -= v`, `this.x *= v`, `/=`) is typed as `x = x op v`:
   the operator on the target's type (its declaration, or `dynamic`) and `v`'s, operator methods
@@ -153,7 +153,7 @@ value is the join of its body's value and `null`.
 ## 5. Runtime checks (`BIP003-D9`, resolving `BIP001-Q9`, updated in `BIP008-I5`–`BIP008-I6b`)
 
 With strict static typing ([bip008_static-typing.md](bip008_static-typing.md) `BIP008-I1`–`BIP008-I6b`), `Types.check` is no longer emitted at
-Babble-to-Babble parameter, return, `def`, or assignment boundaries : the static checker proves
+Babble-to-Babble parameter, return, `def`, or assignment boundaries: the static checker proves
 those types, and `int`→`double`/`double?` widening uses `Values.toDouble` where `widensToDouble`
 marks a widening point.
 
@@ -162,14 +162,14 @@ marks a widening point.
   - Values exiting Java that map a boxed primitive (`Integer`, `Double`, `Boolean`) to a
     non-nullable Babble primitive (`JavaTypes.checkBoxed` in `JavaMethod`, `JavaLinker`,
     `JavaClass`, and `JavaDefaultCall`), which reject `null` with
-    `Type error : expected int/double/bool, got null`.
+    `Type error: expected int/double/bool, got null`.
   - Java generic method calls and field reads whose reflection return/field type is a `TypeVariable`
     or `WildcardType` resolving to a non-`any?` type (`Types.check` with `ScopeAnalysis.checkedType`
     emitted/applied at the boundary in `JavaMethod`, `BoundJavaMethod`, `Interpreter`, and `CodeGenerator`).
   - Arguments entering Babble from Java through `Faces` proxies (`JavaTypes.checkParameters`
     in `FaceHandler` and `FunctionHandler`) against the Java interface method's parameter types.
   - Member and static writes going through `BabbleInstance.setMember` and `BabbleType.setMember`
-    (used by external Java callers and dynamic `any` member writes ; `ClassShape` retains the
+    (used by external Java callers and dynamic `any` member writes; `ClassShape` retains the
     declared field types for that, while Babble-side `this.x = …` direct field writes in
     `CodeGenerator` omit checks).
 

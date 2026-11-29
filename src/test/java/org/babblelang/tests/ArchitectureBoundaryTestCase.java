@@ -45,7 +45,7 @@ import org.objectweb.asm.tree.MethodNode;
  *   <li>Universal hard physical-LOC ceiling (≤ {@value #HARD_MAX_LOC} LOC) across all production
  *       source files under {@code src/main}, with a shrinking grandfather ratchet for pre-existing
  *       oversized files.
- *   <li>{@link TestOnly} members are called from tests only : no production method calls one, other
+ *   <li>{@link TestOnly} members are called from tests only: no production method calls one, other
  *       than another {@code @TestOnly} member.
  * </ol>
  */
@@ -226,7 +226,7 @@ public class ArchitectureBoundaryTestCase {
     @Test
     public void productionSourcesRespectHardSizeCeiling() throws Exception {
         Path srcMain = Path.of("src/main");
-        Assertions.assertTrue(Files.isDirectory(srcMain), "Missing source root : " + srcMain);
+        Assertions.assertTrue(Files.isDirectory(srcMain), "Missing source root: " + srcMain);
 
         Map<String, Long> lineCounts = new TreeMap<>();
         try (Stream<Path> files = Files.walk(srcMain)) {
@@ -262,14 +262,14 @@ public class ArchitectureBoundaryTestCase {
             int ceiling = entry.getValue();
             Long lines = lineCounts.get(rel);
             if (lines == null) {
-                violations.add("Stale GRANDFATHERED_CEILINGS entry (missing file) : " + rel);
+                violations.add("Stale GRANDFATHERED_CEILINGS entry (missing file): " + rel);
             } else if (lines <= HARD_MAX_LOC) {
                 violations.add(
                         "Stale GRANDFATHERED_CEILINGS entry ("
                                 + lines
                                 + " <= "
                                 + HARD_MAX_LOC
-                                + " LOC, remove exemption) : "
+                                + " LOC, remove exemption): "
                                 + rel);
             } else if (ceiling <= HARD_MAX_LOC) {
                 violations.add(
@@ -277,7 +277,7 @@ public class ArchitectureBoundaryTestCase {
                                 + ceiling
                                 + " <= "
                                 + HARD_MAX_LOC
-                                + ") : "
+                                + "): "
                                 + rel);
             } else if (ceiling - lines > MAX_GRANDFATHERED_SLACK) {
                 violations.add(
@@ -289,7 +289,7 @@ public class ArchitectureBoundaryTestCase {
                                 + MAX_GRANDFATHERED_SLACK
                                 + "; tighten ceiling to "
                                 + lines
-                                + ") : "
+                                + "): "
                                 + rel);
             }
         }
@@ -388,7 +388,7 @@ public class ArchitectureBoundaryTestCase {
         Map<String, ClassNode> classes = productionClasses();
         Assertions.assertFalse(classes.isEmpty());
         Set<String> testOnly = new HashSet<>();
-        // A lambda's body is compiled to a synthetic lambda$<enclosing>$N method : it belongs to
+        // A lambda's body is compiled to a synthetic lambda$<enclosing>$N method: it belongs to
         // the member that encloses it.
         Set<String> testOnlyNames = new HashSet<>();
         for (ClassNode cls : classes.values()) {
@@ -452,6 +452,6 @@ public class ArchitectureBoundaryTestCase {
         Assertions.assertEquals(
                 List.of(),
                 violations.stream().sorted().toList(),
-                "Production code calls @TestOnly members : remove the mark, or the call");
+                "Production code calls @TestOnly members: remove the mark, or the call");
     }
 }

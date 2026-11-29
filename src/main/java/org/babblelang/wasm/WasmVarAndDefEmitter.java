@@ -100,7 +100,7 @@ final class WasmVarAndDefEmitter {
                             .structGet(slot.cellTypeIdx(), 1)
                             .op(WasmInstr.SimpleOp.I32_EQZ)
                             .if_();
-                    rt.emitStringLit(c, "Name used before definition : " + v.name());
+                    rt.emitStringLit(c, "Name used before definition: " + v.name());
                     c.i32Const(line).call(rt.fnThrowMsg).unreachable().end();
                 }
                 c.localGet(ctx.thisLocal)
@@ -116,7 +116,7 @@ final class WasmVarAndDefEmitter {
                             .structGet(slot.cellTypeIdx(), 1)
                             .op(WasmInstr.SimpleOp.I32_EQZ)
                             .if_();
-                    rt.emitStringLit(c, "Name used before definition : " + v.name());
+                    rt.emitStringLit(c, "Name used before definition: " + v.name());
                     c.i32Const(line).call(rt.fnThrowMsg).unreachable().end();
                 }
                 c.localGet(ctx.ifaceCapLocal)
@@ -130,7 +130,7 @@ final class WasmVarAndDefEmitter {
                             .structGet(slot.cellTypeIdx(), 1)
                             .op(WasmInstr.SimpleOp.I32_EQZ)
                             .if_();
-                    rt.emitStringLit(c, "Name used before definition : " + v.name());
+                    rt.emitStringLit(c, "Name used before definition: " + v.name());
                     c.i32Const(line).call(rt.fnThrowMsg).unreachable().end();
                 }
                 c.localGet(ctx.envLocal)
@@ -143,14 +143,14 @@ final class WasmVarAndDefEmitter {
                         .structGet(slot.cellTypeIdx(), 1)
                         .op(WasmInstr.SimpleOp.I32_EQZ)
                         .if_();
-                rt.emitStringLit(c, "Name used before definition : " + v.name());
+                rt.emitStringLit(c, "Name used before definition: " + v.name());
                 c.i32Const(line).call(rt.fnThrowMsg).unreachable().end();
             }
             c.localGet(slot.localIdx()).structGet(slot.cellTypeIdx(), 0);
         } else {
             if (slot.defLocal() >= 0) {
                 c.localGet(slot.defLocal()).op(WasmInstr.SimpleOp.I32_EQZ).if_();
-                rt.emitStringLit(c, "Name used before definition : " + v.name());
+                rt.emitStringLit(c, "Name used before definition: " + v.name());
                 c.i32Const(line).call(rt.fnThrowMsg).unreachable().end();
             }
             c.localGet(slot.localIdx());
@@ -183,7 +183,7 @@ final class WasmVarAndDefEmitter {
         WasmCodeBuilder c = ctx.code;
         int tmp = ctx.newLocal("$undefChk", ts.anyRef());
         c.localTee(tmp).globalGet(rt.gUndefined).refEq().if_();
-        rt.emitStringLit(c, "Name used before definition : " + name);
+        rt.emitStringLit(c, "Name used before definition: " + name);
         c.i32Const(line).call(rt.fnThrowMsg).unreachable().end();
         c.localGet(tmp);
     }
@@ -247,7 +247,7 @@ final class WasmVarAndDefEmitter {
             ctx.stackKind = PrimitiveKind.NONE;
             return;
         }
-        rt.emitStringLit(c, "No such name : " + name);
+        rt.emitStringLit(c, "No such name: " + name);
         c.i32Const(line).call(rt.fnThrowMsg).unreachable();
         ctx.stackKind = PrimitiveKind.NONE;
     }
@@ -577,7 +577,7 @@ final class WasmVarAndDefEmitter {
                             .if_();
                 }
             }
-            rt.emitStringLit(c, "Name used before definition : " + v.name());
+            rt.emitStringLit(c, "Name used before definition: " + v.name());
             c.i32Const(line).call(rt.fnThrowMsg).unreachable().end();
         } else if (slot.isCell()) {
             if (slot.kind().isPrimitive()) {
@@ -592,15 +592,15 @@ final class WasmVarAndDefEmitter {
                         .refEq()
                         .if_();
             }
-            rt.emitStringLit(c, "Name used before definition : " + v.name());
+            rt.emitStringLit(c, "Name used before definition: " + v.name());
             c.i32Const(line).call(rt.fnThrowMsg).unreachable().end();
         } else if (slot.defLocal() >= 0) {
             c.localGet(slot.defLocal()).op(WasmInstr.SimpleOp.I32_EQZ).if_();
-            rt.emitStringLit(c, "Name used before definition : " + v.name());
+            rt.emitStringLit(c, "Name used before definition: " + v.name());
             c.i32Const(line).call(rt.fnThrowMsg).unreachable().end();
         } else if (slot.kind() == PrimitiveKind.NONE) {
             c.localGet(slot.localIdx()).globalGet(rt.gUndefined).refEq().if_();
-            rt.emitStringLit(c, "Name used before definition : " + v.name());
+            rt.emitStringLit(c, "Name used before definition: " + v.name());
             c.i32Const(line).call(rt.fnThrowMsg).unreachable().end();
         }
     }
@@ -668,7 +668,7 @@ final class WasmVarAndDefEmitter {
             Integer local = ctx.nsScopes.get(i).get(a.name());
             if (local != null) {
                 c.localGet(local).globalGet(rt.gUndefined).refEq().if_();
-                rt.emitStringLit(c, "Name used before definition : " + a.name());
+                rt.emitStringLit(c, "Name used before definition: " + a.name());
                 c.i32Const(a.meta().line()).call(rt.fnThrowMsg).unreachable().end();
                 c.localGet(tmp).localSet(local).localGet(tmp);
                 ctx.stackKind = PrimitiveKind.NONE;
@@ -678,13 +678,13 @@ final class WasmVarAndDefEmitter {
         Integer g = ctx.modInfo.topLevelGlobals.get(a.name());
         if (g != null) {
             c.globalGet(g).globalGet(rt.gUndefined).refEq().if_();
-            rt.emitStringLit(c, "Name used before definition : " + a.name());
+            rt.emitStringLit(c, "Name used before definition: " + a.name());
             c.i32Const(a.meta().line()).call(rt.fnThrowMsg).unreachable().end();
             c.localGet(tmp).globalSet(g).localGet(tmp);
             ctx.stackKind = PrimitiveKind.NONE;
             return;
         }
-        rt.emitStringLit(c, "No such name : " + a.name());
+        rt.emitStringLit(c, "No such name: " + a.name());
         c.i32Const(a.meta().line()).call(rt.fnThrowMsg).unreachable();
         ctx.stackKind = PrimitiveKind.NONE;
     }
@@ -719,7 +719,7 @@ final class WasmVarAndDefEmitter {
         WasmCodeBuilder c = ctx.code;
         WasmFuncEmitter.VarSlot slot = ctx.vars.get(cv.id());
         if (slot == null) {
-            throw new IllegalStateException("Missing captured variable slot : " + cv);
+            throw new IllegalStateException("Missing captured variable slot: " + cv);
         }
         if (WasmProgramLinker.isValueCapture(cv)) {
             if (slot.isCapturedField()) {

@@ -522,7 +522,7 @@ final class WasmValueRuntimeGen {
                 .end()
                 .end();
 
-        rt.emitStringLit(c, "Not comparable : ");
+        rt.emitStringLit(c, "Not comparable: ");
         c.localGet(2).call(rt.fnStrConcat);
         rt.emitStringLit(c, " and ");
         c.call(rt.fnStrConcat)
@@ -842,7 +842,7 @@ final class WasmValueRuntimeGen {
         c.localGet(2).call(rt.fnStrConcat);
         rt.emitStringLit(
                 c,
-                " : asserts don't rely on truth values, please make sure that the test has a boolean result");
+                ": asserts don't rely on truth values, please make sure that the test has a boolean result");
         c.call(rt.fnStrConcat).localGet(3).call(rt.fnThrowMsg).unreachable().end();
 
         c.localGet(0)
@@ -872,7 +872,7 @@ final class WasmValueRuntimeGen {
 
         rt.emitStringLit(c, "Assertion failed at line ");
         c.localGet(3).call(rt.fnIntToStr).call(rt.fnStrConcat);
-        rt.emitStringLit(c, " : ");
+        rt.emitStringLit(c, ": ");
         c.call(rt.fnStrConcat)
                 .localGet(2)
                 .call(rt.fnStrConcat)
@@ -954,7 +954,7 @@ final class WasmValueRuntimeGen {
                 .end();
 
         if (rt.target == CompilationTarget.WASM_BARE) {
-            rt.emitStringLit(c, "Not supported on rt.target wasm-bare : print");
+            rt.emitStringLit(c, "Not supported on rt.target wasm-bare: print");
             c.localGet(3).call(rt.fnThrowMsg).unreachable();
             return;
         }

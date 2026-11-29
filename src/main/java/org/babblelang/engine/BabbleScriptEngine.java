@@ -49,11 +49,11 @@ import org.babblelang.runtime.ScriptRuntime;
 public class BabbleScriptEngine extends AbstractScriptEngine implements Compilable {
     /**
      * The name of the system property, and of the engine attribute, that selects the {@link Mode}.
-     * The attribute wins : {@code engine.put(MODE, "compile")}.
+     * The attribute wins: {@code engine.put(MODE, "compile")}.
      */
     public static final String MODE = "babble.mode";
 
-    /** How a script is run : by the tree-walking interpreter, or as JVM bytecode. */
+    /** How a script is run: by the tree-walking interpreter, or as JVM bytecode. */
     public enum Mode {
         INTERPRET,
         COMPILE;
@@ -66,7 +66,7 @@ public class BabbleScriptEngine extends AbstractScriptEngine implements Compilab
                 return valueOf(String.valueOf(value).trim().toUpperCase(Locale.ROOT));
             } catch (IllegalArgumentException e) {
                 throw new BabbleException(
-                        "Unknown " + MODE + " : " + value + " (expected interpret or compile)");
+                        "Unknown " + MODE + ": " + value + " (expected interpret or compile)");
             }
         }
     }
@@ -96,12 +96,7 @@ public class BabbleScriptEngine extends AbstractScriptEngine implements Compilab
                         String msg,
                         RecognitionException e) {
                     throw new ParseFailure(
-                            "Lexical error at line "
-                                    + line
-                                    + ":"
-                                    + charPositionInLine
-                                    + " : "
-                                    + msg,
+                            "Lexical error at line " + line + ":" + charPositionInLine + ": " + msg,
                             line,
                             charPositionInLine + 1,
                             true,
@@ -113,7 +108,7 @@ public class BabbleScriptEngine extends AbstractScriptEngine implements Compilab
     private final Namespace implicits;
 
     /**
-     * A compiled module, as the cache keeps it (docs/design/bip005_modules.md §9) : for the source
+     * A compiled module, as the cache keeps it (docs/design/bip005_modules.md §9): for the source
      * and mode it was compiled with, and the versions of every module its analysis read, its own
      * included. It is stale when one of them changed.
      */
@@ -125,10 +120,10 @@ public class BabbleScriptEngine extends AbstractScriptEngine implements Compilab
             BabbleScript script,
             ModuleInterface moduleInterface) {}
 
-    /** A module whose analysis is under way : a module importing it back, in a cycle, gets this. */
+    /** A module whose analysis is under way: a module importing it back, in a cycle, gets this. */
     private record InProgress(ModuleInterface moduleInterface, String version) {}
 
-    /** Guards the module cache and the analyses in progress : modules compile one at a time. */
+    /** Guards the module cache and the analyses in progress: modules compile one at a time. */
     private final Object moduleLock = new Object();
 
     /** By module key. */
@@ -137,8 +132,8 @@ public class BabbleScriptEngine extends AbstractScriptEngine implements Compilab
     private final Map<String, InProgress> inProgress = new HashMap<>();
 
     /**
-     * The identity of each module compiled, by the source name it was compiled with : what an
-     * import inside it, which only knows its file's source name, is resolved from.
+     * The identity of each module compiled, by the source name it was compiled with: what an import
+     * inside it, which only knows its file's source name, is resolved from.
      */
     private final Map<String, ModuleId> compiledAs = new HashMap<>();
 
@@ -267,7 +262,7 @@ public class BabbleScriptEngine extends AbstractScriptEngine implements Compilab
         Objects.requireNonNull(methodName, "methodName");
         if (!HostEffects.hasMethodNamed(owner, methodName)) {
             throw new IllegalArgumentException(
-                    "No such method : " + methodName + " on " + owner.getName());
+                    "No such method: " + methodName + " on " + owner.getName());
         }
         synchronized (moduleLock) {
             hostRegistrations.assumeMethod(owner, methodName, effects);
@@ -308,7 +303,7 @@ public class BabbleScriptEngine extends AbstractScriptEngine implements Compilab
             Objects.requireNonNull(name, "methodName");
             if (!HostEffects.hasMethodNamed(owner, name)) {
                 throw new IllegalArgumentException(
-                        "No such method : " + name + " on " + owner.getName());
+                        "No such method: " + name + " on " + owner.getName());
             }
         }
         synchronized (moduleLock) {
@@ -328,9 +323,9 @@ public class BabbleScriptEngine extends AbstractScriptEngine implements Compilab
     }
 
     /**
-     * The mode {@link #compile} uses : the {@link #MODE} engine attribute, else the system
-     * property, else {@link Mode#COMPILE}. The interpreter is kept as the reference implementation
-     * the test suite checks the compiler against.
+     * The mode {@link #compile} uses: the {@link #MODE} engine attribute, else the system property,
+     * else {@link Mode#COMPILE}. The interpreter is kept as the reference implementation the test
+     * suite checks the compiler against.
      */
     public Mode getMode() {
         Object mode = get(MODE);
@@ -341,7 +336,7 @@ public class BabbleScriptEngine extends AbstractScriptEngine implements Compilab
     }
 
     /**
-     * Builds the namespaces of one eval : the engine's implicits, then a namespace binding {@code
+     * Builds the namespaces of one eval: the engine's implicits, then a namespace binding {@code
      * STDOUT} to the context's writer, then the script root, which holds the ENGINE_SCOPE bindings
      * and the script's own top-level definitions.
      */
@@ -352,7 +347,7 @@ public class BabbleScriptEngine extends AbstractScriptEngine implements Compilab
     private ScriptRuntime createRuntime(ScriptContext context, Modules modules) {
         Namespace root = Implicits.withOutput(implicits, context.getWriter()).enter();
 
-        // TODO : handle ScriptContext.GLOBAL_SCOPE
+        // TODO: handle ScriptContext.GLOBAL_SCOPE
         for (Map.Entry<String, Object> binding :
                 context.getBindings(ScriptContext.ENGINE_SCOPE).entrySet()) {
             root.define(binding.getKey(), true).set(binding.getValue());
@@ -361,14 +356,14 @@ public class BabbleScriptEngine extends AbstractScriptEngine implements Compilab
     }
 
     /**
-     * The modules of one eval, or of one interactive session : each module is loaded at most once,
+     * The modules of one eval, or of one interactive session: each module is loaded at most once,
      * compiled through the engine's cache, and run on a runtime of its own under the same context.
      */
     Modules newModules(ScriptContext context) {
         return new EvalModules(context);
     }
 
-    /** Where imported modules come from : the {@link #MODULE_SOURCE} attribute, else files. */
+    /** Where imported modules come from: the {@link #MODULE_SOURCE} attribute, else files. */
     public ModuleSource getModuleSource() {
         Object source = get(MODULE_SOURCE);
         if (source == null) {
@@ -377,7 +372,7 @@ public class BabbleScriptEngine extends AbstractScriptEngine implements Compilab
         if (source instanceof ModuleSource moduleSource) {
             return moduleSource;
         }
-        throw new BabbleException(MODULE_SOURCE + " is not a ModuleSource : " + source);
+        throw new BabbleException(MODULE_SOURCE + " is not a ModuleSource: " + source);
     }
 
     private final class EvalModules implements Modules {
@@ -391,10 +386,10 @@ public class BabbleScriptEngine extends AbstractScriptEngine implements Compilab
         }
 
         /**
-         * {@code import("x.ba")} : a module runs once per eval, in the mode of the engine, with a
-         * root of its own : every import of it gets the same module. The module is registered
-         * before it runs, so modules may import each other ; what such a cycle cannot do is read an
-         * export before its definition ran.
+         * {@code import("x.ba")}: a module runs once per eval, in the mode of the engine, with a
+         * root of its own: every import of it gets the same module. The module is registered before
+         * it runs, so modules may import each other; what such a cycle cannot do is read an export
+         * before its definition ran.
          */
         @Override
         public Module load(String name, String importer, ScriptRuntime rt) {
@@ -418,7 +413,7 @@ public class BabbleScriptEngine extends AbstractScriptEngine implements Compilab
                     }
                     return module;
                 } catch (ScriptException e) {
-                    // The message ends with the module's name and line : the importing script
+                    // The message ends with the module's name and line: the importing script
                     // then adds its own, which reads as a trace.
                     throw new BabbleException(withoutClassName(e));
                 }
@@ -438,18 +433,18 @@ public class BabbleScriptEngine extends AbstractScriptEngine implements Compilab
         try {
             id = source.resolve(name, importer);
         } catch (NoSuchFileException e) {
-            throw new BabbleException("Cannot import " + name + " : no such file : " + e.getFile());
+            throw new BabbleException("Cannot import " + name + ": no such file: " + e.getFile());
         } catch (IOException e) {
-            throw new BabbleException("Cannot import " + name + " : " + e.getMessage());
+            throw new BabbleException("Cannot import " + name + ": " + e.getMessage());
         }
         if (id == null) {
-            throw new BabbleException("Cannot import " + name + " : no such module");
+            throw new BabbleException("Cannot import " + name + ": no such module");
         }
         return id;
     }
 
     /**
-     * The identity of the module a source name is : a module this engine compiled under that name,
+     * The identity of the module a source name is: a module this engine compiled under that name,
      * else what the source resolves the name to, from nowhere (the main script's file), else none.
      */
     private ModuleId importerId(ModuleSource source, String sourceName) {
@@ -487,7 +482,7 @@ public class BabbleScriptEngine extends AbstractScriptEngine implements Compilab
             try {
                 text = source.read(id);
             } catch (IOException e) {
-                throw new BabbleException("Cannot import " + name + " : " + e.getMessage());
+                throw new BabbleException("Cannot import " + name + ": " + e.getMessage());
             }
             String sourceName = id.displayName();
             BabbleParser.FileContext file;
@@ -528,11 +523,11 @@ public class BabbleScriptEngine extends AbstractScriptEngine implements Compilab
         }
     }
 
-    /** A module of a program compiled ahead of time : what {@code babblec} writes into the jar. */
+    /** A module of a program compiled ahead of time: what {@code babblec} writes into the jar. */
     public record ProgramModule(ModuleId id, String[] exports, CompiledBabbleScript script) {}
 
     /**
-     * Compiles a program ahead of time (docs/design/bip006_module-sources-and-aot.md §5) : its main
+     * Compiles a program ahead of time (docs/design/bip006_module-sources-and-aot.md §5): its main
      * script, as a module of the source, and every module it imports statically, transitively. The
      * main module comes first, the others by key. Modules it only imports dynamically are not
      * compiled.
@@ -541,12 +536,11 @@ public class BabbleScriptEngine extends AbstractScriptEngine implements Compilab
             throws ScriptException {
         if (getMode() != Mode.COMPILE) {
             throw new ScriptException(
-                    "A program compiles to bytecode : " + MODE + " must be compile");
+                    "A program compiles to bytecode: " + MODE + " must be compile");
         }
         ModuleId main = source.identify(mainName);
         if (main == null) {
-            throw new ScriptException(
-                    "Cannot compile " + mainName + " : not a module of " + source);
+            throw new ScriptException("Cannot compile " + mainName + ": not a module of " + source);
         }
         synchronized (moduleLock) {
             CompiledModule program;
@@ -648,8 +642,7 @@ public class BabbleScriptEngine extends AbstractScriptEngine implements Compilab
             throws ScriptException {
         ModuleId main = source.identify(mainName);
         if (main == null) {
-            throw new ScriptException(
-                    "Cannot compile " + mainName + " : not a module of " + source);
+            throw new ScriptException("Cannot compile " + mainName + ": not a module of " + source);
         }
         Map<String, HirProgramModule> built = new LinkedHashMap<>();
         Map<String, ModuleInterface> interfaces = new LinkedHashMap<>();
@@ -671,7 +664,7 @@ public class BabbleScriptEngine extends AbstractScriptEngine implements Compilab
                 try {
                     text = source.read(id);
                 } catch (IOException e) {
-                    throw new BabbleException("Cannot import " + reqName + " : " + e.getMessage());
+                    throw new BabbleException("Cannot import " + reqName + ": " + e.getMessage());
                 }
                 String srcName = id.displayName();
                 BabbleParser.FileContext file;
@@ -780,7 +773,7 @@ public class BabbleScriptEngine extends AbstractScriptEngine implements Compilab
     }
 
     /**
-     * What the analysis of one file loads its static imports with : names are resolved from that
+     * What the analysis of one file loads its static imports with: names are resolved from that
      * file's module. It notes the versions of the modules it read, for the cache.
      */
     private final class Loader implements ModuleLoader {
@@ -839,7 +832,7 @@ public class BabbleScriptEngine extends AbstractScriptEngine implements Compilab
                 } catch (BabbleException e) {
                     throw new AnalysisException(e.getMessage(), line);
                 } catch (ScriptException e) {
-                    // The message ends with the module's name and line ; the importing file adds
+                    // The message ends with the module's name and line; the importing file adds
                     // its own.
                     throw new AnalysisException(withoutClassName(e), line);
                 }
@@ -871,7 +864,7 @@ public class BabbleScriptEngine extends AbstractScriptEngine implements Compilab
 
     private static String line(String label, ScopeAnalysis.Warning warning, String sourceName) {
         return label
-                + " : "
+                + ": "
                 + warning.message()
                 + " in "
                 + sourceName
@@ -1018,7 +1011,7 @@ public class BabbleScriptEngine extends AbstractScriptEngine implements Compilab
                         return token;
                     }
                 };
-        // An error strategy only governs the parser : without this the lexer reports to
+        // An error strategy only governs the parser: without this the lexer reports to
         // ANTLR's ConsoleErrorListener, which prints to stderr, skips the offending
         // character and lets compilation succeed on a mangled token stream.
         lexer.removeErrorListeners();
@@ -1032,7 +1025,7 @@ public class BabbleScriptEngine extends AbstractScriptEngine implements Compilab
     static BabbleParser.FileContext parse(CharStream input) {
         CommonTokenStream tokens = new CommonTokenStream(lexer(input));
         BabbleParser parser = new BabbleParser(tokens);
-        // BailErrorStrategy already aborts on a syntax error ; dropping the default
+        // BailErrorStrategy already aborts on a syntax error; dropping the default
         // listener just stops it printing to stderr on the way out.
         parser.removeErrorListeners();
         parser.setErrorHandler(new BailErrorStrategy());
@@ -1058,7 +1051,7 @@ public class BabbleScriptEngine extends AbstractScriptEngine implements Compilab
                             default -> "'" + token.getText() + "'";
                         };
                 throw new ParseFailure(
-                        "Syntax error : unexpected " + found,
+                        "Syntax error: unexpected " + found,
                         token.getLine(),
                         token.getCharPositionInLine() + 1,
                         false,
@@ -1068,7 +1061,7 @@ public class BabbleScriptEngine extends AbstractScriptEngine implements Compilab
     }
 
     /**
-     * Parses a source text, without analysing it : what tools working on the text, such as the
+     * Parses a source text, without analysing it: what tools working on the text, such as the
      * formatter, start from.
      *
      * @throws ScriptException on a lexical or syntax error, worded as {@code compile} does
@@ -1167,7 +1160,7 @@ public class BabbleScriptEngine extends AbstractScriptEngine implements Compilab
         }
         report(scopes, sourceName, context);
         if (!scopes.typeDiagnostics().isEmpty()) {
-            // Every diagnostic went to the error writer ; the first one fails the compilation.
+            // Every diagnostic went to the error writer; the first one fails the compilation.
             ScopeAnalysis.Warning first = scopes.typeDiagnostics().get(0);
             throw new TypeCheckException(
                     new BabbleException(first.message()).toString(),
@@ -1282,7 +1275,7 @@ public class BabbleScriptEngine extends AbstractScriptEngine implements Compilab
     }
 
     /**
-     * An interactive session : successive inputs, each seeing the definitions of the previous ones.
+     * An interactive session: successive inputs, each seeing the definitions of the previous ones.
      * Its output goes to the engine's context.
      */
     public BabbleSession newSession() {

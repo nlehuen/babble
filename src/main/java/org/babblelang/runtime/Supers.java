@@ -5,7 +5,7 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * {@code super.m(args)} and {@code super(I).m(args)} : the default method an interface provides,
+ * {@code super.m(args)} and {@code super(I).m(args)}: the default method an interface provides,
  * called on {@code this}. The analysis has already resolved which interface.
  */
 public final class Supers {

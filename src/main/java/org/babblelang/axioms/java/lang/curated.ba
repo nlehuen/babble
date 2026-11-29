@@ -27,7 +27,7 @@ axiom java.lang.Class of T: class (
     def forName: fn ... (name: string!, initialize: bool, loader: java.lang.ClassLoader?): (java.lang.Class of any?)!
 )
 
-;; QUESTIONABLE : enforced on Babble classes, but assumes every Java Comparable.compareTo implementation is pure
+;; QUESTIONABLE: enforced on Babble classes, but assumes every Java Comparable.compareTo implementation is pure
 axiom java.lang.Comparable of T: class (
     def compareTo: fn (o: T): int
 )
@@ -38,7 +38,7 @@ axiom java.lang.Double: class notnull (
     def longBitsToDouble: fn nothrow (bits: long): double
 )
 
-;; JFR : since JDK 22 the constructors read the mutable static Throwable.jfrTracing and, when Flight Recorder
+;; JFR: since JDK 22 the constructors read the mutable static Throwable.jfrTracing and, when Flight Recorder
 ;; traces exceptions, report the new Error to it (JDK-8319374, https://github.com/openjdk/jdk/commit/e8418972474d41c6cc1985df5c650461ded34313).
 ;; A program cannot observe that, so these keep the effects inferred without it (as on JDK 21).
 axiom java.lang.Error: class (
@@ -61,8 +61,8 @@ axiom java.lang.Integer: class notnull (
     def getInteger: fn ... (nm: string!, val: int?): java.lang.Integer?
 )
 
-;; QUESTIONABLE : enforced on Babble classes (and overridden for ServiceLoader, DirectoryStream), but assumes every other Java Iterable.iterator implementation is pure shared view
-;; iterator is not nothrow : a stale subList view throws ConcurrentModificationException (BIP032 J2)
+;; QUESTIONABLE: enforced on Babble classes (and overridden for ServiceLoader, DirectoryStream), but assumes every other Java Iterable.iterator implementation is pure shared view
+;; iterator is not nothrow: a stale subList view throws ConcurrentModificationException (BIP032 J2)
 axiom java.lang.Iterable of T: class notnull (
     def iterator: fn shared view (): (java.util.Iterator of T)!
 )
@@ -118,13 +118,13 @@ axiom java.lang.Object: class exact (
     def getClass: fn nothrow (): (java.lang.Class of any?)!
 )
 
-;; QUESTIONABLE : enforced on Babble classes (and overridden for java.net.URL), but assumes every other Java Object.equals implementation is pure
+;; QUESTIONABLE: enforced on Babble classes (and overridden for java.net.URL), but assumes every other Java Object.equals implementation is pure
 axiom java.lang.Object.equals: fn (obj: any?): bool
 
-;; QUESTIONABLE : enforced on Babble classes (and overridden for java.net.URL), but assumes every other Java Object.hashCode implementation is pure volatile
+;; QUESTIONABLE: enforced on Babble classes (and overridden for java.net.URL), but assumes every other Java Object.hashCode implementation is pure volatile
 axiom java.lang.Object.hashCode: fn volatile (): int
 
-;; QUESTIONABLE : enforced on Babble classes, but assumes every Java Object.toString implementation is pure volatile
+;; QUESTIONABLE: enforced on Babble classes, but assumes every Java Object.toString implementation is pure volatile
 axiom java.lang.Object.toString: fn volatile (): string!
 
 axiom java.lang.ProcessBuilder: class notnull (
@@ -133,7 +133,7 @@ axiom java.lang.ProcessBuilder: class notnull (
 
 axiom java.lang.Runtime: class (
 ) static (
-    def getRuntime: fn ... : java.lang.Runtime!
+    def getRuntime: fn ...: java.lang.Runtime!
 )
 
 axiom java.lang.Short: class notnull (
@@ -220,13 +220,13 @@ axiom java.lang.System: class (
 )
 
 axiom java.lang.Thread: class (
-    def getName: fn ... : string!
-    def getStackTrace: fn ... : (array of java.lang.StackTraceElement!)!
+    def getName: fn ...: string!
+    def getStackTrace: fn ...: (array of java.lang.StackTraceElement!)!
 ) static (
-    def currentThread: fn ... : java.lang.Thread!
+    def currentThread: fn ...: java.lang.Thread!
 )
 
-;; JFR : since JDK 22 the constructors read the mutable static jfrTracing and, when Flight Recorder traces
+;; JFR: since JDK 22 the constructors read the mutable static jfrTracing and, when Flight Recorder traces
 ;; exceptions, report the new Throwable to it (JDK-8319374, https://github.com/openjdk/jdk/commit/e8418972474d41c6cc1985df5c650461ded34313).
 ;; A program cannot observe that, so these keep the effects inferred without it (as on JDK 21); new(cause) stays
 ;; inferred, since it calls cause.toString().

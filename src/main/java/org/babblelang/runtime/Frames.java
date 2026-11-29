@@ -29,17 +29,17 @@ public final class Frames {
     }
 
     /**
-     * Reads a JVM local or a cell holding a hoisted definition : using it before its def has run is
+     * Reads a JVM local or a cell holding a hoisted definition: using it before its def has run is
      * an error, as reading an unset namespace slot is.
      */
     public static Object defined(Object value, String name) {
         if (value == Undefined.UNDEFINED) {
-            throw new BabbleException("Name used before definition : " + name);
+            throw new BabbleException("Name used before definition: " + name);
         }
         return value;
     }
 
-    /** Checks that a variable can be assigned : its definition has run. */
+    /** Checks that a variable can be assigned: its definition has run. */
     public static void checkAssignable(Object current, String name) {
         defined(current, name);
     }
@@ -47,7 +47,7 @@ public final class Frames {
     /** Checks an out-of-band definition flag for an unboxed primitive variable. */
     public static void checkDefined(boolean defined, String name) {
         if (!defined) {
-            throw new BabbleException("Name used before definition : " + name);
+            throw new BabbleException("Name used before definition: " + name);
         }
     }
 }

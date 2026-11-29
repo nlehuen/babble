@@ -1,12 +1,12 @@
-# 'as' casts : valid runtime casts, nullable casts, and compile-time/runtime cast errors
+# 'as' casts: valid runtime casts, nullable casts, and compile-time/runtime cast errors
 
-References : BIP008 (as casts, nullable casts)
+References: BIP008 (as casts, nullable casts)
 
 ```babble
 ;; babble preamble
-def dyn = fn (v : any) : any -> ( v )
-def dynNull = fn (v : any?) : any? -> ( v )
-def C = class (def x : int) ()
+def dyn = fn (v: any): any -> ( v )
+def dynNull = fn (v: any?): any? -> ( v )
+def C = class (def x: int) ()
 ```
 
 ## Case 1
@@ -28,34 +28,34 @@ assert(d == 2.5)
 assert((dynNull(null) as string?) == null)
 ```
 
-## Error : Type error : expected string, got null
+## Error: Type error: expected string, got null
 
 ```babble
 def s = dynNull(null) as string
 ```
 
 ```error
-Type error : expected string, got null
+Type error: expected string, got null
 ```
 
-## Error : Type error : expected int, got string
+## Error: Type error: expected int, got string
 
 ```babble
 def n = dyn("abc") as int
 ```
 
 ```error
-Type error : expected int, got string
+Type error: expected int, got string
 ```
 
-## Error : Type error : expected int, got string (2)
+## Error: Type error: expected int, got string (2)
 
 ```babble
 def n = "abc" as int
 ```
 
 ```error
-Type error : expected int, got string
+Type error: expected int, got string
 ```
 
 ## Array covariance, Cloneable/Serializable array casts, and nested array assignability
@@ -71,8 +71,8 @@ assert(b.size() == 1 and (cl as array of string).get(0) == "a" and (ser is array
 ```
 
 ```stderr
-Warning : Unchecked cast : array of string
-Warning : Unchecked cast : array of string
+Warning: Unchecked cast: array of string
+Warning: Unchecked cast: array of string
 ```
 
 ## Incompatible primitive array cast is statically rejected
@@ -83,10 +83,10 @@ def bad = a as array of double
 ```
 
 ```error
-Type error : expected array of double, got array of int
+Type error: expected array of double, got array of int
 ```
 
-## Frozen casts : frozen-to-frozen (interface -> class) and deeply-immutable record to frozen
+## Frozen casts: frozen-to-frozen (interface -> class) and deeply-immutable record to frozen
 
 ```babble
 def I = interface (def get = fn (): int -> (0))
@@ -99,7 +99,7 @@ assert(fImpl.n == 5 and fr.n == 7)
 ```
 
 ```stderr
-Warning : Redundant cast : frozen R
+Warning: Redundant cast: frozen R
 ```
 
 ## Babble/Java interface overlap checks and disjoint final Java class checks
@@ -130,5 +130,5 @@ def bad = fc as C
 ```
 
 ```error
-Type error : expected C, got frozen C
+Type error: expected C, got frozen C
 ```

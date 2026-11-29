@@ -3,7 +3,7 @@ package org.babblelang.runtime;
 /**
  * The binary operators, shared by the interpreter and compiled code.
  *
- * <p>Results are boxed. Arithmetic on two Integers stays an Integer, with Java's wrap-around ; any
+ * <p>Results are boxed. Arithmetic on two Integers stays an Integer, with Java's wrap-around; any
  * other pair of numbers gives a double.
  */
 public final class Operators {
@@ -37,7 +37,7 @@ public final class Operators {
     }
 
     /**
-     * {@code a / b} : floating-point division. Yields {@code float} when at least one operand is
+     * {@code a / b}: floating-point division. Yields {@code float} when at least one operand is
      * {@code float} and neither is {@code double}, {@code long}, or another {@code Number};
      * otherwise yields {@code double}.
      */
@@ -53,7 +53,7 @@ public final class Operators {
     }
 
     /**
-     * {@code a mod b} : floored integer modulo ({@link Math#floorMod}). {@code byte}/{@code
+     * {@code a mod b}: floored integer modulo ({@link Math#floorMod}). {@code byte}/{@code
      * short}/{@code int} operands yield {@code int}; if either operand is {@code long}, yields
      * {@code long}. Rejects floating-point and non-integer operands.
      */
@@ -67,7 +67,7 @@ public final class Operators {
     }
 
     /**
-     * {@code a // b} : floored integer division ({@link Math#floorDiv}). {@code byte}/{@code
+     * {@code a // b}: floored integer division ({@link Math#floorDiv}). {@code byte}/{@code
      * short}/{@code int} operands yield {@code int}; if either operand is {@code long}, yields
      * {@code long}. Rejects floating-point and non-integer operands.
      */
@@ -99,11 +99,11 @@ public final class Operators {
         return na.doubleValue() + nb.doubleValue();
     }
 
-    /** The method {@code -a} calls on a Babble instance : {@code a.neg()}. */
+    /** The method {@code -a} calls on a Babble instance: {@code a.neg()}. */
     public static final String NEGATE = "neg";
 
     /**
-     * The method an arithmetic operator calls when its left operand is a Babble instance : {@code a
+     * The method an arithmetic operator calls when its left operand is a Babble instance: {@code a
      * + b} is {@code a.plus(b)}, then {@code minus}, {@code times}, {@code div}, {@code floorDiv}
      * and {@code mod}. Null for the other operators.
      */
@@ -120,7 +120,7 @@ public final class Operators {
     }
 
     /**
-     * The operator a compound assignment applies : {@code x += v} is {@code x = x + v}, then {@code
+     * The operator a compound assignment applies: {@code x += v} is {@code x = x + v}, then {@code
      * -=}, {@code *=}, {@code /=} and {@code //=}. Null for a plain {@code =}.
      */
     public static String compound(String assignment) {
@@ -147,12 +147,12 @@ public final class Operators {
             case "//" -> floorDiv(a, b, site);
             case "mod" -> mod(a, b, site);
             default ->
-                    throw new IllegalArgumentException("Not an arithmetic operator : " + operator);
+                    throw new IllegalArgumentException("Not an arithmetic operator: " + operator);
         };
     }
 
     /**
-     * {@code -a} : byte/short/int yield int, long yields long, float yields float, double/other
+     * {@code -a}: byte/short/int yield int, long yields long, float yields float, double/other
      * yield double.
      */
     public static Object negate(Object a, String text) {
@@ -210,8 +210,8 @@ public final class Operators {
     }
 
     /**
-     * Equality never fails : null is only equal to null, numbers compare numerically across types
-     * so that "1 == 1.0" holds, arrays compare deeply by contents, and everything else uses Java's
+     * Equality never fails: null is only equal to null, numbers compare numerically across types so
+     * that "1 == 1.0" holds, arrays compare deeply by contents, and everything else uses Java's
      * equals().
      */
     public static boolean equal(Object a, Object b) {
@@ -231,7 +231,7 @@ public final class Operators {
 
     /**
      * Three-way comparison for the ordering operators. Values that have no ordering relative to
-     * each other are a hard error : "1 &lt; \"x\"" is meaningless, and silently answering true or
+     * each other are a hard error: "1 &lt; \"x\"" is meaningless, and silently answering true or
      * false would hide the mistake.
      */
     private static int compare(Object a, Object b, OpSite site) {
@@ -244,7 +244,7 @@ public final class Operators {
             return comparable.compareTo(b);
         }
         throw new BabbleException(
-                "Not comparable : " + site.leftText() + " and " + site.rightText());
+                "Not comparable: " + site.leftText() + " and " + site.rightText());
     }
 
     private static int compareNumbers(Number a, Number b) {
@@ -262,13 +262,13 @@ public final class Operators {
         if (a instanceof Number n) {
             return n;
         }
-        throw new BabbleException("Not a number : " + text);
+        throw new BabbleException("Not a number: " + text);
     }
 
     private static Number integer(Object a, String text) {
         if (a instanceof Number n && isIntegral(n)) {
             return n;
         }
-        throw new BabbleException("Not an integer : " + text);
+        throw new BabbleException("Not an integer: " + text);
     }
 }

@@ -1,6 +1,6 @@
 # Record and sequence destructuring in `match` (`BIP038`)
 
-References : `BIP038` §4.3 (Babble record destructuring: positional, named, partial, nested, generic, `frozen` propagation), §4.4 (`list` and `array` destructuring, trailing `...` and `...def tail` fresh slices).
+References: `BIP038` §4.3 (Babble record destructuring: positional, named, partial, nested, generic, `frozen` propagation), §4.4 (`list` and `array` destructuring, trailing `...` and `...def tail` fresh slices).
 
 ```babble
 ;; babble preamble
@@ -171,7 +171,7 @@ else (0)
 assert(n == 3)
 ```
 
-## Error : destructuring a non-record class rejected
+## Error: destructuring a non-record class rejected
 
 ```babble
 def t = Tag(1)
@@ -182,10 +182,10 @@ else (0)
 
 ```error
 # error regex
-.*Not a record type : Tag.*
+.*Not a record type: Tag.*
 ```
 
-## Error : wrong arity in positional record pattern
+## Error: wrong arity in positional record pattern
 
 ```babble
 def p = Point(1, 2)
@@ -199,7 +199,7 @@ else (0)
 .*Wrong number of fields in record pattern.*
 ```
 
-## Error : unknown field in named record pattern
+## Error: unknown field in named record pattern
 
 ```babble
 def p = Point(1, 2)
@@ -210,10 +210,10 @@ else (0)
 
 ```error
 # error regex
-.*Unknown record field : z.*
+.*Unknown record field: z.*
 ```
 
-## Error : duplicate field in named record pattern
+## Error: duplicate field in named record pattern
 
 ```babble
 def p = Point(1, 2)
@@ -224,10 +224,10 @@ else (0)
 
 ```error
 # error regex
-.*Duplicate record field : x.*
+.*Duplicate record field: x.*
 ```
 
-## Error : positional after named in record pattern
+## Error: positional after named in record pattern
 
 ```babble
 def p = Point(1, 2)
@@ -241,7 +241,7 @@ else (0)
 .*Positional argument after named argument.*
 ```
 
-## Error : rest binding rejected in record pattern
+## Error: rest binding rejected in record pattern
 
 ```babble
 def p = Point(1, 2)

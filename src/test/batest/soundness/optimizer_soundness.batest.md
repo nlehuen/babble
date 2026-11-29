@@ -1,4 +1,4 @@
-# Soundness regressions : `opt` (`R3`, `R4`, `R5`) const-folding, numeric parity, LICM, SCCP, AEGraph, pipeline rewrites, tail calls & Wasm parity
+# Soundness regressions: `opt` (`R3`, `R4`, `R5`) const-folding, numeric parity, LICM, SCCP, AEGraph, pipeline rewrites, tail calls & Wasm parity
 
 Promoted from `BIP032` quarantine (`opt_r4_licm_for_iterable_verify_error.batest.md`, `opt_r5_o2_sccp_compound_assign_order.batest.md`, `opt_r5_o2_sccp_loop_fixpoint_cap.batest.md`, `opt_r5_aegraph_unique_param_mut_rle.batest.md`, `opt_r5_wasm_o2_byte_range_error_message.batest.md`, `opt_r3_double_range_contains_order_divergence.batest.md`, `opt_r3_mixed_int_float_comparison_parity.batest.md`, `opt_r4_licm_early_exit_null_guard_hoist.batest.md`, `opt_r5_tail_calls_reassigned_var_method.batest.md`, `opt_r4_range_clamp_loop_variant_bound.batest.md`, `opt_r5_wasm_undeclared_assignment_error.batest.md`, `opt_r3_match_range_numeric_parity.batest.md`, `opt_r5_sccp_while_result_null.batest.md`, `opt_r5_aegraph_drops_assign_in_cancel.batest.md`, `opt_r5_pipeline_rewrite_heap_bound_and_value_for.batest.md`, `opt_r5_wasm_string_isblank_split_parity.batest.md`, `opt_r5_wasm_number_string_conversion_parity.batest.md`, `opt_r5_wasm_unicode_case_and_whitespace_parity.batest.md`) and sister optimizer vectors covering `HirConstFolder`, `HirConvertMaterializer`, `HirLicmPass`, `HirSccpPass`, `HirLiveness`, `HirEffectAnalysis`, `TailCalls`, `AeGraphBuilder`, `HirPipelineLifter`, `MatchEmitter`, `MatchSupport`, `WasmStringOpsGen`, `WasmPortabilityChecker`, and `WasmVarAndDefEmitter`.
 
@@ -281,7 +281,7 @@ assert(test(Box(3), Box(4), true) == 377)
 
 ## Byte conversion range error names its operand in every mode
 
-Called directly, `byte(...)` quotes its operand on every backend ; called through a variable it still differs on Wasm, a divergence declared in `runtime/backend_divergences.batest.md`.
+Called directly, `byte(...)` quotes its operand on every backend; called through a variable it still differs on Wasm, a divergence declared in `runtime/backend_divergences.batest.md`.
 
 ```babble
 def f = fn (b: byte): byte -> (byte(b + 1))
@@ -289,7 +289,7 @@ println(f(byte(127)))
 ```
 
 ```error
-Out of the byte range : b+1 = 128
+Out of the byte range: b+1 = 128
 ```
 
 ## Repeated builtin conversions are not hoisted into a temp at -O2
@@ -300,7 +300,7 @@ println(f(byte(1), byte(127)))
 ```
 
 ```error
-Out of the byte range : c+1 = 128
+Out of the byte range: c+1 = 128
 ```
 
 ## DoubleRange.contains agrees across all modes on -0.0 and NaN
@@ -513,7 +513,7 @@ zz = 3
 ```
 
 ```error
-No such name : zz
+No such name: zz
 ```
 
 ## Assigning an undeclared name inside a call argument fails as No such name
@@ -524,7 +524,7 @@ println(g(zz = 3))
 ```
 
 ```error
-No such name : zz
+No such name: zz
 ```
 
 ## Match double range pattern agrees across all modes on -0.0 and NaN

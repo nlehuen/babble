@@ -656,7 +656,7 @@ final class MatchEmitter {
                     case LTE -> MatchSupport.OP_LTE;
                     case GT -> MatchSupport.OP_GT;
                     case GTE -> MatchSupport.OP_GTE;
-                    default -> throw new IllegalStateException("Unexpected relational op : " + op);
+                    default -> throw new IllegalStateException("Unexpected relational op: " + op);
                 };
         ConstantPool.pushInt(mv, opCode);
         c.line(rel.line());
@@ -887,7 +887,7 @@ final class MatchEmitter {
             case LONG -> mv.visitLdcInsn(n.longValue());
             case FLOAT -> mv.visitLdcInsn(n.floatValue());
             case DOUBLE -> mv.visitLdcInsn(n.doubleValue());
-            default -> throw new IllegalStateException("Not numeric : " + kind);
+            default -> throw new IllegalStateException("Not numeric: " + kind);
         }
     }
 
@@ -948,7 +948,7 @@ final class MatchEmitter {
                         false);
             }
             case String s -> ConstantPool.pushString(mv, s);
-            default -> throw new IllegalStateException("Unexpected constant : " + v);
+            default -> throw new IllegalStateException("Unexpected constant: " + v);
         }
     }
 

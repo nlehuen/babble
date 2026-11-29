@@ -100,7 +100,7 @@ Keep `Babble.g4`, `antlr4-maven-plugin:4.13.2`, and `antlr4-runtime:4.13.2`, con
   * **External runtime & build dependency:** Retains `antlr4-runtime` in `babble.jar` / `target/lib` and `antlr4-maven-plugin` in `pom.xml`, tied to an upstream project with no release since August 2024.
   * **Heavy CST & no static exhaustiveness:** Every pass navigates CST noise (`ctx.expression(0)`, `ctx.NL()`, `ParserRuleContext` casts) and risks silent `BabbleBaseVisitor.visitChildren` fall-through when new rules are added.
   * **Dynamic ATN/DFA cache overhead:** Cold-start ATN deserialization, lazily growing `PredictionContextCache` / DFA tables in long-lived processes (`[ANTLR4-Mem]`), and potential lock contention under concurrent parsing (`[ANTLR4-Conc]`).
-  * **Generic fail-fast diagnostics:** Under `BailErrorStrategy`, syntax errors are reduced to `"Syntax error : unexpected ..."`.
+  * **Generic fail-fast diagnostics:** Under `BailErrorStrategy`, syntax errors are reduced to `"Syntax error: unexpected ..."`.
 
 ---
 

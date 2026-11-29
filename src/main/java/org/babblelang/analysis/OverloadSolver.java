@@ -380,7 +380,7 @@ final class OverloadSolver {
         }
         return "Ambiguous overloads of "
                 + setName
-                + " : "
+                + ": "
                 + setName
                 + "("
                 + args
@@ -581,7 +581,7 @@ final class OverloadSolver {
     }
 
     /**
-     * Static overlap per BIP021 §4.5 table : whether some static argument type fits both {@code a}
+     * Static overlap per BIP021 §4.5 table: whether some static argument type fits both {@code a}
      * and {@code b}.
      */
     static boolean staticOverlaps(TypeAlgebra algebra, Type a, Type b) {

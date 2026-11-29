@@ -100,7 +100,7 @@ final class ConstantPool {
                     false);
 
     // Constant pool strings are limited to 65535 bytes of modified UTF-8, at most three
-    // per character ; longer strings are rebuilt from pieces.
+    // per character; longer strings are rebuilt from pieces.
     static final int MAX_STRING_CONSTANT = 20000;
     // Estimated bytecode size of the constants built by one <clinit> helper.
     private static final int MAX_CONSTANT_BYTES_PER_HELPER = 30000;

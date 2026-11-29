@@ -1,31 +1,31 @@
 # E-Graph Constant Folding and Algebraic Rewrite Rules
 
-References : `BIP027-D1`, `BIP027-I6`, `org.babblelang.ir.egraph.{EGraph,ENode,AlgebraicRules}`, `org.babblelang.opt.HirPurity`.
+References: `BIP027-D1`, `BIP027-I6`, `org.babblelang.ir.egraph.{EGraph,ENode,AlgebraicRules}`, `org.babblelang.opt.HirPurity`.
 
 ```babble
 ;; babble module=ext_rec.ba
 export def ExtRec = record (v: int) (
-    def getPure = fn nothrow (): int -> (return this.v ; this.v)
-    def getThrow = fn (): int -> (if this.v < 0 then (throw exception("neg")) ; return this.v ; this.v)
-    def getVol = fn volatile nothrow (): int -> (def n = java.lang.System.lineSeparator().length() ; return this.v + n ; this.v)
+    def getPure = fn nothrow (): int -> (return this.v; this.v)
+    def getThrow = fn (): int -> (if this.v < 0 then (throw exception("neg")); return this.v; this.v)
+    def getVol = fn volatile nothrow (): int -> (def n = java.lang.System.lineSeparator().length(); return this.v + n; this.v)
 )
 ```
 
 ```babble
 ;; babble preamble
 var tick = 0
-def bump = fn io (): int -> (tick += 1 ; tick)
-def bigInt = fn nothrow (x: int): int -> (return x ; x)
-def volLen = fn volatile nothrow (): int -> (def n = java.lang.System.lineSeparator().length() ; return n ; n)
+def bump = fn io (): int -> (tick += 1; tick)
+def bigInt = fn nothrow (x: int): int -> (return x; x)
+def volLen = fn volatile nothrow (): int -> (def n = java.lang.System.lineSeparator().length(); return n; n)
 ```
 
 
-## EGraph.foldUnary : boolean NOT on bool/null and float negation
+## EGraph.foldUnary: boolean NOT on bool/null and float negation
 
 ```babble
 def fNotT = fn (b: bool): bool -> ( b and (not true) )
 def fNotF = fn (b: bool): bool -> ( b or (not false) )
-def fNotN = fn (b: bool): bool -> ( def o: int? = null ; b or (not o) )
+def fNotN = fn (b: bool): bool -> ( def o: int? = null; b or (not o) )
 def fNegF = fn (x: float): float -> ( x + (-(1.5f)) )
 def fNegD = fn (x: double): double -> ( x + (-(2.5)) )
 assert(not fNotT(true) and fNotF(false) and fNotN(false) and fNegF(2.5f) == 1.0f and fNegD(3.5) == 1.0)
@@ -62,12 +62,12 @@ fn fNegF (x:float) -> float {nothrow monotone unique}
   (+:float var(x) -1.5:float)
 ```
 
-## EGraph.foldBinary : boolean logic, non-string STR_ADD, and long subtraction
+## EGraph.foldBinary: boolean logic, non-string STR_ADD, and long subtraction
 
 ```babble
 def fAnd = fn (b: bool): bool -> (b and (true and false))
 def fOr = fn (b: bool): bool -> (b or (false or true))
-def fLogN = fn (b: bool): bool -> (def o: int? = null ; b or (true and o))
+def fLogN = fn (b: bool): bool -> (def o: int? = null; b or (true and o))
 def fStrN = fn (s: string): string -> (s + ("a" + 1))
 def fLSub = fn (x: long): long -> (x + (10L - 3L))
 assert(not fAnd(true) and fOr(false) and fLogN(true) and fStrN("x") == "xa1" and fLSub(1L) == 8L)
@@ -103,7 +103,7 @@ fn fAnd (b:bool) -> bool {nothrow idempotent unique}
   false:bool
 ```
 
-## EGraph.foldBinary : float and double arithmetic folding
+## EGraph.foldBinary: float and double arithmetic folding
 
 ```babble
 def fFlt = fn (x: float): float -> ( x + (1.5f + 2.5f) + (5.5f - 2.5f) + (2.0f * 3.0f) + (6.0f / 2.0f) )
@@ -129,7 +129,7 @@ fn fFlt (x:float) -> float {nothrow monotone unique}
   (+:float (+:float (+:float (+:float var(x) 4.0:float) 3.0:float) 6.0:float) 3.0:float)
 ```
 
-## EGraph.foldComparison : bool, char, and string constant comparisons
+## EGraph.foldComparison: bool, char, and string constant comparisons
 
 ```babble
 def fBool = fn (b: bool): bool -> ( b and (true == true) and not (true == false) and (true != false) and not (false != false) )
@@ -156,10 +156,10 @@ fn fChar (b:bool) -> bool {nothrow idempotent unique}
   var(b)
 ```
 
-## EGraph.foldComparison : byte, short, int, long, float, and double comparisons
+## EGraph.foldComparison: byte, short, int, long, float, and double comparisons
 
 ```babble
-def fByteShort = fn (b: bool): bool -> ( def x: byte = 1 ; def y: short = 2 ; b and (x < y) and (y > x) )
+def fByteShort = fn (b: bool): bool -> ( def x: byte = 1; def y: short = 2; b and (x < y) and (y > x) )
 def fWide = fn (b: bool): bool -> ( b and (1 < 2L) and (2L > 1) and (1L <= 2L) and (1.5f < 2.5f) and (2.5 > 1.5) and (2.5 >= 1L) )
 assert(fByteShort(true) and fWide(true))
 ```
@@ -184,7 +184,7 @@ fn fByteShort (b:bool) -> bool {nothrow idempotent unique}
   var(b)
 ```
 
-## ENode : repeated float literal equality, non-integral asIntegralLong, and non-bool asBool
+## ENode: repeated float literal equality, non-integral asIntegralLong, and non-bool asBool
 
 ```babble
 def fFltDup = fn (x: float): float -> ( (x + 1.5f) + 1.5f )
@@ -212,7 +212,7 @@ fn fIntCond (a:int, b:int) -> int {nothrow associative monotone}
   var(a)
 ```
 
-## AlgebraicRules.booleanLogicAndEqRules : boolean identities and annihilators
+## AlgebraicRules.booleanLogicAndEqRules: boolean identities and annihilators
 
 ```babble
 def bIdL = fn (b: bool): bool -> ( true and b )
@@ -253,7 +253,7 @@ fn bAnnL (b:bool) -> bool {nothrow idempotent unique}
   false:bool
 ```
 
-## AlgebraicRules.booleanLogicAndEqRules : De Morgan laws on and/or
+## AlgebraicRules.booleanLogicAndEqRules: De Morgan laws on and/or
 
 ```babble
 def dmAnd = fn (a: bool, b: bool): bool -> ( not (a and b) )
@@ -279,7 +279,7 @@ fn dmAnd (a:bool, b:bool) -> bool {nothrow commutative unique}
   (not (and var(a) var(b)))
 ```
 
-## AlgebraicRules.negateExactComparison : ordering ops on exact-ordered integers
+## AlgebraicRules.negateExactComparison: ordering ops on exact-ordered integers
 
 ```babble
 def nLt = fn (a: int, b: int): bool -> ( not (a < b) )
@@ -307,7 +307,7 @@ fn nLt (a:int, b:int) -> bool {nothrow unique}
   (>=:bool var(a) var(b))
 ```
 
-## AlgebraicRules.negateExactComparison : equality ops and byte/short/char vs double
+## AlgebraicRules.negateExactComparison: equality ops and byte/short/char vs double
 
 ```babble
 def nEq = fn (a: int, b: int): bool -> ( not (a == b) )
@@ -335,7 +335,7 @@ fn nEq (a:int, b:int) -> bool {nothrow commutative unique}
   (<>:bool var(a) var(b))
 ```
 
-## AlgebraicRules.isExactOrderedClass : char vs double and mixed int-double comparisons
+## AlgebraicRules.isExactOrderedClass: char vs double and mixed int-double comparisons
 
 ```babble
 def nChar = fn (a: char, b: char): bool -> ( not (a > b) )
@@ -364,7 +364,7 @@ fn nMix (a:int, b:int) -> bool {nothrow commutative unique}
     (and (>=:bool var($cse0) 1.5:double) (>=:bool (convert[double] var(b)) 1.5:double)))
 ```
 
-## AlgebraicRules.iteAndOrderRules : equal branches, positive-guard abs, and non-neg guard
+## AlgebraicRules.iteAndOrderRules: equal branches, positive-guard abs, and non-neg guard
 
 ```babble
 def sameBr = fn (a: int, b: int): int -> ( if a < b then (a + b) else (b + a) )
@@ -391,11 +391,11 @@ fn sameBr (a:int, b:int) -> int {nothrow commutative associative}
   (if (<:bool var(a) var(b)) (+:int var(a) var(b)) (+:int var(b) var(a)))
 ```
 
-## AlgebraicRules.iteAndOrderRules : nested same-cond ITE and two-sided lattice clamp
+## AlgebraicRules.iteAndOrderRules: nested same-cond ITE and two-sided lattice clamp
 
 ```babble
 def nestT = fn (x: int): int -> ( if x < 0 then (if x < 0 then (0) else (1)) else (x) )
-def band = fn (x: int): int -> ( def lo = if x < 0 then (0) else (x) ; if lo > 10 then (10) else (lo) )
+def band = fn (x: int): int -> ( def lo = if x < 0 then (0) else (x); if lo > 10 then (10) else (lo) )
 assert(nestT(-2) == 0 and nestT(3) == 3 and band(15) == 10 and band(-2) == 0)
 ```
 
@@ -420,7 +420,7 @@ fn band (x:int) -> int {nothrow idempotent monotone}
   (if (>:bool var(lo) 10:int) 10:int var(lo))
 ```
 
-## AlgebraicRules.callAlgebraicRules : same-arg commutative, mismatched associative, and unary idempotent
+## AlgebraicRules.callAlgebraicRules: same-arg commutative, mismatched associative, and unary idempotent
 
 ```babble
 def cAdd = fn commutative associative (a: int, b: int): int -> ( a + b )
@@ -453,7 +453,7 @@ fn u1 (x:int) -> int {nothrow unique}
     (if (<:bool var(x#2) 0:int) 0:int var(x#2)))
 ```
 
-## AlgebraicRules.floatingCommutativityRules : negated double product and double float negation
+## AlgebraicRules.floatingCommutativityRules: negated double product and double float negation
 
 ```babble
 def fMul = fn (a: double, b: double): double -> ( (-a) * (-b) )

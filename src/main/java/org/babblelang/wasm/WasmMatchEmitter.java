@@ -112,7 +112,7 @@ final class WasmMatchEmitter {
             }
             emitArmBody(el.body(), el.bodyWideningRank(), resKind, el.line());
         } else {
-            rt.emitStringLit(c, "No matching case : ");
+            rt.emitStringLit(c, "No matching case: ");
             c.localGet(scrLocal);
             if (sk.isPrimitive()) {
                 c.call(rt.boxFuncFor(sk));
@@ -1243,7 +1243,7 @@ final class WasmMatchEmitter {
             case LTE -> WasmInstr.SimpleOp.I32_LE_S;
             case GT -> WasmInstr.SimpleOp.I32_GT_S;
             case GTE -> WasmInstr.SimpleOp.I32_GE_S;
-            default -> throw new IllegalStateException("Unexpected op : " + op);
+            default -> throw new IllegalStateException("Unexpected op: " + op);
         };
     }
 
@@ -1253,7 +1253,7 @@ final class WasmMatchEmitter {
             case LTE -> WasmInstr.SimpleOp.I64_LE_S;
             case GT -> WasmInstr.SimpleOp.I64_GT_S;
             case GTE -> WasmInstr.SimpleOp.I64_GE_S;
-            default -> throw new IllegalStateException("Unexpected op : " + op);
+            default -> throw new IllegalStateException("Unexpected op: " + op);
         };
     }
 
@@ -1263,7 +1263,7 @@ final class WasmMatchEmitter {
             case LTE -> WasmInstr.SimpleOp.F32_LE;
             case GT -> WasmInstr.SimpleOp.F32_GT;
             case GTE -> WasmInstr.SimpleOp.F32_GE;
-            default -> throw new IllegalStateException("Unexpected op : " + op);
+            default -> throw new IllegalStateException("Unexpected op: " + op);
         };
     }
 
@@ -1273,7 +1273,7 @@ final class WasmMatchEmitter {
             case LTE -> WasmInstr.SimpleOp.F64_LE;
             case GT -> WasmInstr.SimpleOp.F64_GT;
             case GTE -> WasmInstr.SimpleOp.F64_GE;
-            default -> throw new IllegalStateException("Unexpected op : " + op);
+            default -> throw new IllegalStateException("Unexpected op: " + op);
         };
     }
 }

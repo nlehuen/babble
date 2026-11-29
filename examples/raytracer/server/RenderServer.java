@@ -183,7 +183,7 @@ public final class RenderServer implements Closeable {
     private void handleHealth(HttpExchange exchange) throws IOException {
         try {
             if (!"GET".equalsIgnoreCase(exchange.getRequestMethod())) {
-                sendText(exchange, 405, "Method not allowed : expected GET");
+                sendText(exchange, 405, "Method not allowed: expected GET");
                 return;
             }
             String json =
@@ -211,14 +211,14 @@ public final class RenderServer implements Closeable {
     private void handleWarmup(HttpExchange exchange) throws IOException {
         try {
             if (!"POST".equalsIgnoreCase(exchange.getRequestMethod())) {
-                sendText(exchange, 405, "Method not allowed : expected POST");
+                sendText(exchange, 405, "Method not allowed: expected POST");
                 return;
             }
             long ms = warmup();
             String json = "{\"status\":\"ok\",\"warmupMs\":" + ms + "}";
             sendBytes(exchange, 200, "application/json; charset=utf-8", json.getBytes(StandardCharsets.UTF_8));
         } catch (Exception e) {
-            sendText(exchange, 500, "Warmup failed : " + e.getMessage());
+            sendText(exchange, 500, "Warmup failed: " + e.getMessage());
         } finally {
             exchange.close();
         }
@@ -227,7 +227,7 @@ public final class RenderServer implements Closeable {
     private void handleRender(HttpExchange exchange) throws IOException {
         try {
             if (!"POST".equalsIgnoreCase(exchange.getRequestMethod())) {
-                sendText(exchange, 405, "Method not allowed : expected POST");
+                sendText(exchange, 405, "Method not allowed: expected POST");
                 return;
             }
             if (closed.get()) {
@@ -239,7 +239,7 @@ public final class RenderServer implements Closeable {
             try {
                 opts = parseQuery(exchange.getRequestURI().getRawQuery(), config.defaultThreads());
             } catch (IllegalArgumentException e) {
-                sendText(exchange, 400, "Error : " + e.getMessage());
+                sendText(exchange, 400, "Error: " + e.getMessage());
                 return;
             }
 
@@ -247,16 +247,16 @@ public final class RenderServer implements Closeable {
             try {
                 source = readBodyCapped(exchange.getRequestBody(), MAX_BODY_BYTES);
             } catch (PayloadTooLargeException e) {
-                sendText(exchange, 413, "Error : " + e.getMessage());
+                sendText(exchange, 413, "Error: " + e.getMessage());
                 return;
             }
             if (source.isBlank()) {
-                sendText(exchange, 400, "Error : Request body must contain Babble scene source");
+                sendText(exchange, 400, "Error: Request body must contain Babble scene source");
                 return;
             }
 
             if (!queuePermits.tryAcquire()) {
-                sendText(exchange, 503, "Error : Render queue saturated");
+                sendText(exchange, 503, "Error: Render queue saturated");
                 return;
             }
             try {
@@ -266,7 +266,7 @@ public final class RenderServer implements Closeable {
             }
         } catch (IOException e) {
             try {
-                sendText(exchange, 500, "Internal error : " + e.getMessage());
+                sendText(exchange, 500, "Internal error: " + e.getMessage());
             } catch (IOException ignored) {
                 // Client may have disconnected.
             }
@@ -296,7 +296,7 @@ public final class RenderServer implements Closeable {
             try {
                 clientPath = resolveVirtualSourceName(source, opts.sourceName());
             } catch (IllegalArgumentException e) {
-                sendText(exchange, 400, "Error : " + e.getMessage());
+                sendText(exchange, 400, "Error: " + e.getMessage());
                 return;
             }
             long c0 = System.nanoTime();
@@ -350,7 +350,7 @@ public final class RenderServer implements Closeable {
         if (opts.refPath() != null) {
             Path resolvedRef = resolveReferencePath(opts.refPath());
             if (resolvedRef == null || !Files.isRegularFile(resolvedRef)) {
-                sendText(exchange, 400, "Error : Reference image not found : " + opts.refPath());
+                sendText(exchange, 400, "Error: Reference image not found: " + opts.refPath());
                 return;
             }
             score = ImageTools.scoreAgainstReference(resolvedRef, resultImage, opts.diff());
@@ -503,7 +503,7 @@ public final class RenderServer implements Closeable {
                     || normalized.equals("__bridge__.ba")
                     || normalized.equals("__harness__.ba")) {
                 throw new IllegalArgumentException(
-                        "Invalid client sourceName (must be a .ba path outside io/) : "
+                        "Invalid client sourceName (must be a .ba path outside io/): "
                                 + explicitName);
             }
             return normalized;
@@ -568,7 +568,7 @@ public final class RenderServer implements Closeable {
                                         || importer.key().startsWith("io/"));
                 if (!trustedImporter) {
                     throw new IOException(
-                            "Import under io/ is forbidden in hermetic client modules : "
+                            "Import under io/ is forbidden in hermetic client modules: "
                                     + resolved.key());
                 }
             }
@@ -764,11 +764,11 @@ public final class RenderServer implements Closeable {
                         format = v.trim().toLowerCase(Locale.ROOT);
                         if (!format.equals("png") && !format.equals("json")) {
                             throw new IllegalArgumentException(
-                                    "Invalid format (expected png or json) : " + v);
+                                    "Invalid format (expected png or json): " + v);
                         }
                     }
                     case "source", "sourceName" -> sourceName = v;
-                    default -> throw new IllegalArgumentException("Unknown query option : " + k);
+                    default -> throw new IllegalArgumentException("Unknown query option: " + k);
                 }
             }
         }
@@ -828,7 +828,7 @@ public final class RenderServer implements Closeable {
             }
         }
         if (views.isEmpty()) {
-            throw new IllegalArgumentException("Empty turntable specification : " + raw);
+            throw new IllegalArgumentException("Empty turntable specification: " + raw);
         }
         return views;
     }
@@ -847,7 +847,7 @@ public final class RenderServer implements Closeable {
         String[] parts = raw.split(",");
         if (parts.length != 3) {
             throw new IllegalArgumentException(
-                    "Invalid " + name + " (expected x,y,z) : " + raw);
+                    "Invalid " + name + " (expected x,y,z): " + raw);
         }
         return new double[] {
             parseDouble(parts[0], name),
@@ -860,14 +860,14 @@ public final class RenderServer implements Closeable {
         try {
             return Integer.parseInt(raw.trim());
         } catch (NumberFormatException e) {
-            throw new IllegalArgumentException("Invalid integer for " + name + " : " + raw);
+            throw new IllegalArgumentException("Invalid integer for " + name + ": " + raw);
         }
     }
 
     private static int parsePositiveInt(String raw, String name) {
         int v = parseInt(raw, name);
         if (v <= 0) {
-            throw new IllegalArgumentException(name + " must be > 0 : " + raw);
+            throw new IllegalArgumentException(name + " must be > 0: " + raw);
         }
         return v;
     }
@@ -876,18 +876,18 @@ public final class RenderServer implements Closeable {
         try {
             double v = Double.parseDouble(raw.trim());
             if (!Double.isFinite(v)) {
-                throw new IllegalArgumentException("Non-finite number for " + name + " : " + raw);
+                throw new IllegalArgumentException("Non-finite number for " + name + ": " + raw);
             }
             return v;
         } catch (NumberFormatException e) {
-            throw new IllegalArgumentException("Invalid number for " + name + " : " + raw);
+            throw new IllegalArgumentException("Invalid number for " + name + ": " + raw);
         }
     }
 
     private static double parsePositiveDouble(String raw, String name) {
         double v = parseDouble(raw, name);
         if (v <= 0.0) {
-            throw new IllegalArgumentException(name + " must be > 0 : " + raw);
+            throw new IllegalArgumentException(name + " must be > 0: " + raw);
         }
         return v;
     }
@@ -896,7 +896,7 @@ public final class RenderServer implements Closeable {
         return switch (raw.trim().toLowerCase(Locale.ROOT)) {
             case "true", "1", "yes" -> true;
             case "false", "0", "no" -> false;
-            default -> throw new IllegalArgumentException("Invalid boolean for " + name + " : " + raw);
+            default -> throw new IllegalArgumentException("Invalid boolean for " + name + ": " + raw);
         };
     }
 
@@ -1010,13 +1010,13 @@ public final class RenderServer implements Closeable {
 
     private static final String USAGE =
             """
-            Usage : ./examples/raytracer/render_server.sh [options]
+            Usage: ./examples/raytracer/render_server.sh [options]
               Dedicated warm-JVM HTTP render server embedding Babble for fast scene iteration.
-              --host <addr>       bind address (default : 127.0.0.1)
-              --port <n>          listen port, 0 for ephemeral (default : 7332)
-              --root <dir>        raytracer module root (default : examples/raytracer)
-              --opt <0|1|2>       Babble compiler optimization level (default : 2)
-              --threads <n>       default render worker threads (default : min(16, cores))
+              --host <addr>       bind address (default: 127.0.0.1)
+              --port <n>          listen port, 0 for ephemeral (default: 7332)
+              --root <dir>        raytracer module root (default: examples/raytracer)
+              --opt <0|1|2>       Babble compiler optimization level (default: 2)
+              --threads <n>       default render worker threads (default: min(16, cores))
               --no-warmup         skip startup JIT/module warmup
               -h, --help          this text\
             """;
@@ -1043,7 +1043,7 @@ public final class RenderServer implements Closeable {
                         threads = parsePositiveInt(requireArg(args, ++i, args[i - 1]), "--threads");
                 case "--no-warmup" -> warmup = false;
                 default -> {
-                    System.err.println("Error : Unknown option : " + args[i]);
+                    System.err.println("Error: Unknown option: " + args[i]);
                     System.err.println(USAGE);
                     System.exit(2);
                 }

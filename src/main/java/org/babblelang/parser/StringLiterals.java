@@ -16,7 +16,7 @@ public final class StringLiterals {
      */
     public record LexicalError(String message, int line, int charPositionInLine, boolean atEnd) {
         public String formattedMessage() {
-            return "Lexical error at line " + line + ":" + charPositionInLine + " : " + message;
+            return "Lexical error at line " + line + ":" + charPositionInLine + ": " + message;
         }
     }
 
@@ -39,7 +39,7 @@ public final class StringLiterals {
             case BabbleLexer.RAW_STRING -> text.substring(2, text.length() - 1);
             case BabbleLexer.MULTILINE_STRING -> decodeMultiline(text, false);
             case BabbleLexer.RAW_MULTILINE_STRING -> decodeMultiline(text, true);
-            default -> throw new IllegalArgumentException("Not a string literal token : " + text);
+            default -> throw new IllegalArgumentException("Not a string literal token: " + text);
         };
     }
 
@@ -186,7 +186,7 @@ public final class StringLiterals {
         String text = normalizeNewlines(token.getText());
         int firstNl = text.indexOf('\n', openingDelimiter.length());
         if (firstNl < 0 || !isHorizontalWhitespaceOnly(text, openingDelimiter.length(), firstNl)) {
-            throw new IllegalArgumentException("Invalid multiline string opening : " + text);
+            throw new IllegalArgumentException("Invalid multiline string opening: " + text);
         }
         String body = text.substring(firstNl + 1, text.length() - 3);
         String[] lines = body.split("\n", -1);
@@ -308,14 +308,14 @@ public final class StringLiterals {
                 if (allowUnfinishedAtEof) {
                     return null;
                 }
-                return "unknown escape sequence : \\";
+                return "unknown escape sequence: \\";
             }
             char next = body.charAt(++i);
             switch (next) {
                 case 'b', 't', 'n', 'f', 'r', '"', '\'', '\\', '0' -> {}
                 case 's', '\n' -> {
                     if (!multiline) {
-                        return "unknown escape sequence : \\" + (next == '\n' ? "newline" : next);
+                        return "unknown escape sequence: \\" + (next == '\n' ? "newline" : next);
                     }
                 }
                 case 'u' -> {
@@ -323,19 +323,19 @@ public final class StringLiterals {
                     int check = Math.min(4, available);
                     for (int k = 1; k <= check; k++) {
                         if (!isHexDigit(body.charAt(i + k))) {
-                            return "unknown escape sequence : \\u" + unicodeSnippet(body, i + 1);
+                            return "unknown escape sequence: \\u" + unicodeSnippet(body, i + 1);
                         }
                     }
                     if (available < 4) {
                         if (allowUnfinishedAtEof) {
                             return null;
                         }
-                        return "unknown escape sequence : \\u" + unicodeSnippet(body, i + 1);
+                        return "unknown escape sequence: \\u" + unicodeSnippet(body, i + 1);
                     }
                     i += 4;
                 }
                 default -> {
-                    return "unknown escape sequence : \\" + next;
+                    return "unknown escape sequence: \\" + next;
                 }
             }
         }
@@ -354,7 +354,7 @@ public final class StringLiterals {
                 continue;
             }
             if (i + 1 >= body.length()) {
-                throw new IllegalArgumentException("Unknown escape sequence : \\");
+                throw new IllegalArgumentException("Unknown escape sequence: \\");
             }
             char next = body.charAt(++i);
             switch (next) {
@@ -369,32 +369,31 @@ public final class StringLiterals {
                 case '0' -> out.append('\0');
                 case 's' -> {
                     if (!multiline) {
-                        throw new IllegalArgumentException("Unknown escape sequence : \\s");
+                        throw new IllegalArgumentException("Unknown escape sequence: \\s");
                     }
                     out.append(' ');
                 }
                 case '\n' -> {
                     if (!multiline) {
-                        throw new IllegalArgumentException("Unknown escape sequence : \\newline");
+                        throw new IllegalArgumentException("Unknown escape sequence: \\newline");
                     }
                     // Line continuation suppresses the newline.
                 }
                 case 'u' -> {
                     if (i + 4 >= body.length()) {
                         throw new IllegalArgumentException(
-                                "Unknown escape sequence : \\u" + unicodeSnippet(body, i + 1));
+                                "Unknown escape sequence: \\u" + unicodeSnippet(body, i + 1));
                     }
                     for (int k = 1; k <= 4; k++) {
                         if (!isHexDigit(body.charAt(i + k))) {
                             throw new IllegalArgumentException(
-                                    "Unknown escape sequence : \\u" + unicodeSnippet(body, i + 1));
+                                    "Unknown escape sequence: \\u" + unicodeSnippet(body, i + 1));
                         }
                     }
                     out.append((char) Integer.parseInt(body.substring(i + 1, i + 5), 16));
                     i += 4;
                 }
-                default ->
-                        throw new IllegalArgumentException("Unknown escape sequence : \\" + next);
+                default -> throw new IllegalArgumentException("Unknown escape sequence: \\" + next);
             }
         }
         return out.toString();

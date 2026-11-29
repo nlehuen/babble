@@ -21,7 +21,7 @@ import org.babblelang.ir.hir.HirParam;
  *
  * <p>Rejects JVM-only constructs ({@code java.*}/{@code javax.*} calls, Java interface
  * implementations, dynamic {@code import(expr)}, and non-portable JDK methods) with clean {@code
- * Error : Not supported on target wasm : ...} diagnostics, and provides {@link #isPortable} for
+ * Error: Not supported on target wasm: ...} diagnostics, and provides {@link #isPortable} for
  * automatic 4-mode {@code .batest.md} classification.
  */
 public final class WasmPortabilityChecker {
@@ -143,7 +143,7 @@ public final class WasmPortabilityChecker {
 
     public record Diagnostic(int line, String detail) {
         public String format() {
-            return "Error : Not supported on target wasm : "
+            return "Error: Not supported on target wasm: "
                     + detail
                     + (line > 0 ? " (line " + line + ")" : "");
         }
@@ -280,7 +280,7 @@ public final class WasmPortabilityChecker {
             if (prev != null && !prev.sameSignature(spec)) {
                 out.add(
                         new Diagnostic(
-                                spec.line(), "conflicting wasm import signature : wasm." + key));
+                                spec.line(), "conflicting wasm import signature: wasm." + key));
             }
             boolean badAbi = false;
             for (int i = 0; i < spec.paramKinds().length; i++) {
@@ -299,7 +299,7 @@ public final class WasmPortabilityChecker {
             if (badAbi) {
                 out.add(
                         new Diagnostic(
-                                spec.line(), "unsupported wasm import ABI type : wasm." + key));
+                                spec.line(), "unsupported wasm import ABI type: wasm." + key));
             }
         }
         Set<String> topLevelDefined = new java.util.HashSet<>();
@@ -507,7 +507,7 @@ public final class WasmPortabilityChecker {
                                     && cst.value() instanceof String path)) {
                         out.add(new Diagnostic(line, "dynamic import"));
                     } else if (!path.endsWith(".ba")) {
-                        out.add(new Diagnostic(line, "Java package import : " + path));
+                        out.add(new Diagnostic(line, "Java package import: " + path));
                     }
                 } else {
                     checkExpr(c.callee(), target, topLevelDefined, out);

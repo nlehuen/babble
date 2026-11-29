@@ -1,44 +1,44 @@
-# Call lowering : core collections, cross-module dispatch, overloads, and SAM spreads
+# Call lowering: core collections, cross-module dispatch, overloads, and SAM spreads
 
-References : BIP001, BIP002, BIP006, BIP011 ; targets `CallEmitter`, `HirBuilder`
+References: BIP001, BIP002, BIP006, BIP011; targets `CallEmitter`, `HirBuilder`
 
 ```babble
 ;; babble module=ext_ops.ba
-export def Vec = record (x : int) (
+export def Vec = record (x: int) (
     def plus = overload (
-        fn (n : int) : Vec -> ( Vec(this.x + n) ),
-        fn (o : Vec) : Vec -> ( Vec(this.x + o.x) )
+        fn (n: int): Vec -> ( Vec(this.x + n) ),
+        fn (o: Vec): Vec -> ( Vec(this.x + o.x) )
     )
-    def inc = fn (n : int, step : int = 5) : int -> ( this.x + n + step )
-    def tag = fn (s : string) : string -> ( s + ":" + this.x )
-    def sum9 = fn (a:int, b:int, c:int, d:int, e:int, f:int, g:int, h:int, i:int) : int -> (
+    def inc = fn (n: int, step: int = 5): int -> ( this.x + n + step )
+    def tag = fn (s: string): string -> ( s + ":" + this.x )
+    def sum9 = fn (a:int, b:int, c:int, d:int, e:int, f:int, g:int, h:int, i:int): int -> (
         this.x + a + b + c + d + e + f + g + h + i
     )
 )
 export def LateBox = class () (
-    def peek = fn () : int -> ( 1 )
+    def peek = fn (): int -> ( 1 )
     def first = this.peek()
-    def late : int = 42
+    def late: int = 42
 )
 ```
 
 ```babble
 ;; babble module=hier_base.ba
-export def A0 = interface ( def a0 = fn () : int -> ( 1 ) )
+export def A0 = interface ( def a0 = fn (): int -> ( 1 ) )
 ```
 
 ```babble
 ;; babble module=hier_mid.ba
 def b = import("hier_base.ba")
-def A1 = interface extends b.A0 ( def a1 = fn () : int -> ( 2 ) )
-export def A2 = interface extends A1 ( def a2 = fn () : int -> ( this.a0() + this.a1() ) )
+def A1 = interface extends b.A0 ( def a1 = fn (): int -> ( 2 ) )
+export def A2 = interface extends A1 ( def a2 = fn (): int -> ( this.a0() + this.a1() ) )
 ```
 
 ```babble
 ;; babble preamble
 def tests = import("org.babblelang.tests")
-def revInt = fn (a : int, b : int) : int -> ( b - a )
-def revStr = fn (a : string, b : string) : int -> ( b.compareTo(a) )
+def revInt = fn (a: int, b: int): int -> ( b - a )
+def revStr = fn (a: string, b: string): int -> ( b.compareTo(a) )
 ```
 
 ## Core sortedset and sortedmap from-copy factories
@@ -246,7 +246,7 @@ top-level:
 ## Dynamic function-typed call with >8 arguments (positional and named)
 
 ```babble
-def sum9 = fn (a:int, b:int, c:int, d:int, e:int, f:int, g:int, h:int, i:int) : int -> (
+def sum9 = fn (a:int, b:int, c:int, d:int, e:int, f:int, g:int, h:int, i:int): int -> (
     a + b + c + d + e + f + g + h + i
 )
 def call9 = fn (g: fn (a:int, b:int, c:int, d:int, e:int, f:int, g:int, h:int, i:int): int): int -> (
@@ -271,11 +271,11 @@ fn call9 (g:obj) -> int {pure unique}
 
 ```babble
 def big = overload (
-    fn (a:int, b:int, c:int, d:int, e:int, f:int, g:int, h:int, i:int) : int -> ( a + i ),
-    fn (s : string) : int -> ( s.length() )
+    fn (a:int, b:int, c:int, d:int, e:int, f:int, g:int, h:int, i:int): int -> ( a + i ),
+    fn (s: string): int -> ( s.length() )
 )
 assert(big(1, 2, 3, 4, 5, 6, 7, 8, 9) == 10 and big("abc") == 3)
-assert((overload ( fn (x : int) : int -> ( x + 1 ), fn (s : string) : int -> ( s.length() ) ))(5) == 6)
+assert((overload ( fn (x: int): int -> ( x + 1 ), fn (s: string): int -> ( s.length() ) ))(5) == 6)
 ```
 
 ```hir
@@ -319,10 +319,10 @@ top-level:
 
 ```babble
 def f = overload (
-    fn (x : int, step : int = 10) : int -> ( x + step ),
-    fn (s : string, tag : string = "!") : string -> ( s + tag )
+    fn (x: int, step: int = 10): int -> ( x + step ),
+    fn (s: string, tag: string = "!"): string -> ( s + tag )
 )
-def run = fn (u : int | string) : int | string -> ( f(u) )
+def run = fn (u: int | string): int | string -> ( f(u) )
 assert(run(5) == 15 and run("hi") == "hi!")
 ```
 
@@ -342,10 +342,10 @@ fn run (u:obj) -> obj {nothrow unique}
 
 ```babble
 def g = overload (
-    fn (x : int, r : int...) : int -> ( var s = x ; for v in r then ( s += v ) ; s ),
-    fn (s : string, r : string...) : string -> ( var o = s ; for v in r then ( o += v ) ; o )
+    fn (x: int, r: int...): int -> ( var s = x; for v in r then ( s += v ); s ),
+    fn (s: string, r: string...): string -> ( var o = s; for v in r then ( o += v ); o )
 )
-def runG = fn (u : int | string) : int | string -> ( g(u) )
+def runG = fn (u: int | string): int | string -> ( g(u) )
 assert(runG(3) == 3 and runG("a") == "a")
 ```
 
@@ -366,11 +366,11 @@ fn runG (u:obj) -> obj {pure unique}
 ```babble
 def Box = class () (
     def m = overload (
-        fn (x : int, a : int = 1, b : int = 2) : int -> ( x + a + b ),
-        fn (s : string, r : string...) : string -> ( var o = s ; for v in r then ( o += v ) ; o )
+        fn (x: int, a: int = 1, b: int = 2): int -> ( x + a + b ),
+        fn (s: string, r: string...): string -> ( var o = s; for v in r then ( o += v ); o )
     )
 )
-def run = fn (bx : Box, u : int | string) : int | string -> ( bx.m(u) )
+def run = fn (bx: Box, u: int | string): int | string -> ( bx.m(u) )
 assert(run(Box(), 4) == 7 and run(Box(), "hi") == "hi")
 ```
 
@@ -391,11 +391,11 @@ fn run (bx:obj, u:obj) -> obj {pure unique}
 ```babble
 def Box = class () (
     def m = overload (
-        fn (x : int, a : int = 1, b : int = 2) : int -> ( x + a + b ),
-        fn (s : string, a : int = 1, b : int = 2) : string -> ( s + ":" + (a + b) )
+        fn (x: int, a: int = 1, b: int = 2): int -> ( x + a + b ),
+        fn (s: string, a: int = 1, b: int = 2): string -> ( s + ":" + (a + b) )
     )
 )
-def run = fn (bx : Box, u : int | string) : int | string -> ( bx.m(u, b: 10) )
+def run = fn (bx: Box, u: int | string): int | string -> ( bx.m(u, b: 10) )
 assert(run(Box(), 4) == 15 and run(Box(), "hi") == "hi:11")
 ```
 
@@ -421,7 +421,7 @@ def IOv = interface (
     )
 )
 def C = class () implements IOv ()
-def iv: IOv = C() ; def opt: C? = C()
+def iv: IOv = C(); def opt: C? = C()
 assert(iv.calc(x: 5) == 15 and iv.calc(5) == 15 and opt?.calc(x: 2) == 12)
 ```
 
@@ -480,7 +480,7 @@ interface IOv
 
 ```babble
 def takeIt = fn io (shared xs: java.lang.Iterable of tests.JavaClassDemo.HiddenIntSam): int -> (
-    var n = 0 ; for x in xs then ( n += tests.JavaClassDemo.invokeHiddenSam(x, 4) ) ; n
+    var n = 0; for x in xs then ( n += tests.JavaClassDemo.invokeHiddenSam(x, 4) ); n
 )
 def fns = list(fn (x: int): int -> ( x + 1 ), fn (x: int): int -> ( x * 2 ))
 assert(takeIt(...fns) == 13)

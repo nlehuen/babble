@@ -1149,7 +1149,7 @@ public final class WasmObjectSystem {
                             .op(WasmInstr.SimpleOp.I32_AND)
                             .op(WasmInstr.SimpleOp.I32_EQZ)
                             .if_();
-                    rt.emitStringLit(c, "Member used before definition : " + mname);
+                    rt.emitStringLit(c, "Member used before definition: " + mname);
                     c.i32Const(ci.hir.line()).call(rt.fnThrowMsg).unreachable().end();
                 }
                 c.localGet(self).refAsNonNull().structGet(ci.structTypeIdx, fi);
@@ -1157,7 +1157,7 @@ public final class WasmObjectSystem {
                     c.call(rt.boxFuncFor(ci.memberKinds[i]));
                 } else if (needsCheck) {
                     c.localTee(tmp).globalGet(rt.gUndefined).refEq().if_();
-                    rt.emitStringLit(c, "Member used before definition : " + mname);
+                    rt.emitStringLit(c, "Member used before definition: " + mname);
                     c.i32Const(ci.hir.line()).call(rt.fnThrowMsg).unreachable().end();
                     c.localGet(tmp);
                 }
@@ -1183,7 +1183,7 @@ public final class WasmObjectSystem {
             c.i32Const(-1).localGet(0).structNew(ts.boundMethodType).return_();
             c.end();
         }
-        rt.emitStringLit(c, "No such member in " + ci.shape.name() + " : ");
+        rt.emitStringLit(c, "No such member in " + ci.shape.name() + ": ");
         c.localGet(1)
                 .call(rt.fnStrConcat)
                 .i32Const(ci.hir.line())
@@ -1202,16 +1202,16 @@ public final class WasmObjectSystem {
             rt.emitStringLit(c, mname);
             c.call(rt.fnStrEq).if_();
             if (fi < 0) {
-                rt.emitStringLit(c, "Cannot assign method : " + mname);
+                rt.emitStringLit(c, "Cannot assign method: " + mname);
                 c.i32Const(ci.hir.line()).call(rt.fnThrowMsg).unreachable();
             } else if (!ci.fieldMutable[i]) {
                 String msg =
                         ci.shape.isValue()
                                 ? "Cannot reassign field of record "
                                         + ci.shape.name()
-                                        + " : "
+                                        + ": "
                                         + mname
-                                : "Cannot assign to def member : " + mname;
+                                : "Cannot assign to def member: " + mname;
                 rt.emitStringLit(c, msg);
                 c.i32Const(ci.hir.line()).call(rt.fnThrowMsg).unreachable();
             } else {
@@ -1227,7 +1227,7 @@ public final class WasmObjectSystem {
                             .op(WasmInstr.SimpleOp.I32_AND)
                             .op(WasmInstr.SimpleOp.I32_EQZ)
                             .if_();
-                    rt.emitStringLit(c, "Member used before definition : " + mname);
+                    rt.emitStringLit(c, "Member used before definition: " + mname);
                     c.i32Const(ci.hir.line()).call(rt.fnThrowMsg).unreachable().end();
                 } else if (ci.memberKinds[i] == PrimitiveKind.NONE) {
                     c.localGet(self)
@@ -1236,7 +1236,7 @@ public final class WasmObjectSystem {
                             .globalGet(rt.gUndefined)
                             .refEq()
                             .if_();
-                    rt.emitStringLit(c, "Member used before definition : " + mname);
+                    rt.emitStringLit(c, "Member used before definition: " + mname);
                     c.i32Const(ci.hir.line()).call(rt.fnThrowMsg).unreachable().end();
                 }
                 c.localGet(self).refAsNonNull().localGet(2);
@@ -1253,10 +1253,10 @@ public final class WasmObjectSystem {
             c.localGet(1);
             rt.emitStringLit(c, defName);
             c.call(rt.fnStrEq).if_();
-            rt.emitStringLit(c, "Cannot assign method : " + defName);
+            rt.emitStringLit(c, "Cannot assign method: " + defName);
             c.i32Const(ci.hir.line()).call(rt.fnThrowMsg).unreachable().end();
         }
-        rt.emitStringLit(c, "No such member in " + ci.shape.name() + " : ");
+        rt.emitStringLit(c, "No such member in " + ci.shape.name() + ": ");
         c.localGet(1)
                 .call(rt.fnStrConcat)
                 .i32Const(ci.hir.line())
@@ -1313,7 +1313,7 @@ public final class WasmObjectSystem {
             }
             c.end();
         }
-        rt.emitStringLit(c, "Operator method not defined on " + ci.shape.name() + " : ");
+        rt.emitStringLit(c, "Operator method not defined on " + ci.shape.name() + ": ");
         c.localGet(1)
                 .call(rt.fnStrConcat)
                 .i32Const(ci.hir.line())
@@ -1452,7 +1452,7 @@ public final class WasmObjectSystem {
             }
             rt.emitStringLit(
                     c,
-                    "Unimplemented interface method : "
+                    "Unimplemented interface method: "
                             + ii.hir.shape().name()
                             + "."
                             + slot.memberName());

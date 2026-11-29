@@ -8,8 +8,8 @@ import org.babblelang.runtime.LogicalPaths;
 
 /**
  * Modules shipped as resources, for libraries in jars (docs/design/bip006_module-sources-and-aot.md
- * §4.2) : {@code lib/shapes.ba} is the resource {@code <prefix>/lib/shapes.ba} of a class loader.
- * Paths are resolved as by {@link MapModuleSource} ; a module's key is {@code classpath:} and its
+ * §4.2): {@code lib/shapes.ba} is the resource {@code <prefix>/lib/shapes.ba} of a class loader.
+ * Paths are resolved as by {@link MapModuleSource}; a module's key is {@code classpath:} and its
  * path, its display name the path, its version a hash of its text.
  */
 public final class ClassPathModuleSource implements ModuleSource {
@@ -46,11 +46,11 @@ public final class ClassPathModuleSource implements ModuleSource {
     @Override
     public ModuleText read(ModuleId module) throws IOException {
         if (!module.key().startsWith(SCHEME)) {
-            throw new IOException("Not a class path module : " + module.key());
+            throw new IOException("Not a class path module: " + module.key());
         }
         URL url = resource(module.key().substring(SCHEME.length()));
         if (url == null) {
-            throw new IOException("No such module : " + module.displayName());
+            throw new IOException("No such module: " + module.displayName());
         }
         try (InputStream in = url.openStream()) {
             String text = new String(in.readAllBytes(), StandardCharsets.UTF_8);

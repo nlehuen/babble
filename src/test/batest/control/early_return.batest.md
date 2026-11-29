@@ -1,11 +1,11 @@
 # Early return inside functions, loops, if branches, type widening, nullable inference, and top-level error
 
-References : TypeChecker, Interpreter, HirBuilder
+References: TypeChecker, Interpreter, HirBuilder
 
 ## Case 1
 
 ```babble
-def findFirstEven = fn (n : int) : int -> (
+def findFirstEven = fn (n: int): int -> (
     var i = 1
     while i <= n then (
         if i == 4 then (
@@ -22,7 +22,7 @@ assert(findFirstEven(2) == -1)
 ## Early return widens int to double when matching explicit return type
 
 ```babble
-def f = fn (flag : bool) : double -> (
+def f = fn (flag: bool): double -> (
     if flag then (
         return 3
     )
@@ -36,7 +36,7 @@ assert(f(false) == 4.5)
 ## Case 3
 
 ```babble
-def f = fn (x : int) -> (
+def f = fn (x: int) -> (
     if x < 0 then (
         return null
     )
@@ -46,10 +46,10 @@ assert(f(-1) == null)
 assert(f(5) == 10)
 ```
 
-## Error : Type error : expected int, got string
+## Error: Type error: expected int, got string
 
 ```babble
-def f = fn (x : int) : int -> (
+def f = fn (x: int): int -> (
     if x < 0 then (
         return "bad"
     )
@@ -58,10 +58,10 @@ def f = fn (x : int) : int -> (
 ```
 
 ```error
-Type error : expected int, got string
+Type error: expected int, got string
 ```
 
-## Error : return outside of a function
+## Error: return outside of a function
 
 ```babble
 return 1

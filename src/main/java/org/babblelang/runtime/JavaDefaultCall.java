@@ -10,8 +10,8 @@ import java.util.List;
 import java.util.concurrent.ConcurrentHashMap;
 
 /**
- * A Java default method called on a Babble instance : {@code it.forEachRemaining(f)} where the
- * class implements {@code java.util.Iterator}. It runs on the instance's Java face.
+ * A Java default method called on a Babble instance: {@code it.forEachRemaining(f)} where the class
+ * implements {@code java.util.Iterator}. It runs on the instance's Java face.
  */
 final class JavaDefaultCall implements Callable {
     private static final ClassValue<ConcurrentHashMap<Method, MethodHandle>> SPECIAL_HANDLES =

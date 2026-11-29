@@ -98,7 +98,7 @@ public final class IrAssertionChecker {
                         sourceName
                                 + ":"
                                 + lineNum
-                                + ": invalid regex in 'check' block : "
+                                + ": invalid regex in 'check' block: "
                                 + e.getDescription());
             }
         }
@@ -130,11 +130,11 @@ public final class IrAssertionChecker {
             value = Integer.parseInt(raw.trim());
         } catch (NumberFormatException e) {
             throw new IllegalArgumentException(
-                    "Invalid " + MIN_DUMP_SIZE_FOR_PARTIAL_CHECKS_PROPERTY + " : '" + raw + "'");
+                    "Invalid " + MIN_DUMP_SIZE_FOR_PARTIAL_CHECKS_PROPERTY + ": '" + raw + "'");
         }
         if (value < 0) {
             throw new IllegalArgumentException(
-                    MIN_DUMP_SIZE_FOR_PARTIAL_CHECKS_PROPERTY + " must be >= 0 : " + value);
+                    MIN_DUMP_SIZE_FOR_PARTIAL_CHECKS_PROPERTY + " must be >= 0: " + value);
         }
         return value;
     }
@@ -165,7 +165,7 @@ public final class IrAssertionChecker {
             int minDumpSizeForUsingPartialChecks) {
         if (minDumpSizeForUsingPartialChecks < 0) {
             throw new IllegalArgumentException(
-                    "minDumpSizeForUsingPartialChecks must be >= 0 : "
+                    "minDumpSizeForUsingPartialChecks must be >= 0: "
                             + minDumpSizeForUsingPartialChecks);
         }
         List<IrMismatch> mismatches = new ArrayList<>();
@@ -206,7 +206,7 @@ public final class IrAssertionChecker {
                                             + exp.describe()
                                             + " (stage="
                                             + st
-                                            + ")] : "
+                                            + ")]: "
                                             + e.getMessage()));
                     continue;
                 }
@@ -269,7 +269,7 @@ public final class IrAssertionChecker {
                     if (dumpLines < minDumpSizeForUsingPartialChecks) {
                         yield "Partial 'check' IR assertion rejected for ["
                                 + exp.describe()
-                                + "] : dump has "
+                                + "]: dump has "
                                 + dumpLines
                                 + " lines (< minDumpSizeForUsingPartialChecks="
                                 + minDumpSizeForUsingPartialChecks
@@ -321,7 +321,7 @@ public final class IrAssertionChecker {
                 }
                 yield "IR check failed for ["
                         + exp.describe()
-                        + "] : "
+                        + "]: "
                         + String.join("; ", failed)
                         + "\n--- actual ---\n"
                         + actual;

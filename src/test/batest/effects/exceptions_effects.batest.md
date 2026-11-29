@@ -1,6 +1,6 @@
 # Effect, ownership, provenance, and warning rules for try/catch/finally/throw
 
-References : BIP028 §6 (D6-D8), EffectBodyWalker.evalTry/evalThrow, curated.ba
+References: BIP028 §6 (D6-D8), EffectBodyWalker.evalTry/evalThrow, curated.ba
 
 ```babble
 ;; babble preamble
@@ -34,7 +34,7 @@ assert(safeParse("12") == 12 and safeParse("x") == 0)
 def safeParse = fn nothrow (s: string): int -> (
     try (
         parse(s)
-    ) catch : java.lang.Throwable then (
+    ) catch: java.lang.Throwable then (
         -1
     )
 )
@@ -47,7 +47,7 @@ assert(safeParse("5") == 5 and safeParse("x") == -1)
 def bad = fn nothrow (s: string): int -> (
     try (
         parse(s)
-    ) catch : java.lang.NumberFormatException then (
+    ) catch: java.lang.NumberFormatException then (
         0
     )
 )
@@ -103,7 +103,7 @@ assert(v == 3)
 ```
 
 ```stderr
-Warning : try block cannot throw; catch clause is unreachable
+Warning: try block cannot throw; catch clause is unreachable
 ```
 
 ## No dead-catch warning inside fn calling f HOF (callback may throw at some call sites)
@@ -131,7 +131,7 @@ assert(f() == 4)
 
 ```babble
 def pureTry = fn (s: string): int -> (
-    try (parse(s)) catch : java.lang.NumberFormatException then (0)
+    try (parse(s)) catch: java.lang.NumberFormatException then (0)
 )
 assert(pureTry("12") == 12 and pureTry("x") == 0)
 ```
@@ -147,7 +147,7 @@ def bad = fn (s: string): int -> (
 ```
 
 ```error
-Function bad violates deterministic guarantee : mark function as volatile (or io)
+Function bad violates deterministic guarantee: mark function as volatile (or io)
 ```
 
 ## finally statements are checked in discarded position (unused pure expression)
@@ -171,7 +171,7 @@ def bad = fn (b: Box): int -> (
 ```
 
 ```error
-Borrowed parameter b escapes via throw : mark parameter as shared b
+Borrowed parameter b escapes via throw: mark parameter as shared b
 ```
 
 ## Escaping throw succeeds when parameter is marked shared
@@ -212,7 +212,7 @@ def bad = fn io (b: Box): int -> (
 ```
 
 ```error
-Borrowed parameter b escapes via outer variable leaked : mark parameter as shared b
+Borrowed parameter b escapes via outer variable leaked: mark parameter as shared b
 ```
 
 ## Local-catch provenance rejects rethrowing caught variable outside enclosing handler
@@ -228,10 +228,10 @@ def bad = fn (b: Box): int -> (
 ```
 
 ```error
-Borrowed parameter b escapes via throw : mark parameter as shared b
+Borrowed parameter b escapes via throw: mark parameter as shared b
 ```
 
-## Conservative @MOVED join : moving a unique local in try makes it @MOVED in catch
+## Conservative @MOVED join: moving a unique local in try makes it @MOVED in catch
 
 ```babble
 def sink = fn (unique b: Box): int -> (b.value)
@@ -250,7 +250,7 @@ def bad = fn (s: string): int -> (
 Use of moved variable b
 ```
 
-## Conservative @MOVED join : even if try reassigns after move, catch may observe the moved state
+## Conservative @MOVED join: even if try reassigns after move, catch may observe the moved state
 
 ```babble
 def sink = fn (unique b: Box): int -> (b.value)
@@ -298,5 +298,5 @@ def bad = fn (): int -> (
 ```
 
 ```error
-Loop without an exit : while true. If this is intended, wrap the expression with forever
+Loop without an exit: while true. If this is intended, wrap the expression with forever
 ```

@@ -7,7 +7,7 @@ import javax.script.ScriptException;
 import org.babblelang.runtime.ScriptRuntime;
 
 /**
- * A script ready to run, in either mode. An eval normally gets fresh namespaces ; a {@link
+ * A script ready to run, in either mode. An eval normally gets fresh namespaces; a {@link
  * BabbleSession} runs each of its inputs in the namespace the previous ones left.
  */
 public abstract class BabbleScript extends CompiledScript {
@@ -20,7 +20,7 @@ public abstract class BabbleScript extends CompiledScript {
     /** Runs the script in the root namespace of a runtime. */
     public abstract Object eval(ScriptRuntime runtime) throws ScriptException;
 
-    /** The names the script exports : what a module importing it can read. */
+    /** The names the script exports: what a module importing it can read. */
     public abstract String[] exports();
 
     @Override

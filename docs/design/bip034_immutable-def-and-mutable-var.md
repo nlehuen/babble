@@ -4,9 +4,9 @@
 |---|---|
 | **BIP** | 034 |
 | **Date** | 2026-11-25 |
-| **Status** | Implemented (`BIP034-Q1`–`BIP034-Q11` → `BIP034-D1`–`BIP034-D11` settled ; `BIP034-I1`–`BIP034-I5` implemented ; uninitialized `def`/`var` fields and `ACC_FINAL` body `def` fields subsequently extended by [BIP040](bip040_constructors.md)) |
+| **Status** | Implemented (`BIP034-Q1`–`BIP034-Q11` → `BIP034-D1`–`BIP034-D11` settled; `BIP034-I1`–`BIP034-I5` implemented; uninitialized `def`/`var` fields and `ACC_FINAL` body `def` fields subsequently extended by [BIP040](bip040_constructors.md)) |
 | **Depends on** | Object model ([bip002_object-model.md](bip002_object-model.md)), interactive sessions ([bip004_repl.md](bip004_repl.md)), modules ([bip005_modules.md](bip005_modules.md)), effects & ownership ([bip007_effects.md](bip007_effects.md), [bip016_consolidating-effect-annotations.md](bip016_consolidating-effect-annotations.md)), predicate-free grammar ([bip012_grammar-improvements.md](bip012_grammar-improvements.md)), HIR & SSA MIR optimizer ([bip014_optimization-passes.md](bip014_optimization-passes.md)) |
-| **Scope** | Splitting Babble's single `def` declaration into non-reassignable `def` and explicitly reassignable `var` across locals, module-private top-level bindings, `class`/`object` fields, `private var` static fields, `class` parameters, and optional `fn (var ...)` parameters ; requiring `= expr` on both `def` and `var` outside interfaces ; keeping public module exports, interface bodies, and public `static` members strictly `def` ; retiring whole-file `reassigned` scans and `AnalysisSession.reassigned` ; making reads of top-level `def` function and class/record/interface definitions genuinely pure (`HirPurity.isPureNothrowTerminating`, first-class MIR `name_read Pair {pure}`, epoch-free GVN/LICM, and `Bootstrap.NameCache`/`SelectCache` fast paths) ; upgrading per-field immutability on regular `class`es in `EffectChecker`, `HIR`, and `MIR` ; value-capturing immutable `def` locals without `Cell` allocation ; and migrating existing `.ba` / `.batest.md` / test sources via a deterministic AST-backed migrator |
+| **Scope** | Splitting Babble's single `def` declaration into non-reassignable `def` and explicitly reassignable `var` across locals, module-private top-level bindings, `class`/`object` fields, `private var` static fields, `class` parameters, and optional `fn (var ...)` parameters; requiring `= expr` on both `def` and `var` outside interfaces; keeping public module exports, interface bodies, and public `static` members strictly `def`; retiring whole-file `reassigned` scans and `AnalysisSession.reassigned`; making reads of top-level `def` function and class/record/interface definitions genuinely pure (`HirPurity.isPureNothrowTerminating`, first-class MIR `name_read Pair {pure}`, epoch-free GVN/LICM, and `Bootstrap.NameCache`/`SelectCache` fast paths); upgrading per-field immutability on regular `class`es in `EffectChecker`, `HIR`, and `MIR`; value-capturing immutable `def` locals without `Cell` allocation; and migrating existing `.ba` / `.batest.md` / test sources via a deterministic AST-backed migrator |
 
 ---
 
@@ -41,13 +41,13 @@ while i < stop then (
 ;; Regular classes distinguish immutable `def` fields from mutable `var` fields
 export def RangeCursor = class (private var cur: int, private def stop: int) (
     def hasNext = fn (): bool -> ( this.cur < this.stop )
-    def next = fn mut (): int -> ( def v = this.cur ; this.cur += 1 ; v )
+    def next = fn mut (): int -> ( def v = this.cur; this.cur += 1; v )
 )
 
 ;; Function parameters are implicitly `def`; `var` is allowed locally when needed (rarely used)
 def countdown = fn (var n: int): int -> (
     var acc = 1
-    while n > 1 then ( acc *= n ; n -= 1 )
+    while n > 1 then ( acc *= n; n -= 1 )
     acc
 )
 ```
@@ -90,7 +90,7 @@ Auditing the current repository exposes six coupled problems caused by mutable-b
    Yet nothing prevents `def foo = fn (a: int): int -> ( a + 2 )` or `def Pair = record ...` from being accidentally reassigned later, and a reader scanning a class like `Sphere`, `BVHNode`, or `RangeCursor` cannot tell which fields mutate (`cur`, `seed`) and which are fixed for the lifetime of the instance (`stop`, `center`, `radius`, `albedo`, `bbox`).
 
 2. **Accessing a top-level function or class definition is still not pure in HIR or MIR.**
-   In `src/test/batest/compiler/inline_and_alpha_rename.batest.md` (`InlinePass.inlineExpr : identity-order named args on record method skip inlining`), reading `Pair` inside a method lowered to `opaque.NameRead() {impure}`, and even after tightening `MirLowerer.opaqueEffect` to `MirEffect.READ_SHARED` (`{read:shared}`) for the leading pure prefix:
+   In `src/test/batest/compiler/inline_and_alpha_rename.batest.md` (`InlinePass.inlineExpr: identity-order named args on record method skip inlining`), reading `Pair` inside a method lowered to `opaque.NameRead() {impure}`, and even after tightening `MirLowerer.opaqueEffect` to `MirEffect.READ_SHARED` (`{read:shared}`) for the leading pure prefix:
    * `NameRead(Pair)` is still classified as `Kind.READ` on `AliasClass.SHARED`, so every `WRITE_SHARED`, `NameAssign`, `StoreField`, or `IMPURE` (`io`) call flushes its GVN epoch and blocks `LicmPass` from hoisting it out of any loop with side effects.
    * In `examples/raytracer-argon/lib/vec3.ba`, `export def Vec3 = record (...) (...) static (...)` appears *after* `def math = import("math.ba")` and `def Rng = import("rng.ba").Rng`, and defines a `static ( ... )` block (`def zero: Vec3 = this(0.0, 0.0, 0.0)`). Consequently, `NameRead(Vec3)` inside `Vec3.plus` / `Vec3.minus` / `Vec3.times` still degrades all the way to `{read:shared,throws}` — neither hoistable nor dead-code-eliminable!
    * In `HirPurity.isPureNothrowTerminating`, standalone `HirExpr.NameRead` still returns `false` (only special-cased inside `DirectBabbleCall` and `RecordNew`).
@@ -105,7 +105,7 @@ Auditing the current repository exposes six coupled problems caused by mutable-b
    ;; REPL input 2
    x = 2                         ;; succeeds! Now f() returns 2 instead of 1, violating f's pure contract!
    ```
-   Making `def` permanently non-reassignable closes this hole cleanly: input 2 cannot assign to `x` (`Cannot assign to def : x`), while `var x = 1` in input 1 immediately requires `fn volatile` on `f` before input 1 commits.
+   Making `def` permanently non-reassignable closes this hole cleanly: input 2 cannot assign to `x` (`Cannot assign to def: x`), while `var x = 1` in input 1 immediately requires `fn volatile` on `f` before input 1 commits.
 
 4. **Duplicated whole-file `reassigned` pre-passes across 5 compiler subsystems.**
    Because mutability is not syntactic, `TypeChecks`, `TypeChecker`, `AnalysisSession`, `HirPurity`, and `MirLowerer` each scan the entire AST or HIR to compute their own `reassigned` set before answering basic questions: *"is `Shape` a static interface name?"*, *"is `m` a static module?"*, *"can `f` be a self-tail-call target?"*, *"does narrowing survive into this closure?"*, *"is this outer binding deterministic?"*, *"can `NameRead` be CSE'd?"*.
@@ -147,9 +147,9 @@ All eleven design questions (`BIP034-Q1`–`BIP034-Q11`) are settled:
 * **`BIP034-D2` (`BIP034-Q2`) — All parameters are implicitly `def`; `fn` literals allow optional local `var` parameters.**
   Function parameters (`fn (x: T)`), bare constructor-only `class` parameters (`class (x: T)`), `for` loop variables, and `catch` parameters are all implicitly `def` (immutable). Function literals additionally allow `fn (var x: T)` (rarely used, local-only — **not** part of `Type.Function` / `fnTypeParam`, so `fn (var x: int): int` has type `fn (int): int`; modifier order `VAR? paramModifier* ID`, e.g., `fn (var mut x: Box)`). In `class` headers, `def x` / `var x` declare immutable/mutable member fields, while bare `x` is an immutable constructor-only parameter.
 * **`BIP034-D3` (`BIP034-Q3`) — Both `def` and `var` require `= expr` outside `interface` bodies.**
-  Uninitialized `defExpression` statements (`def x: T` or `var x: T` without `= expr`) are rejected outside `interface` required member declarations (`Declaration requires an initializer : <name>`). Mutable nullable bindings write explicit `var x: T? = null`. (`classParam`s receive their value from constructor arguments and keep optional `= defaultValue`.)
+  Uninitialized `defExpression` statements (`def x: T` or `var x: T` without `= expr`) are rejected outside `interface` required member declarations (`Declaration requires an initializer: <name>`). Mutable nullable bindings write explicit `var x: T? = null`. (`classParam`s receive their value from constructor arguments and keep optional `= defaultValue`.)
 * **`BIP034-D4` (`BIP034-Q4`) — Forbid `export var`.**
-  `export` applies only to `def` (`export var` is rejected with `Cannot export a var : <name>`). Modules expose mutable state through module-private `var` bindings plus exported `fn volatile` / `fn io` functions. Consequently, **every** module export in Babble is guaranteed non-reassignable both inside and outside its module.
+  `export` applies only to `def` (`export var` is rejected with `Cannot export a var: <name>`). Modules expose mutable state through module-private `var` bindings plus exported `fn volatile` / `fn io` functions. Consequently, **every** module export in Babble is guaranteed non-reassignable both inside and outside its module.
 * **`BIP034-D5` (`BIP034-Q5`) — `var f = fn (...) -> (...)` in a `class`, `object`, or `static` body is a mutable field, not a method.**
   Only `def m = fn ...` (or `def m = overload (...)`) declares a shared `ClassShape.METHOD`. Writing `var f = fn ...` (or `private var f = fn ...` in a `static` block) creates a mutable field (`ClassShape.MUTABLE`) holding a function value that can be reassigned (`this.f = otherFn`).
 * **`BIP034-D6` (`BIP034-Q6`) — Keep sequential TDZ semantics + non-escaping header / clean-REPL / self-method definite-initialization analysis.**
@@ -157,13 +157,13 @@ All eleven design questions (`BIP034-Q1`–`BIP034-Q11`) are settled:
 * **`BIP034-D7` (`BIP034-Q7`) — Promote `NameRead` and `NameAssign` to first-class MIR instructions.**
   In `BIP034-I3`, `MirInst.NameRead` (`name_read Pair {pure}`) and `MirInst.NameAssign` (`name_assign counter, v1 {write:shared}`) replace the `MirInst.OpaqueExpr` wrapper for lexical/global name accesses.
 * **`BIP034-D8` (`BIP034-Q8`) — Restrict `interface` bodies to `def` only.**
-  `var` is forbidden in `interface` bodies (`Interface members cannot be var : <name>`). Interface data members (`def x: T`) are read-only and covariant (satisfied by `def x: U` or `var x: U` with `U <: T` in implementing classes/records/objects); mutable state on an interface is accessed through `fn mut` methods.
+  `var` is forbidden in `interface` bodies (`Interface members cannot be var: <name>`). Interface data members (`def x: T`) are read-only and covariant (satisfied by `def x: U` or `var x: U` with `U <: T` in implementing classes/records/objects); mutable state on an interface is accessed through `fn mut` methods.
 * **`BIP034-D9` (`BIP034-Q9`) — Keep all 5 implementation phases (`BIP034-I1`–`BIP034-I5`) in `BIP034`.**
   Runtime inline-cache fast paths (`BIP034-I4`: `Bootstrap.NameCache` & `SelectCache`) and value-capture for immutable `def` locals without `Cell` allocation + `ACC_FINAL` (`BIP034-I5`) stay tracked as follow-up phases of `BIP034`.
 * **`BIP034-D10` (`BIP034-Q10`) — Hard cutover migration in `BIP034-I1` via a deterministic AST-backed migrator.**
   Consistent with `BIP012`, `BIP016`, `BIP026-I1`, and `BIP030`, `BIP034-I1` performs a single hard cutover using a deterministic ANTLR-token migrator across `examples/`, `src/test/babble/`, `src/test/batest/`, and `src/test/java/` (no temporary deprecation period).
 * **`BIP034-D11` (`BIP034-Q11`) — Allow only `private var` in `static ( ... )` blocks.**
-  Mirroring `BIP034-D4` (no `export var`) and `BIP034-D8` (`def`-only interfaces), public static members on classes, records, and interfaces are **always `def`** (`Public static members cannot be var : <name>`). Mutable static state uses `private var` encapsulated behind static `fn volatile` / `fn io` methods. Consequently, every externally visible static member read (`Vec3.zero`, `Interval.empty`, `Cls.CONST`) is guaranteed to target a `def`.
+  Mirroring `BIP034-D4` (no `export var`) and `BIP034-D8` (`def`-only interfaces), public static members on classes, records, and interfaces are **always `def`** (`Public static members cannot be var: <name>`). Mutable static state uses `private var` encapsulated behind static `fn volatile` / `fn io` methods. Consequently, every externally visible static member read (`Vec3.zero`, `Interval.empty`, `Cls.CONST`) is guaranteed to target a `def`.
 
 ---
 
@@ -175,18 +175,18 @@ All eleven design questions (`BIP034-Q1`–`BIP034-Q11`) are settled:
 |---|---|---|---|
 | **Local block / `fn` body** | Immutable local binding; cannot be reassigned. | Mutable local binding; assignable via `x = ...` / `x op= ...`. | **Required** on both `def` and `var` (`BIP034-D3`). |
 | **File top-level (module-private)** | Immutable module/script binding (also immutable across subsequent REPL inputs). | Mutable module/script binding (reading in a `fn` requires `volatile`; writing requires `io`). | **Required** on both `def` and `var` (`BIP034-D3`). |
-| **Module export (`export`)** | Immutable export; non-reassignable inside and outside module. | **Forbidden** (`Cannot export a var : <name>`, `BIP034-D4`). | **Required**. |
+| **Module export (`export`)** | Immutable export; non-reassignable inside and outside module. | **Forbidden** (`Cannot export a var: <name>`, `BIP034-D4`). | **Required**. |
 | **`class` header parameter** | `def x: T` / `private def x: T` — immutable instance field (`ClassShape` without `MUTABLE`). | `var x: T` / `private var x: T` — mutable instance field (`ClassShape.MUTABLE`). | Optional default parameter value (`= defaultExpr`). |
 | **Bare `class` header parameter** (`x: T`) | Constructor-only parameter (not a member). **Always immutable** (`BIP034-D2`). | N/A (`var x` in `classParameters` declares a mutable member field). | Optional default parameter value. |
 | **`class` / `object` body member** | `def x = expr` — immutable field; `def m = fn ...` / `overload (...)` — method (`ClassShape.METHOD`). | `var x = expr` — mutable field (`ClassShape.MUTABLE`); `var cb = fn ...` — mutable **field** holding a function value, **not** a method (`BIP034-D5`). | **Required** on both `def` and `var` (`BIP034-D3`). |
-| **`record` header & body** | Every header parameter is an immutable field (`def` stays allowed with existing redundancy warning); body `def` fields & methods are immutable. | **Forbidden** at member level (`Value class members cannot be var : <name>`). Allowed for local variables *inside* record methods. | Standard `record` rules (body `def` requires `= expr`). |
-| **`static ( ... )` block** (on `class`, `record`, `interface`) | Immutable static field or static method (public or `private`). | **`private var` only** (`Public static members cannot be var : <name>`, `BIP034-D11`); reading requires `volatile`, writing requires `io`; `private var cb = fn ...` is a mutable static field, not a method. | **Required** on both `def` and `private var`. |
-| **`interface` body** | `def m: fn ...` / `def x: T` — required read-only member (covariant; satisfied by `def` or `var`); `def m = fn ...` — default method. | **Forbidden** (`Interface members cannot be var : <name>`, `BIP034-D8`). | Forbidden on required members (`def x: T`); required on default methods. |
-| **`fn` parameter (`fn (x: T)`)** | Implicitly `def` (immutable: `Cannot assign to parameter : <name>`). | Optional `fn (var x: T)` / `fn (var mut x: T)` (local-only, not part of `Type.Function`, `BIP034-D2`). | Optional default parameter value. |
-| **`for` loop variable** | Always immutable (`Cannot assign to loop variable : <name>`, `BIP013-D7`). | N/A. | Supplied by iterable. |
-| **`catch` parameter** | Always immutable (`Cannot assign to catch parameter : <name>`, `BIP028-D5`). | N/A. | Supplied by caught exception. |
-| **Generic declaration (`of T`)** | Allowed (`def id of T = fn ...`, `def Box of T = class ...`). | **Forbidden** (`Type parameters only apply to def : <name>`). | Required (except interface required members). |
-| **Type alias (`= type T`)** | Allowed (`def Num = type int \| double`, `BIP023`). | **Forbidden** (`Type alias must be declared with def : <name>`). | Required. |
+| **`record` header & body** | Every header parameter is an immutable field (`def` stays allowed with existing redundancy warning); body `def` fields & methods are immutable. | **Forbidden** at member level (`Value class members cannot be var: <name>`). Allowed for local variables *inside* record methods. | Standard `record` rules (body `def` requires `= expr`). |
+| **`static ( ... )` block** (on `class`, `record`, `interface`) | Immutable static field or static method (public or `private`). | **`private var` only** (`Public static members cannot be var: <name>`, `BIP034-D11`); reading requires `volatile`, writing requires `io`; `private var cb = fn ...` is a mutable static field, not a method. | **Required** on both `def` and `private var`. |
+| **`interface` body** | `def m: fn ...` / `def x: T` — required read-only member (covariant; satisfied by `def` or `var`); `def m = fn ...` — default method. | **Forbidden** (`Interface members cannot be var: <name>`, `BIP034-D8`). | Forbidden on required members (`def x: T`); required on default methods. |
+| **`fn` parameter (`fn (x: T)`)** | Implicitly `def` (immutable: `Cannot assign to parameter: <name>`). | Optional `fn (var x: T)` / `fn (var mut x: T)` (local-only, not part of `Type.Function`, `BIP034-D2`). | Optional default parameter value. |
+| **`for` loop variable** | Always immutable (`Cannot assign to loop variable: <name>`, `BIP013-D7`). | N/A. | Supplied by iterable. |
+| **`catch` parameter** | Always immutable (`Cannot assign to catch parameter: <name>`, `BIP028-D5`). | N/A. | Supplied by caught exception. |
+| **Generic declaration (`of T`)** | Allowed (`def id of T = fn ...`, `def Box of T = class ...`). | **Forbidden** (`Type parameters only apply to def: <name>`). | Required (except interface required members). |
+| **Type alias (`= type T`)** | Allowed (`def Num = type int \| double`, `BIP023`). | **Forbidden** (`Type alias must be declared with def: <name>`). | Required. |
 | **Axiom member (`axiom ...`)** | `def m: fn ...` / `def *: fn ...` (unchanged). | **Forbidden** in `axiomMember`. | N/A. |
 
 ### 5.2 Grammar (`Babble.g4`)
@@ -228,22 +228,22 @@ VAR: 'var';
 
 ### 5.4 Diagnostics
 
-All diagnostics follow Babble's space-before-colon convention and match between compile-time analysis and runtime boundaries (`Slot`, `Members`):
+All diagnostics follow Babble's `Message: detail` convention and match between compile-time analysis and runtime boundaries (`Slot`, `Members`):
 
 | Situation | Message | Where reported |
 |---|---|---|
-| Reassigning a lexical `def` | `Cannot assign to def : <name>` | `TypeChecks` (compile time) & `Slot.set` (runtime defense-in-depth) |
-| Reassigning a non-`var` `fn` or bare `class` parameter | `Cannot assign to parameter : <name>` | `TypeChecks` |
-| Reassigning a `def` instance or static member (including `this.x = ...` inside the constructor body) | `Cannot assign to def member : <name>` | `TypeChecks`, `TypeChecker`, and `Members.cannotAssignDef` (`BabbleType`, `InterpretedInstance`, `BabbleObjects`) |
-| Reassigning a `record` member | `Value members are read-only : <name>` | Existing message (preserved) |
-| Reassigning a `for` / `catch` / `export` / method | Existing messages (`Cannot assign to loop variable : ...`, `Cannot assign to catch parameter : ...`, `Cannot assign to an export : ...`, `Cannot assign method : ...`) | Preserved unchanged |
-| Missing `= expr` on `def` or `var` outside `interface` | `Declaration requires an initializer : <name>` | `BlockScopes` (`BIP034-D3`) |
-| `export var` | `Cannot export a var : <name>` | `BlockScopes` (`BIP034-D4`) |
-| `var` in a `record` header or body | `Value class members cannot be var : <name>` | `BlockScopes` |
-| `var` in an `interface` body | `Interface members cannot be var : <name>` | `BlockScopes` (`BIP034-D8`) |
-| Public `var` in a `static ( ... )` block | `Public static members cannot be var : <name>` | `BlockScopes` (`BIP034-D11`) |
-| `var` with `of typeParameters` | `Type parameters only apply to def : <name>` | `BlockScopes` |
-| `var T = type ...` | `Type alias must be declared with def : <name>` | `BlockScopes` |
+| Reassigning a lexical `def` | `Cannot assign to def: <name>` | `TypeChecks` (compile time) & `Slot.set` (runtime defense-in-depth) |
+| Reassigning a non-`var` `fn` or bare `class` parameter | `Cannot assign to parameter: <name>` | `TypeChecks` |
+| Reassigning a `def` instance or static member (including `this.x = ...` inside the constructor body) | `Cannot assign to def member: <name>` | `TypeChecks`, `TypeChecker`, and `Members.cannotAssignDef` (`BabbleType`, `InterpretedInstance`, `BabbleObjects`) |
+| Reassigning a `record` member | `Value members are read-only: <name>` | Existing message (preserved) |
+| Reassigning a `for` / `catch` / `export` / method | Existing messages (`Cannot assign to loop variable: ...`, `Cannot assign to catch parameter: ...`, `Cannot assign to an export: ...`, `Cannot assign method: ...`) | Preserved unchanged |
+| Missing `= expr` on `def` or `var` outside `interface` | `Declaration requires an initializer: <name>` | `BlockScopes` (`BIP034-D3`) |
+| `export var` | `Cannot export a var: <name>` | `BlockScopes` (`BIP034-D4`) |
+| `var` in a `record` header or body | `Value class members cannot be var: <name>` | `BlockScopes` |
+| `var` in an `interface` body | `Interface members cannot be var: <name>` | `BlockScopes` (`BIP034-D8`) |
+| Public `var` in a `static ( ... )` block | `Public static members cannot be var: <name>` | `BlockScopes` (`BIP034-D11`) |
+| `var` with `of typeParameters` | `Type parameters only apply to def: <name>` | `BlockScopes` |
+| `var T = type ...` | `Type alias must be declared with def: <name>` | `BlockScopes` |
 
 ---
 
@@ -253,17 +253,17 @@ A central goal of `BIP034` is that **accessing a function or class/record/interf
 
 ```mermaid
 flowchart TD
-    A["Babble Source : def Pair / def Vec3 / def helper / var counter"] --> B["BlockScopes + TypeChecks : isVar flag, Slot.isFinal"]
-    B --> C["HirBuilder : Non-Escaping Header + Clean REPL + Self-Class Init Analysis"]
+    A["Babble Source: def Pair / def Vec3 / def helper / var counter"] --> B["BlockScopes + TypeChecks: isVar flag, Slot.isFinal"]
+    B --> C["HirBuilder: Non-Escaping Header + Clean REPL + Self-Class Init Analysis"]
     C --> D{"NameRead target"}
-    D -->|"def + definitely initialized"| E["HirExpr.NameRead(final=true, init=true) : HirPurity = pure"]
+    D -->|"def + definitely initialized"| E["HirExpr.NameRead(final=true, init=true): HirPurity = pure"]
     D -->|"def + init not proven"| F["HirExpr.NameRead(final=true, init=false)"]
     D -->|"var + init proven"| G["HirExpr.NameRead(final=false, init=true)"]
     D -->|"var + init not proven"| H["HirExpr.NameRead(final=false, init=false)"]
-    E --> I["MIR : name_read Pair {pure} (MirEffect.PURE_NOTHROW)"]
-    F --> J["MIR : name_read late {pure,throws} (MirEffect.PURE_MAY_THROW)"]
-    G --> K["MIR : name_read counter {read:shared} (MirEffect.READ_SHARED)"]
-    H --> L["MIR : name_read lateVar {read:shared,throws} (MirEffect.READ_SHARED_THROW)"]
+    E --> I["MIR: name_read Pair {pure} (MirEffect.PURE_NOTHROW)"]
+    F --> J["MIR: name_read late {pure,throws} (MirEffect.PURE_MAY_THROW)"]
+    G --> K["MIR: name_read counter {read:shared} (MirEffect.READ_SHARED)"]
+    H --> L["MIR: name_read lateVar {read:shared,throws} (MirEffect.READ_SHARED_THROW)"]
     I --> M["GvnCsePass (epoch-free PureNameReadKey) + LicmPass (even out of io loops) + MirDcePass"]
     J --> N["GvnCsePass (dominated duplicate CSE) + no epoch flush"]
     M --> O["MirEmitter + Bootstrap.NameCache (final initialized Slot -> constant value fast path)"]
@@ -275,7 +275,7 @@ Two separate obstacles prevented `MirLowerer` and `HirPurity` from treating `Nam
 
 1. **Lack of binding immutability (`AliasClass.SHARED`):** Without `def` vs. `var`, a top-level `def` could be mutated by `NameAssign`, by a callback, or by a later REPL input. Therefore `MirLowerer` had to classify `NameRead` as `Kind.READ` on `AliasClass.SHARED` — causing every `WRITE_SHARED`, `StoreField`, `NameAssign`, or `IMPURE` (`io`) call to flush the GVN epoch and block LICM.
    With `BIP034`, a `def` slot is **write-once forever** (`Slot.isFinal == true`, statically enforced across the entire module and all future REPL inputs). Once initialized, no store, `NameAssign`, or `io` callback can ever change its value.
-2. **Temporal Dead Zone (`Name used before definition`):** Top-level statements in a Babble script execute sequentially while all top-level names are hoisted as unset slots at scope entry. Reading a top-level `def` *before* its `def` statement runs throws `Name used before definition : <name>`. In particular, a naive "leading prefix of `fn`/`const`/`class` without `static`" check stopped before `def math = import("math.ba")` and before `export def Vec3 = record (...) static ( def zero = this(0.0, 0.0, 0.0) ... )`, leaving `Vec3` as `throws` in `examples/raytracer-argon/lib/vec3.ba`.
+2. **Temporal Dead Zone (`Name used before definition`):** Top-level statements in a Babble script execute sequentially while all top-level names are hoisted as unset slots at scope entry. Reading a top-level `def` *before* its `def` statement runs throws `Name used before definition: <name>`. In particular, a naive "leading prefix of `fn`/`const`/`class` without `static`" check stopped before `def math = import("math.ba")` and before `export def Vec3 = record (...) static ( def zero = this(0.0, 0.0, 0.0) ... )`, leaving `Vec3` as `throws` in `examples/raytracer-argon/lib/vec3.ba`.
 
 ### 6.2 Non-escaping module header & self-method definite-initialization analysis (`BIP034-D6`)
 
@@ -294,8 +294,8 @@ To prove `definitelyDefined = true` (`nothrow = true`) for real-world modules li
 
    Walking direct statements of `module.topLevelStatements()` in order: every `def X = expr` (and `var X = expr` with `finalBinding = false`) whose initializer is a non-escaping header expression, plus `axiom ...`, preserves the *"no function or method of this module has been invoked or escaped yet"* invariant. Every `def X` before the first statement that breaks this invariant is **definitely initialized before ANY function or method of this module can ever be entered**.
    * Across `examples/raytracer-argon`, `math`, `Rng`, `Vec3`, `Interval`, `Ray`, and `AABB` are ALL in `headerInitializedDefs`!
-   * In `values_and_operators.batest.md:600`, `C`'s `static` block calls `C.getB()`, which is **not** a non-escaping expression — it breaks the header before `C`, keeping `name_read C` as `{pure,throws}` and preserving `Name used before definition : C`!
-   * In `BabbleScopesTestCase:78` (`println(1) ; def println = fn ...`), top-level `println(1)` executes at module top-level (not inside a function body) before `def println = ...`, preserving `Name used before definition : println`!
+   * In `values_and_operators.batest.md:600`, `C`'s `static` block calls `C.getB()`, which is **not** a non-escaping expression — it breaks the header before `C`, keeping `name_read C` as `{pure,throws}` and preserving `Name used before definition: C`!
+   * In `BabbleScopesTestCase:78` (`println(1); def println = fn ...`), top-level `println(1)` executes at module top-level (not inside a function body) before `def println = ...`, preserving `Name used before definition: println`!
 
 2. **Committed REPL inputs (`AnalysisSession`):**
    Every `def` declared in an earlier REPL input whose evaluation **completed normally** (did not throw mid-input) is already initialized in the parent `Namespace` before the new input compiles. `AnalysisSession` records whether each committed input finished cleanly; `def`s from cleanly completed inputs get `finalBinding = true, definitelyDefined = true` (`{pure}`), while `def`s from a partially-failed input stay `finalBinding = true, definitelyDefined = false` (`{pure,throws}`), preserving `ReplTestCase:131` and `ReplTestCase:425`.
@@ -340,9 +340,9 @@ In `BIP034-I3` (`BIP034-D7`):
 
 Once binding mutability is a local syntactic fact (`isVar(decl)`):
 
-* **`TypeChecks`**: drops its `Set<ParserRuleContext> reassigned` completely. `resolveDefinition`, `moduleOf`, `exportedModule`, and `staticClassOf` simply test `!isVar(def)`. Any `PendingAssignment` targeting a non-`var` binding is rejected with `Cannot assign to def : <name>` or `Cannot assign to parameter : <name>`.
+* **`TypeChecks`**: drops its `Set<ParserRuleContext> reassigned` completely. `resolveDefinition`, `moduleOf`, `exportedModule`, and `staticClassOf` simply test `!isVar(def)`. Any `PendingAssignment` targeting a non-`var` binding is rejected with `Cannot assign to def: <name>` or `Cannot assign to parameter: <name>`.
 * **`AnalysisSession`**: drops `final Set<ParserRuleContext> reassigned`. Earlier REPL inputs' `def`s can never be reassigned in later inputs, permanently fixing the §2 item 3 REPL determinism soundness hole!
-* **`TypeChecker`**: `TypeEnv.enterCallable` only evicts `var` bindings — flow-sensitive narrowing on `def` bindings (`if s != null then ( fn () -> ( s.length() ) )`) is locally known to survive closure capture and REPL input boundaries without a whole-file pre-scan. *(For `SlotInference` widening — e.g., `var x = 1 ; x = 1.5` widening `x` to `double`, while an un-reassigned `var y = 1` stays `int` — `TypeChecker` still tracks assigned `var`s during inference, while never needing to scan `def`s.)*
+* **`TypeChecker`**: `TypeEnv.enterCallable` only evicts `var` bindings — flow-sensitive narrowing on `def` bindings (`if s != null then ( fn () -> ( s.length() ) )`) is locally known to survive closure capture and REPL input boundaries without a whole-file pre-scan. *(For `SlotInference` widening — e.g., `var x = 1; x = 1.5` widening `x` to `double`, while an un-reassigned `var y = 1` stays `int` — `TypeChecker` still tracks assigned `var`s during inference, while never needing to scan `def`s.)*
 * **`StaticRefs`, `TypeAnnotations`, `LoweringAnalyzer`, `TailCalls`, `ScalarReplacePass`**: all `!checker.isReassigned(def)` / `!isReassigned(param)` checks become direct `!isVar(decl)` checks (`fn (var x: T)` behaves as a mutable local for borrow-unboxing and algebraic bailouts).
 * **`TypedModuleSummary`**: thanks to `BIP034-D4` (no `export var`), `BIP034-D8` (`def`-only interfaces), and `BIP034-D11` (`private var`-only statics), `TypedModuleSummary` only needs to carry `boolean mutable` on **`class`/`object` instance fields** — every module export, interface member, and public static member is immutable by construction!
 
@@ -362,7 +362,7 @@ Once binding mutability is a local syntactic fact (`isVar(decl)`):
 ### 7.3 `ClassShape.MUTABLE` & Runtime Enforcement
 
 * `ClassShape` adds `public static final int MUTABLE = 4;` alongside `METHOD = 1` and `PRIVATE = 2`, with `isMutable(int index)` and `isStaticMutable(int index)`. Because `ClassShape.encode`/`decode` already serializes `flags[]` and `staticFlags[]` as integers, the wire format for compiled classes and `babblec` AOT jars stays completely compatible.
-* `BabbleType.setMember`, `InterpretedInstance.setMember`, and `BabbleObjects.setMember` enforce `!shape.isMutable(index)` → `Members.cannotAssignDef(name)` (`Cannot assign to def member : <name>`) for dynamically typed (`any`) receivers, maintaining 100% behavioral parity between compile-time diagnostics and runtime checks in both backends.
+* `BabbleType.setMember`, `InterpretedInstance.setMember`, and `BabbleObjects.setMember` enforce `!shape.isMutable(index)` → `Members.cannotAssignDef(name)` (`Cannot assign to def member: <name>`) for dynamically typed (`any`) receivers, maintaining 100% behavioral parity between compile-time diagnostics and runtime checks in both backends.
 
 ### 7.4 Synergy with HIR/MIR & Downstream Backends
 
@@ -388,7 +388,7 @@ Each phase keeps `mvn -B package -PO2` green across all four execution modes (`i
 ### `BIP034-I1` — Grammar, Front-End Enforcement, Runtime Metadata & Repository Migration
 * Add `VAR: 'var'` (and `VAR` in `memberName`) to `Babble.g4`; update `defExpression`, `classParam`, and `fnParam` (`BIP034-D1`, `BIP034-D2`).
 * Update `Formatter` to emit `def` / `var` verbatim in definitions, `class` parameters, and `fn` parameters.
-* Add `ClassShape.MUTABLE = 4` (with `isMutable` / `isStaticMutable` and `encode`/`decode` support); update `Slot.set` (`Cannot assign to def : ...`), `Namespace.declare` / `Namespace.defineParameter(name, value, isFinal)` (wired through `Interpreter`, `Arguments`/`Binder`, and `CompiledFunction` parameter metadata), and runtime `BabbleType`/`InterpretedInstance`/`BabbleObjects`/`Members` (`Cannot assign to def member : ...`).
+* Add `ClassShape.MUTABLE = 4` (with `isMutable` / `isStaticMutable` and `encode`/`decode` support); update `Slot.set` (`Cannot assign to def: ...`), `Namespace.declare` / `Namespace.defineParameter(name, value, isFinal)` (wired through `Interpreter`, `Arguments`/`Binder`, and `CompiledFunction` parameter metadata), and runtime `BabbleType`/`InterpretedInstance`/`BabbleObjects`/`Members` (`Cannot assign to def member: ...`).
 * Update `BlockScopes`, `TypeChecks`, `TypeChecker`, `TypedModuleSummary`, `AnalysisSession`, `StaticRefs`, `TypeAnnotations`, `LoweringAnalyzer`, and `TailCalls`:
   * Enforce all §5.1 & §5.4 rules (`def` vs. `var`, mandatory `= expr` outside interfaces per `BIP034-D3`, no `export var` per `BIP034-D4`, `var f = fn ...` as mutable field per `BIP034-D5`, `def`-only interfaces per `BIP034-D8`, `private var`-only statics per `BIP034-D11`, and immutable parameters with optional `fn (var ...)` per `BIP034-D2`).
   * Retire whole-file `reassigned` scans in `TypeChecks` and `AnalysisSession.reassigned`.
@@ -428,7 +428,7 @@ Each phase keeps `mvn -B package -PO2` green across all four execution modes (`i
 2. **Differential & IR golden parity:**
    * `mvn -B package -PO2` green across all 4 modes (`interpret`, `compile -O0`, `compile -O1`, `compile -O2` with `HirVerifier`, `MirVerifier`, and `CheckClassAdapter`).
    * `MirCanonicalPrinterTestCase` and `src/test/batest/compiler/*.batest.md` confirm `name_read Pair {pure}`, `name_read Vec3 {pure}` (after `import(...)` and pure `static` block), `name_read late {pure,throws}` (after arbitrary top-level call / active `static` block), `name_read counter {read:shared}`, epoch-free GVN across `io` calls, LICM out of `io` loops, and `load_field` `{read:frozen}` on regular `class` `def` fields.
-   * `ReplTestCase` verifies that reassigning an earlier input's `def` fails with `Cannot assign to def : <name>`, while reading an earlier input's `var` requires `volatile` and reading an earlier clean input's `def` is `{pure}`.
+   * `ReplTestCase` verifies that reassigning an earlier input's `def` fails with `Cannot assign to def: <name>`, while reading an earlier input's `var` requires `volatile` and reading an earlier clean input's `def` is `{pure}`.
    * `BabbleModulesTestCase` and `BabblecTestCase` verify `export var` rejection, encapsulated module-private `var` state, and AOT jar serialization of `ClassShape.MUTABLE`.
    * `ArchitectureBoundaryTestCase` and `RuntimeBoundaryTestCase` stay green (zero `ir` → `opt` or `runtime` → front-end violations, LOC ceilings intact).
 3. **Coverage & end-to-end verification:**
@@ -446,12 +446,12 @@ All five phases (`BIP034-I1`–`BIP034-I5`) are implemented and verified across 
 
 | Benchmark | `-O0` (ms) | `-O1` (ms) | `-O2` (ms) | `-O2` vs `-O0` | `-O2` vs `-O1` |
 |---|---:|---:|---:|---:|---:|
-| `fib(25) : calls and arithmetic` | 3.04 | 2.52 | 0.87 | 3.49× | 2.90× |
-| `opt : small helper inlining` | 3.04 | 0.59 | 0.60 | 5.07× | 0.98× |
-| `opt : loop-invariant pure call (LICM)` | 10.14 | 3.93 | 3.94 | 2.57× | 1.00× |
-| `mir : header LICM + GVN/CSE + predicate reorder` | 1.92 | 1.81 | 0.11 | 17.45× | 16.45× |
-| `mir : branch-heavy math & AABB slab loop` | 0.68 | 2.47 | 0.38 | 1.79× | 6.50× |
-| `mir : BVH-style interface dispatch` | 4.00 | 2.14 | 1.90 | 2.11× | 1.13× |
-| `argon ray tracer : 64x36, 4 samples per pixel` | 73.77 | 72.48 | 61.74 | 1.19× | 1.17× |
-| `argon ray tracer : compile its 15 modules` | 244.02 | 390.10 | 432.99 | 0.56× | 0.90× |
+| `fib(25): calls and arithmetic` | 3.04 | 2.52 | 0.87 | 3.49× | 2.90× |
+| `opt: small helper inlining` | 3.04 | 0.59 | 0.60 | 5.07× | 0.98× |
+| `opt: loop-invariant pure call (LICM)` | 10.14 | 3.93 | 3.94 | 2.57× | 1.00× |
+| `mir: header LICM + GVN/CSE + predicate reorder` | 1.92 | 1.81 | 0.11 | 17.45× | 16.45× |
+| `mir: branch-heavy math & AABB slab loop` | 0.68 | 2.47 | 0.38 | 1.79× | 6.50× |
+| `mir: BVH-style interface dispatch` | 4.00 | 2.14 | 1.90 | 2.11× | 1.13× |
+| `argon ray tracer: 64x36, 4 samples per pixel` | 73.77 | 72.48 | 61.74 | 1.19× | 1.17× |
+| `argon ray tracer: compile its 15 modules` | 244.02 | 390.10 | 432.99 | 0.56× | 0.90× |
 

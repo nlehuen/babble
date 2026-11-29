@@ -75,7 +75,7 @@ final class HirEmitter {
 
     /**
      * Whether the bodies of functions and methods read names through caching {@code Bootstrap.name}
-     * sites (from {@code -O1}) : their namespace is the same closure from call to call, unlike
+     * sites (from {@code -O1}): their namespace is the same closure from call to call, unlike
      * {@code run}'s, a static block's or a namespace-scoped function's.
      */
     boolean cacheNameReadsInBodies;
@@ -621,7 +621,7 @@ final class HirEmitter {
             case HirExpr.JavaMethodCall c -> calls.emitJavaMethodCall(c);
             case HirExpr.CoreMethodCall c ->
                     throw new IllegalStateException(
-                            "CoreMethodCall is only emitted for non-JVM targets : "
+                            "CoreMethodCall is only emitted for non-JVM targets: "
                                     + c.coreKind()
                                     + "."
                                     + c.memberName());

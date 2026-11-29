@@ -10,7 +10,7 @@ CLASSES_DIR="$REPO_ROOT/target/raytracer-server-classes"
 SRC_DIR="$SCRIPT_DIR/server"
 
 if [[ ! -f "$JAR" ]]; then
-    echo "Error : $JAR not found. Run 'mvn package -DskipTests' first." >&2
+    echo "Error: $JAR not found. Run 'mvn package -DskipTests' first." >&2
     exit 1
 fi
 

@@ -1,18 +1,18 @@
 # Interfaces, multiple inheritance, default methods, super / super(Interface), and interface errors
 
-References : BIP002 (interfaces, default methods, super dispatch)
+References: BIP002 (interfaces, default methods, super dispatch)
 
 ## Case 1
 
 ```babble
 def Shape = interface (
-    def area : fn () : double
-    def describe = fn () : string -> ( "area=" + this.area() )
+    def area: fn (): double
+    def describe = fn (): string -> ( "area=" + this.area() )
 )
-def Rect = class (def w : double, def h : double) implements Shape (
-    def area = fn () : double -> ( this.w * this.h )
+def Rect = class (def w: double, def h: double) implements Shape (
+    def area = fn (): double -> ( this.w * this.h )
 )
-def s : Shape = Rect(3.0, 4.0)
+def s: Shape = Rect(3.0, 4.0)
 assert(s.area() == 12.0)
 assert(s.describe() == "area=12.0")
 assert(s is Shape)
@@ -23,13 +23,13 @@ assert(s is Rect)
 
 ```babble
 def Named = interface (
-    def tag = fn () : string -> ( "Named" )
+    def tag = fn (): string -> ( "Named" )
 )
 def Tagged = interface extends Named (
-    def tag = fn () : string -> ( super.tag() + "+Tagged" )
+    def tag = fn (): string -> ( super.tag() + "+Tagged" )
 )
 def Both = class () implements Tagged (
-    def tag = fn () : string -> ( super.tag() + "+Both" )
+    def tag = fn (): string -> ( super.tag() + "+Both" )
 )
 assert(Both().tag() == "Named+Tagged+Both")
 ```
@@ -38,13 +38,13 @@ assert(Both().tag() == "Named+Tagged+Both")
 
 ```babble
 def Left = interface (
-    def side = fn () : string -> ( "L" )
+    def side = fn (): string -> ( "L" )
 )
 def Right = interface (
-    def side = fn () : string -> ( "R" )
+    def side = fn (): string -> ( "R" )
 )
 def Both = class () implements Left, Right (
-    def side = fn () : string -> ( super(Left).side() + ":" + super(Right).side() )
+    def side = fn (): string -> ( super(Left).side() + ":" + super(Right).side() )
 )
 assert(Both().side() == "L:R")
 ```
@@ -53,10 +53,10 @@ assert(Both().side() == "L:R")
 
 ```babble
 def Greeter = interface (
-    def hello = fn () : string -> ( "hi" )
+    def hello = fn (): string -> ( "hi" )
 )
 def loud = object implements Greeter (
-    def hello = fn () : string -> ( super.hello() + "!" )
+    def hello = fn (): string -> ( super.hello() + "!" )
 )
 assert(loud.hello() == "hi!")
 ```
@@ -65,20 +65,20 @@ assert(loud.hello() == "hi!")
 
 ```babble
 def Printable = interface (
-    def show : fn () : string
+    def show: fn (): string
 ) static (
     def prefix = "[P]"
 )
-def Item = class (def s : string) implements Printable (
-    def show = fn () : string -> ( Printable.prefix + this.s )
+def Item = class (def s: string) implements Printable (
+    def show = fn (): string -> ( Printable.prefix + this.s )
 )
 assert(Item("ok").show() == "[P]ok")
 ```
 
-## Error : Bad does not implement I.run
+## Error: Bad does not implement I.run
 
 ```babble
-def I = interface ( def run : fn () : int )
+def I = interface ( def run: fn (): int )
 def Bad = class () implements I ()
 ```
 
@@ -86,24 +86,24 @@ def Bad = class () implements I ()
 Bad does not implement I.run
 ```
 
-## Error : Ambiguous super.m : A, B. Write super(A).m()
+## Error: Ambiguous super.m: A, B. Write super(A).m()
 
 ```babble
-def A = interface ( def m = fn () : int -> ( 1 ) )
-def B = interface ( def m = fn () : int -> ( 2 ) )
+def A = interface ( def m = fn (): int -> ( 1 ) )
+def B = interface ( def m = fn (): int -> ( 2 ) )
 def C = class () implements A, B (
-    def m = fn () : int -> ( super.m() )
+    def m = fn (): int -> ( super.m() )
 )
 ```
 
 ```error
-Ambiguous super.m : A, B. Write super(A).m()
+Ambiguous super.m: A, B. Write super(A).m()
 ```
 
-## Error : I is not callable
+## Error: I is not callable
 
 ```babble
-def I = interface ( def m = fn () : int -> ( 1 ) )
+def I = interface ( def m = fn (): int -> ( 1 ) )
 print(I())
 ```
 

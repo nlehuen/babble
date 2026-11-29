@@ -169,9 +169,9 @@ public final class CribProtocol {
             boolean budgetExhausted) {}
 
     /**
-     * One probe's answer ({@code BIP041-D14}, {@code BIP041-D16}) : {@code credited} is {@code
-     * true} / {@code false} for lines and methods and {@code "all"} / {@code "partial"} / {@code
-     * "none"} for branches.
+     * One probe's answer ({@code BIP041-D14}, {@code BIP041-D16}): {@code credited} is {@code true}
+     * / {@code false} for lines and methods and {@code "all"} / {@code "partial"} / {@code "none"}
+     * for branches.
      */
     public record ProbeResult(
             String location,
@@ -181,7 +181,7 @@ public final class CribProtocol {
             boolean onceOnly,
             List<ArmResult> arms) {
 
-        /** Whether the probe earns the gate everything it can : {@code true} or {@code "all"}. */
+        /** Whether the probe earns the gate everything it can: {@code true} or {@code "all"}. */
         public boolean fullyCredited() {
             return Boolean.TRUE.equals(credited) || "all".equals(credited);
         }
@@ -216,7 +216,7 @@ public final class CribProtocol {
     // ------------------------------------------------------------------ Window frames
 
     /**
-     * The first frame of a probed trial ({@code BIP041-D11}) : the request, plus the classes the
+     * The first frame of a probed trial ({@code BIP041-D11}): the request, plus the classes the
      * worker loads and links before any window so their breakpoints can be set in advance.
      */
     public static String encodeBegin(TrialRequest req, List<String> preload) {
@@ -608,11 +608,11 @@ public final class CribProtocol {
     public static String formatText(TrialResponse resp) {
         StringBuilder sb = new StringBuilder(256);
         if (resp.parseError() != null) {
-            sb.append("CRIB ERROR : ").append(resp.parseError()).append('\n');
+            sb.append("CRIB ERROR: ").append(resp.parseError()).append('\n');
             return sb.toString();
         }
         TrialSummary s = resp.summary();
-        sb.append(resp.ok() ? "CRIB PASS : " : "CRIB FAIL : ");
+        sb.append(resp.ok() ? "CRIB PASS: " : "CRIB FAIL: ");
         if (s != null) {
             sb.append(s.cases()).append(s.cases() == 1 ? " case (" : " cases (");
             sb.append(s.passed()).append(" passed, ").append(s.failed()).append(" failed");
@@ -637,7 +637,7 @@ public final class CribProtocol {
         if (resp.workerRecycled()) {
             sb.append(" [worker recycled");
             if (resp.poisonReason() != null) {
-                sb.append(" : ").append(resp.poisonReason());
+                sb.append(": ").append(resp.poisonReason());
             }
             sb.append(']');
         }
@@ -649,12 +649,12 @@ public final class CribProtocol {
                     .append(c.line())
                     .append(")\n");
             if (!c.parityOk() && c.parityDiff() != null) {
-                sb.append("  PARITY DIVERGENCE : ").append(c.parityDiff()).append('\n');
+                sb.append("  PARITY DIVERGENCE: ").append(c.parityDiff()).append('\n');
             }
             for (Map.Entry<String, ModeVerdict> e : c.modes().entrySet()) {
                 ModeVerdict m = e.getValue();
                 sb.append(
-                        String.format("  %-9s : %s (%dms)", e.getKey(), m.status(), m.elapsedMs()));
+                        String.format("  %-9s: %s (%dms)", e.getKey(), m.status(), m.elapsedMs()));
                 if (m.behavioralError() != null && !m.behavioralError().isEmpty()) {
                     sb.append(" — ").append(m.behavioralError().replace('\n', ' '));
                 } else if (!m.irErrors().isEmpty()) {
@@ -673,7 +673,7 @@ public final class CribProtocol {
     }
 
     private static void appendProbeText(StringBuilder sb, ProbeReport p) {
-        sb.append("PROBES : ")
+        sb.append("PROBES: ")
                 .append(p.credited())
                 .append('/')
                 .append(p.probes().size())
@@ -683,13 +683,13 @@ public final class CribProtocol {
                 .append(p.notCredited())
                 .append(" not credited)");
         if (!p.commitReady()) {
-            sb.append(" ; NOT COMMIT READY : ").append(String.join(" ; ", p.budgetViolations()));
+            sb.append("; NOT COMMIT READY: ").append(String.join("; ", p.budgetViolations()));
         }
         if (p.probesFailed()) {
-            sb.append(" ; PROBES FAILED : ").append(p.probesFailedReason());
+            sb.append("; PROBES FAILED: ").append(p.probesFailedReason());
         }
         if (p.confirmedFresh()) {
-            sb.append(" ; confirmed on a fresh worker");
+            sb.append("; confirmed on a fresh worker");
         }
         sb.append('\n');
         for (ProbeResult r : p.probes()) {
@@ -711,27 +711,27 @@ public final class CribProtocol {
                     .append(r.scope())
                     .append("]");
             if (r.onceOnly()) {
-                sb.append(" (static initializer : runs once per worker JVM)");
+                sb.append(" (static initializer: runs once per worker JVM)");
             }
             if (r.credited() instanceof String) {
-                sb.append(" : ");
+                sb.append(": ");
                 // A line holding several branch instructions names each arm with its site's
                 // bytecode index.
                 boolean sites = r.arms().stream().map(ArmResult::site).distinct().count() > 1;
                 for (int a = 0; a < r.arms().size(); a++) {
                     ArmResult arm = r.arms().get(a);
-                    if (a > 0) sb.append(" ; ");
+                    if (a > 0) sb.append("; ");
                     sb.append(arm.arm());
                     if (sites) {
                         sb.append('@').append(arm.site());
                     }
-                    sb.append(" : ").append(reachText(arm.reachedIn()));
+                    sb.append(": ").append(reachText(arm.reachedIn()));
                     if (arm.budgetExhausted() && arm.reachedIn().isEmpty()) {
                         sb.append(" (event budget exhausted)");
                     }
                 }
             } else {
-                sb.append(" : ").append(reachText(r.reachedIn()));
+                sb.append(": ").append(reachText(r.reachedIn()));
             }
             sb.append('\n');
         }

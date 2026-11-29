@@ -79,7 +79,7 @@ final class JvmOpEmitter {
         } else if (v instanceof String str) {
             ConstantPool.pushString(mv, str);
         } else {
-            throw new IllegalStateException("Unsupported IR constant : " + v.getClass());
+            throw new IllegalStateException("Unsupported IR constant: " + v.getClass());
         }
         return constantKind(v);
     }

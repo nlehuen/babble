@@ -12,7 +12,7 @@ import org.babblelang.runtime.Namespace;
 import org.babblelang.runtime.ScriptRuntime;
 import org.babblelang.runtime.Values;
 
-/** An interpreted function : a function literal and the namespace it closes over. */
+/** An interpreted function: a function literal and the namespace it closes over. */
 public class Function implements BabbleFunction {
     private final BabbleParser.FunctionLiteralContext definition;
     private final Namespace closure;
@@ -42,7 +42,7 @@ public class Function implements BabbleFunction {
         }
     }
 
-    /** One activation of the function : a fresh frame, its parameters bound, and its body run. */
+    /** One activation of the function: a fresh frame, its parameters bound, and its body run. */
     private Object activate(Object thiz, ScriptRuntime rt, Object[] args, String[] names) {
         Namespace namespace =
                 Frames.enter(

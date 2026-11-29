@@ -65,7 +65,7 @@ public final class CoreCollections {
     public static Callable constructor(String kind) {
         Callable c = CONSTRUCTORS.get(kind);
         if (c == null) {
-            throw new BabbleException("Unknown core collection : " + kind);
+            throw new BabbleException("Unknown core collection: " + kind);
         }
         return c;
     }
@@ -83,7 +83,7 @@ public final class CoreCollections {
     public static List<Object> listCapacity(int capacity) {
         if (capacity < 0) {
             throw new BabbleException(
-                    "java.lang.IllegalArgumentException : Illegal Capacity: " + capacity);
+                    "java.lang.IllegalArgumentException: Illegal Capacity: " + capacity);
         }
         return new ArrayList<>(capacity);
     }
@@ -125,7 +125,7 @@ public final class CoreCollections {
     public static Set<Object> setCapacity(int capacity) {
         if (capacity < 0) {
             throw new BabbleException(
-                    "java.lang.IllegalArgumentException : Illegal Capacity: " + capacity);
+                    "java.lang.IllegalArgumentException: Illegal Capacity: " + capacity);
         }
         return LinkedHashSet.newLinkedHashSet(capacity);
     }
@@ -199,7 +199,7 @@ public final class CoreCollections {
     public static Map<Object, Object> mapCapacity(int capacity) {
         if (capacity < 0) {
             throw new BabbleException(
-                    "java.lang.IllegalArgumentException : Illegal Capacity: " + capacity);
+                    "java.lang.IllegalArgumentException: Illegal Capacity: " + capacity);
         }
         return LinkedHashMap.newLinkedHashMap(capacity);
     }
@@ -316,7 +316,7 @@ public final class CoreCollections {
                 return entry(key, val);
             }
             throw new BabbleException(
-                    "Wrong number of arguments for entry : expected 2, got " + count);
+                    "Wrong number of arguments for entry: expected 2, got " + count);
         }
         if (count == 0) {
             return switch (kind) {
@@ -325,7 +325,7 @@ public final class CoreCollections {
                 case "sortedset" -> sortedSetEmpty();
                 case "map" -> mapEmpty();
                 case "sortedmap" -> sortedMapEmpty();
-                default -> throw new BabbleException("Unknown collection : " + kind);
+                default -> throw new BabbleException("Unknown collection: " + kind);
             };
         }
         if (count == 1 && "capacity".equals(n0)) {
@@ -371,7 +371,7 @@ public final class CoreCollections {
             case "sortedset" -> sortedSetOf(args);
             case "map" -> mapOf(args);
             case "sortedmap" -> sortedMapOf(args);
-            default -> throw new BabbleException("Unknown collection : " + kind);
+            default -> throw new BabbleException("Unknown collection: " + kind);
         };
     }
 
@@ -453,7 +453,6 @@ public final class CoreCollections {
             return (Comparator<Object>) Faces.function(callable, Comparator.class, rt);
         }
         throw new BabbleException(
-                "Type error : expected java.util.Comparator, got "
-                        + JavaTypes.describe(comparator));
+                "Type error: expected java.util.Comparator, got " + JavaTypes.describe(comparator));
     }
 }

@@ -14,7 +14,7 @@ import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 
 /**
- * The adapters Java sees : the face of an interpreted Babble instance whose class implements Java
+ * The adapters Java sees: the face of an interpreted Babble instance whose class implements Java
  * interfaces, and Babble callables converted to Java functional interfaces (via cached {@link
  * LambdaMetafactory} factories for accessible {@code 0..16}-argument SAMs, with {@link Proxy}
  * fallback for inaccessible or higher-arity SAMs).
@@ -559,8 +559,8 @@ public final class Faces {
     }
 
     /**
-     * What Java sees of a Babble instance : itself if compiled and implementing all interfaces,
-     * else a proxy.
+     * What Java sees of a Babble instance: itself if compiled and implementing all interfaces, else
+     * a proxy.
      */
     public static Object face(Object instance) {
         if (instance instanceof DynamicInstance interpreted) {
@@ -583,7 +583,7 @@ public final class Faces {
     }
 
     /**
-     * A value going to Java, where {@code type} is expected : wrappers are unwrapped, a Babble
+     * A value going to Java, where {@code type} is expected: wrappers are unwrapped, a Babble
      * instance becomes its face, and a Babble function becomes an implementation of an expected
      * functional interface.
      */
@@ -667,7 +667,7 @@ public final class Faces {
             }
             return function((Callable) value, sam, markers, paramDescriptors, rt);
         } catch (ClassNotFoundException e) {
-            throw new IllegalArgumentException("Unknown Java interface : " + samName, e);
+            throw new IllegalArgumentException("Unknown Java interface: " + samName, e);
         }
     }
 

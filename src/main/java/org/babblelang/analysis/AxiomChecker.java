@@ -45,7 +45,7 @@ public final class AxiomChecker {
                     + functionName
                     + " ("
                     + EffectSet.keywordOf(axiom)
-                    + ") : "
+                    + "): "
                     + detail;
         }
     }
@@ -124,7 +124,7 @@ public final class AxiomChecker {
             List<Type> paramTypes = fnType.parameters().stream().map(Type.Parameter::type).toList();
             String unsupported = firstUnsupportedParam(paramTypes, analysis, runtime);
             if (unsupported != null) {
-                skipped.add(new Skipped(name, "unsupported parameter type : " + unsupported));
+                skipped.add(new Skipped(name, "unsupported parameter type: " + unsupported));
                 continue;
             }
             checkedFunctions++;

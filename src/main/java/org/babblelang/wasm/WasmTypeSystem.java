@@ -835,7 +835,7 @@ public final class WasmTypeSystem {
             return List.of(new WasmInstr.RefNull(r.heapType()));
         }
         throw new IllegalArgumentException(
-                "No default constant expression for non-null type : " + type.wat());
+                "No default constant expression for non-null type: " + type.wat());
     }
 
     /** Emits a default value onto the stack inside a function body. */
@@ -851,8 +851,7 @@ public final class WasmTypeSystem {
         } else if (type instanceof WasmValType.Ref r && r.nullable()) {
             code.refNull(r.heapType());
         } else {
-            throw new IllegalArgumentException(
-                    "No default value for non-null type : " + type.wat());
+            throw new IllegalArgumentException("No default value for non-null type: " + type.wat());
         }
     }
 }

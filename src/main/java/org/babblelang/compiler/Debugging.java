@@ -24,7 +24,7 @@ final class Debugging {
         StringWriter problems = new StringWriter();
         CheckClassAdapter.verify(new ClassReader(bytes), loader, false, new PrintWriter(problems));
         if (!problems.toString().isEmpty()) {
-            throw new BabbleException("Generated class failed verification :\n" + problems);
+            throw new BabbleException("Generated class failed verification:\n" + problems);
         }
     }
 }

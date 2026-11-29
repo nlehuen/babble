@@ -34,7 +34,7 @@ public interface Range<T> {
     /** Validates that an int progression step is strictly positive. */
     static int validateStep(int step) {
         if (step <= 0) {
-            throw new BabbleException("Range step must be positive : " + step);
+            throw new BabbleException("Range step must be positive: " + step);
         }
         return step;
     }
@@ -42,7 +42,7 @@ public interface Range<T> {
     /** Validates that a long progression step is strictly positive. */
     static long validateStep(long step) {
         if (step <= 0L) {
-            throw new BabbleException("Range step must be positive : " + step);
+            throw new BabbleException("Range step must be positive: " + step);
         }
         return step;
     }

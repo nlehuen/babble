@@ -1,6 +1,6 @@
-# Constructor (`init`) lowering : HIR `HirConstructor`, `ThisFieldInit`, body `def` immutability, and Wasm local-staged `struct.new`
+# Constructor (`init`) lowering: HIR `HirConstructor`, `ThisFieldInit`, body `def` immutability, and Wasm local-staged `struct.new`
 
-References : `BIP040-D10` (unified HIR, direct JVM `<init>` with `ACC_FINAL` body `def` fields, and Wasm 3.0 local-staged immutable `struct.new`).
+References: `BIP040-D10` (unified HIR, direct JVM `<init>` with `ACC_FINAL` body `def` fields, and Wasm 3.0 local-staged immutable `struct.new`).
 
 ## Parameterless init initializes final body def field and enables dead read elimination
 

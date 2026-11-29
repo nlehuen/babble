@@ -61,7 +61,7 @@ final class ConstructorCallSolver {
                 return;
             }
         }
-        checker.warn("Constructor is private : " + node.name, ctx);
+        checker.warn("Constructor is private: " + node.name, ctx);
     }
 
     Type bindSingleConstructor(

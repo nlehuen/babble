@@ -712,7 +712,7 @@ final class AxiomData {
             Class<?> targetClass = resolveClass(targetPath, classResolver);
             if (targetClass == null) {
                 errors.report(
-                        "Unknown class in axiom : " + String.join(".", targetPath), ctx.target);
+                        "Unknown class in axiom: " + String.join(".", targetPath), ctx.target);
                 return null;
             }
             Map<String, String> classTypeVars =
@@ -724,20 +724,20 @@ final class AxiomData {
                 String text = w.getText();
                 switch (text) {
                     case "exact" -> {
-                        if (exact) errors.report("Duplicate axiom class modifier : exact", ctx);
+                        if (exact) errors.report("Duplicate axiom class modifier: exact", ctx);
                         exact = true;
                     }
                     case "notnull" -> {
                         if (nullMarked)
-                            errors.report("Duplicate axiom class modifier : notnull", ctx);
+                            errors.report("Duplicate axiom class modifier: notnull", ctx);
                         nullMarked = true;
                     }
                     case "immutable" -> {
                         if (immutable)
-                            errors.report("Duplicate axiom class modifier : immutable", ctx);
+                            errors.report("Duplicate axiom class modifier: immutable", ctx);
                         immutable = true;
                     }
-                    default -> errors.report("Unknown axiom class modifier : " + text, ctx);
+                    default -> errors.report("Unknown axiom class modifier: " + text, ctx);
                 }
             }
             List<MemberAxiom> members = new ArrayList<>();
@@ -776,18 +776,18 @@ final class AxiomData {
         if (typeCtx.axiomValueType() != null) {
             if (targetPath.size() != 1) {
                 errors.report(
-                        "Value axiom must target a Babble name : " + String.join(".", targetPath),
+                        "Value axiom must target a Babble name: " + String.join(".", targetPath),
                         ctx.target);
                 return null;
             }
             if (ctx.EXPORT() != null) {
                 errors.report(
-                        "Axiom about a Babble name cannot be exported : " + targetPath.get(0), ctx);
+                        "Axiom about a Babble name cannot be exported: " + targetPath.get(0), ctx);
                 return null;
             }
             if (ctx.typeParameters() != null) {
                 errors.report(
-                        "Value axiom cannot declare type parameters : " + targetPath.get(0),
+                        "Value axiom cannot declare type parameters: " + targetPath.get(0),
                         ctx.typeParameters());
                 return null;
             }
@@ -800,21 +800,21 @@ final class AxiomData {
             // Babble name axiom (BIP019 §2.3 / P7)
             if (ctx.EXPORT() != null) {
                 errors.report(
-                        "Axiom about a Babble name cannot be exported : " + targetPath.get(0), ctx);
+                        "Axiom about a Babble name cannot be exported: " + targetPath.get(0), ctx);
                 return null;
             }
             if (typeCtx.axiomEffectPrefix() != null) {
                 for (BabbleParser.AxiomEffectWordContext w :
                         typeCtx.axiomEffectPrefix().axiomEffectWord()) {
                     if ("...".equals(w.getText())) {
-                        errors.report("... is only valid on Java axioms : " + targetPath.get(0), w);
+                        errors.report("... is only valid on Java axioms: " + targetPath.get(0), w);
                         return null;
                     }
                 }
             }
             if (typeCtx.fnTypeParameters() == null) {
                 errors.report(
-                        "Axiom about a Babble name requires a signature : " + targetPath.get(0),
+                        "Axiom about a Babble name requires a signature: " + targetPath.get(0),
                         ctx);
                 return null;
             }
@@ -825,7 +825,7 @@ final class AxiomData {
         String memberName = targetPath.get(targetPath.size() - 1);
         Class<?> ownerClass = resolveClass(ownerPath, classResolver);
         if (ownerClass == null) {
-            errors.report("Unknown class in axiom : " + String.join(".", ownerPath), ctx.target);
+            errors.report("Unknown class in axiom: " + String.join(".", ownerPath), ctx.target);
             return null;
         }
         Map<String, String> classTypeVars =
@@ -861,12 +861,12 @@ final class AxiomData {
         for (BabbleParser.AxiomMemberContext mCtx : section.axiomMember()) {
             String memberName = mCtx.memberName() != null ? mCtx.memberName().getText() : "*";
             if (mCtx.axiomType().FN() == null) {
-                errors.report("Axiom member must be a function type : " + memberName, mCtx);
+                errors.report("Axiom member must be a function type: " + memberName, mCtx);
                 continue;
             }
             if ("new".equals(memberName) && kind == MemberKind.INSTANCE) {
                 errors.report(
-                        "Constructor axiom new must be declared in static (...) : "
+                        "Constructor axiom new must be declared in static (...): "
                                 + ownerClass.getName(),
                         mCtx);
                 continue;
@@ -902,7 +902,7 @@ final class AxiomData {
         BabbleParser.FnTypeParametersContext fnParams = typeCtx.fnTypeParameters();
         BabbleParser.TypeContext retTypeCtx = typeCtx.type();
         if (prefix == null && fnParams == null && retTypeCtx == null) {
-            errors.report("Empty axiom : " + ownerClass.getName() + "." + memberName, typeCtx);
+            errors.report("Empty axiom: " + ownerClass.getName() + "." + memberName, typeCtx);
             return null;
         }
 
@@ -953,11 +953,11 @@ final class AxiomData {
                                     default -> ReturnBound.NONZERO;
                                 };
                         if (returnBound != ReturnBound.NONE && returnBound != rb) {
-                            errors.report("Conflicting return bound modifier : " + text, w);
+                            errors.report("Conflicting return bound modifier: " + text, w);
                         }
                         returnBound = rb;
                     }
-                    default -> errors.report("Unknown effect modifier : " + text, w);
+                    default -> errors.report("Unknown effect modifier: " + text, w);
                 }
             }
         }
@@ -976,7 +976,7 @@ final class AxiomData {
                         || foldable
                         || returnBound != ReturnBound.NONE)) {
             errors.report(
-                    "io cannot be combined with other effect modifiers in axiom : "
+                    "io cannot be combined with other effect modifiers in axiom: "
                             + ownerClass.getName()
                             + "."
                             + memberName,
@@ -998,7 +998,7 @@ final class AxiomData {
                         || foldable
                         || returnBound != ReturnBound.NONE)) {
             errors.report(
-                    "... cannot be combined with effect modifiers in axiom : "
+                    "... cannot be combined with effect modifiers in axiom: "
                             + ownerClass.getName()
                             + "."
                             + memberName,
@@ -1007,7 +1007,7 @@ final class AxiomData {
         }
         if (inferredEffects && fnParams == null && retTypeCtx == null) {
             errors.report(
-                    "... requires a signature or return type in axiom : "
+                    "... requires a signature or return type in axiom: "
                             + ownerClass.getName()
                             + "."
                             + memberName,
@@ -1015,12 +1015,12 @@ final class AxiomData {
         }
         if ("new".equals(memberName) && retTypeCtx != null) {
             errors.report(
-                    "Constructor axiom new cannot declare a return type : " + ownerClass.getName(),
+                    "Constructor axiom new cannot declare a return type: " + ownerClass.getName(),
                     typeCtx);
         }
         if (explicitPure && (mutReceiver || volatileEff)) {
             errors.report(
-                    "pure cannot be combined with mut or volatile in axiom : "
+                    "pure cannot be combined with mut or volatile in axiom: "
                             + ownerClass.getName()
                             + "."
                             + memberName,
@@ -1086,7 +1086,7 @@ final class AxiomData {
         }
         if (inferredEffects && anyParamEffectMod && !reportedInferredConflict) {
             errors.report(
-                    "... cannot be combined with effect modifiers in axiom : "
+                    "... cannot be combined with effect modifiers in axiom: "
                             + ownerClass.getName()
                             + "."
                             + memberName,
@@ -1190,7 +1190,7 @@ final class AxiomData {
                 }
             }
             if (vars.put(name, boundDesc) != null) {
-                errors.report("Duplicate type parameter in axiom : " + name, tpCtx);
+                errors.report("Duplicate type parameter in axiom: " + name, tpCtx);
             }
         }
         return vars;
@@ -1360,13 +1360,13 @@ final class AxiomData {
                             inner.isNull());
                 }
                 if (inner.isNull()) {
-                    errors.report("Cannot make null non-nullable : null", paren);
+                    errors.report("Cannot make null non-nullable: null", paren);
                     return new TypeErasure(
                             "Ljava/lang/Object;", JavaNullability.Nullness.UNSPECIFIED, false);
                 }
                 if (isPrimitiveDescriptor(inner.descriptor())) {
                     errors.report(
-                            "Primitive type does not take ! in axiom : " + paren.getText(), paren);
+                            "Primitive type does not take ! in axiom: " + paren.getText(), paren);
                     return new TypeErasure(
                             inner.descriptor(), JavaNullability.Nullness.NON_NULL, false);
                 }
@@ -1392,7 +1392,7 @@ final class AxiomData {
             ClassResolver classResolver,
             ErrorSink errors) {
         if (simple.OF() == null) {
-            errors.report("Missing type arguments : array", simple);
+            errors.report("Missing type arguments: array", simple);
             return new TypeErasure(
                     "Ljava/lang/Object;", JavaNullability.Nullness.UNSPECIFIED, false);
         }
@@ -1403,7 +1403,7 @@ final class AxiomData {
         }
         if (simple.type().size() != 1) {
             errors.report(
-                    "Wrong number of type arguments : expected 1, got " + simple.type().size(),
+                    "Wrong number of type arguments: expected 1, got " + simple.type().size(),
                     simple);
             return new TypeErasure(
                     "Ljava/lang/Object;", JavaNullability.Nullness.UNSPECIFIED, false);
@@ -1424,7 +1424,7 @@ final class AxiomData {
         if (primary instanceof BabbleParser.FunctionTypeContext) {
             if (!outerNullSpecified) {
                 errors.report(
-                        "Reference type in axiom must specify nullability with ! or ? : "
+                        "Reference type in axiom must specify nullability with ! or ?: "
                                 + primary.getText(),
                         primary);
             }
@@ -1455,7 +1455,7 @@ final class AxiomData {
             if ("array".equals(single)) {
                 if (!nullSpecified) {
                     errors.report(
-                            "Reference type in axiom must specify nullability with ! or ? : array",
+                            "Reference type in axiom must specify nullability with ! or ?: array",
                             simple);
                 }
                 TypeErasure elem = eraseArrayElement(simple, typeVars, classResolver, errors);
@@ -1483,7 +1483,7 @@ final class AxiomData {
             if (primitiveDesc != null) {
                 if (nonNull) {
                     errors.report(
-                            "Primitive type does not take ! in axiom : " + single + "!", simple);
+                            "Primitive type does not take ! in axiom: " + single + "!", simple);
                 }
                 return new TypeErasure(
                         primitiveDesc,
@@ -1509,7 +1509,7 @@ final class AxiomData {
             if (refBuiltinDesc != null) {
                 if (!nullSpecified) {
                     errors.report(
-                            "Reference type in axiom must specify nullability with ! or ? : "
+                            "Reference type in axiom must specify nullability with ! or ?: "
                                     + single,
                             simple);
                 }
@@ -1524,13 +1524,13 @@ final class AxiomData {
         }
         Class<?> cls = resolveClass(path, classResolver);
         if (cls == null) {
-            errors.report("Unknown type : " + String.join(".", path), simple);
+            errors.report("Unknown type: " + String.join(".", path), simple);
             return new TypeErasure(
                     "Ljava/lang/Object;", JavaNullability.Nullness.UNSPECIFIED, false);
         }
         if (!nullSpecified) {
             errors.report(
-                    "Reference type in axiom must specify nullability with ! or ? : "
+                    "Reference type in axiom must specify nullability with ! or ?: "
                             + String.join(".", path),
                     simple);
         }
@@ -1663,7 +1663,7 @@ final class AxiomData {
             return null;
         }
         if (ctx.EXPORT() != null) {
-            errors.report("Axiom about a Babble name cannot be exported : " + name, ctx);
+            errors.report("Axiom about a Babble name cannot be exported: " + name, ctx);
             return null;
         }
         BabbleParser.AxiomTypeContext typeCtx = ctx.axiomType();
@@ -1671,13 +1671,13 @@ final class AxiomData {
             for (BabbleParser.AxiomEffectWordContext w :
                     typeCtx.axiomEffectPrefix().axiomEffectWord()) {
                 if ("...".equals(w.getText())) {
-                    errors.report("... is only valid on Java axioms : " + name, w);
+                    errors.report("... is only valid on Java axioms: " + name, w);
                     return null;
                 }
             }
         }
         if (typeCtx.fnTypeParameters() == null) {
-            errors.report("Axiom about a Babble name requires a signature : " + name, ctx);
+            errors.report("Axiom about a Babble name requires a signature: " + name, ctx);
             return null;
         }
 
@@ -1707,10 +1707,10 @@ final class AxiomData {
                             errors.report(
                                     "Java member word '"
                                             + w.getText()
-                                            + "' is not valid on a Babble name axiom : "
+                                            + "' is not valid on a Babble name axiom: "
                                             + name,
                                     w);
-                    default -> errors.report("Unknown effect word in axiom : " + w.getText(), w);
+                    default -> errors.report("Unknown effect word in axiom: " + w.getText(), w);
                 }
             }
         }
@@ -1866,7 +1866,7 @@ final class AxiomData {
         }
         Type nonNull = Type.withoutNull(base);
         if (nonNull == Type.NOTHING && base != Type.NOTHING) {
-            errors.report("Cannot make null non-nullable : null", at);
+            errors.report("Cannot make null non-nullable: null", at);
             return Type.ERROR;
         }
         return nonNull;
@@ -1935,7 +1935,7 @@ final class AxiomData {
                 }
             }
             if (base == null) {
-                errors.report("Unknown type in axiom : " + String.join(".", path), simple);
+                errors.report("Unknown type in axiom: " + String.join(".", path), simple);
                 return Type.ERROR;
             }
             if (simple.frozen != null) {
@@ -1943,7 +1943,7 @@ final class AxiomData {
             }
             return applyStandaloneNullMod(base, simple.nullMod, simple, errors);
         }
-        errors.report("Unsupported type in builtins axiom : " + ctx.getText(), ctx);
+        errors.report("Unsupported type in builtins axiom: " + ctx.getText(), ctx);
         return Type.ERROR;
     }
 }

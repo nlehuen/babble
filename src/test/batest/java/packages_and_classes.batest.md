@@ -1,6 +1,6 @@
 # Java package lookups, class construction, static fields/methods, inner classes, and missing members
 
-References : BIP001, BIP008, JavaPackage, JavaClass
+References: BIP001, BIP008, JavaPackage, JavaClass
 
 ## Case 1
 
@@ -23,24 +23,24 @@ assert(asEntry.getKey() == "k")
 assert(asEntry.getValue() == 42)
 ```
 
-## Error : No such name in java.lang.Math : noSuchStatic
+## Error: No such name in java.lang.Math: noSuchStatic
 
 ```babble
 def x = java.lang.Math.noSuchStatic
 ```
 
 ```error
-No such name in java.lang.Math : noSuchStatic
+No such name in java.lang.Math: noSuchStatic
 ```
 
-## Error : No applicable overload of java.util.List for () : candidates are
+## Error: No applicable overload of java.util.List for (): candidates are
 
 ```babble
 def xs = java.util.List()
 ```
 
 ```error
-No applicable overload of java.util.List for () : candidates are
+No applicable overload of java.util.List for (): candidates are
 ```
 
 ## Unknown class name resolves as a JavaPackage, which is not callable

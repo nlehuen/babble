@@ -18,18 +18,18 @@ import org.babblelang.engine.ModuleSource;
 /**
  * A plain warm-up and timing harness comparing interpret, compile -O0, compile -O1 and compile -O2
  * (docs/design/bip001_bytecode-compiler.md §11, docs/design/bip014_optimization-passes.md). Not a
- * test : run its main method from the repository root, with the test class path (it imports the
+ * test: run its main method from the repository root, with the test class path (it imports the
  * modules of {@code examples/raytracer}).
  *
- * <p>Arguments : an optional filter on the benchmark names, then optionally the modes to run, among
- * {@code interpret}, {@code O0}, {@code O1} and {@code O2} (all of them by default) ; a mode left
+ * <p>Arguments: an optional filter on the benchmark names, then optionally the modes to run, among
+ * {@code interpret}, {@code O0}, {@code O1} and {@code O2} (all of them by default); a mode left
  * out prints {@code -}.
  *
  * <p>The modes of one run share a JVM, so a mode profits from what the earlier ones warmed up (the
- * runtime's classes, the compiler's) : to compare two levels closely, run each in a JVM of its own,
+ * runtime's classes, the compiler's): to compare two levels closely, run each in a JVM of its own,
  * several times, with a fixed heap ({@code -Xms1g -Xmx1g -XX:+UseParallelGC}, as the test suite
  * runs), for example {@code Benchmarks argon O1} then {@code Benchmarks argon O2}. The argon rows
- * are what the whole ray tracer costs at a level : its render, and compiling its modules before the
+ * are what the whole ray tracer costs at a level: its render, and compiling its modules before the
  * first pixel.
  */
 public final class Benchmarks {
@@ -38,7 +38,7 @@ public final class Benchmarks {
 
     /**
      * A small render of the unified ray tracer's cover scene (its 480 marbles behind the BVH, a 64
-     * x 36 image at 4 samples per pixel) : interface dispatch, records, closures and the numeric
+     * x 36 image at 4 samples per pixel): interface dispatch, records, closures and the numeric
      * kernels of {@code core/math.ba} together, as in the full render. Its imports resolve against
      * {@link #ARGON_FILE}.
      */
@@ -69,7 +69,7 @@ public final class Benchmarks {
     private static final int COMPILE_RUNS = 10;
 
     /**
-     * A benchmark : its script, the file it is named as (for its imports) or null, whether to
+     * A benchmark: its script, the file it is named as (for its imports) or null, whether to
      * interpret it, and whether to time compiling the program of {@code file} (its main module and
      * every module it imports, each time in a new engine, as {@code -compile} does) rather than
      * running {@code script}.
@@ -118,7 +118,7 @@ public final class Benchmarks {
                 )
 
                 ;;(
-                    A recursive method : "recurse" evaluates to the method bound to the
+                    A recursive method: "recurse" evaluates to the method bound to the
                     receiver, so that "this" still designates it in the recursive call.
                 ;;)
                 def clear = fn mut () -> (
@@ -159,32 +159,32 @@ public final class Benchmarks {
         Map<String, String> scripts = new LinkedHashMap<>();
         Map<String, Bench> benches = new LinkedHashMap<>();
         scripts.put(
-                "fib(25) : calls and arithmetic",
-                "def fib = fn (n : int) : int -> ( if n < 2 then ( n ) else ( fib(n - 1) + fib(n - 2) ) ) ; fib(25)");
+                "fib(25): calls and arithmetic",
+                "def fib = fn (n: int): int -> ( if n < 2 then ( n ) else ( fib(n - 1) + fib(n - 2) ) ); fib(25)");
         scripts.put(
-                "while loop : locals and while",
-                "def loop = fn (n : int) : int -> ( var i = 0 ; var s = 0 ; while i < n then ( s = s + i ; i = i + 1 ) ; s ) ; loop(300000)");
+                "while loop: locals and while",
+                "def loop = fn (n: int): int -> ( var i = 0; var s = 0; while i < n then ( s = s + i; i = i + 1 ); s ); loop(300000)");
         scripts.put(
-                "tail-recursive sum : self tail calls (BIP024)",
-                "def sum = fn (n : int, acc : int) : int -> ( if n == 0 then ( acc ) else ( sum(n - 1, acc + n) ) ) ; sum(300000, 0)");
+                "tail-recursive sum: self tail calls (BIP024)",
+                "def sum = fn (n: int, acc: int): int -> ( if n == 0 then ( acc ) else ( sum(n - 1, acc + n) ) ); sum(300000, 0)");
         scripts.put(
-                "Counter.ba closure : captured variables",
-                "def counter = fn () -> ( var c = 0 ; fn () -> ( c = c + 1 ) ) ; def c = counter() ; var i = 0\n"
-                        + "while i < 200000 then ( c() ; i = i + 1 ) ; c()");
+                "Counter.ba closure: captured variables",
+                "def counter = fn () -> ( var c = 0; fn () -> ( c = c + 1 ) ); def c = counter(); var i = 0\n"
+                        + "while i < 200000 then ( c(); i = i + 1 ); c()");
         scripts.put(
-                "Stack.ba push/pop : objects and methods",
+                "Stack.ba push/pop: objects and methods",
                 STACK_SOURCE
-                        + "def l : Stack of int = create() ; var i = 0\n"
-                        + "while i < 20000 then ( l.push(i) ; i = i + 1 )\n"
+                        + "def l: Stack of int = create(); var i = 0\n"
+                        + "while i < 20000 then ( l.push(i); i = i + 1 )\n"
                         + "while l.size > 0 then ( l.pop() )");
         scripts.put(
-                "ArrayList add/get : Java interop",
-                "def l : java.util.ArrayList of int = java.util.ArrayList() ; var i = 0 ; while i < 20000 then ( l.add(i) ; i = i + 1 )\n"
-                        + "var s = 0 ; i = 0 ; while i < 20000 then ( s = s + l.get(i) ; i = i + 1 ) ; s");
+                "ArrayList add/get: Java interop",
+                "def l: java.util.ArrayList of int = java.util.ArrayList(); var i = 0; while i < 20000 then ( l.add(i); i = i + 1 )\n"
+                        + "var s = 0; i = 0; while i < 20000 then ( s = s + l.get(i); i = i + 1 ); s");
         // BIP014 optimizer microbenchmarks
         scripts.put(
-                "opt : const fold + dead branch + algebraic",
-                "def f = fn (n : int) : int -> (\n"
+                "opt: const fold + dead branch + algebraic",
+                "def f = fn (n: int): int -> (\n"
                         + "    def k = (2 + 3) * (10 - 4)\n"
                         + "    var i = 0\n"
                         + "    var s = 0\n"
@@ -197,10 +197,10 @@ public final class Benchmarks {
                         + ")\n"
                         + "f(300000)");
         scripts.put(
-                "opt : small helper inlining",
-                "def sq = fn (x : int) : int -> ( x * x )\n"
-                        + "def inc = fn (x : int) : int -> ( x + 1 )\n"
-                        + "def run = fn (n : int) : int -> (\n"
+                "opt: small helper inlining",
+                "def sq = fn (x: int): int -> ( x * x )\n"
+                        + "def inc = fn (x: int): int -> ( x + 1 )\n"
+                        + "def run = fn (n: int): int -> (\n"
                         + "    var i = 0\n"
                         + "    var s = 0\n"
                         + "    while i < n then (\n"
@@ -211,11 +211,11 @@ public final class Benchmarks {
                         + ")\n"
                         + "run(300000)");
         scripts.put(
-                "opt : loop-invariant pure call (LICM)",
+                "opt: loop-invariant pure call (LICM)",
                 "axiom java.lang.Math.sqrt: fn pure nothrow\n"
                         + "axiom java.lang.Math.sin: fn pure nothrow\n"
-                        + "def heavy = fn (x : double) : double -> ( java.lang.Math.sqrt(x * x + 1.0) + java.lang.Math.sin(x) )\n"
-                        + "def run = fn (n : int, a : double) : double -> (\n"
+                        + "def heavy = fn (x: double): double -> ( java.lang.Math.sqrt(x * x + 1.0) + java.lang.Math.sin(x) )\n"
+                        + "def run = fn (n: int, a: double): double -> (\n"
                         + "    var i = 0\n"
                         + "    var s = 0.0\n"
                         + "    while i < n then (\n"
@@ -226,12 +226,12 @@ public final class Benchmarks {
                         + ")\n"
                         + "run(200000, 1.5)");
         scripts.put(
-                "opt : record Vec3 dot loop",
-                "def Vec3 = record (x : double, y : double, z : double) (\n"
-                        + "    def plus = fn (o : Vec3) : Vec3 -> ( Vec3(this.x + o.x, this.y + o.y, this.z + o.z) )\n"
-                        + "    def dot = fn (o : Vec3) : double -> ( this.x * o.x + this.y * o.y + this.z * o.z )\n"
+                "opt: record Vec3 dot loop",
+                "def Vec3 = record (x: double, y: double, z: double) (\n"
+                        + "    def plus = fn (o: Vec3): Vec3 -> ( Vec3(this.x + o.x, this.y + o.y, this.z + o.z) )\n"
+                        + "    def dot = fn (o: Vec3): double -> ( this.x * o.x + this.y * o.y + this.z * o.z )\n"
                         + ")\n"
-                        + "def run = fn (n : int) : double -> (\n"
+                        + "def run = fn (n: int): double -> (\n"
                         + "    def a = Vec3(1.0, 2.0, 3.0)\n"
                         + "    def b = Vec3(0.5, -0.25, 0.125)\n"
                         + "    var i = 0\n"
@@ -245,11 +245,11 @@ public final class Benchmarks {
                         + ")\n"
                         + "run(200000)");
         scripts.put(
-                "mir : header LICM + GVN/CSE + predicate reorder",
-                "def slow = fn nothrow (x : double) : bool -> (\n"
+                "mir: header LICM + GVN/CSE + predicate reorder",
+                "def slow = fn nothrow (x: double): bool -> (\n"
                         + "    java.lang.Math.sin(x) + java.lang.Math.cos(x) > 0.0\n"
                         + ")\n"
-                        + "def run = fn (a : int, b : int, x : double) : double -> (\n"
+                        + "def run = fn (a: int, b: int, x: double): double -> (\n"
                         + "    var i = 0\n"
                         + "    var s = 0.0\n"
                         + "    while i < a * b + 10000 then (\n"
@@ -261,17 +261,17 @@ public final class Benchmarks {
                         + ")\n"
                         + "run(40, 1000, -2.5)");
         scripts.put(
-                "mir : typedCall primitive return",
-                "def stepA = fn (x : double) : double -> ( if x > 100.0 then ( x * 0.25 + 1.0 ) else ( x * 0.5 + 1.5 ) )\n"
-                        + "def stepB = fn (x : double) : double -> ( if x > 100.0 then ( x * 0.2 + 2.0 ) else ( x * 0.4 + 2.5 ) )\n"
-                        + "def run = fn (n : int, a : fn (double) : double, b : fn (double) : double) : double -> (\n"
+                "mir: typedCall primitive return",
+                "def stepA = fn (x: double): double -> ( if x > 100.0 then ( x * 0.25 + 1.0 ) else ( x * 0.5 + 1.5 ) )\n"
+                        + "def stepB = fn (x: double): double -> ( if x > 100.0 then ( x * 0.2 + 2.0 ) else ( x * 0.4 + 2.5 ) )\n"
+                        + "def run = fn (n: int, a: fn (double): double, b: fn (double): double): double -> (\n"
                         + "    if n <= 0 then ( return 0.0 )\n"
                         + "    var i = 0\n"
                         + "    var odd = false\n"
                         + "    var acc = 1.0\n"
                         + "    while i < n then (\n"
                         + "        odd = not odd\n"
-                        + "        def f : fn (double) : double = if odd then ( a ) else ( b )\n"
+                        + "        def f: fn (double): double = if odd then ( a ) else ( b )\n"
                         + "        acc = f(acc) + f(acc + 0.25)\n"
                         + "        i = i + 1\n"
                         + "    )\n"
@@ -279,8 +279,8 @@ public final class Benchmarks {
                         + ")\n"
                         + "run(100000, stepA, stepB) + run(100000, stepB, stepA)");
         scripts.put(
-                "mir : branch-heavy math & AABB slab loop",
-                "def sqrt = fn (x : double) : double -> (\n"
+                "mir: branch-heavy math & AABB slab loop",
+                "def sqrt = fn (x: double): double -> (\n"
                         + "    if x <= 0.0 then ( return 0.0 )\n"
                         + "    var g = if x > 1.0 then ( x * 0.5 ) else ( 1.0 )\n"
                         + "    while g * g > x * 16.0 then ( g = g * 0.25 )\n"
@@ -292,18 +292,18 @@ public final class Benchmarks {
                         + "    )\n"
                         + "    g\n"
                         + ")\n"
-                        + "def slab = fn (ox : double, dx : double, minX : double, maxX : double, tMin0 : double, tMax0 : double) : bool -> (\n"
+                        + "def slab = fn (ox: double, dx: double, minX: double, maxX: double, tMin0: double, tMax0: double): bool -> (\n"
                         + "    var tMin = tMin0\n"
                         + "    var tMax = tMax0\n"
                         + "    def inv = 1.0 / dx\n"
                         + "    var t0 = (minX - ox) * inv\n"
                         + "    var t1 = (maxX - ox) * inv\n"
-                        + "    if inv < 0.0 then ( def tmp = t0 ; t0 = t1 ; t1 = tmp )\n"
+                        + "    if inv < 0.0 then ( def tmp = t0; t0 = t1; t1 = tmp )\n"
                         + "    if t0 > tMin then ( tMin = t0 )\n"
                         + "    if t1 < tMax then ( tMax = t1 )\n"
                         + "    tMax > tMin\n"
                         + ")\n"
-                        + "def run = fn (n : int) : double -> (\n"
+                        + "def run = fn (n: int): double -> (\n"
                         + "    var i = 0\n"
                         + "    var s = 0.0\n"
                         + "    while i < n then (\n"
@@ -315,40 +315,40 @@ public final class Benchmarks {
                         + ")\n"
                         + "run(3000) + run(3000)");
         scripts.put(
-                "mir : BVH-style interface dispatch",
-                "def Interval = record (min : double, max : double) ()\n"
-                        + "def Box = record (lo : double, hi : double) (\n"
-                        + "    def hit = fn (x : double, rayT : Interval) : bool -> (\n"
+                "mir: BVH-style interface dispatch",
+                "def Interval = record (min: double, max: double) ()\n"
+                        + "def Box = record (lo: double, hi: double) (\n"
+                        + "    def hit = fn (x: double, rayT: Interval): bool -> (\n"
                         + "        x >= this.lo and x <= this.hi and rayT.max > rayT.min\n"
                         + "    )\n"
                         + ")\n"
-                        + "def Hit = record (t : double) ()\n"
-                        + "def Hittable = interface ( def hit : fn (x : double, rayT : Interval) : Hit? )\n"
-                        + "def Leaf = class (def pos : double, def dist : double) implements Hittable (\n"
-                        + "    def hit = fn (x : double, rayT : Interval) : Hit? -> (\n"
+                        + "def Hit = record (t: double) ()\n"
+                        + "def Hittable = interface ( def hit: fn (x: double, rayT: Interval): Hit? )\n"
+                        + "def Leaf = class (def pos: double, def dist: double) implements Hittable (\n"
+                        + "    def hit = fn (x: double, rayT: Interval): Hit? -> (\n"
                         + "        if x >= this.pos - 1.0 and x <= this.pos + 1.0 and this.dist > rayT.min and this.dist < rayT.max then (\n"
                         + "            Hit(this.dist)\n"
                         + "        ) else ( null )\n"
                         + "    )\n"
                         + ")\n"
-                        + "def Node = class (def left : Hittable, def right : Hittable, def bbox : Box) implements Hittable (\n"
-                        + "    def hit = fn (x : double, rayT : Interval) : Hit? -> (\n"
+                        + "def Node = class (def left: Hittable, def right: Hittable, def bbox: Box) implements Hittable (\n"
+                        + "    def hit = fn (x: double, rayT: Interval): Hit? -> (\n"
                         + "        if not this.bbox.hit(x, rayT) then ( return null )\n"
-                        + "        def hitLeft : Hit? = this.left.hit(x, rayT)\n"
-                        + "        def rightT : Interval = if hitLeft != null then ( Interval(rayT.min, hitLeft.t) ) else ( rayT )\n"
-                        + "        def hitRight : Hit? = this.right.hit(x, rightT)\n"
+                        + "        def hitLeft: Hit? = this.left.hit(x, rayT)\n"
+                        + "        def rightT: Interval = if hitLeft != null then ( Interval(rayT.min, hitLeft.t) ) else ( rayT )\n"
+                        + "        def hitRight: Hit? = this.right.hit(x, rightT)\n"
                         + "        if hitRight != null then ( hitRight ) else ( hitLeft )\n"
                         + "    )\n"
                         + ")\n"
-                        + "def build = fn (lo : int, hi : int) : Hittable -> (\n"
+                        + "def build = fn (lo: int, hi: int): Hittable -> (\n"
                         + "    if lo == hi then ( Leaf(lo * 1.0, 1.0 + (lo - int(lo / 7) * 7) * 0.5) )\n"
                         + "    else (\n"
                         + "        def mid = int((lo + hi) / 2)\n"
                         + "        Node(build(lo, mid), build(mid + 1, hi), Box(lo * 1.0 - 1.0, hi * 1.0 + 1.0))\n"
                         + "    )\n"
                         + ")\n"
-                        + "def run = fn (n : int) : double -> (\n"
-                        + "    def root : Hittable = build(0, 31)\n"
+                        + "def run = fn (n: int): double -> (\n"
+                        + "    def root: Hittable = build(0, 31)\n"
                         + "    def rayT = Interval(0.001, 100.0)\n"
                         + "    var i = 0\n"
                         + "    var s = 0.0\n"
@@ -364,7 +364,7 @@ public final class Benchmarks {
         scripts.forEach((name, script) -> benches.put(name, new Bench(script)));
         // BIP042 E-graph pipeline fusion, monotone range clamping & associative pairwise fold
         benches.put(
-                "pipeline : fused map+filter+reduce & associative fold",
+                "pipeline: fused map+filter+reduce & associative fold",
                 new Bench(
                         "def encode = fn axiom pure nothrow monotone injective (x: int): double -> (\n"
                                 + "    def r = x * 10.0 + 5.0\n"
@@ -395,13 +395,13 @@ public final class Benchmarks {
                         null,
                         false,
                         false));
-        // Too slow to interpret 70 times : compiled modes only.
+        // Too slow to interpret 70 times: compiled modes only.
         benches.put(
-                "argon ray tracer : 64x36, 4 samples per pixel",
+                "argon ray tracer: 64x36, 4 samples per pixel",
                 new Bench(ARGON, ARGON_FILE, false, false));
-        // What -O2 costs before the first pixel : the analysis and the passes of its modules.
+        // What -O2 costs before the first pixel: the analysis and the passes of its modules.
         benches.put(
-                "argon ray tracer : compile its modules", new Bench(null, ARGON_MAIN, false, true));
+                "argon ray tracer: compile its modules", new Bench(null, ARGON_MAIN, false, true));
 
         String filter = args.length > 0 ? args[0] : "";
         List<String> modes =

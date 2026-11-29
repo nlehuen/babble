@@ -37,7 +37,7 @@ public record BatestFile(
     }
 
     /**
-     * A backend a case runs on ({@code BIP029-D11}) : the JVM (interpret, {@code -O0}, {@code -O1},
+     * A backend a case runs on ({@code BIP029-D11}): the JVM (interpret, {@code -O0}, {@code -O1},
      * {@code -O2}) or WebAssembly 3.0 ({@code wasm-O1}, {@code wasm-O2}).
      */
     public enum Backend {
@@ -52,7 +52,7 @@ public record BatestFile(
 
     /**
      * The outcome blocks of one case that apply to a single backend ({@code # stdout backend:wasm},
-     * ...) : {@code null} where the case has none of that kind for the backend.
+     * ...): {@code null} where the case has none of that kind for the backend.
      */
     public record BackendExpectations(
             TextExpectation stdout, TextExpectation stderr, TextExpectation error) {
@@ -261,9 +261,9 @@ public record BatestFile(
         }
 
         /**
-         * This case as {@code backend} sees it ({@code BIP029-D11}) : each channel with
+         * This case as {@code backend} sees it ({@code BIP029-D11}): each channel with
          * backend-scoped blocks takes the block for {@code backend}, or the channel's default
-         * (empty output, success) when only the other backend has one ; other channels keep their
+         * (empty output, success) when only the other backend has one; other channels keep their
          * unscoped block.
          */
         public BatestCase forBackend(Backend backend) {

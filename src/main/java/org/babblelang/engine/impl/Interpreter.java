@@ -52,7 +52,7 @@ public class Interpreter extends BabbleBaseVisitor<Object> {
     private final ParseTreeProperty<String[]> callNames = new ParseTreeProperty<>();
 
     /**
-     * An interpreter on its own, outside of the engine : the block scope analysis runs when a file
+     * An interpreter on its own, outside of the engine: the block scope analysis runs when a file
      * is visited, and output goes to a default ScriptContext.
      */
     public Interpreter(Namespace root) {
@@ -229,7 +229,7 @@ public class Interpreter extends BabbleBaseVisitor<Object> {
     }
 
     /**
-     * The value of a type the analysis resolved statically : a name, then members. It is evaluated
+     * The value of a type the analysis resolved statically: a name, then members. It is evaluated
      * like the equivalent expression.
      */
     private Object type(BabbleParser.TypeContext type) {
@@ -246,7 +246,7 @@ public class Interpreter extends BabbleBaseVisitor<Object> {
     }
 
     /**
-     * The constructor of an interpreted class : binds the arguments, header members going straight
+     * The constructor of an interpreted class: binds the arguments, header members going straight
      * into the instance, then runs the body.
      */
     private final class InterpretedClassBody implements ClassBody {
@@ -469,7 +469,7 @@ public class Interpreter extends BabbleBaseVisitor<Object> {
     }
 
     /**
-     * A type alias (BIP023) only stands for a type : its def's value, which nothing can read, is
+     * A type alias (BIP023) only stands for a type: its def's value, which nothing can read, is
      * null.
      */
     @Override
@@ -479,7 +479,7 @@ public class Interpreter extends BabbleBaseVisitor<Object> {
     }
 
     /**
-     * An axiom (BIP019) is a compile-time assumption : it declares nothing at runtime and evaluates
+     * An axiom (BIP019) is a compile-time assumption: it declares nothing at runtime and evaluates
      * to null.
      */
     @Override
@@ -512,7 +512,7 @@ public class Interpreter extends BabbleBaseVisitor<Object> {
         String id = ctx.name.getText();
         LoweringTargets.DefTarget target = scopes.lowering().defTarget(ctx);
         if (target.kind() == LoweringTargets.DefKind.MEMBER && ctx.value == null) {
-            // Uninitialized field declaration (`def x: T` / `var y: T`) : leave UNDEFINED for init.
+            // Uninitialized field declaration (`def x: T` / `var y: T`): leave UNDEFINED for init.
             return null;
         }
         Object value = null;
@@ -553,7 +553,7 @@ public class Interpreter extends BabbleBaseVisitor<Object> {
         throw new ReturnException(value);
     }
 
-    /** {@code forever e} : the value of {@code e}, which the analysis knows never ends (BIP024). */
+    /** {@code forever e}: the value of {@code e}, which the analysis knows never ends (BIP024). */
     @Override
     public Object visitForeverExpression(BabbleParser.ForeverExpressionContext ctx) {
         last = ctx;
@@ -899,7 +899,7 @@ public class Interpreter extends BabbleBaseVisitor<Object> {
     }
 
     /**
-     * A block that defines names gets a namespace of its own. Function and object bodies never do :
+     * A block that defines names gets a namespace of its own. Function and object bodies never do:
      * their owner already provides it.
      */
     @Override
@@ -976,7 +976,7 @@ public class Interpreter extends BabbleBaseVisitor<Object> {
 
         String method = Operators.method(ctx.op.getText());
         if (method != null && BabbleObjects.isInstance(a)) {
-            // An operator method : a + b is a.plus(b).
+            // An operator method: a + b is a.plus(b).
             b = widen(ctx.right, b);
             return operatorCall(a, method, ctx.left.getText(), ctx.right.getText(), b, ctx);
         }
@@ -1000,7 +1000,7 @@ public class Interpreter extends BabbleBaseVisitor<Object> {
             case BabbleLexer.NEQ -> Operators.ne(a, b, site);
             case BabbleLexer.GTE -> Operators.ge(a, b, site);
             case BabbleLexer.GT -> Operators.gt(a, b, site);
-            default -> throw new IllegalStateException("Bad op : " + ctx.op.getText());
+            default -> throw new IllegalStateException("Bad op: " + ctx.op.getText());
         };
     }
 
@@ -1080,7 +1080,7 @@ public class Interpreter extends BabbleBaseVisitor<Object> {
             return resolved;
         }
         if (ctx.operand instanceof BabbleParser.IntegerContext literal) {
-            // A literal : "-2147483648" is an int, though "2147483648" isn't.
+            // A literal: "-2147483648" is an int, though "2147483648" isn't.
             last = ctx;
             return Integer.parseInt("-" + literal.getText());
         }
@@ -1139,7 +1139,7 @@ public class Interpreter extends BabbleBaseVisitor<Object> {
     }
 
     /**
-     * {@code x op= v} : {@code x op v}, given the target's current value. An operator method on a
+     * {@code x op= v}: {@code x op v}, given the target's current value. An operator method on a
      * Babble instance, as for {@code a + b}.
      */
     private Object compound(
@@ -1660,7 +1660,7 @@ public class Interpreter extends BabbleBaseVisitor<Object> {
             return null;
         }
         if (scopes.calls().isSelfTailCall(ctx)) {
-            // The callee is the running function itself (recurse, its own def, or this.m) : BIP024.
+            // The callee is the running function itself (recurse, its own def, or this.m): BIP024.
             Object[] args = bindStaticArguments(ctx, arguments(ctx));
             last = ctx;
             return new TailCall(args, effectiveCallNames(ctx));
@@ -1752,7 +1752,7 @@ public class Interpreter extends BabbleBaseVisitor<Object> {
         return true;
     }
 
-    /** {@code super.m(args)} : the default method the analysis resolved, called on {@code this}. */
+    /** {@code super.m(args)}: the default method the analysis resolved, called on {@code this}. */
     private Object superCall(
             BabbleParser.CallContext ctx,
             BabbleParser.SelectorContext selector,

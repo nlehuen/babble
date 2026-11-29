@@ -23,7 +23,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 /**
- * Line editing, history and completion in the interactive mode (docs/design/bip004_repl.md §9) :
+ * Line editing, history and completion in the interactive mode (docs/design/bip004_repl.md §9):
  * what Tab offers, how Enter reads an unfinished input, and the line editor end to end on a dumb
  * terminal. Like the rest of the suite, it runs interpreted, then compiled.
  */
@@ -49,7 +49,7 @@ public class TerminalInputTestCase {
     @Test
     public void testCommandsAndNames() throws Exception {
         BabbleSession session = session(new StringWriter());
-        session.eval("def twice = fn (n : int) : int -> ( n * 2 )");
+        session.eval("def twice = fn (n: int): int -> ( n * 2 )");
         session.eval("def twenty = 20");
         session.eval("def twenty = 21");
         Assertions.assertEquals(Completions.COMMANDS, complete(session, ":"));
@@ -63,7 +63,7 @@ public class TerminalInputTestCase {
                 complete(session, "pr").containsAll(List.of("print", "println", "private")),
                 complete(session, "pr").toString());
         Assertions.assertEquals(List.of("def"), complete(session, "de"));
-        // Where the candidates go : the word before the cursor.
+        // Where the candidates go: the word before the cursor.
         Assertions.assertEquals(
                 new Completions.Completion(10, List.of("twenty", "twice"), 0),
                 Completions.at(session, "println(1+tw", 12));
@@ -73,10 +73,10 @@ public class TerminalInputTestCase {
     public void testMembers() throws Exception {
         BabbleSession session = session(new StringWriter());
         session.eval(
-                "def P = class (def x : int, def y : int) (\n  def norm = fn () : int -> ( this.x * this.x + this.y * this.y )\n"
-                        + "  private def secret = 1\n) static (\n  def origin = fn () : P -> ( P(0, 0) )\n  private def hidden = 2\n)");
+                "def P = class (def x: int, def y: int) (\n  def norm = fn (): int -> ( this.x * this.x + this.y * this.y )\n"
+                        + "  private def secret = 1\n) static (\n  def origin = fn (): P -> ( P(0, 0) )\n  private def hidden = 2\n)");
         session.eval("def p = P(3, 4)");
-        session.eval("def names : java.util.List of string = java.util.ArrayList()");
+        session.eval("def names: java.util.List of string = java.util.ArrayList()");
         Assertions.assertEquals(List.of("p.norm", "p.x", "p.y"), complete(session, "p."));
         Assertions.assertEquals(List.of("p.norm"), complete(session, "1 + p.n"));
         Assertions.assertEquals(List.of("P.origin"), complete(session, "P."));
@@ -95,16 +95,15 @@ public class TerminalInputTestCase {
     }
 
     /**
-     * Completion never runs code : what follows a call is not offered, and the call doesn't happen.
+     * Completion never runs code: what follows a call is not offered, and the call doesn't happen.
      */
     @Test
     public void testCompletionRunsNothing() throws Exception {
         StringWriter output = new StringWriter();
         BabbleSession session = session(output);
         session.eval("var made = 0");
-        session.eval("def Box = record (v : int) ()");
-        session.eval(
-                "def make = fn io () : Box -> ( made = made + 1 ; println(\"made\") ; Box(1) )");
+        session.eval("def Box = record (v: int) ()");
+        session.eval("def make = fn io (): Box -> ( made = made + 1; println(\"made\"); Box(1) )");
         Assertions.assertEquals(List.of(), complete(session, "make()."));
         Assertions.assertEquals(List.of(), complete(session, "make."));
         Assertions.assertEquals(0, session.eval("made"));
@@ -115,7 +114,7 @@ public class TerminalInputTestCase {
     public void testModuleMembers() throws Exception {
         Files.writeString(
                 directory.resolve("shapes.ba"),
-                "export def area = fn (r : double) : double -> ( r * r )\nexport def unit = 1\ndef inner = 2");
+                "export def area = fn (r: double): double -> ( r * r )\nexport def unit = 1\ndef inner = 2");
         BabbleSession session = session(new StringWriter());
         session.eval(
                 "def shapes = import(\""
@@ -194,26 +193,26 @@ public class TerminalInputTestCase {
                 parser.parse("\"\"\"\n  a\\   \"\"\"", 14, Parser.ParseContext.ACCEPT_LINE).line());
         Assertions.assertEquals(
                 "1 + 2", parser.parse("1 + 2", 5, Parser.ParseContext.ACCEPT_LINE).line());
-        // Syntax errors are complete : evaluating reports them.
+        // Syntax errors are complete: evaluating reports them.
         Assertions.assertEquals(
                 "def = 3", parser.parse("def = 3", 7, Parser.ParseContext.ACCEPT_LINE).line());
         Assertions.assertEquals("", parser.parse("", 0, Parser.ParseContext.ACCEPT_LINE).line());
         Assertions.assertEquals(
                 ":type (1 +",
                 parser.parse(":type (1 +", 10, Parser.ParseContext.ACCEPT_LINE).line());
-        // Only Enter waits for the rest : completion reads unfinished inputs.
+        // Only Enter waits for the rest: completion reads unfinished inputs.
         Assertions.assertEquals(
                 "(1 +", parser.parse("(1 +", 4, Parser.ParseContext.COMPLETE).line());
     }
 
     /**
-     * End to end on a dumb terminal : multi-line inputs come whole, Ctrl-D leaves, inputs are kept
+     * End to end on a dumb terminal: multi-line inputs come whole, Ctrl-D leaves, inputs are kept
      * whole in the history.
      */
     @Test
     public void testTheLineEditor() throws Exception {
         Path history = directory.resolve("history");
-        String typed = "def twice = fn (n : int) : int -> (\n  n * 2\n)\ntwice(21)\n:type twice\n";
+        String typed = "def twice = fn (n: int): int -> (\n  n * 2\n)\ntwice(21)\n:type twice\n";
         StringWriter output = new StringWriter();
         BabbleSession session = session(output);
         ByteArrayOutputStream screen = new ByteArrayOutputStream();
@@ -228,7 +227,7 @@ public class TerminalInputTestCase {
         }
         Assertions.assertEquals(
                 List.of(
-                        "def twice = fn (n : int) : int -> (\n  n * 2\n)",
+                        "def twice = fn (n: int): int -> (\n  n * 2\n)",
                         "twice(21)",
                         ":type twice"),
                 lines);
@@ -247,7 +246,7 @@ public class TerminalInputTestCase {
             new org.babblelang.Repl(loopSession, input, new PrintWriter(shown), false).run();
         }
         Assertions.assertEquals(
-                List.of("function twice", "42", "fn (n : int) : int"),
+                List.of("function twice", "42", "fn (n: int): int"),
                 List.of(shown.toString().split("\\R")));
     }
 }

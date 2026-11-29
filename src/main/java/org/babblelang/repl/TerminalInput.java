@@ -13,9 +13,9 @@ import org.jline.terminal.Terminal;
 import org.jline.terminal.TerminalBuilder;
 
 /**
- * The line editor of the interactive mode on a terminal (docs/design/bip004_repl.md §9), with JLine
- * : editing, a history kept between sessions, and completion. A multi-line input is edited as one
- * buffer ({@link BabbleLineParser}), and comes back whole : the loop sees it complete at once.
+ * The line editor of the interactive mode on a terminal (docs/design/bip004_repl.md §9), with
+ * JLine: editing, a history kept between sessions, and completion. A multi-line input is edited as
+ * one buffer ({@link BabbleLineParser}), and comes back whole: the loop sees it complete at once.
  * Ctrl-C drops the input being typed, Ctrl-D on an empty line leaves.
  */
 public final class TerminalInput implements LineSource {
@@ -45,7 +45,7 @@ public final class TerminalInput implements LineSource {
                             if (line instanceof BabbleLineParser.Line parsed) {
                                 int shared = parsed.completion().shared();
                                 for (String candidate : parsed.completion().candidates()) {
-                                    // Not complete : no space is added, a call or a member may
+                                    // Not complete: no space is added, a call or a member may
                                     // follow.
                                     String display =
                                             shared > 0 && shared < candidate.length()
@@ -61,7 +61,7 @@ public final class TerminalInput implements LineSource {
                         .variable(LineReader.SECONDARY_PROMPT_PATTERN, Repl.CONTINUATION)
                         .variable(LineReader.HISTORY_SIZE, HISTORY_SIZE)
                         .variable(LineReader.HISTORY_FILE_SIZE, HISTORY_SIZE)
-                        // "!" is Babble's, not a history expansion ; Tab completes, also at the
+                        // "!" is Babble's, not a history expansion; Tab completes, also at the
                         // start of a line.
                         .option(LineReader.Option.DISABLE_EVENT_EXPANSION, true)
                         .option(LineReader.Option.INSERT_TAB, false)

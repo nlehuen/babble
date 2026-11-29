@@ -29,8 +29,7 @@ public final class BatestShard {
         String trimmed = raw.trim();
         int slash = trimmed.indexOf('/');
         if (slash <= 0 || slash != trimmed.lastIndexOf('/') || slash == trimmed.length() - 1) {
-            throw new IllegalArgumentException(
-                    "Invalid -Dbatest.shard (expected <N>/<M>) : " + raw);
+            throw new IllegalArgumentException("Invalid -Dbatest.shard (expected <N>/<M>): " + raw);
         }
         int index;
         int total;
@@ -39,11 +38,11 @@ public final class BatestShard {
             total = Integer.parseInt(trimmed.substring(slash + 1).trim());
         } catch (NumberFormatException e) {
             throw new IllegalArgumentException(
-                    "Invalid -Dbatest.shard (non-integer <N>/<M>) : " + raw, e);
+                    "Invalid -Dbatest.shard (non-integer <N>/<M>): " + raw, e);
         }
         if (total <= 0 || index < 0 || index >= total) {
             throw new IllegalArgumentException(
-                    "Invalid -Dbatest.shard (require 0 <= N < M and M >= 1) : " + raw);
+                    "Invalid -Dbatest.shard (require 0 <= N < M and M >= 1): " + raw);
         }
         return new BatestShard(index, total);
     }

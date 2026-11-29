@@ -1,6 +1,6 @@
 # Algebraic E-Graph Rewrites and Reflexive Equality
 
-References : BIP014-I2, org.babblelang.opt.hir.AlgebraicSimplifyPass
+References: BIP014-I2, org.babblelang.opt.hir.AlgebraicSimplifyPass
 
 ```babble
 ;; babble preamble
@@ -14,11 +14,11 @@ def bigClamp = fn axiom pure nothrow idempotent (x: int): int -> (
 )
 
 var tick = 0
-def bump = fn io (): int -> (tick += 1 ; tick)
+def bump = fn io (): int -> (tick += 1; tick)
 ```
 
 
-## Canonical HIR golden : algebraic identities and integer reassociation (-O0 vs -O1)
+## Canonical HIR golden: algebraic identities and integer reassociation (-O0 vs -O1)
 
 ```babble
 def simplify = fn (x: int): int -> ( (x + 0) * 1 + (x - x) )
@@ -50,7 +50,7 @@ fn reassoc (x:int) -> int {nothrow injective unique}
   (+:int var(x) 3:int)
 ```
 
-## Canonical HIR golden : idempotent collapse and stage=after:HirEGraphSimplify
+## Canonical HIR golden: idempotent collapse and stage=after:HirEGraphSimplify
 
 ```babble
 def norm = fn (x: int): int -> (
@@ -102,7 +102,7 @@ fn clean (s:obj) -> obj {nothrow idempotent unique}
   (jcall String.trim var(s))
 ```
 
-## Canonical HIR golden : strict IEEE-754 double preservation (-O0,-O1)
+## Canonical HIR golden: strict IEEE-754 double preservation (-O0,-O1)
 
 ```babble
 def add3 = fn (x: double): double -> ( x + 1.0 + 2.0 )
@@ -219,9 +219,9 @@ fn trimCat (s:obj) -> obj {nothrow unique}
 ## Non-dropping identities on impure bool double negation and long arithmetic
 
 ```babble
-def bumpBool = fn io (): bool -> (tick += 1 ; true)
-def bumpOpt = fn io (): int? -> (tick += 1 ; 1)
-def bumpL = fn io (): long -> (tick += 1 ; 2L)
+def bumpBool = fn io (): bool -> (tick += 1; true)
+def bumpOpt = fn io (): int? -> (tick += 1; 1)
+def bumpL = fn io (): long -> (tick += 1; 2L)
 def b1 = not (not bumpBool())
 def b2 = not (not bumpOpt())
 def b3 = not (-bump() == 0)
@@ -280,7 +280,7 @@ top-level:
   (call name(assert) (and (and (and (and name(b1) name(b2)) name(b3)) (==:bool name(lv) 8:long)) (==:bool name(tick) 9:int)))
 ```
 
-## Idempotent Java eligibility guards : axiom String.toUpperCase and String.toLowerCase with arg
+## Idempotent Java eligibility guards: axiom String.toUpperCase and String.toLowerCase with arg
 
 ```babble
 axiom java.lang.String.toUpperCase: fn pure nothrow idempotent
@@ -307,8 +307,8 @@ fn f (s:obj) -> bool {pure unique}
 
 ```babble
 axiom java.lang.String.toUpperCase: fn pure nothrow idempotent
-def bumpD = fn io (): double -> (tick += 1 ; -2.5)
-def bumpS = fn io (): string -> (tick += 1 ; "  ab ")
+def bumpD = fn io (): double -> (tick += 1; -2.5)
+def bumpS = fn io (): string -> (tick += 1; "  ab ")
 def f = fn io (): bool -> (
     java.lang.Math.abs(java.lang.Math.floor(bumpD())) == 3.0 and bumpS().toUpperCase().trim() == "AB"
 )
@@ -331,7 +331,7 @@ fn f () -> bool {io}
 
 ```babble
 def bigClampD = fn axiom pure nothrow idempotent (v: double): double -> (
-    def r = if v < 0.0 then (0.0) else (v) ; return r ; r
+    def r = if v < 0.0 then (0.0) else (v); return r; r
 )
 def f = fn (x: int, y: int): double -> (
     ((-x) + 1.0) + ((x + y) + 1.0) + (bigClamp(x) + 1.0) +

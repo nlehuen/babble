@@ -126,7 +126,7 @@ public class CribServerTestCase {
                 ```
 
                 ```error
-                Type error : expected int, got string
+                Type error: expected int, got string
                 ```
 
                 ## Session state across inputs
@@ -211,13 +211,13 @@ public class CribServerTestCase {
                 """;
         HttpResponse<String> filteredText = postCrib("O0,O2&filter=@Alpha&format=text", twoCases);
         Assertions.assertEquals(200, filteredText.statusCode(), filteredText.body());
-        Assertions.assertTrue(filteredText.body().startsWith("CRIB PASS :"), filteredText.body());
+        Assertions.assertTrue(filteredText.body().startsWith("CRIB PASS:"), filteredText.body());
         Assertions.assertTrue(filteredText.body().contains("[PASS] Alpha"), filteredText.body());
         Assertions.assertFalse(filteredText.body().contains("Beta"), filteredText.body());
 
         HttpResponse<String> failedText = postCrib("modes=O1&filter=@Beta&format=text", twoCases);
         Assertions.assertEquals(200, failedText.statusCode(), failedText.body());
-        Assertions.assertTrue(failedText.body().startsWith("CRIB FAIL :"), failedText.body());
+        Assertions.assertTrue(failedText.body().startsWith("CRIB FAIL:"), failedText.body());
         Assertions.assertTrue(failedText.body().contains("stdout mismatch"), failedText.body());
 
         // Error codes: 405, 400 (unknown param / bad syntax / empty body), 413 (body too large)
@@ -384,7 +384,7 @@ public class CribServerTestCase {
         CribProtocol.TrialResponse t4 = CribProtocol.decodeResponse(r4.body());
         Assertions.assertTrue(t4.ok(), r4.body());
         Assertions.assertTrue(
-                t4.workerRecycled(), "Mutating Locale must recycle worker : " + r4.body());
+                t4.workerRecycled(), "Mutating Locale must recycle worker: " + r4.body());
         Assertions.assertTrue(t4.poisonReason().contains("Locale"), t4.poisonReason());
 
         // 4. System.exit(42) kills worker; coordinator recovers cleanly and serves next trial.
@@ -430,7 +430,7 @@ public class CribServerTestCase {
                 r1.body());
         Assertions.assertFalse(
                 t1.workerRecycled(),
-                "Cooperative interpreter interruption should not require worker kill : "
+                "Cooperative interpreter interruption should not require worker kill: "
                         + r1.body());
 
         // 2. Compiled uninterruptible infinite loop triggers timeout + worker kill/recycle.
@@ -661,6 +661,6 @@ public class CribServerTestCase {
                         new PrintWriter(err, true),
                         false);
         Assertions.assertEquals(2, badCode);
-        Assertions.assertTrue(err.toString().contains("Unknown option : --bogus-flag"));
+        Assertions.assertTrue(err.toString().contains("Unknown option: --bogus-flag"));
     }
 }

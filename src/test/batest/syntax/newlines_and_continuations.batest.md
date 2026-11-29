@@ -1,6 +1,6 @@
 # Significant newlines, semicolons, continuations, and unary minus precedence
 
-References : BIP012 (predicate-free LL(1)/LL(2) grammar, significant newlines), Babble.g4
+References: BIP012 (predicate-free LL(1)/LL(2) grammar, significant newlines), Babble.g4
 
 ## Case 1
 
@@ -17,7 +17,7 @@ assert(b == 10)
 assert(s == "xy")
 ```
 
-## Error : Syntax error : unexpected '+'
+## Error: Syntax error: unexpected '+'
 
 ```babble
 "x"
@@ -25,18 +25,18 @@ assert(s == "xy")
 ```
 
 ```error
-Syntax error : unexpected '+'
+Syntax error: unexpected '+'
 ```
 
 ## Case 3
 
 ```babble
-def C = class (def x : int) ( def inc = fn () : C -> ( C(this.x + 1) ) )
+def C = class (def x: int) ( def inc = fn (): C -> ( C(this.x + 1) ) )
 def v = C(1)
   .inc()
   .inc()
   .x
-def n : C? = null
+def n: C? = null
 def nv = n
   ?.inc()
   ?.x
@@ -61,8 +61,8 @@ assert(-a + b == -2)
 ## Semicolons and empty block with any? annotation evaluate to null
 
 ```babble
-def e : any? = ()
-def x = 1 ; def y = 2 ; ; def z = x + y
+def e: any? = ()
+def x = 1; def y = 2; ; def z = x + y
 assert(e == null)
 assert(z == 3)
 ```
@@ -74,13 +74,13 @@ def e = ()
 ```
 
 ```error
-Missing type : e
+Missing type: e
 ```
 
 ## Call juxtaposition is suppressed across newlines: f\n(10) assigns f then evaluates (10)
 
 ```babble
-def f = fn (x : int) : int -> ( x + 1 )
+def f = fn (x: int): int -> ( x + 1 )
 def r = f
 (10)
 assert(r(10) == 11)

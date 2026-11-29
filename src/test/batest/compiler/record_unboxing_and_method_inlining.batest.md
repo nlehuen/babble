@@ -1,6 +1,6 @@
 # Record Borrow Unboxing and Class Method Inlining
 
-References : BIP014-I4, BIP007-I2, ScalarReplacePass, InlinePass
+References: BIP014-I4, BIP007-I2, ScalarReplacePass, InlinePass
 
 ```babble
 ;; babble module=vec_mod.ba
@@ -246,7 +246,7 @@ def heavyLoop = fn (a: Vec3, s: int): double -> (
         def t = (a.x + double(k)) * double(s) + a.y * a.z
         acc = acc + t + a.x - a.y + a.z
     )
-    try ( if s < 0 then ( assert(false) ) ; acc + a.x * a.y * a.z ) catch e then ( 0.0 )
+    try ( if s < 0 then ( assert(false) ); acc + a.x * a.y * a.z ) catch e then ( 0.0 )
 )
 assert(heavyLoop(Vec3(1.0, 2.0, 3.0), 2) == 32.0)
 ```
@@ -347,7 +347,7 @@ fn run () -> double {nothrow unique}
     (+:double (call name(double) (+:int (call-method var(c).add b=3:int a=2:int) (+:int var($cse0) 3:int))) (call-fn rec (record-new Vec3 1.0:double 2.0:double 0.0:double) 3:int)))
 ```
 
-## Class method inlining with constructor statements : safe this.field init vs leaking this
+## Class method inlining with constructor statements: safe this.field init vs leaking this
 
 ```babble
 def Safe = class (def x: int) (
@@ -393,7 +393,7 @@ def f = fn (var x: int): double -> (
     x = x + s
     x + 0.5
 )
-def r = fn (): double -> ( def a = 3 ; f(a) + f(1) )
+def r = fn (): double -> ( def a = 3; f(a) + f(1) )
 assert(r() == 11.0)
 ```
 
@@ -450,8 +450,8 @@ def Box = class (def v: int) (
 )
 def ap = fn (f: fn (int, int): int): int -> ( f(3, 2) )
 def r = fn (): int -> (
-    var b = Box(10) ; def k = 5
-    b.add(( b = Box(20) ; 1 )) + b.v + ap(fn (a: int, c: int): int -> ( a - c + k ))
+    var b = Box(10); def k = 5
+    b.add(( b = Box(20); 1 )) + b.v + ap(fn (a: int, c: int): int -> ( a - c + k ))
 )
 assert(r() == 37)
 ```

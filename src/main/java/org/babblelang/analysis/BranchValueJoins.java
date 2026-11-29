@@ -9,10 +9,10 @@ import java.util.Objects;
  *
  * <p>{@link Reachability.Origin#join} keeps a {@code uniqueOwner} only when every branch has the
  * same one, so {@code if c then (a) else (list(2))} would otherwise look like a fresh, unowned
- * {@code unique} value although it may be the live local {@code a} itself : binding or consuming it
+ * {@code unique} value although it may be the live local {@code a} itself: binding or consuming it
  * would then never demote {@code a} ({@code BIP032} round 8). Like {@code def alias = a}, a branch
  * value whose owner the join drops aliases that owner, which is demoted, and the joined value stops
- * being {@code unique}. Returned as is, the join is {@code unique} again : the owners it may alias
+ * being {@code unique}. Returned as is, the join is {@code unique} again: the owners it may alias
  * are the returning frame's own, which die with it, exactly as for {@code return a}.
  */
 final class BranchValueJoins {
@@ -53,7 +53,7 @@ final class BranchValueJoins {
     }
 
     /**
-     * The origin a function returning {@code value} returns : the {@code unique} join {@link
+     * The origin a function returning {@code value} returns: the {@code unique} join {@link
      * #settle} demoted when {@code value} is exactly that demoted join, else {@code value}.
      */
     static Reachability.Origin atReturn(EffectBodyWalker w, Reachability.Origin value) {

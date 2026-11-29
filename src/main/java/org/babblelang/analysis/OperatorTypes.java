@@ -10,7 +10,7 @@ import org.babblelang.parser.BabbleParser;
 import org.babblelang.runtime.Operators;
 
 /**
- * Operators and implicits : the types of arithmetic, comparisons and equality on numbers, strings
+ * Operators and implicits: the types of arithmetic, comparisons and equality on numbers, strings
  * and booleans, operator methods on instances ({@code a + b} as {@code a.plus(b)}), and the
  * built-in names ({@code print}, {@code int}, {@code assert}, {@code import}, ...).
  */
@@ -35,7 +35,7 @@ final class OperatorTypes {
     }
 
     /**
-     * {@code left op right}, given the operands' source texts and where to report each : the
+     * {@code left op right}, given the operands' source texts and where to report each: the
      * operands of a binary expression, or the target and the value of a compound assignment.
      */
     Type binaryOp(
@@ -79,12 +79,12 @@ final class OperatorTypes {
                         && !(seeding && left == Type.NOTHING && isNumber(right))) {
                     return left;
                 }
-            // Fall through : anything but a string on the left adds numbers.
+            // Fall through: anything but a string on the left adds numbers.
             case BabbleLexer.MINUS:
             case BabbleLexer.MUL:
             case BabbleLexer.DIV:
                 if (left == Type.ERROR) {
-                    // Already failed : suppress cascading operator errors.
+                    // Already failed: suppress cascading operator errors.
                     return Type.ERROR;
                 }
                 if (isRangeType(left) || isRangeType(right)) {
@@ -137,13 +137,13 @@ final class OperatorTypes {
                 if (isLiteralZero(rightAt)) {
                     checker.analysisWarn(
                             (op == BabbleLexer.MOD ? "Modulo" : "Division")
-                                    + " by zero : always throws java.lang.ArithmeticException",
+                                    + " by zero: always throws java.lang.ArithmeticException",
                             ctx);
                 }
                 return integralDivisionResult(left, right);
             default:
                 if (!comparable(left, right)) {
-                    checker.warn("Not comparable : " + leftText + " and " + rightText, ctx);
+                    checker.warn("Not comparable: " + leftText + " and " + rightText, ctx);
                 }
                 return Type.BOOL;
         }
@@ -163,13 +163,13 @@ final class OperatorTypes {
         String base =
                 "Operator "
                         + operator
-                        + " : "
+                        + ": "
                         + TypeDisplay.display(left)
                         + " and "
                         + TypeDisplay.display(right);
         String suggestion = buildRangeBoundSuggestion(operator, ctx, leftAt, rightAt);
         if (suggestion != null) {
-            checker.warn(base + ". Parenthesize arithmetic range bounds : " + suggestion, ctx);
+            checker.warn(base + ". Parenthesize arithmetic range bounds: " + suggestion, ctx);
         } else {
             checker.warn(base + ". Parenthesize arithmetic range bounds", ctx);
         }
@@ -353,8 +353,8 @@ final class OperatorTypes {
     static final Type ARGS_TYPE = new Type.JavaInstance(java.util.List.class, List.of(Type.STRING));
 
     /**
-     * A name the analysis doesn't declare : a root Java package, special forms ({@code move},
-     * {@code freeze}, {@code discard}, {@code import}, {@code STDOUT}, {@code args}), or ordinary
+     * A name the analysis doesn't declare: a root Java package, special forms ({@code move}, {@code
+     * freeze}, {@code discard}, {@code import}, {@code STDOUT}, {@code args}), or ordinary
      * built-ins from {@code builtins.ba}. Returns {@code null} when unknown.
      */
     Type implicitType(String name) {
@@ -408,7 +408,7 @@ final class OperatorTypes {
         if (TypeChecker.isUnresolved(type) || isNumeric(type)) {
             return true;
         }
-        checker.warn("Not a number : " + text, at);
+        checker.warn("Not a number: " + text, at);
         return false;
     }
 
@@ -430,11 +430,11 @@ final class OperatorTypes {
         if (TypeChecker.isUnresolved(type) || isIntegral(type)) {
             return true;
         }
-        checker.warn("Not an integer : " + text, at);
+        checker.warn("Not an integer: " + text, at);
         return false;
     }
 
-    /** {@code Operators.compare} : two numbers, or a Comparable and a value of its class. */
+    /** {@code Operators.compare}: two numbers, or a Comparable and a value of its class. */
     static boolean comparable(Type left, Type right) {
         if (TypeChecker.isUnresolved(left) || TypeChecker.isUnresolved(right)) {
             return true;
@@ -457,7 +457,7 @@ final class OperatorTypes {
     }
 
     /**
-     * {@code a + b}, or {@code -a}, on an instance of a class or interface : typed as the call of
+     * {@code a + b}, or {@code -a}, on an instance of a class or interface: typed as the call of
      * its operator method, {@code a.plus(b)} ({@code argument} null for {@code a.neg()}).
      */
     Type operatorCall(

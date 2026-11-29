@@ -1,6 +1,6 @@
 # Flow-sensitive type narrowing, `is`/`as` runtime checks, eviction on reassignment, and compound assignment
 
-References : BIP008 (narrowing, `is`, `as`, reassignment join)
+References: BIP008 (narrowing, `is`, `as`, reassignment join)
 
 ```babble
 ;; babble preamble
@@ -63,7 +63,7 @@ assert(unwrap(Point(7)) == 7)
 assert(unwrap(null) == 0)
 ```
 
-## Error : Not a scope : p
+## Error: Not a scope: p
 
 ```babble
 def bad = fn (p: any) -> (
@@ -72,7 +72,7 @@ def bad = fn (p: any) -> (
 ```
 
 ```error
-Not a scope : p
+Not a scope: p
 ```
 
 ## Narrowing is preserved across unrelated var mutations and evicted on while-loop reassignment
@@ -82,7 +82,7 @@ def testWhileEvict = fn (p: Point?): int -> (
     var cur = p
     var n = 0
     if cur != null then (
-        def f = fn (): int -> ( n = n + 1 ; n )
+        def f = fn (): int -> ( n = n + 1; n )
         f()
         assert(cur.x == 3)
         while n < 2 then (
@@ -112,7 +112,7 @@ assert(testBranchKill(Point(5), false) == 5)
 assert(testBranchKill(null, false) == -2)
 ```
 
-## Error : Not a scope : cur
+## Error: Not a scope: cur
 
 ```babble
 def bad = fn (p: Point?) -> (
@@ -131,7 +131,7 @@ def bad = fn (p: Point?) -> (
 ```
 
 ```error
-Not a scope : cur
+Not a scope: cur
 ```
 
 ## Case 9
@@ -166,34 +166,34 @@ assert(r4 == 3.0)
 assert(r5 == 5)
 ```
 
-## Error : Type error : expected int, got double
+## Error: Type error: expected int, got double
 
 ```babble
 def bad = 3.5 as int
 ```
 
 ```error
-Type error : expected int, got double
+Type error: expected int, got double
 ```
 
-## Error : Type error : expected int, got null
+## Error: Type error: expected int, got null
 
 ```babble
 def bad = null as int
 ```
 
 ```error
-Type error : expected int, got null
+Type error: expected int, got null
 ```
 
-## Error : Type error : expected string, got java.lang.Runnable
+## Error: Type error: expected string, got java.lang.Runnable
 
 ```babble
 def bad = fn (x: java.lang.Runnable): java.lang.String -> ( x as java.lang.String )
 ```
 
 ```error
-Type error : expected string, got java.lang.Runnable
+Type error: expected string, got java.lang.Runnable
 ```
 
 ## Case 14
@@ -201,7 +201,7 @@ Type error : expected string, got java.lang.Runnable
 ```babble
 def Counter = class () (
     var v: int = 1
-    def inc = fn mut (d: int): int -> ( this.v += d ; this.v )
+    def inc = fn mut (d: int): int -> ( this.v += d; this.v )
 )
 def obj = object ( var n = 2 )
 obj.n += 3

@@ -51,7 +51,7 @@ def find_repo_root(start: Path) -> Path:
     for candidate in (cur, *cur.parents):
         if (candidate / "pom.xml").is_file() and (candidate / "src/main").is_dir():
             return candidate
-    raise SystemExit("Error : could not locate Babble repository root (missing pom.xml / src/main)")
+    raise SystemExit("Error: could not locate Babble repository root (missing pom.xml / src/main)")
 
 
 def count_physical_lines(path: Path) -> int:
@@ -101,7 +101,7 @@ def collect_git_churn(repo_root: Path, since: str) -> dict[str, tuple[int, int, 
         check=False,
     )
     if proc.returncode != 0:
-        print(f"Warning : git log failed for --since={since!r}: {proc.stderr.strip()}", file=sys.stderr)
+        print(f"Warning: git log failed for --since={since!r}: {proc.stderr.strip()}", file=sys.stderr)
         return {}
 
     commits_per_file: dict[str, int] = defaultdict(int)
@@ -191,19 +191,19 @@ def check_hard_limit(repo_root: Path, metrics: list[FileMetric]) -> list[str]:
     for rel_path, cap in sorted(ceilings.items()):
         m = by_path.get(rel_path)
         if m is None:
-            violations.append(f"Stale GRANDFATHERED_CEILINGS entry (missing file) : {rel_path}")
+            violations.append(f"Stale GRANDFATHERED_CEILINGS entry (missing file): {rel_path}")
         elif m.lines <= HARD_LIMIT:
             violations.append(
-                f"Stale GRANDFATHERED_CEILINGS entry ({m.lines} <= {HARD_LIMIT} LOC, remove exemption) : {rel_path}"
+                f"Stale GRANDFATHERED_CEILINGS entry ({m.lines} <= {HARD_LIMIT} LOC, remove exemption): {rel_path}"
             )
         elif cap <= HARD_LIMIT:
             violations.append(
-                f"Invalid GRANDFATHERED_CEILINGS entry (ceiling {cap} <= {HARD_LIMIT}) : {rel_path}"
+                f"Invalid GRANDFATHERED_CEILINGS entry (ceiling {cap} <= {HARD_LIMIT}): {rel_path}"
             )
         elif cap - m.lines > MAX_GRANDFATHERED_SLACK:
             violations.append(
                 f"Loose GRANDFATHERED_CEILINGS entry ({m.lines} LOC vs ceiling {cap}, "
-                f"slack > {MAX_GRANDFATHERED_SLACK}; tighten ceiling to {m.lines}) : {rel_path}"
+                f"slack > {MAX_GRANDFATHERED_SLACK}; tighten ceiling to {m.lines}): {rel_path}"
             )
 
     return violations
@@ -287,7 +287,7 @@ def main(argv: list[str]) -> int:
     if args.check_hard_limit:
         violations = check_hard_limit(repo_root, metrics)
         if violations:
-            print("Hard file-size limit check FAILED :", file=sys.stderr)
+            print("Hard file-size limit check FAILED:", file=sys.stderr)
             for v in violations:
                 print(f"  - {v}", file=sys.stderr)
             return 1

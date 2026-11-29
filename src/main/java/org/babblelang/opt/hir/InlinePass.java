@@ -44,14 +44,14 @@ import org.babblelang.opt.PassContext;
  */
 public final class InlinePass implements HirPass {
     /**
-     * The system property overriding {@link #MAX_INLINE_NODES} (read once per JVM ; {@code 0}
+     * The system property overriding {@link #MAX_INLINE_NODES} (read once per JVM; {@code 0}
      * disables inlining).
      */
     public static final String MAX_NODES_PROPERTY = "babble.inlineNodes";
 
     /**
      * The largest callee body, in HIR nodes, inlined within a module. On argon, {@code 35} beat
-     * {@code 0}, {@code 10} and {@code 60} (BIP014 §9.4) : HotSpot's C2 inlines what is hot anyway,
+     * {@code 0}, {@code 10} and {@code 60} (BIP014 §9.4): HotSpot's C2 inlines what is hot anyway,
      * so a larger limit only grows callers past C2's own size limits.
      */
     public static final int MAX_INLINE_NODES =

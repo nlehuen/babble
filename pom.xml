@@ -115,7 +115,7 @@
             <optional>true</optional>
         </dependency>
         <!-- Line editing, history and completion in the interactive mode (docs/design/bip004_repl.md §9). The front end's
-             only : neither in the runtime jar nor in what babblec writes. jline-terminal-jni reaches the terminal natively. -->
+             only: neither in the runtime jar nor in what babblec writes. jline-terminal-jni reaches the terminal natively. -->
         <dependency>
             <groupId>org.jline</groupId>
             <artifactId>jline-reader</artifactId>
@@ -159,7 +159,7 @@
                 <version>3.6.1</version>
                 <configuration>
                     <argLine>${surefire.jvmArgs}</argLine>
-                    <!-- The first run interprets scripts, which is not the default mode : the
+                    <!-- The first run interprets scripts, which is not the default mode: the
                          interpreter is the reference the compiled run is compared with. -->
                     <systemPropertyVariables>
                         <babble.mode>interpret</babble.mode>
@@ -200,7 +200,7 @@
                     </execution>
                 </executions>
             </plugin>
-            <!-- "java -jar target/babble-1.0-SNAPSHOT.jar" starts the interactive mode, or runs a script : the jar
+            <!-- "java -jar target/babble-1.0-SNAPSHOT.jar" starts the interactive mode, or runs a script: the jar
                  names its main class, and its dependencies, copied next to it in target/lib. -->
             <plugin>
                 <groupId>org.apache.maven.plugins</groupId>
@@ -216,14 +216,14 @@
                                     <addClasspath>true</addClasspath>
                                     <classpathPrefix>lib/</classpathPrefix>
                                 </manifest>
-                                <!-- JLine reaches the terminal natively : no restricted-method warning on JDK 22+. -->
+                                <!-- JLine reaches the terminal natively: no restricted-method warning on JDK 22+. -->
                                 <manifestEntries>
                                     <Enable-Native-Access>ALL-UNNAMED</Enable-Native-Access>
                                 </manifestEntries>
                             </archive>
                         </configuration>
                     </execution>
-                    <!-- What a compiled program needs to run, and nothing of the front end : the
+                    <!-- What a compiled program needs to run, and nothing of the front end: the
                          classes RuntimeBoundaryTestCase keeps free of the parser, the analysis,
                          the compiler, ANTLR and ASM (docs/design/bip006_module-sources-and-aot.md §3). -->
                     <execution>

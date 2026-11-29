@@ -1,6 +1,6 @@
 # Generic call solving, explicit type application, spreads, and operator calls
 
-References : `BIP008` (generics), `BIP012` (`of` type application), `BIP023` (varargs & spread), `analysis.CallSolver`.
+References: `BIP008` (generics), `BIP012` (`of` type application), `BIP023` (varargs & spread), `analysis.CallSolver`.
 
 ```babble
 ;; babble preamble
@@ -32,7 +32,7 @@ u(1)
 ```
 
 ```error
-Type error : expected string, got int
+Type error: expected string, got int
 ```
 
 ## Zero-param generic class infers type from expected type
@@ -49,7 +49,7 @@ assert(e.zero() == 0)
 ```
 
 ```error
-Too many parameters : 0 declared, 1 given
+Too many parameters: 0 declared, 1 given
 ```
 
 ## Generic Java SAM called with explicit type arguments
@@ -67,7 +67,7 @@ assert(f.apply(7) == "v=7" and p.test("hi") and not p.test("a"))
 ```
 
 ```error
-Type error : type argument int does not satisfy bound Base
+Type error: type argument int does not satisfy bound Base
 ```
 
 ## Java class explicit type application wrong arity
@@ -77,7 +77,7 @@ Type error : type argument int does not satisfy bound Base
 ```
 
 ```error
-Wrong number of type arguments : expected 1, got 2
+Wrong number of type arguments: expected 1, got 2
 ```
 
 ## Java class explicit type argument fails Java bound
@@ -87,7 +87,7 @@ Wrong number of type arguments : expected 1, got 2
 ```
 
 ```error
-Type error : type argument string does not satisfy bound K of java.util.EnumMap
+Type error: type argument string does not satisfy bound K of java.util.EnumMap
 ```
 
 ## Java class explicit primitive type argument rejected for array interface
@@ -97,7 +97,7 @@ def bad = Demo.ArrayTransformer of int
 ```
 
 ```error
-Type error : type argument int cannot be a primitive in array of E
+Type error: type argument int cannot be a primitive in array of E
 ```
 
 ## Applying type arguments twice to Java method fails
@@ -155,7 +155,7 @@ def x: string = id
 ```
 
 ```error
-Type error : expected string, got fn of T (x : T) : T
+Type error: expected string, got fn of T (x: T): T
 ```
 
 ## Unapplied generic function with uninferable type parameter fails
@@ -166,7 +166,7 @@ def f: fn (int): int = keep
 ```
 
 ```error
-Missing type : cannot infer type arguments for keep
+Missing type: cannot infer type arguments for keep
 ```
 
 ## Unapplied generic function fails bound check on instantiation
@@ -177,7 +177,7 @@ def f: fn (int): int = bId
 ```
 
 ```error
-Type error : type argument int does not satisfy bound Base
+Type error: type argument int does not satisfy bound Base
 ```
 
 ## HOF returning nullable capturing closure instantiates captured callings through union
@@ -192,7 +192,7 @@ assert(g != null and g() == 42 and h == null)
 ## Spreading frozen array into non-frozen shared Iterable
 
 ```babble
-def takeIt = fn (shared xs: java.lang.Iterable of int): int -> ( var s = 0 ; for x in xs then ( s += x ) ; s )
+def takeIt = fn (shared xs: java.lang.Iterable of int): int -> ( var s = 0; for x in xs then ( s += x ); s )
 def fa: frozen array of int = freeze(array.of(4, 5))
 assert(takeIt(...fa) == 9)
 ```
@@ -201,7 +201,7 @@ assert(takeIt(...fa) == 9)
 
 ```babble
 def runArr = fn io (shared ops: array of java.util.function.IntUnaryOperator): int -> ( ops.get(0).applyAsInt(3) )
-def runRest = fn io (shared ops: java.util.function.IntUnaryOperator...): int -> ( var v = 2 ; for o in ops then ( v = o.applyAsInt(v) ) ; v )
+def runRest = fn io (shared ops: java.util.function.IntUnaryOperator...): int -> ( var v = 2; for o in ops then ( v = o.applyAsInt(v) ); v )
 def fns = list(fn (x: int): int -> ( x * 2 ))
 assert(runArr(...fns) == 6 and runRest(...fns) == 4)
 ```
@@ -214,7 +214,7 @@ f(...42)
 ```
 
 ```error
-Type error : expected iterable or array, got int
+Type error: expected iterable or array, got int
 ```
 
 ## Spreading array into Set falls back to subsumes error
@@ -225,7 +225,7 @@ f(...array.of(1, 2))
 ```
 
 ```error
-Type error : expected set(int), got array of int
+Type error: expected set(int), got array of int
 ```
 
 ## Spreading incompatible element list into array parameter fails
@@ -236,7 +236,7 @@ f(...list("a"))
 ```
 
 ```error
-Type error : expected int elements, got string
+Type error: expected int elements, got string
 ```
 
 ## Non-callable plus field reports not callable
@@ -254,7 +254,7 @@ b.plus is not callable
 ## Generic operator plus promotes SAM bound
 
 ```babble
-def Runner = class () ( def plus of (T: java.lang.Runnable) = fn io (shared r: T): int -> ( r.run() ; 1 ) )
+def Runner = class () ( def plus of (T: java.lang.Runnable) = fn io (shared r: T): int -> ( r.run(); 1 ) )
 var n = 0
 def c = Runner()
 assert((c + fn io () -> ( n += 1 )) == 1 and n == 1)
@@ -268,7 +268,7 @@ BoxOp() + 1
 ```
 
 ```error
-Type error : type argument int does not satisfy bound Base
+Type error: type argument int does not satisfy bound Base
 ```
 
 ## Generic operator plus rejects primitive array substitution
@@ -279,7 +279,7 @@ ArrOp() + 1
 ```
 
 ```error
-Generic array creation : array of T
+Generic array creation: array of T
 ```
 
 ## Generic unary neg rejects uninferable return type
@@ -291,7 +291,7 @@ def c = NegOp()
 ```
 
 ```error
-Missing type : cannot infer type arguments for c.neg
+Missing type: cannot infer type arguments for c.neg
 ```
 
 ## Double widening allows unannotated supplier lambda and nullable int
@@ -313,7 +313,7 @@ def d: Box of double = make(fn (): int -> ( 1 ))
 ```
 
 ```error
-Type error : expected Box(double), got Box(int)
+Type error: expected Box(double), got Box(int)
 ```
 
 ## Parenthesized generic selector and Java SAM parameter defer typing until other args solve
@@ -331,7 +331,7 @@ sink(fn (x) -> ( x ))
 ```
 
 ```error
-Missing type : cannot infer type arguments for sink
+Missing type: cannot infer type arguments for sink
 ```
 
 ## Generic call partial solve reports first failed argument
@@ -342,7 +342,7 @@ pair(1, 2)
 ```
 
 ```error
-Type error : expected list(B), got int
+Type error: expected list(B), got int
 ```
 
 ## Generic spread constraints infer element type from array and list
@@ -361,5 +361,5 @@ all(...42)
 ```
 
 ```error
-Type error : expected T, got int
+Type error: expected T, got int
 ```

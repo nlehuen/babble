@@ -761,7 +761,7 @@ public final class WasmStringOpsGen {
         c.localGet(0).localGet(start).localGet(end).i32Const(0).call(fnSubstring);
     }
 
-    /** {@code String.strip()} : removes leading and trailing {@code Character.isWhitespace}. */
+    /** {@code String.strip()}: removes leading and trailing {@code Character.isWhitespace}. */
     private void emitStrip(WasmModule.FuncDef fn) {
         WasmCodeBuilder c = fn.code();
         int arr = fn.addLocal("arr", WasmValType.refNull(ts.charArrType), 1);
@@ -819,7 +819,7 @@ public final class WasmStringOpsGen {
         WasmCodeBuilder c = fn.code();
         if (rt.target == CompilationTarget.WASM_JS) {
             // The host maps the full Unicode range (SpecialCasing expansions such as "ß" -> "SS",
-            // final sigma) like java.lang.String ; wasm-bare keeps the ASCII mapping below.
+            // final sigma) like java.lang.String; wasm-bare keeps the ASCII mapping below.
             c.localGet(0)
                     .call(rt.fnToExternStr)
                     .call(toLower ? rt.impToLowerCase : rt.impToUpperCase)
@@ -1056,7 +1056,7 @@ public final class WasmStringOpsGen {
     }
 
     /**
-     * Pushes whether the UTF-16 unit in local {@code ch} is {@code Character.isWhitespace} : {@code
+     * Pushes whether the UTF-16 unit in local {@code ch} is {@code Character.isWhitespace}: {@code
      * 0x09..0x0D}, {@code 0x1C..0x20}, {@code 0x1680}, {@code 0x2000..0x2006}, {@code
      * 0x2008..0x200A}, {@code 0x2028..0x2029}, {@code 0x205F}, {@code 0x3000}.
      */

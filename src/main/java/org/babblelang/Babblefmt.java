@@ -14,12 +14,12 @@ import javax.script.ScriptException;
 import org.babblelang.format.Formatter;
 
 /**
- * babblefmt, the command line of Babble's formatter ({@link Formatter}) : what follows {@code
+ * babblefmt, the command line of Babble's formatter ({@link Formatter}): what follows {@code
  * -format} on Babble's command line ({@link Main}).
  *
  * <pre>
  * java -jar babble.jar -format                       formats the standard input to the standard output
- * java -jar babble.jar -format file.ba directory     prints the files, formatted ; directories stand for their .ba files
+ * java -jar babble.jar -format file.ba directory     prints the files, formatted; directories stand for their .ba files
  * java -jar babble.jar -format -w ...                rewrites the files that change
  * java -jar babble.jar -format -l ...                lists the files that would change
  * java -jar babble.jar -format -check ...            lists them, and fails if there are any
@@ -28,7 +28,7 @@ import org.babblelang.format.Formatter;
 final class Babblefmt {
     static final String USAGE =
             """
-            Usage : java -jar babble.jar -format [-w] [-l] [-check] [file.ba | directory]...
+            Usage: java -jar babble.jar -format [-w] [-l] [-check] [file.ba | directory]...
               Formats Babble source files. Without a file, formats the standard input.
               A directory stands for the .ba files in it, at any depth.
               Without an option, the formatted text goes to the standard output.
@@ -39,8 +39,8 @@ final class Babblefmt {
             """;
 
     /**
-     * The exit statuses : a file that can't be formatted or, with -check, isn't ; a command line
-     * that can't be used.
+     * The exit statuses: a file that can't be formatted or, with -check, isn't; a command line that
+     * can't be used.
      */
     static final int FAILED = 1;
 
@@ -69,7 +69,7 @@ final class Babblefmt {
                     return 0;
                 }
                 default -> {
-                    err.println("Unknown option : " + args[first]);
+                    err.println("Unknown option: " + args[first]);
                     err.println(USAGE);
                     err.flush();
                     return USAGE_ERROR;
@@ -121,7 +121,7 @@ final class Babblefmt {
                 err.println(
                         "Cannot read "
                                 + file
-                                + " : "
+                                + ": "
                                 + (e instanceof NoSuchFileException ? "no such file" : e));
                 status = FAILED;
                 continue;
@@ -159,10 +159,10 @@ final class Babblefmt {
         try {
             return Formatter.format(source, name);
         } catch (ScriptException e) {
-            // "Syntax error : unexpected ')' in file.ba at line number 3 at column number 7"
-            err.println("Error : " + Repl.withoutClassNames(e.getMessage()));
+            // "Syntax error: unexpected ')' in file.ba at line number 3 at column number 7"
+            err.println("Error: " + Repl.withoutClassNames(e.getMessage()));
         } catch (IllegalStateException e) {
-            err.println("Error : " + e.getMessage());
+            err.println("Error: " + e.getMessage());
         }
         return null;
     }

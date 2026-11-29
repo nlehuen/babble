@@ -1,6 +1,6 @@
 # `match` HIR, MIR, and WebAssembly lowering & optimizations (`BIP038`)
 
-References : `BIP038-D10` (`HirExpr.Match`, `MirTerminator.Switch`, Wasm `br_table`, `-O1` constant-scrutinee & constant-guard folding, `InlinePass` + `ScalarReplacePass` SROA on `match RecordNew(...)`).
+References: `BIP038-D10` (`HirExpr.Match`, `MirTerminator.Switch`, Wasm `br_table`, `-O1` constant-scrutinee & constant-guard folding, `InlinePass` + `ScalarReplacePass` SROA on `match RecordNew(...)`).
 
 ## Dense integer match lowers to MIR switch and Wasm br_table
 

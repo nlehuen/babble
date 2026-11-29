@@ -1,6 +1,6 @@
-# Constructors (`init`) : static diagnostics and negative specifications
+# Constructors (`init`): static diagnostics and negative specifications
 
-References : `BIP040` §5.6 (complete diagnostic catalog).
+References: `BIP040` §5.6 (complete diagnostic catalog).
 
 ```babble
 ;; babble module=priv_ctor.ba
@@ -66,7 +66,7 @@ def C = class () (
 ```
 
 ```error
-Uninitialized field requires a type annotation : x
+Uninitialized field requires a type annotation: x
 ```
 
 ## Uninitialized field in a class with no init
@@ -78,7 +78,7 @@ def C = class () (
 ```
 
 ```error
-Field requires an initializer or an init constructor : x
+Field requires an initializer or an init constructor: x
 ```
 
 ## Duplicate parameterless init initializer
@@ -155,7 +155,7 @@ def c = C(1)
 ```
 
 ```error
-Constructor is private : C
+Constructor is private: C
 ```
 
 ## Calling cross-module private init from outside its class
@@ -166,7 +166,7 @@ def s = m.Secret(1)
 ```
 
 ```error
-Constructor is private : Secret
+Constructor is private: Secret
 ```
 
 ## Accessing init as a member on instance or class fails
@@ -181,7 +181,7 @@ c.init
 ```
 
 ```error
-No such member : init
+No such member: init
 ```
 
 ## Using this before delegating constructor call
@@ -284,7 +284,7 @@ def C = class (flag: bool) (
 ```
 
 ```error
-Field may not be initialized by init : x
+Field may not be initialized by init: x
 ```
 
 ## Reading field before initialization
@@ -301,7 +301,7 @@ def C = class () (
 ```
 
 ```error
-Field used before initialization : x
+Field used before initialization: x
 ```
 
 ## Reassigning a def field in init
@@ -317,7 +317,7 @@ def C = class () (
 ```
 
 ```error
-Cannot assign to def field : x
+Cannot assign to def field: x
 ```
 
 ## Assigning a def field inside a loop in init
@@ -333,7 +333,7 @@ def C = class (n: int) (
 ```
 
 ```error
-Cannot assign to def field in a loop : x
+Cannot assign to def field in a loop: x
 ```
 
 ## Assigning a def field inside a closure in init
@@ -349,7 +349,7 @@ def C = class () (
 ```
 
 ```error
-Cannot assign to def member : x
+Cannot assign to def member: x
 ```
 
 ## Calling method on this before all fields are initialized
@@ -437,7 +437,7 @@ def C = class () (
 ```
 
 ```error
-mut is not allowed on init : constructing this is always allowed
+mut is not allowed on init: constructing this is always allowed
 ```
 
 ## Record init cannot be io
@@ -538,7 +538,7 @@ def C = class (def x: int) (
 ```
 
 ```error
-Constructor violates pure guarantee (performs I/O or external mutation) : mark init as io
+Constructor violates pure guarantee (performs I/O or external mutation): mark init as io
 ```
 
 ## Demoted non-unique constructor cannot satisfy unique parameter
