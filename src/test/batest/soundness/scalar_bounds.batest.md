@@ -575,3 +575,139 @@ def compOrder = fn (): int -> (
 )
 assert(decFromZero() == 2000 and compOrder() == 303)
 ```
+
+## Loop-invariant widen, null-narrow, range call, and unguarded array allocation
+
+```babble
+def licmCases = fn (n: int, x: int, sz: int, s: string?): double -> (
+    var acc = 0.0
+    if s != null then (
+        for i in 0..<n then (
+            acc += double(x + 1) + double(s.length()) + double((0..10).start())
+            def tmp = (array of int)(sz)
+            acc += double(tmp.size())
+        )
+    )
+    acc
+)
+assert(licmCases(2, 3, 2, "hi") == 16.0)
+```
+
+## Dynamic range step narrowing, short singleton narrowing, and float/double constant join
+
+```babble
+def stepAndSmall = fn (k: int, sh: short, c: bool): int -> (
+    def r = (0..10).step(k)
+    def sv = if sh == short(5) then (int(sh)) else (0)
+    def d = if c then (1.5) else (1.5)
+    def fl = if c then (float(2.5)) else (float(2.5))
+    r.start() + sv + (if k > 0 then (1) else (0)) + int(d + double(fl))
+)
+assert(stepAndSmall(2, short(5), true) == 10)
+```
+
+## Hole eviction priority preserves zero-hole past MAX_HOLES
+
+```babble
+def manyHoles = fn (x: int): int -> (
+    match x
+        case 0 then (0)
+        case 2 then (2)
+        case 4 then (4)
+        case 6 then (6)
+        case 8 then (8)
+        case 10 then (10)
+        case 12 then (12)
+        case 14 then (14)
+        case 16 then (16)
+        case 18 then (18)
+        else (100 // x)
+)
+assert(manyHoles(0) == 0 and manyHoles(5) == 20)
+```
+
+## Hole eviction with zero added last after 9 prior holes
+
+```babble
+def zeroLastHole = fn (x: int): int -> (
+    match x
+        case 2 then (2)
+        case 4 then (4)
+        case 6 then (6)
+        case 8 then (8)
+        case 10 then (10)
+        case 12 then (12)
+        case 14 then (14)
+        case 16 then (16)
+        case 18 then (18)
+        case 0 then (0)
+        else (100 // x)
+)
+assert(zeroLastHole(0) == 0 and zeroLastHole(5) == 20)
+```
+
+## Singleton exclusion emptiness and loop widening preserving interior hole
+
+```babble
+def holeWiden = fn (n: int, c: bool): int -> (
+    var s = 0
+    for z in 5..5 then (if z != 5 then (s += 999))
+    var x = -1
+    var k = 0
+    while k < n then (
+        s += 100 // x
+        x = if c then (1) else (-1)
+        k += 1
+    )
+    s
+)
+assert(holeWiden(3, true) == 100 and holeWiden(2, false) == -200)
+```
+
+## Contradictory RHS comparison, non-positive step branch, and binding guard
+
+```babble
+def extraO2 = fn (x: int, k: int): int -> (
+    def a = if 5 < x and 3 > x then (99) else (0)
+    def b = if k <= 0 then ((0..10).step(k).start()) else (k)
+    def c = match x
+        case def v if v >= 1 then (100 // v)
+        else (0)
+    a + b + c
+)
+assert(extraO2(4, 2) == 27 and extraO2(0, 2) == 2)
+```
+
+## Exhaustive bounded match drops trailing cases and folds constant guards
+
+```babble
+def exhMatch = fn (): int -> (
+    var s = 0
+    for x in 0..2 then (
+        s += match x
+            case def v if v < 0 then (-50)
+            case 0 then (10)
+            case 1..5 then (x + 1)
+            case 99 then (99)
+            else (-1)
+    )
+    for y in 1..3 then (s += match y case def v if v > 0 then (v * 2) else (0))
+    s
+)
+assert(exhMatch() == 27)
+```
+
+## Single-arm always-matching bounded match collapses directly
+
+```babble
+def singleMatch = fn (): int -> (
+    var s = 0
+    for z in 0..2 then (
+        s += match z
+            case 0..5 then (z + 1)
+            else (-1)
+    )
+    s
+)
+assert(singleMatch() == 6)
+```
