@@ -504,7 +504,7 @@ Each phase leaves `mvn -B package` and `mvn -q verify -Pbatest` 100% green and d
 
 ### `BIP014-I5` — Bounded Acyclic E-Graph (`aegraph`) & High-Level Pipeline Rewrites (`BIP014-D6`)
 * *Update (`BIP039`):* Half A (`org.babblelang.ir.egraph` + `HirEGraphSimplifyPass`) landed in `RM012` (`BIP027-I2`), and [BIP039](bip039_mir-deorbitation.md) retired SSA `MIR` and landed the dominator-scoped **`HirAeGraphPass`** directly on structured `HIR` at `-O2` (shared by both JVM and WebAssembly 3.0).
-* **Remaining work (Half B — specified in [BIP042](bip042_egraph-pipeline-rewrites.md)):** Decoupled from introducing a `std/` library and specified in full in **[BIP042: E-Graph Pipeline & Algebraic Loop Rewrites](bip042_egraph-pipeline-rewrites.md)** (`BIP042-I1`–`I4`): shared `injective`/`monotone` `AlgebraicRules` (`-O1`/`-O2`), cross-statement `HirAeGraphPass` cancellation (`-O2`), an 11-op `ENode.Op.PIPE_*` dialect + monotonic selectivity-weighted `EGraph.CostModel` + declarative `PipelineRules` (`R1`–`R8`), and `PipelineRewritePass` (`HirPipelineLifter` → `EGraph.saturate` → `EGraph.extract` → `HirPipelineLowerer`) at `-O2` across both JVM and WebAssembly 3.0, with a clean lifting seam ready for future `std/` combinators.
+* **Half B *(landed in `RM015` via [BIP042](bip042_egraph-pipeline-rewrites.md))*:** Decoupled from introducing a `std/` library and implemented in full in **[BIP042: E-Graph Pipeline & Algebraic Loop Rewrites](bip042_egraph-pipeline-rewrites.md)** (`BIP042-I1`–`I4`): shared `injective`/`monotone` `AlgebraicRules` (`-O1`/`-O2`), cross-statement `HirAeGraphPass` cancellation (`-O2`), an 11-op `ENode.Op.PIPE_*` dialect + monotonic selectivity-weighted `EGraph.CostModel` + declarative `PipelineRules` (`R1`–`R8`), and `PipelineRewritePass` (`HirPipelineLifter` → `EGraph.saturate` → `EGraph.extract` → `HirPipelineLowerer`) at `-O2` across both JVM and WebAssembly 3.0, with a clean lifting seam ready for future `std/` combinators.
 
 ---
 
@@ -560,7 +560,7 @@ End-to-end AOT (`babblec`) ray-tracer runs (steady-state CPU):
 
 ### 9.2 Implementation Notes & Benchmark Results (`BIP014-I4`)
 
-Acting on §9.1's gate conclusion, `BIP014-I4` landed directly on `HIR` ahead of `BIP014-I3` (which remains planned for a follow-up PR):
+Acting on §9.1's gate conclusion, `BIP014-I4` landed directly on `HIR` ahead of `BIP014-I3` (which subsequently landed in `RM013` and was later unified onto structured `HIR` in [BIP039](bip039_mir-deorbitation.md)):
 
 * **Direct `record` construction & non-`this` / cross-module compiled class lowering (`-O0` & `-O1`):**
   * Published `ClassFieldTarget`, `RecordNewTarget`, `DirectMethodTarget`, and `ParamOwnership` in `LoweringTargets` / `LoweringAnalyzer` (including cross-module compiled JVM names/member indices via `TypeNode` / `TypedModuleSummary`), and extended `HirExpr` with `RecordNew`, `RecordReuse`, `Move`, `Freeze`, plus non-`this` / cross-module support on `ThisFieldGet` and `DirectThisMethodCall` (with `HirTryNormalize` stack-empty spilling for `RecordNew`/`RecordReuse`).

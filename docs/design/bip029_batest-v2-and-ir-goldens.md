@@ -192,8 +192,8 @@ Options are space-separated **tokens** (bare flags such as `preamble`, `session`
 | **Case** | `stderr` (optional `# stderr [regex] [backend:<jvm\|wasm>]`) | Expected normalized non-fatal stderr (`context.getErrorWriter()`, e.g., `Warning: ...`). When omitted, asserts **nothing** is printed to stderr (`""`). |
 | **Case** | `error` (optional `# error [regex] [backend:<jvm\|wasm>]`, e.g. `# error backend:wasm`) | Expected fatal compile-time or runtime failure (`Kind.USER_ERROR`, normalized exception message). When omitted, asserts the case **succeeded** (`Kind.OK`). |
 | **Case** | `hir` + `;; hir <opt-levels> <target> [stage=...] [in=<mod>] [regex\|check]` | Canonical `HIR` assertion verified at `<opt-levels>` (`-O0`, `-O1`, `-O0,-O1`, `-O2`). |
-| **Case** | `mir` + `;; mir <opt-levels> <target> [stage=...] [in=<mod>] [regex\|check]` | Canonical SSA `MIR` assertion (`BIP014-I3`, verified at `-O2`). |
-| **Case** *(reserved)* | `bytecode` / `wat` | Reserved for future bytecode allocation checks (`BIP014-I4` `ScalarReplacePass` / `FbipReusePass`) and `BIP025` WebAssembly text assertions without changing the parser core. |
+| **Case** *(retired by `BIP039`)* | `mir` + `;; mir <opt-levels> <target> [stage=...] [in=<mod>] [regex\|check]` | Former canonical SSA `MIR` assertion (`BIP014-I3`); retired by [BIP039](bip039_mir-deorbitation.md) when `-O2` unified on `hir`. |
+| **Case** | `wat` + `;; wat <opt-levels> <target> [in=<mod>] [regex\|check]` | WebAssembly text assertion (`BIP025-I5`, verified at `-O1` and `-O2`). `bytecode` remains reserved for future bytecode allocation checks. |
 
 Unknown block kinds, options on the opening fence line, wrong comment tokens on directive lines, duplicate behavioral blocks (e.g., two `stdout` blocks in one case, or two blocks of one kind that apply to the same backend), unknown backends (`backend:js`, `backend:-wasm`, `backend:jvm,wasm`), identical `backend:jvm` and `backend:wasm` blocks of one kind, duplicate IR targets for the same `(tier, optLevel, stage, module, target)`, or unknown flags/keys fail fast at parse time in `BatestParser` with file and line number.
 

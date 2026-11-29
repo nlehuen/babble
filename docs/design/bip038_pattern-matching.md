@@ -267,6 +267,13 @@ Given current remaining scrutinee type `S` (starting from the scrutinee's static
 - **Guard-to-body narrowing:** `Narrowing.extractRefinement(guard)` propagates refinements proved by the guard (e.g., `case is Box(def v) if v != null then (v.length())`) into `armBlock`.
 - **Scrutinee narrowing across arms:** If the scrutinee is a narrowable binding `x`, unguarded `case` patterns subtract their matched type from `x` for all subsequent arms and for `else` / `else def rest`; guarded `case` arms do **not** subtract.
 
+### 4.6 Scoping, shadowing, and read-only bindings (`BIP038-D9`)
+
+- Each `caseClause` and `elseClause` introduces its own lexical `ScopeNode` in `BlockScopes` (identical to `CatchClauseContext` in `BIP028`).
+- Duplicate `def` binding names within the same `case` pattern (e.g. `case is Point(def x, def x)`) are a compile error (`Duplicate pattern variable: x`).
+- Pattern bindings are **read-only** (`Cannot assign to pattern variable: x` on `x = ...` or `x += ...`), mirroring `for` (`BIP013-D7`) and `catch` (`BIP028-D5`) and aligning directly with `BIP034`'s non-reassignable `def` bindings ([bip034_immutable-def-and-mutable-var.md](bip034_immutable-def-and-mutable-var.md)).
+- Pattern bindings may be captured by closures inside the guard or arm block (read-only value capture, no `Cell` boxing required).
+
 ### 4.7 Membership operators `x in c` and `x not in c` (`BIP038-D11`)
 
 `x in c` is a boolean expression with exactly the meaning of `match x case in c then (true) else (false)`, and `x not in c` is its negation: the same containers (`range of E`, `Collection of E`, `Map of (K, _)` keys, `array of E`, and `any` tested dynamically), the same `MatchSupport.inContainer` runtime test, and the same compile errors, worded for an expression (`Impossible membership: long is never in r of int`, `Type error: expected range, collection, map, or array, got string`). `x` is evaluated before `c`.
@@ -279,15 +286,8 @@ assert(not 9 in r and 2 + 1 in 1..3)
 
 - **Grammar:** `left=expression negated=NOT? IN NL* right=expression # inExpression`, one precedence level below `is` and above the comparisons (`x in r == true` is `(x in r) == true`), so arithmetic and ranges bind tighter (`x + 1 in 1..3`) and prefix `not` looser (`not x in r` is `not (x in r)`). Neither `for x in xs` (whose `in` follows a bare name) nor the `case in c` pattern (which starts with `in`) overlaps it, keeping the grammar pure `SLL`.
 - **Typing & effects:** `MatchTyper.typeInExpression` and `MatchEffectAnalyzer.evalIn` share the membership-pattern code; the operator always has type `bool`. A membership test has the effects of the `contains` / `containsKey` call it makes: a Babble class's own method (through the operator-method path, so a `mut` `contains` needs a `mut` container), else the Java method's axiom, and for an `any` container the `Collection.contains` and `Map.containsKey` contracts every implementation keeps (`BIP019` §3.2). At runtime an interpreted Babble collection is tested through its Java face (`Faces.face`), as compiled ones are.
-- **Lowering:** the `Interpreter` calls `MatchSupport.inContainer` directly; `HirMatchLowerer.lowerIn` builds a one-arm `HirExpr.Match` over `HirPattern.Membership` with constant `true`/`false` arms (swapped for `not in`), so JVM, `-O2` `MIR` and WebAssembly 3.0 reuse the membership-pattern backends unchanged.
+- **Lowering:** the `Interpreter` calls `MatchSupport.inContainer` directly; `HirMatchLowerer.lowerIn` builds a one-arm `HirExpr.Match` over `HirPattern.Membership` with constant `true`/`false` arms (swapped for `not in`), so JVM (`-O0`/`-O1`/`-O2`) and WebAssembly 3.0 (`-O1`/`-O2`) reuse the membership-pattern backends unchanged.
 - **Not in scope:** Babble classes and other Java types (e.g. `string`) do not get `in` through a `contains` method, and `x in lo..hi` still builds its range, where the bare `case lo..hi` pattern compares bounds without allocating.
-
-### 4.6 Scoping, shadowing, and read-only bindings (`BIP038-D9`)
-
-- Each `caseClause` and `elseClause` introduces its own lexical `ScopeNode` in `BlockScopes` (identical to `CatchClauseContext` in `BIP028`).
-- Duplicate `def` binding names within the same `case` pattern (e.g. `case is Point(def x, def x)`) are a compile error (`Duplicate pattern variable: x`).
-- Pattern bindings are **read-only** (`Cannot assign to pattern variable: x` on `x = ...` or `x += ...`), mirroring `for` (`BIP013-D7`) and `catch` (`BIP028-D5`) and aligning directly with `BIP034`'s non-reassignable `def` bindings ([bip034_immutable-def-and-mutable-var.md](bip034_immutable-def-and-mutable-var.md)).
-- Pattern bindings may be captured by closures inside the guard or arm block (read-only value capture, no `Cell` boxing required).
 
 ---
 

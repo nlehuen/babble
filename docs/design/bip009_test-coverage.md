@@ -4,7 +4,7 @@
 |---|---|
 | **BIP** | 009 |
 | **Date** | 2026-11-17 |
-| **Status** | Accepted & implemented (`BIP009-Q1`–`BIP009-Q8` → `BIP009-D1`–`BIP009-D8` decided; `BIP009-I1`–`BIP009-I4` implemented, extended to 3-JVM 5-scope `-Pbatest` coverage with `BIP014-D9` `-O0`/`-O1`) |
+| **Status** | Accepted & implemented (`BIP009-Q1`–`BIP009-Q8` → `BIP009-D1`–`BIP009-D8` decided; `BIP009-I1`–`BIP009-I4` implemented; subsequently redesigned into `.batest.md` v2 in [BIP029](bip029_batest-v2-and-ir-goldens.md), expanded to 4-JVM 6-scope `>= 80%` line & branch `-Pbatest` coverage with `-O2` and WebAssembly 3.0 parity in [BIP039](bip039_mir-deorbitation.md), and accelerated with fast JDWP coverage probes in [BIP041](bip041_crib-server.md)) |
 | **Depends on** | Multi-mode execution ([bip001_bytecode-compiler.md](bip001_bytecode-compiler.md), [bip014_optimization-passes.md](bip014_optimization-passes.md)), interactive sessions ([bip004_repl.md](bip004_repl.md)), in-memory module sources ([bip006_module-sources-and-aot.md](bip006_module-sources-and-aot.md) §4.2), static typing diagnostics ([bip008_static-typing.md](bip008_static-typing.md)) |
 | **Scope** | `.batest` file format, leak-free error normalization (including Java interop unwrapping), JUnit 5 & 3-JVM 5-scope JaCoCo harness (`-Pbatest`), coverage reporting CLI, and agentic test-synthesis workflow |
 
