@@ -5,14 +5,25 @@ import static org.junit.jupiter.api.Assertions.*;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Random;
+import org.babblelang.analysis.AxiomDumper;
+import org.babblelang.analysis.BuiltinAxioms;
+import org.babblelang.analysis.CompilationTarget;
 import org.babblelang.analysis.IntBounds;
 import org.babblelang.analysis.IntBounds.CmpOp;
 import org.babblelang.analysis.PrimitiveKind;
+import org.babblelang.engine.BabbleScriptEngine;
+import org.babblelang.engine.BabbleScriptEngineFactory;
+import org.babblelang.engine.MapModuleSource;
+import org.babblelang.ir.IrTarget;
+import org.babblelang.ir.hir.HirCanonicalPrinter;
+import org.babblelang.wasm.WasmCompiler;
+import org.babblelang.wasm.WasmProgramLinker;
+import org.babblelang.wasm.WatPrinter;
 import org.junit.jupiter.api.Test;
 
 /**
  * Exhaustive boundary and randomized soundness property tests for {@link IntBounds} ({@code
- * BIP047-P1}, {@code BIP047-D2}, {@code BIP047-D3}, {@code BIP047-D4}, {@code BIP047-D12}).
+ * BIP047-I1}, {@code BIP047-D2}, {@code BIP047-D3}, {@code BIP047-D4}, {@code BIP047-D12}).
  */
 public class IntBoundsTestCase {
 
@@ -478,6 +489,111 @@ public class IntBoundsTestCase {
             }
         }
         return vals.stream().mapToLong(Long::longValue).distinct().toArray();
+    }
+
+    // ---------------------------------------------------------------- BIP047-I4 axioms &
+    // cross-module
+
+    @Test
+    public void curatedAxiomReturnBoundsAndEmptyIsolation() throws Exception {
+        java.lang.reflect.Method strLen = String.class.getMethod("length");
+        java.lang.reflect.Method listSize = java.util.List.class.getMethod("size");
+        java.lang.reflect.Method mapSize = java.util.Map.class.getMethod("size");
+        java.lang.reflect.Method intRangeStep =
+                org.babblelang.runtime.IntRange.class.getMethod("step");
+
+        assertEquals(
+                IntBounds.NON_NEGATIVE_INT,
+                BuiltinAxioms.standard().returnBounds(strLen, PrimitiveKind.INT));
+        assertEquals(
+                IntBounds.NON_NEGATIVE_INT,
+                BuiltinAxioms.standard().returnBounds(listSize, PrimitiveKind.INT));
+        assertEquals(
+                IntBounds.NON_NEGATIVE_INT,
+                BuiltinAxioms.standard().returnBounds(mapSize, PrimitiveKind.INT));
+        assertEquals(
+                IntBounds.POSITIVE_INT,
+                BuiltinAxioms.standard().returnBounds(intRangeStep, PrimitiveKind.INT));
+
+        // BuiltinAxioms.EMPTY must know nothing (BIP019 invariant).
+        assertNull(BuiltinAxioms.EMPTY.returnBounds(strLen, PrimitiveKind.INT));
+        assertNull(BuiltinAxioms.EMPTY.returnBounds(listSize, PrimitiveKind.INT));
+        assertNull(BuiltinAxioms.EMPTY.returnBounds(intRangeStep, PrimitiveKind.INT));
+
+        // AxiomDumper emits canonical `nonneg` and `positive` keywords.
+        String strDump = AxiomDumper.dumpClass(String.class, BuiltinAxioms.standard());
+        assertTrue(
+                strDump.contains("def length: fn nothrow foldable nonneg (): int"),
+                "Expected nonneg on String.length :\n" + strDump);
+        String rangeDump =
+                AxiomDumper.dumpClass(
+                        org.babblelang.runtime.IntRange.class, BuiltinAxioms.standard());
+        assertTrue(
+                rangeDump.contains("def step: fn nothrow positive (): int"),
+                "Expected positive on IntRange.step :\n" + rangeDump);
+    }
+
+    @Test
+    public void crossModuleInferredReturnBoundsAndWasmBce() throws Exception {
+        String libSrc =
+                "export def clampPos = fn (x: int): int -> (\n"
+                        + "    if x < 1 then (return 1)\n"
+                        + "    if x > 100 then (return 100)\n"
+                        + "    x\n"
+                        + ")\n";
+        String mainSrc =
+                "def lib = import(\"lib.ba\")\n"
+                        + "export def useLib = fn (n: int, x: int): int -> (\n"
+                        + "    def d = lib.clampPos(x)\n"
+                        + "    if d <= 0 then (return -999)\n"
+                        + "    var s = 0\n"
+                        + "    for i in 0..<n then (\n"
+                        + "        s += i // d\n"
+                        + "    )\n"
+                        + "    s\n"
+                        + ")\n";
+        BabbleScriptEngine engine =
+                (BabbleScriptEngine) new BabbleScriptEngineFactory().getScriptEngine();
+        engine.put("babble.mode", "compile");
+        engine.put("babble.opt", 2);
+        MapModuleSource src = new MapModuleSource().put("lib.ba", libSrc).put("main.ba", mainSrc);
+        List<BabbleScriptEngine.HirProgramModule> mods =
+                engine.compileProgramToHir(src, "main.ba", CompilationTarget.WASM_JS);
+        BabbleScriptEngine.HirProgramModule mainMod =
+                mods.stream()
+                        .filter(m -> m.id().displayName().endsWith("main.ba"))
+                        .findFirst()
+                        .orElseThrow();
+        String hir = HirCanonicalPrinter.print(mainMod.hir(), new IrTarget.Fn("useLib"));
+        assertFalse(
+                hir.contains("-999"),
+                "Expected dead d <= 0 branch to be pruned via cross-module return bounds :\n"
+                        + hir);
+
+        List<WasmProgramLinker.ModuleInput> inputs =
+                mods.stream()
+                        .map(m ->
+                                new WasmProgramLinker.ModuleInput(
+                                        m.id().key(),
+                                        m.id().displayName(),
+                                        m.hir(),
+                                        m.staticImportKeys()))
+                        .toList();
+        WasmCompiler.CompileResult wasmRes =
+                WasmCompiler.compile(
+                        inputs,
+                        new WasmCompiler.Options(
+                                CompilationTarget.WASM_JS, true, true, false, false),
+                        "bounds_xmod.wasm");
+        assertTrue(wasmRes.ok(), "Expected Wasm 3.0 compilation to succeed");
+        String useLibWat =
+                WatPrinter.asDumpable(wasmRes.module()).printCanonical(new IrTarget.Fn("useLib"));
+        assertTrue(
+                useLibWat.contains("i32.div_u"),
+                "Expected inline i32.div_u from cross-module positive divisor :\n" + useLibWat);
+        assertFalse(
+                useLibWat.contains("$floor_div_i"),
+                "Should not call $floor_div_i when dividend >= 0 and divisor >= 1 :\n" + useLibWat);
     }
 
     private static boolean evalConcreteCmp(CmpOp op, long a, long b) {

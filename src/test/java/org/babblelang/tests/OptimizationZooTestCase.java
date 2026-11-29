@@ -103,6 +103,7 @@ public class OptimizationZooTestCase {
                     "Z9.4",
                     "Z9.6",
                     "Z9.7",
+                    "Z9.8",
                     "Showcase B");
 
     /** Exhibits whose {@code Before} snippet intentionally triggers a static compiler warning. */
@@ -179,7 +180,7 @@ public class OptimizationZooTestCase {
         String text = Files.readString(ZOO_DOC);
         List<ZooPair> pairs = zooPairs();
         Assertions.assertEquals(
-                49, pairs.size(), "Expected 47 numbered exhibits + 2 showcases in BIP045");
+                51, pairs.size(), "Expected 49 numbered exhibits + 2 showcases in BIP045");
 
         // Directory table IDs must match ### Z#.# headings 1-to-1
         List<String> tableIds = new ArrayList<>();
@@ -360,6 +361,37 @@ public class OptimizationZooTestCase {
                 Assertions.assertTrue(beforeO2.contains("(for-range i ..<"), beforeO2);
                 Assertions.assertFalse(beforeO2.contains("contains"), beforeO2);
                 Assertions.assertFalse(beforeO2.contains("(range"), beforeO2);
+            }
+            case "Z9.8" -> {
+                BabbleScriptEngine wasmEngine = newEngine(2);
+                MapModuleSource src = new MapModuleSource().put("main.ba", beforeSrc);
+                List<BabbleScriptEngine.HirProgramModule> mods =
+                        wasmEngine.compileProgramToHir(src, "main.ba", CompilationTarget.WASM_JS);
+                List<WasmProgramLinker.ModuleInput> inputs =
+                        mods.stream()
+                                .map(m ->
+                                        new WasmProgramLinker.ModuleInput(
+                                                m.id().key(),
+                                                m.id().displayName(),
+                                                m.hir(),
+                                                m.staticImportKeys()))
+                                .toList();
+                WasmCompiler.CompileResult wasmRes =
+                        WasmCompiler.compile(
+                                inputs,
+                                new WasmCompiler.Options(
+                                        CompilationTarget.WASM_JS, true, true, false, false),
+                                "z98.wasm");
+                Assertions.assertTrue(wasmRes.ok(), "Z9.8 should compile cleanly to Wasm 3.0");
+                String fnWat =
+                        WatPrinter.asDumpable(wasmRes.module())
+                                .printCanonical(new IrTarget.Fn("sumScaled"));
+                Assertions.assertFalse(
+                        fnWat.contains("call $arr_check_bounds"),
+                        "Z9.8 Wasm sumScaled() should elide $arr_check_bounds :\n" + fnWat);
+                Assertions.assertTrue(
+                        fnWat.contains("i32.div_u"),
+                        "Z9.8 Wasm sumScaled() should lower i // d to i32.div_u :\n" + fnWat);
             }
             case "Z9.4" -> {
                 String beforeO2 = HirCanonicalPrinter.print(o2, new IrTarget.Fn("sumTo"));
