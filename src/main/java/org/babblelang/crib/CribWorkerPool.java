@@ -223,7 +223,7 @@ public final class CribWorkerPool implements Closeable {
         return asmVerifyAvailable;
     }
 
-    /** Whether workers run the JDWP agent, so requests may carry probes ({@code BIP041-P5}). */
+    /** Whether workers run the JDWP agent, so requests may carry probes ({@code BIP041-I5}). */
     public boolean isProbesAvailable() {
         return probesAvailable;
     }

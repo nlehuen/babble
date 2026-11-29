@@ -10,6 +10,10 @@ That automated oracle catches regressions and disagreements *between* backends, 
 
 A `.batest.md` file succeeds only when a reviewer can read the preamble once, glance at any single `##` case, and verify by reasoning — without mental gymnastics — that the code should produce the expected result.
 
+## Specs reach the implementation through Babble source
+
+A spec's Babble code (cases, preambles and virtual modules) may not reach Babble's own Java classes through Java interop (`import("org.babblelang.opt")`, `org.babblelang.engine.…`), except the fixtures of `org.babblelang.tests` (`JavaClassDemo`, `ProbeFixture`, …) : calling an internal method directly would earn coverage-gate credit for a "spec" that pins a Java API instead of language behaviour (`BIP041-D19`). Put a Java helper a spec needs in `org.babblelang.tests`. [`BatestInteropPolicyTestCase`](../java/org/babblelang/tests/batest/BatestInteropPolicyTestCase.java) enforces it; prose and expected-output blocks may name internal classes freely.
+
 ## Size budgets
 
 All three readability budgets are **enforced automatically by [`BatestParser`](../java/org/babblelang/tests/batest/BatestParser.java)** :

@@ -22,7 +22,7 @@ import org.junit.jupiter.api.parallel.Execution;
 import org.junit.jupiter.api.parallel.ExecutionMode;
 
 /**
- * End-to-end tests of {@code -crib}'s JDWP coverage probes ({@code BIP041-P5}) : probe forms, gate
+ * End-to-end tests of {@code -crib}'s JDWP coverage probes ({@code BIP041-I5}) : probe forms, gate
  * credit per scope, branch arms, event budgets, per-window attribution, preloading, fresh
  * confirmation, commit readiness, failure handling and invalid probes.
  *

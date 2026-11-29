@@ -977,6 +977,7 @@ Implementation features :
 - [x] syntax errors that say what was unexpected, and where.
 - [x] a code formatter : `java -jar babble.jar -format`.
 - [x] a fast, isolated HTTP `.batest.md` runner : `java -jar babble.jar -crib` serves `POST /crib?<options>`, `GET /health`, and `POST /recycle` over `jdk.httpserver` backed by a warm, poison-audited, killable worker JVM pool (~10–50 ms per 4-mode verified trial with automatic cross-mode parity diffing and optional isolated `wasm-O1`/`wasm-O2` execution; see [BIP041](docs/design/bip041_crib-server.md)).
+- [x] fast coverage probes in `-crib` : `POST /crib?probe=Class:line` (also `File.java:line`, `Class::method` and `Class:line:br`) reports in milliseconds whether each case reached given Java source lines, methods or branch arms, in each mode, and whether the `-Pbatest` coverage gate would credit them, through non-suspending one-shot JDWP breakpoints (see [BIP041](docs/design/bip041_crib-server.md) §9 ; exact branch credit from suite baselines is planned as `BIP041-P6`).
 - [x] a static HTTP dev server : `java -jar babble.jar -dev-server [-b addr] [-p port] [-d dir] [-o none|info|verbose] [dir]` wraps JDK 21's `SimpleFileServer` (`jdk.httpserver`), accepting relative directories and serving `.html`, `.js`, `.mjs`, `.wasm`, and other web assets with proper MIME types for browser WebAssembly demos.
 
 Planned features
@@ -994,7 +995,6 @@ Language features :
 Implementation features :
 
 - [ ] a Maven goal for ahead-of-time compilation.
-- [ ] fast coverage probes in `-crib` : `POST /crib?probe=Class:line` reports in milliseconds whether each case reached given Java source lines, methods or branch arms, in each mode, through one-shot JDWP breakpoints and whether the coverage gate would credit them (see [BIP041](docs/design/bip041_crib-server.md) §9, `BIP041-P5`, with exact branch credit from suite baselines in `BIP041-P6`).
 
 TODO : lessons from the ray tracer
 ----------------------------------
