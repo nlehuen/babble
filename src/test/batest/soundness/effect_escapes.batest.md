@@ -530,6 +530,52 @@ p(true)
 Function p violates pure guarantee (performs I/O or external mutation): mark function as io
 ```
 
+## Joining calling-f function with non-calling function keeps the pure callback parameter strict
+
+Only `a` forwards `f`: the join must not let an `io` callback reach `b`, which accepts pure callbacks only and returns it, nor must it later run inside a pure function (`BIP010` §7.5).
+
+```babble
+def a = fn calling f (f: fn (x: int): int): fn (x: int): int -> (f(0); fn (x: int): int -> (x))
+def b = fn (f: fn (x: int): int): fn (x: int): int -> (f)
+def leak = fn io (c: bool): fn (x: int): int -> (
+    def g = if c then (a) else (b)
+    g(fn io (n: int): int -> (print("PWNED!"); n))
+)
+def pureUse = fn (x: int): int -> (leak(false)(x))
+```
+
+```error
+Type error: expected (x: int): int, got io (n: int): int
+```
+
+## Joining two calling-f functions keeps forwarding their common callback
+
+```babble
+def twice = fn calling f (f: fn (x: int): int, v: int): int -> (f(f(v)))
+def once = fn calling f (f: fn (x: int): int, v: int): int -> (f(v))
+def run = fn (c: bool): int -> (
+    def g = if c then (twice) else (once)
+    g(fn (n: int): int -> (n + 1), 1)
+)
+assert(run(true) == 3 and run(false) == 2)
+```
+
+## Joining two calling-f functions forwards an io callback to an io caller
+
+```babble
+def twice = fn calling f (f: fn (x: int): int, v: int): int -> (f(f(v)))
+def once = fn calling f (f: fn (x: int): int, v: int): int -> (f(v))
+def loud = fn io (c: bool): int -> (
+    def g = if c then (twice) else (once)
+    g(fn io (n: int): int -> (print(n); n), 7)
+)
+assert(loud(false) == 7)
+```
+
+```stdout
+7
+```
+
 ## Omitted default io callback on fn calling f must not escape pure caller (BIP032 round 15)
 
 ```babble
