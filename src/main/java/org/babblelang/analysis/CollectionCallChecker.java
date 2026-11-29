@@ -590,7 +590,7 @@ final class CollectionCallChecker {
         Type.TypeVar tv = new Type.TypeVar(null, "T", 0);
         Set<Type.TypeVar> solving = Set.of(tv);
         Type compPattern = new Type.JavaInstance(Comparator.class, List.of(tv));
-        TypeAlgebra.ConstraintStore store = checker.algebra().store(solving, true);
+        ConstraintStore store = checker.algebra().store(solving, true);
         Type actualComp = checker.check(compExpr, compPattern);
         if (TypeChecker.isUnresolved(actualComp)) {
             return Type.ERROR;

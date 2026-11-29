@@ -53,7 +53,7 @@ final class JavaCallSolver {
         Type.JavaInstance samPattern = new Type.JavaInstance(java, List.copyOf(solvingList));
         Type.Function samFn = JavaTypeBridge.samFunctionType(samPattern, checker.effectChecker());
         Map<Type.TypeVar, Type> retHints = solver.collectReturnHints(samPattern, expected, solving);
-        TypeAlgebra.ConstraintStore store = checker.algebra().store(solving, true);
+        ConstraintStore store = checker.algebra().store(solving, true);
         Type expectedForArg =
                 checker.algebra()
                         .substitute(
@@ -290,7 +290,7 @@ final class JavaCallSolver {
         Set<Type.TypeVar> solving = Set.copyOf(solvingList);
         Map<TypeVariable<?>, Type> patternEnv = new HashMap<>(knownEnv);
         patternEnv.putAll(synthetic);
-        TypeAlgebra.ConstraintStore store = checker.algebra().store(solving, true);
+        ConstraintStore store = checker.algebra().store(solving, true);
         int fixed = executable.getParameterCount() - 1;
         List<Type> paramPatterns = new ArrayList<>(arguments.size());
         List<BabbleParser.ExpressionContext> argExprs = new ArrayList<>(arguments.size());
@@ -643,7 +643,7 @@ final class JavaCallSolver {
                     != null;
         }
         Set<Type.TypeVar> solving = Set.copyOf(tvToSyn.values());
-        TypeAlgebra.ConstraintStore store = checker.algebra().store(solving, true);
+        ConstraintStore store = checker.algebra().store(solving, true);
         Type patElem = solver.sequenceTargetElement(paramPat);
         if (patElem != null) {
             return checker.algebra()
@@ -745,7 +745,7 @@ final class JavaCallSolver {
         Set<Type.TypeVar> solving = Set.copyOf(tvToSyn.values());
         Map<TypeVariable<?>, Type> patternEnv = new HashMap<>(receiverEnv);
         patternEnv.putAll(tvToSyn);
-        TypeAlgebra.ConstraintStore store = checker.algebra().store(solving, true);
+        ConstraintStore store = checker.algebra().store(solving, true);
         int fixed = cand.getParameterCount() - 1;
         for (int i = 0; i < argTypes.length; i++) {
             if (!deferred[i] && argTypes[i] != null) {

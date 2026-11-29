@@ -469,7 +469,7 @@ final class OverloadSolver {
             finalMap.put(orig, fv);
         }
         Set<Type.TypeVar> solving = new LinkedHashSet<>(boundedFresh);
-        TypeAlgebra.ConstraintStore store = algebra.store(solving, true);
+        ConstraintStore store = algebra.store(solving, true);
         for (int i = 0; i < genParams.size(); i++) {
             Type pattern = algebra.substitute(genParams.get(i), finalMap);
             Type arg = argTypes.get(i);
@@ -526,7 +526,7 @@ final class OverloadSolver {
     }
 
     static Map<Type.TypeVar, Type> solveConstraints(
-            TypeAlgebra.ConstraintStore store, List<Type.TypeVar> vars) {
+            ConstraintStore store, List<Type.TypeVar> vars) {
         Map<Type.TypeVar, Type> solved = new HashMap<>();
         for (Type.TypeVar tv : vars) {
             Type t = store.lower(tv);
@@ -925,7 +925,7 @@ final class OverloadSolver {
         int best = -1;
         for (int i = 0; i < alts.size(); i++) {
             Type.Function alt = alts.get(i);
-            if (!algebra.functionRelates(alt, target, null, new HashSet<>(), checkingEffects)) {
+            if (!algebra.functionRelates(alt, target, checkingEffects)) {
                 continue;
             }
             if (best < 0) {

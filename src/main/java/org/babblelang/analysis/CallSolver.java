@@ -402,7 +402,7 @@ final class CallSolver {
         if (lit != null) {
             checker.functionLiterals().put(unparameterized, lit);
         }
-        TypeAlgebra.ConstraintStore store = checker.algebra().store(solving, false);
+        ConstraintStore store = checker.algebra().store(solving, false);
         if (!checker.algebra()
                 .relate(unparameterized, expectedFn, TypeAlgebra.RelateMode.ASSIGNABLE, store)) {
             return fn;
@@ -985,7 +985,7 @@ final class CallSolver {
         if (!function.typeParameters().isEmpty()) {
             Map<Type.TypeVar, Type> env = new java.util.LinkedHashMap<>();
             if (argument != null) {
-                TypeAlgebra.ConstraintStore store =
+                ConstraintStore store =
                         checker.algebra().store(Set.copyOf(function.typeParameters()), true);
                 boolean borrowReadOnly = parameters.get(0).borrow() && !parameters.get(0).mut();
                 checker.algebra()
@@ -1087,7 +1087,7 @@ final class CallSolver {
             Type expected) {
         Type.Parameter[] argParams = mapArgumentsToParameters(parameters, arguments);
         Set<Type.TypeVar> solving = Set.copyOf(solvingList);
-        TypeAlgebra.ConstraintStore store = checker.algebra().store(solving, true);
+        ConstraintStore store = checker.algebra().store(solving, true);
         Map<Type.TypeVar, Type> retHints = collectReturnHints(resultPattern, expected, solving);
         boolean frozenBorrowSafePattern = uniqueResult || checker.isDeeplyImmutable(resultPattern);
 
@@ -1259,7 +1259,7 @@ final class CallSolver {
             Type paramPattern,
             Type.Parameter param,
             boolean spread,
-            TypeAlgebra.ConstraintStore store,
+            ConstraintStore store,
             boolean borrowReadOnly) {
         if (!spread) {
             return checker.algebra()
@@ -1356,7 +1356,7 @@ final class CallSolver {
         if (expBase == Type.NOTHING || patBase == Type.NOTHING || expBase instanceof Type.Union) {
             return Map.of();
         }
-        TypeAlgebra.ConstraintStore retStore = checker.algebra().store(solving, false);
+        ConstraintStore retStore = checker.algebra().store(solving, false);
         checker.algebra().relate(patBase, expBase, TypeAlgebra.RelateMode.SUBTYPE, retStore);
         Map<Type.TypeVar, Type> hints = new HashMap<>();
         for (Type.TypeVar tv : solving) {
@@ -1375,7 +1375,7 @@ final class CallSolver {
      */
     Map<Type.TypeVar, Type> solveAll(
             List<Type.TypeVar> variables,
-            TypeAlgebra.ConstraintStore store,
+            ConstraintStore store,
             Map<Type.TypeVar, Type> retHints,
             List<Type> paramPatterns,
             List<BabbleParser.ExpressionContext> argExprs) {
@@ -1386,7 +1386,7 @@ final class CallSolver {
 
     private Map<Type.TypeVar, Type> coalesceAndApplyDoubleWidening(
             List<Type.TypeVar> solvingList,
-            TypeAlgebra.ConstraintStore store,
+            ConstraintStore store,
             Map<Type.TypeVar, Type> retHints,
             List<Type> paramPatterns,
             List<BabbleParser.ExpressionContext> argExprs) {
@@ -1406,7 +1406,7 @@ final class CallSolver {
             Type current = inferred.get(tv);
             if (current != null
                     && isIntOrDouble(current)
-                    && TypeAlgebra.needsDoubleWidening(current, hint)
+                    && checker.algebra().needsDoubleWidening(current, hint)
                     && canWidenTypeVarToDouble(tv, paramPatterns, argExprs)) {
                 inferred.put(
                         tv, Type.containsNull(current) ? Type.nullable(Type.DOUBLE) : Type.DOUBLE);
@@ -1662,9 +1662,7 @@ final class CallSolver {
     }
 
     static Map<Type.TypeVar, Type> placeholderEnvWithHints(
-            Set<Type.TypeVar> solving,
-            TypeAlgebra.ConstraintStore store,
-            Map<Type.TypeVar, Type> hints) {
+            Set<Type.TypeVar> solving, ConstraintStore store, Map<Type.TypeVar, Type> hints) {
         Map<Type.TypeVar, Type> env = new HashMap<>(solving.size());
         for (Type.TypeVar tv : solving) {
             Type resolved = store.solution(tv);

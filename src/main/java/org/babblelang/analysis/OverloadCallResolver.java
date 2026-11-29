@@ -137,7 +137,7 @@ final class OverloadCallResolver {
         Type expectedParam = argument != null ? alt.parameters().get(0).type() : null;
         if (!alt.typeParameters().isEmpty()) {
             if (argument != null) {
-                TypeAlgebra.ConstraintStore store =
+                ConstraintStore store =
                         checker.algebra().store(Set.copyOf(alt.typeParameters()), true);
                 boolean borrowReadOnly =
                         alt.parameters().get(0).borrow() && !alt.parameters().get(0).mut();
@@ -333,8 +333,7 @@ final class OverloadCallResolver {
         if (alt.typeParameters().isEmpty()) {
             return alt.result();
         }
-        TypeAlgebra.ConstraintStore store =
-                checker.algebra().store(Set.copyOf(alt.typeParameters()), true);
+        ConstraintStore store = checker.algebra().store(Set.copyOf(alt.typeParameters()), true);
         Type expectedParam = alt.parameters().get(0).type();
         boolean borrowReadOnly = alt.parameters().get(0).borrow() && !alt.parameters().get(0).mut();
         checker.algebra()
@@ -722,7 +721,7 @@ final class OverloadCallResolver {
         // Generic alternative (BIP021-D21): solve type vars against non-lambda arguments and check
         // bounds.
         Set<Type.TypeVar> solving = new LinkedHashSet<>(alt.typeParameters());
-        TypeAlgebra.ConstraintStore store = checker.algebra().store(solving, false);
+        ConstraintStore store = checker.algebra().store(solving, false);
         for (int i = 0; i < argCount; i++) {
             int pIdx = paramIndexForArg(bind, i);
             if (pIdx < 0) {
@@ -790,7 +789,7 @@ final class OverloadCallResolver {
             Type pattern,
             BabbleParser.CallParameterContext arg,
             Type argType,
-            TypeAlgebra.ConstraintStore store) {
+            ConstraintStore store) {
         boolean borrowCollect = param.borrow() && !param.mut();
         if (param.rest()) {
             if (ScopeAnalysis.isSpread(arg)) {
@@ -852,7 +851,7 @@ final class OverloadCallResolver {
     }
 
     private Map<Type.TypeVar, Type> solveAndValidateGenericBounds(
-            Type.Function alt, TypeAlgebra.ConstraintStore store) {
+            Type.Function alt, ConstraintStore store) {
         Map<Type.TypeVar, Type> solved =
                 OverloadSolver.solveConstraints(store, alt.typeParameters());
         for (Type.TypeVar tv : alt.typeParameters()) {

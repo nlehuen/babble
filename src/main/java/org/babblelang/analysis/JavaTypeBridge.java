@@ -1711,7 +1711,7 @@ final class JavaTypeBridge {
             }
         }
         Set<Type.TypeVar> solving = Set.copyOf(tvToSyn.values());
-        TypeAlgebra.ConstraintStore store = algebra.store(solving, true);
+        ConstraintStore store = algebra.store(solving, true);
         return algebra.relate(
                 argument,
                 paramPattern,

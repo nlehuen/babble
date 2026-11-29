@@ -7,19 +7,23 @@ import java.util.ArrayList;
 import java.util.EnumSet;
 import java.util.HashMap;
 import java.util.HashSet;
-import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.Function;
+import java.util.function.IntPredicate;
+import java.util.function.Predicate;
 import org.babblelang.effects.Effect;
 import org.babblelang.runtime.JavaTypes;
 
 /**
  * The algebra of {@link Type}s ({@code docs/design/bip010_type-checker-simplification.md} §4.1),
- * bound to the {@link Env} of one analysis: a cycle-guarded polarized {@link #relate} with its
- * local {@link ConstraintStore}, erased runtime overlap ({@link #overlapsErased}), directional
- * {@link #canCast}, union elimination ({@link #narrowTarget} / {@link #subtractType}), the two
- * joins, projections onto Babble and Java supertypes, and type-variable substitution.
+ * bound to the {@link Env} of one analysis: a cycle-guarded polarized relation that returns its
+ * evidence (a {@link Coercion}, so the conversion backends perform is the one the derivation chose)
+ * and solves type variables in a persistent {@link ConstraintStore}, erased runtime overlap ({@link
+ * #overlapsErased}), directional {@link #canCast}, union elimination ({@link #narrowTarget} /
+ * {@link #subtractType}), the two joins, projections onto Babble and Java supertypes, and
+ * type-variable substitution.
  */
 final class TypeAlgebra {
     enum RelateMode {
@@ -114,96 +118,7 @@ final class TypeAlgebra {
             boolean borrowCovariant,
             boolean waiveArrayNullness) {}
 
-    /**
-     * Local call-site constraint store with mark/reset rollback for speculative right-union trials
-     * and lazy lower-bound joining ({@code [Par20]}, {@code [XCJO26]}).
-     */
-    final class ConstraintStore {
-        private final Set<Type.TypeVar> solving;
-        private final boolean allowNumericWidening;
-        private final Map<Type.TypeVar, Type> lowers = new LinkedHashMap<>();
-        private final Map<Type.TypeVar, List<Type>> uppers = new LinkedHashMap<>();
-        private final List<Runnable> undoLog = new ArrayList<>();
-
-        private ConstraintStore(Set<Type.TypeVar> solving, boolean allowNumericWidening) {
-            this.solving = solving;
-            this.allowNumericWidening = allowNumericWidening;
-        }
-
-        Set<Type.TypeVar> solving() {
-            return solving;
-        }
-
-        int mark() {
-            return undoLog.size();
-        }
-
-        void reset(int mark) {
-            for (int i = undoLog.size() - 1; i >= mark; i--) {
-                undoLog.remove(i).run();
-            }
-        }
-
-        boolean addLower(Type.TypeVar tv, Type bound) {
-            Type prev = lowers.get(tv);
-            Type next;
-            if (prev == null) {
-                next = bound;
-            } else {
-                next =
-                        allowNumericWidening
-                                ? join(prev, bound)
-                                : (prev.equals(bound) ? prev : Type.union(prev, bound));
-                if (next == null) {
-                    return false;
-                }
-            }
-            lowers.put(tv, next);
-            undoLog.add(() -> {
-                if (prev == null) {
-                    lowers.remove(tv);
-                } else {
-                    lowers.put(tv, prev);
-                }
-            });
-            for (Type upper : uppers.getOrDefault(tv, List.of())) {
-                if (!assignable(next, upper)) {
-                    return false;
-                }
-            }
-            return true;
-        }
-
-        boolean addUpper(Type.TypeVar tv, Type bound) {
-            List<Type> list = uppers.computeIfAbsent(tv, k -> new ArrayList<>());
-            list.add(bound);
-            int idx = list.size() - 1;
-            undoLog.add(() -> list.remove(idx));
-            Type low = lowers.get(tv);
-            return low == null || assignable(low, bound);
-        }
-
-        Type lower(Type.TypeVar tv) {
-            return lowers.get(tv);
-        }
-
-        /**
-         * The current solution of {@code tv}: its lower bound, else its first upper bound, else
-         * null.
-         */
-        Type solution(Type.TypeVar tv) {
-            Type lower = lowers.get(tv);
-            if (lower != null) {
-                return lower;
-            }
-            List<Type> list = uppers.get(tv);
-            return list == null || list.isEmpty() ? null : list.get(0);
-        }
-
-        List<Type> uppers(Type.TypeVar tv) {
-            return uppers.getOrDefault(tv, List.of());
-        }
-    }
+    private static final Coercion ID = Coercion.IDENTITY;
 
     private final Env env;
 
@@ -220,14 +135,14 @@ final class TypeAlgebra {
      * and {@code double} lower bounds.
      */
     ConstraintStore store(Set<Type.TypeVar> solving, boolean allowNumericWidening) {
-        return new ConstraintStore(solving, allowNumericWidening);
+        return new ConstraintStore(this, solving, allowNumericWidening);
     }
 
     // ---------------------------------------------------------------- relations
 
     /** Whether a value of type {@code from} can be used where {@code to} is declared. */
     boolean assignable(Type from, Type to) {
-        return relate(from, to, RelateMode.ASSIGNABLE, null, new HashSet<>(), false, false);
+        return new Derivation(null).rel(from, to, RelateMode.ASSIGNABLE, false, false) != null;
     }
 
     /**
@@ -235,7 +150,7 @@ final class TypeAlgebra {
      * parameter of type {@code to}.
      */
     boolean borrowAssignable(Type from, Type to) {
-        return relate(from, to, RelateMode.ASSIGNABLE, null, new HashSet<>(), true, false);
+        return new Derivation(null).rel(from, to, RelateMode.ASSIGNABLE, true, false) != null;
     }
 
     /**
@@ -243,12 +158,67 @@ final class TypeAlgebra {
      * results).
      */
     boolean subtype(Type from, Type to) {
-        return relate(from, to, RelateMode.SUBTYPE, null, new HashSet<>(), false, false);
+        return new Derivation(null).rel(from, to, RelateMode.SUBTYPE, false, false) != null;
     }
 
     /** Subtyping of runtime representations (no widening, functions only by identity). */
     boolean runtimeSubtype(Type from, Type to) {
-        return relate(from, to, RelateMode.RUNTIME_EXACT, null, new HashSet<>(), false, false);
+        return new Derivation(null).rel(from, to, RelateMode.RUNTIME_EXACT, false, false) != null;
+    }
+
+    boolean relate(Type sub, Type sup, RelateMode mode, ConstraintStore store) {
+        return relate(sub, sup, mode, store, false, false);
+    }
+
+    boolean relate(
+            Type sub, Type sup, RelateMode mode, ConstraintStore store, boolean borrowCovariant) {
+        return relate(sub, sup, mode, store, borrowCovariant, false);
+    }
+
+    boolean relate(
+            Type sub,
+            Type sup,
+            RelateMode mode,
+            ConstraintStore store,
+            boolean borrowCovariant,
+            boolean waiveArrayNullness) {
+        return new Derivation(store).rel(sub, sup, mode, borrowCovariant, waiveArrayNullness)
+                != null;
+    }
+
+    /**
+     * How a value of type {@code from} becomes a value of {@code to} (directly, else through a
+     * non-{@code mut} {@code borrow}), or null when it cannot.
+     */
+    Coercion coercion(Type from, Type to) {
+        if (from == null || to == null) {
+            return null;
+        }
+        Coercion c = new Derivation(null).rel(from, to, RelateMode.ASSIGNABLE, false, false);
+        return c != null
+                ? c
+                : new Derivation(null).rel(from, to, RelateMode.ASSIGNABLE, true, false);
+    }
+
+    /**
+     * The numeric rank (1 = short ... 5 = double) a value of type {@code from} is widened to where
+     * {@code to} is expected, or -1 ({@link Coercion#wideningRank}).
+     */
+    int wideningRank(Type from, Type to) {
+        Coercion c = coercion(from, to);
+        return c == null ? -1 : c.wideningRank();
+    }
+
+    boolean needsNumericWidening(Type from, Type to) {
+        return wideningRank(from, to) >= 0;
+    }
+
+    /**
+     * Whether a value of type {@code from} is converted to {@code double} where {@code to} is
+     * expected.
+     */
+    boolean needsDoubleWidening(Type from, Type to) {
+        return wideningRank(from, to) == 5;
     }
 
     /** Whether {@code from as to} always holds with no conversion (a redundant cast). */
@@ -257,9 +227,8 @@ final class TypeAlgebra {
                 && to != Type.ERROR
                 && from != Type.NOTHING
                 && from != Type.NULL
-                && !needsNumericWidening(from, to)
-                && !needsSamConversion(from, to)
-                && assignable(from, to);
+                && new Derivation(null).rel(from, to, RelateMode.ASSIGNABLE, false, false)
+                        instanceof Coercion.Identity;
     }
 
     static boolean mayContainBabbleCallable(Type type) {
@@ -278,423 +247,685 @@ final class TypeAlgebra {
         return false;
     }
 
-    private static boolean needsSamConversion(Type from, Type to) {
-        if (!mayContainBabbleCallable(from)) {
-            return false;
-        }
-        if (JavaTypeBridge.resolveJavaSam(to) instanceof JavaTypeBridge.JavaSamResolution.Valid) {
-            return true;
-        }
-        if (Type.withoutNull(to) instanceof Type.Union union) {
-            return union.members().stream()
-                    .anyMatch(m ->
-                            JavaTypeBridge.resolveJavaSam(m)
-                                    instanceof JavaTypeBridge.JavaSamResolution.Valid);
-        }
-        return false;
-    }
-
     /**
      * Function assignability by parameters and result only, ignoring effects, {@code mut} and
      * {@code borrow}.
      */
     boolean assignableIgnoringEffects(Type.Function from, Type.Function to) {
-        return functionRelates(from, to, null, new HashSet<>(), false);
+        return functionRelates(from, to, false);
     }
 
-    boolean relate(Type sub, Type sup, RelateMode mode, ConstraintStore store) {
-        return relate(sub, sup, mode, store, new HashSet<>(), false, false);
+    /** See {@link Derivation#functionRelates}. */
+    boolean functionRelates(Type.Function from, Type.Function to, boolean withEffects) {
+        return new Derivation(null).functionRelates(from, to, withEffects);
     }
 
-    boolean relate(
-            Type sub, Type sup, RelateMode mode, ConstraintStore store, boolean borrowCovariant) {
-        return relate(sub, sup, mode, store, new HashSet<>(), borrowCovariant, false);
-    }
+    /**
+     * One relation query: the constraint store it solves (or null) and the relations in progress
+     * ({@code active}, assumed to hold when met again: the coinductive cycle guard). Every
+     * speculative step goes through {@link #firstOf}, the only place a store is rolled back.
+     */
+    private final class Derivation {
+        private final ConstraintStore store;
+        private final Set<RelationKey> active;
 
-    boolean relate(
-            Type sub,
-            Type sup,
-            RelateMode mode,
-            ConstraintStore store,
-            boolean borrowCovariant,
-            boolean waiveArrayNullness) {
-        return relate(sub, sup, mode, store, new HashSet<>(), borrowCovariant, waiveArrayNullness);
-    }
-
-    private boolean relate(
-            Type sub,
-            Type sup,
-            RelateMode mode,
-            ConstraintStore store,
-            Set<RelationKey> active,
-            boolean borrowCovariant,
-            boolean waiveArrayNullness) {
-        if (sub == Type.ERROR || sup == Type.ERROR || sub == Type.NOTHING) {
-            return true;
+        Derivation(ConstraintStore store) {
+            this(store, new HashSet<>());
         }
-        if (store != null) {
-            if (sub instanceof Type.TypeVar tv && store.solving().contains(tv)) {
-                if (sup.equals(tv)) {
-                    return store.addLower(tv, tv);
+
+        private Derivation(ConstraintStore store, Set<RelationKey> active) {
+            this.store = store;
+            this.active = active;
+        }
+
+        /** The same query, solving {@code other} instead. */
+        private Derivation with(ConstraintStore other) {
+            return other == store ? this : new Derivation(other, active);
+        }
+
+        private boolean solving(Type type) {
+            return store != null && store.isSolving(type);
+        }
+
+        /**
+         * The first candidate {@code step} relates, with the coercion it yields; each failed
+         * candidate's bounds are rolled back. Null when none relates.
+         */
+        private <T> Coercion firstOf(List<? extends T> candidates, Function<T, Coercion> step) {
+            for (T candidate : candidates) {
+                ConstraintStore.Bounds saved = store != null ? store.bounds() : null;
+                Coercion c = step.apply(candidate);
+                if (c != null) {
+                    return c;
                 }
-                if (mode == RelateMode.INVARIANT_ARG && !store.addLower(tv, sup)) {
-                    return false;
+                if (store != null) {
+                    store.restore(saved);
                 }
-                return store.addUpper(tv, sup);
             }
-            if (sup instanceof Type.TypeVar tv && store.solving().contains(tv)) {
-                if (mode == RelateMode.INVARIANT_ARG && !store.addUpper(tv, sub)) {
-                    return false;
+            return null;
+        }
+
+        private <T> boolean anyOf(List<? extends T> candidates, Predicate<T> test) {
+            return firstOf(candidates, (T c) -> test.test(c) ? ID : null) != null;
+        }
+
+        private static Coercion id(boolean holds) {
+            return holds ? ID : null;
+        }
+
+        /** A Babble callable seen as the Java functional interface {@code sam}. */
+        private static Coercion toSam(boolean holds, Type sam) {
+            return holds ? new Coercion.ToSam(sam) : null;
+        }
+
+        /** The coercion of {@code sub} to {@code sup}, or null when they do not relate. */
+        Coercion rel(
+                Type sub,
+                Type sup,
+                RelateMode mode,
+                boolean borrowCovariant,
+                boolean waiveArrayNullness) {
+            if (sub == Type.ERROR || sup == Type.ERROR || sub == Type.NOTHING) {
+                return ID;
+            }
+            if (store != null) {
+                if (sub instanceof Type.TypeVar tv && store.isSolving(tv)) {
+                    if (sup.equals(tv)) {
+                        return id(store.addLower(tv, tv));
+                    }
+                    if (mode == RelateMode.INVARIANT_ARG && !store.addLower(tv, sup)) {
+                        return null;
+                    }
+                    return id(store.addUpper(tv, sup));
                 }
-                return store.addLower(tv, sub);
+                if (sup instanceof Type.TypeVar tv && store.isSolving(tv)) {
+                    if (mode == RelateMode.INVARIANT_ARG && !store.addUpper(tv, sub)) {
+                        return null;
+                    }
+                    return id(store.addLower(tv, sub));
+                }
+            }
+            if (sub.equals(sup) && (store == null || !store.mentionsSolving(sub))) {
+                return ID;
+            }
+            if (mode == RelateMode.INVARIANT_ARG) {
+                return id(
+                        rel(sub, sup, RelateMode.SUBTYPE, false, false) != null
+                                && rel(sup, sub, RelateMode.SUBTYPE, false, false) != null);
+            }
+            RelationKey key = new RelationKey(sub, sup, mode, borrowCovariant, waiveArrayNullness);
+            if (!active.add(key)) {
+                return ID;
+            }
+            try {
+                return step(sub, sup, mode, borrowCovariant, waiveArrayNullness);
+            } finally {
+                active.remove(key);
             }
         }
-        if (sub.equals(sup)
-                && (store == null
-                        || !sub.anyMatch(t ->
-                                t instanceof Type.TypeVar tv && store.solving().contains(tv)))) {
-            return true;
-        }
-        if (mode == RelateMode.INVARIANT_ARG) {
-            return relate(sub, sup, RelateMode.SUBTYPE, store, active, false, false)
-                    && relate(sup, sub, RelateMode.SUBTYPE, store, active, false, false);
-        }
-        RelationKey key = new RelationKey(sub, sup, mode, borrowCovariant, waiveArrayNullness);
-        if (!active.add(key)) {
-            return true;
-        }
-        try {
+
+        /**
+         * The rules, in order: invertible decompositions first (distribution, left union, right
+         * intersection), then type variables, the speculative ones (right union, left
+         * intersection), and the structural rules by the shape of {@code sup}.
+         */
+        private Coercion step(Type sub, Type sup, RelateMode mode, boolean borrow, boolean waive) {
             // An intersection with a union member is a union of intersections, first (BIP022-D2)
             if (sub instanceof Type.Intersection intersection) {
                 Type distributed = distribute(intersection);
                 if (distributed != intersection) {
-                    return relate(
-                            distributed,
-                            sup,
-                            mode,
-                            store,
-                            active,
-                            borrowCovariant,
-                            waiveArrayNullness);
+                    return rel(distributed, sup, mode, borrow, waive);
                 }
             }
-            // Left-union universal split ([FCB08])
+            // Left-union universal split ([FCB08]): each member coerces on its own
             if (sub instanceof Type.Union union) {
+                List<Coercion> coercions = new ArrayList<>(union.members().size());
                 for (Type member : union.members()) {
-                    if (!relate(
-                            member,
-                            sup,
-                            mode,
-                            store,
-                            active,
-                            borrowCovariant,
-                            waiveArrayNullness)) {
-                        return false;
+                    Coercion c = rel(member, sup, mode, borrow, waive);
+                    if (c == null) {
+                        return null;
                     }
+                    coercions.add(c);
                 }
-                return true;
+                return Coercion.perMember(union.members(), coercions);
             }
             // Right intersection: a value of every member (BIP022-D3), or a Babble callable -> SAM
             // + markers (BIP022-D7)
             if (sup instanceof Type.Intersection intersection) {
-                Type callableSub =
-                        sub instanceof Type.Frozen subf && borrowCovariant ? subf.of() : sub;
+                Type callableSub = sub instanceof Type.Frozen subf && borrow ? subf.of() : sub;
                 if (isCallable(callableSub)) {
-                    if (mode == RelateMode.RUNTIME_EXACT) {
-                        return false;
+                    if (mode != RelateMode.RUNTIME_EXACT
+                            && JavaTypeBridge.resolveJavaSam(intersection)
+                                    instanceof JavaTypeBridge.JavaSamResolution.Valid valid) {
+                        return toSam(
+                                rel(callableSub, valid.samType(), mode, borrow, waive) != null,
+                                intersection);
                     }
-                    if (JavaTypeBridge.resolveJavaSam(intersection)
-                            instanceof JavaTypeBridge.JavaSamResolution.Valid valid) {
-                        return relate(
-                                callableSub,
-                                valid.samType(),
-                                mode,
-                                store,
-                                active,
-                                borrowCovariant,
-                                waiveArrayNullness);
-                    }
-                    return false;
+                    return null;
                 }
                 for (Type member : intersection.members()) {
-                    if (!relate(
-                            sub,
-                            member,
-                            mode,
-                            store,
-                            active,
-                            borrowCovariant,
-                            waiveArrayNullness)) {
-                        return false;
+                    if (rel(sub, member, mode, borrow, waive) == null) {
+                        return null;
                     }
                 }
-                return true;
+                return ID;
             }
             // TypeVar upper-bound & top-guard (BIP021-D19)
             if (sub instanceof Type.TypeVar tv) {
                 if (tv.owner() == null && store != null) {
-                    return true;
+                    return ID;
                 }
-                if (tv.bound() != null
-                        && tv.bound() != Type.ERROR
-                        && relate(
-                                tv.bound(),
-                                sup,
-                                mode,
-                                store,
-                                active,
-                                borrowCovariant,
-                                waiveArrayNullness)) {
-                    return true;
+                Type bound = tv.bound();
+                if (bound != null && bound != Type.ERROR) {
+                    Coercion viaBound =
+                            firstOf(List.of(bound), b -> rel(b, sup, mode, borrow, waive));
+                    if (viaBound != null) {
+                        return viaBound;
+                    }
                 }
-                return sup.equals(Type.NULLABLE_ANY)
-                        || (sup instanceof Type.Union union
-                                && anyMemberRelates(
-                                        sub,
-                                        union,
-                                        mode,
-                                        store,
-                                        active,
-                                        borrowCovariant,
-                                        waiveArrayNullness));
+                if (sup.equals(Type.NULLABLE_ANY)) {
+                    return ID;
+                }
+                return sup instanceof Type.Union union
+                        ? firstOf(union.members(), m -> rel(sub, m, mode, borrow, waive))
+                        : null;
             }
             if (sup instanceof Type.TypeVar tv && tv.owner() == null) {
-                return true;
+                return ID;
             }
-            // Right-union existential search with ConstraintStore rollback
+            // Right-union existential search, in member order, rolling back failed members
             if (sup instanceof Type.Union union) {
-                return anyMemberRelates(
-                        sub, union, mode, store, active, borrowCovariant, waiveArrayNullness);
+                return firstOf(union.members(), m -> rel(sub, m, mode, borrow, waive));
             }
             // Left intersection: one member suffices (BIP022-D3); union members were distributed
-            // above
             if (sub instanceof Type.Intersection intersection) {
-                for (Type member : intersection.members()) {
-                    int mark = store != null ? store.mark() : 0;
-                    if (relate(
-                            member,
-                            sup,
-                            mode,
-                            store,
-                            active,
-                            borrowCovariant,
-                            waiveArrayNullness)) {
-                        return true;
-                    }
-                    if (store != null) {
-                        store.reset(mark);
-                    }
-                }
-                return false;
+                return firstOf(intersection.members(), m -> rel(m, sup, mode, borrow, waive));
             }
             if (sub == Type.NULL) {
-                return sup == Type.NULL;
+                return id(sup == Type.NULL);
             }
             if (sup instanceof Type.Frozen sf) {
                 if (sub instanceof Type.Frozen subf) {
-                    return relate(subf.of(), sf.of(), mode, store, active, true, false);
+                    return rel(subf.of(), sf.of(), mode, true, false);
                 }
                 if (sub != Type.ANY && env.isDeeplyImmutable(sub)) {
-                    return relate(sub, sf.of(), mode, store, active, true, false);
+                    return rel(sub, sf.of(), mode, true, false);
                 }
-                return false;
+                return null;
             }
             if (sub instanceof Type.Frozen subf) {
-                return mode != RelateMode.RUNTIME_EXACT
-                        && borrowCovariant
-                        && relate(subf.of(), sup, mode, store, active, true, waiveArrayNullness);
+                return mode != RelateMode.RUNTIME_EXACT && borrow
+                        ? rel(subf.of(), sup, mode, true, waive)
+                        : null;
             }
             if (sup == Type.ANY) {
-                return true;
+                return ID;
             }
             if (mode == RelateMode.ASSIGNABLE
                     && Type.isNumericScalar(sub)
                     && Type.isNumericScalar(sup)
                     && Type.numericRank(sub) < Type.numericRank(sup)) {
+                return new Coercion.Widen((Type.Simple) sub, (Type.Simple) sup);
+            }
+            return switch (sup) {
+                case Type.JavaInstance java -> toJava(sub, java, mode, borrow);
+                case Type.Array target -> id(toArray(sub, target, mode, borrow, waive));
+                case Type.Instance target -> id(toInstance(sub, target, mode, borrow));
+                case Type.Function target -> id(toFunction(sub, target, mode));
+                case Type.Overloaded target -> id(toOverloaded(sub, target, mode));
+                default -> null;
+            };
+        }
+
+        private Coercion toJava(Type sub, Type.JavaInstance java, RelateMode mode, boolean borrow) {
+            if (mode != RelateMode.RUNTIME_EXACT
+                    && sub instanceof Type.JavaInstance subJava
+                    && BuiltinAxioms.current()
+                            .violatesSupertypeEffects(subJava.type(), java.type())) {
+                return null;
+            }
+            Type projected = projectToJava(sub, java.type());
+            if (projected instanceof Type.JavaInstance proj) {
+                if (proj.typeArguments().size() != java.typeArguments().size()) {
+                    return id(java.type().isAssignableFrom(proj.type()));
+                }
+                return id(
+                        argumentsRelate(
+                                proj.typeArguments(),
+                                java.typeArguments(),
+                                mode,
+                                borrow,
+                                i -> env.isJavaParamCovariant(java.type(), i, borrow)));
+            }
+            if (projected != null) {
+                return ID;
+            }
+            if (mode == RelateMode.RUNTIME_EXACT || !JavaTypes.isFunctionalInterface(java.type())) {
+                return null;
+            }
+            if (sub instanceof Type.Function fn) {
+                return toSam(samFunctionRelates(fn, java), java);
+            }
+            if (sub instanceof Type.Overloaded ov) {
+                return toSam(anyOf(ov.alternatives(), alt -> samFunctionRelates(alt, java)), java);
+            }
+            if (isCallable(sub)) {
+                Type.Function sam = samFunctionType(java);
+                return toSam(sam != null && callableSatisfies(sub, sam), java);
+            }
+            return null;
+        }
+
+        private boolean toArray(
+                Type sub, Type.Array target, RelateMode mode, boolean borrow, boolean waive) {
+            if (!(sub instanceof Type.Array array)) {
+                return false;
+            }
+            Type se = array.element();
+            Type te = target.element();
+            boolean solvingTarget = store != null && store.mentionsSolving(te);
+            boolean solvingSource = store != null && store.mentionsSolving(se);
+            if (Type.isPrimitiveScalar(se) || Type.isPrimitiveScalar(te)) {
+                return !(solvingTarget || solvingSource) && se.equals(te);
+            }
+            if (!arrayClassDependsOnSolvingVar(se, store)
+                    && !arrayClassDependsOnSolvingVar(te, store)
+                    && !jvmArrayAssignable(se, te)) {
+                return false;
+            }
+            RelateMode elemMode =
+                    mode == RelateMode.RUNTIME_EXACT
+                            ? RelateMode.RUNTIME_EXACT
+                            : RelateMode.SUBTYPE;
+            if (rel(se, te, elemMode, borrow, false) == null) {
+                return false;
+            }
+            if (mode == RelateMode.RUNTIME_EXACT || borrow) {
                 return true;
             }
-            if (sup instanceof Type.JavaInstance java) {
-                if (mode != RelateMode.RUNTIME_EXACT
-                        && sub instanceof Type.JavaInstance subJava
-                        && BuiltinAxioms.current()
-                                .violatesSupertypeEffects(subJava.type(), java.type())) {
+            if (!waive && !solvingSource && Type.containsNull(te) && !Type.containsNull(se)) {
+                return false;
+            }
+            if (solvingTarget || solvingSource) {
+                return true;
+            }
+            if (!waive && Type.containsNull(se) != Type.containsNull(te)) {
+                return false;
+            }
+            Type seBase = Type.withoutNull(se);
+            if (isErasedToObjectArray(unwrapFrozen(seBase)) || !isReifiableArrayElement(seBase)) {
+                // An array whose JVM class does not check every store is invariant
+                Type srcCheck = waive ? Type.withoutNull(se) : se;
+                Type tgtCheck = waive ? Type.withoutNull(te) : te;
+                return srcCheck.equals(tgtCheck)
+                        || with(null).rel(tgtCheck, srcCheck, RelateMode.SUBTYPE, false, false)
+                                != null;
+            }
+            return true;
+        }
+
+        private boolean toInstance(
+                Type sub, Type.Instance target, RelateMode mode, boolean borrow) {
+            if (!(sub instanceof Type.Instance instance)
+                    || !(projectToBabble(instance, target.node()) instanceof Type.Instance proj)) {
+                return false;
+            }
+            return proj.typeArguments().size() != target.typeArguments().size()
+                    || argumentsRelate(
+                            proj.typeArguments(),
+                            target.typeArguments(),
+                            mode,
+                            borrow,
+                            i -> env.isBabbleParamCovariant(target.node(), i, borrow));
+        }
+
+        private boolean toFunction(Type sub, Type.Function target, RelateMode mode) {
+            if (mode == RelateMode.RUNTIME_EXACT) {
+                return false;
+            }
+            boolean effects = env.checkingEffects();
+            if (sub instanceof Type.Function fn) {
+                return functionRelates(fn, target, effects);
+            }
+            if (sub instanceof Type.Overloaded ov) {
+                return anyOf(ov.alternatives(), alt -> functionRelates(alt, target, effects));
+            }
+            return callableSatisfies(sub, target);
+        }
+
+        /** An overload set stands for another when each required alternative has a match. */
+        private boolean toOverloaded(Type sub, Type.Overloaded target, RelateMode mode) {
+            if (mode == RelateMode.RUNTIME_EXACT) {
+                return false;
+            }
+            boolean effects = env.checkingEffects();
+            List<Type.Function> offered =
+                    sub instanceof Type.Overloaded ov
+                            ? ov.alternatives()
+                            : sub instanceof Type.Function fn ? List.of(fn) : null;
+            if (offered == null) {
+                return false;
+            }
+            for (Type.Function required : target.alternatives()) {
+                if (!anyOf(offered, alt -> functionRelates(alt, required, effects))) {
                     return false;
                 }
-                Type projected = projectToJava(sub, java.type());
-                if (projected instanceof Type.JavaInstance proj) {
-                    if (proj.typeArguments().size() != java.typeArguments().size()) {
-                        return java.type().isAssignableFrom(proj.type());
-                    }
-                    return javaArgumentsRelate(
-                            java.type(),
-                            proj.typeArguments(),
-                            java.typeArguments(),
-                            mode,
-                            borrowCovariant,
-                            store,
-                            active);
+            }
+            return true;
+        }
+
+        /**
+         * Generic arguments: covariant where {@code covariant} allows it (always for runtime
+         * representations), invariant otherwise; covariance carries a read-only borrow inwards.
+         */
+        private boolean argumentsRelate(
+                List<Type> subArgs,
+                List<Type> supArgs,
+                RelateMode outerMode,
+                boolean borrow,
+                IntPredicate covariant) {
+            for (int i = 0; i < supArgs.size(); i++) {
+                boolean cov = outerMode == RelateMode.RUNTIME_EXACT || covariant.test(i);
+                RelateMode argMode = cov ? RelateMode.SUBTYPE : RelateMode.INVARIANT_ARG;
+                boolean nestedBorrow = cov && borrow && outerMode != RelateMode.RUNTIME_EXACT;
+                if (rel(subArgs.get(i), supArgs.get(i), argMode, nestedBorrow, false) == null) {
+                    return false;
                 }
-                if (projected != null) {
-                    return true;
+            }
+            return true;
+        }
+
+        /**
+         * A non-function callable stands for a function type when it is callable, at least one of
+         * its candidate signatures relates to {@code target}, and while checking effects it
+         * satisfies them.
+         */
+        private boolean callableSatisfies(Type from, Type.Function target) {
+            if (!isCallable(from)) {
+                return false;
+            }
+            List<Type.Function> signatures = env.callableSignatures(from);
+            if (signatures != null
+                    && !anyOf(signatures, sig -> functionRelates(sig, target, false))) {
+                return false;
+            }
+            return !env.checkingEffects() || env.callableSatisfies(from, target);
+        }
+
+        /**
+         * The function type of a Java functional interface, a {@code void} result accepting any
+         * result.
+         */
+        private Type.Function samFunctionType(Type.JavaInstance java) {
+            Method samMethod = JavaTypes.functionalMethod(java.type());
+            Type.Function sam = samMethod != null ? env.samFunctionType(java) : null;
+            if (sam != null && samMethod.getReturnType() == void.class) {
+                sam = new Type.Function(sam.parameters(), Type.NULLABLE_ANY, sam.effects());
+            }
+            return sam;
+        }
+
+        private boolean samFunctionRelates(Type.Function from, Type.JavaInstance java) {
+            Type.Function sam = samFunctionType(java);
+            return sam != null && functionRelates(from, sam, env.checkingEffects());
+        }
+
+        /**
+         * A function can stand for another when it accepts the other's arguments by position, at
+         * types at least as wide, needs no more of them, and returns a narrower result; with {@code
+         * withEffects}, its effects must also satisfy the other's, and it may not mutate a
+         * parameter the other doesn't, nor keep one the other only borrows. Parameter names aren't
+         * compared: a callback is normally called by position.
+         *
+         * <p>Polymorphic functions ({@code BIP021-D20}): polymorphic &lt;= polymorphic by renaming
+         * of equal arity and compatible bounds; polymorphic &lt;= monomorphic by instantiation
+         * satisfying every bound; monomorphic is never &lt;= polymorphic.
+         */
+        boolean functionRelates(Type.Function from, Type.Function to, boolean withEffects) {
+            boolean fromPoly = !from.typeParameters().isEmpty();
+            boolean toPoly = !to.typeParameters().isEmpty();
+            if (from.restIndex() < 0 && from.parameters().size() < to.parameters().size()) {
+                return false;
+            }
+            if (fromPoly) {
+                return toPoly
+                        ? renamingRelates(from, to, withEffects)
+                        : instantiationRelates(from, to, withEffects);
+            }
+            return !toPoly && monomorphicRelates(from, to, withEffects);
+        }
+
+        /** Polymorphic &lt;= polymorphic: rename, check bounds contravariantly, compare bodies. */
+        private boolean renamingRelates(Type.Function from, Type.Function to, boolean effects) {
+            List<Type.TypeVar> fVars = from.typeParameters();
+            List<Type.TypeVar> tVars = to.typeParameters();
+            if (fVars.size() != tVars.size()) {
+                return false;
+            }
+            Map<Type.TypeVar, Type> rename = new HashMap<>(fVars.size());
+            for (int i = 0; i < fVars.size(); i++) {
+                rename.put(fVars.get(i), tVars.get(i));
+            }
+            for (int i = 0; i < fVars.size(); i++) {
+                Type fBound = fVars.get(i).bound();
+                if (fBound != null
+                        && fBound != Type.ERROR
+                        && with(null)
+                                        .rel(
+                                                tVars.get(i).effectiveBound(),
+                                                substitute(fBound, rename),
+                                                RelateMode.ASSIGNABLE,
+                                                false,
+                                                false)
+                                == null) {
+                    return false;
                 }
-                if (mode != RelateMode.RUNTIME_EXACT
-                        && JavaTypes.isFunctionalInterface(java.type())) {
-                    if (sub instanceof Type.Function fn) {
-                        return samFunctionRelates(fn, java, store, active);
-                    }
-                    if (sub instanceof Type.Overloaded ov) {
-                        for (Type.Function alt : ov.alternatives()) {
-                            if (samFunctionRelates(alt, java, store, active)) {
-                                return true;
-                            }
-                        }
+            }
+            return functionRelates(
+                    stripTypeParams(from, rename), stripTypeParams(to, Map.of()), effects);
+        }
+
+        /** Polymorphic &lt;= monomorphic: solve the instantiation, check bounds, compare it. */
+        private boolean instantiationRelates(
+                Type.Function from, Type.Function to, boolean effects) {
+            List<Type.TypeVar> fVars = from.typeParameters();
+            Type.Function monoFrom = stripTypeParams(from, Map.of());
+            ConstraintStore instStore = store(Set.copyOf(fVars), false);
+            if (!with(instStore).functionRelates(monoFrom, to, false)) {
+                return false;
+            }
+            Map<Type.TypeVar, Type> solved = new HashMap<>(fVars.size());
+            for (Type.TypeVar tv : fVars) {
+                Type sol = instStore.solution(tv);
+                if (sol == null || sol == Type.ERROR) {
+                    return false;
+                }
+                solved.put(tv, sol);
+            }
+            for (Type.TypeVar tv : fVars) {
+                if (tv.bound() != null
+                        && tv.bound() != Type.ERROR
+                        && with(null)
+                                        .rel(
+                                                solved.get(tv),
+                                                substitute(tv.bound(), solved),
+                                                RelateMode.ASSIGNABLE,
+                                                false,
+                                                false)
+                                == null) {
+                    return false;
+                }
+            }
+            if (findPrimitiveArraySubstitution(monoFrom, solved) != null) {
+                return false;
+            }
+            return functionRelates(stripTypeParams(from, solved), to, effects);
+        }
+
+        private boolean monomorphicRelates(
+                Type.Function from, Type.Function to, boolean withEffects) {
+            int fromRest = from.restIndex();
+            int toRest = to.restIndex();
+            boolean frozenBorrowSafe =
+                    from.effects().uniqueResult() || env.isDeeplyImmutable(from.result());
+            if (toRest >= 0) {
+                if (fromRest < 0 || fromRest > toRest) {
+                    return false;
+                }
+                int fromKw = from.parameters().size() - (fromRest + 1);
+                int toKw = to.parameters().size() - (toRest + 1);
+                if (fromKw < toKw) {
+                    return false;
+                }
+                for (int i = 0; i <= toRest; i++) {
+                    int fi = Math.min(i, fromRest);
+                    Type.Parameter fp = from.parameters().get(fi);
+                    Type.Parameter tp = to.parameters().get(i);
+                    if (i < fromRest
+                            && (tp.optional() && !fp.optional()
+                                    || !tp.keywordOnly() && fp.keywordOnly())) {
                         return false;
                     }
-                    if (isCallable(sub)) {
-                        Method samMethod = JavaTypes.functionalMethod(java.type());
-                        Type.Function sam = samMethod != null ? env.samFunctionType(java) : null;
-                        if (sam == null) {
-                            return false;
-                        }
-                        if (samMethod.getReturnType() == void.class) {
-                            sam =
-                                    new Type.Function(
-                                            sam.parameters(), Type.NULLABLE_ANY, sam.effects());
-                        }
-                        return callableSatisfies(sub, sam, store, active);
+                    if (!paramRelates(from, fi, fp, to, i, tp, frozenBorrowSafe, withEffects)) {
+                        return false;
                     }
                 }
+                for (int k = 0; k < fromKw; k++) {
+                    int fi = fromRest + 1 + k;
+                    Type.Parameter fp = from.parameters().get(fi);
+                    if (k < toKw) {
+                        int ti = toRest + 1 + k;
+                        Type.Parameter tp = to.parameters().get(ti);
+                        if (tp.optional() && !fp.optional()
+                                || !paramRelates(
+                                        from, fi, fp, to, ti, tp, frozenBorrowSafe, withEffects)) {
+                            return false;
+                        }
+                    } else if (!fp.optional()) {
+                        return false;
+                    }
+                }
+            } else if (fromRest >= 0) {
+                // Non-variadic target satisfied by variadic source (BIP021-D5): the target must
+                // not have keyword-only params (no PackedRest sentinel on non-variadic calls).
+                for (Type.Parameter tp : to.parameters()) {
+                    if (tp.keywordOnly()) {
+                        return false;
+                    }
+                }
+                int toPos = to.parameters().size();
+                for (int i = 0; i < toPos; i++) {
+                    int fi = Math.min(i, fromRest);
+                    Type.Parameter fp = from.parameters().get(fi);
+                    Type.Parameter tp = to.parameters().get(i);
+                    if (i < fromRest && tp.optional() && !fp.optional()) {
+                        return false;
+                    }
+                    if (!paramRelates(from, fi, fp, to, i, tp, frozenBorrowSafe, withEffects)) {
+                        return false;
+                    }
+                }
+                for (int i = toPos; i < fromRest; i++) {
+                    if (!from.parameters().get(i).optional()) {
+                        return false;
+                    }
+                }
+                for (int i = fromRest + 1; i < from.parameters().size(); i++) {
+                    if (!from.parameters().get(i).optional()) {
+                        return false;
+                    }
+                }
+            } else {
+                for (int i = 0; i < from.parameters().size(); i++) {
+                    Type.Parameter fp = from.parameters().get(i);
+                    if (i >= to.parameters().size()) {
+                        if (!fp.optional()) {
+                            return false;
+                        }
+                        continue;
+                    }
+                    Type.Parameter tp = to.parameters().get(i);
+                    // BIP021-D3: a required parameter cannot satisfy an optional one, and a
+                    // keyword-only parameter cannot satisfy a positional one.
+                    if (tp.optional() && !fp.optional()
+                            || !tp.keywordOnly() && fp.keywordOnly()
+                            || !paramRelates(
+                                    from, i, fp, to, i, tp, frozenBorrowSafe, withEffects)) {
+                        return false;
+                    }
+                }
+            }
+            if (rel(from.result(), to.result(), RelateMode.SUBTYPE, false, false) == null) {
                 return false;
             }
-            if (sup instanceof Type.Array target) {
-                if (!(sub instanceof Type.Array array)) {
-                    return false;
-                }
-                Type se = array.element();
-                Type te = target.element();
-                boolean solvingTarget =
-                        store != null
-                                && te.anyMatch(t ->
-                                        t instanceof Type.TypeVar tv
-                                                && store.solving().contains(tv));
-                boolean solvingSource =
-                        store != null
-                                && se.anyMatch(t ->
-                                        t instanceof Type.TypeVar tv
-                                                && store.solving().contains(tv));
-                if (Type.isPrimitiveScalar(se) || Type.isPrimitiveScalar(te)) {
-                    return !(solvingTarget || solvingSource) && se.equals(te);
-                }
-                if (!arrayClassDependsOnSolvingVar(se, store)
-                        && !arrayClassDependsOnSolvingVar(te, store)
-                        && !jvmArrayAssignable(se, te)) {
-                    return false;
-                }
-                RelateMode elemMode =
-                        mode == RelateMode.RUNTIME_EXACT
-                                ? RelateMode.RUNTIME_EXACT
-                                : RelateMode.SUBTYPE;
-                if (!relate(se, te, elemMode, store, active, borrowCovariant, false)) {
-                    return false;
-                }
-                if (mode == RelateMode.RUNTIME_EXACT || borrowCovariant) {
-                    return true;
-                }
-                if (!waiveArrayNullness
-                        && !solvingSource
-                        && Type.containsNull(te)
-                        && !Type.containsNull(se)) {
-                    return false;
-                }
-                if (solvingTarget || solvingSource) {
-                    return true;
-                }
-                if (!waiveArrayNullness && Type.containsNull(se) != Type.containsNull(te)) {
-                    return false;
-                }
-                Type seBase = Type.withoutNull(se);
-                if (isErasedToObjectArray(unwrapFrozen(seBase))
-                        || !isReifiableArrayElement(seBase)) {
-                    Type srcCheck = waiveArrayNullness ? Type.withoutNull(se) : se;
-                    Type tgtCheck = waiveArrayNullness ? Type.withoutNull(te) : te;
-                    return srcCheck.equals(tgtCheck)
-                            || relate(
-                                    tgtCheck,
-                                    srcCheck,
-                                    RelateMode.SUBTYPE,
-                                    null,
-                                    active,
-                                    false,
-                                    false);
-                }
-                return true;
-            }
-            if (sup instanceof Type.Instance target) {
-                if (!(sub instanceof Type.Instance instance)
-                        || !(projectToBabble(instance, target.node())
-                                instanceof Type.Instance proj)) {
-                    return false;
-                }
-                return proj.typeArguments().size() != target.typeArguments().size()
-                        || babbleArgumentsRelate(
-                                target.node(),
-                                proj.typeArguments(),
-                                target.typeArguments(),
-                                mode,
-                                borrowCovariant,
-                                store,
-                                active);
-            }
-            if (sup instanceof Type.Function target) {
-                if (mode == RelateMode.RUNTIME_EXACT) {
-                    return false;
-                }
-                if (sub instanceof Type.Function fn) {
-                    return functionRelates(fn, target, store, active, env.checkingEffects());
-                }
-                if (sub instanceof Type.Overloaded ov) {
-                    for (Type.Function alt : ov.alternatives()) {
-                        if (functionRelates(alt, target, store, active, env.checkingEffects())) {
-                            return true;
-                        }
-                    }
-                    return false;
-                }
-                return callableSatisfies(sub, target, store, active);
-            }
-            if (sup instanceof Type.Overloaded target) {
-                if (mode == RelateMode.RUNTIME_EXACT) {
-                    return false;
-                }
-                if (sub instanceof Type.Overloaded ov) {
-                    for (Type.Function req : target.alternatives()) {
-                        boolean matched = false;
-                        for (Type.Function alt : ov.alternatives()) {
-                            if (functionRelates(alt, req, store, active, env.checkingEffects())) {
-                                matched = true;
-                                break;
-                            }
-                        }
-                        if (!matched) {
-                            return false;
-                        }
-                    }
-                    return true;
-                }
-                if (sub instanceof Type.Function fn) {
-                    for (Type.Function req : target.alternatives()) {
-                        if (!functionRelates(fn, req, store, active, env.checkingEffects())) {
-                            return false;
-                        }
-                    }
-                    return true;
-                }
-                return false;
-            }
-            return false;
-        } finally {
-            active.remove(key);
+            return !withEffects || effectsRelate(from, to);
         }
+
+        private boolean effectsRelate(Type.Function from, Type.Function to) {
+            EffectSet effectiveFromEffects = from.effects();
+            for (int idx : from.forwardedEffectParams()) {
+                if (!to.forwardedEffectParams().contains(idx)
+                        && idx < to.parameters().size()
+                        && to.parameters().get(idx).type() instanceof Type.Function toCb) {
+                    effectiveFromEffects = effectiveFromEffects.combineForwarded(toCb.effects());
+                }
+            }
+            // A function forwarding a captured callback's effects has those effects on top of its
+            // own, which only a type forwarding the same callback accounts for (BIP017-D5).
+            return effectiveFromEffects.satisfies(to.effects())
+                    && to.capturedCallings().containsAll(from.capturedCallings());
+        }
+
+        private boolean paramRelates(
+                Type.Function from,
+                int fi,
+                Type.Parameter fp,
+                Type.Function to,
+                int ti,
+                Type.Parameter tp,
+                boolean frozenBorrowSafe,
+                boolean withEffects) {
+            boolean borrowReadOnly = frozenBorrowSafe && fp.borrow() && !fp.mut();
+            Type toParamType = tp.type();
+            Type fromParamType = fp.type();
+            if (withEffects) {
+                if (to.forwardedEffectParams().contains(ti)
+                        && toParamType instanceof Type.Function tf) {
+                    toParamType = tf.withEffects(tf.effects().relaxedForForwardedCallback());
+                }
+                if (from.forwardedEffectParams().contains(fi)
+                        && fromParamType instanceof Type.Function ff) {
+                    fromParamType = ff.withEffects(ff.effects().relaxedForForwardedCallback());
+                }
+            }
+            if (rel(toParamType, fromParamType, RelateMode.ASSIGNABLE, borrowReadOnly, false)
+                    == null) {
+                return false;
+            }
+            return !(withEffects
+                    && (fp.mut() && !tp.mut()
+                            || tp.borrow() && !fp.borrow()
+                            || fp.unique() && !tp.unique()));
+        }
+    }
+
+    private Type.Function stripTypeParams(Type.Function fn, Map<Type.TypeVar, Type> mapping) {
+        List<Type.Parameter> params = fn.parameters();
+        if (!mapping.isEmpty()) {
+            List<Type.Parameter> sub = new ArrayList<>(params.size());
+            for (Type.Parameter p : params) {
+                sub.add(p.withType(substitute(p.type(), mapping)));
+            }
+            params = sub;
+        }
+        Type res = mapping.isEmpty() ? fn.result() : substitute(fn.result(), mapping);
+        return new Type.Function(
+                List.of(),
+                params,
+                res,
+                fn.effects(),
+                fn.forwardedEffectParams(),
+                fn.capturedCallings());
     }
 
     /**
@@ -749,405 +980,6 @@ final class TypeAlgebra {
         return type instanceof Type.Intersection
                 || type instanceof Type.Instance instance && instance.node().isInterface()
                 || type instanceof Type.JavaInstance java && java.type().isInterface();
-    }
-
-    private boolean javaArgumentsRelate(
-            Class<?> raw,
-            List<Type> subArgs,
-            List<Type> supArgs,
-            RelateMode outerMode,
-            boolean borrowCovariant,
-            ConstraintStore store,
-            Set<RelationKey> active) {
-        for (int i = 0; i < supArgs.size(); i++) {
-            boolean cov =
-                    outerMode == RelateMode.RUNTIME_EXACT
-                            || env.isJavaParamCovariant(raw, i, borrowCovariant);
-            RelateMode argMode = cov ? RelateMode.SUBTYPE : RelateMode.INVARIANT_ARG;
-            boolean nestedBorrow = cov && borrowCovariant && outerMode != RelateMode.RUNTIME_EXACT;
-            if (!relate(
-                    subArgs.get(i), supArgs.get(i), argMode, store, active, nestedBorrow, false)) {
-                return false;
-            }
-        }
-        return true;
-    }
-
-    private boolean babbleArgumentsRelate(
-            TypeNode node,
-            List<Type> subArgs,
-            List<Type> supArgs,
-            RelateMode outerMode,
-            boolean borrowCovariant,
-            ConstraintStore store,
-            Set<RelationKey> active) {
-        for (int i = 0; i < supArgs.size(); i++) {
-            boolean cov =
-                    outerMode == RelateMode.RUNTIME_EXACT
-                            || env.isBabbleParamCovariant(node, i, borrowCovariant);
-            RelateMode argMode = cov ? RelateMode.SUBTYPE : RelateMode.INVARIANT_ARG;
-            boolean nestedBorrow = cov && borrowCovariant && outerMode != RelateMode.RUNTIME_EXACT;
-            if (!relate(
-                    subArgs.get(i), supArgs.get(i), argMode, store, active, nestedBorrow, false)) {
-                return false;
-            }
-        }
-        return true;
-    }
-
-    private boolean anyMemberRelates(
-            Type sub,
-            Type.Union supUnion,
-            RelateMode mode,
-            ConstraintStore store,
-            Set<RelationKey> active,
-            boolean borrowCovariant,
-            boolean waiveArrayNullness) {
-        for (Type member : supUnion.members()) {
-            int mark = store != null ? store.mark() : 0;
-            if (relate(sub, member, mode, store, active, borrowCovariant, waiveArrayNullness)) {
-                return true;
-            }
-            if (store != null) {
-                store.reset(mark);
-            }
-        }
-        return false;
-    }
-
-    /**
-     * A non-function callable stands for a function type when it is callable, at least one of its
-     * candidate signatures relates to {@code target}, and while checking effects it satisfies them.
-     */
-    private boolean callableSatisfies(
-            Type from, Type.Function target, ConstraintStore store, Set<RelationKey> active) {
-        if (!isCallable(from)) {
-            return false;
-        }
-        List<Type.Function> signatures = env.callableSignatures(from);
-        if (signatures != null) {
-            boolean matchedSig = false;
-            for (Type.Function sig : signatures) {
-                int mark = store != null ? store.mark() : 0;
-                if (functionRelates(sig, target, store, active, false)) {
-                    matchedSig = true;
-                    break;
-                }
-                if (store != null) {
-                    store.reset(mark);
-                }
-            }
-            if (!matchedSig) {
-                return false;
-            }
-        }
-        return !env.checkingEffects() || env.callableSatisfies(from, target);
-    }
-
-    private boolean samFunctionRelates(
-            Type.Function from,
-            Type.JavaInstance java,
-            ConstraintStore store,
-            Set<RelationKey> active) {
-        Method samMethod = JavaTypes.functionalMethod(java.type());
-        Type.Function sam = samMethod != null ? env.samFunctionType(java) : null;
-        if (sam == null) {
-            return false;
-        }
-        if (samMethod.getReturnType() == void.class) {
-            sam = new Type.Function(sam.parameters(), Type.NULLABLE_ANY, sam.effects());
-        }
-        return functionRelates(from, sam, store, active, env.checkingEffects());
-    }
-
-    /**
-     * A function can stand for another when it accepts the other's arguments by position, at types
-     * at least as wide, needs no more of them, and returns a narrower result; with {@code
-     * withEffects}, its effects must also satisfy the other's, and it may not mutate a parameter
-     * the other doesn't, nor keep one the other only borrows. Parameter names aren't compared: a
-     * callback is normally called by position.
-     *
-     * <p>Polymorphic functions ({@code BIP021-D20}): polymorphic &lt;= polymorphic by renaming of
-     * equal arity and compatible bounds; polymorphic &lt;= monomorphic by instantiation satisfying
-     * every bound; monomorphic is never &lt;= polymorphic.
-     */
-    boolean functionRelates(
-            Type.Function from,
-            Type.Function to,
-            ConstraintStore store,
-            Set<RelationKey> active,
-            boolean withEffects) {
-        int fromRest = from.restIndex();
-        int toRest = to.restIndex();
-        if (fromRest < 0 && from.parameters().size() < to.parameters().size()) {
-            return false;
-        }
-        boolean fromPoly = !from.typeParameters().isEmpty();
-        boolean toPoly = !to.typeParameters().isEmpty();
-        if (!fromPoly && toPoly) {
-            return false;
-        }
-        if (fromPoly && toPoly) {
-            List<Type.TypeVar> fVars = from.typeParameters();
-            List<Type.TypeVar> tVars = to.typeParameters();
-            if (fVars.size() != tVars.size()) {
-                return false;
-            }
-            Map<Type.TypeVar, Type> rename = new HashMap<>(fVars.size());
-            for (int i = 0; i < fVars.size(); i++) {
-                rename.put(fVars.get(i), tVars.get(i));
-            }
-            for (int i = 0; i < fVars.size(); i++) {
-                Type fBound = fVars.get(i).bound();
-                if (fBound != null && fBound != Type.ERROR) {
-                    Type renamedFBound = substitute(fBound, rename);
-                    Type tBound = tVars.get(i).effectiveBound();
-                    if (!relate(
-                            tBound,
-                            renamedFBound,
-                            RelateMode.ASSIGNABLE,
-                            null,
-                            active,
-                            false,
-                            false)) {
-                        return false;
-                    }
-                }
-            }
-            Type.Function renamedFrom = stripTypeParams(from, rename);
-            Type.Function strippedTo = stripTypeParams(to, Map.of());
-            return functionRelates(renamedFrom, strippedTo, store, active, withEffects);
-        }
-        if (fromPoly) {
-            // Polymorphic from <= monomorphic to by instantiation (BIP021-D20).
-            List<Type.TypeVar> fVars = from.typeParameters();
-            Type.Function monoFrom = stripTypeParams(from, Map.of());
-            ConstraintStore instStore = store(Set.copyOf(fVars), false);
-            if (!functionRelates(monoFrom, to, instStore, active, false)) {
-                return false;
-            }
-            Map<Type.TypeVar, Type> solved = new HashMap<>(fVars.size());
-            for (Type.TypeVar tv : fVars) {
-                Type sol = instStore.solution(tv);
-                if (sol == null || sol == Type.ERROR) {
-                    return false;
-                }
-                solved.put(tv, sol);
-            }
-            for (Type.TypeVar tv : fVars) {
-                if (tv.bound() != null && tv.bound() != Type.ERROR) {
-                    Type subBound = substitute(tv.bound(), solved);
-                    if (!relate(
-                            solved.get(tv),
-                            subBound,
-                            RelateMode.ASSIGNABLE,
-                            null,
-                            active,
-                            false,
-                            false)) {
-                        return false;
-                    }
-                }
-            }
-            if (findPrimitiveArraySubstitution(monoFrom, solved) != null) {
-                return false;
-            }
-            Type.Function instantiated = stripTypeParams(from, solved);
-            return functionRelates(instantiated, to, store, active, withEffects);
-        }
-        boolean frozenBorrowSafe =
-                from.effects().uniqueResult() || env.isDeeplyImmutable(from.result());
-        if (toRest >= 0) {
-            if (fromRest < 0 || fromRest > toRest) {
-                return false;
-            }
-            int fromKw = from.parameters().size() - (fromRest + 1);
-            int toKw = to.parameters().size() - (toRest + 1);
-            if (fromKw < toKw) {
-                return false;
-            }
-            for (int i = 0; i <= toRest; i++) {
-                int fi = Math.min(i, fromRest);
-                Type.Parameter fp = from.parameters().get(fi);
-                Type.Parameter tp = to.parameters().get(i);
-                if (i < fromRest) {
-                    if (tp.optional() && !fp.optional()) {
-                        return false;
-                    }
-                    if (!tp.keywordOnly() && fp.keywordOnly()) {
-                        return false;
-                    }
-                }
-                if (!paramRelates(
-                        from, fi, fp, to, i, tp, frozenBorrowSafe, store, active, withEffects)) {
-                    return false;
-                }
-            }
-            for (int k = 0; k < fromKw; k++) {
-                int fi = fromRest + 1 + k;
-                Type.Parameter fp = from.parameters().get(fi);
-                if (k < toKw) {
-                    int ti = toRest + 1 + k;
-                    Type.Parameter tp = to.parameters().get(ti);
-                    if (tp.optional() && !fp.optional()) {
-                        return false;
-                    }
-                    if (!paramRelates(
-                            from,
-                            fi,
-                            fp,
-                            to,
-                            ti,
-                            tp,
-                            frozenBorrowSafe,
-                            store,
-                            active,
-                            withEffects)) {
-                        return false;
-                    }
-                } else if (!fp.optional()) {
-                    return false;
-                }
-            }
-        } else if (fromRest >= 0) {
-            // Non-variadic target satisfied by variadic source (BIP021-D5):
-            // target must not have keyword-only params (no PackedRest sentinel on non-variadic
-            // calls).
-            for (Type.Parameter tp : to.parameters()) {
-                if (tp.keywordOnly()) {
-                    return false;
-                }
-            }
-            int toPos = to.parameters().size();
-            for (int i = 0; i < toPos; i++) {
-                int fi = Math.min(i, fromRest);
-                Type.Parameter fp = from.parameters().get(fi);
-                Type.Parameter tp = to.parameters().get(i);
-                if (i < fromRest && tp.optional() && !fp.optional()) {
-                    return false;
-                }
-                if (!paramRelates(
-                        from, fi, fp, to, i, tp, frozenBorrowSafe, store, active, withEffects)) {
-                    return false;
-                }
-            }
-            for (int i = toPos; i < fromRest; i++) {
-                if (!from.parameters().get(i).optional()) {
-                    return false;
-                }
-            }
-            for (int i = fromRest + 1; i < from.parameters().size(); i++) {
-                if (!from.parameters().get(i).optional()) {
-                    return false;
-                }
-            }
-        } else {
-            for (int i = 0; i < from.parameters().size(); i++) {
-                Type.Parameter fp = from.parameters().get(i);
-                if (i < to.parameters().size()) {
-                    Type.Parameter tp = to.parameters().get(i);
-                    // BIP021-D3: a required parameter cannot satisfy an optional one,
-                    // and a keyword-only parameter cannot satisfy a positional one.
-                    if (tp.optional() && !fp.optional()) {
-                        return false;
-                    }
-                    if (!tp.keywordOnly() && fp.keywordOnly()) {
-                        return false;
-                    }
-                    if (!paramRelates(
-                            from, i, fp, to, i, tp, frozenBorrowSafe, store, active, withEffects)) {
-                        return false;
-                    }
-                } else if (!fp.optional()) {
-                    return false;
-                }
-            }
-        }
-        if (!relate(from.result(), to.result(), RelateMode.SUBTYPE, store, active, false, false)) {
-            return false;
-        }
-        if (!withEffects) {
-            return true;
-        }
-        EffectSet effectiveFromEffects = from.effects();
-        for (int idx : from.forwardedEffectParams()) {
-            if (!to.forwardedEffectParams().contains(idx)
-                    && idx < to.parameters().size()
-                    && to.parameters().get(idx).type() instanceof Type.Function toCb) {
-                effectiveFromEffects = effectiveFromEffects.combineForwarded(toCb.effects());
-            }
-        }
-        if (!effectiveFromEffects.satisfies(to.effects())) {
-            return false;
-        }
-        // A function forwarding a captured callback's effects has those effects on top of its
-        // own, which only a type forwarding the same callback accounts for (BIP017-D5).
-        if (!to.capturedCallings().containsAll(from.capturedCallings())) {
-            return false;
-        }
-        return true;
-    }
-
-    private boolean paramRelates(
-            Type.Function from,
-            int fi,
-            Type.Parameter fp,
-            Type.Function to,
-            int ti,
-            Type.Parameter tp,
-            boolean frozenBorrowSafe,
-            ConstraintStore store,
-            Set<RelationKey> active,
-            boolean withEffects) {
-        boolean borrowReadOnly = frozenBorrowSafe && fp.borrow() && !fp.mut();
-        Type toParamType = tp.type();
-        Type fromParamType = fp.type();
-        if (withEffects) {
-            if (to.forwardedEffectParams().contains(ti)
-                    && toParamType instanceof Type.Function tf) {
-                toParamType = tf.withEffects(tf.effects().relaxedForForwardedCallback());
-            }
-            if (from.forwardedEffectParams().contains(fi)
-                    && fromParamType instanceof Type.Function ff) {
-                fromParamType = ff.withEffects(ff.effects().relaxedForForwardedCallback());
-            }
-        }
-        if (!relate(
-                toParamType,
-                fromParamType,
-                RelateMode.ASSIGNABLE,
-                store,
-                active,
-                borrowReadOnly,
-                false)) {
-            return false;
-        }
-        if (withEffects
-                && (fp.mut() && !tp.mut()
-                        || tp.borrow() && !fp.borrow()
-                        || fp.unique() && !tp.unique())) {
-            return false;
-        }
-        return true;
-    }
-
-    private Type.Function stripTypeParams(Type.Function fn, Map<Type.TypeVar, Type> mapping) {
-        List<Type.Parameter> params = fn.parameters();
-        if (!mapping.isEmpty()) {
-            List<Type.Parameter> sub = new ArrayList<>(params.size());
-            for (Type.Parameter p : params) {
-                sub.add(p.withType(substitute(p.type(), mapping)));
-            }
-            params = sub;
-        }
-        Type res = mapping.isEmpty() ? fn.result() : substitute(fn.result(), mapping);
-        return new Type.Function(
-                List.of(),
-                params,
-                res,
-                fn.effects(),
-                fn.forwardedEffectParams(),
-                fn.capturedCallings());
     }
 
     static Type unwrapFrozen(Type t) {
@@ -1741,60 +1573,12 @@ final class TypeAlgebra {
     }
 
     /**
-     * Target numeric rank (1=short, 2=int, 3=long, 4=float, 5=double) when {@code from} contains a
-     * numeric scalar strictly narrower than the unique numeric scalar in {@code to} (and {@code to}
-     * does not already contain that narrower scalar), else -1.
-     */
-    static int numericWideningTargetRank(Type from, Type to) {
-        if (from == Type.ERROR || to == Type.ERROR) {
-            return -1;
-        }
-        int targetRank = -1;
-        for (Type m : Type.membersOf(to)) {
-            int r = Type.numericRank(m);
-            if (r >= 0) {
-                if (targetRank >= 0 && targetRank != r) {
-                    return -1;
-                }
-                targetRank = r;
-            }
-        }
-        if (targetRank <= 0) {
-            return -1;
-        }
-        for (Type m : Type.membersOf(from)) {
-            int r = Type.numericRank(m);
-            if (r >= 0 && r < targetRank && !containsType(to, m)) {
-                return targetRank;
-            }
-        }
-        return -1;
-    }
-
-    static boolean needsNumericWidening(Type from, Type to) {
-        return numericWideningTargetRank(from, to) >= 0;
-    }
-
-    /**
-     * Whether a value of type {@code from} is converted to {@code double} where {@code to} is
-     * expected.
-     */
-    static boolean needsDoubleWidening(Type from, Type to) {
-        return numericWideningTargetRank(from, to) == 5;
-    }
-
-    /**
      * The unique numeric rank if {@code type} (ignoring {@code null}) is a single numeric scalar,
      * else -1.
      */
     static int singleNumericRank(Type type) {
         Type base = Type.withoutNull(type);
         return Type.numericRank(base);
-    }
-
-    static boolean containsType(Type type, Type target) {
-        return type.equals(target)
-                || (type instanceof Type.Union union && union.members().contains(target));
     }
 
     /**
