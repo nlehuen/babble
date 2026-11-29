@@ -31,7 +31,7 @@ final class ConstructorCallSolver {
             Type expected,
             boolean delegating) {
         int ctorCount = checker.constructorCount(node);
-        List<Type.TypeVar> classVars = checker.annotator().typeVarsOf(node);
+        List<Type.TypeVar> classVars = checker.annotator.typeVarsOf(node);
         if (ctorCount <= 1) {
             checkConstructorVisibility(node, 0, ctx);
             checker.recordConstructorCall(ctx, 0, delegating);
@@ -76,8 +76,8 @@ final class ConstructorCallSolver {
         List<? extends ParserRuleContext> decls = constructorParamDecls(node, ctorIndex);
         Set<Integer> forwarded = constructorForwardedParams(node, ctorIndex, parameters);
         EffectChecker.CallableSummary cs =
-                checker.effectChecker() != null
-                        ? checker.effectChecker().constructorSummary(node, ctorIndex)
+                checker.effectChecker != null
+                        ? checker.effectChecker.constructorSummary(node, ctorIndex)
                         : null;
         boolean uniqueResult = cs != null && cs.effects().uniqueResult();
         if (explicitTypeArgs != null && !explicitTypeArgs.isEmpty()) {
@@ -87,7 +87,7 @@ final class ConstructorCallSolver {
             }
             List<Type.Parameter> substituted = new ArrayList<>(parameters.size());
             for (Type.Parameter p : parameters) {
-                substituted.add(p.withType(checker.algebra().substitute(p.type(), env)));
+                substituted.add(p.withType(checker.algebra.substitute(p.type(), env)));
             }
             Type result = new Type.Instance(node, explicitTypeArgs);
             boolean frozenBorrowSafe = uniqueResult || checker.isDeeplyImmutable(result);

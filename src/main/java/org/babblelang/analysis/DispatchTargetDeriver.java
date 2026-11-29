@@ -107,7 +107,7 @@ final class DispatchTargetDeriver {
     DispatchTargetDeriver(BlockScopes pass, TypeChecker checker, TypeHierarchyIndex hierarchy) {
         this.pass = pass;
         this.checker = checker;
-        this.types = checker.types();
+        this.types = checker.types;
         this.hierarchy = hierarchy;
     }
 
@@ -225,7 +225,7 @@ final class DispatchTargetDeriver {
             }
         } else {
             LoweringTargets.JavaFieldTarget target =
-                    fieldReadTarget(receiver, name, checker.algebra());
+                    fieldReadTarget(receiver, name, checker.algebra);
             if (target != null) {
                 pass.analysis.lowering().setJavaFieldTarget(selector, target);
                 return;
@@ -325,17 +325,16 @@ final class DispatchTargetDeriver {
         if (!safe && deriveRangeCall(arguments, call)) {
             return;
         }
-        Method method = checker.callSolver().resolvedMethod(call);
-        LoweringTargets.SpreadAdapt[] spreadAdapts =
-                checker.callSolver().resolvedSpreadAdapts(call);
+        Method method = checker.callSolver.resolvedMethod(call);
+        LoweringTargets.SpreadAdapt[] spreadAdapts = checker.callSolver.resolvedSpreadAdapts(call);
         if (spreadAdapts != null) {
             pass.analysis.calls().setCallSpreadAdapts(call, spreadAdapts);
         }
-        boolean javaVarArgs = checker.callSolver().isResolvedVarArgs(call);
+        boolean javaVarArgs = checker.callSolver.isResolvedVarArgs(call);
         if (method != null && !safe) {
             deriveJavaMethodCall(method, javaVarArgs, arguments, call);
         }
-        Constructor<?> constructor = checker.callSolver().resolvedConstructor(call);
+        Constructor<?> constructor = checker.callSolver.resolvedConstructor(call);
         if (constructor != null && !safe) {
             deriveJavaConstructor(constructor, javaVarArgs, arguments, call);
         }
@@ -404,14 +403,14 @@ final class DispatchTargetDeriver {
             List<BabbleParser.CallParameterContext> arguments,
             LoweringTargets.SpreadAdapt[] spreadAdapts,
             BabbleParser.CallContext call) {
-        TypeChecker.ResolvedOverloadCall resolved = checker.resolvedOverloadCalls().get(call);
+        TypeChecker.ResolvedOverloadCall resolved = checker.resolvedOverloadCalls.get(call);
         if (resolved == null) {
             return;
         }
         PrimitiveKind callResultKind = PrimitiveKind.of(resolved.resultType());
         if (!resolved.isSplit()) {
             Type.Function alt = resolved.altType();
-            PrimitiveKind restKind = checker.callSolver().resolvedRestKind(call);
+            PrimitiveKind restKind = checker.callSolver.resolvedRestKind(call);
             LoweringTargets.ArgumentBinding binding =
                     CallSolver.computeArgumentBinding(
                             alt.parameters(), arguments, restKind, spreadAdapts);
@@ -475,7 +474,7 @@ final class DispatchTargetDeriver {
                 (recvType instanceof Type.Instance ri && ri.node() == found.owner())
                         ? resolved.altIndex()
                         : OverloadSolver.selectAlternativeForFunction(
-                                checker.algebra(), ifaceOv, alt, false);
+                                checker.algebra, ifaceOv, alt, false);
         if (ifaceAltIdx < 0 || ifaceAltIdx >= ifaceOv.alternatives().size()) {
             return;
         }
@@ -591,7 +590,7 @@ final class DispatchTargetDeriver {
             List<BabbleParser.CallParameterContext> arguments,
             BabbleParser.CallContext call,
             LoweringTargets.SpreadAdapt[] spreadAdapts) {
-        PrimitiveKind restKind = checker.callSolver().resolvedRestKind(call);
+        PrimitiveKind restKind = checker.callSolver.resolvedRestKind(call);
         if (callee instanceof Type.Function fn) {
             return CallSolver.computeArgumentBinding(
                     fn.parameters(), arguments, restKind, spreadAdapts);
@@ -917,7 +916,7 @@ final class DispatchTargetDeriver {
                     && b.block().expression().size() == 1) {
                 calleeExpr = b.block().expression(0);
             }
-            BabbleParser.FunctionLiteralContext lit = checker.functionLiterals().get(function);
+            BabbleParser.FunctionLiteralContext lit = checker.functionLiterals.get(function);
             if (lit != null && checker.inFile(lit) && checker.scopeOf(lit).memberOf == null) {
                 if (calleeExpr == lit) {
                     pass.analysis.calls().setBabbleCallFunction(ctx, lit);
@@ -929,7 +928,7 @@ final class DispatchTargetDeriver {
                     if (resolved instanceof BabbleParser.DefExpressionContext def
                             && checker.inFile(def)
                             && !checker.isReassigned(def)
-                            && TypeChecker.unwrapFunctionLiteral(def.value) == lit) {
+                            && CallableTyper.unwrapFunctionLiteral(def.value) == lit) {
                         pass.analysis.calls().setBabbleCallFunction(ctx, lit);
                     }
                 }
@@ -1022,10 +1021,10 @@ final class DispatchTargetDeriver {
                 if (best == null) {
                     best = cand;
                 } else if (!cand.substitutedType().equals(best.substitutedType())
-                        && checker.algebra()
-                                .assignable(cand.substitutedType(), best.substitutedType())
-                        && !checker.algebra()
-                                .assignable(best.substitutedType(), cand.substitutedType())) {
+                        && checker.algebra.assignable(
+                                cand.substitutedType(), best.substitutedType())
+                        && !checker.algebra.assignable(
+                                best.substitutedType(), cand.substitutedType())) {
                     best = cand;
                 }
             }

@@ -133,10 +133,8 @@ final class MemberTypes {
                     checker.warn(name + " is private", at);
                     return Type.ERROR;
                 }
-                return checker.algebra()
-                        .substitute(
-                                checker.memberType(resolved.owner(), resolved.member()),
-                                resolved.env());
+                return checker.algebra.substitute(
+                        checker.memberType(resolved.owner(), resolved.member()), resolved.env());
             }
             Type inherited = inheritedMember(instance, name);
             if (inherited != null) {
@@ -393,12 +391,12 @@ final class MemberTypes {
                 found = type;
                 foundSig = typeSig;
             } else if (!typeSig.equals(foundSig)) {
-                if (checker.algebra().assignable(typeSig, foundSig)) {
-                    if (!checker.algebra().assignable(foundSig, typeSig)) {
+                if (checker.algebra.assignable(typeSig, foundSig)) {
+                    if (!checker.algebra.assignable(foundSig, typeSig)) {
                         found = type;
                         foundSig = typeSig;
                     }
-                } else if (!checker.algebra().assignable(foundSig, typeSig)) {
+                } else if (!checker.algebra.assignable(foundSig, typeSig)) {
                     checker.warn("Conflicting member " + name + " in " + intersection, at);
                     return Type.ERROR;
                 }
@@ -423,7 +421,7 @@ final class MemberTypes {
         Map<java.lang.reflect.TypeVariable<?>, Type> classEnv =
                 JavaTypeBridge.javaTypeEnv(jm.owner(), jm.typeArguments());
         List<Type.Function> fns = new ArrayList<>(methods.size());
-        EffectChecker ec = checker.effectChecker();
+        EffectChecker ec = checker.effectChecker;
         for (java.lang.reflect.Method m : methods) {
             java.lang.reflect.TypeVariable<?>[] mTps = m.getTypeParameters();
             Map<java.lang.reflect.TypeVariable<?>, Type> env = new HashMap<>(classEnv);
@@ -445,7 +443,7 @@ final class MemberTypes {
                 Type pType = JavaTypeBridge.javaExecutableParamType(m, i, env);
                 params.add(new Type.Parameter("p" + i, pType, false));
             }
-            Type retType = JavaTypeBridge.javaMethodResult(m, env, checker.algebra());
+            Type retType = JavaTypeBridge.javaMethodResult(m, env, checker.algebra);
             Type.Function fn = new Type.Function(typeVars, params, retType);
             fns.add(ec != null ? ec.javaResolver().applySamJavaEffects(m, fn) : fn);
         }
@@ -579,25 +577,25 @@ final class MemberTypes {
             return null;
         }
         if (!checker.isLocal(member.declaration)
-                || (!checker.inFile(member.declaration) && checker.pass().session != null)) {
+                || (!checker.inFile(member.declaration) && checker.pass.session != null)) {
             Type closed = checker.memberType(ownerNode, member);
-            return closed == Type.ERROR ? null : checker.algebra().substitute(closed, env);
+            return closed == Type.ERROR ? null : checker.algebra.substitute(closed, env);
         }
         if (ScopeAnalysis.isParamDecl(member.declaration)) {
             Type type = checker.typeOfDeclaration(member.declaration);
-            return type == Type.ERROR ? null : checker.algebra().substitute(type, env);
+            return type == Type.ERROR ? null : checker.algebra.substitute(type, env);
         }
         if (member.hasFunction) {
-            return checker.algebra().substitute(checker.memberType(ownerNode, member), env);
+            return checker.algebra.substitute(checker.memberType(ownerNode, member), env);
         }
-        Type declared = checker.annotator().declaredType(member.declaration);
+        Type declared = checker.annotator.declaredType(member.declaration);
         if (declared != null) {
-            return checker.algebra().substitute(declared, env);
+            return checker.algebra.substitute(declared, env);
         }
         if (receiverInstance != null && !receiverInstance.node().typeParameters.isEmpty() && !own) {
             Type closed = checker.memberType(ownerNode, member);
             if (closed != Type.ERROR && closed.hasTypeVar()) {
-                return checker.algebra().substitute(closed, env);
+                return checker.algebra.substitute(closed, env);
             }
         }
         return null;
@@ -637,15 +635,14 @@ final class MemberTypes {
 
     ResolvedMember findMember(Type.Instance instance, String name) {
         TypeNode node = instance.node();
-        Map<Type.TypeVar, Type> env = checker.algebra().instanceEnv(instance);
+        Map<Type.TypeVar, Type> env = checker.algebra.instanceEnv(instance);
         TypeNode.Member member = node.members.get(name);
         if (member != null || !node.isInterface()) {
             return member != null ? new ResolvedMember(node, member, env) : null;
         }
         for (int i = 0; i < node.parents.size(); i++) {
             Type parent =
-                    checker.algebra()
-                            .substitute(checker.annotator().parentAnnotation(node, i), env);
+                    checker.algebra.substitute(checker.annotator.parentAnnotation(node, i), env);
             if (parent instanceof Type.Instance parentInst) {
                 ResolvedMember found = findMember(parentInst, name);
                 if (found != null) {
@@ -662,18 +659,16 @@ final class MemberTypes {
      */
     Type inheritedMember(Type.Instance instance, String name) {
         TypeNode node = instance.node();
-        Map<Type.TypeVar, Type> env = checker.algebra().instanceEnv(instance);
+        Map<Type.TypeVar, Type> env = checker.algebra.instanceEnv(instance);
         for (int i = 0; i < node.parents.size(); i++) {
             Type parent =
-                    checker.algebra()
-                            .substitute(checker.annotator().parentAnnotation(node, i), env);
+                    checker.algebra.substitute(checker.annotator.parentAnnotation(node, i), env);
             if (parent instanceof Type.Instance parentInst) {
                 TypeNode.Member member = parentInst.node().members.get(name);
                 if (member != null && (member.hasFunction || node.isInterface())) {
-                    return checker.algebra()
-                            .substitute(
-                                    checker.memberType(parentInst.node(), member),
-                                    checker.algebra().instanceEnv(parentInst));
+                    return checker.algebra.substitute(
+                            checker.memberType(parentInst.node(), member),
+                            checker.algebra.instanceEnv(parentInst));
                 }
                 Type inherited = inheritedMember(parentInst, name);
                 if (inherited != null) {
@@ -711,7 +706,7 @@ final class MemberTypes {
             boolean onClass,
             ParserRuleContext at) {
         JavaTypeBridge.JavaMember found =
-                JavaTypeBridge.javaMember(java, typeArgs, name, onClass, checker.algebra());
+                JavaTypeBridge.javaMember(java, typeArgs, name, onClass, checker.algebra);
         if (found.error() != null) {
             checker.warn(found.error(), at);
             return Type.ERROR;
@@ -719,7 +714,7 @@ final class MemberTypes {
         if (found.checked()) {
             String desc = LoweringAnalyzer.descriptor(found.type());
             if (desc != null) {
-                checker.callChecks().put(at, desc);
+                checker.callChecks.put(at, desc);
             }
         }
         return found.type();
@@ -740,11 +735,11 @@ final class MemberTypes {
      * interface member types.
      */
     void checkInterfaces() {
-        for (TypeNode type : checker.pass().types) {
+        for (TypeNode type : checker.pass.types) {
             if (type.parents.isEmpty()) {
                 continue;
             }
-            List<Type.TypeVar> vars = checker.annotator().typeVarsOf(type);
+            List<Type.TypeVar> vars = checker.annotator.typeVarsOf(type);
             Type.Instance selfInst =
                     vars.isEmpty()
                             ? new Type.Instance(type)
@@ -771,7 +766,7 @@ final class MemberTypes {
         }
         Set<String> checked = new java.util.HashSet<>();
         for (Class<?> javaIface : javaIfaces) {
-            Type projected = checker.algebra().projectToJava(selfInst, javaIface);
+            Type projected = checker.algebra.projectToJava(selfInst, javaIface);
             Map<java.lang.reflect.TypeVariable<?>, Type> javaEnv =
                     projected instanceof Type.JavaInstance ji
                             ? JavaTypeBridge.javaTypeEnv(javaIface, ji.typeArguments())
@@ -796,16 +791,14 @@ final class MemberTypes {
                     if (provider != null && provider.owner() instanceof TypeNode owner) {
                         TypeNode.Member defMember = owner.members.get(jm.getName());
                         if (defMember != null) {
-                            Type projectedOwner =
-                                    checker.algebra().projectToBabble(selfInst, owner);
+                            Type projectedOwner = checker.algebra.projectToBabble(selfInst, owner);
                             Map<Type.TypeVar, Type> ownerEnv =
                                     projectedOwner instanceof Type.Instance proj
-                                            ? checker.algebra().instanceEnv(proj)
+                                            ? checker.algebra.instanceEnv(proj)
                                             : Map.of();
                             implType =
-                                    checker.algebra()
-                                            .substitute(
-                                                    checker.memberType(owner, defMember), ownerEnv);
+                                    checker.algebra.substitute(
+                                            checker.memberType(owner, defMember), ownerEnv);
                             ownerName = owner.name;
                         }
                     }
@@ -839,7 +832,7 @@ final class MemberTypes {
                 }
                 int chosen =
                         OverloadSolver.selectAlternativeForJavaMethod(
-                                checker.algebra(),
+                                checker.algebra,
                                 ov,
                                 jm,
                                 javaParamTypes,
@@ -894,18 +887,18 @@ final class MemberTypes {
         if (!seen.add(iface)) {
             return;
         }
-        Type projectedIface = checker.algebra().projectToBabble(selfInst, iface);
+        Type projectedIface = checker.algebra.projectToBabble(selfInst, iface);
         Map<Type.TypeVar, Type> ifaceEnv =
                 projectedIface instanceof Type.Instance proj
-                        ? checker.algebra().instanceEnv(proj)
+                        ? checker.algebra.instanceEnv(proj)
                         : Map.of();
         for (TypeNode.Member req : iface.members.values()) {
             if (req.declaration != null
                     && !req.hasFunction
-                    && checker.annotator().declaredType(req.declaration) == null) {
+                    && checker.annotator.declaredType(req.declaration) == null) {
                 continue;
             }
-            Type required = checker.algebra().substitute(checker.memberType(iface, req), ifaceEnv);
+            Type required = checker.algebra.substitute(checker.memberType(iface, req), ifaceEnv);
             if (TypeChecker.isUnresolved(required)) {
                 continue;
             }
@@ -916,7 +909,7 @@ final class MemberTypes {
                 }
                 Type actual = checker.memberType(type, impl);
                 if (!TypeChecker.isUnresolved(actual)
-                        && !checker.algebra().subtype(actual, required)) {
+                        && !checker.algebra.subtype(actual, required)) {
                     checker.reportTypeMismatch(actual, required, impl.declaration);
                 }
             } else {
@@ -926,17 +919,16 @@ final class MemberTypes {
                         && (!type.isInterface() || owner != iface)) {
                     TypeNode.Member defaultMember = owner.members.get(req.name);
                     if (defaultMember != null) {
-                        Type projectedOwner = checker.algebra().projectToBabble(selfInst, owner);
+                        Type projectedOwner = checker.algebra.projectToBabble(selfInst, owner);
                         Map<Type.TypeVar, Type> ownerEnv =
                                 projectedOwner instanceof Type.Instance proj
-                                        ? checker.algebra().instanceEnv(proj)
+                                        ? checker.algebra.instanceEnv(proj)
                                         : Map.of();
                         Type actual =
-                                checker.algebra()
-                                        .substitute(
-                                                checker.memberType(owner, defaultMember), ownerEnv);
+                                checker.algebra.substitute(
+                                        checker.memberType(owner, defaultMember), ownerEnv);
                         if (!TypeChecker.isUnresolved(actual)
-                                && !checker.algebra().subtype(actual, required)) {
+                                && !checker.algebra.subtype(actual, required)) {
                             checker.reportTypeMismatch(actual, required, type.ctx);
                         }
                     }
@@ -985,7 +977,7 @@ final class MemberTypes {
                 joinedElem =
                         joinedElem == null
                                 ? sub.elemType()
-                                : checker.algebra().join(joinedElem, sub.elemType());
+                                : checker.algebra.join(joinedElem, sub.elemType());
                 if (joinedElem == null) {
                     joinedElem = Type.NULLABLE_ANY;
                 }
@@ -1148,7 +1140,7 @@ final class MemberTypes {
         if (raw == null || raw == Type.ERROR) {
             return null;
         }
-        Type substituted = checker.algebra().substitute(raw, resolved.env());
+        Type substituted = checker.algebra.substitute(raw, resolved.env());
         if (substituted instanceof Type.Function fn
                 && fn.typeParameters().isEmpty()
                 && fn.parameters().stream().allMatch(Type.Parameter::optional)) {

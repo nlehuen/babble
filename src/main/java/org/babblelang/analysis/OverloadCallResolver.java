@@ -74,13 +74,13 @@ final class OverloadCallResolver {
                     && def.value instanceof BabbleParser.OverloadExpressionContext ov) {
                 exactSet = def.type() == null;
                 if (checker.inFile(ov)) {
-                    altLiterals = checker.resolveOverloadLiterals(ov);
+                    altLiterals = checker.callableTyper.resolveOverloadLiterals(ov);
                 }
             }
         }
         List<Type> argTypes = argument == null ? List.of() : List.of(argumentType);
         int chosen =
-                OverloadSolver.selectAlternativeForPositionalArgs(checker.algebra(), set, argTypes);
+                OverloadSolver.selectAlternativeForPositionalArgs(checker.algebra, set, argTypes);
         if (chosen >= 0) {
             return finishSingleOperatorCall(
                     set,
@@ -138,17 +138,16 @@ final class OverloadCallResolver {
         if (!alt.typeParameters().isEmpty()) {
             if (argument != null) {
                 ConstraintStore store =
-                        checker.algebra().store(Set.copyOf(alt.typeParameters()), true);
+                        checker.algebra.store(Set.copyOf(alt.typeParameters()), true);
                 boolean borrowReadOnly =
                         alt.parameters().get(0).borrow() && !alt.parameters().get(0).mut();
-                checker.algebra()
-                        .relate(
-                                argumentType,
-                                expectedParam,
-                                TypeAlgebra.RelateMode.ASSIGNABLE,
-                                store,
-                                borrowReadOnly,
-                                false);
+                checker.algebra.relate(
+                        argumentType,
+                        expectedParam,
+                        TypeAlgebra.RelateMode.ASSIGNABLE,
+                        store,
+                        borrowReadOnly,
+                        false);
                 Map<Type.TypeVar, Type> env = new LinkedHashMap<>();
                 for (Type.TypeVar tv : alt.typeParameters()) {
                     Type sol = store.solution(tv);
@@ -163,8 +162,8 @@ final class OverloadCallResolver {
                         env.put(tv, promoted);
                     }
                 }
-                expectedParam = checker.algebra().substitute(expectedParam, env);
-                resultType = checker.algebra().substitute(resultType, env);
+                expectedParam = checker.algebra.substitute(expectedParam, env);
+                resultType = checker.algebra.substitute(resultType, env);
             }
             Set<Type.TypeVar> ownVars = Set.copyOf(alt.typeParameters());
             if (resultType.anyMatch(t -> t instanceof Type.TypeVar tv && ownVars.contains(tv))) {
@@ -222,7 +221,7 @@ final class OverloadCallResolver {
                     if (OverloadSolver.isInterfaceLike(a) && OverloadSolver.isInterfaceLike(b)) {
                         Type meet =
                                 canonicalizeIntersection(
-                                        OverloadSolver.staticMeet(checker.algebra(), a, b));
+                                        OverloadSolver.staticMeet(checker.algebra, a, b));
                         if (meet != null && !containsSplitType(components, meet)) {
                             components.add(meet);
                             addedMeet = true;
@@ -237,7 +236,7 @@ final class OverloadCallResolver {
         for (Type comp : components) {
             int idx =
                     OverloadSolver.selectAlternativeForPositionalArgs(
-                            checker.algebra(), set, List.of(comp));
+                            checker.algebra, set, List.of(comp));
             if (idx < 0) {
                 return null;
             }
@@ -255,14 +254,14 @@ final class OverloadCallResolver {
                     Type ca = components.get(i);
                     Type cb = components.get(j);
                     boolean ordered =
-                            checker.algebra().subtype(ca, cb)
-                                    || checker.algebra().subtype(cb, ca)
+                            checker.algebra.subtype(ca, cb)
+                                    || checker.algebra.subtype(cb, ca)
                                     || (isRuntimeInterfaceLike(ca)
                                             && isRuntimeInterfaceLike(cb)
                                             && containsSplitType(
                                                     components, canonicalInterfaceMeet(ca, cb)));
                     if (!ordered
-                            && !OverloadSolver.runtimeDistinguishable(checker.algebra(), ca, cb)) {
+                            && !OverloadSolver.runtimeDistinguishable(checker.algebra, ca, cb)) {
                         checker.warn(
                                 "Cannot dispatch "
                                         + receiverText
@@ -282,9 +281,9 @@ final class OverloadCallResolver {
                 topologicalOrder(
                         components.size(),
                         (i, j) ->
-                                checker.algebra().subtype(components.get(i), components.get(j))
-                                        && !checker.algebra()
-                                                .subtype(components.get(j), components.get(i)),
+                                checker.algebra.subtype(components.get(i), components.get(j))
+                                        && !checker.algebra.subtype(
+                                                components.get(j), components.get(i)),
                         (a, b) -> {
                             Type ta = components.get(a);
                             Type tb = components.get(b);
@@ -333,17 +332,16 @@ final class OverloadCallResolver {
         if (alt.typeParameters().isEmpty()) {
             return alt.result();
         }
-        ConstraintStore store = checker.algebra().store(Set.copyOf(alt.typeParameters()), true);
+        ConstraintStore store = checker.algebra.store(Set.copyOf(alt.typeParameters()), true);
         Type expectedParam = alt.parameters().get(0).type();
         boolean borrowReadOnly = alt.parameters().get(0).borrow() && !alt.parameters().get(0).mut();
-        checker.algebra()
-                .relate(
-                        comp,
-                        expectedParam,
-                        TypeAlgebra.RelateMode.ASSIGNABLE,
-                        store,
-                        borrowReadOnly,
-                        false);
+        checker.algebra.relate(
+                comp,
+                expectedParam,
+                TypeAlgebra.RelateMode.ASSIGNABLE,
+                store,
+                borrowReadOnly,
+                false);
         Map<Type.TypeVar, Type> env = new LinkedHashMap<>();
         for (Type.TypeVar tv : alt.typeParameters()) {
             Type sol = store.solution(tv);
@@ -351,7 +349,7 @@ final class OverloadCallResolver {
                 env.put(tv, sol);
             }
         }
-        Type substituted = checker.algebra().substitute(alt.result(), env);
+        Type substituted = checker.algebra.substitute(alt.result(), env);
         Set<Type.TypeVar> ownVars = Set.copyOf(alt.typeParameters());
         if (substituted.anyMatch(t -> t instanceof Type.TypeVar tv && ownVars.contains(tv))) {
             return null;
@@ -467,9 +465,9 @@ final class OverloadCallResolver {
             return Type.ERROR;
         }
 
-        boolean exactSet = checker.isExactOverloadSetExpr(ctx.expression());
+        boolean exactSet = checker.callableTyper.isExactOverloadSetExpr(ctx.expression());
         List<BabbleParser.FunctionLiteralContext> localLits =
-                checker.resolveOverloadLiterals(ctx.expression());
+                checker.callableTyper.resolveOverloadLiterals(ctx.expression());
 
         SingleResolution res =
                 resolveOverloadSingle(set, arguments, argNames, argTypes, untypedLambda);
@@ -603,7 +601,7 @@ final class OverloadCallResolver {
                     continue;
                 }
                 if (OverloadSolver.compareAlternatives(
-                                checker.algebra(),
+                                checker.algebra,
                                 other.alt(),
                                 other.effectiveParams(),
                                 cand.alt(),
@@ -721,7 +719,7 @@ final class OverloadCallResolver {
         // Generic alternative (BIP021-D21): solve type vars against non-lambda arguments and check
         // bounds.
         Set<Type.TypeVar> solving = new LinkedHashSet<>(alt.typeParameters());
-        ConstraintStore store = checker.algebra().store(solving, false);
+        ConstraintStore store = checker.algebra.store(solving, false);
         for (int i = 0; i < argCount; i++) {
             int pIdx = paramIndexForArg(bind, i);
             if (pIdx < 0) {
@@ -753,7 +751,7 @@ final class OverloadCallResolver {
         if (solved == null) {
             return null;
         }
-        Type instResult = checker.algebra().substitute(alt.result(), solved);
+        Type instResult = checker.algebra.substitute(alt.result(), solved);
         boolean frozenBorrowSafe =
                 alt.effects().uniqueResult() || checker.isDeeplyImmutable(instResult);
 
@@ -765,7 +763,7 @@ final class OverloadCallResolver {
                 continue;
             }
             Type.Parameter param = params.get(paramIndexForArg(bind, i));
-            Type instParam = checker.algebra().substitute(param.type(), solved);
+            Type instParam = checker.algebra.substitute(param.type(), solved);
             ConcreteArgOutcome outcome =
                     verifyConcreteArg(
                             param, instParam, arguments.get(i), argTypes[i], frozenBorrowSafe);
@@ -804,20 +802,18 @@ final class OverloadCallResolver {
                         needsSamAdapt
                                 ? TypeAlgebra.RelateMode.ASSIGNABLE
                                 : TypeAlgebra.RelateMode.SUBTYPE;
-                if (!checker.algebra()
-                        .relate(seqElem, pattern, mode, store, borrowCollect, false)) {
+                if (!checker.algebra.relate(seqElem, pattern, mode, store, borrowCollect, false)) {
                     return -1;
                 }
                 return !needsSamAdapt && isIterableDirectly(argType) ? 0 : 1;
             }
-            return checker.algebra()
-                            .relate(
-                                    argType,
-                                    pattern,
-                                    TypeAlgebra.RelateMode.ASSIGNABLE,
-                                    store,
-                                    borrowCollect,
-                                    false)
+            return checker.algebra.relate(
+                            argType,
+                            pattern,
+                            TypeAlgebra.RelateMode.ASSIGNABLE,
+                            store,
+                            borrowCollect,
+                            false)
                     ? 0
                     : -1;
         }
@@ -826,26 +822,24 @@ final class OverloadCallResolver {
             Type targetElem = solver.sequenceTargetElement(pattern);
             if (seqElem == null
                     || targetElem == null
-                    || !checker.algebra()
-                            .relate(
-                                    seqElem,
-                                    targetElem,
-                                    TypeAlgebra.RelateMode.ASSIGNABLE,
-                                    store,
-                                    borrowCollect,
-                                    false)) {
+                    || !checker.algebra.relate(
+                            seqElem,
+                            targetElem,
+                            TypeAlgebra.RelateMode.ASSIGNABLE,
+                            store,
+                            borrowCollect,
+                            false)) {
                 return -1;
             }
             return 0;
         }
-        return checker.algebra()
-                        .relate(
-                                argType,
-                                pattern,
-                                TypeAlgebra.RelateMode.ASSIGNABLE,
-                                store,
-                                borrowCollect,
-                                false)
+        return checker.algebra.relate(
+                        argType,
+                        pattern,
+                        TypeAlgebra.RelateMode.ASSIGNABLE,
+                        store,
+                        borrowCollect,
+                        false)
                 ? 0
                 : -1;
     }
@@ -867,18 +861,18 @@ final class OverloadCallResolver {
                 continue;
             }
             if (tv.bound() != null) {
-                Type bound = checker.algebra().substitute(tv.bound(), solved);
-                if (!checker.algebra().assignable(inferred, bound)) {
+                Type bound = checker.algebra.substitute(tv.bound(), solved);
+                if (!checker.algebra.assignable(inferred, bound)) {
                     return null;
                 }
             }
         }
         for (Type.Parameter p : alt.parameters()) {
-            if (checker.algebra().findPrimitiveArraySubstitution(p.type(), solved) != null) {
+            if (checker.algebra.findPrimitiveArraySubstitution(p.type(), solved) != null) {
                 return null;
             }
         }
-        if (checker.algebra().findPrimitiveArraySubstitution(alt.result(), solved) != null) {
+        if (checker.algebra.findPrimitiveArraySubstitution(alt.result(), solved) != null) {
             return null;
         }
         return solved;
@@ -905,8 +899,8 @@ final class OverloadCallResolver {
                         needsSamAdapt
                                 ? TypeAlgebra.RelateMode.ASSIGNABLE
                                 : TypeAlgebra.RelateMode.SUBTYPE;
-                if (!checker.algebra()
-                        .relate(seqElem, paramType, mode, null, borrowReadOnly, false)) {
+                if (!checker.algebra.relate(
+                        seqElem, paramType, mode, null, borrowReadOnly, false)) {
                     return null;
                 }
                 LoweringTargets.SpreadAdapt adapt =
@@ -921,10 +915,10 @@ final class OverloadCallResolver {
                     needsSamAdapt
                             ? TypeAlgebra.RelateMode.ASSIGNABLE
                             : TypeAlgebra.RelateMode.SUBTYPE;
-            if (!checker.algebra().relate(argType, paramType, mode, null, borrowReadOnly, false)
+            if (!checker.algebra.relate(argType, paramType, mode, null, borrowReadOnly, false)
                     && (needsSamAdapt
                             || !OverloadSolver.paramAccepts(
-                                    checker.algebra(), paramType, argType, borrowReadOnly))) {
+                                    checker.algebra, paramType, argType, borrowReadOnly))) {
                 return null;
             }
             return needsSamAdapt
@@ -941,17 +935,16 @@ final class OverloadCallResolver {
             return new ConcreteArgOutcome(adapt, spreadRank(adapt.kind()));
         }
         boolean ok =
-                checker.algebra()
-                        .relate(
-                                argType,
-                                paramType,
-                                TypeAlgebra.RelateMode.ASSIGNABLE,
-                                null,
-                                borrowReadOnly,
-                                false);
+                checker.algebra.relate(
+                        argType,
+                        paramType,
+                        TypeAlgebra.RelateMode.ASSIGNABLE,
+                        null,
+                        borrowReadOnly,
+                        false);
         if (!ok
                 && !OverloadSolver.paramAccepts(
-                        checker.algebra(), paramType, argType, borrowReadOnly)) {
+                        checker.algebra, paramType, argType, borrowReadOnly)) {
             return null;
         }
         LoweringTargets.JavaSamTarget argSam = CallSolver.samTargetForElement(paramType);
@@ -1067,8 +1060,7 @@ final class OverloadCallResolver {
                         Type ca = combos.get(i)[pos];
                         Type cb = combos.get(j)[pos];
                         if (sameSplitType(ca, cb)
-                                || OverloadSolver.runtimeDistinguishable(
-                                        checker.algebra(), ca, cb)) {
+                                || OverloadSolver.runtimeDistinguishable(checker.algebra, ca, cb)) {
                             continue;
                         }
                         if (isRuntimeInterfaceLike(ca) && isRuntimeInterfaceLike(cb)) {
@@ -1112,7 +1104,7 @@ final class OverloadCallResolver {
                     if (sameSplitType(ca, cb)) {
                         continue;
                     }
-                    if (OverloadSolver.runtimeDistinguishable(checker.algebra(), ca, cb)) {
+                    if (OverloadSolver.runtimeDistinguishable(checker.algebra, ca, cb)) {
                         distinguishable = true;
                         break;
                     }
@@ -1151,10 +1143,10 @@ final class OverloadCallResolver {
             if (sameSplitType(ca[pos], cb[pos])) {
                 continue;
             }
-            if (!checker.algebra().subtype(ca[pos], cb[pos])) {
+            if (!checker.algebra.subtype(ca[pos], cb[pos])) {
                 return false;
             }
-            if (!checker.algebra().subtype(cb[pos], ca[pos])) {
+            if (!checker.algebra.subtype(cb[pos], ca[pos])) {
                 strictSub = true;
             }
         }
@@ -1205,7 +1197,7 @@ final class OverloadCallResolver {
         Type branchResult =
                 win.genericEnv().isEmpty()
                         ? win.alt().result()
-                        : checker.algebra().substitute(win.alt().result(), win.genericEnv());
+                        : checker.algebra.substitute(win.alt().result(), win.genericEnv());
         BabbleParser.FunctionLiteralContext directLit =
                 localLits != null && win.index() < localLits.size()
                         ? localLits.get(win.index())
@@ -1216,10 +1208,8 @@ final class OverloadCallResolver {
             Type elemType =
                     win.genericEnv().isEmpty()
                             ? win.alt().parameters().get(restIdx).type()
-                            : checker.algebra()
-                                    .substitute(
-                                            win.alt().parameters().get(restIdx).type(),
-                                            win.genericEnv());
+                            : checker.algebra.substitute(
+                                    win.alt().parameters().get(restIdx).type(), win.genericEnv());
             restKind = LoweringAnalyzer.primitiveKind(elemType);
         }
         return new TypeChecker.ResolvedSplitBranch(

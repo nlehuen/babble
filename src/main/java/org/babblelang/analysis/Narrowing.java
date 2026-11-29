@@ -63,11 +63,11 @@ final class Narrowing {
         if (checker.isCapturedReassigned(declaration)) {
             return null;
         }
-        return checker.env().lookup(declaration);
+        return checker.env.lookup(declaration);
     }
 
     Type preferMoreSpecific(Type a, Type b) {
-        return checker.algebra().runtimeSubtype(a, b) && !checker.algebra().runtimeSubtype(b, a)
+        return checker.algebra.runtimeSubtype(a, b) && !checker.algebra.runtimeSubtype(b, a)
                 ? a
                 : b;
     }
@@ -121,21 +121,21 @@ final class Narrowing {
             if (decl == null) {
                 return TypeEnv.Refinement.EMPTY;
             }
-            Type target = checker.resolveIsTarget(isCtx);
+            Type target = checker.diag.resolveIsTarget(isCtx);
             Type current = checker.synth(isCtx.left);
             if (target == null
                     || target == Type.ERROR
                     || (!TypeChecker.isUnresolved(current)
-                            && checker.algebra().runtimeSubtype(current, target))) {
+                            && checker.algebra.runtimeSubtype(current, target))) {
                 return TypeEnv.Refinement.EMPTY;
             }
             Type narrowedTrue =
                     !TypeChecker.isUnresolved(current)
-                            ? checker.algebra().narrowTarget(current, target)
+                            ? checker.algebra.narrowTarget(current, target)
                             : target;
             Type subtracted =
                     !TypeChecker.isUnresolved(current)
-                            ? checker.algebra().subtractType(current, target)
+                            ? checker.algebra.subtractType(current, target)
                             : Type.NOTHING;
             Map<ParserRuleContext, Type> whenFalse =
                     (subtracted != Type.NOTHING && !subtracted.equals(current))

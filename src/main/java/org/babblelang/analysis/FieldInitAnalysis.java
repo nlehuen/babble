@@ -932,7 +932,7 @@ final class FieldInitAnalysis {
                                 inClosure,
                                 thisUsedBeforeAll,
                                 defFinalSafe);
-                if (checker.types().get(ifCtx.thenBlock) == Type.NOTHING) {
+                if (checker.types.get(ifCtx.thenBlock) == Type.NOTHING) {
                     thenOut = new InitState(thenOut.da, thenOut.du, true);
                 }
                 InitState elseOut;
@@ -948,7 +948,7 @@ final class FieldInitAnalysis {
                                     inClosure,
                                     thisUsedBeforeAll,
                                     defFinalSafe);
-                    if (checker.types().get(ifCtx.elseBlock) == Type.NOTHING) {
+                    if (checker.types.get(ifCtx.elseBlock) == Type.NOTHING) {
                         elseOut = new InitState(elseOut.da, elseOut.du, true);
                     }
                 } else if (ifCtx.elseIf != null) {
@@ -963,7 +963,7 @@ final class FieldInitAnalysis {
                                     inClosure,
                                     thisUsedBeforeAll,
                                     defFinalSafe);
-                    if (checker.types().get(ifCtx.elseIf) == Type.NOTHING) {
+                    if (checker.types.get(ifCtx.elseIf) == Type.NOTHING) {
                         elseOut = new InitState(elseOut.da, elseOut.du, true);
                     }
                 } else {
@@ -1010,7 +1010,7 @@ final class FieldInitAnalysis {
                                     inClosure,
                                     thisUsedBeforeAll,
                                     defFinalSafe);
-                    if (checker.types().get(cc.armBlock) == Type.NOTHING) {
+                    if (checker.types.get(cc.armBlock) == Type.NOTHING) {
                         armOut = new InitState(armOut.da, armOut.du, true);
                     }
                     merged = merged == null ? armOut : InitState.join(merged, armOut);
@@ -1027,7 +1027,7 @@ final class FieldInitAnalysis {
                                     inClosure,
                                     thisUsedBeforeAll,
                                     defFinalSafe);
-                    if (checker.types().get(match.elseClause().elseBlock) == Type.NOTHING) {
+                    if (checker.types.get(match.elseClause().elseBlock) == Type.NOTHING) {
                         elseOut = new InitState(elseOut.da, elseOut.du, true);
                     }
                     merged = merged == null ? elseOut : InitState.join(merged, elseOut);
@@ -1048,7 +1048,7 @@ final class FieldInitAnalysis {
                                 inClosure,
                                 thisUsedBeforeAll,
                                 defFinalSafe);
-                if (checker.types().get(tryCtx.tryBlock) == Type.NOTHING) {
+                if (checker.types.get(tryCtx.tryBlock) == Type.NOTHING) {
                     tryOut = new InitState(tryOut.da, tryOut.du, true);
                 }
                 BitSet assignedInTry = (BitSet) state.du.clone();
@@ -1073,7 +1073,7 @@ final class FieldInitAnalysis {
                                     thisUsedBeforeAll,
                                     defFinalSafe);
                     allDu.and(catchOut.du);
-                    if (checker.types().get(cc.catchBlock) == Type.NOTHING) {
+                    if (checker.types.get(cc.catchBlock) == Type.NOTHING) {
                         catchOut = new InitState(catchOut.da, catchOut.du, true);
                     }
                     merged = InitState.join(merged, catchOut);
@@ -1092,7 +1092,7 @@ final class FieldInitAnalysis {
                                     inClosure,
                                     thisUsedBeforeAll,
                                     defFinalSafe);
-                    if (checker.types().get(tryCtx.finallyBlock) == Type.NOTHING) {
+                    if (checker.types.get(tryCtx.finallyBlock) == Type.NOTHING) {
                         return new InitState(finallyOut.da, finallyOut.du, true);
                     }
                     BitSet postDa = (BitSet) merged.da.clone();

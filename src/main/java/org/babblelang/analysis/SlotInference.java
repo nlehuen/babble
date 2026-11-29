@@ -53,12 +53,12 @@ final class SlotInference {
                 if (folded == null) {
                     folded = e.getValue();
                 } else {
-                    Type joined = checker.algebra().reassignmentJoin(folded, e.getValue());
+                    Type joined = checker.algebra.reassignmentJoin(folded, e.getValue());
                     if (joined == null) {
                         continue;
                     }
                     if (!joined.equals(folded)) {
-                        if (checker.algebra().needsNumericWidening(folded, joined)
+                        if (checker.algebra.needsNumericWidening(folded, joined)
                                 || (Type.containsNull(joined) && !Type.containsNull(folded))) {
                             if (e.getKey().line() >= 0) {
                                 newWidenedLine = e.getKey().line();
@@ -82,7 +82,7 @@ final class SlotInference {
                 Type joined =
                         folded == null
                                 ? contribution
-                                : checker.algebra().reassignmentJoin(folded, contribution);
+                                : checker.algebra.reassignmentJoin(folded, contribution);
                 if (joined != null) {
                     folded = joined;
                 }
@@ -160,8 +160,7 @@ final class SlotInference {
         for (int i = 0; i < n; i++) {
             deps.add(new LinkedHashSet<>());
         }
-        for (Map.Entry<ParserRuleContext, ScopeNode> entry :
-                checker.occurrenceScopes().entrySet()) {
+        for (Map.Entry<ParserRuleContext, ScopeNode> entry : checker.occurrenceScopes.entrySet()) {
             ParserRuleContext occ = entry.getKey();
             if (!checker.inFile(occ)) {
                 continue;
@@ -271,20 +270,20 @@ final class SlotInference {
                     continue;
                 }
                 BabbleParser.ExpressionContext unit = units.get(uIdx);
-                checker.clearSubtreeTypes(unit);
+                checker.callableTyper.clearSubtreeTypes(unit);
                 activeUnitStack.push(uIdx);
                 try {
-                    checker.walk(unit);
+                    checker.diag.walk(unit);
                 } finally {
                     activeUnitStack.pop();
                 }
-                if (!checker.nextEscapingTargets().isEmpty()) {
-                    for (ParserRuleContext target : checker.nextEscapingTargets()) {
-                        if (checker.escapingTargets().add(target)) {
+                if (!checker.nextEscapingTargets.isEmpty()) {
+                    for (ParserRuleContext target : checker.nextEscapingTargets) {
+                        if (checker.escapingTargets.add(target)) {
                             wakeParamReadersForOwner(target);
                         }
                     }
-                    checker.nextEscapingTargets().clear();
+                    checker.nextEscapingTargets.clear();
                 }
             }
         } finally {
@@ -308,7 +307,7 @@ final class SlotInference {
         for (Map.Entry<ParserRuleContext, SlotCell> entry : cells.get(PARAMS).entrySet()) {
             if (ScopeAnalysis.isParamDecl(entry.getKey())
                     && TypeChecker.ownerOfParam(entry.getKey()) == owner) {
-                checker.inferredParams().remove(entry.getKey());
+                checker.inferredParams.remove(entry.getKey());
                 wakeReaders(entry.getValue());
             }
         }
@@ -335,7 +334,7 @@ final class SlotInference {
         Map<ParserRuleContext, TypeChecker.Widening> widenMap = checker.widenings(slots);
         boolean isParam = slots == PARAMS;
         if (TypeChecker.isUnresolved(valueType)) {
-            checker.failedDefs().add(decl);
+            checker.failedDefs.add(decl);
             return;
         }
         int widenLine = -1;
@@ -364,7 +363,7 @@ final class SlotInference {
         if (!inferenceMode) {
             SlotCell cell = cells.get(decl);
             Type before = cell != null ? cell.foldBefore(key) : null;
-            if (before != null && checker.algebra().reassignmentJoin(before, valueType) == null) {
+            if (before != null && checker.algebra.reassignmentJoin(before, valueType) == null) {
                 checker.warn("Type error: expected " + before + ", got " + valueType, at);
             }
             return;
@@ -375,7 +374,7 @@ final class SlotInference {
                 && cell.value != Type.NULL
                 && (!isParam
                         || !ScopeAnalysis.isParamDecl(decl)
-                        || !checker.escapingTargets().contains(TypeChecker.ownerOfParam(decl)))) {
+                        || !checker.escapingTargets.contains(TypeChecker.ownerOfParam(decl)))) {
             targetMap.put(decl, cell.value);
             if (cell.widenedLine >= 0) {
                 widenMap.put(decl, new TypeChecker.Widening(cell.value, cell.widenedLine));

@@ -230,7 +230,7 @@ final class TypeCheckDiagnostics {
             TypeEnv saved = checker.env;
             checker.env = saved.enterCallable();
             try {
-                checker.check(block, checker.expectedReturnType(fn));
+                checker.check(block, checker.callableTyper.expectedReturnType(fn));
             } finally {
                 checker.env = saved;
             }
@@ -266,7 +266,7 @@ final class TypeCheckDiagnostics {
             BabbleParser.ExpressionContext defVal = ScopeAnalysis.paramDefault(parameter);
             Type actual = checker.check(defVal, declared);
             checker.subsumes(defVal, null, actual, declared);
-            checker.coerceSam(defVal, actual, declared);
+            checker.callableTyper.coerceSam(defVal, actual, declared);
         }
         if (tree instanceof BabbleParser.AssignExpressionContext assign) {
             BabbleParser.ExpressionContext receiver = ScopeAnalysis.assignReceiver(assign);

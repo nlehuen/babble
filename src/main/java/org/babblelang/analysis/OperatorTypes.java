@@ -472,8 +472,8 @@ final class OperatorTypes {
             Type argumentType,
             ParserRuleContext at,
             String receiverText) {
-        return checker.callSolver()
-                .operatorCall(receiver, method, argument, argumentType, at, receiverText);
+        return checker.callSolver.operatorCall(
+                receiver, method, argument, argumentType, at, receiverText);
     }
 
     // ---------------------------------------------------------------- EffectChecker bridge
