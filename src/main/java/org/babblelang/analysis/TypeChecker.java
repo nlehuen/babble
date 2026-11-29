@@ -838,6 +838,17 @@ final class TypeChecker {
     private static final boolean VERIFY = Boolean.getBoolean("babble.verify");
 
     /**
+     * Under {@link #VERIFY}, the cache hits of the final walk whose type does not fit the type they
+     * were requested with. {@link #type} caches a node's type by node, whatever it was asked for;
+     * that is sound as long as each caller checks what it gets, so an accepted program must have
+     * none.
+     */
+    private final List<String> contextMismatches = perWalk(new ArrayList<>());
+
+    /** Under {@link #VERIFY}, the type each function literal was first typed against. */
+    private final Map<ParserRuleContext, Type> literalContexts = perWalk(new IdentityHashMap<>());
+
+    /**
      * {@link Type#ERROR} relates to every type, so it is only sound next to a diagnostic: a program
      * the analysis accepts must have no expression typed {@code ERROR}, else whatever flows through
      * it goes unchecked. {@code super} is the exception: never a value, only the receiver of a
@@ -846,6 +857,11 @@ final class TypeChecker {
     private void verifyNoSilentErrors() {
         if (!pass.analysis.typeDiagnostics().isEmpty()) {
             return;
+        }
+        if (!contextMismatches.isEmpty()) {
+            throw new IllegalStateException(
+                    "Internal error: a cached type used where it does not fit, unreported: "
+                            + contextMismatches.getFirst());
         }
         for (Map.Entry<ParserRuleContext, Type> e : types.entrySet()) {
             ParserRuleContext ctx = e.getKey();
@@ -1285,6 +1301,22 @@ final class TypeChecker {
         }
         Type cached = types.get(ctx);
         if (cached != null) {
+            if (VERIFY
+                    && checkingEffects
+                    && ctx instanceof BabbleParser.FunctionLiteralContext
+                    && expected != null
+                    && expected != Type.ERROR
+                    && literalContexts.get(ctx) != expected
+                    && !algebra.assignable(cached, expected)) {
+                contextMismatches.add(
+                        ctx.getText()
+                                + ": "
+                                + cached
+                                + " for "
+                                + expected
+                                + " at line "
+                                + ctx.getStart().getLine());
+            }
             return cached;
         }
         if (!inProgress.add(ctx)) {
@@ -1301,6 +1333,9 @@ final class TypeChecker {
             return Type.ERROR;
         }
         try {
+            if (VERIFY && ctx instanceof BabbleParser.FunctionLiteralContext) {
+                literalContexts.put(ctx, expected);
+            }
             Type type = typer.typeOf(ctx, expected != Type.ERROR ? expected : null, role);
             if (type == null) {
                 type = Type.ERROR;

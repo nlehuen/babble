@@ -500,6 +500,11 @@ Whether an unannotated function literal's result is being inferred was spread ov
 - **What each walk starts from is declared, not listed.** `resetPass` used to clear 35 of `TypeChecker`'s 64 fields by name; the others persisted by convention. A collection each walk starts from empty is now declared through `perWalk(...)`, which registers it, and `resetPass` clears what is registered (plus the annotations, the result inference, the environment and two collaborators' caches): a new per-walk field cannot be left out, and a field declared without it visibly persists (the converged slots and their widenings, the escaping targets, what the earlier passes computed).
 - **Effects are inferred from the slots that hold.** `run` converges the slots, infers effects, and converges again so the function types carry those effects. When that second convergence changes a slot's shape (its type without effects and parameter modifiers: in the suite, a parameter inferred from a call site once its callee's effects are known), the effects were inferred from types that no longer hold, which only the final `verify` walk caught. `convergeWithEffects` infers them again until the shapes stop changing (at most three more rounds; across the 4,197 cases, 5 analyses took one, none more).
 
+
+### 7.9 The type cache and the expected type
+
+`TypeChecker.type` caches a node's type by node, whatever expected type it was asked for, so a node first typed in one context and requested in another gets the first context's type. That is sound as long as each caller checks what it gets against what it expected, which turns a mismatch into a diagnostic (a spurious one at worst), never into an unchecked flow. Under `babble.verify` the final walk records the function literals (the expressions whose type depends most on their context) served from the cache for a different expected type than they were typed against and whose type does not fit it, and `verifyNoSilentErrors` fails an accepted program that has any: a caller that did not check. The suite has none (in its final walks, three literals are reused across contexts, each fitting).
+
 ---
 
 ## 8. Bibliography
