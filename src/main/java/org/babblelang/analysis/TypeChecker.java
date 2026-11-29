@@ -493,10 +493,6 @@ final class TypeChecker {
         return res != null && node != null && node.ctx != null && !res.captured(node.ctx).isEmpty();
     }
 
-    ModalKindTable modalKinds() {
-        return modalKinds;
-    }
-
     TypeChecker(BlockScopes pass) {
         this.pass = pass;
     }
@@ -637,17 +633,9 @@ final class TypeChecker {
         this.env = next;
     }
 
-    Set<ParserRuleContext> capturedReassigned() {
-        return capturedReassigned;
-    }
-
     boolean isCapturedReassigned(ParserRuleContext decl) {
         return capturedReassigned.contains(decl)
                 || (pass.session != null && ScopeAnalysis.isVar(decl) && !inFile(decl));
-    }
-
-    OperatorTypes operators() {
-        return operators;
     }
 
     MemberTypes members() {
@@ -1475,24 +1463,12 @@ final class TypeChecker {
         return callableTyper.thisType(scope);
     }
 
-    void recordInferredDef(ParserRuleContext decl, Type valueType, ParserRuleContext at) {
-        callableTyper.recordInferredDef(decl, valueType, at);
-    }
-
-    void recordInferredMember(ParserRuleContext decl, Type valueType, ParserRuleContext at) {
-        callableTyper.recordInferredMember(decl, valueType, at);
-    }
-
     void recordInferredParam(ParserRuleContext decl, Type valueType, ParserRuleContext at) {
         callableTyper.recordInferredParam(decl, valueType, at);
     }
 
     void checkSelectorEscape(BabbleParser.SelectorContext ctx, Type result, Role role) {
         callableTyper.checkSelectorEscape(ctx, result, role);
-    }
-
-    static boolean isThrowableType(Type type) {
-        return ExceptionTyper.isThrowableType(type);
     }
 
     static boolean mayBeJavaError(Type type) {
@@ -1568,23 +1544,6 @@ final class TypeChecker {
         return lit != null ? lit.fnParameters().fnParam() : null;
     }
 
-    static List<? extends ParserRuleContext> parameterDecls(TypeNode node) {
-        return parameterDecls(node, 0);
-    }
-
-    static List<? extends ParserRuleContext> parameterDecls(TypeNode node, int ctorIndex) {
-        if (node == null) {
-            return null;
-        }
-        if (ctorIndex >= 0 && ctorIndex < node.constructors.size()) {
-            return node.constructors.get(ctorIndex).paramDecls;
-        }
-        return node.ctx instanceof BabbleParser.ClassExpressionContext cls
-                        && cls.classParameters() != null
-                ? cls.classParameters().classParam()
-                : null;
-    }
-
     int constructorCount(TypeNode node) {
         if (node == null) {
             return 0;
@@ -1611,11 +1570,6 @@ final class TypeChecker {
             return sigs.get(ctorIndex).isPrivate();
         }
         return false;
-    }
-
-    /** A class's primary/index-0 constructor parameters, or empty when none. */
-    List<Type.Parameter> constructorParameters(TypeNode node) {
-        return constructorParameters(node, 0);
     }
 
     /** Parameters of constructor {@code ctorIndex} of {@code node} ({@code BIP040}). */

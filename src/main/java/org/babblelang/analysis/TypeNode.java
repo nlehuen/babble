@@ -33,15 +33,6 @@ final class TypeNode {
                 int flags,
                 int index,
                 ParserRuleContext declaration,
-                BabbleParser.FunctionLiteralContext function) {
-            this(name, flags, index, declaration, function, false, List.of());
-        }
-
-        Member(
-                String name,
-                int flags,
-                int index,
-                ParserRuleContext declaration,
                 BabbleParser.FunctionLiteralContext function,
                 boolean isOverload,
                 List<BabbleParser.FunctionLiteralContext> overloadFunctions) {
@@ -249,13 +240,6 @@ final class TypeNode {
             }
         }
         return false;
-    }
-
-    boolean hasExplicitConstructors() {
-        if (constructors.size() > 1) {
-            return true;
-        }
-        return constructors.size() == 1 && !constructors.get(0).isPrimary;
     }
 
     void detachAst() {

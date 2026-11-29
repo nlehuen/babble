@@ -215,7 +215,8 @@ def main():
         simple = row["class"].split(".")[-1].split("$")[-1]
         if row["class"].startswith("org.babblelang.parser."):
             continue
-        constructor = row["name"] == simple  # ProGuard names a constructor after its class
+        name = row["name"].split("$")[-1]  # ProGuard names a nested-class constructor Outer$Inner
+        constructor = name == simple  # ProGuard names a constructor after its class
         if constructor and row["sig"].startswith("private") and row["lo"] == row["hi"]:
             continue  # a private utility-class constructor
         if is_record_accessor(row):
@@ -227,7 +228,7 @@ def main():
             scope=scope_of.get(row["class"].split("$")[0], "Excluded"),
             lines=lines,
             branches=branches,
-            tests=bool(re.search(r"(?<![\w$])" + re.escape(row["name"]) + r"\s*\(", tests)),
+            tests=bool(re.search(r"(?<![\w$])" + re.escape(name) + r"\s*\(", tests)),
         )
         (executed if covered else rows).append(row)
     json.dump(rows, open(OUT / "inventory.json", "w"), indent=1)

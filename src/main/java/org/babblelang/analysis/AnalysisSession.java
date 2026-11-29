@@ -135,10 +135,6 @@ public final class AnalysisSession {
         return scope != null && cleanScopes.contains(scope);
     }
 
-    public void recordCompilation(ClassLoader loader, Map<String, String> interfaceJvmNames) {
-        recordCompilation(loader, interfaceJvmNames, Map.of());
-    }
-
     public void recordCompilation(
             ClassLoader loader,
             Map<String, String> interfaceJvmNames,

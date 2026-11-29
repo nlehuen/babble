@@ -342,10 +342,6 @@ final class AxiomData {
             return classAxioms.isEmpty() && membersByOwner.isEmpty();
         }
 
-        Map<Class<?>, ClassAxiom> classAxioms() {
-            return classAxioms;
-        }
-
         Map<Class<?>, List<MemberAxiom>> membersByOwner() {
             return membersByOwner;
         }

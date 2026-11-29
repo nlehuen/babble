@@ -21,11 +21,6 @@ final class StaticRefs {
         this.checker = checker;
     }
 
-    TypeNode singletonTypeNode(BabbleParser.ExpressionContext expr) {
-        Object ref = resolve(expr, 0);
-        return ref instanceof TypeNode tn ? tn : null;
-    }
-
     Object resolve(BabbleParser.ExpressionContext expr, int depth) {
         if (expr == null || depth > 16) {
             return null;

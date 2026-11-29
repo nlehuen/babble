@@ -192,11 +192,6 @@ final class EffectModifiers {
     }
 
     EffectChecker.ParsedPrefix parseFunctionTypePrefix(
-            BabbleParser.FunctionTypeContext ctx, boolean reportErrors) {
-        return parseFunctionTypePrefix(ctx, false, reportErrors);
-    }
-
-    EffectChecker.ParsedPrefix parseFunctionTypePrefix(
             BabbleParser.FunctionTypeContext ctx, boolean interfaceMethod, boolean reportErrors) {
         boolean report = reportErrors && ec.validatedTypeTrees.add(ctx);
         List<Token> words =

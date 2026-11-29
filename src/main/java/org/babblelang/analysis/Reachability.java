@@ -605,22 +605,6 @@ final class Reachability {
                     fieldPaths);
         }
 
-        Origin demoteToExternal(Origin taint) {
-            Provenance flat = deep(taint);
-            return new Origin(
-                    (BitSet) flat.params().clone(),
-                    flat.aliasesThis(),
-                    true,
-                    false,
-                    null,
-                    false,
-                    null,
-                    directKeys,
-                    paths,
-                    elementPaths,
-                    fieldPaths);
-        }
-
         Origin join(Origin other) {
             if (this.moved || other.moved) {
                 return MOVED;

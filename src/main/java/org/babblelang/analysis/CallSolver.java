@@ -467,16 +467,6 @@ final class CallSolver {
         return arg;
     }
 
-    /** The argument binding rules of {@code Arguments}, applied to a known signature. */
-    void bind(
-            List<Type.Parameter> parameters,
-            List<? extends ParserRuleContext> declarations,
-            List<BabbleParser.CallParameterContext> arguments,
-            ParserRuleContext ctx,
-            boolean frozenBorrowSafe) {
-        bind(parameters, declarations, arguments, ctx, frozenBorrowSafe, Set.of());
-    }
-
     /**
      * {@code forwarded} plus the callback parameters the result captures and forwards ({@code
      * compose}'s {@code f} and {@code g}, BIP017-D5) : like a {@code calling} parameter, they
@@ -1044,30 +1034,6 @@ final class CallSolver {
                     argument);
         }
         return resultType;
-    }
-
-    Type genericBabbleCall(
-            List<Type.TypeVar> solvingList,
-            List<Type.Parameter> parameters,
-            List<? extends ParserRuleContext> declarations,
-            Type resultPattern,
-            boolean uniqueResult,
-            List<BabbleParser.CallParameterContext> arguments,
-            BabbleParser.CallContext ctx,
-            String description,
-            Type expected) {
-        return genericBabbleCall(
-                solvingList,
-                parameters,
-                declarations,
-                resultPattern,
-                uniqueResult,
-                Set.of(),
-                null,
-                arguments,
-                ctx,
-                description,
-                expected);
     }
 
     Type genericBabbleCall(

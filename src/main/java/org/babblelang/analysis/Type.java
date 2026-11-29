@@ -368,10 +368,6 @@ sealed interface Type {
             this(name, type, optional, false, false, false, false, false, false);
         }
 
-        Parameter(String name, Type type, boolean optional, boolean mut, boolean borrow) {
-            this(name, type, optional, false, false, mut, borrow, false, false);
-        }
-
         Parameter(
                 String name,
                 Type type,
@@ -429,19 +425,6 @@ sealed interface Type {
                     newBorrow && !explicitShared && !unique,
                     explicitShared,
                     unique);
-        }
-
-        Parameter withModifiers(boolean newMut, boolean newBorrow, boolean newUnique) {
-            return new Parameter(
-                    name,
-                    type,
-                    optional,
-                    keywordOnly,
-                    rest,
-                    newMut,
-                    newBorrow && !explicitShared && !newUnique,
-                    explicitShared && !newUnique,
-                    newUnique);
         }
 
         /**
@@ -538,17 +521,6 @@ sealed interface Type {
             return -1;
         }
 
-        /** This type with other captured callbacks (and the same everything else). */
-        Function withCapturedCallings(EffectSet newEffects, Set<String> newCaptured) {
-            return new Function(
-                    typeParameters,
-                    parameters,
-                    result,
-                    newEffects,
-                    forwardedEffectParams,
-                    newCaptured);
-        }
-
         /** This type with a different return type (and the same everything else). */
         Function withResult(Type newResult) {
             return new Function(
@@ -580,14 +552,6 @@ sealed interface Type {
 
         Function(List<Parameter> parameters, Type result, EffectSet effects) {
             this(List.of(), parameters, result, effects, Set.of());
-        }
-
-        Function(
-                List<Parameter> parameters,
-                Type result,
-                EffectSet effects,
-                Set<Integer> forwardedEffectParams) {
-            this(List.of(), parameters, result, effects, forwardedEffectParams);
         }
 
         Function(List<TypeVar> typeParameters, List<Parameter> parameters, Type result) {
@@ -959,9 +923,6 @@ sealed interface Type {
     record JavaMethod(
             Class<?> owner, List<Type> typeArguments, String name, List<Type> methodTypeArguments)
             implements Type {
-        JavaMethod(Class<?> owner, String name) {
-            this(owner, List.of(), name, List.of());
-        }
 
         JavaMethod(Class<?> owner, List<Type> typeArguments, String name) {
             this(owner, typeArguments, name, List.of());

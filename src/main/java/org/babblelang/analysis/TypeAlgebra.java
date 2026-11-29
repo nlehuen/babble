@@ -203,10 +203,6 @@ final class TypeAlgebra {
         List<Type> uppers(Type.TypeVar tv) {
             return uppers.getOrDefault(tv, List.of());
         }
-
-        Map<Type.TypeVar, Type> snapshotLowers() {
-            return new HashMap<>(lowers);
-        }
     }
 
     private final Env env;
