@@ -2,6 +2,7 @@ package org.babblelang.ir.egraph;
 
 import java.util.ArrayList;
 import java.util.List;
+import org.babblelang.analysis.IntBounds;
 import org.babblelang.analysis.PrimitiveKind;
 
 /**
@@ -164,10 +165,14 @@ public final class AlgebraicRules {
         }
     }
 
-    private static boolean isNonZeroIntegralConst(EGraph g, int classId) {
+    private static boolean isNonZeroIntegral(EGraph g, int classId) {
         ENode c = g.constantOf(classId);
         Long v = c != null ? c.asIntegralLong() : null;
-        return v != null && v != 0L;
+        if (v != null && v != 0L) {
+            return true;
+        }
+        IntBounds b = g.boundsOf(classId);
+        return b != null && b.isNonZero();
     }
 
     /**
@@ -176,6 +181,14 @@ public final class AlgebraicRules {
      */
     private static boolean mulCannotOverflow(
             EGraph g, PrimitiveKind resultKind, int xClass, int bClass) {
+        IntBounds xb = g.boundsOf(xClass);
+        IntBounds bb = g.boundsOf(bClass);
+        if (xb != null
+                && bb != null
+                && bb.isNonZero()
+                && IntBounds.mulCannotOverflow(xb, bb, resultKind)) {
+            return true;
+        }
         ENode cb = g.constantOf(bClass);
         Long bv = cb != null ? cb.asIntegralLong() : null;
         if (bv == null || bv == 0L) {
@@ -250,7 +263,7 @@ public final class AlgebraicRules {
                 }
             }
             // Non-zero-guarded zero dividend and self mod: 0 mod b == 0, b mod b == 0
-            if (isNonZeroIntegralConst(g, b)) {
+            if (isNonZeroIntegral(g, b)) {
                 if (hasIntegralValue(g, a, 0L) || g.find(a) == g.find(b)) {
                     out.addAndUnion(id, integralConst(n.kind(), 0L));
                 }
@@ -269,7 +282,7 @@ public final class AlgebraicRules {
             }
             // Non-zero-guarded zero dividend, self division, and overflow-guarded factor
             // cancellation
-            if (isNonZeroIntegralConst(g, b)) {
+            if (isNonZeroIntegral(g, b)) {
                 if (hasIntegralValue(g, a, 0L)) {
                     out.addAndUnion(id, integralConst(n.kind(), 0L));
                 } else if (g.find(a) == g.find(b)) {
@@ -308,7 +321,7 @@ public final class AlgebraicRules {
             }
             int a = g.find(modNode.child(0));
             int b = g.find(modNode.child(1));
-            if (!isNonZeroIntegralConst(g, b)) {
+            if (!isNonZeroIntegral(g, b)) {
                 continue;
             }
             for (ENode mulNode : g.nodesIn(lhs)) {

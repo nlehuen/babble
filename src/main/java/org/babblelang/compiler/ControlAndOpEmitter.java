@@ -96,13 +96,23 @@ final class ControlAndOpEmitter {
         PrimitiveKind lk = b.left().meta().kind();
         PrimitiveKind rk = b.right().meta().kind();
         long positiveRightConst = 0L;
+        boolean rightPositive = false;
+        boolean leftNonNegative = false;
         if ((b.op() == HirExpr.BinaryOp.MOD || b.op() == HirExpr.BinaryOp.FLOOR_DIV)
-                && (resultKind == PrimitiveKind.INT || resultKind == PrimitiveKind.LONG)
-                && b.right() instanceof HirExpr.Const rc
-                && rc.value() instanceof Number n) {
-            long d = resultKind == PrimitiveKind.LONG ? n.longValue() : n.intValue();
-            if (d > 0L) {
-                positiveRightConst = d;
+                && (resultKind == PrimitiveKind.INT || resultKind == PrimitiveKind.LONG)) {
+            if (b.right() instanceof HirExpr.Const rc && rc.value() instanceof Number n) {
+                long d = resultKind == PrimitiveKind.LONG ? n.longValue() : n.intValue();
+                if (d > 0L) {
+                    positiveRightConst = d;
+                    rightPositive = true;
+                }
+            } else if (loops.isStaticallyPositive(b.right())) {
+                rightPositive = true;
+            }
+            if (rightPositive
+                    && (positiveRightConst <= 0L
+                            || (positiveRightConst & (positiveRightConst - 1L)) != 0L)) {
+                leftNonNegative = loops.isStaticallyNonNegative(b.left());
             }
         }
         if (JvmOpEmitter.emitPrimitiveBinaryArith(
@@ -113,9 +123,8 @@ final class ControlAndOpEmitter {
                 rk,
                 resultKind,
                 positiveRightConst,
-                positiveRightConst > 0L
-                        && (positiveRightConst & (positiveRightConst - 1L)) != 0L
-                        && loops.isStaticallyNonNegative(b.left()),
+                leftNonNegative,
+                rightPositive,
                 b.meta().line(),
                 target -> emitter.emitAs(b.left(), target),
                 target -> emitter.emitAs(b.right(), target))) {

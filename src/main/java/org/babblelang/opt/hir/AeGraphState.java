@@ -371,6 +371,9 @@ final class AeGraphState {
 
     record ArrayLenKey(int arrayValId) implements ValueKey {}
 
+    record ArrayGetKey(int arrayValId, int idxValId, PrimitiveKind kind, int memEpoch)
+            implements ValueKey {}
+
     record FieldKey(
             int recvValId,
             int classId,

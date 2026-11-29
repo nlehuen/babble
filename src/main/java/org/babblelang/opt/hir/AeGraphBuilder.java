@@ -410,9 +410,21 @@ final class AeGraphBuilder {
 
     private Res visitArrayOp(HirExpr.ArrayOp op, AeGraphState state) {
         Res recv = visit(op.receiver(), state);
-        List<HirExpr> newArgs = visitExprList(op.args(), state);
+        List<HirExpr> newArgs = null;
+        List<Integer> argValIds = new ArrayList<>(op.args().size());
+        for (int i = 0; i < op.args().size(); i++) {
+            HirExpr old = op.args().get(i);
+            Res r = visit(old, state);
+            argValIds.add(r.valId());
+            if (r.expr() != old) {
+                if (newArgs == null) {
+                    newArgs = new ArrayList<>(op.args());
+                }
+                newArgs.set(i, r.expr());
+            }
+        }
         HirExpr.ArrayOp cur =
-                (recv.expr() != op.receiver() || newArgs != op.args())
+                (recv.expr() != op.receiver() || newArgs != null)
                         ? new HirExpr.ArrayOp(
                                 op.kind(),
                                 recv.expr(),
@@ -421,7 +433,7 @@ final class AeGraphBuilder {
                                 op.elementType(),
                                 op.arrayClass(),
                                 op.componentClass(),
-                                newArgs,
+                                newArgs != null ? newArgs : op.args(),
                                 op.inBounds(),
                                 op.meta())
                         : op;
@@ -431,6 +443,21 @@ final class AeGraphBuilder {
                 && cur.meta().wideningRank() < 0
                 && !state.shared.overBudget()) {
             return finishValueNumbered(cur, new AeGraphState.ArrayLenKey(recv.valId()), eff, state);
+        }
+        if (cur.kind() == LoweringTargets.ArrayOpKind.GET
+                && cur.inBounds()
+                && !argValIds.isEmpty()
+                && cur.meta().checkedType() == null
+                && cur.meta().wideningRank() < 0
+                && eff.isReadFloatable()
+                && !state.shared.overBudget()) {
+            int epoch = state.effectiveMemEpochFor(eff.alias());
+            return finishValueNumbered(
+                    cur,
+                    new AeGraphState.ArrayGetKey(
+                            recv.valId(), argValIds.get(0), cur.meta().kind(), epoch),
+                    eff,
+                    state);
         }
         noteEffect(eff, state);
         return new Res(cur, state.internFresh());

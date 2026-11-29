@@ -138,9 +138,11 @@ final class LoopEmitter {
         } else {
             stepLocal = c.newLocal(loopKind);
             emitter.emitAs(cr.step(), loopKind);
-            c.line(ln);
-            mv.visitMethodInsn(
-                    INVOKESTATIC, rangeOwner, "validateStep", isLong ? "(J)J" : "(I)I", true);
+            if (!isStaticallyPositive(cr.step())) {
+                c.line(ln);
+                mv.visitMethodInsn(
+                        INVOKESTATIC, rangeOwner, "validateStep", isLong ? "(J)J" : "(I)I", true);
+            }
             storeKindOn(mv, loopKind, stepLocal);
         }
 
@@ -256,12 +258,48 @@ final class LoopEmitter {
         c.stackKind = PrimitiveKind.NONE;
     }
 
-    boolean isStaticallyNonNegative(HirExpr expr) {
-        while (expr instanceof HirExpr.Block b && b.isTransparentSingleExpr()) {
-            expr = b.statements().get(0);
-        }
+    boolean isStaticallyPositive(HirExpr expr) {
         if (expr == null) {
             return false;
+        }
+        if (expr.meta().bounds() != null && expr.meta().bounds().isPositive()) {
+            return true;
+        }
+        while (true) {
+            if (expr instanceof HirExpr.Block b && b.isTransparentSingleExpr()) {
+                expr = b.statements().get(0);
+            } else if (expr instanceof HirExpr.Narrow n) {
+                expr = n.operand();
+            } else {
+                break;
+            }
+            if (expr.meta().bounds() != null && expr.meta().bounds().isPositive()) {
+                return true;
+            }
+        }
+        return expr instanceof HirExpr.Const c
+                && c.value() instanceof Number n
+                && n.longValue() > 0L;
+    }
+
+    boolean isStaticallyNonNegative(HirExpr expr) {
+        if (expr == null) {
+            return false;
+        }
+        if (expr.meta().bounds() != null && expr.meta().bounds().isNonNegative()) {
+            return true;
+        }
+        while (true) {
+            if (expr instanceof HirExpr.Block b && b.isTransparentSingleExpr()) {
+                expr = b.statements().get(0);
+            } else if (expr instanceof HirExpr.Narrow n) {
+                expr = n.operand();
+            } else {
+                break;
+            }
+            if (expr.meta().bounds() != null && expr.meta().bounds().isNonNegative()) {
+                return true;
+            }
         }
         if (expr.meta().kind() == PrimitiveKind.CHAR) {
             return true;

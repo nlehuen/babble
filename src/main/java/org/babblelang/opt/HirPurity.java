@@ -102,9 +102,7 @@ public final class HirPurity {
                     yield b.meta().kind().isPrimitive()
                             && isNumericKind(b.left().meta().kind())
                             && isNumericKind(b.right().meta().kind())
-                            && b.right() instanceof HirExpr.Const rc
-                            && rc.value() instanceof Number n
-                            && n.longValue() != 0L;
+                            && HirEffectAnalysis.isProvenNonZeroInteger(b.right());
                 }
                 if (b.meta().kind().isPrimitive()
                         && isNumericKind(b.left().meta().kind())
@@ -394,9 +392,8 @@ public final class HirPurity {
                 return false;
             }
             if (cr.step() != null
-                    && !(cr.step() instanceof HirExpr.Const sc
-                            && sc.value() instanceof Number sn
-                            && sn.longValue() > 0L)) {
+                    && (!HirEffectAnalysis.isProvenPositiveInteger(cr.step())
+                            || !isPureNothrowTerminating(cr.step(), module, visitingFns))) {
                 return false;
             }
         } else if (!isPureNothrowTerminating(f.iterable(), module, visitingFns)) {

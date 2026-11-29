@@ -908,7 +908,141 @@ final class HirSccpBounds {
         return null;
     }
 
-    // ---------------------------------------------------------------- expression helpers
+    static IntBounds evalArithBounds(
+            HirExpr.BinaryOp op, IntBounds lb, IntBounds rb, PrimitiveKind out) {
+        return switch (op) {
+            case ADD -> IntBounds.add(lb, rb, out);
+            case SUB -> IntBounds.sub(lb, rb, out);
+            case MUL -> IntBounds.mul(lb, rb, out);
+            case FLOOR_DIV -> IntBounds.floorDiv(lb, rb, out);
+            case MOD -> IntBounds.floorMod(lb, rb, out);
+            default -> IntBounds.full(out);
+        };
+    }
+
+    static HirExpr.BinaryOp compoundBinaryOp(String op) {
+        if (op == null) return null;
+        return switch (op) {
+            case "+", "+=" -> HirExpr.BinaryOp.ADD;
+            case "-", "-=" -> HirExpr.BinaryOp.SUB;
+            case "*", "*=" -> HirExpr.BinaryOp.MUL;
+            case "/", "/=" -> HirExpr.BinaryOp.DIV;
+            case "//", "//=" -> HirExpr.BinaryOp.FLOOR_DIV;
+            case "mod", "mod=" -> HirExpr.BinaryOp.MOD;
+            default -> null;
+        };
+    }
+
+    static void collectModifiedVars(List<HirExpr> stmts, Set<Integer> out) {
+        for (HirExpr s : stmts) collectModifiedVarsExpr(s, out);
+    }
+
+    private static void collectModifiedVarsExpr(HirExpr expr, Set<Integer> out) {
+        if (expr == null) return;
+        if (expr instanceof HirExpr.VarAssign a) out.add(a.var().id());
+        else if (expr instanceof HirExpr.Def d && d.var() != null) out.add(d.var().id());
+        HirRewriter.rewriteChildren(
+                expr,
+                c -> {
+                    collectModifiedVarsExpr(c, out);
+                    return c;
+                });
+    }
+
+    static HirSccpPass.Eval evalRangeMethodCall(
+            HirExpr call,
+            String methodName,
+            HirRangeBounds rb,
+            List<HirSccpPass.Eval> argEvals,
+            Flow flow,
+            HirModule module,
+            boolean rewriting,
+            int[] rewrites,
+            int[] nextGuardId) {
+        if ("reversed".equals(methodName) && argEvals.isEmpty()) {
+            return new HirSccpPass.Eval(call, Lat.ofRange(rb.reversed()));
+        }
+        if ("step".equals(methodName) && argEvals.size() == 1) {
+            PrimitiveKind sk =
+                    rb.elemKind() == PrimitiveKind.LONG ? PrimitiveKind.LONG : PrimitiveKind.INT;
+            IntBounds sb = argEvals.get(0).lat().boundsFor(sk);
+            if (sb != null && sb.max() <= 0L) {
+                flow.reachable = false;
+                return new HirSccpPass.Eval(call, Lat.TOP);
+            }
+            HirExpr su = HirRangeBounds.unwrap(argEvals.get(0).expr());
+            if (flow.reachable
+                    && su instanceof HirExpr.VarRead sv
+                    && isTrackable(sv.var())
+                    && IntBounds.isDiscreteIntegral(sv.var().primitiveKind())) {
+                IntBounds pos =
+                        IntBounds.meet(
+                                flow.boundsOfVar(sv.var()),
+                                IntBounds.positive(sv.var().primitiveKind()));
+                flow.putGuardedBounds(
+                        sv.var().id(), pos, sv.var().primitiveKind(), nextGuardId[0]++);
+            }
+            return new HirSccpPass.Eval(call, Lat.ofRange(rb.withStep(sb)));
+        }
+        if ("isEmpty".equals(methodName) && argEvals.isEmpty()) {
+            Boolean res =
+                    rb.guaranteedEmpty()
+                            ? Boolean.TRUE
+                            : (rb.guaranteedNonEmpty() ? Boolean.FALSE : null);
+            if (res != null && call.meta().checkedType() == null) {
+                HirExpr.Const bc =
+                        new HirExpr.Const(
+                                res, call.meta().withKind(PrimitiveKind.BOOL).withWideningRank(-1));
+                Lat lat = Lat.ofConst(bc.value(), PrimitiveKind.BOOL);
+                if (rewriting && HirPurity.isPureNothrowTerminating(call, module)) {
+                    rewrites[0]++;
+                    return new HirSccpPass.Eval(bc, lat);
+                }
+                return new HirSccpPass.Eval(call, lat);
+            }
+        }
+        if (("contains".equals(methodName)
+                        || "containsInt".equals(methodName)
+                        || "containsLong".equals(methodName)
+                        || "containsChar".equals(methodName))
+                && argEvals.size() == 1) {
+            IntBounds xb = argEvals.get(0).lat().boundsFor(rb.elemKind());
+            Boolean res = rb.evalContains(xb);
+            if (res != null && call.meta().checkedType() == null) {
+                HirExpr.Const bc =
+                        new HirExpr.Const(
+                                res, call.meta().withKind(PrimitiveKind.BOOL).withWideningRank(-1));
+                Lat lat = Lat.ofConst(bc.value(), PrimitiveKind.BOOL);
+                if (rewriting && HirPurity.isPureNothrowTerminating(call, module)) {
+                    rewrites[0]++;
+                    return new HirSccpPass.Eval(bc, lat);
+                }
+                return new HirSccpPass.Eval(call, lat);
+            }
+        }
+        PrimitiveKind rk = call.meta().kind();
+        if (("start".equals(methodName)
+                        || "startInt".equals(methodName)
+                        || "startLong".equals(methodName)
+                        || "startChar".equals(methodName))
+                && argEvals.isEmpty()
+                && IntBounds.isDiscreteIntegral(rk)) {
+            IntBounds sb = IntBounds.convert(rb.startBounds(), rb.elemKind(), rk);
+            HirExpr annotated = attachBounds(call, sb, rk, rewriting);
+            return new HirSccpPass.Eval(annotated, Lat.ofBounds(sb, rk));
+        }
+        if (("end".equals(methodName)
+                        || "endInt".equals(methodName)
+                        || "endLong".equals(methodName)
+                        || "endChar".equals(methodName))
+                && argEvals.isEmpty()
+                && IntBounds.isDiscreteIntegral(rk)) {
+            IntBounds eb = IntBounds.convert(rb.endBounds(), rb.elemKind(), rk);
+            HirExpr annotated = attachBounds(call, eb, rk, rewriting);
+            return new HirSccpPass.Eval(annotated, Lat.ofBounds(eb, rk));
+        }
+        return null;
+    }
 
     static boolean isTrackable(HirVar v) {
         return v != null && !v.isCaptured() && !v.cell();
