@@ -138,8 +138,7 @@ public final class WasmFuncEmitter {
         this.calls = calls;
         this.members = new WasmMemberEmitter(linker, this, calls);
         this.constructors = new WasmConstructorEmitter(linker, this);
-        this.core = new WasmCoreEmitter(linker);
-        this.core.setFuncEmitter(this);
+        this.core = new WasmCoreEmitter(linker, this);
         this.matchEmitter = new WasmMatchEmitter(linker, this);
         this.varDefs = new WasmVarAndDefEmitter(linker, this);
         this.controlTypes = new WasmControlAndTypeEmitter(linker, this);
