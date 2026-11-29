@@ -91,9 +91,7 @@ public class ArchitectureBoundaryTestCase {
      * file drops to ≤ {@value #HARD_MAX_LOC} LOC, {@link
      * #productionSourcesRespectHardSizeCeiling()} fails until its stale exemption is removed.
      */
-    private static final Map<String, Integer> GRANDFATHERED_CEILINGS =
-            Map.ofEntries(
-                    Map.entry("src/main/java/org/babblelang/compiler/CallEmitter.java", 2_195));
+    private static final Map<String, Integer> GRANDFATHERED_CEILINGS = Map.of();
 
     private static Path classesDirectory() throws URISyntaxException {
         Path directory =
