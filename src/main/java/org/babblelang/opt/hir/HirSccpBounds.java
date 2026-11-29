@@ -837,6 +837,11 @@ final class HirSccpBounds {
                         orRes = PatternMatchResult.MAYBE;
                     }
                 }
+                if (orRes == PatternMatchResult.MAYBE
+                        && refineScrutineeByPattern(or, scrutBounds, scrutKind, false, flow)
+                                == null) {
+                    orRes = PatternMatchResult.ALWAYS;
+                }
                 yield orRes;
             }
             default -> PatternMatchResult.MAYBE;
@@ -955,19 +960,20 @@ final class HirSccpBounds {
                 }
                 return new HirSccpPass.Eval(call, Lat.ofBounds(xb, rk));
             }
-            long kMin = IntBounds.minValue(rk);
-            IntBounds outBounds;
-            if (xb.min() > kMin) {
-                if (xb.isNonPositive()) {
-                    outBounds = IntBounds.of(-xb.max(), -xb.min());
-                } else {
-                    long maxAbs = Math.max(Math.abs(xb.min()), Math.abs(xb.max()));
-                    long minAbs = xb.contains(0L) ? 0L : 1L;
-                    outBounds = IntBounds.of(minAbs, maxAbs);
+            IntBounds outBounds = IntBounds.abs(xb, rk);
+            if (outBounds != null
+                    && outBounds.isConstant()
+                    && call.meta().checkedType() == null
+                    && call.meta().wideningRank() < 0
+                    && HirPurity.isPureNothrowTerminating(call.args().get(0), module)) {
+                Object val = rk == PrimitiveKind.LONG ? outBounds.min() : (int) outBounds.min();
+                if (rewriting) {
+                    rewrites[0]++;
+                    return new HirSccpPass.Eval(
+                            new HirExpr.Const(val, call.meta().withBounds(outBounds)),
+                            Lat.ofConst(val, rk));
                 }
-            } else {
-                // Math.abs(MIN_VALUE) == MIN_VALUE (sound!).
-                outBounds = IntBounds.full(rk);
+                return new HirSccpPass.Eval(call, Lat.ofConst(val, rk));
             }
             HirExpr annotated = attachBounds(call, outBounds, rk, rewriting);
             return new HirSccpPass.Eval(annotated, Lat.ofBounds(outBounds, rk));

@@ -52,7 +52,7 @@ flowchart LR
 
 ## 2. Master Zoo Directory
 
-All **49 implemented optimizations** across **9 enclosures**:
+All **50 implemented optimizations** across **9 enclosures**:
 
 | ID | Exhibit | Level | Targets | Pass / Component | Static Prerequisite | Source BIP |
 |---|---|---|---|---|---|---|
@@ -64,7 +64,8 @@ All **49 implemented optimizations** across **9 enclosures**:
 | **Z1.6** | Short-Circuit Logic Folding | `-O1`+ | JVM, Wasm | `HirConstFolder` / `HirSccpPass` | Constant LHS of `and` / `or` | `BIP014`, `BIP039` |
 | **Z1.7** | Constant Branch & Dead-Loop Pruning | `-O1`+ | JVM, Wasm | `HirConstFolder` / `HirSccpPass` | Constant `if` / `while` condition | `BIP014`, `BIP039` |
 | **Z1.8** | Constant `match` Folding & Guard Pruning | `-O1`+ | JVM, Wasm | `HirConstFolder` / `HirSccpPass` | Constant scrutinee or guard; pure skipped arms | `BIP038` |
-| **Z1.9** | Conditional Value-Range & Hole Propagation (CVRP) | `-O2` | JVM, Wasm | `HirSccpPass` (`IntBounds`) | Discrete integral bounds `[min, max] \ holes`, range literals, `nonneg`/`positive` axioms | `BIP047` |
+| **Z1.9** | Conditional Value-Range & Hole Propagation (CVRP) | `-O2` | JVM, Wasm | `HirSccpPass` (`IntBounds`) | Disjoint closed intervals (≤ 16), range literals, `nonneg`/`positive` axioms | `BIP047` |
+| **Z1.10** | Discrete Value-Set & Multi-Subrange `match` Pruning | `-O2` | JVM, Wasm | `HirSccpPass` (`IntBounds`, `IntBoundsArithmetic`) | Multi-subrange unions `{1, 42, 1337}`, wide excluded ranges, partial wraparound | `BIP047` |
 | **Z2.1** | Integer Arithmetic Identities & Annihilators | `-O1`+ | JVM, Wasm | `AlgebraicRules` / `HirEGraphSimplifyPass` | Integral `int`/`long` (never IEEE-754 float) | `BIP014`, `BIP027` |
 | **Z2.2** | Floored Division & Modulo Algebraic Laws | `-O1`+ | JVM, Wasm | `AlgebraicRules` / `HirEGraphSimplifyPass` | Integral `//`/`mod`; overflow guard for `(x*c)//c` | `BIP031` |
 | **Z2.3** | Integer & String Associative / Commutative Reassociation | `-O1`+ | JVM, Wasm | `AlgebraicRules` (`EGraph`) | Pure `nothrow @TERMINATING` `int`/`long`/`string` | `BIP014`, `BIP027` |
@@ -317,7 +318,7 @@ def classify = fn (x: int): string -> (
 ### Z1.9 — Conditional Value-Range & Hole Propagation (CVRP)
 *Level: `-O2` | Targets: JVM, Wasm | Pass: [`HirSccpPass.java`](../../src/main/java/org/babblelang/opt/hir/HirSccpPass.java), [`IntBounds.java`](../../src/main/java/org/babblelang/analysis/IntBounds.java)*
 
-Tracks wraparound-sound integral intervals with explicit excluded-value holes (`[min, max] \ holes`, up to 8 holes) across `if`/`else`, `match` arms, discrete `BIP031` range loops, `nonneg`/`positive` curated axioms, and intra-/cross-module function return bounds. Prunes dead comparisons/branches, simplifies `Math.abs(x)` on non-negative values, folds `0 <= x < c` `mod`/`//`, and shifts excluded holes bijectively across `x - 1` so `100 // (x - 1)` in an `else` branch of `x == 1` becomes `nothrow` and hoists via LICM!
+Tracks wraparound-sound canonical disjoint closed intervals (`[l0, u0] ∪ ... ∪ [lk-1, uk-1]`, up to 16 intervals) across `if`/`else`, `match` arms, discrete `BIP031` range loops, `nonneg`/`positive` curated axioms, and intra-/cross-module function return bounds. Prunes dead comparisons/branches, simplifies `Math.abs(x)` on non-negative or symmetric values, folds `0 <= x < c` `mod`/`//`, and shifts excluded holes bijectively across `x - 1` so `100 // (x - 1)` in an `else` branch of `x == 1` becomes `nothrow` and hoists via LICM!
 
 **Before**
 ```babble
@@ -353,6 +354,34 @@ def sumSafe = fn (n: int, x: int): int -> (
 ```
 
 > *Soundness boundary:* Wraparound-exact on 32-bit `int` and 64-bit `long` (e.g., `Math.abs(Integer.MIN_VALUE) == Integer.MIN_VALUE` is preserved), and guard-anchored via `HirExpr.Narrow(BOUNDS)` so a `nothrow` division or array load never hoists above its controlling inner `if` guard.
+
+---
+
+### Z1.10 — Discrete Value-Set & Multi-Subrange `match` Pruning
+*Level: `-O2` | Targets: JVM, Wasm | Pass: [`HirSccpPass.java`](../../src/main/java/org/babblelang/opt/hir/HirSccpPass.java), [`IntBounds.java`](../../src/main/java/org/babblelang/analysis/IntBounds.java), [`IntBoundsArithmetic.java`](../../src/main/java/org/babblelang/analysis/IntBoundsArithmetic.java)*
+
+Because `IntBounds` stores up to 16 canonical disjoint closed intervals (`BIP047-D18`–`D20`), unions of widely separated constants (`{1, 42, 1337}`), wide excluded ranges (`INT_FULL \ [0, 100]`), exact small stepped progressions (`(0..20).step(5)`), and partial two's-complement wraparound splits are all represented without collapsing to their convex hull. Impossible comparisons fold to `false`, exhaustive `match` `case` or-patterns eliminate unreachable `else` arms, and `Math.abs` on symmetric discrete sets (`{-5, 5}`) collapses to a compile-time constant!
+
+**Before**
+```babble
+def classifyCode = fn (a: bool, b: bool): int -> (
+    def code = if a then (1) else if b then (42) else (1337)
+    if code == 10 then (return -999)
+    match code
+        case 1 | 42 | 1337 then (code + 1)
+        else (-888)
+)
+```
+
+**After**
+```babble
+def classifyCode = fn (a: bool, b: bool): int -> (
+    def code = if a then (1) else if b then (42) else (1337)
+    code + 1
+)
+```
+
+> *Soundness boundary:* When an operation produces more than 16 disjoint intervals, `IntBounds` soundly coarsens by merging the two adjacent intervals separated by the smallest unsigned gap while protecting any gap containing `0L`; binary ops with `k1 * k2 > 32` fall back to outer-hull interval arithmetic.
 
 ---
 

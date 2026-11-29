@@ -180,7 +180,7 @@ public class OptimizationZooTestCase {
         String text = Files.readString(ZOO_DOC);
         List<ZooPair> pairs = zooPairs();
         Assertions.assertEquals(
-                51, pairs.size(), "Expected 49 numbered exhibits + 2 showcases in BIP045");
+                52, pairs.size(), "Expected 50 numbered exhibits + 2 showcases in BIP045");
 
         // Directory table IDs must match ### Z#.# headings 1-to-1
         List<String> tableIds = new ArrayList<>();

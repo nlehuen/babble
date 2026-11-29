@@ -34,12 +34,12 @@ public class IntBoundsTestCase {
         assertNull(IntBounds.of(5, 4));
         assertNull(IntBounds.of(5, 5, 5L));
 
-        // [0, 10] \ {0} -> [1, 10] with 0 holes
+        // [0, 10] \ {0} -> [1, 10] with 1 interval
         IntBounds b1 = IntBounds.of(0, 10, 0L);
         assertNotNull(b1);
         assertEquals(1L, b1.min());
         assertEquals(10L, b1.max());
-        assertEquals(0, b1.holeCount());
+        assertEquals(1, b1.intervalCount());
         assertTrue(b1.isPositive());
         assertTrue(b1.isNonZero());
 
@@ -48,34 +48,176 @@ public class IntBoundsTestCase {
         assertNotNull(b2);
         assertTrue(b2.isConstant());
         assertEquals(1L, b2.min());
-        assertEquals(0, b2.holeCount());
+        assertEquals(1, b2.intervalCount());
 
         // Excluding out-of-range holes is a no-op; excluding all values yields null.
         IntBounds b3 = IntBounds.of(1, 3, -5L, 10L, 2L);
         assertNotNull(b3);
-        assertEquals(1, b3.holeCount());
-        assertEquals(2L, b3.holeAt(0));
+        assertEquals(2, b3.intervalCount());
+        assertEquals(1L, b3.intervalMin(0));
+        assertEquals(1L, b3.intervalMax(0));
+        assertEquals(3L, b3.intervalMin(1));
+        assertEquals(3L, b3.intervalMax(1));
+        assertFalse(b3.contains(2L));
         assertNull(b3.excluding(1L).excluding(3L));
     }
 
     @Test
-    public void holeCapPrioritizesZeroThenSmallestAbs() {
-        long[] many = {-20, -10, -5, -2, -1, 0, 1, 2, 3, 4, 5, 10, 20};
-        IntBounds b = IntBounds.of(-100, 100, many);
+    public void coarseningCapProtectsZeroAndSmallestGapsMergeFirst() {
+        // 20 disjoint values including a gap across 0L -> coarsens to <= MAX_INTERVALS (16)
+        long[] values = new long[20];
+        for (int i = 0; i < 10; i++) {
+            values[i] = -100L + i * 2L; // gap of 1 between each
+        }
+        values[10] = -1L;
+        values[11] = 1L; // gap {0} across 0L
+        for (int i = 12; i < 20; i++) {
+            values[i] = 100L + (i - 12) * 10L; // gap of 9 between each
+        }
+        IntBounds b = IntBounds.ofValues(values);
         assertNotNull(b);
-        assertEquals(IntBounds.MAX_HOLES, b.holeCount());
-        assertTrue(b.isNonZero(), "0L must always be retained when capping holes");
+        assertEquals(IntBounds.MAX_INTERVALS, b.intervalCount());
+        assertTrue(b.isNonZero(), "0L gap must always be protected when coarsening");
         assertFalse(b.contains(0L));
-        // Every remaining concrete value in [-100, 100] outside `many` must still be contained!
-        for (long v = -100; v <= 100; v++) {
-            boolean excluded = false;
-            for (long h : many) {
-                if (h == v) excluded = true;
-            }
-            if (!excluded) {
-                assertTrue(b.contains(v), "Soundness violation: dropped valid value " + v);
+        // Every input value must still be contained (soundness).
+        for (long v : values) {
+            assertTrue(b.contains(v), "Soundness violation: dropped valid value " + v);
+        }
+        // Wide gaps (size 9) on the positive side must survive ahead of size-1 gaps.
+        assertFalse(b.contains(105L));
+        assertFalse(b.contains(115L));
+    }
+
+    @Test
+    public void discreteSetsWideExcludedRangesAndPartialWraparound() {
+        // Discrete set {1, 42, 1337}
+        IntBounds set = IntBounds.ofValues(1337L, 1L, 42L, 42L);
+        assertNotNull(set);
+        assertEquals(3, set.intervalCount());
+        assertTrue(set.contains(1L));
+        assertTrue(set.contains(42L));
+        assertTrue(set.contains(1337L));
+        assertFalse(set.contains(10L));
+        assertEquals(Boolean.FALSE, IntBounds.evalCmp(CmpOp.EQ, set, IntBounds.exact(10L)));
+
+        // Exact shift & scale on discrete sets
+        IntBounds shifted = IntBounds.add(set, IntBounds.exact(1L), PrimitiveKind.INT);
+        assertEquals(IntBounds.ofValues(2L, 43L, 1338L), shifted);
+        IntBounds scaled = IntBounds.mul(set, IntBounds.exact(2L), PrimitiveKind.INT);
+        assertEquals(IntBounds.ofValues(2L, 84L, 2674L), scaled);
+
+        // Wide excluded range: INT_FULL \ [0, 100] -> [INT_MIN, -1] U [101, INT_MAX]
+        IntBounds excl = IntBounds.INT_FULL.excludingRange(0L, 100L);
+        assertNotNull(excl);
+        assertEquals(2, excl.intervalCount());
+        assertTrue(excl.isNonZero());
+        assertTrue(excl.contains(-1L));
+        assertFalse(excl.contains(0L));
+        assertFalse(excl.contains(50L));
+        assertFalse(excl.contains(100L));
+        assertTrue(excl.contains(101L));
+
+        // Partial two's-complement wraparound splits into 2 intervals instead of INT_FULL
+        IntBounds nearMax = IntBounds.of(Integer.MAX_VALUE - 5L, Integer.MAX_VALUE);
+        IntBounds wrapped = IntBounds.add(nearMax, IntBounds.exact(3L), PrimitiveKind.INT);
+        assertNotNull(wrapped);
+        assertEquals(2, wrapped.intervalCount());
+        assertTrue(wrapped.isNonZero());
+        assertEquals(Integer.MIN_VALUE, wrapped.intervalMin(0));
+        assertEquals(Integer.MIN_VALUE + 2L, wrapped.intervalMax(0));
+        assertEquals(Integer.MAX_VALUE - 2L, wrapped.intervalMin(1));
+        assertEquals(Integer.MAX_VALUE, wrapped.intervalMax(1));
+
+        // Exact stepped ranges up to MAX_INTERVALS (16) elements
+        IntBounds step5 =
+                IntBounds.forDiscreteRange(
+                        IntBounds.exact(0L),
+                        IntBounds.exact(20L),
+                        true,
+                        IntBounds.exact(5L),
+                        PrimitiveKind.INT);
+        assertEquals(IntBounds.ofValues(0L, 5L, 10L, 15L, 20L), step5);
+
+        // Math.abs on symmetric discrete set collapses to exact constant!
+        IntBounds absSym = IntBounds.abs(IntBounds.ofValues(-5L, 5L), PrimitiveKind.INT);
+        assertEquals(IntBounds.exact(5L), absSym);
+        IntBounds absFull = IntBounds.abs(IntBounds.INT_FULL, PrimitiveKind.INT);
+        assertNotNull(absFull);
+        assertEquals(2, absFull.intervalCount());
+        assertTrue(absFull.contains(Integer.MIN_VALUE));
+        assertFalse(absFull.contains(-1L));
+        assertTrue(absFull.contains(0L));
+
+        // Exact floorMod wrapping across constant positive modulus
+        IntBounds modWrap =
+                IntBounds.floorMod(IntBounds.of(8L, 12L), IntBounds.exact(10L), PrimitiveKind.INT);
+        assertEquals(IntBounds.ofIntervals(0L, 2L, 8L, 9L), modWrap);
+        IntBounds modNoWrap =
+                IntBounds.floorMod(IntBounds.of(12L, 15L), IntBounds.exact(10L), PrimitiveKind.INT);
+        assertEquals(IntBounds.of(2L, 5L), modNoWrap);
+
+        // Narrowing convert preserves wraparound precision
+        IntBounds toByte =
+                IntBounds.convert(IntBounds.of(125L, 130L), PrimitiveKind.INT, PrimitiveKind.BYTE);
+        assertEquals(IntBounds.ofIntervals(-128L, -126L, 125L, 127L), toByte);
+        assertArrayEquals(new long[] {-128L, -126L, 125L, 127L}, toByte.intervalsCopy());
+        assertEquals("[-128..-126] | [125..127]", toByte.toString());
+        assertThrows(IllegalArgumentException.class, () -> IntBounds.ofIntervals(1L, 2L, 3L));
+    }
+
+    @Test
+    public void hullFallbackAndWideningConvergence() {
+        // Two 8-interval bounds (8 * 8 = 64 > MAX_PAIRWISE_PRODUCTS = 32) trigger hull fallback.
+        IntBounds a8 = IntBounds.ofValues(-15L, -11L, -7L, -3L, 3L, 7L, 11L, 15L);
+        IntBounds b8 = IntBounds.ofValues(-14L, -10L, -6L, -2L, 2L, 6L, 10L, 14L);
+        assertEquals(8, a8.intervalCount());
+        assertEquals(8, b8.intervalCount());
+
+        IntBounds sum = IntBounds.add(a8, b8, PrimitiveKind.INT);
+        IntBounds diff = IntBounds.sub(a8, b8, PrimitiveKind.INT);
+        IntBounds prod = IntBounds.mul(a8, b8, PrimitiveKind.INT);
+        IntBounds div = IntBounds.floorDiv(a8, b8, PrimitiveKind.INT);
+        IntBounds mod = IntBounds.floorMod(a8, b8, PrimitiveKind.INT);
+        assertTrue(
+                prod.isNonZero(), "Non-overflowing hull mul of non-zero bounds must stay non-zero");
+        for (int i = 0; i < a8.intervalCount(); i++) {
+            long av = a8.intervalMin(i);
+            for (int j = 0; j < b8.intervalCount(); j++) {
+                long bv = b8.intervalMin(j);
+                assertTrue(sum.contains((int) (av + bv)));
+                assertTrue(diff.contains((int) (av - bv)));
+                assertTrue(prod.contains((int) (av * bv)));
+                assertTrue(div.contains(Math.floorDiv((int) av, (int) bv)));
+                assertTrue(mod.contains(Math.floorMod((int) av, (int) bv)));
             }
         }
+
+        // Loop widening on `var x = 0; while x < 1000 then (x += 2)` converges in O(1) steps
+        // without drifting through 16 intervals, and preserves x >= 0.
+        IntBounds cur = IntBounds.exact(0L);
+        int iters = 0;
+        while (iters < 10) {
+            IntBounds body = IntBounds.meet(cur, IntBounds.of(Integer.MIN_VALUE, 999L));
+            IntBounds step =
+                    IntBounds.join(
+                            cur, IntBounds.add(body, IntBounds.exact(2L), PrimitiveKind.INT));
+            IntBounds next = IntBounds.widen(cur, step, PrimitiveKind.INT);
+            iters++;
+            if (next.equals(cur)) {
+                break;
+            }
+            cur = next;
+        }
+        assertTrue(iters <= 4, "Widening x = x + 2 should converge rapidly, took " + iters);
+        assertEquals(IntBounds.NON_NEGATIVE_INT, cur);
+
+        // Widening preserves gaps untouched by next (e.g. {-1, 1} ∇ {-2, -1, 1, 2} keeps != 0).
+        IntBounds prevNz = IntBounds.ofValues(-1L, 1L);
+        IntBounds nextNz = IntBounds.ofValues(-2L, -1L, 1L, 2L);
+        IntBounds wNz = IntBounds.widen(prevNz, nextNz, PrimitiveKind.INT);
+        assertTrue(wNz.isNonZero(), "Widen must preserve 0-gap when next does not contain 0");
+        assertTrue(prevNz.isSubsetOf(wNz));
+        assertTrue(nextNz.isSubsetOf(wNz));
     }
 
     // ---------------------------------------------------------------- bijective hole shifting
@@ -85,8 +227,8 @@ public class IntBoundsTestCase {
         // Canonical BIP047 motivating case: if (x == 1) ... else (100 // (x - 1))
         IntBounds x = IntBounds.INT_FULL.excluding(1L);
         assertNotNull(x);
-        assertEquals(1, x.holeCount());
-        assertEquals(1L, x.holeAt(0));
+        assertEquals(2, x.intervalCount());
+        assertFalse(x.contains(1L));
 
         IntBounds xm1 = IntBounds.sub(x, IntBounds.exact(1L), PrimitiveKind.INT);
         assertNotNull(xm1);
@@ -145,25 +287,25 @@ public class IntBoundsTestCase {
 
     @Test
     public void joinTinyGapCaptureAndMeet() {
-        // def sign = if flag then (-1) else (1) -> [-1, 1] \ {0} (nonZero!)
+        // def sign = if flag then (-1) else (1) -> [-1, -1] U [1, 1] (nonZero!)
         IntBounds sign = IntBounds.join(IntBounds.exact(-1L), IntBounds.exact(1L));
         assertNotNull(sign);
         assertEquals(-1L, sign.min());
         assertEquals(1L, sign.max());
         assertTrue(sign.isNonZero());
-        assertEquals(1, sign.holeCount());
-        assertEquals(0L, sign.holeAt(0));
+        assertEquals(2, sign.intervalCount());
+        assertFalse(sign.contains(0L));
 
-        // Gap of 4 (<= MAX_JOIN_GAP): [0, 0] U [5, 5] -> [0, 5] \ {1, 2, 3, 4}
+        // Exact disjoint joins of any gap width (BIP047-D18)
         IntBounds gap4 = IntBounds.join(IntBounds.exact(0L), IntBounds.exact(5L));
         assertNotNull(gap4);
-        assertEquals(4, gap4.holeCount());
+        assertEquals(2, gap4.intervalCount());
         assertFalse(gap4.contains(2L));
 
-        // Gap of 5 (> MAX_JOIN_GAP): [0, 0] U [6, 6] -> [0, 6] with 0 holes
-        IntBounds gap5 = IntBounds.join(IntBounds.exact(0L), IntBounds.exact(6L));
-        assertNotNull(gap5);
-        assertEquals(0, gap5.holeCount());
+        IntBounds gapLarge = IntBounds.join(IntBounds.exact(0L), IntBounds.exact(1000L));
+        assertNotNull(gapLarge);
+        assertEquals(2, gapLarge.intervalCount());
+        assertFalse(gapLarge.contains(500L));
 
         // Meet with excluded hole -> empty (null)
         assertNull(IntBounds.meet(sign, IntBounds.exact(0L)));
@@ -682,11 +824,81 @@ public class IntBoundsTestCase {
                             ref.contains(av),
                             "refineLeft unsound: " + op + " " + concrete + " on " + a + "," + b);
                 }
+
+                // abs soundness
+                IntBounds absB = IntBounds.abs(a, kind);
+                long absC = kind == PrimitiveKind.INT ? (long) Math.abs((int) av) : Math.abs(av);
+                assertNotNull(absB);
+                assertTrue(absB.contains(absC), "abs unsound : " + a + " -> " + absB);
+
+                // widen soundness: a ⊆ widen(a, b) and b ⊆ widen(a, b)
+                IntBounds wB = IntBounds.widen(a, b, kind);
+                assertNotNull(wB);
+                assertTrue(a.isSubsetOf(wB), "widen lost prev : " + a + " ∇ " + b + " -> " + wB);
+                assertTrue(b.isSubsetOf(wB), "widen lost next : " + a + " ∇ " + b + " -> " + wB);
+
+                // convert soundness across narrow kinds
+                for (PrimitiveKind to :
+                        new PrimitiveKind[] {
+                            PrimitiveKind.BYTE,
+                            PrimitiveKind.SHORT,
+                            PrimitiveKind.CHAR,
+                            PrimitiveKind.INT
+                        }) {
+                    IntBounds convB = IntBounds.convert(a, kind, to);
+                    assertNotNull(convB);
+                    long convC = IntBounds.wrap(av, to);
+                    assertTrue(
+                            convB.contains(convC),
+                            "convert unsound : " + a + " to " + to + " -> " + convB);
+                }
+
+                // excludingRange soundness
+                long exLo = Math.min(bv, av);
+                long exHi = Math.max(bv, av);
+                if (exLo < exHi) {
+                    IntBounds exB = a.excludingRange(exLo + 1L, exHi);
+                    if (av <= exLo) {
+                        assertNotNull(exB);
+                        assertTrue(exB.contains(av), "excludingRange dropped " + av);
+                    }
+                }
             }
         }
     }
 
     private static IntBounds randomBounds(java.util.Random rng, long[] edges, PrimitiveKind kind) {
+        int mode = rng.nextInt(3);
+        if (mode == 0) {
+            // Discrete set of 1..6 values
+            int n = 1 + rng.nextInt(6);
+            long[] vals = new long[n];
+            for (int i = 0; i < n; i++) {
+                vals[i] =
+                        rng.nextBoolean() ? edges[rng.nextInt(edges.length)] : randomVal(rng, kind);
+            }
+            return IntBounds.ofValues(vals);
+        }
+        if (mode == 1) {
+            // Union of 2..4 intervals
+            int k = 2 + rng.nextInt(3);
+            long[] pairs = new long[k * 2];
+            for (int i = 0; i < k; i++) {
+                long lo =
+                        rng.nextBoolean() ? edges[rng.nextInt(edges.length)] : randomVal(rng, kind);
+                long hi =
+                        rng.nextBoolean() ? edges[rng.nextInt(edges.length)] : randomVal(rng, kind);
+                if (lo > hi) {
+                    long t = lo;
+                    lo = hi;
+                    hi = t;
+                }
+                pairs[i * 2] = lo;
+                pairs[i * 2 + 1] = hi;
+            }
+            IntBounds b = IntBounds.ofIntervals(pairs);
+            return b != null ? b : IntBounds.exact(0L);
+        }
         long lo = rng.nextBoolean() ? edges[rng.nextInt(edges.length)] : randomVal(rng, kind);
         long hi = rng.nextBoolean() ? edges[rng.nextInt(edges.length)] : randomVal(rng, kind);
         if (lo > hi) {
@@ -708,19 +920,16 @@ public class IntBoundsTestCase {
     }
 
     private static long sampleFrom(java.util.Random rng, IntBounds b) {
-        if (rng.nextInt(4) == 0) return b.min();
-        if (rng.nextInt(4) == 0) return b.max();
-        for (int i = 0; i < 16; i++) {
-            long span = b.max() - b.min();
-            long cand =
-                    span > 0L
-                            ? b.min() + Long.remainderUnsigned(rng.nextLong(), span + 1L)
-                            : b.min();
-            if (b.contains(cand)) {
-                return cand;
-            }
+        int idx = rng.nextInt(b.intervalCount());
+        long lo = b.intervalMin(idx);
+        long hi = b.intervalMax(idx);
+        if (lo == hi || rng.nextInt(4) == 0) return lo;
+        if (rng.nextInt(4) == 0) return hi;
+        long span = hi - lo;
+        if (span > 0L) {
+            return lo + Long.remainderUnsigned(rng.nextLong(), span + 1L);
         }
-        return b.min();
+        return lo;
     }
 
     @Test
