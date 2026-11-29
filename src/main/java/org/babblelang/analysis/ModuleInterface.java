@@ -156,17 +156,6 @@ public final class ModuleInterface {
         }
     }
 
-    public void setCompilation(ClassLoader classLoader, Map<String, String> interfaceJvmNames) {
-        setCompilation(classLoader, interfaceJvmNames, Map.of(), Map.of());
-    }
-
-    public void setCompilation(
-            ClassLoader classLoader,
-            Map<String, String> interfaceJvmNames,
-            Map<String, String> classJvmNames) {
-        setCompilation(classLoader, interfaceJvmNames, classJvmNames, Map.of());
-    }
-
     public void setCompilation(
             ClassLoader classLoader,
             Map<String, String> interfaceJvmNames,
@@ -190,10 +179,6 @@ public final class ModuleInterface {
 
     public Map<String, String> classJvmNames() {
         return classJvmNames;
-    }
-
-    public Map<String, LoweringTargets.ExportedFunctionTarget> exportedFunctions() {
-        return exportedFunctions;
     }
 
     public LoweringTargets.ExportedFunctionTarget exportedFunction(String exportName) {

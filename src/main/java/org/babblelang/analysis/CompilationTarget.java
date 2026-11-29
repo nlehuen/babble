@@ -26,24 +26,12 @@ public enum CompilationTarget {
         this.cliName = cliName;
     }
 
-    public String cliName() {
-        return cliName;
-    }
-
-    public boolean isJvm() {
-        return this == JVM;
-    }
-
     public boolean isWasm() {
         return this == WASM_JS || this == WASM_BARE;
     }
 
     public boolean isWasmBare() {
         return this == WASM_BARE;
-    }
-
-    public boolean isWasmJs() {
-        return this == WASM_JS;
     }
 
     /**

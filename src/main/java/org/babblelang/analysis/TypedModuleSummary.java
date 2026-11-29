@@ -25,11 +25,6 @@ final class TypedModuleSummary {
         EffectChecker.CallableSummary base() {
             return summary.base;
         }
-
-        EffectChecker.CallableSummary specialize(
-                Type.Function[] boundCallbacks, EffectChecker.CallableSummary[] boundSummaries) {
-            return summary.instantiate(boundCallbacks, boundSummaries);
-        }
     }
 
     /**

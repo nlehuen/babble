@@ -57,15 +57,7 @@ public final class LoweringTargets {
             String name,
             String moduleName,
             String moduleKey,
-            boolean definitelyInitialized) {
-        public ModuleExportTarget(int index, String name, String moduleName) {
-            this(index, name, moduleName, moduleName, false);
-        }
-
-        public ModuleExportTarget(int index, String name) {
-            this(index, name, null, null, false);
-        }
-    }
+            boolean definitelyInitialized) {}
 
     /** Direct static JVM target of a compiled top-level exported Babble function. */
     public record ExportedFunctionTarget(
@@ -162,10 +154,6 @@ public final class LoweringTargets {
         public static final SpreadAdapt TO_LIST_COPY =
                 new SpreadAdapt(SpreadKind.TO_LIST_COPY, null, null);
 
-        public SpreadAdapt(SpreadKind kind, Class<?> arrayComponentType) {
-            this(kind, arrayComponentType, null);
-        }
-
         public static SpreadAdapt toArray(Class<?> componentType) {
             return new SpreadAdapt(SpreadKind.TO_ARRAY, componentType, null);
         }
@@ -221,20 +209,6 @@ public final class LoweringTargets {
             restArgs = restArgs != null ? restArgs : NO_INTS;
             restArgIsSpread = restArgIsSpread != null ? restArgIsSpread : NO_BOOLS;
             restElementKind = restElementKind != null ? restElementKind : PrimitiveKind.NONE;
-        }
-
-        public ArgumentBinding(
-                int[] paramToArg, int argCount, boolean reordered, int missingParamBits) {
-            this(
-                    paramToArg,
-                    argCount,
-                    reordered,
-                    missingParamBits,
-                    -1,
-                    NO_INTS,
-                    NO_BOOLS,
-                    PrimitiveKind.NONE,
-                    null);
         }
 
         public boolean hasRest() {
@@ -339,27 +313,7 @@ public final class LoweringTargets {
             Set<Class<?>> allJavaInterfaces,
             Map<String, MemberSpec> interfaceMembers,
             Map<String, Integer> javaBridgeOverloads,
-            Map<String, Integer> babbleBridgeOverloads) {
-        public TypeHierarchyInfo(
-                String id,
-                ClassShape.Kind kind,
-                String name,
-                List<ParentRef> directParents,
-                Set<String> allBabbleInterfaceIds,
-                Set<Class<?>> allJavaInterfaces,
-                Map<String, MemberSpec> interfaceMembers) {
-            this(
-                    id,
-                    kind,
-                    name,
-                    directParents,
-                    allBabbleInterfaceIds,
-                    allJavaInterfaces,
-                    interfaceMembers,
-                    Map.of(),
-                    Map.of());
-        }
-    }
+            Map<String, Integer> babbleBridgeOverloads) {}
 
     public record SuperTargetInfo(
             String ownerTypeId,
@@ -391,14 +345,6 @@ public final class LoweringTargets {
                     paramDescriptors == null || paramDescriptors.length == 0
                             ? NO_PARAM_DESCRIPTORS
                             : paramDescriptors.clone();
-        }
-
-        public JavaSamTarget(Class<?> samInterface) {
-            this(samInterface, NO_MARKERS, NO_PARAM_DESCRIPTORS);
-        }
-
-        public JavaSamTarget(Class<?> samInterface, Class<?>[] markers) {
-            this(samInterface, markers, NO_PARAM_DESCRIPTORS);
         }
 
         @Override

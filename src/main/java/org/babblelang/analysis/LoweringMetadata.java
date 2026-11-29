@@ -604,10 +604,6 @@ public final class LoweringMetadata {
         return expressionFrozen.contains(ctx);
     }
 
-    void markExpressionUnique(ParserRuleContext ctx) {
-        expressionUnique.add(ctx);
-    }
-
     public boolean isExpressionUnique(ParserRuleContext ctx) {
         return expressionUnique.contains(ctx);
     }

@@ -87,16 +87,6 @@ final class TypedProgram {
         return checker.annotator().nonParenAnnotation(ft, checker.scopeOf(ft), false);
     }
 
-    /** The type of an implicit name, or null for one that has no precise type. */
-    Type implicitTypeForEffects(String name) {
-        Type t = checker.operators().implicitType(name);
-        return t == Type.ANY ? null : t;
-    }
-
-    Type moduleMemberTypeForEffects(ModuleInterface mod, String name) {
-        return MemberTypes.exportType(mod, name);
-    }
-
     Type memberTypeForEffects(TypeNode owner, TypeNode.Member member) {
         return checker.memberType(owner, member);
     }
@@ -116,10 +106,6 @@ final class TypedProgram {
 
     TypeNode.Member findMemberOnNode(TypeNode node, String name) {
         return MemberTypes.findMember(node, name);
-    }
-
-    List<Type.Parameter> constructorParamsForEffects(TypeNode node) {
-        return constructorParamsForEffects(node, 0);
     }
 
     List<Type.Parameter> constructorParamsForEffects(TypeNode node, int ctorIndex) {
@@ -187,14 +173,6 @@ final class TypedProgram {
 
     // ---------------------------------------------------------------- calls and Java
 
-    Class<?> findJavaClass(String name) {
-        return JavaTypeBridge.loadTopLevel(name);
-    }
-
-    Class<?> findMemberJavaClass(Class<?> owner, String name) {
-        return JavaTypeBridge.publicMemberClass(owner, name);
-    }
-
     Method resolvedJavaMethodOf(ParserRuleContext call) {
         return checker.callSolver().resolvedMethod(call);
     }
@@ -261,10 +239,6 @@ final class TypedProgram {
     }
 
     // ---------------------------------------------------------------- other files
-
-    EffectChecker.CallableSummary remoteConstructorSummary(TypeNode node) {
-        return remoteConstructorSummary(node, 0);
-    }
 
     EffectChecker.CallableSummary remoteConstructorSummary(TypeNode node, int ctorIndex) {
         List<TypedModuleSummary.ConstructorSignature> sigs =

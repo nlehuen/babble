@@ -239,12 +239,6 @@ public final class ScopeAnalysis {
         return ctx.classParameters() == null ? List.of() : ctx.classParameters().classParam();
     }
 
-    /** Parameter declarations of a function literal. */
-    public static List<? extends ParserRuleContext> paramsOf(
-            BabbleParser.FunctionLiteralContext ctx) {
-        return ctx.fnParameters().fnParam();
-    }
-
     /** Index of the variadic rest parameter in a function parameter list, or {@code -1}. */
     public static int restParamIndex(BabbleParser.FnParametersContext ctx) {
         List<BabbleParser.FnParamContext> params = ctx.fnParam();
@@ -419,11 +413,6 @@ public final class ScopeAnalysis {
             return ftp.paramModifier();
         }
         throw new IllegalArgumentException("Not a parameter context: " + param);
-    }
-
-    /** True when a class parameter is marked {@code def}. */
-    public static boolean paramIsDef(ParserRuleContext param) {
-        return param instanceof BabbleParser.ClassParamContext cp && cp.DEF() != null;
     }
 
     /** True when a class parameter declares a member field ({@code def} or {@code var}). */

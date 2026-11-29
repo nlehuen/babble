@@ -197,14 +197,4 @@ final class Narrowing {
         }
         return null;
     }
-
-    Type instanceTypeOfTypeValue(Type typeValue) {
-        if (typeValue instanceof Type.ClassValue cv) {
-            return checker.annotator().rawInstance(cv.node());
-        }
-        if (typeValue instanceof Type.JavaClassValue jcv) {
-            return JavaTypeBridge.rawJavaInstance(jcv.type());
-        }
-        return null;
-    }
 }

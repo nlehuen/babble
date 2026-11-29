@@ -551,22 +551,6 @@ final class JavaTypeBridge {
         return Type.NULLABLE_ANY;
     }
 
-    static Class<?> erasedClass(java.lang.reflect.Type type) {
-        if (type instanceof Class<?> cls) {
-            return cls;
-        }
-        if (type instanceof ParameterizedType pt && pt.getRawType() instanceof Class<?> raw) {
-            return raw;
-        }
-        if (type instanceof GenericArrayType gat) {
-            return Array.newInstance(erasedClass(gat.getGenericComponentType()), 0).getClass();
-        }
-        if (type instanceof TypeVariable<?> tv && tv.getBounds().length > 0) {
-            return erasedClass(tv.getBounds()[0]);
-        }
-        return Object.class;
-    }
-
     static boolean satisfiesJavaBounds(
             Type actual,
             TypeVariable<?> param,
@@ -889,18 +873,6 @@ final class JavaTypeBridge {
         }
         int idx = bad.cause() != null ? synVars.indexOf(bad.cause()) : 0;
         return new BadJavaArrayTypeArg(Math.max(0, idx), bad.message());
-    }
-
-    /**
-     * The type of what a Java method returns, or a Java field holds: an instance of its class
-     * (whose members are checked), or the closest accessible supertype / {@code any} when the
-     * concrete class is package-private or non-public.
-     */
-    static Type javaResult(
-            java.lang.reflect.Type genericType,
-            Map<TypeVariable<?>, Type> env,
-            TypeAlgebra algebra) {
-        return makeAccessible(fromJavaType(genericType, env, true, false), algebra);
     }
 
     static Type javaMethodResult(
@@ -1261,10 +1233,6 @@ final class JavaTypeBridge {
         return false;
     }
 
-    static boolean isPublic(Class<?> cls) {
-        return Modifier.isPublic(cls.getModifiers());
-    }
-
     static boolean isBytecodeAccessible(Class<?> type) {
         while (type.isArray()) {
             type = type.getComponentType();
@@ -1579,14 +1547,6 @@ final class JavaTypeBridge {
             List<E> candidates,
             int index,
             boolean isLambdaArg,
-            Map<TypeVariable<?>, Type> receiverEnv) {
-        return expectedGenericJavaArgumentType(candidates, index, isLambdaArg, receiverEnv, false);
-    }
-
-    static <E extends Executable> Type expectedGenericJavaArgumentType(
-            List<E> candidates,
-            int index,
-            boolean isLambdaArg,
             Map<TypeVariable<?>, Type> receiverEnv,
             boolean varArgs) {
         if (candidates.isEmpty()) {
@@ -1643,28 +1603,6 @@ final class JavaTypeBridge {
             return samType;
         }
         return null;
-    }
-
-    static boolean applicableGeneric(
-            Executable candidate,
-            int index,
-            Type argument,
-            Map<TypeVariable<?>, Type> receiverEnv,
-            TypeAlgebra algebra) {
-        return applicableGeneric(
-                candidate, index, argument, receiverEnv, algebra, false, false, false);
-    }
-
-    static boolean applicableGeneric(
-            Executable candidate,
-            int index,
-            Type argument,
-            Map<TypeVariable<?>, Type> receiverEnv,
-            TypeAlgebra algebra,
-            boolean borrowParam,
-            boolean mutParam) {
-        return applicableGeneric(
-                candidate, index, argument, receiverEnv, algebra, borrowParam, mutParam, false);
     }
 
     static boolean applicableGeneric(

@@ -150,31 +150,6 @@ final class EffectChecker {
                     false);
         }
 
-        CallableSummary(
-                EffectSet effects,
-                boolean[] mutParams,
-                boolean[] borrowParams,
-                boolean[] uniqueParams,
-                Set<Object> frameReadOwners,
-                Set<Object> frameWriteOwners,
-                boolean deepMutThis) {
-            this(
-                    effects,
-                    mutParams,
-                    borrowParams,
-                    uniqueParams,
-                    frameReadOwners,
-                    frameWriteOwners,
-                    deepMutThis,
-                    EMPTY_SUMMARY_BITS,
-                    false,
-                    false,
-                    false,
-                    EMPTY_SUMMARY_BITS,
-                    new boolean[mutParams.length],
-                    false);
-        }
-
         /**
          * Where this callable sits on the purity lattice it shares with Java call profiles
          * (BIP027-I5).
@@ -183,43 +158,14 @@ final class EffectChecker {
             return Purity.of(effects, mutParams);
         }
 
-        CallableSummary(
-                EffectSet effects,
-                boolean[] mutParams,
-                boolean[] borrowParams,
-                boolean[] uniqueParams,
-                Set<Object> frameReadOwners,
-                Set<Object> frameWriteOwners) {
-            this(
-                    effects,
-                    mutParams,
-                    borrowParams,
-                    uniqueParams,
-                    frameReadOwners,
-                    frameWriteOwners,
-                    false,
-                    EMPTY_SUMMARY_BITS,
-                    false,
-                    false,
-                    false,
-                    EMPTY_SUMMARY_BITS,
-                    new boolean[mutParams.length],
-                    false);
-        }
-
-        CallableSummary(
-                EffectSet effects,
-                boolean[] mutParams,
-                boolean[] borrowParams,
-                Set<Object> frameReadOwners,
-                Set<Object> frameWriteOwners) {
+        CallableSummary(EffectSet effects, boolean[] mutParams, boolean[] borrowParams) {
             this(
                     effects,
                     mutParams,
                     borrowParams,
                     new boolean[mutParams.length],
-                    frameReadOwners,
-                    frameWriteOwners,
+                    Set.of(),
+                    Set.of(),
                     false,
                     EMPTY_SUMMARY_BITS,
                     false,
@@ -240,24 +186,6 @@ final class EffectChecker {
                     mutParams,
                     borrowParams,
                     uniqueParams,
-                    Set.of(),
-                    Set.of(),
-                    false,
-                    EMPTY_SUMMARY_BITS,
-                    false,
-                    false,
-                    false,
-                    EMPTY_SUMMARY_BITS,
-                    new boolean[mutParams.length],
-                    false);
-        }
-
-        CallableSummary(EffectSet effects, boolean[] mutParams, boolean[] borrowParams) {
-            this(
-                    effects,
-                    mutParams,
-                    borrowParams,
-                    new boolean[mutParams.length],
                     Set.of(),
                     Set.of(),
                     false,
@@ -549,11 +477,6 @@ final class EffectChecker {
     ParsedPrefix parseFunctionPrefix(
             BabbleParser.FunctionLiteralContext ctx, boolean reportErrors) {
         return modifiers.parseFunctionPrefix(ctx, reportErrors);
-    }
-
-    ParsedPrefix parseFunctionTypePrefix(
-            BabbleParser.FunctionTypeContext ctx, boolean reportErrors) {
-        return modifiers.parseFunctionTypePrefix(ctx, reportErrors);
     }
 
     ParsedPrefix parseFunctionTypePrefix(

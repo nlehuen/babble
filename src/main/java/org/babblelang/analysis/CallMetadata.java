@@ -70,18 +70,6 @@ public final class CallMetadata {
 
     CallMetadata() {}
 
-    void setParameters(BabbleParser.FunctionLiteralContext function, String[] names, int required) {
-        setParameters(function, names, required, names.length, -1);
-    }
-
-    void setParameters(
-            BabbleParser.FunctionLiteralContext function,
-            String[] names,
-            int required,
-            int keywordOnlyStart) {
-        setParameters(function, names, required, keywordOnlyStart, -1);
-    }
-
     void setParameters(
             BabbleParser.FunctionLiteralContext function,
             String[] names,

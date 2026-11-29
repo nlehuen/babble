@@ -58,15 +58,6 @@ final class AlgebraicVerifier {
             PrimitiveKind kind,
             boolean hasReceiver)
             implements Term {
-        Call(
-                String symbol,
-                List<Term> args,
-                EffectSet calleeEffects,
-                EGraph.CallProps props,
-                Type type,
-                PrimitiveKind kind) {
-            this(symbol, args, calleeEffects, props, type, kind, false);
-        }
 
         int firstParamIndex() {
             return hasReceiver ? 1 : 0;
@@ -916,11 +907,6 @@ final class AlgebraicVerifier {
         }
         double d = n.doubleValue();
         return Double.isFinite(d) ? d : null;
-    }
-
-    private static boolean isNonFiniteConst(Term term) {
-        Number n = evalConstNumber(term);
-        return n != null && !Double.isFinite(n.doubleValue());
     }
 
     private static Number evalConstNumber(Term term) {
