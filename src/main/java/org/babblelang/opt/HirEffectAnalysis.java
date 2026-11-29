@@ -8,6 +8,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import org.babblelang.analysis.EffectSet;
+import org.babblelang.analysis.LoweringTargets;
 import org.babblelang.analysis.PrimitiveKind;
 import org.babblelang.analysis.Resolution;
 import org.babblelang.ir.hir.ExprMeta;
@@ -354,7 +355,14 @@ public final class HirEffectAnalysis {
                                         isNonNull(op.receiver()) && !hasCheck,
                                         true,
                                         true);
-                        case GET -> IrEffect.read(aliasOf(op.receiver()), false, true, true);
+                        case GET ->
+                                IrEffect.read(
+                                        aliasOf(op.receiver()),
+                                        op.inBounds()
+                                                && isNonNullReceiver(op.receiver())
+                                                && !hasCheck,
+                                        true,
+                                        true);
                         case SET -> IrEffect.write(aliasOf(op.receiver()), false);
                         case EQUALS, HASH_CODE, TO_STRING -> IrEffect.IMPURE_THROW;
                     };
@@ -385,7 +393,15 @@ public final class HirEffectAnalysis {
                             ? IrEffect.write(aliasOf(a.receiver()), false)
                             : IrEffect.IMPURE_THROW;
             case HirExpr.DynamicSelect ignored -> IrEffect.IMPURE_THROW;
-            case HirExpr.ArrayCreate ignored -> IrEffect.PURE_MAY_THROW;
+            case HirExpr.ArrayCreate ac -> {
+                if (!hasCheck
+                        && ac.kind() == LoweringTargets.ArrayCreationKind.SIZE
+                        && ac.args().size() == 1
+                        && isProvenNonNegativeInt(ac.args().get(0))) {
+                    yield IrEffect.PURE_NOTHROW;
+                }
+                yield IrEffect.PURE_MAY_THROW;
+            }
             case HirExpr.Unary u -> {
                 if (u.op() == HirExpr.UnaryOp.NOT) {
                     yield hasCheck ? IrEffect.PURE_MAY_THROW : IrEffect.PURE_NOTHROW;
@@ -721,7 +737,7 @@ public final class HirEffectAnalysis {
             if ((b.op() == HirExpr.BinaryOp.MOD || b.op() == HirExpr.BinaryOp.FLOOR_DIV)
                     && (b.meta().kind() == PrimitiveKind.INT
                             || b.meta().kind() == PrimitiveKind.LONG)) {
-                boolean nonZero = isNonZeroIntegerConst(b.right());
+                boolean nonZero = isProvenNonZeroInteger(b.right());
                 return (nonZero && !hasCheck) ? IrEffect.PURE_NOTHROW : IrEffect.PURE_MAY_THROW;
             }
             return hasCheck ? IrEffect.PURE_MAY_THROW : IrEffect.PURE_NOTHROW;
@@ -845,10 +861,69 @@ public final class HirEffectAnalysis {
         return !meta.kind().isPrimitive() && !meta.deeplyImmutable() && !meta.frozen();
     }
 
-    private static boolean isNonZeroIntegerConst(HirExpr expr) {
+    public static boolean isProvenNonZeroInteger(HirExpr expr) {
+        if (expr == null) {
+            return false;
+        }
+        if (expr.meta().bounds() != null && expr.meta().bounds().isNonZero()) {
+            return true;
+        }
         HirExpr cur = HirRewriter.unwrapTransparent(expr);
+        while (cur instanceof HirExpr.Narrow n) {
+            if (n.meta().bounds() != null && n.meta().bounds().isNonZero()) {
+                return true;
+            }
+            cur = HirRewriter.unwrapTransparent(n.operand());
+        }
+        if (cur.meta().bounds() != null && cur.meta().bounds().isNonZero()) {
+            return true;
+        }
         return cur instanceof HirExpr.Const c
                 && c.value() instanceof Number n
                 && n.longValue() != 0L;
+    }
+
+    public static boolean isProvenNonNegativeInt(HirExpr expr) {
+        if (expr == null) {
+            return false;
+        }
+        if (expr.meta().bounds() != null && expr.meta().bounds().isNonNegative()) {
+            return true;
+        }
+        HirExpr cur = HirRewriter.unwrapTransparent(expr);
+        while (cur instanceof HirExpr.Narrow n) {
+            if (n.meta().bounds() != null && n.meta().bounds().isNonNegative()) {
+                return true;
+            }
+            cur = HirRewriter.unwrapTransparent(n.operand());
+        }
+        if (cur.meta().bounds() != null && cur.meta().bounds().isNonNegative()) {
+            return true;
+        }
+        return cur instanceof HirExpr.Const c
+                && c.value() instanceof Number n
+                && n.longValue() >= 0L;
+    }
+
+    public static boolean isProvenPositiveInteger(HirExpr expr) {
+        if (expr == null) {
+            return false;
+        }
+        if (expr.meta().bounds() != null && expr.meta().bounds().isPositive()) {
+            return true;
+        }
+        HirExpr cur = HirRewriter.unwrapTransparent(expr);
+        while (cur instanceof HirExpr.Narrow n) {
+            if (n.meta().bounds() != null && n.meta().bounds().isPositive()) {
+                return true;
+            }
+            cur = HirRewriter.unwrapTransparent(n.operand());
+        }
+        if (cur.meta().bounds() != null && cur.meta().bounds().isPositive()) {
+            return true;
+        }
+        return cur instanceof HirExpr.Const c
+                && c.value() instanceof Number n
+                && n.longValue() > 0L;
     }
 }

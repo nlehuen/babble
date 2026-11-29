@@ -1202,11 +1202,12 @@ public final class WasmArrayOpsGen {
         switch (ac.kind()) {
             case SIZE -> {
                 emitTypeDesc(fe, c, ek, ac.elementType());
-                fe.emitAs(ac.args().get(0), PrimitiveKind.INT);
-                c.i32Const(line)
-                        .call(fnCheckNegSize)
-                        .arrayNewDefault(backingType)
-                        .structNew(wrapType);
+                HirExpr sizeExpr = ac.args().get(0);
+                fe.emitAs(sizeExpr, PrimitiveKind.INT);
+                if (!WasmFuncEmitter.isProvenNonNegativeScalar(sizeExpr)) {
+                    c.i32Const(line).call(fnCheckNegSize);
+                }
+                c.arrayNewDefault(backingType).structNew(wrapType);
                 ctx.stackKind = PrimitiveKind.NONE;
             }
             case OF -> {
@@ -1452,18 +1453,24 @@ public final class WasmArrayOpsGen {
             }
             case GET -> {
                 fe.emitBoxed(op.receiver());
-                int arr = ctx.newLocal("$arr", WasmValType.refNull(backingType));
-                int idx = ctx.newLocal("$idx", WasmValType.I32);
-                c.refCast(wrapType).structGet(wrapType, 1).localSet(arr);
-                fe.emitAs(op.args().get(0), PrimitiveKind.INT);
-                c.localTee(idx)
-                        .localGet(arr)
-                        .refAsNonNull()
-                        .arrayLen()
-                        .i32Const(line)
-                        .call(fnCheckBounds);
-                c.localGet(arr).refAsNonNull().localGet(idx);
-                emitBackingArrayGet(c, ek, backingType);
+                if (op.inBounds()) {
+                    c.refCast(wrapType).structGet(wrapType, 1);
+                    fe.emitAs(op.args().get(0), PrimitiveKind.INT);
+                    emitBackingArrayGet(c, ek, backingType);
+                } else {
+                    int arr = ctx.newLocal("$arr", WasmValType.refNull(backingType));
+                    int idx = ctx.newLocal("$idx", WasmValType.I32);
+                    c.refCast(wrapType).structGet(wrapType, 1).localSet(arr);
+                    fe.emitAs(op.args().get(0), PrimitiveKind.INT);
+                    c.localTee(idx)
+                            .localGet(arr)
+                            .refAsNonNull()
+                            .arrayLen()
+                            .i32Const(line)
+                            .call(fnCheckBounds);
+                    c.localGet(arr).refAsNonNull().localGet(idx);
+                    emitBackingArrayGet(c, ek, backingType);
+                }
                 ctx.stackKind = ek;
             }
             case SET -> {
@@ -1477,12 +1484,14 @@ public final class WasmArrayOpsGen {
                 c.localSet(idx);
                 fe.emitAs(op.args().get(1), ek);
                 c.localSet(val);
-                c.localGet(idx)
-                        .localGet(arr)
-                        .refAsNonNull()
-                        .arrayLen()
-                        .i32Const(line)
-                        .call(fnCheckBounds);
+                if (!op.inBounds()) {
+                    c.localGet(idx)
+                            .localGet(arr)
+                            .refAsNonNull()
+                            .arrayLen()
+                            .i32Const(line)
+                            .call(fnCheckBounds);
+                }
                 if (ek == PrimitiveKind.NONE) {
                     c.localGet(wrap)
                             .refAsNonNull()

@@ -222,14 +222,12 @@ public final class WasmCoreEmitter {
         boolean isLong = rk == PrimitiveKind.LONG;
         WasmValType loopType = isLong ? WasmValType.I64 : WasmValType.I32;
         PrimitiveKind loopKind = isLong ? PrimitiveKind.LONG : PrimitiveKind.INT;
-
         int startLocal = ctx.newLocal("$rStart", loopType);
         int endLocal = ctx.newLocal("$rEnd", loopType);
         fe.emitAs(cr.start(), rk);
         c.localSet(startLocal);
         fe.emitAs(cr.end(), rk);
         c.localSet(endLocal);
-
         long constStep = -1L;
         int stepLocal = -1;
         if (cr.step() == null) {
@@ -241,11 +239,12 @@ public final class WasmCoreEmitter {
         } else {
             stepLocal = ctx.newLocal("$rStep", loopType);
             fe.emitAs(cr.step(), loopKind);
-            c.i32Const(line)
-                    .call(isLong ? ranges.fnValidateStepLong : ranges.fnValidateStepInt)
-                    .localSet(stepLocal);
+            if (!WasmFuncEmitter.isProvenPositiveScalar(cr.step())) {
+                c.i32Const(line)
+                        .call(isLong ? ranges.fnValidateStepLong : ranges.fnValidateStepInt);
+            }
+            c.localSet(stepLocal);
         }
-
         int resLocal = ctx.newLocal("$forRes", ts.valTypeFor(resKind));
         ts.emitDefaultValue(c, ts.valTypeFor(resKind));
         c.localSet(resLocal);

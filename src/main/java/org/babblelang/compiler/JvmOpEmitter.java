@@ -145,6 +145,7 @@ final class JvmOpEmitter {
             PrimitiveKind out,
             long positiveRightConst,
             boolean leftNonNegative,
+            boolean rightPositive,
             int line,
             Consumer<PrimitiveKind> emitLeft,
             Consumer<PrimitiveKind> emitRight) {
@@ -197,6 +198,13 @@ final class JvmOpEmitter {
                     mv.visitInsn(op == HirExpr.BinaryOp.MOD ? LREM : LDIV);
                 } else {
                     ConstantPool.pushInt(mv, (int) positiveRightConst);
+                    mv.visitInsn(op == HirExpr.BinaryOp.MOD ? IREM : IDIV);
+                }
+            } else if (rightPositive && leftNonNegative) {
+                emitRight.accept(out);
+                if (out == PrimitiveKind.LONG) {
+                    mv.visitInsn(op == HirExpr.BinaryOp.MOD ? LREM : LDIV);
+                } else {
                     mv.visitInsn(op == HirExpr.BinaryOp.MOD ? IREM : IDIV);
                 }
             } else {

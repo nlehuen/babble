@@ -12,6 +12,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.function.ToIntFunction;
+import org.babblelang.analysis.IntBounds;
 import org.babblelang.analysis.PrimitiveKind;
 import org.babblelang.runtime.TestOnly;
 
@@ -75,6 +76,7 @@ public final class EGraph {
     private final List<List<ParentEdge>> parents = new ArrayList<>();
     private final Map<ENode, Integer> hashcons = new HashMap<>();
     private final Map<Integer, ENode> constOf = new HashMap<>();
+    private final Map<Integer, IntBounds> boundsOf = new HashMap<>();
     private final Set<Integer> reflexiveEqClasses = new HashSet<>();
     private final Map<String, CallProps> callProps = new HashMap<>();
     private final Deque<Integer> worklist = new ArrayDeque<>();
@@ -117,6 +119,36 @@ public final class EGraph {
 
     public ENode constantOf(int classId) {
         return constOf.get(find(classId));
+    }
+
+    /** Records inferred {@link IntBounds} on {@code classId} (intersected if already present). */
+    public void recordBounds(int classId, IntBounds bounds) {
+        if (bounds == null) {
+            return;
+        }
+        int root = find(classId);
+        IntBounds prev = boundsOf.get(root);
+        if (prev == null) {
+            boundsOf.put(root, bounds);
+        } else {
+            IntBounds met = IntBounds.meet(prev, bounds);
+            if (met != null) {
+                boundsOf.put(root, met);
+            }
+        }
+    }
+
+    /** Returns known {@link IntBounds} for {@code classId} (or exact bounds if integral const). */
+    public IntBounds boundsOf(int classId) {
+        int root = find(classId);
+        ENode c = constOf.get(root);
+        if (c != null) {
+            Long v = c.asIntegralLong();
+            if (v != null) {
+                return IntBounds.exact(v);
+            }
+        }
+        return boundsOf.get(root);
     }
 
     /**
@@ -207,6 +239,18 @@ public final class EGraph {
         ENode c2 = constOf.remove(r2);
         if (c2 != null && !constOf.containsKey(r1)) {
             constOf.put(r1, c2);
+        }
+        IntBounds b2 = boundsOf.remove(r2);
+        if (b2 != null) {
+            IntBounds b1 = boundsOf.get(r1);
+            if (b1 == null) {
+                boundsOf.put(r1, b2);
+            } else {
+                IntBounds met = IntBounds.meet(b1, b2);
+                if (met != null) {
+                    boundsOf.put(r1, met);
+                }
+            }
         }
         if (reflexiveEqClasses.remove(r2)) {
             reflexiveEqClasses.add(r1);

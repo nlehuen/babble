@@ -919,7 +919,7 @@ public final class WasmFuncEmitter {
             PrimitiveKind target = b.meta().kind();
             if (target.numericRank() >= 0) {
                 emitAs(b.left(), target);
-                emitPrimBinaryRhsAndOp(b.op(), target, b.right(), b.meta().line());
+                emitPrimBinaryRhsAndOp(b.op(), target, b.left(), b.right(), b.meta().line());
                 ctx.stackKind = target;
                 return;
             }
@@ -946,28 +946,54 @@ public final class WasmFuncEmitter {
 
     private void emitPrimBinaryRhsAndOp(
             HirExpr.BinaryOp op, PrimitiveKind target, HirExpr rhs, int line) {
+        emitPrimBinaryRhsAndOp(op, target, null, rhs, line);
+    }
+
+    private void emitPrimBinaryRhsAndOp(
+            HirExpr.BinaryOp op, PrimitiveKind target, HirExpr lhs, HirExpr rhs, int line) {
         WasmCodeBuilder c = ctx.code;
         if ((op == HirExpr.BinaryOp.MOD || op == HirExpr.BinaryOp.FLOOR_DIV)
                 && (target == PrimitiveKind.INT || target == PrimitiveKind.LONG)) {
+            boolean rightPositive = false;
             if (rhs instanceof HirExpr.Const cst && cst.value() instanceof Number n) {
                 long v = target == PrimitiveKind.LONG ? n.longValue() : n.intValue();
-                if (v > 0L && (v & (v - 1L)) == 0L) {
-                    if (op == HirExpr.BinaryOp.MOD) {
-                        if (target == PrimitiveKind.LONG) {
-                            c.i64Const(v - 1L).op(WasmInstr.SimpleOp.I64_AND);
+                if (v > 0L) {
+                    rightPositive = true;
+                    if ((v & (v - 1L)) == 0L) {
+                        if (op == HirExpr.BinaryOp.MOD) {
+                            if (target == PrimitiveKind.LONG) {
+                                c.i64Const(v - 1L).op(WasmInstr.SimpleOp.I64_AND);
+                            } else {
+                                c.i32Const((int) (v - 1L)).op(WasmInstr.SimpleOp.I32_AND);
+                            }
                         } else {
-                            c.i32Const((int) (v - 1L)).op(WasmInstr.SimpleOp.I32_AND);
+                            int shift = Long.numberOfTrailingZeros(v);
+                            if (target == PrimitiveKind.LONG) {
+                                c.i64Const(shift).op(WasmInstr.SimpleOp.I64_SHR_S);
+                            } else {
+                                c.i32Const(shift).op(WasmInstr.SimpleOp.I32_SHR_S);
+                            }
                         }
-                    } else {
-                        int shift = Long.numberOfTrailingZeros(v);
-                        if (target == PrimitiveKind.LONG) {
-                            c.i64Const(shift).op(WasmInstr.SimpleOp.I64_SHR_S);
-                        } else {
-                            c.i32Const(shift).op(WasmInstr.SimpleOp.I32_SHR_S);
-                        }
+                        return;
                     }
-                    return;
                 }
+            } else if (isProvenPositiveScalar(rhs)) {
+                rightPositive = true;
+            }
+            if (rightPositive && isProvenNonNegativeScalar(lhs)) {
+                emitAs(rhs, target);
+                if (target == PrimitiveKind.LONG) {
+                    c.op(
+                            op == HirExpr.BinaryOp.MOD
+                                    ? WasmInstr.SimpleOp.I64_REM_U
+                                    : WasmInstr.SimpleOp.I64_DIV_U);
+                } else {
+                    c.op(
+                            op == HirExpr.BinaryOp.MOD
+                                    ? WasmInstr.SimpleOp.I32_REM_U
+                                    : WasmInstr.SimpleOp.I32_DIV_U);
+                }
+                return;
             }
             emitAs(rhs, target);
             c.i32Const(line);
@@ -980,6 +1006,59 @@ public final class WasmFuncEmitter {
         }
         emitAs(rhs, target);
         emitPrimArithmeticOp(op, target);
+    }
+
+    static boolean isProvenNonNegativeScalar(HirExpr expr) {
+        if (expr == null) {
+            return false;
+        }
+        if (expr.meta().kind() == PrimitiveKind.CHAR) {
+            return true;
+        }
+        if (expr.meta().bounds() != null && expr.meta().bounds().isNonNegative()) {
+            return true;
+        }
+        HirExpr cur = expr;
+        while (true) {
+            if (cur instanceof HirExpr.Block b && b.isTransparentSingleExpr()) {
+                cur = b.statements().get(0);
+            } else if (cur instanceof HirExpr.Narrow n) {
+                cur = n.operand();
+            } else {
+                break;
+            }
+            if (cur.meta().bounds() != null && cur.meta().bounds().isNonNegative()) {
+                return true;
+            }
+        }
+        return cur instanceof HirExpr.Const c
+                && ((c.value() instanceof Number n && n.longValue() >= 0L)
+                        || c.value() instanceof Character);
+    }
+
+    static boolean isProvenPositiveScalar(HirExpr expr) {
+        if (expr == null) {
+            return false;
+        }
+        if (expr.meta().bounds() != null && expr.meta().bounds().isPositive()) {
+            return true;
+        }
+        HirExpr cur = expr;
+        while (true) {
+            if (cur instanceof HirExpr.Block b && b.isTransparentSingleExpr()) {
+                cur = b.statements().get(0);
+            } else if (cur instanceof HirExpr.Narrow n) {
+                cur = n.operand();
+            } else {
+                break;
+            }
+            if (cur.meta().bounds() != null && cur.meta().bounds().isPositive()) {
+                return true;
+            }
+        }
+        return cur instanceof HirExpr.Const c
+                && c.value() instanceof Number n
+                && n.longValue() > 0L;
     }
 
     private void emitPrimArithmeticOp(HirExpr.BinaryOp op, PrimitiveKind target) {

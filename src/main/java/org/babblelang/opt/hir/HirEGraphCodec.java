@@ -91,7 +91,22 @@ final class HirEGraphCodec {
         }
 
         int lower(HirExpr raw) {
+            int id = lowerCore(raw);
+            if (raw != null && raw.meta().bounds() != null) {
+                graph.recordBounds(id, raw.meta().bounds());
+            }
+            return id;
+        }
+
+        private int lowerCore(HirExpr raw) {
             HirExpr expr = HirRewriter.unwrapTransparent(raw);
+            if (expr instanceof HirExpr.Narrow n && n.narrowKind() == HirExpr.NarrowKind.BOUNDS) {
+                int innerId = lower(n.operand());
+                if (n.meta().bounds() != null) {
+                    graph.recordBounds(innerId, n.meta().bounds());
+                }
+                return innerId;
+            }
             if (expr instanceof HirExpr.Const c
                     && c.meta().wideningRank() < 0
                     && c.meta().checkedType() == null) {
