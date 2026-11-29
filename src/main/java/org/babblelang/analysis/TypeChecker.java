@@ -526,6 +526,7 @@ final class TypeChecker {
 
     private void runWithAxioms(BabbleParser.FileContext file) {
         this.file = file;
+        this.verify = Boolean.getBoolean("babble.verify");
         if (pass.session != null) {
             occurrenceScopes.putAll(pass.session.occurrenceScopes);
         }
@@ -596,7 +597,7 @@ final class TypeChecker {
                         pass.analysis.typeDiagnostic(
                                 diagnostic.message(), diagnostic.line(), diagnostic.column());
                     }
-                    if (VERIFY) {
+                    if (verify) {
                         verifyNoSilentErrors();
                     }
                     LoweringAnalyzer.publish(pass, file, this);
@@ -680,17 +681,19 @@ final class TypeChecker {
     }
 
     /** {@code babble.verify}: also check the type checker's own invariants. */
-    private static final boolean VERIFY = Boolean.getBoolean("babble.verify");
+    // Read per run, not once per class load: one JVM compiles script after script, and the
+    // property may change between them.
+    private boolean verify;
 
     /**
-     * Under {@link #VERIFY}, the cache hits of the final walk whose type does not fit the type they
+     * Under {@code verify}, the cache hits of the final walk whose type does not fit the type they
      * were requested with. {@link #type} caches a node's type by node, whatever it was asked for;
      * that is sound as long as each caller checks what it gets, so an accepted program must have
      * none.
      */
     private final List<String> contextMismatches = perWalk(new ArrayList<>());
 
-    /** Under {@link #VERIFY}, the type each function literal was first typed against. */
+    /** Under {@code verify}, the type each function literal was first typed against. */
     private final Map<ParserRuleContext, Type> literalContexts = perWalk(new IdentityHashMap<>());
 
     /**
@@ -1134,7 +1137,7 @@ final class TypeChecker {
         }
         Type cached = types.get(ctx);
         if (cached != null) {
-            if (VERIFY
+            if (verify
                     && checkingEffects
                     && ctx instanceof BabbleParser.FunctionLiteralContext
                     && expected != null
@@ -1166,7 +1169,7 @@ final class TypeChecker {
             return Type.ERROR;
         }
         try {
-            if (VERIFY && ctx instanceof BabbleParser.FunctionLiteralContext) {
+            if (verify && ctx instanceof BabbleParser.FunctionLiteralContext) {
                 literalContexts.put(ctx, expected);
             }
             Type type = typer.typeOf(ctx, expected != Type.ERROR ? expected : null, role);
