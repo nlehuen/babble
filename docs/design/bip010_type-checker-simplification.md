@@ -493,6 +493,12 @@ Two refinements of §4.1 after `RM004`, which close bugs the boolean relation al
 
 Whether an unannotated function literal's result is being inferred was spread over four structures that had to agree: an inference stack, an "inferring" set pushed and popped with it, a map of provisional results set inside that push, and a set of the literals that called themselves, cleared after the pop. `ResultInference` replaces them with one stack of frames (the literal, its provisional result, whether it recursed): a literal is inferring exactly while it has a frame, so the state cannot disagree with itself, and an unbalanced exit fails loudly. The "visiting" set of expressions and declarations (`inProgress`, the cycle guard) stays separate: it is a different question.
 
+
+### 7.8 Per-walk state by declaration; effects re-inferred until the slots hold
+
+- **What each walk starts from is declared, not listed.** `resetPass` used to clear 35 of `TypeChecker`'s 64 fields by name; the others persisted by convention. A collection each walk starts from empty is now declared through `perWalk(...)`, which registers it, and `resetPass` clears what is registered (plus the annotations, the result inference, the environment and two collaborators' caches): a new per-walk field cannot be left out, and a field declared without it visibly persists (the converged slots and their widenings, the escaping targets, what the earlier passes computed).
+- **Effects are inferred from the slots that hold.** `run` converges the slots, infers effects, and converges again so the function types carry those effects. When that second convergence changes a slot's shape (its type without effects and parameter modifiers: in the suite, a parameter inferred from a call site once its callee's effects are known), the effects were inferred from types that no longer hold, which only the final `verify` walk caught. `convergeWithEffects` infers them again until the shapes stop changing (at most three more rounds; across the 4,197 cases, 5 analyses took one, none more).
+
 ---
 
 ## 8. Bibliography
