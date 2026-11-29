@@ -182,11 +182,20 @@ public class OptimizationZooTestCase {
         Assertions.assertEquals(
                 52, pairs.size(), "Expected 50 numbered exhibits + 2 showcases in BIP045");
 
-        // Directory table IDs must match ### Z#.# headings 1-to-1
+        // Directory table IDs must link to matching <a id="Z#.#"></a> anchors and ### Z#.# headings
         List<String> tableIds = new ArrayList<>();
-        Matcher tm = Pattern.compile("(?m)^\\|\\s*\\*\\*(Z\\d+\\.\\d+)\\*\\*\\s*\\|").matcher(text);
+        Matcher tm =
+                Pattern.compile(
+                                "(?m)^\\|\\s*\\[\\*\\*(Z\\d+\\.\\d+)\\*\\*\\]\\(#(Z\\d+\\.\\d+)\\)\\s*\\|")
+                        .matcher(text);
         while (tm.find()) {
-            tableIds.add(tm.group(1));
+            String id = tm.group(1);
+            Assertions.assertEquals(
+                    id, tm.group(2), "Master Zoo Directory link target must match ID: " + id);
+            Assertions.assertTrue(
+                    text.contains("<a id=\"" + id + "\"></a>"),
+                    "Missing <a id=\"" + id + "\"></a> anchor in BIP045");
+            tableIds.add(id);
         }
         List<String> headingIds =
                 pairs.stream().map(ZooPair::id).filter(id -> id.startsWith("Z")).toList();
