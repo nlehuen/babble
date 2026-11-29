@@ -57,7 +57,7 @@ java.lang.NoSuchClassHere is not callable
 
 ```babble
 def org = import("org")
-def fac = org.babblelang.engine.BabbleScriptEngineFactory()
+def fac = org.antlr.v4.runtime.CharStreams.fromString("x")
 def Demo = org.babblelang.tests.JavaClassDemo
 def demo = Demo()
 assert(fac != null)

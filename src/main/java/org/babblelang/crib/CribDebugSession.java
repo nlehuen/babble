@@ -240,7 +240,16 @@ final class CribDebugSession implements Closeable {
      * a {@code begin} frame, so {@link #beginTrial} knows every earlier event has been handled.
      */
     void startBarrier() {
-        barrier = new CountDownLatch(1);
+        try {
+            if (closeRequest == null) {
+                // Stays enabled for the session : only probed trials call the close marker.
+                closeRequest = createCloseRequest();
+                closeRequest.enable();
+            }
+            barrier = new CountDownLatch(1);
+        } catch (RuntimeException e) {
+            barrier = null;
+        }
     }
 
     /**
@@ -255,12 +264,15 @@ final class CribDebugSession implements Closeable {
         TrialState state = new TrialState(probes, windows, eventBudget);
         try {
             if (closeRequest == null) {
-                // Stays enabled for the session : only probed trials call the close marker.
                 closeRequest = createCloseRequest();
                 closeRequest.enable();
             }
+            // The worker's begun reply can overtake its marker event : the two channels are not
+            // ordered, so the barrier stays installed until its event has been handled.
             CountDownLatch b = barrier;
-            if (b != null && !b.await(CLOSE_WAIT_MS, TimeUnit.MILLISECONDS)) {
+            boolean passed = b != null && b.await(CLOSE_WAIT_MS, TimeUnit.MILLISECONDS);
+            barrier = null;
+            if (!passed) {
                 state.fail("the worker's begin marker didn't arrive");
             }
             Set<String> requested = new java.util.HashSet<>();
