@@ -1704,6 +1704,7 @@ public class TypeCheckerTestCase {
                         + "onlyNull(null)",
                 "1:16 Missing type: x",
                 "4:16 Missing type: x",
+                "7:1 Missing type: esc3 (recursive)",
                 "7:16 Missing type: x",
                 "9:17 Missing type: x",
                 "12:24 Missing type: x",

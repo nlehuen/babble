@@ -617,3 +617,15 @@ def subRet = fn (x: int) -> ( 1 + (return x) )
 def cmp = fn (x: int): bool -> ( (return x > 0) < 3 )
 assert(subRet(4) == 4 and cmp(1))
 ```
+
+## A function that returns itself has no inferable result
+
+Its result would contain its own type, one level deeper on every convergence round (Babble has no recursive types): it is reported rather than nested until the stack overflows.
+
+```babble
+def esc = fn (x: int) -> ( if x > 0 then ( return recurse ); fn (v: int): int -> ( v ) )
+```
+
+```error
+Missing type: esc (recursive)
+```
