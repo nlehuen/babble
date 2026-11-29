@@ -97,8 +97,8 @@ public final class LoweringMetadata {
             new IdentityHashMap<>();
     private final Map<BabbleParser.ValuePatternContext, RangePatternSource> rangePatternSources =
             new IdentityHashMap<>();
-    private final Map<BabbleParser.MembershipPatternContext, LoweringTargets.MembershipTarget>
-            membershipTargets = new IdentityHashMap<>();
+    private final Map<ParserRuleContext, LoweringTargets.MembershipTarget> membershipTargets =
+            new IdentityHashMap<>();
     private final Map<BabbleParser.RelationalPatternContext, PrimitiveKind>
             relationalScrutineeKinds = new IdentityHashMap<>();
     private final Map<ParserRuleContext, LoweringTargets.RecordDestructureTarget>
@@ -191,15 +191,14 @@ public final class LoweringMetadata {
         return rangePatternSources.get(ctx);
     }
 
-    void setMembershipTarget(
-            BabbleParser.MembershipPatternContext ctx, LoweringTargets.MembershipTarget target) {
+    void setMembershipTarget(ParserRuleContext ctx, LoweringTargets.MembershipTarget target) {
         if (target != null) {
             membershipTargets.put(ctx, target);
         }
     }
 
-    public LoweringTargets.MembershipTarget membershipTarget(
-            BabbleParser.MembershipPatternContext ctx) {
+    /** Target of a {@code case in c} pattern or an {@code x in c} expression. */
+    public LoweringTargets.MembershipTarget membershipTarget(ParserRuleContext ctx) {
         return membershipTargets.get(ctx);
     }
 

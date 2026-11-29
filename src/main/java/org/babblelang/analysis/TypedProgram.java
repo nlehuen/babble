@@ -141,8 +141,7 @@ final class TypedProgram {
         return checker.matchTyper().rangePatterns().get(vp);
     }
 
-    LoweringTargets.MembershipTarget matchMembershipTarget(
-            BabbleParser.MembershipPatternContext mp) {
+    LoweringTargets.MembershipTarget matchMembershipTarget(ParserRuleContext mp) {
         return checker.matchTyper().membershipTargets().get(mp);
     }
 

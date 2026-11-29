@@ -4,6 +4,7 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import org.antlr.v4.runtime.ParserRuleContext;
+import org.babblelang.analysis.EffectSet;
 import org.babblelang.analysis.LoweringTargets;
 import org.babblelang.analysis.PrimitiveKind;
 import org.babblelang.analysis.Resolution;
@@ -22,21 +23,7 @@ final class HirMatchLowerer {
 
     HirExpr lowerMatch(BabbleParser.MatchExpressionContext ctx) {
         HirExpr scrutinee = builder.lowerExpr(ctx.scrutinee);
-        int ownerId =
-                builder.currentFunction != null ? builder.ownerIdOf(builder.currentFunction) : 0;
-        HirVar scrutineeVar =
-                new HirVar(
-                        builder.nextVarId++,
-                        "$match",
-                        Resolution.Variable.Kind.DEFINITION,
-                        ownerId,
-                        scrutinee.meta().kind(),
-                        false,
-                        true,
-                        false,
-                        true,
-                        false,
-                        false);
+        HirVar scrutineeVar = scrutineeVar(scrutinee);
         List<HirExpr.MatchArm> arms = new ArrayList<>(ctx.caseClause().size());
         for (BabbleParser.CaseClauseContext cc : ctx.caseClause()) {
             HirPattern pattern = lowerPattern(cc.pattern());
@@ -60,6 +47,62 @@ final class HirMatchLowerer {
         boolean exhaustive = builder.scopes.lowering().isMatchExhaustive(ctx);
         return new HirExpr.Match(
                 scrutinee, scrutineeVar, arms, elseArm, exhaustive, builder.metaOf(ctx));
+    }
+
+    /**
+     * Lowers {@code x in c} to {@code match x case in c then (true) else (false)} ({@code x not in
+     * c} swaps the arms), so every backend reuses its membership-pattern code.
+     */
+    HirExpr lowerIn(BabbleParser.InExpressionContext ctx) {
+        HirExpr value = builder.lowerExpr(ctx.left);
+        HirVar valueVar = scrutineeVar(value);
+        LoweringTargets.MembershipTarget mt = builder.scopes.lowering().membershipTarget(ctx);
+        int line = ctx.getStart().getLine();
+        HirPattern pattern =
+                new HirPattern.Membership(
+                        builder.lowerExpr(ctx.right),
+                        mt != null ? mt.kind() : LoweringTargets.MembershipKind.DYNAMIC,
+                        mt != null ? mt.elemKind() : PrimitiveKind.NONE,
+                        line);
+        ExprMeta constMeta =
+                new ExprMeta(
+                        line,
+                        PrimitiveKind.BOOL,
+                        0,
+                        builder.scopes.lowering().checkedType(ctx),
+                        EffectSet.EMPTY,
+                        true,
+                        false);
+        boolean negated = ctx.negated != null;
+        HirExpr.MatchArm arm =
+                new HirExpr.MatchArm(
+                        pattern, List.of(), null, new HirExpr.Const(!negated, constMeta), 0, line);
+        HirExpr.MatchElse elseArm =
+                new HirExpr.MatchElse(null, new HirExpr.Const(negated, constMeta), 0, line);
+        return new HirExpr.Match(
+                value,
+                valueVar,
+                List.of(arm),
+                elseArm,
+                false,
+                builder.metaOf(ctx).withKind(PrimitiveKind.BOOL));
+    }
+
+    private HirVar scrutineeVar(HirExpr scrutinee) {
+        int ownerId =
+                builder.currentFunction != null ? builder.ownerIdOf(builder.currentFunction) : 0;
+        return new HirVar(
+                builder.nextVarId++,
+                "$match",
+                Resolution.Variable.Kind.DEFINITION,
+                ownerId,
+                scrutinee.meta().kind(),
+                false,
+                true,
+                false,
+                true,
+                false,
+                false);
     }
 
     private HirPattern lowerPattern(BabbleParser.PatternContext pat) {

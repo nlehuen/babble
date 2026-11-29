@@ -89,7 +89,7 @@ assert(words.contains("beta"))
 
 **Non-goals:**
 - **Pattern matching (`match` / `case` / `case lo..hi` / `case (3..<10).step(5)` / `case in r`):** Specified in [BIP038](bip038_pattern-matching.md), which builds directly on `BIP031`'s `range of T` type and `..`/`..<` operators.
-- **General `x in expr` binary expression operator:** Kept out of `BIP031`; outside `BIP038`'s `case in expr`, users call `r.contains(x)`.
+- **General `x in expr` binary expression operator:** Kept out of `BIP031`; `BIP038-I6` adds `x in r` and `x not in r` with the meaning of `BIP038`'s `case in expr` ([bip038_pattern-matching.md](bip038_pattern-matching.md) §4.7).
 - **Unbounded/open-ended ranges (`..10`, `0..`):** Deferred; binary `lo..hi` and `lo..<hi` cover counted loops, intervals, and `BIP038` range patterns (where `< 10` / `>= 0` already express one-sided bounds).
 - **Slice indexing syntax (`xs[1..3]`):** Deferred alongside general indexing syntax in the backlog (`BIP008` §5.1).
 - **Truncated division and remainder, floating-point `//`/`mod`, and `mod=`:** Not provided. `int(a / b)` still truncates, `java.lang.Math` covers the rest through Java interop, and `x = x mod k` spells the missing compound form.

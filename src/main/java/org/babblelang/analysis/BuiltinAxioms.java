@@ -155,6 +155,18 @@ public final class BuiltinAxioms {
     /**
      * Inherited non-exact curated contract for Babble override checking (§3.2), or {@code null}.
      */
+    /** The contract {@code owner} itself declares for {@code methodName}, if any. */
+    AxiomData.MemberAxiom ownContract(Class<?> owner, String methodName, int arity) {
+        if (isEmpty()) {
+            return null;
+        }
+        return AxiomData.lookupInheritedContract(
+                Set.of(owner),
+                methodName,
+                arity,
+                cls -> cls == owner ? directMembers(cls) : List.of());
+    }
+
     AxiomData.MemberAxiom inheritedContract(
             Collection<Class<?>> javaSupertypes, String methodName, int arity) {
         if (isEmpty() || javaSupertypes == null || javaSupertypes.isEmpty()) {

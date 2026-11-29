@@ -197,3 +197,42 @@ fn sumPt (a:int, b:int) -> int {nothrow unique}
     (def y var(b))
     (+:int var(a) var(b)))
 ```
+
+## Membership operators lower to a one-arm membership match
+
+`x in c` becomes `match x case in c then (true) else (false)`, and `x not in c` swaps the two constants.
+
+```babble
+def both = fn (x: int, l: list of int): bool -> (x in 1..9 and x not in l)
+assert(both(3, list of int(4)) and not both(4, list of int(4)))
+```
+
+```hir
+;; hir -O0 fn=both
+fn both (x:int, l:obj) -> bool {pure unique}
+  (and (match var(x)
+      (case (in (range .. 1:int 9:int)) true:bool)
+      (else false:bool)) (match var(x)
+      (case (in var(l)) false:bool)
+      (else true:bool)))
+```
+
+```hir
+;; hir -O1 fn=both
+fn both (x:int, l:obj) -> bool {pure unique}
+  (and (match var(x)
+      (case (in (range .. 1:int 9:int)) true:bool)
+      (else false:bool)) (match var(x)
+      (case (in var(l)) false:bool)
+      (else true:bool)))
+```
+
+```hir
+;; hir -O2 fn=both
+fn both (x:int, l:obj) -> bool {pure unique}
+  (and (match var(x)
+      (case (in (range .. 1:int 9:int)) true:bool)
+      (else false:bool)) (match var(x)
+      (case (in var(l)) false:bool)
+      (else true:bool)))
+```

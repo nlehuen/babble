@@ -253,54 +253,9 @@ final class MatchEffectAnalyzer {
                                         Type.withoutNull(scrutType), rhsType));
                     }
                 }
-                case BabbleParser.MembershipPatternContext mp -> {
-                    Reachability.Origin contOrig = w.eval(mp.container);
-                    Type contType = w.effectiveType(mp.container);
-                    LoweringTargets.MembershipTarget mt = w.ec.checker.matchMembershipTarget(mp);
-                    if (mt != null) {
-                        switch (mt.kind()) {
-                            case DYNAMIC -> {
-                                w.recordTargetRead(contOrig, contType);
-                                w.deterministic = false;
-                                w.nothrow = false;
-                            }
-                            case ARRAY -> w.recordTargetRead(contOrig, contType);
-                            case COLLECTION -> {
-                                w.recordTargetRead(contOrig, contType);
-                                Type unwrapped = TypeAlgebra.unwrapFrozen(contType);
-                                Class<?> cls =
-                                        unwrapped instanceof Type.JavaInstance ji
-                                                ? ji.type()
-                                                : java.util.Collection.class;
-                                w.applyEffects(
-                                        w.ec.javaResolver
-                                                .resolveJavaMethodProfile(
-                                                        cls,
-                                                        "contains",
-                                                        JavaEffectResolver.lookupPublicMethod(
-                                                                cls, "contains", Object.class))
-                                                .effects());
-                            }
-                            case MAP -> {
-                                w.recordTargetRead(contOrig, contType);
-                                Type unwrapped = TypeAlgebra.unwrapFrozen(contType);
-                                Class<?> cls =
-                                        unwrapped instanceof Type.JavaInstance ji
-                                                ? ji.type()
-                                                : java.util.Map.class;
-                                w.applyEffects(
-                                        w.ec.javaResolver
-                                                .resolveJavaMethodProfile(
-                                                        cls,
-                                                        "containsKey",
-                                                        JavaEffectResolver.lookupPublicMethod(
-                                                                cls, "containsKey", Object.class))
-                                                .effects());
-                            }
-                            case RANGE -> {}
-                        }
-                    }
-                }
+                case BabbleParser.MembershipPatternContext mp ->
+                        applyMembershipEffects(
+                                w, mp, mp.container, w.eval(mp.container), null, scrutOrig);
                 case BabbleParser.BindingPatternContext bp -> {
                     boolean subBindings = hasPatternBindings(bp.patternArgs());
                     Reachability.Origin bound =
@@ -320,6 +275,69 @@ final class MatchEffectAnalyzer {
                 default -> {}
             }
         }
+    }
+
+    /** Effects of {@code x in c} and {@code x not in c}, the same as {@code case in c}. */
+    static Reachability.Origin evalIn(EffectBodyWalker w, BabbleParser.InExpressionContext in) {
+        Reachability.Origin valueOrig = w.eval(in.left);
+        applyMembershipEffects(w, in, in.right, w.eval(in.right), in.left, valueOrig);
+        return Reachability.Origin.IMMUTABLE;
+    }
+
+    /**
+     * Effects of the {@code contains} / {@code containsKey} call a membership test makes on {@code
+     * container} with the tested value ({@code value}, or {@code null} for the scrutinee of a
+     * pattern): a Babble class's own method, like an operator method, else the Java method's
+     * profile. An {@code any} container may hold any collection or map, each of which keeps the
+     * {@code Collection.contains} and {@code Map.containsKey} contracts.
+     */
+    private static void applyMembershipEffects(
+            EffectBodyWalker w,
+            ParserRuleContext site,
+            BabbleParser.ExpressionContext container,
+            Reachability.Origin contOrig,
+            BabbleParser.ExpressionContext value,
+            Reachability.Origin valueOrig) {
+        LoweringTargets.MembershipTarget mt = w.ec.checker.matchMembershipTarget(site);
+        if (mt == null) {
+            return;
+        }
+        Type contType = w.effectiveType(container);
+        w.recordTargetRead(contOrig, contType);
+        switch (mt.kind()) {
+            case DYNAMIC -> {
+                w.deterministic = false;
+                w.nothrow = false;
+                applyJavaMembership(w, java.util.Collection.class, "contains");
+                applyJavaMembership(w, java.util.Map.class, "containsKey");
+            }
+            case COLLECTION, MAP -> {
+                boolean map = mt.kind() == LoweringTargets.MembershipKind.MAP;
+                String method = map ? "containsKey" : "contains";
+                if (OperatorAndLoopEffectAnalyzer.applyOperatorMethodEffects(
+                                w, site, method, container, contOrig, contType, value, valueOrig)
+                        == null) {
+                    Type unwrapped = TypeAlgebra.unwrapFrozen(contType);
+                    applyJavaMembership(
+                            w,
+                            unwrapped instanceof Type.JavaInstance ji
+                                    ? ji.type()
+                                    : (map ? java.util.Map.class : java.util.Collection.class),
+                            method);
+                }
+            }
+            case ARRAY, RANGE -> {}
+        }
+    }
+
+    private static void applyJavaMembership(EffectBodyWalker w, Class<?> cls, String method) {
+        w.applyEffects(
+                w.ec.javaResolver
+                        .resolveJavaMethodProfile(
+                                cls,
+                                method,
+                                JavaEffectResolver.lookupPublicMethod(cls, method, Object.class))
+                        .effects());
     }
 
     private static void evalPatternArgsEffects(

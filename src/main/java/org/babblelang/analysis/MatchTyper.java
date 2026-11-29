@@ -47,8 +47,8 @@ final class MatchTyper {
             new IdentityHashMap<>();
     private final Map<BabbleParser.ValuePatternContext, LoweringMetadata.RangePatternSource>
             rangePatterns = new IdentityHashMap<>();
-    private final Map<BabbleParser.MembershipPatternContext, LoweringTargets.MembershipTarget>
-            membershipTargets = new IdentityHashMap<>();
+    private final Map<ParserRuleContext, LoweringTargets.MembershipTarget> membershipTargets =
+            new IdentityHashMap<>();
     private final Map<BabbleParser.RelationalPatternContext, PrimitiveKind> relationalKinds =
             new IdentityHashMap<>();
     private final Map<BabbleParser.MatchExpressionContext, Boolean> matchExhaustive =
@@ -83,9 +83,7 @@ final class MatchTyper {
         if (ctx instanceof BabbleParser.ValuePatternContext vp) {
             rangePatterns.remove(vp);
         }
-        if (ctx instanceof BabbleParser.MembershipPatternContext mp) {
-            membershipTargets.remove(mp);
-        }
+        membershipTargets.remove(ctx);
         if (ctx instanceof BabbleParser.RelationalPatternContext rp) {
             relationalKinds.remove(rp);
         }
@@ -110,8 +108,7 @@ final class MatchTyper {
         return rangePatterns;
     }
 
-    Map<BabbleParser.MembershipPatternContext, LoweringTargets.MembershipTarget>
-            membershipTargets() {
+    Map<ParserRuleContext, LoweringTargets.MembershipTarget> membershipTargets() {
         return membershipTargets;
     }
 
@@ -559,16 +556,50 @@ final class MatchTyper {
 
     private PatternTyping typeMembershipPattern(
             BabbleParser.MembershipPatternContext mp, Type domain, Type remaining) {
-        Type containerType = checker.synth(mp.container);
-        if (containerType == Type.ERROR || TypeChecker.isUnresolved(containerType)) {
+        Boolean ok =
+                typeMembership(
+                        mp,
+                        mp.container,
+                        domain,
+                        "Impossible pattern: %s cannot match in %s of %s");
+        if (ok == null) {
             return new PatternTyping(remaining, remaining);
+        }
+        return ok
+                ? new PatternTyping(remaining != Type.NOTHING ? remaining : domain, remaining)
+                : new PatternTyping(Type.ERROR, remaining);
+    }
+
+    /**
+     * Types {@code x in c} and {@code x not in c} as {@code match x case in c}: the same
+     * containers, membership target and impossible-test diagnostic ({@code BIP038}).
+     */
+    Type typeInExpression(BabbleParser.InExpressionContext ctx) {
+        Type domain = checker.synth(ctx.left);
+        typeMembership(ctx, ctx.right, domain, "Impossible membership: %s is never in %s of %s");
+        return Type.BOOL;
+    }
+
+    /**
+     * Types the container of a membership test against the tested value's type {@code domain},
+     * recording its {@link LoweringTargets.MembershipTarget} under {@code site}. Returns {@code
+     * null} when the container's type is unresolved, {@code false} after reporting an error.
+     */
+    private Boolean typeMembership(
+            ParserRuleContext site,
+            BabbleParser.ExpressionContext container,
+            Type domain,
+            String impossible) {
+        Type containerType = checker.synth(container);
+        if (TypeChecker.isUnresolved(containerType)) {
+            return null;
         }
         Type unwrapped = TypeAlgebra.unwrapFrozen(containerType);
         if (Type.containsNull(unwrapped)) {
             checker.warn(
                     "Type error: expected range, collection, map, or array, got " + containerType,
-                    mp.container);
-            return new PatternTyping(Type.ERROR, remaining);
+                    container);
+            return false;
         }
         LoweringTargets.MembershipKind kind;
         Type elemType;
@@ -598,17 +629,24 @@ final class MatchTyper {
         } else {
             checker.warn(
                     "Type error: expected range, collection, map, or array, got " + containerType,
-                    mp.container);
-            return new PatternTyping(Type.ERROR, remaining);
+                    container);
+            return false;
         }
-        membershipTargets.put(mp, new LoweringTargets.MembershipTarget(kind, elemKind));
+        membershipTargets.put(site, new LoweringTargets.MembershipTarget(kind, elemKind));
+        // Arrays compare elements with Babble `==` (numeric widening); ranges, collections and
+        // maps use Java equality, so `3l` is never in `2..5` even though `case 2..5` matches it.
+        boolean javaEquality =
+                kind == LoweringTargets.MembershipKind.RANGE
+                        || kind == LoweringTargets.MembershipKind.COLLECTION
+                        || kind == LoweringTargets.MembershipKind.MAP;
         if (!TypeChecker.isUnresolved(domain)
-                && domain != Type.ERROR
-                && !overlapsValue(domain, elemType)) {
-            checker.warn("Impossible pattern: " + domain + " cannot match " + mp.getText(), mp);
-            return new PatternTyping(Type.ERROR, remaining);
+                && !(javaEquality
+                        ? overlapsByJavaEquality(domain, elemType)
+                        : overlapsValue(domain, elemType))) {
+            checker.warn(String.format(impossible, domain, container.getText(), elemType), site);
+            return false;
         }
-        return new PatternTyping(remaining != Type.NOTHING ? remaining : domain, remaining);
+        return true;
     }
 
     // ---------------------------------------------------------------- type & binding patterns
@@ -1496,6 +1534,28 @@ final class MatchTyper {
             }
         }
         return checker.algebra().overlapsErased(remaining, patType);
+    }
+
+    /**
+     * Like {@link #overlapsValue}, but for containers that test membership with Java equality
+     * ({@code Range.contains}, {@code Collection.contains}, {@code Map.containsKey}): two distinct
+     * numeric scalar types (a {@code long} scrutinee against a {@code range of int}) never hold an
+     * equal boxed value, so they do not overlap. {@code remaining} is resolved; an {@code error} or
+     * {@code nothing} element type overlaps everything through {@link TypeAlgebra#overlapsErased}.
+     */
+    private boolean overlapsByJavaEquality(Type remaining, Type elemType) {
+        for (Type rm : Type.membersOf(remaining)) {
+            for (Type pm : Type.membersOf(elemType)) {
+                if (Type.isNumericScalar(rm) && Type.isNumericScalar(pm)) {
+                    if (rm.equals(pm)) {
+                        return true;
+                    }
+                } else if (checker.algebra().overlapsErased(rm, pm)) {
+                    return true;
+                }
+            }
+        }
+        return false;
     }
 
     @SuppressWarnings({"unchecked", "rawtypes"})
