@@ -15,10 +15,11 @@ Kept as entry points : the three main methods, the embedding API (BabbleScriptEn
 protected members), the ModuleCompiler service, the axiom stubs (read by name), enum values /
 valueOf, every member whose name is a string literal in src/main (the ASM emitters name runtime
 methods by string, reflection looks members up by name) and every class a literal names, with its
-constructors, and the SamInvoker.invokeN methods Faces looks up by a computed name. Dropped as
-noise : fields (mostly inlined constants), private utility constructors, record accessors (nested
-code reads record fields directly) and the generated parser. Methods a spec executes anyway are
-reported apart : an entry point ProGuard can't see (a name computed at run time).
+constructors, the SamInvoker.invokeN methods Faces looks up by a computed name, and the @TestOnly
+members. Dropped as noise : fields (mostly inlined constants), private utility constructors,
+record accessors (nested code reads record fields directly) and the generated parser. Methods a
+spec executes anyway are reported apart : an entry point ProGuard can't see (a name computed at
+run time).
 """
 
 import collections
@@ -96,6 +97,8 @@ def write_config(root):
         "-keep class org.babblelang.axioms.** { *; }",
         # The embedding API : ProGuard follows what BabbleScriptEngine reaches.
         "-keep public class org.babblelang.engine.BabbleScriptEngine { public protected *; }",
+        # Members only tests call, marked so : ArchitectureBoundaryTestCase checks the mark.
+        "-keepclassmembers class org.babblelang.** { @org.babblelang.runtime.TestOnly *; }",
         # Names computed at run time : Faces looks SamInvoker.invoke0..16 up as "invoke" + arity.
         "-keepclassmembers class org.babblelang.runtime.Faces$SamInvoker { java.lang.Object invoke*(...); }",
         "-keepclassmembers enum * { public static **[] values(); public static ** valueOf(java.lang.String); }",
