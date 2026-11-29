@@ -1,8 +1,6 @@
 package org.babblelang.tests;
 
 import java.io.IOException;
-import java.io.PrintWriter;
-import java.io.StringWriter;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -18,10 +16,12 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import java.util.stream.Stream;
 import javax.script.CompiledScript;
 import javax.script.ScriptException;
-import javax.script.SimpleBindings;
 import org.babblelang.analysis.CompilationTarget;
+import org.babblelang.batest.BatestFile;
+import org.babblelang.batest.BatestParser;
 import org.babblelang.compiler.BabbleCompiler;
 import org.babblelang.compiler.CompiledBabbleScript;
 import org.babblelang.engine.BabbleScriptEngine;
@@ -35,6 +35,7 @@ import org.babblelang.ir.IrTier;
 import org.babblelang.ir.hir.HirCanonicalPrinter;
 import org.babblelang.ir.hir.HirModule;
 import org.babblelang.ir.hir.HirPrinter;
+import org.babblelang.tests.batest.BatestTestCase;
 import org.babblelang.wasm.WasmCompiler;
 import org.babblelang.wasm.WasmProgramLinker;
 import org.babblelang.wasm.WatPrinter;
@@ -47,20 +48,23 @@ import org.objectweb.asm.Opcodes;
 import org.objectweb.asm.tree.AbstractInsnNode;
 import org.objectweb.asm.tree.ClassNode;
 import org.objectweb.asm.tree.MethodNode;
-import org.objectweb.asm.util.CheckClassAdapter;
 
 /**
- * Verifies every Babble exhibit in {@code docs/design/bip045_the-optimization-zoo.md} ({@code
- * BIP045}) and tests end-to-end compiler determinism:
+ * Keeps {@code docs/design/bip045_the-optimization-zoo.md} ({@code BIP045}) and its specs in {@code
+ * src/test/batest/zoo/} ({@code BIP045-I1}) together, checks what a {@code .batest.md} case cannot
+ * observe, and tests end-to-end compiler determinism:
  *
  * <ol>
- *   <li>Every {@code Before} and {@code After} code snippet parses cleanly, is formatter-clean,
- *       passes {@code HirVerifier} and ASM {@code CheckClassAdapter}, and executes without error
- *       across {@code interpret}, {@code -O0}, {@code -O1}, and {@code -O2}.
- *   <li>Every HIR-level {@code Before}/{@code After} pair compiles down to the same canonical HIR
- *       at {@code -O2}, in the sense of {@code ;; babble equivalent} blocks ({@code BIP029-D12},
- *       {@link HirCanonicalPrinter#printAlphaNormalized}), and each representation/lowering/FBIP
- *       exhibit triggers its expected compiler transformation.
+ *   <li>The document's directory, anchors, links and code fences are consistent.
+ *   <li>Every exhibit is a {@code .batest.md} case named {@code <id> — <title>} whose program is
+ *       the exhibit's formatter-clean {@code Before} snippet, with the {@code After} snippet (plus
+ *       the {@code Before} definitions it uses) as its {@code babble equivalent} block ({@code
+ *       BIP029-D12}) or, for a representation or backend exhibit, as the program of a case named
+ *       {@code <id> — After}. The specs run them in every mode, with {@code HirVerifier} and ASM
+ *       {@code CheckClassAdapter}, and check the equivalences and HIR goldens.
+ *   <li>The exhibits a spec cannot check: {@code babblec} cross-module inlining ({@code Z5.2}), JVM
+ *       switch tables and slot coloring ({@code Z9.6}, {@code Z9.7}), and WebAssembly 3.0 at {@code
+ *       -O2} ({@code Z9.6}, {@code Z9.8}).
  *   <li>The compiler is strictly deterministic across repeated sequential and concurrent
  *       compilations for canonical HIR, raw HIR, JVM {@code .class} bytecode, and WebAssembly 3.0
  *       {@code .wasm} binaries.
@@ -69,6 +73,9 @@ import org.objectweb.asm.util.CheckClassAdapter;
 public class OptimizationZooTestCase {
     private static final Path ZOO_DOC = Path.of("docs/design/bip045_the-optimization-zoo.md");
 
+    private static final Path ZOO_SPECS = BatestTestCase.BATEST_ROOT.resolve("zoo");
+
+    /** Definitions some exhibits call, which the specs of {@code zoo/} put in their preamble. */
     private static final String SHARED_STUBS =
             "def expensivePureCheck = fn (x: int): bool -> (x * x + 1 > 10)\n"
                     + "def isExpensive = fn (x: int): bool -> (x * x + 1 > 10)\n";
@@ -85,11 +92,13 @@ public class OptimizationZooTestCase {
 
     /**
      * Exhibits whose {@code After} snippet illustrates a lower-level representation, FBIP, or
-     * backend mechanism that has no distinct Babble source syntax at the HIR level. Each receives
-     * an explicit transformation assertion in {@link #verifySpecializedExhibit(ZooPair)}.
+     * backend mechanism rather than an equivalent Babble program: their spec pins the
+     * transformation with {@code hir} goldens, or leaves it to {@link #testJavaOnlyExhibits}, and
+     * runs the {@code After} snippet in a case of its own.
      */
-    private static final Set<String> SPECIALIZED_EXHIBITS =
+    private static final Set<String> REPRESENTATION_EXHIBITS =
             Set.of(
+                    "Z5.2",
                     "Z6.2",
                     "Z6.3",
                     "Z6.4",
@@ -101,12 +110,6 @@ public class OptimizationZooTestCase {
                     "Z9.7",
                     "Z9.8",
                     "Showcase B");
-
-    /** Exhibits whose {@code Before} snippet intentionally triggers a static compiler warning. */
-    private static final Map<String, String> EXPECTED_BEFORE_WARNINGS =
-            Map.of(
-                    "Z1.2", "Division by zero: always throws java.lang.ArithmeticException",
-                    "Z4.4", "try block cannot throw; catch clause is unreachable");
 
     record ZooPair(String id, String title, String before, String after) {
         @Override
@@ -222,152 +225,90 @@ public class OptimizationZooTestCase {
         }
     }
 
-    // ------------------------------------------------------------------ 2. Every Zoo sample passes
+    // ------------------------------------------------------------------ 2. Exhibits are specs
 
-    @ParameterizedTest(name = "{0}")
-    @MethodSource("zooPairs")
-    public void testAllZooCodeSamplesPass(ZooPair pair) throws Exception {
-        // Check pure-SLL parsing and formatter idempotence on both raw snippets
-        assertFormatterClean(pair.id() + " Before", pair.before());
-        assertFormatterClean(pair.id() + " After", pair.after());
-
-        String beforeSrc = buildRunnableSource(pair.before(), Map.of());
-        String afterSrc = buildRunnableSource(pair.after(), extractTopDefs(pair.before()));
-
-        // Execute in interpret, -O0, -O1, and -O2 with HirVerifier & CheckClassAdapter
-        String expectedBeforeWarn = EXPECTED_BEFORE_WARNINGS.get(pair.id());
-        for (String mode : List.of("interpret", "O0", "O1", "O2")) {
-            evalSample(pair.id() + " Before (" + mode + ")", beforeSrc, mode, expectedBeforeWarn);
-            evalSample(pair.id() + " After (" + mode + ")", afterSrc, mode, null);
+    @Test
+    public void testEveryExhibitIsABatestCase() throws Exception {
+        Map<String, BatestFile.BatestCase> cases = new LinkedHashMap<>();
+        try (Stream<Path> walk = Files.walk(ZOO_SPECS)) {
+            for (Path p : walk.filter(BatestTestCase::isBatestFile).sorted().toList()) {
+                String rel = BatestTestCase.BATEST_ROOT.relativize(p).toString().replace('\\', '/');
+                for (BatestFile.BatestCase c : BatestParser.parse(p, rel).cases()) {
+                    Assertions.assertNull(
+                            cases.put(c.name(), c), "Duplicate zoo case name: " + c.name());
+                }
+            }
         }
-    }
-
-    // ------------------------------------------------------------------ 3. Before/After -O2 HIR
-
-    @ParameterizedTest(name = "{0}")
-    @MethodSource("zooPairs")
-    public void testBeforeAfterPairsCompileToSameHirAtO2(ZooPair pair) throws Exception {
-        if (SPECIALIZED_EXHIBITS.contains(pair.id())) {
-            verifySpecializedExhibit(pair);
-            return;
-        }
-
-        String beforeSrc = buildRunnableSource(pair.before(), Map.of());
-        String afterSrc = buildRunnableSource(pair.after(), extractTopDefs(pair.before()));
-
-        HirModule beforeHir;
-        HirModule afterHir;
-        if ("Z5.2".equals(pair.id())) {
-            beforeHir = compileProgramHirAtO2(beforeSrc, CompilationTarget.JVM);
-            afterHir = compileProgramHirAtO2(afterSrc, CompilationTarget.JVM);
-        } else {
-            beforeHir = compileSingleHir(beforeSrc, 2);
-            afterHir = compileSingleHir(afterSrc, 2);
-        }
-
-        List<IrTarget> targets = selectComparisonTargets(pair, beforeHir, afterHir);
-        Assertions.assertFalse(targets.isEmpty(), "No comparison targets found for " + pair.id());
-
-        // The equivalence of `babble equivalent` blocks (BIP029-D12): same canonical HIR up to the
-        // renaming of locals and the groupings the emitter ignores.
-        for (IrTarget target : targets) {
-            String rawBefore = HirCanonicalPrinter.print(beforeHir, target);
-            String rawAfter = HirCanonicalPrinter.print(afterHir, target);
-            String normBefore = HirCanonicalPrinter.printAlphaNormalized(beforeHir, target);
-            String normAfter = HirCanonicalPrinter.printAlphaNormalized(afterHir, target);
+        Set<String> expectedNames = new LinkedHashSet<>();
+        for (ZooPair pair : zooPairs()) {
+            assertFormatterClean(pair.id() + " Before", pair.before());
+            assertFormatterClean(pair.id() + " After", pair.after());
+            String name = pair.id() + " — " + pair.title();
+            expectedNames.add(name);
+            BatestFile.BatestCase c = cases.get(name);
+            Assertions.assertNotNull(c, "No case '" + name + "' in " + ZOO_SPECS);
             Assertions.assertEquals(
-                    normAfter,
-                    normBefore,
-                    "Mismatch in -O2 canonical HIR for "
-                            + pair.id()
-                            + " target="
-                            + target
-                            + "\n--- RAW BEFORE ---\n"
-                            + rawBefore
-                            + "\n--- RAW AFTER ---\n"
-                            + rawAfter);
+                    pair.before(), c.code(), name + ": the case is not the Before snippet");
+            String afterProgram = afterProgram(pair);
+            if (REPRESENTATION_EXHIBITS.contains(pair.id())) {
+                Assertions.assertEquals(
+                        List.of(), c.equivalences(), name + ": unexpected equivalence");
+                String afterName = pair.id() + " — After";
+                expectedNames.add(afterName);
+                BatestFile.BatestCase after = cases.get(afterName);
+                Assertions.assertNotNull(after, "No case '" + afterName + "' in " + ZOO_SPECS);
+                Assertions.assertEquals(
+                        afterProgram,
+                        after.code(),
+                        afterName + ": the case is not the After snippet");
+            } else {
+                Assertions.assertEquals(
+                        1, c.equivalences().size(), name + ": expected one equivalence");
+                BatestFile.Equivalence eq = c.equivalences().get(0);
+                Assertions.assertEquals(
+                        afterProgram,
+                        eq.code(),
+                        name + ": the equivalence is not the After snippet");
+                Assertions.assertTrue(eq.appliesTo(2), name + ": the equivalence skips -O2");
+            }
         }
+        Assertions.assertEquals(
+                expectedNames,
+                cases.keySet(),
+                "Zoo cases must match the exhibits of BIP045, in document order");
     }
 
-    private void verifySpecializedExhibit(ZooPair pair) throws Exception {
-        String beforeSrc = buildRunnableSource(pair.before(), Map.of());
-        String afterSrc = buildRunnableSource(pair.after(), extractTopDefs(pair.before()));
-        HirModule o0 = compileSingleHir(beforeSrc, 0);
-        HirModule o2 = compileSingleHir(beforeSrc, 2);
-        HirModule afterO2 = compileSingleHir(afterSrc, 2);
+    /**
+     * The {@code After} snippet preceded by the {@code Before} definitions it uses but does not
+     * redefine, as its spec runs it.
+     */
+    private static String afterProgram(ZooPair pair) {
+        return buildProgram(pair.after(), extractTopDefs(pair.before())).strip();
+    }
 
-        switch (pair.id()) {
-            case "Z6.2" -> {
-                String beforeO0 = HirCanonicalPrinter.print(o0, new IrTarget.Fn("manhattan"));
-                String beforeO2 = HirCanonicalPrinter.print(o2, new IrTarget.Fn("manhattan"));
-                Assertions.assertTrue(beforeO0.contains("(match (record-new Point"), beforeO0);
-                Assertions.assertFalse(beforeO2.contains("(match"), beforeO2);
-                Assertions.assertFalse(beforeO2.contains("(record-new"), beforeO2);
-                Assertions.assertTrue(beforeO2.contains("(+:int var(a) var(b))"), beforeO2);
-            }
-            case "Z6.3" -> {
-                String beforeO0 = HirCanonicalPrinter.print(o0, new IrTarget.Fn("walk"));
-                String beforeO2 = HirCanonicalPrinter.print(o2, new IrTarget.Fn("walk"));
-                Assertions.assertTrue(beforeO0.contains("(record-new Vec2"), beforeO0);
-                Assertions.assertFalse(beforeO2.contains("(record-new"), beforeO2);
-                Assertions.assertTrue(beforeO2.contains("$sr_p_0"), beforeO2);
-                Assertions.assertTrue(beforeO2.contains("$sr_p_1"), beforeO2);
-            }
-            case "Showcase B" -> {
-                String beforeO0 = HirCanonicalPrinter.print(o0, new IrTarget.Fn("march"));
-                String beforeO2 = HirCanonicalPrinter.print(o2, new IrTarget.Fn("march"));
-                Assertions.assertTrue(beforeO0.contains("(record-new Vec2"), beforeO0);
-                Assertions.assertFalse(beforeO2.contains("(record-new"), beforeO2);
-                Assertions.assertTrue(beforeO2.contains("(def $licm0 (jcall Math.sqrt"), beforeO2);
-                Assertions.assertTrue(beforeO2.contains("$sr_pos_0"), beforeO2);
-                Assertions.assertTrue(beforeO2.contains("$sr_pos_1"), beforeO2);
-            }
-            case "Z6.4" -> {
-                // Before synthesizes heavyScore$unboxed matching After's heavyScore_unboxed
-                String unboxedBefore =
-                        HirCanonicalPrinter.printAlphaNormalized(
-                                o2, new IrTarget.Fn("heavyScore$unboxed"));
-                String unboxedAfter =
-                        HirCanonicalPrinter.printAlphaNormalized(
-                                afterO2, new IrTarget.Fn("heavyScore_unboxed"));
-                String normalizedAfter =
-                        unboxedAfter
-                                .replace("heavyScore_unboxed", "heavyScore$unboxed")
-                                .replace("a_x", "a$x")
-                                .replace("a_y", "a$y")
-                                .replace("a_z", "a$z")
-                                .replace("b_x", "b$x")
-                                .replace("b_y", "b$y")
-                                .replace("b_z", "b$z");
+    // ------------------------------------------------------------------ 3. Java-only checks
+
+    static List<String> javaOnlyExhibits() {
+        return List.of("Z5.2", "Z9.6", "Z9.7", "Z9.8");
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("javaOnlyExhibits")
+    public void testJavaOnlyExhibits(String id) throws Exception {
+        ZooPair pair = zooPairs().stream().filter(p -> p.id().equals(id)).findFirst().orElseThrow();
+        String beforeSrc = buildRunnableSource(pair.before(), Map.of());
+        switch (id) {
+            case "Z5.2" -> {
+                // babblec compiles the program at once, which inlines across modules: the
+                // equivalence of BIP029-D12, on a whole program rather than a script.
+                String afterSrc = afterProgram(pair) + "\n";
+                HirModule before = compileProgramHirAtO2(beforeSrc, CompilationTarget.JVM);
+                HirModule after = compileProgramHirAtO2(afterSrc, CompilationTarget.JVM);
+                IrTarget target = new IrTarget.Fn("len2");
                 Assertions.assertEquals(
-                        normalizedAfter, unboxedBefore, "Z6.4 $unboxed companion body mismatch");
-                String callerBefore = HirCanonicalPrinter.print(o2, new IrTarget.Fn("caller"));
-                Assertions.assertTrue(
-                        callerBefore.contains("call-fn heavyScore$unboxed"),
-                        "Z6.4 caller should dispatch to heavyScore$unboxed:\n" + callerBefore);
-                Assertions.assertFalse(
-                        callerBefore.contains("record-new"),
-                        "Z6.4 caller should not allocate Vec3:\n" + callerBefore);
-            }
-            case "Z6.5" -> {
-                String beforeO0 = HirCanonicalPrinter.print(o0, new IrTarget.Fn("pushItem"));
-                String beforeO2 = HirCanonicalPrinter.print(o2, new IrTarget.Fn("pushItem"));
-                Assertions.assertTrue(
-                        beforeO0.contains("(core-new list from=(move var(xs)))"), beforeO0);
-                Assertions.assertTrue(
-                        beforeO2.contains("(core-new list$reuse from=(move var(xs)))"), beforeO2);
-            }
-            case "Z6.6" -> {
-                String beforeO0 = HirCanonicalPrinter.print(o0, new IrTarget.Fn("bump"));
-                String beforeO2 = HirCanonicalPrinter.print(o2, new IrTarget.Fn("bump"));
-                Assertions.assertTrue(beforeO0.contains("(record-new Bucket"), beforeO0);
-                Assertions.assertTrue(beforeO2.contains("(record-reuse var(b) Bucket"), beforeO2);
-            }
-            case "Z9.2" -> {
-                String beforeO2 = HirCanonicalPrinter.print(o2, new IrTarget.Fn("countEven"));
-                Assertions.assertTrue(beforeO2.contains("(for-range i ..<"), beforeO2);
-                Assertions.assertFalse(beforeO2.contains("contains"), beforeO2);
-                Assertions.assertFalse(beforeO2.contains("(range"), beforeO2);
+                        HirCanonicalPrinter.printAlphaNormalized(after, target),
+                        HirCanonicalPrinter.printAlphaNormalized(before, target),
+                        "Z5.2 cross-module inlining at -O2");
             }
             case "Z9.8" -> {
                 BabbleScriptEngine wasmEngine = newEngine(2);
@@ -399,10 +340,6 @@ public class OptimizationZooTestCase {
                 Assertions.assertTrue(
                         fnWat.contains("i32.div_u"),
                         "Z9.8 Wasm sumScaled() should lower i // d to i32.div_u:\n" + fnWat);
-            }
-            case "Z9.4" -> {
-                String beforeO2 = HirCanonicalPrinter.print(o2, new IrTarget.Fn("sumTo"));
-                Assertions.assertTrue(beforeO2.contains("(tail-call sumTo"), beforeO2);
             }
             case "Z9.6" -> {
                 // Verify JVM jump table for dayType
@@ -471,7 +408,7 @@ public class OptimizationZooTestCase {
                                 + localsO0
                                 + ")");
             }
-            default -> Assertions.fail("Unhandled specialized exhibit: " + pair.id());
+            default -> Assertions.fail("Unhandled Java-only exhibit: " + id);
         }
     }
 
@@ -706,45 +643,6 @@ public class OptimizationZooTestCase {
         return engine;
     }
 
-    private static void evalSample(String label, String source, String mode, String expectedWarning)
-            throws Exception {
-        BabbleScriptEngine engine =
-                (BabbleScriptEngine) BabbleScriptEngineFactory.INSTANCE.getScriptEngine();
-        StringWriter errs = new StringWriter();
-        engine.getContext().setErrorWriter(errs);
-        engine.put(
-                BabbleScriptEngine.MODULE_SOURCE,
-                new MapModuleSource().put("vec2.ba", VEC2_MODULE));
-        if ("interpret".equals(mode)) {
-            engine.put(BabbleScriptEngine.MODE, "interpret");
-        } else {
-            engine.put(BabbleScriptEngine.MODE, "compile");
-            engine.put(BabbleCompiler.OPT_LEVEL, Integer.parseInt(mode.substring(1)));
-            engine.put(BabbleCompiler.VERIFY, true);
-        }
-        CompiledScript script = engine.compile(source);
-        if (script instanceof CompiledBabbleScript cbs) {
-            for (byte[] bytes : cbs.getClasses().values()) {
-                StringWriter sw = new StringWriter();
-                CheckClassAdapter.verify(
-                        new ClassReader(bytes),
-                        cbs.getScriptClass().getClassLoader(),
-                        false,
-                        new PrintWriter(sw));
-                Assertions.assertEquals(
-                        "", sw.toString(), label + " bytecode verify failed:\n" + sw);
-            }
-        }
-        script.eval(new SimpleBindings());
-        if (expectedWarning != null) {
-            Assertions.assertTrue(
-                    errs.toString().contains(expectedWarning),
-                    label + " expected warning '" + expectedWarning + "', got:\n" + errs);
-        } else {
-            Assertions.assertEquals("", errs.toString(), label + " emitted diagnostics:\n" + errs);
-        }
-    }
-
     private static CompiledBabbleScript compileScript(String source, int optLevel)
             throws ScriptException {
         BabbleScriptEngine engine = newEngine(optLevel);
@@ -808,10 +706,15 @@ public class OptimizationZooTestCase {
     }
 
     private static String buildRunnableSource(String code, Map<String, String> inheritedDefs) {
+        String own = buildProgram(code, inheritedDefs);
+        return code.contains("expensivePureCheck") || code.contains("isExpensive")
+                ? SHARED_STUBS + "\n\n" + own
+                : own;
+    }
+
+    /** {@code code} preceded by the {@code inheritedDefs} it uses but does not define. */
+    private static String buildProgram(String code, Map<String, String> inheritedDefs) {
         List<String> parts = new ArrayList<>();
-        if (code.contains("expensivePureCheck") || code.contains("isExpensive")) {
-            parts.add(SHARED_STUBS);
-        }
         if (!inheritedDefs.isEmpty()) {
             Map<String, String> ownDefs = extractTopDefs(code);
             Set<String> needed = new LinkedHashSet<>();
@@ -841,33 +744,5 @@ public class OptimizationZooTestCase {
         }
         parts.add(code);
         return String.join("\n\n", parts) + "\n";
-    }
-
-    private static List<IrTarget> selectComparisonTargets(
-            ZooPair pair, HirModule beforeHir, HirModule afterHir) {
-        Map<String, String> afterDefs = extractTopDefs(pair.after());
-        List<IrTarget> targets = new ArrayList<>();
-        // Check class methods explicitly defined in After (e.g. Z3.3 Box.setAndDouble)
-        if ("Z3.3".equals(pair.id())) {
-            targets.add(new IrTarget.Method("Box", "setAndDouble"));
-        }
-        for (String name : afterDefs.keySet()) {
-            if (hasFunction(beforeHir, name) && hasFunction(afterHir, name)) {
-                targets.add(new IrTarget.Fn(name));
-            }
-        }
-        if (targets.isEmpty()) {
-            targets.add(new IrTarget.TopLevel());
-        }
-        return targets;
-    }
-
-    private static boolean hasFunction(HirModule mod, String name) {
-        for (var fn : mod.functions().values()) {
-            if (name.equals(fn.name()) && !fn.isCompiledClassMethod()) {
-                return true;
-            }
-        }
-        return false;
     }
 }

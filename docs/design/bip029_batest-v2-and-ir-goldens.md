@@ -368,7 +368,7 @@ Everything else — operators and their types, constants, conversions, control f
 
 **Restrictions.** Equivalences compare the main script's JVM `HIR` (not a virtual module's, not WebAssembly's, and `WasmBatestTestCase` ignores them); they are rejected on session cases; and under `src/test/batest/compiler/` a block counts as the `hir` assertion of each of its levels, so a case may pin `-O0` with a golden and `-O1,-O2` with an equivalence. A mismatch is reported like an IR mismatch (`"irError"` in `outcomes-<mode>.jsonl`, `-crib` `irErrors` with `ir=true`), with both alpha-normalized dumps; `-Dbatest.updateIr=true` never rewrites an equivalent program.
 
-`src/test/batest/compiler/babble_equivalent_blocks.batest.md` specifies the feature; [`BatestEquivalenceTestCase`](../../src/test/java/org/babblelang/tests/batest/BatestEquivalenceTestCase.java) covers rejected directives and detected mismatches; and [`OptimizationZooTestCase`](../../src/test/java/org/babblelang/tests/OptimizationZooTestCase.java) checks every HIR-level Before/After pair of [BIP045](bip045_the-optimization-zoo.md) with the same equivalence.
+`src/test/batest/compiler/babble_equivalent_blocks.batest.md` specifies the feature; [`BatestEquivalenceTestCase`](../../src/test/java/org/babblelang/tests/batest/BatestEquivalenceTestCase.java) covers rejected directives and detected mismatches; and every HIR-level Before/After exhibit of [BIP045](bip045_the-optimization-zoo.md) is a case of `src/test/batest/zoo/` whose After is its `babble equivalent` block (`BIP045-I1`).
 
 ---
 
@@ -569,7 +569,7 @@ All twelve design questions (`BIP029-Q1`–`Q12`) have been settled:
 ### `BIP029-I6` — `babble equivalent` blocks
 - `BatestV2Parser` parses `;; babble equivalent [-O<levels>] [<target>...] [large="..."]` blocks into `BatestFile.Equivalence` (`BatestCase.equivalences`), rejecting unknown or duplicate tokens, `module` beside another target, empty blocks and session cases, and counts them as `hir` assertions of their levels under `compiler/` (`BIP029-D12`).
 - `BatestRunner.runWithIr` runs each equivalent program in the case's mode (`BatestCase.withCode`), capturing both final `HIR`s where it applies (`RunResult.equivalentRuns`); `HirEquivalenceChecker` compares outcomes, alpha-normalized targets (`HirCanonicalPrinter.printAlphaNormalized`) and exports, for `BatestTestCase` and `CribEvaluator`; `ParserGrammarTestCase` and `FormatterTestCase` also check the programs.
-- `OptimizationZooTestCase` compares the Before/After pairs of `BIP045` with `printAlphaNormalized`, replacing its own text-level normalizer; `compiler/babble_equivalent_blocks.batest.md` and `BatestEquivalenceTestCase` specify the feature.
+- `OptimizationZooTestCase` compares the Before/After pairs of `BIP045` with `printAlphaNormalized`, replacing its own text-level normalizer (since `BIP045-I1`, the pairs are `src/test/batest/zoo/` specs and the test checks they match the document); `compiler/babble_equivalent_blocks.batest.md` and `BatestEquivalenceTestCase` specify the feature.
 
 ---
 

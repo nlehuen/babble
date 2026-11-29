@@ -60,6 +60,7 @@ Each `.batest.md` file should test **one coherent aspect of the language** and l
 | `sessions/` | Multi-input `BabbleSession` (`;; babble session`), shadowing, cross-input caches |
 | `java/` | Java packages, classes, overloads, fields, arrays, functional interfaces, exceptions, nullability |
 | `compiler/` | JVM interface lowering, Java bridges, HIR optimizer passes & IR goldens, bytecode edge cases |
+| `zoo/` | The exhibits of the `BIP045` Optimization Zoo, one file per enclosure: Before as the case, After as its `babble equivalent` block (`BIP045-I1`); keep them identical to `docs/design/bip045_the-optimization-zoo.md` (`OptimizationZooTestCase` checks) |
 | `caches/` | Polymorphic and megamorphic `invokedynamic` inline caches |
 | `runtime/` | Shared runtime helpers and boundary edge cases |
 | `soundness/` | Permanent CI regressions promoted from `BIP032` adversarial soundness campaigns |
