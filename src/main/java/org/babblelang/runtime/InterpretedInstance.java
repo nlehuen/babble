@@ -28,10 +28,6 @@ public final class InterpretedInstance implements DynamicInstance {
         this.initializing = false;
     }
 
-    public boolean isInitializing() {
-        return initializing;
-    }
-
     public BabbleClass babbleClass() {
         return babbleClass;
     }

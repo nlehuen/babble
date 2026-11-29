@@ -15,10 +15,6 @@ public class Slot<T> {
         return isFinal;
     }
 
-    public boolean isSet() {
-        return set;
-    }
-
     /** Gives the slot its value : the initial write of a definition, or a later write. */
     public void set(T value) {
         if (set) {
