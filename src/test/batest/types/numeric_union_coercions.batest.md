@@ -75,3 +75,26 @@ assert(cls(y) == "java.lang.Double" and y == 1.0)
 def x: int | long = 1
 assert(cls(x) == "java.lang.Integer")
 ```
+
+## A wider value of a kept type-variable member is never narrowed
+
+`x` widens into `short | T`, a `byte` to `short`, while a `T` is kept as it is: here a `long` that a narrowing would truncate to `-31072`.
+
+```babble
+def f of T = fn (x: byte | T): short | T -> ( x )
+def big: long = 100000
+def one: byte = 1
+assert(f(big) == 100000L and cls(f(big)) == "java.lang.Long")
+assert(cls(f(one)) == "java.lang.Short")
+```
+
+## A wider value of a kept java.lang.Number member is never narrowed
+
+```babble
+def big: java.lang.Number = java.lang.Long.valueOf(100000)
+def one: byte = 1
+def pick = fn volatile (flag: bool): byte | java.lang.Number -> ( if flag then (one) else (big) )
+def n: short | java.lang.Number = pick(false)
+def b: short | java.lang.Number = pick(true)
+assert(cls(n) == "java.lang.Long" and cls(b) == "java.lang.Short")
+```
