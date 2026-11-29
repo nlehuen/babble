@@ -4,10 +4,10 @@
 |---|---|
 | **BIP** | 047 |
 | **Date** | 2026-11-28 |
-| **Status** | Partially Implemented (Layer 1 `BIP047-I1`–`I4` implemented; Layer 2 `BIP047-P5`–`P6` planned; `BIP047-D1`–`D17` settled) |
+| **Status** | Partially Implemented (Layer 1 `BIP047-I1`–`I4` implemented; Layer 1 multi-subrange upgrade `BIP047-P5` planned; Layer 2 `BIP047-P6`–`P7` planned; `BIP047-D1`–`D20` settled) |
 | **Depends on** | Static typing & narrowing ([bip008_static-typing.md](bip008_static-typing.md)), core scalars ([bip011_core-types.md](bip011_core-types.md)), predicate-free pure-`SLL` grammar ([bip012_grammar-improvements.md](bip012_grammar-improvements.md)), structured HIR & Nanopass optimizer ([bip014_optimization-passes.md](bip014_optimization-passes.md), [bip039_mir-deorbitation.md](bip039_mir-deorbitation.md)), curated axioms ([bip019_refactoring-axioms.md](bip019_refactoring-axioms.md), [bip030_axiom-nullability-and-inferred-effects.md](bip030_axiom-nullability-and-inferred-effects.md)), `array of T` ([bip020_array-types.md](bip020_array-types.md)), type aliases ([bip023_type-aliases.md](bip023_type-aliases.md)), WebAssembly 3.0 backend ([bip025_compile-to-wasm.md](bip025_compile-to-wasm.md)), `.batest.md` v2 & IR goldens ([bip029_batest-v2-and-ir-goldens.md](bip029_batest-v2-and-ir-goldens.md)), first-class ranges & floored `//`/`mod` ([bip031_ranges.md](bip031_ranges.md)), immutable `def` / mutable `var` ([bip034_immutable-def-and-mutable-var.md](bip034_immutable-def-and-mutable-var.md)), pattern matching ([bip038_pattern-matching.md](bip038_pattern-matching.md)), E-graph rewrites ([bip042_egraph-pipeline-rewrites.md](bip042_egraph-pipeline-rewrites.md)), and Babble's 3-hierarchy model ([bip044_babble-hierarchies.md](bip044_babble-hierarchies.md)) |
 | **Enables** | Stronger `BIP031` floored `//`/`mod` & range lowering, WebAssembly 3.0 array bounds-check elimination, richer `BIP038` `match` pruning & exhaustiveness, cleaner `BIP033` tensor dimension positivity, and self-documenting `BIP019` axioms |
-| **Scope** | A two-layer scalar bounds system built on one shared, wraparound-sound **`IntBounds` (`[min, max] \ holes`)** abstract domain for discrete integral scalars (`byte`, `short`, `char`, `int`, `long`): **Layer 1** (`BIP047-I1`–`I4`) infers bounds and symbolic array-length upper bounds (`0 <= i < arr.size()`) inside the `-O2` HIR optimizer (`HirSccpPass` → CVRP, `HirEffectAnalysis`, `HirLicmPass`, `HirDcePass`, `HirAeGraphPass`, `AlgebraicRules`) and lowers them across both JVM bytecode and WebAssembly 3.0 with zero surface-syntax changes; **Layer 2** (`BIP047-P5`–`P6`, optional follow-up) exposes refined scalar types (`int(> 0, != 5)`, `int(0..<100)`) in Hierarchy 1 (`Type`), `BIP031` range literals, `BIP038` `match` exhaustiveness, and `BIP019` axioms |
+| **Scope** | A two-layer scalar bounds system built on one shared, wraparound-sound **`IntBounds`** abstract domain for discrete integral scalars (`byte`, `short`, `char`, `int`, `long`) — implemented in `BIP047-I1`–`I4` as `[min, max] \ holes` and generalized in `BIP047-P5` to canonical disjoint closed intervals `[l₀, u₀] ∪ … ∪ [lₖ₋₁, uₖ₋₁]` (unifying multiple positive and negative ranges, exact discrete sets `{1, 42, 1337}`, arbitrary excluded ranges, and partial wraparound): **Layer 1** (`BIP047-I1`–`I4`, `BIP047-P5`) infers bounds and symbolic array-length upper bounds (`0 <= i < arr.size()`) inside the `-O2` HIR optimizer (`HirSccpPass` → CVRP, `HirEffectAnalysis`, `HirLicmPass`, `HirDcePass`, `HirAeGraphPass`, `AlgebraicRules`) and lowers them across both JVM bytecode and WebAssembly 3.0 with zero surface-syntax changes; **Layer 2** (`BIP047-P6`–`P7`, optional follow-up) exposes refined scalar types (`int(> 0, != 5)`, `int(0..<100)`) in Hierarchy 1 (`Type`), `BIP031` range literals, `BIP038` `match` exhaustiveness, and `BIP019` axioms |
 
 ---
 
@@ -30,18 +30,18 @@ As soon as an integer comes from a parameter, a `for i in 0..<n` loop, an `if` /
 
 Following the exact **Layer 1 (compiler lattice) vs. Layer 2 (surface syntax)** principle established in [BIP016](bip016_consolidating-effect-annotations.md) and [BIP044](bip044_babble-hierarchies.md), `BIP047` splits scalar bounds into **two cleanly decoupled layers sharing one abstract domain (`IntBounds`)**:
 
-- **Layer 1 — Compiler-Inferred Bounds (`BIP047-I1`–`I4`):**
-  Purely internal to the HIR optimizer (`-O2` CVRP) and backends, with **zero grammar changes** and **zero ergonomic friction**. Users write ordinary Babble (`int`, `0..<n`, `if x == 1 then ... else ...`), and the compiler infers `[min, max] \ holes` and symbolic `0 <= i < arr.size()` facts automatically — plus optional `BIP019` axiom return-bound metadata and cross-module inferred return bounds in `TypedModuleSummary`.
-- **Layer 2 — Surface Bounded Scalar Types (`BIP047-P5`–`P6`, optional follow-up):**
+- **Layer 1 — Compiler-Inferred Bounds (`BIP047-I1`–`I4`, `BIP047-P5`):**
+  Purely internal to the HIR optimizer (`-O2` CVRP) and backends, with **zero grammar changes** and **zero ergonomic friction**. Users write ordinary Babble (`int`, `0..<n`, `if x == 1 then ... else ...`), and the compiler infers scalar bounds (`[min, max] \ holes` in `BIP047-I1`–`I4`, generalized to canonical disjoint intervals in `BIP047-P5`) and symbolic `0 <= i < arr.size()` facts automatically — plus optional `BIP019` axiom return-bound metadata and cross-module inferred return bounds in `TypedModuleSummary`.
+- **Layer 2 — Surface Bounded Scalar Types (`BIP047-P6`–`P7`, optional follow-up):**
   Exposes the *same* `IntBounds` domain in **Hierarchy 1 (Data Types)** as opt-in refined scalar types (`int(> 0)`, `int(> 0, != 5)`, `int(0..<100)`, `char('a'..'z')`) — enabling cross-function static contracts (`fn divide(a: int, b: int(!= 0)): int`), `record`/`class` field invariants (`record Color(r: int(0..255), ...)`), derived `BIP031` range types (`0..<100: range of int(0..<100)`), `BIP038` `match` exhaustiveness over bounded integers, and self-documenting `BIP019` axioms (`def length: fn nothrow (): int(>= 0)`).
 
 Delivering **Layer 1 first** captures ~90% of the runtime optimization value immediately while proving `IntBounds` sound under differential tests, Wasm parity, and `BIP032` adversarial fuzzing before committing to any surface syntax or type-checker ergonomics. Nothing built in Layer 1 is discarded if and when Layer 2 lands.
 
 ```mermaid
 flowchart TD
-    CORE["Shared Pure Domain: IntBounds\n[min, max] \\ holes (<= 8)\n(byte, short, char, int, long)\nExact 2's-complement wraparound & bijective hole shifting"]
+    CORE["Shared Pure Domain: IntBounds\nBIP047-I1: [min, max] \\ holes (<= 8)\nBIP047-P5: disjoint intervals [l0, u0] U ... U [lk-1, uk-1] (<= 16)\n(byte, short, char, int, long)\nExact 2's-complement wraparound & bijective shifting"]
 
-    subgraph L1["Layer 1 — Compiler-Inferred Bounds (BIP047-I1–I4)"]
+    subgraph L1["Layer 1 — Compiler-Inferred Bounds (BIP047-I1–I4, BIP047-P5)"]
         CVRP["HirSccpPass -> CVRP (-O2)\n• IntBounds lattice + Constant collapse\n• Range literal bound derivation (BIP031)\n• Symbolic 0 <= i < arr.size()\n• Branch / Logic / While / For / Match narrowing"]
         GUARD["Guard Anchoring (BIP039-D3)\nNarrowKind.BOUNDS\nblocks hoisting above guards"]
         OPT["Downstream HIR Passes\n• HirEffectAnalysis / HirPurity (nothrow)\n• HirLicmPass (hoist //, mod, in-bounds get)\n• HirDcePass & HirPredicateReorderPass\n• HirAeGraphPass & AlgebraicRules"]
@@ -49,7 +49,7 @@ flowchart TD
         CVRP --> GUARD --> OPT --> BACK
     end
 
-    subgraph L2["Layer 2 — Optional Surface Bounded Types (BIP047-P5–P6)"]
+    subgraph L2["Layer 2 — Optional Surface Bounded Types (BIP047-P6–P7)"]
         SYN["Pure-SLL Type Syntax\nint(> 0, != 5), int(0..<100), char('a'..'z')\n+ BIP023 type aliases & BIP019 axioms"]
         TC["TypeChecker / Hierarchy 1 (BIP044)\n• Subtyping by set inclusion\n• Derived range of int(lo..hi) types\n• BIP038 match exhaustiveness\n• Erased unboxed JVM/Wasm descriptors"]
         RT["Runtime is / as Checks\nInterpreter + JVM Types.check + Wasm"]
@@ -64,10 +64,10 @@ flowchart TD
 ### 1.3 Goals and non-goals
 
 **Goals:**
-1. **Generalized `[min, max] \ holes` domain (`BIP047-D2`, `BIP047-D3`):** Represent intervals minus a small sorted set of up to `MAX_HOLES = 8` impossible values, unifying `!= 0`, `!= c`, `match` fallthrough exclusions, tiny join gaps (`if flag then -1 else 1`), and exact bijective hole shifting through `x +/- c`, `c - x`, `-x`, and odd/non-overflowing `x * c`.
+1. **Generalized `IntBounds` domain (`BIP047-D2`, `BIP047-D3`, `BIP047-D18`–`D20`):** Start with `[min, max] \ holes` (≤ 8 holes, `BIP047-I1`) and generalize to canonical disjoint closed intervals (≤ 16 intervals, `BIP047-P5`), unifying `!= 0`, `!= c`, arbitrary excluded ranges (`INT_FULL \ [0, 100]`), discrete value sets (`{1, 42, 1337}`), `match` fallthrough exclusions, partial wraparound splits, and exact bijective shifting through `x +/- c`, `c - x`, `-x`, and odd/non-overflowing `x * c`.
 2. **Complete, sound range-literal bound derivation (`BIP047-D4`, `BIP047-D5`):** Specify exact element bounds, emptiness, stepped last-element & zero-congruence holes, symbolic array-length bounds, and the critical soundness separation between element bounds (`for`/`contains`) and endpoint bounds (`start()`/`end()`).
 3. **Guard-safe optimization across JVM & WebAssembly 3.0 (`BIP047-D6`–`D8`):** Reuse `BIP039-D3`'s `HirExpr.Narrow` barrier (`NarrowKind.BOUNDS`) so path-narrowed bounds never allow unsound hoisting above guards; unlock Wasm BCE, Wasm inline `div_u`/`rem_u`, JVM generalized `IDIV`/`IREM`, `validateStep` elision, and `nothrow`-gated LICM/DCE/CSE.
-4. **Clean, pure-`SLL` Layer 2 design (`BIP047-D9`, `BIP047-D10`):** Provide a complete, ambiguity-free surface type design that integrates with `BIP012`, `BIP019`, `BIP023`, `BIP031`, `BIP038`, and `BIP044`, kept strictly decoupled behind `BIP047-P5`–`P6`.
+4. **Clean, pure-`SLL` Layer 2 design (`BIP047-D9`, `BIP047-D10`):** Provide a complete, ambiguity-free surface type design that integrates with `BIP012`, `BIP019`, `BIP023`, `BIP031`, `BIP038`, and `BIP044`, kept strictly decoupled behind `BIP047-P6`–`P7`.
 
 **Non-goals:**
 - **No heavy relational abstract domains (Octagons, Polyhedra) or SMT solvers:** Compile-time predictability and implementation simplicity (`BIP027`, `BIP036`) rule out general linear constraints; only the lightweight symbolic `0 <= i < arr.size()` relation is tracked alongside `IntBounds`.
@@ -183,6 +183,35 @@ In Babble, `/` always computes floating-point division (`float`/`double`, never 
 | **`refineLeft(op, X, Y, truth)`** | Tightens `X` assuming `X op Y` is `truth`: `EQ(true)` → `meet(X, Y)`; `EQ(false)` / `NEQ(true)` with constant `Y = [c, c]` → `X.excluding(c)`; `LT(true)` → `meet(X, [T_MIN, Y.max - 1])` (empty if `Y.max == T_MIN`); `LTE(true)` → `meet(X, [T_MIN, Y.max])`; symmetric for `GT`/`GTE` and `truth == false` via negated op. |
 | **`mulCannotOverflow(A, B, kind)`** | `true` iff all 4 exact mathematical corner products fit within `[kindMin, kindMax]` (used by `AlgebraicRules` to cancel `(x * b) // b -> x` and by `mul` hole rules). |
 
+### 3.4 Multi-Subrange Generalization: Canonical Disjoint Intervals (`BIP047-P5`, `BIP047-D18`–`D20`)
+
+`BIP047-I1`'s `[min, max] \ holes` representation (`MAX_HOLES = 8`, `MAX_JOIN_GAP = 4`) already captures `!= c`, tiny join gaps, and small stepped ranges, but has three structural blind spots:
+1. **Discrete value sets with wide gaps:** `def code = if a then (1) else if b then (42) else (1337)` collapses `join({1}, {42}, {1337})` to `[1, 1337]` because gaps `> 4` are dropped — losing `code != 10`, `!(code in 2..41)`, and `match` exhaustiveness over `{1, 42, 1337}`.
+2. **Wide excluded ranges (`excludingRange`):** In `match x case 0..100 then (...) else (...)` or `if !(x in 0..100)`, `excludingRange(0, 100)` cannot fit 101 point holes in `MAX_HOLES = 8`, so the fallback branch drops even `x != 0`.
+3. **Partial two's-complement wraparound & stepped ranges:** `[INT_MAX - 5, INT_MAX] + 3` wraps across `INT_MAX` into `[INT_MIN, INT_MIN + 2] ∪ [INT_MAX - 2, INT_MAX]`, which `[min, max] \ holes` must widen all the way to `INT_FULL`; similarly `(0..20).step(5)` has only 5 elements (`{0, 5, 10, 15, 20}`) yet needs 16 point holes.
+
+**Mathematical equivalence (`BIP047-D18`):** Any finite combination of **positive (included) ranges** minus **negative (excluded) ranges** ($P \setminus N$) reduces **uniquely** to a sorted list of disjoint, non-adjacent closed intervals:
+
+$$S \;=\; [l_0, u_0] \cup [l_1, u_1] \cup \dots \cup [l_{k-1}, u_{k-1}] \qquad (l_i \le u_i,\quad u_i + 1 < l_{i+1})$$
+
+- Discrete set `{1, 42, 1337}` → `[1, 1] ∪ [42, 42] ∪ [1337, 1337]` (`k = 3`).
+- Non-zero (`!= 0`) → `[INT_MIN, -1] ∪ [1, INT_MAX]` (`k = 2`).
+- Excluded range `INT_FULL \ [0, 100]` → `[INT_MIN, -1] ∪ [101, INT_MAX]` (`k = 2`).
+- Multiple holes `[0, 100] \ {5, 10}` → `[0, 4] ∪ [6, 9] ∪ [11, 100]` (`k = 3`).
+
+Storing the canonical disjoint intervals internally (while keeping both positive `join`/union and negative `excluding`/`excludingRange`/difference operations in the API) gives unique canonical `equals`/`hashCode`, $O(k_1 + k_2)$ two-pointer `join`/`meet`/`excludingRange`/`isSubsetOf`, $O(\log k)$ `contains(v)` (and `isNonZero() = !contains(0L)`), `min() = l₀`, `max() = uₖ₋₁`, and `isConstant() = (k == 1 && l₀ == u₀)`. For the common single-interval fast path (`k == 1`), `IntBounds` retains `min`/`max` fields with a `null` extra array so single intervals allocate zero auxiliary arrays.
+
+**Budget, coarsening, arithmetic & widening (`BIP047-D19`, `BIP047-D20`):**
+
+| Concern | Specification |
+|---|---|
+| **Interval budget (`MAX_INTERVALS = 16`)** | Strictly subsumes `BIP047-I1`'s `MAX_HOLES = 8` (which produces at most 9 intervals) while holding up to 16 discrete values (e.g., `(0..30).step(2)` or 16 status constants). |
+| **Sound coarsening (`k > MAX_INTERVALS`)** | Repeatedly merge the two adjacent intervals $[l_i, u_i]$ and $[l_{i+1}, u_{i+1}]$ separated by the **smallest unsigned gap** $(l_{i+1} - u_i - 1)$, **protecting any gap containing `0L`** (retaining `isNonZero()` as the highest-value optimizer fact). Merging adjacent intervals strictly enlarges the set, so coarsening is 100% sound. |
+| **Unary & constant-operand ops ($O(k)$)** | Map each interval $[l_i, u_i]$ independently through `x + c`, `x - c`, `c - x`, `-x`, or `convert` — splitting any partially wrapping interval into at most 2 pieces (`[kindMin, wrapHi] ∪ [wrapLo, kindMax]`) — then sort and coalesce. This **automatically subsumes** bijective hole shifting for `+c`, `-c`, `c - x`, and `-x` without a separate code path! Keep the modular bijection `0`-hole check for odd-constant `x * c` when wide intervals wrap multiple times across $\mathbb{Z}_{2^W}$. |
+| **Binary ops (`add`, `sub`, `mul`, `floorDiv`, `floorMod`)** | Evaluate pairwise over $(I_a, I_b)$ when $k_a \cdot k_b \le 32$, then sort/coalesce/coarsen; when $k_a \cdot k_b > 32$, fall back soundly to the outer hull `[a.min, a.max]` × `[b.min, b.max]` (preserving `0`-exclusion on `floorDiv`/`floorMod` divisors). |
+| **Monotone loop widening (`widen`)** | Widen the outer hull `[min, max]` via `THRESHOLDS` as in §3.3, and **immediately fill any gap $(u_i, l_{i+1})$ of `prev` that intersects `next`** (retaining only gaps disjoint from both `prev` and `next`). This prevents loops like `x = x + 2` from drifting through `MAX_INTERVALS` iterations and guarantees $O(1)$ monotone convergence. |
+| **Code hygiene** | Extract arithmetic transfer functions into a package-private `IntBoundsArithmetic` helper so `IntBounds.java` stays well under the 1,250-line soft limit. All existing `src/main` callers already use high-level queries (`min`, `max`, `contains`, `isNonZero`, `evalCmp`, `refineLeft`, `join`, `meet`, `widen`, `excluding`, `excludingRange`) and need zero API churn. |
+
 ---
 
 ## 4. Deriving Bounds from Range Literals (`BIP031` Integration) (`BIP047-D4`, `BIP047-D5`)
@@ -223,12 +252,11 @@ Let $K = \text{bounds}(k)$:
   - If empty (`inclusive ? a > b : a >= b`): `EMPTY`.
   - Otherwise compute the exact last yielded element $\text{last} = \text{Range.lastElement}(a, b, \text{inclusive}, s)$ using `BIP031`'s overflow-safe formula (`IntRange`/`LongRange`/`CharRange`):
     - Upper bound tightens from $\text{effHiMax}$ to `last` (e.g., `(0..9).step(2)` tightens to `[0, 8]`, not `[0, 9]`).
-    - **Exact small-cardinality holes:** Let the total number of skipped interior integers be $\text{skipped} = (\text{last} - a) - \frac{\text{last} - a}{s}$.
-      - If $\text{skipped} \le \text{MAX\_HOLES}$ (8), record **all** skipped integers as holes — yielding the **exact** element set!
-        - `(3..<10).step(5)` → `last = 8`, skipped `{4, 5, 6, 7}` (4 holes) → **`[3, 8] \ {4, 5, 6, 7}`** (exact set `{3, 8}`).
-        - `(-1..1).step(2)` → `last = 1`, skipped `{0}` (1 hole) → **`[-1, 1] \ {0}`** (`isNonZero() == true`!).
-        - `(1..9).step(2)` → `last = 9`, skipped `{2, 4, 6, 8}` (4 holes) → exact odd digits.
-      - If $\text{skipped} > \text{MAX\_HOLES}$, keep tightened `[a, last]` and apply Rule 3b's zero-congruence hole check below.
+    - **Exact small-cardinality sets:** In `BIP047-I1`, when skipped interior integers $\text{skipped} = (\text{last} - a) - \frac{\text{last} - a}{s} \le \text{MAX\_HOLES}$ (8), record all skipped integers as holes; in `BIP047-P5` (disjoint intervals), whenever the element count $1 + \frac{\text{last} - a}{s} \le \text{MAX\_INTERVALS}$ (16), emit each yielded value as a singleton interval `[v, v]` directly — representing sets like `(0..20).step(5)` = `{0, 5, 10, 15, 20}` or `(0..30).step(2)` **exactly** even when the skipped count far exceeds 8!
+      - `(3..<10).step(5)` → `last = 8` → exact set `{3, 8}`.
+      - `(-1..1).step(2)` → `last = 1` → exact set `{-1, 1}` (`isNonZero() == true`!).
+      - `(1..9).step(2)` → `last = 9` → exact odd digits `{1, 3, 5, 7, 9}`.
+      - When the cardinality exceeds the exact cap, keep tightened `[a, last]` and apply Rule 3b's zero-congruence hole check below.
 - **Case 3b — Constant lower bound `L = [a, a]` and constant step `K = [s, s]` (`s >= 2`), non-constant `hi`:**
   - Base interval is `[a, effHiMax]`.
   - **Zero-congruence hole rule:** An element of $(a \mathbin{..} \text{hi}).\text{step}(s)$ equals $0$ iff $a \le 0 \le \text{effHiMax}$ and $(0 - a) \bmod s = 0$ (i.e., `Math.floorMod(-a, s) == 0`, computed with `Long.remainderUnsigned` when needed for `long` overflow safety).
@@ -259,9 +287,8 @@ then **every element $i$ drawn from `r`** (including `r.step(k)` and `r.reversed
 - **Condition narrowing on `r.contains(x)` (and `match` `case lo..hi` / `case in r`):**
   - On the **`true` branch / matching arm**: narrow `x` to `meet(bounds(x), elemBounds(r))` (plus `ltArrayLen(x, arr)` if `r` carries a symbolic array-length bound!).
   - On the **`false` branch / subsequent arms** (when `r` is unstepped with exact constant endpoints `[A, B]`):
-    - If `A <= x.min && B < x.max`: tighten `x` to `[B + 1, x.max]`.
-    - If `x.min < A && x.max <= B`: tighten `x` to `[x.min, A - 1]`.
-    - If `B - A + 1 <= MAX_HOLES` (e.g., `case 1..3` or `case 5..5`): exclude `{A, ..., B}` as holes in `x`!
+    - In `BIP047-I1`: tighten endpoints if `[A, B]` overlaps `x.min` or `x.max`, or exclude `{A, ..., B}` as holes when `B - A + 1 <= MAX_HOLES`.
+    - In `BIP047-P5`: `x.excludingRange(A, B)` is **always exact** regardless of range width (splitting at most 1 interval into 2, e.g., `INT_FULL \ [0, 100]` → `[INT_MIN, -1] ∪ [101, INT_MAX]`).
 
 ### 4.2 Critical Soundness Theorem — Element Bounds vs. Endpoint Bounds (`BIP047-D5`)
 
@@ -375,7 +402,7 @@ Per `AGENTS.md` and [BIP019](bip019_refactoring-axioms.md), assumptions about Ja
 
 ## 6. Layer 2 — Surface Bounded Scalar Types (Optional Type-System Extension) (`BIP047-D9`, `BIP047-D10`)
 
-Once Layer 1 is proven sound and valuable, **Layer 2** (`BIP047-P5`–`P6`) exposes the exact same `IntBounds` domain in **Hierarchy 1 (Data Types)** of [BIP044](bip044_babble-hierarchies.md) (*"What shape, operations, and intrinsic value invariants does this value carry?"*).
+Once Layer 1 is proven sound and valuable, **Layer 2** (`BIP047-P6`–`P7`) exposes the exact same `IntBounds` domain in **Hierarchy 1 (Data Types)** of [BIP044](bip044_babble-hierarchies.md) (*"What shape, operations, and intrinsic value invariants does this value carry?"*).
 
 ### 6.1 Pure-`SLL` Surface Syntax (`BIP047-D9`)
 
@@ -443,7 +470,7 @@ constScalarLit
    - `T(B1) <: T(B2)` iff $B_1 \subseteq B_2$ (for every $v \in B_1$, $v \in B_2$ — i.e., `B1.min >= B2.min && B1.max <= B2.max` and no hole of `B2` lies in `B1`).
    - `T(B) <: T` (every bounded scalar is a subtype of its unrefined base scalar).
    - Cross-width widening: `byte(B) <: short(B) <: int(B) <: long(B)` whenever $B$ fits in the wider type (always true!).
-   - Union joins (`BIP047-D16`): explicit unions such as `int(0..9) | int(20..29)` remain exact `Type.Union`s of bounded scalars (preserving exact `match` exhaustiveness and `is`/`as` checks), collapsing to their `IntBounds` hull only when querying a single `IntBounds` summary.
+   - Union joins (`BIP047-D16`, `BIP047-D18`): explicit unions such as `int(0..9) | int(20..29)` or `int(1) | int(42) | int(1337)` remain exact `Type.Union`s of bounded scalars (preserving exact `match` exhaustiveness and `is`/`as` checks) and, with `BIP047-P5`'s disjoint-interval `IntBounds`, also map 1-to-1 onto a single exact `IntBounds` summary with zero precision loss!
 2. **Zero-friction widening on `var` & unannotated inference:**
    - Unannotated `var i = 0` infers **unrefined `int`** (never `int(0..0)`), so `i += 1` always works without type errors.
    - Unannotated `def x = 5` keeps its exact compile-time bound `[5, 5]` inside flow-sensitive `TypeEnv` while widening cleanly to `int` at unannotated return/collection boundaries unless an explicit bounded type is expected.
@@ -476,16 +503,16 @@ def axisName = fn (axis: int(0..2)): string -> (
 
 ---
 
-## 7. Settled Decisions (`BIP047-D1`–`D17`)
+## 7. Settled Decisions (`BIP047-D1`–`D20`)
 
-All open questions (`BIP047-Q1`–`Q7`) have been settled (`BIP047-D11`–`D17`):
+All open questions (`BIP047-Q1`–`Q7`) have been settled (`BIP047-D11`–`D17`), plus multi-subrange domain decisions (`BIP047-D18`–`D20`):
 
 | ID | Settles | Decision |
 |---|---|---|
-| **`BIP047-D1`** | — | **Two-layer delivery:** Build compiler-inferred Layer 1 (`BIP047-I1`–`I4`) first over one shared `IntBounds` engine; keep surface Layer 2 (`BIP047-P5`–`P6`) cleanly additive and decoupled. |
-| **`BIP047-D2`** | — | **`[min, max] \ holes` representation:** Immutable `final class IntBounds` over 64-bit `long` endpoints and ≤ `MAX_HOLES = 8` strictly sorted interior holes (no separate `nonZero` boolean; shared `NO_HOLES`/`HOLE_ZERO`; endpoint tightening; `null` = empty; `min == max` = constant). |
+| **`BIP047-D1`** | — | **Two-layer delivery:** Build compiler-inferred Layer 1 (`BIP047-I1`–`I4`, `BIP047-P5`) first over one shared `IntBounds` engine; keep surface Layer 2 (`BIP047-P6`–`P7`) cleanly additive and decoupled. |
+| **`BIP047-D2`** | — | **`[min, max] \ holes` initial representation (`BIP047-I1`):** Immutable `final class IntBounds` over 64-bit `long` endpoints and ≤ `MAX_HOLES = 8` strictly sorted interior holes (no separate `nonZero` boolean; shared `NO_HOLES`/`HOLE_ZERO`; endpoint tightening; `null` = empty; `min == max` = constant). Generalized to canonical disjoint intervals in `BIP047-P5` (`BIP047-D18`). |
 | **`BIP047-D3`** | — | **Exact bijective hole shifting:** Shift holes unconditionally through `x + c`, `x - c`, `c - x`, `-x`, and odd `x * c` even under two's-complement wraparound; gate even-constant and non-constant multiplication hole rules on `mulCannotOverflow`. |
-| **`BIP047-D4`** | — | **Discrete range-literal bound derivation:** Derive `elemBounds` for `lo..hi`, `lo..<hi`, `.step(k)` (with exact `lastElement`, small-cardinality exact holes, and zero-congruence `0`-hole rule), `.reversed()`, `r.contains(x)`, and symbolic `0 <= i < arr.size()`. |
+| **`BIP047-D4`** | — | **Discrete range-literal bound derivation:** Derive `elemBounds` for `lo..hi`, `lo..<hi`, `.step(k)` (with exact `lastElement`, small-cardinality exact sets/holes, and zero-congruence `0`-hole rule), `.reversed()`, `r.contains(x)`, and symbolic `0 <= i < arr.size()`. |
 | **`BIP047-D5`** | — | **Element vs. endpoint bound separation:** `elemBounds(r)` governs `for`/`iterator().next()`/`contains(x) == true`, while `start()`/`end()` use `startBounds(r)`/`endBounds(r)` (and widen to `unrefined(T)` in Layer 2) so `(0..<10).end()` and `(1..(-5)).end()` are always sound. |
 | **`BIP047-D6`** | — | **Guard-dependency anchoring (`NarrowKind.BOUNDS`):** Reuse `BIP039-D3`'s zero-cost `HirExpr.Narrow` barrier (plus extended `HirLicmPass` comparison guard tracking) for path-narrowed scalar reads so `HirLicmPass`, `HirAeGraphPass`, and `HirPredicateReorderPass` can never hoist guarded divisions or array accesses above their guard. |
 | **`BIP047-D7`** | — | **Lightweight symbolic array-length tracking:** Track `arrayLenVar` and `ltArrayLen` inside CVRP flow state and attach `boolean inBounds` on `HirExpr.ArrayOp` — avoiding heavyweight relational domains while unlocking Wasm BCE and `ArrayOp.GET` `nothrow`. |
@@ -493,16 +520,19 @@ All open questions (`BIP047-Q1`–`Q7`) have been settled (`BIP047-D11`–`D17`)
 | **`BIP047-D9`** | — | **Pure-`SLL` Layer 2 syntax:** Parenthesized constraint lists after discrete scalar keywords (`int(> 0, != 5)`, `int(0..<100)`, `char('a'..'z')`) with zero new keywords; reject ambiguous bare operator forms like `int > 0 - 5`. |
 | **`BIP047-D10`** | — | **Zero-friction Layer 2 inference & erasure:** Unannotated `var`s widen to base scalars; bounded scalars erase to unboxed JVM/Wasm primitives with zero runtime representation overhead and no bound-only overload splitting. |
 | **`BIP047-D11`** | `BIP047-Q1` | **`-O2`-only Layer 1 CVRP:** Run scalar bounds CVRP at `-O2` (upgrading `HirSccpPass`, shared across JVM and WebAssembly 3.0), keeping `-O1` fast and its existing HIR goldens untouched. |
-| **`BIP047-D12`** | `BIP047-Q2` | **Hole budget & tiny-gap `join`:** Cap `MAX_HOLES = 8` (always retaining `0L` first, then smallest `\|h\|`), and capture disjoint `join` gaps of size `<= 4` whenever total resulting holes stay `<= 8`. |
+| **`BIP047-D12`** | `BIP047-Q2` | **Initial hole budget & tiny-gap `join` (`BIP047-I1`):** Cap `MAX_HOLES = 8` (always retaining `0L` first, then smallest `\|h\|`), and capture disjoint `join` gaps of size `<= 4` whenever total resulting holes stay `<= 8`. Superseded by `BIP047-D19` in `BIP047-P5`. |
 | **`BIP047-D13`** | `BIP047-Q3` | **Discrete integral scalars only:** Keep `BIP047` strictly over `byte`, `short`, `char`, `int`, and `long`; defer NaN-safe float/double predicate refinement to a separate follow-up. |
 | **`BIP047-D14`** | `BIP047-Q4` | **Layer 1 axiom-only return-bound modifiers:** Add zero-grammar-change axiom-only modifiers (`nonneg`, `positive`, `nonzero`) in `AxiomData` (matching `foldable`) for `final`/`static` methods (`String.length()`, `StringBuilder.length()`, `StringBuffer.length()`, `Range.step()`, `Range.validateStep()` — never open interfaces until Layer 2 checks overrides), retiring `LoopEmitter`'s hardcoded JDK checks in `BIP047-I4`. |
 | **`BIP047-D15`** | `BIP047-Q5` | **Reject statically empty range literals in Layer 2:** Statically empty range literals (e.g., `5..<5`, `10..5`) are compile errors in Layer 2 (matching empty scalar bounds `int(> 10, < 5)`), while dynamic endpoints like `0..<n` that happen to be empty at runtime remain valid. |
-| **`BIP047-D16`** | `BIP047-Q6` | **Exact `Type.Union` for disjoint bounded scalars in Layer 2:** Keep `int(0..9) \| int(20..29)` as an exact `Type.Union` of bounded scalars (for `match` exhaustiveness and `is`/`as`), collapsing to its `IntBounds` hull only when querying a single `IntBounds` summary. |
+| **`BIP047-D16`** | `BIP047-Q6` | **Exact `Type.Union` for disjoint bounded scalars in Layer 2:** Keep `int(0..9) \| int(20..29)` as an exact `Type.Union` of bounded scalars (for `match` exhaustiveness and `is`/`as`), mapping 1-to-1 onto a single disjoint-interval `IntBounds` once `BIP047-P5` lands. |
 | **`BIP047-D17`** | `BIP047-Q7` | **Cross-module inferred return bounds in Layer 1:** Infer and store return `IntBounds` for pure exported Babble functions in `TypedModuleSummary` (analogous to `nothrow`/`@TERMINATING`) so cross-module callers benefit in Layer 1 at zero syntax cost. |
+| **`BIP047-D18`** | — | **Canonical disjoint intervals (`BIP047-P5`):** Generalize `IntBounds` to a sorted list of disjoint, non-adjacent closed intervals $[l_0, u_0] \cup \dots \cup [l_{k-1}, u_{k-1}]$ (canonically unifying multiple positive and negative ranges, exact discrete sets `{1, 42, 1337}`, arbitrary excluded ranges `INT_FULL \ [0, 100]`, and partial wraparound splits), with a zero-allocation fast path for `k == 1`. |
+| **`BIP047-D19`** | — | **Interval budget & `0`-protecting coarsening (`BIP047-P5`):** Cap canonical intervals at `MAX_INTERVALS = 16` (strictly subsuming 8 holes = 9 intervals). When `k > MAX_INTERVALS`, soundly coarsen by merging the two adjacent intervals separated by the smallest unsigned gap while protecting any gap containing `0L`. |
+| **`BIP047-D20`** | — | **Pairwise arithmetic & gap-filling widening (`BIP047-P5`):** Evaluate unary/constant ops in $O(k)$ with partial wraparound splitting (keeping the odd-constant-mul modular bijection `0`-hole rule), pairwise binary ops when $k_a \cdot k_b \le 32$ (hull fallback otherwise), and monotone `widen` that widens the outer hull via `THRESHOLDS` and immediately fills any gap of `prev` intersected by `next`. |
 
 ---
 
-## 8. Phased Implementation Plan (`BIP047-I1`–`I4`, `BIP047-P5`–`P6`)
+## 8. Phased Implementation Plan (`BIP047-I1`–`I4`, `BIP047-P5`–`P7`)
 
 | Phase | Layer | Scope & Deliverables | Exit Criteria |
 |---|---|---|---|
@@ -510,8 +540,9 @@ All open questions (`BIP047-Q1`–`Q7`) have been settled (`BIP047-D11`–`D17`)
 | **`BIP047-I2`** | Layer 1 | Upgrade `-O2` `HirSccpPass` to CVRP (`BIP047-D11`): unified `Lat`, `If`/`Logic`/`While`/`For`/`Match`/`Try` refinement, early-exit & post-div narrowing, full `BIP031` range-literal bound derivation (`BIP047-D4`, `BIP047-D5`), dead branch/`match`/empty-loop pruning, range algebraic reductions (`0 <= x < c` `mod`/`//`, `Math.abs`/`min`/`max`), and `NarrowKind.BOUNDS` guard anchoring (`BIP047-D6`). | `.batest.md` specs & `hir` goldens covering branches, `if x == 1 ... else 10 // (x - 1)`, `match` arm pruning, range literals (`.step`, `.reversed`, empty, zero-congruence), and `MIN_VALUE` wraparound boundaries; 4-mode JVM + Wasm parity green. |
 | **`BIP047-I3`** | Layer 1 | Add symbolic array-length tracking (`arrayLenVar` / `ltArrayLen`) + `HirExpr.ArrayOp.inBounds` (`BIP047-D7`); upgrade `HirEffectAnalysis`, `HirPurity`, `HirLicmPass`, `HirDcePass`, `HirAeGraphPass`, `AlgebraicRules`; lower generalized `IDIV`/`IREM` & `validateStep` elision on JVM; lower inline `i32/i64` `div_u`/`rem_u` & elide `fnCheckBounds`/`fnCheckNegSize`/`fnValidateStep` on WebAssembly 3.0 (`BIP047-D8`). | `wat` goldens proving zero `call $arr_check_bounds` in `for i in 0..<a.size() then (a.get(i))`, zero `call $arr_check_neg` on `array(a.size())`, and inline `i32.div_u`/`rem_u`; negative guard-hoisting tests; byte-identical `examples/raytracer/assets/scene.ppm`; `-Pbatest` ≥ 80% line & branch coverage. |
 | **`BIP047-I4`** | Layer 1 | Add zero-grammar-change `nonneg`/`positive`/`nonzero` axiom-only modifiers in `AxiomData` & `src/main/java/org/babblelang/axioms/` (`BIP047-D14`, retiring `LoopEmitter.java`'s hardcoded JDK checks), infer & serialize return `IntBounds` in `TypedModuleSummary` (`BIP047-D17`), and add new `BIP045` Optimization Zoo exhibits + `OptimizationZooTestCase` verification. | `AxiomsTestCase` (`BuiltinAxioms.EMPTY` clean), `OptimizationZooTestCase`, and full `./src/tools/ci_gate.sh` green. |
-| **`BIP047-P5`** | Layer 2 *(opt-in)* | Add pure-`SLL` `int(> 0, != 5)` / `int(0..<100)` syntax to `Babble.g4`, `Formatter`, `BabbleSession.classify` (`BIP047-D9`); implement `Type.BoundedScalar`, `TypeAlgebra` subtyping & exact `Type.Union` (`BIP047-D16`), flow-sensitive narrowing (`BIP047-D10`), Layer 2 derived `range of int(lo..hi)` typing (rejecting statically empty range literals per `BIP047-D15`, with `BIP047-D5` `start()`/`end()` widening), `BIP038` `match` exhaustiveness, and Layer 2 `BIP019` axioms. | `ParserGrammarTestCase` pure-`SLL` clean, `FormatterTestCase` idempotent, `TypeCheckerTestCase` & `MatchExhaustiveness` goldens green. |
-| **`BIP047-P6`** | Layer 2 *(opt-in)* | Implement runtime `is`/`as` scalar-bound checks across `Interpreter`, JVM `Types.check` / `ControlAndOpEmitter`, and WebAssembly 3.0; seed Layer 1 CVRP from Layer 2 types; add `BIP032` adversarial soundness probes (and optionally formally verify `IntBounds` transfer soundness under `BIP046`). | Full cross-mode parity (`interpret`, `-O0`, `-O1`, `-O2`, `wasm-O1`, `wasm-O2`), `RuntimeBoundaryTestCase` (`java.base`-only), and `BIP032` fuzzing clean. |
+| **`BIP047-P5`** | Layer 1 | Generalize `IntBounds` to canonical disjoint closed intervals (`MAX_INTERVALS = 16`, `0`-protecting smallest-gap coarsening, $O(k)$ unary/constant wraparound splits, pairwise binary ops with `k1 * k2 <= 32` hull fallback, and gap-filling `widen` per `BIP047-D18`–`D20`); split arithmetic into `IntBoundsArithmetic` to keep files under 1,250 LOC; update `forDiscreteRange` for exact ≤ 16-element stepped sets and `match`/`if` range exclusion; expand `IntBoundsTestCase` Galois fuzzer, `bounds.batest.md`, and `BIP045` Optimization Zoo exhibits. | Galois property fuzzer + `IntBoundsTestCase` green; new `.batest.md` specs covering discrete sets (`{1, 42, 1337}`), wide excluded ranges (`INT_FULL \ [0, 100]`), `(0..20).step(5)`, and partial wraparound; `BIP032` adversarial parity & `-Pbatest` ≥ 80% coverage green. |
+| **`BIP047-P6`** | Layer 2 *(opt-in)* | Add pure-`SLL` `int(> 0, != 5)` / `int(0..<100)` syntax to `Babble.g4`, `Formatter`, `BabbleSession.classify` (`BIP047-D9`); implement `Type.BoundedScalar`, `TypeAlgebra` subtyping & exact `Type.Union` (`BIP047-D16`), flow-sensitive narrowing (`BIP047-D10`), Layer 2 derived `range of int(lo..hi)` typing (rejecting statically empty range literals per `BIP047-D15`, with `BIP047-D5` `start()`/`end()` widening), `BIP038` `match` exhaustiveness, and Layer 2 `BIP019` axioms. | `ParserGrammarTestCase` pure-`SLL` clean, `FormatterTestCase` idempotent, `TypeCheckerTestCase` & `MatchExhaustiveness` goldens green. |
+| **`BIP047-P7`** | Layer 2 *(opt-in)* | Implement runtime `is`/`as` scalar-bound checks across `Interpreter`, JVM `Types.check` / `ControlAndOpEmitter`, and WebAssembly 3.0; seed Layer 1 CVRP from Layer 2 types; add `BIP032` adversarial soundness probes (and optionally formally verify `IntBounds` transfer soundness under `BIP046`). | Full cross-mode parity (`interpret`, `-O0`, `-O1`, `-O2`, `wasm-O1`, `wasm-O2`), `RuntimeBoundaryTestCase` (`java.base`-only), and `BIP032` fuzzing clean. |
 
 ---
 
