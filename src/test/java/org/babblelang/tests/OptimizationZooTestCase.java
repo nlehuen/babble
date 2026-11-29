@@ -345,6 +345,48 @@ public class OptimizationZooTestCase {
                 "Every zoo case must be an exhibit BIP045 links to");
     }
 
+    /**
+     * Each enclosure's spec opens (under its title) and closes with the same navigation line: the
+     * previous enclosure, BIP045, and the next one, in the document's order.
+     */
+    @Test
+    public void testEnclosuresLinkToTheirNeighbours() throws Exception {
+        List<Path> files = new ArrayList<>();
+        for (ZooExhibit e : zooExhibits()) {
+            if (!files.contains(e.spec())) {
+                files.add(e.spec());
+            }
+        }
+        try (Stream<Path> walk = Files.walk(ZOO_SPECS)) {
+            Assertions.assertEquals(
+                    walk.filter(BatestTestCase::isBatestFile).count(),
+                    files.size(),
+                    "Every zoo spec must hold exhibits of BIP045");
+        }
+        List<String> titles = new ArrayList<>();
+        for (Path f : files) {
+            String first = Files.readAllLines(f).get(0);
+            Assertions.assertTrue(first.startsWith("# BIP045 zoo: "), f + ": title");
+            titles.add(first.substring("# BIP045 zoo: ".length()));
+        }
+        for (int i = 0; i < files.size(); i++) {
+            List<String> parts = new ArrayList<>();
+            if (i > 0) {
+                parts.add("[← " + titles.get(i - 1) + "](" + files.get(i - 1).getFileName() + ")");
+            }
+            parts.add("[BIP045](../../../../docs/design/bip045_the-optimization-zoo.md)");
+            if (i < files.size() - 1) {
+                parts.add("[" + titles.get(i + 1) + " →](" + files.get(i + 1).getFileName() + ")");
+            }
+            String nav = String.join(" · ", parts);
+            List<String> lines = Files.readAllLines(files.get(i));
+            Assertions.assertEquals(
+                    nav, lines.get(2), files.get(i) + ": navigation under the title");
+            Assertions.assertEquals(
+                    nav, lines.get(lines.size() - 1), files.get(i) + ": navigation at the end");
+        }
+    }
+
     // ------------------------------------------------------------------ 3. Java-only checks
 
     static List<String> javaOnlyExhibits() {
