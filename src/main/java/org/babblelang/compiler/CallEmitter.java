@@ -4,8 +4,6 @@ import static org.babblelang.compiler.JvmPrimitives.*;
 import static org.babblelang.compiler.MethodEntryEmitter.callArgNames;
 import static org.objectweb.asm.Opcodes.*;
 
-import java.lang.reflect.Constructor;
-import java.lang.reflect.Method;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
@@ -16,22 +14,33 @@ import org.babblelang.ir.hir.HirCallArg;
 import org.babblelang.ir.hir.HirExpr;
 import org.babblelang.ir.hir.HirFunction;
 import org.babblelang.ir.hir.HirParam;
-import org.babblelang.runtime.JavaTypes;
 import org.objectweb.asm.Label;
 import org.objectweb.asm.MethodVisitor;
-import org.objectweb.asm.Type;
 
 /**
- * Bytecode emission for all call forms (core collections, super calls, self tail/recursive calls,
- * direct Babble/this-method calls, JVM interface calls, Java constructor/method calls, safe/dynamic
- * calls, spread adaptation, and overload sets/dispatch), extracted from {@link HirEmitter}
- * (BIP027-I2).
+ * Bytecode emission for call forms (super calls, self tail/recursive calls, direct Babble and
+ * this-method calls, record construction/reuse, JVM interface calls, Java constructor/method calls,
+ * safe/dynamic calls, and unified bound-argument marshaling), delegating core collection calls to
+ * {@link CoreCollectionEmitter} and spreads/overloads to {@link OverloadAndSpreadEmitter}.
  */
 final class CallEmitter {
+    static final String CALLABLE_CALL_DESC =
+            "(L"
+                    + SCRIPT_RUNTIME
+                    + ";[Ljava/lang/Object;[Ljava/lang/String;L"
+                    + CALL_SITE
+                    + ";)Ljava/lang/Object;";
+
     private final HirEmitter emitter;
+    private final CoreCollectionEmitter coreCollections;
+    private final OverloadAndSpreadEmitter overloads;
+    private final JavaCallEmitter javaCalls;
 
     CallEmitter(HirEmitter emitter) {
         this.emitter = emitter;
+        this.coreCollections = new CoreCollectionEmitter(emitter, this);
+        this.overloads = new OverloadAndSpreadEmitter(emitter, this);
+        this.javaCalls = new JavaCallEmitter(emitter, this);
     }
 
     private MethodEmitContext ctx() {
@@ -48,266 +57,31 @@ final class CallEmitter {
         }
     }
 
-    // ---------------------------------------------------------------- core collections
+    // ---------------------------------------------------------------- Delegated emitters
 
     void emitCoreCollectionCall(HirExpr.CoreCollectionCall c) {
-        MethodEmitContext mc = ctx();
-        MethodVisitor mv = mc.mv;
-        String kind = c.collectionKind();
-        List<HirCallArg> params = c.args();
-        int count = params.size();
-        String n0 = count > 0 ? params.get(0).name() : null;
-        String n1 = count > 1 ? params.get(1).name() : null;
-        String coreCollections = RUNTIME + "CoreCollections";
-        mc.line(c.meta().line());
-        if ("entry".equals(kind)) {
-            if (count == 2) {
-                int keyIdx = "value".equals(n0) && "key".equals(n1) ? 1 : 0;
-                int valIdx = 1 - keyIdx;
-                emitter.emitBoxed(params.get(keyIdx).value());
-                emitter.emitBoxed(params.get(valIdx).value());
-                mv.visitMethodInsn(
-                        INVOKESTATIC,
-                        coreCollections,
-                        "entry",
-                        "(Ljava/lang/Object;Ljava/lang/Object;)Ljava/util/Map$Entry;",
-                        false);
-                mc.stackKind = PrimitiveKind.NONE;
-                finishCallCheck(c.meta());
-                return;
-            }
-        } else if (count == 0) {
-            String directClass =
-                    switch (kind) {
-                        case "list" -> "java/util/ArrayList";
-                        case "set" -> "java/util/LinkedHashSet";
-                        case "map" -> "java/util/LinkedHashMap";
-                        default -> null;
-                    };
-            if (directClass != null) {
-                mv.visitTypeInsn(NEW, directClass);
-                mv.visitInsn(DUP);
-                mv.visitMethodInsn(INVOKESPECIAL, directClass, "<init>", "()V", false);
-                mc.stackKind = PrimitiveKind.NONE;
-                finishCallCheck(c.meta());
-                return;
-            }
-            String method =
-                    switch (kind) {
-                        case "sortedset" -> "sortedSetEmpty";
-                        case "sortedmap" -> "sortedMapEmpty";
-                        default ->
-                                throw new IllegalStateException(
-                                        "Unknown core collection : " + kind);
-                    };
-            String desc =
-                    switch (kind) {
-                        case "sortedset" -> "()Ljava/util/SortedSet;";
-                        case "sortedmap" -> "()Ljava/util/SortedMap;";
-                        default -> throw new IllegalStateException();
-                    };
-            mv.visitMethodInsn(INVOKESTATIC, coreCollections, method, desc, false);
-            mc.stackKind = PrimitiveKind.NONE;
-            finishCallCheck(c.meta());
-            return;
-        } else if (count == 1 && "capacity".equals(n0)) {
-            emitter.emitAs(params.get(0).value(), PrimitiveKind.INT);
-            String method =
-                    switch (kind) {
-                        case "list" -> "listCapacity";
-                        case "set" -> "setCapacity";
-                        case "map" -> "mapCapacity";
-                        default ->
-                                throw new IllegalStateException(
-                                        "capacity not supported for " + kind);
-                    };
-            String desc =
-                    switch (kind) {
-                        case "list" -> "(I)Ljava/util/List;";
-                        case "set" -> "(I)Ljava/util/Set;";
-                        case "map" -> "(I)Ljava/util/Map;";
-                        default -> throw new IllegalStateException();
-                    };
-            mv.visitMethodInsn(INVOKESTATIC, coreCollections, method, desc, false);
-            mc.stackKind = PrimitiveKind.NONE;
-            finishCallCheck(c.meta());
-            return;
-        } else if (count == 1 && "comparator".equals(n0)) {
-            emitter.emitBoxed(params.get(0).value());
-            mv.visitVarInsn(ALOAD, mc.rtLocal);
-            String method =
-                    "sortedset".equals(kind) ? "sortedSetComparator" : "sortedMapComparator";
-            String desc =
-                    "sortedset".equals(kind)
-                            ? "(Ljava/lang/Object;L"
-                                    + RUNTIME
-                                    + "ScriptRuntime;)Ljava/util/SortedSet;"
-                            : "(Ljava/lang/Object;L"
-                                    + RUNTIME
-                                    + "ScriptRuntime;)Ljava/util/SortedMap;";
-            mv.visitMethodInsn(INVOKESTATIC, coreCollections, method, desc, false);
-            mc.stackKind = PrimitiveKind.NONE;
-            finishCallCheck(c.meta());
-            return;
-        } else if (count == 1 && "from".equals(n0)) {
-            emitter.emitBoxed(params.get(0).value());
-            if ("map".equals(kind) || "sortedmap".equals(kind) || "map$reuse".equals(kind)) {
-                mv.visitTypeInsn(CHECKCAST, "java/util/Map");
-            } else {
-                mv.visitTypeInsn(CHECKCAST, "java/lang/Iterable");
-            }
-            switch (kind) {
-                case "list" ->
-                        mv.visitMethodInsn(
-                                INVOKESTATIC,
-                                coreCollections,
-                                "listFrom",
-                                "(Ljava/lang/Iterable;)Ljava/util/List;",
-                                false);
-                case "list$reuse" ->
-                        mv.visitMethodInsn(
-                                INVOKESTATIC,
-                                coreCollections,
-                                "listReuseOrCopy",
-                                "(Ljava/lang/Iterable;)Ljava/util/List;",
-                                false);
-                case "set" ->
-                        mv.visitMethodInsn(
-                                INVOKESTATIC,
-                                coreCollections,
-                                "setFrom",
-                                "(Ljava/lang/Iterable;)Ljava/util/Set;",
-                                false);
-                case "set$reuse" ->
-                        mv.visitMethodInsn(
-                                INVOKESTATIC,
-                                coreCollections,
-                                "setReuseOrCopy",
-                                "(Ljava/lang/Iterable;)Ljava/util/Set;",
-                                false);
-                case "map" ->
-                        mv.visitMethodInsn(
-                                INVOKESTATIC,
-                                coreCollections,
-                                "mapFrom",
-                                "(Ljava/util/Map;)Ljava/util/Map;",
-                                false);
-                case "map$reuse" ->
-                        mv.visitMethodInsn(
-                                INVOKESTATIC,
-                                coreCollections,
-                                "mapReuseOrCopy",
-                                "(Ljava/util/Map;)Ljava/util/Map;",
-                                false);
-                case "sortedset" -> {
-                    mv.visitInsn(ACONST_NULL);
-                    mv.visitVarInsn(ALOAD, mc.rtLocal);
-                    mv.visitMethodInsn(
-                            INVOKESTATIC,
-                            coreCollections,
-                            "sortedSetFrom",
-                            "(Ljava/lang/Iterable;Ljava/lang/Object;L"
-                                    + RUNTIME
-                                    + "ScriptRuntime;)Ljava/util/SortedSet;",
-                            false);
-                }
-                case "sortedmap" -> {
-                    mv.visitInsn(ACONST_NULL);
-                    mv.visitVarInsn(ALOAD, mc.rtLocal);
-                    mv.visitMethodInsn(
-                            INVOKESTATIC,
-                            coreCollections,
-                            "sortedMapFrom",
-                            "(Ljava/util/Map;Ljava/lang/Object;L"
-                                    + RUNTIME
-                                    + "ScriptRuntime;)Ljava/util/SortedMap;",
-                            false);
-                }
-                default -> throw new IllegalStateException();
-            }
-            mc.stackKind = PrimitiveKind.NONE;
-            finishCallCheck(c.meta());
-            return;
-        } else if (count == 2
-                && (("from".equals(n0) && "comparator".equals(n1))
-                        || ("comparator".equals(n0) && "from".equals(n1)))) {
-            int fromIdx = "from".equals(n0) ? 0 : 1;
-            int compIdx = 1 - fromIdx;
-            emitter.emitBoxed(params.get(fromIdx).value());
-            if ("sortedmap".equals(kind)) {
-                mv.visitTypeInsn(CHECKCAST, "java/util/Map");
-            } else {
-                mv.visitTypeInsn(CHECKCAST, "java/lang/Iterable");
-            }
-            emitter.emitBoxed(params.get(compIdx).value());
-            mv.visitVarInsn(ALOAD, mc.rtLocal);
-            if ("sortedset".equals(kind)) {
-                mv.visitMethodInsn(
-                        INVOKESTATIC,
-                        coreCollections,
-                        "sortedSetFrom",
-                        "(Ljava/lang/Iterable;Ljava/lang/Object;L"
-                                + RUNTIME
-                                + "ScriptRuntime;)Ljava/util/SortedSet;",
-                        false);
-            } else {
-                mv.visitMethodInsn(
-                        INVOKESTATIC,
-                        coreCollections,
-                        "sortedMapFrom",
-                        "(Ljava/util/Map;Ljava/lang/Object;L"
-                                + RUNTIME
-                                + "ScriptRuntime;)Ljava/util/SortedMap;",
-                        false);
-            }
-            mc.stackKind = PrimitiveKind.NONE;
-            finishCallCheck(c.meta());
-            return;
-        }
-        if (n0 == null && !"entry".equals(kind)) {
-            emitArgumentsArray(params);
-            String method =
-                    switch (kind) {
-                        case "list" -> "listOf";
-                        case "set" -> "setOf";
-                        case "sortedset" -> "sortedSetOf";
-                        case "map" -> "mapOf";
-                        case "sortedmap" -> "sortedMapOf";
-                        default -> throw new IllegalStateException();
-                    };
-            String desc =
-                    switch (kind) {
-                        case "list" -> "([Ljava/lang/Object;)Ljava/util/List;";
-                        case "set" -> "([Ljava/lang/Object;)Ljava/util/Set;";
-                        case "sortedset" -> "([Ljava/lang/Object;)Ljava/util/SortedSet;";
-                        case "map" -> "([Ljava/lang/Object;)Ljava/util/Map;";
-                        case "sortedmap" -> "([Ljava/lang/Object;)Ljava/util/SortedMap;";
-                        default -> throw new IllegalStateException();
-                    };
-            mv.visitMethodInsn(INVOKESTATIC, coreCollections, method, desc, false);
-            mc.stackKind = PrimitiveKind.NONE;
-            finishCallCheck(c.meta());
-            return;
-        }
-        mv.visitLdcInsn(kind);
-        emitArgumentsArray(params);
-        String[] names = callArgNames(params);
-        if (names != null) {
-            emitter.getStringArray(names);
-        } else {
-            mv.visitInsn(ACONST_NULL);
-        }
-        mv.visitVarInsn(ALOAD, mc.rtLocal);
-        mv.visitMethodInsn(
-                INVOKESTATIC,
-                coreCollections,
-                "construct",
-                "(Ljava/lang/String;[Ljava/lang/Object;[Ljava/lang/String;L"
-                        + RUNTIME
-                        + "ScriptRuntime;)Ljava/lang/Object;",
-                false);
-        mc.stackKind = PrimitiveKind.NONE;
-        finishCallCheck(c.meta());
+        coreCollections.emitCoreCollectionCall(c);
+    }
+
+    void emitSpreadAdapt(HirExpr.SpreadAdapt expr) {
+        overloads.emitSpreadAdapt(expr);
+    }
+
+    void emitMakeOverloadSet(HirExpr.MakeOverloadSet m) {
+        overloads.emitMakeOverloadSet(m);
+    }
+
+    static void emitOverloadSetMetaAndCreate(
+            MethodVisitor mv, List<LoweringTargets.OverloadAltMetaInfo> metas) {
+        OverloadAndSpreadEmitter.emitOverloadSetMetaAndCreate(mv, metas);
+    }
+
+    void emitOverloadSelect(HirExpr.OverloadSelect s) {
+        overloads.emitOverloadSelect(s);
+    }
+
+    void emitOverloadDispatch(HirExpr.OverloadDispatch d) {
+        overloads.emitOverloadDispatch(d);
     }
 
     // ---------------------------------------------------------------- super, tail & direct Babble
@@ -348,21 +122,16 @@ final class CallEmitter {
                             && mc.methodClass != null
                             && mc.methodClass.shape.id().equals(info.ownerTypeId())) {
                         mv.visitVarInsn(ALOAD, 0);
-                        mv.visitVarInsn(ALOAD, mc.rtLocal);
-                        emitBoundTypedArgs(argExprs, binding, sig.parameterKinds());
-                        if (sig.hasOptionalMask()) {
-                            ConstantPool.pushInt(
-                                    mv, binding != null ? binding.missingParamBits() : 0);
-                        }
-                        mc.line(ln);
-                        mv.visitMethodInsn(
+                        emitDirectSuperInvoke(
                                 INVOKESPECIAL,
                                 directJvm,
                                 bridgeMethodName(info.memberName()),
                                 desc,
-                                true);
-                        mc.stackKind = sig.returnKind();
-                        finishCallCheck(c.meta());
+                                true,
+                                argExprs,
+                                binding,
+                                sig,
+                                c.meta());
                         return;
                     }
                     if (info.ownerIsInterface()) {
@@ -373,17 +142,16 @@ final class CallEmitter {
                             emitter.loadVarOrName(c.thisVar(), "this", ln);
                             emitter.convertStack(mc.stackKind, PrimitiveKind.NONE);
                             mv.visitTypeInsn(CHECKCAST, ownerIface.name);
-                            mv.visitVarInsn(ALOAD, mc.rtLocal);
-                            emitBoundTypedArgs(argExprs, binding, sig.parameterKinds());
-                            if (sig.hasOptionalMask()) {
-                                ConstantPool.pushInt(
-                                        mv, binding != null ? binding.missingParamBits() : 0);
-                            }
-                            mc.line(ln);
-                            mv.visitMethodInsn(
-                                    INVOKEINTERFACE, ownerIface.name, helper, desc, true);
-                            mc.stackKind = sig.returnKind();
-                            finishCallCheck(c.meta());
+                            emitDirectSuperInvoke(
+                                    INVOKEINTERFACE,
+                                    ownerIface.name,
+                                    helper,
+                                    desc,
+                                    true,
+                                    argExprs,
+                                    binding,
+                                    sig,
+                                    c.meta());
                             return;
                         }
                     } else if (c.ownerClassId() >= 0) {
@@ -393,16 +161,16 @@ final class CallEmitter {
                             emitter.loadVarOrName(c.thisVar(), "this", ln);
                             emitter.convertStack(mc.stackKind, PrimitiveKind.NONE);
                             mv.visitTypeInsn(CHECKCAST, ownerCls.name);
-                            mv.visitVarInsn(ALOAD, mc.rtLocal);
-                            emitBoundTypedArgs(argExprs, binding, sig.parameterKinds());
-                            if (sig.hasOptionalMask()) {
-                                ConstantPool.pushInt(
-                                        mv, binding != null ? binding.missingParamBits() : 0);
-                            }
-                            mc.line(ln);
-                            mv.visitMethodInsn(INVOKEVIRTUAL, ownerCls.name, helper, desc, false);
-                            mc.stackKind = sig.returnKind();
-                            finishCallCheck(c.meta());
+                            emitDirectSuperInvoke(
+                                    INVOKEVIRTUAL,
+                                    ownerCls.name,
+                                    helper,
+                                    desc,
+                                    false,
+                                    argExprs,
+                                    binding,
+                                    sig,
+                                    c.meta());
                             return;
                         }
                     }
@@ -415,17 +183,7 @@ final class CallEmitter {
         emitter.emitTypeRef(c.superTypeRef());
         mv.visitLdcInsn(c.memberName());
         mv.visitVarInsn(ALOAD, mc.rtLocal);
-        if (binding != null) {
-            emitBoundArgumentsArray(callArgExprs(args), binding);
-            mv.visitInsn(ACONST_NULL);
-        } else {
-            emitArgumentsArray(args);
-            if (names != null) {
-                emitter.getStringArray(names);
-            } else {
-                mv.visitInsn(ACONST_NULL);
-            }
-        }
+        emitArgsAndNames(args, binding, names);
         emitter.constantPool.emitCallSite(mv, c.callSite(), false);
         mc.line(ln);
         mv.visitMethodInsn(
@@ -440,6 +198,29 @@ final class CallEmitter {
                 false);
         mc.stackKind = PrimitiveKind.NONE;
         finishCallCheck(c.meta());
+    }
+
+    private void emitDirectSuperInvoke(
+            int opcode,
+            String owner,
+            String methodName,
+            String desc,
+            boolean isInterface,
+            List<HirExpr> argExprs,
+            LoweringTargets.ArgumentBinding binding,
+            LoweringTargets.FunctionSignature sig,
+            ExprMeta meta) {
+        MethodEmitContext mc = ctx();
+        MethodVisitor mv = mc.mv;
+        mv.visitVarInsn(ALOAD, mc.rtLocal);
+        emitBoundTypedArgs(argExprs, binding, sig.parameterKinds());
+        if (sig.hasOptionalMask()) {
+            ConstantPool.pushInt(mv, binding != null ? binding.missingParamBits() : 0);
+        }
+        mc.line(meta.line());
+        mv.visitMethodInsn(opcode, owner, methodName, desc, isInterface);
+        mc.stackKind = sig.returnKind();
+        finishCallCheck(meta);
     }
 
     void emitSelfTailCall(HirExpr.SelfTailCall c) {
@@ -500,138 +281,21 @@ final class CallEmitter {
         int count = fn.params().size();
         int ln = c.meta().line();
         LoweringTargets.ArgumentBinding binding = c.binding();
-        if (fn.hasSpec()
-                && (binding != null ? binding.paramCount() == count : c.args().size() == count)) {
-            PrimitiveKind[] kinds = paramKindsOf(fn);
-            if (mc.methodClass != null) {
-                mv.visitVarInsn(ALOAD, 0);
-                mv.visitVarInsn(ALOAD, mc.selfLocal);
-                mv.visitVarInsn(ALOAD, mc.rtLocal);
-                emitBoundTypedArgs(c.args(), binding, kinds);
-                if (fn.hasOptionalMask()) {
-                    ConstantPool.pushInt(
-                            mv,
-                            binding != null
-                                    ? binding.specMaskFor(fn.optionalParamBits(), count)
-                                    : 0);
-                }
-                mc.line(ln);
-                mv.visitMethodInsn(
-                        INVOKEVIRTUAL,
-                        mc.methodClass.name,
-                        mc.methodClass.methodName(fn.memberName()) + "$spec",
-                        methodSpecDescriptor(fn),
-                        false);
-            } else {
-                mv.visitVarInsn(ALOAD, mc.selfLocal);
-                mv.visitVarInsn(ALOAD, mc.thizLocal);
-                mv.visitVarInsn(ALOAD, mc.rtLocal);
-                emitBoundTypedArgs(c.args(), binding, kinds);
-                if (fn.hasOptionalMask()) {
-                    ConstantPool.pushInt(
-                            mv,
-                            binding != null
-                                    ? binding.specMaskFor(fn.optionalParamBits(), count)
-                                    : 0);
-                }
-                mc.line(ln);
-                mv.visitMethodInsn(
-                        INVOKESTATIC,
-                        emitter.className,
-                        fn.jvmMethodName() + "$spec",
-                        functionSpecDescriptor(fn),
-                        false);
-            }
-            mc.stackKind = fn.returnKind();
-            finishCallCheck(c.meta());
-            return;
-        }
-        if (mc.methodClass != null) {
+        boolean isMethod = mc.methodClass != null;
+        if (isMethod) {
             mv.visitVarInsn(ALOAD, 0);
             mv.visitVarInsn(ALOAD, mc.selfLocal);
-            mv.visitVarInsn(ALOAD, mc.rtLocal);
-            mv.visitInsn(ACONST_NULL);
-            emitBoundBoxedArgs(c.args(), binding, count);
-            mc.line(ln);
-            mv.visitMethodInsn(
-                    INVOKEVIRTUAL,
-                    mc.methodClass.name,
-                    mc.methodClass.methodName(fn.memberName()),
-                    methodDirectDescriptor(fn),
-                    false);
         } else {
             mv.visitVarInsn(ALOAD, mc.selfLocal);
             mv.visitVarInsn(ALOAD, mc.thizLocal);
-            mv.visitVarInsn(ALOAD, mc.rtLocal);
-            mv.visitInsn(ACONST_NULL);
-            emitBoundBoxedArgs(c.args(), binding, count);
-            mc.line(ln);
-            mv.visitMethodInsn(
-                    INVOKESTATIC,
-                    emitter.className,
-                    fn.jvmMethodName(),
-                    functionDirectDescriptor(fn),
-                    false);
         }
-        mc.stackKind = PrimitiveKind.NONE;
-        finishCallCheck(c.meta());
-    }
-
-    void emitDirectBabbleCall(HirExpr.DirectBabbleCall c) {
-        MethodEmitContext mc = ctx();
-        MethodVisitor mv = mc.mv;
-        int ln = c.meta().line();
-        LoweringTargets.ArgumentBinding binding = c.binding();
-        if (c.externalTarget() != null) {
-            LoweringTargets.ExportedFunctionTarget ext = c.externalTarget();
-            LoweringTargets.FunctionSignature sig = ext.signature();
-            int count = sig.parameterKinds().length;
-            emitter.emitBoxed(c.callee());
-            mv.visitTypeInsn(CHECKCAST, COMPILED_FUNCTION);
-            mv.visitFieldInsn(
-                    GETSTATIC, RUNTIME + "Undefined", "UNBOUND", "L" + RUNTIME + "Undefined;");
-            mv.visitVarInsn(ALOAD, mc.rtLocal);
-            if (sig.hasSpec()) {
-                emitBoundTypedArgs(c.args(), binding, sig.parameterKinds());
-                if (sig.hasOptionalMask()) {
-                    ConstantPool.pushInt(
-                            mv,
-                            binding != null
-                                    ? binding.specMaskFor(sig.optionalParamBits(), count)
-                                    : 0);
-                }
-                mc.line(ln);
-                mv.visitMethodInsn(
-                        INVOKESTATIC,
-                        ext.ownerJvmName(),
-                        ext.jvmMethodName() + "$spec",
-                        functionSpecDescriptor(sig),
-                        false);
-                mc.stackKind = sig.returnKind();
-            } else {
-                mv.visitInsn(ACONST_NULL);
-                emitBoundBoxedArgs(c.args(), binding, count);
-                mc.line(ln);
-                mv.visitMethodInsn(
-                        INVOKESTATIC,
-                        ext.ownerJvmName(),
-                        ext.jvmMethodName(),
-                        functionDirectDescriptor(sig),
-                        false);
-                mc.stackKind = PrimitiveKind.NONE;
-            }
-            finishCallCheck(c.meta());
-            return;
-        }
-        HirFunction fn = emitter.module.function(c.targetFunctionId());
-        emitter.ensureFunctionScheduled(fn);
-        int count = fn.params().size();
-        emitter.emitBoxed(c.callee());
-        mv.visitTypeInsn(CHECKCAST, COMPILED_FUNCTION);
-        mv.visitFieldInsn(
-                GETSTATIC, RUNTIME + "Undefined", "UNBOUND", "L" + RUNTIME + "Undefined;");
         mv.visitVarInsn(ALOAD, mc.rtLocal);
-        if (fn.hasSpec()) {
+        int opcode = isMethod ? INVOKEVIRTUAL : INVOKESTATIC;
+        String owner = isMethod ? mc.methodClass.name : emitter.className;
+        String baseName =
+                isMethod ? mc.methodClass.methodName(fn.memberName()) : fn.jvmMethodName();
+        if (fn.hasSpec()
+                && (binding != null ? binding.paramCount() == count : c.args().size() == count)) {
             emitBoundTypedArgs(c.args(), binding, paramKindsOf(fn));
             if (fn.hasOptionalMask()) {
                 ConstantPool.pushInt(
@@ -640,10 +304,10 @@ final class CallEmitter {
             }
             mc.line(ln);
             mv.visitMethodInsn(
-                    INVOKESTATIC,
-                    emitter.className,
-                    fn.jvmMethodName() + "$spec",
-                    functionSpecDescriptor(fn),
+                    opcode,
+                    owner,
+                    baseName + "$spec",
+                    isMethod ? methodSpecDescriptor(fn) : functionSpecDescriptor(fn),
                     false);
             mc.stackKind = fn.returnKind();
         } else {
@@ -651,11 +315,77 @@ final class CallEmitter {
             emitBoundBoxedArgs(c.args(), binding, count);
             mc.line(ln);
             mv.visitMethodInsn(
-                    INVOKESTATIC,
-                    emitter.className,
-                    fn.jvmMethodName(),
-                    functionDirectDescriptor(fn),
+                    opcode,
+                    owner,
+                    baseName,
+                    isMethod ? methodDirectDescriptor(fn) : functionDirectDescriptor(fn),
                     false);
+            mc.stackKind = PrimitiveKind.NONE;
+        }
+        finishCallCheck(c.meta());
+    }
+
+    void emitDirectBabbleCall(HirExpr.DirectBabbleCall c) {
+        MethodEmitContext mc = ctx();
+        MethodVisitor mv = mc.mv;
+        int ln = c.meta().line();
+        LoweringTargets.ArgumentBinding binding = c.binding();
+
+        String ownerJvm;
+        String methodName;
+        boolean hasSpec;
+        boolean hasOptionalMask;
+        int optionalParamBits;
+        PrimitiveKind[] paramKinds;
+        String specDesc;
+        String directDesc;
+        PrimitiveKind returnKind;
+        if (c.externalTarget() != null) {
+            LoweringTargets.ExportedFunctionTarget ext = c.externalTarget();
+            LoweringTargets.FunctionSignature sig = ext.signature();
+            ownerJvm = ext.ownerJvmName();
+            methodName = ext.jvmMethodName();
+            hasSpec = sig.hasSpec();
+            hasOptionalMask = sig.hasOptionalMask();
+            optionalParamBits = sig.optionalParamBits();
+            paramKinds = sig.parameterKinds();
+            specDesc = hasSpec ? functionSpecDescriptor(sig) : null;
+            directDesc = hasSpec ? null : functionDirectDescriptor(sig);
+            returnKind = sig.returnKind();
+        } else {
+            HirFunction fn = emitter.module.function(c.targetFunctionId());
+            emitter.ensureFunctionScheduled(fn);
+            ownerJvm = emitter.className;
+            methodName = fn.jvmMethodName();
+            hasSpec = fn.hasSpec();
+            hasOptionalMask = fn.hasOptionalMask();
+            optionalParamBits = fn.optionalParamBits();
+            paramKinds = paramKindsOf(fn);
+            specDesc = hasSpec ? functionSpecDescriptor(fn) : null;
+            directDesc = hasSpec ? null : functionDirectDescriptor(fn);
+            returnKind = fn.returnKind();
+        }
+
+        int count = paramKinds.length;
+        emitter.emitBoxed(c.callee());
+        mv.visitTypeInsn(CHECKCAST, COMPILED_FUNCTION);
+        mv.visitFieldInsn(
+                GETSTATIC, RUNTIME + "Undefined", "UNBOUND", "L" + RUNTIME + "Undefined;");
+        mv.visitVarInsn(ALOAD, mc.rtLocal);
+        if (hasSpec) {
+            emitBoundTypedArgs(c.args(), binding, paramKinds);
+            if (hasOptionalMask) {
+                ConstantPool.pushInt(
+                        mv, binding != null ? binding.specMaskFor(optionalParamBits, count) : 0);
+            }
+            mc.line(ln);
+            mv.visitMethodInsn(INVOKESTATIC, ownerJvm, methodName + "$spec", specDesc, false);
+            mc.stackKind = returnKind;
+        } else {
+            mv.visitInsn(ACONST_NULL);
+            emitBoundBoxedArgs(c.args(), binding, count);
+            mc.line(ln);
+            mv.visitMethodInsn(INVOKESTATIC, ownerJvm, methodName, directDesc, false);
             mc.stackKind = PrimitiveKind.NONE;
         }
         finishCallCheck(c.meta());
@@ -742,17 +472,7 @@ final class CallEmitter {
             finishCallCheck(c.meta());
             return;
         }
-        if (binding != null) {
-            emitBoundArgumentsArray(callArgExprs(args), binding);
-            mv.visitInsn(ACONST_NULL);
-        } else {
-            emitArgumentsArray(args);
-            if (names != null) {
-                emitter.getStringArray(names);
-            } else {
-                mv.visitInsn(ACONST_NULL);
-            }
-        }
+        emitArgsAndNames(args, binding, names);
         emitter.constantPool.emitCallSite(mv, c.callSite(), false);
         mc.line(ln);
         mv.visitMethodInsn(
@@ -933,128 +653,12 @@ final class CallEmitter {
 
     // ---------------------------------------------------------------- Java calls
 
-    private int[] emitJavaArgsToLocals(
-            List<HirExpr> args, Class<?>[] paramTypes, boolean varArgs, int ln) {
-        MethodEmitContext mc = ctx();
-        MethodVisitor mv = mc.mv;
-        int[] argLocals = new int[paramTypes.length];
-        if (!varArgs) {
-            for (int i = 0; i < paramTypes.length; i++) {
-                argLocals[i] = emitter.emitJavaArgToLocal(args.get(i), paramTypes[i], ln);
-            }
-            return argLocals;
-        }
-        int fixed = paramTypes.length - 1;
-        for (int i = 0; i < fixed; i++) {
-            argLocals[i] = emitter.emitJavaArgToLocal(args.get(i), paramTypes[i], ln);
-        }
-        Class<?> comp = paramTypes[fixed].getComponentType();
-        int varCount = args.size() - fixed;
-        int[] varLocals = new int[varCount];
-        for (int j = 0; j < varCount; j++) {
-            varLocals[j] = emitter.emitJavaArgToLocal(args.get(fixed + j), comp, ln);
-        }
-        ConstantPool.pushInt(mv, varCount);
-        PrimitiveKind compKind = javaPrimitiveKind(comp);
-        if (compKind.isPrimitive()) {
-            mv.visitIntInsn(NEWARRAY, primArrayNewArrayType(compKind));
-        } else {
-            mv.visitTypeInsn(ANEWARRAY, Type.getInternalName(comp));
-        }
-        int storeOp = compKind.isPrimitive() ? primArrayStoreInsn(compKind) : AASTORE;
-        for (int j = 0; j < varCount; j++) {
-            mv.visitInsn(DUP);
-            ConstantPool.pushInt(mv, j);
-            emitter.loadJavaLocal(comp, varLocals[j]);
-            mv.visitInsn(storeOp);
-        }
-        int arrLocal = mc.newLocal();
-        mv.visitVarInsn(ASTORE, arrLocal);
-        argLocals[fixed] = arrLocal;
-        return argLocals;
-    }
-
     void emitJavaConstructorCall(HirExpr.JavaConstructorCall c) {
-        MethodEmitContext mc = ctx();
-        MethodVisitor mv = mc.mv;
-        int ln = c.meta().line();
-        if (!c.pureStaticCallee()) {
-            emitter.emitCheckedJavaReceiver(
-                    c.callee(), c.calleeText(), ln, false, OBJECT, "notAScope", null);
-            mv.visitInsn(POP);
-        }
-        Constructor<?> ctor = c.target().constructor();
-        Class<?>[] paramTypes = ctor.getParameterTypes();
-        int[] argLocals = emitJavaArgsToLocals(c.args(), paramTypes, c.target().varArgs(), ln);
-        String internalClass = Type.getInternalName(ctor.getDeclaringClass());
-        mc.line(ln);
-        mv.visitTypeInsn(NEW, internalClass);
-        mv.visitInsn(DUP);
-        for (int i = 0; i < paramTypes.length; i++) {
-            emitter.loadJavaLocal(paramTypes[i], argLocals[i]);
-        }
-        mv.visitMethodInsn(
-                INVOKESPECIAL, internalClass, "<init>", Type.getConstructorDescriptor(ctor), false);
-        mv.visitMethodInsn(
-                INVOKESTATIC,
-                JAVA_OBJECT,
-                "of",
-                "(Ljava/lang/Object;)L" + JAVA_OBJECT + ";",
-                false);
-        mc.stackKind = PrimitiveKind.NONE;
-        finishCallCheck(c.meta());
+        javaCalls.emitJavaConstructorCall(c);
     }
 
     void emitJavaMethodCall(HirExpr.JavaMethodCall c) {
-        MethodEmitContext mc = ctx();
-        MethodVisitor mv = mc.mv;
-        int ln = c.meta().line();
-        LoweringTargets.JavaCallTarget target = c.target();
-        Method method = target.method();
-        String owner = Type.getInternalName(method.getDeclaringClass());
-        int recvLocal = -1;
-        if (target.isStatic()) {
-            if (!c.pureStaticReceiver()) {
-                emitter.emitCheckedJavaReceiver(
-                        c.receiver(),
-                        c.receiverText(),
-                        c.selectorLine(),
-                        false,
-                        OBJECT,
-                        "notAScope",
-                        null);
-                mv.visitInsn(POP);
-            }
-        } else {
-            emitter.emitCheckedJavaReceiver(
-                    c.receiver(),
-                    c.receiverText(),
-                    c.selectorLine(),
-                    target.unwrapReceiver(),
-                    owner,
-                    "notAScope",
-                    method.getDeclaringClass());
-            recvLocal = mc.newLocal();
-            mv.visitVarInsn(ASTORE, recvLocal);
-        }
-        Class<?>[] paramTypes = method.getParameterTypes();
-        int[] argLocals = emitJavaArgsToLocals(c.args(), paramTypes, target.varArgs(), ln);
-        boolean itf = method.getDeclaringClass().isInterface();
-        mc.line(ln);
-        if (!target.isStatic()) {
-            mv.visitVarInsn(ALOAD, recvLocal);
-        }
-        for (int i = 0; i < paramTypes.length; i++) {
-            emitter.loadJavaLocal(paramTypes[i], argLocals[i]);
-        }
-        mv.visitMethodInsn(
-                target.isStatic() ? INVOKESTATIC : (itf ? INVOKEINTERFACE : INVOKEVIRTUAL),
-                owner,
-                method.getName(),
-                Type.getMethodDescriptor(method),
-                itf);
-        emitter.emitJavaValueToBabbleStack(method.getReturnType());
-        finishCallCheck(c.meta());
+        javaCalls.emitJavaMethodCall(c);
     }
 
     // ---------------------------------------------------------------- safe & dynamic calls
@@ -1080,7 +684,7 @@ final class CallEmitter {
                 c.meta().line(),
                 c.callSite(),
                 false,
-                c.binding() != null ? null : MethodEntryEmitter.callArgNames(c.args()),
+                c.binding() != null ? null : callArgNames(c.args()),
                 c.args(),
                 c.binding(),
                 c.babbleSig());
@@ -1124,7 +728,7 @@ final class CallEmitter {
                 c.meta().line(),
                 c.callSite(),
                 mayReadArgTexts(c.callee()),
-                c.binding() != null ? null : MethodEntryEmitter.callArgNames(c.args()),
+                c.binding() != null ? null : callArgNames(c.args()),
                 c.args(),
                 c.binding(),
                 c.babbleSig());
@@ -1187,40 +791,10 @@ final class CallEmitter {
                 mv.visitInsn(ACONST_NULL);
                 emitter.constantPool.emitCallSite(mv, site, keepArgTexts);
                 emitBoundBoxedArgs(callArgExprs(parameters), binding, effective, true);
-                mc.line(lineNumber);
-                mv.visitInvokeDynamicInsn(
-                        "call",
-                        "(L"
-                                + CALLABLE
-                                + ";L"
-                                + SCRIPT_RUNTIME
-                                + ";[Ljava/lang/String;L"
-                                + CALL_SITE
-                                + ";"
-                                + "Ljava/lang/Object;".repeat(effective)
-                                + ")Ljava/lang/Object;",
-                        CALL_BOOTSTRAP);
-                mc.stackKind = PrimitiveKind.NONE;
+                emitInvokeDynamicCall(mv, mc, effective, lineNumber);
                 return;
             }
-            emitBoundArgumentsArray(callArgExprs(parameters), binding);
-            mv.visitInsn(ACONST_NULL);
-            emitter.constantPool.emitCallSite(mv, site, keepArgTexts);
-            mc.line(lineNumber);
-            mv.visitMethodInsn(
-                    INVOKEINTERFACE,
-                    CALLABLE,
-                    "call",
-                    "(L"
-                            + SCRIPT_RUNTIME
-                            + ";[Ljava/lang/Object;[Ljava/lang/String;L"
-                            + CALL_SITE
-                            + ";)Ljava/lang/Object;",
-                    true);
-            mc.stackKind = PrimitiveKind.NONE;
-            return;
-        }
-        if (parameters.size() <= HirFunction.MAX_SPREAD) {
+        } else if (parameters.size() <= HirFunction.MAX_SPREAD) {
             if (names != null) {
                 emitter.getStringArray(names);
             } else {
@@ -1230,41 +804,48 @@ final class CallEmitter {
             for (HirCallArg parameter : parameters) {
                 emitter.emitBoxed(parameter.value());
             }
-            mc.line(lineNumber);
-            mv.visitInvokeDynamicInsn(
-                    "call",
-                    "(L"
-                            + CALLABLE
-                            + ";L"
-                            + SCRIPT_RUNTIME
-                            + ";[Ljava/lang/String;L"
-                            + CALL_SITE
-                            + ";"
-                            + "Ljava/lang/Object;".repeat(parameters.size())
-                            + ")Ljava/lang/Object;",
-                    CALL_BOOTSTRAP);
-            mc.stackKind = PrimitiveKind.NONE;
+            emitInvokeDynamicCall(mv, mc, parameters.size(), lineNumber);
             return;
         }
-        emitArgumentsArray(parameters);
-        if (names != null) {
-            emitter.getStringArray(names);
-        } else {
-            mv.visitInsn(ACONST_NULL);
-        }
+        emitArgsAndNames(parameters, binding, names);
         emitter.constantPool.emitCallSite(mv, site, keepArgTexts);
         mc.line(lineNumber);
-        mv.visitMethodInsn(
-                INVOKEINTERFACE,
-                CALLABLE,
+        mv.visitMethodInsn(INVOKEINTERFACE, CALLABLE, "call", CALLABLE_CALL_DESC, true);
+        mc.stackKind = PrimitiveKind.NONE;
+    }
+
+    private static void emitInvokeDynamicCall(
+            MethodVisitor mv, MethodEmitContext mc, int arity, int lineNumber) {
+        mc.line(lineNumber);
+        mv.visitInvokeDynamicInsn(
                 "call",
                 "(L"
+                        + CALLABLE
+                        + ";L"
                         + SCRIPT_RUNTIME
-                        + ";[Ljava/lang/Object;[Ljava/lang/String;L"
+                        + ";[Ljava/lang/String;L"
                         + CALL_SITE
-                        + ";)Ljava/lang/Object;",
-                true);
+                        + ";"
+                        + "Ljava/lang/Object;".repeat(arity)
+                        + ")Ljava/lang/Object;",
+                CALL_BOOTSTRAP);
         mc.stackKind = PrimitiveKind.NONE;
+    }
+
+    private void emitArgsAndNames(
+            List<HirCallArg> args, LoweringTargets.ArgumentBinding binding, String[] names) {
+        MethodVisitor mv = ctx().mv;
+        if (binding != null) {
+            emitBoundArgumentsArray(callArgExprs(args), binding);
+            mv.visitInsn(ACONST_NULL);
+        } else {
+            emitArgumentsArray(args);
+            if (names != null) {
+                emitter.getStringArray(names);
+            } else {
+                mv.visitInsn(ACONST_NULL);
+            }
+        }
     }
 
     // ---------------------------------------------------------------- unified bound-argument
@@ -1409,617 +990,14 @@ final class CallEmitter {
             return;
         }
         BoundArgTemps temps = evaluateBoundArgsToTemps(sourceArgs, binding, null);
-        int[] map = binding.paramToArg();
-        int restParam = binding.restParam();
-        ConstantPool.pushInt(mv, effective);
-        mv.visitTypeInsn(ANEWARRAY, OBJECT);
-        for (int p = 0; p < effective; p++) {
-            mv.visitInsn(DUP);
-            ConstantPool.pushInt(mv, p);
-            if (p == restParam) {
-                emitPackedRestFromTemps(binding, temps.locals(), temps.kinds(), true, false);
-            } else {
-                int a = map[p];
-                if (a >= 0) {
-                    mv.visitVarInsn(ALOAD, temps.locals()[a]);
-                } else {
-                    mv.visitFieldInsn(GETSTATIC, ARGUMENTS, "MISSING", "Ljava/lang/Object;");
-                }
-            }
-            mv.visitInsn(AASTORE);
-        }
+        emitBoundArgsArrayFromTemps(binding, temps.locals(), temps.kinds(), false);
     }
 
-    private void emitPackedRestFromTemps(
+    void emitBoundArgsArrayFromTemps(
             LoweringTargets.ArgumentBinding binding,
-            int[] tempLocals,
+            int[] argLocals,
             PrimitiveKind[] argKinds,
-            boolean wrapPackedRest,
             boolean applyArgAdapts) {
-        MethodVisitor mv = ctx().mv;
-        int[] restArgs = binding.restArgs();
-        boolean[] isSpread = binding.restArgIsSpread();
-        int n = restArgs.length;
-        if (n == 0) {
-            mv.visitFieldInsn(GETSTATIC, ARGUMENTS_VIEW, "EMPTY", "L" + ARGUMENTS_VIEW + ";");
-        } else if (n == 1 && isSpread[0]) {
-            mv.visitVarInsn(ALOAD, tempLocals[restArgs[0]]);
-            if (applyArgAdapts) {
-                emitSpreadAdaptOnStack(binding.adaptForArg(restArgs[0]));
-            }
-            mv.visitMethodInsn(
-                    INVOKESTATIC,
-                    SPREADS,
-                    "asIterable",
-                    "(Ljava/lang/Object;)Ljava/lang/Iterable;",
-                    false);
-        } else if (!anyTrue(isSpread)) {
-            PrimitiveKind rk = binding.restElementKind();
-            if (rk.isPrimitive()) {
-                ConstantPool.pushInt(mv, n);
-                mv.visitIntInsn(NEWARRAY, primArrayNewArrayType(rk));
-                for (int k = 0; k < n; k++) {
-                    mv.visitInsn(DUP);
-                    ConstantPool.pushInt(mv, k);
-                    loadKindOn(mv, rk, tempLocals[restArgs[k]]);
-                    mv.visitInsn(primArrayStoreInsn(rk));
-                }
-                mv.visitMethodInsn(
-                        INVOKESTATIC,
-                        ARGUMENTS_VIEW,
-                        primViewFactory(rk),
-                        "(" + primArrayDesc(rk) + ")L" + ARGUMENTS_VIEW + ";",
-                        false);
-            } else {
-                ConstantPool.pushInt(mv, n);
-                mv.visitTypeInsn(ANEWARRAY, OBJECT);
-                for (int k = 0; k < n; k++) {
-                    mv.visitInsn(DUP);
-                    ConstantPool.pushInt(mv, k);
-                    loadKindOn(mv, argKinds[restArgs[k]], tempLocals[restArgs[k]]);
-                    boxOn(mv, argKinds[restArgs[k]]);
-                    if (applyArgAdapts) {
-                        emitSpreadAdaptOnStack(binding.adaptForArg(restArgs[k]));
-                    }
-                    mv.visitInsn(AASTORE);
-                }
-                mv.visitMethodInsn(
-                        INVOKESTATIC,
-                        ARGUMENTS_VIEW,
-                        "of",
-                        "([Ljava/lang/Object;)L" + ARGUMENTS_VIEW + ";",
-                        false);
-            }
-        } else {
-            ConstantPool.pushInt(mv, n);
-            mv.visitTypeInsn(ANEWARRAY, OBJECT);
-            for (int k = 0; k < n; k++) {
-                mv.visitInsn(DUP);
-                ConstantPool.pushInt(mv, k);
-                loadKindOn(mv, argKinds[restArgs[k]], tempLocals[restArgs[k]]);
-                boxOn(mv, argKinds[restArgs[k]]);
-                if (applyArgAdapts) {
-                    emitSpreadAdaptOnStack(binding.adaptForArg(restArgs[k]));
-                }
-                mv.visitInsn(AASTORE);
-            }
-            ConstantPool.pushInt(mv, n);
-            mv.visitIntInsn(NEWARRAY, T_BOOLEAN);
-            for (int k = 0; k < n; k++) {
-                mv.visitInsn(DUP);
-                ConstantPool.pushInt(mv, k);
-                mv.visitInsn(isSpread[k] ? ICONST_1 : ICONST_0);
-                mv.visitInsn(BASTORE);
-            }
-            mv.visitMethodInsn(
-                    INVOKESTATIC,
-                    SPREADS,
-                    "packRest",
-                    "([Ljava/lang/Object;[Z)Ljava/lang/Iterable;",
-                    false);
-        }
-        if (wrapPackedRest) {
-            mv.visitMethodInsn(
-                    INVOKESTATIC,
-                    SPREADS,
-                    "packedRest",
-                    "(Ljava/lang/Iterable;)Ljava/lang/Object;",
-                    false);
-        }
-    }
-
-    // ---------------------------------------------------------------- spreads & overloads
-
-    void emitSpreadAdapt(HirExpr.SpreadAdapt expr) {
-        MethodEmitContext mc = ctx();
-        emitter.emitBoxed(expr.value());
-        emitSpreadAdaptOnStack(expr.adapt());
-        mc.stackKind = PrimitiveKind.NONE;
-    }
-
-    private void emitSpreadAdaptOnStack(LoweringTargets.SpreadAdapt adapt) {
-        if (adapt == null) {
-            return;
-        }
-        MethodEmitContext mc = ctx();
-        MethodVisitor mv = mc.mv;
-        LoweringTargets.JavaSamTarget elemSam = adapt.elementSamTarget();
-        switch (adapt.kind()) {
-            case NONE, AS_IS -> {}
-            case TO_ITERABLE -> {
-                if (elemSam == null) {
-                    mv.visitMethodInsn(
-                            INVOKESTATIC,
-                            SPREADS,
-                            "asIterable",
-                            "(Ljava/lang/Object;)Ljava/lang/Iterable;",
-                            false);
-                } else if (isSamTargetAccessible(elemSam)) {
-                    pushSamTargetArgs(elemSam);
-                    mv.visitVarInsn(ALOAD, mc.rtLocal);
-                    mv.visitMethodInsn(
-                            INVOKESTATIC,
-                            SPREADS,
-                            "asIterable",
-                            "(Ljava/lang/Object;Ljava/lang/Class;[Ljava/lang/Class;L"
-                                    + SCRIPT_RUNTIME
-                                    + ";)Ljava/lang/Iterable;",
-                            false);
-                } else {
-                    pushSamTargetNames(elemSam);
-                    mv.visitVarInsn(ALOAD, mc.rtLocal);
-                    mv.visitMethodInsn(
-                            INVOKESTATIC,
-                            SPREADS,
-                            "asIterableByName",
-                            "(Ljava/lang/Object;Ljava/lang/String;[Ljava/lang/String;L"
-                                    + SCRIPT_RUNTIME
-                                    + ";)Ljava/lang/Iterable;",
-                            false);
-                }
-            }
-            case TO_LIST_BORROWED, TO_LIST_COPY -> {
-                if (elemSam == null) {
-                    mv.visitInsn(
-                            adapt.kind() == LoweringTargets.SpreadKind.TO_LIST_BORROWED
-                                    ? ICONST_1
-                                    : ICONST_0);
-                    mv.visitMethodInsn(
-                            INVOKESTATIC,
-                            SPREADS,
-                            "asList",
-                            "(Ljava/lang/Object;Z)Ljava/util/List;",
-                            false);
-                } else if (isSamTargetAccessible(elemSam)) {
-                    mv.visitInsn(ICONST_0);
-                    pushSamTargetArgs(elemSam);
-                    mv.visitVarInsn(ALOAD, mc.rtLocal);
-                    mv.visitMethodInsn(
-                            INVOKESTATIC,
-                            SPREADS,
-                            "asList",
-                            "(Ljava/lang/Object;ZLjava/lang/Class;[Ljava/lang/Class;L"
-                                    + SCRIPT_RUNTIME
-                                    + ";)Ljava/util/List;",
-                            false);
-                } else {
-                    mv.visitInsn(ICONST_0);
-                    pushSamTargetNames(elemSam);
-                    mv.visitVarInsn(ALOAD, mc.rtLocal);
-                    mv.visitMethodInsn(
-                            INVOKESTATIC,
-                            SPREADS,
-                            "asListByName",
-                            "(Ljava/lang/Object;ZLjava/lang/String;[Ljava/lang/String;L"
-                                    + SCRIPT_RUNTIME
-                                    + ";)Ljava/util/List;",
-                            false);
-                }
-            }
-            case TO_ARRAY -> {
-                Class<?> comp =
-                        adapt.arrayComponentType() != null
-                                ? adapt.arrayComponentType()
-                                : Object.class;
-                if (elemSam == null) {
-                    emitPushClassConstant(mv, comp);
-                    mv.visitVarInsn(ALOAD, mc.rtLocal);
-                    mv.visitMethodInsn(
-                            INVOKESTATIC,
-                            SPREADS,
-                            "asArray",
-                            "(Ljava/lang/Object;Ljava/lang/Class;L"
-                                    + SCRIPT_RUNTIME
-                                    + ";)Ljava/lang/Object;",
-                            false);
-                } else if (isSamTargetAccessible(elemSam)
-                        && (comp.isPrimitive() || JavaTypes.isAccessible(comp))) {
-                    emitPushClassConstant(mv, comp);
-                    pushSamTargetArgs(elemSam);
-                    mv.visitVarInsn(ALOAD, mc.rtLocal);
-                    mv.visitMethodInsn(
-                            INVOKESTATIC,
-                            SPREADS,
-                            "asArray",
-                            "(Ljava/lang/Object;Ljava/lang/Class;Ljava/lang/Class;[Ljava/lang/Class;L"
-                                    + SCRIPT_RUNTIME
-                                    + ";)Ljava/lang/Object;",
-                            false);
-                } else if (comp.isPrimitive() || JavaTypes.isAccessible(comp)) {
-                    emitPushClassConstant(mv, comp);
-                    pushSamTargetNames(elemSam);
-                    mv.visitVarInsn(ALOAD, mc.rtLocal);
-                    mv.visitMethodInsn(
-                            INVOKESTATIC,
-                            SPREADS,
-                            "asArrayByName",
-                            "(Ljava/lang/Object;Ljava/lang/Class;Ljava/lang/String;[Ljava/lang/String;L"
-                                    + SCRIPT_RUNTIME
-                                    + ";)Ljava/lang/Object;",
-                            false);
-                } else {
-                    mv.visitLdcInsn(comp.getName());
-                    pushSamTargetNames(elemSam);
-                    mv.visitVarInsn(ALOAD, mc.rtLocal);
-                    mv.visitMethodInsn(
-                            INVOKESTATIC,
-                            SPREADS,
-                            "asArrayByNames",
-                            "(Ljava/lang/Object;Ljava/lang/String;Ljava/lang/String;[Ljava/lang/String;L"
-                                    + SCRIPT_RUNTIME
-                                    + ";)Ljava/lang/Object;",
-                            false);
-                }
-            }
-            case TO_SAM -> {
-                if (elemSam != null) {
-                    emitter.controlOps.emitToJavaSamOnStack(elemSam, -1);
-                }
-            }
-        }
-    }
-
-    private static boolean isSamTargetAccessible(LoweringTargets.JavaSamTarget target) {
-        if (!JavaTypes.isAccessible(target.samInterface())) {
-            return false;
-        }
-        for (Class<?> marker : target.markers()) {
-            if (!JavaTypes.isAccessible(marker)) {
-                return false;
-            }
-        }
-        return true;
-    }
-
-    private void pushSamTargetArgs(LoweringTargets.JavaSamTarget target) {
-        MethodVisitor mv = ctx().mv;
-        mv.visitLdcInsn(Type.getType(target.samInterface()));
-        Class<?>[] markers = target.markers();
-        if (markers.length == 0) {
-            mv.visitInsn(ACONST_NULL);
-        } else {
-            emitter.constantPool.emitClassArray(mv, markers);
-        }
-    }
-
-    private void pushSamTargetNames(LoweringTargets.JavaSamTarget target) {
-        MethodVisitor mv = ctx().mv;
-        mv.visitLdcInsn(target.samInterface().getName());
-        Class<?>[] markers = target.markers();
-        if (markers.length == 0) {
-            mv.visitInsn(ACONST_NULL);
-        } else {
-            String[] names = new String[markers.length];
-            for (int i = 0; i < markers.length; i++) {
-                names[i] = markers[i].getName();
-            }
-            emitter.constantPool.emitStringArray(mv, names);
-        }
-    }
-
-    void emitMakeOverloadSet(HirExpr.MakeOverloadSet m) {
-        MethodEmitContext mc = ctx();
-        MethodVisitor mv = mc.mv;
-        List<HirExpr> ops = m.operands();
-        if (mc.constructorClass != null && isAllMethodRefsOf(ops, mc.constructorClass.cls.id())) {
-            String field = emitter.cachedMethodOverloadField(m, mc.constructorClass);
-            mv.visitFieldInsn(GETSTATIC, emitter.className, field, "L" + OVERLOAD_SET + ";");
-            mc.stackKind = PrimitiveKind.NONE;
-            return;
-        }
-        // 1. Object[] operands
-        ConstantPool.pushInt(mv, ops.size());
-        mv.visitTypeInsn(ANEWARRAY, OBJECT);
-        for (int i = 0; i < ops.size(); i++) {
-            mv.visitInsn(DUP);
-            ConstantPool.pushInt(mv, i);
-            emitter.emitBoxed(ops.get(i));
-            mv.visitInsn(AASTORE);
-        }
-        mc.line(m.meta().line());
-        emitOverloadSetMetaAndCreate(mv, m.metas());
-        mc.stackKind = PrimitiveKind.NONE;
-    }
-
-    private boolean isAllMethodRefsOf(List<HirExpr> ops, int classId) {
-        if (ops.isEmpty()) {
-            return false;
-        }
-        for (HirExpr op : ops) {
-            if (!(op instanceof HirExpr.FunctionRef ref)) {
-                return false;
-            }
-            HirFunction fn = emitter.module.function(ref.functionId());
-            if (fn == null || fn.ownerClassId() != classId) {
-                return false;
-            }
-        }
-        return true;
-    }
-
-    static void emitOverloadSetMetaAndCreate(
-            MethodVisitor mv, List<LoweringTargets.OverloadAltMetaInfo> metas) {
-        // 2. String[] sigKeys
-        ConstantPool.pushInt(mv, metas.size());
-        mv.visitTypeInsn(ANEWARRAY, STRING);
-        for (int i = 0; i < metas.size(); i++) {
-            mv.visitInsn(DUP);
-            ConstantPool.pushInt(mv, i);
-            mv.visitLdcInsn(metas.get(i).signatureKey());
-            mv.visitInsn(AASTORE);
-        }
-        // 3. String[] displays
-        ConstantPool.pushInt(mv, metas.size());
-        mv.visitTypeInsn(ANEWARRAY, STRING);
-        for (int i = 0; i < metas.size(); i++) {
-            mv.visitInsn(DUP);
-            ConstantPool.pushInt(mv, i);
-            mv.visitLdcInsn(metas.get(i).display());
-            mv.visitInsn(AASTORE);
-        }
-        // 4. int[] minArities
-        ConstantPool.pushInt(mv, metas.size());
-        mv.visitIntInsn(NEWARRAY, T_INT);
-        for (int i = 0; i < metas.size(); i++) {
-            mv.visitInsn(DUP);
-            ConstantPool.pushInt(mv, i);
-            ConstantPool.pushInt(mv, metas.get(i).minArity());
-            mv.visitInsn(IASTORE);
-        }
-        // 5. int[] maxArities
-        ConstantPool.pushInt(mv, metas.size());
-        mv.visitIntInsn(NEWARRAY, T_INT);
-        for (int i = 0; i < metas.size(); i++) {
-            mv.visitInsn(DUP);
-            ConstantPool.pushInt(mv, i);
-            ConstantPool.pushInt(mv, metas.get(i).maxArity());
-            mv.visitInsn(IASTORE);
-        }
-        // 6. int[] restIndices
-        ConstantPool.pushInt(mv, metas.size());
-        mv.visitIntInsn(NEWARRAY, T_INT);
-        for (int i = 0; i < metas.size(); i++) {
-            mv.visitInsn(DUP);
-            ConstantPool.pushInt(mv, i);
-            ConstantPool.pushInt(mv, metas.get(i).restIndex());
-            mv.visitInsn(IASTORE);
-        }
-        // 7. String[][] paramDescriptors
-        ConstantPool.pushInt(mv, metas.size());
-        mv.visitTypeInsn(ANEWARRAY, "[L" + STRING + ";");
-        for (int i = 0; i < metas.size(); i++) {
-            mv.visitInsn(DUP);
-            ConstantPool.pushInt(mv, i);
-            String[] descs = metas.get(i).paramDescriptors();
-            ConstantPool.pushInt(mv, descs.length);
-            mv.visitTypeInsn(ANEWARRAY, STRING);
-            for (int j = 0; j < descs.length; j++) {
-                mv.visitInsn(DUP);
-                ConstantPool.pushInt(mv, j);
-                mv.visitLdcInsn(descs[j] != null ? descs[j] : "");
-                mv.visitInsn(AASTORE);
-            }
-            mv.visitInsn(AASTORE);
-        }
-        mv.visitMethodInsn(
-                INVOKESTATIC,
-                OVERLOAD_SET,
-                "create",
-                "([Ljava/lang/Object;[Ljava/lang/String;[Ljava/lang/String;[I[I[I[[Ljava/lang/String;)L"
-                        + OVERLOAD_SET
-                        + ";",
-                false);
-    }
-
-    void emitOverloadSelect(HirExpr.OverloadSelect s) {
-        MethodEmitContext mc = ctx();
-        emitter.emitBoxed(s.set());
-        emitOverloadSelectOnStack(s.index(), s.signatureKey(), s.exactSet());
-        mc.stackKind = PrimitiveKind.NONE;
-    }
-
-    private void emitOverloadSelectOnStack(int index, String signatureKey, boolean exactSet) {
-        MethodVisitor mv = ctx().mv;
-        if (exactSet) {
-            ConstantPool.pushInt(mv, index);
-            mv.visitMethodInsn(
-                    INVOKESTATIC,
-                    OVERLOAD_SET,
-                    "memberOf",
-                    "(Ljava/lang/Object;I)L" + CALLABLE + ";",
-                    false);
-        } else {
-            mv.visitLdcInsn(signatureKey);
-            mv.visitMethodInsn(
-                    INVOKESTATIC,
-                    OVERLOAD_SET,
-                    "selectFrom",
-                    "(Ljava/lang/Object;Ljava/lang/String;)L" + CALLABLE + ";",
-                    false);
-        }
-    }
-
-    void emitOverloadDispatch(HirExpr.OverloadDispatch d) {
-        MethodEmitContext mc = ctx();
-        MethodVisitor mv = mc.mv;
-        int savedNextLocal = mc.nextLocal;
-        int ln = d.meta().line();
-        int calleeLocal = mc.newLocal();
-        emitter.emitBoxed(d.callee());
-        mv.visitVarInsn(ASTORE, calleeLocal);
-
-        List<HirExpr> args = d.args();
-        int[] argLocals = new int[args.size()];
-        PrimitiveKind[] argKinds = new PrimitiveKind[args.size()];
-        for (int i = 0; i < args.size(); i++) {
-            argLocals[i] = mc.newLocal();
-            argKinds[i] = PrimitiveKind.NONE;
-            emitter.emitBoxed(args.get(i));
-            mv.visitVarInsn(ASTORE, argLocals[i]);
-        }
-
-        PrimitiveKind joinKind = d.meta().kind();
-        Label endLabel = new Label();
-
-        for (HirExpr.OverloadBranch branch : d.branches()) {
-            Label nextBranch = new Label();
-            for (LoweringTargets.OverloadSplitCheck chk : branch.checks()) {
-                int slot = argLocals[chk.argIndex()];
-                if (chk.isNull()) {
-                    mv.visitVarInsn(ALOAD, slot);
-                    mv.visitJumpInsn(IFNONNULL, nextBranch);
-                } else {
-                    mv.visitVarInsn(ALOAD, slot);
-                    mv.visitJumpInsn(IFNULL, nextBranch);
-                    for (String desc : chk.descriptors()) {
-                        mv.visitVarInsn(ALOAD, slot);
-                        mv.visitLdcInsn(desc);
-                        mv.visitMethodInsn(
-                                INVOKESTATIC,
-                                TYPES,
-                                "matches",
-                                "(Ljava/lang/Object;Ljava/lang/String;)Z",
-                                false);
-                        mv.visitJumpInsn(IFEQ, nextBranch);
-                    }
-                }
-            }
-
-            LoweringTargets.ArgumentBinding binding = branch.binding();
-            if (branch.directFunctionId() >= 0) {
-                HirFunction fn = emitter.module.function(branch.directFunctionId());
-                emitter.ensureFunctionScheduled(fn);
-                int count = fn.params().size();
-                mv.visitVarInsn(ALOAD, calleeLocal);
-                emitOverloadSelectOnStack(
-                        branch.altIndex(), branch.signatureKey(), branch.exactSet());
-                mv.visitTypeInsn(CHECKCAST, COMPILED_FUNCTION);
-                mv.visitFieldInsn(
-                        GETSTATIC, RUNTIME + "Undefined", "UNBOUND", "L" + RUNTIME + "Undefined;");
-                mv.visitVarInsn(ALOAD, mc.rtLocal);
-                if (fn.hasSpec()) {
-                    PrimitiveKind[] paramKinds = paramKindsOf(fn);
-                    for (int p = 0; p < count; p++) {
-                        if (binding != null && p == binding.restParam()) {
-                            emitPackedRestFromTemps(binding, argLocals, argKinds, false, true);
-                        } else {
-                            int a = binding != null ? binding.paramToArg()[p] : p;
-                            if (a >= 0) {
-                                mv.visitVarInsn(ALOAD, argLocals[a]);
-                                if (binding != null) {
-                                    emitSpreadAdaptOnStack(binding.adaptForArg(a));
-                                }
-                                if (paramKinds[p].isPrimitive()) {
-                                    unboxOn(mv, paramKinds[p]);
-                                }
-                            } else {
-                                emitDefaultValueOn(mv, paramKinds[p]);
-                            }
-                        }
-                    }
-                    if (fn.hasOptionalMask()) {
-                        ConstantPool.pushInt(
-                                mv,
-                                binding != null
-                                        ? binding.specMaskFor(fn.optionalParamBits(), count)
-                                        : 0);
-                    }
-                    mc.line(ln);
-                    mv.visitMethodInsn(
-                            INVOKESTATIC,
-                            emitter.className,
-                            fn.jvmMethodName() + "$spec",
-                            functionSpecDescriptor(fn),
-                            false);
-                    emitter.convertStack(fn.returnKind(), joinKind);
-                } else {
-                    mv.visitInsn(ACONST_NULL);
-                    for (int p = 0; p < count; p++) {
-                        if (binding != null && p == binding.restParam()) {
-                            emitPackedRestFromTemps(binding, argLocals, argKinds, false, true);
-                        } else {
-                            int a = binding != null ? binding.paramToArg()[p] : p;
-                            if (a >= 0) {
-                                mv.visitVarInsn(ALOAD, argLocals[a]);
-                                if (binding != null) {
-                                    emitSpreadAdaptOnStack(binding.adaptForArg(a));
-                                }
-                            } else {
-                                mv.visitFieldInsn(
-                                        GETSTATIC, ARGUMENTS, "MISSING", "Ljava/lang/Object;");
-                            }
-                        }
-                    }
-                    mc.line(ln);
-                    mv.visitMethodInsn(
-                            INVOKESTATIC,
-                            emitter.className,
-                            fn.jvmMethodName(),
-                            functionDirectDescriptor(fn),
-                            false);
-                    emitter.convertStack(PrimitiveKind.NONE, joinKind);
-                }
-            } else {
-                mv.visitVarInsn(ALOAD, calleeLocal);
-                emitOverloadSelectOnStack(
-                        branch.altIndex(), branch.signatureKey(), branch.exactSet());
-                mv.visitVarInsn(ALOAD, mc.rtLocal);
-                emitBoundArgsArrayFromTemps(binding, argLocals, argKinds);
-                mv.visitInsn(ACONST_NULL);
-                emitter.constantPool.emitCallSite(mv, d.callSite(), false);
-                mc.line(ln);
-                mv.visitMethodInsn(
-                        INVOKEINTERFACE,
-                        CALLABLE,
-                        "call",
-                        "(L"
-                                + SCRIPT_RUNTIME
-                                + ";[Ljava/lang/Object;[Ljava/lang/String;L"
-                                + CALL_SITE
-                                + ";)Ljava/lang/Object;",
-                        true);
-                emitter.convertStack(PrimitiveKind.NONE, joinKind);
-            }
-            mv.visitJumpInsn(GOTO, endLabel);
-            mv.visitLabel(nextBranch);
-        }
-
-        // Unreachable when static split is exhaustive; keeps JVM stack frames valid.
-        mv.visitTypeInsn(NEW, BABBLE_EXCEPTION);
-        mv.visitInsn(DUP);
-        mv.visitLdcInsn("No applicable overload of " + d.calleeText());
-        mv.visitMethodInsn(
-                INVOKESPECIAL, BABBLE_EXCEPTION, "<init>", "(Ljava/lang/String;)V", false);
-        mv.visitInsn(ATHROW);
-
-        mv.visitLabel(endLabel);
-        mc.restoreNextLocal(savedNextLocal);
-        mc.stackKind = joinKind;
-        finishCallCheck(d.meta());
-    }
-
-    private void emitBoundArgsArrayFromTemps(
-            LoweringTargets.ArgumentBinding binding, int[] argLocals, PrimitiveKind[] argKinds) {
         MethodVisitor mv = ctx().mv;
         if (binding == null) {
             ConstantPool.pushInt(mv, argLocals.length);
@@ -2045,17 +1023,105 @@ final class CallEmitter {
             mv.visitInsn(DUP);
             ConstantPool.pushInt(mv, p);
             if (p == restParam) {
-                emitPackedRestFromTemps(binding, argLocals, argKinds, true, true);
+                emitPackedRestFromTemps(binding, argLocals, argKinds, true, applyArgAdapts);
             } else {
                 int a = map[p];
                 if (a >= 0) {
                     mv.visitVarInsn(ALOAD, argLocals[a]);
-                    emitSpreadAdaptOnStack(binding.adaptForArg(a));
+                    if (applyArgAdapts) {
+                        overloads.emitSpreadAdaptOnStack(binding.adaptForArg(a));
+                    }
                 } else {
                     mv.visitFieldInsn(GETSTATIC, ARGUMENTS, "MISSING", "Ljava/lang/Object;");
                 }
             }
             mv.visitInsn(AASTORE);
+        }
+    }
+
+    void emitPackedRestFromTemps(
+            LoweringTargets.ArgumentBinding binding,
+            int[] tempLocals,
+            PrimitiveKind[] argKinds,
+            boolean wrapPackedRest,
+            boolean applyArgAdapts) {
+        MethodVisitor mv = ctx().mv;
+        int[] restArgs = binding.restArgs();
+        boolean[] isSpread = binding.restArgIsSpread();
+        int n = restArgs.length;
+        if (n == 0) {
+            mv.visitFieldInsn(GETSTATIC, ARGUMENTS_VIEW, "EMPTY", "L" + ARGUMENTS_VIEW + ";");
+        } else if (n == 1 && isSpread[0]) {
+            mv.visitVarInsn(ALOAD, tempLocals[restArgs[0]]);
+            if (applyArgAdapts) {
+                overloads.emitSpreadAdaptOnStack(binding.adaptForArg(restArgs[0]));
+            }
+            mv.visitMethodInsn(
+                    INVOKESTATIC,
+                    SPREADS,
+                    "asIterable",
+                    "(Ljava/lang/Object;)Ljava/lang/Iterable;",
+                    false);
+        } else if (!anyTrue(isSpread) && binding.restElementKind().isPrimitive()) {
+            PrimitiveKind rk = binding.restElementKind();
+            ConstantPool.pushInt(mv, n);
+            mv.visitIntInsn(NEWARRAY, primArrayNewArrayType(rk));
+            for (int k = 0; k < n; k++) {
+                mv.visitInsn(DUP);
+                ConstantPool.pushInt(mv, k);
+                loadKindOn(mv, rk, tempLocals[restArgs[k]]);
+                mv.visitInsn(primArrayStoreInsn(rk));
+            }
+            mv.visitMethodInsn(
+                    INVOKESTATIC,
+                    ARGUMENTS_VIEW,
+                    primViewFactory(rk),
+                    "(" + primArrayDesc(rk) + ")L" + ARGUMENTS_VIEW + ";",
+                    false);
+        } else {
+            ConstantPool.pushInt(mv, n);
+            mv.visitTypeInsn(ANEWARRAY, OBJECT);
+            for (int k = 0; k < n; k++) {
+                mv.visitInsn(DUP);
+                ConstantPool.pushInt(mv, k);
+                loadKindOn(mv, argKinds[restArgs[k]], tempLocals[restArgs[k]]);
+                boxOn(mv, argKinds[restArgs[k]]);
+                if (applyArgAdapts) {
+                    overloads.emitSpreadAdaptOnStack(binding.adaptForArg(restArgs[k]));
+                }
+                mv.visitInsn(AASTORE);
+            }
+            if (!anyTrue(isSpread)) {
+                mv.visitMethodInsn(
+                        INVOKESTATIC,
+                        ARGUMENTS_VIEW,
+                        "of",
+                        "([Ljava/lang/Object;)L" + ARGUMENTS_VIEW + ";",
+                        false);
+            } else {
+                ConstantPool.pushInt(mv, n);
+                mv.visitIntInsn(NEWARRAY, T_BOOLEAN);
+                for (int k = 0; k < n; k++) {
+                    mv.visitInsn(DUP);
+                    ConstantPool.pushInt(mv, k);
+                    mv.visitInsn(isSpread[k] ? ICONST_1 : ICONST_0);
+                    mv.visitInsn(BASTORE);
+                }
+                mv.visitMethodInsn(
+                        INVOKESTATIC,
+                        SPREADS,
+                        "packRest",
+                        "([Ljava/lang/Object;[Z)Ljava/lang/Iterable;",
+                        false);
+            }
+        }
+        if (wrapPackedRest) {
+            mv.visitMethodInsn(
+                    INVOKESTATIC,
+                    SPREADS,
+                    "packedRest",
+                    "(Ljava/lang/Iterable;)Ljava/lang/Object;",
+                    false);
         }
     }
 
@@ -2088,7 +1154,7 @@ final class CallEmitter {
         return out;
     }
 
-    private static PrimitiveKind[] paramKindsOf(HirFunction fn) {
+    static PrimitiveKind[] paramKindsOf(HirFunction fn) {
         List<HirParam> params = fn.params();
         PrimitiveKind[] kinds = new PrimitiveKind[params.size()];
         for (int i = 0; i < params.size(); i++) {
@@ -2119,7 +1185,7 @@ final class CallEmitter {
         return false;
     }
 
-    private static int primArrayNewArrayType(PrimitiveKind kind) {
+    static int primArrayNewArrayType(PrimitiveKind kind) {
         return switch (kind) {
             case BYTE -> T_BYTE;
             case SHORT -> T_SHORT;
@@ -2133,7 +1199,7 @@ final class CallEmitter {
         };
     }
 
-    private static int primArrayStoreInsn(PrimitiveKind kind) {
+    static int primArrayStoreInsn(PrimitiveKind kind) {
         return switch (kind) {
             case BYTE, BOOL -> BASTORE;
             case SHORT -> SASTORE;
