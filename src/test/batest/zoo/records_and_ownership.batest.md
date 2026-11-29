@@ -1,5 +1,7 @@
 # BIP045 zoo: Enclosure 6 — `record` & Ownership Optimizations (SROA & FBIP)
 
+[← Enclosure 5 — Function Inlining & Higher-Order Specialization](inlining.batest.md) · [BIP045](../../../../docs/design/bip045_the-optimization-zoo.md) · [Enclosure 7 — Loop Motion & Predicate Reordering →](loop_motion.batest.md)
+
 The exhibits of [BIP045](../../../../docs/design/bip045_the-optimization-zoo.md) §8 (`BIP045-I1`), which describes them and links here: each case is an exhibit's Before program, and its `babble equivalent` block (`BIP029-D12`) is the After program, which must compile to the same canonical HIR at `-O2`. Representation exhibits pin their transformation with `hir` goldens instead, and run their After program in a case of its own. `OptimizationZooTestCase` checks that the document links every exhibit to its case, and checks what only Java can observe (AOT cross-module inlining, JVM bytecode, Wasm at `-O2`).
 
 <a id="Z6.1"></a>
@@ -264,3 +266,5 @@ def bump = fn (unique b: Bucket): Bucket -> (
     Bucket(newItems, newCount)
 )
 ```
+
+[← Enclosure 5 — Function Inlining & Higher-Order Specialization](inlining.batest.md) · [BIP045](../../../../docs/design/bip045_the-optimization-zoo.md) · [Enclosure 7 — Loop Motion & Predicate Reordering →](loop_motion.batest.md)
