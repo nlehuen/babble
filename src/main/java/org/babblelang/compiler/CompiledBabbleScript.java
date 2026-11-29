@@ -8,6 +8,7 @@ import org.babblelang.engine.BabbleScript;
 import org.babblelang.engine.BabbleScriptEngine;
 import org.babblelang.runtime.ArraySupport;
 import org.babblelang.runtime.ScriptRuntime;
+import org.babblelang.runtime.TestOnly;
 
 /**
  * A script compiled to a JVM class. The class holds no state of its own, so it serves every eval :
@@ -83,6 +84,7 @@ public final class CompiledBabbleScript extends BabbleScript {
     }
 
     /** The class file of the script class, for tests and debugging. */
+    @TestOnly
     public byte[] getClassBytes() {
         return classes.values().iterator().next().clone();
     }

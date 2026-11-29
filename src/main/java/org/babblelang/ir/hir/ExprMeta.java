@@ -138,22 +138,6 @@ public record ExprMeta(
         return effects.isPure();
     }
 
-    public boolean isDeterministic() {
-        return effects.isDeterministic();
-    }
-
-    public boolean isNothrow() {
-        return effects.isNothrow();
-    }
-
-    public boolean isTerminating() {
-        return effects.terminating();
-    }
-
-    public boolean isIdempotent() {
-        return effects.has(Effect.IDEMPOTENT);
-    }
-
     public boolean isCommutative() {
         return effects.has(Effect.COMMUTATIVE);
     }

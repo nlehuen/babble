@@ -5,6 +5,7 @@ import java.util.Collections;
 import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Set;
+import org.babblelang.runtime.TestOnly;
 
 /**
  * Parent-first class loader delegating unknown classes to an ordered list of dependency loaders
@@ -52,6 +53,7 @@ final class CompositeClassLoader extends ClassLoader {
         }
     }
 
+    @TestOnly
     List<ClassLoader> delegates() {
         return delegates;
     }

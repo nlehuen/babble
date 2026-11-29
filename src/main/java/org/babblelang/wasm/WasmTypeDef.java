@@ -2,6 +2,7 @@ package org.babblelang.wasm;
 
 import java.util.List;
 import java.util.Objects;
+import org.babblelang.runtime.TestOnly;
 
 /**
  * WebAssembly 3.0 composite type definitions ({@code func}, {@code struct}, {@code array}), {@code
@@ -15,6 +16,7 @@ public sealed interface WasmTypeDef
             Objects.requireNonNull(type, "type");
         }
 
+        @TestOnly
         public static Field imm(String name, WasmValType type) {
             return new Field(name, type, false);
         }

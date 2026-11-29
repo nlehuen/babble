@@ -2,6 +2,7 @@ package org.babblelang.wasm;
 
 import java.util.ArrayList;
 import java.util.List;
+import org.babblelang.runtime.TestOnly;
 
 /**
  * Fluent builder for WebAssembly 3.0 function bodies and constant expressions ({@code BIP025-I0}).
@@ -114,6 +115,7 @@ public final class WasmCodeBuilder {
         return op(WasmInstr.SimpleOp.THROW_REF);
     }
 
+    @TestOnly
     public WasmCodeBuilder tryTable(WasmValType result, List<WasmInstr.CatchClause> catches) {
         return add(new WasmInstr.TryTable(WasmInstr.BlockType.of(result), catches));
     }
@@ -306,14 +308,6 @@ public final class WasmCodeBuilder {
                 new WasmInstr.RefTypeOp(
                         WasmInstr.RefTypeOpKind.REF_CAST_NULL,
                         new WasmValType.HeapType.Indexed(typeIdx)));
-    }
-
-    public WasmCodeBuilder refCast(WasmValType.HeapType ht) {
-        return add(new WasmInstr.RefTypeOp(WasmInstr.RefTypeOpKind.REF_CAST, ht));
-    }
-
-    public WasmCodeBuilder refTest(WasmValType.HeapType ht) {
-        return add(new WasmInstr.RefTypeOp(WasmInstr.RefTypeOpKind.REF_TEST, ht));
     }
 
     public WasmCodeBuilder anyConvertExtern() {

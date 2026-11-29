@@ -6,6 +6,7 @@ import java.util.Objects;
 import java.util.Set;
 import java.util.StringJoiner;
 import org.babblelang.effects.Effect;
+import org.babblelang.runtime.TestOnly;
 
 /**
  * Compile-time effect, receiver-aliasing, and algebraic property summary of a callable (BIP007,
@@ -114,21 +115,6 @@ public final class EffectSet {
         this.axiomatic = axiomatic;
     }
 
-    public static EffectSet ofInferred(Set<Effect> effects, boolean mutThis, boolean borrowThis) {
-        return new EffectSet(
-                effects,
-                EnumSet.noneOf(Effect.class),
-                mutThis,
-                borrowThis,
-                false,
-                false,
-                false,
-                false,
-                false,
-                false,
-                false);
-    }
-
     public static EffectSet ofInferred(
             Set<Effect> effects,
             boolean mutThis,
@@ -149,19 +135,10 @@ public final class EffectSet {
                 false);
     }
 
+    @TestOnly
     public static EffectSet ofDeclared(
             Set<Effect> effects, boolean mutThis, boolean borrowThis, boolean axiomatic) {
         return ofDeclared(effects, mutThis, borrowThis, false, false, false, false, axiomatic);
-    }
-
-    public static EffectSet ofDeclared(
-            Set<Effect> effects,
-            boolean mutThis,
-            boolean borrowThis,
-            boolean explicitUniqueResult,
-            boolean axiomatic) {
-        return ofDeclared(
-                effects, mutThis, borrowThis, false, explicitUniqueResult, false, false, axiomatic);
     }
 
     public static EffectSet ofDeclared(

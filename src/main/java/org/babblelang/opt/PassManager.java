@@ -17,6 +17,7 @@ import org.babblelang.opt.hir.HirTryNormalize;
 import org.babblelang.opt.hir.InlinePass;
 import org.babblelang.opt.hir.PipelineRewritePass;
 import org.babblelang.opt.hir.ScalarReplacePass;
+import org.babblelang.runtime.TestOnly;
 
 /**
  * Bounded fixed-point Nanopass driver over {@link HirModule} ({@code BIP014-I2}, {@code BIP039}).
@@ -71,6 +72,7 @@ public final class PassManager {
         return new PassManager(O1_PASSES);
     }
 
+    @TestOnly
     public HirModule optimize(HirModule module, PassContext context) {
         return optimize(module, context, null, null);
     }

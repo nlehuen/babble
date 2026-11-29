@@ -10,6 +10,7 @@ import java.util.TreeSet;
 import java.util.stream.Stream;
 import org.babblelang.analysis.AxiomDumper;
 import org.babblelang.analysis.BuiltinAxioms;
+import org.babblelang.analysis.CuratedAxiomValidation;
 import org.babblelang.engine.BabbleScriptEngine;
 import org.babblelang.engine.BabbleScriptEngineFactory;
 import org.babblelang.engine.TypeCheckException;
@@ -39,7 +40,7 @@ public class AxiomsTestCase {
 
     @Test
     public void testAllCuratedAxiomFilesValidCanonicalAndFormatted() throws Exception {
-        Set<String> packages = AxiomDumper.discoverCuratedPackages();
+        Set<String> packages = CuratedAxiomValidation.discoverCuratedPackages();
         Assertions.assertFalse(packages.isEmpty(), "Expected curated axiom packages");
         BuiltinAxioms std = BuiltinAxioms.standard();
 
@@ -51,12 +52,12 @@ public class AxiomsTestCase {
 
             // 1. Canonical §3.4 order & package membership:
             List<String> orderViolations =
-                    AxiomDumper.checkCanonicalOrder(source, file.toString(), pkg);
+                    CuratedAxiomValidation.checkCanonicalOrder(source, file.toString(), pkg);
             Assertions.assertEquals(
                     List.of(), orderViolations, "Canonical order violation in " + file);
 
             // 2. Every member axiom matches a real public Java method or constructor:
-            List<String> memberErrors = AxiomDumper.validateCuratedPackage(std, pkg);
+            List<String> memberErrors = CuratedAxiomValidation.validateCuratedPackage(std, pkg);
             Assertions.assertEquals(List.of(), memberErrors, "Stale or mistyped axiom in " + file);
 
             // 3. Formatter-clean:
@@ -198,7 +199,8 @@ public class AxiomsTestCase {
     @Test
     public void testGoldenDumpsMatchCanonicalFormat() {
         String mathDump = AxiomDumper.dumpClass(Math.class, BuiltinAxioms.standard());
-        Assertions.assertEquals(List.of(), AxiomDumper.checkCanonicalOrder(mathDump, "Math"));
+        Assertions.assertEquals(
+                List.of(), CuratedAxiomValidation.checkCanonicalOrder(mathDump, "Math"));
         Assertions.assertTrue(
                 mathDump.contains("def abs: fn nothrow idempotent foldable (p0: double): double"),
                 mathDump);
@@ -207,7 +209,8 @@ public class AxiomsTestCase {
 
         String listDump =
                 AxiomDumper.dumpClass(java.util.ArrayList.class, BuiltinAxioms.standard());
-        Assertions.assertEquals(List.of(), AxiomDumper.checkCanonicalOrder(listDump, "ArrayList"));
+        Assertions.assertEquals(
+                List.of(), CuratedAxiomValidation.checkCanonicalOrder(listDump, "ArrayList"));
         Assertions.assertTrue(
                 listDump.startsWith("axiom java.util.ArrayList of E: class notnull (\n"), listDump);
         Assertions.assertTrue(
@@ -225,7 +228,7 @@ public class AxiomsTestCase {
                         )
                         """,
                         "bad.ba");
-        List<String> errors = AxiomDumper.validateCuratedPackage(bad, "java.io");
+        List<String> errors = CuratedAxiomValidation.validateCuratedPackage(bad, "java.io");
         Assertions.assertFalse(errors.isEmpty(), "Expected return-type mismatch error");
         Assertions.assertTrue(errors.get(0).contains("getBuffer"), errors.toString());
     }

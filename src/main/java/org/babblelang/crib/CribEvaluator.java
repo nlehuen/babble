@@ -23,6 +23,7 @@ import org.babblelang.engine.ExecutionInterruptedError;
 import org.babblelang.engine.MapModuleSource;
 import org.babblelang.ir.IrSnapshot;
 import org.babblelang.ir.IrTier;
+import org.babblelang.runtime.TestOnly;
 import org.babblelang.wasm.WasmCompiler;
 import org.babblelang.wasm.WasmProgramLinker;
 import org.babblelang.wasm.WatPrinter;
@@ -860,6 +861,7 @@ public final class CribEvaluator {
      * Compares normalized behavioral outcomes across all non-skipped, non-timed-out modes. Returns
      * {@code null} when every executed mode agrees, or a concise diff description otherwise.
      */
+    @TestOnly
     static String computeParityDiff(Map<String, CribProtocol.ModeVerdict> verdicts) {
         return computeParityDiff(verdicts, Set.of());
     }

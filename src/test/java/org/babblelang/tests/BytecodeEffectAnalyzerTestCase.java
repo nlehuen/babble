@@ -2,6 +2,7 @@ package org.babblelang.tests;
 
 import java.lang.reflect.Method;
 import org.babblelang.analysis.BytecodeEffectAnalyzer;
+import org.babblelang.analysis.CuratedAxiomValidation;
 import org.babblelang.analysis.EffectSet;
 import org.babblelang.engine.BabbleScriptEngine;
 import org.babblelang.engine.BabbleScriptEngineFactory;
@@ -254,7 +255,7 @@ public class BytecodeEffectAnalyzerTestCase {
         // Output parses back cleanly and obeys §3.4 canonical order:
         Assertions.assertEquals(
                 java.util.List.of(),
-                org.babblelang.analysis.AxiomDumper.checkCanonicalOrder(dump, "StatefulBox"));
+                CuratedAxiomValidation.checkCanonicalOrder(dump, "StatefulBox"));
     }
 
     @Test
@@ -274,8 +275,7 @@ public class BytecodeEffectAnalyzerTestCase {
         Assertions.assertTrue(
                 mathDump.contains("def ceilDiv: fn (p0: int, p1: int): int"), mathDump);
         Assertions.assertEquals(
-                java.util.List.of(),
-                org.babblelang.analysis.AxiomDumper.checkCanonicalOrder(mathDump, "Math"));
+                java.util.List.of(), CuratedAxiomValidation.checkCanonicalOrder(mathDump, "Math"));
 
         String listDump =
                 org.babblelang.analysis.AxiomDumper.dumpClass(
@@ -292,7 +292,7 @@ public class BytecodeEffectAnalyzerTestCase {
                 listDump);
         Assertions.assertEquals(
                 java.util.List.of(),
-                org.babblelang.analysis.AxiomDumper.checkCanonicalOrder(listDump, "ArrayList"));
+                CuratedAxiomValidation.checkCanonicalOrder(listDump, "ArrayList"));
     }
 
     /**
@@ -427,7 +427,7 @@ public class BytecodeEffectAnalyzerTestCase {
                 swDump);
         Assertions.assertEquals(
                 java.util.List.of(),
-                org.babblelang.analysis.AxiomDumper.checkCanonicalOrder(swDump, "StringWriter"));
+                CuratedAxiomValidation.checkCanonicalOrder(swDump, "StringWriter"));
 
         // BIP030-D6 : isAtLeastAsStrongAs must check curated nullness even for `io` and `...`
         // axioms.

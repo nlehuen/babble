@@ -14,6 +14,7 @@ import org.babblelang.ir.IrSnapshot;
 import org.babblelang.ir.IrTarget;
 import org.babblelang.ir.IrTier;
 import org.babblelang.runtime.LogicalPaths;
+import org.babblelang.runtime.TestOnly;
 
 /**
  * Constrained Markdown-fenced parser for {@code .batest.md} (v2) specification files ({@code
@@ -35,6 +36,7 @@ public final class BatestV2Parser {
 
     private BatestV2Parser() {}
 
+    @TestOnly
     public static BatestFile parseString(String content, String sourceName) {
         return parseString(content, sourceName, BatestParser.ParseOptions.STRICT);
     }

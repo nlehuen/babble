@@ -4,6 +4,7 @@ import java.io.ByteArrayOutputStream;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
+import org.babblelang.runtime.TestOnly;
 
 /**
  * Pure-Java WebAssembly 3.0 binary encoder ({@code BIP025-I0}, {@code BIP025-D2}).
@@ -20,6 +21,7 @@ public final class WasmWriter {
 
     private WasmWriter() {}
 
+    @TestOnly
     public static byte[] encode(WasmModule module) {
         return encode(module, Boolean.getBoolean("babble.wasmDebugNames"));
     }

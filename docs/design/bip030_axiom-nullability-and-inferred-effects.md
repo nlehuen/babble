@@ -116,7 +116,7 @@ Inspecting `src/main/java/org/babblelang/axioms/java/io/curated.ba` exposes four
 * **`BIP030-D5` (`BIP030-Q5`) — Return-only `: T!` / `: T?` / `: E` matching and specificity.**
   * A return-only axiom (`fn ... : T!` or `fn nothrow : T!`) matches every overload of the named method (same specificity rank as a named signatureless axiom : full parameter signature rank 3 > named without parameters rank 2 > wildcard `*` rank 1).
   * It supplies `returnNullness` (`T!` → `NON_NULL`, `T?` → `NULLABLE`, bare type variable `E` → `PARAMETRIC`) to `JavaNullability.returnNullness`, while leaving parameter nullness unspecified (falling through to annotations / `class notnull` / `UNSPECIFIED`).
-  * `AxiomDumper.validateCuratedPackage` verifies that the return-only `: T` erasure matches at least one real overload (and every matched overload's erased return type).
+  * `CuratedAxiomValidation.validateCuratedPackage` (test sources) verifies that the return-only `: T` erasure matches at least one real overload (and every matched overload's erased return type).
 * **`BIP030-D6` (`BIP030-Q6`) — `AxiomDumper` output and fixed `isAtLeastAsStrongAs`.**
   * `AxiomDumper` emits `notnull` in class headers (replacing `nullmarked`), and emits `T!` for non-null concrete reference types in signatures so dumped axioms remain directly pasteable into `curated.ba`.
   * For a member whose curated axiom uses `...`, `AxiomDumper` renders the effective inferred effects together with the curated nullness, prefixed with `;; curated nullness, inferred effects (<reasons>)` — or `;; curated, inferred the same` only when `isAtLeastAsStrongAs` confirms bytecode analysis proves both effects and nullness.

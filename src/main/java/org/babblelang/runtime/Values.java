@@ -69,29 +69,6 @@ public final class Values {
                 || value instanceof String;
     }
 
-    /** {@code value is type} : type is a class value, an interface value or a Java class. */
-    public static Object is(Object value, Object type, String typeText) {
-        if (type instanceof BabbleClass babbleClass) {
-            return BabbleObjects.babbleClass(value) == babbleClass;
-        }
-        if (type instanceof BabbleInterface babbleInterface) {
-            BabbleClass cls = BabbleObjects.babbleClass(value);
-            return cls != null && cls.implementsType(babbleInterface);
-        }
-        if (type instanceof JavaType javaType) {
-            Class<?> java = javaType.javaClass();
-            BabbleClass cls = BabbleObjects.babbleClass(value);
-            if (cls != null) {
-                return cls.isJava(java);
-            }
-            if (value instanceof JavaValue wrapper) {
-                value = wrapper.javaValue();
-            }
-            return JavaTypes.box(java).isInstance(value);
-        }
-        throw new BabbleException("Not a type : " + typeText);
-    }
-
     /** {@code value is type} for a built-in type name. */
     public static Object isBuiltin(Object value, String type) {
         if (value instanceof JavaValue wrapper) {

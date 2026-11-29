@@ -96,10 +96,6 @@ public final class CompiledMethod implements BabbleFunction {
         return restIndex;
     }
 
-    public String[] params() {
-        return params;
-    }
-
     @Override
     public int minArity() {
         return required;

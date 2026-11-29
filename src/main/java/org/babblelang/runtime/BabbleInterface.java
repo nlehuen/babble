@@ -106,23 +106,6 @@ public final class BabbleInterface extends BabbleType {
         return false;
     }
 
-    /** Whether this interface is {@code type} or extends it, directly or not. */
-    public boolean extendsType(Object type) {
-        if (type == this) {
-            return true;
-        }
-        for (Object parent : parents) {
-            if (parent == type
-                    || parent instanceof BabbleInterface babble && babble.extendsType(type)
-                    || parent instanceof Class<?> java
-                            && type instanceof Class<?> other
-                            && other.isAssignableFrom(java)) {
-                return true;
-            }
-        }
-        return false;
-    }
-
     @Override
     public String toString() {
         return "interface " + name();

@@ -1,5 +1,7 @@
 package org.babblelang.analysis;
 
+import org.babblelang.runtime.TestOnly;
+
 /**
  * The purity lattice Java call profiles ({@link EffectChecker.JavaCallProfile}) and Babble callable
  * summaries ({@link EffectChecker.CallableSummary}) share ({@code BIP027-I5}), after OPAL's unified
@@ -76,11 +78,13 @@ enum Purity {
     }
 
     /** Hermetic, and its result depends on its arguments only. */
+    @TestOnly
     boolean isDeterministic() {
         return !impure && !volatileReads;
     }
 
     /** The join : what calling either may do (downward in the diagram). */
+    @TestOnly
     Purity join(Purity other) {
         return of(
                 mutatesArguments || other.mutatesArguments,
@@ -89,6 +93,7 @@ enum Purity {
     }
 
     /** Whether this is at least as pure as {@code other} (above it in the diagram, or it). */
+    @TestOnly
     boolean atLeastAsPureAs(Purity other) {
         return join(other) == other;
     }

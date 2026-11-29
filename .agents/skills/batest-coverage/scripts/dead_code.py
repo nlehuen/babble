@@ -220,8 +220,11 @@ def main():
         simple = row["class"].split(".")[-1].split("$")[-1]
         if row["class"].startswith("org.babblelang.parser."):
             continue
-        name = row["name"].split("$")[-1]  # ProGuard names a nested-class constructor Outer$Inner
-        constructor = name == simple  # ProGuard names a constructor after its class
+        if row["name"].startswith("lambda$"):
+            continue  # a lambda body : it goes with the method that encloses it
+        # ProGuard names a constructor after its class, a nested class's Outer$Inner.
+        constructor = row["name"].split("$")[-1] == simple
+        name = simple if constructor else row["name"]
         if constructor and row["sig"].startswith("private") and row["lo"] == row["hi"]:
             continue  # a private utility-class constructor
         if is_record_accessor(row):

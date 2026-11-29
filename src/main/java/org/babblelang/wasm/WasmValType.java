@@ -198,10 +198,6 @@ public sealed interface WasmValType permits WasmValType.Num, WasmValType.Packed,
         return new Ref(ht, false);
     }
 
-    static Ref refNull(HeapType.Abstract ht) {
-        return new Ref(ht, true);
-    }
-
     default boolean isPacked() {
         return this instanceof Packed;
     }
