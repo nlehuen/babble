@@ -711,3 +711,36 @@ def singleMatch = fn (): int -> (
 )
 assert(singleMatch() == 6)
 ```
+
+## Join preserves common ltArrayLen and guardedVars across branches
+
+```babble
+def joinLt = fn (a: array of int, b: array of int, i: int, c: bool): int -> (
+    var s = 0
+    if 0 <= i and i < a.size() and i < b.size() then (
+        if c then (s += 1) else (if i != 0 then (s += 2))
+        s += a.get(i) + b.get(i)
+    )
+    s
+)
+def x = (array of int).of(5, 6)
+assert(joinLt(x, x, 1, true) == 13 and joinLt(x, x, 1, false) == 14)
+```
+
+## While widening drops and partially retains symbolic ltArrayLen
+
+```babble
+def widenLt = fn (a: array of int, b0: array of int, n: int): int -> (
+    var b = b0
+    var i = 0
+    var j = 0
+    var s = 0
+    if i < a.size() and i < b.size() and j < a.size() then (
+        var k = 0
+        while k < n then (s += a.get(i); b = (array of int)(1); j += 1; k += 1)
+    )
+    s + j + b.size()
+)
+def x = (array of int).of(10, 20)
+assert(widenLt(x, x, 2) == 23)
+```
