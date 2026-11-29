@@ -71,8 +71,29 @@ public final class BatestRunner {
             CaseOutcome outcome,
             List<IrSnapshot> capturedIr,
             int activeOptLevel,
-            boolean compiledMode) {
+            boolean compiledMode,
+            List<EquivalentRun> equivalentRuns) {
         public RunResult {
+            capturedIr = capturedIr != null ? List.copyOf(capturedIr) : List.of();
+            equivalentRuns = equivalentRuns != null ? List.copyOf(equivalentRuns) : List.of();
+        }
+
+        public RunResult(
+                CaseOutcome outcome,
+                List<IrSnapshot> capturedIr,
+                int activeOptLevel,
+                boolean compiledMode) {
+            this(outcome, capturedIr, activeOptLevel, compiledMode, List.of());
+        }
+    }
+
+    /**
+     * The run of one {@code ;; babble equivalent} block in the same mode as its case ({@code
+     * BIP029-D12}), with its final HIR when the block applies to the active optimization level.
+     */
+    public record EquivalentRun(
+            BatestFile.Equivalence equivalence, CaseOutcome outcome, List<IrSnapshot> capturedIr) {
+        public EquivalentRun {
             capturedIr = capturedIr != null ? List.copyOf(capturedIr) : List.of();
         }
     }
@@ -107,6 +128,41 @@ public final class BatestRunner {
             BabbleScriptEngine.Mode mode,
             Integer optLevelOverride,
             Boolean verifyOverride) {
+        RunResult main = execute(file, testCase, mode, optLevelOverride, verifyOverride, false);
+        if (testCase.equivalences().isEmpty()) {
+            return main;
+        }
+        List<EquivalentRun> equivalentRuns = new ArrayList<>();
+        for (BatestFile.Equivalence eq : testCase.equivalences()) {
+            RunResult run =
+                    execute(
+                            file,
+                            testCase.withCode(eq.code()),
+                            mode,
+                            optLevelOverride,
+                            verifyOverride,
+                            main.compiledMode() && eq.appliesTo(main.activeOptLevel()));
+            equivalentRuns.add(new EquivalentRun(eq, run.outcome(), run.capturedIr()));
+        }
+        return new RunResult(
+                main.outcome(),
+                main.capturedIr(),
+                main.activeOptLevel(),
+                main.compiledMode(),
+                equivalentRuns);
+    }
+
+    /**
+     * Runs {@code testCase} once, capturing the IR its expectations ask for, and the final HIR when
+     * {@code captureFinalHir} is set or one of its equivalences applies to the active level.
+     */
+    private static RunResult execute(
+            BatestFile file,
+            BatestFile.BatestCase testCase,
+            BabbleScriptEngine.Mode mode,
+            Integer optLevelOverride,
+            Boolean verifyOverride,
+            boolean captureFinalHir) {
         BabbleScriptEngine engine =
                 (BabbleScriptEngine) BabbleScriptEngineFactory.INSTANCE.getScriptEngine();
         if (mode != null) {
@@ -130,10 +186,16 @@ public final class BatestRunner {
         boolean isCompile = engine.getMode() == BabbleScriptEngine.Mode.COMPILE;
         int activeOpt = isCompile ? BabbleCompiler.resolveOptLevel(engine) : -1;
         List<IrSnapshot> capturedIr = new ArrayList<>();
-        if (isCompile && !testCase.irExpectations().isEmpty()) {
+        boolean finalHir =
+                isCompile
+                        && (captureFinalHir
+                                || testCase.equivalences().stream()
+                                        .anyMatch(eq -> eq.appliesTo(activeOpt)));
+        if (isCompile && (finalHir || !testCase.irExpectations().isEmpty())) {
             engine.put(
                     BabbleCompiler.IR_OBSERVER,
-                    new CapturingIrObserver(testCase.irExpectations(), activeOpt, capturedIr));
+                    new CapturingIrObserver(
+                            testCase.irExpectations(), activeOpt, finalHir, capturedIr));
         }
 
         ScriptContext context = new SimpleScriptContext();
@@ -345,12 +407,17 @@ public final class BatestRunner {
     private static final class CapturingIrObserver implements IrObserver {
         private final List<BatestFile.IrExpectation> expectations;
         private final int activeOpt;
+        private final boolean finalHir;
         private final List<IrSnapshot> sink;
 
         CapturingIrObserver(
-                List<BatestFile.IrExpectation> expectations, int activeOpt, List<IrSnapshot> sink) {
+                List<BatestFile.IrExpectation> expectations,
+                int activeOpt,
+                boolean finalHir,
+                List<IrSnapshot> sink) {
             this.expectations = expectations;
             this.activeOpt = activeOpt;
+            this.finalHir = finalHir;
             this.sink = sink;
         }
 
@@ -358,6 +425,9 @@ public final class BatestRunner {
         public boolean wants(IrTier tier, int optLevel, String stage) {
             if (optLevel != activeOpt) {
                 return false;
+            }
+            if (finalHir && tier == IrTier.HIR && IrSnapshot.STAGE_FINAL.equals(stage)) {
+                return true;
             }
             for (BatestFile.IrExpectation exp : expectations) {
                 if (exp.tier() == tier && exp.appliesTo(optLevel) && exp.matchesStage(stage)) {

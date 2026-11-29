@@ -15,6 +15,7 @@ import org.babblelang.batest.BatestFile;
 import org.babblelang.batest.BatestFilter;
 import org.babblelang.batest.BatestParser;
 import org.babblelang.batest.BatestRunner;
+import org.babblelang.batest.HirEquivalenceChecker;
 import org.babblelang.batest.IrAssertionChecker;
 import org.babblelang.compiler.BabbleCompiler;
 import org.babblelang.engine.BabbleScriptEngine;
@@ -583,6 +584,9 @@ public final class CribEvaluator {
             for (IrAssertionChecker.IrMismatch m : mismatches) {
                 irErrors.add(m.message());
             }
+        }
+        if (behavioralError == null && req.checkIr()) {
+            irErrors.addAll(HirEquivalenceChecker.checkAll(run));
         }
 
         boolean passed = behavioralError == null && irErrors.isEmpty();

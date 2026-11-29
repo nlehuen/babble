@@ -567,6 +567,13 @@ public class FormatterTestCase {
                                 relative + ":" + testCase.line() + " input[" + i + "]",
                                 failures);
                     }
+                    for (BatestFile.Equivalence eq : testCase.equivalences()) {
+                        checked++;
+                        checkFormatsIdempotently(
+                                eq.code(),
+                                relative + ":" + eq.headerLine() + " babble equivalent",
+                                failures);
+                    }
                 }
             }
         }
