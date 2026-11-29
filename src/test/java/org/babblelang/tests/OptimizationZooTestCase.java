@@ -4,7 +4,7 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
-import java.util.LinkedHashMap;
+import java.util.HashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
@@ -55,13 +55,15 @@ import org.objectweb.asm.tree.MethodNode;
  * observe, and tests end-to-end compiler determinism:
  *
  * <ol>
- *   <li>The document's directory, anchors, links and code fences are consistent.
- *   <li>Every exhibit is a {@code .batest.md} case named {@code <id> — <title>} whose program is
- *       the exhibit's formatter-clean {@code Before} snippet, with the {@code After} snippet (plus
- *       the {@code Before} definitions it uses) as its {@code babble equivalent} block ({@code
- *       BIP029-D12}) or, for a representation or backend exhibit, as the program of a case named
- *       {@code <id> — After}. The specs run them in every mode, with {@code HirVerifier} and ASM
- *       {@code CheckClassAdapter}, and check the equivalences and HIR goldens.
+ *   <li>The document describes the exhibits and links to their code: its directory deep-links each
+ *       exhibit to its case, its links and anchors resolve, and it fences no Babble code.
+ *   <li>Every exhibit links to a {@code .batest.md} case named {@code <id> — <title>}, anchored
+ *       {@code <a id="<id>"></a>} and linking back, whose program is the exhibit's {@code Before}
+ *       and whose {@code babble equivalent} block ({@code BIP029-D12}) is its {@code After}, or,
+ *       for a representation or backend exhibit, to a case {@code <id> — After} as well; every zoo
+ *       case is linked, and every program formatter-clean. The specs run them in every mode, with
+ *       {@code HirVerifier} and ASM {@code CheckClassAdapter}, and check the equivalences and HIR
+ *       goldens.
  *   <li>The exhibits a spec cannot check: {@code babblec} cross-module inlining ({@code Z5.2}), JVM
  *       switch tables and slot coloring ({@code Z9.6}, {@code Z9.7}), and WebAssembly 3.0 at {@code
  *       -O2} ({@code Z9.6}, {@code Z9.8}).
@@ -75,20 +77,10 @@ public class OptimizationZooTestCase {
 
     private static final Path ZOO_SPECS = BatestTestCase.BATEST_ROOT.resolve("zoo");
 
-    /** Definitions some exhibits call, which the specs of {@code zoo/} put in their preamble. */
-    private static final String SHARED_STUBS =
-            "def expensivePureCheck = fn (x: int): bool -> (x * x + 1 > 10)\n"
-                    + "def isExpensive = fn (x: int): bool -> (x * x + 1 > 10)\n";
-
     private static final String VEC2_MODULE =
             "export def Vec2 = record (x: double, y: double) (\n"
                     + "    def dot = fn (o: Vec2): double -> (this.x * o.x + this.y * o.y)\n"
                     + ")\n";
-
-    private static final Pattern TOP_DEF_HEADER =
-            Pattern.compile("(?m)^(?=def\\s+[A-Za-z_][A-Za-z0-9_]*\\s*=)");
-    private static final Pattern DEF_NAME =
-            Pattern.compile("^def\\s+([A-Za-z_][A-Za-z0-9_]*)\\s*=");
 
     /**
      * Exhibits whose {@code After} snippet illustrates a lower-level representation, FBIP, or
@@ -111,65 +103,117 @@ public class OptimizationZooTestCase {
                     "Z9.8",
                     "Showcase B");
 
-    record ZooPair(String id, String title, String before, String after) {
+    /**
+     * An exhibit of the document with the programs of its spec: {@code before} is the case's,
+     * {@code after} that of its equivalence or {@code <id> — After} case (with the {@code Before}
+     * definitions it uses), and {@code preamble} the spec file's.
+     */
+    record ZooExhibit(
+            String id,
+            String title,
+            String link,
+            String afterLink,
+            Path spec,
+            String preamble,
+            BatestFile.BatestCase testCase,
+            BatestFile.BatestCase afterCase) {
+        String before() {
+            return testCase.code();
+        }
+
+        String after() {
+            return afterCase != null
+                    ? afterCase.code()
+                    : testCase.equivalences().isEmpty()
+                            ? null
+                            : testCase.equivalences().get(0).code();
+        }
+
+        /** {@code code} as its spec compiles it, after the file's preamble. */
+        String runnable(String code) {
+            return preamble.isEmpty() ? code + "\n" : preamble + "\n" + code + "\n";
+        }
+
         @Override
         public String toString() {
             return id + " — " + title;
         }
     }
 
-    static List<ZooPair> zooPairs() throws IOException {
+    private static final Pattern EXHIBIT_HEADING =
+            Pattern.compile("^### (Z\\d+\\.\\d+|Showcase [AB]) — (.+)$");
+    private static final Pattern SPEC_LINK =
+            Pattern.compile("\\]\\((\\.\\./\\.\\./src/test/batest/zoo/[^)#]+)#([^)]+)\\)");
+
+    static String anchor(String id) {
+        return id.replace(' ', '-');
+    }
+
+    /** The exhibits of the document, in its order, each resolved through its spec link. */
+    static List<ZooExhibit> zooExhibits() throws IOException {
         List<String> lines = Files.readAllLines(ZOO_DOC);
-        Map<String, String> titles = new LinkedHashMap<>();
-        Map<String, String> befores = new LinkedHashMap<>();
-        Map<String, String> afters = new LinkedHashMap<>();
-        String curId = null;
-        String curRole = null;
-
+        Path docDir = ZOO_DOC.toAbsolutePath().getParent();
+        Map<Path, BatestFile> specs = new HashMap<>();
+        List<ZooExhibit> exhibits = new ArrayList<>();
         for (int i = 0; i < lines.size(); i++) {
-            String line = lines.get(i);
-            if (line.startsWith("### ")) {
-                String heading = line.substring(4).trim();
-                int sep = heading.indexOf(" — ");
-                if (sep > 0) {
-                    curId = heading.substring(0, sep).trim();
-                    titles.put(curId, heading.substring(sep + 3).trim());
-                } else {
-                    curId = null;
-                }
-                curRole = null;
-            } else if ("**Before**".equals(line.trim())) {
-                curRole = "Before";
-            } else if ("**After**".equals(line.trim())) {
-                curRole = "After";
-            } else if ("```babble".equals(line.trim()) && curId != null && curRole != null) {
-                StringBuilder buf = new StringBuilder();
-                i++;
-                while (i < lines.size() && !"```".equals(lines.get(i).trim())) {
-                    if (!buf.isEmpty()) {
-                        buf.append('\n');
-                    }
-                    buf.append(lines.get(i));
-                    i++;
-                }
-                if ("Before".equals(curRole)) {
-                    befores.put(curId, buf.toString());
-                } else {
-                    afters.put(curId, buf.toString());
+            Matcher h = EXHIBIT_HEADING.matcher(lines.get(i));
+            if (!h.matches()) {
+                continue;
+            }
+            String id = h.group(1);
+            String title = h.group(2);
+            String linkLine = null;
+            for (int k = i + 1; k < lines.size() && !lines.get(k).startsWith("#"); k++) {
+                if (lines.get(k).startsWith("**Before / After:**")) {
+                    linkLine = lines.get(k);
+                    break;
                 }
             }
+            Assertions.assertNotNull(linkLine, id + ": no **Before / After:** link in BIP045");
+            Matcher lm = SPEC_LINK.matcher(linkLine);
+            Assertions.assertTrue(lm.find(), id + ": malformed spec link: " + linkLine);
+            Path spec = docDir.resolve(lm.group(1)).normalize();
+            String link = lm.group(2);
+            String afterLink = lm.find() ? lm.group(2) : null;
+            BatestFile file =
+                    specs.computeIfAbsent(
+                            spec,
+                            p -> {
+                                try {
+                                    return BatestParser.parse(
+                                            p,
+                                            BatestTestCase.BATEST_ROOT
+                                                    .toAbsolutePath()
+                                                    .relativize(p)
+                                                    .toString()
+                                                    .replace('\\', '/'));
+                                } catch (IOException e) {
+                                    throw new java.io.UncheckedIOException(e);
+                                }
+                            });
+            BatestFile.BatestCase testCase = findCase(file, id + " — " + title);
+            BatestFile.BatestCase afterCase =
+                    afterLink != null ? findCase(file, id + " — After") : null;
+            exhibits.add(
+                    new ZooExhibit(
+                            id,
+                            title,
+                            link,
+                            afterLink,
+                            spec,
+                            file.preamble(),
+                            testCase,
+                            afterCase));
         }
+        return exhibits;
+    }
 
-        List<ZooPair> pairs = new ArrayList<>();
-        for (Map.Entry<String, String> e : titles.entrySet()) {
-            String id = e.getKey();
-            String b = befores.get(id);
-            String a = afters.get(id);
-            if (b != null && a != null) {
-                pairs.add(new ZooPair(id, e.getValue(), b, a));
-            }
-        }
-        return pairs;
+    private static BatestFile.BatestCase findCase(BatestFile file, String name) {
+        return file.cases().stream()
+                .filter(c -> c.name().equals(name))
+                .findFirst()
+                .orElseThrow(() ->
+                        new AssertionError("No case '" + name + "' in " + file.relativePath()));
     }
 
     // ------------------------------------------------------------------ 1. Doc structure & hygiene
@@ -177,40 +221,61 @@ public class OptimizationZooTestCase {
     @Test
     public void testZooStructureLinksAndCodeFences() throws IOException {
         String text = Files.readString(ZOO_DOC);
-        List<ZooPair> pairs = zooPairs();
+        List<ZooExhibit> exhibits = zooExhibits();
         Assertions.assertEquals(
-                52, pairs.size(), "Expected 50 numbered exhibits + 2 showcases in BIP045");
+                52, exhibits.size(), "Expected 50 numbered exhibits + 2 showcases in BIP045");
 
-        // Directory table IDs must link to matching <a id="Z#.#"></a> anchors and ### Z#.# headings
+        // Directory rows link each ID to its description and each name to its spec's case
+        Map<String, String> specLinks = new HashMap<>();
+        for (ZooExhibit e : exhibits) {
+            specLinks.put(
+                    e.id(),
+                    "../../"
+                            + BatestTestCase.BATEST_ROOT
+                                    .resolve("zoo")
+                                    .resolve(e.spec().getFileName())
+                                    .toString()
+                                    .replace('\\', '/')
+                            + "#"
+                            + anchor(e.id()));
+        }
         List<String> tableIds = new ArrayList<>();
         Matcher tm =
                 Pattern.compile(
-                                "(?m)^\\|\\s*\\[\\*\\*(Z\\d+\\.\\d+)\\*\\*\\]\\(#(Z\\d+\\.\\d+)\\)\\s*\\|")
+                                "(?m)^\\|\\s*\\[\\*\\*(Z\\d+\\.\\d+)\\*\\*\\]\\(#(Z\\d+\\.\\d+)\\)"
+                                        + "\\s*\\|\\s*\\[[^\\]]+\\]\\(([^)]+)\\)\\s*\\|")
                         .matcher(text);
         while (tm.find()) {
             String id = tm.group(1);
             Assertions.assertEquals(
                     id, tm.group(2), "Master Zoo Directory link target must match ID: " + id);
-            Assertions.assertTrue(
-                    text.contains("<a id=\"" + id + "\"></a>"),
-                    "Missing <a id=\"" + id + "\"></a> anchor in BIP045");
+            Assertions.assertEquals(
+                    specLinks.get(id),
+                    tm.group(3),
+                    "Master Zoo Directory must deep-link " + id + " to its spec");
             tableIds.add(id);
         }
         List<String> headingIds =
-                pairs.stream().map(ZooPair::id).filter(id -> id.startsWith("Z")).toList();
+                exhibits.stream().map(ZooExhibit::id).filter(id -> id.startsWith("Z")).toList();
         Assertions.assertEquals(
                 tableIds, headingIds, "Master Zoo Directory IDs must match exhibit headings");
+        for (ZooExhibit e : exhibits) {
+            Assertions.assertTrue(
+                    text.contains("<a id=\"" + anchor(e.id()) + "\"></a>"),
+                    "Missing <a id=\"" + anchor(e.id()) + "\"></a> anchor in BIP045");
+        }
 
-        // Only babble and mermaid code fences are allowed (no HIR, bytecode, or WAT blocks)
+        // The specs own the code: only mermaid diagrams are fenced (BIP045-I1)
         Matcher fm = Pattern.compile("(?m)^```(\\w*)").matcher(text);
         while (fm.find()) {
             String lang = fm.group(1);
             Assertions.assertTrue(
-                    lang.isEmpty() || "babble".equals(lang) || "mermaid".equals(lang),
-                    "Unexpected code fence language in BIP045: " + lang);
+                    lang.isEmpty() || "mermaid".equals(lang),
+                    "Unexpected code fence language in BIP045 (exhibits link to their spec): "
+                            + lang);
         }
 
-        // All relative markdown links must resolve to existing files
+        // All relative markdown links must resolve to existing files, and spec links to anchors
         Matcher lm = Pattern.compile("\\[[^\\]]+\\]\\(([^)]+)\\)").matcher(text);
         Path docDir = ZOO_DOC.toAbsolutePath().getParent();
         while (lm.find()) {
@@ -222,68 +287,62 @@ public class OptimizationZooTestCase {
             Path resolved = docDir.resolve(filePart).normalize();
             Assertions.assertTrue(
                     Files.exists(resolved), "Broken relative link in BIP045: " + link);
+            if (filePart.endsWith(".batest.md") && link.contains("#")) {
+                String id = link.substring(link.indexOf('#') + 1);
+                Assertions.assertTrue(
+                        Pattern.compile("(?m)^<a id=\"" + Pattern.quote(id) + "\"></a>\n## ")
+                                .matcher(Files.readString(resolved))
+                                .find(),
+                        "No case anchored <a id=\"" + id + "\"></a> for BIP045 link " + link);
+            }
         }
     }
 
-    // ------------------------------------------------------------------ 2. Exhibits are specs
+    // ------------------------------------------------------------------ 2. Exhibits link to specs
 
     @Test
-    public void testEveryExhibitIsABatestCase() throws Exception {
-        Map<String, BatestFile.BatestCase> cases = new LinkedHashMap<>();
+    public void testEveryExhibitLinksToItsSpec() throws Exception {
+        Set<String> linked = new LinkedHashSet<>();
+        for (ZooExhibit e : zooExhibits()) {
+            String name = e.toString();
+            Assertions.assertEquals(anchor(e.id()), e.link(), name + ": link to its own anchor");
+            assertFormatterClean(name + " Before", e.before());
+            String spec = Files.readString(e.spec());
+            Assertions.assertTrue(
+                    spec.contains("bip045_the-optimization-zoo.md#" + anchor(e.id()) + ")"),
+                    name + ": its case must link back to BIP045");
+            linked.add(e.spec().getFileName() + " " + name);
+            if (REPRESENTATION_EXHIBITS.contains(e.id())) {
+                Assertions.assertEquals(
+                        anchor(e.id()) + "-After", e.afterLink(), name + ": link its After case");
+                Assertions.assertEquals(
+                        List.of(), e.testCase().equivalences(), name + ": unexpected equivalence");
+                linked.add(e.spec().getFileName() + " " + e.id() + " — After");
+            } else {
+                Assertions.assertNull(e.afterLink(), name + ": unexpected After link");
+                Assertions.assertEquals(
+                        1,
+                        e.testCase().equivalences().size(),
+                        name + ": expected one babble equivalent block");
+                Assertions.assertTrue(
+                        e.testCase().equivalences().get(0).appliesTo(2),
+                        name + ": the equivalence skips -O2");
+            }
+            assertFormatterClean(name + " After", e.after());
+        }
+        Set<String> cases = new LinkedHashSet<>();
         try (Stream<Path> walk = Files.walk(ZOO_SPECS)) {
             for (Path p : walk.filter(BatestTestCase::isBatestFile).sorted().toList()) {
                 String rel = BatestTestCase.BATEST_ROOT.relativize(p).toString().replace('\\', '/');
                 for (BatestFile.BatestCase c : BatestParser.parse(p, rel).cases()) {
-                    Assertions.assertNull(
-                            cases.put(c.name(), c), "Duplicate zoo case name: " + c.name());
+                    cases.add(p.getFileName() + " " + c.name());
                 }
             }
         }
-        Set<String> expectedNames = new LinkedHashSet<>();
-        for (ZooPair pair : zooPairs()) {
-            assertFormatterClean(pair.id() + " Before", pair.before());
-            assertFormatterClean(pair.id() + " After", pair.after());
-            String name = pair.id() + " — " + pair.title();
-            expectedNames.add(name);
-            BatestFile.BatestCase c = cases.get(name);
-            Assertions.assertNotNull(c, "No case '" + name + "' in " + ZOO_SPECS);
-            Assertions.assertEquals(
-                    pair.before(), c.code(), name + ": the case is not the Before snippet");
-            String afterProgram = afterProgram(pair);
-            if (REPRESENTATION_EXHIBITS.contains(pair.id())) {
-                Assertions.assertEquals(
-                        List.of(), c.equivalences(), name + ": unexpected equivalence");
-                String afterName = pair.id() + " — After";
-                expectedNames.add(afterName);
-                BatestFile.BatestCase after = cases.get(afterName);
-                Assertions.assertNotNull(after, "No case '" + afterName + "' in " + ZOO_SPECS);
-                Assertions.assertEquals(
-                        afterProgram,
-                        after.code(),
-                        afterName + ": the case is not the After snippet");
-            } else {
-                Assertions.assertEquals(
-                        1, c.equivalences().size(), name + ": expected one equivalence");
-                BatestFile.Equivalence eq = c.equivalences().get(0);
-                Assertions.assertEquals(
-                        afterProgram,
-                        eq.code(),
-                        name + ": the equivalence is not the After snippet");
-                Assertions.assertTrue(eq.appliesTo(2), name + ": the equivalence skips -O2");
-            }
-        }
         Assertions.assertEquals(
-                expectedNames,
-                cases.keySet(),
-                "Zoo cases must match the exhibits of BIP045, in document order");
-    }
-
-    /**
-     * The {@code After} snippet preceded by the {@code Before} definitions it uses but does not
-     * redefine, as its spec runs it.
-     */
-    private static String afterProgram(ZooPair pair) {
-        return buildProgram(pair.after(), extractTopDefs(pair.before())).strip();
+                new java.util.TreeSet<>(linked),
+                new java.util.TreeSet<>(cases),
+                "Every zoo case must be an exhibit BIP045 links to");
     }
 
     // ------------------------------------------------------------------ 3. Java-only checks
@@ -295,13 +354,14 @@ public class OptimizationZooTestCase {
     @ParameterizedTest(name = "{0}")
     @MethodSource("javaOnlyExhibits")
     public void testJavaOnlyExhibits(String id) throws Exception {
-        ZooPair pair = zooPairs().stream().filter(p -> p.id().equals(id)).findFirst().orElseThrow();
-        String beforeSrc = buildRunnableSource(pair.before(), Map.of());
+        ZooExhibit pair =
+                zooExhibits().stream().filter(p -> p.id().equals(id)).findFirst().orElseThrow();
+        String beforeSrc = pair.runnable(pair.before());
         switch (id) {
             case "Z5.2" -> {
                 // babblec compiles the program at once, which inlines across modules: the
                 // equivalence of BIP029-D12, on a whole program rather than a script.
-                String afterSrc = afterProgram(pair) + "\n";
+                String afterSrc = pair.runnable(pair.after());
                 HirModule before = compileProgramHirAtO2(beforeSrc, CompilationTarget.JVM);
                 HirModule after = compileProgramHirAtO2(afterSrc, CompilationTarget.JVM);
                 IrTarget target = new IrTarget.Fn("len2");
@@ -604,8 +664,8 @@ public class OptimizationZooTestCase {
         }
 
         // C. Zoo-wide -O2 HIR determinism: every Zoo Before sample compiles identically twice
-        for (ZooPair pair : zooPairs()) {
-            String sample = buildRunnableSource(pair.before(), Map.of());
+        for (ZooExhibit pair : zooExhibits()) {
+            String sample = pair.runnable(pair.before());
             HirModule h1 =
                     "Z5.2".equals(pair.id())
                             ? compileProgramHirAtO2(sample, CompilationTarget.JVM)
@@ -692,57 +752,5 @@ public class OptimizationZooTestCase {
             }
         }
         throw new AssertionError("No $spec method found for " + fnName);
-    }
-
-    private static Map<String, String> extractTopDefs(String source) {
-        Map<String, String> defs = new LinkedHashMap<>();
-        for (String chunk : TOP_DEF_HEADER.split(source)) {
-            Matcher m = DEF_NAME.matcher(chunk);
-            if (m.find()) {
-                defs.put(m.group(1), chunk.trim());
-            }
-        }
-        return defs;
-    }
-
-    private static String buildRunnableSource(String code, Map<String, String> inheritedDefs) {
-        String own = buildProgram(code, inheritedDefs);
-        return code.contains("expensivePureCheck") || code.contains("isExpensive")
-                ? SHARED_STUBS + "\n\n" + own
-                : own;
-    }
-
-    /** {@code code} preceded by the {@code inheritedDefs} it uses but does not define. */
-    private static String buildProgram(String code, Map<String, String> inheritedDefs) {
-        List<String> parts = new ArrayList<>();
-        if (!inheritedDefs.isEmpty()) {
-            Map<String, String> ownDefs = extractTopDefs(code);
-            Set<String> needed = new LinkedHashSet<>();
-            boolean progress = true;
-            while (progress) {
-                progress = false;
-                StringBuilder hay = new StringBuilder(code);
-                for (String n : needed) {
-                    hay.append('\n').append(inheritedDefs.get(n));
-                }
-                for (String name : inheritedDefs.keySet()) {
-                    if (!ownDefs.containsKey(name)
-                            && !needed.contains(name)
-                            && Pattern.compile("\\b" + Pattern.quote(name) + "\\b")
-                                    .matcher(hay)
-                                    .find()) {
-                        needed.add(name);
-                        progress = true;
-                    }
-                }
-            }
-            for (String name : inheritedDefs.keySet()) {
-                if (needed.contains(name)) {
-                    parts.add(inheritedDefs.get(name));
-                }
-            }
-        }
-        parts.add(code);
-        return String.join("\n\n", parts) + "\n";
     }
 }

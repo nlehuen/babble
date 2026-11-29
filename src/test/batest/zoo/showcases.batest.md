@@ -1,10 +1,11 @@
 # BIP045 zoo: Feeding Time — How the Animals Cooperate
 
-The exhibits of [BIP045](../../../../docs/design/bip045_the-optimization-zoo.md) §12 (`BIP045-I1`): each case is an exhibit's Before program, and its `babble equivalent` block (`BIP029-D12`) is the After program, which must compile to the same canonical HIR at `-O2`. Representation exhibits pin their transformation with `hir` goldens instead, and run their After program in a case of its own. `OptimizationZooTestCase` checks that these programs are the ones the document shows, and checks what only Java can observe (AOT cross-module inlining, JVM bytecode, Wasm at `-O2`).
+The exhibits of [BIP045](../../../../docs/design/bip045_the-optimization-zoo.md) §12 (`BIP045-I1`), which describes them and links here: each case is an exhibit's Before program, and its `babble equivalent` block (`BIP029-D12`) is the After program, which must compile to the same canonical HIR at `-O2`. Representation exhibits pin their transformation with `hir` goldens instead, and run their After program in a case of its own. `OptimizationZooTestCase` checks that the document links every exhibit to its case, and checks what only Java can observe (AOT cross-module inlining, JVM bytecode, Wasm at `-O2`).
 
+<a id="Showcase-A"></a>
 ## Showcase A — Five-Step Joint Pipeline Saturation (`-O2`)
 
-Combines **Z8.1** (Stream Fusion `R1`) + **Z8.3** (Map–Filter Push-Down `R4b`) + **Z2.6** (`monotone injective` Cancellation) + **Z8.5** (Range Clamping `R6`) + **Z1.1** (Constant Folding) + **Z5.1** (Inlining):
+Exhibit [Showcase A](../../../../docs/design/bip045_the-optimization-zoo.md#Showcase-A) of BIP045.
 
 ```babble
 def encode = fn axiom pure nothrow monotone injective (x: int): double -> (
@@ -35,9 +36,10 @@ def jointSat = fn (): double -> (
 )
 ```
 
+<a id="Showcase-B"></a>
 ## Showcase B — Zero-Allocation Vector Math (`-O1`)
 
-Combines **Z9.2** (Counted Range Loop) + **Z5.1** (Method Inlining) + **Z6.3** (Local `record` SROA) + **Z7.1** (LICM) + **Z1.1** (Constant Folding):
+Exhibit [Showcase B](../../../../docs/design/bip045_the-optimization-zoo.md#Showcase-B) of BIP045.
 
 ```babble
 ;; babble large="BIP045 exhibit kept verbatim"
@@ -90,9 +92,10 @@ fn march (n:int, k:double) -> double {nothrow unique}
   (+:double var($sr_pos_0) var($sr_pos_1))
 ```
 
+<a id="Showcase-B-After"></a>
 ## Showcase B — After
 
-The After program of the exhibit, which illustrates the work left at run time rather than an equivalent program, runs in every mode.
+The After program of exhibit [Showcase B](../../../../docs/design/bip045_the-optimization-zoo.md#Showcase-B), which shows the work left at run time rather than an equivalent program, runs in every mode.
 
 ```babble
 def march = fn (n: int, k: double): double -> (
