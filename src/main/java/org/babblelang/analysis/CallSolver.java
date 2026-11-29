@@ -108,6 +108,10 @@ final class CallSolver {
      */
     Type call(Type callee, BabbleParser.CallContext ctx, Type expected, boolean recordTarget) {
         Type result = callInner(callee, ctx, expected, recordTarget);
+        if (result == Type.ERROR && hasNothingArgument(ctx)) {
+            // An argument never yields a value: the call is never made.
+            return Type.NOTHING;
+        }
         if (result != Type.ERROR && result != Type.NOTHING) {
             if (hasFrozenJavaMethod(callee)) {
                 return Type.frozen(result);
@@ -124,6 +128,15 @@ final class CallSolver {
         return result;
     }
 
+    private boolean hasNothingArgument(BabbleParser.CallContext ctx) {
+        for (BabbleParser.CallParameterContext argument : ctx.callParameters().callParameter()) {
+            if (checker.types().get(argument.expression()) == Type.NOTHING) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     private static boolean hasFrozenJavaMethod(Type callee) {
         for (Type m : Type.membersOf(TypeAlgebra.unwrapFrozen(callee))) {
             if (m instanceof Type.JavaMethod jm && jm.frozenReceiver()) {
@@ -136,7 +149,11 @@ final class CallSolver {
     private Type callInner(
             Type callee, BabbleParser.CallContext ctx, Type expected, boolean recordTarget) {
         List<BabbleParser.CallParameterContext> arguments = ctx.callParameters().callParameter();
-        if (callee == Type.ERROR || callee == Type.NOTHING) {
+        if (callee == Type.NOTHING) {
+            // A callee that never yields a value: the call is never made.
+            return Type.NOTHING;
+        }
+        if (callee == Type.ERROR) {
             return Type.ERROR;
         }
         if (callee instanceof Type.Union union) {

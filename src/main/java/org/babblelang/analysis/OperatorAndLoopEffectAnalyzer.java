@@ -170,6 +170,10 @@ final class OperatorAndLoopEffectAnalyzer {
             Type res,
             Reachability.Origin leftOrig,
             Reachability.Origin rightOrig) {
+        if (lt == Type.NOTHING || rt == Type.NOTHING) {
+            // Never evaluated: an operand never yields a value (nothing is the bottom type).
+            return;
+        }
         EffectChecker ec = w.ec;
         switch (op) {
             case "+" -> {

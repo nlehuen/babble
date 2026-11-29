@@ -145,6 +145,8 @@ final class TypeChecker {
             new IdentityHashMap<>();
     final Set<TypeNode> exportedTypeNodes = Collections.newSetFromMap(new IdentityHashMap<>());
     final Set<ParserRuleContext> failedDefs = Collections.newSetFromMap(new IdentityHashMap<>());
+    final Set<BabbleParser.FunctionLiteralContext> silentRecursiveResults =
+            Collections.newSetFromMap(new IdentityHashMap<>());
 
     /** One branch of a statically verified union-split overload call (BIP021-D11 #4). */
     record ResolvedSplitBranch(
@@ -721,6 +723,7 @@ final class TypeChecker {
                     }
                     members.checkInterfaces();
                     checkMissingTypes(file);
+                    reportSilentRecursiveResults();
                     FieldInitAnalysis.run(pass, file, this);
                     modalKinds.setCaching(true);
                     effectChecker.verify(file);
@@ -733,6 +736,9 @@ final class TypeChecker {
                         pass.analysis.typeDiagnostic(
                                 diagnostic.message(), diagnostic.line(), diagnostic.column());
                     }
+                    if (VERIFY) {
+                        verifyNoSilentErrors();
+                    }
                     LoweringAnalyzer.publish(pass, file, this);
                     TailCalls.publish(
                             pass.analysis,
@@ -742,6 +748,51 @@ final class TypeChecker {
                     this.builtSummary =
                             TypedModuleSummary.build(pass, this, new StaticRefs(pass, this));
                 });
+    }
+
+    /**
+     * A recursive function whose result failed with no diagnostic inside it has none: its result
+     * only comes from its recursive calls, through a def they initialize.
+     */
+    private void reportSilentRecursiveResults() {
+        for (BabbleParser.FunctionLiteralContext literal : silentRecursiveResults) {
+            if (!hasDiagnosticIn(literal)) {
+                BabbleParser.DefExpressionContext def = owningDef(literal);
+                if (def != null) {
+                    warn("Missing type: " + def.name.getText() + " (recursive)", def);
+                    failedDefs.add(def);
+                } else {
+                    warn("Missing type: function (recursive)", literal);
+                }
+            }
+        }
+    }
+
+    /** {@code babble.verify}: also check the type checker's own invariants. */
+    private static final boolean VERIFY = Boolean.getBoolean("babble.verify");
+
+    /**
+     * {@link Type#ERROR} relates to every type, so it is only sound next to a diagnostic: a program
+     * the analysis accepts must have no expression typed {@code ERROR}, else whatever flows through
+     * it goes unchecked. {@code super} is the exception: never a value, only the receiver of a
+     * super call, which {@link BlockScopes} enforces.
+     */
+    private void verifyNoSilentErrors() {
+        if (!pass.analysis.typeDiagnostics().isEmpty()) {
+            return;
+        }
+        for (Map.Entry<ParserRuleContext, Type> e : types.entrySet()) {
+            ParserRuleContext ctx = e.getKey();
+            if (e.getValue() == Type.ERROR
+                    && inFile(ctx)
+                    && !(ctx instanceof BabbleParser.SuperExpressionContext)) {
+                throw new IllegalStateException(
+                        "Internal error: "
+                                + ctx.getText()
+                                + " typed <error> without a diagnostic at line "
+                                + ctx.getStart().getLine());
+            }
+        }
     }
 
     /**
@@ -787,6 +838,7 @@ final class TypeChecker {
         p7Params.clear();
         functionLiterals.clear();
         failedDefs.clear();
+        silentRecursiveResults.clear();
         overloadAltLiterals.clear();
         overloadSelections.clear();
         resolvedOverloadCalls.clear();
@@ -1201,10 +1253,15 @@ final class TypeChecker {
             return cached;
         }
         if (!inProgress.add(ctx)) {
-            if (ctx instanceof BabbleParser.FunctionLiteralContext literal
-                    && (inferringResult.contains(literal)
-                            || provisionalResults.containsKey(literal))) {
-                return recursiveSignature(literal);
+            if (ctx instanceof BabbleParser.FunctionLiteralContext literal) {
+                if (inferringResult.contains(literal) || provisionalResults.containsKey(literal)) {
+                    return recursiveSignature(literal);
+                }
+                if (literal.type() != null) {
+                    // Typing its own defaults: a literal with an annotated result already has its
+                    // signature (this.g("s") in g's default is checked against it).
+                    return declaredSignature(literal);
+                }
             }
             return Type.ERROR;
         }
@@ -1249,6 +1306,24 @@ final class TypeChecker {
                         tparams,
                         params,
                         result,
+                        literalEffectSet(literal),
+                        TypeAnnotations.resolveForwardedParams(literal.effectPrefix(), params),
+                        TypeAnnotations.resolveCapturedCallings(literal.effectPrefix(), params)
+                                .keySet()),
+                literal);
+    }
+
+    /**
+     * The signature of a literal with an annotated result, from its parameters and annotation
+     * alone, without typing its default values or body.
+     */
+    private Type.Function declaredSignature(BabbleParser.FunctionLiteralContext literal) {
+        List<Type.Parameter> params = functionParameters(literal);
+        return recordFunctionLiteral(
+                new Type.Function(
+                        effectiveTypeParams(literal),
+                        params,
+                        annotator.annotation(literal.type(), scopeOf(literal)),
                         literalEffectSet(literal),
                         TypeAnnotations.resolveForwardedParams(literal.effectPrefix(), params),
                         TypeAnnotations.resolveCapturedCallings(literal.effectPrefix(), params)

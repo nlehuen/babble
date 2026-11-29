@@ -173,7 +173,7 @@ java.util.function.Function(42)
 ```
 
 ```error
-No applicable overload of java.util.function.Function for (java.lang.Integer): candidates are
+No applicable overload of java.util.function.Function for (int)
 ```
 
 ## Generic Java SAM rejects primitive element in array parameter

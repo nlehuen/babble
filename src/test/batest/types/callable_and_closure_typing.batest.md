@@ -317,14 +317,14 @@ def samFn: java.util.function.Function of (int, double) = java.util.function.Fun
 assert(samFn.apply(4) == 5.0)
 ```
 
-## Error: No applicable overload of java.lang.Runnable for (java.lang.Integer) ...
+## Error: No applicable overload of java.lang.Runnable for (int)
 
 ```babble
 java.lang.Runnable(42)
 ```
 
 ```error
-No applicable overload of java.lang.Runnable for (java.lang.Integer): candidates are
+No applicable overload of java.lang.Runnable for (int)
 ```
 
 ## Case 31

@@ -572,7 +572,7 @@ final class ExpressionTyper {
         if (ctx.safe != null) {
             Type receiverType = checker.synth(receiver, TypeChecker.Role.SELECTOR_RECEIVER);
             if (TypeChecker.isUnresolved(receiverType)) {
-                return Type.ERROR;
+                return receiverType == Type.NOTHING ? Type.NOTHING : Type.ERROR;
             }
             if (!canBeNull(receiverType)) {
                 checker.warn("Not nullable: " + receiver.getText(), ctx);
