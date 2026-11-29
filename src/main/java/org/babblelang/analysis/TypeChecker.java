@@ -115,13 +115,7 @@ final class TypeChecker {
 
     final Map<BabbleParser.FunctionLiteralContext, List<BabbleParser.ReturnExpressionContext>>
             functionReturns = new IdentityHashMap<>();
-    final Deque<BabbleParser.FunctionLiteralContext> inferenceStack = new ArrayDeque<>();
-    final Set<BabbleParser.FunctionLiteralContext> inferringResult =
-            Collections.newSetFromMap(new IdentityHashMap<>());
-    final Set<BabbleParser.FunctionLiteralContext> recursiveFunctions =
-            Collections.newSetFromMap(new IdentityHashMap<>());
-    final Map<BabbleParser.FunctionLiteralContext, Type> provisionalResults =
-            new IdentityHashMap<>();
+    final ResultInference results = new ResultInference();
     TypeEnv env = TypeEnv.EMPTY;
     final Map<ParserRuleContext, Type> inferredDefs = new IdentityHashMap<>();
     final Map<ParserRuleContext, Type> inferredMembers = new IdentityHashMap<>();
@@ -571,7 +565,7 @@ final class TypeChecker {
      * result stay quiet).
      */
     boolean seedingRecursion() {
-        return !inferenceStack.isEmpty() && recursiveFunctions.contains(inferenceStack.peek());
+        return results.seedingRecursion();
     }
 
     boolean checkingEffects() {
@@ -829,10 +823,7 @@ final class TypeChecker {
         callChecks.clear();
         contextualReturnTypes.clear();
         contextualTypeParams.clear();
-        inferenceStack.clear();
-        inferringResult.clear();
-        recursiveFunctions.clear();
-        provisionalResults.clear();
+        results.clear();
         env = TypeEnv.EMPTY;
         nextEscapingTargets.clear();
         p7Params.clear();
@@ -1141,9 +1132,7 @@ final class TypeChecker {
         }
         if (declaration instanceof BabbleParser.DefExpressionContext def) {
             BabbleParser.FunctionLiteralContext literal = unwrapFunctionLiteral(def.value);
-            if (literal != null
-                    && (inferringResult.contains(literal)
-                            || provisionalResults.containsKey(literal))) {
+            if (literal != null && (results.isInferring(literal))) {
                 return recursiveSignature(literal);
             }
         }
@@ -1172,8 +1161,7 @@ final class TypeChecker {
                     && def.type() == null) {
                 BabbleParser.FunctionLiteralContext literal = unwrapFunctionLiteral(def.value);
                 if (literal != null) {
-                    if (inferringResult.contains(literal)
-                            || provisionalResults.containsKey(literal)) {
+                    if (results.isInferring(literal)) {
                         return recursiveSignature(literal);
                     }
                     Type litCached = types.get(literal);
@@ -1197,9 +1185,7 @@ final class TypeChecker {
             if (declaration instanceof BabbleParser.DefExpressionContext def) {
                 if (def.value != null) {
                     BabbleParser.FunctionLiteralContext literal = unwrapFunctionLiteral(def.value);
-                    if (literal != null
-                            && (inferringResult.contains(literal)
-                                    || provisionalResults.containsKey(literal))) {
+                    if (literal != null && (results.isInferring(literal))) {
                         return recursiveSignature(literal);
                     }
                     Type valueType = synth(def.value);
@@ -1254,7 +1240,7 @@ final class TypeChecker {
         }
         if (!inProgress.add(ctx)) {
             if (ctx instanceof BabbleParser.FunctionLiteralContext literal) {
-                if (inferringResult.contains(literal) || provisionalResults.containsKey(literal)) {
+                if (results.isInferring(literal)) {
                     return recursiveSignature(literal);
                 }
                 if (literal.type() != null) {
@@ -1293,10 +1279,12 @@ final class TypeChecker {
         Type result;
         if (literal.type() != null) {
             result = annotator.annotation(literal.type(), scopeOf(literal));
-        } else if (provisionalResults.containsKey(literal)) {
-            result = provisionalResults.get(literal);
-        } else if (inferringResult.contains(literal)) {
-            return recursiveSignature(literal);
+        } else if (results.isInferring(literal)) {
+            Type provisional = results.frame(literal).provisional;
+            if (provisional == null) {
+                return recursiveSignature(literal);
+            }
+            result = provisional;
         } else {
             result = inferFunctionResult(literal);
         }
@@ -1347,19 +1335,15 @@ final class TypeChecker {
                 TypeAnnotations.resolveForwardedParams(literal.effectPrefix(), params);
         Set<String> captured =
                 TypeAnnotations.resolveCapturedCallings(literal.effectPrefix(), params).keySet();
-        if (provisionalResults.containsKey(literal)) {
+        ResultInference.Frame frame = results.frame(literal);
+        if (frame != null && frame.provisional != null) {
             return recordFunctionLiteral(
                     new Type.Function(
-                            tparams,
-                            params,
-                            provisionalResults.get(literal),
-                            effs,
-                            forwarded,
-                            captured),
+                            tparams, params, frame.provisional, effs, forwarded, captured),
                     literal);
         }
-        if (!inferenceStack.isEmpty() && inferenceStack.peek() == literal) {
-            recursiveFunctions.add(literal);
+        if (results.isInnermost(literal)) {
+            frame.recursive = true;
             Type result = slots.result(literal);
             if (result == null) {
                 result = Type.NOTHING;
@@ -1367,16 +1351,13 @@ final class TypeChecker {
             return recordFunctionLiteral(
                     new Type.Function(tparams, params, result, effs, forwarded, captured), literal);
         }
-        for (BabbleParser.FunctionLiteralContext fn : inferenceStack) {
+        for (BabbleParser.FunctionLiteralContext fn : results.through(literal)) {
             BabbleParser.DefExpressionContext def = owningDef(fn);
             if (def != null) {
                 warn("Missing type: " + def.name.getText() + " (recursive)", def);
                 failedDefs.add(def);
             } else {
                 warn("Missing type: function (recursive)", fn);
-            }
-            if (fn == literal) {
-                break;
             }
         }
         return recordFunctionLiteral(

@@ -1014,7 +1014,7 @@ final class ExpressionTyper {
         checker.types.put(ctx, sig);
         if (ctx.functionBlock != null
                 && !checker.types.containsKey(ctx.functionBlock)
-                && (ctx.type() == null || checker.inferenceStack.isEmpty())) {
+                && (ctx.type() == null || checker.results.isEmpty())) {
             TypeEnv saved = checker.env;
             checker.env = saved.enterCallable();
             try {
@@ -1289,8 +1289,7 @@ final class ExpressionTyper {
         if (checker.inFile(function) && !role.isCallee()) {
             checker.nextEscapingTargets.add(function);
         }
-        if (checker.inferringResult.contains(function)
-                || checker.provisionalResults.containsKey(function)) {
+        if (checker.results.isInferring(function)) {
             return checker.recursiveSignature(function);
         }
         return checker.signature(function, expected);
