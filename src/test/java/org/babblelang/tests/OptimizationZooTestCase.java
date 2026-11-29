@@ -38,7 +38,6 @@ import org.babblelang.ir.hir.HirPrinter;
 import org.babblelang.tests.batest.BatestTestCase;
 import org.babblelang.wasm.WasmCompiler;
 import org.babblelang.wasm.WasmProgramLinker;
-import org.babblelang.wasm.WatPrinter;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -64,9 +63,10 @@ import org.objectweb.asm.tree.MethodNode;
  *       case is linked, and every program formatter-clean. The specs run them in every mode, with
  *       {@code HirVerifier} and ASM {@code CheckClassAdapter}, and check the equivalences and HIR
  *       goldens.
- *   <li>The exhibits a spec cannot check: {@code babblec} cross-module inlining ({@code Z5.2}), JVM
- *       switch tables and slot coloring ({@code Z9.6}, {@code Z9.7}), and WebAssembly 3.0 at {@code
- *       -O2} ({@code Z9.6}, {@code Z9.8}).
+ *   <li>The exhibits a spec cannot check: {@code babblec} cross-module inlining ({@code Z5.2}) and
+ *       JVM switch tables and slot coloring ({@code Z9.6}, {@code Z9.7}); the WebAssembly 3.0
+ *       lowering of {@code Z9.6} and {@code Z9.8} is pinned by {@code wat -O2} blocks of their
+ *       spec.
  *   <li>The compiler is strictly deterministic across repeated sequential and concurrent
  *       compilations for canonical HIR, raw HIR, JVM {@code .class} bytecode, and WebAssembly 3.0
  *       {@code .wasm} binaries.
@@ -390,7 +390,7 @@ public class OptimizationZooTestCase {
     // ------------------------------------------------------------------ 3. Java-only checks
 
     static List<String> javaOnlyExhibits() {
-        return List.of("Z5.2", "Z9.6", "Z9.7", "Z9.8");
+        return List.of("Z5.2", "Z9.6", "Z9.7");
     }
 
     @ParameterizedTest(name = "{0}")
@@ -412,37 +412,6 @@ public class OptimizationZooTestCase {
                         HirCanonicalPrinter.printAlphaNormalized(before, target),
                         "Z5.2 cross-module inlining at -O2");
             }
-            case "Z9.8" -> {
-                BabbleScriptEngine wasmEngine = newEngine(2);
-                MapModuleSource src = new MapModuleSource().put("main.ba", beforeSrc);
-                List<BabbleScriptEngine.HirProgramModule> mods =
-                        wasmEngine.compileProgramToHir(src, "main.ba", CompilationTarget.WASM_JS);
-                List<WasmProgramLinker.ModuleInput> inputs =
-                        mods.stream()
-                                .map(m ->
-                                        new WasmProgramLinker.ModuleInput(
-                                                m.id().key(),
-                                                m.id().displayName(),
-                                                m.hir(),
-                                                m.staticImportKeys()))
-                                .toList();
-                WasmCompiler.CompileResult wasmRes =
-                        WasmCompiler.compile(
-                                inputs,
-                                new WasmCompiler.Options(
-                                        CompilationTarget.WASM_JS, true, true, false, false),
-                                "z98.wasm");
-                Assertions.assertTrue(wasmRes.ok(), "Z9.8 should compile cleanly to Wasm 3.0");
-                String fnWat =
-                        WatPrinter.asDumpable(wasmRes.module())
-                                .printCanonical(new IrTarget.Fn("sumScaled"));
-                Assertions.assertFalse(
-                        fnWat.contains("call $arr_check_bounds"),
-                        "Z9.8 Wasm sumScaled() should elide $arr_check_bounds:\n" + fnWat);
-                Assertions.assertTrue(
-                        fnWat.contains("i32.div_u"),
-                        "Z9.8 Wasm sumScaled() should lower i // d to i32.div_u:\n" + fnWat);
-            }
             case "Z9.6" -> {
                 // Verify JVM jump table for dayType
                 CompiledBabbleScript compiled = compileScript(beforeSrc, 2);
@@ -462,41 +431,6 @@ public class OptimizationZooTestCase {
                     }
                 }
                 Assertions.assertTrue(foundSwitch, "Z9.6 dayType should emit a JVM switch table");
-
-                // Verify Wasm 3.0 single-implementer devirtualization for measure(s: Shape)
-                BabbleScriptEngine wasmEngine = newEngine(2);
-                MapModuleSource src = new MapModuleSource().put("main.ba", beforeSrc);
-                List<BabbleScriptEngine.HirProgramModule> mods =
-                        wasmEngine.compileProgramToHir(src, "main.ba", CompilationTarget.WASM_JS);
-                List<WasmProgramLinker.ModuleInput> inputs =
-                        mods.stream()
-                                .map(m ->
-                                        new WasmProgramLinker.ModuleInput(
-                                                m.id().key(),
-                                                m.id().displayName(),
-                                                m.hir(),
-                                                m.staticImportKeys()))
-                                .toList();
-                WasmCompiler.CompileResult wasmRes =
-                        WasmCompiler.compile(
-                                inputs,
-                                new WasmCompiler.Options(
-                                        CompilationTarget.WASM_JS, true, true, false, false),
-                                "z96.wasm");
-                Assertions.assertTrue(wasmRes.ok(), "Z9.6 should compile cleanly to Wasm 3.0");
-                String wat = WatPrinter.print(wasmRes.module());
-                // Single-implementer measure() emits direct `call` to Circle.area, not `call_ref`
-                int measureIdx = wat.indexOf("measure");
-                Assertions.assertTrue(measureIdx >= 0, "Expected measure function in WAT");
-                int funcEnd = wat.indexOf("\n  (func ", measureIdx + 1);
-                String measureWat =
-                        funcEnd > measureIdx
-                                ? wat.substring(measureIdx, funcEnd)
-                                : wat.substring(measureIdx);
-                Assertions.assertFalse(
-                        measureWat.contains("call_ref"),
-                        "Z9.6 Wasm measure() should devirtualize single-implementer Shape.area:\n"
-                                + measureWat);
             }
             case "Z9.7" -> {
                 // Verify HirSlotAllocator reduces JVM maxLocals at -O1/-O2 vs -O0
