@@ -52,7 +52,7 @@ flowchart LR
 
 ## 2. Master Zoo Directory
 
-All **47 implemented optimizations** across **9 enclosures**:
+All **49 implemented optimizations** across **9 enclosures**:
 
 | ID | Exhibit | Level | Targets | Pass / Component | Static Prerequisite | Source BIP |
 |---|---|---|---|---|---|---|
@@ -64,6 +64,7 @@ All **47 implemented optimizations** across **9 enclosures**:
 | **Z1.6** | Short-Circuit Logic Folding | `-O1`+ | JVM, Wasm | `HirConstFolder` / `HirSccpPass` | Constant LHS of `and` / `or` | `BIP014`, `BIP039` |
 | **Z1.7** | Constant Branch & Dead-Loop Pruning | `-O1`+ | JVM, Wasm | `HirConstFolder` / `HirSccpPass` | Constant `if` / `while` condition | `BIP014`, `BIP039` |
 | **Z1.8** | Constant `match` Folding & Guard Pruning | `-O1`+ | JVM, Wasm | `HirConstFolder` / `HirSccpPass` | Constant scrutinee or guard; pure skipped arms | `BIP038` |
+| **Z1.9** | Conditional Value-Range & Hole Propagation (CVRP) | `-O2` | JVM, Wasm | `HirSccpPass` (`IntBounds`) | Discrete integral bounds `[min, max] \ holes`, range literals, `nonneg`/`positive` axioms | `BIP047` |
 | **Z2.1** | Integer Arithmetic Identities & Annihilators | `-O1`+ | JVM, Wasm | `AlgebraicRules` / `HirEGraphSimplifyPass` | Integral `int`/`long` (never IEEE-754 float) | `BIP014`, `BIP027` |
 | **Z2.2** | Floored Division & Modulo Algebraic Laws | `-O1`+ | JVM, Wasm | `AlgebraicRules` / `HirEGraphSimplifyPass` | Integral `//`/`mod`; overflow guard for `(x*c)//c` | `BIP031` |
 | **Z2.3** | Integer & String Associative / Commutative Reassociation | `-O1`+ | JVM, Wasm | `AlgebraicRules` (`EGraph`) | Pure `nothrow @TERMINATING` `int`/`long`/`string` | `BIP014`, `BIP027` |
@@ -103,6 +104,7 @@ All **47 implemented optimizations** across **9 enclosures**:
 | **Z9.5** | Immutable `def` Value Capture, `ACC_FINAL` & TDZ-Free Reads | `-O0`+ / `-O1`+ | JVM, Wasm | `HirNameInitAnalysis` / `ClassGen` / `Bootstrap` / Wasm | `def` immutability + definite initialization | `BIP034`, `BIP040` |
 | **Z9.6** | Static Dispatch, `fastRecord`, Jump Tables, Devirt & ICs | `-O0`+ | JVM, Wasm | `HirEmitter` / `MatchEmitter` / `WasmMemberEmitter` / `Bootstrap` | Static target / `>= 3` const arms / closed-world Wasm | `BIP001`, `BIP025`, `BIP038` |
 | **Z9.7** | Live-Range Slot Coloring, Dead-Result Suppression & AOT Tree-Shaking | `-O0`+ / `-O1`+ / `babblec` | JVM, Wasm | `HirSlotAllocator` / `ControlAndOpEmitter` / `RuntimeShaker` | Liveness, statement position, static imports | `BIP006`, `BIP025`, `BIP039` |
+| **Z9.8** | Bounds-Driven Array BCE, Inline `div_u`/`rem_u` & `validateStep` Elision | `-O2` | JVM, Wasm | `HirSccpPass` / `WasmArrayOpsGen` / `WasmFuncEmitter` / `JvmOpEmitter` / `LoopEmitter` | Symbolic `0 <= i < a.size()`, non-neg dividend + positive divisor/step | `BIP047` |
 
 ---
 
@@ -309,6 +311,48 @@ def classify = fn (x: int): string -> (
 ```
 
 > *Soundness boundary:* Stops trimming non-matching arms if an earlier arm's pattern or guard could have side effects or throw.
+
+---
+
+### Z1.9 — Conditional Value-Range & Hole Propagation (CVRP)
+*Level: `-O2` | Targets: JVM, Wasm | Pass: [`HirSccpPass.java`](../../src/main/java/org/babblelang/opt/hir/HirSccpPass.java), [`IntBounds.java`](../../src/main/java/org/babblelang/analysis/IntBounds.java)*
+
+Tracks wraparound-sound integral intervals with explicit excluded-value holes (`[min, max] \ holes`, up to 8 holes) across `if`/`else`, `match` arms, discrete `BIP031` range loops, `nonneg`/`positive` curated axioms, and intra-/cross-module function return bounds. Prunes dead comparisons/branches, simplifies `Math.abs(x)` on non-negative values, folds `0 <= x < c` `mod`/`//`, and shifts excluded holes bijectively across `x - 1` so `100 // (x - 1)` in an `else` branch of `x == 1` becomes `nothrow` and hoists via LICM!
+
+**Before**
+```babble
+def sumSafe = fn (n: int, x: int): int -> (
+    if x == 1 then (
+        5 * n
+    ) else (
+        var s = 0
+        for i in 0..<n then (
+            if i >= 0 then (
+                s += java.lang.Math.abs(i) + 100 // (x - 1)
+            )
+        )
+        s
+    )
+)
+```
+
+**After**
+```babble
+def sumSafe = fn (n: int, x: int): int -> (
+    if x == 1 then (
+        5 * n
+    ) else (
+        var s = 0
+        def q = 100 // (x - 1)
+        for i in 0..<n then (
+            s += i + q
+        )
+        s
+    )
+)
+```
+
+> *Soundness boundary:* Wraparound-exact on 32-bit `int` and 64-bit `long` (e.g., `Math.abs(Integer.MIN_VALUE) == Integer.MIN_VALUE` is preserved), and guard-anchored via `HirExpr.Narrow(BOUNDS)` so a `nothrow` division or array load never hoists above its controlling inner `if` guard.
 
 ---
 
@@ -1583,6 +1627,43 @@ def staged = fn (x: int): int -> (
 ```
 
 > *Soundness boundary:* Parameters, captured/cell variables, potentially undefined locals, and locals live across `try` exception edges are pinned to dedicated slots and never colored together; programs with dynamic `import(expr)` keep the full runtime in `babblec` jars.
+
+---
+
+### Z9.8 — Bounds-Driven Array BCE, Inline `div_u`/`rem_u` & `validateStep` Elision
+*Level: `-O2` | Targets: JVM, Wasm | Component: [`HirSccpPass.java`](../../src/main/java/org/babblelang/opt/hir/HirSccpPass.java), [`WasmArrayOpsGen.java`](../../src/main/java/org/babblelang/wasm/WasmArrayOpsGen.java), [`WasmFuncEmitter.java`](../../src/main/java/org/babblelang/wasm/WasmFuncEmitter.java), [`JvmOpEmitter.java`](../../src/main/java/org/babblelang/compiler/JvmOpEmitter.java), [`LoopEmitter.java`](../../src/main/java/org/babblelang/compiler/LoopEmitter.java)*
+
+Turns compiler-inferred scalar bounds (`BIP047`) directly into tighter machine instructions on both backends:
+- **Array bounds-check & negative-size check elision (Wasm 3.0):** when `0 <= i < a.size()` is proven (from `for i in 0..<a.size()`, `while i < a.size()`, `k mod a.size()`, or constant array size), emits direct WasmGC `array.get`/`array.set` with zero `call $arr_check_bounds`; `array(n)` with proven `n >= 0` skips `call $arr_check_neg`.
+- **Inline unsigned/direct division & modulo (JVM & Wasm 3.0):** when `x >= 0` and `d > 0` (even for non-constant `d`), emits `IDIV`/`IREM` (`LDIV`/`LREM`) on JVM and `i32.div_u`/`i32.rem_u` (`i64.div_u`/`i64.rem_u`) on Wasm 3.0 instead of calling `Math.floorDiv`/`$floor_div_int`.
+- **Counted-range `validateStep` elision (JVM & Wasm 3.0):** when a loop step is proven `>= 1`, skips `Range.validateStep` / `$range_validate_step_*`.
+
+**Before**
+```babble
+def sumScaled = fn (a: array of int, d: int): int -> (
+    if d <= 0 then (return 0)
+    var s = 0
+    for i in 0..<a.size() then (
+        s += a.get(i) + (i // d)
+    )
+    s
+)
+```
+
+**After**
+```babble
+def sumScaled = fn (a: array of int, d: int): int -> (
+    if d <= 0 then (return 0)
+    var s = 0
+    ;; `0 <= i < a.size()` elides Wasm `$arr_check_bounds`; `i >= 0` & `d >= 1` lowers `//` to `IDIV` / `i32.div_u`:
+    for i in 0..<a.size() then (
+        s += a.get(i) + (i // d)
+    )
+    s
+)
+```
+
+> *Soundness boundary:* Any unproved upper bound (`a.get(a.size())`), negative index, or possibly-zero/negative divisor or step retains the exact runtime bounds/division/step check.
 
 ---
 

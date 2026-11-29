@@ -22,8 +22,8 @@ import org.babblelang.opt.HirRewriter;
 
 /**
  * Lattice, flow state, condition/match refinement, symbolic array-length tracking, and range
- * algebraic simplification helpers for {@link HirSccpPass} CVRP ({@code BIP047-P2}, {@code
- * BIP047-P3}, {@code BIP047-D2}–{@code D7}, {@code BIP047-D11}–{@code D12}).
+ * algebraic simplification helpers for {@link HirSccpPass} CVRP ({@code BIP047-I2}, {@code
+ * BIP047-I3}, {@code BIP047-D2}–{@code D7}, {@code BIP047-D11}–{@code D12}).
  */
 final class HirSccpBounds {
     private HirSccpBounds() {}

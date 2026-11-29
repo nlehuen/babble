@@ -563,7 +563,13 @@ final class HirConstFolder {
 
     static boolean samePureScalarLeaf(HirExpr a, HirExpr b, HirModule module) {
         HirExpr ua = HirRewriter.unwrapTransparent(a);
+        while (ua instanceof HirExpr.Narrow n && n.narrowKind() == HirExpr.NarrowKind.BOUNDS) {
+            ua = HirRewriter.unwrapTransparent(n.operand());
+        }
         HirExpr ub = HirRewriter.unwrapTransparent(b);
+        while (ub instanceof HirExpr.Narrow n && n.narrowKind() == HirExpr.NarrowKind.BOUNDS) {
+            ub = HirRewriter.unwrapTransparent(n.operand());
+        }
         if (ua instanceof HirExpr.Const ca && ub instanceof HirExpr.Const cb) {
             return java.util.Objects.equals(ca.value(), cb.value())
                     && ca.meta().kind() == cb.meta().kind();

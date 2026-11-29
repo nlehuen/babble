@@ -32,7 +32,7 @@ import org.babblelang.runtime.Truth;
 
 /**
  * Structured Conditional Value-Range &amp; Constant Propagation ({@code HirSccpPass} / CVRP) over
- * typed {@link HirModule} ({@code BIP039-D6}, {@code BIP039-I3}, {@code BIP047-P2}, {@code
+ * typed {@link HirModule} ({@code BIP039-D6}, {@code BIP039-I3}, {@code BIP047-I2}, {@code
  * BIP047-D11}).
  *
  * <p>Unifies constant propagation with the wraparound-sound {@link IntBounds} ({@code [min, max] \
@@ -1785,7 +1785,7 @@ public final class HirSccpPass implements HirPass {
             if (mathRes != null) {
                 return mathRes;
             }
-            // Preserve any front-end axiom return bounds attached during HirBuilder (BIP047-P4).
+            // Preserve any front-end axiom return bounds attached during HirBuilder (BIP047-I4).
             PrimitiveKind rk = call.meta().kind();
             if (IntBounds.isDiscreteIntegral(rk)) {
                 IntBounds axB = call.meta().bounds();
