@@ -1,6 +1,6 @@
 # `babble equivalent` blocks: optimized HIR compared with hand-written Babble
 
-References: `BIP029-D12`. A `;; babble equivalent [-O<levels>] [<target>...]` block holds a Babble program that must compile to the same canonical HIR as its case after the optimizations of each listed level (`-O2` when none is listed), with local variables renamed by first occurrence so that compiler temps (`$licm0`) match hand-written names. The equivalent program also runs in every JVM mode and must print and fail exactly like its case.
+References: `BIP029-D12`. A `;; babble equivalent [-O<levels>] [<target>...]` block holds a Babble program that must compile to the same canonical HIR as its case after the optimizations of each listed level (`-O2` when none is listed), up to what a hand-written program cannot reproduce: local variables are renamed by first occurrence (so compiler temps such as `$licm0` match hand-written names), groupings the emitter ignores (statement blocks, `box`es whose value is discarded) are dissolved, and the source-level effects of function headers are set aside. The equivalent program also runs in every JVM mode and must print the same output and fail with the same error as its case (warnings may differ). Rejected directives and detected mismatches are covered by `BatestEquivalenceTestCase`.
 
 ## Constant folding of an arithmetic chain
 
