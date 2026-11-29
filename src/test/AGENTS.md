@@ -81,7 +81,7 @@ mvn -q verify -Pbatest
 # each rebuild), then probe the line, method or branch arms while editing the case
 curl -sS -X POST "http://127.0.0.1:7331/crib?format=text&probe=org.babblelang.opt.HirPurity:840&probe=org.babblelang.opt.HirPurity:812:br" --data-binary @probe.batest.md
 # Stop at full credit (true, or "all" for a branch) with commitReady ; rerun misses on caches with probeConfirm=fresh
-# The batest-coverage skill (.agents/skills/batest-coverage/SKILL.md) wraps this loop : hotspot_probes.py, probe.py
+# The batest-coverage skill (.agents/skills/batest-coverage/SKILL.md) wraps this loop (probe.py) ; uncovered.txt lists each line as its probe location
 
 # Formatter cleanliness check on all remaining .ba files
 java -jar target/babble-1.0-SNAPSHOT.jar -format -check examples src/main/java/org/babblelang/axioms

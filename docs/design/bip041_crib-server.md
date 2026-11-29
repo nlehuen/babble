@@ -468,13 +468,13 @@ src/test/java/org/babblelang/tests/
 The `-Pbatest` coverage gate (six scopes at `>= 80%` line and branch coverage) produces impact-ranked hotspots and a full uncovered map (`target/batest-report/uncovered.txt`) such as :
 
 ```text
-=== #3 org.babblelang.opt.HirPurity [OPTIMIZER_O1] missedBr=14 (71.4%, 35/49), missedLn=9 ...
+=== #3 org.babblelang.opt.HirPurity [OPTIMIZER] missedBr=14 (71.4%, 35/49), missedLn=9 ...
   Missed/partial lines:
-    L812   [BR 1/2] if (node.effects().isEmpty() && !escapes) {
-    L840   [MISS  ]     return Purity.IMPURE;
+    org.babblelang.opt.HirPurity:812:br [BR 1/2] if (node.effects().isEmpty() && !escapes) {
+    org.babblelang.opt.HirPurity:840    [MISS  ]     return Purity.IMPURE;
 ```
 
-The person or agent closing that gap then writes a `.batest.md` case meant to reach `HirPurity` line 840, or the missing arm of line 812. Today the only way to find out whether the case did is a full `mvn -q verify -Pbatest` (four instrumented JVMs plus the reporter : minutes), or a filtered run that still pays for Maven, Surefire and JaCoCo instrumentation (tens of seconds). Most attempts miss : the input never reaches the target, or reaches it through a path the optimizer already folded away, and every miss costs another full run.
+Each missed or partial line is named by its probe location (§9.3), ready to paste into a `probe=` parameter. The person or agent closing that gap then writes a `.batest.md` case meant to reach `HirPurity` line 840, or the missing arm of line 812. Today the only way to find out whether the case did is a full `mvn -q verify -Pbatest` (four instrumented JVMs plus the reporter : minutes), or a filtered run that still pays for Maven, Surefire and JaCoCo instrumentation (tens of seconds). Most attempts miss : the input never reaches the target, or reaches it through a path the optimizer already folded away, and every miss costs another full run.
 
 The question asked is boolean (*did this case reach this location, in which modes ?*), and `-crib` already runs the case in ~10–50 ms on a warm worker JVM. `BIP041-I5` answers it in the same request : the client names one or more **probe locations**, and the response says, per case and per mode, whether each was reached, and whether the coverage gate would credit it (`BIP041-D14`). JaCoCo stays the source of truth for the gate (`BIP041-D13`); probes shorten the inner loop of writing the cases that move it.
 

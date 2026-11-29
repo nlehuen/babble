@@ -402,7 +402,7 @@ Full uncovered line/branch map : target/batest-report/uncovered.txt
 Inspect class(es) (no re-run)  : mvn -q exec:java@batest-report -Pbatest -Dbatest.inspect=<Class[,Class2]> -Dbatest.minLinePct=0 -Dbatest.minBranchPct=0
 ```
 
-Passing `-Dbatest.inspect=<Class[,Class2]>` (either on `verify -Pbatest` or directly via `exec:java@batest-report` without re-running tests) or reading `target/batest-report/uncovered.txt` prints ranked uncovered methods and every missed/partial branch line alongside the exact source lines from `src/main/java`, so several `.batest` files across multiple scopes can be planned and written in a single iteration.
+Passing `-Dbatest.inspect=<Class[,Class2]>` (either on `verify -Pbatest` or directly via `exec:java@batest-report` without re-running tests) or reading `target/batest-report/uncovered.txt` prints ranked uncovered methods and every missed/partial branch line alongside the exact source lines from `src/main/java`, each line named by its `-crib` probe location (`Class:line` for a missed line, `Class:line:br` for a line with missed branches, `BIP041` §9.3), so several `.batest` files across multiple scopes can be planned and written in a single iteration.
 
 ---
 

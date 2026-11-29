@@ -184,6 +184,13 @@ public class BatestCoverageReporterTestCase {
         Assertions.assertTrue(
                 summary.contains("\"branchesCovered\": 3, \"branchesTotal\": 4"), summary);
         Assertions.assertTrue(Files.isRegularFile(reportDir.resolve("uncovered.txt")));
+        // Every missed or partial line is listed as a -crib probe location (BIP041 §9.3) :
+        // Class:line:br for a line with missed branches.
+        String uncovered =
+                Files.readString(reportDir.resolve("uncovered.txt"), StandardCharsets.UTF_8);
+        Assertions.assertTrue(
+                uncovered.contains("    org.babblelang.runtime.Operators:20:br [BR 1/2]"),
+                uncovered);
 
         // Verify branch threshold enforcement (sharedRuntimeCombined is 3/4 = 75.0% < 80.0%)
         Assertions.assertThrows(
