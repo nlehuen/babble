@@ -128,7 +128,7 @@ n.foo = 2
 ```
 
 ```error
-Not a scope : n
+Not a scope : n is an int, and primitives have no members
 ```
 
 ## Overloaded method implementing two Java interfaces with same abstract signature deduplicates check

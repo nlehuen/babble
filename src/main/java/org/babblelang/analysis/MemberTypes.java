@@ -273,8 +273,42 @@ final class MemberTypes {
             return Type.ERROR;
         }
         // The 8 primitives, null, functions, any : memberless.
-        checker.warn("Not a scope : " + receiverText, at);
+        checker.warn(notAScope(receiverText, receiver, name), at);
         return Type.ERROR;
+    }
+
+    /** Babble's conversion for each {@code java.lang.Number}-style method a primitive lacks. */
+    private static final Map<String, String> PRIMITIVE_CONVERSIONS =
+            Map.of(
+                    "byteValue", "byte",
+                    "shortValue", "short",
+                    "intValue", "int",
+                    "longValue", "long",
+                    "floatValue", "float",
+                    "doubleValue", "double",
+                    "toString", "string");
+
+    /**
+     * {@code Not a scope : x}, saying why when {@code x} is one of the 8 memberless primitives
+     * (BIP011-D5), and which conversion replaces a wrapper method such as {@code intValue}.
+     */
+    static String notAScope(String receiverText, Type receiver, String name) {
+        if (!Type.isPrimitiveScalar(receiver)) {
+            return "Not a scope : " + receiverText;
+        }
+        String type = receiver.toString();
+        String message =
+                "Not a scope : "
+                        + receiverText
+                        + (type.equals("int") ? " is an " : " is a ")
+                        + type
+                        + ", and primitives have no members";
+        String conversion = name == null ? null : PRIMITIVE_CONVERSIONS.get(name);
+        if (conversion == null) {
+            return message;
+        }
+        String replacement = conversion.equals(type) ? "x" : conversion + "(x)";
+        return message + " : write " + replacement + " for x." + name + "()";
     }
 
     static final Set<String> RANGE_MEMBER_NAMES =
@@ -544,7 +578,7 @@ final class MemberTypes {
                     at instanceof BabbleParser.AssignExpressionContext assign
                             ? ScopeAnalysis.assignReceiver(assign).getText()
                             : name;
-            checker.warn("Not a scope : " + receiverText, at);
+            checker.warn(notAScope(receiverText, receiver, null), at);
         }
         if (member == null) {
             return null;

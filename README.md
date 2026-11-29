@@ -209,6 +209,8 @@ assert(2147483647 + 1 == -2147483648)
 
 `int(x)` and `double(x)` convert : `int` truncates a `double` towards zero, and fails on one
 out of the `int` range, an infinity or `NaN` ; `double` widens an `int`. Both parse a string.
+Numbers, like the other primitives, have no members : write `int(y + z)`, not
+`(y + z).intValue()`, and `string(n)`, not `n.toString()`. The error says which conversion to use.
 `//` and `mod` perform floored integer division and modulo (`Math.floorDiv` and `Math.floorMod`
 semantics, so `a == b * (a // b) + a mod b` and `a mod b` takes the divisor's sign) on integral
 scalars (`byte`/`short`/`int` → `int`, `long` → `long`), and `//=` is the compound assignment.

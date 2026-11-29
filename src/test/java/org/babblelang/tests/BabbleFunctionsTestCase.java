@@ -281,7 +281,7 @@ public class BabbleFunctionsTestCase extends BabbleTestBase {
                         ScriptException.class,
                         () -> interpret("def f = fn (a:int) -> (\n  def b = 1\n  b.x\n)\n\nf(1)"));
         Assertions.assertEquals(
-                "org.babblelang.runtime.BabbleException: Not a scope : b in <input> at line number 3 at column number 3",
+                "org.babblelang.runtime.BabbleException: Not a scope : b is an int, and primitives have no members in <input> at line number 3 at column number 3",
                 deeper.getMessage());
     }
 

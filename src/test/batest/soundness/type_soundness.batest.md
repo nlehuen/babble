@@ -153,7 +153,7 @@ f("hi")
 ```
 
 ```error
-Not a scope : x
+Not a scope : x is an int, and primitives have no members
 ```
 
 ## Short-circuit or reassigning null-narrowed var must invalidate else narrowing

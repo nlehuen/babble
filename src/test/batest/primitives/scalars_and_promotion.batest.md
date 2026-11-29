@@ -273,7 +273,7 @@ def x = (1L).toString()
 ```
 
 ```error
-Not a scope : (1L)
+Not a scope : (1L) is a long, and primitives have no members : write string(x) for x.toString()
 ```
 
 ## Memberless primitives : char has no members
@@ -283,7 +283,54 @@ def x = 'a'.toString()
 ```
 
 ```error
-Not a scope : 'a'
+Not a scope : 'a' is a char, and primitives have no members : write string(x) for x.toString()
+```
+
+## Memberless primitives : a parenthesized double has no members either
+
+Parentheses do not box : `(y + z).intValue()` selects on a `double`, and the error names the
+conversion that replaces the wrapper method.
+
+```babble
+def y = 1.5
+def z = 2.25
+def n = (y + z).intValue()
+```
+
+```error
+Not a scope : (y+z) is a double, and primitives have no members : write int(x) for x.intValue()
+```
+
+## Memberless primitives : a wrapper method of the same type needs no conversion
+
+```babble
+def f : float = 1.5f
+def g = f.floatValue()
+```
+
+```error
+Not a scope : f is a float, and primitives have no members : write x for x.floatValue()
+```
+
+## Memberless primitives : no hint for a member without a conversion
+
+```babble
+def b = true
+def h = b.hashCode()
+```
+
+```error
+Not a scope : b is a bool, and primitives have no members
+```
+
+## Memberless primitives : int(x) converts, and parentheses select on non-primitives
+
+```babble
+def y = 1.5
+def z = 2.25
+assert(int(y + z) == 3 and int(-(y + z)) == -3)
+assert(string(1L) == "1" and long(y) == 1L)
+assert(("ab" + "c").length() == 3)
 ```
 
 ## Case 26

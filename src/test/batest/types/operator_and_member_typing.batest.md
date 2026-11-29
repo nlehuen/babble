@@ -321,7 +321,7 @@ assert(b.v == 20 and GBox.getCount() == 5)
 ```
 
 ```error
-Not a scope : (5)
+Not a scope : (5) is an int, and primitives have no members
 ```
 
 ## Error : Not a scope : 42
@@ -331,7 +331,7 @@ Not a scope : (5)
 ```
 
 ```error
-Not a scope : 42
+Not a scope : 42 is an int, and primitives have no members
 ```
 
 ## Error : No such member : missing

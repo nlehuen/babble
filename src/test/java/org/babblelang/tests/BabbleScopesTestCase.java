@@ -125,11 +125,20 @@ public class BabbleScopesTestCase extends BabbleTestBase {
     public void testSelectingFromANonScope() {
         // A raw ClassCastException used to escape the interpreter here.
         assertStaticFails("def s = \"hi\" ; s.nope", "No such name in java.lang.String : nope", 16);
-        assertStaticFails("def b = true ; b.value", "Not a scope : b", 16);
-        assertStaticFails("def n = 1 ; n.value", "Not a scope : n", 13);
+        assertStaticFails(
+                "def b = true ; b.value",
+                "Not a scope : b is a bool, and primitives have no members",
+                16);
+        assertStaticFails(
+                "def n = 1 ; n.value",
+                "Not a scope : n is an int, and primitives have no members",
+                13);
         // null is not a scope either, and used to surface as a NullPointerException.
         assertStaticFails("def n : any? = null ; n.value", "Not a scope : n", 23);
-        assertStaticFails("def f = fn () -> ( 1 ) ; f().value", "Not a scope : f()", 26);
+        assertStaticFails(
+                "def f = fn () -> ( 1 ) ; f().value",
+                "Not a scope : f() is an int, and primitives have no members",
+                26);
         assertStaticFails(
                 "def f = fn (x : any) : any -> ( x ) ; f(1).value", "Not a scope : f(1)", 39);
     }

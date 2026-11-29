@@ -65,7 +65,7 @@ public class TypeCheckerTestCase {
                 "1:13 Missing type : a",
                 "1:16 Missing type : b",
                 "2:13 Missing type : x",
-                "3:25 Not a scope : i",
+                "3:25 Not a scope : i is an int, and primitives have no members",
                 "4:1 Missing type : n");
     }
 
@@ -393,7 +393,7 @@ public class TypeCheckerTestCase {
                 "def apply = fn (f : fn (x : int) : int, v : int) : int -> ( f(v) )\n"
                         + "apply(fn (x) -> ( x + 1 ), 1)\napply(v: 1, f: fn (x) -> ( x * 2 ))\n"
                         + "apply(fn (x) -> ( x.nope ), 1)\napply(fn (x) -> ( \"s\" ), 1)",
-                "4:19 Not a scope : x",
+                "4:19 Not a scope : x is an int, and primitives have no members",
                 "5:7 Type error : expected (x : int) : int, got (x : int) : string");
         assertDiagnostics(
                 "def Point = class (def x : int) ()\n"
@@ -409,18 +409,18 @@ public class TypeCheckerTestCase {
                 "3:46 No such member : nope",
                 "4:17 No such member : nope",
                 "6:18 Type error : expected string, got int",
-                "7:74 Not a scope : b",
+                "7:74 Not a scope : b is an int, and primitives have no members",
                 "8:91 No such member : nope",
                 "9:52 No such member : nope",
-                "10:68 Not a scope : x");
+                "10:68 Not a scope : x is an int, and primitives have no members");
         assertDiagnostics(
                 "def ok1 = java.util.function.IntUnaryOperator(fn (x) -> ( x + 1 ))\n"
                         + "def n1 : string = ok1.applyAsInt(2)\n"
                         + "def bad1 : java.util.function.IntUnaryOperator = fn (x) -> ( x.nope )\n"
                         + "java.util.concurrent.atomic.AtomicInteger(1).updateAndGet(fn (x) -> ( x.nope ))",
                 "2:19 Type error : expected string, got int",
-                "3:62 Not a scope : x",
-                "4:71 Not a scope : x");
+                "3:62 Not a scope : x is an int, and primitives have no members",
+                "4:71 Not a scope : x is an int, and primitives have no members");
     }
 
     @Test
@@ -474,9 +474,9 @@ public class TypeCheckerTestCase {
                         + "var r : any = 1\nr = \"a\"\nif r is java.lang.Integer then ( r.nope )",
                 "2:51 Type error : expected string, got int",
                 "2:66 Type error : expected string, got int",
-                "3:36 Not a scope : x",
+                "3:36 Not a scope : x is an int, and primitives have no members",
                 "4:33 No such name in java.util.List : nope",
-                "8:34 Not a scope : r");
+                "8:34 Not a scope : r is an int, and primitives have no members");
     }
 
     @Test
@@ -594,7 +594,7 @@ public class TypeCheckerTestCase {
                         + "  def ok : string = v\n"
                         + "  def bad : int = v\n"
                         + "  v\n)",
-                "2:44 Not a scope : v",
+                "2:44 Not a scope : v is an int, and primitives have no members",
                 "3:66 Type error : expected int, got double",
                 "4:56 Type error : expected int, got bool",
                 "5:60 Type error : expected int, got string",
@@ -888,7 +888,7 @@ public class TypeCheckerTestCase {
                         + "def p = java.lang.ProcessBuilder(java.util.Arrays.asList(parts)).start()\n"
                         + "def code : int = p.exitValue()\n"
                         + "p.nope",
-                "2:1 Not a scope : l.get(0)",
+                "2:1 Not a scope : l.get(0) is an int, and primitives have no members",
                 "7:1 No such name in java.util.Iterator : nope",
                 "10:1 No such name in array of string : nope",
                 "13:1 No such name in java.lang.Process : nope");
