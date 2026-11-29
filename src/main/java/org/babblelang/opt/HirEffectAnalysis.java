@@ -861,69 +861,42 @@ public final class HirEffectAnalysis {
         return !meta.kind().isPrimitive() && !meta.deeplyImmutable() && !meta.frozen();
     }
 
-    public static boolean isProvenNonZeroInteger(HirExpr expr) {
+    public static org.babblelang.analysis.IntBounds boundsOf(HirExpr expr) {
         if (expr == null) {
-            return false;
+            return null;
         }
-        if (expr.meta().bounds() != null && expr.meta().bounds().isNonZero()) {
-            return true;
-        }
-        HirExpr cur = HirRewriter.unwrapTransparent(expr);
-        while (cur instanceof HirExpr.Narrow n) {
-            if (n.meta().bounds() != null && n.meta().bounds().isNonZero()) {
-                return true;
+        HirExpr cur = expr;
+        while (true) {
+            if (cur.meta().bounds() != null) {
+                return cur.meta().bounds();
             }
-            cur = HirRewriter.unwrapTransparent(n.operand());
+            HirExpr unwrapped = HirRewriter.unwrapTransparent(cur);
+            if (unwrapped instanceof HirExpr.Narrow n) {
+                cur = n.operand();
+            } else if (unwrapped != cur) {
+                cur = unwrapped;
+            } else {
+                break;
+            }
         }
-        if (cur.meta().bounds() != null && cur.meta().bounds().isNonZero()) {
-            return true;
+        if (cur instanceof HirExpr.Const c && c.value() instanceof Number n) {
+            return org.babblelang.analysis.IntBounds.exact(n.longValue());
         }
-        return cur instanceof HirExpr.Const c
-                && c.value() instanceof Number n
-                && n.longValue() != 0L;
+        return null;
+    }
+
+    public static boolean isProvenNonZeroInteger(HirExpr expr) {
+        org.babblelang.analysis.IntBounds b = boundsOf(expr);
+        return b != null && b.isNonZero();
     }
 
     public static boolean isProvenNonNegativeInt(HirExpr expr) {
-        if (expr == null) {
-            return false;
-        }
-        if (expr.meta().bounds() != null && expr.meta().bounds().isNonNegative()) {
-            return true;
-        }
-        HirExpr cur = HirRewriter.unwrapTransparent(expr);
-        while (cur instanceof HirExpr.Narrow n) {
-            if (n.meta().bounds() != null && n.meta().bounds().isNonNegative()) {
-                return true;
-            }
-            cur = HirRewriter.unwrapTransparent(n.operand());
-        }
-        if (cur.meta().bounds() != null && cur.meta().bounds().isNonNegative()) {
-            return true;
-        }
-        return cur instanceof HirExpr.Const c
-                && c.value() instanceof Number n
-                && n.longValue() >= 0L;
+        org.babblelang.analysis.IntBounds b = boundsOf(expr);
+        return b != null && b.isNonNegative();
     }
 
     public static boolean isProvenPositiveInteger(HirExpr expr) {
-        if (expr == null) {
-            return false;
-        }
-        if (expr.meta().bounds() != null && expr.meta().bounds().isPositive()) {
-            return true;
-        }
-        HirExpr cur = HirRewriter.unwrapTransparent(expr);
-        while (cur instanceof HirExpr.Narrow n) {
-            if (n.meta().bounds() != null && n.meta().bounds().isPositive()) {
-                return true;
-            }
-            cur = HirRewriter.unwrapTransparent(n.operand());
-        }
-        if (cur.meta().bounds() != null && cur.meta().bounds().isPositive()) {
-            return true;
-        }
-        return cur instanceof HirExpr.Const c
-                && c.value() instanceof Number n
-                && n.longValue() > 0L;
+        org.babblelang.analysis.IntBounds b = boundsOf(expr);
+        return b != null && b.isPositive();
     }
 }

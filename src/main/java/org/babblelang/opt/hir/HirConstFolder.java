@@ -561,15 +561,17 @@ final class HirConstFolder {
         return expr instanceof HirExpr.VarRead v && HirPurity.isPureNothrowTerminating(v, module);
     }
 
+    private static HirExpr unwrapBounds(HirExpr expr) {
+        HirExpr cur = HirRewriter.unwrapTransparent(expr);
+        while (cur instanceof HirExpr.Narrow n && n.narrowKind() == HirExpr.NarrowKind.BOUNDS) {
+            cur = HirRewriter.unwrapTransparent(n.operand());
+        }
+        return cur;
+    }
+
     static boolean samePureScalarLeaf(HirExpr a, HirExpr b, HirModule module) {
-        HirExpr ua = HirRewriter.unwrapTransparent(a);
-        while (ua instanceof HirExpr.Narrow n && n.narrowKind() == HirExpr.NarrowKind.BOUNDS) {
-            ua = HirRewriter.unwrapTransparent(n.operand());
-        }
-        HirExpr ub = HirRewriter.unwrapTransparent(b);
-        while (ub instanceof HirExpr.Narrow n && n.narrowKind() == HirExpr.NarrowKind.BOUNDS) {
-            ub = HirRewriter.unwrapTransparent(n.operand());
-        }
+        HirExpr ua = unwrapBounds(a);
+        HirExpr ub = unwrapBounds(b);
         if (ua instanceof HirExpr.Const ca && ub instanceof HirExpr.Const cb) {
             return java.util.Objects.equals(ca.value(), cb.value())
                     && ca.meta().kind() == cb.meta().kind();

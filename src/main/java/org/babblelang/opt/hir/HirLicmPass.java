@@ -885,10 +885,7 @@ public final class HirLicmPass implements HirPass {
             return;
         }
         if (cur instanceof HirExpr.JavaMethodCall jm
-                && ("contains".equals(jm.target().method().getName())
-                        || "containsInt".equals(jm.target().method().getName())
-                        || "containsLong".equals(jm.target().method().getName())
-                        || "containsChar".equals(jm.target().method().getName()))
+                && jm.target().method().getName().startsWith("contains")
                 && jm.args().size() == 1) {
             if (unwrapNarrow(jm.args().get(0)) instanceof HirExpr.VarRead vr) {
                 boundsOut.add(vr.var().id());

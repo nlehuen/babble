@@ -553,7 +553,9 @@ final class HirSccpBounds {
         HirExpr lu = HirRangeBounds.unwrap(b.left());
         HirExpr ru = HirRangeBounds.unwrap(b.right());
 
-        if (lu instanceof HirExpr.VarRead lv && isTrackable(lv.var())) {
+        if (lu instanceof HirExpr.VarRead lv
+                && isTrackable(lv.var())
+                && IntBounds.isDiscreteIntegral(lv.var().primitiveKind())) {
             IntBounds refined = IntBounds.refineLeft(cmp, lb, rb, truth, lv.var().primitiveKind());
             flow.putGuardedBounds(lv.var().id(), refined, lv.var().primitiveKind(), guardId);
             if (!flow.reachable) {
@@ -573,7 +575,9 @@ final class HirSccpBounds {
                 }
             }
         }
-        if (ru instanceof HirExpr.VarRead rv && isTrackable(rv.var())) {
+        if (ru instanceof HirExpr.VarRead rv
+                && isTrackable(rv.var())
+                && IntBounds.isDiscreteIntegral(rv.var().primitiveKind())) {
             IntBounds refined =
                     IntBounds.refineLeft(cmp.swap(), rb, lb, truth, rv.var().primitiveKind());
             flow.putGuardedBounds(rv.var().id(), refined, rv.var().primitiveKind(), guardId);
