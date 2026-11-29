@@ -569,7 +569,7 @@ All twelve design questions (`BIP029-Q1`–`Q12`) have been settled:
 ### `BIP029-I6` — `babble equivalent` blocks
 - `BatestV2Parser` parses `;; babble equivalent [-O<levels>] [<target>...] [large="..."]` blocks into `BatestFile.Equivalence` (`BatestCase.equivalences`), rejecting unknown or duplicate tokens, `module` beside another target, empty blocks and session cases, and counts them as `hir` assertions of their levels under `compiler/` (`BIP029-D12`).
 - `BatestRunner.runWithIr` runs each equivalent program in the case's mode (`BatestCase.withCode`), capturing both final `HIR`s where it applies (`RunResult.equivalentRuns`); `HirEquivalenceChecker` compares outcomes, alpha-normalized targets (`HirCanonicalPrinter.printAlphaNormalized`) and exports, for `BatestTestCase` and `CribEvaluator`; `ParserGrammarTestCase` and `FormatterTestCase` also check the programs.
-- `OptimizationZooTestCase` compares the Before/After pairs of `BIP045` with `printAlphaNormalized`, replacing its own text-level normalizer (since `BIP045-I1`, the pairs are `src/test/batest/zoo/` specs and the test checks they match the document); `compiler/babble_equivalent_blocks.batest.md` and `BatestEquivalenceTestCase` specify the feature.
+- `OptimizationZooTestCase` compares the Before/After pairs of `BIP045` with `printAlphaNormalized`, replacing its own text-level normalizer (since `BIP045-I1`, the pairs are `src/test/batest/zoo/` specs, which the document links to, and the test checks the links); `compiler/babble_equivalent_blocks.batest.md` and `BatestEquivalenceTestCase` specify the feature.
 
 ---
 

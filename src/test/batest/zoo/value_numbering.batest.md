@@ -1,14 +1,11 @@
 # BIP045 zoo: Enclosure 3 — Value Numbering, CSE & Store Forwarding (`-O2`)
 
-The exhibits of [BIP045](../../../../docs/design/bip045_the-optimization-zoo.md) §5 (`BIP045-I1`): each case is an exhibit's Before program, and its `babble equivalent` block (`BIP029-D12`) is the After program, which must compile to the same canonical HIR at `-O2`. Representation exhibits pin their transformation with `hir` goldens instead, and run their After program in a case of its own. `OptimizationZooTestCase` checks that these programs are the ones the document shows, and checks what only Java can observe (AOT cross-module inlining, JVM bytecode, Wasm at `-O2`).
+The exhibits of [BIP045](../../../../docs/design/bip045_the-optimization-zoo.md) §5 (`BIP045-I1`), which describes them and links here: each case is an exhibit's Before program, and its `babble equivalent` block (`BIP029-D12`) is the After program, which must compile to the same canonical HIR at `-O2`. Representation exhibits pin their transformation with `hir` goldens instead, and run their After program in a case of its own. `OptimizationZooTestCase` checks that the document links every exhibit to its case, and checks what only Java can observe (AOT cross-module inlining, JVM bytecode, Wasm at `-O2`).
 
+<a id="Z3.1"></a>
 ## Z3.1 — Dominator-Scoped Global Value Numbering (GVN) & Lazy CSE
 
-*Level: `-O2` | Targets: JVM, Wasm | Pass: `HirAeGraphPass.java`*
-
-Tracks value numbers down the dominator tree for pure arithmetic, pure deterministic Babble/Java calls, field reads, `arr.size()`, and module export reads. When a dominated expression computes a value already computed earlier, it reuses an existing live variable (zero cost) or lazily hoists a `def $cse0 = ...` right before the first occurrence.
-
-> *Soundness boundary:* Never merges calls that return fresh mutable objects (like `list()` or mutable class instances) because two calls must return distinct identities (`not same(list(), list())`).
+Exhibit [Z3.1](../../../../docs/design/bip045_the-optimization-zoo.md#Z3.1) of BIP045.
 
 ```babble
 def hypot2 = fn (d: double): double -> (
@@ -28,13 +25,10 @@ def hypot2 = fn (d: double): double -> (
 )
 ```
 
+<a id="Z3.2"></a>
 ## Z3.2 — Commutative Operand Canonicalization in GVN
 
-*Level: `-O2` | Targets: JVM, Wasm | Pass: `HirAeGraphPass.java`*
-
-Canonicalizes operand order by value ID for commutative binary operators (`+`, `*`, `==`, `!=` — never string `+`) and `commutative` Babble/Java functions so swapped expressions receive the exact same value number.
-
-> *Soundness boundary:* Only pure deterministic `nothrow @TERMINATING` calls marked `commutative` (verified by `AlgebraicVerifier` or curated axiom) have their arguments canonicalized.
+Exhibit [Z3.2](../../../../docs/design/bip045_the-optimization-zoo.md#Z3.2) of BIP045.
 
 ```babble
 def mix = fn commutative (a: int, b: int): int -> (
@@ -58,13 +52,10 @@ def sym = fn (x: int, y: int): int -> (
 )
 ```
 
+<a id="Z3.3"></a>
 ## Z3.3 — Alias-Partitioned Store-to-Load Forwarding (RLE)
 
-*Level: `-O2` | Targets: JVM, Wasm | Pass: `HirAeGraphPass.java`*
-
-Forwards a dominating store `obj.x = v` directly to subsequent dominated reads `obj.x` (on both Babble class fields and Java fields), keeping forwarded values alive across writes to **provably disjoint alias classes** (such as `frozen` objects or distinct `unique` parameters).
-
-> *Soundness boundary:* Any write to a potentially aliasing `shared` class or any impure call bumps the shared memory epoch and immediately invalidates forwarded `shared` loads, while leaving `frozen` and disjoint `unique` loads intact.
+Exhibit [Z3.3](../../../../docs/design/bip045_the-optimization-zoo.md#Z3.3) of BIP045.
 
 ```babble
 def Box = class (v0: int) (

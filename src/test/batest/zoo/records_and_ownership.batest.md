@@ -1,14 +1,11 @@
 # BIP045 zoo: Enclosure 6 — `record` & Ownership Optimizations (SROA & FBIP)
 
-The exhibits of [BIP045](../../../../docs/design/bip045_the-optimization-zoo.md) §8 (`BIP045-I1`): each case is an exhibit's Before program, and its `babble equivalent` block (`BIP029-D12`) is the After program, which must compile to the same canonical HIR at `-O2`. Representation exhibits pin their transformation with `hir` goldens instead, and run their After program in a case of its own. `OptimizationZooTestCase` checks that these programs are the ones the document shows, and checks what only Java can observe (AOT cross-module inlining, JVM bytecode, Wasm at `-O2`).
+The exhibits of [BIP045](../../../../docs/design/bip045_the-optimization-zoo.md) §8 (`BIP045-I1`), which describes them and links here: each case is an exhibit's Before program, and its `babble equivalent` block (`BIP029-D12`) is the After program, which must compile to the same canonical HIR at `-O2`. Representation exhibits pin their transformation with `hir` goldens instead, and run their After program in a case of its own. `OptimizationZooTestCase` checks that the document links every exhibit to its case, and checks what only Java can observe (AOT cross-module inlining, JVM bytecode, Wasm at `-O2`).
 
+<a id="Z6.1"></a>
 ## Z6.1 — `record` Projection Beta-Reduction
 
-*Level: `-O1`, `-O2` | Targets: JVM, Wasm | Pass: `RecordBetaReducer.java`*
-
-Reduces immediate field projection from a freshly constructed `fastRecord` (`Pair(a, b).first -> a`) without allocating the `record` at all — often triggered right after `InlinePass` inlines a method that returns a `record`.
-
-> *Soundness boundary:* If an unselected sibling argument has side effects (e.g., `Pair(x, log()).a`), all arguments are still evaluated strictly left-to-right and the chosen field is saved in a temporary local before returning it.
+Exhibit [Z6.1](../../../../docs/design/bip045_the-optimization-zoo.md#Z6.1) of BIP045.
 
 ```babble
 def Pair = record (a: int, b: int) ()
@@ -25,13 +22,10 @@ def firstSum = fn (x: int, y: int): int -> (
 )
 ```
 
+<a id="Z6.2"></a>
 ## Z6.2 — `match` Record Destructuring SROA
 
-*Level: `-O1`, `-O2` | Targets: JVM, Wasm | Pass: `RecordBetaReducer.java`, `ScalarReplacePass.java`*
-
-When `match` destructures an immediate `RecordNew` or a scalarized local `record` variable, resolves the matching arm statically and binds the field values straight into locals — zero `record` allocation and zero runtime type tests!
-
-> *Soundness boundary:* Requires unguarded matching arm with direct field bindings or wildcards, and pure skipped earlier arms; falls back to normal `match` codegen when a guard or nested pattern needs runtime testing.
+Exhibit [Z6.2](../../../../docs/design/bip045_the-optimization-zoo.md#Z6.2) of BIP045.
 
 ```babble
 def Point = record (x: int, y: int) ()
@@ -58,9 +52,10 @@ fn manhattan (a:int, b:int) -> int {nothrow unique}
     (+:int var(a) var(b)))
 ```
 
+<a id="Z6.2-After"></a>
 ## Z6.2 — After
 
-The After program of the exhibit, which illustrates the work left at run time rather than an equivalent program, runs in every mode.
+The After program of exhibit [Z6.2](../../../../docs/design/bip045_the-optimization-zoo.md#Z6.2), which shows the work left at run time rather than an equivalent program, runs in every mode.
 
 ```babble
 def manhattan = fn (a: int, b: int): int -> (
@@ -70,13 +65,10 @@ def manhattan = fn (a: int, b: int): int -> (
 )
 ```
 
+<a id="Z6.3"></a>
 ## Z6.3 — Non-Escaping Local `record` Scalarization (SROA)
 
-*Level: `-O1`, `-O2` | Targets: JVM, Wasm | Pass: `ScalarReplacePass.java`*
-
-Replaces non-escaping local `record` variables — including loop-carried `var`s reassigned to fresh `record`s, copies, and `if` joins — with separate unboxed scalar locals for each field, eliminating all heap allocation inside hot loops!
-
-> *Soundness boundary:* Any use of the local other than field projection, `match` destructuring, or copying into another non-escaping local (e.g., returning it, storing it in a list, or passing it to a non-inlined, non-unboxed call) disqualifies it via fixed-point escape analysis.
+Exhibit [Z6.3](../../../../docs/design/bip045_the-optimization-zoo.md#Z6.3) of BIP045.
 
 ```babble
 def Vec2 = record (x: double, y: double) (
@@ -118,9 +110,10 @@ fn walk (n:int) -> double {nothrow unique}
   (+:double var($sr_p_0) var($sr_p_1))
 ```
 
+<a id="Z6.3-After"></a>
 ## Z6.3 — After
 
-The After program of the exhibit, which illustrates the work left at run time rather than an equivalent program, runs in every mode.
+The After program of exhibit [Z6.3](../../../../docs/design/bip045_the-optimization-zoo.md#Z6.3), which shows the work left at run time rather than an equivalent program, runs in every mode.
 
 ```babble
 def walk = fn (n: int): double -> (
@@ -134,13 +127,10 @@ def walk = fn (n: int): double -> (
 )
 ```
 
+<a id="Z6.4"></a>
 ## Z6.4 — Flattened `$unboxed` Entry Points for `borrow` `record` Parameters
 
-*Level: `-O1`, `-O2` | Targets: JVM, Wasm | Pass: `UnboxedBorrowSpecializer.java`*
-
-For non-inlined, capture-free functions taking `@BORROWED` `record` parameters accessed solely via field reads, synthesizes a companion `$unboxed` function accepting the record's fields as flat scalar parameters and rewrites qualifying call sites so callers never allocate a temporary `record` just to pass it!
-
-> *Soundness boundary:* Skips recursive functions, closures with captured locals, and parameters that escape or are reassigned; respects JVM's 250-slot parameter limit.
+Exhibit [Z6.4](../../../../docs/design/bip045_the-optimization-zoo.md#Z6.4) of BIP045.
 
 ```babble
 def Vec3 = record (x: double, y: double, z: double) ()
@@ -171,9 +161,10 @@ fn caller (t:double) -> double {nothrow unique}
   (call-fn heavyScore$unboxed var(t) (+:double var(t) 1.0:double) (+:double var(t) 2.0:double) 1.0:double 2.0:double 3.0:double)
 ```
 
+<a id="Z6.4-After"></a>
 ## Z6.4 — After
 
-The After program of the exhibit, which illustrates the work left at run time rather than an equivalent program, runs in every mode.
+The After program of exhibit [Z6.4](../../../../docs/design/bip045_the-optimization-zoo.md#Z6.4), which shows the work left at run time rather than an equivalent program, runs in every mode.
 
 ```babble
 def heavyScore_unboxed = fn (
@@ -189,13 +180,10 @@ def caller = fn (t: double): double -> (
 )
 ```
 
+<a id="Z6.5"></a>
 ## Z6.5 — FBIP Collection Reuse (`unique` + `move`)
 
-*Level: `-O1`, `-O2` | Targets: JVM, Wasm | Pass: `FbipReusePass.java`*
-
-Rewrites `list(from: move(xs))`, `set(from: move(s))`, and `map(from: move(m))` on a statically `unique`, non-frozen collection into Functional-But-In-Place (FBIP) reuse — mutating the moved collection's backing storage directly instead of allocating and copying a new collection!
-
-> *Soundness boundary:* Never reuses `frozen` or deeply immutable inputs, and falls back dynamically to a fresh copy if the runtime instance is not an exact mutable `ArrayList` / `LinkedHashSet` / `LinkedHashMap` (e.g., `sortedmap` or `List.of()`).
+Exhibit [Z6.5](../../../../docs/design/bip045_the-optimization-zoo.md#Z6.5) of BIP045.
 
 ```babble
 def pushItem = fn (unique xs: list of int, v: int): list of int -> (
@@ -221,9 +209,10 @@ fn pushItem (xs:obj, v:int) -> obj {pure unique}
   var(res)
 ```
 
+<a id="Z6.5-After"></a>
 ## Z6.5 — After
 
-The After program of the exhibit, which illustrates the work left at run time rather than an equivalent program, runs in every mode.
+The After program of exhibit [Z6.5](../../../../docs/design/bip045_the-optimization-zoo.md#Z6.5), which shows the work left at run time rather than an equivalent program, runs in every mode.
 
 ```babble
 def pushItem = fn (unique xs: list of int, v: int): list of int -> (
@@ -234,13 +223,10 @@ def pushItem = fn (unique xs: list of int, v: int): list of int -> (
 )
 ```
 
+<a id="Z6.6"></a>
 ## Z6.6 — FBIP In-Place Mutable `record` Reuse
 
-*Level: `-O1`, `-O2` | Targets: JVM only | Pass: `FbipReusePass.java`*
-
-Inside a function taking a `unique` parameter `p` of a non-deeply-immutable local `fastRecord` (one containing a mutable component, where `EffectChecker` enforces strict sole ownership) that does not escape, rewrites a tail-position `R(e1, e2, ...)` construction to evaluate all field arguments and overwrite `p`'s fields in place — zero allocation!
-
-> *Soundness boundary:* Intentionally disabled on WebAssembly 3.0 (`BIP025-D11`) so WasmGC `record` struct fields stay strictly immutable, and disabled on deeply immutable records (`record Vec3(...)`) where `EffectChecker` permits aliased callers.
+Exhibit [Z6.6](../../../../docs/design/bip045_the-optimization-zoo.md#Z6.6) of BIP045.
 
 ```babble
 def Bucket = record (items: list of int, count: int) ()
@@ -262,9 +248,10 @@ fn bump (b:obj) -> obj {nothrow}
   (record-reuse var(b) Bucket (get-field var(b).items) (+:int (get-field var(b).count) 1:int))
 ```
 
+<a id="Z6.6-After"></a>
 ## Z6.6 — After
 
-The After program of the exhibit, which illustrates the work left at run time rather than an equivalent program, runs in every mode.
+The After program of exhibit [Z6.6](../../../../docs/design/bip045_the-optimization-zoo.md#Z6.6), which shows the work left at run time rather than an equivalent program, runs in every mode.
 
 ```babble
 def Bucket = record (items: list of int, count: int) ()
