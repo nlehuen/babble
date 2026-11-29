@@ -745,3 +745,65 @@ Warning: Division by zero: always throws java.lang.ArithmeticException
 ```error
 java.lang.ArithmeticException: / by zero
 ```
+
+## CSE must not hoist expression before same-statement mutation of variable it reads (BIP032 round 15)
+
+```babble
+export def test = fn (y: int): int -> (
+    var x = 1
+    def a = (x = y + 1; 0) + (x * 3) + (x * 3)
+    a
+)
+println(test(10))
+```
+
+```stdout
+66
+```
+
+## Array deep equality rejects mismatched array element types in Wasm and JVM (BIP032 round 15)
+
+```babble
+def a: any = (array of int).of(1, 2)
+def b: any = (array of long).of(1l, 2l)
+def c: any = (array of any).of(1, 2)
+println("" + (a == b) + "," + (a == c))
+```
+
+```stdout
+false,false
+```
+
+## Array creation from range succeeds in Wasm and JVM (BIP032 round 15)
+
+```babble
+def a = (array of int)(from: 1..5)
+println(a)
+```
+
+```stdout
+[1, 2, 3, 4, 5]
+```
+
+## String indexOf and lastIndexOf match supplementary code points in Wasm and JVM (BIP032 round 15)
+
+```babble
+def s = "\uD83D\uDE00"
+println("" + s.indexOf(128512) + "," + s.lastIndexOf(128512))
+```
+
+```stdout
+0,0
+```
+
+## List equality uses Java Object.equals in Wasm and JVM (BIP032 round 15)
+
+```babble
+def a: list of any = list of any(1)
+def b: list of any = list of any(1l)
+println(a == b)
+```
+
+```stdout
+false
+```

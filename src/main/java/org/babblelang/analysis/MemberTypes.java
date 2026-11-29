@@ -96,8 +96,11 @@ final class MemberTypes {
         }
         if (receiver instanceof Type.Frozen frozen) {
             Type inner = member(frozen.of(), name, own, at, receiverText);
-            if (inner == Type.ERROR || inner instanceof Type.JavaMethod) {
+            if (inner == Type.ERROR) {
                 return inner;
+            }
+            if (inner instanceof Type.JavaMethod jm) {
+                return jm.withFrozenReceiver();
             }
             if (inner instanceof Type.Function tf) {
                 Type frRes = Type.frozen(tf.result());

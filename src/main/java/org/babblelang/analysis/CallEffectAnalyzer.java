@@ -586,6 +586,14 @@ final class CallEffectAnalyzer {
         if (ec.checker.hasCallCheck(call) && !profile.explicitNothrow()) {
             w.nothrow = false;
         }
+        if (!profile.effects().isNothrow()
+                && owner != null
+                && (owner.isInterface()
+                        || java.lang.reflect.Modifier.isAbstract(owner.getModifiers()))) {
+            // An interface or abstract-class method may be implemented by a Babble class that
+            // throws java.lang.Error, which untyped `catch e` does not intercept (BIP032 E1).
+            w.throwsJavaError = true;
+        }
 
         // Receiver mut / borrow / frozen / read check:
         Type recvType = receiverExpr != null ? w.effectiveType(receiverExpr) : null;
@@ -650,7 +658,7 @@ final class CallEffectAnalyzer {
             if (readP) {
                 w.recordTargetRead(argOrigins[i], argType);
             }
-            argIsMut[i] = mutP;
+            argIsMut[i] = mutP || uniqueP;
             if (w.containsFrozen(argType)) {
                 if (mutP) {
                     w.reportOnce("Cannot pass frozen value to mut parameter", argExprs[i]);
@@ -664,6 +672,10 @@ final class CallEffectAnalyzer {
             if (uniqueP && !argOrigins[i].moved) {
                 if (w.containsFrozen(argType)) {
                     // Already reported above.
+                } else if (argOrigins[i].unique
+                        && argOrigins[i].uniqueOwner instanceof ParserRuleContext decl0
+                        && w.env.get(decl0) == Reachability.Origin.MOVED) {
+                    w.reportOnce("Use of moved variable " + argExprs[i].getText(), argExprs[i]);
                 } else if (!argOrigins[i].unique
                         && argOrigins[i] != Reachability.Origin.IMMUTABLE
                         && !ec.javaResolver.isDeeplyImmutable(argType)
@@ -1046,11 +1058,13 @@ final class CallEffectAnalyzer {
             List<BabbleParser.CallParameterContext> args,
             BabbleParser.ExpressionContext[] argExprs,
             Reachability.Origin[] argOrigins) {
+        Set<Integer> suppliedForwarded = new java.util.HashSet<>();
         for (int i = 0; i < args.size(); i++) {
             int pIdx = ec.checker.parameterIndexForArg(hof.parameters(), args, args.get(i));
             if (!hof.forwardedEffectParams().contains(pIdx)) {
                 continue;
             }
+            suppliedForwarded.add(pIdx);
             BabbleParser.ExpressionContext argExpr = argExprs[i];
             if (isForwardedParamExpr(argExpr)) {
                 w.stmtHasSideEffect = true;
@@ -1058,10 +1072,15 @@ final class CallEffectAnalyzer {
                 continue;
             }
             Type argType = w.effectiveType(argExpr);
+            List<Type.Function> cbFns = new ArrayList<>();
             for (Type m : Type.membersOf(argType)) {
-                if (!(m instanceof Type.Function cbFn)) {
-                    continue;
+                if (m instanceof Type.Function f) {
+                    cbFns.add(f);
+                } else if (m instanceof Type.Overloaded ov) {
+                    cbFns.addAll(ov.alternatives());
                 }
+            }
+            for (Type.Function cbFn : cbFns) {
                 EffectSet cbEffects;
                 BabbleParser.FunctionLiteralContext cbLit = ec.checker.literalOf(cbFn);
                 if (cbLit != null && ec.summaries.containsKey(cbLit)) {
@@ -1070,6 +1089,9 @@ final class CallEffectAnalyzer {
                     cbEffects = cbSum.effects();
                 } else {
                     w.applyEffects(cbFn.effects());
+                    if (!cbFn.effects().isNothrow()) {
+                        w.throwsJavaError = true;
+                    }
                     cbEffects = cbFn.effects();
                 }
                 if (!cbEffects.isHermetic() || !cbEffects.isDeterministic()) {
@@ -1121,6 +1143,29 @@ final class CallEffectAnalyzer {
                     } else {
                         w.hermetic = false;
                         w.deterministic = false;
+                        w.stmtHasSideEffect = true;
+                    }
+                }
+            }
+        }
+        // Any omitted `calling f` parameter uses its default value, whose effects are bounded by
+        // the parameter's static callback type (BIP032 E2).
+        for (int pIdx : hof.forwardedEffectParams()) {
+            if (suppliedForwarded.contains(pIdx) || pIdx < 0 || pIdx >= hof.parameters().size()) {
+                continue;
+            }
+            Type paramType = hof.parameters().get(pIdx).type();
+            for (Type m : Type.membersOf(paramType)) {
+                List<Type.Function> defFns =
+                        m instanceof Type.Function f
+                                ? List.of(f)
+                                : (m instanceof Type.Overloaded ov ? ov.alternatives() : List.of());
+                for (Type.Function cbFn : defFns) {
+                    w.applyEffects(cbFn.effects());
+                    if (!cbFn.effects().isNothrow()) {
+                        w.throwsJavaError = true;
+                    }
+                    if (!cbFn.effects().isHermetic() || !cbFn.effects().isDeterministic()) {
                         w.stmtHasSideEffect = true;
                     }
                 }
@@ -1536,7 +1581,7 @@ final class CallEffectAnalyzer {
                             && argType != Type.STRING;
             boolean borrowP = pIdx >= 0 && pIdx < calleeBorrow.length && calleeBorrow[pIdx];
             boolean uniqueP = pIdx >= 0 && pIdx < calleeUnique.length && calleeUnique[pIdx];
-            argIsExclusive[i] = mutP;
+            argIsExclusive[i] = mutP || uniqueP;
             if (uniqueP && !effectiveArgOrig.moved) {
                 if (w.constructingSelf && InitEffectAnalyzer.isDirectThisExpr(argExprs[i])) {
                     w.reportOnce("Cannot move or consume this inside init", argExprs[i]);
@@ -1551,6 +1596,10 @@ final class CallEffectAnalyzer {
                         w.reportOnce(
                                 "Argument for unique parameter " + pName + " cannot be frozen",
                                 argExprs[i]);
+                    } else if (effectiveArgOrig.unique
+                            && effectiveArgOrig.uniqueOwner instanceof ParserRuleContext decl0
+                            && w.env.get(decl0) == Reachability.Origin.MOVED) {
+                        w.reportOnce("Use of moved variable " + argExprs[i].getText(), argExprs[i]);
                     } else if (!effectiveArgOrig.unique
                             && effectiveArgOrig != Reachability.Origin.IMMUTABLE
                             && !ec.javaResolver.isDeeplyImmutable(argType)

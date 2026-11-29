@@ -908,11 +908,29 @@ sealed interface Type {
 
     /** The methods of a Java class with one name, selected through the class or an instance. */
     record JavaMethod(
-            Class<?> owner, List<Type> typeArguments, String name, List<Type> methodTypeArguments)
+            Class<?> owner,
+            List<Type> typeArguments,
+            String name,
+            List<Type> methodTypeArguments,
+            boolean frozenReceiver)
             implements Type {
 
         JavaMethod(Class<?> owner, List<Type> typeArguments, String name) {
-            this(owner, typeArguments, name, List.of());
+            this(owner, typeArguments, name, List.of(), false);
+        }
+
+        JavaMethod(
+                Class<?> owner,
+                List<Type> typeArguments,
+                String name,
+                List<Type> methodTypeArguments) {
+            this(owner, typeArguments, name, methodTypeArguments, false);
+        }
+
+        JavaMethod withFrozenReceiver() {
+            return frozenReceiver
+                    ? this
+                    : new JavaMethod(owner, typeArguments, name, methodTypeArguments, true);
         }
 
         @Override

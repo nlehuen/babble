@@ -1572,11 +1572,12 @@ final class TypeAlgebra {
                             common.explicitVolatile(),
                             common.axiomatic());
         }
+        // Forwarding a parameter's effects weakens a function: the join forwards those of either.
         Set<Integer> commonForwarded = Set.of();
-        if (!first.forwardedEffectParams().isEmpty() && !second.forwardedEffectParams().isEmpty()) {
-            Set<Integer> inter = new java.util.LinkedHashSet<>(first.forwardedEffectParams());
-            inter.retainAll(second.forwardedEffectParams());
-            commonForwarded = inter;
+        if (!first.forwardedEffectParams().isEmpty() || !second.forwardedEffectParams().isEmpty()) {
+            Set<Integer> union = new java.util.LinkedHashSet<>(first.forwardedEffectParams());
+            union.addAll(second.forwardedEffectParams());
+            commonForwarded = union;
         }
         // Forwarding a captured callback weakens a function: the join forwards those of both.
         Set<String> captured = new java.util.TreeSet<>(first.capturedCallings());

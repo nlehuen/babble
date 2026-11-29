@@ -108,17 +108,29 @@ final class CallSolver {
      */
     Type call(Type callee, BabbleParser.CallContext ctx, Type expected, boolean recordTarget) {
         Type result = callInner(callee, ctx, expected, recordTarget);
-        BabbleParser.ExpressionContext unwrapped = EffectBodyWalker.unwrapParens(ctx.expression());
-        if (result != Type.ERROR
-                && result != Type.NOTHING
-                && unwrapped instanceof BabbleParser.SelectorContext sel
-                && sel.expression() != null) {
-            Type recv = checker.types().get(sel.expression());
-            if (recv != null && Type.withoutNull(recv) instanceof Type.Frozen) {
+        if (result != Type.ERROR && result != Type.NOTHING) {
+            if (hasFrozenJavaMethod(callee)) {
                 return Type.frozen(result);
+            }
+            BabbleParser.ExpressionContext unwrapped =
+                    EffectBodyWalker.unwrapParens(ctx.expression());
+            if (unwrapped instanceof BabbleParser.SelectorContext sel && sel.expression() != null) {
+                Type recv = checker.types().get(sel.expression());
+                if (recv != null && Type.withoutNull(recv) instanceof Type.Frozen) {
+                    return Type.frozen(result);
+                }
             }
         }
         return result;
+    }
+
+    private static boolean hasFrozenJavaMethod(Type callee) {
+        for (Type m : Type.membersOf(TypeAlgebra.unwrapFrozen(callee))) {
+            if (m instanceof Type.JavaMethod jm && jm.frozenReceiver()) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private Type callInner(

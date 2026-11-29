@@ -882,6 +882,30 @@ public final class WasmArrayOpsGen {
         int len = fn.addLocal("len", WasmValType.I32, 2);
         int i = fn.addLocal("i", WasmValType.I32, 2);
         c.localGet(0).localGet(1).refEq().if_().i32Const(1).return_().end();
+        // Match JVM ErrorFormat.deepEquals: arrays must have the same runtime wrapper type
+        // (int[] != long[] != Object[]).
+        int[] arrTypes = {
+            ts.intArrayType,
+            ts.longArrayType,
+            ts.doubleArrayType,
+            ts.floatArrayType,
+            ts.boolArrayType,
+            ts.byteArrayType,
+            ts.shortArrayType,
+            ts.charArrayType,
+            ts.refArrayType
+        };
+        for (int at : arrTypes) {
+            c.localGet(0)
+                    .refTest(at)
+                    .localGet(1)
+                    .refTest(at)
+                    .op(WasmInstr.SimpleOp.I32_NE)
+                    .if_()
+                    .i32Const(0)
+                    .return_()
+                    .end();
+        }
         c.localGet(0)
                 .call(fnArraySize)
                 .localTee(len)
@@ -1346,6 +1370,41 @@ public final class WasmArrayOpsGen {
                         .structGet(ts.setType, 1)
                         .localSet(len)
                         .else_();
+                // Materialize $RangeBase into a temporary $List
+                c.localGet(src).refTest(ts.rangeBaseType).if_();
+                int rIt = ctx.newLocal("$fromRIt", WasmValType.refNull(ts.rangeIterType));
+                int rList = ctx.newLocal("$fromRL", WasmValType.refNull(ts.listType));
+                c.i32Const(4).call(fe.linker().collections().fnListNew).localSet(rList);
+                c.localGet(src)
+                        .refCast(ts.rangeBaseType)
+                        .i32Const(line)
+                        .call(fe.linker().ranges().fnRangeIter)
+                        .localSet(rIt);
+                c.loop()
+                        .localGet(rIt)
+                        .refAsNonNull()
+                        .call(fe.linker().ranges().fnRangeIterHasNext)
+                        .if_()
+                        .localGet(rList)
+                        .refAsNonNull()
+                        .localGet(rIt)
+                        .refAsNonNull()
+                        .i32Const(line)
+                        .call(fe.linker().ranges().fnRangeIterNext)
+                        .call(fe.linker().collections().fnListAdd)
+                        .drop()
+                        .br(1)
+                        .end()
+                        .end();
+                c.localGet(rList)
+                        .refAsNonNull()
+                        .structGet(ts.listType, 0)
+                        .localSet(srcArr)
+                        .localGet(rList)
+                        .refAsNonNull()
+                        .structGet(ts.listType, 1)
+                        .localSet(len);
+                c.else_();
                 // Only Babble objects (potential Iterables) are accepted here; reject
                 // primitives/maps/etc.
                 c.localGet(src).refTest(ts.objectType).op(WasmInstr.SimpleOp.I32_EQZ).if_();
@@ -1375,7 +1434,7 @@ public final class WasmArrayOpsGen {
                         .refAsNonNull()
                         .structGet(ts.listType, 1)
                         .localSet(len);
-                c.end().end();
+                c.end().end().end();
                 c.localGet(len).arrayNewDefault(backingType).localSet(dst);
                 emitTypeDesc(fe, c, ek, ac.elementType());
                 c.localGet(dst).refAsNonNull().structNew(wrapType).localSet(dstWrap);

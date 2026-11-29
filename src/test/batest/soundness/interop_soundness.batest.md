@@ -860,3 +860,14 @@ println(pureHasNext(java.util.Scanner("hi")))
 ```error
 Type error: expected java.util.Iterator(string), got java.util.Scanner
 ```
+
+## String.indexOf 3-arg range overload must not be curated nothrow (BIP032 round 15)
+
+```babble
+def f = fn nothrow (): int -> ("abc".indexOf("a", -1, 2))
+println(f())
+```
+
+```error
+Function f declared nothrow violates nothrow guarantee
+```

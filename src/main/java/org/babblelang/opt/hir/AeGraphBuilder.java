@@ -39,6 +39,7 @@ final class AeGraphBuilder {
     private int currentStmtIndex = -1;
     private boolean canHoistInCurrentStmt = false;
     private boolean currentStmtHasPriorEffect = false;
+    private boolean mutatedVarInStmt = false;
 
     AeGraphBuilder(
             HirModule module,
@@ -65,6 +66,8 @@ final class AeGraphBuilder {
         int prevIdx = currentStmtIndex;
         boolean prevHoist = canHoistInCurrentStmt;
         boolean prevEffect = currentStmtHasPriorEffect;
+        boolean prevMutated = mutatedVarInStmt;
+        boolean anyMutated = false;
 
         AeGraphExtractor.StmtScope scope =
                 new AeGraphExtractor.StmtScope(ownerMethodId, stmts.size());
@@ -75,8 +78,10 @@ final class AeGraphBuilder {
             currentStmtIndex = i;
             canHoistInCurrentStmt = true;
             currentStmtHasPriorEffect = false;
+            mutatedVarInStmt = false;
             HirExpr old = stmts.get(i);
             Res r = visit(old, state);
+            anyMutated |= mutatedVarInStmt;
             lastValId = r.valId();
             if (r.expr() != old) {
                 if (copy == null) copy = new ArrayList<>(stmts);
@@ -88,8 +93,9 @@ final class AeGraphBuilder {
         }
         currentScope = prevScope;
         currentStmtIndex = prevIdx;
-        canHoistInCurrentStmt = prevHoist;
+        canHoistInCurrentStmt = prevHoist && !anyMutated;
         currentStmtHasPriorEffect = prevEffect;
+        mutatedVarInStmt = prevMutated || anyMutated;
 
         List<HirExpr> base = copy != null ? copy : stmts;
         List<HirExpr> finalized =
@@ -235,6 +241,10 @@ final class AeGraphBuilder {
                                 a.meta())
                         : a;
         HirVar var = a.var();
+        // Any expression evaluated later in the same statement may read the newly assigned value
+        // of `var` and must not be hoisted ahead of this statement (BIP032 R5).
+        canHoistInCurrentStmt = false;
+        mutatedVarInStmt = true;
         if (var.isCaptured() || var.cell()) {
             noteEffect(fx.shallowEffectOf(cur), state);
             return new Res(cur, state.internFresh());
@@ -1275,7 +1285,7 @@ final class AeGraphBuilder {
         HirExpr.Logic cur =
                 (left.expr() == l.left() && nr == l.right())
                         ? l
-                        : new HirExpr.Logic(l.op(), left.expr(), nr, l.meta());
+                        : new HirExpr.Logic(l.op(), left.expr(), nr, l.rightNarrowed(), l.meta());
         HirExpr folded = HirConstFolder.tryFoldLogic(cur);
         if (folded != null) {
             rewrites[0]++;

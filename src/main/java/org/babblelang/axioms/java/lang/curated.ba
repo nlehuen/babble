@@ -177,7 +177,12 @@ axiom java.lang.String: class notnull (
     def formatted: fn volatile (args: (array of any?)!): string!
     def getChars: fn (srcBegin: int, srcEnd: int, mut dst: (array of char)!, dstBegin: int): void
     def hashCode: fn nothrow
-    def indexOf: fn nothrow
+    def indexOf: fn nothrow (ch: int): int
+    def indexOf: fn nothrow (ch: int, fromIndex: int): int
+    def indexOf: fn (ch: int, beginIndex: int, endIndex: int): int
+    def indexOf: fn nothrow (str: string!): int
+    def indexOf: fn nothrow (str: string!, fromIndex: int): int
+    def indexOf: fn (str: string!, beginIndex: int, endIndex: int): int
     def isBlank: fn nothrow
     def isEmpty: fn nothrow foldable (): bool
     def lastIndexOf: fn nothrow
