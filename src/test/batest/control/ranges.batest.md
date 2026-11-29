@@ -203,6 +203,59 @@ expectEq(sumIter((1..10).step(3)), 22)
 expectEq(sumIter((1..4).reversed()), 10)
 ```
 
+## Char and long range strings
+
+```babble
+expectEq("" + ('a'..'e'), "a..e")
+expectEq("" + ('a'..<'e').step(2).reversed(), "(a..<e).step(2).reversed()")
+expectEq("" + (1l..5l), "1..5")
+expectEq("" + (1l..<9l).step(4l), "(1..<9).step(4)")
+expectEq("" + ("a".."c"), "a..c")
+```
+
+## Char and long contains outside bounds and between steps
+
+```babble
+def c = ('a'..<'k').step(3)
+assert(c.contains('d') and not c.contains('e') and not c.contains('k') and not c.contains('0'))
+def l = 10l..<20l
+assert(l.contains(19l) and not l.contains(5l) and not l.contains(20l))
+assert(not (10l..20l).contains(21l) and not ('a'..'c').contains('d'))
+assert((10l..20l).contains(20l) and ('a'..'c').contains('c'))
+```
+
+## Contains through a range of any rejects other element types
+
+```babble
+def rc: range of any = 'a'..'e'
+def rl: range of any = 1l..3l
+def rs: range of any = "b".."d"
+def rb: range of any = byte(1)..byte(3)
+assert(not rc.contains(1) and not rl.contains(2) and not rs.contains(1))
+assert(not rs.contains("a") and rs.contains("c") and rb.contains(byte(2)) and not rb.contains(2))
+```
+
+## Contains through a range of any for short, int and non-final Comparable bounds
+
+```babble
+def rh: range of any = short(1)..short(3)
+def ri: range of any = 1..3
+def big = java.math.BigInteger
+def rn: range of any = big.ONE..big.TEN
+assert(rh.contains(short(2)) and ri.contains(2) and not ri.contains(2l))
+assert(rn.contains(big.TWO) and not rn.contains("x"))
+```
+
+## Exhausted range iterators
+
+```babble
+def it = ('e'..'a').iterator()
+assert(not it.hasNext() and ('a'..'b').iterator().next() == 'a')
+def li = (1l..1l).iterator()
+expectEq(li.next(), 1l)
+assert(not li.hasNext())
+```
+
 ## Bound precedence with arithmetic and closures capturing loop variable
 
 ```babble
