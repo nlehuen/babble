@@ -136,6 +136,30 @@ assert(inspect(array of int.of(3, 4)) == "i:7" and inspect(array of string.of("h
 assert(inspect(list(99)) == "l:99" and inspect(123) == "o")
 ```
 
+## Array element sub-pattern mismatch falls through to the next case
+
+```babble
+def g = fn (v: array of int): string -> (
+    match v
+    case is array of int(0, def b) then ("z:" + b)
+    case is array of int(def a, def b) then ("p:" + a)
+    else ("o")
+)
+assert(g(array of int.of(0, 5)) == "z:5" and g(array of int.of(1, 5)) == "p:1")
+assert(g(array of int.of(1)) == "o")
+```
+
+## Array rest pattern still needs its fixed elements
+
+```babble
+def h = fn (v: array of int): string -> (
+    match v
+    case is array of int(def a, def b, ...def r) then ("" + (a + b) + "+" + r.size())
+    else ("short")
+)
+assert(h(array of int.of(1, 2, 3)) == "3+1" and h(array of int.of(1)) == "short")
+```
+
 ## Frozen record and list destructuring preserves frozen
 
 ```babble
