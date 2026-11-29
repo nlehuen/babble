@@ -28,6 +28,7 @@ import java.util.stream.Stream;
 import org.babblelang.effects.Effect;
 import org.babblelang.engine.BabbleScriptEngine;
 import org.babblelang.parser.BabbleParser;
+import org.babblelang.runtime.TestOnly;
 
 /**
  * Loader and immutable query registry for Babble's curated axioms ({@code org.babblelang.axioms},
@@ -115,7 +116,8 @@ public final class BuiltinAxioms {
                 });
     }
 
-    /** Builds a standalone {@link BuiltinAxioms} from Babble axiom source text (for tests). */
+    /** Builds a standalone {@link BuiltinAxioms} from Babble axiom source text. */
+    @TestOnly
     public static BuiltinAxioms fromSource(String source, String sourceName) {
         Map<String, Type.Function> builtins = new LinkedHashMap<>();
         AxiomData.AxiomTable table = parseAxiomFile(source, sourceName, true, builtins);

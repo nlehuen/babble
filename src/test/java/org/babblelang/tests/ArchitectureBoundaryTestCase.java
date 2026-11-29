@@ -6,14 +6,27 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.TreeMap;
 import java.util.stream.Stream;
 import org.babblelang.runtime.Namespace;
+import org.babblelang.runtime.TestOnly;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
+import org.objectweb.asm.ClassReader;
+import org.objectweb.asm.Handle;
+import org.objectweb.asm.Type;
+import org.objectweb.asm.tree.AbstractInsnNode;
+import org.objectweb.asm.tree.AnnotationNode;
+import org.objectweb.asm.tree.ClassNode;
+import org.objectweb.asm.tree.InvokeDynamicInsnNode;
+import org.objectweb.asm.tree.LdcInsnNode;
+import org.objectweb.asm.tree.MethodInsnNode;
+import org.objectweb.asm.tree.MethodNode;
 
 /**
  * Compiler architecture boundary and file-size ceiling tests ({@code BIP027-D9}).
@@ -32,6 +45,8 @@ import org.junit.jupiter.api.Test;
  *   <li>Universal hard physical-LOC ceiling (≤ {@value #HARD_MAX_LOC} LOC) across all production
  *       source files under {@code src/main}, with a shrinking grandfather ratchet for pre-existing
  *       oversized files.
+ *   <li>{@link TestOnly} members are called from tests only : no production method calls one, other
+ *       than another {@code @TestOnly} member.
  * </ol>
  */
 public class ArchitectureBoundaryTestCase {
@@ -319,5 +334,127 @@ public class ArchitectureBoundaryTestCase {
             }
         }
         Assertions.assertEquals(List.of(), violations);
+    }
+
+    private static final String TEST_ONLY = Type.getDescriptor(TestOnly.class);
+
+    /**
+     * Every production class under {@code org/babblelang}, read with its code, by internal name.
+     */
+    private static Map<String, ClassNode> productionClasses() throws Exception {
+        Path root = classesDirectory();
+        Map<String, ClassNode> classes = new HashMap<>();
+        for (String name : compiledClassesUnder(root, "org/babblelang")) {
+            try (InputStream in = Files.newInputStream(root.resolve(name + ".class"))) {
+                ClassNode node = new ClassNode();
+                new ClassReader(in).accept(node, ClassReader.SKIP_FRAMES);
+                classes.put(node.name, node);
+            }
+        }
+        return classes;
+    }
+
+    private static boolean isTestOnly(MethodNode method) {
+        if (method.invisibleAnnotations != null) {
+            for (AnnotationNode annotation : method.invisibleAnnotations) {
+                if (annotation.desc.equals(TEST_ONLY)) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    /**
+     * The {@code @TestOnly} member {@code owner.name desc} resolves to, looking up the superclasses
+     * a call through a subclass names, or null.
+     */
+    private static String testOnlyTarget(
+            Map<String, ClassNode> classes,
+            Set<String> testOnly,
+            String owner,
+            String name,
+            String desc) {
+        for (String c = owner; c != null; ) {
+            String key = c + "." + name + desc;
+            if (testOnly.contains(key)) {
+                return key;
+            }
+            ClassNode node = classes.get(c);
+            c = node == null ? null : node.superName;
+        }
+        return null;
+    }
+
+    @Test
+    public void testOnlyMembersCalledFromTestsOnly() throws Exception {
+        Map<String, ClassNode> classes = productionClasses();
+        Assertions.assertFalse(classes.isEmpty());
+        Set<String> testOnly = new HashSet<>();
+        // A lambda's body is compiled to a synthetic lambda$<enclosing>$N method : it belongs to
+        // the member that encloses it.
+        Set<String> testOnlyNames = new HashSet<>();
+        for (ClassNode cls : classes.values()) {
+            for (MethodNode method : cls.methods) {
+                if (isTestOnly(method)) {
+                    testOnly.add(cls.name + "." + method.name + method.desc);
+                    testOnlyNames.add(
+                            cls.name + "." + (method.name.equals("<init>") ? "new" : method.name));
+                }
+            }
+        }
+        List<String> violations = new ArrayList<>();
+        for (ClassNode cls : classes.values()) {
+            for (MethodNode method : cls.methods) {
+                if (isTestOnly(method)) {
+                    continue;
+                }
+                String[] lambda = method.name.split("\\$");
+                if (lambda.length == 3
+                        && lambda[0].equals("lambda")
+                        && testOnlyNames.contains(cls.name + "." + lambda[1])) {
+                    continue;
+                }
+                for (AbstractInsnNode insn : method.instructions) {
+                    List<String> targets = new ArrayList<>();
+                    if (insn instanceof MethodInsnNode call) {
+                        targets.add(
+                                testOnlyTarget(
+                                        classes, testOnly, call.owner, call.name, call.desc));
+                    } else if (insn instanceof InvokeDynamicInsnNode indy) {
+                        for (Object arg : indy.bsmArgs) {
+                            if (arg instanceof Handle handle) {
+                                targets.add(
+                                        testOnlyTarget(
+                                                classes,
+                                                testOnly,
+                                                handle.getOwner(),
+                                                handle.getName(),
+                                                handle.getDesc()));
+                            }
+                        }
+                    } else if (insn instanceof LdcInsnNode ldc
+                            && ldc.cst instanceof Handle handle) {
+                        targets.add(
+                                testOnlyTarget(
+                                        classes,
+                                        testOnly,
+                                        handle.getOwner(),
+                                        handle.getName(),
+                                        handle.getDesc()));
+                    }
+                    for (String target : targets) {
+                        if (target != null) {
+                            violations.add(
+                                    cls.name + "." + method.name + method.desc + " -> " + target);
+                        }
+                    }
+                }
+            }
+        }
+        Assertions.assertEquals(
+                List.of(),
+                violations.stream().sorted().toList(),
+                "Production code calls @TestOnly members : remove the mark, or the call");
     }
 }
