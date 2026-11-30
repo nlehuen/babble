@@ -1261,70 +1261,61 @@ public final class WasmRangeOpsGen {
                 .op(WasmInstr.SimpleOp.I32_AND);
     }
 
+    /**
+     * {@code Range.hash}: the Java hashes of the boxed bounds, then {@code inclusive}, the step (as
+     * {@code Long.hashCode}, {@code 1} when the range has none) and {@code descending}, each folded
+     * as {@code 31 * h + x}, as the JVM's range records compute it (BIP032 round 17).
+     */
     private void emitRangeHash(WasmModule.FuncDef fn) {
         WasmCodeBuilder c = fn.code();
-        int h = fn.addLocal("h", WasmValType.I32, 1);
-        c.localGet(0)
-                .structGet(ts.rangeBaseType, 0)
-                .i32Const(31)
-                .op(WasmInstr.SimpleOp.I32_MUL)
-                .localGet(0)
-                .structGet(ts.rangeBaseType, 1)
-                .op(WasmInstr.SimpleOp.I32_ADD)
-                .i32Const(31)
-                .op(WasmInstr.SimpleOp.I32_MUL)
-                .localGet(0)
-                .call(fnRangeStart)
-                .call(rt.fnHashCode)
-                .op(WasmInstr.SimpleOp.I32_ADD)
-                .i32Const(31)
-                .op(WasmInstr.SimpleOp.I32_MUL)
-                .localGet(0)
-                .call(fnRangeEnd)
-                .call(rt.fnHashCode)
-                .op(WasmInstr.SimpleOp.I32_ADD)
-                .localSet(h);
-
+        int step = fn.addLocal("step", WasmValType.I64, 1);
+        int desc = fn.addLocal("desc", WasmValType.I32, 1);
+        c.i64Const(1L).localSet(step);
         c.localGet(0)
                 .refTest(ts.intRangeType)
                 .if_()
-                .localGet(h)
-                .i32Const(31)
-                .op(WasmInstr.SimpleOp.I32_MUL)
                 .localGet(0)
                 .refCast(ts.intRangeType)
                 .structGet(ts.intRangeType, 4)
-                .op(WasmInstr.SimpleOp.I32_ADD)
-                .i32Const(31)
-                .op(WasmInstr.SimpleOp.I32_MUL)
+                .op(WasmInstr.SimpleOp.I64_EXTEND_I32_S)
+                .localSet(step)
                 .localGet(0)
                 .refCast(ts.intRangeType)
                 .structGet(ts.intRangeType, 5)
-                .op(WasmInstr.SimpleOp.I32_ADD)
-                .return_()
+                .localSet(desc)
                 .end();
-
         c.localGet(0)
                 .refTest(ts.longRangeType)
                 .if_()
-                .localGet(h)
-                .i32Const(31)
-                .op(WasmInstr.SimpleOp.I32_MUL)
                 .localGet(0)
                 .refCast(ts.longRangeType)
                 .structGet(ts.longRangeType, 4)
-                .op(WasmInstr.SimpleOp.I32_WRAP_I64)
-                .op(WasmInstr.SimpleOp.I32_ADD)
-                .i32Const(31)
-                .op(WasmInstr.SimpleOp.I32_MUL)
+                .localSet(step)
                 .localGet(0)
                 .refCast(ts.longRangeType)
                 .structGet(ts.longRangeType, 5)
-                .op(WasmInstr.SimpleOp.I32_ADD)
-                .return_()
+                .localSet(desc)
                 .end();
-
-        c.localGet(h);
+        c.localGet(0).call(fnRangeStart).call(rt.fnJavaHash);
+        c.i32Const(31).op(WasmInstr.SimpleOp.I32_MUL);
+        c.localGet(0).call(fnRangeEnd).call(rt.fnJavaHash).op(WasmInstr.SimpleOp.I32_ADD);
+        c.i32Const(31).op(WasmInstr.SimpleOp.I32_MUL);
+        c.i32Const(1231)
+                .i32Const(1237)
+                .localGet(0)
+                .structGet(ts.rangeBaseType, 1)
+                .select()
+                .op(WasmInstr.SimpleOp.I32_ADD);
+        c.i32Const(31).op(WasmInstr.SimpleOp.I32_MUL);
+        c.localGet(step)
+                .localGet(step)
+                .i64Const(32L)
+                .op(WasmInstr.SimpleOp.I64_SHR_U)
+                .op(WasmInstr.SimpleOp.I64_XOR)
+                .op(WasmInstr.SimpleOp.I32_WRAP_I64)
+                .op(WasmInstr.SimpleOp.I32_ADD);
+        c.i32Const(31).op(WasmInstr.SimpleOp.I32_MUL);
+        c.i32Const(1231).i32Const(1237).localGet(desc).select().op(WasmInstr.SimpleOp.I32_ADD);
     }
 
     private void emitRangeFmt(WasmModule.FuncDef fn) {

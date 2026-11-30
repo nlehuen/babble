@@ -29,12 +29,30 @@ public final class Overloads {
     public static Resolved<Method> resolveMethodDetailed(
             Class<?> clazz, String name, Object[] arguments) {
         List<Method> candidates = new ArrayList<>();
+        java.util.Set<Integer> unreachableArities = new java.util.HashSet<>();
         for (Method method : JavaTypes.methods(clazz, name)) {
             // An object of a class Babble can't reach, as Java returns some, is called
             // through the public type the method comes from.
             Method accessible = JavaTypes.accessible(method);
-            if (accessible != null && !candidates.contains(accessible)) {
+            if (accessible == null) {
+                unreachableArities.add(method.getParameterCount());
+            } else if (!candidates.contains(accessible)) {
                 candidates.add(accessible);
+            }
+        }
+        if (!unreachableArities.isEmpty()) {
+            // A non-public class that specializes a generic method (Comparator.naturalOrder()'s
+            // compare(Comparable, Comparable)) implements the public one only through its bridge
+            // (compare(Object, Object)), which is how compiled code calls it (BIP032 round 17).
+            for (Method bridge : clazz.getMethods()) {
+                if (bridge.getName().equals(name)
+                        && (bridge.isBridge() || bridge.isSynthetic())
+                        && unreachableArities.contains(bridge.getParameterCount())) {
+                    Method accessible = JavaTypes.accessible(bridge);
+                    if (accessible != null && !candidates.contains(accessible)) {
+                        candidates.add(accessible);
+                    }
+                }
             }
         }
         return resolveDetailed(candidates, clazz.getCanonicalName() + "." + name, arguments);

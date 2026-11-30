@@ -290,6 +290,71 @@ final class WasmValueRuntimeGen {
         c.i32Const(0);
     }
 
+    /**
+     * Java's {@code hashCode} of a value, as a JVM collection, array or range hashes its elements:
+     * a boxed {@code double} hashes its canonical bits ({@code Double.hashCode}: {@code 2.0} is not
+     * {@code 2}, {@code -0.0} is not {@code 0.0}), a {@code float} its {@code floatToIntBits}, an
+     * {@code int}, {@code short} or {@code byte} its value, and every other value as {@code
+     * hash_code} does (BIP032 round 17).
+     */
+    void emitJavaHash(WasmModule.FuncDef fn) {
+        WasmCodeBuilder c = fn.code();
+        int l = fn.addLocal("l", WasmValType.I64, 1);
+        int d = fn.addLocal("d", WasmValType.F64, 1);
+        int f = fn.addLocal("f", WasmValType.F32, 1);
+        c.localGet(0)
+                .refTest(ts.boxDoubleType)
+                .if_()
+                .localGet(0)
+                .refCast(ts.boxDoubleType)
+                .structGet(ts.boxDoubleType, 0)
+                .localSet(d)
+                .i64Const(0x7ff8000000000000L)
+                .localGet(d)
+                .op(WasmInstr.SimpleOp.I64_REINTERPRET_F64)
+                .localGet(d)
+                .localGet(d)
+                .op(WasmInstr.SimpleOp.F64_NE)
+                .select(WasmValType.I64)
+                .localTee(l)
+                .localGet(l)
+                .i64Const(32L)
+                .op(WasmInstr.SimpleOp.I64_SHR_U)
+                .op(WasmInstr.SimpleOp.I64_XOR)
+                .op(WasmInstr.SimpleOp.I32_WRAP_I64)
+                .return_()
+                .end();
+        c.localGet(0)
+                .refTest(ts.boxFloatType)
+                .if_()
+                .localGet(0)
+                .refCast(ts.boxFloatType)
+                .structGet(ts.boxFloatType, 0)
+                .localSet(f)
+                .i32Const(0x7fc00000)
+                .localGet(f)
+                .op(WasmInstr.SimpleOp.I32_REINTERPRET_F32)
+                .localGet(f)
+                .localGet(f)
+                .op(WasmInstr.SimpleOp.F32_NE)
+                .select(WasmValType.I32)
+                .return_()
+                .end();
+        // Integer, Short and Byte hash as their value (Babble's numeric hash folds them as a
+        // long: -4 as 3).
+        for (int box : new int[] {ts.boxIntType, ts.boxShortType, ts.boxByteType}) {
+            c.localGet(0)
+                    .refTest(box)
+                    .if_()
+                    .localGet(0)
+                    .refCast(box)
+                    .structGet(box, 0)
+                    .return_()
+                    .end();
+        }
+        c.localGet(0).call(rt.fnHashCode);
+    }
+
     void emitHashCode(WasmModule.FuncDef fn, int fnArrHash, int fnColHash, int fnRangeHash) {
         WasmCodeBuilder c = fn.code();
         int r = fn.addLocal("r", WasmValType.I32, 1);
