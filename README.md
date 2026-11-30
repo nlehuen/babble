@@ -995,7 +995,7 @@ Language features:
 - [ ] destructuring definitions: `def (Circle, unit) = import("shapes.ba")` binds the named members of
   a module or an object, instead of one `def` per name.
 - [ ] `yield` keyword: transform functions/method into iterators.
-- [ ] functional-style programming: `map` (standard library).
+- [ ] standard library (`std/...`) and module search path (`babble.path`), including functional pipelines (`std/func`), math, text, collections, system/FFI, time, I/O, and networking (see [BIP051](docs/design/bip051_standard-library.md)).
 
 Implementation features:
 
