@@ -516,6 +516,10 @@ final class OperatorAndLoopEffectAnalyzer {
                             w.recordTargetMutation(
                                     iterOrig, ctx.iterable, "iterator", ctx.iterable, false);
                         }
+                        Type unorderedKey = JavaEffectResolver.unorderedHashKeyType(iterType);
+                        if (unorderedKey != null) {
+                            w.applyEffects(ec.javaResolver.hashCodeProfile(unorderedKey));
+                        }
                         if (iterProf.view()) {
                             flags[2] = true;
                             boolean finiteIterable =
@@ -754,8 +758,8 @@ final class OperatorAndLoopEffectAnalyzer {
 
     static Reachability.Origin evalRange(
             EffectBodyWalker w, BabbleParser.RangeExpressionContext range) {
-        w.eval(range.left);
-        w.eval(range.right);
+        Reachability.Origin leftOrig = w.eval(range.left);
+        Reachability.Origin rightOrig = w.eval(range.right);
         Type res = w.ec.checker.rawTypeOf(range);
         if (res == Type.ERROR || w.hasPriorDiagnostic(range)) {
             return Reachability.Origin.IMMUTABLE;
@@ -767,8 +771,33 @@ final class OperatorAndLoopEffectAnalyzer {
                 && elem != Type.STRING) {
             w.applyEffects(w.ec.javaResolver.comparisonProfile(elem, elem));
         }
-        return w.ec.javaResolver.isDeeplyImmutable(res)
-                ? Reachability.Origin.IMMUTABLE
-                : Reachability.Origin.ofUnique(range, null, false);
+        if (w.ec.javaResolver.isDeeplyImmutable(res)) {
+            return Reachability.Origin.IMMUTABLE;
+        }
+        Reachability.Origin rangeOrig = Reachability.Origin.ofUnique(range, null, false);
+        boolean staysUnique = true;
+        Type leftType = w.effectiveType(range.left);
+        if (!w.ec.javaResolver.isDeeplyImmutable(leftType)) {
+            if (!w.isUnattachedUniqueOrImmutable(leftOrig, leftType)) {
+                staysUnique = false;
+                rangeOrig = rangeOrig.absorbElement(leftOrig);
+                if (leftOrig.unique && leftOrig.uniqueOwner != null) {
+                    w.demoteUniqueOwner(leftOrig.uniqueOwner, Reachability.Origin.IMMUTABLE);
+                }
+            }
+            w.markStoredOrigin(leftOrig, "range", range.left);
+        }
+        Type rightType = w.effectiveType(range.right);
+        if (!w.ec.javaResolver.isDeeplyImmutable(rightType)) {
+            if (!w.isUnattachedUniqueOrImmutable(rightOrig, rightType)) {
+                staysUnique = false;
+                rangeOrig = rangeOrig.absorbElement(rightOrig);
+                if (rightOrig.unique && rightOrig.uniqueOwner != null) {
+                    w.demoteUniqueOwner(rightOrig.uniqueOwner, Reachability.Origin.IMMUTABLE);
+                }
+            }
+            w.markStoredOrigin(rightOrig, "range", range.right);
+        }
+        return staysUnique ? Reachability.Origin.ofUnique(range, null, false) : rangeOrig;
     }
 }

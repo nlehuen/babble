@@ -560,8 +560,8 @@ final class CollectionCallChecker {
                 checker.warn("Type error: expected entry, got " + argType, exprs.get(i));
                 return null;
             }
-            Type k = entryInst.typeArguments().get(0);
-            Type v = entryInst.typeArguments().get(1);
+            Type k = frozenElement(argType, entryInst.typeArguments().get(0));
+            Type v = frozenElement(argType, entryInst.typeArguments().get(1));
             if (keyType == null) {
                 keyType = k;
                 valType = v;

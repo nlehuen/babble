@@ -162,6 +162,15 @@ final class OverloadCallResolver {
                         env.put(tv, promoted);
                     }
                 }
+                TypeAlgebra.BadArraySubstitution badArr =
+                        checker.algebra.findPrimitiveArraySubstitution(expectedParam, env);
+                if (badArr == null) {
+                    badArr = checker.algebra.findPrimitiveArraySubstitution(resultType, env);
+                }
+                if (badArr != null) {
+                    checker.warn(badArr.message(), at);
+                    return Type.ERROR;
+                }
                 expectedParam = checker.algebra.substitute(expectedParam, env);
                 resultType = checker.algebra.substitute(resultType, env);
             }
@@ -348,6 +357,10 @@ final class OverloadCallResolver {
             if (sol != null && sol != Type.ERROR) {
                 env.put(tv, sol);
             }
+        }
+        if (checker.algebra.findPrimitiveArraySubstitution(expectedParam, env) != null
+                || checker.algebra.findPrimitiveArraySubstitution(alt.result(), env) != null) {
+            return null;
         }
         Type substituted = checker.algebra.substitute(alt.result(), env);
         Set<Type.TypeVar> ownVars = Set.copyOf(alt.typeParameters());

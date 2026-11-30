@@ -253,6 +253,7 @@ final class EffectEscapeRules {
         }
         Reachability.Origin effectiveTarget =
                 (!shallow && target.hasElementTaint()) ? target.flattenElements() : target;
+        recordMutatedOuterKeys(state, effectiveTarget, shallow);
         boolean hitParamOrThis = false;
         if (effectiveTarget.aliasesThis) {
             hitParamOrThis = true;
@@ -295,16 +296,6 @@ final class EffectEscapeRules {
             }
         }
         if (effectiveTarget.external || !hitParamOrThis) {
-            if (effectiveTarget.external) {
-                for (Object k : effectiveTarget.directKeys) {
-                    state.accum.mutatedOuterDecls.merge(k, shallow, (a, b) -> a && b);
-                }
-                for (Reachability.PathKey pk : effectiveTarget.allReachablePaths()) {
-                    if (pk.root() != null) {
-                        state.accum.mutatedOuterDecls.merge(pk.root(), shallow, (a, b) -> a && b);
-                    }
-                }
-            }
             state.accum.hermetic = false;
             if (state.config.constrainedPureOrHermetic()) {
                 port.report(
@@ -466,6 +457,8 @@ final class EffectEscapeRules {
             state.symbolic.recordOriginSink(value, CallContract.CallbackReturnSink.ESCAPED);
         }
         Reachability.Origin flat = value.flattenElements();
+        recordEscapedOuterKeys(state, flat);
+        state.flow.recordStoredInActiveTry(flat);
         if (flat.aliasesThis && !ignoreThis) {
             if (state.accum.borrowThis) {
                 state.accum.borrowThis = false;
@@ -481,6 +474,46 @@ final class EffectEscapeRules {
         for (int p = flat.params.nextSetBit(0); p >= 0; p = flat.params.nextSetBit(p + 1)) {
             markParamEscaped(state, p, destination, atKey, port);
         }
+    }
+
+    private static void recordMutatedOuterKeys(
+            EffectFlowState state, Reachability.Origin orig, boolean shallow) {
+        if (orig == null || orig == Reachability.Origin.IMMUTABLE) {
+            return;
+        }
+        for (Object k : orig.directKeys) {
+            if (isOuterKey(state, k)) {
+                state.accum.mutatedOuterDecls.merge(k, shallow, (a, b) -> a && b);
+            }
+        }
+        for (Reachability.PathKey pk : orig.allReachablePaths()) {
+            if (pk.root() != null && isOuterKey(state, pk.root())) {
+                state.accum.mutatedOuterDecls.merge(pk.root(), shallow, (a, b) -> a && b);
+            }
+        }
+    }
+
+    private static void recordEscapedOuterKeys(EffectFlowState state, Reachability.Origin orig) {
+        if (orig == null || orig == Reachability.Origin.IMMUTABLE) {
+            return;
+        }
+        for (Object k : orig.directKeys) {
+            if (isOuterKey(state, k)) {
+                state.accum.escapedOuterDecls.add(k);
+            }
+        }
+        for (Reachability.PathKey pk : orig.allReachablePaths()) {
+            if (pk.root() != null && isOuterKey(state, pk.root())) {
+                state.accum.escapedOuterDecls.add(pk.root());
+            }
+        }
+    }
+
+    private static boolean isOuterKey(EffectFlowState state, Object key) {
+        return key != null
+                && key != Reachability.THIS_KEY
+                && !state.config.paramIndex().containsKey(key)
+                && !state.config.pseudoForwarded().containsKey(key);
     }
 
     static void markParamEscaped(

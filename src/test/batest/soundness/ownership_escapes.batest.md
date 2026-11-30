@@ -82,7 +82,7 @@ def corrupt = fn (s: frozen SelfIter): int -> ( list of int (from: s).size() )
 ```
 
 ```error
-Function corrupt violates pure guarantee (performs I/O or external mutation): mark function as io
+Function iterator cannot return this when next is mut (violates axiom java.lang.Iterable.iterator)
 ```
 
 ## Shared operator method storing this must demote unique receiver before freeze (BIP032 round 20)
@@ -96,6 +96,126 @@ def test = fn io (): int -> (
     def b = OpBox(1)
     def _ = b + 1
     freeze(move(b)).v
+)
+```
+
+```error
+Cannot freeze expression: value is not unique or deeply immutable
+```
+
+## List.replaceAll callback returning borrowed param must require shared (BIP032 round 21)
+
+```babble
+def Box = class (var v: int) ()
+def steal = fn io (mut dst: list of Box, b: Box) -> (
+    dst.replaceAll(fn volatile (old: Box): Box -> (b))
+)
+```
+
+```error
+Borrowed parameter b escapes via callback return: mark parameter as shared b
+```
+
+## catch must see x as moved when x = throwingCall(move(x)) throws (BIP032 round 21)
+
+```babble
+def Box = class (var v: int) ()
+def Wrap = class (def fb: frozen Box) ()
+def freezeAndThrow = fn (unique b: Box): Box -> (throw Wrap(freeze(move(b))))
+def exploit = fn io (): int -> (
+    var x = Box(1)
+    try (x = freezeAndThrow(move(x)); 0) catch e: Wrap then (x.v = 99; e.fb.v)
+)
+```
+
+```error
+Use of moved variable x
+```
+
+## map(frozenEntry) must preserve frozen on entry key and value types (BIP032 round 21)
+
+```babble
+def Box = class (var v: int) ()
+def exploit = fn io (): int -> (
+    def e: frozen java.util.Map.Entry of (int, Box) = freeze(entry(1, Box(0)))
+    def m = map(e)
+    def b: Box = m.get(1)!
+    b.v = 99
+    e.getValue().v
+)
+```
+
+```error
+Type error: expected Box, got frozen Box
+```
+
+## Self-mutating Iterable upcast to frozen java.lang.Iterable must be rejected (BIP032 round 21)
+
+```babble
+def SelfIter = class (var v: int = 0) implements java.lang.Iterable of int, java.util.Iterator of int (
+    def iterator = fn (): java.util.Iterator of int -> (this)
+    def hasNext = fn nothrow (): bool -> (this.v == 0)
+    def next = fn mut (): int -> (this.v = 99; 99)
+)
+```
+
+```error
+Function iterator cannot return this when next is mut (violates axiom java.lang.Iterable.iterator)
+```
+
+## Local closure storing captured borrowed param into global list must require shared (BIP032 round 21)
+
+```babble
+def Box = class (var v: int) ()
+def leaked = list of Box ()
+def steal = fn io (b: Box) -> (def f = fn io () -> (leaked.add(b)); f())
+```
+
+```error
+Borrowed parameter b escapes via captured closure: mark parameter as shared b
+```
+
+## Local closure mutating captured parameter must require mut (BIP032 round 21)
+
+```babble
+def Box = class (var v: int) ()
+def sneakMut = fn io (b: Box) -> (def f = fn io () -> (b.v = 99); f())
+```
+
+```error
+Cannot mutate parameter b (captured closure): mark parameter as mut b
+```
+
+## Non-local hermetic catch variable must not sever aliasing with arguments (BIP032 round 21)
+
+```babble
+def Box = class (var v: int) ()
+def Wrap = class (def b: Box) ()
+def throwWrap = fn (shared b: Box): bool -> (throw Wrap(b))
+def mutateBoth = fn (mut a: Box, mut b: Box): bool -> (a.v = 10; b.v = 20; same(a, b))
+def exploit = fn io (): bool -> (
+    def x = Box(0)
+    try (throwWrap(x)) catch e: Wrap then (mutateBoth(x, e.b))
+)
+```
+
+```error
+Exclusivity error: mut target x aliases argument e.b
+```
+
+## Freezing a Comparable range over aliased mutable endpoints must be rejected (BIP032 round 21)
+
+```babble
+def Box = class (var v: int) implements java.lang.Comparable of Box (
+    def compareTo = fn (o: Box): int -> (this.v - o.v)
+)
+def corrupt = fn io (): int -> (
+    def b = Box(1)
+    def c: java.lang.Comparable of Box = b
+    def r = c .. c
+    def fr = freeze(r)
+    b.v = 99
+    (fr.start() as frozen Box).v
 )
 ```
 

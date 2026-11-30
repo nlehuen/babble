@@ -366,12 +366,20 @@ final class HirPipelineLifter {
                 return true;
             }
             if (e instanceof HirExpr.DirectBabbleCall c) {
+                var fx = c.meta().effects();
+                if (!fx.isPure() || !fx.isDeterministic() || !fx.isNothrow()) {
+                    return true;
+                }
                 for (HirExpr a : c.args()) {
                     if (isMutableRefKind(a)) {
                         return true;
                     }
                 }
             } else if (e instanceof HirExpr.JavaMethodCall c) {
+                var fx = c.meta().effects();
+                if (!fx.isPure() || !fx.isDeterministic() || !fx.isNothrow()) {
+                    return true;
+                }
                 if (!c.pureStaticReceiver() && isMutableRefKind(c.receiver())) {
                     return true;
                 }

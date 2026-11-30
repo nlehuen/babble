@@ -32,7 +32,7 @@ axiom org.babblelang.runtime.ComparableRange of T: class notnull immutable (
     def start: fn nothrow (): T
     def toString: fn (): string!
 ) static (
-    def new: fn fresh (start: T, end: T, inclusive: bool)
+    def new: fn fresh (shared start: T, shared end: T, inclusive: bool)
 )
 
 axiom org.babblelang.runtime.DoubleRange of T: class notnull immutable (
@@ -121,7 +121,7 @@ axiom org.babblelang.runtime.Ranges: class notnull immutable () static (
     def ofByte: fn fresh (start: byte, end: byte, inclusive: bool, step: int): (org.babblelang.runtime.IntRange of java.lang.Byte!)!
     def ofChar: fn nothrow fresh (start: char, end: char, inclusive: bool): org.babblelang.runtime.CharRange!
     def ofChar: fn fresh (start: char, end: char, inclusive: bool, step: int): org.babblelang.runtime.CharRange!
-    def ofComparable: fn of T fresh (start: (java.lang.Comparable of any?)!, end: (java.lang.Comparable of any?)!, inclusive: bool): (org.babblelang.runtime.ComparableRange of T)!
+    def ofComparable: fn of T fresh (shared start: (java.lang.Comparable of any?)!, shared end: (java.lang.Comparable of any?)!, inclusive: bool): (org.babblelang.runtime.ComparableRange of T)!
     def ofDouble: fn nothrow fresh (start: double, end: double, inclusive: bool): (org.babblelang.runtime.DoubleRange of java.lang.Double!)!
     def ofFloat: fn nothrow fresh (start: float, end: float, inclusive: bool): (org.babblelang.runtime.DoubleRange of java.lang.Float!)!
     def ofInt: fn nothrow fresh (start: int, end: int, inclusive: bool): (org.babblelang.runtime.IntRange of java.lang.Integer!)!

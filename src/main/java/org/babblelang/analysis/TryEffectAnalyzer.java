@@ -183,6 +183,12 @@ final class TryEffectAnalyzer {
                                             false,
                                             java.util.Set.of(cc),
                                             new Reachability.PathKey(cc, List.of()));
+                    if (frame.nonLocalStoredOrigins != null) {
+                        nonLocal =
+                                nonLocal.join(
+                                        frame.nonLocalStoredOrigins.demoteAlias(
+                                                Reachability.Origin.IMMUTABLE));
+                    }
                     eOrig =
                             localRouted == null
                                     ? nonLocal

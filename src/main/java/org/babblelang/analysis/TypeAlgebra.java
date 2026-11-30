@@ -1228,6 +1228,9 @@ final class TypeAlgebra {
         List<Type> narrowed = new ArrayList<>();
         for (Type member : alternatives(current)) {
             if (member == Type.NULL) {
+                if (Type.containsNull(target)) {
+                    narrowed.add(Type.NULL);
+                }
                 continue;
             }
             if (member instanceof Type.Frozen mf) {

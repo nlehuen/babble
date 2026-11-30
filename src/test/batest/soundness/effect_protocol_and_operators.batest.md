@@ -420,3 +420,23 @@ def boom = fn nothrow (): int -> (
 ```error
 Function boom declared nothrow violates nothrow guarantee
 ```
+
+## SizeChangeTermination must not certify long(n / 1) as non-increasing and delete via DCE (BIP032 round 21)
+
+```babble
+def spin = fn (n: long): long -> (
+    if n <= 0L then (return 0L)
+    def next = long(n / 1)
+    1L + spin(next - 1L)
+)
+def run = fn nothrow (): int -> (
+    try (discard(spin(9007199254740995L))) catch then (())
+    42
+)
+discard(run())
+println("ESCAPED")
+```
+
+```error
+Stack overflow
+```

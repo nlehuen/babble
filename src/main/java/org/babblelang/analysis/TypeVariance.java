@@ -319,11 +319,14 @@ final class TypeVariance {
                 result = false;
             } else {
                 TypeVariable<?> tv = typeParams[paramIndex];
+                Map<TypeVariable<?>, java.lang.reflect.Type> superSubst = buildJavaSuperSubst(raw);
                 for (Field f : raw.getFields()) {
                     if (Modifier.isStatic(f.getModifiers())) {
                         continue;
                     }
-                    if (!isJavaTypeCovariantIn(f.getGenericType(), tv, 1, active, hitCycle)) {
+                    java.lang.reflect.Type fType =
+                            substituteJavaType(f.getGenericType(), superSubst);
+                    if (!isJavaTypeCovariantIn(fType, tv, 1, active, hitCycle)) {
                         result = false;
                         break;
                     }
@@ -340,7 +343,8 @@ final class TypeVariance {
                             continue;
                         }
                         for (java.lang.reflect.Type gp : m.getGenericParameterTypes()) {
-                            if (!isJavaTypeCovariantIn(gp, tv, -1, active, hitCycle)) {
+                            java.lang.reflect.Type subGp = substituteJavaType(gp, superSubst);
+                            if (!isJavaTypeCovariantIn(subGp, tv, -1, active, hitCycle)) {
                                 result = false;
                                 break;
                             }
@@ -348,8 +352,9 @@ final class TypeVariance {
                         if (!result) {
                             break;
                         }
-                        if (!isJavaTypeCovariantIn(
-                                m.getGenericReturnType(), tv, 1, active, hitCycle)) {
+                        java.lang.reflect.Type subRet =
+                                substituteJavaType(m.getGenericReturnType(), superSubst);
+                        if (!isJavaTypeCovariantIn(subRet, tv, 1, active, hitCycle)) {
                             result = false;
                             break;
                         }
@@ -418,6 +423,132 @@ final class TypeVariance {
             return true;
         }
         return false;
+    }
+
+    private static Map<TypeVariable<?>, java.lang.reflect.Type> buildJavaSuperSubst(Class<?> raw) {
+        Map<TypeVariable<?>, java.lang.reflect.Type> env = new HashMap<>();
+        java.util.ArrayDeque<Class<?>> queue = new java.util.ArrayDeque<>();
+        Set<Class<?>> visited = new HashSet<>();
+        queue.add(raw);
+        visited.add(raw);
+        while (!queue.isEmpty()) {
+            Class<?> cur = queue.poll();
+            List<java.lang.reflect.Type> supers = new java.util.ArrayList<>();
+            if (cur.getGenericSuperclass() != null) {
+                supers.add(cur.getGenericSuperclass());
+            }
+            java.util.Collections.addAll(supers, cur.getGenericInterfaces());
+            for (java.lang.reflect.Type sup : supers) {
+                if (sup instanceof ParameterizedType pt
+                        && pt.getRawType() instanceof Class<?> supRaw) {
+                    TypeVariable<?>[] supParams = supRaw.getTypeParameters();
+                    java.lang.reflect.Type[] supArgs = pt.getActualTypeArguments();
+                    for (int i = 0; i < Math.min(supParams.length, supArgs.length); i++) {
+                        env.putIfAbsent(supParams[i], substituteJavaType(supArgs[i], env));
+                    }
+                    if (visited.add(supRaw)) {
+                        queue.add(supRaw);
+                    }
+                } else if (sup instanceof Class<?> supRaw && visited.add(supRaw)) {
+                    queue.add(supRaw);
+                }
+            }
+        }
+        return env;
+    }
+
+    private static java.lang.reflect.Type substituteJavaType(
+            java.lang.reflect.Type gt, Map<TypeVariable<?>, java.lang.reflect.Type> env) {
+        return substituteJavaType(gt, env, new HashSet<>());
+    }
+
+    private static java.lang.reflect.Type substituteJavaType(
+            java.lang.reflect.Type gt,
+            Map<TypeVariable<?>, java.lang.reflect.Type> env,
+            Set<TypeVariable<?>> visiting) {
+        if (gt == null || gt instanceof Class<?> || env.isEmpty()) {
+            return gt;
+        }
+        if (gt instanceof TypeVariable<?> v) {
+            java.lang.reflect.Type mapped = env.get(v);
+            if (mapped == null || mapped.equals(v) || !visiting.add(v)) {
+                return gt;
+            }
+            try {
+                return substituteJavaType(mapped, env, visiting);
+            } finally {
+                visiting.remove(v);
+            }
+        }
+        if (gt instanceof GenericArrayType arr) {
+            java.lang.reflect.Type comp =
+                    substituteJavaType(arr.getGenericComponentType(), env, visiting);
+            return comp == arr.getGenericComponentType() ? arr : (GenericArrayType) () -> comp;
+        }
+        if (gt instanceof WildcardType wt) {
+            java.lang.reflect.Type[] uppers = wt.getUpperBounds().clone();
+            java.lang.reflect.Type[] lowers = wt.getLowerBounds().clone();
+            boolean changed = false;
+            for (int i = 0; i < uppers.length; i++) {
+                java.lang.reflect.Type sub = substituteJavaType(uppers[i], env, visiting);
+                if (sub != uppers[i]) {
+                    uppers[i] = sub;
+                    changed = true;
+                }
+            }
+            for (int i = 0; i < lowers.length; i++) {
+                java.lang.reflect.Type sub = substituteJavaType(lowers[i], env, visiting);
+                if (sub != lowers[i]) {
+                    lowers[i] = sub;
+                    changed = true;
+                }
+            }
+            if (!changed) {
+                return wt;
+            }
+            return new WildcardType() {
+                @Override
+                public java.lang.reflect.Type[] getUpperBounds() {
+                    return uppers.clone();
+                }
+
+                @Override
+                public java.lang.reflect.Type[] getLowerBounds() {
+                    return lowers.clone();
+                }
+            };
+        }
+        if (gt instanceof ParameterizedType pt) {
+            java.lang.reflect.Type[] args = pt.getActualTypeArguments().clone();
+            boolean changed = false;
+            for (int i = 0; i < args.length; i++) {
+                java.lang.reflect.Type sub = substituteJavaType(args[i], env, visiting);
+                if (sub != args[i]) {
+                    args[i] = sub;
+                    changed = true;
+                }
+            }
+            if (!changed) {
+                return pt;
+            }
+            return new ParameterizedType() {
+                @Override
+                public java.lang.reflect.Type[] getActualTypeArguments() {
+                    return args.clone();
+                }
+
+                @Override
+                public java.lang.reflect.Type getRawType() {
+                    return pt.getRawType();
+                }
+
+                @Override
+                public java.lang.reflect.Type getOwnerType() {
+                    return pt.getOwnerType();
+                }
+            };
+        }
+        return gt;
     }
 
     private static boolean mentionsTypeVar(Type t, Type.TypeVar tv) {

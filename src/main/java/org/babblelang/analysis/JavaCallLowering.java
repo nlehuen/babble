@@ -329,6 +329,7 @@ final class JavaCallLowering {
                             effects,
                             ec.javaResolver.containerElementsProfile(recvType, methodName));
         }
+        effects = applyStringCharSequenceEffects(ec, w, owner, methodName, argExprs, effects);
         boolean throwsJavaError =
                 !profile.effects().isNothrow()
                         && owner != null
@@ -394,19 +395,34 @@ final class JavaCallLowering {
                                 ? CallContract.CallbackInvocation.SYNCHRONOUS_AND_RETAINED
                                 : CallContract.CallbackInvocation.SYNCHRONOUS;
                 boolean curatedCalling = profile.callingParams().contains(pIdx);
+                Method samMethod = JavaTypes.functionalMethod(samClass);
+                int samArity = samMethod != null ? samMethod.getParameterCount() : 0;
                 CallContract.CallbackArgFlow argFlow = null;
                 CallContract.CallbackReturnSink sink = CallContract.CallbackReturnSink.DISCARDED;
                 if (curatedCalling) {
-                    Method samMethod = JavaTypes.functionalMethod(samClass);
-                    int samArity = samMethod != null ? samMethod.getParameterCount() : 0;
                     if (samArity > 0) {
                         argFlow = CallContract.CallbackArgFlow.recvElements(samArity);
                     }
                     if (profile.storesCallback()) {
                         sink = CallContract.CallbackReturnSink.STORED_INTO_RECEIVER;
                     }
-                } else if (!pm.borrow()) {
-                    sink = CallContract.CallbackReturnSink.ESCAPED;
+                } else {
+                    if (receiverExpr != null
+                            && profile.mutReceiver()
+                            && samMethod != null
+                            && samMethod.getReturnType() != void.class
+                            && !samMethod.getReturnType().isPrimitive()) {
+                        sink = CallContract.CallbackReturnSink.STORED_INTO_RECEIVER;
+                    } else if (!pm.borrow()) {
+                        sink = CallContract.CallbackReturnSink.ESCAPED;
+                    }
+                    if (anyCandidateHasMutParam(candidates)) {
+                        if (receiverExpr != null && samArity > 0) {
+                            argFlow = CallContract.CallbackArgFlow.recvElements(samArity);
+                        } else if (receiverExpr == null) {
+                            effects = CallContract.joinEffects(effects, EffectSet.IO_DECLARED);
+                        }
+                    }
                 }
                 callbacks.add(new CallContract.CallbackClause(pIdx, inv, false, argFlow, sink, rc));
             }
@@ -463,6 +479,58 @@ final class JavaCallLowering {
                         callArgs,
                         Map.of());
         return CallTransfer.apply(contract, input, w.state, w);
+    }
+
+    private static boolean anyCandidateHasMutParam(
+            List<CallTransfer.CallbackCandidate> candidates) {
+        for (CallTransfer.CallbackCandidate c : candidates) {
+            for (CallContract.SlotMode pm : c.paramModes()) {
+                if (pm.mut()) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    /**
+     * {@code String.contains(CharSequence)}, {@code String.replace(CharSequence, CharSequence)},
+     * and {@code String.join(...)} invoke {@code toString()} on their {@code CharSequence}
+     * arguments ({@code BIP032} `J2`).
+     */
+    private static EffectSet applyStringCharSequenceEffects(
+            EffectChecker ec,
+            EffectBodyWalker w,
+            Class<?> owner,
+            String methodName,
+            BabbleParser.ExpressionContext[] argExprs,
+            EffectSet base) {
+        if (owner != String.class
+                || (!"replace".equals(methodName)
+                        && !"contains".equals(methodName)
+                        && !"join".equals(methodName))) {
+            return base;
+        }
+        EffectSet out = base;
+        for (BabbleParser.ExpressionContext argExpr : argExprs) {
+            Type argType = w.effectiveType(argExpr);
+            Type baseType = Type.withoutNull(TypeAlgebra.unwrapFrozen(argType));
+            if (baseType == Type.STRING || Type.isCoreScalar(baseType)) {
+                continue;
+            }
+            if (baseType instanceof Type.Array arr) {
+                out = CallContract.joinEffects(out, ec.javaResolver.toStringProfile(arr.element()));
+            } else if (baseType instanceof Type.JavaInstance ji
+                    && Iterable.class.isAssignableFrom(ji.type())
+                    && !ji.typeArguments().isEmpty()) {
+                out =
+                        CallContract.joinEffects(
+                                out, ec.javaResolver.toStringProfile(ji.typeArguments().get(0)));
+            } else {
+                out = CallContract.joinEffects(out, ec.javaResolver.toStringProfile(argType));
+            }
+        }
+        return out;
     }
 
     private static CallContract.ReturnRecipe buildJavaReturnRecipe(

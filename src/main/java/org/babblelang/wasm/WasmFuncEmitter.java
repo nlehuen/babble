@@ -1256,7 +1256,8 @@ public final class WasmFuncEmitter {
             case BOOL -> {
                 /* already 0/1 i32 */
             }
-            case BYTE, SHORT, INT, CHAR -> c.i32Const(0).op(WasmInstr.SimpleOp.I32_NE);
+            case BYTE, SHORT, INT -> c.i32Const(0).op(WasmInstr.SimpleOp.I32_NE);
+            case CHAR -> c.op(WasmInstr.SimpleOp.DROP).i32Const(1);
             case LONG -> c.i64Const(0L).op(WasmInstr.SimpleOp.I64_NE);
             case FLOAT -> c.f32Const(0.0f).op(WasmInstr.SimpleOp.F32_NE);
             case DOUBLE -> c.f64Const(0.0).op(WasmInstr.SimpleOp.F64_NE);

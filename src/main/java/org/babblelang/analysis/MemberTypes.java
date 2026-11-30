@@ -803,18 +803,6 @@ final class MemberTypes {
                         }
                     }
                 }
-                if (implType instanceof Type.Function implFn
-                        && implFn.parameters().size() == jm.getParameterCount()
-                        && implFn.parameters().stream().anyMatch(Type.Parameter::unique)) {
-                    // A Java caller passes ordinary shared references: an implementation cannot
-                    // consume its argument, as for a Babble interface method or a SAM adaptation.
-                    checker.reportTypeMismatch(
-                            implFn, JavaTypeBridge.javaMethodFunctionType(jm, javaEnv), errorSite);
-                    continue;
-                }
-                if (!(implType instanceof Type.Overloaded ov)) {
-                    continue;
-                }
                 int paramCount = jm.getParameterCount();
                 List<Type> javaParamTypes = new ArrayList<>(paramCount);
                 List<Type> fallbackParamTypes = new ArrayList<>(paramCount);
@@ -829,6 +817,25 @@ final class MemberTypes {
                     } else {
                         fallbackParamTypes.add(pt);
                     }
+                }
+                Type.Function javaFnType = JavaTypeBridge.javaMethodFunctionType(jm, javaEnv);
+                Type javaRetType = jm.getReturnType() == void.class ? null : javaFnType.result();
+                if (implType instanceof Type.Function implFn) {
+                    int[] range = functionArityRange(implFn);
+                    if (paramCount >= range[0] && paramCount <= range[1]) {
+                        checkJavaImplFunctionMatches(
+                                implFn,
+                                jm,
+                                javaFnType,
+                                javaParamTypes,
+                                fallbackParamTypes,
+                                javaRetType,
+                                errorSite);
+                    }
+                    continue;
+                }
+                if (!(implType instanceof Type.Overloaded ov)) {
+                    continue;
                 }
                 int chosen =
                         OverloadSolver.selectAlternativeForJavaMethod(
@@ -845,6 +852,117 @@ final class MemberTypes {
                                     + " has no alternative for "
                                     + OverloadSolver.javaMethodSignature(jm),
                             errorSite);
+                } else {
+                    checkJavaImplFunctionMatches(
+                            ov.alternatives().get(chosen),
+                            jm,
+                            javaFnType,
+                            javaParamTypes,
+                            fallbackParamTypes,
+                            javaRetType,
+                            errorSite);
+                }
+            }
+        }
+    }
+
+    private static int[] functionArityRange(Type.Function fn) {
+        int min = 0;
+        int total = 0;
+        boolean hasRest = false;
+        for (Type.Parameter p : fn.parameters()) {
+            if (p.rest()) {
+                hasRest = true;
+            } else {
+                total++;
+                if (!p.optional()) {
+                    min++;
+                }
+            }
+        }
+        return new int[] {min, hasRest ? Integer.MAX_VALUE : total};
+    }
+
+    private void checkJavaImplFunctionMatches(
+            Type.Function implFn,
+            java.lang.reflect.Method jm,
+            Type.Function javaFnType,
+            List<Type> javaParamTypes,
+            List<Type> fallbackParamTypes,
+            Type javaRetType,
+            ParserRuleContext errorSite) {
+        if (implFn.parameters().stream().anyMatch(Type.Parameter::unique)) {
+            checker.reportTypeMismatch(implFn, javaFnType, errorSite);
+            return;
+        }
+        if (implFn.typeParameters().isEmpty() && jm.getTypeParameters().length == 0) {
+            List<Type.Parameter> params = implFn.parameters();
+            int paramCount = jm.getParameterCount();
+            for (int i = 0; i < paramCount; i++) {
+                Type.Parameter p =
+                        i < params.size()
+                                ? params.get(i)
+                                : (!params.isEmpty() && params.get(params.size() - 1).rest()
+                                        ? params.get(params.size() - 1)
+                                        : null);
+                if (p == null) {
+                    break;
+                }
+                Type expectedParam = p.type();
+                if (p.rest() && jm.isVarArgs()) {
+                    expectedParam = new Type.Array(expectedParam);
+                }
+                if (TypeChecker.isUnresolved(expectedParam)) {
+                    continue;
+                }
+                boolean borrowOk = p.borrow() && !p.mut();
+                Type jp = javaParamTypes.get(i);
+                Type fp = fallbackParamTypes.get(i);
+                boolean ok =
+                        checker.algebra.relate(
+                                        jp,
+                                        expectedParam,
+                                        TypeAlgebra.RelateMode.ASSIGNABLE,
+                                        null,
+                                        borrowOk,
+                                        !p.mut())
+                                || (!fp.equals(jp)
+                                        && checker.algebra.relate(
+                                                fp,
+                                                expectedParam,
+                                                TypeAlgebra.RelateMode.ASSIGNABLE,
+                                                null,
+                                                borrowOk,
+                                                !p.mut()));
+                if (!ok) {
+                    checker.reportTypeMismatch(implFn, javaFnType, errorSite);
+                    return;
+                }
+            }
+            if (javaRetType != null
+                    && !TypeChecker.isUnresolved(implFn.result())
+                    && !TypeChecker.isUnresolved(javaRetType)
+                    && implFn.result() != Type.ANY
+                    && !implFn.result().equals(Type.NULLABLE_ANY)) {
+                Type effectiveJavaRet = javaRetType;
+                if (jm.getReturnType().isArray()
+                        && JavaNullability.returnElementNullness(jm)
+                                == JavaNullability.Nullness.NULLABLE
+                        && Type.withoutNull(effectiveJavaRet) instanceof Type.Array arr) {
+                    Type nullableArr = new Type.Array(Type.nullable(arr.element()));
+                    effectiveJavaRet =
+                            Type.containsNull(effectiveJavaRet)
+                                    ? Type.nullable(nullableArr)
+                                    : nullableArr;
+                }
+                if (!checker.algebra.relate(
+                        implFn.result(),
+                        effectiveJavaRet,
+                        TypeAlgebra.RelateMode.ASSIGNABLE,
+                        null,
+                        false,
+                        true)) {
+                    checker.reportTypeMismatch(implFn, javaFnType, errorSite);
                 }
             }
         }

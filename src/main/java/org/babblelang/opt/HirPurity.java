@@ -476,7 +476,7 @@ public final class HirPurity {
             return false;
         }
         EffectSet fx = fn.effects();
-        if (!fx.isPure() || fx.mutThis()) {
+        if (!fx.isPure() || !fx.isDeterministic() || fx.mutThis()) {
             return false;
         }
         boolean nothrow = fx.isNothrow() || callSiteEffects.isNothrow();

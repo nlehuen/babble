@@ -1087,18 +1087,40 @@ final class TypeAnnotations {
                             }
                         }
                     }
-                } else if (node.ctx instanceof BabbleParser.ClassExpressionContext cls
-                        && cls.classParameters() != null) {
+                } else if (node.ctx instanceof BabbleParser.ClassExpressionContext cls) {
                     ScopeNode clsScope = checker.scopeOf(cls);
-                    for (BabbleParser.ClassParamContext p : cls.classParameters().classParam()) {
-                        Type pt =
-                                p.type() != null
-                                        ? annotation(p.type(), clsScope)
-                                        : checker.slots.inferredType(SlotInference.PARAMS, p);
-                        TypeAlgebra.BadArraySubstitution bad =
-                                checker.algebra.findPrimitiveArraySubstitution(pt, env);
-                        if (bad != null) {
-                            return toBadArg(vars, bad);
+                    if (cls.classParameters() != null) {
+                        for (BabbleParser.ClassParamContext p :
+                                cls.classParameters().classParam()) {
+                            Type pt =
+                                    p.type() != null
+                                            ? annotation(p.type(), clsScope)
+                                            : checker.slots.inferredType(SlotInference.PARAMS, p);
+                            TypeAlgebra.BadArraySubstitution bad =
+                                    checker.algebra.findPrimitiveArraySubstitution(pt, env);
+                            if (bad != null) {
+                                return toBadArg(vars, bad);
+                            }
+                        }
+                    }
+                    for (TypeNode.Constructor ctor : node.constructors) {
+                        if (!ctor.isPrimary
+                                && ctor.initBlock != null
+                                && ctor.initBlock.fnParameters() != null) {
+                            ScopeNode initScope = checker.scopeOf(ctor.initBlock);
+                            for (BabbleParser.FnParamContext p :
+                                    ctor.initBlock.fnParameters().fnParam()) {
+                                Type pt =
+                                        p.type() != null
+                                                ? annotation(p.type(), initScope)
+                                                : checker.slots.inferredType(
+                                                        SlotInference.PARAMS, p);
+                                TypeAlgebra.BadArraySubstitution bad =
+                                        checker.algebra.findPrimitiveArraySubstitution(pt, env);
+                                if (bad != null) {
+                                    return toBadArg(vars, bad);
+                                }
+                            }
                         }
                     }
                 }

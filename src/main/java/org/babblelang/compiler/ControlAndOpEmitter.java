@@ -418,8 +418,14 @@ final class ControlAndOpEmitter {
         }
         emitter.emitExpr(expr);
         switch (c.stackKind) {
-            case BOOL, BYTE, SHORT, INT, CHAR ->
-                    mv.visitJumpInsn(branchIfTrue ? IFNE : IFEQ, target);
+            case BOOL, BYTE, SHORT, INT -> mv.visitJumpInsn(branchIfTrue ? IFNE : IFEQ, target);
+            case CHAR -> {
+                // Truth.test(Character) is always true (Character is not a Number or null).
+                mv.visitInsn(POP);
+                if (branchIfTrue) {
+                    mv.visitJumpInsn(GOTO, target);
+                }
+            }
             case LONG -> {
                 mv.visitInsn(LCONST_0);
                 mv.visitInsn(LCMP);

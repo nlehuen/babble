@@ -578,6 +578,8 @@ final class EffectChecker {
     final Map<ParserRuleContext, Map<Object, Boolean>> closureMutatedDecls =
             new IdentityHashMap<>();
 
+    final Map<ParserRuleContext, Set<Object>> closureEscapedDecls = new IdentityHashMap<>();
+
     final Set<ParserRuleContext> escapedCapturedLocals =
             Collections.newSetFromMap(new IdentityHashMap<>());
 
@@ -638,6 +640,7 @@ final class EffectChecker {
         callingFrameLocalOwner.clear();
         returnedFrameLocals.clear();
         closureMutatedDecls.clear();
+        closureEscapedDecls.clear();
         escapedCapturedLocals.clear();
         summaries.clear();
         symbolicSummaries.clear();
@@ -1227,6 +1230,13 @@ final class EffectChecker {
         } else {
             closureMutatedDecls.remove(fn);
         }
+        if (!analyzer.accum.escapedOuterDecls.isEmpty()) {
+            Set<Object> escapedCopy = Collections.newSetFromMap(new IdentityHashMap<>());
+            escapedCopy.addAll(analyzer.accum.escapedOuterDecls);
+            closureEscapedDecls.put(fn, escapedCopy);
+        } else {
+            closureEscapedDecls.remove(fn);
+        }
         CallableSummary residual =
                 new CallableSummary(
                         nextSet,
@@ -1550,6 +1560,7 @@ final class EffectChecker {
         for (ParserRuleContext callable : callables) {
             verifyCallable(callable);
         }
+        InheritedAxiomChecker.verifyInheritedInterfaceDefaults(this);
 
         // 3. Verify top-level / package / class static blocks for static mut exclusivity,
         // parameter rules, and (when disabled on the engine) hermetic top-level initialization.
@@ -1634,7 +1645,7 @@ final class EffectChecker {
                             prefixMsg + " declared unique return violates unique guarantee", fn);
                 }
             }
-            verifyInheritedAxiomContract(fn, verified);
+            InheritedAxiomChecker.verifyMethod(this, fn, verified);
             return;
         }
 
@@ -1666,144 +1677,6 @@ final class EffectChecker {
                         "value class " + node.name + " constructor must be deterministic", cls);
             }
         }
-    }
-
-    /**
-     * Checks a Babble class/object method overriding a Java supertype ({@code Object} or an
-     * implemented Java interface) against the most specific inherited non-exact axiom contract
-     * ({@code docs/design/bip019_refactoring-axioms.md} §3.2), then against the contract each other
-     * Java supertype declares for it.
-     */
-    private void verifyInheritedAxiomContract(
-            BabbleParser.FunctionLiteralContext fn, CallableSummary verified) {
-        ScopeNode fnScope = pass.scopeNodes.get(fn);
-        if (fnScope == null || fnScope.memberOf == null) {
-            return;
-        }
-        String methodName = ScopeAnalysis.functionName(fn);
-        if (methodName == null) {
-            return;
-        }
-        Set<Class<?>> javaSupertypes = JavaEffectResolver.collectJavaSupertypes(fnScope.memberOf);
-        int arity = fn.fnParameters().fnParam().size();
-        AxiomData.MemberAxiom contract = null;
-        if (!localAxioms.isEmpty()) {
-            contract =
-                    AxiomData.lookupInheritedContract(
-                            javaSupertypes, methodName, arity, localAxioms::directMembers);
-        }
-        if (contract == null) {
-            contract =
-                    pass.hostEffects
-                            .builtinAxioms()
-                            .inheritedContract(javaSupertypes, methodName, arity);
-        }
-        Set<Class<?>> owners = new java.util.LinkedHashSet<>();
-        if (contract != null) {
-            owners.add(contract.ownerClass());
-        }
-        for (Class<?> root : javaSupertypes) {
-            owners.addAll(AxiomData.supertypesOf(root));
-        }
-        // Liskov: the method is called through every Java supertype declaring it, so it must keep
-        // each one's contract, not only the most specific (a weaker Set.contains axiom does not
-        // relax the Collection.contains a Collection-typed caller relies on).
-        for (Class<?> owner : owners) {
-            java.util.function.Function<Class<?>, List<AxiomData.MemberAxiom>> only =
-                    cls -> cls == owner ? localAxioms.directMembers(cls) : List.of();
-            AxiomData.MemberAxiom c =
-                    localAxioms.isEmpty()
-                            ? null
-                            : AxiomData.lookupInheritedContract(
-                                    Set.of(owner), methodName, arity, only);
-            if (c == null) {
-                c = pass.hostEffects.builtinAxioms().ownContract(owner, methodName, arity);
-            }
-            if (c != null
-                    && JavaEffectResolver.hasJavaMethodWithArity(c.ownerClass(), methodName, arity)
-                    && checkInheritedContract(fn, verified, c, methodName)) {
-                return;
-            }
-        }
-    }
-
-    private boolean report(String message, ParserRuleContext at) {
-        checker.effectDiagnostic(message, at);
-        return true;
-    }
-
-    /** Whether {@code fn} violates {@code contract}, reporting how. */
-    private boolean checkInheritedContract(
-            BabbleParser.FunctionLiteralContext fn,
-            CallableSummary verified,
-            AxiomData.MemberAxiom contract,
-            String methodName) {
-        boolean violated = false;
-        EffectSet required = contract.effects();
-        if (required.isIO()) {
-            return false;
-        }
-        EffectSet actual = verified.effects();
-        String axiomLabel = "axiom " + contract.ownerClass().getName() + "." + contract.name();
-        String prefixMsg = "Function " + methodName;
-        if (required.isPure()) {
-            if (!actual.isPure() || actual.mutThis() || !verified.purity().mutatesNothing()) {
-                return report(prefixMsg + " violates pure guarantee of " + axiomLabel, fn);
-            }
-        } else if (required.isHermetic() && !actual.isHermetic()) {
-            return report(prefixMsg + " violates hermetic guarantee of " + axiomLabel, fn);
-        }
-        if (required.isDeterministic() && !actual.isDeterministic()) {
-            violated = report(prefixMsg + " violates deterministic guarantee of " + axiomLabel, fn);
-        }
-        if (required.isNothrow() && !actual.isNothrow()) {
-            violated = report(prefixMsg + " violates nothrow guarantee of " + axiomLabel, fn);
-        }
-        for (Effect req : required.effects()) {
-            if (req == Effect.IDEMPOTENT
-                    || req == Effect.COMMUTATIVE
-                    || req == Effect.ASSOCIATIVE
-                    || req == Effect.MONOTONE
-                    || req == Effect.INJECTIVE) {
-                if (!actual.has(req)) {
-                    violated =
-                            report(
-                                    prefixMsg
-                                            + " violates "
-                                            + EffectSet.keywordOf(req)
-                                            + " guarantee of "
-                                            + axiomLabel,
-                                    fn);
-                }
-            }
-        }
-        if (required.uniqueResult() && !actual.uniqueResult()) {
-            violated = report(prefixMsg + " violates unique guarantee of " + axiomLabel, fn);
-        }
-        if (contract.borrowReceiver() && !actual.borrowThis()) {
-            violated = report(prefixMsg + " violates borrow guarantee of " + axiomLabel, fn);
-        }
-        boolean[] actualBorrowParams = verified.borrowParams();
-        boolean[] actualMutParams = verified.mutParams();
-        for (int i = 0; i < actualBorrowParams.length; i++) {
-            boolean reqBorrow =
-                    contract.hasSignature()
-                            ? (i < contract.borrowParams().length && contract.borrowParams()[i])
-                            : !contract.sharedReceiver();
-            boolean allowMut =
-                    contract.hasSignature()
-                            && i < contract.mutParams().length
-                            && contract.mutParams()[i];
-            if (actualMutParams[i] && !allowMut) {
-                violated = report(prefixMsg + " violates pure guarantee of " + axiomLabel, fn);
-                break;
-            }
-            if (reqBorrow && !actualBorrowParams[i]) {
-                violated = report(prefixMsg + " violates borrow guarantee of " + axiomLabel, fn);
-                break;
-            }
-        }
-        return violated;
     }
 
     private void recordAllCallEffects(ParseTree tree) {

@@ -1021,7 +1021,9 @@ public class Interpreter extends BabbleBaseVisitor<Object> {
                             inclusive);
             default ->
                     org.babblelang.runtime.Ranges.ofComparable(
-                            (Comparable<Object>) left, (Comparable<Object>) right, inclusive);
+                            (Comparable<Object>) Faces.toJava(left, Comparable.class, runtime),
+                            (Comparable<Object>) Faces.toJava(right, Comparable.class, runtime),
+                            inclusive);
         };
     }
 

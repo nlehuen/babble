@@ -448,7 +448,29 @@ final class JavaEffectResolver {
                                     : toStringProfile(element);
             acc = acc.intersect(elementProfile);
         }
+        // Unordered hash collections (`HashSet`, `HashMap`, `Hashtable`) iterate in hash-bucket
+        // order during `toString()`, so identity-hashed elements/keys make `toString()` volatile
+        // (BIP032 J2).
+        if ("toString".equals(method)) {
+            Type keyOrElem = unorderedHashKeyType(type);
+            if (keyOrElem != null) {
+                acc = acc.intersect(hashCodeProfile(keyOrElem));
+            }
+        }
         return acc;
+    }
+
+    static Type unorderedHashKeyType(Type type) {
+        if (Type.withoutNull(TypeAlgebra.unwrapFrozen(type)) instanceof Type.JavaInstance ji
+                && !ji.typeArguments().isEmpty()) {
+            Class<?> cls = ji.type();
+            if (cls == java.util.HashSet.class
+                    || cls == java.util.HashMap.class
+                    || cls == java.util.Hashtable.class) {
+                return ji.typeArguments().get(0);
+            }
+        }
+        return null;
     }
 
     private static List<Type> delegatedElementTypes(Type type) {

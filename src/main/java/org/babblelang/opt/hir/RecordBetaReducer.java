@@ -343,7 +343,7 @@ final class RecordBetaReducer {
             case HirPattern.Const c -> c.isNull() || c.isEnum() || c.value() != null;
             case HirPattern.TypeTest tt -> {
                 if (tt.builtin() != null) {
-                    yield true;
+                    yield !"any".equals(tt.builtin());
                 }
                 if (tt.target() != null
                         && tt.target().kind() != ClassShape.Kind.INTERFACE
