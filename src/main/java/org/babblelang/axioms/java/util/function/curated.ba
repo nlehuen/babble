@@ -1,12 +1,19 @@
 ;; Curated axioms for java.util.function (BIP019-I6)
+;; The generic interfaces' type variables are parametric, as JSpecify's annotated JDK bounds them
+;; (T extends @Nullable Object): Function of (any?, any?) takes and returns any?, Function of
+;; (string, string) neither. Their abstract methods state it (`...` keeps the inferred effects);
+;; an unannotated type variable of a class notnull is otherwise non-null (List.of rejects null).
 
 axiom java.util.function.BiConsumer of (T, U): class notnull (
+    def accept: fn ... (t: T, u: U)
 )
 
 axiom java.util.function.BiFunction of (T, U, R): class notnull (
+    def apply: fn ... (t: T, u: U): R
 )
 
 axiom java.util.function.BiPredicate of (T, U): class notnull (
+    def test: fn ... (t: T, u: U): bool
 )
 
 axiom java.util.function.BinaryOperator of T: class notnull (
@@ -16,6 +23,7 @@ axiom java.util.function.BooleanSupplier: class notnull (
 )
 
 axiom java.util.function.Consumer of T: class notnull (
+    def accept: fn ... (t: T)
 )
 
 axiom java.util.function.DoubleBinaryOperator: class notnull (
@@ -25,6 +33,7 @@ axiom java.util.function.DoubleConsumer: class notnull (
 )
 
 axiom java.util.function.DoubleFunction of R: class notnull (
+    def apply: fn ... (value: double): R
 )
 
 axiom java.util.function.DoublePredicate: class notnull (
@@ -43,6 +52,7 @@ axiom java.util.function.DoubleUnaryOperator: class notnull (
 )
 
 axiom java.util.function.Function of (T, R): class notnull (
+    def apply: fn ... (t: T): R
 )
 
 axiom java.util.function.IntBinaryOperator: class notnull (
@@ -52,6 +62,7 @@ axiom java.util.function.IntConsumer: class notnull (
 )
 
 axiom java.util.function.IntFunction of R: class notnull (
+    def apply: fn ... (value: int): R
 )
 
 axiom java.util.function.IntPredicate: class notnull (
@@ -76,6 +87,7 @@ axiom java.util.function.LongConsumer: class notnull (
 )
 
 axiom java.util.function.LongFunction of R: class notnull (
+    def apply: fn ... (value: long): R
 )
 
 axiom java.util.function.LongPredicate: class notnull (
@@ -94,36 +106,47 @@ axiom java.util.function.LongUnaryOperator: class notnull (
 )
 
 axiom java.util.function.ObjDoubleConsumer of T: class notnull (
+    def accept: fn ... (t: T, value: double)
 )
 
 axiom java.util.function.ObjIntConsumer of T: class notnull (
+    def accept: fn ... (t: T, value: int)
 )
 
 axiom java.util.function.ObjLongConsumer of T: class notnull (
+    def accept: fn ... (t: T, value: long)
 )
 
 axiom java.util.function.Predicate of T: class notnull (
+    def test: fn ... (t: T): bool
 )
 
 axiom java.util.function.Supplier of T: class notnull (
+    def get: fn ... (): T
 )
 
 axiom java.util.function.ToDoubleBiFunction of (T, U): class notnull (
+    def applyAsDouble: fn ... (t: T, u: U): double
 )
 
 axiom java.util.function.ToDoubleFunction of T: class notnull (
+    def applyAsDouble: fn ... (t: T): double
 )
 
 axiom java.util.function.ToIntBiFunction of (T, U): class notnull (
+    def applyAsInt: fn ... (t: T, u: U): int
 )
 
 axiom java.util.function.ToIntFunction of T: class notnull (
+    def applyAsInt: fn ... (t: T): int
 )
 
 axiom java.util.function.ToLongBiFunction of (T, U): class notnull (
+    def applyAsLong: fn ... (t: T, u: U): long
 )
 
 axiom java.util.function.ToLongFunction of T: class notnull (
+    def applyAsLong: fn ... (t: T): long
 )
 
 axiom java.util.function.UnaryOperator of T: class notnull (

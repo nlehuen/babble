@@ -97,3 +97,36 @@ xs.get(0)
 ```error
 Type error: expected int, got string
 ```
+
+## A functional interface's type variables take their arguments' nullability
+
+`java.util.function`'s type variables are parametric (JSpecify bounds them `T extends @Nullable Object`): a `Function of (string?, string?)` takes and returns a `string?`, so a lambda returning one fits and `apply(null)` is accepted.
+
+```babble
+def f: java.util.function.Function of (string?, string?) = fn (a: string?): string? -> ( a )
+def p: java.util.function.Predicate of (string?) = fn (a: string?): bool -> ( a == null )
+def s: java.util.function.Supplier of (string?) = fn (): string? -> ( null )
+assert(f.apply(null) == null and p.test(null) and s.get() == null)
+```
+
+## A nullable result of a functional interface must be checked
+
+```babble
+def f: java.util.function.Function of (string, string?) = fn (a: string): string? -> ( null )
+def s: string = f.apply("x")
+```
+
+```error
+Type error: expected string, got string?
+```
+
+## A non-null type argument of a functional interface still rejects null
+
+```babble
+def f: java.util.function.Function of (string, string) = fn (a: string): string -> ( a )
+f.apply(null)
+```
+
+```error
+No applicable overload of java.util.function.Function.apply for (null)
+```
