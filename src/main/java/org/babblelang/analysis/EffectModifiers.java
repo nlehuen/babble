@@ -929,4 +929,100 @@ final class EffectModifiers {
         }
         return result;
     }
+
+    boolean isDirectCalleeOrBorrowArg(ParserRuleContext expr) {
+        ParserRuleContext p = unwrapSingleExprBlock(expr);
+        if (p.getParent() instanceof BabbleParser.CallContext call && call.expression() == p) {
+            return true;
+        }
+        if (p.getParent() instanceof BabbleParser.CallParameterContext cp
+                && cp.getParent() instanceof BabbleParser.CallParametersContext cps
+                && cps.getParent() instanceof BabbleParser.CallContext call) {
+            return isBorrowCallSlot(
+                    call,
+                    cp,
+                    java.util.Collections.newSetFromMap(new java.util.IdentityHashMap<>()));
+        }
+        return false;
+    }
+
+    boolean isDirectCalleeOrCallingArg(ParserRuleContext expr) {
+        ParserRuleContext p = unwrapSingleExprBlock(expr);
+        if (p.getParent() instanceof BabbleParser.CallContext call && call.expression() == p) {
+            return true;
+        }
+        if (p.getParent() instanceof BabbleParser.CallParameterContext cp
+                && cp.getParent() instanceof BabbleParser.CallParametersContext cps
+                && cps.getParent() instanceof BabbleParser.CallContext call
+                && ec.checker.rawTypeOf(call.expression()) instanceof Type.Function fn) {
+            int paramIdx =
+                    ec.checker.parameterIndexForArg(
+                            fn.parameters(), call.callParameters().callParameter(), cp);
+            return paramIdx >= 0 && fn.forwardedEffectParams().contains(paramIdx);
+        }
+        return false;
+    }
+
+    private static ParserRuleContext unwrapSingleExprBlock(ParserRuleContext expr) {
+        ParserRuleContext p = expr;
+        while (p.getParent() instanceof BabbleParser.BlockExpressionContext block
+                && block.block().expression().size() == 1) {
+            p = block;
+        }
+        return p;
+    }
+
+    private boolean isBorrowCallSlot(
+            BabbleParser.CallContext call,
+            BabbleParser.CallParameterContext cp,
+            Set<ParserRuleContext> visited) {
+        Type callee = ec.checker.rawTypeOf(call.expression());
+        if (callee instanceof Type.Function fn) {
+            int paramIdx =
+                    ec.checker.parameterIndexForArg(
+                            fn.parameters(), call.callParameters().callParameter(), cp);
+            if (paramIdx >= 0 && paramIdx < fn.parameters().size()) {
+                if (fn.forwardedEffectParams().contains(paramIdx)) {
+                    return true;
+                }
+                BabbleParser.FunctionLiteralContext targetLit = ec.checker.literalOf(fn);
+                if (targetLit != null && ec.checker.inFile(targetLit)) {
+                    return parameterNeverEscapesSyntactically(targetLit, paramIdx, visited);
+                }
+                if (fn.parameters().get(paramIdx).borrow()) {
+                    Type res = Type.withoutNull(fn.result());
+                    return Type.isCoreScalar(res) || res == Type.NULL || res == Type.NOTHING;
+                }
+            }
+        }
+        return false;
+    }
+
+    private boolean parameterNeverEscapesSyntactically(
+            BabbleParser.FunctionLiteralContext lit, int paramIdx, Set<ParserRuleContext> visited) {
+        List<BabbleParser.FnParamContext> params = lit.fnParameters().fnParam();
+        if (paramIdx < 0 || paramIdx >= params.size()) {
+            return false;
+        }
+        BabbleParser.FnParamContext targetParam = params.get(paramIdx);
+        if (!visited.add(targetParam)) {
+            return false;
+        }
+        for (BlockScopes.Occurrence occ : ec.pass.occurrences) {
+            if (ec.checker.resolveNameForEffects(occ.name(), occ.scope()) == targetParam) {
+                ParserRuleContext parent = occ.ctx().getParent();
+                if (parent instanceof BabbleParser.CallContext c && c.expression() == occ.ctx()) {
+                    continue;
+                }
+                if (parent instanceof BabbleParser.CallParameterContext cp
+                        && cp.getParent() instanceof BabbleParser.CallParametersContext cps
+                        && cps.getParent() instanceof BabbleParser.CallContext c
+                        && isBorrowCallSlot(c, cp, visited)) {
+                    continue;
+                }
+                return false;
+            }
+        }
+        return true;
+    }
 }

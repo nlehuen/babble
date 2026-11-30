@@ -1091,7 +1091,7 @@ public final class WasmObjectSystem {
         int self = ci.hashDef.addLocal("s", WasmValType.refNull(ci.structTypeIdx), 1);
         int h = ci.hashDef.addLocal("h", WasmValType.I32, 1);
         c.localGet(0).refCast(ci.structTypeIdx).localSet(self);
-        c.i32Const(ci.classId + 1).localSet(h);
+        c.i32Const(1).localSet(h);
         for (int i = 0; i < ci.shape.memberCount(); i++) {
             int fi = ci.memberToStructField[i];
             if (fi < 0) continue;
@@ -1443,14 +1443,19 @@ public final class WasmObjectSystem {
             if (mIdx >= 0 && ci.memberToStructField[mIdx] >= 0) {
                 int fi = ci.memberToStructField[mIdx];
                 int paramCount = 1 + slotParams.length + (slot.hasOptMask() ? 1 : 0);
+                int rawLocal = thunk.addLocal("fldRaw", ts.anyRef(), paramCount);
                 int fnLocal =
                         thunk.addLocal("fldFn", WasmValType.refNull(ts.fnBaseType), paramCount);
                 c.localGet(0)
                         .refCast(ci.structTypeIdx)
                         .structGet(ci.structTypeIdx, fi)
-                        .refCast(ts.fnBaseType)
-                        .localTee(fnLocal)
-                        .refAsNonNull();
+                        .localTee(rawLocal)
+                        .globalGet(rt.gUndefined)
+                        .refEq()
+                        .if_();
+                rt.emitStringLit(c, "Member used before definition: " + slot.memberName());
+                c.i32Const(ci.hir.line()).call(rt.fnThrowMsg).unreachable().end();
+                c.localGet(rawLocal).refCast(ts.fnBaseType).localTee(fnLocal).refAsNonNull();
                 int slotOptBit = 0;
                 for (int p = 0; p < slotParams.length; p++) {
                     boolean slotOpt = slot.hasOptMask() && slot.sig().isOptional(p);

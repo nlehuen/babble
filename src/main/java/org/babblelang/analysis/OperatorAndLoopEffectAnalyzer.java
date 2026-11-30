@@ -339,6 +339,9 @@ final class OperatorAndLoopEffectAnalyzer {
             w.recordTargetRead(recvOrig, recvType);
         }
         if (!eff.borrowThis()) {
+            if (recvOrig.owned() && recvOrig.uniqueOwner != null) {
+                w.demoteUniqueOwner(recvOrig.uniqueOwner, Reachability.Origin.IMMUTABLE);
+            }
             w.markStoredOrigin(recvOrig, "operator method " + methodName, at);
         }
         boolean mutP = false;
@@ -411,7 +414,7 @@ final class OperatorAndLoopEffectAnalyzer {
                 }
                 w.markStoredOrigin(argOrig, "operator method " + methodName, at);
             }
-            if ((eff.mutThis() || mutP)
+            if ((eff.mutThis() || mutP || uniqueP)
                     && Reachability.staticallyAliases(
                             recvOrig, eff.mutThis() && recvShallow, argOrig, false)) {
                 String mutLabel = eff.mutThis() ? recvExpr.getText() : argExpr.getText();
@@ -529,11 +532,13 @@ final class OperatorAndLoopEffectAnalyzer {
                 }
                 if (!curatedNothrow) {
                     w.nothrow = false;
+                    w.throwsJavaError = true;
                 }
             }
             case JAVA_ITERATOR -> {
                 w.terminating = false;
                 w.nothrow = false;
+                w.throwsJavaError = true;
                 applyJavaIteratorMethodEffects(w, iterType);
                 if (w.containsFrozen(iterType)) {
                     w.reportOnce("Cannot mutate frozen value via for loop", ctx.iterable);
@@ -543,6 +548,7 @@ final class OperatorAndLoopEffectAnalyzer {
             case BABBLE_TO_JAVA_ITERABLE -> {
                 w.terminating = false;
                 w.nothrow = false;
+                w.throwsJavaError = true;
                 boolean iterReturnsAlias = true;
                 if (info.iteratorFn() != null) {
                     applyJavaIteratorMethodEffects(w, info.iteratorFn().result());
@@ -596,6 +602,9 @@ final class OperatorAndLoopEffectAnalyzer {
                                         || !iterSum.effects().uniqueResult();
                     } else {
                         w.applyEffects(iterEff);
+                        if (!iterEff.isNothrow()) {
+                            w.throwsJavaError = true;
+                        }
                         iterReturnsAlias = !iterEff.uniqueResult();
                     }
                     if (!iterEff.borrowThis()) {
@@ -621,6 +630,9 @@ final class OperatorAndLoopEffectAnalyzer {
                         w.applyCallableSummaryEffects(hnSum);
                     } else {
                         w.applyEffects(hnEff);
+                        if (!hnEff.isNothrow()) {
+                            w.throwsJavaError = true;
+                        }
                     }
                     mutIter |= hnEff.mutThis();
                     sharedIter |= !hnEff.borrowThis();
@@ -634,6 +646,9 @@ final class OperatorAndLoopEffectAnalyzer {
                         w.applyCallableSummaryEffects(nxSum);
                     } else {
                         w.applyEffects(nxEff);
+                        if (!nxEff.isNothrow()) {
+                            w.throwsJavaError = true;
+                        }
                     }
                     mutIter |= nxEff.mutThis();
                     sharedIter |= !nxEff.borrowThis();

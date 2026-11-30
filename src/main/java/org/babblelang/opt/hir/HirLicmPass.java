@@ -445,7 +445,11 @@ public final class HirLicmPass implements HirPass {
                                         || (op.kind() == LoweringTargets.ArrayOpKind.GET
                                                 && op.inBounds())))
                         || expr instanceof HirExpr.ModuleExportGet;
-        if (!isFieldOrLen && !expr.meta().deeplyImmutable()) {
+        // Never hoist fresh allocations or calls returning reference objects whose identity
+        // `same()` can observe (records, frozen lists, ranges — align with
+        // AeGraphExtractor.isCseReturnable; BIP032 round 20).
+        boolean isValueType = expr.meta().kind().isPrimitive() || expr.meta().stringType();
+        if (!isFieldOrLen && !isValueType) {
             return false;
         }
         IrEffect efx = fx.effectOf(expr);

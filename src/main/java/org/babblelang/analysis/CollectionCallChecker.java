@@ -601,6 +601,8 @@ final class CollectionCallChecker {
             checker.warn("Missing type: cannot infer type arguments for " + kind, ctx);
             return Type.ERROR;
         }
+        checker.subsumes(
+                compExpr, actualComp, new Type.JavaInstance(Comparator.class, List.of(solved)));
         return solved;
     }
 

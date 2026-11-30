@@ -1379,8 +1379,16 @@ public final class HirSccpPass implements HirPass {
 
         private Eval evalArrayOp(HirExpr.ArrayOp op, Flow flow, boolean rewriting) {
             Eval recv = eval(op.receiver(), flow, rewriting);
+            boolean checkBounds =
+                    (op.kind() == LoweringTargets.ArrayOpKind.GET
+                                    || op.kind() == LoweringTargets.ArrayOpKind.SET)
+                            && !op.args().isEmpty();
+            // Capture receiver length before evaluating arguments, which may reassign the array
+            // variable (`a.get((a = big; 3))`, BIP032 round 20).
+            Flow preArgsFlow = checkBounds ? flow.copy() : null;
             List<HirExpr> newArgs = null;
             List<Eval> argEvals = new ArrayList<>(op.args().size());
+            boolean provenInBounds = false;
             for (int i = 0; i < op.args().size(); i++) {
                 HirExpr old = op.args().get(i);
                 Eval ev = eval(old, flow, rewriting);
@@ -1389,27 +1397,22 @@ public final class HirSccpPass implements HirPass {
                     if (newArgs == null) newArgs = new ArrayList<>(op.args());
                     newArgs.set(i, ev.expr());
                 }
-            }
-            List<HirExpr> args = newArgs != null ? newArgs : op.args();
-            boolean provenInBounds = false;
-            if ((op.kind() == LoweringTargets.ArrayOpKind.GET
-                            || op.kind() == LoweringTargets.ArrayOpKind.SET)
-                    && !args.isEmpty()) {
-                IntBounds idxB = argEvals.get(0).lat().boundsFor(PrimitiveKind.INT);
-                provenInBounds =
-                        HirSccpBounds.isProvenArrayIndexInBounds(
-                                recv.expr(), args.get(0), idxB, flow);
-                if (rewriting && provenInBounds) {
-                    HirExpr anchoredIdx =
-                            HirSccpBounds.anchorIfGuarded(
-                                    args.get(0), op.args().get(0), flow, true);
-                    if (anchoredIdx != args.get(0)) {
-                        if (newArgs == null) newArgs = new ArrayList<>(op.args());
-                        newArgs.set(0, anchoredIdx);
-                        args = newArgs;
+                if (checkBounds && i == 0) {
+                    IntBounds idxB = ev.lat().boundsFor(PrimitiveKind.INT);
+                    provenInBounds =
+                            HirSccpBounds.isProvenArrayIndexInBounds(
+                                    recv.expr(), ev.expr(), old, idxB, preArgsFlow, flow);
+                    if (rewriting && provenInBounds) {
+                        HirExpr anchoredIdx =
+                                HirSccpBounds.anchorIfGuarded(ev.expr(), old, flow, true);
+                        if (anchoredIdx != ev.expr()) {
+                            if (newArgs == null) newArgs = new ArrayList<>(op.args());
+                            newArgs.set(0, anchoredIdx);
+                        }
                     }
                 }
             }
+            List<HirExpr> args = newArgs != null ? newArgs : op.args();
             HirExpr.ArrayOp cur =
                     (rewriting
                                     && (recv.expr() != op.receiver()

@@ -171,7 +171,7 @@ java.lang.ArrayStoreException: Square
 def Circle = class (def r: int) ()
 def Square = class (def s: int) ()
 def mat = array.of((array of Circle?).of(Circle(1)))
-def anyRows: array of any = mat
+def anyRows: array of (array of any?) = mat
 anyRows.set(0, (array of Square?).of(Square(2)))
 ```
 

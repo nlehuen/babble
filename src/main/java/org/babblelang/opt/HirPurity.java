@@ -367,7 +367,9 @@ public final class HirPurity {
         if (s instanceof HirExpr.Def d && d.var() != null && localIds.contains(d.var().id())) {
             return d.value() == null || isPureNothrowTerminating(d.value(), module, visitingFns);
         }
-        if (s instanceof HirExpr.VarAssign a && localIds.contains(a.var().id())) {
+        if (s instanceof HirExpr.VarAssign a
+                && a.operator() == null
+                && localIds.contains(a.var().id())) {
             return isPureNothrowTerminating(a.value(), module, visitingFns);
         }
         if (s instanceof HirExpr.Block inner && !inner.opensNamespaceScope()) {

@@ -733,7 +733,7 @@ public final class InlinePass implements HirPass {
                 HirClass candidateCls = module.clazz(call.classId());
                 if (candidateCls != null
                         && isMethodDefinitelyDefinedForInline(
-                                candidateCls, call.memberName(), ownerMethodId)) {
+                                module, candidateCls, call.memberName(), ownerMethodId)) {
                     calleeFn = inlineableMethods.get(targetId);
                     ownerCls = candidateCls;
                 }
@@ -1827,7 +1827,7 @@ public final class InlinePass implements HirPass {
     }
 
     private static boolean isMethodDefinitelyDefinedForInline(
-            HirClass cls, String memberName, int callerOwnerId) {
+            HirModule module, HirClass cls, String memberName, int callerOwnerId) {
         if (cls.fastRecord()) {
             return true;
         }
@@ -1837,37 +1837,61 @@ public final class InlinePass implements HirPass {
             return false;
         }
         // Outside the constructor body, every method is defined once construction returns—unless an
-        // earlier
-        // constructor statement passed `this` out to a call before `def memberName` ran.
+        // earlier constructor statement passed `this` out to a call or captured `this` in a closure
+        // before `def memberName` ran (BIP032 round 20).
         for (HirExpr stmt : cls.body()) {
             if (stmt instanceof HirExpr.Def d
                     && d.target().kind() == LoweringTargets.DefKind.MEMBER
                     && memberName.equals(d.name())) {
                 return true;
             }
-            if (mayInvokeWithThis(stmt, cls.id())) {
+            if (stmt instanceof HirExpr.Def d
+                    && d.target().kind() == LoweringTargets.DefKind.MEMBER
+                    && (d.value() instanceof HirExpr.FunctionRef
+                            || d.value() instanceof HirExpr.MakeOverloadSet)) {
+                // Defining a method itself does not run its body during construction unless
+                // something else invokes it.
+                continue;
+            }
+            if (mayInvokeWithThis(module, stmt, cls.id())) {
                 return false;
             }
         }
         return false;
     }
 
-    private static boolean mayInvokeWithThis(HirExpr expr, int clsId) {
+    private static boolean mayInvokeWithThis(HirModule module, HirExpr expr, int clsId) {
         if (expr == null) {
             return false;
         }
         boolean[] leaked = {false};
-        scanThisLeak(expr, clsId, leaked);
+        scanThisLeak(module, expr, clsId, new HashSet<>(), leaked);
         return leaked[0];
     }
 
-    private static void scanThisLeak(HirExpr expr, int clsId, boolean[] leaked) {
+    private static void scanThisLeak(
+            HirModule module, HirExpr expr, int clsId, Set<Integer> visitedFns, boolean[] leaked) {
         if (expr == null || leaked[0]) {
+            return;
+        }
+        if (expr instanceof HirExpr.FunctionRef fr) {
+            if (visitedFns.add(fr.functionId())) {
+                HirFunction fn = module.function(fr.functionId());
+                if (fn != null) {
+                    for (HirExpr stmt : fn.body()) {
+                        scanThisLeak(module, stmt, clsId, visitedFns, leaked);
+                    }
+                    for (var p : fn.params()) {
+                        scanThisLeak(module, p.defaultValue(), clsId, visitedFns, leaked);
+                    }
+                }
+            }
             return;
         }
         if (expr instanceof HirExpr.ThisFieldGet g
                 && g.receiver() instanceof HirExpr.ThisRef tr
-                && tr.enclosingClassId() == clsId) {
+                && tr.enclosingClassId() == clsId
+                && (g.meta().kind().isPrimitive() || g.meta().stringType())) {
             return;
         }
         if (expr instanceof HirExpr.ThisRef tr && tr.enclosingClassId() == clsId) {
@@ -1877,7 +1901,7 @@ public final class InlinePass implements HirPass {
         HirRewriter.rewriteChildren(
                 expr,
                 child -> {
-                    scanThisLeak(child, clsId, leaked);
+                    scanThisLeak(module, child, clsId, visitedFns, leaked);
                     return child;
                 });
     }

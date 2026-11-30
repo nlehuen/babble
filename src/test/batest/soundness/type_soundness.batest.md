@@ -740,3 +740,46 @@ def f = fn (n: int) -> ( if n == 0 then ( 1 ) else ( recurse(n - 1).toString() )
 ```error
 Not a scope: recurse(n-1)
 ```
+
+## Nested nullable array must not widen covariantly to array of any (BIP032 round 20)
+
+```babble
+def a = array.of((array of string?).of("ok"))
+def b: array of any = a
+def nonNull = array.of("hi")
+b.set(0, nonNull)
+a.get(0).set(0, null)
+println(nonNull.get(0).length())
+```
+
+```error
+Type error: expected array of any, got array of (array of string?)
+```
+
+## Safe call ?. argument must not count as definite initialization of def field (BIP032 round 20)
+
+```babble
+def InitBox = class () (
+    def x: string
+    init (opt: string?) -> ( def _ = opt?.substring((this.x = "ok"; 0)) )
+)
+println(InitBox(null).x.length())
+```
+
+```error
+Field may not be initialized by init: x
+```
+
+## Default parameter reading forward def field must not bypass TDZ (BIP032 round 20)
+
+```babble
+def DefBox = class () (
+    def a: string = (fn (x: string = this.b): string -> ( x ))()
+    def b: string = "ok"
+)
+println(DefBox().a.length())
+```
+
+```error
+Member used before definition: b
+```

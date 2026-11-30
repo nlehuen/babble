@@ -206,7 +206,7 @@ final class AeGraphBuilder {
     private Res visitDef(HirExpr.Def d, AeGraphState state) {
         boolean prevHoist = canHoistInCurrentStmt;
         Res rhs = d.value() != null ? visit(d.value(), state) : new Res(null, state.internFresh());
-        canHoistInCurrentStmt = prevHoist;
+        canHoistInCurrentStmt = prevHoist && canHoistInCurrentStmt;
         HirExpr.Def cur =
                 rhs.expr() != d.value()
                         ? new HirExpr.Def(d.name(), d.target(), d.var(), rhs.expr(), d.meta())
@@ -1051,7 +1051,6 @@ final class AeGraphBuilder {
 
     private Res visitIf(HirExpr.If i, AeGraphState state) {
         Res cond = visit(i.cond(), state);
-        boolean prevHoist = canHoistInCurrentStmt;
         canHoistInCurrentStmt = false;
 
         AeGraphState thenState = state.childScope();
@@ -1059,7 +1058,9 @@ final class AeGraphBuilder {
         AeGraphState elseState = state.childScope();
         HirExpr ne = visitBranchExpr(i.elseBranch(), elseState);
 
-        canHoistInCurrentStmt = prevHoist;
+        // Keep canHoistInCurrentStmt = false for the remainder of the current statement so a
+        // subsequent pure expression cannot be hoisted ahead of mutations in either branch
+        // (BIP032 round 20).
         state.absorbBranchEffects(thenState);
         state.absorbBranchEffects(elseState);
         currentStmtHasPriorEffect = true;
@@ -1078,7 +1079,6 @@ final class AeGraphBuilder {
 
     private Res visitMatch(HirExpr.Match m, AeGraphState state) {
         Res scrut = visit(m.scrutinee(), state);
-        boolean prevHoist = canHoistInCurrentStmt;
         canHoistInCurrentStmt = false;
 
         boolean changed = scrut.expr() != m.scrutinee();
@@ -1113,7 +1113,6 @@ final class AeGraphBuilder {
                 ne = new HirExpr.MatchElse(ne.var(), neb, ne.bodyWideningRank(), ne.line());
             }
         }
-        canHoistInCurrentStmt = prevHoist;
         for (AeGraphState bs : branchStates) {
             state.absorbBranchEffects(bs);
         }
@@ -1143,12 +1142,10 @@ final class AeGraphBuilder {
         AeGraphExtractor.applySubtreeWriteBarriers(w.cond(), fx, state);
         AeGraphExtractor.applySubtreeWriteBarriers(w.body(), fx, state);
 
-        boolean prevHoist = canHoistInCurrentStmt;
         canHoistInCurrentStmt = false;
         AeGraphState loopState = state.childScope();
         HirExpr nc = visit(w.cond(), loopState).expr();
         HirExpr nb = visit(w.body(), loopState).expr();
-        canHoistInCurrentStmt = prevHoist;
         state.absorbBranchEffects(loopState);
         currentStmtHasPriorEffect = true;
 
@@ -1276,11 +1273,9 @@ final class AeGraphBuilder {
 
     private Res visitLogic(HirExpr.Logic l, AeGraphState state) {
         Res left = visit(l.left(), state);
-        boolean prevHoist = canHoistInCurrentStmt;
         canHoistInCurrentStmt = false;
         AeGraphState rightState = state.childScope();
         HirExpr nr = visit(l.right(), rightState).expr();
-        canHoistInCurrentStmt = prevHoist;
         state.absorbBranchEffects(rightState);
         HirExpr.Logic cur =
                 (left.expr() == l.left() && nr == l.right())
@@ -1296,7 +1291,6 @@ final class AeGraphBuilder {
 
     private Res visitSafeCall(HirExpr.SafeCall sc, AeGraphState state) {
         Res recv = visit(sc.receiver(), state);
-        boolean prevHoist = canHoistInCurrentStmt;
         canHoistInCurrentStmt = false;
         AeGraphState argState = state.childScope();
         List<HirCallArg> newArgs = null;
@@ -1308,7 +1302,6 @@ final class AeGraphBuilder {
                 newArgs.set(i, a.withValue(nv));
             }
         }
-        canHoistInCurrentStmt = prevHoist;
         state.absorbBranchEffects(argState);
         noteEffect(IrEffect.IMPURE_THROW, state);
         HirExpr.SafeCall rebuilt =

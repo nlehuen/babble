@@ -101,7 +101,8 @@ final class CollectionEffectAnalyzer {
                             staysUnique = false;
                         }
                     } else if (fromType instanceof Type.Instance inst) {
-                        applyBabbleIteratorFromEffects(ec, w, inst);
+                        applyBabbleIteratorFromEffects(
+                                ec, w, inst, rawFrom, argOrigins[i], argExprs[i]);
                         staysUnique = false;
                         w.terminating = false;
                     } else {
@@ -149,8 +150,16 @@ final class CollectionEffectAnalyzer {
                                         JavaEffectResolver.lookupPublicMethod(
                                                 ji.type(), "iterator"));
                         w.applyEffects(iterProf.effects());
+                        if (iterProf.mutReceiver()) {
+                            if (w.containsFrozen(rawFrom)) {
+                                w.reportOnce("Cannot mutate frozen value via " + kind, argExprs[i]);
+                            }
+                            w.recordTargetMutation(
+                                    argOrigins[i], argExprs[i], "iterator", argExprs[i], false);
+                        }
                         if (!iterProf.effects().isNothrow()) {
                             w.nothrow = false;
+                            w.throwsJavaError = true;
                         }
                         if (!iterProf.effects().isHermetic() || !iterProf.effects().terminating()) {
                             w.terminating = false;
@@ -165,6 +174,7 @@ final class CollectionEffectAnalyzer {
                         w.applyEffects(entryProf.effects());
                         if (!entryProf.effects().isNothrow()) {
                             w.nothrow = false;
+                            w.throwsJavaError = true;
                         }
                         if (!entryProf.effects().isHermetic()
                                 || !entryProf.effects().terminating()) {
@@ -172,9 +182,25 @@ final class CollectionEffectAnalyzer {
                         }
                     }
                 } else if (fromType instanceof Type.Instance inst) {
-                    applyBabbleIteratorFromEffects(ec, w, inst);
+                    applyBabbleIteratorFromEffects(
+                            ec, w, inst, rawFrom, argOrigins[i], argExprs[i]);
                     w.nothrow = false;
+                    w.throwsJavaError = true;
                     w.terminating = false;
+                }
+                if ("set".equals(kind)) {
+                    Type elem = ec.checker.extractSequenceElement(fromType);
+                    if (elem != null) {
+                        w.applyEffects(ec.javaResolver.equalityProfile(elem, elem));
+                        w.applyEffects(ec.javaResolver.hashCodeProfile(elem));
+                    }
+                } else if ("map".equals(kind)
+                        && fromType instanceof Type.JavaInstance ji
+                        && java.util.Map.class.isAssignableFrom(ji.type())
+                        && !ji.typeArguments().isEmpty()) {
+                    Type keyType = ji.typeArguments().get(0);
+                    w.applyEffects(ec.javaResolver.equalityProfile(keyType, keyType));
+                    w.applyEffects(ec.javaResolver.hashCodeProfile(keyType));
                 }
                 boolean fromImm = true;
                 if (fromType instanceof Type.JavaInstance ji && !ji.typeArguments().isEmpty()) {
@@ -200,6 +226,15 @@ final class CollectionEffectAnalyzer {
                         argExprs[i],
                         argOrigins[i],
                         argExprs[i]);
+                calls.checkRetainedCallback(
+                        cmpType,
+                        java.util.Comparator.class,
+                        argExprs[i],
+                        "sortedmap".equals(kind)
+                                ? java.util.SortedMap.class
+                                : java.util.SortedSet.class,
+                        kind,
+                        new Type.JavaInstance(java.util.Comparator.class, List.of(Type.ANY)));
                 if (!(cmpType instanceof Type.Function cmpFn)
                         || !cmpFn.effects().isPure()
                         || !cmpFn.effects().isDeterministic()) {
@@ -222,12 +257,14 @@ final class CollectionEffectAnalyzer {
                 }
                 if ("set".equals(kind)) {
                     w.applyEffects(ec.javaResolver.equalityProfile(argType, argType));
+                    w.applyEffects(ec.javaResolver.hashCodeProfile(argType));
                 } else if ("map".equals(kind)) {
                     if (argType instanceof Type.JavaInstance ji
                             && java.util.Map.Entry.class.isAssignableFrom(ji.type())
                             && !ji.typeArguments().isEmpty()) {
                         Type keyType = ji.typeArguments().get(0);
                         w.applyEffects(ec.javaResolver.equalityProfile(keyType, keyType));
+                        w.applyEffects(ec.javaResolver.hashCodeProfile(keyType));
                     }
                 } else if ("sortedset".equals(kind) && !hasComparator) {
                     w.applyEffects(ec.javaResolver.comparisonProfile(argType, argType));
@@ -250,21 +287,92 @@ final class CollectionEffectAnalyzer {
     }
 
     private static void applyBabbleIteratorFromEffects(
-            EffectChecker ec, EffectBodyWalker w, Type.Instance inst) {
+            EffectChecker ec,
+            EffectBodyWalker w,
+            Type.Instance inst,
+            Type rawFrom,
+            Reachability.Origin fromOrig,
+            BabbleParser.ExpressionContext fromExpr) {
         TypeNode.Member iterMem = ec.checker.findMemberOnNode(inst.node(), "iterator");
-        if (iterMem != null) {
-            Type mt = ec.checker.memberTypeForEffects(inst.node(), iterMem);
-            if (mt instanceof Type.Function tf) {
+        if (iterMem == null) {
+            return;
+        }
+        Type mt = ec.checker.memberTypeForEffects(inst.node(), iterMem);
+        if (!(mt instanceof Type.Function tf)) {
+            return;
+        }
+        BabbleParser.FunctionLiteralContext lit =
+                iterMem.function != null ? iterMem.function : ec.checker.literalOf(tf);
+        EffectChecker.CallableSummary sum = lit != null ? ec.summaries.get(lit) : null;
+        EffectSet iterEff = sum != null ? sum.effects() : tf.effects();
+        boolean iterReturnsAlias;
+        if (sum != null) {
+            w.applyCallableSummaryEffects(sum);
+            iterReturnsAlias =
+                    !sum.returnKnown()
+                            || sum.returnThis()
+                            || !iterEff.borrowThis()
+                            || !iterEff.uniqueResult();
+        } else {
+            w.applyEffects(iterEff);
+            iterReturnsAlias = !iterEff.uniqueResult() || !iterEff.borrowThis();
+        }
+        if (!iterEff.borrowThis()) {
+            w.markStoredOrigin(fromOrig, "iterator", fromExpr);
+        }
+        boolean mutReceiver = iterEff.mutThis();
+        boolean sharedIter = false;
+        Type retType = TypeAlgebra.unwrapFrozen(Type.withoutNull(tf.result()));
+        if (retType instanceof Type.Instance retInst) {
+            boolean[] flags = applyBabbleIteratorStep(ec, w, retInst);
+            if (iterReturnsAlias) {
+                mutReceiver |= flags[0];
+                sharedIter |= flags[1];
+            }
+        } else if (retType instanceof Type.JavaInstance ji
+                && java.util.Iterator.class.isAssignableFrom(ji.type())) {
+            // If `inst` itself implements `java.util.Iterator`, inspect its own `hasNext`/`next`,
+            // and otherwise conservatively treat Java `Iterator.next` as mutating the iterator.
+            boolean[] flags = applyBabbleIteratorStep(ec, w, inst);
+            if (iterReturnsAlias) {
+                mutReceiver |= flags[0] || true;
+                sharedIter |= flags[1];
+            }
+        }
+        if (sharedIter) {
+            w.markStoredOrigin(fromOrig, "collection from iterator", fromExpr);
+        }
+        if (mutReceiver) {
+            if (w.containsFrozen(rawFrom)) {
+                w.reportOnce("Cannot mutate frozen value via iterator", fromExpr);
+            }
+            w.recordTargetMutation(fromOrig, fromExpr, "iterator", fromExpr, false);
+        }
+    }
+
+    private static boolean[] applyBabbleIteratorStep(
+            EffectChecker ec, EffectBodyWalker w, Type.Instance iterInst) {
+        boolean mut = false;
+        boolean shared = false;
+        for (String step : new String[] {"hasNext", "next"}) {
+            TypeNode.Member m = ec.checker.findMemberOnNode(iterInst.node(), step);
+            if (m != null
+                    && ec.checker.memberTypeForEffects(iterInst.node(), m)
+                            instanceof Type.Function fn) {
                 BabbleParser.FunctionLiteralContext lit =
-                        iterMem.function != null ? iterMem.function : ec.checker.literalOf(tf);
+                        m.function != null ? m.function : ec.checker.literalOf(fn);
                 EffectChecker.CallableSummary sum = lit != null ? ec.summaries.get(lit) : null;
+                EffectSet eff = sum != null ? sum.effects() : fn.effects();
                 if (sum != null) {
                     w.applyCallableSummaryEffects(sum);
                 } else {
-                    w.applyEffects(tf.effects());
+                    w.applyEffects(eff);
                 }
+                mut |= eff.mutThis();
+                shared |= !eff.borrowThis();
             }
         }
+        return new boolean[] {mut, shared};
     }
 
     static boolean isArrayProtocolMethod(String name) {

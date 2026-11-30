@@ -381,6 +381,9 @@ final class EffectChecker {
     final Map<BabbleParser.FunctionLiteralContext, BabbleParser.FunctionLiteralContext>
             frameLocalOwner = new IdentityHashMap<>();
 
+    final Map<BabbleParser.FunctionLiteralContext, BabbleParser.FunctionLiteralContext>
+            callingFrameLocalOwner = new IdentityHashMap<>();
+
     /**
      * Local defs of {@code F} captured by an *escaping* closure (cannot be treated as private frame
      * state).
@@ -449,6 +452,7 @@ final class EffectChecker {
      */
     private void resetInference() {
         frameLocalOwner.clear();
+        callingFrameLocalOwner.clear();
         returnedFrameLocals.clear();
         escapedCapturedLocals.clear();
         summaries.clear();
@@ -721,14 +725,19 @@ final class EffectChecker {
                         && !checker.isReassigned(def)) {
                     localFnDefs.put(def, fn);
                 }
-            } else if (isNonEscapingInlineLambda(fn)) {
+            } else if (modifiers.isDirectCalleeOrBorrowArg(fn)) {
                 frameLocalOwner.put(fn, enclosing);
+                if (modifiers.isDirectCalleeOrCallingArg(fn)) {
+                    callingFrameLocalOwner.put(fn, enclosing);
+                }
             }
         }
 
         // Check if every reference to `def h` stays a direct call or borrow-slot argument inside
         // `enclosing`.
         Set<BabbleParser.DefExpressionContext> escapingDefs =
+                Collections.newSetFromMap(new IdentityHashMap<>());
+        Set<BabbleParser.DefExpressionContext> nonCallingDefs =
                 Collections.newSetFromMap(new IdentityHashMap<>());
         for (BlockScopes.Occurrence occ : pass.occurrences) {
             Object resolved = checker.resolveNameForEffects(occ.name(), occ.scope());
@@ -737,8 +746,11 @@ final class EffectChecker {
                 if (occ.ctx() == def) {
                     continue;
                 }
-                if (!isDirectCalleeOrBorrowArg(occ.ctx())) {
+                if (!modifiers.isDirectCalleeOrBorrowArg(occ.ctx())) {
                     escapingDefs.add(def);
+                }
+                if (!modifiers.isDirectCalleeOrCallingArg(occ.ctx())) {
+                    nonCallingDefs.add(def);
                 }
             }
         }
@@ -749,6 +761,9 @@ final class EffectChecker {
                         checker.enclosingFunctionOf(entry.getValue());
                 if (enclosing != null) {
                     frameLocalOwner.put(entry.getValue(), enclosing);
+                    if (!nonCallingDefs.contains(entry.getKey())) {
+                        callingFrameLocalOwner.put(entry.getValue(), enclosing);
+                    }
                 }
             }
         }
@@ -769,87 +784,16 @@ final class EffectChecker {
         }
     }
 
-    private boolean isNonEscapingInlineLambda(BabbleParser.FunctionLiteralContext fn) {
-        return isDirectCalleeOrBorrowArg(fn);
-    }
-
-    private boolean isDirectCalleeOrBorrowArg(ParserRuleContext expr) {
-        ParserRuleContext p = expr;
-        while (p.getParent() instanceof BabbleParser.BlockExpressionContext block
-                && block.block().expression().size() == 1) {
-            p = block;
+    Set<BabbleParser.FunctionLiteralContext> activeCallingFrameChain(
+            BabbleParser.FunctionLiteralContext start) {
+        Set<BabbleParser.FunctionLiteralContext> chain =
+                Collections.newSetFromMap(new IdentityHashMap<>());
+        for (BabbleParser.FunctionLiteralContext cur = callingFrameLocalOwner.get(start);
+                cur != null;
+                cur = callingFrameLocalOwner.get(cur)) {
+            if (!chain.add(cur)) break;
         }
-        if (p.getParent() instanceof BabbleParser.CallContext call && call.expression() == p) {
-            return true;
-        }
-        if (p.getParent() instanceof BabbleParser.CallParameterContext cp
-                && cp.getParent() instanceof BabbleParser.CallParametersContext cps
-                && cps.getParent() instanceof BabbleParser.CallContext call) {
-            return isBorrowCallSlot(call, cp);
-        }
-        return false;
-    }
-
-    private boolean isBorrowCallSlot(
-            BabbleParser.CallContext call, BabbleParser.CallParameterContext cp) {
-        return isBorrowCallSlot(call, cp, Collections.newSetFromMap(new IdentityHashMap<>()));
-    }
-
-    private boolean isBorrowCallSlot(
-            BabbleParser.CallContext call,
-            BabbleParser.CallParameterContext cp,
-            Set<ParserRuleContext> visited) {
-        Type callee = checker.rawTypeOf(call.expression());
-        if (callee instanceof Type.Function fn) {
-            int paramIdx =
-                    checker.parameterIndexForArg(
-                            fn.parameters(), call.callParameters().callParameter(), cp);
-            if (paramIdx >= 0 && paramIdx < fn.parameters().size()) {
-                if (fn.forwardedEffectParams().contains(paramIdx)) {
-                    return true;
-                }
-                BabbleParser.FunctionLiteralContext targetLit = checker.literalOf(fn);
-                if (targetLit != null && checker.inFile(targetLit)) {
-                    // A `borrow` parameter can still escape through return-through-borrow
-                    // (BIP016-D10), so verify the callee only invokes or non-escapingly forwards
-                    // it.
-                    return parameterNeverEscapesSyntactically(targetLit, paramIdx, visited);
-                }
-                if (fn.parameters().get(paramIdx).borrow()) {
-                    Type res = Type.withoutNull(fn.result());
-                    return Type.isCoreScalar(res) || res == Type.NULL || res == Type.NOTHING;
-                }
-            }
-        }
-        return false;
-    }
-
-    private boolean parameterNeverEscapesSyntactically(
-            BabbleParser.FunctionLiteralContext lit, int paramIdx, Set<ParserRuleContext> visited) {
-        List<BabbleParser.FnParamContext> params = lit.fnParameters().fnParam();
-        if (paramIdx < 0 || paramIdx >= params.size()) {
-            return false;
-        }
-        BabbleParser.FnParamContext targetParam = params.get(paramIdx);
-        if (!visited.add(targetParam)) {
-            return false;
-        }
-        for (BlockScopes.Occurrence occ : pass.occurrences) {
-            if (checker.resolveNameForEffects(occ.name(), occ.scope()) == targetParam) {
-                ParserRuleContext parent = occ.ctx().getParent();
-                if (parent instanceof BabbleParser.CallContext c && c.expression() == occ.ctx()) {
-                    continue;
-                }
-                if (parent instanceof BabbleParser.CallParameterContext cp
-                        && cp.getParent() instanceof BabbleParser.CallParametersContext cps
-                        && cps.getParent() instanceof BabbleParser.CallContext c
-                        && isBorrowCallSlot(c, cp, visited)) {
-                    continue;
-                }
-                return false;
-            }
-        }
-        return true;
+        return chain;
     }
 
     private Set<BabbleParser.FunctionLiteralContext> activeFrameChain(

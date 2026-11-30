@@ -919,3 +919,18 @@ def y: any = fn (a: double): double -> ( a * 2.0 )
 def f: java.util.function.Function of (any?, any?) = java.util.function.Function(y)
 assert(java.util.function.IntUnaryOperator(x).applyAsInt(1) == 14 and f.apply(2.5) == 5.0)
 ```
+
+## String.getBytes(int, int, byte[], int) requires mut dst and rejects frozen array of byte (BIP032 round 20)
+
+```babble
+def fr: frozen array of byte = freeze((array of byte).of(byte(0), byte(0), byte(0)))
+def bad = fn (b: frozen array of byte): byte -> (
+    "ABC".getBytes(0, 3, b, 0)
+    b.get(0)
+)
+println(bad(fr))
+```
+
+```error
+No applicable overload of java.lang.String.getBytes for (int, int, frozen array of byte, int)
+```

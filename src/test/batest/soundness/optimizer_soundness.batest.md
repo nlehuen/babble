@@ -863,3 +863,101 @@ println(b.bump())
 false
 1
 ```
+
+## HirDcePass must not strip try-catch or dead block around throwing compound //= (BIP032 round 20)
+
+```babble
+export def f = fn (d: int): int -> (
+    try ( var x = 10; x //= d; 1 ) catch e then ( 99 )
+)
+var z = 0
+println(f(z))
+```
+
+```stdout
+99
+```
+
+## HirDcePass must not drop dead local block with throwing compound //= (BIP032 round 20)
+
+```babble
+export def f = fn (d: int): int -> (
+    def ignored = ( var x = 10; x //= d; 1 )
+    42
+)
+var z = 0
+println(f(z))
+```
+
+```error
+java.lang.ArithmeticException: / by zero
+```
+
+## Match pattern containing try/catch must pass JVM bytecode verification (BIP032 round 20)
+
+```babble
+export def f = fn (x: int): int -> (
+    match x
+    case (try ( 10 // x ) catch e then ( 0 )) then ( 1 )
+    else ( 2 )
+)
+var z = 0
+println(f(z))
+```
+
+```stdout
+1
+```
+
+## HirLicmPass must not hoist fresh record allocation out of loop breaking same() (BIP032 round 20)
+
+```babble
+def P = record (x: int) ()
+def mk = fn nothrow (a: int): P -> ( if a == -999 then ( return P(a) ); P(a) )
+export def test = fn (k: int): bool -> (
+    var prev: P? = null; var dup = false; var i = 0
+    while i < 2 then (
+        def cur = mk(k)
+        if prev != null and same(cur, prev) then ( dup = true )
+        prev = cur; i += 1
+    )
+    dup
+)
+var k = 0; println(test(k))
+```
+
+```stdout
+false
+```
+
+## InlinePass must not skip TDZ check for method invoked via this-capturing closure field (BIP032 round 20)
+
+```babble
+def C = class () (
+    var f: fn (): int = fn (): int -> ( this.m() )
+    def a: int = (this.f)()
+    def m = fn (): int -> ( 5 )
+)
+println(C().a)
+```
+
+```error
+Member used before definition: m
+```
+
+## AeGraphBuilder must not hoist CSE expression across same-statement conditional mutation (BIP032 round 20)
+
+```babble
+export def test = fn (flag: bool): int -> (
+    var x = 10
+    def a = (if flag then ( x = 20 ) else ( 0 )) + (x * 3)
+    def b = x * 3
+    a + b
+)
+var f = true
+println(test(f))
+```
+
+```stdout
+140
+```

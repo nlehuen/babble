@@ -170,6 +170,9 @@ final class FieldInitAnalysis {
         }
         BabbleParser.ClassExpressionContext clsCtx =
                 node.ctx instanceof BabbleParser.ClassExpressionContext c ? c : null;
+        if (clsCtx != null && node.kind == ClassShape.Kind.VALUE_CLASS && checker.inFile(clsCtx)) {
+            checkValueClassInlineThisEscape(fm, clsCtx.classBlock);
+        }
         boolean inlineSafe = clsCtx == null || isInlineDefFinalSafe(node, fm, clsCtx.classBlock);
         boolean allSafe = inlineSafe;
         for (TypeNode.Constructor ctor : node.constructors) {
@@ -272,8 +275,9 @@ final class FieldInitAnalysis {
         if (tree instanceof BabbleParser.FunctionLiteralContext fn) {
             // A closure created by an inline initializer can be called before the later fields
             // are initialized (immediately, or by a helper it is passed to): one mentioning `this`
-            // keeps the field TDZ checks (BIP032 T6).
-            return !fm.allAssigned(initialized) && containsThisReference(fn.functionBlock);
+            // anywhere in its body or default parameter expressions keeps the field TDZ checks
+            // (BIP032 T6).
+            return !fm.allAssigned(initialized) && containsThisReference(fn);
         }
         if (tree == null
                 || tree instanceof BabbleParser.ClassExpressionContext
@@ -295,6 +299,48 @@ final class FieldInitAnalysis {
             }
         }
         return false;
+    }
+
+    private void checkValueClassInlineThisEscape(
+            FieldMap fm, BabbleParser.BlockContext classBlock) {
+        if (classBlock == null) {
+            return;
+        }
+        for (BabbleParser.ExpressionContext stmt : classBlock.expression()) {
+            if (stmt instanceof BabbleParser.InitExpressionContext) {
+                continue;
+            }
+            if (stmt instanceof BabbleParser.DefExpressionContext def) {
+                if (def.value == null
+                        || def.value instanceof BabbleParser.FunctionLiteralContext
+                        || def.value instanceof BabbleParser.OverloadExpressionContext) {
+                    continue;
+                }
+                checkValueClassInlineExpr(def.value, fm);
+            } else {
+                checkValueClassInlineExpr(stmt, fm);
+            }
+        }
+    }
+
+    private void checkValueClassInlineExpr(org.antlr.v4.runtime.tree.ParseTree tree, FieldMap fm) {
+        if (tree == null
+                || tree instanceof BabbleParser.ClassExpressionContext
+                || tree instanceof BabbleParser.ObjectExpressionContext
+                || tree instanceof BabbleParser.InterfaceExpressionContext) {
+            return;
+        }
+        if (tree instanceof BabbleParser.SelectorContext sel
+                && sel.expression() instanceof BabbleParser.ThisExpressionContext) {
+            String name = ScopeAnalysis.selectorName(sel);
+            if (!fm.fieldBit.containsKey(name)) {
+                checker.warn("this cannot escape a value class under construction", sel);
+            }
+            return;
+        }
+        for (int i = 0; i < tree.getChildCount(); i++) {
+            checkValueClassInlineExpr(tree.getChild(i), fm);
+        }
     }
 
     private boolean isInlineDefFinalSafe(
@@ -331,8 +377,9 @@ final class FieldInitAnalysis {
         if (tree instanceof BabbleParser.FunctionLiteralContext fn) {
             // A closure created by an inline initializer can be called before the later fields
             // are initialized (immediately, or by a helper it is passed to): one mentioning `this`
-            // keeps the field TDZ checks (BIP032 T6).
-            return !fm.allAssigned(initialized) && containsThisReference(fn.functionBlock);
+            // anywhere in its body or default parameter expressions keeps the field TDZ checks
+            // (BIP032 T6).
+            return !fm.allAssigned(initialized) && containsThisReference(fn);
         }
         if (tree == null
                 || tree instanceof BabbleParser.ClassExpressionContext
@@ -716,15 +763,31 @@ final class FieldInitAnalysis {
                 return state;
             }
             case BabbleParser.FunctionLiteralContext fn -> {
-                // Closure inside `init`: if it mentions `this`, all fields must already be
-                // initialized;
-                // and assigning any `def` field inside a closure is always forbidden.
-                if (containsThisReference(fn.functionBlock)) {
+                // Closure inside `init`: if it mentions `this` (in body or default params), all
+                // fields must already be initialized; and assigning any `def` field inside a
+                // closure is always forbidden.
+                if (containsThisReference(fn)) {
                     if (node.kind == ClassShape.Kind.VALUE_CLASS) {
                         checker.warn("this cannot escape a value class under construction", fn);
                     } else if (!fm.allAssigned(state.da)) {
                         thisUsedBeforeAll[0] = true;
                         checker.warn("Cannot use this before all fields are initialized", fn);
+                    }
+                }
+                if (fn.fnParameters() != null) {
+                    for (BabbleParser.FnParamContext param : fn.fnParameters().fnParam()) {
+                        if (param.defaultValue != null) {
+                            walkExpr(
+                                    node,
+                                    ctor,
+                                    fm,
+                                    param.defaultValue,
+                                    state.copy(),
+                                    loopDepth,
+                                    true,
+                                    thisUsedBeforeAll,
+                                    defFinalSafe);
+                        }
                     }
                 }
                 walkBlock(
@@ -985,7 +1048,19 @@ final class FieldInitAnalysis {
                                 defFinalSafe);
                 InitState merged = null;
                 for (BabbleParser.CaseClauseContext cc : match.caseClause()) {
-                    InitState armIn = cur.copy();
+                    InitState patOut =
+                            walkExpr(
+                                    node,
+                                    ctor,
+                                    fm,
+                                    cc.pattern(),
+                                    cur.copy(),
+                                    loopDepth,
+                                    inClosure,
+                                    thisUsedBeforeAll,
+                                    defFinalSafe);
+                    cur.du.and(patOut.du);
+                    InitState armIn = patOut;
                     if (cc.guard != null) {
                         armIn =
                                 walkExpr(
@@ -998,6 +1073,7 @@ final class FieldInitAnalysis {
                                         inClosure,
                                         thisUsedBeforeAll,
                                         defFinalSafe);
+                        cur.du.and(armIn.du);
                     }
                     InitState armOut =
                             walkBlock(
@@ -1204,6 +1280,50 @@ final class FieldInitAnalysis {
                                 thisUsedBeforeAll,
                                 defFinalSafe);
                 return new InitState(after.da, after.du, true);
+            }
+            case BabbleParser.CallContext call -> {
+                InitState afterCallee =
+                        walkExpr(
+                                node,
+                                ctor,
+                                fm,
+                                call.expression(),
+                                state,
+                                loopDepth,
+                                inClosure,
+                                thisUsedBeforeAll,
+                                defFinalSafe);
+                if (call.expression() instanceof BabbleParser.SelectorContext sel
+                        && sel.safe != null) {
+                    // Safe call `x?.m(args)`: arguments execute only when receiver is non-null,
+                    // so they cannot establish definite assignment (DA) but do clear definite
+                    // unassignment (DU) (BIP032 round 20).
+                    InitState afterArgs =
+                            walkExpr(
+                                    node,
+                                    ctor,
+                                    fm,
+                                    call.callParameters(),
+                                    afterCallee.copy(),
+                                    loopDepth,
+                                    inClosure,
+                                    thisUsedBeforeAll,
+                                    defFinalSafe);
+                    BitSet da = (BitSet) afterCallee.da.clone();
+                    BitSet du = (BitSet) afterCallee.du.clone();
+                    du.and(afterArgs.du);
+                    return new InitState(da, du, afterCallee.unreachable);
+                }
+                return walkExpr(
+                        node,
+                        ctor,
+                        fm,
+                        call.callParameters(),
+                        afterCallee,
+                        loopDepth,
+                        inClosure,
+                        thisUsedBeforeAll,
+                        defFinalSafe);
             }
             case BabbleParser.DefExpressionContext def -> {
                 if (def.value != null) {

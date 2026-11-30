@@ -234,3 +234,49 @@ println(mk(3))
 ```stdout
 6
 ```
+
+## Interface call to field-backed method before def throws Member used before definition on Wasm (BIP032 round 20)
+
+```babble
+def mk = fn (): fn (): int -> ( fn (): int -> ( 5 ) )
+def I = interface ( def f: fn (): int )
+def callI = fn (i: I): int -> ( i.f() )
+def C = class () implements I (
+    def a: int = callI(this)
+    def f: fn (): int = mk()
+)
+println(C().a)
+```
+
+```error
+Member used before definition: f
+```
+
+## Record hashCode and -NaN hashCode match JVM on Wasm (BIP032 round 20)
+
+```babble
+def A = record (x: int) ()
+def B = record (x: int) ()
+def D = record (x: double) ()
+println(list(B(1)).hashCode())
+println(list(D(-(0.0 / 0.0))).hashCode())
+```
+
+```stdout
+63
+2146959422
+```
+
+## Collections compare array elements by reference identity on Wasm as on JVM (BIP032 round 20)
+
+```babble
+def a = array.of(1, 2)
+def b = array.of(1, 2)
+println(list(a) == list(b))
+println(set(a, b).size())
+```
+
+```stdout
+false
+2
+```
