@@ -1393,6 +1393,24 @@ public final class WasmRuntimeOpsGen {
         c.localGet(0).refTest(ts.ifaceValType).if_();
         rt.emitStringLit(c, "classof: an interface has no class");
         c.i32Const(0).call(rt.fnThrowMsg).unreachable().end();
+        // A class expression evaluated more than once: its evaluation's class value (BIP032).
+        c.localGet(0)
+                .refTest(ts.objectType)
+                .if_()
+                .localGet(0)
+                .refCast(ts.objectType)
+                .structGet(ts.objectType, 0)
+                .structGet(ts.vtableType, 14)
+                .refIsNull()
+                .op(WasmInstr.SimpleOp.I32_EQZ)
+                .if_()
+                .localGet(0)
+                .refCast(ts.objectType)
+                .structGet(ts.objectType, 0)
+                .structGet(ts.vtableType, 14)
+                .return_()
+                .end()
+                .end();
         c.localGet(0)
                 .refTest(ts.objectType)
                 .if_()

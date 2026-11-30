@@ -209,6 +209,21 @@ public final class HirBuilder {
         return 0;
     }
 
+    /** The local variables at the root of the type references of an implements or extends list. */
+    private List<HirVar> typeRefVars(BabbleParser.TypeListContext typeList) {
+        if (typeList == null || typeList.type().isEmpty()) {
+            return List.of();
+        }
+        List<HirVar> vars = new ArrayList<>();
+        for (BabbleParser.TypeContext t : typeList.type()) {
+            HirVar v = hirVar(resolution.variable(t));
+            if (v != null && !vars.contains(v)) {
+                vars.add(v);
+            }
+        }
+        return vars;
+    }
+
     HirVar hirVar(Resolution.Variable v) {
         if (v == null) {
             return null;
@@ -713,13 +728,16 @@ public final class HirBuilder {
                     operands, metas != null ? metas : List.of(), metaOf(ov));
         }
         if (ctx instanceof BabbleParser.ClassExpressionContext cls) {
-            return new HirExpr.ClassExpr(classIds.get(cls), metaOf(cls));
+            return new HirExpr.ClassExpr(
+                    classIds.get(cls), typeRefVars(cls.typeList()), metaOf(cls));
         }
         if (ctx instanceof BabbleParser.ObjectExpressionContext obj) {
-            return new HirExpr.ClassExpr(classIds.get(obj), metaOf(obj));
+            return new HirExpr.ClassExpr(
+                    classIds.get(obj), typeRefVars(obj.typeList()), metaOf(obj));
         }
         if (ctx instanceof BabbleParser.InterfaceExpressionContext iface) {
-            return new HirExpr.InterfaceExpr(interfaceIds.get(iface), metaOf(iface));
+            return new HirExpr.InterfaceExpr(
+                    interfaceIds.get(iface), typeRefVars(iface.typeList()), metaOf(iface));
         }
         if (ctx instanceof BabbleParser.InitExpressionContext initCtx) {
             return new HirExpr.Const(null, metaOf(initCtx).withKind(PrimitiveKind.NONE));

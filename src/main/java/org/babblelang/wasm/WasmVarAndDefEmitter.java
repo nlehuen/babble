@@ -717,6 +717,10 @@ final class WasmVarAndDefEmitter {
         for (HirVar cv : fi.hir.capturedVars()) {
             emitCapturePush(cv, f.meta().line());
         }
+        if (fi.staticThisEnvField >= 0) {
+            // A static method keeps the class value of the evaluation defining it (BIP032).
+            c.localGet(ctx.thisLocal);
+        }
         c.structNew(fi.closureStructType);
         ctx.stackKind = PrimitiveKind.NONE;
     }

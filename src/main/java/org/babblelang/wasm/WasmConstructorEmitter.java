@@ -5,6 +5,7 @@ import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import org.babblelang.analysis.LoweringTargets;
 import org.babblelang.analysis.PrimitiveKind;
 import org.babblelang.analysis.Resolution;
@@ -183,6 +184,46 @@ public final class WasmConstructorEmitter {
         c.i32Const(line).call(rt.fnThrowMsg).unreachable().end();
     }
 
+    /**
+     * The classes and interfaces a module defines with a top-level {@code def} of its class or
+     * interface expression, which runs once: every other one may run more often, each run a new
+     * class or interface value.
+     */
+    static Set<Integer> evaluatedOnce(WasmProgramLinker.ModuleLinkInfo m) {
+        Set<Integer> once = new java.util.HashSet<>();
+        for (HirExpr stmt : m.input.hir().topLevelStatements()) {
+            HirExpr v = stmt instanceof HirExpr.Def d ? d.value() : stmt;
+            while (v instanceof HirExpr.TypeApply ta) {
+                v = ta.inner();
+            }
+            if (v instanceof HirExpr.ClassExpr ce) {
+                once.add(ce.classId());
+            } else if (v instanceof HirExpr.InterfaceExpr ie) {
+                once.add(ie.interfaceId());
+            }
+        }
+        return once;
+    }
+
+    /**
+     * Returns {@code false} from a record equals hook when its two records come from different
+     * evaluations of their record expression, which are different classes (BIP032 round 19).
+     */
+    static void emitSameEvaluationCheck(WasmCodeBuilder c, WasmTypeSystem ts) {
+        c.localGet(0)
+                .refCast(ts.objectType)
+                .structGet(ts.objectType, 0)
+                .localGet(1)
+                .refCast(ts.objectType)
+                .structGet(ts.objectType, 0)
+                .refEq()
+                .op(WasmInstr.SimpleOp.I32_EQZ)
+                .if_()
+                .i32Const(0)
+                .return_()
+                .end();
+    }
+
     private static boolean readsMethodMember(HirExpr expr, HirClass hc) {
         if (expr == null) {
             return false;
@@ -350,7 +391,7 @@ public final class WasmConstructorEmitter {
         boolean hasOptMask = optCount > 0 && optCount <= 32 && params.size() <= 32;
         List<WasmValType> ctorParams = new ArrayList<>();
         List<String> ctorParamNames = new ArrayList<>();
-        if (ci.hasCapturingIfaces) {
+        if (ci.perEvalVTable()) {
             ctorParams.add(WasmValType.ref(ts.vtableType));
             ctorParamNames.add("$vtable");
         }
@@ -391,7 +432,7 @@ public final class WasmConstructorEmitter {
     private void emitRootConstructor(WasmObjectSystem.ClassInfo ci, CtorInfo ctor) {
         WasmModule.FuncDef fn = ctor.directDef;
         int paramIdx = 0;
-        int vtableParamIdx = ci.hasCapturingIfaces ? paramIdx++ : -1;
+        int vtableParamIdx = ci.perEvalVTable() ? paramIdx++ : -1;
         int capStart = paramIdx;
         paramIdx += ci.hir.capturedVars().size();
         int firstParamIdx = paramIdx;
@@ -632,7 +673,7 @@ public final class WasmConstructorEmitter {
         HirConstructor hc = ctor.hir;
         WasmModule.FuncDef fn = ctor.directDef;
         int paramIdx = 0;
-        int vtableParamIdx = ci.hasCapturingIfaces ? paramIdx++ : -1;
+        int vtableParamIdx = ci.perEvalVTable() ? paramIdx++ : -1;
         int capStart = paramIdx;
         paramIdx += ci.hir.capturedVars().size();
         int firstParamIdx = paramIdx;
@@ -779,7 +820,7 @@ public final class WasmConstructorEmitter {
 
     private static boolean canDirectCtorDispatch(
             WasmObjectSystem.ClassInfo ci, CtorInfo ctor, HirExpr.DynamicCall call) {
-        if (ci.hir.isObject() || ci.hasCaptures || ci.hasCapturingIfaces) {
+        if (ci.hir.isObject() || ci.hasCaptures || ci.perEvalVTable()) {
             return false;
         }
         List<HirParam> params = ctor.params;
@@ -1065,7 +1106,7 @@ public final class WasmConstructorEmitter {
 
         // Dispatch to ctor.directFuncIdx
         c.i32Const(0).localSet(optMask);
-        if (ci.hasCapturingIfaces) {
+        if (ci.perEvalVTable()) {
             c.localGet(0).refCast(ts.classValType).structGet(ts.classValType, 4);
         }
         if (ci.hasCaptures) {

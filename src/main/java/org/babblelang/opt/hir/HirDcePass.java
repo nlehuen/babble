@@ -543,6 +543,8 @@ public final class HirDcePass implements HirPass {
     private static void collectUsedVars(HirExpr expr, Set<Integer> out) {
         if (expr == null) return;
         switch (expr) {
+            case HirExpr.ClassExpr ce -> ce.typeRefVars().forEach(v -> out.add(v.id()));
+            case HirExpr.InterfaceExpr ie -> ie.typeRefVars().forEach(v -> out.add(v.id()));
             case HirExpr.VarRead v -> out.add(v.var().id());
             case HirExpr.VarAssign a -> {
                 out.add(a.var().id());
@@ -577,6 +579,8 @@ public final class HirDcePass implements HirPass {
     private static void collectAllVarRefs(HirExpr expr, Set<Integer> out) {
         if (expr == null) return;
         switch (expr) {
+            case HirExpr.ClassExpr ce -> ce.typeRefVars().forEach(v -> out.add(v.id()));
+            case HirExpr.InterfaceExpr ie -> ie.typeRefVars().forEach(v -> out.add(v.id()));
             case HirExpr.VarRead v -> out.add(v.var().id());
             case HirExpr.Def d -> {
                 if (d.var() != null) out.add(d.var().id());

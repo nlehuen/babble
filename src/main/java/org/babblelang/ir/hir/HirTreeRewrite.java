@@ -1029,8 +1029,9 @@ final class HirTreeRewrite {
                     new HirExpr.OverloadDispatch(
                             d.callee(), d.calleeText(), d.callSite(), d.args(), d.branches(), meta);
             case HirExpr.FunctionRef f -> new HirExpr.FunctionRef(f.functionId(), meta);
-            case HirExpr.ClassExpr c -> new HirExpr.ClassExpr(c.classId(), meta);
-            case HirExpr.InterfaceExpr i -> new HirExpr.InterfaceExpr(i.interfaceId(), meta);
+            case HirExpr.ClassExpr c -> new HirExpr.ClassExpr(c.classId(), c.typeRefVars(), meta);
+            case HirExpr.InterfaceExpr i ->
+                    new HirExpr.InterfaceExpr(i.interfaceId(), i.typeRefVars(), meta);
             case HirExpr.TypeApply t -> new HirExpr.TypeApply(t.inner(), meta);
             case HirExpr.RecordNew r ->
                     new HirExpr.RecordNew(
