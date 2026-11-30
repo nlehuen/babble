@@ -1623,7 +1623,7 @@ public class BatestCoverageReporterTestCase {
                 err.getMessage()
                         .startsWith(
                                 "Combined (.batest + unit tests) branch coverage below 90.0%"
-                                        + " threshold (or the scope's floor): Shared Front-End"
+                                        + " threshold (or the scope's own target or floor): Shared Front-End"
                                         + " (analysis)=89.0%"
                                         + " (89/100, NEED +1 br)"),
                 err.getMessage());
@@ -1724,7 +1724,7 @@ public class BatestCoverageReporterTestCase {
         Path floorsFile = tmp.resolve("floors.properties");
         Files.writeString(
                 floorsFile,
-                "# floors\ncombined.branch.frontEnd=88.0\ncombined.branch.compiler=85.0\n",
+                "# floors\ncombined.branchFloor.frontEnd=88.0\ncombined.branchFloor.compiler=85.0\n",
                 StandardCharsets.UTF_8);
         BatestCoverageReporter.UnitCoverageInputs gate =
                 new BatestCoverageReporter.UnitCoverageInputs(
@@ -1782,18 +1782,51 @@ public class BatestCoverageReporterTestCase {
                 raised.getMessage().startsWith("Raised 2 combined branch floor(s) in "),
                 raised.getMessage());
         Assertions.assertEquals(
-                "# floors\ncombined.branch.frontEnd=88.5\n",
+                "# floors\ncombined.branchFloor.frontEnd=88.5\n",
                 Files.readString(floorsFile, StandardCharsets.UTF_8));
         // Already at its floor: nothing to raise, so the update run passes.
         runWith(reportDir, xmlI, xmlC, xmlC0, xmlOpt, tmp, update, new ByteArrayOutputStream());
         Assertions.assertEquals(
-                "# floors\ncombined.branch.frontEnd=88.5\n",
+                "# floors\ncombined.branchFloor.frontEnd=88.5\n",
                 Files.readString(floorsFile, StandardCharsets.UTF_8));
 
-        Files.writeString(floorsFile, "combined.branch.bogus=1.0\n", StandardCharsets.UTF_8);
+        Files.writeString(floorsFile, "combined.branchFloor.bogus=1.0\n", StandardCharsets.UTF_8);
         Assertions.assertThrows(
                 IllegalArgumentException.class,
-                () -> BatestCoverageReporter.readCoverageFloors(floorsFile));
+                () -> BatestCoverageReporter.readCoverageGate(floorsFile));
+
+        // 4. A scope's own target holds both its lines and its branches (the interpreter: 98%).
+        writeFrontEnd(cC, 95);
+        Files.writeString(floorsFile, "combined.target.interpreter=98.0\n", StandardCharsets.UTF_8);
+        ByteArrayOutputStream targetBuf = new ByteArrayOutputStream();
+        AssertionError target =
+                Assertions.assertThrows(
+                        AssertionError.class,
+                        () -> runWith(reportDir, xmlI, xmlC, xmlC0, xmlOpt, tmp, gate, targetBuf));
+        Assertions.assertTrue(
+                target.getMessage()
+                        .startsWith(
+                                "Combined (.batest + unit tests) line coverage below 90.0%"
+                                        + " threshold (or the scope's own target): Interpreter"
+                                        + " (impl.*) [target 98.0%]=95.0% (95/100, NEED +3 ln)"),
+                target.getMessage());
+        Assertions.assertTrue(
+                target.getMessage()
+                        .contains(
+                                "Interpreter (impl.*) [target 98.0%]=95.0% (95/100, NEED +3"
+                                        + " br)"),
+                target.getMessage());
+        Assertions.assertTrue(
+                targetBuf
+                        .toString(StandardCharsets.UTF_8)
+                        .contains("NEED +3 ln, +3 br (target 98.0%)"),
+                targetBuf.toString(StandardCharsets.UTF_8));
+        writeClass(cI, "combined-interpret", "org/babblelang/engine/impl", "Interpreter", 2, 98);
+        ByteArrayOutputStream passBuf = new ByteArrayOutputStream();
+        runWith(reportDir, xmlI, xmlC, xmlC0, xmlOpt, tmp, gate, passBuf);
+        Assertions.assertTrue(
+                passBuf.toString(StandardCharsets.UTF_8).contains("PASS (target 98.0%)"),
+                passBuf.toString(StandardCharsets.UTF_8));
     }
 
     private static void writeFrontEnd(Path xml, int coveredBranches) throws Exception {
