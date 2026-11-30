@@ -4,8 +4,9 @@
 # Instead of GitHub Actions' distributed 6-shard fan-out, this script builds
 # once and fans out all independent CI test jobs in parallel across the local
 # machine's CPU cores and RAM (with bounded per-JVM JUnit parallelism and heap
-# to avoid thread oversubscription), then runs the 6-scope JaCoCo coverage and
-# 4-way behavioral parity gate.
+# to avoid thread oversubscription), then runs the 6-scope JaCoCo coverage gate
+# (>= 80% from .batest.md alone, >= 90% combined with the Java unit-test shard)
+# and the 4-way behavioral parity gate.
 #
 # On underpowered hosts (<= 2 CPUs), a full CI gate automatically delegates to
 # GitHub Actions via `gh workflow run maven.yml --ref <branch>` and watches the
@@ -31,7 +32,8 @@
 #                        4 JVM batest modes at -PO2, and Wasm 3.0 batest at -O1 and -O2 in parallel).
 #   --batest-filter <pat> Run only 4-mode JVM + Wasm batest matching <pat> (no coverage gate).
 #   --unit-only          Run only the 4 Java unit-test modes in parallel (skip batest).
-#   --batest-only        Run only the 4-mode JVM + Wasm batest and coverage gate (skip unit tests).
+#   --batest-only        Run only the 4-mode JVM + Wasm batest, the unit-test coverage shard, and the
+#                        coverage gate (skip the 4 unit-test modes).
 #   --skip-wasm          Skip WasmBatestTestCase and WasmCompilerTestCase (useful on host Node != 22).
 #   --protect-batest     Fail if src/test/batest has any working-tree or branch diff vs origin/master.
 #   --argon, --raytracer Also compile and render examples/raytracer/raytracer_ppm.ba and check
@@ -510,6 +512,8 @@ else
     if [[ "${UNIT_ONLY}" -eq 0 ]]; then
         PLANNED_JOBS+=(batest-interpreter batest-compiler-jvm-O0 batest-compiler-jvm-O1 batest-compiler-jvm-O2)
         [[ "${SKIP_WASM}" -eq 0 ]] && PLANNED_JOBS+=(batest-compiler-wasm-O1 batest-compiler-wasm-O2)
+        # The single Java unit-test coverage shard feeding the combined (>= 90%) gate.
+        [[ "${FAST_MODE}" -eq 0 ]] && PLANNED_JOBS+=(unit-coverage)
     fi
 fi
 [[ "${RUN_ARGON}" -eq 1 ]] && PLANNED_JOBS+=(argon)
@@ -645,6 +649,12 @@ run_job_cmd() {
         unit-compiler-jvm-O2)
             "${MVN_BASE[@]}" -PO2 "${SUREFIRE_PLUGIN}:test@compiled-tests-O2" \
                 -Dtest="${UNIT_EXCLUDES}" \
+                -Dsurefire.jvmArgs="${SUREFIRE_JVM_ARGS}" >"${log}" 2>&1 || rc=$?
+            ;;
+        unit-coverage)
+            "${MVN_BASE[@]}" -Pbatest \
+                "${JACOCO_PLUGIN}:prepare-agent@prepare-agent-unit" \
+                "${SUREFIRE_PLUGIN}:test@unit-coverage" \
                 -Dsurefire.jvmArgs="${SUREFIRE_JVM_ARGS}" >"${log}" 2>&1 || rc=$?
             ;;
         batest-interpreter)
@@ -784,15 +794,25 @@ fi
 REPORT_RC=0
 P3_DUR=0
 if [[ "${RUN_REPORT}" -eq 1 ]]; then
-    banner "Phase 3: 6-scope JaCoCo coverage & 4-way batest parity gate"
+    banner "Phase 3: 6-scope JaCoCo coverage (.batest >= 80%, combined >= 90%) & 4-way batest parity gate"
     P3_START="$(now_s)"
     REPORT_LOG="${LOG_DIR}/batest-report.log"
     if "${MVN_BASE[@]}" -Pbatest \
+        "${JACOCO_PLUGIN}:merge@merge-combined-interpret" \
+        "${JACOCO_PLUGIN}:merge@merge-combined-compile" \
+        "${JACOCO_PLUGIN}:merge@merge-combined-compile-O0" \
+        "${JACOCO_PLUGIN}:merge@merge-combined-compile-O2" \
         "${JACOCO_PLUGIN}:report@report-interpret" \
         "${JACOCO_PLUGIN}:report@report-compile" \
         "${JACOCO_PLUGIN}:report@report-opt" \
         "${JACOCO_PLUGIN}:report@report-compile-O0" \
         "${JACOCO_PLUGIN}:report@report-opt-O2" \
+        "${JACOCO_PLUGIN}:report@report-unit" \
+        "${JACOCO_PLUGIN}:report@report-combined-interpret" \
+        "${JACOCO_PLUGIN}:report@report-combined-compile" \
+        "${JACOCO_PLUGIN}:report@report-combined-opt" \
+        "${JACOCO_PLUGIN}:report@report-combined-compile-O0" \
+        "${JACOCO_PLUGIN}:report@report-combined-opt-O2" \
         "${EXEC_PLUGIN}:java@batest-report" >"${REPORT_LOG}" 2>&1; then
         REPORT_RC=0
     else
@@ -805,7 +825,7 @@ if [[ "${RUN_REPORT}" -eq 1 ]]; then
         echo "${C_GREEN}✓${C_RESET} batest-report passed ($(fmt_duration "${P3_DUR}"))"
         if [[ "${QUIET_REPORT}" -eq 0 && -f "${REPORT_LOG}" ]]; then
             echo ""
-            awk '/^=== BATEST RESULTS/{p=1} /^=== UNCOVERED HOTSPOTS/{p=0} p' "${REPORT_LOG}"
+            awk '/^=== BATEST RESULTS/{p=1} /^=== TOP UNCOVERED BY/{p=0} p' "${REPORT_LOG}"
         fi
     else
         echo "${C_RED}✗${C_RESET} batest-report FAILED ($(fmt_duration "${P3_DUR}"), exit ${REPORT_RC})"
