@@ -549,8 +549,10 @@ def f = fn (shared mut xs: Bag | Tick): int -> ( var s = 0; for i in xs then ( s
 println(f(Bag(5)) + f(Tick(3)))
 ```
 
-Known divergence: WebAssembly calls `iterator()` on every Babble object in a loop over a union,
-so a Babble iterator (which has no `iterator` member) fails there.
+QUESTIONABLE: known divergence. WebAssembly calls `iterator()` on every Babble object in a loop
+over a union, so a Babble iterator (which has no `iterator` member) fails there. The JVM result is
+the intended behaviour (the interpreter is the reference): the `backend:wasm` error records a
+WebAssembly bug to fix, not a specification.
 
 ```stdout
 # stdout backend:jvm
