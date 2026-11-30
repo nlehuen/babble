@@ -288,6 +288,10 @@ final class CallableTyper {
         if (literal.functionBlock == null) {
             return Type.ERROR;
         }
+        if (checker.slots.diverges(literal)) {
+            checker.missingRecursiveType(literal);
+            return Type.ERROR;
+        }
         Type converged = checker.slots.readResult(literal);
         boolean provisional = !checker.slots.converging() && converged != null;
         ResultInference.Frame frame =
@@ -311,13 +315,10 @@ final class CallableTyper {
             if (candidate != Type.ERROR && mentionsOwnSignature(candidate, literal)) {
                 // It returns itself (return recurse): its result would contain its own type, one
                 // level deeper on every convergence round. Babble has no recursive types: none.
-                BabbleParser.DefExpressionContext def = checker.owningDef(literal);
-                if (def != null) {
-                    checker.warn("Missing type: " + def.name.getText() + " (recursive)", def);
-                    checker.failedDefs.add(def);
-                } else {
-                    checker.warn("Missing type: function (recursive)", literal);
-                }
+                // (A copy of its signature may lose the identity this sees; SlotInference.grows
+                // catches the growth itself.)
+                checker.slots.markDivergent(literal);
+                checker.missingRecursiveType(literal);
                 return Type.ERROR;
             } else if (candidate != Type.ERROR) {
                 checker.slots.recordResult(literal, candidate);

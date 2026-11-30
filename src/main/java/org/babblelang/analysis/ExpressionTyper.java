@@ -495,7 +495,7 @@ final class ExpressionTyper {
                 && !role.isCallee()) {
             result = checker.callSolver.instantiateFunctionValue(fn, ctx, expected);
         }
-        if (ctx.safe != null && result != Type.ERROR) {
+        if (ctx.safe != null && !TypeChecker.isUnresolved(result)) {
             return Type.nullable(result);
         }
         return result;
@@ -599,14 +599,16 @@ final class ExpressionTyper {
         if (ctx.expression() instanceof BabbleParser.SelectorContext safeSelector
                 && safeSelector.safe != null) {
             Type callee = this.selectUninstantiated(safeSelector);
+            // A receiver that never yields a value: nothing, not nothing? (which is null).
             checker.types.put(
-                    safeSelector, callee == Type.ERROR ? Type.ERROR : Type.nullable(callee));
+                    safeSelector,
+                    TypeChecker.isUnresolved(callee) ? callee : Type.nullable(callee));
             Type result = checker.callSolver.call(callee, ctx, expected, true);
             for (BabbleParser.CallParameterContext argument :
                     ctx.callParameters().callParameter()) {
                 checker.synth(argument.expression());
             }
-            return result == Type.ERROR ? Type.ERROR : Type.nullable(result);
+            return TypeChecker.isUnresolved(result) ? result : Type.nullable(result);
         }
         if (ctx.expression() instanceof BabbleParser.ThisExpressionContext thisExpr) {
             ScopeNode initScope = BlockScopes.directInitScope(checker.occurrenceScopeOf(thisExpr));
