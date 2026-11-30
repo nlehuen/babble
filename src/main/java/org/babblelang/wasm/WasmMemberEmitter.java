@@ -567,6 +567,14 @@ public final class WasmMemberEmitter {
                                 mfi.ownerClass != null ? ci.structTypeIdx : ts.objectType));
         if (mfi.ownerClass != null) {
             c.refCast(ci.structTypeIdx).localSet(recvLocal);
+            // The JVM reads the method member before evaluating the arguments (BIP032 round 18).
+            WasmConstructorEmitter.emitMethodTdzCheck(
+                    rt,
+                    c,
+                    ci,
+                    recvLocal,
+                    ci.shape.memberIndex(call.memberName()),
+                    call.meta().line());
         } else {
             c.refCast(ts.objectType).localSet(recvLocal);
         }

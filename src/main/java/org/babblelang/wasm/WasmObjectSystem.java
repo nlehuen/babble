@@ -27,6 +27,8 @@ import org.babblelang.runtime.ClassShape;
  * ({@code BIP025-I2}, {@code BIP025-D7}).
  */
 public final class WasmObjectSystem {
+    private final Map<HirClass, Integer> pendingMdefFields = new java.util.IdentityHashMap<>();
+
     public record ITableSlot(
             int slotIdx,
             String slotKey,
@@ -74,6 +76,13 @@ public final class WasmObjectSystem {
         public final boolean[] fieldMutable;
         public final boolean[] guaranteedDefinedAfterCtor;
         public final int defMaskFieldIdx; // -1 if none
+
+        /** {@code $mdef}: how many method defs the constructor has run (-1 if none, BIP032). */
+        public int mdefFieldIdx = -1;
+
+        /** Member index to 1-based method def order, for {@code $mdef} checks. */
+        public Map<Integer, Integer> methodTdzOrdinals = Map.of();
+
         public final int captureBaseFieldIdx;
         public final int hiddenCellBaseFieldIdx;
         public final List<HirVar> hiddenCells;
@@ -474,6 +483,11 @@ public final class WasmObjectSystem {
                         structFields.add(WasmTypeSystem.field("$defMask", WasmValType.I32, true));
                     }
                 }
+                Map<Integer, Integer> tdz = WasmConstructorEmitter.methodTdzOrdinals(hc);
+                if (!tdz.isEmpty()) {
+                    pendingMdefFields.put(hc, structFields.size());
+                    structFields.add(WasmTypeSystem.field("$mdef", WasmValType.I32, true));
+                }
 
                 int capBase = structFields.size();
                 for (int i = 0; i < hc.capturedVars().size(); i++) {
@@ -641,6 +655,11 @@ public final class WasmObjectSystem {
                         localStagedCtor,
                         bits,
                         words);
+        Integer mdef = pendingMdefFields.get(hc);
+        if (mdef != null) {
+            ci.mdefFieldIdx = mdef;
+            ci.methodTdzOrdinals = WasmConstructorEmitter.methodTdzOrdinals(hc);
+        }
         ci.implementedIfaces.addAll(implSet);
         for (IfaceInfo ii : implSet) {
             ii.implementers.add(ci);
@@ -1153,6 +1172,7 @@ public final class WasmObjectSystem {
                 }
                 c.return_();
             } else {
+                WasmConstructorEmitter.emitMethodTdzCheck(rt, c, ci, self, i, ci.hir.line());
                 Integer bmFn = ci.boundMethodGenericFns.get(mname);
                 if (bmFn != null) {
                     c.refFunc(bmFn);
