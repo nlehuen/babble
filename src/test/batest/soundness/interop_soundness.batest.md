@@ -871,3 +871,51 @@ println(f())
 ```error
 Function f declared nothrow violates nothrow guarantee
 ```
+
+## A functional interface built from an any-typed function checks the function's parameters
+
+The conversion site knows nothing of the function, so the adapter checks the arguments against what the function itself declares, as the interpreter does at every call (`CompiledFunction.paramChecks`).
+
+```babble
+def x: any = fn (a: string): string -> ( a + "!" )
+print(java.util.function.IntUnaryOperator(x).applyAsInt(1))
+```
+
+```error
+Type error: expected string, got int
+```
+
+## A functional interface built from an any-typed method checks the method's parameters
+
+```babble
+def C = class () ( def m = fn (a: string): string -> ( a + "!" ) )
+def x: any = C().m
+print(java.util.function.IntUnaryOperator(x).applyAsInt(1))
+```
+
+```error
+Type error: expected string, got int
+```
+
+## A functional interface built from an any-typed class checks its constructor's parameters
+
+```babble
+def P = record (v: int) ()
+def x: any = P
+def f: java.util.function.Function of (any?, any?) = java.util.function.Function(x)
+print(f.apply("s"))
+```
+
+```error
+Type error: expected int, got string
+```
+
+## A functional interface built from an any-typed function accepts what its parameters accept
+
+```babble
+def k = 3
+def x: any = fn (a: int, b: int = 10): int -> ( a + b + k )
+def y: any = fn (a: double): double -> ( a * 2.0 )
+def f: java.util.function.Function of (any?, any?) = java.util.function.Function(y)
+assert(java.util.function.IntUnaryOperator(x).applyAsInt(1) == 14 and f.apply(2.5) == 5.0)
+```

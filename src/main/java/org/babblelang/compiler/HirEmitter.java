@@ -780,6 +780,7 @@ final class HirEmitter {
         boolean spec = fn.hasSpec();
         boolean hasOptMask = spec && fn.hasOptionalMask();
         int restIndex = fn.restIndex();
+        String[] paramChecks = paramChecks(fn);
         Type bodyType = Type.getMethodType(BODY_DESCRIPTOR);
         mv.visitInvokeDynamicInsn(
                 "invoke",
@@ -812,14 +813,17 @@ final class HirEmitter {
                             method + "$spec",
                             functionSpecDescriptor(fn),
                             false));
-        } else if (restIndex >= 0) {
+        } else if (restIndex >= 0 || paramChecks != null) {
             mv.visitInsn(ACONST_NULL);
         }
         mv.visitVarInsn(ALOAD, ctx.nsLocal);
         frameVars.capturedCells(fn.capturedVars());
         constantPool.emitStringArray(mv, fn.paramNames());
+        if (paramChecks != null) {
+            constantPool.emitStringArray(mv, paramChecks);
+        }
         ConstantPool.pushInt(mv, fn.requiredParams());
-        if (restIndex >= 0) {
+        if (restIndex >= 0 || paramChecks != null) {
             ConstantPool.pushInt(mv, hasOptMask ? fn.optionalParamBits() : 0);
             ConstantPool.pushInt(mv, restIndex);
         } else if (hasOptMask) {
@@ -831,39 +835,64 @@ final class HirEmitter {
             mv.visitInsn(ACONST_NULL);
         }
         String createDesc =
-                restIndex >= 0
+                paramChecks != null
                         ? "(L"
                                 + FUNCTION_BODY
                                 + ";Ljava/lang/invoke/MethodHandle;Ljava/lang/invoke/MethodHandle;L"
                                 + NAMESPACE
-                                + ";[Ljava/lang/Object;[Ljava/lang/String;IIILjava/lang/String;)L"
+                                + ";[Ljava/lang/Object;[Ljava/lang/String;[Ljava/lang/String;IIILjava/lang/String;)L"
                                 + COMPILED_FUNCTION
                                 + ";"
-                        : (hasOptMask
+                        : restIndex >= 0
                                 ? "(L"
                                         + FUNCTION_BODY
                                         + ";Ljava/lang/invoke/MethodHandle;Ljava/lang/invoke/MethodHandle;L"
                                         + NAMESPACE
-                                        + ";[Ljava/lang/Object;[Ljava/lang/String;IILjava/lang/String;)L"
+                                        + ";[Ljava/lang/Object;[Ljava/lang/String;IIILjava/lang/String;)L"
                                         + COMPILED_FUNCTION
                                         + ";"
-                                : (spec
+                                : (hasOptMask
                                         ? "(L"
                                                 + FUNCTION_BODY
                                                 + ";Ljava/lang/invoke/MethodHandle;Ljava/lang/invoke/MethodHandle;L"
                                                 + NAMESPACE
-                                                + ";[Ljava/lang/Object;[Ljava/lang/String;ILjava/lang/String;)L"
+                                                + ";[Ljava/lang/Object;[Ljava/lang/String;IILjava/lang/String;)L"
                                                 + COMPILED_FUNCTION
                                                 + ";"
-                                        : "(L"
-                                                + FUNCTION_BODY
-                                                + ";Ljava/lang/invoke/MethodHandle;L"
-                                                + NAMESPACE
-                                                + ";[Ljava/lang/Object;[Ljava/lang/String;ILjava/lang/String;)L"
-                                                + COMPILED_FUNCTION
-                                                + ";"));
+                                        : (spec
+                                                ? "(L"
+                                                        + FUNCTION_BODY
+                                                        + ";Ljava/lang/invoke/MethodHandle;Ljava/lang/invoke/MethodHandle;L"
+                                                        + NAMESPACE
+                                                        + ";[Ljava/lang/Object;[Ljava/lang/String;ILjava/lang/String;)L"
+                                                        + COMPILED_FUNCTION
+                                                        + ";"
+                                                : "(L"
+                                                        + FUNCTION_BODY
+                                                        + ";Ljava/lang/invoke/MethodHandle;L"
+                                                        + NAMESPACE
+                                                        + ";[Ljava/lang/Object;[Ljava/lang/String;ILjava/lang/String;)L"
+                                                        + COMPILED_FUNCTION
+                                                        + ";"));
         mv.visitMethodInsn(INVOKESTATIC, COMPILED_FUNCTION, "create", createDesc, false);
         ctx.stackKind = PrimitiveKind.NONE;
+    }
+
+    /**
+     * The checked type descriptor of each parameter of {@code fn} ("" for none, and for the rest
+     * parameter, whose descriptor is the whole sequence's), or null when none is checked: what a
+     * Java functional interface built from the function as an {@code any} checks its arguments
+     * against ({@code CompiledFunction.paramChecks}).
+     */
+    static String[] paramChecks(HirFunction fn) {
+        String[] checks = new String[fn.params().size()];
+        boolean any = false;
+        for (int i = 0; i < checks.length; i++) {
+            String checked = i == fn.restIndex() ? null : fn.params().get(i).checkedType();
+            checks[i] = checked != null ? checked : "";
+            any |= checked != null;
+        }
+        return any ? checks : null;
     }
 
     private void emitClassExpr(HirExpr.ClassExpr expr) {

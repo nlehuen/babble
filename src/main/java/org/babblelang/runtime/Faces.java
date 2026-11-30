@@ -80,12 +80,42 @@ public final class Faces {
         return function(callable, type, markers, null, rt);
     }
 
+    /**
+     * The parameter descriptors a compiled callable declares, or null: a function's own, a bound
+     * method's function's, or a class's single constructor's (with several, the constructor is
+     * chosen at the call, which checks it).
+     */
+    private static String[] declaredParamChecks(Callable callable) {
+        if (callable instanceof CompiledFunction compiled) {
+            return compiled.paramChecks();
+        }
+        if (callable instanceof CompiledMethod method) {
+            return method.paramChecks();
+        }
+        if (callable instanceof BoundMethod bound) {
+            return bound.function() instanceof CompiledFunction compiled
+                    ? compiled.paramChecks()
+                    : bound.function() instanceof CompiledMethod method
+                            ? method.paramChecks()
+                            : null;
+        }
+        if (callable instanceof BabbleClass cls && cls.shape().constructors().length == 1) {
+            return cls.shape().constructors()[0].paramTypes();
+        }
+        return null;
+    }
+
     static Object function(
             Callable callable,
             Class<?> type,
             Class<?>[] markers,
             String[] paramDescriptors,
             ScriptRuntime rt) {
+        if (paramDescriptors == null) {
+            // The conversion site knew nothing of the callable (it came from any): check what
+            // the callable itself declares, as the interpreter does at every call.
+            paramDescriptors = declaredParamChecks(callable);
+        }
         List<Class<?>> normalizedMarkers = normalizeMarkers(type, markers);
         SamFactory sam =
                 normalizedMarkers.isEmpty()
