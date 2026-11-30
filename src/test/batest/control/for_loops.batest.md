@@ -435,3 +435,129 @@ for v in BadCol() then ( discard(v) )
 ```error
 Not iterable: BadCol
 ```
+
+## Babble class iterated as a Java Iterable
+
+```babble
+def It = class (def n: int) implements java.lang.Iterable of int (
+    def iterator = fn shared (): java.util.Iterator of int -> ( list(1, 2, this.n).iterator() )
+)
+for i in It(5) then ( println(i) )
+```
+
+```stdout
+1
+2
+5
+```
+
+## Babble class iterated as a Java Iterator
+
+```babble
+def Countdown = class (def n: int) implements java.util.Iterator of int (
+    var left = this.n
+    def hasNext = fn (): bool -> ( this.left > 0 )
+    def next = fn mut (): int -> ( this.left -= 1; this.left + 1 )
+)
+for i in Countdown(3) then ( println(i) )
+```
+
+```stdout
+3
+2
+1
+```
+
+## Babble iterable whose iterator is a Babble Java Iterator
+
+```babble
+def Down = class (def n: int) implements java.util.Iterator of int (
+    var k = this.n
+    def hasNext = fn (): bool -> ( this.k > 0 )
+    def next = fn mut (): int -> ( this.k -= 1; this.k + 1 )
+)
+def Box = class (def n: int) implements java.lang.Iterable of int (
+    def iterator = fn shared (): java.util.Iterator of int -> ( Down(this.n) )
+)
+for i in Box(2) then ( println(i) )
+```
+
+```stdout
+2
+1
+```
+
+## Java iterator typed loop over a Babble iterator
+
+```babble
+def Down = class (def n: int) implements java.util.Iterator of int (
+    var k = this.n
+    def hasNext = fn (): bool -> ( this.k > 0 )
+    def next = fn mut (): int -> ( this.k -= 1; this.k + 1 )
+)
+def it: java.util.Iterator of int = Down(2)
+for i in it then ( println(i) )
+def able: java.lang.Iterable of int = list(7)
+for i in able then ( println(i) )
+```
+
+```stdout
+2
+1
+7
+```
+
+## Loop over a union of a Java iterable class and a list
+
+```babble
+def Box = class (def n: int) implements java.lang.Iterable of int (
+    def iterator = fn shared (): java.util.Iterator of int -> ( list(this.n).iterator() )
+)
+def f = fn (shared mut xs: Box | list of int): int -> ( var s = 0; for i in xs then ( s += i ); s )
+println(f(Box(3)) + f(list(1, 2)))
+```
+
+```stdout
+6
+```
+
+## Loop over a union of a Babble iterable and a list
+
+```babble
+def Bag = class (def n: int) (
+    def iterator = fn shared (): java.util.Iterator of int -> ( list(this.n, this.n).iterator() )
+)
+def f = fn (shared mut xs: Bag | list of int): int -> ( var s = 0; for i in xs then ( s += i ); s )
+println(f(Bag(3)) + f(list(1, 2)))
+```
+
+```stdout
+9
+```
+
+## Loop over a union of a Babble iterable and a Babble iterator
+
+```babble
+def Bag = class (def n: int) (
+    def iterator = fn shared (): java.util.Iterator of int -> ( list(this.n).iterator() )
+)
+def Tick = class (var k: int) (
+    def hasNext = fn (): bool -> ( this.k > 0 )
+    def next = fn mut (): int -> ( this.k -= 1; this.k + 1 )
+)
+def f = fn (shared mut xs: Bag | Tick): int -> ( var s = 0; for i in xs then ( s += i ); s )
+println(f(Bag(5)) + f(Tick(3)))
+```
+
+Known divergence: WebAssembly calls `iterator()` on every Babble object in a loop over a union,
+so a Babble iterator (which has no `iterator` member) fails there.
+
+```stdout
+# stdout backend:jvm
+11
+```
+
+```error
+# error backend:wasm
+No such member in Tick: iterator
+```

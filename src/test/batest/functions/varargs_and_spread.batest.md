@@ -360,3 +360,19 @@ def sw = java.io.StringWriter()
 print("v=", ...list(1, 2, 3), to: sw)
 assert(sw.toString() == "v=123")
 ```
+
+## Spreading Babble functions into a Java functional rest parameter
+
+```babble
+def run = fn io (shared ops: java.util.function.IntUnaryOperator...): int -> (
+    var v = 1
+    for op in ops then ( v = op.applyAsInt(v) )
+    v
+)
+def fns = list(fn (x: int): int -> ( x + 1 ), fn (x: int): int -> ( x * 3 ))
+println(run(...fns))
+```
+
+```stdout
+6
+```

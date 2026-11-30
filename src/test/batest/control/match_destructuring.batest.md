@@ -254,3 +254,29 @@ else (0)
 # error regex
 .*Rest binding is not allowed in record pattern.*
 ```
+
+## List patterns with and without rest
+
+```babble
+def f = fn (xs: list of int): string -> (
+    match xs case is list(def a, def b, ...) then ( "two+" ) case is list(def a) then ( "one" ) else ( "other" )
+)
+println(f(list(1)) + f(list(1, 2, 3)) + f(list()))
+```
+
+```stdout
+onetwo+other
+```
+
+## Array patterns with and without rest
+
+```babble
+def f = fn (xs: array of int): string -> (
+    match xs case is array(def a, def b) then ( "two" ) case is array(def a, ...) then ( "one+" ) else ( "none" )
+)
+println(f((array of int).of(1)) + f((array of int).of(1, 2)) + f((array of int).of()))
+```
+
+```stdout
+one+twonone
+```
