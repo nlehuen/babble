@@ -102,7 +102,7 @@ axiom java.util.Collections: class (
     def unmodifiableSortedSet: fn of T ... (s: (java.util.SortedSet of T)!): (java.util.SortedSet of T)!
 )
 
-;; QUESTIONABLE: enforced on Babble classes and SAM lambdas, but assumes every Java Comparator.compare implementation is pure
+;; QUESTIONABLE: enforced on Babble classes, SAM lambdas and callbacks a Java call keeps in a Comparator, but assumes every Java Comparator.compare implementation is pure
 axiom java.util.Comparator of T: class notnull (
     def compare: fn (o1: T, o2: T): int
 )

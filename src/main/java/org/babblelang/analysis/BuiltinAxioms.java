@@ -18,6 +18,7 @@ import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.TreeSet;
 import java.util.concurrent.ConcurrentHashMap;
@@ -57,6 +58,8 @@ public final class BuiltinAxioms {
     private final Map<Class<?>, Boolean> nullMarkedCache = new ConcurrentHashMap<>();
     private final Map<Class<?>, Boolean> immutableCache = new ConcurrentHashMap<>();
     private final Map<ClassPair, Boolean> effectLiskovViolationCache = new ConcurrentHashMap<>();
+    private final Map<Class<?>, Optional<AxiomData.MemberAxiom>> retainedCallbackContractCache =
+            new ConcurrentHashMap<>();
     private volatile Map<String, Type.Function> builtinsCache;
     private volatile Set<Type.Function> builtinFnSet;
     private volatile AnnotationStubs annotationStubs;
@@ -314,6 +317,99 @@ public final class BuiltinAxioms {
         AxiomData.MemberAxiom ax =
                 methodAxiom(method.getDeclaringClass(), method.getName(), method);
         return ax != null ? ax.returnBound().toIntBounds(returnKind) : null;
+    }
+
+    /**
+     * The curated contract a Java object of {@code cls} is assumed to keep when it runs a Babble
+     * callback it holds: the strictest curated (not inferred) instance method that {@code cls}
+     * declares or inherits, or that an interface returned by one of its public instance methods
+     * declares or inherits ({@code Stream.iterator()} yields an {@code Iterator}), except {@code
+     * java.lang.Object}'s. Every implementation of such a method is trusted to be hermetic (and
+     * deterministic when it says so), so a callback a Java call keeps in an object of {@code cls}
+     * must be too (a final class is its own, known implementation and needs nothing), or a pure
+     * caller of {@code Comparator.compare} or {@code Iterator.hasNext} would run its effects
+     * ({@code BIP032} round 16). {@code null} when no such method exists.
+     */
+    public AxiomData.MemberAxiom retainedCallbackContract(Class<?> cls) {
+        if (isEmpty()
+                || cls == null
+                || cls.isPrimitive()
+                || cls.isArray()
+                || (!cls.isInterface() && java.lang.reflect.Modifier.isFinal(cls.getModifiers()))) {
+            // A final class is its own implementation (Integer.compareTo runs no callback).
+            return null;
+        }
+        return retainedCallbackContractCache
+                .computeIfAbsent(cls, c -> Optional.ofNullable(computeRetainedContract(c)))
+                .orElse(null);
+    }
+
+    private AxiomData.MemberAxiom computeRetainedContract(Class<?> cls) {
+        AxiomData.MemberAxiom best = protocolContract(cls);
+        for (Method m : cls.getMethods()) {
+            Class<?> rt = m.getReturnType();
+            // Only an interface it yields may be a view delegating to the callback (an Iterator
+            // pulling through Stream.map): a class such as Throwable is not.
+            if (java.lang.reflect.Modifier.isStatic(m.getModifiers())
+                    || !rt.isInterface()
+                    || rt == cls) {
+                continue;
+            }
+            best = stricter(best, protocolContract(rt));
+        }
+        return best;
+    }
+
+    private AxiomData.MemberAxiom protocolContract(Class<?> cls) {
+        AxiomData.MemberAxiom best = null;
+        Set<Class<?>> visited = new java.util.HashSet<>();
+        java.util.ArrayDeque<Class<?>> queue = new java.util.ArrayDeque<>();
+        queue.add(cls);
+        visited.add(cls);
+        while (!queue.isEmpty()) {
+            Class<?> cur = queue.poll();
+            if (cur == Object.class) {
+                continue;
+            }
+            List<AxiomData.MemberAxiom> members = directMembers(cur);
+            if (members != null) {
+                for (AxiomData.MemberAxiom ax : members) {
+                    if (ax.kind() == AxiomData.MemberKind.INSTANCE
+                            && ax.curated()
+                            && !ax.inferredEffects()
+                            && ax.effects().isHermetic()) {
+                        best = stricter(best, ax);
+                    }
+                }
+            }
+            Class<?> sc = cur.getSuperclass();
+            if (sc != null && visited.add(sc)) {
+                queue.add(sc);
+            }
+            for (Class<?> itf : cur.getInterfaces()) {
+                if (visited.add(itf)) {
+                    queue.add(itf);
+                }
+            }
+        }
+        return best;
+    }
+
+    private static AxiomData.MemberAxiom stricter(
+            AxiomData.MemberAxiom a, AxiomData.MemberAxiom b) {
+        if (a == null) {
+            return b;
+        }
+        if (b == null) {
+            return a;
+        }
+        if (a.effects().isDeterministic() != b.effects().isDeterministic()) {
+            return a.effects().isDeterministic() ? a : b;
+        }
+        // Class.getMethods() has no defined order: name the same contract on every JVM.
+        String ka = a.ownerClass().getName() + "." + a.name();
+        String kb = b.ownerClass().getName() + "." + b.name();
+        return ka.compareTo(kb) <= 0 ? a : b;
     }
 
     /**

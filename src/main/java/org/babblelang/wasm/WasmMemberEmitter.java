@@ -60,28 +60,16 @@ public final class WasmMemberEmitter {
         }
 
         if (ci.hir.isObject()) {
-            if (ci.hasCaptures || ci.hasCapturingIfaces) {
-                // Capturing object inside a function/closure: allocate a fresh instance per
-                // evaluation!
-                if (ci.hasCapturingIfaces) {
-                    emitPerEvalVTable(ci, ce.meta().line());
-                }
-                for (HirVar cv : ci.hir.capturedVars()) {
-                    fe.emitCapturePush(cv, ce.meta().line());
-                }
-                if (ci.ctorHasOptMask) c.i32Const(0);
-                c.call(ci.directCtorIdx);
-                ctx.stackKind = PrimitiveKind.NONE;
-                return;
+            // Every evaluation of an object literal creates its instance, as on the JVM (BIP032
+            // round 16): a cached singleton would share identity and var state between them.
+            if (ci.hasCapturingIfaces) {
+                emitPerEvalVTable(ci, ce.meta().line());
             }
-            // Non-capturing object singleton: instantiate once on first evaluation
-            c.globalGet(ci.singletonObjGlobalIdx).refIsNull().if_();
-            ctx.pushBlock("obj_init");
+            for (HirVar cv : ci.hir.capturedVars()) {
+                fe.emitCapturePush(cv, ce.meta().line());
+            }
             if (ci.ctorHasOptMask) c.i32Const(0);
-            c.call(ci.directCtorIdx).globalSet(ci.singletonObjGlobalIdx);
-            ctx.popBlock();
-            c.end();
-            c.globalGet(ci.singletonObjGlobalIdx).refAsNonNull();
+            c.call(ci.directCtorIdx);
             ctx.stackKind = PrimitiveKind.NONE;
             return;
         }

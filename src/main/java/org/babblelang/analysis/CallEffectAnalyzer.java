@@ -741,6 +741,10 @@ final class CallEffectAnalyzer {
             if (javaParamClass != null && JavaTypes.isFunctionalInterface(javaParamClass)) {
                 propagateSamCallbackEffects(
                         argType, javaParamClass, argExprs[i], argOrigins[i], call);
+                if (!borrowP) {
+                    checkRetainedCallback(
+                            argType, javaParamClass, argExprs[i], owner, methodName, resType);
+                }
             }
         }
 
@@ -767,6 +771,100 @@ final class CallEffectAnalyzer {
                 argExprs,
                 argOrigins,
                 resType);
+    }
+
+    /**
+     * A Babble callback that a Java call may keep (a non-borrow parameter) can run later from any
+     * method of the object the call returns, or of the objects that object yields. Curated axioms
+     * trust every implementation of some of them ({@code Comparator.compare}, {@code
+     * Iterator.hasNext}) to be hermetic, so a pure caller would not be charged the callback's
+     * effects: the callback must keep that contract itself ({@code BIP032} round 16, {@code
+     * Comparator.comparing(key)}, {@code stream.map(f).iterator()}).
+     */
+    private void checkRetainedCallback(
+            Type argType,
+            Class<?> samClass,
+            BabbleParser.ExpressionContext argExpr,
+            Class<?> owner,
+            String methodName,
+            Type resType) {
+        AxiomData.MemberAxiom contract = null;
+        for (Type r : Type.membersOf(TypeAlgebra.unwrapFrozen(Type.withoutNull(resType)))) {
+            Class<?> rc = JavaTypeBridge.javaClassOf(TypeAlgebra.unwrapFrozen(r));
+            AxiomData.MemberAxiom c = BuiltinAxioms.current().retainedCallbackContract(rc);
+            if (contract == null
+                    || (c != null
+                            && c.effects().isDeterministic()
+                            && !contract.effects().isDeterministic())) {
+                contract = c;
+            }
+        }
+        if (contract == null) {
+            return;
+        }
+        for (Type m : Type.membersOf(argType)) {
+            if (m == Type.ERROR || m == Type.NULL) {
+                continue;
+            }
+            EffectSet eff = callbackEffects(TypeAlgebra.unwrapFrozen(m), samClass);
+            if (eff == null
+                    || !eff.isHermetic()
+                    || (contract.effects().isDeterministic() && !eff.isDeterministic())) {
+                String keeper =
+                        owner != null
+                                ? owner.getName() + "." + methodName
+                                : String.valueOf(methodName);
+                w.reportOnce(
+                        "Callback kept by "
+                                + keeper
+                                + " violates "
+                                + (contract.effects().isDeterministic() ? "pure" : "hermetic")
+                                + " guarantee of axiom "
+                                + contract.ownerClass().getName()
+                                + "."
+                                + contract.name(),
+                        argExpr);
+                return;
+            }
+        }
+    }
+
+    /** The effects of a callback converted to {@code samClass}, or {@code null} when unknown. */
+    private EffectSet callbackEffects(Type callback, Class<?> samClass) {
+        if (callback instanceof Type.Function fn) {
+            BabbleParser.FunctionLiteralContext lit = ec.checker.literalOf(fn);
+            return lit != null && ec.summaries.containsKey(lit)
+                    ? ec.summaries.get(lit).effects()
+                    : fn.effects();
+        }
+        if (callback instanceof Type.Instance inst) {
+            Method sam = JavaTypes.functionalMethod(samClass);
+            TypeNode.Member impl =
+                    sam != null ? ec.checker.findMemberOnNode(inst.node(), sam.getName()) : null;
+            if (impl != null && impl.function != null && ec.summaries.containsKey(impl.function)) {
+                return ec.summaries.get(impl.function).effects();
+            }
+            if (impl != null
+                    && ec.checker.memberTypeForEffects(inst.node(), impl)
+                            instanceof Type.Function tf) {
+                return tf.effects();
+            }
+        }
+        if (callback instanceof Type.JavaInstance java) {
+            // A Java object keeps its class's curated contract (Comparator.naturalOrder()), but
+            // an uncurated functional interface may wrap any Babble callback (BIP032 round 16).
+            Method sam = JavaTypes.functionalMethod(samClass);
+            AxiomData.MemberAxiom ax =
+                    sam != null
+                            ? BuiltinAxioms.current()
+                                    .inheritedContract(
+                                            List.of(java.type()),
+                                            sam.getName(),
+                                            sam.getParameterCount())
+                            : null;
+            return ax != null && ax.curated() && !ax.inferredEffects() ? ax.effects() : null;
+        }
+        return null;
     }
 
     void propagateSamCallbackEffects(

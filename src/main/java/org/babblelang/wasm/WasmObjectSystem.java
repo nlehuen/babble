@@ -88,7 +88,6 @@ public final class WasmObjectSystem {
         public int vtableGlobalIdx;
         public int classValGlobalIdx;
         public int classValStructType;
-        public int singletonObjGlobalIdx = -1; // >= 0 for `object`
         public int staticInitDoneGlobalIdx = -1;
 
         public final List<WasmConstructorEmitter.CtorInfo> ctors = new ArrayList<>();
@@ -704,15 +703,6 @@ public final class WasmObjectSystem {
                                 ts.defaultConstExpr(ts.anyRef()));
             }
         }
-        if (hc.isObject()) {
-            ci.singletonObjGlobalIdx =
-                    mod.addGlobal(
-                            "G_OBJ_" + cname,
-                            WasmValType.refNull(structTypeIdx),
-                            true,
-                            ts.defaultConstExpr(WasmValType.refNull(structTypeIdx)));
-        }
-
         // Constructor signatures (BIP040)
         WasmConstructorEmitter.declareConstructors(linker, ci, cname);
 

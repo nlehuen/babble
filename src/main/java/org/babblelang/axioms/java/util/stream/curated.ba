@@ -16,6 +16,14 @@ axiom java.util.stream.Stream of T: class notnull (
     ;; Elements may be null (a stream of nullable elements)
     def toArray: fn ... (): (array of any?)!
     def toArray: fn of A ... (generator: (java.util.function.IntFunction of ((array of A?)!))!): (array of A?)!
+) static (
+    ;; A new stream over its elements runs nothing until a terminal operation, inferred io, so a
+    ;; flatMap callback building one is pure (BIP032 round 16: a Stream keeps only callbacks that
+    ;; its Iterator's pure hasNext may run)
+    def empty: fn of T nothrow fresh (): (java.util.stream.Stream of T)!
+    def of: fn of T fresh (shared t: T): (java.util.stream.Stream of T)!
+    def of: fn of T fresh (shared values: (array of T)!): (java.util.stream.Stream of T)!
+    def ofNullable: fn of T fresh (shared t: T?): (java.util.stream.Stream of T)!
 )
 
 axiom java.util.stream.StreamSupport: class notnull (
