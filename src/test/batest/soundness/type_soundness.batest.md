@@ -700,3 +700,43 @@ def f = fn (x: int) -> ( (return x)?.toString() )
 def n: int = f(1)
 assert(n == 1)
 ```
+
+## A def whose value is never produced is read as nothing
+
+`y` is never bound: reading it is dead code, of type `nothing`, so it does not hide `f`'s `int` result.
+
+```babble
+def f = fn (x: int) -> ( def y = (return x); y.length() )
+def s: string = f(1)
+```
+
+```error
+Type error: expected string, got int
+```
+
+## An overload alternative's default calling its own overload set has no type
+
+```babble
+def C = class () (
+    def o = overload (
+        fn (x: int = this.o("s")): int -> ( x ),
+        fn (s: string): string -> ( s )
+    )
+)
+```
+
+```error
+Missing type: o (recursive)
+```
+
+## A primitive result has no members, even when it is only known after recursion
+
+The recursive call's result is `int` once it converges, and an `int` is memberless.
+
+```babble
+def f = fn (n: int) -> ( if n == 0 then ( 1 ) else ( recurse(n - 1).toString() ) )
+```
+
+```error
+Not a scope: recurse(n-1)
+```
