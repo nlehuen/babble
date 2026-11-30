@@ -1,6 +1,6 @@
 # WebAssembly 3.0 (WasmGC) lowering invariants
 
-References: BIP025-I2, BIP025-I5, BIP025-D7, BIP025-D11, BIP025-D13, BIP024, BIP028-D5
+References: BIP025-I2, BIP025-I5, BIP025-D3, BIP025-D7, BIP025-D11, BIP025-D13, BIP024, BIP028-D5
 
 ## Immutable WasmGC record fields (BIP025-D11)
 
@@ -289,3 +289,48 @@ contains br 1
 !contains $range_iter
 ```
 
+
+## Each linked module gets an init guard and its functions a generic entry (BIP025-D3)
+
+The closed-world linker gives every module a `$M<n>_state` guard (0 uninit, 1 initing, 2 done),
+a `$M<n>_mod` module value and a `$M<n>_init` function; the entry module's init runs from
+`_start` and initializes `lib.ba` once through its guard. Each function is labelled
+`$M<module>_fn<id>_<name>`, with a `$generic` entry for first-class calls.
+
+```babble
+;; babble module=lib.ba
+export def twice = fn (x: int): int -> (x * 2)
+```
+
+```babble
+def lib = import("lib.ba")
+def n = 21
+println(lib.twice(n))
+```
+
+```stdout
+42
+```
+
+```hir
+;; hir -O0,-O1,-O2 fn=twice in=lib.ba
+fn twice (x:int) -> int {nothrow unique}
+  (*:int var(x) 2:int)
+```
+
+```wat
+;; wat -O1,-O2 check module
+contains (global $M0_state (mut i32) (i32.const 0))
+contains (global $M1_state (mut i32) (i32.const 0))
+contains (global $M0_mod (mut (ref null $ModuleVal))
+contains (global $M1_mod (mut (ref null $ModuleVal))
+regex ^  \(func \$M0_init 
+regex ^  \(func \$M1_init 
+count 1 call $M1_init
+regex ^  \(func \$M1_fn\d+_twice \(type \$t\d+\) \(param \$x i32\) \(result i32\)$
+regex ^  \(func \$M1_fn\d+_twice\$generic \(type \$GenericCallSig\)
+contains (export "_start" (func $_start))
+contains (export "_babble_run" (func $_babble_run))
+contains (export "_babble_result_js" (func $_babble_result_js))
+contains (export "_babble_error_js" (func $_babble_error_js))
+```
