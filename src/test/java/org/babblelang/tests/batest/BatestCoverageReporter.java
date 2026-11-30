@@ -348,7 +348,7 @@ public final class BatestCoverageReporter {
             Path combinedOptO2,
             double minLinePct,
             double minBranchPct,
-            Path floorsFile,
+            Path gateFile,
             boolean updateFloors) {
         UnitCoverageInputs(
                 Path unitXml,
@@ -373,19 +373,56 @@ public final class BatestCoverageReporter {
         }
     }
 
-    /** The key of a scope's combined branch floor in the floors file. */
+    /**
+     * The per-scope settings of the combined gate ({@code src/test/coverage-gate.properties}): a
+     * scope's own target for its combined line and branch coverage (instead of the default), and
+     * the ratcheted branch floor of a scope still below its target.
+     */
+    record CoverageGateConfig(EnumMap<Scope, Double> targets, EnumMap<Scope, Double> branchFloors) {
+        static CoverageGateConfig empty() {
+            return new CoverageGateConfig(new EnumMap<>(Scope.class), new EnumMap<>(Scope.class));
+        }
+
+        boolean isEmpty() {
+            return targets.isEmpty() && branchFloors.isEmpty();
+        }
+
+        /** The scope's combined line threshold: its own target, or the default. */
+        double lineThreshold(UnitCoverageInputs inputs, Scope scope) {
+            return targets.getOrDefault(scope, inputs.minLinePct());
+        }
+
+        /** The scope's combined branch target: its own, or the default. */
+        double branchTarget(UnitCoverageInputs inputs, Scope scope) {
+            return targets.getOrDefault(scope, inputs.minBranchPct());
+        }
+
+        /** The scope's combined branch threshold: its target, or its lower floor. */
+        double branchThreshold(UnitCoverageInputs inputs, Scope scope) {
+            Double floor = branchFloors.get(scope);
+            double target = branchTarget(inputs, scope);
+            return floor == null ? target : Math.min(target, floor);
+        }
+    }
+
+    /** The key of a scope's own combined target in the gate file. */
+    static String targetKey(Scope scope) {
+        return "combined.target." + scope.jsonKey;
+    }
+
+    /** The key of a scope's combined branch floor in the gate file. */
     static String floorKey(Scope scope) {
-        return "combined.branch." + scope.jsonKey;
+        return "combined.branchFloor." + scope.jsonKey;
     }
 
     /**
-     * The combined branch floors of the scopes still below the combined target: each scope's branch
-     * coverage may not fall below its floor, and the floors only go up ({@link #ratchetFloor}).
+     * Reads the gate file: each scope's own combined target, and the branch floors of the scopes
+     * still below their target, which only go up ({@link #ratchetFloor}).
      */
-    static EnumMap<Scope, Double> readCoverageFloors(Path file) throws IOException {
-        EnumMap<Scope, Double> floors = new EnumMap<>(Scope.class);
+    static CoverageGateConfig readCoverageGate(Path file) throws IOException {
+        CoverageGateConfig config = CoverageGateConfig.empty();
         if (file == null || !Files.isRegularFile(file)) {
-            return floors;
+            return config;
         }
         for (String raw : Files.readAllLines(file, StandardCharsets.UTF_8)) {
             String line = raw.strip();
@@ -394,16 +431,21 @@ public final class BatestCoverageReporter {
             }
             int eq = line.indexOf('=');
             String key = eq < 0 ? line : line.substring(0, eq).strip();
-            Scope scope =
-                    REPORT_SCOPES.stream()
-                            .filter(sc -> floorKey(sc).equals(key))
-                            .findFirst()
-                            .orElseThrow(() ->
-                                    new IllegalArgumentException(
-                                            "Unknown coverage floor in " + file + ": " + raw));
-            floors.put(scope, Double.parseDouble(line.substring(eq + 1).strip()));
+            boolean known = false;
+            for (Scope scope : REPORT_SCOPES) {
+                if (targetKey(scope).equals(key) || floorKey(scope).equals(key)) {
+                    double value = Double.parseDouble(line.substring(eq + 1).strip());
+                    (targetKey(scope).equals(key) ? config.targets() : config.branchFloors())
+                            .put(scope, value);
+                    known = true;
+                }
+            }
+            if (!known) {
+                throw new IllegalArgumentException(
+                        "Unknown coverage gate setting in " + file + ": " + raw);
+            }
         }
-        return floors;
+        return config;
     }
 
     /**
@@ -414,14 +456,8 @@ public final class BatestCoverageReporter {
         return Math.floor((pct - 0.25) * 2.0) / 2.0;
     }
 
-    /** A scope's combined branch threshold: the target, or the scope's lower floor. */
-    static double branchThreshold(UnitCoverageInputs inputs, Map<Scope, Double> floors, Scope s) {
-        Double floor = floors.get(s);
-        return floor == null ? inputs.minBranchPct() : Math.min(inputs.minBranchPct(), floor);
-    }
-
-    /** Rewrites the floors file, keeping its comments, with the floors in scope order. */
-    static void writeCoverageFloors(Path file, Map<Scope, Double> floors) throws IOException {
+    /** Rewrites the gate file, keeping its comments, with targets then floors in scope order. */
+    static void writeCoverageGate(Path file, CoverageGateConfig config) throws IOException {
         StringBuilder sb = new StringBuilder();
         if (Files.isRegularFile(file)) {
             for (String raw : Files.readAllLines(file, StandardCharsets.UTF_8)) {
@@ -431,7 +467,16 @@ public final class BatestCoverageReporter {
             }
         }
         for (Scope scope : REPORT_SCOPES) {
-            Double floor = floors.get(scope);
+            Double target = config.targets().get(scope);
+            if (target != null) {
+                sb.append(targetKey(scope))
+                        .append('=')
+                        .append(String.format(Locale.ROOT, "%.1f", target))
+                        .append('\n');
+            }
+        }
+        for (Scope scope : REPORT_SCOPES) {
+            Double floor = config.branchFloors().get(scope);
             if (floor != null) {
                 sb.append(floorKey(scope))
                         .append('=')
@@ -549,8 +594,8 @@ public final class BatestCoverageReporter {
                                         .trim()),
                         Path.of(
                                 System.getProperty(
-                                        "batest.coverageFloors",
-                                        "src/test/coverage-floors.properties")),
+                                        "batest.coverageGate",
+                                        "src/test/coverage-gate.properties")),
                         Boolean.parseBoolean(
                                 System.getProperty("batest.updateCoverageFloors", "false").trim()));
 
@@ -1060,10 +1105,10 @@ public final class BatestCoverageReporter {
         boolean enforceLineGate = filter.isEmpty() && minLinePct > 0.0;
         boolean enforceBranchGate = filter.isEmpty() && minBranchPct > 0.0;
         boolean enforceGate = enforceLineGate || enforceBranchGate;
-        EnumMap<Scope, Double> floors =
+        CoverageGateConfig gate =
                 unitInputs != null
-                        ? readCoverageFloors(unitInputs.floorsFile())
-                        : new EnumMap<>(Scope.class);
+                        ? readCoverageGate(unitInputs.gateFile())
+                        : CoverageGateConfig.empty();
         boolean enforceCombined =
                 unitInputs != null
                         && filter.isEmpty()
@@ -1162,7 +1207,7 @@ public final class BatestCoverageReporter {
                 canonicalClasses,
                 sourceRoot,
                 unitInputs,
-                floors,
+                gate,
                 unitView,
                 combinedView,
                 enforceCombined);
@@ -1224,27 +1269,32 @@ public final class BatestCoverageReporter {
                 List<String> belowLines = new ArrayList<>();
                 List<String> belowBranches = new ArrayList<>();
                 for (Scope scope : combinedView.scopes()) {
+                    Double target = gate.targets().get(scope);
+                    String targetTag =
+                            target == null
+                                    ? ""
+                                    : String.format(Locale.ROOT, " [target %.1f%%]", target);
                     if (unitInputs.minLinePct() > 0.0) {
                         checkThreshold(
                                 belowLines,
-                                scope.label,
+                                scope.label + targetTag,
                                 combinedView.lines.get(scope),
-                                unitInputs.minLinePct(),
+                                gate.lineThreshold(unitInputs, scope),
                                 "ln");
                     }
                     if (unitInputs.minBranchPct() > 0.0) {
-                        Double floor = floors.get(scope);
+                        Double floor = gate.branchFloors().get(scope);
                         checkThreshold(
                                 belowBranches,
-                                floor == null || floor >= unitInputs.minBranchPct()
-                                        ? scope.label
+                                floor == null || floor >= gate.branchTarget(unitInputs, scope)
+                                        ? scope.label + targetTag
                                         : String.format(
                                                 Locale.ROOT,
                                                 "%s [floor %.1f%%]",
                                                 scope.label,
                                                 floor),
                                 combinedView.branches.get(scope),
-                                branchThreshold(unitInputs, floors, scope),
+                                gate.branchThreshold(unitInputs, scope),
                                 "br");
                     }
                 }
@@ -1253,7 +1303,7 @@ public final class BatestCoverageReporter {
                             String.format(
                                     Locale.ROOT,
                                     "Combined (.batest + unit tests) line coverage below %.1f%%"
-                                            + " threshold: %s",
+                                            + " threshold (or the scope's own target): %s",
                                     unitInputs.minLinePct(),
                                     String.join(", ", belowLines)));
                 }
@@ -1262,7 +1312,7 @@ public final class BatestCoverageReporter {
                             String.format(
                                     Locale.ROOT,
                                     "Combined (.batest + unit tests) branch coverage below %.1f%%"
-                                            + " threshold (or the scope's floor): %s",
+                                            + " threshold (or the scope's own target or floor): %s",
                                     unitInputs.minBranchPct(),
                                     String.join(", ", belowBranches)));
                 }
@@ -1270,11 +1320,11 @@ public final class BatestCoverageReporter {
             }
         }
         if (unitInputs != null && unitInputs.updateFloors() && combinedView != null) {
-            EnumMap<Scope, Double> raised = new EnumMap<>(floors);
+            EnumMap<Scope, Double> raised = new EnumMap<>(gate.branchFloors());
             int changed = 0;
-            for (Map.Entry<Scope, Double> e : floors.entrySet()) {
+            for (Map.Entry<Scope, Double> e : gate.branchFloors().entrySet()) {
                 double next = ratchetFloor(combinedView.branches.get(e.getKey()).pct());
-                if (next >= unitInputs.minBranchPct()) {
+                if (next >= gate.branchTarget(unitInputs, e.getKey())) {
                     raised.remove(e.getKey());
                     changed++;
                 } else if (next > e.getValue()) {
@@ -1283,12 +1333,13 @@ public final class BatestCoverageReporter {
                 }
             }
             if (changed > 0) {
-                writeCoverageFloors(unitInputs.floorsFile(), raised);
+                writeCoverageGate(
+                        unitInputs.gateFile(), new CoverageGateConfig(gate.targets(), raised));
                 gateFailures.add(
                         "Raised "
                                 + changed
                                 + " combined branch floor(s) in "
-                                + unitInputs.floorsFile()
+                                + unitInputs.gateFile()
                                 + ": inspect git diff and re-run without"
                                 + " -Dbatest.updateCoverageFloors=true");
             }
@@ -1762,7 +1813,7 @@ public final class BatestCoverageReporter {
             List<FileCoverage> canonicalClasses,
             Path sourceRoot,
             UnitCoverageInputs unitInputs,
-            Map<Scope, Double> floors,
+            CoverageGateConfig gate,
             CoverageView unitView,
             CoverageView combinedView,
             boolean enforceCombined)
@@ -1958,7 +2009,7 @@ public final class BatestCoverageReporter {
                     scopeLines,
                     scopeBranches,
                     unitInputs,
-                    floors,
+                    gate,
                     unitView,
                     combinedView,
                     enforceCombined);
@@ -2160,7 +2211,7 @@ public final class BatestCoverageReporter {
             EnumMap<Scope, Counter> batestLines,
             EnumMap<Scope, Counter> batestBranches,
             UnitCoverageInputs unitInputs,
-            Map<Scope, Double> floors,
+            CoverageGateConfig gate,
             CoverageView unitView,
             CoverageView combinedView,
             boolean enforceCombined) {
@@ -2176,7 +2227,7 @@ public final class BatestCoverageReporter {
                         ? "Combined "
                                 + formatGateHeader(
                                         unitInputs.minLinePct(), unitInputs.minBranchPct())
-                                + (floors.isEmpty() ? "" : " or the scope's br floor")
+                                + (gate.isEmpty() ? "" : " or the scope's own target or br floor")
                         : "";
         out.printf(
                 Locale.ROOT,
@@ -2192,18 +2243,19 @@ public final class BatestCoverageReporter {
                                 ? "  " + "-".repeat(Math.max(24, gateCol.length()))
                                 : ""));
         for (Scope scope : combinedView.scopes()) {
-            String gate =
+            String gateCell =
                     enforceCombined
                             ? "  "
                                     + formatGateStatus(
                                             combinedView.lines.get(scope),
                                             combinedView.branches.get(scope),
-                                            unitInputs.minLinePct(),
-                                            branchThreshold(unitInputs, floors, scope))
-                                    + floorNote(
-                                            floors.get(scope),
+                                            gate.lineThreshold(unitInputs, scope),
+                                            gate.branchThreshold(unitInputs, scope))
+                                    + gateNote(
+                                            gate.targets().get(scope),
+                                            gate.branchFloors().get(scope),
                                             combinedView.branches.get(scope),
-                                            unitInputs.minBranchPct())
+                                            gate.branchTarget(unitInputs, scope))
                             : "";
             out.printf(
                     Locale.ROOT,
@@ -2212,14 +2264,19 @@ public final class BatestCoverageReporter {
                     formatLnBr(batestLines.get(scope), batestBranches.get(scope)),
                     formatLnBr(unitView.lines.get(scope), unitView.branches.get(scope)),
                     formatLnBr(combinedView.lines.get(scope), combinedView.branches.get(scope)),
-                    gate);
+                    gateCell);
         }
     }
 
-    /** The floor a scope's branch gate uses, and whether its coverage can raise it. */
-    static String floorNote(Double floor, Counter branches, double target) {
+    /**
+     * The scope's own target, or the floor its branch gate uses and whether its coverage can raise
+     * it.
+     */
+    static String gateNote(Double ownTarget, Double floor, Counter branches, double target) {
         if (floor == null || floor >= target) {
-            return "";
+            return ownTarget == null
+                    ? ""
+                    : String.format(Locale.ROOT, " (target %.1f%%)", ownTarget);
         }
         double next = Math.min(target, ratchetFloor(branches.pct()));
         return next > floor

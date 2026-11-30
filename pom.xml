@@ -1055,8 +1055,8 @@
                                             <value>${batest.minCombinedBranchPct}</value>
                                         </systemProperty>
                                         <systemProperty>
-                                            <key>batest.coverageFloors</key>
-                                            <value>${project.basedir}/src/test/coverage-floors.properties</value>
+                                            <key>batest.coverageGate</key>
+                                            <value>${project.basedir}/src/test/coverage-gate.properties</value>
                                         </systemProperty>
                                         <systemProperty>
                                             <key>batest.updateCoverageFloors</key>
