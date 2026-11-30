@@ -2,7 +2,9 @@ package org.babblelang.wasm;
 
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import org.babblelang.analysis.LoweringTargets;
 import org.babblelang.analysis.PrimitiveKind;
 import org.babblelang.analysis.Resolution;
@@ -69,7 +71,7 @@ public final class WasmConstructorEmitter {
      * ({@code BIP040-D10}).
      */
     public static boolean canLocalStageClass(HirClass hc) {
-        if (!hc.allDefFieldsFinalSafe()) {
+        if (!hc.allDefFieldsFinalSafe() || !methodTdzOrdinals(hc).isEmpty()) {
             return false;
         }
         // Hidden captured cells declared inside class body (rare) require struct.set after body
@@ -124,6 +126,84 @@ public final class WasmConstructorEmitter {
             return -1;
         }
         return firstThisEscape;
+    }
+
+    /**
+     * The methods whose {@code def} a class body statement that may reach {@code this} runs before
+     * (calls one, reads one as a value, or lets {@code this} or a closure out), mapped from member
+     * index to their 1-based order among the body's compiled method defs, or an empty map when no
+     * such statement precedes a method. On the JVM a method is a member assigned in body order, so
+     * reaching it before its {@code def} fails with {@code Member used before definition}; the
+     * WebAssembly class keeps a {@code $mdef} counter of the method defs run so far to do the same
+     * (BIP032 round 18).
+     */
+    public static Map<Integer, Integer> methodTdzOrdinals(HirClass hc) {
+        if (hc.shape().isValue()) {
+            return Map.of();
+        }
+        Map<Integer, Integer> ordinals = new LinkedHashMap<>();
+        boolean reaching = false;
+        boolean needed = false;
+        for (HirExpr stmt : hc.body()) {
+            if (isCompiledMethodDef(hc, stmt)) {
+                ordinals.put(((HirExpr.Def) stmt).target().index(), ordinals.size() + 1);
+                needed |= reaching;
+            } else if (!reaching
+                    && (stmtEscapesThisOutsideFields(stmt, hc.id())
+                            || readsMethodMember(stmt, hc))) {
+                reaching = true;
+            }
+        }
+        return needed ? ordinals : Map.of();
+    }
+
+    /**
+     * Fails with {@code Member used before definition} when the object's constructor has not run
+     * method {@code memberIndex}'s def yet ({@code $mdef}, BIP032 round 18); emits nothing for a
+     * class whose methods cannot be reached before their defs.
+     */
+    static void emitMethodTdzCheck(
+            WasmRuntimeGen rt,
+            WasmCodeBuilder c,
+            WasmObjectSystem.ClassInfo ci,
+            int selfLocal,
+            int memberIndex,
+            int line) {
+        Integer ord = ci.mdefFieldIdx >= 0 ? ci.methodTdzOrdinals.get(memberIndex) : null;
+        if (ord == null) {
+            return;
+        }
+        c.localGet(selfLocal)
+                .refCast(ci.structTypeIdx)
+                .structGet(ci.structTypeIdx, ci.mdefFieldIdx)
+                .i32Const(ord)
+                .op(WasmInstr.SimpleOp.I32_LT_S)
+                .if_();
+        rt.emitStringLit(c, "Member used before definition: " + ci.shape.member(memberIndex));
+        c.i32Const(line).call(rt.fnThrowMsg).unreachable().end();
+    }
+
+    private static boolean readsMethodMember(HirExpr expr, HirClass hc) {
+        if (expr == null) {
+            return false;
+        }
+        if (expr instanceof HirExpr.ThisFieldGet g
+                && g.classId() == hc.id()
+                && g.memberIndex() >= 0
+                && g.memberIndex() < hc.shape().memberCount()
+                && hc.shape().isMethod(g.memberIndex())) {
+            return true;
+        }
+        boolean[] found = {false};
+        org.babblelang.opt.HirRewriter.rewriteChildren(
+                expr,
+                child -> {
+                    if (!found[0] && readsMethodMember(child, hc)) {
+                        found[0] = true;
+                    }
+                    return child;
+                });
+        return found[0];
     }
 
     private static boolean isCompiledMethodDef(HirClass hc, HirExpr stmt) {
@@ -461,6 +541,9 @@ public final class WasmConstructorEmitter {
             }
             c.i32Const(initMask);
         }
+        if (ci.mdefFieldIdx >= 0) {
+            c.i32Const(0);
+        }
         for (int i = 0; i < ci.hir.capturedVars().size(); i++) {
             c.localGet(capStart + i);
         }
@@ -521,6 +604,9 @@ public final class WasmConstructorEmitter {
                 }
             }
             c.i32Const(initMask);
+        }
+        if (ci.mdefFieldIdx >= 0) {
+            c.i32Const(0);
         }
         for (int i = 0; i < ci.hir.capturedVars().size(); i++) {
             c.localGet(capStart + i);

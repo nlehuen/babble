@@ -286,7 +286,18 @@ final class WasmVarAndDefEmitter {
                             || mIdx < 0
                             || mIdx >= ci.memberToStructField.length
                             || ci.memberToStructField[mIdx] < 0) {
-                        // Method declaration (already compiled as class method): no-op at runtime
+                        // Method declaration (already compiled as class method): only counts the
+                        // method as defined when it can be reached before its def (BIP032).
+                        Integer ord =
+                                ci != null && ci.mdefFieldIdx >= 0 && ctx.thisLocal >= 0
+                                        ? ci.methodTdzOrdinals.get(mIdx)
+                                        : null;
+                        if (ord != null) {
+                            c.localGet(ctx.thisLocal)
+                                    .refAsNonNull()
+                                    .i32Const(ord)
+                                    .structSet(ci.structTypeIdx, ci.mdefFieldIdx);
+                        }
                         c.refNull(ts.anyType);
                         ctx.stackKind = PrimitiveKind.NONE;
                         return;
