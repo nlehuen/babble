@@ -1573,6 +1573,166 @@ public class BatestCoverageReporterTestCase {
                 divBuf.toString(StandardCharsets.UTF_8));
     }
 
+    @Test
+    public void testUnitAndCombinedCoverageAndCombinedGate(@TempDir Path tmp) throws Exception {
+        Path reportDir = tmp.resolve("report-combined");
+        writePassingOutcomes(reportDir);
+        // .batest.md alone: 85% of each scope, above the 80% gate.
+        Path xmlI = tmp.resolve("i.xml");
+        Path xmlC = tmp.resolve("c.xml");
+        Path xmlC0 = tmp.resolve("c0.xml");
+        Path xmlOpt = tmp.resolve("opt.xml");
+        writeClass(xmlI, "interpret", "org/babblelang/engine/impl", "Interpreter", 15, 85);
+        writeClass(xmlC, "compile", "org/babblelang/analysis", "TypeChecker", 15, 85);
+        writeClass(xmlC0, "compile-O0", "org/babblelang/compiler", "BabbleCompiler", 15, 85);
+        writeClass(xmlOpt, "opt", "org/babblelang/opt", "PassManager", 15, 85);
+        // The unit-test shard reaches part of the front end on its own.
+        Path xmlUnit = tmp.resolve("unit.xml");
+        writeClass(xmlUnit, "unit", "org/babblelang/analysis", "TypeChecker", 60, 40);
+        // Combined: 95% everywhere but the front end, at 91% lines and 89% branches.
+        Path cI = tmp.resolve("ci.xml");
+        Path cC = tmp.resolve("cc.xml");
+        Path cC0 = tmp.resolve("cc0.xml");
+        Path cOpt = tmp.resolve("copt.xml");
+        writeClass(cI, "combined-interpret", "org/babblelang/engine/impl", "Interpreter", 5, 95);
+        Files.writeString(
+                cC,
+                xmlWithSingleClass(
+                        "combined-compile",
+                        "org/babblelang/analysis",
+                        "TypeChecker",
+                        9,
+                        91,
+                        11,
+                        89),
+                StandardCharsets.UTF_8);
+        writeClass(cC0, "combined-compile-O0", "org/babblelang/compiler", "BabbleCompiler", 5, 95);
+        writeClass(cOpt, "combined-opt", "org/babblelang/opt", "PassManager", 5, 95);
+        BatestCoverageReporter.UnitCoverageInputs inputs =
+                new BatestCoverageReporter.UnitCoverageInputs(
+                        xmlUnit, cI, cC, cC0, cOpt, tmp.resolve("none.xml"), 90.0, 90.0);
+
+        // 1. The combined branch gate fails for the front end only; the .batest gate passes.
+        ByteArrayOutputStream buf = new ByteArrayOutputStream();
+        AssertionError err =
+                Assertions.assertThrows(
+                        AssertionError.class,
+                        () -> runWith(reportDir, xmlI, xmlC, xmlC0, xmlOpt, tmp, inputs, buf));
+        String console = buf.toString(StandardCharsets.UTF_8);
+        Assertions.assertTrue(
+                err.getMessage()
+                        .startsWith(
+                                "Combined (.batest + unit tests) branch coverage below 90.0%"
+                                        + " threshold: Shared Front-End (analysis)=89.0%"
+                                        + " (89/100, NEED +1 br)"),
+                err.getMessage());
+        Assertions.assertTrue(err.getMessage().contains("Java unit tests"), err.getMessage());
+        Assertions.assertFalse(err.getMessage().contains("Line coverage below"), err.getMessage());
+        Assertions.assertTrue(
+                console.contains("=== COVERAGE BY SOURCE (.batest, unit tests, combined)"),
+                console);
+        Assertions.assertTrue(console.contains("Combined Gate (90.0% ln/br)"), console);
+        Assertions.assertTrue(
+                console.contains(
+                        "Shared Front-End (analysis)   85.0% /  85.0%   40.0% /  40.0%"
+                                + "   91.0% /  89.0%  NEED +1 br"),
+                console);
+        Assertions.assertTrue(
+                console.contains(
+                        "Interpreter (impl.*)          85.0% /  85.0%  100.0% / 100.0%"
+                                + "   95.0% /  95.0%  PASS"),
+                console);
+        // The ranked hotspots stay those of .batest.md alone.
+        Assertions.assertTrue(console.contains("=== TOP UNCOVERED BY .batest, BY SCOPE"), console);
+        Assertions.assertTrue(console.contains("analysis.TypeChecker"), console);
+        String summary =
+                Files.readString(reportDir.resolve("summary.json"), StandardCharsets.UTF_8);
+        Assertions.assertTrue(summary.contains("\"unitScopes\": {"), summary);
+        Assertions.assertTrue(summary.contains("\"combinedScopes\": {"), summary);
+        Assertions.assertTrue(
+                Files.readString(reportDir.resolve("uncovered.txt"), StandardCharsets.UTF_8)
+                        .startsWith("# Lines and branches uncovered by .batest.md"));
+
+        // 2. At 90% combined branches the whole gate passes.
+        Files.writeString(
+                cC,
+                xmlWithSingleClass(
+                        "combined-compile",
+                        "org/babblelang/analysis",
+                        "TypeChecker",
+                        9,
+                        91,
+                        10,
+                        90),
+                StandardCharsets.UTF_8);
+        runWith(reportDir, xmlI, xmlC, xmlC0, xmlOpt, tmp, inputs, new ByteArrayOutputStream());
+
+        // 3. A zero combined threshold turns the combined gate off (the inspect command).
+        BatestCoverageReporter.UnitCoverageInputs off =
+                new BatestCoverageReporter.UnitCoverageInputs(
+                        xmlUnit, cI, cC, cC0, cOpt, tmp.resolve("none.xml"), 0.0, 0.0);
+        ByteArrayOutputStream offBuf = new ByteArrayOutputStream();
+        runWith(reportDir, xmlI, xmlC, xmlC0, xmlOpt, tmp, off, offBuf);
+        Assertions.assertFalse(
+                offBuf.toString(StandardCharsets.UTF_8).contains("Combined Gate"),
+                offBuf.toString(StandardCharsets.UTF_8));
+
+        // 4. Without the unit-test shard's report the combined gate cannot pass.
+        BatestCoverageReporter.UnitCoverageInputs missing =
+                new BatestCoverageReporter.UnitCoverageInputs(
+                        tmp.resolve("absent.xml"), cI, cC, cC0, cOpt, null, 90.0, 90.0);
+        ByteArrayOutputStream missBuf = new ByteArrayOutputStream();
+        AssertionError missErr =
+                Assertions.assertThrows(
+                        AssertionError.class,
+                        () -> runWith(reportDir, xmlI, xmlC, xmlC0, xmlOpt, tmp, missing, missBuf));
+        Assertions.assertTrue(
+                missErr.getMessage().startsWith("Unit-test coverage report missing: "),
+                missErr.getMessage());
+        Assertions.assertTrue(
+                missBuf.toString(StandardCharsets.UTF_8)
+                        .contains("Unit-test coverage not measured"),
+                missBuf.toString(StandardCharsets.UTF_8));
+    }
+
+    private static void runWith(
+            Path reportDir,
+            Path xmlI,
+            Path xmlC,
+            Path xmlC0,
+            Path xmlOpt,
+            Path tmp,
+            BatestCoverageReporter.UnitCoverageInputs inputs,
+            ByteArrayOutputStream buf)
+            throws Exception {
+        BatestCoverageReporter.run(
+                reportDir,
+                xmlI,
+                xmlC,
+                xmlC0,
+                xmlOpt,
+                null,
+                tmp.resolve("src"),
+                "",
+                "",
+                80.0,
+                80.0,
+                5,
+                BatestCoverageReporter.SortMode.SCORE,
+                new PrintStream(buf, true, StandardCharsets.UTF_8),
+                inputs);
+    }
+
+    /** One class with the same missed/covered counts for its lines and branches. */
+    private static void writeClass(
+            Path xml, String report, String pkg, String cls, int missed, int covered)
+            throws Exception {
+        Files.writeString(
+                xml,
+                xmlWithSingleClass(report, pkg, cls, missed, covered, missed, covered),
+                StandardCharsets.UTF_8);
+    }
+
     private static void writePassingOutcomes(Path reportDir) throws Exception {
         Files.createDirectories(reportDir);
         String ok =

@@ -28,6 +28,8 @@
         <batest.sort>score</batest.sort>
         <batest.minLinePct>80.0</batest.minLinePct>
         <batest.minBranchPct>80.0</batest.minBranchPct>
+        <batest.minCombinedLinePct>90.0</batest.minCombinedLinePct>
+        <batest.minCombinedBranchPct>90.0</batest.minCombinedBranchPct>
         <batest.minDumpSizeForUsingPartialChecks>30</batest.minDumpSizeForUsingPartialChecks>
         <batest.includes>**/BatestTestCase.java</batest.includes>
         <maven.test.redirectTestOutputToFile>true</maven.test.redirectTestOutputToFile>
@@ -426,6 +428,31 @@
                                     </excludes>
                                 </configuration>
                             </execution>
+                            <!-- The single Java unit-test coverage shard: src/test/java without the
+                                 .batest.md runners, measured once (compile -O1) into jacoco-unit.exec. -->
+                            <execution>
+                                <id>prepare-agent-unit</id>
+                                <phase>process-test-classes</phase>
+                                <goals>
+                                    <goal>prepare-agent</goal>
+                                </goals>
+                                <configuration>
+                                    <propertyName>jacocoUnitArgLine</propertyName>
+                                    <destFile>${project.build.directory}/jacoco-unit.exec</destFile>
+                                    <append>false</append>
+                                    <includes>
+                                        <include>org.babblelang.*</include>
+                                    </includes>
+                                    <excludes>
+                                        <exclude>org.babblelang.generated.*</exclude>
+                                        <exclude>babble.*</exclude>
+                                        <exclude>org.babblelang.parser.*</exclude>
+                                        <exclude>org.babblelang.batest.*</exclude>
+                                        <exclude>org.babblelang.crib.*</exclude>
+                                        <exclude>org.babblelang.devserver.*</exclude>
+                                    </excludes>
+                                </configuration>
+                            </execution>
                             <execution>
                                 <id>report-interpret</id>
                                 <phase>verify</phase>
@@ -532,6 +559,221 @@
                                 <configuration>
                                     <dataFile>${project.build.directory}/jacoco-compile-O2.exec</dataFile>
                                     <outputDirectory>${project.build.directory}/site/jacoco-opt-O2</outputDirectory>
+                                    <includes>
+                                        <include>org/babblelang/analysis/IntBounds*</include>
+                                        <include>org/babblelang/opt/hir/HirSccpPass*</include>
+                                        <include>org/babblelang/opt/hir/HirSccpBounds*</include>
+                                        <include>org/babblelang/opt/hir/HirRangeBounds*</include>
+                                        <include>org/babblelang/opt/hir/HirAeGraphPass*</include>
+                                        <include>org/babblelang/opt/hir/AeGraph*</include>
+                                        <include>org/babblelang/ir/egraph/PipelineRules*</include>
+                                        <include>org/babblelang/opt/hir/PipelineRewritePass*</include>
+                                        <include>org/babblelang/opt/hir/HirPipeline*</include>
+                                    </includes>
+                                </configuration>
+                            </execution>
+                            <!-- Unit-test coverage of every class: the reporter assigns scopes itself. -->
+                            <execution>
+                                <id>report-unit</id>
+                                <phase>verify</phase>
+                                <goals>
+                                    <goal>report</goal>
+                                </goals>
+                                <configuration>
+                                    <dataFile>${project.build.directory}/jacoco-unit.exec</dataFile>
+                                    <outputDirectory>${project.build.directory}/site/jacoco-unit</outputDirectory>
+                                    <excludes>
+                                        <exclude>org/babblelang/parser/**</exclude>
+                                        <exclude>org/babblelang/batest/**</exclude>
+                                        <exclude>org/babblelang/crib/**</exclude>
+                                        <exclude>org/babblelang/devserver/**</exclude>
+                                    </excludes>
+                                </configuration>
+                            </execution>
+                            <!-- Combined coverage: each mode's .batest.md execution data merged with the
+                                 unit-test shard's, reported with the same filters as the .batest.md reports. -->
+                            <execution>
+                                <id>merge-combined-interpret</id>
+                                <phase>verify</phase>
+                                <goals>
+                                    <goal>merge</goal>
+                                </goals>
+                                <configuration>
+                                    <fileSets>
+                                        <fileSet>
+                                            <directory>${project.build.directory}</directory>
+                                            <includes>
+                                                <include>jacoco-interpret.exec</include>
+                                                <include>jacoco-unit.exec</include>
+                                            </includes>
+                                        </fileSet>
+                                    </fileSets>
+                                    <destFile>${project.build.directory}/jacoco-combined-interpret.exec</destFile>
+                                </configuration>
+                            </execution>
+                            <execution>
+                                <id>merge-combined-compile</id>
+                                <phase>verify</phase>
+                                <goals>
+                                    <goal>merge</goal>
+                                </goals>
+                                <configuration>
+                                    <fileSets>
+                                        <fileSet>
+                                            <directory>${project.build.directory}</directory>
+                                            <includes>
+                                                <include>jacoco-compile.exec</include>
+                                                <include>jacoco-unit.exec</include>
+                                            </includes>
+                                        </fileSet>
+                                    </fileSets>
+                                    <destFile>${project.build.directory}/jacoco-combined-compile.exec</destFile>
+                                </configuration>
+                            </execution>
+                            <execution>
+                                <id>merge-combined-compile-O0</id>
+                                <phase>verify</phase>
+                                <goals>
+                                    <goal>merge</goal>
+                                </goals>
+                                <configuration>
+                                    <fileSets>
+                                        <fileSet>
+                                            <directory>${project.build.directory}</directory>
+                                            <includes>
+                                                <include>jacoco-compile-O0.exec</include>
+                                                <include>jacoco-unit.exec</include>
+                                            </includes>
+                                        </fileSet>
+                                    </fileSets>
+                                    <destFile>${project.build.directory}/jacoco-combined-compile-O0.exec</destFile>
+                                </configuration>
+                            </execution>
+                            <execution>
+                                <id>merge-combined-compile-O2</id>
+                                <phase>verify</phase>
+                                <goals>
+                                    <goal>merge</goal>
+                                </goals>
+                                <configuration>
+                                    <fileSets>
+                                        <fileSet>
+                                            <directory>${project.build.directory}</directory>
+                                            <includes>
+                                                <include>jacoco-compile-O2.exec</include>
+                                                <include>jacoco-unit.exec</include>
+                                            </includes>
+                                        </fileSet>
+                                    </fileSets>
+                                    <destFile>${project.build.directory}/jacoco-combined-compile-O2.exec</destFile>
+                                </configuration>
+                            </execution>
+                            <execution>
+                                <id>report-combined-interpret</id>
+                                <phase>verify</phase>
+                                <goals>
+                                    <goal>report</goal>
+                                </goals>
+                                <configuration>
+                                    <dataFile>${project.build.directory}/jacoco-combined-interpret.exec</dataFile>
+                                    <outputDirectory>${project.build.directory}/site/jacoco-combined-interpret</outputDirectory>
+                                    <excludes>
+                                        <exclude>org/babblelang/parser/**</exclude>
+                                        <exclude>org/babblelang/batest/**</exclude>
+                                        <exclude>org/babblelang/crib/**</exclude>
+                                        <exclude>org/babblelang/devserver/**</exclude>
+                                        <exclude>org/babblelang/compiler/**</exclude>
+                                        <exclude>org/babblelang/ir/**</exclude>
+                                        <exclude>org/babblelang/opt/**</exclude>
+                                        <exclude>org/babblelang/analysis/IntBounds*</exclude>
+                                    </excludes>
+                                </configuration>
+                            </execution>
+                            <execution>
+                                <id>report-combined-compile</id>
+                                <phase>verify</phase>
+                                <goals>
+                                    <goal>report</goal>
+                                </goals>
+                                <configuration>
+                                    <dataFile>${project.build.directory}/jacoco-combined-compile.exec</dataFile>
+                                    <outputDirectory>${project.build.directory}/site/jacoco-combined-compile</outputDirectory>
+                                    <excludes>
+                                        <exclude>org/babblelang/parser/**</exclude>
+                                        <exclude>org/babblelang/batest/**</exclude>
+                                        <exclude>org/babblelang/crib/**</exclude>
+                                        <exclude>org/babblelang/devserver/**</exclude>
+                                        <exclude>org/babblelang/engine/impl/*</exclude>
+                                        <exclude>org/babblelang/analysis/IntBounds*</exclude>
+                                        <exclude>org/babblelang/opt/hir/HirSccpPass*</exclude>
+                                        <exclude>org/babblelang/opt/hir/HirSccpBounds*</exclude>
+                                        <exclude>org/babblelang/opt/hir/HirRangeBounds*</exclude>
+                                        <exclude>org/babblelang/opt/hir/HirAeGraphPass*</exclude>
+                                        <exclude>org/babblelang/opt/hir/AeGraph*</exclude>
+                                        <exclude>org/babblelang/ir/egraph/PipelineRules*</exclude>
+                                        <exclude>org/babblelang/opt/hir/PipelineRewritePass*</exclude>
+                                        <exclude>org/babblelang/opt/hir/HirPipeline*</exclude>
+                                    </excludes>
+                                </configuration>
+                            </execution>
+                            <execution>
+                                <id>report-combined-opt</id>
+                                <phase>verify</phase>
+                                <goals>
+                                    <goal>report</goal>
+                                </goals>
+                                <configuration>
+                                    <dataFile>${project.build.directory}/jacoco-combined-compile.exec</dataFile>
+                                    <outputDirectory>${project.build.directory}/site/jacoco-combined-opt</outputDirectory>
+                                    <includes>
+                                        <include>org/babblelang/opt/**</include>
+                                        <include>org/babblelang/ir/egraph/**</include>
+                                        <include>org/babblelang/ir/hir/IrEffect*</include>
+                                        <include>org/babblelang/compiler/HirSlotAllocator*</include>
+                                    </includes>
+                                    <excludes>
+                                        <exclude>org/babblelang/opt/hir/HirSccpPass*</exclude>
+                                        <exclude>org/babblelang/opt/hir/HirSccpBounds*</exclude>
+                                        <exclude>org/babblelang/opt/hir/HirRangeBounds*</exclude>
+                                        <exclude>org/babblelang/opt/hir/HirAeGraphPass*</exclude>
+                                        <exclude>org/babblelang/opt/hir/AeGraph*</exclude>
+                                        <exclude>org/babblelang/ir/egraph/PipelineRules*</exclude>
+                                        <exclude>org/babblelang/opt/hir/PipelineRewritePass*</exclude>
+                                        <exclude>org/babblelang/opt/hir/HirPipeline*</exclude>
+                                    </excludes>
+                                </configuration>
+                            </execution>
+                            <execution>
+                                <id>report-combined-compile-O0</id>
+                                <phase>verify</phase>
+                                <goals>
+                                    <goal>report</goal>
+                                </goals>
+                                <configuration>
+                                    <dataFile>${project.build.directory}/jacoco-combined-compile-O0.exec</dataFile>
+                                    <outputDirectory>${project.build.directory}/site/jacoco-combined-compile-O0</outputDirectory>
+                                    <excludes>
+                                        <exclude>org/babblelang/parser/**</exclude>
+                                        <exclude>org/babblelang/batest/**</exclude>
+                                        <exclude>org/babblelang/crib/**</exclude>
+                                        <exclude>org/babblelang/devserver/**</exclude>
+                                        <exclude>org/babblelang/engine/impl/*</exclude>
+                                        <exclude>org/babblelang/analysis/IntBounds*</exclude>
+                                        <exclude>org/babblelang/opt/**</exclude>
+                                        <exclude>org/babblelang/ir/hir/IrEffect*</exclude>
+                                        <exclude>org/babblelang/compiler/HirSlotAllocator*</exclude>
+                                    </excludes>
+                                </configuration>
+                            </execution>
+                            <execution>
+                                <id>report-combined-opt-O2</id>
+                                <phase>verify</phase>
+                                <goals>
+                                    <goal>report</goal>
+                                </goals>
+                                <configuration>
+                                    <dataFile>${project.build.directory}/jacoco-combined-compile-O2.exec</dataFile>
+                                    <outputDirectory>${project.build.directory}/site/jacoco-combined-opt-O2</outputDirectory>
                                     <includes>
                                         <include>org/babblelang/analysis/IntBounds*</include>
                                         <include>org/babblelang/opt/hir/HirSccpPass*</include>
@@ -711,6 +953,32 @@
                                     </systemPropertyVariables>
                                 </configuration>
                             </execution>
+                            <!-- The Java unit-test coverage shard (src/test/java without the .batest.md
+                                 runners), once in the default compile -O1 mode, into jacoco-unit.exec.
+                                 Failures are reported by the unit-test runs; this run only measures. -->
+                            <execution>
+                                <id>unit-coverage</id>
+                                <goals>
+                                    <goal>test</goal>
+                                </goals>
+                                <configuration>
+                                    <argLine>${jacocoUnitArgLine} ${surefire.jvmArgs}</argLine>
+                                    <reportsDirectory>${project.build.directory}/surefire-reports-unit-coverage</reportsDirectory>
+                                    <includes>
+                                        <include>**/*TestCase.java</include>
+                                        <include>**/*Test.java</include>
+                                    </includes>
+                                    <excludes>
+                                        <exclude>**/BatestTestCase.java</exclude>
+                                        <exclude>**/WasmBatestTestCase.java</exclude>
+                                    </excludes>
+                                    <testFailureIgnore>true</testFailureIgnore>
+                                    <systemPropertyVariables>
+                                        <babble.mode>compile</babble.mode>
+                                        <babble.verify>true</babble.verify>
+                                    </systemPropertyVariables>
+                                </configuration>
+                            </execution>
                         </executions>
                     </plugin>
                     <plugin>
@@ -776,6 +1044,38 @@
                                         <systemProperty>
                                             <key>batest.jacocoOptO2</key>
                                             <value>${project.build.directory}/site/jacoco-opt-O2/jacoco.xml</value>
+                                        </systemProperty>
+                                        <systemProperty>
+                                            <key>batest.minCombinedLinePct</key>
+                                            <value>${batest.minCombinedLinePct}</value>
+                                        </systemProperty>
+                                        <systemProperty>
+                                            <key>batest.minCombinedBranchPct</key>
+                                            <value>${batest.minCombinedBranchPct}</value>
+                                        </systemProperty>
+                                        <systemProperty>
+                                            <key>batest.jacocoUnit</key>
+                                            <value>${project.build.directory}/site/jacoco-unit/jacoco.xml</value>
+                                        </systemProperty>
+                                        <systemProperty>
+                                            <key>batest.jacocoCombinedInterpret</key>
+                                            <value>${project.build.directory}/site/jacoco-combined-interpret/jacoco.xml</value>
+                                        </systemProperty>
+                                        <systemProperty>
+                                            <key>batest.jacocoCombinedCompile</key>
+                                            <value>${project.build.directory}/site/jacoco-combined-compile/jacoco.xml</value>
+                                        </systemProperty>
+                                        <systemProperty>
+                                            <key>batest.jacocoCombinedCompileO0</key>
+                                            <value>${project.build.directory}/site/jacoco-combined-compile-O0/jacoco.xml</value>
+                                        </systemProperty>
+                                        <systemProperty>
+                                            <key>batest.jacocoCombinedOpt</key>
+                                            <value>${project.build.directory}/site/jacoco-combined-opt/jacoco.xml</value>
+                                        </systemProperty>
+                                        <systemProperty>
+                                            <key>batest.jacocoCombinedOptO2</key>
+                                            <value>${project.build.directory}/site/jacoco-combined-opt-O2/jacoco.xml</value>
                                         </systemProperty>
                                     </systemProperties>
                                 </configuration>
