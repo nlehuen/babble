@@ -4,8 +4,8 @@
 |---|---|
 | **BIP** | 052 |
 | **Date** | 2026-11-30 |
-| **Status** | Draft (`BIP052-D1`–`BIP052-D10` proposed; `BIP052-Q1`–`BIP052-Q6` open; `BIP052-P1`–`BIP052-P6` planned) |
-| **Depends on** | Function effects & ownership ([bip007_effects.md](bip007_effects.md)), pure-by-default effects & return-through-borrow ([bip016_consolidating-effect-annotations.md](bip016_consolidating-effect-annotations.md)), higher-order effect forwarding ([bip017_higher-order-function-effects.md](bip017_higher-order-function-effects.md)), curated & bytecode-inferred axioms ([bip019_refactoring-axioms.md](bip019_refactoring-axioms.md), [bip030_axiom-nullability-and-inferred-effects.md](bip030_axiom-nullability-and-inferred-effects.md)), modular analysis & `SymbolicEffectSummary` ([bip027_tackling-complexity-in-the-compiler.md](bip027_tackling-complexity-in-the-compiler.md)), exception handling ([bip028_exception-handling.md](bip028_exception-handling.md)), adversarial soundness (*The Great Escape*, [bip032_the-great-escape.md](bip032_the-great-escape.md)), immutable `def` / mutable `var` ([bip034_immutable-def-and-mutable-var.md](bip034_immutable-def-and-mutable-var.md)), compiler simplification ([bip036_compiler-simplification-and-god-class-splits.md](bip036_compiler-simplification-and-god-class-splits.md)), pattern matching ([bip038_pattern-matching.md](bip038_pattern-matching.md)), `init` constructors ([bip040_constructors.md](bip040_constructors.md)), and Babble static hierarchies ([bip044_babble-hierarchies.md](bip044_babble-hierarchies.md)) |
+| **Status** | Decided (`BIP052-D1`–`BIP052-D16` settled; `BIP052-P1`–`BIP052-P6` planned) |
+| **Depends on** | `BIP036-P1` (`TypingResults`, [bip036_compiler-simplification-and-god-class-splits.md](bip036_compiler-simplification-and-god-class-splits.md), per `BIP052-D15`), function effects & ownership ([bip007_effects.md](bip007_effects.md)), pure-by-default effects & return-through-borrow ([bip016_consolidating-effect-annotations.md](bip016_consolidating-effect-annotations.md)), higher-order effect forwarding ([bip017_higher-order-function-effects.md](bip017_higher-order-function-effects.md)), curated & bytecode-inferred axioms ([bip019_refactoring-axioms.md](bip019_refactoring-axioms.md), [bip030_axiom-nullability-and-inferred-effects.md](bip030_axiom-nullability-and-inferred-effects.md)), modular analysis & `SymbolicEffectSummary` ([bip027_tackling-complexity-in-the-compiler.md](bip027_tackling-complexity-in-the-compiler.md)), exception handling ([bip028_exception-handling.md](bip028_exception-handling.md)), adversarial soundness (*The Great Escape*, [bip032_the-great-escape.md](bip032_the-great-escape.md)), immutable `def` / mutable `var` ([bip034_immutable-def-and-mutable-var.md](bip034_immutable-def-and-mutable-var.md)), pattern matching ([bip038_pattern-matching.md](bip038_pattern-matching.md)), `init` constructors ([bip040_constructors.md](bip040_constructors.md)), and Babble static hierarchies ([bip044_babble-hierarchies.md](bip044_babble-hierarchies.md)) |
 | **Refines / Unblocks** | Upgrades `BIP036-P6`'s `EffectBodyWalker`/`CallEffectAnalyzer` split from mechanical slicing into a unified formal transfer model (leaving `EffectAstExtractors` in `BIP036-P6`); directly enables `BIP032` Tier 3 white-box property suites (`EffectLatticePropertyTestCase`, `CallTransferPropertyTestCase`), `BIP046` formal verification ("Featherweight Babble" + VGD oracle), `BIP015` Option 2 AST isolation, and `BIP043` future parallelism (`Send`/`Sync`/`threadsafe` slots) |
 | **Scope** | A formal algebraic redesign and modular decomposition of Babble's intra-procedural effect and ownership checker (`CallEffectAnalyzer` and `EffectBodyWalker`, plus their helpers `JavaCallResultOrigins`, `StoredValueEscapes`, `BranchValueJoins`, and `SymbolicEffectSummary`): one ANTLR-free, reflection-free `CallContract` semilattice and single `CallTransfer.apply(...)` transfer function across every call kind; first-class capture provenance (`CaptureInfo`) on `Reachability.Origin` retiring syntactic `boundMethodReceivers` matching; one unified `CallbackClause` model subsuming `fn calling f`, `SymbolicEffectSummary`, and Java SAM callbacks (including callback-return sinks and capture-vs-argument exclusivity); explicit lifetime separation in `EffectFlowState` and `EffectEscapeRules`; strict $\top$-default on unknown/union callables; and exhaustive Tier 3 property testing of all 8 core soundness laws. Zero surface-syntax, `HIR`, JVM/Wasm ABI, or `babble-runtime` changes. |
 
@@ -289,40 +289,44 @@ def f = box.inc
 run(box, f)   ;; f mutates `box` while `box` is also passed to `run` -> aliasing hazard!
 ```
 
-`BIP052-D2` makes capture provenance **first-class on `Reachability.Origin`** via an immutable optional payload `CaptureInfo` (`null` for all ordinary data values, so zero allocation overhead for non-callables):
+`BIP052-D2` and `BIP052-D12` make capture provenance **first-class on `Reachability.Origin`** via an immutable optional payload `CaptureInfo` (`null` for all ordinary data values, so zero allocation overhead for non-callables) carrying per-binding `CapturedSlot` entries for exact per-capture shallow precision:
 
 ```java
+record CapturedSlot(
+        Reachability.Origin origin,
+        boolean mut,      // true iff invoking this callable mutates `origin`
+        boolean shallow,  // true iff that mutation is strictly shallow (shell-only)
+        boolean frozen    // true iff `origin` was frozen at capture time
+) {}
+
 record CaptureInfo(
-        /** Joined provenance/paths of all objects mutated when this callable is invoked (IMMUTABLE if none). */
-        Reachability.Origin mutCaptured,
-        /** True iff every mutation through `mutCaptured` is strictly shallow (never mutates elements). */
-        boolean mutShallow,
-        /** True iff any captured mut target was `frozen` at capture time. */
-        boolean mutFrozen,
-        /** Joined provenance/paths of all mutable objects read when this callable is invoked. */
-        Reachability.Origin readCaptured,
+        /** Per-binding captured slots (preserving per-binding mut/shallow precision). */
+        List<CapturedSlot> slots,
         /** Enclosing frame owners whose unescaped locals are read/written by this callable. */
         Set<Object> frameReadOwners,
         Set<Object> frameWriteOwners
 ) {
-    static final CaptureInfo NONE = new CaptureInfo(
-            Reachability.Origin.IMMUTABLE, true, false,
-            Reachability.Origin.IMMUTABLE, Set.of(), Set.of());
+    static final CaptureInfo NONE = new CaptureInfo(List.of(), Set.of(), Set.of());
 
+    /**
+     * Joins two CaptureInfos, coalescing identical origins while keeping distinct (mut, shallow)
+     * modes separate. On loop `widen`, collapses slots sharing the same (mut, shallow) bucket via
+     * `Origin.widen` (at most 3 buckets: readOnly, shallowMut, deepMut), guaranteeing finite
+     * lattice height and fast fixpoint convergence.
+     */
     CaptureInfo join(CaptureInfo other) { ... }
     CaptureInfo widen(CaptureInfo other) { ... }
 }
 ```
 
-How values construct `CaptureInfo`:
+How values construct and enforce `CaptureInfo`:
 1. **Bound method selection `recv.m`:**
-   - The resulting `Origin` keeps `recvOrig`'s provenance (as today, so escaping `f` escapes `recv` unless `m` is immutable/static), **and** attaches `CaptureInfo`:
-     - If `m` is `mut`: `mutCaptured = recvOrig`, `mutShallow = !deepMutThis`, `mutFrozen = containsFrozen(recvType)`.
-     - If `m` reads `this`: `readCaptured = recvOrig`.
+   - **Eager capability gate (`BIP052-D11`):** Selecting a `mut` method (`recv.m`) always mints a mutating capability over `recv` and therefore **always requires `mut`** at selection time — rejecting selection on `frozen`, non-`mut` parameters, or non-`mut` `this` (even inside `shared` methods, retiring the `!declaredPrefix.explicitSharedThis()` special case and updating `type_annotations_and_display.batest.md` to `fn mut shared () -> (this.al.add)`).
+   - The resulting `Origin` keeps `recvOrig`'s provenance (as today, so escaping `f` escapes `recv` unless `m` is immutable/static), **and** attaches `CaptureInfo` with `CapturedSlot(recvOrig, mut = m.mutThis, shallow = !deepMutThis, frozen = containsFrozen(recvType))` (or a read-only `CapturedSlot` when `m` reads `this`).
 2. **Closure literal `fn (...) -> (...)`:**
-   - Capturing `this` or enclosing locals/params populates `mutCaptured` (when the inner closure mutates `this` or a captured mutable binding), `readCaptured`, and `frameReadOwners`/`frameWriteOwners` directly onto the closure's `Origin.capture`.
+   - Capturing `this` or enclosing locals/params records one `CapturedSlot` per captured mutable binding (with its exact `mut`/`shallow`/`frozen` mode) alongside `frameReadOwners`/`frameWriteOwners` directly onto the closure's `Origin.capture`.
 3. **Control-flow joins (`if`, `match`, `try`, `overload`, loops):**
-   - `Origin.join` and `Origin.widen` automatically join/widen `CaptureInfo`! Thus `def f = if c then (a.inc) else (b.inc)` carries `mutCaptured = a ⊔ b`, and calling `run(a, f)` detects the `mut` exclusivity violation automatically without any AST inspection.
+   - `Origin.join` and `Origin.widen` automatically join/widen `CaptureInfo`! Thus `def f = if c then (a.inc) else (b.inc)` carries `CapturedSlot` entries for both `a` and `b`, and calling `run(a, f)` detects the `mut` exclusivity violation automatically without any AST inspection. Inside loops, `CaptureInfo.widen` collapses slots by `(mut, shallow)` bucket (`<= 3` entries) so loop fixpoints always terminate.
 4. **Consequence:**
    - `EffectBodyWalker.boundMethodReceivers` is **deleted**.
    - `evalCallLike` evaluates `calleeExpr` **once** (`Origin calleeOrig = eval(calleeExpr)`), never twice.
@@ -371,20 +375,22 @@ record CallbackClause(
 ```
 
 **What this single model unifies and fixes simultaneously:**
-1. **`fn calling f` (`BIP017`):** lowers to `CallbackClause(idx, SYNCHRONOUS, explicitForwarding=true, ...)`. Inside a `calling f` body, invoking `f` remains pure-modulo-forwarding; at the call site, `CallTransfer` instantiates `f` across **every** member of `Type.membersOf(argType)` (including `Type.Function`, `Type.Overloaded`, and widening unknown members to $\top$). Omitted default callbacks use the parameter's static callback type.
-2. **Implicit parametric HOFs (`SymbolicEffectSummary`, `BIP027-I4`):** lowers to `CallbackClause(idx, SYNCHRONOUS, explicitForwarding=false, argFlow, returnSink, null)`. Extending `SymbolicEffectSummary` with `CallbackReturnSink[] returnSinks` closes the callback-return storage gap (`def fill(mut xs, f) = xs.add(f())`), while running inside `CallTransfer` automatically gains:
+1. **`fn calling f` (`BIP017`, `BIP052-D13`):** lowers to `CallbackClause(idx, SYNCHRONOUS, explicitForwarding=true, ...)`. Inside a `calling f` body, invoking `f` remains pure-modulo-forwarding; concrete `calling f` bodies (both intra-file and cross-module via `TypedModuleSummary`) also infer and publish their `CallbackReturnSink`, while abstract/interface `calling f` signatures conservatively default to `Escaped`. At the call site, `CallTransfer` instantiates `f` across **every** member of `Type.membersOf(argType)` (including `Type.Function`, `Type.Overloaded`, and widening unknown members to $\top$). Omitted default callbacks use the parameter's static callback type.
+2. **Implicit parametric HOFs (`SymbolicEffectSummary`, `BIP027-I4`):** lowers to `CallbackClause(idx, SYNCHRONOUS, explicitForwarding=false, argFlow, returnSink, null)`. Extending `SymbolicEffectSummary` (and `TypedModuleSummary`) with `CallbackReturnSink[] returnSinks` closes the callback-return storage gap (`def fill(mut xs, f) = xs.add(f())`), while running inside `CallTransfer` automatically gains:
    - `Type.Union` & `Type.Overloaded` callback handling (closing the live `instanceof Type.Function` hole);
    - `CaptureInfo` mutation + frozen checking + **exclusivity against all sibling arguments and receiver** (closing the live `run(box, box.inc)` and `def f = box.inc; run(box, f)` holes);
    - Transitive HOF forwarding when the caller is itself building a `SymbolicEffectSummary`.
-3. **Java SAM callbacks (`List.forEach`, `List.replaceAll`, `Map.replaceAll`, `Comparator.comparing`, `Comparator(fn)`, `Stream.map`):** lower directly to `CallbackClause`:
-   - `List.forEach(action)`: `SYNCHRONOUS`, `recvElemFlow = [true]`, `returnSink = Discarded`.
-   - `List.replaceAll(op)`: `SYNCHRONOUS`, `recvElemFlow = [true]`, `returnSink = StoredIntoReceiver`.
-   - `Comparator.comparing(key)` / `Comparator(fn)` / `Stream.map(f)`: `RETAINED(retainedContract)`.
+3. **Java SAM callbacks (`BIP052-D14`):** Declared directly in `src/main/java/org/babblelang/axioms/**/*.ba` (`curated.ba`) using `Babble.g4`'s existing `axiomEffectPrefix` + `callingClause` (zero grammar changes!), with a conservative fallback for uncurated Java SAM methods:
+   - `List.forEach`: `fn calling action (...)` → `SYNCHRONOUS`, `recvElemFlow = [true]`, `returnSink = Discarded`.
+   - `List.replaceAll` / `Map.replaceAll`: `fn mut shared shallow storesCallback calling operator (...)` → `SYNCHRONOUS`, `recvElemFlow = [true]`, `returnSink = StoredIntoReceiver`.
+   - `Comparator.comparing(key)` / `Comparator(fn)` / `Stream.map(f)` → `RETAINED(retainedContract)`.
    - A Babble class implementing a Java SAM interface (e.g. `class MutOp implements UnaryOperator of Box`) resolves its SAM method (`apply`) into the exact same callback summary — so `mut` params, `mut` `this`, `io`/`volatile`, and return escapes are checked by **one** code path!
 
 ---
 
-### 3.6 Complete `CallContract` Record & Lattice
+### 3.6 Complete `CallContract` Record, Lattice & `SlotMode` Adoption (`BIP052-D16`)
+
+Both `EffectChecker.CallableSummary` and `EffectChecker.JavaCallProfile` adopt `SlotMode` directly (`SlotMode receiverMode`, `SlotMode[] paramModes`), retiring the four error-prone parallel `boolean[]` arrays (`mutParams`, `borrowParams`, `uniqueParams`, `readParams`) and making `CallTargetResolver`'s lowering into `CallContract` near zero-translation:
 
 ```java
 record CallContract(
@@ -420,7 +426,7 @@ $$\text{CallTransfer.apply}\bigl(\,\text{contract},\;\text{callee},\;\text{recei
 ```mermaid
 flowchart TD
     S0["Input: CallContract + CallArg(callee, receiver, args[])\n+ EffectFlowState + EffectDiagnosticPort"]
-    S1["1. Callee Capture Check\nIf receiver == null & callee.origin.capture.mutCaptured != IMMUTABLE:\n• check mutFrozen • recordTargetMutation • add to exclusivity pool"]
+    S1["1. Callee Capture Check\nIf receiver == null & callee.origin.capture != null:\n• for each CapturedSlot: check frozen, recordTargetRead/Mutation(shallow),\n  and add to exclusivity pool"]
     S2["2. Base Effects & Frame Accums\nApply contract.effects, throwsJavaError, callCheck (!explicitNothrow),\nframeReadOwners, frameWriteOwners, stmtHasSideEffect"]
     S3["3. Receiver Slot Transfer (if receiver != null)\nApply receiverMode: read -> recordTargetRead;\n!allowsFrozen -> frozen error; mut -> recordTargetMutation(shallow);\n!borrow -> demoteUnique + markStoredOrigin; add to exclusivity pool"]
     S4["4. Argument Slot Transfers (for each arg i)\nApply paramMode(i): read -> recordTargetRead;\n!allowsFrozen -> frozen error; unique -> check & consume (!borrow -> MOVED);\nmut -> recordTargetMutation; !borrow -> absorb/demote/taint/markStored;\nadd to exclusivity pool"]
@@ -470,8 +476,8 @@ Because `CallContract`, `CallTransfer`, `EffectFlowState`, and `EffectEscapeRule
 |---:|---|---|
 | **L1** | **Semilattice Laws** | `SlotMode.join`, `ReturnRecipe.join`, `CaptureInfo.join`, and `CallContract.join` are commutative, associative, and idempotent; every concrete contract satisfies $C \sqsubseteq \text{UNKNOWN}$. |
 | **L2** | **Transfer Monotonicity** | If $C_1 \sqsubseteq C_2$ and $\vec{o}_1 \sqsubseteq \vec{o}_2$, then `CallTransfer.apply(C1, o1)` produces effects, mutations, escapes, and return provenance $\sqsubseteq$ `CallTransfer.apply(C2, o2)`. Weakening a contract or widening an origin can **never** hide an effect or silence a soundness diagnostic. |
-| **L3** | **`frozen` Deep Immutability** | For any `CallContract` and any receiver, argument, or `CaptureInfo.mutCaptured` carrying `frozen`, if `!slot.allowsFrozen()` (i.e., `mut`, `unique`, or `!borrow`), `CallTransfer` **always** reports a violation. |
-| **L4** | **Unified `mut` Exclusivity** | Whenever any two distinct participants in `[receiver, calleeCaptureMut, syncCallbackCaptureMuts..., args[]]` satisfy `Reachability.staticallyAliases(a, aShallow, b, bShallow)` and at least one requires exclusivity (`mut` or `unique`), `CallTransfer` **always** reports an exclusivity error. |
+| **L3** | **`frozen` Deep Immutability** | For any `CallContract` and any receiver, argument, or `CapturedSlot` with `mut=true` carrying `frozen`, if `!slot.allowsFrozen()` (i.e., `mut`, `unique`, or `!borrow`), `CallTransfer` **always** reports a violation. |
+| **L4** | **Unified `mut` Exclusivity** | Whenever any two distinct participants in `[receiver, calleeCapturedSlots..., syncCallbackCapturedSlots..., args[]]` satisfy `Reachability.staticallyAliases(a, aShallow, b, bShallow)` and at least one requires exclusivity (`mut` or `unique`), `CallTransfer` **always** reports an exclusivity error. |
 | **L5** | **`unique` Linearity** | Consuming a live `unique` owner sets `env[owner] = MOVED`; any non-move aliasing or `!borrow` store demotes `uniqueOwner`; a `unique` return origin never carries `params`, `aliasesThis`, or `external` provenance. |
 | **L6** | **`@BORROWED` Non-Escape** | Passing a `@BORROWED` parameter or `this` into any `!borrow` slot — or returning it from a synchronous callback whose `returnSink` is `StoredIntoReceiver`, `StoredIntoParams`, or `Escaped` — **always** clears `borrow` / reports a borrow-escape diagnostic. |
 | **L7** | **Callback Soundness** | For every synchronous `CallbackClause` and every member $m \in \text{membersOf}(\text{argType})$, the resulting effects are bounded above by `residual ⊔ effects(m)`; unknown/non-callable members widen to `EffectSet.IO_DECLARED`; every retained callback failing `retainedContract` is rejected. |
@@ -483,90 +489,72 @@ In [BIP046](bip046_formal-verification-strategies.md), Track 1 (`BIP046-P1` / `B
 
 ---
 
-## 5. Design Decisions (`BIP052-D1`–`D10`) & Open Questions (`BIP052-Q1`–`Q6`)
+## 5. Settled Design Decisions (`BIP052-D1`–`D16`)
 
-### 5.1 Proposed Decisions
+All open questions (`BIP052-Q1`–`Q7`) have been settled (`BIP052-D11`–`D16`):
 
 - **`BIP052-D1` — Single `CallContract` + `CallTransfer.apply(...)` for every call kind:** Babble functions, methods, overloads, split overloads, `recurse(...)`, `init`/`this(...)` constructors, core collections, arrays, ranges, builtins, and Java methods/constructors/SAMs all lower to `CallContract` and execute one shared 8-step transfer function.
-- **`BIP052-D2` — First-class `CaptureInfo` on `Reachability.Origin`, retiring `boundMethodReceivers`:** Bound methods and closures carry their captured `mut`/`read` provenance and frame owners inside `Origin.capture`; `calleeExpr` is evaluated strictly once; all `SelectorContext` AST matching at call sites is removed.
+- **`BIP052-D2` — First-class `CaptureInfo` on `Reachability.Origin`, retiring `boundMethodReceivers`:** Bound methods and closures carry their captured provenance and frame owners inside `Origin.capture`; `calleeExpr` is evaluated strictly once; all `SelectorContext` AST matching at call sites is removed.
 - **`BIP052-D3` — Unified `CallbackClause` subsuming `calling f`, `SymbolicEffectSummary`, and Java SAMs:** Synchronous invocation, retained-callback contract checks, argument flow, callback-return sinks (`CallbackReturnSink`), capture mutation, and capture-vs-argument exclusivity execute through one callback transfer engine.
 - **`BIP052-D4` — Strict $\top$-default on unknown/unresolved callees, callbacks, and union members:** Unhandled union/interface members widen to `CallContract.UNKNOWN` / `EffectSet.IO_DECLARED` rather than silently passing.
 - **`BIP052-D5` — ANTLR-free, reflection-free core enforced by `ArchitectureBoundaryTestCase`:** `CallContract`, `CallTransfer`, `EffectFlowState`, and `EffectEscapeRules` are added to `ANTLR_FREE_ANALYSIS_CORES`; `EffectBodyWalker` has zero `java.lang.reflect.*` imports (`effectCheckerIsolatesReflection`).
 - **`BIP052-D6` — Explicit lifetime separation in `EffectFlowState`:** Splits `CallableConfig`, `FlowEnv`, `EffectAccum`, and `SymbolicFlowBuilder` (matching `BIP036-P1`'s lifetime model in `TypeChecker`).
 - **`BIP052-D7` — Subsumes `BIP036-P6`'s `EffectBodyWalker`/`CallEffectAnalyzer` split:** Replaces `BIP036-P6`'s mechanical `JavaCallEffectAnalyzer` split with the unified `CallContract`/`CallTransfer`/`CallTargetResolver` architecture, while leaving `EffectAstExtractors` (`AlgebraicAstExtractor` / `ScpAstExtractor`) in `BIP036-P6`.
-- **`BIP052-D8` — Soundness-preserving diagnostic compatibility:** All valid Babble programs keep identical inferred effects and behavior; existing diagnostic messages keep their wording (`AGENTS.md` conventions); newly closed soundness holes emit standard existing exclusivity/borrow/purity errors and are regressed in `src/test/batest/soundness/`.
-- **`BIP052-D9` — Zero runtime, `HIR`, or backend changes:** Strictly internal to `org.babblelang.analysis`; `babble-runtime.jar`, canonical `HIR`/`wat` goldens, and Argon `scene.ppm` remain byte-identical.
+- **`BIP052-D8` — Soundness-preserving diagnostic compatibility:** All valid Babble programs keep identical inferred effects and behavior (except `BIP052-D11`'s strict `mut` requirement when minting a bound `mut` method from `this` inside a `shared` method); existing diagnostic messages keep their wording (`AGENTS.md` conventions); newly closed soundness holes emit standard existing exclusivity/borrow/purity errors and are regressed in `src/test/batest/soundness/`.
+- **`BIP052-D9` — Zero runtime, `HIR`, or backend changes:** Strictly internal to `org.babblelang.analysis` (plus curated `.ba` axioms per `BIP052-D14`); `babble-runtime.jar`, canonical `HIR`/`wat` goldens, and Argon `scene.ppm` remain byte-identical.
 - **`BIP052-D10` — Exhaustive Tier 3 algebraic property tests:** `CallTransferPropertyTestCase` and `EffectLatticePropertyTestCase` verify Soundness Laws L1–L8 directly on Java lattice values alongside `.batest.md` coverage.
-
-### 5.2 Open Questions
-
-- **`BIP052-Q1` — Eager vs. invocation-time rejection of bound `mut` method selection (`def f = box.inc`)?**
-  Today `EffectBodyWalker.evalSelector` eagerly rejects selecting a `mut` method on a `frozen` value or non-`mut` parameter (even if `f` is never called), while allowing `def f = this.inc` inside a `shared` method and checking mutation when `f()` runs (`type_annotations_and_display.batest.md`).
-  - *Option A (Recommended):* Keep eager rejection at selection for `frozen` values and non-`mut` parameters (fail-fast UX — you should never be able to mint a mutating capability from a `frozen` or `@CONST` reference), **and** enforce `CaptureInfo` uniformly at every invocation, callback, and exclusivity site as defense-in-depth.
-  - *Option B:* Defer all checks until invocation or escape (allows creating an uncalled `def f = frozenBox.inc` handle, which feels surprising and weaker).
-
-- **`BIP052-Q2` — Relationship between explicit `fn calling f` (`BIP017`) and implicit `SymbolicEffectSummary`?**
-  - *Option A (Recommended):* Keep `fn calling f` as the explicit, cross-module/interface/abstract-signature surface contract (`BIP017`), and lower **both** `calling f` and inferred `SymbolicEffectSummary` into the exact same `CallbackClause` at call sites.
-  - *Option B:* Infer `CallbackReturnSink` on `fn calling f` bodies as well (strictly stronger for intra-file concrete `calling f` HOFs, while abstract/interface `calling f` signatures conservatively use `Escaped` unless annotated). *(Can combine cleanly with Option A!)*
-
-- **`BIP052-Q3` — Expressing Java SAM callback flow & return sinks in `curated.ba` axioms (`BIP019`) vs. `JavaEffectResolver`?**
-  Per `AGENTS.md`, assumptions about Java methods belong in `src/main/java/org/babblelang/axioms/`. Today, SAM receiver-element flow and return-storage (`List.replaceAll`, `Map.replaceAll`, `Collection.removeIf`) are still partially hardcoded in `JavaCallResultOrigins`.
-  - *Option A (Recommended for `BIP052-P3`/`P5`):* Extend `curated.ba` axiom metadata (or `AxiomData`) so curated Java HOF axioms can declare synchronous element flow and return sinks (e.g., `calling f` on `List.forEach` / `List.replaceAll` / `Map.replaceAll`), eliminating hardcoded method-name checks in Java code.
-  - *Option B:* Keep the small `JavaEffectResolver` table during `BIP052-P3` and move it into `curated.ba` syntax in a follow-up step once the `CallbackClause` representation settles.
-
-- **`BIP052-Q4` — `CaptureInfo` granularity for closures capturing multiple bindings?**
-  - *Option A (Recommended):* Store two joined `Origin`s on `CaptureInfo` (`mutCaptured` + `readCaptured`, plus `mutShallow` and `mutFrozen`). Zero list allocations, closed under `join`/`widen`, and already distinguishes read-only captures (`fn () -> (a.x)`) from mutating captures (`fn () -> (b.inc())`) without false exclusivity conflicts between `a` and `b`.
-  - *Option B:* Store a full `List<CapturedSlot(Origin, boolean mut, boolean shallow)>` for per-capture shallow precision (marginally sharper only when a single closure does both a shallow mutation of `a` and a deep mutation of `b`, at higher allocation and widening cost).
-
-- **`BIP052-Q5` — `TypedModuleSummary` cross-module schema for `CallbackReturnSink`?**
-  Adding `CallbackReturnSink[]` to `SymbolicEffectSummary` is purely in-memory (`TypedModuleSummary` is never persisted to disk), so updating `TypedModuleSummary.CallableEffectTemplate` has zero compatibility risk. Confirm whether cross-module `calling f` functions should also publish their inferred `CallbackReturnSink` when concrete.
-
-- **`BIP052-Q6` — Sequencing relative to `BIP036-P1` (`TypeChecker` `TypingResults`)?**
-  - *Option A (Recommended):* Execute `BIP052` independently of `BIP036-P1`. Because `CallContract`, `CallTransfer`, `EffectFlowState`, and `EffectEscapeRules` are ANTLR-free and `TypeChecker`-agnostic, wiring `CallTargetResolver` and `EffectBodyWalker` to `TypingResults` later is a mechanical import swap.
-  - *Option B:* Wait for `BIP036-P1` first so `CallTargetResolver` reads `TypingResults` from day one.
+- **`BIP052-D11` (`BIP052-Q1`) — Always require `mut` when selecting a bound `mut` method:** Selecting `recv.m` where `m` is `mut` mints a mutating capability over `recv` and therefore **always** requires `mut` at selection time — rejecting selection on `frozen`, non-`mut` parameters, or non-`mut` `this` even inside `shared` methods (retiring the `!declaredPrefix.explicitSharedThis()` exception and updating `type_annotations_and_display.batest.md` to `def adder = fn mut shared () -> ( this.al.add )`). `CaptureInfo` additionally enforces mutation, frozen, and exclusivity checks at every invocation and callback site.
+- **`BIP052-D12` (`BIP052-Q4`) — Per-capture `List<CapturedSlot(Origin, mut, shallow, frozen)>` on `CaptureInfo`:** `CaptureInfo` retains per-binding `(origin, mut, shallow, frozen)` entries so closures mixing shallow and deep mutations across distinct bindings keep exact shallow exclusivity precision; loop `widen` collapses slots sharing the same `(mut, shallow)` bucket (`<= 3` buckets: `readOnly`, `shallowMut`, `deepMut`) via `Origin.widen` to guarantee finite lattice height and fast fixpoint termination.
+- **`BIP052-D13` (`BIP052-Q2`, `BIP052-Q5`) — Unified `CallbackClause` + `CallbackReturnSink` across `calling f`, `SymbolicEffectSummary`, and `TypedModuleSummary`:** Keep `fn calling f` (`BIP017`) as the explicit surface contract, lower both `calling f` and implicit `SymbolicEffectSummary` HOFs into `CallbackClause`, infer and publish `CallbackReturnSink` on all concrete HOF bodies (intra-file and cross-module via `TypedModuleSummary`), and conservatively default abstract/interface `fn calling f` signatures to `Escaped`.
+- **`BIP052-D14` (`BIP052-Q3`) — Declare Java SAM callback flow and return sinks in `curated.ba` axioms:** Use `Babble.g4`'s existing `axiomEffectPrefix` + `callingClause` (zero grammar changes) to declare synchronous SAM element flow and return-storage behavior (`List.forEach`, `List.replaceAll`, `Map.replaceAll`, `Collection.removeIf`, etc.) in `src/main/java/org/babblelang/axioms/**/*.ba`, with a conservative fallback for uncurated Java SAM methods — upholding `AGENTS.md`'s axioms-first rule.
+- **`BIP052-D15` (`BIP052-Q6`) — Sequence strictly after `BIP036-P1` (`TypingResults`):** `BIP052` begins once `BIP036-P1` delivers `TypingResults`, so `CallTargetResolver` and the trimmed `EffectBodyWalker` consume `TypingResults` cleanly from day one with zero throwaway `TypeChecker` plumbing.
+- **`BIP052-D16` (`BIP052-Q7`) — Adopt `SlotMode` directly inside `CallableSummary` and `JavaCallProfile`:** Replace the four parallel `boolean[]` arrays (`mutParams`, `borrowParams`, `uniqueParams`, `readParams`) and separate receiver flags on `EffectChecker.CallableSummary` and `EffectChecker.JavaCallProfile` with `SlotMode receiverMode` + `SlotMode[] paramModes`, keeping `CallTargetResolver` near zero-translation.
 
 ---
 
 ## 6. Phased Implementation Plan (`BIP052-P1`–`P6`)
 
-Every phase lands green across all 4 JVM modes (`interpret`, `-O0`, `-O1`, `-O2`), WebAssembly 3.0 (`-O1`, `-O2`), `ArchitectureBoundaryTestCase`, `RuntimeBoundaryTestCase`, and `-Pbatest`:
+Prerequisites: `BIP036-P1` (`TypingResults`) landed (`BIP052-D15`). Every phase lands green across all 4 JVM modes (`interpret`, `-O0`, `-O1`, `-O2`), WebAssembly 3.0 (`-O1`, `-O2`), `ArchitectureBoundaryTestCase`, `RuntimeBoundaryTestCase`, and `-Pbatest`:
 
 ```mermaid
 flowchart LR
-    P1["BIP052-P1\nEffectFlowState +\nEffectEscapeRules\n(ANTLR/reflect-free)"] --> P2["BIP052-P2\nCallContract +\nCallTransfer +\nBabble/recurse/init"]
+    B36["BIP036-P1\nTypingResults"] --> P1["BIP052-P1\nEffectFlowState +\nEffectEscapeRules\n(ANTLR/reflect-free)"]
+    P1 --> P2["BIP052-P2\nSlotMode summaries +\nCallContract + CallTransfer +\nBabble/recurse/init"]
     P2 --> P3["BIP052-P3\nJava & Collection\nCallContract lowering"]
     P3 --> P4["BIP052-P4\nFirst-class CaptureInfo\n(kill boundMethodReceivers)"]
-    P4 --> P5["BIP052-P5\nUnified CallbackClause +\nSymbolic returnSinks"]
+    P4 --> P5["BIP052-P5\nUnified CallbackClause +\nSymbolic/curated.ba sinks"]
     P5 --> P6["BIP052-P6\nTier 3 Property Tests,\n-crib sweep & LOC lock-in"]
 ```
 
 ### `BIP052-P1` — `EffectFlowState` & `EffectEscapeRules` Extraction *(Pure Refactoring)*
 1. Extract **`EffectFlowState.java`** (`CallableConfig`, `FlowEnv`, `EffectAccum`, `SymbolicFlowBuilder`) and **`EffectEscapeRules.java`** (consolidating `StoredValueEscapes`, `BranchValueJoins`, and `EffectBodyWalker`'s read/mutation/store/escape/move/freeze/demote transitions) as 100% ANTLR-free, reflection-free classes.
-2. Move `EffectBodyWalker`'s two `java.lang.reflect.Field`/`Modifier` queries into `JavaEffectResolver`.
+2. Wire `EffectBodyWalker` to consume `TypingResults` (`BIP052-D15`) and move its two `java.lang.reflect.Field`/`Modifier` queries into `JavaEffectResolver`.
 3. Register `EffectFlowState` and `EffectEscapeRules` in `ArchitectureBoundaryTestCase.ANTLR_FREE_ANALYSIS_CORES` and extend `effectCheckerIsolatesReflection` to cover `EffectBodyWalker`.
 4. **Exit check:** `EffectBodyWalker` drops from `1,984` → `~750` LOC; zero behavioral or diagnostic change.
 
-### `BIP052-P2` — `CallContract` & `CallTransfer` Core + Babble / `recurse` / `init` Lowering
+### `BIP052-P2` — `SlotMode` Summaries, `CallContract` & `CallTransfer` Core + Babble / `recurse` / `init` Lowering
 1. Introduce ANTLR-free **`CallContract.java`** (`SlotMode`, sealed `ReturnRecipe`, `CallbackClause`, `join`, `UNKNOWN`) and **`CallTransfer.java`** (Steps 1–8).
-2. Introduce **`CallTargetResolver.java`** and migrate Babble function/method/overload/split-branch calls, `recurse(...)`, builtins, and `init`/`this(...)` constructors onto `CallTargetResolver` → `CallTransfer`.
-3. Add initial **`CallTransferPropertyTestCase.java`** testing Laws L1–L6 directly on Java lattice values.
-4. **Exit check:** `recurse`, Babble functions, and constructors share one transfer path; all existing tests and `.batest.md` specs pass identically.
+2. Migrate `EffectChecker.CallableSummary` and `EffectChecker.JavaCallProfile` from the 4 parallel `boolean[]` arrays to `SlotMode receiverMode` + `SlotMode[] paramModes` (`BIP052-D16`).
+3. Introduce **`CallTargetResolver.java`** (consuming `TypingResults`) and migrate Babble function/method/overload/split-branch calls, `recurse(...)`, builtins, and `init`/`this(...)` constructors onto `CallTargetResolver` → `CallTransfer`.
+4. Add initial **`CallTransferPropertyTestCase.java`** testing Laws L1–L6 directly on Java lattice values.
+5. **Exit check:** `recurse`, Babble functions, and constructors share one transfer path; all existing tests and `.batest.md` specs pass identically.
 
 ### `BIP052-P3` — Java & Core Collection / Array / Range Lowering onto `CallContract`
 1. Lower `applyJavaCall`, `JavaCallResultOrigins.of`, and `CollectionEffectAnalyzer` (core collection constructors, `array of T`, array methods, range methods) into `CallContract` + `CallTransfer.apply(...)`.
 2. Delete the duplicated ownership, frozen, unique, escape, and exclusivity blocks from `CallEffectAnalyzer` and `JavaCallResultOrigins`.
 3. **Exit check:** Every call kind in Babble executes `CallTransfer.apply(...)`; `CallEffectAnalyzer` is retired (or reduced to a thin entry point delegating to `CallTargetResolver` → `CallTransfer`).
 
-### `BIP052-P4` — First-Class `CaptureInfo` on `Reachability.Origin`
-1. Add immutable `CaptureInfo` to `Reachability.Origin` (with `join`/`widen` support) and populate it on bound method selections (`recv.m`) and closure literals (`InitEffectAnalyzer.checkClosureCaptureEscape`).
-2. Delete `EffectBodyWalker.boundMethodReceivers` and all `unwrapped instanceof SelectorContext s` lookups at call sites; evaluate `calleeExpr` strictly once per call.
-3. Wire `CaptureInfo` into `CallTransfer` Steps 1, 5, and 6 (capture mutation, frozen check, and capture-vs-argument exclusivity).
-4. Lock newly closed local-alias bound-method and closure exclusivity regressions (`def f = box.inc; run(box, f)`, `if c then (a.inc) else (b.inc)`) in `src/test/batest/soundness/`.
+### `BIP052-P4` — First-Class `CaptureInfo` (`List<CapturedSlot>`) on `Reachability.Origin`
+1. Add immutable `CaptureInfo` (`List<CapturedSlot(Origin, mut, shallow, frozen)>`, `frameReadOwners`, `frameWriteOwners`, plus `(mut, shallow)`-bucketed `widen`) to `Reachability.Origin` (`BIP052-D12`) and populate it on bound method selections (`recv.m`) and closure literals (`InitEffectAnalyzer.checkClosureCaptureEscape`).
+2. Enforce `BIP052-D11` (always require `mut` when selecting a bound `mut` method, retiring the `!declaredPrefix.explicitSharedThis()` special case and updating `type_annotations_and_display.batest.md` to `fn mut shared () -> ( this.al.add )`).
+3. Delete `EffectBodyWalker.boundMethodReceivers` and all `unwrapped instanceof SelectorContext s` lookups at call sites; evaluate `calleeExpr` strictly once per call.
+4. Wire `CaptureInfo` into `CallTransfer` Steps 1, 5, and 6 (capture mutation, frozen check, and per-slot shallow-precise capture-vs-argument exclusivity).
+5. Lock newly closed local-alias bound-method and closure exclusivity regressions (`def f = box.inc; run(box, f)`, `if c then (a.inc) else (b.inc)`) in `src/test/batest/soundness/`.
 
-### `BIP052-P5` — Unified `CallbackClause` & `SymbolicEffectSummary` Return Sinks
-1. Extend `SymbolicEffectSummary` (and `TypedModuleSummary`) with `CallbackReturnSink[]` so inferred HOFs track whether callback return values are discarded, returned, stored into receiver/params, or escaped.
+### `BIP052-P5` — Unified `CallbackClause`, `SymbolicEffectSummary` Return Sinks & `curated.ba` SAM Axioms
+1. Extend `SymbolicEffectSummary` and `TypedModuleSummary` with `CallbackReturnSink[]` so both implicit HOFs and concrete `fn calling f` bodies (intra-file and cross-module) infer and publish whether callback returns are discarded, returned, stored into receiver/params, or escaped (`BIP052-D13`).
 2. Collapse `applyForwardedCallbackEffects`, `instantiateSymbolicCall`, `propagateSamCallbackEffects`, `checkRetainedCallback`, and `checkSamReceiverEffects` into one `CallbackTransfer` inside `CallTransfer` Step 5, iterating `Type.membersOf(argType)` with strict $\top$-default on unknown members.
-3. Optionally migrate Java SAM callback flow/sink declarations (`List.replaceAll`, `Map.replaceAll`, `List.forEach`) into `curated.ba` axioms per `BIP052-Q3`.
+3. Move Java SAM callback flow/return-sink declarations (`List.forEach`, `List.replaceAll`, `Map.replaceAll`, `Collection.removeIf`, etc.) into `src/main/java/org/babblelang/axioms/**/*.ba` (`curated.ba`) using existing `axiomEffectPrefix` + `callingClause`, keeping a conservative fallback for uncurated SAM methods (`BIP052-D14`).
 4. Lock newly closed union/overloaded symbolic HOF callbacks and callback-return-escape vectors in `src/test/batest/soundness/`.
 
 ### `BIP052-P6` — Tier 3 Property Suites, `-crib` Adversarial Sweep & Architecture Lock-In
