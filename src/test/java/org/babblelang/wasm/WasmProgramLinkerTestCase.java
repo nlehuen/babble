@@ -6,24 +6,26 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.Arrays;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.stream.Collectors;
 import org.babblelang.analysis.CompilationTarget;
+import org.babblelang.analysis.LoweringTargets.WasmImportSpec;
 import org.babblelang.analysis.PrimitiveKind;
 import org.babblelang.analysis.Resolution;
-import org.babblelang.compiler.BabbleCompiler;
-import org.babblelang.engine.BabbleScriptEngine;
-import org.babblelang.engine.BabbleScriptEngineFactory;
-import org.babblelang.engine.MapModuleSource;
+import org.babblelang.ir.hir.HirModule;
 import org.babblelang.ir.hir.HirVar;
 import org.junit.jupiter.api.Test;
 
 /**
  * Structural tests of the closed-world {@link WasmProgramLinker} ({@code BIP025-I1}, {@code
- * BIP025-I2}): the shape of the linked {@link WasmModule} (entry-point exports per target,
- * per-module state globals and init functions, function labels, deduplicated host imports), which
- * {@code .batest.md} Wasm parity runs only observe through program output. They need no Node.js.
+ * BIP025-D9}) built from hand-made {@link HirModule}s rather than Babble source, for what {@code
+ * .batest.md} cannot reach: {@code wasm-bare} output (the Wasm parity runs use {@code wasm-js}),
+ * host imports (an {@code axiom wasm.*} program runs neither on the JVM nor without a host), and
+ * degenerate programs. Linking of real programs (module init guards, function labels, generic
+ * entries) is specified in {@code src/test/batest/compiler/wasm_lowering.batest.md}.
  */
 public class WasmProgramLinkerTestCase {
 
@@ -38,30 +40,52 @@ public class WasmProgramLinkerTestCase {
 
     private static final Set<String> JS_EXPORTS = Set.of("_babble_result_js", "_babble_error_js");
 
-    private static BabbleScriptEngine engine() {
-        BabbleScriptEngine engine =
-                (BabbleScriptEngine) new BabbleScriptEngineFactory().getScriptEngine();
-        engine.put(BabbleCompiler.OPT_LEVEL, 0);
-        return engine;
-    }
+    private static final WasmImportSpec ADD =
+            new WasmImportSpec(
+                    "host",
+                    "add",
+                    new PrimitiveKind[] {PrimitiveKind.INT, PrimitiveKind.INT},
+                    new boolean[] {false, false},
+                    PrimitiveKind.INT,
+                    false,
+                    false,
+                    1);
 
-    private static List<WasmProgramLinker.ModuleInput> inputs(
-            List<BabbleScriptEngine.HirProgramModule> mods) {
-        return mods.stream()
-                .map(m ->
-                        new WasmProgramLinker.ModuleInput(
-                                m.id().key(), m.id().displayName(), m.hir(), m.staticImportKeys()))
-                .toList();
-    }
+    private static final WasmImportSpec LOG =
+            new WasmImportSpec(
+                    "host",
+                    "log-line",
+                    new PrimitiveKind[] {PrimitiveKind.NONE, PrimitiveKind.DOUBLE},
+                    new boolean[] {true, false},
+                    PrimitiveKind.NONE,
+                    false,
+                    true,
+                    2);
 
-    private static List<WasmProgramLinker.ModuleInput> single(
-            String source, CompilationTarget target) throws Exception {
-        return inputs(engine().compileSourceToHir(source, "test.ba", target));
-    }
-
-    private static List<WasmProgramLinker.ModuleInput> program(
-            MapModuleSource src, String entry, CompilationTarget target) throws Exception {
-        return inputs(engine().compileProgramToHir(src, entry, target));
+    /** A module with no statements, functions, or types, declaring {@code imports}. */
+    private static WasmProgramLinker.ModuleInput module(String name, WasmImportSpec... imports) {
+        HirModule hir =
+                new HirModule(
+                        "babble/" + name,
+                        name,
+                        1,
+                        null,
+                        null,
+                        null,
+                        List.of(),
+                        Map.of(),
+                        Map.of(),
+                        Map.of(),
+                        Map.of(),
+                        Map.of(),
+                        Map.of(),
+                        Map.of(),
+                        Map.of(),
+                        null,
+                        0,
+                        0,
+                        List.of(imports));
+        return new WasmProgramLinker.ModuleInput(name, name, hir, Map.of());
     }
 
     private static Set<String> exportNames(WasmModule mod) {
@@ -74,11 +98,12 @@ public class WasmProgramLinkerTestCase {
                 .collect(Collectors.toSet());
     }
 
-    private static WasmModule.GlobalDef global(WasmModule mod, String name) {
-        return mod.globals().stream()
-                .filter(g -> name.equals(g.name()))
-                .findFirst()
-                .orElseThrow(() -> new AssertionError("No global " + name));
+    private static List<WasmModule.FuncImport> hostImports(WasmModule mod) {
+        return mod.funcImports().stream().filter(i -> "host".equals(i.module())).toList();
+    }
+
+    private static WasmTypeDef.FuncType signature(WasmModule mod, WasmModule.FuncImport imp) {
+        return (WasmTypeDef.FuncType) mod.typeAt(imp.typeIndex()).body();
     }
 
     // ---------------------------------------------------------------- helpers
@@ -128,25 +153,23 @@ public class WasmProgramLinkerTestCase {
 
     @Test
     public void testModuleInputCopiesStaticImports() {
-        java.util.Map<String, String> imports = new java.util.HashMap<>();
+        Map<String, String> imports = new HashMap<>();
         imports.put("lib", "lib.ba");
         WasmProgramLinker.ModuleInput in =
                 new WasmProgramLinker.ModuleInput("k", "main.ba", null, imports);
         imports.clear();
-        assertEquals(java.util.Map.of("lib", "lib.ba"), in.staticImports());
+        assertEquals(Map.of("lib", "lib.ba"), in.staticImports());
         assertEquals(
-                java.util.Map.of(),
+                Map.of(),
                 new WasmProgramLinker.ModuleInput("k", "main.ba", null, null).staticImports());
     }
 
     // ---------------------------------------------------------------- linked module shape
 
     @Test
-    public void testEntryPointExportsDependOnTarget() throws Exception {
-        String code = "def x = 40\nx + 2\n";
+    public void testEntryPointExportsDependOnTarget() {
         WasmModule bare =
-                WasmProgramLinker.link(
-                        single(code, CompilationTarget.WASM_BARE), CompilationTarget.WASM_BARE);
+                WasmProgramLinker.link(List.of(module("main.ba")), CompilationTarget.WASM_BARE);
         Set<String> bareExports = exportNames(bare);
         assertTrue(bareExports.containsAll(COMMON_EXPORTS), bareExports.toString());
         assertTrue(
@@ -154,13 +177,12 @@ public class WasmProgramLinkerTestCase {
                 "wasm-bare has no JS result marshalling: " + bareExports);
 
         WasmModule js =
-                WasmProgramLinker.link(
-                        single(code, CompilationTarget.WASM_JS), CompilationTarget.WASM_JS);
+                WasmProgramLinker.link(List.of(module("main.ba")), CompilationTarget.WASM_JS);
         Set<String> jsExports = exportNames(js);
         assertTrue(jsExports.containsAll(COMMON_EXPORTS), jsExports.toString());
         assertTrue(jsExports.containsAll(JS_EXPORTS), jsExports.toString());
 
-        // Every export names a real function of the module.
+        // Every exported function index names a real function of the module.
         for (WasmModule.ExportDef e : js.exports()) {
             if (e.kind() == WasmModule.ExportKind.FUNC) {
                 assertTrue(e.index() < js.totalFuncCount(), e.toString());
@@ -169,84 +191,63 @@ public class WasmProgramLinkerTestCase {
     }
 
     @Test
-    public void testModuleNameComesFromTheFirstInput() throws Exception {
-        List<WasmProgramLinker.ModuleInput> in = single("1\n", CompilationTarget.WASM_BARE);
-        WasmModule mod = WasmProgramLinker.link(in, CompilationTarget.WASM_BARE);
-        assertEquals(WasmProgramLinker.sanitizeName(in.get(0).displayName()), mod.moduleName());
-    }
-
-    @Test
-    public void testEveryModuleGetsStateGlobalsAndAnInitFunction() throws Exception {
-        MapModuleSource src =
-                new MapModuleSource()
-                        .put("lib.ba", "export def twice = fn (x: int): int -> (x * 2)\n")
-                        .put("main.ba", "def lib = import(\"lib.ba\")\nlib.twice(21)\n");
-        List<WasmProgramLinker.ModuleInput> in =
-                program(src, "main.ba", CompilationTarget.WASM_BARE);
-        assertEquals(2, in.size(), in.toString());
-
-        WasmModule mod = WasmProgramLinker.link(in, CompilationTarget.WASM_BARE);
-        Set<String> funcs = funcNames(mod);
-        for (int m = 0; m < in.size(); m++) {
-            WasmModule.GlobalDef state = global(mod, "M" + m + "_state");
-            assertEquals(WasmValType.I32, state.type());
-            assertTrue(state.mutable(), "init guard: 0 = uninit, 1 = initing, 2 = done");
-            assertEquals(List.of(new WasmInstr.I32Const(0)), state.init());
-            assertTrue(global(mod, "M" + m + "_mod").mutable());
-            assertTrue(funcs.contains("M" + m + "_init"), funcs.toString());
-        }
-
-        // The library's exported function is labelled after its module and name, with a generic
-        // (boxed) entry for first-class calls.
-        int libIndex = 0;
-        while (!in.get(libIndex).displayName().endsWith("lib.ba")) {
-            libIndex++;
-        }
-        String prefix = "M" + libIndex + "_fn";
-        List<String> twice =
-                funcs.stream().filter(n -> n.startsWith(prefix) && n.endsWith("_twice")).toList();
-        assertEquals(1, twice.size(), funcs.toString());
-        assertTrue(funcs.contains(twice.get(0) + "$generic"), funcs.toString());
-    }
-
-    @Test
-    public void testHostImportsAreDeclaredOncePerProgram() throws Exception {
-        String axiom = "axiom wasm.host.add: fn pure nothrow (a: int, b: int): int\n";
-        MapModuleSource src =
-                new MapModuleSource()
-                        .put(
-                                "lib.ba",
-                                axiom
-                                        + "export def inc = fn (x: int): int -> (wasm.host.add(x, 1))\n")
-                        .put(
-                                "main.ba",
-                                axiom
-                                        + "def lib = import(\"lib.ba\")\n"
-                                        + "wasm.host.add(lib.inc(1), 40)\n");
-        WasmModule js =
-                WasmProgramLinker.link(
-                        program(src, "main.ba", CompilationTarget.WASM_JS),
-                        CompilationTarget.WASM_JS);
-        List<WasmModule.FuncImport> adds =
-                js.funcImports().stream()
-                        .filter(i -> "host".equals(i.module()) && "add".equals(i.field()))
-                        .toList();
-        assertEquals(1, adds.size(), js.funcImports().toString());
-        WasmModule.FuncImport add = adds.get(0);
-        assertEquals("wasm_host_add", add.debugName());
-        WasmTypeDef.FuncType sig = (WasmTypeDef.FuncType) js.typeAt(add.typeIndex()).body();
-        assertEquals(List.of(WasmValType.I32, WasmValType.I32), sig.params());
-        assertEquals(List.of(WasmValType.I32), sig.results());
-    }
-
-    @Test
-    public void testLinkedModuleEncodes() throws Exception {
+    public void testModuleNameComesFromTheFirstInput() {
         WasmModule mod =
                 WasmProgramLinker.link(
-                        single(
-                                "def square = fn (x: int): int -> (x * x)\nsquare(7)\n",
-                                CompilationTarget.WASM_BARE),
+                        List.of(module("dir/app.ba"), module("lib.ba")),
                         CompilationTarget.WASM_BARE);
+        assertEquals("dir_app_ba", mod.moduleName());
+        Set<String> funcs = funcNames(mod);
+        assertTrue(funcs.containsAll(Set.of("M0_init", "M1_init")), funcs.toString());
+    }
+
+    @Test
+    public void testEmptyProgramStillLinks() {
+        WasmModule mod = WasmProgramLinker.link(List.of(), CompilationTarget.WASM_BARE);
+        assertEquals("babble", mod.moduleName());
+        assertTrue(exportNames(mod).containsAll(COMMON_EXPORTS));
+        assertTrue(
+                funcNames(mod).stream().noneMatch(n -> n.endsWith("_init") && n.startsWith("M")));
+    }
+
+    @Test
+    public void testHostImportsAreDeclaredOncePerProgram() {
+        WasmModule js =
+                WasmProgramLinker.link(
+                        List.of(module("main.ba", ADD), module("lib.ba", ADD, LOG)),
+                        CompilationTarget.WASM_JS);
+        List<WasmModule.FuncImport> imports = hostImports(js);
+        assertEquals(
+                List.of("add", "log-line"),
+                imports.stream().map(WasmModule.FuncImport::field).toList(),
+                "one import per module.name, in first-declaration order");
+
+        WasmModule.FuncImport add = imports.get(0);
+        assertEquals("wasm_host_add", add.debugName());
+        assertEquals(List.of(WasmValType.I32, WasmValType.I32), signature(js, add).params());
+        assertEquals(List.of(WasmValType.I32), signature(js, add).results());
+
+        // Strings cross as externref, a void result has none, and the label is sanitized.
+        WasmModule.FuncImport log = imports.get(1);
+        assertEquals("wasm_host_log_line", log.debugName());
+        assertEquals(List.of(WasmValType.EXTERNREF, WasmValType.F64), signature(js, log).params());
+        assertEquals(List.of(), signature(js, log).results());
+    }
+
+    @Test
+    public void testBareTargetDeclaresNoHostImports() {
+        WasmModule bare =
+                WasmProgramLinker.link(
+                        List.of(module("main.ba", ADD, LOG)), CompilationTarget.WASM_BARE);
+        assertEquals(List.of(), hostImports(bare));
+    }
+
+    @Test
+    public void testLinkedModuleEncodes() {
+        WasmModule mod =
+                WasmProgramLinker.link(
+                        List.of(module("main.ba", ADD), module("lib.ba")),
+                        CompilationTarget.WASM_JS);
         byte[] bytes = WasmWriter.encode(mod);
         assertArrayEquals(
                 new byte[] {0x00, 0x61, 0x73, 0x6d, 0x01, 0x00, 0x00, 0x00},
