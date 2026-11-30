@@ -40,7 +40,9 @@ When writing an ASM/reflection or Java-API test, **keep it strictly focused on t
 |---|---|
 | `src/test/batest/` | Primary specification corpus (`syntax/`, `primitives/`, `control/`, `functions/`, `objects/`, `types/`, `effects/`, `modules/`, `sessions/`, `java/`, `compiler/`, `caches/`, `runtime/`). See [`batest/AGENTS.md`](batest/AGENTS.md). |
 | `src/test/java/org/babblelang/compiler/` | Package-private compiler internals & JVM bytecode/reflection invariants (`CompilerClassLoaderAndLcaTestCase`, `JvmClassAndInterfaceBytecodeTestCase`). |
-| `src/test/java/org/babblelang/analysis/` | Direct unit tests of isolated front-end analysis cores (`TypeAlgebra`, `EffectCore`, `ModalKinds`, `JavaTypeBridge`, `AlgebraicAndTermination`, `Rm003P1AnalysisTestCase`). |
+| `src/test/java/org/babblelang/analysis/` | Direct unit tests of isolated front-end analysis cores (`TypeAlgebra`, `EffectCore`, `ModalKinds`, `JavaTypeBridge`, `AxiomData`, `AlgebraicAndTermination`, `Rm003P1AnalysisTestCase`). |
+| `src/test/java/org/babblelang/opt/hir/` | Package-private optimizer internals (`HirSccpBoundsTestCase`: the CVRP lattice, flow join/widening, and condition refinement on hand-built HIR). |
+| `src/test/java/org/babblelang/wasm/` | Structural tests of the linked Wasm module that need no Node.js (`WasmProgramLinkerTestCase`: entry-point exports per target, per-module init globals, function labels, deduplicated host imports). |
 | `src/test/java/org/babblelang/tests/batest/` | `.batest.md` parser, runner, IR assertion checker, updater, Wasm parity runner (`WasmBatestTestCase`), coverage reporter (`BatestCoverageReporter`), and harness tests. |
 | `src/test/java/org/babblelang/tests/` | Focused Java-API, CLI/AOT/REPL, formatter, parser-SLL, boundary, axiom, printer, and legacy suites, plus test fixtures (`JavaClassDemo`, `NodeWasmRunner`, `BabbleTestBase`). |
 | `src/test/java/org/babblelang/repl/` | Terminal line-editing & completion tests (`TerminalInputTestCase`). |
