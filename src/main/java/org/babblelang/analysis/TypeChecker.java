@@ -1106,6 +1106,11 @@ final class TypeChecker {
                         return recursiveSignature(literal);
                     }
                     Type valueType = synth(def.value);
+                    if (valueType == Type.NOTHING) {
+                        // Never bound (its value never yields one): every read of it is dead
+                        // code, of type nothing; not recorded, so lowering sees no slot type.
+                        return Type.NOTHING;
+                    }
                     type = inferred(valueType);
                 }
             } else if (ScopeAnalysis.isParamDecl(declaration)
@@ -1186,6 +1191,14 @@ final class TypeChecker {
                     }
                 }
                 missingRecursiveType(literal);
+            } else if (ctx instanceof BabbleParser.OverloadExpressionContext overload) {
+                // An alternative's default uses the overload set being typed: a cycle.
+                BabbleParser.DefExpressionContext def = owningDefExpr(overload);
+                warn(
+                        "Missing type: "
+                                + (def != null ? def.name.getText() : "overload")
+                                + " (recursive)",
+                        def != null ? def : overload);
             }
             return Type.ERROR;
         }
