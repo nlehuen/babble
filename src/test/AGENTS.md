@@ -14,9 +14,21 @@ A single `.batest.md` case automatically verifies:
 4. **Grammar & formatter hygiene** — pure `PredictionMode.SLL` parsing (`ParserGrammarTestCase`) and idempotent formatting (`FormatterTestCase`).
 5. **6-scope JaCoCo coverage gating** (`>= 80%` line and `>= 80%` branch across interpreter, `-O0`, `-O1`, `-O2`, shared front end, and shared runtime via `mvn -q verify -Pbatest`).
 
+## Where coverage comes from: `.batest.md` first, Java unit tests for what Babble cannot express
+
+**Most coverage comes from `.batest.md`.** The `-Pbatest` JaCoCo gate counts `BatestTestCase` alone, so its `>= 80%` scopes measure what Babble programs reach, and every behavior a Babble program can show is specified there.
+
+**A test that starts from Babble source code belongs in `.batest.md`.** If the input of a test is a Babble program, write it as a `.batest.md` case, even when what it checks is IR (`hir` goldens), Wasm (`wat` goldens), a diagnostic, or an effect, so long Babble strings should almost never appear in Java tests. The only exceptions are the rows of the table below whose assertion `.batest.md` cannot express (bytecode/reflection inspection, exact `line:column` tables, formatter layout, CLI/AOT/REPL/filesystem harnesses); keep their Babble snippets to a few lines, and when a missing `.batest.md` directive is the obstacle, prefer extending the `.batest.md` harness (`org.babblelang.tests.batest`) over writing Babble in Java.
+
+**Exhaustive low-level coverage comes from Java unit tests that start from Java values.** Babble's surface syntax only reaches a subset of the combinations that the type, effect, and optimizer cores handle (types, effect sets, axioms, bounds, or HIR shapes that no program can produce today, or only through long chains of unrelated features), so very high branch coverage of those cores is often impossible from `.batest.md` alone. Close that gap with direct unit tests of the core's Java API, built from Java values (`Type`, `EffectSet`, `IntBounds`, `AxiomData.MemberAxiom`, hand-built `HirExpr`/`HirModule`, fixture Java classes) rather than from Babble source:
+
+- **Good candidates** are self-contained algebras and analyses with no ANTLR dependency: `TypeAlgebra`, `MatchExhaustiveness`, `OverloadSolver`, `HirConstFolder`, `HirSccpBounds`, `AxiomData`, `IntBounds`, `EGraph`. Prefer **laws over examples**: reflexivity/transitivity of relations, commutativity and upper-bound properties of joins, partitions (`narrowTarget` / `subtractType`), round trips (parse/print), fixpoint convergence, and agreement with the JVM's own semantics (folding vs Java arithmetic), checked over small generated sets of values.
+- **Poor candidates** are the code generators (`Wasm*Gen`, `Wasm*Emitter`, `ClassGen`, `CallEmitter`, `HirEmitter`) and whole-program passes whose contract is a program transformation (`HirSccpPass`, `InlinePass`): their output is code, so `.batest.md` parity runs with `HirVerifier`/`CheckClassAdapter` and `hir`/`wat` goldens test them better than Java goldens that churn with every codegen change.
+- Put such a test in the core's own package under `src/test/java/` (package-private access, e.g. `org.babblelang.analysis`, `org.babblelang.opt.hir`), named after the class or subsystem it tests (`TypeAlgebraTestCase`).
+
 ## When to write a Java JUnit test instead
 
-Add or extend JUnit tests under `src/test/java/` **only for invariants that `.batest.md` cannot observe directly**:
+Besides the low-level unit tests above, add or extend JUnit tests under `src/test/java/` **only for invariants that `.batest.md` cannot observe directly**:
 
 | Category | Why Java JUnit is required | Where it lives |
 |---|---|---|
@@ -31,6 +43,7 @@ When writing an ASM/reflection or Java-API test, **keep it strictly focused on t
 ## Legacy suites & anti-patterns
 
 - **Never recreate `src/test/babble/`** or add standalone `.ba` test scripts; end-to-end language tests live in `src/test/batest/` (`BIP037-D2`).
+- **Do not embed Babble programs in Java tests** to check behavior, IR, Wasm, diagnostics, or effects: that is a `.batest.md` case (see above). Existing inline-Babble suites are legacy; migrate cases out of them rather than adding to them.
 - **Do not add new behavioral/feature tests to legacy JUnit suites** (`DifferentialTestCase` inline snippets, legacy `Babble*TestCase` behavioral classes such as `BabbleExpressionsTestCase` / `BabbleFunctionsTestCase` / `BabbleObjectModelTestCase`, or old phase-named `Bip###P#*` / `Rm###P#*` classes). Put new behavioral and IR-verifiable tests in `src/test/batest/`.
 - **Name files and classes after features or subsystems**, never after implementation phases (`Bip020P1*`, `Rm003P2*`), grab-bag buckets (`*_edges`), or numbered chunks (`*_1`, `*_2`). Never mention unimplemented `RM###` identifiers in test code, comments, filenames, or prose.
 
