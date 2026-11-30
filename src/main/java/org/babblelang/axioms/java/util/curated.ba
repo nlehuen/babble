@@ -271,6 +271,11 @@ axiom java.util.PriorityQueue of E: class (
     def new: fn shared
 )
 
+axiom java.util.Properties: class (
+    def getProperty: fn (key: string!): string?
+    def getProperty: fn (key: string!, defaultValue: string?): string?
+)
+
 axiom java.util.Queue of E: class notnull (
     def element: fn (): E
     def peek: fn (): E?
@@ -278,9 +283,14 @@ axiom java.util.Queue of E: class notnull (
 )
 
 ;; Scanner implements Iterator<String> but performs I/O and mutates internal buffers.
-axiom java.util.Scanner: class notnull (
+axiom java.util.Scanner: class (
+    def findInLine: fn io (pattern: string!): string?
+    def findInLine: fn io (pattern: java.util.regex.Pattern!): string?
+    def findWithinHorizon: fn io (pattern: string!, horizon: int): string?
+    def findWithinHorizon: fn io (pattern: java.util.regex.Pattern!, horizon: int): string?
     def hasNext: fn io (): bool
     def next: fn io (): string!
+    def nextLine: fn io (): string!
 )
 
 axiom java.util.SequencedCollection of E: class notnull (

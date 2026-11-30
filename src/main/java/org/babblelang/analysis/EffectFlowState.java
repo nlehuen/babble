@@ -81,6 +81,7 @@ final class EffectFlowState {
         final Object catchClauses;
         final Reachability.Origin[] caughtOrigins;
         Map<Object, Reachability.Origin> unwindEnv;
+        Reachability.Origin nonLocalStoredOrigins;
         boolean hadLocalThrow;
         boolean hadEscapingThrow;
         boolean hadEscapingJavaError;
@@ -126,6 +127,18 @@ final class EffectFlowState {
                 for (TryFrame frame : activeTryStack) {
                     frame.recordUnwindEnv(env);
                 }
+            }
+        }
+
+        void recordStoredInActiveTry(Reachability.Origin flat) {
+            if (activeTryStack.isEmpty() || flat == null || flat == Reachability.Origin.IMMUTABLE) {
+                return;
+            }
+            for (TryFrame frame : activeTryStack) {
+                frame.nonLocalStoredOrigins =
+                        frame.nonLocalStoredOrigins == null
+                                ? flat
+                                : frame.nonLocalStoredOrigins.join(flat);
             }
         }
 
@@ -208,6 +221,7 @@ final class EffectFlowState {
         final Set<Object> frameReadOwners = Collections.newSetFromMap(new IdentityHashMap<>());
         final Set<Object> frameWriteOwners = Collections.newSetFromMap(new IdentityHashMap<>());
         final Map<Object, Boolean> mutatedOuterDecls = new IdentityHashMap<>();
+        final Set<Object> escapedOuterDecls = Collections.newSetFromMap(new IdentityHashMap<>());
 
         EffectAccum(
                 boolean[] mutParams,

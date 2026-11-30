@@ -497,7 +497,14 @@ final class InitEffectAnalyzer {
                             inner);
                 }
             }
+            if (innerSum != null && !innerSum.effects().borrowThis()) {
+                w.markStoredOrigin(
+                        Reachability.Origin.ofThis(Reachability.THIS_KEY, false),
+                        "captured closure",
+                        inner);
+            }
         }
+        Set<Object> innerEscaped = ec.closureEscapedDecls.get(inner);
         for (Resolution.Variable cap : res.captured(inner)) {
             ParserRuleContext decl = cap.declaration();
             if (decl == null) {
@@ -517,6 +524,15 @@ final class InitEffectAnalyzer {
                                 w.config.pseudoForwarded().get(decl), decl, false);
             }
             if (orig == null) {
+                if (decl instanceof BabbleParser.FnParamContext) {
+                    if (innerEscaped != null && innerEscaped.contains(decl)) {
+                        w.accum.escapedOuterDecls.add(decl);
+                    }
+                    Boolean innerShallow = mutatedOuter.get(decl);
+                    if (innerShallow != null) {
+                        w.accum.mutatedOuterDecls.merge(decl, innerShallow, (a, b) -> a && b);
+                    }
+                }
                 continue;
             }
             if (orig.moved) {
@@ -548,6 +564,19 @@ final class InitEffectAnalyzer {
             }
             if (w.config.paramIndex().containsKey(decl)
                     || w.config.pseudoForwarded().containsKey(decl)) {
+                boolean isCallingParam =
+                        w.config.pseudoForwarded().containsKey(decl)
+                                || (w.config.paramIndex().containsKey(decl)
+                                        && w.config
+                                                .forwardedParams()
+                                                .contains(w.config.paramIndex().get(decl)));
+                if (!isCallingParam && innerEscaped != null && innerEscaped.contains(decl)) {
+                    w.markStoredOrigin(orig, "captured closure", inner);
+                }
+                Boolean innerShallow = mutatedOuter.get(decl);
+                if (innerShallow != null) {
+                    w.recordTargetMutation(orig, inner, "captured closure", inner, innerShallow);
+                }
                 Reachability.Origin flat = orig.flattenElements();
                 Reachability.Origin alias = flat.stripDirectIdentity(false);
                 closure = closure == Reachability.Origin.IMMUTABLE ? alias : closure.join(alias);

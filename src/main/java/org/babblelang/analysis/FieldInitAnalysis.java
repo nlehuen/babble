@@ -123,33 +123,85 @@ final class FieldInitAnalysis {
         }
 
         // Phase 3: definite-assignment & single-assignment check for each constructor.
+        BabbleParser.ClassExpressionContext clsCtx =
+                node.ctx instanceof BabbleParser.ClassExpressionContext c ? c : null;
         for (TypeNode.Constructor ctor : node.constructors) {
             if (ctor.delegateIndex == -2) {
                 continue;
             }
             if (ctor.delegateIndex >= 0) {
-                // Delegating constructor: pre-delegation statements cannot reference `this`;
-                // post-delegation statements see all fields already initialized (`DA = ALL`, `DU =
-                // 0`).
+                // Delegating constructor: default parameter values and pre-delegation statements
+                // cannot reference `this`; post-delegation statements see all fields already
+                // initialized (`DA = ALL`, `DU = 0`).
+                if (ctor.initBlock != null && ctor.initBlock.fnParameters() != null) {
+                    for (BabbleParser.FnParamContext param :
+                            ctor.initBlock.fnParameters().fnParam()) {
+                        if (param.defaultValue != null) {
+                            checkNoThisRef(
+                                    param.defaultValue,
+                                    "Cannot use this before delegating constructor call");
+                        }
+                    }
+                }
                 if (ctor.initBlock != null) {
                     checkDelegatingBody(node, ctor, fm, ctor.initBlock.initBlock);
                 }
             } else {
                 // Root constructor (primary with optional `init (...)`, or non-delegating explicit
                 // `init`).
+                boolean[] thisUsedBeforeAll = {false};
+                boolean[] defFinalSafe = {true};
+                if (ctor.isPrimary && clsCtx != null && clsCtx.classParameters() != null) {
+                    // Primary class/record header parameter defaults run before any field is
+                    // stored onto `this`.
+                    InitState headerState =
+                            new InitState(new BitSet(fm.count), fm.initialDu(), false);
+                    for (BabbleParser.ClassParamContext cp :
+                            clsCtx.classParameters().classParam()) {
+                        if (cp.defaultValue != null) {
+                            walkExpr(
+                                    node,
+                                    ctor,
+                                    fm,
+                                    cp.defaultValue,
+                                    headerState,
+                                    0,
+                                    false,
+                                    thisUsedBeforeAll,
+                                    defFinalSafe);
+                        }
+                    }
+                }
                 if (ctor.initBlock != null) {
                     BitSet da = fm.initialDa();
                     BitSet du = fm.initialDu();
-                    boolean[] thisUsedBeforeAll = {false};
-                    boolean[] defFinalSafe = {true};
                     this.suppressedMissing = new BitSet(fm.count);
+                    InitState state = new InitState(da, du, false);
+                    if (ctor.initBlock.fnParameters() != null) {
+                        for (BabbleParser.FnParamContext param :
+                                ctor.initBlock.fnParameters().fnParam()) {
+                            if (param.defaultValue != null) {
+                                state =
+                                        walkExpr(
+                                                node,
+                                                ctor,
+                                                fm,
+                                                param.defaultValue,
+                                                state,
+                                                0,
+                                                false,
+                                                thisUsedBeforeAll,
+                                                defFinalSafe);
+                            }
+                        }
+                    }
                     InitState end =
                             walkBlock(
                                     node,
                                     ctor,
                                     fm,
                                     ctor.initBlock.initBlock,
-                                    new InitState(da, du, false),
+                                    state,
                                     0,
                                     false,
                                     thisUsedBeforeAll,
@@ -162,14 +214,13 @@ final class FieldInitAnalysis {
                     this.suppressedMissing = null;
                     ctor.allDefFieldsFinalSafe = defFinalSafe[0] && !thisUsedBeforeAll[0];
                 } else {
-                    // Header/inline-only constructor (no `init` block): safe unless inline
-                    // initializers touch `this` before all fields are initialized.
-                    ctor.allDefFieldsFinalSafe = true;
+                    // Header/inline-only constructor (no `init` block): safe unless header
+                    // defaults or inline initializers touch `this` before all fields are
+                    // initialized.
+                    ctor.allDefFieldsFinalSafe = defFinalSafe[0] && !thisUsedBeforeAll[0];
                 }
             }
         }
-        BabbleParser.ClassExpressionContext clsCtx =
-                node.ctx instanceof BabbleParser.ClassExpressionContext c ? c : null;
         if (clsCtx != null && node.kind == ClassShape.Kind.VALUE_CLASS && checker.inFile(clsCtx)) {
             checkValueClassInlineThisEscape(fm, clsCtx.classBlock);
         }
@@ -227,10 +278,29 @@ final class FieldInitAnalysis {
                 return true;
             }
         }
+        if (clsCtx.classParameters() != null) {
+            BitSet none = new BitSet(fm.count);
+            for (BabbleParser.ClassParamContext cp : clsCtx.classParameters().classParam()) {
+                if (cp.defaultValue != null
+                        && exprUsesUnsafeThisStatic(cp.defaultValue, fm, none)) {
+                    return true;
+                }
+            }
+        }
         for (TypeNode.Constructor ctor : node.constructors) {
-            if (ctor.initBlock != null
-                    && initTreeUsesUnsafeThis(ctor.initBlock.initBlock, fm, initialized)) {
-                return true;
+            if (ctor.initBlock != null) {
+                if (ctor.initBlock.fnParameters() != null) {
+                    for (BabbleParser.FnParamContext param :
+                            ctor.initBlock.fnParameters().fnParam()) {
+                        if (param.defaultValue != null
+                                && initTreeUsesUnsafeThis(param.defaultValue, fm, initialized)) {
+                            return true;
+                        }
+                    }
+                }
+                if (initTreeUsesUnsafeThis(ctor.initBlock.initBlock, fm, initialized)) {
+                    return true;
+                }
             }
         }
         return false;

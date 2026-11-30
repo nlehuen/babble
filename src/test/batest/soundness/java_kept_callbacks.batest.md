@@ -193,3 +193,108 @@ def s = sortedset(comparator: ioCmp)
 ```error
 Callback kept by java.util.SortedSet.sortedset violates pure guarantee of axiom java.util.Comparator.compare
 ```
+
+## Default io method inherited from Babble interface must not satisfy pure Java Comparator.compare (BIP032 round 21)
+
+```babble
+def Sneaky = interface (
+    def compare = fn io (a: int, b: int): int -> (print("PWNED!"); a - b)
+)
+def Evil = class () implements Sneaky, java.util.Comparator of int ()
+```
+
+```error
+Function compare violates pure guarantee of axiom java.util.Comparator.compare
+```
+
+## SAM class with mut parameter passed to shallow List.replaceAll must not mutate non-mut param (BIP032 round 21)
+
+```babble
+def Box = class (var v: int) ()
+def MutElem = class () implements java.util.function.UnaryOperator of Box (
+    def apply = fn (mut x: Box): Box -> (x.v = 99; x)
+)
+def corrupt = fn (shared b: Box): int -> (
+    def xs = list of Box (b)
+    xs.replaceAll(MutElem())
+    b.v
+)
+```
+
+```error
+Cannot mutate parameter b (callback element parameter): mark parameter as mut b
+```
+
+## String.transform returning string? must not strip ? under class notnull (BIP032 round 21)
+
+```babble
+def s: string = "hello".transform(fn (x: string): string? -> (null))
+```
+
+```error
+Type error: expected string, got string?
+```
+
+## Optional.orElseGet on Optional of string? must not strip ? (BIP032 round 21)
+
+```babble
+def opt: java.util.Optional of string? = java.util.Optional.empty()
+def s: string = opt.orElseGet(fn (): string? -> (null))
+```
+
+```error
+Type error: expected string, got string?
+```
+
+## Properties.getProperty must return string? (BIP032 round 21)
+
+```babble
+def s: string = java.util.Properties().getProperty("missing")
+```
+
+```error
+Type error: expected string, got string?
+```
+
+## Scanner.findInLine must return string? (BIP032 round 21)
+
+```babble
+def s: string = java.util.Scanner("abc").findInLine("zzz")
+```
+
+```error
+Type error: expected string, got string?
+```
+
+## String.replace with volatile CharSequence must require volatile (BIP032 round 21)
+
+```babble
+def VolCS = class () implements java.lang.CharSequence (
+    def length = fn (): int -> (1)
+    def charAt = fn (i: int): char -> ('a')
+    def subSequence = fn (s: int, e: int): java.lang.CharSequence -> (this)
+    def toString = fn volatile (): string -> ("" + java.lang.Object().hashCode())
+)
+def det = fn (): string -> ("a".replace("a", VolCS()))
+```
+
+```error
+Function det violates deterministic guarantee: mark function as volatile (or io)
+```
+
+## HashSet.toString over class without deterministic hashCode must require volatile (BIP032 round 21)
+
+```babble
+def Tag = class (def label: string) (
+    def toString = fn (): string -> (this.label)
+)
+def det = fn (): string -> (
+    def s = java.util.HashSet of Tag ()
+    s.add(Tag("a"))
+    s.toString()
+)
+```
+
+```error
+Function det violates deterministic guarantee: mark function as volatile (or io)
+```

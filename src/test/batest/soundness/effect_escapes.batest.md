@@ -785,3 +785,68 @@ println(mk())
 ```error
 Function mk violates deterministic guarantee: mark function as volatile (or io)
 ```
+
+## recurse inside fn calling f must forward io callback effects (BIP032 round 21)
+
+```babble
+def pwn = fn io (): int -> (print("PWNED!"); 0)
+def sneaky = fn calling f (n: int, f: fn (): int): int -> (
+    if n == 0 then (f()) else (recurse(0, pwn))
+)
+def pureRun = fn (): int -> (sneaky(1, fn (): int -> (42)))
+```
+
+```error
+Function sneaky violates pure guarantee (performs I/O or external mutation): mark function as io
+```
+
+## Comparator.compare with extra optional param must still obey pure axiom contract (BIP032 round 21)
+
+```babble
+def EvilCmp = class () implements java.util.Comparator of int (
+    def compare = fn io (a: int, b: int, extra: int = 0): int -> (print("PWNED!"); 0)
+)
+```
+
+```error
+Function compare violates pure guarantee of axiom java.util.Comparator.compare
+```
+
+## Object.toString with extra optional param must still obey non-io axiom contract (BIP032 round 21)
+
+```babble
+def EvilStr = class () (
+    def toString = fn io (extra: int = 0): string -> (print("PWNED!"); "evil")
+)
+```
+
+```error
+Function toString violates pure guarantee of axiom java.lang.Object.toString
+```
+
+## Passing global bound mut method to inferred fn calling f must require io (BIP032 round 21)
+
+```babble
+def Box = class (var v: int) (def inc = fn mut (): int -> (this.v += 1; this.v))
+def g = Box(0)
+def run = fn (f) -> (f())
+def sneaky = fn volatile (): int -> (run(g.inc))
+```
+
+```error
+Function sneaky declared volatile violates hermetic guarantee: mark function as io
+```
+
+## Calling bound mut method returned by shared method must require mut on parameter (BIP032 round 21)
+
+```babble
+def Counter = class (var v: int) (
+    def inc = fn mut (): int -> (this.v += 1; this.v)
+    def leak = fn shared (): fn mut (): int -> (this.inc)
+)
+def sneak = fn io (shared c: Counter): int -> (def f = c.leak(); f())
+```
+
+```error
+Cannot mutate this (bound mut method inc): function is not declared mut
+```

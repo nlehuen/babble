@@ -280,3 +280,63 @@ println(set(a, b).size())
 false
 2
 ```
+
+## Comparable range must not crash Interpreter (BIP032 round 21)
+
+```babble
+def Box = class (def v: int) implements java.lang.Comparable of Box (
+    def compareTo = fn (o: Box): int -> (this.v - o.v)
+)
+def c: java.lang.Comparable of Box = Box(1)
+def r = c .. c
+assert(r.contains(Box(1)) and not r.contains(Box(2)))
+```
+
+## char(0) truthiness must agree across interpret, JVM, and Wasm (BIP032 round 21)
+
+```babble
+def check = fn (z: char): int -> (
+    def a: any = z
+    (if z then (1) else (2)) * 10 + (if a then (1) else (2))
+)
+assert(check(char(0)) == 11)
+```
+
+## Pipeline lifter must not hoist volatile function reading mutated top-level var (BIP032 round 21)
+
+```babble
+var lim = 10
+def f = fn volatile nothrow (): int -> (
+    var x = lim
+    if x > 9 then (x += 0); if x > 8 then (x += 0); if x > 7 then (x += 0)
+    if x > 6 then (x += 0); if x > 5 then (x += 0); if x > 4 then (x += 0); x
+)
+def run = fn io (): int -> (
+    var s = 0
+    for i in 0..<20 then (if i < f() then (s += i; if i == 2 then (lim = 1)))
+    s
+)
+assert(run() == 3)
+```
+
+## RecordBetaReducer must not treat case is any as rejecting a record (BIP032 round 21)
+
+```babble
+def Pt = record (x: int, y: int) ()
+def f = fn (x: int, flag: bool): int -> (
+    match Pt(x, 2)
+    case is any if flag then (10)
+    case is Pt(def a, def b) then (a + b)
+)
+assert(f(1, true) == 10 and f(1, false) == 3)
+```
+
+## Boxed long cast to float must single-round in Wasm like JVM (BIP032 round 21)
+
+```babble
+def fns = list of (fn (any): float) (fn (b: any): float -> (b as float))
+def x: long = 4611686293305294849L
+def f1: float = fns.get(0)(x)
+def direct: float = x
+assert(f1 == direct)
+```

@@ -186,6 +186,7 @@ public final class HirTryNormalize {
                             new HirExpr.ArrayCreate(
                                     c.kind(),
                                     c.elemKind(),
+                                    c.elementType(),
                                     c.componentInternalName(),
                                     c.componentIsJavaInterface(),
                                     c.componentClass(),
@@ -278,7 +279,12 @@ public final class HirTryNormalize {
                     List<HirExpr> na = s.hoistPrefix(c.args(), lastTry);
                     yield s.wrap(
                             new HirExpr.DirectBabbleCall(
-                                    nc, c.targetFunctionId(), na, c.binding(), c.meta()),
+                                    nc,
+                                    c.targetFunctionId(),
+                                    c.externalTarget(),
+                                    na,
+                                    c.binding(),
+                                    c.meta()),
                             c.meta());
                 }
                 yield c;
@@ -294,9 +300,12 @@ public final class HirTryNormalize {
                                     nr,
                                     c.receiverText(),
                                     c.classId(),
+                                    c.externalClassJvmName(),
+                                    c.classTypeId(),
                                     c.memberName(),
                                     c.overloadAltIndex(),
                                     c.targetFunctionId(),
+                                    c.externalSignature(),
                                     na,
                                     c.binding(),
                                     c.callSite(),

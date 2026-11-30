@@ -855,6 +855,11 @@ final class EffectBodyWalker implements EffectDiagnosticPort {
                                 : ec.checker.rawTypeOf(assign);
                 assignedVal = checkCompoundAssignEffects(compoundOp, lhsType, lhsOrig, rhs, assign);
             }
+            if (!flow.activeTryStack.isEmpty()) {
+                // Snapshot post-RHS env (including any `move(x)` inside RHS) before overwriting
+                // `decl`, so a throw from RHS leaves `x` moved on unwind into `catch` (BIP032 O3).
+                flow.activeTryStack.peek().recordUnwindEnv(flow.env);
+            }
             if (resolved instanceof ParserRuleContext decl) {
                 if (compoundOp != null) {
                     Reachability.Origin cur = flow.env.get(decl);

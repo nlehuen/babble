@@ -230,7 +230,7 @@ final class TypeChecker {
                         }
                     });
 
-    private List<Type.Function> callableSignatures(Type from) {
+    List<Type.Function> callableSignatures(Type from) {
         if (from instanceof Type.JavaMethod jm) {
             Map<java.lang.reflect.TypeVariable<?>, Type> ownerEnv =
                     JavaTypeBridge.javaTypeEnv(jm.owner(), jm.typeArguments());

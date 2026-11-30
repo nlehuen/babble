@@ -40,6 +40,7 @@ final class JavaCallSolver {
             Type expectedSam = new Type.JavaInstance(java);
             Type actualArg = checker.check(argExpr, expectedSam);
             if (TypeAlgebra.isCallable(actualArg)) {
+                checkJavaSamCallable(argExpr, actualArg, (Type.JavaInstance) expectedSam);
                 checker.coerce(argExpr, actualArg, expectedSam);
                 return expectedSam;
             }
@@ -109,11 +110,160 @@ final class JavaCallSolver {
             return Type.ERROR;
         }
         Type.JavaInstance result = new Type.JavaInstance(java, solvedArgs);
-        if (actualArg instanceof Type.Function actualFn) {
-            checker.subsumes(argExpr, null, actualFn, result);
-        }
+        checkJavaSamCallable(argExpr, actualArg, result);
         checker.callableTyper.coerceSam(argExpr, actualArg, result);
         return result;
+    }
+
+    private void checkJavaSamCallable(
+            BabbleParser.ExpressionContext argExpr, Type actualArg, Type.JavaInstance samTarget) {
+        if (TypeChecker.isUnresolved(actualArg)) {
+            return;
+        }
+        java.lang.reflect.Method sam =
+                org.babblelang.runtime.JavaTypes.functionalMethod(samTarget.type());
+        if (sam == null) {
+            return;
+        }
+        Map<TypeVariable<?>, Type> samEnv =
+                JavaTypeBridge.javaTypeEnv(samTarget.type(), samTarget.typeArguments());
+        int paramCount = sam.getParameterCount();
+        List<Type> javaParamTypes = new ArrayList<>(paramCount);
+        List<Type> fallbackParamTypes = new ArrayList<>(paramCount);
+        for (int i = 0; i < paramCount; i++) {
+            Type pt = JavaTypeBridge.javaExecutableParamType(sam, i, samEnv);
+            javaParamTypes.add(pt);
+            JavaNullability.Nullness nullness = JavaNullability.parameterNullness(sam, i);
+            fallbackParamTypes.add(
+                    nullness == JavaNullability.Nullness.UNSPECIFIED && Type.containsNull(pt)
+                            ? Type.withoutNull(pt)
+                            : pt);
+        }
+        Type.Function javaSamFn = JavaTypeBridge.javaMethodFunctionType(sam, samEnv);
+        Type javaRetType = sam.getReturnType() == void.class ? null : javaSamFn.result();
+        List<Type.Function> sigs =
+                actualArg instanceof Type.Function fn
+                        ? List.of(fn)
+                        : actualArg instanceof Type.Overloaded ov
+                                ? ov.alternatives()
+                                : checker.callableSignatures(actualArg);
+        if (sigs == null || sigs.isEmpty()) {
+            return;
+        }
+        boolean anyArityMatch = false;
+        for (Type.Function implFn : sigs) {
+            if (samArityMatches(implFn, paramCount)) {
+                anyArityMatch = true;
+                if (samSignatureMatches(
+                        implFn, sam, javaParamTypes, fallbackParamTypes, javaRetType)) {
+                    return;
+                }
+            }
+        }
+        // Let coerceSam report the specific arity diagnostic when no alternative fits the arity.
+        if (anyArityMatch) {
+            checker.reportTypeMismatch(actualArg, samTarget, argExpr);
+        }
+    }
+
+    private static boolean samArityMatches(Type.Function implFn, int paramCount) {
+        int min = 0;
+        int total = 0;
+        boolean hasRest = false;
+        for (Type.Parameter p : implFn.parameters()) {
+            if (p.rest()) {
+                hasRest = true;
+            } else {
+                total++;
+                if (!p.optional()) {
+                    min++;
+                }
+            }
+        }
+        return paramCount >= min && (hasRest || paramCount <= total);
+    }
+
+    private boolean samSignatureMatches(
+            Type.Function implFn,
+            java.lang.reflect.Method sam,
+            List<Type> javaParamTypes,
+            List<Type> fallbackParamTypes,
+            Type javaRetType) {
+        int paramCount = sam.getParameterCount();
+        int min = 0;
+        int total = 0;
+        boolean hasRest = false;
+        for (Type.Parameter p : implFn.parameters()) {
+            if (p.rest()) {
+                hasRest = true;
+            } else {
+                total++;
+                if (!p.optional()) {
+                    min++;
+                }
+            }
+        }
+        if (paramCount < min || (!hasRest && paramCount > total)) {
+            return false;
+        }
+        if (!implFn.typeParameters().isEmpty()) {
+            return true;
+        }
+        List<Type.Parameter> params = implFn.parameters();
+        for (int i = 0; i < paramCount; i++) {
+            Type.Parameter p =
+                    i < params.size()
+                            ? params.get(i)
+                            : (!params.isEmpty() && params.get(params.size() - 1).rest()
+                                    ? params.get(params.size() - 1)
+                                    : null);
+            if (p == null) {
+                break;
+            }
+            if (p.unique()) {
+                return false;
+            }
+            Type expectedParam = p.type();
+            if (p.rest() && sam.isVarArgs()) {
+                expectedParam = new Type.Array(expectedParam);
+            }
+            if (TypeChecker.isUnresolved(expectedParam)) {
+                continue;
+            }
+            boolean borrowOk = p.borrow() && !p.mut();
+            Type jp = javaParamTypes.get(i);
+            Type fp = fallbackParamTypes.get(i);
+            boolean ok =
+                    checker.algebra.relate(
+                                    jp,
+                                    expectedParam,
+                                    TypeAlgebra.RelateMode.ASSIGNABLE,
+                                    null,
+                                    borrowOk,
+                                    !p.mut())
+                            || (!fp.equals(jp)
+                                    && checker.algebra.relate(
+                                            fp,
+                                            expectedParam,
+                                            TypeAlgebra.RelateMode.ASSIGNABLE,
+                                            null,
+                                            borrowOk,
+                                            !p.mut()));
+            if (!ok) {
+                return false;
+            }
+        }
+        if (javaRetType != null
+                && !TypeChecker.isUnresolved(implFn.result())
+                && !TypeChecker.isUnresolved(javaRetType)) {
+            Type res = implFn.result();
+            // `any` / `any?` returns are validated at runtime by `JavaTypes.convertResult`.
+            if (res == Type.ANY || res.equals(Type.NULLABLE_ANY)) {
+                return true;
+            }
+            return checker.algebra.assignable(res, javaRetType);
+        }
+        return true;
     }
 
     Type javaConstructorCall(
@@ -332,6 +482,7 @@ final class JavaCallSolver {
                         && arguments.size() == executable.getParameterCount()
                         && !arguments.isEmpty()
                         && ScopeAnalysis.isSpread(arguments.get(arguments.size() - 1));
+        boolean anyRelateFailed = false;
         for (int i = 0; i < arguments.size(); i++) {
             Type paramPat =
                     varArgs
@@ -340,37 +491,44 @@ final class JavaCallSolver {
             paramPatterns.add(paramPat);
             argExprs.add(arguments.get(i).expression());
             int pIdx = varArgs ? Math.min(i, fixed) : i;
+            boolean ok;
             if (ScopeAnalysis.isSpread(arguments.get(i))) {
                 Type sourceElem = solver.extractSequenceElement(argumentTypes.get(i));
                 Type patElem = solver.sequenceTargetElement(paramPat);
                 if (sourceElem != null && patElem != null) {
                     boolean isArr = executable.getParameterTypes()[pIdx].isArray();
-                    checker.algebra.relate(
-                            sourceElem,
-                            patElem,
-                            isArr
-                                    ? TypeAlgebra.RelateMode.ASSIGNABLE
-                                    : TypeAlgebra.RelateMode.SUBTYPE,
-                            store,
-                            false,
-                            false);
+                    ok =
+                            checker.algebra.relate(
+                                    sourceElem,
+                                    patElem,
+                                    isArr
+                                            ? TypeAlgebra.RelateMode.ASSIGNABLE
+                                            : TypeAlgebra.RelateMode.SUBTYPE,
+                                    store,
+                                    false,
+                                    false);
                 } else {
-                    checker.algebra.relate(
-                            argumentTypes.get(i),
-                            paramPat,
-                            TypeAlgebra.RelateMode.ASSIGNABLE,
-                            store,
-                            isJavaParamBorrow(executable, pIdx),
-                            !isJavaParamMut(executable, pIdx));
+                    ok =
+                            checker.algebra.relate(
+                                    argumentTypes.get(i),
+                                    paramPat,
+                                    TypeAlgebra.RelateMode.ASSIGNABLE,
+                                    store,
+                                    isJavaParamBorrow(executable, pIdx),
+                                    !isJavaParamMut(executable, pIdx));
                 }
             } else {
-                checker.algebra.relate(
-                        argumentTypes.get(i),
-                        paramPat,
-                        TypeAlgebra.RelateMode.ASSIGNABLE,
-                        store,
-                        isJavaParamBorrow(executable, pIdx),
-                        !isJavaParamMut(executable, pIdx));
+                ok =
+                        checker.algebra.relate(
+                                argumentTypes.get(i),
+                                paramPat,
+                                TypeAlgebra.RelateMode.ASSIGNABLE,
+                                store,
+                                isJavaParamBorrow(executable, pIdx),
+                                !isJavaParamMut(executable, pIdx));
+            }
+            if (!ok) {
+                anyRelateFailed = true;
             }
         }
         Map<Type.TypeVar, Type> retHints =
@@ -429,8 +587,74 @@ final class JavaCallSolver {
             checker.warn(badArrJava.message(), ctx);
             return null;
         }
+        // Re-check non-spread arguments when constraint solving hit a conflict (e.g.
+        // `Collections.replaceAll(strList, "a", 42)`) so invariant generic containers cannot be
+        // silently polluted (BIP032 T1).
+        if (anyRelateFailed) {
+            Set<TypeVariable<?>> solvedVarSet = Set.copyOf(variables);
+            for (int i = 0; i < arguments.size() && i < argumentTypes.size(); i++) {
+                BabbleParser.CallParameterContext argCtx = arguments.get(i);
+                if (ScopeAnalysis.isSpread(argCtx)) {
+                    continue;
+                }
+                int pIdx = varArgs ? Math.min(i, fixed) : i;
+                java.lang.reflect.Type rawGenParam = executable.getGenericParameterTypes()[pIdx];
+                if (!javaTypeMentionsAny(rawGenParam, solvedVarSet)) {
+                    continue;
+                }
+                Type argType = argumentTypes.get(i);
+                if (TypeChecker.isUnresolved(argType) || TypeAlgebra.isCallable(argType)) {
+                    continue;
+                }
+                Type solvedParam =
+                        varArgs
+                                ? JavaTypeBridge.javaVarArgParamType(executable, i, solved)
+                                : JavaTypeBridge.javaExecutableParamType(executable, i, solved);
+                if (TypeChecker.isUnresolved(solvedParam)) {
+                    continue;
+                }
+                if (!checker.algebra.relate(
+                        argType,
+                        solvedParam,
+                        TypeAlgebra.RelateMode.ASSIGNABLE,
+                        null,
+                        isJavaParamBorrow(executable, pIdx),
+                        !isJavaParamMut(executable, pIdx))) {
+                    checker.subsumes(argCtx.expression(), argType, solvedParam);
+                    return null;
+                }
+            }
+        }
         checkJavaArgumentWidening(executable, solved, arguments, argumentTypes, varArgs, ctx);
         return solved;
+    }
+
+    private static boolean javaTypeMentionsAny(
+            java.lang.reflect.Type gt, Set<TypeVariable<?>> vars) {
+        if (gt instanceof TypeVariable<?> tv) {
+            return vars.contains(tv);
+        }
+        if (gt instanceof java.lang.reflect.ParameterizedType pt) {
+            for (java.lang.reflect.Type arg : pt.getActualTypeArguments()) {
+                if (javaTypeMentionsAny(arg, vars)) {
+                    return true;
+                }
+            }
+        } else if (gt instanceof java.lang.reflect.GenericArrayType gat) {
+            return javaTypeMentionsAny(gat.getGenericComponentType(), vars);
+        } else if (gt instanceof java.lang.reflect.WildcardType wt) {
+            for (java.lang.reflect.Type b : wt.getUpperBounds()) {
+                if (javaTypeMentionsAny(b, vars)) {
+                    return true;
+                }
+            }
+            for (java.lang.reflect.Type b : wt.getLowerBounds()) {
+                if (javaTypeMentionsAny(b, vars)) {
+                    return true;
+                }
+            }
+        }
+        return false;
     }
 
     <E extends Executable> JavaCallMatch<E> javaCall(

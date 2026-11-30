@@ -375,10 +375,12 @@ final class CallTargetResolver {
                 hasRecv
                         ? Reachability.Origin.ofThis(Reachability.THIS_KEY, false)
                         : Reachability.Origin.IMMUTABLE;
+        Set<Integer> forwarded =
+                selfRaw instanceof Type.Function tf ? tf.forwardedEffectParams() : Set.of();
         CallContract contract =
-                buildBabbleContract(selfSum, hasRecv, resType, Set.of(), null, null);
+                buildBabbleContract(selfSum, hasRecv, resType, forwarded, null, null);
         List<CallTransfer.CallArg> callArgs =
-                buildBabbleArgs(call, fParams, Set.of(), null, args, argExprs, argOrigins, null);
+                buildBabbleArgs(call, fParams, forwarded, null, args, argExprs, argOrigins, null);
         CallTransfer.CallSiteInput input =
                 new CallTransfer.CallSiteInput(
                         call,
@@ -394,7 +396,7 @@ final class CallTargetResolver {
                         Reachability.Origin.IMMUTABLE,
                         false,
                         callArgs,
-                        Map.of());
+                        buildOmittedCallbackDefaults(fParams, forwarded, callArgs));
         return CallTransfer.apply(contract, input, w.state, w);
     }
 

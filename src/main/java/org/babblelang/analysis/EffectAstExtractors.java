@@ -1636,7 +1636,7 @@ final class EffectAstExtractors {
                                 EffectBodyWalker.unwrapParens(args.get(0).expression());
                         if (inner instanceof BabbleParser.BinaryOpContext bin
                                 && "/".equals(bin.op.getText())) {
-                            return describeDivDecrease(bin.left, bin.right, env);
+                            return describeDivDecrease(bin.left, bin.right, env, true);
                         }
                     }
                 }
@@ -1644,7 +1644,7 @@ final class EffectAstExtractors {
                 if (rm != null && rm.getDeclaringClass() == Math.class && args.size() == 2) {
                     if ("floorDiv".equals(rm.getName())) {
                         return describeDivDecrease(
-                                args.get(0).expression(), args.get(1).expression(), env);
+                                args.get(0).expression(), args.get(1).expression(), env, false);
                     }
                     if ("floorMod".equals(rm.getName())) {
                         ParamDesc mod = describeArg(args.get(1).expression(), env);
@@ -1669,7 +1669,8 @@ final class EffectAstExtractors {
         private ParamDesc describeDivDecrease(
                 BabbleParser.ExpressionContext numExpr,
                 BabbleParser.ExpressionContext denExpr,
-                ScpPathEnv env) {
+                ScpPathEnv env,
+                boolean floatDiv) {
             ParamDesc num = describeArg(numExpr, env);
             Long denom = evalIntConst(denExpr);
             if (num == null
@@ -1686,7 +1687,10 @@ final class EffectAstExtractors {
                 return new ParamDesc(
                         num.paramIdx(), SizeChangeTermination.Relation.DOWN, true, false);
             }
-            if (denom >= 1) {
+            // Floating-point `/` converts `long` to IEEE-754 `double`, which can round UP above
+            // 2^53 so `long(n / 1) == n + 1` — only exact integer division or `int` (exact in
+            // double) preserves `<= n` when `denom == 1`.
+            if (denom >= 1 && (!floatDiv || ec.checker.rawTypeOf(numExpr) != Type.LONG)) {
                 return num;
             }
             return null;

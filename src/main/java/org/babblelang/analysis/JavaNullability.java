@@ -104,7 +104,9 @@ final class JavaNullability {
             return annotated;
         }
         if (isNullMarked(method)) {
-            return Nullness.NON_NULL;
+            return method.getGenericReturnType() instanceof java.lang.reflect.TypeVariable<?>
+                    ? Nullness.PARAMETRIC
+                    : Nullness.NON_NULL;
         }
         if (isBytecodeAnalysisEnabled()) {
             BytecodeEffectAnalyzer.Result analyzed =
@@ -247,7 +249,7 @@ final class JavaNullability {
         if (own != Nullness.UNSPECIFIED) {
             return own == Nullness.NON_NULL;
         }
-        return isNullMarkedClass(exec.getDeclaringClass());
+        return isNullMarkedClassAnnotations(exec.getDeclaringClass());
     }
 
     /** Direct annotation nullness on a {@code TYPE_USE} {@link AnnotatedType}. */
@@ -302,6 +304,10 @@ final class JavaNullability {
         if (BuiltinAxioms.current().nullMarked(cls)) {
             return true;
         }
+        return isNullMarkedClassAnnotations(cls);
+    }
+
+    private static boolean isNullMarkedClassAnnotations(Class<?> cls) {
         for (Class<?> c = cls; c != null; c = c.getEnclosingClass()) {
             Nullness scope = scanNullMarkedScope(c);
             if (scope != Nullness.UNSPECIFIED) {

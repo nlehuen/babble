@@ -358,7 +358,8 @@ final class CollectionEffectAnalyzer {
                                     eff, ec.javaResolver.equalityProfile(rawType, rawType));
                     eff = CallContract.joinEffects(eff, ec.javaResolver.hashCodeProfile(rawType));
                 } else if ("map".equals(kind)) {
-                    if (rawType instanceof Type.JavaInstance ji
+                    Type unwrappedArg = rawType instanceof Type.Frozen f ? f.of() : rawType;
+                    if (unwrappedArg instanceof Type.JavaInstance ji
                             && java.util.Map.Entry.class.isAssignableFrom(ji.type())
                             && !ji.typeArguments().isEmpty()) {
                         Type keyType = ji.typeArguments().get(0);
@@ -374,7 +375,8 @@ final class CollectionEffectAnalyzer {
                             CallContract.joinEffects(
                                     eff, ec.javaResolver.comparisonProfile(rawType, rawType));
                 } else if ("sortedmap".equals(kind) && !hasComparator) {
-                    if (rawType instanceof Type.JavaInstance ji
+                    Type unwrappedArg = rawType instanceof Type.Frozen f ? f.of() : rawType;
+                    if (unwrappedArg instanceof Type.JavaInstance ji
                             && java.util.Map.Entry.class.isAssignableFrom(ji.type())
                             && !ji.typeArguments().isEmpty()) {
                         Type keyType = ji.typeArguments().get(0);

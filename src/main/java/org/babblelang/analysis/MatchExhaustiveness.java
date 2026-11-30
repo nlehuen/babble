@@ -1224,7 +1224,7 @@ final class MatchExhaustiveness {
             if (!(base instanceof Type.Array)) {
                 return false;
             }
-            return sp.targetType() == null || algebra.overlapsErased(base, sp.targetType());
+            return sp.targetType() == null || typeCovers(sp.targetType(), base);
         }
         return base instanceof Type.JavaInstance ji
                 && (List.class.isAssignableFrom(ji.type())

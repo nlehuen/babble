@@ -396,7 +396,9 @@ final class MatchTyper {
         return u == Type.BOOL
                 || u == Type.STRING
                 || u == Type.CHAR
-                || (u instanceof Type.Instance inst && !inst.node().isInterface());
+                || (u instanceof Type.Instance inst
+                        && !inst.node().isInterface()
+                        && inst.typeArguments().isEmpty());
     }
 
     private static boolean hasFrozenMember(Type t) {

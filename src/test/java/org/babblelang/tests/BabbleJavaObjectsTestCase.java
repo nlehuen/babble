@@ -279,7 +279,7 @@ public class BabbleJavaObjectsTestCase extends BabbleTestBase {
                 2);
         Assertions.assertDoesNotThrow(() ->
                 interpret(
-                        "def O = interface extends java.lang.Comparable of any? ()\ndef C = class () implements O ( def compareTo = fn (o: any): int -> ( 0 ) )"));
+                        "def O = interface extends java.lang.Comparable of any? ()\ndef C = class () implements O ( def compareTo = fn (o: any?): int -> ( 0 ) )"));
     }
 
     @Test

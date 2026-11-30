@@ -314,7 +314,7 @@ def bad = fn io (b: Box): int -> (
 ```
 
 ```error
-Cannot mutate parameter b (bound mut method f): mark parameter as mut b
+Cannot mutate parameter b (captured closure): mark parameter as mut b
 ```
 
 ## Union callable joins mut and const contracts via CallContract.join (BIP052-D1)
@@ -528,4 +528,44 @@ def bad = fn (): int -> ( callIt(Loud, 1) )
 
 ```error
 Function bad violates pure guarantee (performs I/O or external mutation): mark function as io
+```
+
+## String.join over array and list of CharSequence propagates toString effects (BIP032 round 21)
+
+```babble
+def j1 = fn io (): string -> ( java.lang.String.join(",", (array of java.lang.CharSequence).of("a", "b")) )
+def j2 = fn io (): string -> ( java.lang.String.join(",", list of java.lang.CharSequence("c", "d")) )
+assert(j1() == "a,b" and j2() == "c,d")
+```
+
+## Map.getOrDefault preserves fallback argument provenance (BIP052-I3)
+
+```babble
+def Box = class (var x: int) ()
+def pick = fn (m: map of (string, Box), b: Box): Box -> (
+    m.getOrDefault("k", b)
+)
+assert(pick(map of (string, Box)(), Box(5)).x == 5)
+```
+
+## Direct call to detached bound mut Java method marks enclosing function io (BIP052-I3)
+
+```babble
+def makeAdder = fn (mut shared xs: java.util.ArrayList of int): fn io (int): bool -> ( xs.add )
+def ok = fn io (mut shared xs: java.util.ArrayList of int): bool -> (
+    def addFn = makeAdder(xs)
+    addFn(1)
+)
+def xs = java.util.ArrayList of int()
+assert(ok(xs) and xs.size() == 1)
+```
+
+## Inherited Babble interface default method with optional parameter is checked against Object axioms (BIP032 round 21)
+
+```babble
+def Named = interface (
+    def toString = fn (suffix: string = ""): string -> ( "named" + suffix )
+)
+def Thing = class () implements Named ()
+assert(Thing().toString() == "named")
 ```
