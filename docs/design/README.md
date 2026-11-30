@@ -88,6 +88,7 @@ It handles single references, sub-phases, ranges (splitting them when only part 
 | **BIP046** | [Formal verification strategies for Babble](bip046_formal-verification-strategies.md) | 2026-11-28 | Draft (`BIP046-Q1`–`Q6` open; `BIP046-P1`–`P4` tentative) | Survey and strategic blueprint for formally verifying Babble across its pipeline (`BIP044` static hierarchies, `AlgebraicRules`/`PipelineRules`/`IntBounds` SMT verification, Featherweight Babble VGD oracle, and pre-implementation DRF / TLA+ verification of draft `BIP043` parallelism) (`RM028`). |
 | **BIP047** | [Scalar bounds (two-layer interval-with-holes analysis & bounded scalar types)](bip047_scalar-bounds.md) | 2026-11-28 | Partially implemented (Layer 1 `BIP047-I1`–`I5` implemented; Layer 2 `BIP047-P6`–`P7` planned; `BIP047-D1`–`D20` settled) | Two-layer scalar bounds over one wraparound-sound `IntBounds` domain (generalized to canonical disjoint closed intervals ≤ 16 in `BIP047-I5`): Layer 1 (`BIP047-I1`–`I5`) shipped `-O2` CVRP, `BIP031` range-literal bound derivation, `NarrowKind.BOUNDS` guard anchoring, symbolic `0 <= i < arr.size()` WebAssembly 3.0 BCE, `nothrow`-gated LICM/DCE/CSE, inline `div_u`/`rem_u`/`IDIV`/`IREM`, axiom `nonneg`/`positive`/`nonzero` modifiers, and `TypedModuleSummary` return bounds; Layer 2 (`BIP047-P6`–`P7`) adds pure-`SLL` bounded scalar types (`int(> 0, != 5)`, `int(0..<100)`), derived `range of T` typing, `BIP038` `match` exhaustiveness, and `BIP019` axioms (`RM027`). |
 | **BIP048** | [`literally` optimization guard](bip048_literally-optimization-guard.md) | 2026-11-29 | Decided (`BIP048-D1`–`D10` settled; `BIP048-P1`–`P4` planned) | Expression-level `literally ( ... )` optimization barrier (`LITERALLY NL* block`, pure `SLL`, aligning `forever` to `FOREVER NL* block`) that preserves its body at exact `-O0` HIR under `-O1`/`-O2`, acts as an opaque, DCE/CSE/LICM-immune value boundary to surrounding code with a strict outer-constant wall, remains transparent to `BIP008` types and `BIP016` effects, prints as `(literally ...)` in canonical HIR goldens, and lowers with zero runtime overhead to `Interpreter`, JVM bytecode, and WebAssembly 3.0 (`RM026`). |
+| **BIP049** | [Stack traces, debug information, diagnostics & deterministic obfuscation](bip049_debug-info-stack-traces-and-diagnostics.md) | 2026-11-30 | Draft (`BIP049-D1`–`D10` settled; `BIP049-Q1`–`Q5` open; `BIP049-P1`–`P6` planned) | Three-tier debug/release/obfuscation architecture (`-dbg`, readable default release, opt-in `-obfuscate`): demangled multi-frame Babble stack traces by default in CLI/AOT/REPL with `Interpreter` oracle parity, `InlineChain` cross-module attribution fix + SMAP/inline-frame reconstruction at `-O1`/`-O2`, Babble-level JVM `LocalVariableTable` and Wasm `name` + Source Map v3 (`.wasm.map`), auto-TTY rich source diagnostics (`DiagnosticRenderer`), and deterministic `-obfuscate` (ProGuard-style `-keep` rules, dense synthetic lines, Build ID) with zero-mapping-file `babble -deobfuscate` from a matching commit checkout (`RM030`). |
 
 ### Reference / Informational
 
@@ -204,7 +205,7 @@ Completed `BIP014-I5` Half B (`O12`) independently of a standard library via [BI
 
 ## Roadmap
 
-The milestones below sequence all remaining planned BIP work: `BIP015-Q1`/`Q3`–`Q8`, `BIP018-P0`–`P4`, `BIP026-P2`–`P5`, `BIP032-P1`–`P4`, `BIP033-P1`–`P6`, `BIP035-Q1`–`Q12` / `BIP035-P1`–`P6`, `BIP036-P1`/`P5`–`P6`/`P8`–`P9`, `BIP041-P6`, `BIP043-Q1`–`Q6` / `BIP043-P1`–`P6`, `BIP046-Q1`–`Q6` / `BIP046-P1`–`P4`, `BIP047-P6`–`P7`, and `BIP048-P1`–`P4`. Work that no BIP specifies yet is in the [backlog](#backlog-awaiting-a-bip); a milestone that needs one of those items starts by writing its BIP.
+The milestones below sequence all remaining planned BIP work: `BIP015-Q1`/`Q3`–`Q8`, `BIP018-P0`–`P4`, `BIP026-P2`–`P5`, `BIP032-P1`–`P4`, `BIP033-P1`–`P6`, `BIP035-Q1`–`Q12` / `BIP035-P1`–`P6`, `BIP036-P1`/`P5`–`P6`/`P8`–`P9`, `BIP041-P6`, `BIP043-Q1`–`Q6` / `BIP043-P1`–`P6`, `BIP046-Q1`–`Q6` / `BIP046-P1`–`P4`, `BIP047-P6`–`P7`, `BIP048-P1`–`P4`, and `BIP049-Q1`–`Q5` / `BIP049-P1`–`P6`. Work that no BIP specifies yet is in the [backlog](#backlog-awaiting-a-bip); a milestone that needs one of those items starts by writing its BIP.
 
 Every milestone ends with `mvn -B package -PO2` green in all execution modes (`interpret`, `-O0`, `-O1`, `-O2`, `wasm-js -O1`/`-O2`), `ParserGrammarTestCase`, `RuntimeBoundaryTestCase`, `ArchitectureBoundaryTestCase`, `AxiomsTestCase`, `-format -check`, the `-Pbatest` coverage gate, and a byte-identical render of `examples/raytracer/assets/scene.ppm`. The exit criteria below list only what each milestone adds.
 
@@ -231,6 +232,7 @@ The order follows constraints recorded in the BIPs:
 | **RM026** | `literally` optimization guard & `forever (...)` alignment | `BIP048-P1`–`P4` | — | Decided, small, ready now; aids `.batest.md` optimizer tests and aligns `forever` ahead of `RM014`. |
 | **RM027** | Bounded scalar types (`BIP047` Layer 2) | `BIP047-P6`–`P7` | — (Layer 1 `BIP047-I1`–`I5` landed) | Decided, optional follow-up (`RM020` recommended ahead of front-end type-checker additions). |
 | **RM028** | Formal verification | `BIP046-Q1`–`Q6` → `BIP046-P1`–`P4` | — | Draft; independent parallel track (`BIP046-P4` designed to precede `RM017` `BIP043` implementation). |
+| **RM030** | Stack traces, debug info, rich diagnostics & deterministic obfuscation | `BIP049-Q1`–`Q5` → `BIP049-P1`–`P6` (`BIP049-D1`–`D10` settled) | — | Independent across `Interpreter`, JVM, `babblec`, and Wasm 3.0; `BIP049-P1`–`P4` ready now, `P5`–`P6` stretch production obfuscation + `-deobfuscate`. |
 
 ### RM014 — Front-end decision & string templates
 
@@ -363,6 +365,18 @@ Settle [BIP046](bip046_formal-verification-strategies.md) (`BIP046-Q1`–`Q6`) a
   - `BIP046-P4`: pre-implementation Data-Race Freedom proof for draft `BIP043` (`parallel (...)`, `Send`/`Sync`, `@THREADSAFE`, scoped `unique` borrowing) and optional TLA+ / PlusCal model checking of `BIP043`'s chunking & fail-fast cancellation runtime protocol.
 - **Exit criteria:** reproducible containerized proof check with zero `sorry`/`admit`/untrusted axioms, and any SMT/VGD counterexamples regressed in `src/test/batest/soundness/`.
 
+### RM030 — Stack traces, debug info, rich diagnostics & deterministic obfuscation
+
+Deliver [BIP049](bip049_debug-info-stack-traces-and-diagnostics.md) (`BIP049-D1`–`D10` settled; settle `BIP049-Q1`–`Q5`), establishing three explicit build profiles (`-dbg`, readable default release, and stretch opt-in `-obfuscate`) with source-faithful Babble stack traces, rich source diagnostics, full JVM/Wasm debug metadata, and mapping-file-free `-deobfuscate`.
+
+- **Spans:** `BIP049`, `BIP001`, `BIP004`, `BIP006`, `BIP008`, `BIP014`, `BIP024`, `BIP025`, `BIP028`, `BIP029`, `BIP038`, `BIP039`, `BIP040`, `BIP041`
+- **Depends on:** nothing remaining (independent parallel track across `Interpreter`, JVM compiler, `babblec`, and WebAssembly 3.0).
+- **Deliverables:**
+  - `BIP049-P1`–`P2`: `java.base`-only `BabbleStackTrace` demangler (`-Dbabble.stackTrace=none|babble|full`, default `babble` in CLI/AOT/REPL, single-line preserved for JSR-223/`.batest.md`), lightweight `Function.invoke` frame stack in `Interpreter`, `InlineSite` chain on `ExprMeta` fixing cross-module inline attribution, and `-dbg` SMAP + compact inline-frame reconstruction.
+  - `BIP049-P3`–`P4`: non-overlapping JVM `LocalVariableTable` / `LocalVariableTypeTable` on generated Babble classes under `-dbg` (respecting `HirSlotAllocator`), Wasm `-dbg` wiring to extended `name` subsections + zero-dependency Source Map v3 (`.wasm.map`), and auto-TTY `DiagnosticRenderer` (source snippets, carets, secondary provenance notes, Levenshtein typo hints, `-Dbabble.diagnostics=auto|rich|plain`).
+  - `BIP049-P5`–`P6` *(stretch)*: deterministic `babblec -obfuscate` (ProGuard-style `-keep` rules, hard ABI boundaries, R8-style dense synthetic per-method line compaction, embedded Build ID `[build:xxxxxxxx]`, optional `-write-map`) and `babble -deobfuscate` reconstructing full Babble stack traces directly from `(obfuscated trace + matching source checkout)` with Build ID verification.
+- **Exit criteria:** multi-mode stack-trace parity across `interpret`, `-O0`, `-O1 -dbg`, and `-O2 -dbg`; valid JVM LVT/SMAP (`CheckClassAdapter` + JDWP probe) and Wasm `name`/`.wasm.map` (`WasmVerifier` + Node.js); reproducible `-obfuscate` jars/Wasm with 100% round-trip `-deobfuscate` parity and Build ID mismatch rejection; `RuntimeBoundaryTestCase` clean.
+
 ### Backlog awaiting a BIP
 
 Planned work no BIP specifies yet, gathered from decisions of implemented BIPs, the [README](../../README.md)'s planned features and ray-tracer lessons, and [AGENTS.md](../../AGENTS.md)'s known issues. An item a milestone needs gets its BIP when that milestone starts; the others can be proposed at any time.
@@ -386,6 +400,5 @@ Planned work no BIP specifies yet, gathered from decisions of implemented BIPs, 
 | Optional StableHLO / XLA (PJRT) region backend and `BIP018` SIMD/FFM tensor backends (`std/nn`, quantized dtypes) | `BIP033` §9.2, §10.2, §12, `BIP018` | — |
 | WebAssembly follow-ups: `-target wasm-wasi`, `i31ref` small-int boxing, and Wasm threads | `BIP025-D5`, `BIP025-D8`, `BIP025` §11 | — |
 | Pure-JDK FFM terminal line editing (replacing `jline-terminal-jni`) & optional Multi-Release JAR distribution | `BIP018` §3.1, `BIP018-D1` | — |
-| More user-friendly error reports | [README](../../README.md) | — |
 | `babblec` Maven goal and incremental `babblec` | `BIP006-D8`, `BIP001` §9, `BIP010-D3` | — |
 | GraalVM native-image packaging | `BIP006` §9 | — |
