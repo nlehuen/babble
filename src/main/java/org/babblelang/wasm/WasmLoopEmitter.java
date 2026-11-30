@@ -16,6 +16,7 @@ public final class WasmLoopEmitter {
     private final WasmArrayOpsGen arrays;
     private final WasmCollectionOpsGen cols;
     private final WasmRangeOpsGen ranges;
+    private final WasmObjectSystem objects;
     private final WasmFuncEmitter fe;
 
     public WasmLoopEmitter(WasmProgramLinker linker, WasmFuncEmitter fe) {
@@ -24,6 +25,7 @@ public final class WasmLoopEmitter {
         this.arrays = linker.arrays();
         this.cols = linker.collections();
         this.ranges = linker.ranges();
+        this.objects = linker.objects();
         this.fe = fe;
     }
 
@@ -163,9 +165,24 @@ public final class WasmLoopEmitter {
             ctx.vars.putAll(savedVars);
             c.localGet(resLocal).br(ctx.relDepth(breakDepth));
             c.else_();
-            // Babble iterable: call src.iterator() via VTable getMemberFn or direct method
-            emitCallZeroArgMember(srcLocal, "iterator", line);
-            c.localSet(itLocal);
+            if (kind == LoweringTargets.ForKind.DYNAMIC_UNION) {
+                // A union can hold Babble iterables and iterators: call iterator() only on an
+                // object that has one, and iterate over any other directly (Members.hasMember on
+                // the JVM).
+                emitHasMember(srcLocal, "iterator");
+                c.if_();
+                ctx.pushBlock("for_has_iterator");
+                emitCallZeroArgMember(srcLocal, "iterator", line);
+                c.localSet(itLocal);
+                c.else_();
+                c.localGet(srcLocal).localSet(itLocal);
+                ctx.popBlock();
+                c.end();
+            } else {
+                // Babble iterable: call src.iterator() via VTable getMemberFn or direct method
+                emitCallZeroArgMember(srcLocal, "iterator", line);
+                c.localSet(itLocal);
+            }
             for (int i = 0; i < 5; i++) {
                 ctx.popBlock();
                 c.end();
@@ -555,6 +572,52 @@ public final class WasmLoopEmitter {
      * Calls a 0-argument method {@code memberName} on a Babble {@code $Object} stored in {@code
      * recvLocal}.
      */
+    /**
+     * Pushes whether the value in {@code recvLocal} is a Babble object with a member named {@code
+     * name} (a field, a method, or an inherited interface default). The program is closed-world, so
+     * the test compares the object's class id with those of the classes that have the member.
+     */
+    void emitHasMember(int recvLocal, String name) {
+        WasmFuncEmitter.EmitCtx ctx = fe.ctx();
+        WasmCodeBuilder c = ctx.code;
+        java.util.List<Integer> classIds = new java.util.ArrayList<>();
+        for (WasmObjectSystem.ClassInfo ci : objects.allClasses()) {
+            if (hasMember(ci, name)) {
+                classIds.add(ci.classId);
+            }
+        }
+        if (classIds.isEmpty()) {
+            c.i32Const(0);
+            return;
+        }
+        int classId = ctx.newLocal("$classId", WasmValType.I32);
+        c.localGet(recvLocal).refTest(ts.objectType).if_(WasmValType.I32);
+        c.localGet(recvLocal)
+                .refCast(ts.objectType)
+                .structGet(ts.objectType, 0)
+                .structGet(ts.vtableType, 0)
+                .localSet(classId);
+        c.i32Const(0);
+        for (int id : classIds) {
+            c.localGet(classId)
+                    .i32Const(id)
+                    .op(WasmInstr.SimpleOp.I32_EQ)
+                    .op(WasmInstr.SimpleOp.I32_OR);
+        }
+        c.else_().i32Const(0).end();
+    }
+
+    private static boolean hasMember(WasmObjectSystem.ClassInfo ci, String name) {
+        for (int i = 0; i < ci.shape.memberCount(); i++) {
+            if (name.equals(ci.shape.member(i))) {
+                return true;
+            }
+        }
+        java.util.List<Integer> overloads = ci.hir.overloadMethodFunctionIds().get(name);
+        return ci.hir.methodFunctionIds().containsKey(name)
+                || (overloads != null && !overloads.isEmpty());
+    }
+
     void emitCallZeroArgMember(int recvLocal, String memberName, int line) {
         WasmFuncEmitter.EmitCtx ctx = fe.ctx();
         WasmCodeBuilder c = ctx.code;
