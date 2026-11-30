@@ -26,6 +26,13 @@ public final class CompiledFunction implements BabbleFunction {
     private final String name;
 
     /**
+     * The checked type descriptor of each parameter ({@link Types#check}), or null: what a caller
+     * that knows nothing of this function (a Java functional interface built from {@code any})
+     * checks its arguments against, as the interpreter checks at every call.
+     */
+    private final String[] paramChecks;
+
+    /**
      * @param closure the nearest enclosing namespace, for names resolved at runtime
      * @param direct the direct entry point, or null
      * @param captured the cells of the variables of enclosing methods the function uses
@@ -77,6 +84,33 @@ public final class CompiledFunction implements BabbleFunction {
             int optionalParamBits,
             int restIndex,
             String name) {
+        this(
+                body,
+                direct,
+                spec,
+                closure,
+                captured,
+                params,
+                null,
+                required,
+                optionalParamBits,
+                restIndex,
+                name);
+    }
+
+    private CompiledFunction(
+            FunctionBody body,
+            MethodHandle direct,
+            MethodHandle spec,
+            Namespace closure,
+            Object[] captured,
+            String[] params,
+            String[] paramChecks,
+            int required,
+            int optionalParamBits,
+            int restIndex,
+            String name) {
+        this.paramChecks = paramChecks;
         this.body = body;
         this.direct = direct;
         this.spec = spec;
@@ -169,6 +203,41 @@ public final class CompiledFunction implements BabbleFunction {
                 optionalParamBits,
                 restIndex,
                 name);
+    }
+
+    /**
+     * What compiled code calls to create a function literal whose parameters have checked types
+     * ({@code paramChecks}, one descriptor or null per parameter).
+     */
+    public static CompiledFunction create(
+            FunctionBody body,
+            MethodHandle direct,
+            MethodHandle spec,
+            Namespace closure,
+            Object[] captured,
+            String[] params,
+            String[] paramChecks,
+            int required,
+            int optionalParamBits,
+            int restIndex,
+            String name) {
+        return new CompiledFunction(
+                body,
+                direct,
+                spec,
+                closure,
+                captured,
+                params,
+                paramChecks,
+                required,
+                optionalParamBits,
+                restIndex,
+                name);
+    }
+
+    /** The checked type descriptor of each parameter, or null (see {@link #create}). */
+    public String[] paramChecks() {
+        return paramChecks;
     }
 
     /** The direct entry point, or null when the function has too many parameters for one. */

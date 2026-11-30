@@ -421,6 +421,7 @@ final class MethodEntryEmitter {
         boolean hasOptMask = spec && fn.hasOptionalMask();
         int optBits = hasOptMask ? fn.optionalParamBits() : 0;
         int restIndex = fn.restIndex();
+        String[] paramChecks = HirEmitter.paramChecks(fn);
         String method = fn.jvmMethodName();
         String field =
                 emitter.constantPool.add(
@@ -461,12 +462,15 @@ final class MethodEntryEmitter {
                                                 method + "$spec",
                                                 methodSpecDescriptor(fn),
                                                 false));
-                            } else if (restIndex >= 0) {
+                            } else if (restIndex >= 0 || paramChecks != null) {
                                 m.visitInsn(ACONST_NULL);
                             }
                             emitter.constantPool.emitStringArray(m, paramNames);
+                            if (paramChecks != null) {
+                                emitter.constantPool.emitStringArray(m, paramChecks);
+                            }
                             ConstantPool.pushInt(m, required);
-                            if (restIndex >= 0) {
+                            if (restIndex >= 0 || paramChecks != null) {
                                 ConstantPool.pushInt(m, optBits);
                                 ConstantPool.pushInt(m, restIndex);
                             } else if (hasOptMask) {
@@ -474,21 +478,25 @@ final class MethodEntryEmitter {
                             }
                             m.visitLdcInsn(member);
                             String initDesc =
-                                    restIndex >= 0
+                                    paramChecks != null
                                             ? "(L"
                                                     + METHOD_BODY
-                                                    + ";Ljava/lang/invoke/MethodHandle;Ljava/lang/invoke/MethodHandle;[Ljava/lang/String;IIILjava/lang/String;)V"
-                                            : (hasOptMask
+                                                    + ";Ljava/lang/invoke/MethodHandle;Ljava/lang/invoke/MethodHandle;[Ljava/lang/String;[Ljava/lang/String;IIILjava/lang/String;)V"
+                                            : restIndex >= 0
                                                     ? "(L"
                                                             + METHOD_BODY
-                                                            + ";Ljava/lang/invoke/MethodHandle;Ljava/lang/invoke/MethodHandle;[Ljava/lang/String;IILjava/lang/String;)V"
-                                                    : (spec
+                                                            + ";Ljava/lang/invoke/MethodHandle;Ljava/lang/invoke/MethodHandle;[Ljava/lang/String;IIILjava/lang/String;)V"
+                                                    : (hasOptMask
                                                             ? "(L"
                                                                     + METHOD_BODY
-                                                                    + ";Ljava/lang/invoke/MethodHandle;Ljava/lang/invoke/MethodHandle;[Ljava/lang/String;ILjava/lang/String;)V"
-                                                            : "(L"
-                                                                    + METHOD_BODY
-                                                                    + ";Ljava/lang/invoke/MethodHandle;[Ljava/lang/String;ILjava/lang/String;)V"));
+                                                                    + ";Ljava/lang/invoke/MethodHandle;Ljava/lang/invoke/MethodHandle;[Ljava/lang/String;IILjava/lang/String;)V"
+                                                            : (spec
+                                                                    ? "(L"
+                                                                            + METHOD_BODY
+                                                                            + ";Ljava/lang/invoke/MethodHandle;Ljava/lang/invoke/MethodHandle;[Ljava/lang/String;ILjava/lang/String;)V"
+                                                                    : "(L"
+                                                                            + METHOD_BODY
+                                                                            + ";Ljava/lang/invoke/MethodHandle;[Ljava/lang/String;ILjava/lang/String;)V"));
                             m.visitMethodInsn(
                                     INVOKESPECIAL, COMPILED_METHOD, "<init>", initDesc, false);
                         });

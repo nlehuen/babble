@@ -22,6 +22,9 @@ public final class CompiledMethod implements BabbleFunction {
     private final int restIndex;
     private final String name;
 
+    /** The checked type descriptor of each parameter, or null (as {@link CompiledFunction}'s). */
+    private final String[] paramChecks;
+
     public CompiledMethod(
             MethodBody body, MethodHandle direct, String[] params, int required, String name) {
         this(body, direct, null, params, required, 0, -1, name);
@@ -57,6 +60,24 @@ public final class CompiledMethod implements BabbleFunction {
             int optionalParamBits,
             int restIndex,
             String name) {
+        this(body, direct, spec, params, null, required, optionalParamBits, restIndex, name);
+    }
+
+    /**
+     * What compiled code creates for a method whose parameters have checked types ({@code
+     * paramChecks}, one descriptor or "" per parameter).
+     */
+    public CompiledMethod(
+            MethodBody body,
+            MethodHandle direct,
+            MethodHandle spec,
+            String[] params,
+            String[] paramChecks,
+            int required,
+            int optionalParamBits,
+            int restIndex,
+            String name) {
+        this.paramChecks = paramChecks;
         this.body = body;
         this.direct = direct;
         this.spec = spec;
@@ -109,5 +130,10 @@ public final class CompiledMethod implements BabbleFunction {
     @Override
     public String toString() {
         return "function " + name;
+    }
+
+    /** The checked type descriptor of each parameter, or null. */
+    public String[] paramChecks() {
+        return paramChecks;
     }
 }
