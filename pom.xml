@@ -30,6 +30,7 @@
         <batest.minBranchPct>80.0</batest.minBranchPct>
         <batest.minCombinedLinePct>90.0</batest.minCombinedLinePct>
         <batest.minCombinedBranchPct>90.0</batest.minCombinedBranchPct>
+        <batest.updateCoverageFloors>false</batest.updateCoverageFloors>
         <batest.minDumpSizeForUsingPartialChecks>30</batest.minDumpSizeForUsingPartialChecks>
         <batest.includes>**/BatestTestCase.java</batest.includes>
         <maven.test.redirectTestOutputToFile>true</maven.test.redirectTestOutputToFile>
@@ -1052,6 +1053,14 @@
                                         <systemProperty>
                                             <key>batest.minCombinedBranchPct</key>
                                             <value>${batest.minCombinedBranchPct}</value>
+                                        </systemProperty>
+                                        <systemProperty>
+                                            <key>batest.coverageFloors</key>
+                                            <value>${project.basedir}/src/test/coverage-floors.properties</value>
+                                        </systemProperty>
+                                        <systemProperty>
+                                            <key>batest.updateCoverageFloors</key>
+                                            <value>${batest.updateCoverageFloors}</value>
                                         </systemProperty>
                                         <systemProperty>
                                             <key>batest.jacocoUnit</key>

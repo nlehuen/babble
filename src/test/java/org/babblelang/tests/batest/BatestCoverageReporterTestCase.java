@@ -1623,7 +1623,8 @@ public class BatestCoverageReporterTestCase {
                 err.getMessage()
                         .startsWith(
                                 "Combined (.batest + unit tests) branch coverage below 90.0%"
-                                        + " threshold: Shared Front-End (analysis)=89.0%"
+                                        + " threshold (or the scope's floor): Shared Front-End"
+                                        + " (analysis)=89.0%"
                                         + " (89/100, NEED +1 br)"),
                 err.getMessage());
         Assertions.assertTrue(err.getMessage().contains("Java unit tests"), err.getMessage());
@@ -1634,13 +1635,13 @@ public class BatestCoverageReporterTestCase {
         Assertions.assertTrue(console.contains("Combined Gate (90.0% ln/br)"), console);
         Assertions.assertTrue(
                 console.contains(
-                        "Shared Front-End (analysis)   85.0% /  85.0%   40.0% /  40.0%"
-                                + "   91.0% /  89.0%  NEED +1 br"),
+                        "Shared Front-End (analysis)   85.0% /  85.0%    40.0% /  40.0%"
+                                + "    91.0% /  89.0%   NEED +1 br"),
                 console);
         Assertions.assertTrue(
                 console.contains(
-                        "Interpreter (impl.*)          85.0% /  85.0%  100.0% / 100.0%"
-                                + "   95.0% /  95.0%  PASS"),
+                        "Interpreter (impl.*)          85.0% /  85.0%   100.0% / 100.0%"
+                                + "    95.0% /  95.0%   PASS"),
                 console);
         // The ranked hotspots stay those of .batest.md alone.
         Assertions.assertTrue(console.contains("=== TOP UNCOVERED BY .batest, BY SCOPE"), console);
@@ -1693,6 +1694,120 @@ public class BatestCoverageReporterTestCase {
                 missBuf.toString(StandardCharsets.UTF_8)
                         .contains("Unit-test coverage not measured"),
                 missBuf.toString(StandardCharsets.UTF_8));
+    }
+
+    @Test
+    public void testCombinedBranchFloorsRatchetUp(@TempDir Path tmp) throws Exception {
+        Assertions.assertEquals(82.0, BatestCoverageReporter.ratchetFloor(82.53));
+        Assertions.assertEquals(82.5, BatestCoverageReporter.ratchetFloor(82.75));
+        Assertions.assertEquals(81.5, BatestCoverageReporter.ratchetFloor(81.84));
+
+        Path reportDir = tmp.resolve("report-floors");
+        writePassingOutcomes(reportDir);
+        Path xmlI = tmp.resolve("i.xml");
+        Path xmlC = tmp.resolve("c.xml");
+        Path xmlC0 = tmp.resolve("c0.xml");
+        Path xmlOpt = tmp.resolve("opt.xml");
+        writeClass(xmlI, "interpret", "org/babblelang/engine/impl", "Interpreter", 15, 85);
+        writeClass(xmlC, "compile", "org/babblelang/analysis", "TypeChecker", 15, 85);
+        writeClass(xmlC0, "compile-O0", "org/babblelang/compiler", "BabbleCompiler", 15, 85);
+        writeClass(xmlOpt, "opt", "org/babblelang/opt", "PassManager", 15, 85);
+        Path xmlUnit = tmp.resolve("unit.xml");
+        writeClass(xmlUnit, "unit", "org/babblelang/analysis", "TypeChecker", 60, 40);
+        Path cI = tmp.resolve("ci.xml");
+        Path cC = tmp.resolve("cc.xml");
+        Path cC0 = tmp.resolve("cc0.xml");
+        Path cOpt = tmp.resolve("copt.xml");
+        writeClass(cI, "combined-interpret", "org/babblelang/engine/impl", "Interpreter", 5, 95);
+        writeClass(cC0, "combined-compile-O0", "org/babblelang/compiler", "BabbleCompiler", 5, 95);
+        writeClass(cOpt, "combined-opt", "org/babblelang/opt", "PassManager", 5, 95);
+        Path floorsFile = tmp.resolve("floors.properties");
+        Files.writeString(
+                floorsFile,
+                "# floors\ncombined.branch.frontEnd=88.0\ncombined.branch.compiler=85.0\n",
+                StandardCharsets.UTF_8);
+        BatestCoverageReporter.UnitCoverageInputs gate =
+                new BatestCoverageReporter.UnitCoverageInputs(
+                        xmlUnit, cI, cC, cC0, cOpt, null, 90.0, 90.0, floorsFile, false);
+        BatestCoverageReporter.UnitCoverageInputs update =
+                new BatestCoverageReporter.UnitCoverageInputs(
+                        xmlUnit, cI, cC, cC0, cOpt, null, 90.0, 90.0, floorsFile, true);
+
+        // 1. 89% combined branches pass the front end's 88% floor, and could raise it to 88.5%.
+        writeFrontEnd(cC, 89);
+        ByteArrayOutputStream buf = new ByteArrayOutputStream();
+        runWith(reportDir, xmlI, xmlC, xmlC0, xmlOpt, tmp, gate, buf);
+        String console = buf.toString(StandardCharsets.UTF_8);
+        Assertions.assertTrue(
+                console.contains("PASS (br floor 88.0%, can rise to 88.5%)"), console);
+
+        // 2. Below its floor, the scope fails with the floor in the message.
+        writeFrontEnd(cC, 87);
+        AssertionError below =
+                Assertions.assertThrows(
+                        AssertionError.class,
+                        () ->
+                                runWith(
+                                        reportDir,
+                                        xmlI,
+                                        xmlC,
+                                        xmlC0,
+                                        xmlOpt,
+                                        tmp,
+                                        gate,
+                                        new ByteArrayOutputStream()));
+        Assertions.assertTrue(
+                below.getMessage()
+                        .contains(
+                                "Shared Front-End (analysis) [floor 88.0%]=87.0% (87/100, NEED +1"
+                                        + " br)"),
+                below.getMessage());
+
+        // 3. The update raises a floor, drops a scope that reached 90%, and never lowers one.
+        writeFrontEnd(cC, 89);
+        AssertionError raised =
+                Assertions.assertThrows(
+                        AssertionError.class,
+                        () ->
+                                runWith(
+                                        reportDir,
+                                        xmlI,
+                                        xmlC,
+                                        xmlC0,
+                                        xmlOpt,
+                                        tmp,
+                                        update,
+                                        new ByteArrayOutputStream()));
+        Assertions.assertTrue(
+                raised.getMessage().startsWith("Raised 2 combined branch floor(s) in "),
+                raised.getMessage());
+        Assertions.assertEquals(
+                "# floors\ncombined.branch.frontEnd=88.5\n",
+                Files.readString(floorsFile, StandardCharsets.UTF_8));
+        // Already at its floor: nothing to raise, so the update run passes.
+        runWith(reportDir, xmlI, xmlC, xmlC0, xmlOpt, tmp, update, new ByteArrayOutputStream());
+        Assertions.assertEquals(
+                "# floors\ncombined.branch.frontEnd=88.5\n",
+                Files.readString(floorsFile, StandardCharsets.UTF_8));
+
+        Files.writeString(floorsFile, "combined.branch.bogus=1.0\n", StandardCharsets.UTF_8);
+        Assertions.assertThrows(
+                IllegalArgumentException.class,
+                () -> BatestCoverageReporter.readCoverageFloors(floorsFile));
+    }
+
+    private static void writeFrontEnd(Path xml, int coveredBranches) throws Exception {
+        Files.writeString(
+                xml,
+                xmlWithSingleClass(
+                        "combined-compile",
+                        "org/babblelang/analysis",
+                        "TypeChecker",
+                        5,
+                        95,
+                        100 - coveredBranches,
+                        coveredBranches),
+                StandardCharsets.UTF_8);
     }
 
     private static void runWith(
