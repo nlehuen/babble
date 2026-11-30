@@ -1,6 +1,6 @@
 # Soundness regressions: `opt` (`R5`) & `interop` (`J3`) value parity across the interpreter, compiled code and WebAssembly
 
-Promoted from `BIP032` round 17 quarantine (`interop_j3_interpreter_natural_order_compare.batest.md`, `opt_r5_sccp_abs_min_value_boxed_long.batest.md`, `opt_r5_wasm_collection_double_hashcode.batest.md`) and round 18 (`opt_r5_wasm_method_used_before_definition.batest.md`): a Java method a non-public JDK class specializes (`Overloads.resolveMethodDetailed`), an `int` constant `-O2` folds (`HirSccpBounds`, `HirVerifier`), the hash of collections, arrays and ranges (`Range.hash`, the WebAssembly runtime's `java_hash`), and a method a class body reaches before its `def` (the WebAssembly `$mdef` counter, `WasmConstructorEmitter.methodTdzOrdinals`).
+Promoted from `BIP032` round 17 quarantine (`interop_j3_interpreter_natural_order_compare.batest.md`, `opt_r5_sccp_abs_min_value_boxed_long.batest.md`, `opt_r5_wasm_collection_double_hashcode.batest.md`) round 18 (`opt_r5_wasm_method_used_before_definition.batest.md`) and round 19 (`opt_r5_wasm_local_class_shared_across_evaluations.batest.md`, `opt_r4_local_interface_def_dropped_crash.batest.md`): a Java method a non-public JDK class specializes (`Overloads.resolveMethodDetailed`), an `int` constant `-O2` folds (`HirSccpBounds`, `HirVerifier`), the hash of collections, arrays and ranges (`Range.hash`, the WebAssembly runtime's `java_hash`), a method a class body reaches before its `def` (the WebAssembly `$mdef` counter, `WasmConstructorEmitter.methodTdzOrdinals`), the class value of each evaluation of a class expression (`ClassInfo.perEval`), and the local interface an `implements` clause reads (`ClassExpr.typeRefVars`).
 
 ## compare on a natural-order Comparator works in every mode
 
@@ -164,4 +164,73 @@ println(c.b + c.f())
 
 ```stdout
 20
+```
+
+## Each evaluation of a local class has its own statics
+
+A class is an expression: every evaluation of a `class`, `record`, `object` or `interface` expression is a new class value with statics of its own, in every backend.
+
+```babble
+def mk = fn io (k: int): int -> (
+    def L = class () ()
+    static (
+        private var n: int = 0
+        def base = k * 10
+        def bump = fn io (): int -> ( this.n += 1; this.n + this.base )
+    )
+    L.bump()
+)
+println(mk(1) + mk(2))
+```
+
+```stdout
+32
+```
+
+## Two evaluations of a class, record, object or interface expression are different class values
+
+```babble
+def mkC = fn (): any -> ( def L = class () (); L )
+def mkR = fn (k: int): any -> ( def R = record (v: int) (); R(k) )
+def mkO = fn (): any -> ( object ( def x = 1 ) )
+def mkI = fn (): any -> ( def I = interface ( def m: fn (): int ); I )
+println("" + (mkC() == mkC()) + (mkR(1) == mkR(1)) + (classof(mkO()) == classof(mkO())) + (mkI() == mkI()))
+```
+
+```stdout
+falsefalsefalsefalse
+```
+
+## Records and static factories of one evaluation share its class value
+
+```babble
+def mk = fn io (k: int): string -> (
+    def P = record (x: int) ( def bump = fn (): P -> ( P(this.x + 1) ) )
+    static ( def make = fn (v: int): P -> ( this(v * k) ) )
+    def a = P.make(2)
+    "" + a.bump() + (classof(a.bump()) == P) + (a.bump() == P(2 * k + 1)) + set(P(1), P(1)).size()
+)
+println(mk(3))
+```
+
+```stdout
+P(x: 7)truetrue1
+```
+
+## A local class implementing a local interface compiles at every level
+
+The `implements` clause reads the local interface when the class is evaluated, so the optimizer keeps its `def`.
+
+```babble
+def mk = fn (k: int): int -> (
+    def A = interface ( def a: fn (): int )
+    def B = interface extends A ( def b = fn (): int -> ( this.a() * 2 ) )
+    def C = class () implements B ( def a = fn (): int -> ( k ) )
+    C().b()
+)
+println(mk(3))
+```
+
+```stdout
+6
 ```

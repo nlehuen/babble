@@ -480,7 +480,10 @@ public final class WasmTypeSystem {
                                                 false),
                                         field("opFn", WasmValType.refNull(opFnSigType), false),
                                         field("typeId", refStr, false),
-                                        field("ifaceCaps", refAnyArrNull, false)))));
+                                        field("ifaceCaps", refAnyArrNull, false),
+                                        // The class value of a class expression evaluated more
+                                        // than once (BIP032 round 19), for classof.
+                                        field("classVal", refAnyNull, true)))));
         rec.add(
                 new WasmTypeDef.SubType(
                         objectType,

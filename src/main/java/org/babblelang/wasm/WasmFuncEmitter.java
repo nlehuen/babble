@@ -461,7 +461,11 @@ public final class WasmFuncEmitter {
             // 4. Allocate locals / cells for all declared variables in this function
             if (thisLocal < 0 && (fi.staticOwnerClass != null || fi.staticOwnerIface != null)) {
                 int stThis = ctx.newLocal("$staticThis", ts.anyRef());
-                if (fi.staticOwnerClass != null) {
+                if (fi.staticThisEnvField >= 0) {
+                    c.localGet(envLocal)
+                            .structGet(fi.closureStructType, fi.staticThisEnvField)
+                            .localSet(stThis);
+                } else if (fi.staticOwnerClass != null) {
                     c.globalGet(fi.staticOwnerClass.classValGlobalIdx).localSet(stThis);
                 } else {
                     c.globalGet(fi.staticOwnerIface.ifaceValGlobalIdx).localSet(stThis);

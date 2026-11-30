@@ -313,8 +313,20 @@ public final class HirLiveness {
                         case HirExpr.CoreCollectionRef ignored -> copy(out);
                         case HirExpr.CoreExceptionRef ignored -> copy(out);
                         case HirExpr.FunctionRef ignored -> copy(out);
-                        case HirExpr.ClassExpr ignored -> copy(effectiveOut);
-                        case HirExpr.InterfaceExpr ignored -> copy(effectiveOut);
+                        case HirExpr.ClassExpr ce -> {
+                            BitSet r = copy(effectiveOut);
+                            for (HirVar v : ce.typeRefVars()) {
+                                useVar(r, v);
+                            }
+                            yield r;
+                        }
+                        case HirExpr.InterfaceExpr ie -> {
+                            BitSet r = copy(effectiveOut);
+                            for (HirVar v : ie.typeRefVars()) {
+                                useVar(r, v);
+                            }
+                            yield r;
+                        }
                         case HirExpr.NameRead ignored -> copy(effectiveOut);
                         case HirExpr.VarRead v -> {
                             BitSet r = copy(effectiveOut);

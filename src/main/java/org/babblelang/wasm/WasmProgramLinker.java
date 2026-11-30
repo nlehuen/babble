@@ -91,6 +91,13 @@ public final class WasmProgramLinker {
 
         public WasmObjectSystem.ClassInfo staticOwnerClass;
         public WasmObjectSystem.IfaceInfo staticOwnerIface;
+
+        /**
+         * The closure field holding the class or interface value of the evaluation whose static
+         * block created this static method, or -1 (BIP032 round 19: a class expression evaluated
+         * more than once has statics per evaluation).
+         */
+        public int staticThisEnvField = -1;
     }
 
     /**
@@ -376,8 +383,9 @@ public final class WasmProgramLinker {
 
         // Phase 1c: Declare all functions, class methods, and interface default methods
         for (ModuleLinkInfo info : linkedModules) {
+            Set<Integer> perEvalStatics = perEvalStaticMethodIds(info);
             for (HirFunction fn : info.input.hir().functions().values()) {
-                declareFunction(info, fn);
+                declareFunction(info, fn, perEvalStatics.contains(fn.id()));
             }
             for (HirClass hc : info.input.hir().classes().values()) {
                 if (hc.staticBlock() != null) {
@@ -419,6 +427,43 @@ public final class WasmProgramLinker {
 
         // Phase 4: Finalize passive UTF-16 string literal segment
         rt.finalizeStrings();
+    }
+
+    /** The static methods of the classes and interfaces evaluated more than once. */
+    private Set<Integer> perEvalStaticMethodIds(ModuleLinkInfo info) {
+        Set<Integer> ids = new java.util.HashSet<>();
+        for (HirClass hc : info.input.hir().classes().values()) {
+            WasmObjectSystem.ClassInfo ci = objects.classByLocal(info.index, hc.id());
+            if (hc.staticBlock() != null && ci != null && ci.perEval) {
+                collectStaticFnIds(hc.staticBlock().body(), ids);
+            }
+        }
+        for (HirInterface hi : info.input.hir().interfaces().values()) {
+            WasmObjectSystem.IfaceInfo ii = objects.ifaceByLocal(info.index, hi.id());
+            if (hi.staticBlock() != null && ii != null && ii.perEval) {
+                collectStaticFnIds(hi.staticBlock().body(), ids);
+            }
+        }
+        return ids;
+    }
+
+    private static void collectStaticFnIds(List<HirExpr> stmts, Set<Integer> ids) {
+        for (HirExpr e : stmts) {
+            if (e instanceof HirExpr.Def d && d.value() != null) {
+                collectFnRefIds(d.value(), ids);
+            }
+        }
+    }
+
+    private static void collectFnRefIds(HirExpr expr, Set<Integer> ids) {
+        HirExpr u = unwrapTypeApply(expr);
+        if (u instanceof HirExpr.FunctionRef fr) {
+            ids.add(fr.functionId());
+        } else if (u instanceof HirExpr.MakeOverloadSet ov) {
+            for (HirExpr op : ov.operands()) {
+                collectFnRefIds(op, ids);
+            }
+        }
     }
 
     private static void markStaticMethods(
@@ -979,7 +1024,7 @@ public final class WasmProgramLinker {
         }
     }
 
-    private void declareFunction(ModuleLinkInfo modInfo, HirFunction fn) {
+    private void declareFunction(ModuleLinkInfo modInfo, HirFunction fn, boolean staticThisEnv) {
         WasmObjectSystem.ClassInfo ownerClass =
                 fn.ownerClassId() >= 0
                         ? objects.classByLocal(modInfo.index, fn.ownerClassId())
@@ -1000,6 +1045,9 @@ public final class WasmProgramLinker {
                                 ? ts.valTypeFor(cv.primitiveKind())
                                 : WasmValType.ref(ts.cellTypeFor(cv.primitiveKind())));
             }
+        }
+        if (!hasThis && staticThisEnv) {
+            capTypes.add(ts.anyRef()); // the class value of its evaluation, after the captures
         }
         boolean hasEnv = !hasThis && !capTypes.isEmpty();
         int closureType = -1;
@@ -1091,6 +1139,9 @@ public final class WasmProgramLinker {
                         isIfaceDefault,
                         hasOptMask,
                         hasBoxedMissingOpt);
+        if (hasEnv && staticThisEnv) {
+            fi.staticThisEnvField = 3 + capTypes.size() - 1;
+        }
         modInfo.functions.put(fn.id(), fi);
     }
 

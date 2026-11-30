@@ -54,6 +54,9 @@ public final class WasmObjectSystem {
         public int ifaceValGlobalIdx = -1;
         public int staticInitDoneGlobalIdx = -1;
 
+        /** Evaluated more than once: each evaluation is a new interface value (BIP032). */
+        public boolean perEval;
+
         IfaceInfo(int ifaceIdx, WasmProgramLinker.ModuleLinkInfo modInfo, HirInterface hir) {
             this.ifaceIdx = ifaceIdx;
             this.modInfo = modInfo;
@@ -76,6 +79,17 @@ public final class WasmObjectSystem {
         public final boolean[] fieldMutable;
         public final boolean[] guaranteedDefinedAfterCtor;
         public final int defMaskFieldIdx; // -1 if none
+
+        /**
+         * Evaluated more than once (not a module's top-level definition): every evaluation is a new
+         * class value with its own vtable, statics and identity, as on the JVM (BIP032 round 19).
+         */
+        public boolean perEval;
+
+        /** Whether constructors take the vtable of the evaluation they belong to. */
+        public boolean perEvalVTable() {
+            return hasCapturingIfaces || perEval;
+        }
 
         /** {@code $mdef}: how many method defs the constructor has run (-1 if none, BIP032). */
         public int mdefFieldIdx = -1;
@@ -263,6 +277,7 @@ public final class WasmObjectSystem {
             for (HirInterface hi : m.input.hir().interfaces().values()) {
                 int idx = allIfaces.size();
                 IfaceInfo ii = new IfaceInfo(idx, m, hi);
+                ii.perEval = !WasmConstructorEmitter.evaluatedOnce(m).contains(hi.id());
                 allIfaces.add(ii);
                 if (hi.typeId() != null) ifacesByTypeId.put(hi.typeId(), ii);
                 if (hi.jvmName() != null) ifacesByJvmName.put(hi.jvmName(), ii);
@@ -655,6 +670,7 @@ public final class WasmObjectSystem {
                         localStagedCtor,
                         bits,
                         words);
+        ci.perEval = !WasmConstructorEmitter.evaluatedOnce(m).contains(hc.id());
         Integer mdef = pendingMdefFields.get(hc);
         if (mdef != null) {
             ci.mdefFieldIdx = mdef;
@@ -1024,6 +1040,9 @@ public final class WasmObjectSystem {
                 .i32Const(0)
                 .return_()
                 .end();
+        if (ci.perEval) {
+            WasmConstructorEmitter.emitSameEvaluationCheck(c, ts);
+        }
         int a = ci.equalsDef.addLocal("a", WasmValType.refNull(ci.structTypeIdx), 2);
         int b = ci.equalsDef.addLocal("b", WasmValType.refNull(ci.structTypeIdx), 2);
         c.localGet(0).refCast(ci.structTypeIdx).localSet(a);
@@ -1815,6 +1834,7 @@ public final class WasmObjectSystem {
                     .refFunc(ci.opDef.funcIndex());
             rt.emitStringLit(c, ci.shape.id() != null ? ci.shape.id() : ci.shape.name());
             c.refNull(ts.anyArrType); // ifaceCaps (field 13)
+            c.refNull(ts.anyType); // classVal (field 14)
             c.structNew(ts.vtableType).globalSet(ci.vtableGlobalIdx);
 
             // $ClassVal (statics slots initialized to $G_UNDEFINED)

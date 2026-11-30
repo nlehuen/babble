@@ -40,6 +40,10 @@ public final class WasmMemberEmitter {
         WasmFuncEmitter.EmitCtx ctx = fe.ctx();
         WasmCodeBuilder c = ctx.code;
         WasmObjectSystem.ClassInfo ci = objects.classByLocal(ctx.modInfo.index, ce.classId());
+        if (ci.perEval) {
+            emitPerEvalClassExpr(ci, ce.meta().line());
+            return;
+        }
 
         // Run static block once if present
         if (ci.hir.staticBlock() != null && !ci.hir.staticBlock().body().isEmpty()) {
@@ -100,6 +104,69 @@ public final class WasmMemberEmitter {
         ctx.stackKind = PrimitiveKind.NONE;
     }
 
+    /**
+     * A class expression evaluated more than once is a new class value every time, as on the JVM
+     * (BIP032 round 19): a vtable of its own (instances compare their class by it, and {@code
+     * classof} returns its {@code classVal}), a fresh statics array its static block fills again,
+     * and, for an object literal, the instance built with that vtable.
+     */
+    private void emitPerEvalClassExpr(WasmObjectSystem.ClassInfo ci, int line) {
+        WasmFuncEmitter.EmitCtx ctx = fe.ctx();
+        WasmCodeBuilder c = ctx.code;
+        int vt = ctx.newLocal("$evVt", WasmValType.refNull(ts.vtableType));
+        int cv = ctx.newLocal("$evCls", ts.anyRef());
+        if (ci.hasCapturingIfaces) {
+            emitPerEvalVTable(ci, line);
+        } else {
+            int baseVt = ctx.newLocal("$evBaseVt", WasmValType.refNull(ts.vtableType));
+            c.globalGet(ci.vtableGlobalIdx).refAsNonNull().localTee(baseVt);
+            c.structGet(ts.vtableType, 0);
+            for (int f = 1; f <= 13; f++) {
+                c.localGet(baseVt).refAsNonNull().structGet(ts.vtableType, f);
+            }
+            c.refNull(ts.anyType).structNew(ts.vtableType);
+        }
+        c.localSet(vt);
+        c.refFunc(ci.genericCtorIdx);
+        rt.emitStringLit(c, ci.shape.name());
+        c.i32Const(ci.classId).i32Const(ci.classId).localGet(vt).refAsNonNull();
+        int csc = ci.shape.staticCount();
+        if (csc > 0) {
+            for (int s = 0; s < csc; s++) {
+                c.globalGet(rt.gUndefined);
+            }
+            c.arrayNewFixed(ts.anyArrType, csc);
+        } else {
+            c.refNull(ts.anyArrType);
+        }
+        if (ci.hasCaptures && !ci.hir.isObject()) {
+            for (HirVar cv0 : ci.hir.capturedVars()) {
+                fe.emitCapturePush(cv0, line);
+            }
+            c.structNew(ci.classValStructType);
+        } else {
+            c.structNew(ts.classValType);
+        }
+        c.localSet(cv);
+        c.localGet(vt).refAsNonNull().localGet(cv).structSet(ts.vtableType, 14);
+        if (ci.hir.staticBlock() != null && !ci.hir.staticBlock().body().isEmpty()) {
+            int stArr = ctx.newLocal("$evStArr", WasmValType.refNull(ts.anyArrType));
+            c.localGet(cv).refCast(ts.classValType).structGet(ts.classValType, 5).localSet(stArr);
+            emitStaticBlockBody(ci, ci.hir.staticBlock(), stArr, cv);
+        }
+        if (ci.hir.isObject()) {
+            c.localGet(vt).refAsNonNull();
+            for (HirVar cv0 : ci.hir.capturedVars()) {
+                fe.emitCapturePush(cv0, line);
+            }
+            if (ci.ctorHasOptMask) c.i32Const(0);
+            c.call(ci.directCtorIdx);
+        } else {
+            c.localGet(cv);
+        }
+        ctx.stackKind = PrimitiveKind.NONE;
+    }
+
     /** Clones {@code G_VT_C} with a fresh {@code ifaceCaps} array capturing live interface envs. */
     private void emitPerEvalVTable(WasmObjectSystem.ClassInfo ci, int line) {
         WasmFuncEmitter.EmitCtx ctx = fe.ctx();
@@ -151,13 +218,17 @@ public final class WasmMemberEmitter {
         for (int f = 1; f <= 12; f++) {
             c.localGet(baseVt).refAsNonNull().structGet(ts.vtableType, f);
         }
-        c.localGet(capArr).structNew(ts.vtableType);
+        c.localGet(capArr).refNull(ts.anyType).structNew(ts.vtableType);
     }
 
     public void emitInterfaceExpr(HirExpr.InterfaceExpr ie) {
         WasmFuncEmitter.EmitCtx ctx = fe.ctx();
         WasmCodeBuilder c = ctx.code;
         WasmObjectSystem.IfaceInfo ii = objects.ifaceByLocal(ctx.modInfo.index, ie.interfaceId());
+        if (ii.perEval) {
+            emitPerEvalInterfaceExpr(ii, ie.meta().line());
+            return;
+        }
 
         if (ii.hir.staticBlock() != null && !ii.hir.staticBlock().body().isEmpty()) {
             c.globalGet(ii.staticInitDoneGlobalIdx).op(WasmInstr.SimpleOp.I32_EQZ).if_();
@@ -192,6 +263,45 @@ public final class WasmMemberEmitter {
             return;
         }
         c.globalGet(ii.ifaceValGlobalIdx).refAsNonNull();
+        ctx.stackKind = PrimitiveKind.NONE;
+    }
+
+    /**
+     * An interface expression evaluated more than once is a new interface value every time, with
+     * statics of its own (BIP032 round 19).
+     */
+    private void emitPerEvalInterfaceExpr(WasmObjectSystem.IfaceInfo ii, int line) {
+        WasmFuncEmitter.EmitCtx ctx = fe.ctx();
+        WasmCodeBuilder c = ctx.code;
+        int iv = ctx.newLocal("$evIface", ts.anyRef());
+        c.i32Const(ii.ifaceIdx);
+        rt.emitStringLit(c, ii.hir.shape().name());
+        int isc = ii.hir.shape().staticCount();
+        if (isc > 0) {
+            for (int s = 0; s < isc; s++) {
+                c.globalGet(rt.gUndefined);
+            }
+            c.arrayNewFixed(ts.anyArrType, isc);
+        } else {
+            c.refNull(ts.anyArrType);
+        }
+        if (ii.hasCaptures()) {
+            int capLocal = ctx.newLocal("$ifCap", WasmValType.refNull(ii.capStructTypeIdx));
+            for (HirVar cv : ii.capturedVars) {
+                fe.emitCapturePush(cv, line);
+            }
+            c.structNew(ii.capStructTypeIdx).localTee(capLocal).globalSet(ii.latestCapEnvGlobalIdx);
+            c.localGet(capLocal);
+        } else {
+            c.refNull(ts.anyType);
+        }
+        c.structNew(ts.ifaceValType).localSet(iv);
+        if (ii.hir.staticBlock() != null && !ii.hir.staticBlock().body().isEmpty()) {
+            int stArr = ctx.newLocal("$evIfStArr", WasmValType.refNull(ts.anyArrType));
+            c.localGet(iv).refCast(ts.ifaceValType).structGet(ts.ifaceValType, 2).localSet(stArr);
+            emitStaticBlockBody(null, ii.hir.staticBlock(), stArr, iv);
+        }
+        c.localGet(iv);
         ctx.stackKind = PrimitiveKind.NONE;
     }
 
@@ -243,12 +353,19 @@ public final class WasmMemberEmitter {
             ctx.stackKind = PrimitiveKind.NONE;
             return;
         }
-        if (ci.hasCapturingIfaces) {
+        if (ci.perEvalVTable()) {
             if (rn.classRef() != null) {
                 fe.emitBoxed(rn.classRef());
-                c.refCast(ts.classValType).structGet(ts.classValType, 4);
-            } else {
+                if (rn.classRefIsInstance()) {
+                    // Another record of the same evaluation (this(...) in a record method).
+                    c.refCast(ts.objectType).structGet(ts.objectType, 0);
+                } else {
+                    c.refCast(ts.classValType).structGet(ts.classValType, 4);
+                }
+            } else if (ci.hasCapturingIfaces) {
                 emitPerEvalVTable(ci, rn.meta().line());
+            } else {
+                c.globalGet(ci.vtableGlobalIdx).refAsNonNull();
             }
         } else if (rn.classRef() != null && !calls.isGuaranteedDefinedPureRef(rn.classRef())) {
             fe.emitVoid(rn.classRef());
@@ -1568,7 +1685,8 @@ public final class WasmMemberEmitter {
             u = ta.inner();
         }
         if (u instanceof HirExpr.ThisRef && ctx.staticOwnerClass != null) {
-            return ctx.staticOwnerClass;
+            // A class evaluated more than once keeps its statics in each evaluation's value.
+            return ctx.staticOwnerClass.perEval ? null : ctx.staticOwnerClass;
         }
         if (u instanceof HirExpr.NameRead nr && !fe.isShadowedInNsScope(nr.name())) {
             boolean defined =

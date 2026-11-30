@@ -913,9 +913,32 @@ public sealed interface HirExpr
 
     record FunctionRef(int functionId, ExprMeta meta) implements HirExpr {}
 
-    record ClassExpr(int classId, ExprMeta meta) implements HirExpr {}
+    /**
+     * A class, record or object expression. {@code typeRefVars} are the local variables its {@code
+     * implements} clause reads when it is evaluated (the root of each type reference), which
+     * liveness and dead-code elimination count as uses (BIP032 round 19).
+     */
+    record ClassExpr(int classId, List<HirVar> typeRefVars, ExprMeta meta) implements HirExpr {
+        public ClassExpr {
+            typeRefVars = List.copyOf(typeRefVars);
+        }
 
-    record InterfaceExpr(int interfaceId, ExprMeta meta) implements HirExpr {}
+        public ClassExpr(int classId, ExprMeta meta) {
+            this(classId, List.of(), meta);
+        }
+    }
+
+    /** An interface expression, with the local variables its extended type references read. */
+    record InterfaceExpr(int interfaceId, List<HirVar> typeRefVars, ExprMeta meta)
+            implements HirExpr {
+        public InterfaceExpr {
+            typeRefVars = List.copyOf(typeRefVars);
+        }
+
+        public InterfaceExpr(int interfaceId, ExprMeta meta) {
+            this(interfaceId, List.of(), meta);
+        }
+    }
 
     record TypeApply(HirExpr inner, ExprMeta meta) implements HirExpr {}
 
