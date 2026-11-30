@@ -35,6 +35,9 @@ public final class BatestCoverageReporter {
     static final double DEFAULT_MIN_LINE_PCT = 80.0;
     static final double DEFAULT_MIN_BRANCH_PCT = 80.0;
 
+    /** The combined ({@code .batest.md} + unit tests) gate, per scope, for lines and branches. */
+    static final double DEFAULT_MIN_COMBINED_PCT = 90.0;
+
     public enum Scope {
         INTERPRETER("Interpreter (impl.*)", "interpreter"),
         COMPILER("Compiler (-O0)", "compiler"),
@@ -332,6 +335,47 @@ public final class BatestCoverageReporter {
             RecordedOutcome compileO0,
             RecordedOutcome compileO2) {}
 
+    /**
+     * The unit-test shard's JaCoCo report and the combined ({@code .batest.md} + unit tests)
+     * reports, one per {@code .batest.md} report, with the combined gate's thresholds.
+     */
+    record UnitCoverageInputs(
+            Path unitXml,
+            Path combinedInterpret,
+            Path combinedCompile,
+            Path combinedCompileO0,
+            Path combinedOpt,
+            Path combinedOptO2,
+            double minLinePct,
+            double minBranchPct) {}
+
+    /** The gate's per-scope coverage computed from one set of JaCoCo reports. */
+    static final class CoverageView {
+        final EnumMap<Scope, Counter> lines = new EnumMap<>(Scope.class);
+        final EnumMap<Scope, Counter> branches = new EnumMap<>(Scope.class);
+        final List<FileCoverage> canonicalClasses = new ArrayList<>();
+        final boolean hasCompileO0Cov;
+        final boolean hasMirCov;
+        Counter sharedInterpLines = new Counter(0, 0);
+        Counter sharedInterpBranches = new Counter(0, 0);
+        Counter sharedCompileLines = new Counter(0, 0);
+        Counter sharedCompileBranches = new Counter(0, 0);
+        Counter sharedCompileO0Lines = new Counter(0, 0);
+        Counter sharedCompileO0Branches = new Counter(0, 0);
+
+        CoverageView(boolean hasCompileO0Cov, boolean hasMirCov) {
+            this.hasCompileO0Cov = hasCompileO0Cov;
+            this.hasMirCov = hasMirCov;
+        }
+
+        /** The scopes this view reports ({@code -O2} only when its report exists). */
+        List<Scope> scopes() {
+            return REPORT_SCOPES.stream()
+                    .filter(sc -> sc != Scope.OPTIMIZER_O2 || hasMirCov)
+                    .toList();
+        }
+    }
+
     private BatestCoverageReporter() {}
 
     public static void main(String[] args) throws Exception {
@@ -375,6 +419,41 @@ public final class BatestCoverageReporter {
         int topPerScope =
                 parseTop(System.getProperty("batest.top", String.valueOf(DEFAULT_TOP_PER_SCOPE)));
         SortMode sortMode = SortMode.parse(System.getProperty("batest.sort", "score"));
+        UnitCoverageInputs unitInputs =
+                new UnitCoverageInputs(
+                        Path.of(
+                                System.getProperty(
+                                        "batest.jacocoUnit", "target/site/jacoco-unit/jacoco.xml")),
+                        Path.of(
+                                System.getProperty(
+                                        "batest.jacocoCombinedInterpret",
+                                        "target/site/jacoco-combined-interpret/jacoco.xml")),
+                        Path.of(
+                                System.getProperty(
+                                        "batest.jacocoCombinedCompile",
+                                        "target/site/jacoco-combined-compile/jacoco.xml")),
+                        Path.of(
+                                System.getProperty(
+                                        "batest.jacocoCombinedCompileO0",
+                                        "target/site/jacoco-combined-compile-O0/jacoco.xml")),
+                        Path.of(
+                                System.getProperty(
+                                        "batest.jacocoCombinedOpt",
+                                        "target/site/jacoco-combined-opt/jacoco.xml")),
+                        Path.of(
+                                System.getProperty(
+                                        "batest.jacocoCombinedOptO2",
+                                        "target/site/jacoco-combined-opt-O2/jacoco.xml")),
+                        Double.parseDouble(
+                                System.getProperty(
+                                                "batest.minCombinedLinePct",
+                                                String.valueOf(DEFAULT_MIN_COMBINED_PCT))
+                                        .trim()),
+                        Double.parseDouble(
+                                System.getProperty(
+                                                "batest.minCombinedBranchPct",
+                                                String.valueOf(DEFAULT_MIN_COMBINED_PCT))
+                                        .trim()));
 
         run(
                 reportDir,
@@ -390,7 +469,8 @@ public final class BatestCoverageReporter {
                 minBranchPct,
                 topPerScope,
                 sortMode,
-                System.out);
+                System.out,
+                unitInputs);
     }
 
     static int parseTop(String raw) {
@@ -623,6 +703,45 @@ public final class BatestCoverageReporter {
             SortMode sortMode,
             PrintStream out)
             throws Exception {
+        run(
+                reportDir,
+                xmlInterpret,
+                xmlCompile,
+                xmlCompileO0,
+                xmlOpt,
+                xmlMir,
+                sourceRoot,
+                filter,
+                inspect,
+                minLinePct,
+                minBranchPct,
+                topPerScope,
+                sortMode,
+                out,
+                null);
+    }
+
+    /**
+     * The full report: with {@code unitInputs}, also the unit-test shard's and the combined
+     * coverage of each scope, and the combined gate.
+     */
+    static void run(
+            Path reportDir,
+            Path xmlInterpret,
+            Path xmlCompile,
+            Path xmlCompileO0,
+            Path xmlOpt,
+            Path xmlMir,
+            Path sourceRoot,
+            String filter,
+            String inspect,
+            double minLinePct,
+            double minBranchPct,
+            int topPerScope,
+            SortMode sortMode,
+            PrintStream out,
+            UnitCoverageInputs unitInputs)
+            throws Exception {
         Files.createDirectories(reportDir);
 
         Map<CaseKey, RecordedOutcome> interpretOutcomes =
@@ -779,6 +898,296 @@ public final class BatestCoverageReporter {
         boolean hasMirCov = xmlMir != null && Files.isRegularFile(xmlMir);
         Map<String, FileCoverage> mirCov = hasMirCov ? parseJacocoXml(xmlMir) : Map.of();
 
+        CoverageView batest =
+                buildView(
+                        interpCov,
+                        compileCov,
+                        compileO0Cov,
+                        optCov,
+                        mirCov,
+                        hasCompileO0Cov,
+                        hasOptCov,
+                        hasMirCov);
+        EnumMap<Scope, Counter> scopeLines = batest.lines;
+        EnumMap<Scope, Counter> scopeBranches = batest.branches;
+        List<FileCoverage> canonicalClasses = batest.canonicalClasses;
+
+        // Unit-test shard and combined (.batest.md + unit tests) coverage of the same scopes.
+        CoverageView unitView = null;
+        CoverageView combinedView = null;
+        if (unitInputs != null && Files.isRegularFile(unitInputs.unitXml())) {
+            Map<String, FileCoverage> unitCov = parseJacocoXml(unitInputs.unitXml());
+            unitView =
+                    buildView(
+                            unitCov,
+                            unitCov,
+                            unitCov,
+                            unitCov,
+                            unitCov,
+                            hasCompileO0Cov,
+                            hasOptCov,
+                            hasMirCov);
+            combinedView =
+                    buildView(
+                            parseIfPresent(unitInputs.combinedInterpret()),
+                            parseIfPresent(unitInputs.combinedCompile()),
+                            parseIfPresent(unitInputs.combinedCompileO0()),
+                            parseIfPresent(unitInputs.combinedOpt()),
+                            parseIfPresent(unitInputs.combinedOptO2()),
+                            hasCompileO0Cov,
+                            hasOptCov,
+                            hasMirCov);
+        }
+
+        EnumMap<Scope, Integer> scopeClassCounts = new EnumMap<>(Scope.class);
+        EnumMap<Scope, List<FileCoverage>> hotspotsByScope = new EnumMap<>(Scope.class);
+        Comparator<FileCoverage> cmp = fileComparator(sortMode);
+        for (Scope scope : REPORT_SCOPES) {
+            scopeClassCounts.put(scope, 0);
+            hotspotsByScope.put(scope, new ArrayList<>());
+        }
+        for (FileCoverage fc : canonicalClasses) {
+            if (hotspotsByScope.containsKey(fc.scope)) {
+                scopeClassCounts.merge(fc.scope, 1, Integer::sum);
+                if (fc.hasUncovered()) {
+                    hotspotsByScope.get(fc.scope).add(fc);
+                }
+            }
+        }
+        for (Scope scope : REPORT_SCOPES) {
+            hotspotsByScope.get(scope).sort(cmp);
+        }
+
+        boolean enforceLineGate = filter.isEmpty() && minLinePct > 0.0;
+        boolean enforceBranchGate = filter.isEmpty() && minBranchPct > 0.0;
+        boolean enforceGate = enforceLineGate || enforceBranchGate;
+        boolean enforceCombined =
+                unitInputs != null
+                        && filter.isEmpty()
+                        && (unitInputs.minLinePct() > 0.0 || unitInputs.minBranchPct() > 0.0);
+
+        writeUncoveredTxt(
+                reportDir.resolve("uncovered.txt"),
+                scopeLines,
+                scopeBranches,
+                hotspotsByScope,
+                sortMode,
+                enforceGate,
+                minLinePct,
+                minBranchPct,
+                sourceRoot);
+        writeSummaryJson(
+                reportDir.resolve("summary.json"),
+                filter,
+                filesSeen.size(),
+                sortedKeys.size(),
+                hasCompileO0Outcomes,
+                hasCompileO2Outcomes,
+                interpPassed,
+                compilePassed,
+                compileO0Passed,
+                compileO2Passed,
+                parityMatched,
+                failures,
+                scopeLines.get(Scope.INTERPRETER),
+                scopeBranches.get(Scope.INTERPRETER),
+                scopeLines.get(Scope.COMPILER),
+                scopeBranches.get(Scope.COMPILER),
+                scopeLines.get(Scope.OPTIMIZER),
+                scopeBranches.get(Scope.OPTIMIZER),
+                hasMirCov,
+                scopeLines.get(Scope.OPTIMIZER_O2),
+                scopeBranches.get(Scope.OPTIMIZER_O2),
+                scopeLines.get(Scope.FRONT_END),
+                scopeBranches.get(Scope.FRONT_END),
+                batest.sharedInterpLines,
+                batest.sharedInterpBranches,
+                hasCompileO0Cov,
+                batest.sharedCompileO0Lines,
+                batest.sharedCompileO0Branches,
+                batest.sharedCompileLines,
+                batest.sharedCompileBranches,
+                scopeLines.get(Scope.SHARED_RUNTIME),
+                scopeBranches.get(Scope.SHARED_RUNTIME),
+                canonicalClasses,
+                hotspotsByScope,
+                sortMode,
+                unitView,
+                combinedView);
+
+        List<FileTiming> slowestFiles =
+                computeFileTimings(
+                        sortedKeys,
+                        interpretOutcomes,
+                        compileO0Outcomes,
+                        compileOutcomes,
+                        compileO2Outcomes);
+
+        printConsoleSummary(
+                out,
+                filter,
+                filesSeen.size(),
+                sortedKeys.size(),
+                hasCompileO0Outcomes,
+                hasCompileO2Outcomes,
+                interpPassed,
+                compilePassed,
+                compileO0Passed,
+                compileO2Passed,
+                parityMatched,
+                failures,
+                scopeLines,
+                scopeBranches,
+                hasMirCov,
+                batest.sharedInterpLines,
+                batest.sharedInterpBranches,
+                hasCompileO0Cov,
+                batest.sharedCompileO0Lines,
+                batest.sharedCompileO0Branches,
+                batest.sharedCompileLines,
+                batest.sharedCompileBranches,
+                scopeClassCounts,
+                hotspotsByScope,
+                slowestFiles,
+                topPerScope,
+                sortMode,
+                enforceGate,
+                minLinePct,
+                minBranchPct,
+                reportDir,
+                inspect,
+                canonicalClasses,
+                sourceRoot,
+                unitInputs,
+                unitView,
+                combinedView,
+                enforceCombined);
+
+        if (sortedKeys.isEmpty()) {
+            throw new IllegalStateException("No .batest cases were recorded in " + reportDir);
+        }
+        if (!failures.isEmpty()) {
+            throw new AssertionError(failures.size() + " .batest case failure(s)");
+        }
+        List<String> gateFailures = new ArrayList<>();
+        if (enforceGate) {
+            List<String> belowLines = new ArrayList<>();
+            List<String> belowBranches = new ArrayList<>();
+            for (Scope scope : REPORT_SCOPES) {
+                if (enforceLineGate) {
+                    checkThreshold(
+                            belowLines, scope.label, scopeLines.get(scope), minLinePct, "ln");
+                }
+                if (enforceBranchGate) {
+                    checkThreshold(
+                            belowBranches,
+                            scope.label,
+                            scopeBranches.get(scope),
+                            minBranchPct,
+                            "br");
+                }
+            }
+            if (!belowLines.isEmpty() || !belowBranches.isEmpty()) {
+                List<String> parts = gateFailures;
+                if (!belowLines.isEmpty()) {
+                    parts.add(
+                            String.format(
+                                    Locale.ROOT,
+                                    "Line coverage below %.1f%% threshold: %s",
+                                    minLinePct,
+                                    String.join(", ", belowLines)));
+                }
+                if (!belowBranches.isEmpty()) {
+                    parts.add(
+                            String.format(
+                                    Locale.ROOT,
+                                    "Branch coverage below %.1f%% threshold: %s",
+                                    minBranchPct,
+                                    String.join(", ", belowBranches)));
+                }
+            }
+        }
+        boolean combinedFailed = false;
+        if (enforceCombined) {
+            if (combinedView == null) {
+                gateFailures.add(
+                        "Unit-test coverage report missing: "
+                                + unitInputs.unitXml()
+                                + " (the combined gate needs the unit-coverage shard's"
+                                + " jacoco-unit.exec, run by mvn verify -Pbatest)");
+                combinedFailed = true;
+            } else {
+                List<String> belowLines = new ArrayList<>();
+                List<String> belowBranches = new ArrayList<>();
+                for (Scope scope : combinedView.scopes()) {
+                    if (unitInputs.minLinePct() > 0.0) {
+                        checkThreshold(
+                                belowLines,
+                                scope.label,
+                                combinedView.lines.get(scope),
+                                unitInputs.minLinePct(),
+                                "ln");
+                    }
+                    if (unitInputs.minBranchPct() > 0.0) {
+                        checkThreshold(
+                                belowBranches,
+                                scope.label,
+                                combinedView.branches.get(scope),
+                                unitInputs.minBranchPct(),
+                                "br");
+                    }
+                }
+                if (!belowLines.isEmpty()) {
+                    gateFailures.add(
+                            String.format(
+                                    Locale.ROOT,
+                                    "Combined (.batest + unit tests) line coverage below %.1f%%"
+                                            + " threshold: %s",
+                                    unitInputs.minLinePct(),
+                                    String.join(", ", belowLines)));
+                }
+                if (!belowBranches.isEmpty()) {
+                    gateFailures.add(
+                            String.format(
+                                    Locale.ROOT,
+                                    "Combined (.batest + unit tests) branch coverage below %.1f%%"
+                                            + " threshold: %s",
+                                    unitInputs.minBranchPct(),
+                                    String.join(", ", belowBranches)));
+                }
+                combinedFailed = !belowLines.isEmpty() || !belowBranches.isEmpty();
+            }
+        }
+        if (!gateFailures.isEmpty()) {
+            throw new AssertionError(
+                    String.join("; ", gateFailures)
+                            + (combinedFailed ? COMBINED_GATE_HINT : "")
+                            + COVERAGE_SKILL_HINT);
+        }
+    }
+
+    /**
+     * Appended to a combined-gate failure: the branches Babble programs cannot reach are covered by
+     * Java unit tests built from Java values ({@code src/test/AGENTS.md}).
+     */
+    static final String COMBINED_GATE_HINT =
+            " (combined gate: cover what no .batest.md case can reach with Java unit tests built"
+                    + " from Java values, as src/test/AGENTS.md describes)";
+
+    /**
+     * Computes the gate's per-scope coverage from one set of JaCoCo reports: the {@code .batest.md}
+     * runs, the unit-test shard (whose single report stands for every mode), or both combined.
+     */
+    static CoverageView buildView(
+            Map<String, FileCoverage> interpCov,
+            Map<String, FileCoverage> compileCov,
+            Map<String, FileCoverage> compileO0Cov,
+            Map<String, FileCoverage> optCov,
+            Map<String, FileCoverage> mirCov,
+            boolean hasCompileO0Cov,
+            boolean hasOptCov,
+            boolean hasMirCov) {
+        CoverageView view = new CoverageView(hasCompileO0Cov, hasMirCov);
         Map<String, FileCoverage> compilerSourceCov = hasCompileO0Cov ? compileO0Cov : compileCov;
         Map<String, FileCoverage> optSourceCov = hasOptCov ? optCov : compileCov;
         Map<String, FileCoverage> frontSourceCov =
@@ -885,7 +1294,7 @@ public final class BatestCoverageReporter {
         }
 
         // Collect canonical FileCoverage per class in its authoritative scope
-        List<FileCoverage> canonicalClasses = new ArrayList<>();
+        List<FileCoverage> canonicalClasses = view.canonicalClasses;
         for (FileCoverage fc : interpCov.values()) {
             if (fc.scope == Scope.INTERPRETER) {
                 canonicalClasses.add(fc);
@@ -913,8 +1322,8 @@ public final class BatestCoverageReporter {
         }
         canonicalClasses.addAll(sharedCombinedMap.values());
 
-        EnumMap<Scope, Counter> scopeLines = new EnumMap<>(Scope.class);
-        EnumMap<Scope, Counter> scopeBranches = new EnumMap<>(Scope.class);
+        EnumMap<Scope, Counter> scopeLines = view.lines;
+        EnumMap<Scope, Counter> scopeBranches = view.branches;
         scopeLines.put(Scope.INTERPRETER, scopeInterpLines[0]);
         scopeBranches.put(Scope.INTERPRETER, scopeInterpBranches[0]);
         scopeLines.put(Scope.COMPILER, scopeCompileLines[0]);
@@ -927,165 +1336,13 @@ public final class BatestCoverageReporter {
         scopeBranches.put(Scope.FRONT_END, scopeFrontBranches[0]);
         scopeLines.put(Scope.SHARED_RUNTIME, sharedUnionLines[0]);
         scopeBranches.put(Scope.SHARED_RUNTIME, sharedUnionBranches[0]);
-
-        EnumMap<Scope, Integer> scopeClassCounts = new EnumMap<>(Scope.class);
-        EnumMap<Scope, List<FileCoverage>> hotspotsByScope = new EnumMap<>(Scope.class);
-        Comparator<FileCoverage> cmp = fileComparator(sortMode);
-        for (Scope scope : REPORT_SCOPES) {
-            scopeClassCounts.put(scope, 0);
-            hotspotsByScope.put(scope, new ArrayList<>());
-        }
-        for (FileCoverage fc : canonicalClasses) {
-            if (hotspotsByScope.containsKey(fc.scope)) {
-                scopeClassCounts.merge(fc.scope, 1, Integer::sum);
-                if (fc.hasUncovered()) {
-                    hotspotsByScope.get(fc.scope).add(fc);
-                }
-            }
-        }
-        for (Scope scope : REPORT_SCOPES) {
-            hotspotsByScope.get(scope).sort(cmp);
-        }
-
-        boolean enforceLineGate = filter.isEmpty() && minLinePct > 0.0;
-        boolean enforceBranchGate = filter.isEmpty() && minBranchPct > 0.0;
-        boolean enforceGate = enforceLineGate || enforceBranchGate;
-
-        writeUncoveredTxt(
-                reportDir.resolve("uncovered.txt"),
-                scopeLines,
-                scopeBranches,
-                hotspotsByScope,
-                sortMode,
-                enforceGate,
-                minLinePct,
-                minBranchPct,
-                sourceRoot);
-        writeSummaryJson(
-                reportDir.resolve("summary.json"),
-                filter,
-                filesSeen.size(),
-                sortedKeys.size(),
-                hasCompileO0Outcomes,
-                hasCompileO2Outcomes,
-                interpPassed,
-                compilePassed,
-                compileO0Passed,
-                compileO2Passed,
-                parityMatched,
-                failures,
-                scopeInterpLines[0],
-                scopeInterpBranches[0],
-                scopeCompileLines[0],
-                scopeCompileBranches[0],
-                scopeOptLines[0],
-                scopeOptBranches[0],
-                hasMirCov,
-                scopeMirLines[0],
-                scopeMirBranches[0],
-                scopeFrontLines[0],
-                scopeFrontBranches[0],
-                sharedInterpLines[0],
-                sharedInterpBranches[0],
-                hasCompileO0Cov,
-                sharedCompileO0Lines[0],
-                sharedCompileO0Branches[0],
-                sharedCompileLines[0],
-                sharedCompileBranches[0],
-                sharedUnionLines[0],
-                sharedUnionBranches[0],
-                canonicalClasses,
-                hotspotsByScope,
-                sortMode);
-
-        List<FileTiming> slowestFiles =
-                computeFileTimings(
-                        sortedKeys,
-                        interpretOutcomes,
-                        compileO0Outcomes,
-                        compileOutcomes,
-                        compileO2Outcomes);
-
-        printConsoleSummary(
-                out,
-                filter,
-                filesSeen.size(),
-                sortedKeys.size(),
-                hasCompileO0Outcomes,
-                hasCompileO2Outcomes,
-                interpPassed,
-                compilePassed,
-                compileO0Passed,
-                compileO2Passed,
-                parityMatched,
-                failures,
-                scopeLines,
-                scopeBranches,
-                hasMirCov,
-                sharedInterpLines[0],
-                sharedInterpBranches[0],
-                hasCompileO0Cov,
-                sharedCompileO0Lines[0],
-                sharedCompileO0Branches[0],
-                sharedCompileLines[0],
-                sharedCompileBranches[0],
-                scopeClassCounts,
-                hotspotsByScope,
-                slowestFiles,
-                topPerScope,
-                sortMode,
-                enforceGate,
-                minLinePct,
-                minBranchPct,
-                reportDir,
-                inspect,
-                canonicalClasses,
-                sourceRoot);
-
-        if (sortedKeys.isEmpty()) {
-            throw new IllegalStateException("No .batest cases were recorded in " + reportDir);
-        }
-        if (!failures.isEmpty()) {
-            throw new AssertionError(failures.size() + " .batest case failure(s)");
-        }
-        if (enforceGate) {
-            List<String> belowLines = new ArrayList<>();
-            List<String> belowBranches = new ArrayList<>();
-            for (Scope scope : REPORT_SCOPES) {
-                if (enforceLineGate) {
-                    checkThreshold(
-                            belowLines, scope.label, scopeLines.get(scope), minLinePct, "ln");
-                }
-                if (enforceBranchGate) {
-                    checkThreshold(
-                            belowBranches,
-                            scope.label,
-                            scopeBranches.get(scope),
-                            minBranchPct,
-                            "br");
-                }
-            }
-            if (!belowLines.isEmpty() || !belowBranches.isEmpty()) {
-                List<String> parts = new ArrayList<>();
-                if (!belowLines.isEmpty()) {
-                    parts.add(
-                            String.format(
-                                    Locale.ROOT,
-                                    "Line coverage below %.1f%% threshold: %s",
-                                    minLinePct,
-                                    String.join(", ", belowLines)));
-                }
-                if (!belowBranches.isEmpty()) {
-                    parts.add(
-                            String.format(
-                                    Locale.ROOT,
-                                    "Branch coverage below %.1f%% threshold: %s",
-                                    minBranchPct,
-                                    String.join(", ", belowBranches)));
-                }
-                throw new AssertionError(String.join("; ", parts) + COVERAGE_SKILL_HINT);
-            }
-        }
+        view.sharedInterpLines = sharedInterpLines[0];
+        view.sharedInterpBranches = sharedInterpBranches[0];
+        view.sharedCompileLines = sharedCompileLines[0];
+        view.sharedCompileBranches = sharedCompileBranches[0];
+        view.sharedCompileO0Lines = sharedCompileO0Lines[0];
+        view.sharedCompileO0Branches = sharedCompileO0Branches[0];
+        return view;
     }
 
     /**
@@ -1203,6 +1460,10 @@ public final class BatestCoverageReporter {
     /** The gate's scope of a class, as defined once in {@link CoverageScopes}. */
     static Scope scopeOf(String qualifiedClass) {
         return Scope.valueOf(CoverageScopes.scopeOf(qualifiedClass).name());
+    }
+
+    private static Map<String, FileCoverage> parseIfPresent(Path xmlPath) throws Exception {
+        return xmlPath != null && Files.isRegularFile(xmlPath) ? parseJacocoXml(xmlPath) : Map.of();
     }
 
     static Map<String, FileCoverage> parseJacocoXml(Path xmlPath) throws Exception {
@@ -1364,7 +1625,11 @@ public final class BatestCoverageReporter {
             Path reportDir,
             String inspect,
             List<FileCoverage> canonicalClasses,
-            Path sourceRoot)
+            Path sourceRoot,
+            UnitCoverageInputs unitInputs,
+            CoverageView unitView,
+            CoverageView combinedView,
+            boolean enforceCombined)
             throws IOException {
         if (!filter.isEmpty()) {
             out.println("[FILTERED: " + filter + "]");
@@ -1551,11 +1816,22 @@ public final class BatestCoverageReporter {
                 minLinePct,
                 minBranchPct);
 
+        if (unitInputs != null) {
+            printCoverageBySource(
+                    out,
+                    scopeLines,
+                    scopeBranches,
+                    unitInputs,
+                    unitView,
+                    combinedView,
+                    enforceCombined);
+        }
+
         out.println();
         String topLabel = topPerScope > 0 ? "top " + topPerScope + "/scope" : "all/scope";
         out.printf(
                 Locale.ROOT,
-                "=== UNCOVERED HOTSPOTS BY SCOPE (%s, ranked by %s) ===%n",
+                "=== TOP UNCOVERED BY .batest, BY SCOPE (%s, ranked by %s) ===%n",
                 topLabel,
                 sortMode.description);
 
@@ -1632,7 +1908,7 @@ public final class BatestCoverageReporter {
         out.println();
         out.println("Full uncovered line/branch map: " + reportDir.resolve("uncovered.txt"));
         out.println(
-                "Inspect class(es) (no re-run):  mvn -q exec:java@batest-report -Pbatest -Dbatest.inspect=<Class[,Class2]> -Dbatest.minLinePct=0 -Dbatest.minBranchPct=0");
+                "Inspect class(es) (no re-run):  mvn -q exec:java@batest-report -Pbatest -Dbatest.inspect=<Class[,Class2]> -Dbatest.minLinePct=0 -Dbatest.minBranchPct=0 -Dbatest.minCombinedLinePct=0 -Dbatest.minCombinedBranchPct=0");
 
         if (!inspect.isEmpty()) {
             printInspect(out, inspect, canonicalClasses, sortMode, sourceRoot);
@@ -1736,6 +2012,69 @@ public final class BatestCoverageReporter {
 
     private static String formatSeconds(double ms) {
         return String.format(Locale.ROOT, "%.2fs", ms / 1000.0);
+    }
+
+    /**
+     * Prints each scope's coverage from the {@code .batest.md} runs, from the unit-test shard, and
+     * from both combined, with the combined gate.
+     */
+    private static void printCoverageBySource(
+            PrintStream out,
+            EnumMap<Scope, Counter> batestLines,
+            EnumMap<Scope, Counter> batestBranches,
+            UnitCoverageInputs unitInputs,
+            CoverageView unitView,
+            CoverageView combinedView,
+            boolean enforceCombined) {
+        out.println();
+        out.println(
+                "=== COVERAGE BY SOURCE (.batest, unit tests, combined) =========================");
+        if (unitView == null) {
+            out.println("Unit-test coverage not measured: " + unitInputs.unitXml() + " is missing");
+            return;
+        }
+        String gateCol =
+                enforceCombined
+                        ? "Combined "
+                                + formatGateHeader(
+                                        unitInputs.minLinePct(), unitInputs.minBranchPct())
+                        : "";
+        out.printf(
+                Locale.ROOT,
+                "%-27s  %-15s  %-15s  %-15s  %s%n",
+                "Scope",
+                ".batest ln / br",
+                "unit ln / br",
+                "combined ln / br",
+                gateCol);
+        out.println(
+                "---------------------------  ---------------  ---------------  ---------------"
+                        + (enforceCombined
+                                ? "  " + "-".repeat(Math.max(24, gateCol.length()))
+                                : ""));
+        for (Scope scope : combinedView.scopes()) {
+            String gate =
+                    enforceCombined
+                            ? "  "
+                                    + formatGateStatus(
+                                            combinedView.lines.get(scope),
+                                            combinedView.branches.get(scope),
+                                            unitInputs.minLinePct(),
+                                            unitInputs.minBranchPct())
+                            : "";
+            out.printf(
+                    Locale.ROOT,
+                    "%-27s  %s  %s  %s%s%n",
+                    scope.label,
+                    formatLnBr(batestLines.get(scope), batestBranches.get(scope)),
+                    formatLnBr(unitView.lines.get(scope), unitView.branches.get(scope)),
+                    formatLnBr(combinedView.lines.get(scope), combinedView.branches.get(scope)),
+                    gate);
+        }
+    }
+
+    private static String formatLnBr(Counter lines, Counter branches) {
+        return String.format(Locale.ROOT, "%5.1f%% / %5.1f%%", lines.pct(), branches.pct());
     }
 
     private static String formatGateHeader(double minLinePct, double minBranchPct) {
@@ -1878,7 +2217,7 @@ public final class BatestCoverageReporter {
             Path sourceRoot)
             throws IOException {
         StringBuilder sb = new StringBuilder();
-        sb.append("# Uncovered lines and branches grouped by scope, ranked by ")
+        sb.append("# Lines and branches uncovered by .batest.md, grouped by scope, ranked by ")
                 .append(sortMode.description)
                 .append("\n\n");
         for (Scope scope : REPORT_SCOPES) {
@@ -2116,7 +2455,9 @@ public final class BatestCoverageReporter {
             Counter shUnionB,
             List<FileCoverage> canonicalClasses,
             EnumMap<Scope, List<FileCoverage>> hotspotsByScope,
-            SortMode sortMode)
+            SortMode sortMode,
+            CoverageView unitView,
+            CoverageView combinedView)
             throws IOException {
         StringBuilder sb = new StringBuilder();
         sb.append("{\n");
@@ -2158,6 +2499,11 @@ public final class BatestCoverageReporter {
                 .append(scopeJson(shUnionL, shUnionB))
                 .append("\n");
         sb.append("  },\n");
+        // The same scopes from the unit-test shard alone, and combined with .batest.md
+        if (unitView != null) {
+            sb.append("  \"unitScopes\": ").append(viewJson(unitView)).append(",\n");
+            sb.append("  \"combinedScopes\": ").append(viewJson(combinedView)).append(",\n");
+        }
         sb.append("  \"failures\": [");
         for (int i = 0; i < failures.size(); i++) {
             FailureEntry f = failures.get(i);
@@ -2257,6 +2603,20 @@ public final class BatestCoverageReporter {
         }
         sb.append("]\n}\n");
         Files.writeString(outPath, sb.toString(), StandardCharsets.UTF_8);
+    }
+
+    private static String viewJson(CoverageView view) {
+        StringBuilder sb = new StringBuilder("{\n");
+        List<Scope> scopes = view.scopes();
+        for (int i = 0; i < scopes.size(); i++) {
+            Scope scope = scopes.get(i);
+            sb.append("    ")
+                    .append(jsonString(scope.jsonKey))
+                    .append(": ")
+                    .append(scopeJson(view.lines.get(scope), view.branches.get(scope)))
+                    .append(i + 1 < scopes.size() ? ",\n" : "\n");
+        }
+        return sb.append("  }").toString();
     }
 
     private static String scopeJson(Counter lines, Counter branches) {
