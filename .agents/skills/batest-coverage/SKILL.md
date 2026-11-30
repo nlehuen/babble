@@ -11,7 +11,7 @@ description: >-
 
 # Raising `.batest.md` coverage with `-crib` probes
 
-The `-Pbatest` gate holds six scopes (`Interpreter (impl.*)`, `Compiler (-O0)`, `Optimizer (-O1)`, `Optimizer (-O2)`, `Shared Front-End (analysis)`, `Shared Runtime (combined)`) at `>= 80%` line and branch coverage, measured **only from `BatestTestCase` runs of `src/test/batest/**/*.batest.md`**: Java JUnit tests and WebAssembly runs never count. A JaCoCo run takes minutes; a `-crib` trial with probes (`docs/design/bip041_crib-server.md` §9) answers *did this case reach that line, and would the gate credit it ?* in tens of milliseconds. This skill is the loop between the two: find a hotspot, understand it, draft a spec, probe it until credited, land it, and confirm with JaCoCo once per file.
+The `-Pbatest` gate holds six scopes (`Interpreter (impl.*)`, `Compiler (-O0)`, `Optimizer (-O1)`, `Optimizer (-O2)`, `Shared Front-End (analysis)`, `Shared Runtime (combined)`) at `>= 80%` line and branch coverage measured **only from `BatestTestCase` runs of `src/test/batest/**/*.batest.md`** (WebAssembly runs never count), and at `>= 90%` combined with the Java unit-test coverage shard (or the scope's ratcheted branch floor in `src/test/coverage-floors.properties`). This skill raises the `.batest.md` part, the hotspots it ranks are those `.batest.md` leaves uncovered, and every case it lands also raises the combined figure; branches no Babble program can reach belong to Java unit tests built from Java values instead (`src/test/AGENTS.md`). A JaCoCo run takes minutes; a `-crib` trial with probes (`docs/design/bip041_crib-server.md` §9) answers *did this case reach that line, and would the gate credit it ?* in tens of milliseconds. This skill is the loop between the two: find a hotspot, understand it, draft a spec, probe it until credited, land it, and confirm with JaCoCo once per file.
 
 Read `src/test/batest/AGENTS.md` (format, budgets, file layout, review checklist) before writing any case.
 
@@ -27,7 +27,7 @@ Read `src/test/batest/AGENTS.md` (format, budgets, file layout, review checklist
 ## Step 1: Baseline
 
 1. Build: `mvn -B -q package -DskipTests` (the crib runs `target/babble-1.0-SNAPSHOT.jar`).
-2. Measure: `mvn -q verify -Pbatest` (minutes; `-Dbatest.minLinePct=0 -Dbatest.minBranchPct=0` keeps a failing gate from hiding the report). It prints the per-scope table and ranked hotspots, and writes `target/batest-report/uncovered.txt` (every missed line and partial branch line, with source text) and `summary.json`. Reuse an existing report only if nothing under `src/main` or `src/test/batest` changed since it was written.
+2. Measure: `mvn -q verify -Pbatest` (minutes; `-Dbatest.minLinePct=0 -Dbatest.minBranchPct=0 -Dbatest.minCombinedLinePct=0 -Dbatest.minCombinedBranchPct=0` keeps a failing gate from hiding the report). It prints the per-scope table and ranked hotspots, and writes `target/batest-report/uncovered.txt` (every missed line and partial branch line, with source text) and `summary.json`. Reuse an existing report only if nothing under `src/main` or `src/test/batest` changed since it was written.
 3. Record the per-scope table as the baseline for the final report, and note the scopes printing `NEED +N br` / `+N ln`.
 
 A run filtered with `-Dbatest.filter` reports coverage of those files alone: useless for choosing hotspots, useful for confirming one (step 4).
@@ -86,10 +86,10 @@ Each attempt costs tens of milliseconds: iterate freely, one change at a time. T
 3. Confirm with JaCoCo that the targeted lines are covered, on that file alone:
    ```bash
    mvn -q verify -Pbatest -Dbatest.filter=<dir>/<file>.batest.md -Dbatest.inspect=<Class> \
-       -Dbatest.minLinePct=0 -Dbatest.minBranchPct=0
+       -Dbatest.minLinePct=0 -Dbatest.minBranchPct=0 -Dbatest.minCombinedLinePct=0 -Dbatest.minCombinedBranchPct=0
    ```
    The targeted lines must no longer appear as `MISS` (or as `BR` for a branch you covered entirely). A probe and JaCoCo can disagree where JaCoCo filters bytecode (`finally` duplicates, string and enum `switch`es, `assert`): trust JaCoCo, and note the case.
-4. Commit each green file with a subject such as `BIP009: cover HirPurity folding guards in compiler/purity.batest.md`, on a branch from fresh `origin/master`.
+4. Commit each green file with a subject such as `BIP009: cover HirPurity folding guards in compiler/purity.batest.md`, on a branch from fresh `origin/master`. After a session's last file, raise the combined branch floors the new cases earned: `mvn -q verify -Pbatest -Dbatest.updateCoverageFloors=true`, then commit `src/test/coverage-floors.properties` (floors only go up).
 
 ## Dead code
 

@@ -12,11 +12,11 @@ A single `.batest.md` case automatically verifies:
 2. **WebAssembly 3.0 parity** (`WasmBatestTestCase`, `wasm-js -O1` and `-O2`) for every portable case, plus optional `wat` golden checks (`BIP025-I5`, `BIP039`).
 3. **Canonical compiler IR invariants** (`hir -O0`, `hir -O1`, `hir -O2` `before`/`final`/`after:<Pass>`) verifying inferred types, effects, algebraic properties, optimizations, and lowering (`BIP029`, `BIP039`).
 4. **Grammar & formatter hygiene** — pure `PredictionMode.SLL` parsing (`ParserGrammarTestCase`) and idempotent formatting (`FormatterTestCase`).
-5. **6-scope JaCoCo coverage gating** (`>= 80%` line and `>= 80%` branch across interpreter, `-O0`, `-O1`, `-O2`, shared front end, and shared runtime via `mvn -q verify -Pbatest`).
+5. **6-scope JaCoCo coverage gating** (`>= 80%` line and `>= 80%` branch from `.batest.md` alone across interpreter, `-O0`, `-O1`, `-O2`, shared front end, and shared runtime via `mvn -q verify -Pbatest`, and `>= 90%` combined with the Java unit tests).
 
 ## Where coverage comes from: `.batest.md` first, Java unit tests for what Babble cannot express
 
-**Most coverage comes from `.batest.md`.** The `-Pbatest` JaCoCo gate counts `BatestTestCase` alone, so its `>= 80%` scopes measure what Babble programs reach, and every behavior a Babble program can show is specified there.
+**Most coverage comes from `.batest.md`.** The `-Pbatest` JaCoCo gate measures each scope three ways: from the `.batest.md` shards (`BatestTestCase` in each mode) alone, from the Java unit tests alone (one `unit-coverage` shard: every `src/test/java` test except the `.batest.md` runners, run once in compile `-O1`), and from both combined. Each scope needs `>= 80%` line and branch coverage from `.batest.md` alone, so every behavior a Babble program can show is specified there, and `>= 90%` combined, which the unit tests below close. Combined branch coverage is ratcheted toward 90%: a scope still below it is held at its floor in [`coverage-floors.properties`](coverage-floors.properties), which only goes up. After adding tests, raise the floors with `mvn -q verify -Pbatest -Dbatest.updateCoverageFloors=true` (measured coverage minus a 0.25-point noise allowance, rounded down to 0.5%; a scope reaching 90% leaves the file) and commit the file; never lower a floor. The ranked hotspots and `target/batest-report/uncovered.txt` list what `.batest.md` leaves uncovered; the *COVERAGE BY SOURCE* table and `summary.json` (`scopes`, `unitScopes`, `combinedScopes`) show all three.
 
 **A test that starts from Babble source code belongs in `.batest.md`.** If the input of a test is a Babble program, write it as a `.batest.md` case, even when what it checks is IR (`hir` goldens), Wasm (`wat` goldens), a diagnostic, or an effect, so long Babble strings should almost never appear in Java tests. The only exceptions are the rows of the table below whose assertion `.batest.md` cannot express (bytecode/reflection inspection, exact `line:column` tables, formatter layout, CLI/AOT/REPL/filesystem harnesses); keep their Babble snippets to a few lines, and when a missing `.batest.md` directive is the obstacle, prefer extending the `.batest.md` harness (`org.babblelang.tests.batest`) over writing Babble in Java.
 
@@ -60,6 +60,7 @@ When writing an ASM/reflection or Java-API test, **keep it strictly focused on t
 | `src/test/java/org/babblelang/tests/` | Focused Java-API, CLI/AOT/REPL, formatter, parser-SLL, boundary, axiom, printer, and legacy suites, plus test fixtures (`JavaClassDemo`, `NodeWasmRunner`, `BabbleTestBase`). |
 | `src/test/java/org/babblelang/repl/` | Terminal line-editing & completion tests (`TerminalInputTestCase`). |
 | `src/test/java/org/babblelang/bench/` | Microbenchmarks (`Benchmarks`, not a JUnit test). |
+| `src/test/coverage-floors.properties` | Ratcheted combined (`.batest.md` + unit tests) branch floors of the `-Pbatest` scopes still below 90% (raise with `-Dbatest.updateCoverageFloors=true`, never lower). |
 | `src/test/resources/` | JUnit Jupiter concurrency config (`junit-platform.properties`) and test fixtures. |
 
 ## Concurrency, isolation & determinism
@@ -88,7 +89,9 @@ mvn -q test -Dtest=ParserGrammarTestCase,FormatterTestCase
 # Full CI parity build & 4-mode test suite (run once after narrow checks pass)
 mvn -B package -PO2
 
-# Full 4-JVM 6-scope JaCoCo coverage gate (>= 80% line & branch per scope)
+# Full 4-JVM 6-scope JaCoCo coverage gate (>= 80% line & branch per scope from .batest.md alone,
+# >= 90% combined with the unit-test coverage shard, or the scope's branch floor in
+# src/test/coverage-floors.properties); add -Dbatest.updateCoverageFloors=true to raise the floors
 mvn -q verify -Pbatest
 
 # Aim a new case at an uncovered hotspot of target/batest-report/uncovered.txt in milliseconds

@@ -80,6 +80,6 @@ Estimate the expected per-file LOC and **net `src/main` LOC** impact for each pr
    - `python3 .agents/skills/periodic-refactor/scripts/audit_file_sizes.py --check-hard-limit` (and report before/after per-file and **net `src/main` LOC**).
    - `git status -- src/test/batest` (must be empty).
    - `mvn -B package -PO2` (full 4-mode JVM + Wasm suite with verifiers).
-   - `mvn -q verify -Pbatest` (6-scope `>= 80%` line and branch JaCoCo coverage gate).
+   - `mvn -q verify -Pbatest` (6-scope JaCoCo coverage gate: `>= 80%` line and branch from `.batest.md` alone, `>= 90%` combined with the unit-test shard).
    - `java -jar target/babble-1.0-SNAPSHOT.jar -format -check examples src/main/java/org/babblelang/axioms`.
    - If compiler/IR/runtime hot paths were touched, run the argon raytracer byte-for-byte check (`examples/raytracer-argon/scene.ppm`) and spot-check `org.babblelang.bench.Benchmarks` if warranted.

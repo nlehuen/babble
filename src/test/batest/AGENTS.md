@@ -213,7 +213,7 @@ Verify pure `PredictionMode.SLL` parsing across all `.batest.md` files:
 mvn -q test -Dtest=ParserGrammarTestCase
 ```
 
-Run the full 4-JVM 6-scope JaCoCo coverage gate (`>= 80%` line and `>= 80%` branch coverage per scope):
+Run the full 4-JVM 6-scope JaCoCo coverage gate (`>= 80%` line and `>= 80%` branch coverage per scope from `.batest.md` alone, `>= 90%` combined with the Java unit-test coverage shard, or the scope's branch floor in `src/test/coverage-floors.properties`):
 
 ```bash
 mvn -q verify -Pbatest
@@ -222,5 +222,5 @@ mvn -q verify -Pbatest
 Re-render the report or inspect classes from existing JaCoCo XMLs without re-running tests:
 
 ```bash
-mvn -q exec:java@batest-report -Pbatest -Dbatest.inspect=HirEmitter,ClassGen -Dbatest.minLinePct=0 -Dbatest.minBranchPct=0
+mvn -q exec:java@batest-report -Pbatest -Dbatest.inspect=HirEmitter,ClassGen -Dbatest.minLinePct=0 -Dbatest.minBranchPct=0 -Dbatest.minCombinedLinePct=0 -Dbatest.minCombinedBranchPct=0
 ```

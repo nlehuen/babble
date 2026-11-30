@@ -387,7 +387,7 @@ Shared Runtime (compile-O0)   76.0% ( 2568/3380 )   70.0% ( 1992/2846 )
 Shared Runtime (compile-O1)   75.8% ( 2562/3380 )   69.8% ( 1986/2846 )
 Shared Runtime (combined)     83.5% ( 2822/3380 )   78.2% ( 2225/2846 )  NEED +52 br
 
-=== UNCOVERED HOTSPOTS BY SCOPE (top 10/scope, ranked by score = (missedBr+1)*(missedLn+1)-1) ===
+=== TOP UNCOVERED BY .batest, BY SCOPE (top 10/scope, ranked by score = (missedBr+1)*(missedLn+1)-1) ===
 
 -- Interpreter (impl.*): 31 missed br, 36 missed ln (2 uncovered files) --
    1. engine.impl.Interpreter          29 br ( 91.5%) |   34 ln ( 95.0%) -> visitCall:L891(12br/15ln), ...
@@ -399,10 +399,30 @@ Shared Runtime (combined)     83.5% ( 2822/3380 )   78.2% ( 2225/2846 )  NEED +5
   ... and 18 more uncovered files (240 missed br, 295 missed ln)
 
 Full uncovered line/branch map: target/batest-report/uncovered.txt
-Inspect class(es) (no re-run):  mvn -q exec:java@batest-report -Pbatest -Dbatest.inspect=<Class[,Class2]> -Dbatest.minLinePct=0 -Dbatest.minBranchPct=0
+Inspect class(es) (no re-run):  mvn -q exec:java@batest-report -Pbatest -Dbatest.inspect=<Class[,Class2]> -Dbatest.minLinePct=0 -Dbatest.minBranchPct=0 -Dbatest.minCombinedLinePct=0 -Dbatest.minCombinedBranchPct=0
 ```
 
 Passing `-Dbatest.inspect=<Class[,Class2]>` (either on `verify -Pbatest` or directly via `exec:java@batest-report` without re-running tests) or reading `target/batest-report/uncovered.txt` prints ranked uncovered methods and every missed/partial branch line alongside the exact source lines from `src/main/java`, each line named by its `-crib` probe location (`Class:line` for a missed line, `Class:line:br` for a line with missed branches, `BIP041` §9.3), so several `.batest` files across multiple scopes can be planned and written in a single iteration.
+
+### 5.4 Unit-Test Coverage Shard & Combined Gate
+
+`.batest.md` specifications remain the primary source of coverage, but Babble's syntax only reaches a subset of the type, effect, and HIR combinations the analysis and optimizer cores handle, so the last branches of those cores are covered by Java unit tests built from Java values (`src/test/AGENTS.md`). The gate therefore measures each of the six scopes three ways:
+
+```mermaid
+flowchart LR
+    B["N .batest.md shards<br/>(4 JVM modes each)"] --> BE["jacoco-&lt;mode&gt;.exec"]
+    U["1 unit-test shard<br/>(src/test/java minus the .batest.md runners, compile -O1)"] --> UE["jacoco-unit.exec"]
+    BE --> CE["jacoco-combined-&lt;mode&gt;.exec<br/>(merge per mode)"]
+    UE --> CE
+    BE --> G1[".batest gate: >= 80% ln/br"]
+    CE --> G2["combined gate: >= 90% ln/br<br/>(or the scope's branch floor)"]
+    UE --> T["COVERAGE BY SOURCE table<br/>summary.json unitScopes"]
+```
+
+* **Shards**: CI runs the `.batest.md` specifications in 8 shards and the Java unit tests once (`unit-coverage` job, `surefire:test@unit-coverage` with the `prepare-agent-unit` JaCoCo agent). The unit-test shard's execution data is merged into each mode's (`merge-combined-<mode>`) and reported with the same filters (`report-combined-*`), and on its own over every class (`report-unit`); the reporter assigns every class its scope through `CoverageScopes`, so one unit-test report serves all six scopes.
+* **Gates**: each scope needs `>= 80%` line and branch coverage from `.batest.md` alone (`-Dbatest.minLinePct`, `-Dbatest.minBranchPct`) and `>= 90%` combined (`-Dbatest.minCombinedLinePct`, `-Dbatest.minCombinedBranchPct`). The unit-test shard can only raise the combined figure: it never counts toward the `.batest.md` gate.
+* **Branch floors**: when the combined gate landed, combined branch coverage stood at 82–86% in five scopes (combined lines already passed 90% everywhere). `src/test/coverage-floors.properties` holds each such scope at a floor that only goes up: `-Dbatest.updateCoverageFloors=true` sets a floor to the measured combined branch coverage minus a 0.25-point noise allowance, rounded down to 0.5%, never lowers it, and removes a scope that reaches 90%, which then holds the full target.
+* **Output**: the *COVERAGE BY SOURCE* table lists `.batest`, unit-test, and combined line and branch coverage per scope with the combined gate's status (`PASS (br floor 82.0%)`, `NEED +N br`, or `can rise to X%` when a floor can be raised), and `summary.json` adds `unitScopes` and `combinedScopes` next to `scopes`. The ranked hotspots and `uncovered.txt` stay those `.batest.md` leaves uncovered, the input of the `batest-coverage` skill.
 
 ---
 
