@@ -376,6 +376,7 @@ Under **`BIP025-D7`**, this unlocks a fast, compact dispatch and type-test schem
     * `array of T`: direct unboxed indexed loop over `$data` (zero iterator allocation).
     * `list of T`: specialized fast indexed loop over backing array (or standard `iterator()`/`hasNext()`/`next()`).
     * Babble custom `Iterable`/`Iterator`: direct or itable `call_ref` to unboxed `$spec` `iterator()` / `hasNext()` / `next()`.
+    * Union of iterables and iterators (`DYNAMIC_UNION`): `iterator()` is called only on a Babble object whose class has an `iterator` member (a closed-world test of its class id against the classes declaring one, as `Members.hasMember` does on the JVM); any other Babble object is iterated as the iterator itself.
 
 * **`BIP028` Exception Handling (`try`, `catch`, `finally`, `throw`, core `exception`, `BIP025-D13`):**
   `BIP028` landed expression-oriented `try`/`catch [e] [: A | B]`/`finally`/`throw`, the lowercase core `exception` type (`BabbleException`), open nominal Babble throws (`record ParseError(...)`), and automatic `addSuppressed` when `finally` throws while unwinding — all explicitly designed to avoid `java.*` / `org.babblelang.runtime.*` (`BIP028` §7.5). Under **`BIP025-D13`**, `HirExpr.Try`, `HirExpr.Throw`, and `HirExpr.CoreExceptionRef` lower cleanly onto WebAssembly 3.0 `try_table` + `exnref`:

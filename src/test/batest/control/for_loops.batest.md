@@ -549,17 +549,37 @@ def f = fn (shared mut xs: Bag | Tick): int -> ( var s = 0; for i in xs then ( s
 println(f(Bag(5)) + f(Tick(3)))
 ```
 
-QUESTIONABLE: known divergence. WebAssembly calls `iterator()` on every Babble object in a loop
-over a union, so a Babble iterator (which has no `iterator` member) fails there. The JVM result is
-the intended behaviour (the interpreter is the reference): the `backend:wasm` error records a
-WebAssembly bug to fix, not a specification.
-
 ```stdout
-# stdout backend:jvm
 11
 ```
 
-```error
-# error backend:wasm
-No such member in Tick: iterator
+## An object with both iterator() and next() is iterated through iterator()
+
+```babble
+def Both = class (var k: int) (
+    def hasNext = fn (): bool -> ( this.k > 0 )
+    def next = fn mut (): int -> ( this.k -= 1; 100 )
+    def iterator = fn shared (): java.util.Iterator of int -> ( list(1, 2).iterator() )
+)
+def f = fn (shared mut xs: Both | list of int): int -> ( var s = 0; for i in xs then ( s += i ); s )
+println(f(Both(5)) + f(list(4)))
+```
+
+```stdout
+7
+```
+
+## A list or a Babble iterator in one union
+
+```babble
+def Tick = class (var k: int) (
+    def hasNext = fn (): bool -> ( this.k > 0 )
+    def next = fn mut (): int -> ( this.k -= 1; this.k + 1 )
+)
+def f = fn (shared mut xs: list of int | Tick): int -> ( var s = 0; for i in xs then ( s += i ); s )
+println(f(list(10, 20)) + f(Tick(3)))
+```
+
+```stdout
+36
 ```
