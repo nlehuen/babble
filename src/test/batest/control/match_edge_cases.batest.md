@@ -328,3 +328,30 @@ def g = fn (x: int): int -> (match x case 1 then (1) case 2 then (2) case 3 if x
 def d = fn (x: int): int -> (match x case 0 then (throw Circle(7)) else (throw Circle(9)))
 assert(m(3.5) == 3 and g(3) == 3 and (try (d(0)) catch e: Circle then (e.r)) == 7)
 ```
+
+## Type patterns of several kinds
+
+```babble
+def f = fn (x: any?): string -> (
+    match x case def a: any then ( "any" ) else ( "null" )
+)
+def g = fn (x: any?): string -> (
+    match x case def n: int | string then ( "u" ) else ( "o" )
+)
+println(f(1) + f(null) + g(2) + g("s") + g(2.5))
+```
+
+```stdout
+anynulluuo
+```
+
+## Pattern typed any? matches null too
+
+```babble
+def f = fn (x: any?): string -> ( match x case def a: any? then ( "matched" ) )
+println(f(null) + f(1))
+```
+
+```stdout
+matchedmatched
+```

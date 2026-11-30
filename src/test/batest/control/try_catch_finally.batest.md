@@ -688,3 +688,32 @@ def x: int = try (parse("1")) catch then ("bad")
 ```error
 Type error: expected int, got string
 ```
+
+## A catch that does not match lets the exception escape, after the finally block
+
+```babble
+def ErrA = record (v: int) ()
+def ErrB = record (v: int) ()
+def f = fn io (x: int): int -> (
+    try ( if x > 0 then ( throw ErrB(x) ); 0 ) catch e: ErrA then ( e.v ) finally ( println("finally") )
+)
+def g = fn io (): int -> (
+    try ( f(2) ) catch e: ErrB then ( e.v * 10 )
+)
+println(g())
+```
+
+```stdout
+finally
+20
+```
+
+## An uncaught plain Java Throwable
+
+```babble
+throw java.lang.Throwable("boom")
+```
+
+```error
+java.lang.Throwable: boom
+```

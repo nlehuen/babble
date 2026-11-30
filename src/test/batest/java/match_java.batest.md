@@ -122,3 +122,16 @@ def d = fn (x: t.DayOfWeek?): int -> (match x case null then (0) case t.DayOfWee
 def m = fn (x: any): int -> (match x case t.DayOfWeek.MONDAY then (1) case t.Month.JANUARY then (2) else (0))
 assert(d(null) == 0 and d(t.DayOfWeek.TUESDAY) == 2 and m(t.Month.JANUARY) == 2)
 ```
+
+## An exception thrown by a Java record accessor while destructuring propagates as itself
+
+```babble
+def an = import("org.babblelang.tests").JavaClassDemo
+def T = type an.Lazy
+def f = fn (r: T): int -> ( match r case is T(def v) then (v) )
+println(try (f(an.Lazy(1))) catch e: java.lang.IllegalStateException then (e.getMessage()))
+```
+
+```stdout
+not ready: 1
+```

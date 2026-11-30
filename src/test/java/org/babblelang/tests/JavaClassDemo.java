@@ -32,6 +32,14 @@ public class JavaClassDemo {
 
     public record RangeTarget(Kind elemKind, boolean stringElement) {}
 
+    /** A record whose accessor throws, for exceptions raised while destructuring a Java record. */
+    public record Lazy(int v) {
+        @Override
+        public int v() {
+            throw new IllegalStateException("not ready: " + v);
+        }
+    }
+
     @org.babblelang.effects.NotNull public String nonNullLabel = "";
 
     private final String name;

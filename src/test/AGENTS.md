@@ -16,7 +16,7 @@ A single `.batest.md` case automatically verifies:
 
 ## Where coverage comes from: `.batest.md` first, Java unit tests for what Babble cannot express
 
-**Most coverage comes from `.batest.md`.** The `-Pbatest` JaCoCo gate measures each scope three ways: from the `.batest.md` shards (`BatestTestCase` in each mode) alone, from the Java unit tests alone (one `unit-coverage` shard: every `src/test/java` test except the `.batest.md` runners, run once in compile `-O1`), and from both combined. Each scope needs `>= 80%` line and branch coverage from `.batest.md` alone, so every behavior a Babble program can show is specified there, and `>= 90%` combined, which the unit tests below close. Combined branch coverage is ratcheted toward 90%: a scope still below it is held at its floor in [`coverage-floors.properties`](coverage-floors.properties), which only goes up. After adding tests, raise the floors with `mvn -q verify -Pbatest -Dbatest.updateCoverageFloors=true` (measured coverage minus a 0.25-point noise allowance, rounded down to 0.5%; a scope reaching 90% leaves the file) and commit the file; never lower a floor. The ranked hotspots and `target/batest-report/uncovered.txt` list what `.batest.md` leaves uncovered; the *COVERAGE BY SOURCE* table and `summary.json` (`scopes`, `unitScopes`, `combinedScopes`) show all three.
+**Most coverage comes from `.batest.md`.** The `-Pbatest` JaCoCo gate measures each scope three ways: from the `.batest.md` shards (`BatestTestCase` in each mode) alone, from the Java unit tests alone (one `unit-coverage` shard: every `src/test/java` test except the `.batest.md` runners, run once in compile `-O1`), and from both combined. Each scope needs `>= 80%` line and branch coverage from `.batest.md` alone, so every behavior a Babble program can show is specified there, and `>= 90%` combined, which the unit tests below close. [`coverage-gate.properties`](coverage-gate.properties) sets a scope's own target instead of 90%: `98%` lines and branches for the Interpreter, the slow reference every compiled mode is tested against, reached mostly through `.batest.md` and completed by Java tests of what Babble cannot drive (its standalone constructor, thread interrupts). Combined branch coverage is ratcheted toward the target: a scope still below it is held at a branch floor that only goes up. After adding tests, raise the floors with `mvn -q verify -Pbatest -Dbatest.updateCoverageFloors=true` (measured coverage minus a 0.25-point noise allowance, rounded down to 0.5%; a floor leaves the file once its scope reaches its target) and commit the file; never lower a floor. The ranked hotspots and `target/batest-report/uncovered.txt` list what `.batest.md` leaves uncovered; the *COVERAGE BY SOURCE* table and `summary.json` (`scopes`, `unitScopes`, `combinedScopes`) show all three.
 
 **A test that starts from Babble source code belongs in `.batest.md`.** If the input of a test is a Babble program, write it as a `.batest.md` case, even when what it checks is IR (`hir` goldens), Wasm (`wat` goldens), a diagnostic, or an effect, so long Babble strings should almost never appear in Java tests. The only exceptions are the rows of the table below whose assertion `.batest.md` cannot express (bytecode/reflection inspection, exact `line:column` tables, formatter layout, CLI/AOT/REPL/filesystem harnesses); keep their Babble snippets to a few lines, and when a missing `.batest.md` directive is the obstacle, prefer extending the `.batest.md` harness (`org.babblelang.tests.batest`) over writing Babble in Java.
 
@@ -60,7 +60,7 @@ When writing an ASM/reflection or Java-API test, **keep it strictly focused on t
 | `src/test/java/org/babblelang/tests/` | Focused Java-API, CLI/AOT/REPL, formatter, parser-SLL, boundary, axiom, printer, and legacy suites, plus test fixtures (`JavaClassDemo`, `NodeWasmRunner`, `BabbleTestBase`). |
 | `src/test/java/org/babblelang/repl/` | Terminal line-editing & completion tests (`TerminalInputTestCase`). |
 | `src/test/java/org/babblelang/bench/` | Microbenchmarks (`Benchmarks`, not a JUnit test). |
-| `src/test/coverage-floors.properties` | Ratcheted combined (`.batest.md` + unit tests) branch floors of the `-Pbatest` scopes still below 90% (raise with `-Dbatest.updateCoverageFloors=true`, never lower). |
+| `src/test/coverage-gate.properties` | Per-scope settings of the combined (`.batest.md` + unit tests) gate: a scope's own target (`combined.target.interpreter=98.0`) and the ratcheted branch floors of the scopes still below their target (raise with `-Dbatest.updateCoverageFloors=true`, never lower). |
 | `src/test/resources/` | JUnit Jupiter concurrency config (`junit-platform.properties`) and test fixtures. |
 
 ## Concurrency, isolation & determinism
@@ -90,8 +90,9 @@ mvn -q test -Dtest=ParserGrammarTestCase,FormatterTestCase
 mvn -B package -PO2
 
 # Full 4-JVM 6-scope JaCoCo coverage gate (>= 80% line & branch per scope from .batest.md alone,
-# >= 90% combined with the unit-test coverage shard, or the scope's branch floor in
-# src/test/coverage-floors.properties); add -Dbatest.updateCoverageFloors=true to raise the floors
+# >= 90% combined with the unit-test coverage shard, or the scope's own target or branch floor in
+# src/test/coverage-gate.properties, 98% for the Interpreter); add -Dbatest.updateCoverageFloors=true
+# to raise the floors
 mvn -q verify -Pbatest
 
 # Aim a new case at an uncovered hotspot of target/batest-report/uncovered.txt in milliseconds

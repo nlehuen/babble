@@ -291,3 +291,18 @@ def k = Keep(cell)
 cell.v = 5
 assert(same(k.c, cell) and k.c.v == 5)
 ```
+
+## Explicit init parameters: plain and var
+
+```babble
+def C = class () (
+    def x: int
+    init (v: int) -> ( this.x = v )
+    init (var v: int, w: int) -> ( v = v * w; this.x = v )
+)
+println(C(4).x + C(4, 3).x)
+```
+
+```stdout
+16
+```

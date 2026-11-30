@@ -672,3 +672,57 @@ def go = fn (k: int | string, src: array of int): string -> ( mix(k, ...src) )
 def a = array.of(10, 20)
 assert(go(3, a) == "i:3:2" and go("hi", a) == "s:hi:2")
 ```
+
+## Overload dispatched at run time on a nullable union argument
+
+```babble
+def f = overload(fn (x: string?): string -> ( "s" ), fn (x: int): string -> ( "i" ))
+def g = fn (v: int | string?): string -> ( f(v) )
+println(g(null) + g(1) + g("x"))
+```
+
+```stdout
+sis
+```
+
+## Overload dispatched at run time, non-null alternative first
+
+```babble
+def f = overload(fn (x: int): string -> ( "i" ), fn (x: string?): string -> ( "s" ))
+def g = fn (v: int | string?): string -> ( f(v) )
+println(g(null) + g(1) + g("x"))
+```
+
+```stdout
+sis
+```
+
+## Overload dispatched at run time with a spread argument
+
+```babble
+def sum = fn (xs: int...): int -> ( var s = 0; for x in xs then ( s += x ); s )
+def f = overload(fn (a: int, xs: int...): int -> ( a + sum(...xs) ), fn (a: string, xs: int...): int -> ( a.length() * 10 + sum(...xs) ))
+def g = fn (u: int | string): int -> ( f(u, ...list(1, 2)) )
+println(g(5) + g("ab"))
+```
+
+```stdout
+31
+```
+
+## Overload dispatched at run time, spreading functions into a Java functional rest parameter
+
+```babble
+def run = fn io (a: int, shared ops: java.util.function.IntUnaryOperator...): int -> (
+    var v = a
+    for op in ops then ( v = op.applyAsInt(v) )
+    v
+)
+def f = overload(run, fn io (a: string, shared ops: java.util.function.IntUnaryOperator...): int -> ( a.length() ))
+def g = fn io (u: int | string): int -> ( f(u, ...list(fn (x: int): int -> ( x * 2 ))) )
+println(g(5) + g("abc"))
+```
+
+```stdout
+13
+```
