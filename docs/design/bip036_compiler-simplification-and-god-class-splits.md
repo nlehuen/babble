@@ -167,6 +167,8 @@ flowchart TD
 
 ### `BIP036-P6` — AST Effect-Layer Data-Model Cleanup & Split (`EffectBodyWalker` 2,360 + `CallEffectAnalyzer` 2,138 + `EffectAstExtractors` 1,837 LOC)
 
+> **Refinement note (`BIP052`):** Items 2 and 3 below (`EffectBodyWalker` and `CallEffectAnalyzer`) are now refined and superseded by [`BIP052`](bip052_unified-call-contract-and-effect-checker.md) (`BIP052-D7`), which achieves the same `<= 1,200`-LOC modular split and reflection isolation while unifying Java/Babble call transfer, capture origins, and callbacks into an ANTLR-free `CallContract` + `CallTransfer` core instead of preserving duplicated Java vs. Babble transfer paths across two files. Item 1 (`EffectAstExtractors` → `AlgebraicAstExtractor` + `ScpAstExtractor`) remains cleanly scoped in `BIP036-P6`.
+
 1. **Split [`EffectAstExtractors.java`](../../src/main/java/org/babblelang/analysis/EffectAstExtractors.java) (1,837 LOC → 2 files):**
    - `AlgebraicAstExtractor.java`: pure/mutating expression term extraction into `AlgebraicVerifier`.
    - `ScpAstExtractor.java`: `ParamDesc`, `ScpPathEnv`, `ScpWalker`, and `SizeChangeTermination` graph extraction.
