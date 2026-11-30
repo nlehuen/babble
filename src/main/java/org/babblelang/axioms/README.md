@@ -50,7 +50,7 @@ Every assumption the analysis, compiler, interpreter, and optimizer make about s
 
 ## `QUESTIONABLE` Axioms
 
-Every axiom below is statically enforced as an inherited contract on Babble classes/interfaces (and SAM lambdas for `Comparator`), and known offending JDK classes (`java.net.URL`, `java.util.Scanner`, `java.util.ServiceLoader`, `java.nio.file.DirectoryStream`, `java.util.WeakHashMap`, `java.util.IdentityHashMap`) carry explicit overrides, but arbitrary external Java implementations behind these open supertypes remain trusted:
+Every axiom below is statically enforced as an inherited contract on Babble classes/interfaces (and SAM lambdas for `Comparator`), on every Babble callback a Java call keeps in an object of these types or of a type that yields one (`Comparator.comparing(key)`, `stream.map(f)` whose `iterator()` runs `f`: `BuiltinAxioms.retainedCallbackContract`, `BIP032` round 16), and known offending JDK classes (`java.net.URL`, `java.util.Scanner`, `java.util.ServiceLoader`, `java.nio.file.DirectoryStream`, `java.util.WeakHashMap`, `java.util.IdentityHashMap`) carry explicit overrides, but arbitrary external Java implementations behind these open supertypes remain trusted:
 
 - `java/lang/curated.ba`: `java.lang.Comparable` (`compareTo` assumed pure on every Java implementation)
 - `java/lang/curated.ba`: `java.lang.Iterable` (`iterator` assumed pure shared view on every other Java implementation; not `nothrow`, since a stale `subList` view throws `ConcurrentModificationException`, `BIP032` round 13)

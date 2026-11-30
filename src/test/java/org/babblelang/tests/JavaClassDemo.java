@@ -259,9 +259,14 @@ public class JavaClassDemo {
         return ((java.util.function.Predicate) pred).test(raw);
     }
 
-    public static CharSequence invokeErasedSupplier(
+    /**
+     * Calls {@code get} through the erased {@code Supplier} bridge. Returns a {@code String}: a
+     * {@code CharSequence} result could hold the supplier, so Babble would hold it to {@code
+     * CharSequence}'s curated contract (BIP032 round 16).
+     */
+    public static String invokeErasedSupplier(
             java.util.function.Supplier<? extends CharSequence> sup) {
-        return sup.get();
+        return sup.get().toString();
     }
 
     /** Implemented through {@code Faces$SamInvoker.invoke8}: one fixture per arity 8 to 15. */

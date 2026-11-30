@@ -807,3 +807,59 @@ println(a == b)
 ```stdout
 false
 ```
+
+## -O2 value numbering keeps two fresh records or frozen lists apart (BIP032 round 16)
+
+A pure call that returns a record or a frozen collection allocates it, and `same` tells two allocations apart: only primitives and strings, which `same` compares by value, are value-numbered.
+
+```babble
+def P = record (x: int) (
+    def twice = fn (): P -> ( P(this.x * 2) )
+)
+def mk = fn (a: int): P -> ( P(a) )
+def fl = fn (): frozen list of int -> ( freeze(list(1)) )
+def rg = fn (a: int): range of int -> ( 0..a )
+println(same(mk(1), mk(1)) or same(fl(), fl()) or same(rg(1), rg(1)))
+println(same(P(1).twice(), P(1).twice()))
+```
+
+```stdout
+false
+false
+```
+
+## A loop-carried fresh record from a pure call is never the previous one at -O2 (BIP032 round 16)
+
+```babble
+def P = record (x: int) ()
+def mk = fn (a: int): P -> ( P(a) )
+var prev = mk(0)
+var cnt = 0
+for i in 0..<3 then (
+    def cur = mk(0)
+    if same(cur, prev) then ( cnt += 1 )
+    prev = cur
+)
+println(cnt)
+```
+
+```stdout
+0
+```
+
+## Every evaluation of an object literal is a new instance in Wasm and JVM (BIP032 round 16)
+
+```babble
+def I = interface ( def bump: fn mut (): int )
+def mk = fn (): I -> ( object implements I ( var n: int = 0; def bump = fn mut (): int -> ( this.n += 1; this.n ) ) )
+def a = mk()
+def b = mk()
+a.bump()
+println(same(a, b))
+println(b.bump())
+```
+
+```stdout
+false
+1
+```

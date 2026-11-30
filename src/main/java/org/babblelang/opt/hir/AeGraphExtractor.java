@@ -284,15 +284,13 @@ final class AeGraphExtractor {
     }
 
     /**
-     * Returns {@code true} when a pure call's return value is referentially transparent for CSE
-     * (primitive, string, frozen, or deeply immutable — never a freshly allocated mutable object or
-     * stateful closure).
+     * Returns {@code true} when a pure expression's value is referentially transparent for CSE: a
+     * primitive or a string, which {@code same} compares by value. A frozen or deeply immutable
+     * object is not: a pure call may allocate it, and {@code same} tells two allocations apart, so
+     * reusing the first result would merge them (BIP032 round 16).
      */
     static boolean isCseReturnable(ExprMeta meta) {
-        return meta.kind().isPrimitive()
-                || meta.deeplyImmutable()
-                || meta.frozen()
-                || meta.stringType();
+        return meta.kind().isPrimitive() || meta.stringType();
     }
 
     static boolean containsNarrow(HirExpr expr) {

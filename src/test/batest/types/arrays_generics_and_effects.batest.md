@@ -401,7 +401,7 @@ assert(sEmpty.count() == 0L and sCat.count() == 2L)
 ```babble
 def S = java.util.stream.Stream
 def sFlat = S.of("g", "i")
-    .flatMap(fn io (x: string): java.util.stream.Stream of string -> (S.of(x)))
+    .flatMap(fn (x: string): java.util.stream.Stream of string -> (S.of(x)))
     .takeWhile(fn (x: string): bool -> (x != ""))
     .dropWhile(fn (x: string): bool -> (false))
     .findFirst()
