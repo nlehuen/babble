@@ -399,7 +399,7 @@ Deliver [BIP049](bip049_debug-info-stack-traces-and-diagnostics.md) (`BIP049-D1`
 
 Deliver [BIP051](bip051_standard-library.md) (`BIP051-D1`–`D12` settled; `BIP051-Q1`–`Q4` → `BIP051-P1`–`P6`), establishing Babble's small, self-contained, strictly acyclic 4-layer standard library across 11 modules with static compile-time target-overlay resolution, `babble.path` (`-I`) overrides, Perceus + cycle-GC native readiness (`BIP050`), `BIP042` `std/func` pipeline fusion, and pure-Babble Wasm/Native collections.
 
-- **Spans:** `BIP051`, `BIP005`, `BIP006`, `BIP007`, `BIP011`, `BIP013`, `BIP016`, `BIP017`, `BIP018`, `BIP019`, `BIP020`, `BIP021`, `BIP025`, `BIP028`, `BIP031`, `BIP034`, `BIP038`, `BIP040`, `BIP042`, `BIP043`, `BIP047`, `BIP050`
+- **Spans:** `BIP051`, `BIP005`, `BIP006`, `BIP007`, `BIP011`, `BIP013`, `BIP016`, `BIP017`, `BIP018`, `BIP019`, `BIP020`, `BIP021`, `BIP025`, `BIP028`, `BIP031`, `BIP034`, `BIP038`, `BIP040`, `BIP042`, `BIP043`, `BIP047`, `BIP049`, `BIP050`
 - **Depends on:** nothing remaining (all core front-end, HIR, `-O2` pipeline, and Wasm 3.0 prerequisites have landed).
 - **Deliverables:**
   - `BIP051-P1`: unified `Module.isBabbleModulePath`, `CompilationTarget.overlaySuffixes()`, `StdModuleSource` (`babble.path` `-I` override precedence + embedded `ClassPathModuleSource` + `--no-std-override`), `babblec` AOT bundling/tree-shaking, and `StdContractTestCase`.
