@@ -1,0 +1,655 @@
+# BIP051: Standard Library (`std/...`) and Module Search Path (`babble.path`)
+
+| | |
+|---|---|
+| **BIP** | 051 |
+| **Date** | 2026-11-30 |
+| **Status** | Decided (`BIP051-D1`–`BIP051-D12` settled; `BIP051-Q1`–`BIP051-Q4` open implementation details; `BIP051-P1`–`BIP051-P6` planned) |
+| **Depends on** | Modules ([bip005_modules.md](bip005_modules.md) `BIP005-D5`), `ModuleSource` & `babblec` AOT ([bip006_module-sources-and-aot.md](bip006_module-sources-and-aot.md)), function effects, ownership & `unique`/`frozen` ([bip007_effects.md](bip007_effects.md), [bip016_consolidating-effect-annotations.md](bip016_consolidating-effect-annotations.md), [bip017_higher-order-function-effects.md](bip017_higher-order-function-effects.md)), static typing, core types & arrays ([bip008_static-typing.md](bip008_static-typing.md), [bip011_core-types.md](bip011_core-types.md), [bip020_array-types.md](bip020_array-types.md), [bip021_optional-variadic-overloaded-arguments.md](bip021_optional-variadic-overloaded-arguments.md), [bip022_intersection-types.md](bip022_intersection-types.md), [bip023_type-aliases.md](bip023_type-aliases.md)), iterators & ranges ([bip013_iterators.md](bip013_iterators.md), [bip031_ranges.md](bip031_ranges.md)), curated axioms ([bip019_refactoring-axioms.md](bip019_refactoring-axioms.md), [bip030_axiom-nullability-and-inferred-effects.md](bip030_axiom-nullability-and-inferred-effects.md)), WebAssembly 3.0 backend & `CompilationTarget` ([bip025_compile-to-wasm.md](bip025_compile-to-wasm.md)), exception handling ([bip028_exception-handling.md](bip028_exception-handling.md)), immutable `def` / mutable `var` ([bip034_immutable-def-and-mutable-var.md](bip034_immutable-def-and-mutable-var.md)), pattern matching ([bip038_pattern-matching.md](bip038_pattern-matching.md)), constructors ([bip040_constructors.md](bip040_constructors.md)), E-graph pipeline rewrites ([bip042_egraph-pipeline-rewrites.md](bip042_egraph-pipeline-rewrites.md)), Babble hierarchies ([bip044_babble-hierarchies.md](bip044_babble-hierarchies.md)), and scalar bounds ([bip047_scalar-bounds.md](bip047_scalar-bounds.md)) |
+| **Unblocks** | `std/parallel` ([bip043_parallelism.md](bip043_parallelism.md)), `std/ffi/c` (generalizing `BIP018-P2`'s `std/foreign` and `BIP050-P3`'s `axiom native.c.<sym>`), `BIP042` `std/func` pipeline lifting, retiring WebAssembly's 2,934-line hand-emitted collection runtime, and shared Babble-written core collections & Perceus/no-GC runtime hooks for [BIP050](bip050_compiling-to-native.md) native compilation (`BIP050-P2`, `BIP050-P4`, `BIP050-P5`) |
+| **Scope** | A small, self-contained, strictly layered standard library (`std/...`) across 11 modules (`std/atoms`, `std/math`, `std/text`, `std/collections`, `std/func`, `std/ffi` with `c`/`jvm`/`js`/`wasi` submodules, `std/sys`, `std/time`, `std/io`, `std/net`, and `std/parallel`), designed for portability across JVM, WebAssembly 3.0 (`wasm-js`, `wasm-bare`, future `wasm-wasi`), and future Perceus + cycle-GC native backends; static compile-time target-overlay resolution and contract verification; `babble.path` (`-I`) search and stdlib override support; hybrid capability-interface + ambient-default I/O; tiered error handling; and unified `std/func` `BIP042` E-graph pipeline fusion |
+
+---
+
+## 1. Summary, Vision & Motivation
+
+### 1.1 Why Babble Needs a Standard Library Now
+
+Babble has grown from a JVM-only scripting language into a statically typed, effect-checked, multi-target compiled language targeting the JVM and WebAssembly 3.0 (`WasmGC`), with structured parallelism ([BIP043](bip043_parallelism.md)), tensors ([BIP033](bip033_tensors.md)), JDK FFM interop ([BIP018](bip018_tracking-java-improvements.md)), and standalone native compilation via LLVM IR & Perceus RC ([BIP050](bip050_compiling-to-native.md)) on the horizon. Without a portable standard library, concrete friction has accumulated across the repository:
+
+1. **Every portable application re-implements basic math and utilities by hand:**
+   [`examples/raytracer/core/math.ba`](../../examples/raytracer/core/math.ba) implements its own `pi`, `abs`, `min`, `max`, `clamp`, `floor`, Newton-Raphson `sqrt`, and Taylor-series `sin`/`cos`/`tan` in 138 lines of pure Babble simply because `java.lang.Math` is JVM-only and Babble has no `std/math`.
+2. **Backend emitters duplicate thousands of lines of collection code:**
+   On the JVM, `list`, `set`, `sortedset`, `map`, and `sortedmap` map zero-wrapper onto `java.util.*` ([BIP011](bip011_core-types.md)). On WebAssembly 3.0, however, the backend currently hand-emits **2,934 lines** of raw WasmGC instructions across [`WasmListOpsGen.java`](../../src/main/java/org/babblelang/wasm/WasmListOpsGen.java) (894 LOC), [`WasmMapSetOpsGen.java`](../../src/main/java/org/babblelang/wasm/WasmMapSetOpsGen.java) (1,019 LOC), and [`WasmCollectionOpsGen.java`](../../src/main/java/org/babblelang/wasm/WasmCollectionOpsGen.java) (1,021 LOC). Adding a third backend (e.g., native or linear-memory Wasm) would force writing hash tables and balanced trees a third time unless portable implementations live once in pure Babble.
+3. **Downstream BIPs already assume `std/...` exists:**
+   - [BIP005](bip005_modules.md) (`BIP005-D5`) reserved the `std/...` prefix and deferred a `babble.path` search path.
+   - [BIP018](bip018_tracking-java-improvements.md) (`BIP018-P2`) planned target-gated `std/foreign` for lifetime-checked FFM arenas.
+   - [BIP042](bip042_egraph-pipeline-rewrites.md) built an 11-op `PIPE_*` E-graph pipeline fusion engine at `-O2` with an explicit lifting seam ready for `std/func` combinators.
+   - [BIP043](bip043_parallelism.md) specifies `std/parallel` data-parallel combinators (`map`, `filter`, `reduce`, `fill`, `mapInPlace`, `forEachMut`).
+   - [BIP050](bip050_compiling-to-native.md) specifies native compilation (`CompilationTarget.NATIVE`, `BIP050-P1`), shared Babble-written core collections (`BIP050-P2`), `axiom native.c.<sym>` C FFI (`BIP050-P3`), ownership-driven Perceus RC + ORC trial-deletion cycle collection (`-gc perceus`, `BIP050-P4`), and stretch no-GC `ESP32` embedded targets (`-gc none`, `BIP050-P5`).
+4. **No portable boundary for system, I/O, networking, or foreign interfaces:**
+   Today, reading a file, measuring elapsed time, reading environment variables, or talking to a host API forces users directly onto `java.nio.*` / `java.net.*` (breaking WebAssembly) or bespoke `axiom wasm.*` declarations (breaking the JVM).
+
+### 1.2 Guiding Principles
+
+1. **Small and self-contained:** Babble's `std` is *not* a "batteries-included" framework dump (no ORM, XML parser, GUI toolkit, or legacy crypto). It ships only the small set of orthogonal primitives and data structures needed to write real, portable programs across every backend, with zero new Maven runtime dependencies (`java.base`-only preserved on JVM, `RuntimeBoundaryTestCase` intact).
+2. **Strictly layered and acyclic:** Every module sits in one of four dependency layers (`Layer 0` through `Layer 3`) with zero cycles. Pure modules (`Layers 0–1`) carry zero host assumptions and run everywhere — including zero-import `wasm-bare`.
+3. **Host-zero-cost where appropriate, single-source pure Babble elsewhere:** Core JVM identity (`BIP011` `java.util.*`, `java.lang.String`, `java.lang.Math`) stays zero-wrapper through statically resolved target overlays, while non-JVM backends and richer data structures share one canonical pure-Babble implementation verified against the exact same static contract.
+4. **First-class effects, ownership, and algebraic properties:** Unlike effect-blind standard libraries, every `std/...` API directly leverages Babble's three static hierarchies ([BIP044](bip044_babble-hierarchies.md)): pure-by-default functions, `BIP017` `fn calling f` effect forwarding, `unique`/`frozen`/`@BORROWED` ownership (including compile-time arena escape prevention), `BIP007` algebraic traits (`associative`, `monotone`, `injective`, `idempotent`), and `BIP047` scalar bounds.
+5. **Perceus + cycle-GC native readiness:** While JVM and WasmGC delegate reclamation to their host VMs, the standard library and runtime SPI are designed from day one to support a future **Perceus** (`unique` deterministic free + FBIP reuse, RC for acyclic `shared`/`frozen`, cycle-GC fallback) native or linear-memory backend without changing user-facing APIs.
+
+### 1.3 Goals and Non-Goals
+
+**Goals:**
+- Define the exact 11-module dependency DAG (`std/atoms`, `std/math`, `std/text`, `std/collections`, `std/func`, `std/ffi`, `std/sys`, `std/time`, `std/io`, `std/net`, `std/parallel`) and target portability guarantees.
+- Specify static compile-time target-overlay resolution (`std/foo.<target>.ba` → `std/foo.<family>.ba` → `std/foo.ba`), `babble.path` (`-I`) override semantics, `StdContractTestCase` parity checking, and `babblec` AOT tree-shaking.
+- Specify the hybrid capability-interface + ambient-default I/O model, tiered error handling, synchronous-looking non-colored I/O, and `std/func` integration with `BIP042` E-graph fusion.
+- Provide a concrete 6-phase rollout (`BIP051-P1`–`P6`) grounded in the existing codebase.
+
+**Non-Goals:**
+- **No package manager, remote registry, or semantic versioning resolver:** `babble.path` resolves local roots and embedded resources only (matching `BIP005` §2).
+- **No `async`/`await` syntax or colored async I/O runtime:** Concurrency remains structured parallelism (`BIP043`) + synchronous-looking capability I/O backed by virtual threads / fibers / JSPI (`BIP051-D9`).
+- **No batteries-included application protocols or formats:** JSON, CSV, regex engines, TLS implementations, SQL drivers, calendars/timezones, and HTTP server frameworks stay out of `std` (or belong in external packages once a package ecosystem exists).
+- **No mandatory user-threaded `Allocator` parameter on everyday collections:** Allocation is compiler-managed (Perceus/GC), with `Allocator`/`Arena` exposed as an opt-in SPI in `std/atoms`/`std/sys`/`std/ffi` (`BIP051-D2`).
+
+---
+
+## 2. State of the Art (SOTA) Survey
+
+Modern languages solve standard-library layering, portability, memory management, FFI, and I/O in starkly different ways. Surveying **C++**, **Rust**, **Java**, **Kotlin**, **Zig**, **Python**, and **Go** highlights which patterns fit Babble's multi-target, effect-tracked design and which pitfalls to avoid.
+
+### 2.1 Comparative Matrix
+
+| Language | Layering & Portability Split | Memory / Allocator Model | FFI & OS Abstraction | Collections & Functional APIs | I/O & Concurrency Model | Error Model |
+|---|---|---|---|---|---|---|
+| **Rust** `[RustStd]` | Strict 3-crate ladder: **`core`** (no alloc, no OS) → **`alloc`** (heap collections) → **`std`** (OS: `fs`, `net`, `sys`, `thread`). Target `cfg` gating (`wasm32-unknown-unknown` vs `wasip2`). | Ownership + RAII; `#[global_allocator]` + unstable `Allocator` trait. | `core::ffi` (C ABI types/CStr) + `extern "C"`; internal `std::sys::pal` abstracts OS/WASI/UEFI. | Owned `Vec`/`HashMap` in `alloc`; lazy zero-cost `Iterator` (`map`, `filter`, `fold`) in `core` fused by LLVM. | Blocking `std::io`/`std::net` + separate colored `async`/`Future` ecosystem (`tokio`). | `Result<T, E>` + `Option<T>` + `?` operator; panics for bugs. |
+| **Zig** `[ZigStd]` | Monolithic `std` with **lazy comptime compilation** (only referenced decls compile per target). Explicit `std.os` / `std.posix` / `std.Io`. | **Explicit `std.mem.Allocator` injection** everywhere — zero hidden global allocator. | First-class C ABI (`@cImport`, `extern`), direct syscall tables (`std.os.linux`) / `libc` fallback. | Managed & unmanaged generic containers over `Allocator`; imperative loops (no closures). | Capability-injected **`std.Io`** (2025–2026): implementation chooses blocking, fibers, or `io_uring` without coloring callers. | Error unions `E!T` + `try`/`catch` + optional `?T`. |
+| **Kotlin** `[KMP]` | **Multiplatform (`kotlin-stdlib`)**: `commonMain` defines portable contracts; **`expect`/`actual`** binds JVM, JS, WasmGC, and Native overlays. | Host GC on JVM/JS/WasmGC; tracing GC on Native. Zero-wrapper `java.util.*` on JVM. | Target-specific (`java.*` on JVM, `external` on JS/Wasm, `cinterop` on Native) — no single universal FFI. | Read-only vs mutable interfaces; eager `Iterable` extensions + lazy `Sequence`; `kotlinx.io`/`ktor` live outside `stdlib`. | Blocking JVM I/O + `suspend` coroutines (`kotlinx.coroutines`) for structured async. | Unchecked exceptions + `T?` nullables (`toIntOrNull()`). |
+| **Java** `[JEP454]` `[JEP444]` | **JPMS module graph** rooted at `java.base` (`java.lang`, `java.util`, `java.io`, `java.net`) with optional higher modules (`java.net.http`). | Managed GC heap + **FFM `Arena` / `MemorySegment`** (JDK 22+) for safe deterministic off-heap memory. | **FFM (`java.lang.foreign`)** pure-Java C-ABI linker replacing JNI; OS PAL private in `jdk.internal.*`. | `java.util` interfaces (`List`, `Set`, `Map`, `Deque`); `java.util.stream` + `Gatherer`s for lazy/parallel pipelines. | Synchronous blocking I/O scaled transparently via **Project Loom virtual threads** (JDK 21+, zero coloring). | Checked + unchecked exceptions; `Optional<T>`. |
+| **Go** `[GoStd]` | Flat cohesive packages (`errors`, `io`, `io/fs`, `os`, `syscall`, `net`, `slices`, `maps`, `iter`); **tiny orthogonal interfaces** (`io.Reader`, `io.Writer`, `fs.FS`). | Managed GC; `sync.Pool` and pre-sized slices for allocation control. | `syscall` / `x/sys` for OS; `cgo` for C; `//go:build` target overlays for OS/WASI/JS. | Built-in `slice`/`map`/`chan`; generic `slices`/`maps` + `iter.Seq` push-iterators. | Synchronous blocking I/O multiplexed onto **goroutines** (zero function coloring). | Multiple return `(T, error)` values; `panic` for bugs. |
+| **C++** | **Freestanding vs. Hosted** split (C++23/26): `<type_traits>`, `<span>`, `<algorithm>`, `<ranges>` in freestanding; `<filesystem>` in hosted (no `<net>`). | Manual / RAII + template `Allocator` & `std::pmr::memory_resource`. | Direct C ABI (`extern "C"`); OS syscalls outside the standard (POSIX/Win32). | Iterator-pair `<algorithm>` + lazy composable `<ranges>` views (`views::filter \| views::transform`). | Blocking `<iostream>` + proposed `std::execution` senders/receivers. | Exceptions, `std::expected<T, E>`, `std::optional<T>`, error codes (fragmented). |
+| **Python** | Flat "batteries-included" stdlib (`builtins`, `sys`, `os`, `io`, `collections`, `itertools`, `functools`, `socket`, `asyncio`), now pruning legacy modules. | Refcounting + cycle GC; buffer protocol (`memoryview`) for zero-copy C interop. | `ctypes` / `cffi` / C-API; `os` wraps POSIX/Win32 with runtime `NotImplementedError` on gaps. | Built-in `list`/`dict`/`set`; `collections.abc` protocols; lazy `itertools` + `functools`. | Blocking stdlib + colored `async`/`await` (`asyncio`). | Exceptions everywhere; `None` for lookup absence (`dict.get`). |
+| **Babble (`BIP051`)** | **4-layer strictly acyclic DAG** (`std/atoms` → pure Layer 1 → `std/ffi`/`std/sys`/`std/time` → `std/io`/`std/net`/`std/parallel`) with static target overlays & `babble.path` overrides. | **Compiler-managed Perceus + cycle-GC** (`unique` FBIP/free, acyclic RC, cycle GC on Native; host GC on JVM/WasmGC) + `Allocator`/`Arena` SPI. | Portable traits in `std/sys` + target submodules (`std/ffi/c`, `jvm`, `js`, `wasi`) sharing `ByteSlice`/`Arena`. | Hybrid `std/atoms` core interfaces (zero-wrapper `java.util.*` on JVM) + pure-Babble Wasm/Native impls & extras in `std/collections`; unified `Seq` + `func.*` fused by `BIP042`. | **Synchronous-looking capability APIs** (Go/Loom/Zig `std.Io` style; zero `async` coloring; virtual threads / fibers / JSPI + target gating). | **Tiered:** `T?` for absence, structured `BIP028` exceptions for operational failures (`!nothrow`), runtime errors for bugs. |
+
+### 2.2 Five Key Architectural Lessons for Babble
+
+1. **Multi-target portability demands a strict capability ladder (Rust `core`/`alloc`/`std` & C++ freestanding/hosted):**
+   If pure algorithms, strings, collections, and math depend upward on OS modules, sandboxed targets like `wasm-bare` and browsers break immediately. Enforcing a strictly acyclic 4-layer DAG guarantees that Layers 0–1 work everywhere with zero host imports.
+2. **Static target overlays beat runtime `NotImplementedError` and duplicate backend codegen (Kotlin `expect`/`actual` & Go build tags):**
+   Kotlin Multiplatform proves that a language targeting both JVM and WasmGC can preserve zero-wrapper `java.util.*`/`Math` performance on JVM while sharing a single pure-language implementation on Wasm and Native — *provided* every overlay is statically checked against one canonical contract.
+3. **Small capability interfaces + ambient defaults give the best of Go, Zig `std.Io`, and Python:**
+   Go's `io.Reader`/`io.Writer`/`fs.FS` and Zig's `std.Io` show how small interfaces decouple algorithms from concrete host transports and make testing/sandboxing effortless, while Babble's `BIP021` default parameters (`fs: stdIo.Fs = stdIo.fs`, mirroring `out = STDOUT`) eliminate the plumbing tax for everyday scripts.
+4. **Avoid `async`/`await` function coloring when virtual threads, fibers, and JSPI exist:**
+   Babble's effect system (`pure`, `io`, `volatile`, `mut`, `nothrow`, `threadsafe`) already carries rich static semantics. Following Go, Java Loom (`[JEP444]`), Zig `std.Io`, and Wasm JSPI (`[JSPI]`) keeps `std/io` and `std/net` synchronous-looking and composable with `std/func` without duplicating every interface into sync and async twins.
+5. **No single FFI fits JVM, JS/Wasm, WASI, and C/Native simultaneously:**
+   Sharing target-neutral memory/buffer/endian/arena primitives in `std/ffi` while separating ABI-specific bindings into `std/ffi/c`, `std/ffi/jvm`, `std/ffi/js`, and `std/ffi/wasi` avoids leaky abstractions while preserving Babble's compile-time target safety.
+
+---
+
+## 3. Layered Architecture & Dependency Graph (`BIP051-D1`)
+
+Babble's standard library consists of **11 top-level modules** (plus 4 target-specific `std/ffi/*` submodules) organized into **4 strictly acyclic layers**. Every dependency arrow flows strictly downward (`Layer k → Layer j` with `j <= k`, and strictly acyclic within each layer):
+
+```mermaid
+flowchart TD
+    subgraph L0["Layer 0: Compiler & Intrinsic Core (Auto-Imported Prelude, Zero Host Deps)"]
+        atoms["std/atoms"]
+    end
+
+    subgraph L1["Layer 1: Pure Portable Standard Modules (100% Portable, wasm-bare Safe)"]
+        math["std/math"]
+        text["std/text"]
+        collections["std/collections"]
+        func["std/func"]
+    end
+
+    subgraph L2["Layer 2: Host Bridge & System Capabilities (Target-Resolved Overlays)"]
+        ffi["std/ffi (core + c / jvm / js / wasi)"]
+        sys["std/sys"]
+        time["std/time"]
+    end
+
+    subgraph L3["Layer 3: High-Level Host Services & Parallelism (Capabilities + Ambient Defaults)"]
+        io["std/io"]
+        net["std/net"]
+        parallel["std/parallel (BIP043)"]
+    end
+
+    math --> atoms
+    text --> atoms
+    collections --> atoms
+    func --> atoms
+    func --> collections
+
+    ffi --> atoms
+    ffi --> text
+
+    sys --> atoms
+    sys --> collections
+    sys --> text
+    sys --> ffi
+
+    time --> atoms
+    time --> sys
+
+    io --> atoms
+    io --> collections
+    io --> text
+    io --> sys
+
+    net --> atoms
+    net --> collections
+    net --> text
+    net --> time
+    net --> io
+    net --> sys
+
+    parallel --> atoms
+    parallel --> collections
+    parallel --> func
+    parallel --> sys
+```
+
+### 3.1 Layering Invariants (`BIP051-D1`)
+
+| Layer | Modules | Direct Dependencies Allowed | Portability Guarantee |
+|---|---|---|---|
+| **Layer 0** | `std/atoms` | None (compiler/runtime intrinsics only) | Universal — runs on every target including `wasm-bare` |
+| **Layer 1** | `std/math`, `std/text`, `std/collections`, `std/func` | `Layer 0` + lower `Layer 1` (`func → collections` only) | Universal — 100% pure/portable, zero OS/host I/O, runs on `wasm-bare` |
+| **Layer 2** | `std/ffi`, `std/sys`, `std/time` | `Layers 0–1` + `sys → ffi`, `time → sys` | Pure value types & interfaces run everywhere; ambient host capabilities & `std/ffi/*` submodules are compile-time target-gated |
+| **Layer 3** | `std/io`, `std/net`, `std/parallel` | `Layers 0–2` + `net → io` | Pure interfaces & in-memory impls run everywhere; host `Fs`/sockets/threads are compile-time target-gated (or sequential for `std/parallel` on Wasm) |
+
+### 3.2 Breaking the `collections ↔ sys` Cycle
+
+A naive design that places a concrete memory allocator in `std/sys` and builds `std/collections` on top of `std/sys` immediately creates a circular dependency: `std/sys` wants `list` and `map` (for `args`, `env`, directory entries, process handles), while `std/collections` wants `std/sys` (for allocation) — and `wasm-bare` needs collections with no OS at all.
+
+`BIP051` eliminates this cycle cleanly through two complementary decisions:
+1. **Compiler-managed allocation (`BIP051-D2`):** Ordinary `array of T`, `class`, `record`, and `std/collections` allocations go through the compiler's runtime model (host GC on JVM/WasmGC; Perceus + cycle-GC on future native/linear-memory targets), not an explicit `std/sys` import.
+2. **Minimal `Allocator` SPI interface in `std/atoms`:** The abstract 3-method `Allocator` capability interface lives in Layer 0 (`std/atoms`), while concrete OS/arena allocators (`SystemAllocator`, `Arena`, `BumpAllocator`) live in Layer 2 (`std/sys`). Any module in Layer 1 (`std/collections`, `std/text`) or user code can accept an optional `Allocator` interface without ever importing `std/sys`.
+
+### 3.3 Target Portability Matrix
+
+| Module | `jvm` | `wasm-bare` | `wasm-js` (Browser) | `wasm-js` (Node.js) | `wasm-wasi` *(future)* | `native` *(future)* |
+|---|---|---|---|---|---|---|
+| `std/atoms` | Full (`java.util` zero-wrapper) | Full (pure-Babble collections) | Full | Full | Full | Full (Perceus) |
+| `std/math` | Full (`Math` overlay) | Full (Wasm ops + pure Babble) | Full | Full | Full | Full (`libm`/intrinsics) |
+| `std/text` | Full | Full | Full | Full | Full | Full |
+| `std/collections` | Full | Full | Full | Full | Full | Full |
+| `std/func` | Full (`BIP042` fused) | Full (`BIP042` fused) | Full | Full | Full | Full (`BIP042` fused) |
+| `std/time` | Full | Pure (`Duration`/`Instant`/`Clock` trait) | Full (JS clock) | Full | Full | Full |
+| `std/ffi` | Core + `ffi/jvm` + `ffi/c` (FFM) | Core (`ByteSlice`/endian) | Core + `ffi/js` | Core + `ffi/js` | Core + `ffi/wasi` | Core + `ffi/c` |
+| `std/sys` | Full | Traits + pure `Rng` only | Traits + `Rng`/`Arena` | Full (Node host) | Full (WASI) | Full (OS PAL + Perceus) |
+| `std/io` | Full (`java.nio`) | Pure (`Reader`/`Writer`/`Bytes*`/`Path`) | Pure + console / virtual `Fs` | Full (Node `fs`) | Full (WASI `fs`) | Full (POSIX/Win32) |
+| `std/net` | Full (Sockets + HTTP) | Pure (`IpAddr`/`SocketAddr`/`Url`) | Pure + `HttpClient` (JSPI `fetch`) | Full | WASI sockets/HTTP | Full (Sockets + HTTP) |
+| `std/parallel` | Multi-threaded (`BIP043`) | Sequential (`BIP043`) | Sequential (until Wasm threads) | Sequential | Sequential | Multi-threaded |
+
+---
+
+## 4. Memory Model & Perceus Readiness (`BIP051-D2`)
+
+Babble's static ownership and immutability system ([BIP007](bip007_effects.md), [BIP016](bip016_consolidating-effect-annotations.md), [BIP034](bip034_immutable-def-and-mutable-var.md), [BIP044](bip044_babble-hierarchies.md)) already classifies values into three distinct lifetime tiers that map directly onto **Perceus** `[RLM21]` paired with an **ORC trial-deletion cycle-collecting GC** fallback (matching [BIP050](bip050_compiling-to-native.md) `BIP050-P4`'s `-gc perceus` and `BIP050-P5`'s `-gc none` profiles):
+
+| Ownership / Modality Tier | Static Guarantee in Babble | JVM / WasmGC Backends | Future Native / Linear-Memory Backend |
+|---|---|---|---|
+| **Tier 1: `unique` (linearly owned)** | Exactly one live reference; `move(...)` transfers ownership; `@BORROWED` never escapes | Host GC + `FbipReusePass` (`O10`) in-place `record` & collection reuse on JVM | **Zero reference-counting traffic:** deterministic compiler-inserted `drop`/`free` at last use + in-place FBIP reuse token recycling |
+| **Tier 2: Acyclic `shared` / `frozen`** | `record`s, `string`s, `range`s, `frozen T`, and provably acyclic graphs (`ModalKindTable`) | Host GC (strictly immutable WasmGC fields, `ACC_FINAL` on JVM) | **Simple Reference Counting (RC):** non-atomic RC for thread-local values, atomic RC only for `Sync` values crossing `parallel` boundaries; zero GC tracing pauses |
+| **Tier 3: Potentially cyclic `shared` mutable graphs** | Mutable `class` instances with reference fields that may form cycles | Host GC | **RC + Cycle-Collecting GC fallback** (Nim ORC / Bacon-Rajan style trial deletion only on cyclic-capable heap objects) |
+
+### Implications for the Standard Library (`BIP051-D2`)
+
+1. **No user-level allocator plumbing tax:** User code writes `list(1, 2, 3)` and `Deque()` without threading an allocator through every call. The compiler lowers allocation and reclamation to the target backend's memory model automatically.
+2. **Perceus-friendly API signatures everywhere:**
+   - Factory functions return **`unique`** fresh containers (`Deque(): unique Deque of T`, `StringBuilder(): unique StringBuilder`, `readAllBytes(...): unique array of byte`).
+   - Read-only parameters default to **`@BORROWED`** (zero RC increments/decrements on borrow!).
+   - Transforming APIs that consume ownership accept **`unique`** inputs (enabling in-place FBIP reuse on both JVM `O10` and Native Perceus!).
+   - Immutable value types (`Path`, `Duration`, `Instant`, `IpAddr`, `Url`, `IoError`) are **`record`s** (acyclic, `frozen`-compatible, `Send & Sync`, eligible for `ScalarReplacePass` `O9` SROA and zero-cycle RC).
+3. **Explicit `Allocator` / `Arena` SPI in `std/atoms` + `std/sys` + `std/ffi`:**
+   - Backs the Perceus allocator on a future native runtime (and can be overridden via `babble.path` for embedded/bare-metal targets).
+   - Provides deterministic scoped off-heap arenas (`ffi.withArena`) for C FFI (`std/ffi/c`), zero-copy I/O byte buffers (`std/io`), and strided `BIP033` tensor storage (`std/tensor`), with `@BORROWED` statically rejecting use-after-close at compile time (`BIP018` §3.1).
+
+---
+
+## 5. Module Resolution, Static Target Overlays & `babble.path` (`BIP051-D3`, `BIP051-D4`, `BIP051-D5`)
+
+### 5.1 Unifying Module Import Classification (`BIP051-D3`)
+
+Under `BIP005-D2`, `import(name)` handles both Babble modules and JVM Java packages:
+- Today, 11 sites across the codebase check `name.endsWith(".ba")` (`BlockScopes`, `EffectModifiers`, `ExpressionTyper`, `ScopeAnalysis`, `TypeAnnotations`, `TypeChecks`, `RuntimeShaker`, `ImportFunction`, `ModuleImportFunction`, `WasmPortabilityChecker`, and `BabbleScriptEngine`).
+- Under **`BIP051-D3`**, all 11 sites delegate to a single runtime helper `org.babblelang.runtime.Module.isBabbleModulePath(String name)`:
+
+```java
+public static boolean isBabbleModulePath(String name) {
+    return name.endsWith(EXTENSION) || isStdPath(name);
+}
+
+public static boolean isStdPath(String name) {
+    return name.startsWith("std/") && name.length() > 4 && !name.endsWith(EXTENSION);
+}
+```
+
+Rules:
+- `import("std/math")`, `import("std/io")`, and `import("std/ffi/c")` are **static Babble module imports** — unambiguous with Java packages (Java package names never contain `/`) and matching `BIP005-D5` and `BIP043`.
+- Relative file imports continue to end in `.ba` (`import("../core/vec3.ba")`).
+- Writing `import("std/math.ba")` is normalized or rejected with a clear hint (`Use import("std/math") without the .ba suffix for standard library modules`) so one canonical module key (`std/math`) exists per stdlib module.
+- Dynamic `import(expr)` where `expr` evaluates to `"std/math"` at runtime works on JVM when the module is present in the `ModuleSource` (or statically bundled in `babblec`), and remains a compile-time error on Wasm targets (`BIP025` §5.1).
+
+### 5.2 Static Compile-Time Target-Overlay Resolution (`BIP051-D4`)
+
+Every `CompilationTarget` (`org.babblelang.analysis.CompilationTarget`) defines a deterministic **overlay specificity chain** from most specific to portable fallback:
+
+| `CompilationTarget` | Overlay Suffixes Probed (in order) | Example for `import("std/math")` |
+|---|---|---|
+| `JVM` | `[".jvm.ba", ".ba"]` | `std/math.jvm.ba` → `std/math.ba` |
+| `WASM_JS` | `[".wasm-js.ba", ".wasm.ba", ".ba"]` | `std/math.wasm-js.ba` → `std/math.wasm.ba` → `std/math.ba` |
+| `WASM_BARE` | `[".wasm-bare.ba", ".wasm.ba", ".ba"]` | `std/math.wasm-bare.ba` → `std/math.wasm.ba` → `std/math.ba` |
+| `WASM_WASI` *(reserved)* | `[".wasm-wasi.ba", ".wasm.ba", ".ba"]` | `std/math.wasm-wasi.ba` → `std/math.wasm.ba` → `std/math.ba` |
+| `NATIVE` *(reserved)* | `[".native.ba", ".ba"]` | `std/math.native.ba` → `std/math.ba` |
+
+**Critical invariant — canonical `ModuleId` identity:**
+Regardless of whether `import("std/collections")` resolves to `std/collections.jvm.ba`, `std/collections.wasm.ba`, or `std/collections.ba`, its logical `ModuleId` display name and nominal type-ID prefix remain **`std/collections`** (e.g., `std/collections#Deque`, `std/io#IoError`). Target-specific internal helper files (e.g., `std/internal/jvm_io.ba`) may be imported privately by an overlay without polluting the public module namespace.
+
+**Target-gated modules and exports:**
+- A target-only module such as `std/ffi/jvm` ships **only** `std/ffi/jvm.jvm.ba` (no `.ba` fallback). Resolving it on `WASM_JS` or `WASM_BARE` finds no matching file and fails statically at compile time:
+  ```text
+  Error: Module std/ffi/jvm is not available on target wasm-js (line 1, column 11)
+  ```
+- A partially supported module such as `std/io` ships `std/io.ba` (all pure interfaces `Reader`/`Writer`/`Fs`/`Path` + `BytesReader`/`BytesWriter`/`BufferedReader`), `std/io.jvm.ba` (adding ambient `fs`, `stdin`, `stdout`, `stderr`), and `std/io.wasm-bare.ba` (omitting ambient host `fs`, so referencing `stdIo.fs` on `wasm-bare` fails statically with a clear target-portability diagnostic while `stdIo.Reader` and `stdIo.Path` work everywhere).
+
+### 5.3 `babble.path` Search Roots & Stdlib Override Precedence (`BIP051-D5`)
+
+Users and embedders can configure search roots via:
+1. CLI flag: `-I <dir>` (repeatable) or `-path <dir1:dir2>` (using `File.pathSeparator`),
+2. System property: `-Dbabble.path=<dir1:dir2>`, or
+3. `BabbleScriptEngine` attribute: `BabbleScriptEngine.MODULE_PATH` (`List<ModuleSource>`).
+
+Resolution order for `StdModuleSource` (wrapping the engine's primary `ModuleSource`):
+
+```mermaid
+flowchart TD
+    REQ["Static or runtime import(name)"]
+    CHK{"Module.isStdPath(name)?"}
+    USER["Primary ModuleSource\n(relative to importer, .ba files)"]
+    PATH["For each root in babble.path (-I)\nprobe target overlay chain:\nstd/foo.TARGET.ba -> std/foo.FAMILY.ba -> std/foo.ba"]
+    EMBED["Embedded ClassPathModuleSource\n(org/babblelang/std/)\nprobe same target overlay chain"]
+    ERR["Compile-time Error:\nModule std/foo is not available\non target T"]
+    FOUND["Resolved ModuleId\nkey: std:PATH@TARGET\ndisplayName: std/PATH"]
+
+    REQ --> CHK
+    CHK -->|"No (.ba)"| USER
+    CHK -->|"Yes (std/...)"| PATH
+    PATH -->|"Found (user override)"| FOUND
+    PATH -->|"Not found"| EMBED
+    EMBED -->|"Found (built-in std)"| FOUND
+    EMBED -->|"Not found"| ERR
+```
+
+- **Why `babble.path` precedes embedded `std/` (`BIP051-D5`):** Embedded, bare-metal, sandboxed, or custom-host applications (such as `BIP050-P5` `ESP32` `-gc none` firmware, game engines, or sandboxed hosts supplying a custom `std/sys` allocator or virtual `std/io` filesystem) can override individual `std/...` modules cleanly without forking the Babble compiler.
+- **Safety rail:** A CLI/engine flag `--no-std-override` (`-Dbabble.std.allowOverride=false`) locks `std/...` to embedded resources for untrusted multi-tenant hosts.
+- **Caching & staleness (`BIP005` §9):** `BabbleScriptEngine`'s module cache includes `CompilationTarget` and the resolved `ModuleId.version()` (content hash for `babble.path` files, build-constant resource hash for embedded `std/`), so switching targets or editing a `babble.path` override invalidates stale cached analyses immediately.
+
+### 5.4 Static Contract Verification (`StdContractTestCase`)
+
+Because target overlays (`*.jvm.ba`, `*.wasm.ba`, `*.native.ba`) must never drift in signature, nullability, or effects:
+- Every portable `std/<mod>` defines a canonical contract (`std/<mod>.ba` itself when pure-Babble is complete, or `std/<mod>.contract.ba` in `src/test/resources/` / `org/babblelang/std/` for capability modules).
+- `StdContractTestCase` runs in `mvn test` and compiles every overlay under its corresponding `CompilationTarget`, extracting each overlay's `TypedModuleSummary` (`BIP005` M3, `BIP027`) and asserting:
+  1. **Export parity:** Every contract export exists in every supported target overlay (and any target-omitted ambient capability is explicitly listed in the target's capability manifest).
+  2. **Type & nullability parity:** Exported types, parameter types, default arguments, generic bounds, and `T` vs `T?` nullability match identically.
+  3. **Effect, algebraic & bound parity:** Every overlay satisfies at least the contract's `BIP016` effects (`pure`, `nothrow`, `threadsafe`, `calling`), `BIP007` algebraic properties (`associative`, `monotone`, `injective`, `idempotent`), and `BIP047` return bounds (`nonneg`, `positive`, `nonzero`).
+  4. **Formatter & SLL parity:** Every `.ba` file under `src/main/resources/org/babblelang/std/` is checked by `FormatterTestCase` and `ParserGrammarTestCase` (pure `SLL`).
+
+### 5.5 `babblec` AOT Bundling & Tree-Shaking
+
+When `babblec` compiles a program for either `-target jvm` ([BIP006](bip006_module-sources-and-aot.md)) or `-target wasm-js` / `-target wasm-bare` ([BIP025](bip025_compile-to-wasm.md)):
+- Statically imported `std/...` modules (including any `babble.path` overrides) are compiled alongside user modules through `compileProgram(...)`.
+- Cross-module small-export inlining (`BIP014-D2`) and `-O2` `PipelineRewritePass` (`BIP042`) inline and fuse `std/math`, `std/func`, and `std/collections` helpers across module boundaries with zero abstraction penalty.
+- `RuntimeShaker` (JVM) and `WasmProgramLinker` dead-code elimination (Wasm) strip every unreferenced `std/...` module, class, and function from the output artifact, keeping standalone jars and `.wasm` binaries compact and reproducible.
+
+---
+
+## 6. Cross-Cutting Conventions: Prelude, Capabilities, Errors & Concurrency
+
+### 6.1 Implicit Prelude (`std/atoms`, `BIP051-D6`)
+
+`std/atoms` is automatically in scope at the root of every Babble file and REPL session (replacing the ad-hoc split between `Implicits.create()` and `src/main/java/org/babblelang/axioms/builtins.ba`).
+- **Auto-imported:** primitive scalar types & conversions (`byte`..`string`), `null`, `any`, `nothing`, `array`, `range`, `exception`, core collection interfaces & factories (`list`, `set`, `sortedset`, `map`, `sortedmap`, `entry`), core protocol interfaces (`Iterable`, `Iterator`, `Comparable`, `Comparator`, `Appendable`, `Closer`, `Allocator`, `Send`, `Sync`), ownership/builtin operators (`move`, `freeze`, `discard`, `same`, `classof`, `assert`, `import`), and quick-start I/O (`print`, `println`, `STDOUT`, `STDERR`; legacy French aliases `affiche`/`afficherc`/`suppose`/`importe` remain in `Implicits` for backwards compatibility).
+- **Explicitly imported:** all Layer 1–3 modules (`import("std/math")`, `import("std/text")`, `import("std/collections")`, `import("std/func")`, `import("std/ffi")`, `import("std/sys")`, `import("std/time")`, `import("std/io")`, `import("std/net")`, `import("std/parallel")`). Keeping `sin`, `cos`, `log`, `min`, `max`, `open`, `sleep`, etc. out of the implicit prelude prevents accidental name collisions in user code.
+
+### 6.2 Hybrid Capability Model (`BIP051-D7`)
+
+Every host-interacting subsystem (`std/sys`, `std/time`, `std/io`, `std/net`) separates **pure capability interfaces** from **ambient `io`-marked host defaults**:
+
+```babble
+def stdIo = import("std/io")
+
+;; Reusable, mockable, sandbox-safe library code:
+;; defaults to the host filesystem on JVM/Node/Native,
+;; while tests and browser/wasm-bare callers pass a virtual Fs!
+export def loadTitle = fn io (path: string, fs: stdIo.Fs = stdIo.fs): string -> (
+    def text = fs.readText(path)
+    text.trim()
+)
+
+;; Convenient one-liner for scripts and CLI tools:
+def title = loadTitle("README.md")
+```
+
+*(Note: `io` is a reserved effect keyword in `Babble.g4`, so callers bind `import("std/io")` to a non-keyword local such as `stdIo`, `files`, or `fs = import("std/io").fs`.)*
+
+- Calling `loadTitle("README.md")` on JVM/Node/Native binds `fs` to `stdIo.fs` automatically (exact same ergonomic pattern as `out = STDOUT` in `examples/raytracer`).
+- Calling `loadTitle("README.md", fs: memFs)` compiles and runs identically on **every** target — including `wasm-bare` and browsers — because `stdIo.fs` is never referenced.
+- Referencing `stdIo.fs` directly on `wasm-bare` fails statically at compile time.
+
+### 6.3 Tiered Error Model (`BIP051-D8`)
+
+Babble's `std/...` avoids both Go/Rust's propagation noise (Babble has no `?` union-unwrap operator) and Python/Java's exception-driven parsing by applying a strict three-tier rule:
+
+| Failure Category | Representation | `nothrow`? | Examples |
+|---|---|---|---|
+| **1. Expected absence / malformed input** | Nullable `T?` | **Yes** (`nothrow`) | `text.parseInt("42"): int?`, `map.get(k): V?`, `deque.popFirst(): T?`, `sys.env.get(k): string?`, `net.Url.parse(s): Url?`, `seq.first(): T?` |
+| **2. Operational / external I/O failure** | Structured `BIP028` Babble `record` exception (`IoError`, `NetError`, `SysError`, `FfiError`) | **No** (tracked statically by `BIP016`) | `fs.readText(path)`, `net.connect(addr)`, `ffi.c.Library.open(name)`, `stdIo.copy(src, mut dst)` |
+| **3. Programmer bug / precondition violation** | Core `exception` / runtime bounds / `AssertionError` | **No** | `arr.get(-1)`, `slice.readI32Le(oob)`, `assert(cond)`, `deque.peekFirst()!` |
+
+Structured operational errors are immutable `record`s so callers can inspect and `match` them cleanly with `BIP028` + `BIP038`:
+
+```babble
+def stdIo = import("std/io")
+
+def content = try (
+    stdIo.fs.readText("config.txt")
+) catch e: stdIo.IoError then (
+    match e.kind
+        case "not_found" then ("default")
+        else (throw e)
+)
+```
+
+### 6.4 Synchronous-Looking Capability I/O (`BIP051-D9`)
+
+All `std/io` and `std/net` operations are written as plain synchronous `fn io` calls with **zero `async`/`await` coloring**:
+- **JVM (JDK 21+):** Blocking operations run transparently on Project Loom virtual threads (`[JEP444]`) and interoperate cleanly with `BIP018` `StructuredTaskScope` and `BIP043` `parallel`.
+- **Future Native backend:** Backed by OS threads or green-thread/fiber schedulers underneath the `std/io` / `std/net` capability implementation (mirroring Go and Zig `std.Io`).
+- **WebAssembly (`wasm-js`):** `HttpClient` uses WebAssembly **JSPI** (`[JSPI]`, suspending across JS `Promise`s without coloring Babble callers) or Web Worker sync bridges; raw TCP/UDP sockets are statically gated out on browser targets.
+
+### 6.5 Deterministic Resource Cleanup (`stdIo.using` & `ffi.withArena`)
+
+Because Babble already has `BIP028` `try`/`finally` with automatic `addSuppressed` and `BIP016`/`BIP017` `@BORROWED` + `fn calling f`, deterministic resource management requires zero new syntax:
+
+```babble
+;; Guaranteed close() even on exception or early return;
+;; `f` cannot return or store the borrowed resource outside the block.
+export def using = fn of (R: Closer, T) calling f (
+    unique resource: R,
+    f: fn (r: R): T
+): T -> (
+    try (
+        f(resource)
+    ) finally (
+        resource.close()
+    )
+)
+```
+
+---
+
+## 7. Detailed Module Specifications
+
+### 7.1 `std/atoms` (Layer 0 — Implicit Prelude)
+
+Formalizes the compiler-known primitives that cannot be implemented purely in user Babble:
+- **Primitives & built-in types:** `byte`, `short`, `int`, `long`, `float`, `double`, `bool`, `char`, `string`, `null`, `any`, `nothing`, `array of T`, `range of T`, `exception`.
+- **Core collection interfaces & constructors:** `List of T`, `Set of T`, `SortedSet of T`, `Map of (K, V)`, `SortedMap of (K, V)`, `Entry of (K, V)` and factories `list(...)`, `set(...)`, `sortedset(...)`, `map(...)`, `sortedmap(...)`, `entry(k, v)`.
+- **Core protocol & marker interfaces:**
+
+```babble
+export def Iterable of T = interface (
+    def iterator: fn (): Iterator of T
+)
+export def Iterator of T = interface (
+    def hasNext: fn (): bool
+    def next: fn mut (): T
+)
+export def Comparable of T = interface (
+    def compareTo: fn (other: T): int
+)
+export def Comparator of T = interface (
+    def compare: fn (a: T, b: T): int
+)
+export def Appendable = interface (
+    def append: fn mut (s: string): Appendable
+)
+export def Closer = interface (
+    def close: fn io (): null
+)
+export def Allocator = interface (
+    def alloc: fn mut (size: int, align: int = ...): unique array of byte
+    def realloc: fn mut (unique buf: array of byte, newSize: int, align: int = ...): unique array of byte
+    def free: fn mut (unique buf: array of byte): null
+)
+;; Auto-derived erased concurrency markers (BIP043):
+;; export def Send = interface ()
+;; export def Sync = interface extends Send ()
+```
+- **Compiler intrinsics:** `move`, `freeze`, `discard`, `same`, `classof`, `assert`, scalar conversions (`byte()`..`string()`), `print`, `println`, `STDOUT`, `STDERR`, `import`.
+
+### 7.2 `std/math` (Layer 1 — Pure Portable)
+
+Zero-I/O, `wasm-bare`-safe numeric library carrying full `BIP019`/`BIP042`/`BIP047` effect, algebraic, and bound annotations:
+- **Constants:** `PI`, `TAU`, `HALF_PI`, `E`, `SQRT2`, `INFINITY`, `NEG_INFINITY`, `NAN`.
+- **Elementary functions (`pure nothrow foldable`):** `sqrt` (`monotone nonneg`), `cbrt` (`monotone injective`), `sin`, `cos`, `tan`, `asin`, `acos`, `atan`, `atan2`, `sinh`, `cosh`, `tanh`, `exp` (`monotone injective nonneg`), `log`, `log2`, `log10`, `pow`, `hypot` (`nonneg`).
+- **Rounding, ordering & interpolation (`overload` sets for `int`/`long`/`float`/`double`):** `abs` (`idempotent nonneg` on float/double), `min` (`commutative associative idempotent`), `max` (`commutative associative idempotent`), `clamp`, `floor` (`monotone idempotent`), `ceil` (`monotone idempotent`), `round`, `trunc`, `signum` (`monotone idempotent`), `lerp`, `smoothstep`, `toRadians`, `toDegrees`.
+- **Classification & bit intrinsics (`pure nothrow`):** `isNaN`, `isInfinite`, `isFinite`, `leadingZeros`, `trailingZeros`, `bitCount`, `rotateLeft`, `rotateRight`, `floatToBits`, `bitsToFloat`, `doubleToBits`, `bitsToDouble`.
+- **Overlay strategy:** `std/math.jvm.ba` delegates directly to `java.lang.Math` / `java.lang.Integer` / `java.lang.Long` / `java.lang.Double` (zero overhead, inlined by `-O1` and HotSpot C2); `std/math.wasm.ba` lowers `sqrt`/`abs`/`floor`/`ceil`/`trunc`/`min`/`max`/bit-ops to native WebAssembly instructions (`f64.sqrt`, `i32.clz`, `i32.popcnt`, …) and transcendental functions to deterministic pure-Babble implementations (replacing [`examples/raytracer/core/math.ba`](../../examples/raytracer/core/math.ba)).
+
+### 7.3 `std/text` (Layer 1 — Pure Portable)
+
+Pure string building, Unicode encoding, and `nothrow` parsing needed by `std/ffi`, `std/io`, and `std/net`:
+- **`StringBuilder`:** `unique`-friendly mutable string builder (`append`, `appendChar`, `appendLine`, `length`, `clear`, `toString`); backed by `java.lang.StringBuilder` in `std/text.jvm.ba` and pure Babble over `array of char` in `std/text.ba`.
+- **UTF-8 / UTF-16 encoding (`pure`):**
+  - `encodeUtf8(s: string): unique array of byte`
+  - `decodeUtf8(bytes: array of byte, offset: int = 0, len: int = bytes.size()): string?` (`nothrow`, returns `null` on invalid UTF-8)
+  - `decodeUtf8Lossy(bytes: array of byte, offset: int = 0, len: int = bytes.size()): string` (`nothrow`, replaces malformed sequences with U+FFFD)
+- **Safe `nothrow` parsing (`T?`):** `parseInt(s: string, radix: int = 10): int?`, `parseLong(s: string, radix: int = 10): long?`, `parseFloat(s: string): float?`, `parseDouble(s: string): double?`, `parseBool(s: string): bool?`.
+- **Formatting & character predicates:** `join(items: Iterable of string, sep: string): string`, `repeat(s: string, n: int): string`, `padLeft`, `padRight`, `isAsciiDigit`, `isAsciiAlpha`, `isWhitespace`, plus hex/base64 codecs (`encodeHex`, `decodeHex`, `encodeBase64`, `decodeBase64`).
+
+### 7.4 `std/collections` (Layer 1 — Hybrid Core Impls & Richer Structures, `BIP051-D10`)
+
+- **Portable canonical implementations of core interfaces:**
+  - `ArrayList of T` (dynamic array over `array of T`), `LinkedHashSet of T` & `LinkedHashMap of (K, V)` (open-addressed or bucketed hash table preserving insertion order per `BIP011-D2`), `TreeSet of T` & `TreeMap of (K, V)` (red-black tree over `Comparable`/`Comparator`).
+  - On **WebAssembly 3.0** and future **Native** backends, `list()`, `set()`, `sortedset()`, `map()`, `sortedmap()` bind statically to these pure-Babble classes — retiring the 2,934 lines of hand-emitted Wasm collection bytecode in `WasmListOpsGen`, `WasmMapSetOpsGen`, and `WasmCollectionOpsGen`!
+  - On **JVM**, `list()`..`sortedmap()` continue to instantiate `java.util.*` directly (`BIP011` zero-wrapper identity preserved), while `std/collections` classes remain available and semantically identical across all modes.
+- **Richer portable structures (shared across all backends):**
+  - `Deque of T` — circular ring buffer (`pushFirst`, `pushLast`, `popFirst(): T?`, `popLast(): T?`, `peekFirst(): T?`, `peekLast(): T?`, `size`, `isEmpty`).
+  - `PriorityQueue of T` — binary min-heap (`push`, `pop(): T?`, `peek(): T?`, optional `comparator:`).
+  - `BitSet` — compact `array of long`-backed bit vector (`get`, `set`, `clear`, `flip`, `cardinality`, `and`, `or`, `xor`).
+  - `LruCache of (K, V)` — bounded-capacity least-recently-used cache.
+- **Portable collection & array algorithms:**
+  - `sort(mut xs: list of T)` / `sortBy(mut xs: list of T, cmp: Comparator of T)` (stable merge/Timsort, `fn calling cmp`), `sortArray`, `binarySearch(xs, key): int`, `reverse(mut xs)`, `swap(mut xs, i, j)`, `fill(mut xs, v)`, `copyOf(xs)`.
+
+### 7.5 `std/func` (Layer 1 — Unified Functional Pipelines & `BIP042` Fusion, `BIP051-D11`)
+
+Provides **both** a lazy fluent `Seq of T` pipeline and top-level combinators symmetric with `std/parallel` ([BIP043](bip043_parallelism.md)):
+
+```babble
+def func = import("std/func")
+
+;; 1. Lazy fluent Seq pipeline — zero intermediate lists, lifted to BIP042 PIPE_* at -O2:
+def total = func.seq(0..100000)
+    .filter(fn (x: int): bool -> (x mod 2 == 0))
+    .map(fn (x: int): int -> (x * 3 + 1))
+    .filter(fn (y: int): bool -> (y < 1000))
+    .reduce(0, fn associative (a: int, b: int): int -> (a + b))
+
+;; 2. Top-level helpers (symmetric with std/parallel.map / filter / reduce):
+def squares = func.map(0..<10, fn (x: int): int -> (x * x))
+def evens = func.filter(squares, fn (x: int): bool -> (x mod 2 == 0))
+def sum = func.reduce(evens, 0, fn associative (a: int, b: int): int -> (a + b))
+```
+
+- **`Seq of T` (implements `Iterable of T`):**
+  - Constructors: `func.seq(xs: Iterable of T)`, `func.seqArray(xs: array of T)`, `func.empty()`, `func.iterate(seed, step)`, `func.generate(f)`.
+  - Intermediate lazy transforms (`fn calling f`): `.map(f)`, `.filter(p)`, `.flatMap(f)`, `.distinct()`, `.take(n)`, `.drop(n)`, `.takeWhile(p)`, `.dropWhile(p)`, `.zip(other)`, `.enumerate()`, `.chunked(n)`.
+  - Terminal sinks (`fn calling f`): `.toList(): unique list of T`, `.toSet(): unique set of T`, `.forEach(f)`, `.reduce(init, op)`, `.fold(init, op)`, `.any(p)`, `.all(p)`, `.none(p)`, `.count()`, `.first(): T?`, `.find(p): T?`, `.minBy(key)`, `.maxBy(key)`, `.groupBy(keyFn)`.
+- **Top-level helpers (`fn calling f`):** `map`, `filter`, `flatMap`, `reduce`, `fold`, `forEach`, `any`, `all`, `zip`, `distinct`, `partition`, `groupBy`, `flatten`, `compose`, `identity`.
+- **`BIP042` E-Graph Fusion Contract (`HirPipelineLifter`):**
+  - Top-level `func.map`/`func.filter`/`func.reduce`/`func.distinct` are small inlineable pure-Babble loops; after `InlinePass`, they already lower into the exact `def tmp = list(); for ...` shapes `HirPipelineLifter` lifts today!
+  - In addition, `HirPipelineLifter` recognizes direct `func.seq(src)...` fluent chains (`BIP051-P3`), lifting `Seq` stages directly into `PIPE_SRC`/`PIPE_RANGE`/`PIPE_MAP`/`PIPE_FILTER`/`PIPE_DISTINCT`/`PIPE_TAKE_WHILE`/`PIPE_FOLD`/`PIPE_FOR_EACH` without ever allocating a single `Seq` wrapper object, `Iterator`, or intermediate `ArrayList` at `-O2` across both JVM and WebAssembly 3.0.
+  - Effect forwarding (`BIP017` `fn calling f`) ensures pure callbacks keep the entire pipeline `pure` (and `nothrow`/`@TERMINATING` when provable), while `associative`/`monotone`/`injective` callbacks trigger `PipelineRules` `R4`–`R8` automatically.
+
+### 7.6 `std/ffi` & Target Submodules (Layer 2 — Foreign Boundary, `BIP051-D12`)
+
+- **Portable core (`std/ffi` — works on all targets including `wasm-bare`):**
+  - `ByteSlice` / `MemoryBuffer` — bounds-checked mutable or `frozen` byte views over heap `array of byte` or off-heap memory, with explicit endianness accessors (`readI16Le`, `readI32Le`, `readI64Le`, `readF32Le`, `readF64Le`, and `*Be` / `write*` counterparts), `slice(offset, len)`, and `copyFrom`/`copyTo`.
+  - `Arena` + `withArena(fn (mut a: Arena): T -> ...)` — confined deterministic memory scope where allocated `MemoryBuffer`s are `@BORROWED` from `a`, statically rejecting use-after-close escapes at compile time (generalizing `BIP018` §3.1).
+  - `toCString(s: string, mut arena: Arena)` / `fromCString(buf: ByteSlice): string?` (null-terminated UTF-8 helpers using `std/text`).
+  - `FfiError` (`record (kind: string, symbol: string, message: string)`).
+- **Target-specific submodules (compile-time target-gated):**
+  - **`std/ffi/c`** *(JVM JDK 22+ via FFM `java.lang.foreign`, Native via `BIP050-P3` `axiom native.c.<sym>` / `dlopen`; generalizes `BIP018-P2`'s `std/foreign`)*: C scalar aliases (`c_char`, `c_short`, `c_int`, `c_long`, `c_size`, `c_float`, `c_double`), `Ptr of T`, `StructLayout`, `Library.open(name)`, `lib.lookup(symbol, signature)`.
+  - **`std/ffi/jvm`** *(JVM only)*: explicit conversion & interop helpers (`toJavaList`, `toJavaMap`, `classForName`, `asFunctional`) for callers crossing between portable Babble code and JVM libraries.
+  - **`std/ffi/js`** *(`wasm-js` only)*: structured host interop over `BIP025-D9` (`axiom wasm.<mod>.<name>`), `JsValue` opaque handle, zero-copy `Int32Array`/`Uint8Array`/`Float64Array` buffer exchange, and JS string interop.
+  - **`std/ffi/wasi`** *(reserved for future `wasm-wasi` per `BIP025-D8`)*: WASI Component Model / WIT boundary helpers once WasmGC Canonical ABI stabilizes.
+
+### 7.7 `std/sys` (Layer 2 — System & Runtime Abstractions)
+
+- **Runtime & memory SPI:**
+  - `SystemAllocator` (implements `std/atoms.Allocator`), `BumpArena` (fast pure-Babble / off-heap linear bump allocator), `RuntimeInfo` (`record (target: string, os: string, arch: string, cpuCount: int)`), `runtimeInfo(): RuntimeInfo`.
+  - Native Perceus runtime hook contract (`sys.alloc` / `sys.realloc` / `sys.free` / `sys.collectCycles()` — no-op/hint on JVM & WasmGC, wired to the cycle collector on future Native).
+- **Host capabilities + ambient defaults:**
+  - `Env` interface (`get(name: string): string?`, `all(): map of (string, string)`), ambient `sys.env`.
+  - `sys.args: frozen list of string` (command-line arguments).
+  - `Process` interface (`exit(code: int): nothing`, `exec(cmd: list of string, ...): ProcessResult`), ambient `sys.process`.
+  - `Rng` (pure deterministic `record`/class PRNG, e.g. SplitMix64/Xoshiro256**, replacing `examples/raytracer/core/rng.ba` on every target including `wasm-bare`) + `sys.secureRandomBytes(n: int): unique array of byte` (`io volatile`).
+  - `SysError` (`record (kind: string, code: int, message: string)`).
+
+### 7.8 `std/time` (Layer 2 — Pure Value Types + Clock Capability)
+
+- **Pure immutable `record`s (work on every target including `wasm-bare`, `Send & Sync`):**
+  - `Duration` (`record (nanos: long)`): factories `Duration.nanos(n)`, `Duration.micros(n)`, `Duration.millis(n)`, `Duration.seconds(n)`, `Duration.minutes(n)`, `Duration.hours(n)`; operators `+`, `-`, `*`, `//`, `<`/`<=`/`>`/`>=`; accessors `inMillis()`, `inSeconds()`, `isZero()`, `isNegative()`.
+  - `Instant` (`record (monotonicNanos: long)`): `a.since(b): Duration`, `a.plus(d: Duration): Instant`, `Comparable of Instant`.
+- **Capability interface + ambient default:**
+  - `Clock` interface (`now(): Instant`, `epochMillis(): long`, `sleep(d: Duration): null`), ambient `time.clock` (`io volatile`), plus pure `FakeClock` for deterministic tests.
+
+### 7.9 `std/io` (Layer 3 — Streams, Paths & Filesystem)
+
+- **Pure portable interfaces & in-memory implementations (`wasm-bare`-safe):**
+  - `Reader` (`read(mut buf: array of byte, offset: int = 0, len: int = buf.size() - offset): int`, returns `0` at EOF).
+  - `Writer` (`write(buf: array of byte, offset: int = 0, len: int = buf.size() - offset): int`, `flush(): null`).
+  - `Seeker` (`seek(offset: long, whence: int): long`).
+  - `BufferedReader` (`readLine(): string?`, `lines(): Seq of string`, `readAllText(): string`), `BufferedWriter` (`writeString(s: string)`, `writeLine(s: string)`).
+  - `BytesReader`, `BytesWriter` (in-memory `Reader`/`Writer` over `array of byte`).
+  - Stream utilities: `copy(src: Reader, mut dst: Writer, bufSize: int = 8192): long`, `readAllBytes(src: Reader): unique array of byte`, `readAllText(src: Reader): string`, `using(unique res: R, f)`.
+  - `Path` (`record (raw: string)`): pure cross-platform path operations (`join`, `parent(): Path?`, `fileName(): string?`, `extension(): string?`, `withExtension(ext)`, `isAbsolute()`, `normalize()`).
+- **Filesystem capability `Fs` + ambient defaults (target-gated on `wasm-bare` / browser):**
+  - `Fs` interface (`openRead(p: Path | string): unique FileReader`, `openWrite(p: Path | string, append: bool = false): unique FileWriter`, `readBytes`, `readText`, `writeBytes`, `writeText`, `exists`, `isFile`, `isDir`, `listDir`, `mkdirs`, `remove`, `rename`, `stat(): Metadata`).
+  - Ambient host instances: `fs: Fs`, `stdin: Reader`, `stdout: Writer`, `stderr: Writer`, plus convenience shorthands `readText(p, fs: Fs = fs)` and `writeText(p, s, fs: Fs = fs)`.
+  - `IoError` (`record (kind: string, message: string, path: string? = null)`).
+
+### 7.10 `std/net` (Layer 3 — Networking)
+
+- **Pure portable value types (`wasm-bare`-safe):**
+  - `IpAddr` (`Ipv4` / `Ipv6` `record`s, `IpAddr.parse(s: string): IpAddr?`), `SocketAddr` (`record (host: string, port: int)`), `Url` (`record (scheme: string, host: string, port: int?, path: string, query: string?, fragment: string?)`, `Url.parse(s: string): Url?`).
+- **Socket capabilities + ambient default (JVM / Node / Native / WASI; compile-time gated on browser & `wasm-bare`):**
+  - `TcpStream` (implements `stdIo.Reader & stdIo.Writer & Closer`, plus `peerAddr()`, `setReadTimeout(d: time.Duration?)`).
+  - `TcpListener` (implements `Closer`, `accept(): unique TcpStream`, `localAddr()`).
+  - `UdpSocket` (implements `Closer`, `sendTo`, `recvFrom`).
+  - `Net` capability interface (`connect(addr, timeout: time.Duration? = null): unique TcpStream`, `listen(addr): unique TcpListener`, `bindUdp(addr): unique UdpSocket`, `resolve(host: string): list of IpAddr`), ambient `net.net`.
+- **Portable minimal `HttpClient` capability (works on JVM via `java.net.http`, Native, Node, and Browser via JSPI + `fetch()`):**
+  - `HttpRequest` / `HttpResponse` (`status: int`, `headers: map of (string, string)`, `body: stdIo.Reader`, `text(): string`, `bytes(): unique array of byte`), `HttpClient` interface (`send(req: HttpRequest): unique HttpResponse`, `get(url: string): unique HttpResponse`), ambient `net.http`.
+  - `NetError` (`record (kind: string, message: string, addr: string? = null)`).
+
+### 7.11 `std/parallel` (Layer 3 — Structured Data Parallelism)
+
+Fully specified in [bip043_parallelism.md](bip043_parallelism.md): `map`, `filter`, `reduce` (requiring `associative`), `forEach`, `fill`, `mapInPlace`, `forEachMut`, aligned symmetrically with `std/func`'s top-level combinators and `std/sys`'s `runtimeInfo().cpuCount`.
+
+---
+
+## 8. Compiler, Optimizer & Runtime Touchpoints
+
+| Subsystem / File | Planned Change |
+|---|---|
+| `org.babblelang.runtime.Module` | Add `isStdPath(String)` and `isBabbleModulePath(String)` (`endsWith(".ba") \|\| isStdPath`); refactor all 11 `.endsWith(".ba")` sites across analysis, compiler, runtime, and Wasm to call it. |
+| `org.babblelang.analysis.CompilationTarget` | Add `overlaySuffixes()` (and reserve `WASM_WASI` / `NATIVE` enum hooks cleanly); include target in module cache keys. |
+| `org.babblelang.engine.StdModuleSource` *(new)* | Composes `babble.path` (`-I`) roots + embedded `ClassPathModuleSource("org/babblelang/std")`, probing `CompilationTarget.overlaySuffixes()`, normalizing canonical `ModuleId` (`std/<path>`), and enforcing `--no-std-override`. |
+| `org.babblelang.Main` & `BabbleScriptEngine` | Add `-I <dir>` / `-Dbabble.path` / `MODULE_PATH` attribute and `--no-std-override`; pass active `CompilationTarget` into `ModuleSource` / `EvalModules`. |
+| `src/main/resources/org/babblelang/std/` *(new)* | Houses all `.ba` and target-overlay `*.jvm.ba` / `*.wasm.ba` / `*.wasm-js.ba` / `*.wasm-bare.ba` standard library sources. |
+| `org.babblelang.opt.hir.HirPipelineLifter` | Extend lifting (`BIP042` seam) to recognize `std/func` `Seq` fluent chains in addition to lowered loops (`BIP051-P3`). |
+| `org.babblelang.wasm.WasmListOpsGen` / `WasmMapSetOpsGen` / `WasmCollectionOpsGen` | Progressively retire hand-emitted WasmGC collection bytecode once `std/collections` pure-Babble implementations reach 100% `.batest.md` parity (`BIP051-P4`). |
+| `org.babblelang.compiler.Babblec` & `RuntimeShaker` | Compile and tree-shake statically resolved `std/...` modules (including `babble.path` overrides) into standalone JVM jars and `.wasm` binaries without enlarging `babble-runtime.jar` (`RuntimeBoundaryTestCase` preserved). |
+| `StdContractTestCase` *(new)* | Verifies `TypedModuleSummary` parity (exports, types, nullability, `BIP016` effects, algebraic traits, `BIP047` bounds) across every target overlay of every portable `std/...` module, plus `FormatterTestCase` & `ParserGrammarTestCase` pure-`SLL` checks. |
+
+---
+
+## 9. Design Decisions (`BIP051-D1`–`D12`) & Open Questions (`BIP051-Q1`–`Q4`)
+
+### 9.1 Settled Decisions
+
+- **`BIP051-D1` (4-layer strictly acyclic 11-module DAG):** `Layer 0` (`std/atoms`) → `Layer 1` (`std/math`, `std/text`, `std/collections`, `std/func`) → `Layer 2` (`std/ffi` + `c`/`jvm`/`js`/`wasi`, `std/sys`, `std/time`) → `Layer 3` (`std/io`, `std/net`, `std/parallel`). Layers 0–1 have zero host dependencies and run on `wasm-bare`.
+- **`BIP051-D2` (Perceus + cycle-GC runtime model & `Allocator` SPI):** Allocation and reclamation are compiler-managed (host GC + FBIP on JVM/WasmGC; Perceus `unique` drop/FBIP + acyclic RC + cycle-GC fallback on future Native/linear-memory targets). `Allocator` sits as a minimal SPI interface in `std/atoms`, backed by concrete allocators/arenas in `std/sys` and `std/ffi`.
+- **`BIP051-D3` (`import("std/...")` slash syntax):** Standard library modules are imported via `import("std/<path>")` without `.ba`, unified via `Module.isBabbleModulePath(name)` across all 11 compiler/runtime touchpoints, avoiding any collision with JVM dot-separated Java packages (`BIP005-D5`).
+- **`BIP051-D4` (Static target-overlay resolution & contract verification):** `StdModuleSource` resolves `import("std/foo")` statically at compile time via `CompilationTarget.overlaySuffixes()`, preserves a single canonical `ModuleId` (`std/foo`), and CI enforces `TypedModuleSummary` parity via `StdContractTestCase`.
+- **`BIP051-D5` (`babble.path` override precedence):** User-configured `babble.path` (`-I`) roots are probed before embedded `org/babblelang/std/` resources so custom/embedded/bare-metal runtimes can override `std/...` cleanly (with opt-in `--no-std-override` lock-down for untrusted hosts).
+- **`BIP051-D6` (`std/atoms` as implicit prelude):** `std/atoms` is auto-imported as the language prelude; all Layer 1–3 modules require explicit `import("std/...")`.
+- **`BIP051-D7` (Hybrid capability interfaces + ambient defaults):** Host subsystems expose pure capability interfaces (`Reader`, `Writer`, `Fs`, `Clock`, `Net`, `Env`, `Process`) plus `io`-marked ambient defaults (`fs: stdIo.Fs = stdIo.fs`) that compile-time gate on unsupported targets.
+- **`BIP051-D8` (Tiered error model):** `T?` (`nothrow`) for expected absence/parsing/lookup; structured `BIP028` Babble `record` exceptions (`IoError`, `NetError`, `SysError`, `FfiError`, tracked by absence of `nothrow`) for operational failures; runtime exceptions for programmer bugs/bounds.
+- **`BIP051-D9` (Synchronous-looking capability I/O):** No `async`/`await` function coloring; blocking APIs scale via virtual threads on JVM (`BIP018`), OS/green threads on Native, and JSPI / target-gating on WebAssembly.
+- **`BIP051-D10` (Hybrid `std/collections`):** Core collection interfaces stay in `std/atoms` with zero-wrapper `java.util.*` identity on JVM (`BIP011`), while portable pure-Babble implementations (backing Wasm/Native and retiring 2,934 LOC of Wasm collection codegen) plus richer structures (`Deque`, `PriorityQueue`, `BitSet`, `LruCache`, `sort`) live in `std/collections`.
+- **`BIP051-D11` (Unified `std/func` + `BIP042` fusion):** `std/func` provides both lazy fluent `Seq of T` pipelines and top-level helpers (`map`, `filter`, `reduce`, `zip`, …) symmetric with `std/parallel`, using `BIP017` `fn calling f` and lifting directly into `BIP042` `PIPE_*` E-graph fusion at `-O2`.
+- **`BIP051-D12` (Layered `std/ffi`):** Target-neutral `ByteSlice`/`MemoryBuffer`, endian codecs, and `@BORROWED` `withArena` live in `std/ffi`; ABI-specific bridges live in target-gated `std/ffi/c` (subsuming `BIP018`'s `std/foreign`), `std/ffi/jvm`, `std/ffi/js`, and `std/ffi/wasi`.
+
+### 9.2 Open Implementation Questions
+
+- **`BIP051-Q1` (Error `kind` representation before Babble `enum`s):** Until Babble gains native `sealed interface` / `enum` declarations (`BIP038-D3` backlog), should `IoError.kind` / `NetError.kind` / `SysError.kind` use canonical lowercase string constants (`"not_found"`, `"timed_out"`), singleton tag objects, or small `int` constants? *(Tentative lean: canonical string constants exposed as `IoError.NOT_FOUND`, etc., upgrading smoothly to an `enum` once `BIP038-D3` lands.)*
+- **`BIP051-Q2` (`print`/`println`/`STDOUT`/`STDERR` home):** Keep `print`/`println`/`STDOUT`/`STDERR` in `std/atoms` permanently for zero-ceremony teaching/scripting ergonomics, while also exposing typed `stdout`/`stderr` `Writer`s in `std/io`? *(Tentative lean: yes — `std/atoms` keeps teaching ergonomics intact while `std/io` gives structured binary/buffered `Writer` access.)*
+- **`BIP051-Q3` (`collections.ArrayList` on JVM):** When a user explicitly writes `def xs = collections.ArrayList of int ()` on JVM (rather than `list of int ()`), should `std/collections.jvm.ba` alias it to `java.util.ArrayList` or expose the pure-Babble `ArrayList` class implementing `java.util.List`? *(Tentative lean: expose pure-Babble `ArrayList` implementing `List` so differential `.batest.md` specs exercise the exact pure-Babble code on JVM as well as Wasm, while `list()` uses `java.util.ArrayList`.)*
+- **`BIP051-Q4` (`babble.path` for non-`std/` user libraries):** Should `babble.path` (`-I`) also resolve non-relative `.ba` user imports (`import("mylib/foo.ba")`) when not found next to the importer (`BIP005-D5`), in addition to `std/...` overrides? *(Tentative lean: yes — probing relative-to-importer first, then `babble.path` roots for non-`./`/`../`-prefixed `.ba` paths completes `BIP005-D5` cleanly in one pass.)*
+
+---
+
+## 10. Implementation Plan (`BIP051-P1`–`P6`) & Verification
+
+### 10.1 Phased Rollout
+
+- **`BIP051-P1` — Resolution, Overlays & `babble.path` Infrastructure:**
+  Centralize `Module.isBabbleModulePath`, add `CompilationTarget.overlaySuffixes()`, build `StdModuleSource` (`babble.path` `-I` + embedded `ClassPathModuleSource` + `--no-std-override`), wire `BabbleScriptEngine`, `Main`, `Babblec`, and `WasmProgramLinker`, and add `StdContractTestCase` + `.batest.md` resolution/override specs.
+- **`BIP051-P2` — `std/atoms`, `std/math` & `std/text`:**
+  Formalize `std/atoms` (`Closer`, `Allocator`, prelude wiring), implement `std/math` (`.ba` + `.jvm.ba` + `.wasm.ba`) and `std/text` (`StringBuilder`, UTF-8, `parse*`), and migrate [`examples/raytracer/core/math.ba`](../../examples/raytracer/core/math.ba) with byte-identical `examples/raytracer/assets/scene.ppm`.
+- **`BIP051-P3` — `std/func` & `BIP042` Pipeline Lifting:**
+  Implement `Seq of T` and top-level `func.*` combinators with `BIP017` `fn calling f` and `BIP007` algebraic traits; extend `HirPipelineLifter` so fluent `func.seq(...)` pipelines fuse into zero-allocation `PIPE_*` loops at `-O2` with `hir` and `wat` goldens.
+- **`BIP051-P4` — `std/collections` & Wasm Collection Unification:**
+  Implement pure-Babble `ArrayList`, `LinkedHashSet`, `LinkedHashMap`, `TreeSet`, `TreeMap`, `Deque`, `PriorityQueue`, `BitSet`, `LruCache`, and `sort`/`binarySearch`; bind Wasm core collections to `std/collections` and retire `WasmListOpsGen`, `WasmMapSetOpsGen`, and `WasmCollectionOpsGen` with 100% 4-mode JVM + Wasm 3.0 differential parity.
+- **`BIP051-P5` — `std/sys`, `std/time`, `std/io` & `std/net`:**
+  Implement Layer 2–3 capability interfaces, pure value types (`Duration`, `Instant`, `Path`, `IpAddr`, `Url`), in-memory streams (`BytesReader`/`BytesWriter`/`Buffered*`), `std/io`'s `using`, pure `Rng` (migrating `examples/raytracer/core/rng.ba`), and JVM + Node/browser Wasm overlays (`java.nio`, `java.net`, `java.net.http`, Node `fs`, JSPI `fetch`).
+- **`BIP051-P6` — `std/ffi` Core & Target Submodules:**
+  Implement `ByteSlice`/`MemoryBuffer`, endianness codecs, and `@BORROWED`-checked `withArena`, plus `std/ffi/jvm`, `std/ffi/js` (structured wrapper over `BIP025-D9`), and `std/ffi/c` (backed by JDK 22+ FFM `java.lang.foreign`, subsuming `BIP018-P2`'s `std/foreign`; `std/ffi/wasi` follows once `[CM-GC]` stabilizes).
+
+### 10.2 Verification Criteria
+
+Every phase closes with:
+1. **Cross-mode `.batest.md` parity:** Identical behavior across `interpret`, `compile -O0`, `compile -O1`, `compile -O2`, `wasm-js -O1`/`-O2`, and `wasm-bare` (for Layers 0–1 and pure Layer 2–3 APIs), plus `hir`/`wat` goldens for `std/math` folding and `std/func` `BIP042` fusion.
+2. **Contract & boundary suites:** `StdContractTestCase`, `RuntimeBoundaryTestCase` (`java.base`-only), `ArchitectureBoundaryTestCase`, `AxiomsTestCase`, `ParserGrammarTestCase` (pure `SLL`), and `FormatterTestCase` (every `.ba` file in `std/` formatter-clean).
+3. **Coverage & adversarial soundness (`BIP032`, `BIP041`):** `>= 90%` line and branch coverage on new compiler/resolver code via `-crib` probes + `-Pbatest` 6-scope `>= 80%` gate, plus negative adversarial `.batest.md` specs attempting `@BORROWED` arena escapes, `unique` double-use in `std/io`'s `using` / `std/func`, target-gating bypasses, and `babble.path` cache poisoning.
+4. **End-to-end acceptance:** Byte-identical `examples/raytracer/assets/scene.ppm` across all modes and `babblec` AOT jars / `.wasm` binaries.
+
+---
+
+## 11. Bibliography
+
+- **`[RLM21]`** Alex Reinking, Ningning Xie, Leonardo de Moura, and Daan Leijen. *"[Perceus: Garbage Free Reference Counting with Reuse](https://doi.org/10.1145/3453483.3454032)."* In **Proceedings of the 42nd ACM SIGPLAN International Conference on Programming Language Design and Implementation (PLDI '21)**, pp. 96–111, June 2021. DOI: [`10.1145/3453483.3454032`](https://doi.org/10.1145/3453483.3454032).
+  - **Contribution to `BIP051`:** Supplies the Perceus reference-counting + FBIP reuse execution model informing `BIP051-D2` (combining `unique` zero-RC deterministic drops/reuse with acyclic RC and cycle-GC fallback on future native/linear-memory targets).
+- **`[RustStd]`** The Rust Project Developers. *"[The Rust Standard Library (`core`, `alloc`, `std`)](https://doc.rust-lang.org/std/)."*
+  - **Contribution to `BIP051`:** Establishes the tiered no-OS → collections → hosted-OS separation that underpins `BIP051-D1`'s 4-layer acyclic DAG.
+- **`[ZigStd]`** Zig Software Foundation. *"[Zig Standard Library (`std.mem.Allocator`, `std.Io`, `std.posix`)](https://ziglang.org/documentation/master/std/)."*
+  - **Contribution to `BIP051`:** Inspires decoupling I/O execution models behind capability interfaces without coloring caller signatures (`BIP051-D7`, `BIP051-D9`) and cleanly factoring `Allocator` as an explicit SPI (`BIP051-D2`).
+- **`[KMP]`** JetBrains. *"[Kotlin Multiplatform — Expected and Actual Declarations & `kotlin-stdlib`](https://kotlinlang.org/docs/multiplatform-expect-actual.html)."*
+  - **Contribution to `BIP051`:** Demonstrates multi-target JVM + WasmGC + Native stdlib architecture combining zero-wrapper `java.util.*` JVM identity with single-source portable implementations (`BIP051-D4`, `BIP051-D10`).
+- **`[JEP444]`** Ron Pressler. *"[JEP 444: Virtual Threads](https://openjdk.org/jeps/444)."* OpenJDK, JDK 21 (September 2023).
+  - **Contribution to `BIP051`:** Enables high-concurrency synchronous-looking `std/io` and `std/net` APIs on the JVM without `async`/`await` coloring (`BIP051-D9`).
+- **`[JEP454]`** Maurizio Cimadamore. *"[JEP 454: Foreign Function & Memory API](https://openjdk.org/jeps/454)."* OpenJDK, JDK 22 (March 2024).
+  - **Contribution to `BIP051`:** Supplies the JVM backend for `std/ffi/c` and confined `Arena` memory scopes, strengthened statically by Babble's `@BORROWED` escape checking (`BIP051-D12`).
+- **`[GoStd]`** The Go Authors. *"[Go Standard Library (`io`, `io/fs`, `net`, `iter`)](https://pkg.go.dev/std)."*
+  - **Contribution to `BIP051`:** Demonstrates tiny orthogonal I/O interfaces (`Reader`, `Writer`, `Fs`) and synchronous-looking concurrency (`BIP051-D7`, `BIP051-D9`).
+- **`[WASM30]`** W3C WebAssembly Working Group. *"[WebAssembly Core Specification, Release 3.0](https://www.w3.org/TR/wasm-core-3/)."* September 2025.
+  - **Contribution to `BIP051`:** Baseline target for WasmGC overlays (`wasm-js`, `wasm-bare`) and pure-Babble `std/collections` lowering.
+- **`[JSPI]`** WebAssembly Community Group. *"[JavaScript Promise Integration (JSPI) for WebAssembly](https://github.com/WebAssembly/js-promise-integration)."* 2025–2026.
+  - **Contribution to `BIP051`:** Allows synchronous-looking `std/net.HttpClient` calls to bridge browser `fetch()` promises without forcing `async` coloring into Babble (`BIP051-D9`).
+- **`[CLS07]`** Duncan Coutts, Roman Leshchinskiy, and Don Stewart. *"[Stream Fusion: From Lists to Streams to Nothing at All](https://doi.org/10.1145/1291151.1291199)."* ICFP '07, pp. 315–326, 2007.
+  - **Contribution to `BIP051`:** Motivates lifting `std/func` `Seq` pipelines directly into `BIP042`'s `PIPE_*` E-graph fusion dialect (`BIP051-D11`).
