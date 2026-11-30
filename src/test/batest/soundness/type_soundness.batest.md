@@ -642,3 +642,61 @@ def a = g()
 ```error
 Missing type: g (recursive)
 ```
+
+## A function returning itself beside an equal function type still has no inferable result
+
+The two branches have the same type on the first round, so `join` keeps the inner lambda's copy and only the next round shows the result containing itself (`SlotInference.grows`); the final walk must not start from that first round's result.
+
+```babble
+def E = class () ()
+def esc = fn (x: int) -> (
+    if x == 0 then ( return recurse )
+    fn (x: int) -> ( throw E() )
+)
+def s: string = esc(0)(0)(0)
+```
+
+```error
+Missing type: esc (recursive)
+```
+
+## A default calling its own method has no signature while the result is inferred
+
+```babble
+def C = class () (
+    def g = fn (x: int = this.g("s")) -> ( x + 1 )
+)
+```
+
+```error
+Missing type: g (recursive)
+```
+
+## A default calling its own method has no signature while that parameter is inferred
+
+```babble
+def C = class () (
+    def g = fn (x = this.g("s")): int -> ( x + 1 )
+)
+```
+
+```error
+Missing type: g (recursive)
+```
+
+## A defaulted parameter is known in the method's own body
+
+```babble
+def C = class () (
+    def g = fn (x = 0): int -> ( if x > 3 then (x) else (this.g(x + 1)) )
+)
+assert(C().g() == 4)
+```
+
+## A safe call on a value that is never produced keeps the function's result
+
+```babble
+def f = fn (x: int) -> ( (return x)?.toString() )
+def n: int = f(1)
+assert(n == 1)
+```

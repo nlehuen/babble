@@ -618,14 +618,19 @@ final class TypeChecker {
     private void reportSilentRecursiveResults() {
         for (BabbleParser.FunctionLiteralContext literal : silentRecursiveResults) {
             if (!hasDiagnosticIn(literal)) {
-                BabbleParser.DefExpressionContext def = owningDef(literal);
-                if (def != null) {
-                    warn("Missing type: " + def.name.getText() + " (recursive)", def);
-                    failedDefs.add(def);
-                } else {
-                    warn("Missing type: function (recursive)", literal);
-                }
+                missingRecursiveType(literal);
             }
+        }
+    }
+
+    /** {@code literal}'s type depends on itself: {@code Missing type: name (recursive)}. */
+    void missingRecursiveType(BabbleParser.FunctionLiteralContext literal) {
+        BabbleParser.DefExpressionContext def = owningDef(literal);
+        if (def != null) {
+            warn("Missing type: " + def.name.getText() + " (recursive)", def);
+            failedDefs.add(def);
+        } else {
+            warn("Missing type: function (recursive)", literal);
         }
     }
 
@@ -642,7 +647,7 @@ final class TypeChecker {
     private void convergeWithEffects(BabbleParser.FileContext file) {
         Map<ParserRuleContext, Type> inferredFrom = slotShapes();
         slots.converge(file);
-        for (int round = 0; round < MAX_EFFECT_ROUNDS; round++) {
+        for (int round = 0; ; round++) {
             Map<ParserRuleContext, Type> shapes = slotShapes();
             if (shapes.equals(inferredFrom)) {
                 return;
@@ -651,6 +656,11 @@ final class TypeChecker {
             modalKinds.setCaching(true);
             effectChecker.inferAll(file);
             modalKinds.setCaching(false);
+            if (round == MAX_EFFECT_ROUNDS) {
+                // Effects are inferred from the last shapes, whatever happens next: the final
+                // walk and verify check those, never effects from shapes that no longer hold.
+                return;
+            }
             slots.converge(file);
         }
     }
@@ -663,6 +673,10 @@ final class TypeChecker {
                 shapes.put(e.getKey(), shape(e.getValue()));
             }
         }
+        // The converged results of self-recursive functions are slots too.
+        slots.results()
+                .forEach((literal, result) ->
+                        shapes.put(literal, result != null ? shape(result) : Type.ERROR));
         return shapes;
     }
 
@@ -713,13 +727,15 @@ final class TypeChecker {
         }
         for (Map.Entry<ParserRuleContext, Type> e : types.entrySet()) {
             ParserRuleContext ctx = e.getKey();
-            if (e.getValue() == Type.ERROR
+            if (e.getValue().anyMatch(t -> t == Type.ERROR)
                     && inFile(ctx)
                     && !(ctx instanceof BabbleParser.SuperExpressionContext)) {
                 throw new IllegalStateException(
                         "Internal error: "
                                 + ctx.getText()
-                                + " typed <error> without a diagnostic at line "
+                                + " typed "
+                                + e.getValue()
+                                + " without a diagnostic at line "
                                 + ctx.getStart().getLine());
             }
         }
@@ -1160,11 +1176,16 @@ final class TypeChecker {
                 if (results.isInferring(literal)) {
                     return recursiveSignature(literal);
                 }
+                // Typing its own defaults (this.g("s") in g's default): a literal whose result
+                // and parameters are all known already has its signature; otherwise its
+                // signature depends on the default being typed, a cycle.
                 if (literal.type() != null) {
-                    // Typing its own defaults: a literal with an annotated result already has its
-                    // signature (this.g("s") in g's default is checked against it).
-                    return declaredSignature(literal);
+                    Type.Function declared = declaredSignature(literal);
+                    if (declared.parameters().stream().noneMatch(p -> p.type() == Type.ERROR)) {
+                        return declared;
+                    }
                 }
+                missingRecursiveType(literal);
             }
             return Type.ERROR;
         }
@@ -1348,8 +1369,10 @@ final class TypeChecker {
     }
 
     /**
-     * {@code probe}: only what is known so far, null for a member still being typed, without
-     * reading slots or reporting anything (the variance analysis asks while members are typed).
+     * {@code probe} (the variance analysis, which asks while members are being typed): never
+     * re-enters a member being typed, answering null for it (treated as invariant), and reads an
+     * inferred member's slot without registering a dependency on it; a method or overload set not
+     * typed yet is still typed, as when it is used.
      */
     private Type memberType(TypeNode owner, TypeNode.Member member, boolean probe) {
         if (!isLocal(member.declaration)) {
@@ -1374,7 +1397,9 @@ final class TypeChecker {
             if (ready != null) {
                 return ready;
             }
-            return probe && inProgress.contains(member.declaration) ? null : synth(member.function);
+            boolean inProgressNow =
+                    inProgress.contains(member.declaration) || inProgress.contains(member.function);
+            return probe && inProgressNow ? null : synth(member.function);
         }
         if (member.isOverload
                 && member.declaration instanceof BabbleParser.DefExpressionContext def
@@ -1383,7 +1408,9 @@ final class TypeChecker {
             if (ready != null) {
                 return ready;
             }
-            return probe && inProgress.contains(def) ? null : synth(ov);
+            return probe && (inProgress.contains(def) || inProgress.contains(ov))
+                    ? null
+                    : synth(ov);
         }
         if (member.declaration instanceof BabbleParser.DefExpressionContext def) {
             if (probe) {

@@ -442,6 +442,26 @@ final class EffectChecker {
         modifiers.collectAxiomExpressions();
     }
 
+    /**
+     * What one {@link #inferAll} computes, emptied before the next: TypeChecker infers effects
+     * again while the slots keep changing shape, and nothing of an earlier round may survive into a
+     * later one (the session's summaries are the only starting point).
+     */
+    private void resetInference() {
+        frameLocalOwner.clear();
+        returnedFrameLocals.clear();
+        escapedCapturedLocals.clear();
+        summaries.clear();
+        symbolicSummaries.clear();
+        loopNothrow.clear();
+        cyclicCallables.clear();
+        scpTerminatingCallables.clear();
+        visibleSummaries.clear();
+        if (pass.session != null) {
+            visibleSummaries.putAll(pass.session.callableSummaries);
+        }
+    }
+
     JavaEffectResolver javaResolver() {
         return javaResolver;
     }
@@ -508,6 +528,7 @@ final class EffectChecker {
     // Driver
 
     void inferAll(BabbleParser.FileContext file) {
+        resetInference();
         modifiers.collectDeclarations(file);
         classifyClosures(file);
 

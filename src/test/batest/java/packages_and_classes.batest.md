@@ -63,6 +63,35 @@ def r = java.lang.Runnable(f)
 assert(r is java.lang.Runnable)
 ```
 
+## A functional interface built from a value that is never produced is never built
+
+```babble
+def f = fn (x: int) -> ( java.lang.Runnable(return x) )
+def n: int = f(1)
+assert(n == 1)
+```
+
+## A failed argument is reported once, not again as an inapplicable construction
+
+```babble
+java.lang.Runnable(unknownVar)
+```
+
+```error
+No such name: unknownVar
+```
+
+## A spread argument is not a callable to convert to a functional interface
+
+```babble
+def x: any = fn (): int -> ( 1 )
+def r = java.lang.Runnable(...x)
+```
+
+```error
+No applicable overload of java.lang.Runnable for (...any)
+```
+
 ## Unknown class name resolves as a JavaPackage, which is not callable
 
 ```babble

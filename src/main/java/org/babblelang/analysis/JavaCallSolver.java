@@ -134,8 +134,19 @@ final class JavaCallSolver {
                         expected,
                         argumentTypes);
         if (java.getConstructors().length == 0) {
+            for (Type argument : argumentTypes) {
+                if (argument == Type.NOTHING) {
+                    // An argument never yields a value: the call is never made.
+                    return Type.NOTHING;
+                }
+                if (argument == Type.ERROR) {
+                    // Already reported where it failed.
+                    return Type.ERROR;
+                }
+            }
             if (org.babblelang.runtime.JavaTypes.isFunctionalInterface(java)
                     && arguments.size() == 1
+                    && !ScopeAnalysis.isSpread(arguments.get(0))
                     && TypeAlgebra.mayContainBabbleCallable(argumentTypes.get(0))) {
                 // A value that may be a callable at run time (any): the runtime converts it to
                 // the interface, or fails, so its type arguments are unknown here.

@@ -119,6 +119,53 @@ final class SlotInference {
         return inferenceMode;
     }
 
+    /** The converged results of the self-recursive functions, by literal. */
+    Map<BabbleParser.FunctionLiteralContext, Type> results() {
+        Map<BabbleParser.FunctionLiteralContext, Type> out = new java.util.IdentityHashMap<>();
+        resultCells.forEach((literal, cell) -> out.put(literal, cell.value));
+        return out;
+    }
+
+    /**
+     * The self-recursive functions whose result grew by containing itself between two rounds: an
+     * infinite type (Babble has no recursive types), so they have none, in every later walk.
+     */
+    private final java.util.Set<BabbleParser.FunctionLiteralContext> divergent =
+            java.util.Collections.newSetFromMap(new java.util.IdentityHashMap<>());
+
+    boolean diverges(BabbleParser.FunctionLiteralContext literal) {
+        return divergent.contains(literal);
+    }
+
+    /**
+     * Records that a self-recursive function has no result: its cell is dropped (so no later walk
+     * starts from a stale provisional result) and its readers re-evaluate.
+     */
+    void markDivergent(BabbleParser.FunctionLiteralContext literal) {
+        divergent.add(literal);
+        SlotCell cell = resultCells.remove(literal);
+        if (cell != null && inferenceMode) {
+            wakeReaders(cell);
+        }
+    }
+
+    /**
+     * Whether {@code next} contains {@code previous} strictly inside one of its members ({@code fn
+     * (x): R1 | R1} after {@code R1}): the result refers to itself, one level deeper every round. A
+     * result that only gains union members ({@code int} then {@code int | string}) converges.
+     */
+    static boolean grows(Type previous, Type next) {
+        if (next.equals(previous)) {
+            return false;
+        }
+        for (Type member : Type.membersOf(next)) {
+            if (!member.equals(previous) && member.anyMatch(t -> t.equals(previous))) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     /** The converged result of a self-recursive function, or null. */
     Type result(BabbleParser.FunctionLiteralContext literal) {
         SlotCell cell = resultCells.get(literal);
@@ -137,6 +184,11 @@ final class SlotInference {
     /** Records the result an evaluation of a self-recursive function found. */
     void recordResult(BabbleParser.FunctionLiteralContext literal, Type candidate) {
         if (inferenceMode) {
+            SlotCell existing = resultCells.get(literal);
+            if (existing != null && existing.value != null && grows(existing.value, candidate)) {
+                markDivergent(literal);
+                return;
+            }
             SlotCell cell = resultCells.computeIfAbsent(literal, k -> new SlotCell());
             cell.addReader(activeUnitStack.peek());
             if (cell.record(new SiteKey(literal.getStart().getTokenIndex(), -1), candidate)) {
