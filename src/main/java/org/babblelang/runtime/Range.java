@@ -29,6 +29,19 @@ public interface Range<T> {
      */
     boolean contains(Object value);
 
+    /**
+     * A range's hash, the same in every backend (the JDK leaves a record's unspecified): the Java
+     * hashes of its boxed bounds, then {@code inclusive}, its step ({@code 1} when it has none) and
+     * {@code descending}, each folded as {@code 31 * h + x} (BIP032 round 17).
+     */
+    static int hash(Object start, Object end, boolean inclusive, long step, boolean descending) {
+        int h = java.util.Objects.hashCode(start);
+        h = 31 * h + java.util.Objects.hashCode(end);
+        h = 31 * h + Boolean.hashCode(inclusive);
+        h = 31 * h + Long.hashCode(step);
+        return 31 * h + Boolean.hashCode(descending);
+    }
+
     // ---------------------------------------------------------------- progression helpers
 
     /** Validates that an int progression step is strictly positive. */

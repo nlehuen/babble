@@ -950,7 +950,13 @@ public final class WasmArrayOpsGen {
         int len = fn.addLocal("len", WasmValType.I32, 1);
         int i = fn.addLocal("i", WasmValType.I32, 1);
         int h = fn.addLocal("h", WasmValType.I32, 1);
+        int isRef = fn.addLocal("isRef", WasmValType.I32, 1);
+        int e = fn.addLocal("e", ts.anyRef(), 1);
         c.i32Const(1).localSet(h);
+        // A primitive array hashes as Arrays.hashCode (Double.hashCode of each double), an array
+        // of references with Babble's numeric hash, as ErrorFormat.deepHashCode does (BIP032
+        // round 17).
+        c.localGet(0).refTest(ts.refArrayType).localSet(isRef);
         c.localGet(0).call(fnArraySize).localSet(len);
         c.loop()
                 .localGet(i)
@@ -964,7 +970,15 @@ public final class WasmArrayOpsGen {
                 .localGet(i)
                 .i32Const(0)
                 .call(fnArrayGetBoxed)
+                .localSet(e)
+                .localGet(isRef)
+                .if_(WasmValType.I32)
+                .localGet(e)
                 .call(rt.fnHashCode)
+                .else_()
+                .localGet(e)
+                .call(rt.fnJavaHash)
+                .end()
                 .op(WasmInstr.SimpleOp.I32_ADD)
                 .localSet(h)
                 .localGet(i)

@@ -51,4 +51,10 @@ public record ComparableRange<T extends Comparable<? super T>>(T start, T end, b
     public String toString() {
         return start + (inclusive ? ".." : "..<") + end;
     }
+
+    /** {@link Range#hash}: the same hash as the WebAssembly runtime's. */
+    @Override
+    public int hashCode() {
+        return Range.hash(start, end, inclusive, 1L, false);
+    }
 }

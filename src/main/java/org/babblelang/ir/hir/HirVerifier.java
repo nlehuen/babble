@@ -475,5 +475,31 @@ public final class HirVerifier {
         if (v instanceof String && k != PrimitiveKind.NONE) {
             throw new IllegalStateException("HirVerifier: String Const has primitive kind " + k);
         }
+        Class<?> box = boxOf(k);
+        if (v != null && box != null && v.getClass() != box) {
+            // A folder that boxes a primitive constant as another class (an int Const holding a
+            // Long) crashes the consumer that unboxes it (BIP032 round 16).
+            throw new IllegalStateException(
+                    "HirVerifier: "
+                            + k
+                            + " Const holds a "
+                            + v.getClass().getSimpleName()
+                            + ": "
+                            + v);
+        }
+    }
+
+    private static Class<?> boxOf(PrimitiveKind k) {
+        return switch (k) {
+            case BYTE -> Byte.class;
+            case SHORT -> Short.class;
+            case INT -> Integer.class;
+            case LONG -> Long.class;
+            case FLOAT -> Float.class;
+            case DOUBLE -> Double.class;
+            case BOOL -> Boolean.class;
+            case CHAR -> Character.class;
+            case NONE -> null;
+        };
     }
 }

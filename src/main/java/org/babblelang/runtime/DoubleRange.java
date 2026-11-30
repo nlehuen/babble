@@ -56,4 +56,10 @@ public record DoubleRange<T extends Number>(
         String e = isFloat ? Float.toString((float) endDouble) : Double.toString(endDouble);
         return s + (inclusive ? ".." : "..<") + e;
     }
+
+    /** {@link Range#hash}: the same hash as the WebAssembly runtime's. */
+    @Override
+    public int hashCode() {
+        return Range.hash(start(), end(), inclusive, 1L, false);
+    }
 }

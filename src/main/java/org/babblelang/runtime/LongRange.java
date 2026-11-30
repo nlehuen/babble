@@ -120,4 +120,10 @@ public record LongRange(
         }
         return sb.toString();
     }
+
+    /** {@link Range#hash}: the same hash as the WebAssembly runtime's. */
+    @Override
+    public int hashCode() {
+        return Range.hash(start(), end(), inclusive, step, descending);
+    }
 }

@@ -984,7 +984,11 @@ final class HirSccpBounds {
                     && call.meta().checkedType() == null
                     && call.meta().wideningRank() < 0
                     && HirPurity.isPureNothrowTerminating(call.args().get(0), module)) {
-                Object val = rk == PrimitiveKind.LONG ? outBounds.min() : (int) outBounds.min();
+                // Box each branch: a conditional of long and int promotes the int to a Long.
+                Object val =
+                        rk == PrimitiveKind.LONG
+                                ? (Object) outBounds.min()
+                                : (Object) (int) outBounds.min();
                 if (rewriting) {
                     rewrites[0]++;
                     return new HirSccpPass.Eval(

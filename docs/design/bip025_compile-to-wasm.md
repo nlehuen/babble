@@ -213,7 +213,7 @@ Under **`BIP025-D4`**, all Wasm targets use a uniform WasmGC `$String` struct wr
 ```
 
 * **`$String <: $Any <: eqref`:** Fits directly into `any`, `any?`, `string | int`, `list of string`, `ref.test (ref $String)`, and `same(a, b)` with zero `externref` wrapper friction.
-* **Exact JVM parity across all targets:** One implementation of every portable `string` method (`length`, `charAt`, `substring`, `indexOf`, `split`, `trim`, `compareTo`, `hashCode`, `equals`) with exact UTF-16 `char` indexing and Java-compatible `hashCode`.
+* **Exact JVM parity across all targets:** One implementation of every portable `string` method (`length`, `charAt`, `substring`, `indexOf`, `split`, `trim`, `compareTo`, `hashCode`, `equals`) with exact UTF-16 `char` indexing and Java-compatible `hashCode`. Collections, primitive arrays and ranges hash their elements and bounds with the runtime's `java_hash` (Java's `hashCode` of a boxed value: `Double.hashCode` of the canonical bits, `floatToIntBits`, an `int`/`short`/`byte` as its value), while records and arrays of references keep Babble's numeric `hash_code` (`Values.hash`), as the JVM does (`BIP032` round 17).
 * **Fast JS boundary (`wasm-js`):** Crossing the JavaScript boundary (`console.log`, DOM/Canvas APIs, exported functions) uses **`wasm:js-string` `fromCharCodeArray` / `intoCharCodeArray`** (`[JSSTR]`), which reads/writes `(array i16)` directly inside V8, SpiderMonkey, and WebKit in a single engine builtin call!
 
 ### 5.4 Arrays (`array of T`, `BIP020`) & Core Collections (`BIP011`, `BIP025-D6`)
