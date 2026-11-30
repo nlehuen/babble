@@ -175,6 +175,7 @@ axiom java.lang.String: class notnull (
     def equals: fn nothrow (anObject: any?): bool
     def equalsIgnoreCase: fn nothrow (anotherString: string?): bool
     def formatted: fn volatile (args: (array of any?)!): string!
+    def getBytes: fn (srcBegin: int, srcEnd: int, mut dst: (array of byte)!, dstBegin: int): void
     def getChars: fn (srcBegin: int, srcEnd: int, mut dst: (array of char)!, dstBegin: int): void
     def hashCode: fn nothrow
     def indexOf: fn nothrow (ch: int): int

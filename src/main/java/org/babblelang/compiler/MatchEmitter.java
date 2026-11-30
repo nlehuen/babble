@@ -12,6 +12,7 @@ import org.babblelang.analysis.PrimitiveKind;
 import org.babblelang.ir.hir.HirExpr;
 import org.babblelang.ir.hir.HirPattern;
 import org.babblelang.ir.hir.HirVar;
+import org.babblelang.opt.hir.HirTryNormalize;
 import org.babblelang.runtime.MatchSupport;
 import org.objectweb.asm.Label;
 import org.objectweb.asm.MethodVisitor;
@@ -284,8 +285,16 @@ final class MatchEmitter {
             case HirPattern.Relational rel -> emitRelationalTest(rel, valSlot, valKind, failLabel);
             case HirPattern.RangeTest rt -> emitRangeTest(rt, valSlot, valKind, failLabel);
             case HirPattern.Membership mp -> {
-                loadBoxed(valSlot, valKind);
-                emitter.emitBoxed(mp.container());
+                if (HirTryNormalize.containsTry(mp.container())) {
+                    int contLocal = c.newLocal(PrimitiveKind.NONE);
+                    emitter.emitBoxed(mp.container());
+                    mv.visitVarInsn(ASTORE, contLocal);
+                    loadBoxed(valSlot, valKind);
+                    mv.visitVarInsn(ALOAD, contLocal);
+                } else {
+                    loadBoxed(valSlot, valKind);
+                    emitter.emitBoxed(mp.container());
+                }
                 c.line(mp.line());
                 mv.visitMethodInsn(
                         INVOKESTATIC,
@@ -588,24 +597,50 @@ final class MatchEmitter {
 
     private void emitValueEqualityTest(
             HirExpr rhs, int valSlot, PrimitiveKind valKind, boolean invert, Label failLabel) {
-        MethodVisitor mv = ctx().mv;
+        MethodEmitContext c = ctx();
+        MethodVisitor mv = c.mv;
         PrimitiveKind rk = rhs.meta().kind();
+        boolean rhsHasTry = HirTryNormalize.containsTry(rhs);
         if (valKind == PrimitiveKind.BOOL && rk == PrimitiveKind.BOOL) {
-            mv.visitVarInsn(ILOAD, valSlot);
-            emitter.emitAs(rhs, PrimitiveKind.BOOL);
+            if (rhsHasTry) {
+                int tmp = c.newLocal(PrimitiveKind.BOOL);
+                emitter.emitAs(rhs, PrimitiveKind.BOOL);
+                mv.visitVarInsn(ISTORE, tmp);
+                mv.visitVarInsn(ILOAD, valSlot);
+                mv.visitVarInsn(ILOAD, tmp);
+            } else {
+                mv.visitVarInsn(ILOAD, valSlot);
+                emitter.emitAs(rhs, PrimitiveKind.BOOL);
+            }
             mv.visitJumpInsn(invert ? IF_ICMPEQ : IF_ICMPNE, failLabel);
             return;
         }
         if (valKind == PrimitiveKind.CHAR && rk == PrimitiveKind.CHAR) {
-            mv.visitVarInsn(ILOAD, valSlot);
-            emitter.emitAs(rhs, PrimitiveKind.CHAR);
+            if (rhsHasTry) {
+                int tmp = c.newLocal(PrimitiveKind.CHAR);
+                emitter.emitAs(rhs, PrimitiveKind.CHAR);
+                mv.visitVarInsn(ISTORE, tmp);
+                mv.visitVarInsn(ILOAD, valSlot);
+                mv.visitVarInsn(ILOAD, tmp);
+            } else {
+                mv.visitVarInsn(ILOAD, valSlot);
+                emitter.emitAs(rhs, PrimitiveKind.CHAR);
+            }
             mv.visitJumpInsn(invert ? IF_ICMPEQ : IF_ICMPNE, failLabel);
             return;
         }
         if (isNumericKind(valKind) && isNumericKind(rk)) {
             PrimitiveKind common = promoteNumeric(valKind, rk);
-            loadKindAs(valSlot, valKind, common);
-            emitter.emitAs(rhs, common);
+            if (rhsHasTry) {
+                int tmp = c.newLocal(common);
+                emitter.emitAs(rhs, common);
+                storeKindOn(mv, common, tmp);
+                loadKindAs(valSlot, valKind, common);
+                loadKindOn(mv, common, tmp);
+            } else {
+                loadKindAs(valSlot, valKind, common);
+                emitter.emitAs(rhs, common);
+            }
             if (!invert) {
                 emitPrimNotEqualJump(mv, common, failLabel);
             } else {
@@ -613,8 +648,16 @@ final class MatchEmitter {
             }
             return;
         }
-        loadBoxed(valSlot, valKind);
-        emitter.emitBoxed(rhs);
+        if (rhsHasTry) {
+            int tmp = c.newLocal(PrimitiveKind.NONE);
+            emitter.emitBoxed(rhs);
+            mv.visitVarInsn(ASTORE, tmp);
+            loadBoxed(valSlot, valKind);
+            mv.visitVarInsn(ALOAD, tmp);
+        } else {
+            loadBoxed(valSlot, valKind);
+            emitter.emitBoxed(rhs);
+        }
         mv.visitMethodInsn(
                 INVOKESTATIC,
                 RUNTIME + "Operators",
@@ -635,21 +678,46 @@ final class MatchEmitter {
             return;
         }
         PrimitiveKind rk = rel.rhs().meta().kind();
+        boolean rhsHasTry = HirTryNormalize.containsTry(rel.rhs());
         if (valKind == PrimitiveKind.CHAR && rk == PrimitiveKind.CHAR) {
-            mv.visitVarInsn(ILOAD, valSlot);
-            emitter.emitAs(rel.rhs(), PrimitiveKind.CHAR);
+            if (rhsHasTry) {
+                int tmp = c.newLocal(PrimitiveKind.CHAR);
+                emitter.emitAs(rel.rhs(), PrimitiveKind.CHAR);
+                mv.visitVarInsn(ISTORE, tmp);
+                mv.visitVarInsn(ILOAD, valSlot);
+                mv.visitVarInsn(ILOAD, tmp);
+            } else {
+                mv.visitVarInsn(ILOAD, valSlot);
+                emitter.emitAs(rel.rhs(), PrimitiveKind.CHAR);
+            }
             mv.visitJumpInsn(invertedIntCompareOpcode(op), failLabel);
             return;
         }
         if (isNumericKind(valKind) && isNumericKind(rk)) {
             PrimitiveKind common = promoteNumeric(valKind, rk);
-            loadKindAs(valSlot, valKind, common);
-            emitter.emitAs(rel.rhs(), common);
+            if (rhsHasTry) {
+                int tmp = c.newLocal(common);
+                emitter.emitAs(rel.rhs(), common);
+                storeKindOn(mv, common, tmp);
+                loadKindAs(valSlot, valKind, common);
+                loadKindOn(mv, common, tmp);
+            } else {
+                loadKindAs(valSlot, valKind, common);
+                emitter.emitAs(rel.rhs(), common);
+            }
             emitPrimOrderingFailJump(mv, common, op, failLabel);
             return;
         }
-        loadBoxed(valSlot, valKind);
-        emitter.emitBoxed(rel.rhs());
+        if (rhsHasTry) {
+            int tmp = c.newLocal(PrimitiveKind.NONE);
+            emitter.emitBoxed(rel.rhs());
+            mv.visitVarInsn(ASTORE, tmp);
+            loadBoxed(valSlot, valKind);
+            mv.visitVarInsn(ALOAD, tmp);
+        } else {
+            loadBoxed(valSlot, valKind);
+            emitter.emitBoxed(rel.rhs());
+        }
         int opCode =
                 switch (op) {
                     case LT -> MatchSupport.OP_LT;
@@ -740,14 +808,40 @@ final class MatchEmitter {
             }
             return;
         }
-        loadBoxed(valSlot, valKind);
-        emitter.emitBoxed(rt.lo());
-        emitter.emitBoxed(rt.hi());
-        mv.visitInsn(rt.inclusive() ? ICONST_1 : ICONST_0);
-        if (rt.step() != null) {
-            emitter.emitBoxed(rt.step());
+        if (HirTryNormalize.containsTry(rt.lo())
+                || HirTryNormalize.containsTry(rt.hi())
+                || (rt.step() != null && HirTryNormalize.containsTry(rt.step()))) {
+            int loLocal = c.newLocal(PrimitiveKind.NONE);
+            int hiLocal = c.newLocal(PrimitiveKind.NONE);
+            emitter.emitBoxed(rt.lo());
+            mv.visitVarInsn(ASTORE, loLocal);
+            emitter.emitBoxed(rt.hi());
+            mv.visitVarInsn(ASTORE, hiLocal);
+            int stepLocal = -1;
+            if (rt.step() != null) {
+                stepLocal = c.newLocal(PrimitiveKind.NONE);
+                emitter.emitBoxed(rt.step());
+                mv.visitVarInsn(ASTORE, stepLocal);
+            }
+            loadBoxed(valSlot, valKind);
+            mv.visitVarInsn(ALOAD, loLocal);
+            mv.visitVarInsn(ALOAD, hiLocal);
+            mv.visitInsn(rt.inclusive() ? ICONST_1 : ICONST_0);
+            if (stepLocal >= 0) {
+                mv.visitVarInsn(ALOAD, stepLocal);
+            } else {
+                mv.visitInsn(ACONST_NULL);
+            }
         } else {
-            mv.visitInsn(ACONST_NULL);
+            loadBoxed(valSlot, valKind);
+            emitter.emitBoxed(rt.lo());
+            emitter.emitBoxed(rt.hi());
+            mv.visitInsn(rt.inclusive() ? ICONST_1 : ICONST_0);
+            if (rt.step() != null) {
+                emitter.emitBoxed(rt.step());
+            } else {
+                mv.visitInsn(ACONST_NULL);
+            }
         }
         c.line(rt.line());
         mv.visitMethodInsn(

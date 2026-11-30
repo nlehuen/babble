@@ -1207,6 +1207,30 @@ final class HirSccpBounds {
         return IntBounds.full(k);
     }
 
+    static boolean isProvenArrayIndexInBounds(
+            HirExpr arrExpr,
+            HirExpr idxExpr,
+            HirExpr origIdxExpr,
+            IntBounds idxBounds,
+            Flow preArgsFlow,
+            Flow postIdxFlow) {
+        if (idxBounds == null || !idxBounds.isNonNegative()) {
+            return false;
+        }
+        HirExpr au = HirRangeBounds.unwrap(arrExpr);
+        if (!(au instanceof HirExpr.VarRead arrRead) || !isTrackable(arrRead.var())) {
+            return false;
+        }
+        Set<Integer> idxMod = new java.util.HashSet<>();
+        HirPurity.collectModifiedVars(origIdxExpr, idxMod);
+        int arrId = arrRead.var().id();
+        if (idxMod.contains(arrId)) {
+            Integer preLen = preArgsFlow.constArrayLen.get(arrId);
+            return preLen != null && idxBounds.max() < preLen.longValue();
+        }
+        return isProvenArrayIndexInBounds(arrExpr, idxExpr, idxBounds, postIdxFlow);
+    }
+
     /**
      * Checks whether {@code idxExpr} is proven {@code 0 <= idx < arr.size()} for {@code arrExpr}
      * ({@code BIP047-D7}).

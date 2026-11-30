@@ -1,8 +1,10 @@
 package org.babblelang.analysis;
 
+import java.lang.reflect.Method;
 import java.util.List;
 import org.antlr.v4.runtime.ParserRuleContext;
 import org.babblelang.parser.BabbleParser;
+import org.babblelang.runtime.JavaTypes;
 
 /**
  * The origin of a Java call's result (BIP019 §4.1): deterministic callees return fresh or
@@ -163,5 +165,186 @@ final class JavaCallResultOrigins {
                 && elements.stream()
                         .allMatch(e ->
                                 Type.isPrimitiveScalar(e) || ec.javaResolver.isDeeplyImmutable(e));
+    }
+
+    /**
+     * A Babble callback that a Java call may keep (a non-borrow parameter) can run later from any
+     * method of the object the call returns, or of the objects that object yields. Curated axioms
+     * trust every implementation of some of them ({@code Comparator.compare}, {@code
+     * Iterator.hasNext}) to be hermetic/pure/non-mutating/borrowing, so a pure caller would not be
+     * charged the callback's effects: the callback must keep that full contract itself ({@code
+     * BIP032} rounds 16 & 20).
+     */
+    static void checkRetainedCallback(
+            EffectChecker ec,
+            EffectBodyWalker w,
+            Type argType,
+            Class<?> samClass,
+            BabbleParser.ExpressionContext argExpr,
+            Class<?> owner,
+            String methodName,
+            Type resType) {
+        AxiomData.MemberAxiom contract = null;
+        for (Type r : Type.membersOf(TypeAlgebra.unwrapFrozen(Type.withoutNull(resType)))) {
+            Class<?> rc = JavaTypeBridge.javaClassOf(TypeAlgebra.unwrapFrozen(r));
+            AxiomData.MemberAxiom c = BuiltinAxioms.current().retainedCallbackContract(rc);
+            if (contract == null
+                    || (c != null
+                            && c.effects().isDeterministic()
+                            && !contract.effects().isDeterministic())) {
+                contract = c;
+            }
+        }
+        if (contract == null) {
+            return;
+        }
+        // Respect any local user `axiom` overriding the curated protocol method's effects (e.g.
+        // `axiom java.util.Comparator.compare: fn volatile`).
+        EffectSet contractEffects = contract.effects();
+        Method contractMethod =
+                JavaEffectResolver.lookupPublicMethod(contract.ownerClass(), contract.name());
+        EffectChecker.JavaCallProfile resolvedProfile =
+                ec.javaResolver.resolveJavaMethodProfile(
+                        contract.ownerClass(), contract.name(), contractMethod);
+        if (resolvedProfile != null) {
+            contractEffects = resolvedProfile.effects();
+        }
+        if (!contractEffects.isHermetic()) {
+            return;
+        }
+        for (Type m : Type.membersOf(argType)) {
+            if (m == Type.ERROR || m == Type.NULL) {
+                continue;
+            }
+            if (!retainedCallbackSatisfies(
+                    ec, TypeAlgebra.unwrapFrozen(m), samClass, contract, contractEffects)) {
+                String keeper =
+                        owner != null
+                                ? owner.getName() + "." + methodName
+                                : String.valueOf(methodName);
+                w.reportOnce(
+                        "Callback kept by "
+                                + keeper
+                                + " violates "
+                                + (contractEffects.isDeterministic() ? "pure" : "hermetic")
+                                + " guarantee of axiom "
+                                + contract.ownerClass().getName()
+                                + "."
+                                + contract.name(),
+                        argExpr);
+                return;
+            }
+        }
+    }
+
+    private static boolean retainedCallbackSatisfies(
+            EffectChecker ec,
+            Type callback,
+            Class<?> samClass,
+            AxiomData.MemberAxiom contract,
+            EffectSet contractEffects) {
+        if (callback instanceof Type.Intersection inter) {
+            for (Type part : inter.members()) {
+                if (retainedCallbackSatisfies(
+                        ec, TypeAlgebra.unwrapFrozen(part), samClass, contract, contractEffects)) {
+                    return true;
+                }
+            }
+            return false;
+        }
+        EffectSet eff = null;
+        boolean[] mutP = null;
+        boolean[] borrowP = null;
+        boolean[] uniqueP = null;
+        List<Type.Parameter> params = null;
+        if (callback instanceof Type.Function fn) {
+            BabbleParser.FunctionLiteralContext lit = ec.checker.literalOf(fn);
+            if (lit != null && ec.summaries.containsKey(lit)) {
+                EffectChecker.CallableSummary sum = ec.summaries.get(lit);
+                eff = sum.effects();
+                mutP = sum.mutParams();
+                borrowP = sum.borrowParams();
+                uniqueP = sum.uniqueParams();
+            } else {
+                eff = fn.effects();
+                params = fn.parameters();
+            }
+        } else if (callback instanceof Type.Instance inst) {
+            Method sam = JavaTypes.functionalMethod(samClass);
+            TypeNode.Member impl =
+                    sam != null ? ec.checker.findMemberOnNode(inst.node(), sam.getName()) : null;
+            if (impl != null && impl.function != null && ec.summaries.containsKey(impl.function)) {
+                EffectChecker.CallableSummary sum = ec.summaries.get(impl.function);
+                eff = sum.effects();
+                mutP = sum.mutParams();
+                borrowP = sum.borrowParams();
+                uniqueP = sum.uniqueParams();
+            } else if (impl != null
+                    && ec.checker.memberTypeForEffects(inst.node(), impl)
+                            instanceof Type.Function tf) {
+                eff = tf.effects();
+                params = tf.parameters();
+            }
+        } else if (callback instanceof Type.JavaInstance java) {
+            Method sam = JavaTypes.functionalMethod(samClass);
+            AxiomData.MemberAxiom ax =
+                    sam != null
+                            ? BuiltinAxioms.current()
+                                    .inheritedContract(
+                                            List.of(java.type()),
+                                            sam.getName(),
+                                            sam.getParameterCount())
+                            : null;
+            if (ax != null && ax.curated() && !ax.inferredEffects()) {
+                eff = ax.effects();
+                if (ax.mutReceiver() && !contract.mutReceiver()) {
+                    return false;
+                }
+                if (ax.mutParams() != null) {
+                    mutP = ax.mutParams();
+                }
+                if (ax.borrowParams() != null) {
+                    borrowP = ax.borrowParams();
+                }
+            }
+        }
+        if (eff == null
+                || !eff.isHermetic()
+                || (contractEffects.isDeterministic() && !eff.isDeterministic())
+                || (contractEffects.isNothrow() && !eff.isNothrow())) {
+            return false;
+        }
+        if (eff.mutThis() && (!contract.mutReceiver() || contractEffects.isDeterministic())) {
+            return false;
+        }
+        if (mutP != null) {
+            for (boolean b : mutP) {
+                if (b) {
+                    return false;
+                }
+            }
+        }
+        if (borrowP != null) {
+            for (boolean b : borrowP) {
+                if (!b) {
+                    return false;
+                }
+            }
+        }
+        if (uniqueP != null) {
+            for (boolean b : uniqueP) {
+                if (b) {
+                    return false;
+                }
+            }
+        }
+        if (params != null) {
+            for (Type.Parameter p : params) {
+                if (p.mut() || !p.borrow() || p.unique()) {
+                    return false;
+                }
+            }
+        }
+        return true;
     }
 }

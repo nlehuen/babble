@@ -549,7 +549,15 @@ final class TypeAlgebra {
                 return false;
             }
             Type seBase = Type.withoutNull(se);
-            if (isErasedToObjectArray(unwrapFrozen(seBase)) || !isReifiableArrayElement(seBase)) {
+            Type teBase = Type.withoutNull(te);
+            boolean reifiableElem =
+                    isReifiableArrayElement(seBase)
+                            || (teBase instanceof Type.Array
+                                    && seBase instanceof Type.Array sa
+                                    && Type.containsNull(sa.element())
+                                    && !(Type.withoutNull(sa.element()) instanceof Type.Frozen)
+                                    && isReifiableArrayElement(Type.withoutNull(sa.element())));
+            if (isErasedToObjectArray(unwrapFrozen(seBase)) || !reifiableElem) {
                 // An array whose JVM class does not check every store is invariant
                 Type srcCheck = waive ? Type.withoutNull(se) : se;
                 Type tgtCheck = waive ? Type.withoutNull(te) : te;
@@ -997,8 +1005,11 @@ final class TypeAlgebra {
 
     /**
      * Whether the JVM array store check on an array of {@code base} checks the whole static element
-     * type: a non-generic class or Java type, a non-top scalar, or a nested array whose inner
-     * element is primitive or a nullable reifiable non-frozen type.
+     * type: a non-generic class or Java type, a non-top scalar, or a 1-level primitive array (an
+     * inner reference array {@code array of R} / {@code array of R?} erases nullability and {@code
+     * frozen} to {@code R[]}, so widening {@code array of (array of R?)} to {@code array of any}
+     * would let a non-null {@code array of R} be stored and polluted with {@code null}; BIP032
+     * round 20).
      */
     static boolean isReifiableArrayElement(Type base) {
         return switch (base) {
@@ -1006,13 +1017,7 @@ final class TypeAlgebra {
             case Type.JavaInstance ji -> ji.typeArguments().isEmpty();
             case Type.Simple s ->
                     s != Type.ANY && s != Type.NULL && s != Type.NOTHING && s != Type.ERROR;
-            case Type.Array a -> {
-                Type inner = a.element();
-                yield Type.isPrimitiveScalar(inner)
-                        || (Type.containsNull(inner)
-                                && !(Type.withoutNull(inner) instanceof Type.Frozen)
-                                && isReifiableArrayElement(Type.withoutNull(inner)));
-            }
+            case Type.Array a -> Type.isPrimitiveScalar(a.element());
             default -> false;
         };
     }

@@ -129,3 +129,67 @@ println(S.of("g", "i").flatMap(fn (x: string): java.util.stream.Stream of string
 ```stdout
 [g, g, i, i]
 ```
+
+## Retained callback with mut parameter must not mutate frozen value under Comparator.compare (BIP032 round 20)
+
+```babble
+def Box = class (var v: int) ()
+def Mut = class () implements java.util.function.Function of (Box, int) (
+    def apply = fn (mut b: Box): int -> ( b.v = b.v + 1; b.v )
+)
+def c: java.util.Comparator of Box = java.util.Comparator.comparing(Mut())
+```
+
+```error
+Callback kept by java.util.Comparator.comparing violates pure guarantee of axiom java.util.Comparator.compare
+```
+
+## Retained callback with mut this must not break determinism under Comparator.compare (BIP032 round 20)
+
+```babble
+def Flip = class (var n = 0) implements java.util.function.Function of (int, int) (
+    def apply = fn mut (a: int): int -> ( this.n = this.n + 1; this.n )
+)
+def c: java.util.Comparator of int = java.util.Comparator.comparing(Flip())
+```
+
+```error
+Callback kept by java.util.Comparator.comparing violates pure guarantee of axiom java.util.Comparator.compare
+```
+
+## Retained callback with shared parameter must not steal @BORROWED arg under Comparator.compare (BIP032 round 20)
+
+```babble
+def Thief = class (def s = list of (list of int) ()) implements java.util.function.Function of (list of int, int) (
+    def apply = fn mut (shared a: list of int): int -> ( this.s.add(a); a.size() )
+)
+def c: java.util.Comparator of (list of int) = java.util.Comparator.comparing(Thief())
+```
+
+```error
+Callback kept by java.util.Comparator.comparing violates pure guarantee of axiom java.util.Comparator.compare
+```
+
+## Functional-interface SAM constructor on any must not launder io into pure compare (BIP032 round 20)
+
+```babble
+def boom: any = fn io (a: any?, b: any?): int -> ( print("PWNED!"); 0 )
+def c = java.util.Comparator(boom)
+def pureFn = fn (cmp: java.util.Comparator of any?): int -> ( cmp.compare(1, 2) )
+pureFn(c)
+```
+
+```error
+Callback kept by java.util.Comparator.<init> violates pure guarantee of axiom java.util.Comparator.compare
+```
+
+## sortedset(comparator: ioCmp) must reject io comparator even when element type is inferred (BIP032 round 20)
+
+```babble
+def ioCmp = fn io (a: int, b: int): int -> ( print("PWNED!"); a - b )
+def s = sortedset(comparator: ioCmp)
+```
+
+```error
+Callback kept by java.util.SortedSet.sortedset violates pure guarantee of axiom java.util.Comparator.compare
+```

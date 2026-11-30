@@ -580,3 +580,19 @@ catch e: java.lang.Exception then (println("CAUGHT"))
 ```stdout
 CAUGHT
 ```
+
+## HirSccpPass array bounds check must not use post-argument reassigned array length (BIP032 round 20)
+
+```babble
+export def test = fn (flag: bool): int -> (
+    var a = (array of int).of(10, 20)
+    def big = (array of int).of(1, 2, 3, 4, 5)
+    if flag then ( a.get((a = big; 3)) ) else ( 0 )
+)
+var f = true
+println(test(f))
+```
+
+```error
+java.lang.ArrayIndexOutOfBoundsException: Index 3 out of bounds for length 2
+```

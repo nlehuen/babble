@@ -42,6 +42,7 @@ final class EffectBodyWalker {
     boolean constructingSelf;
     final EffectChecker.ParsedPrefix declaredPrefix;
     final Set<BabbleParser.FunctionLiteralContext> frameChain;
+    final Set<BabbleParser.FunctionLiteralContext> callingFrameChain;
     final boolean emitDiagnostics;
 
     /**
@@ -193,6 +194,10 @@ final class EffectBodyWalker {
         this.borrowThis = borrowThis;
         this.declaredPrefix = declaredPrefix;
         this.frameChain = frameChain;
+        this.callingFrameChain =
+                owner instanceof BabbleParser.FunctionLiteralContext fnOwner
+                        ? ec.activeCallingFrameChain(fnOwner)
+                        : Set.of();
         this.emitDiagnostics = emitDiagnostics;
         this.verifyCasePurity = verifyCasePurity;
         this.terminating =
@@ -1157,24 +1162,31 @@ final class EffectBodyWalker {
             nothrow = false;
         }
         // Selecting a `mut` method as a first-class bound method value (`def f = obj.inc`,
-        // `apply(fb.inc)`) captures `recv` for mutation; forbid on `frozen` or non-`mut` params.
+        // `apply(fb.inc)`, `def f = this.inc`) captures `recv` for mutation; forbid on `frozen`,
+        // non-`mut` `this`, or non-`mut` params (BIP032 round 20).
         if (isMutBoundMethodSelection(recvType, fieldName, resType)) {
             if (containsFrozen(recvType)) {
                 reportOnce("Cannot call mut method on frozen value", sel);
-            } else if (!recvOrig.params.isEmpty()) {
-                for (int p = recvOrig.params.nextSetBit(0);
-                        p >= 0;
-                        p = recvOrig.params.nextSetBit(p + 1)) {
-                    if (p < params.size() && p < mutParams.length && !mutParams[p]) {
-                        String pName = ScopeAnalysis.paramId(params.get(p)).getText();
-                        reportOnce(
-                                "Cannot mutate parameter "
-                                        + pName
-                                        + " (bound mut method "
-                                        + fieldName
-                                        + "): mark parameter as mut "
-                                        + pName,
-                                sel);
+            } else {
+                if (recvOrig.aliasesThis && !inferMut && !declaredPrefix.explicitSharedThis()) {
+                    recordTargetMutation(
+                            recvOrig, sel, "bound mut method " + fieldName, sel, false);
+                }
+                if (!recvOrig.params.isEmpty()) {
+                    for (int p = recvOrig.params.nextSetBit(0);
+                            p >= 0;
+                            p = recvOrig.params.nextSetBit(p + 1)) {
+                        if (p < params.size() && p < mutParams.length && !mutParams[p]) {
+                            String pName = ScopeAnalysis.paramId(params.get(p)).getText();
+                            reportOnce(
+                                    "Cannot mutate parameter "
+                                            + pName
+                                            + " (bound mut method "
+                                            + fieldName
+                                            + "): mark parameter as mut "
+                                            + pName,
+                                    sel);
+                        }
                     }
                 }
             }

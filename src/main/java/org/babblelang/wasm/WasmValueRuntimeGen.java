@@ -39,6 +39,18 @@ final class WasmValueRuntimeGen {
                 .return_()
                 .end()
                 .end();
+        // Java Object.equals compares arrays by reference identity, not structural equality
+        // (BIP032 round 20).
+        if (ts.arrayBaseType >= 0) {
+            c.localGet(0)
+                    .refTest(ts.arrayBaseType)
+                    .if_()
+                    .localGet(0)
+                    .localGet(1)
+                    .refEq()
+                    .return_()
+                    .end();
+        }
         c.localGet(0).localGet(1).call(rt.fnEquals);
     }
 
@@ -409,6 +421,14 @@ final class WasmValueRuntimeGen {
                 .op(WasmInstr.SimpleOp.I64_SHR_U)
                 .op(WasmInstr.SimpleOp.I64_XOR)
                 .op(WasmInstr.SimpleOp.I32_WRAP_I64)
+                .return_()
+                .end()
+                // Canonicalize NaN (including -NaN) to Java's 0x7ff8000000000000L (BIP032 round 20)
+                .localGet(d)
+                .localGet(d)
+                .op(WasmInstr.SimpleOp.F64_NE)
+                .if_()
+                .i32Const(0x7ff80000)
                 .return_()
                 .end()
                 .localGet(d)

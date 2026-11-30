@@ -299,8 +299,16 @@ final class CallEffectAnalyzer {
             if (jcv.type().isInterface()
                     && args.size() == 1
                     && JavaTypes.isFunctionalInterface(jcv.type())) {
-                // Explicit SAM wrapper `Function(fn)` is pure w.deterministic w.nothrow itself
-                // (constructing proxy).
+                // Explicit SAM wrapper `Comparator(fn)`: pure to construct, but if the interface
+                // carries a curated protocol contract (Comparator.compare, Iterable.iterator, ...),
+                // the wrapped callback must keep that contract (BIP032 round 20).
+                checkRetainedCallback(
+                        w.effectiveType(argExprs[0]),
+                        jcv.type(),
+                        argExprs[0],
+                        jcv.type(),
+                        "<init>",
+                        resType);
                 return argOrigins[0];
             }
             EffectChecker.JavaCallProfile profile =
@@ -634,7 +642,8 @@ final class CallEffectAnalyzer {
                 !profile.borrowReceiver()
                         && !profile.effects().isPure()
                         && !(profile.purity().mutatesNothing()
-                                && ec.javaResolver.isDeeplyImmutable(resType));
+                                && ec.javaResolver.isDeeplyImmutable(resType)
+                                && (owner == null || !Throwable.class.isAssignableFrom(owner)));
         if (receiverExpr != null && recvCanEscape) {
             if (recvOrig.owned() && recvOrig.uniqueOwner != null) {
                 w.demoteUniqueOwner(recvOrig.uniqueOwner, Reachability.Origin.IMMUTABLE);
@@ -781,90 +790,15 @@ final class CallEffectAnalyzer {
      * effects: the callback must keep that contract itself ({@code BIP032} round 16, {@code
      * Comparator.comparing(key)}, {@code stream.map(f).iterator()}).
      */
-    private void checkRetainedCallback(
+    void checkRetainedCallback(
             Type argType,
             Class<?> samClass,
             BabbleParser.ExpressionContext argExpr,
             Class<?> owner,
             String methodName,
             Type resType) {
-        AxiomData.MemberAxiom contract = null;
-        for (Type r : Type.membersOf(TypeAlgebra.unwrapFrozen(Type.withoutNull(resType)))) {
-            Class<?> rc = JavaTypeBridge.javaClassOf(TypeAlgebra.unwrapFrozen(r));
-            AxiomData.MemberAxiom c = BuiltinAxioms.current().retainedCallbackContract(rc);
-            if (contract == null
-                    || (c != null
-                            && c.effects().isDeterministic()
-                            && !contract.effects().isDeterministic())) {
-                contract = c;
-            }
-        }
-        if (contract == null) {
-            return;
-        }
-        for (Type m : Type.membersOf(argType)) {
-            if (m == Type.ERROR || m == Type.NULL) {
-                continue;
-            }
-            EffectSet eff = callbackEffects(TypeAlgebra.unwrapFrozen(m), samClass);
-            if (eff == null
-                    || !eff.isHermetic()
-                    || (contract.effects().isDeterministic() && !eff.isDeterministic())) {
-                String keeper =
-                        owner != null
-                                ? owner.getName() + "." + methodName
-                                : String.valueOf(methodName);
-                w.reportOnce(
-                        "Callback kept by "
-                                + keeper
-                                + " violates "
-                                + (contract.effects().isDeterministic() ? "pure" : "hermetic")
-                                + " guarantee of axiom "
-                                + contract.ownerClass().getName()
-                                + "."
-                                + contract.name(),
-                        argExpr);
-                return;
-            }
-        }
-    }
-
-    /** The effects of a callback converted to {@code samClass}, or {@code null} when unknown. */
-    private EffectSet callbackEffects(Type callback, Class<?> samClass) {
-        if (callback instanceof Type.Function fn) {
-            BabbleParser.FunctionLiteralContext lit = ec.checker.literalOf(fn);
-            return lit != null && ec.summaries.containsKey(lit)
-                    ? ec.summaries.get(lit).effects()
-                    : fn.effects();
-        }
-        if (callback instanceof Type.Instance inst) {
-            Method sam = JavaTypes.functionalMethod(samClass);
-            TypeNode.Member impl =
-                    sam != null ? ec.checker.findMemberOnNode(inst.node(), sam.getName()) : null;
-            if (impl != null && impl.function != null && ec.summaries.containsKey(impl.function)) {
-                return ec.summaries.get(impl.function).effects();
-            }
-            if (impl != null
-                    && ec.checker.memberTypeForEffects(inst.node(), impl)
-                            instanceof Type.Function tf) {
-                return tf.effects();
-            }
-        }
-        if (callback instanceof Type.JavaInstance java) {
-            // A Java object keeps its class's curated contract (Comparator.naturalOrder()), but
-            // an uncurated functional interface may wrap any Babble callback (BIP032 round 16).
-            Method sam = JavaTypes.functionalMethod(samClass);
-            AxiomData.MemberAxiom ax =
-                    sam != null
-                            ? BuiltinAxioms.current()
-                                    .inheritedContract(
-                                            List.of(java.type()),
-                                            sam.getName(),
-                                            sam.getParameterCount())
-                            : null;
-            return ax != null && ax.curated() && !ax.inferredEffects() ? ax.effects() : null;
-        }
-        return null;
+        JavaCallResultOrigins.checkRetainedCallback(
+                ec, w, argType, samClass, argExpr, owner, methodName, resType);
     }
 
     void propagateSamCallbackEffects(
@@ -873,6 +807,19 @@ final class CallEffectAnalyzer {
             BabbleParser.ExpressionContext argExpr,
             Reachability.Origin argOrig,
             ParserRuleContext call) {
+        if (argExpr != null && !isForwardedParamExpr(argExpr)) {
+            BabbleParser.ExpressionContext unwrappedArg = EffectBodyWalker.unwrapParens(argExpr);
+            if (unwrappedArg instanceof BabbleParser.SelectorContext s && s.expression() == null) {
+                Object resolved =
+                        ec.checker.resolveNameForEffects(
+                                s.ID().getText(), ec.checker.occurrenceScopeOf(s));
+                if (resolved instanceof BabbleParser.FnParamContext param
+                        && EffectModifiers.isEnclosingCallingParam(w.owner, param)) {
+                    w.applyEffects(EffectSet.IO_DECLARED);
+                    return;
+                }
+            }
+        }
         for (Type m : Type.membersOf(argType)) {
             Type unwrapped = TypeAlgebra.unwrapFrozen(m);
             if (unwrapped instanceof Type.Function fn) {
@@ -994,10 +941,22 @@ final class CallEffectAnalyzer {
                         call,
                         !summary.deepMutThis());
             } else {
-                // Calling a first-class bound `mut` method (e.g. `def f = box.inc; f()`) mutates
-                // its captured receiver; unless proven frame-local, treat as external mutation.
-                w.hermetic = false;
-                w.stmtHasSideEffect = true;
+                // Calling a first-class bound `mut` method (e.g. `def f = this.inc; f()`): if the
+                // callable's origin aliases `this`, record mutation of `this` so non-`mut` methods
+                // (callable on `frozen`) cannot mutate `this` (BIP032 round 20).
+                Reachability.Origin calleeOrig = w.eval(calleeExpr);
+                if (calleeOrig.aliasesThis) {
+                    w.recordTargetMutation(
+                            calleeOrig,
+                            calleeExpr,
+                            "bound mut method " + calleeExpr.getText(),
+                            call,
+                            !summary.deepMutThis());
+                } else {
+                    // Unless proven frame-local, treat as external mutation.
+                    w.hermetic = false;
+                    w.stmtHasSideEffect = true;
+                }
             }
         }
         Reachability.Origin effectiveRecvOrig =
@@ -1009,6 +968,8 @@ final class CallEffectAnalyzer {
                 !isMethodCall
                         || summary.effects().borrowThis()
                         || (summary.purity().mutatesNothing()
+                                && !summary.effects().mutThis()
+                                && summary.effects().isNothrow()
                                 && ec.javaResolver.isDeeplyImmutable(resType));
         if (isMethodCall && summary.readsThis()) {
             Type rType = receiverExpr != null ? w.effectiveType(receiverExpr) : Type.ANY;
@@ -1088,13 +1049,15 @@ final class CallEffectAnalyzer {
                     && EffectModifiers.capturesCallback(ownerFn, param)) {
                 return true;
             }
-            for (BabbleParser.FunctionLiteralContext encFn : w.frameChain) {
+            for (BabbleParser.FunctionLiteralContext encFn : w.callingFrameChain) {
                 List<BabbleParser.FnParamContext> encParams = encFn.fnParameters().fnParam();
                 int encIdx = encParams.indexOf(decl);
                 if (encIdx >= 0
                                 && EffectModifiers.resolveForwardedParamIndices(encFn)
                                         .contains(encIdx)
                         || EffectModifiers.capturesCallback(encFn, param)) {
+                    w.nothrow = false;
+                    w.terminating = false;
                     return true;
                 }
             }
@@ -1138,10 +1101,12 @@ final class CallEffectAnalyzer {
                 && EffectModifiers.capturesCallback(ownerFn, param)) {
             return true;
         }
-        for (BabbleParser.FunctionLiteralContext encFn : w.frameChain) {
+        for (BabbleParser.FunctionLiteralContext encFn : w.callingFrameChain) {
             int encIdx = encFn.fnParameters().fnParam().indexOf(param);
             if (encIdx >= 0 && EffectModifiers.resolveForwardedParamIndices(encFn).contains(encIdx)
                     || EffectModifiers.capturesCallback(encFn, param)) {
+                w.nothrow = false;
+                w.terminating = false;
                 return true;
             }
         }
@@ -1632,6 +1597,7 @@ final class CallEffectAnalyzer {
 
         boolean localFreshRecvOnly =
                 calleeHermetic
+                        && borrowRecv
                         && effectiveMutRecv
                         && recvOrig.owned()
                         && !recvOrig.external

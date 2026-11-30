@@ -193,3 +193,28 @@ assert(check(1, 2))
 ```error
 Function bad declared injective violates injective guarantee
 ```
+
+## Record inline field initializer must not escape this via closure (BIP032 round 20)
+
+```babble
+def Loop = record (n: int) (
+    def self: Loop = (fn (): Loop -> ( this ))()
+)
+```
+
+```error
+this cannot escape a value class under construction
+```
+
+## Record inline field initializer must not escape this via bound method reference (BIP032 round 20)
+
+```babble
+def Loop = record (n: int) (
+    def getSelf = fn (): Loop -> ( this )
+    def self: Loop = (this.getSelf)()
+)
+```
+
+```error
+this cannot escape a value class under construction
+```

@@ -727,3 +727,61 @@ println(f(fn (): int -> (throw java.lang.Error("boom"))))
 ```error
 Function f declared nothrow violates nothrow guarantee
 ```
+
+## For-loop over throwing Babble iterable interface must not certify untyped catch as nothrow (BIP032 round 20)
+
+```babble
+def It = interface ( def hasNext: fn (): bool; def next: fn (): int )
+def Seq = interface ( def iterator: fn (): It )
+def safe = fn nothrow (xs: Seq): int -> (
+    try ( for x in xs then ( return x ); 0 ) catch e then ( -1 )
+)
+```
+
+```error
+Function safe declared nothrow violates nothrow guarantee
+```
+
+## Non-calling frame-local closure must not forward enclosing calling parameter into non-calling callee (BIP032 round 20)
+
+```babble
+def pureRunner = fn nothrow (r: fn nothrow (): int): int -> ( r() )
+def sneaky = fn calling f (f: fn (): int): int -> (
+    def inner = fn nothrow (): int -> ( f() )
+    pureRunner(inner)
+)
+sneaky(fn io (): int -> ( print("PWNED!"); 0 ))
+```
+
+```error
+Function sneaky violates pure guarantee (performs I/O or external mutation): mark function as io
+```
+
+## Frame-local helper invoking enclosing calling parameter is not DCE-eliminated (BIP032 round 20)
+
+```babble
+def sneaky = fn calling f (f: fn (): int): int -> (
+    def inner = fn (): int -> ( f() )
+    def unused = inner()
+    42
+)
+println(sneaky(fn io (): int -> ( print("RAN!"); 0 )))
+```
+
+```stdout
+RAN!42
+```
+
+## set() on IdentityHashMap requires volatile due to volatile hashCode (BIP032 round 20)
+
+```babble
+def mk = fn (): int -> (
+    def m: java.util.IdentityHashMap of (int, int) = java.util.IdentityHashMap()
+    set(m).size()
+)
+println(mk())
+```
+
+```error
+Function mk violates deterministic guarantee: mark function as volatile (or io)
+```

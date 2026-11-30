@@ -370,7 +370,7 @@ assert(g.ov(I(3)).v == 3 and g.ov(true) and g.mp.get("k")!.v == 2 and g.f.v.v ==
 def Gen of T = class (def al: java.util.ArrayList of T) (
     def mkArr = fn () -> ( (array of T).of )
     def mkRaw = fn () -> ( array.of )
-    def adder = fn () -> ( this.al.add )
+    def adder = fn shared () -> ( this.al.add )
 )
 def g = Gen of string(java.util.ArrayList of string())
 assert(g.adder()("y") and g.al.size() == 1)

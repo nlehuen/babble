@@ -1491,21 +1491,32 @@ public final class BlockScopes extends BabbleBaseVisitor<Void> {
         }
         // A value class under construction must not let "this" escape: outside of its
         // methods, it may only read fields, initialize derived fields in init, or delegate via
-        // `this(...)` in a secondary init (checked in detail by FieldInitAnalysis).
-        for (ScopeNode s = current();
-                s != null && s.kind != ScopeNode.Kind.FUNCTION;
-                s = s.parent) {
+        // `this(...)` in a secondary init (checked in detail by FieldInitAnalysis). A closure
+        // inside an inline initializer or `init` block (`s.memberOf == null`) captures `this` and
+        // can create cyclic records (BIP032 round 20), so keep walking past non-method functions.
+        boolean crossedClosure = false;
+        for (ScopeNode s = current(); s != null; s = s.parent) {
+            if (s.kind == ScopeNode.Kind.FUNCTION) {
+                if (s.memberOf != null) {
+                    break;
+                }
+                crossedClosure = true;
+                continue;
+            }
             if (s.kind == ScopeNode.Kind.INIT_BLOCK || s.kind == ScopeNode.Kind.INIT_BODY) {
                 if (s.type.kind == ClassShape.Kind.VALUE_CLASS
-                        && !isFieldRead(ctx)
-                        && !isFieldAssignTarget(ctx)
-                        && !(s.kind == ScopeNode.Kind.INIT_BODY && isDelegatingThisCall(ctx))) {
+                        && (crossedClosure
+                                || (!isFieldRead(ctx)
+                                        && !isFieldAssignTarget(ctx)
+                                        && !(s.kind == ScopeNode.Kind.INIT_BODY
+                                                && isDelegatingThisCall(ctx))))) {
                     throw error("this cannot escape a value class under construction", ctx);
                 }
                 break;
             }
             if (s.kind == ScopeNode.Kind.CLASS_BODY) {
-                if (s.type.kind == ClassShape.Kind.VALUE_CLASS && !isFieldRead(ctx)) {
+                if (s.type.kind == ClassShape.Kind.VALUE_CLASS
+                        && (crossedClosure || !isFieldRead(ctx))) {
                     throw error("this cannot escape a value class under construction", ctx);
                 }
                 break;
