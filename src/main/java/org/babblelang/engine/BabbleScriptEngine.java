@@ -1141,9 +1141,10 @@ public class BabbleScriptEngine extends AbstractScriptEngine implements Compilab
             throw new ScriptException(e);
         }
         HostEffects effectiveHostEffects =
-                seedHostBindings
-                        ? hostEffects().withHostBindings(engineBindingNames(context))
-                        : hostEffects();
+                (seedHostBindings
+                                ? hostEffects().withHostBindings(engineBindingNames(context))
+                                : hostEffects())
+                        .withVerify(BabbleCompiler.resolveVerify(this));
         try {
             scopes =
                     BlockScopes.analyze(

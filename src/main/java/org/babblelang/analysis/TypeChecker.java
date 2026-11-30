@@ -526,7 +526,7 @@ final class TypeChecker {
 
     private void runWithAxioms(BabbleParser.FileContext file) {
         this.file = file;
-        this.verify = Boolean.getBoolean("babble.verify");
+        this.verify = pass.hostEffects.verify();
         if (pass.session != null) {
             occurrenceScopes.putAll(pass.session.occurrenceScopes);
         }
@@ -681,8 +681,8 @@ final class TypeChecker {
     }
 
     /** {@code babble.verify}: also check the type checker's own invariants. */
-    // Read per run, not once per class load: one JVM compiles script after script, and the
-    // property may change between them.
+    // Per run, from the host (its engine binding, else the system property), not once per class
+    // load: one JVM compiles script after script, each engine with its own setting.
     private boolean verify;
 
     /**

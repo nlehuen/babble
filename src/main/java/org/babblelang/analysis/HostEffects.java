@@ -38,6 +38,12 @@ public final class HostEffects {
     private final BuiltinAxioms builtinAxioms;
     private final Set<String> hostBindings;
 
+    /**
+     * The host's {@code babble.verify} setting for this analysis (a per-engine binding, like the
+     * compiler's), or null to read the system property.
+     */
+    private final Boolean verify;
+
     HostEffects(
             boolean allowAxioms,
             boolean allowTopLevelIO,
@@ -60,6 +66,25 @@ public final class HostEffects {
             AxiomData.AxiomTable hostAxioms,
             BuiltinAxioms builtinAxioms,
             Set<String> hostBindings) {
+        this(
+                allowAxioms,
+                allowTopLevelIO,
+                bytecodeEffectAnalysis,
+                hostAxioms,
+                builtinAxioms,
+                hostBindings,
+                null);
+    }
+
+    private HostEffects(
+            boolean allowAxioms,
+            boolean allowTopLevelIO,
+            boolean bytecodeEffectAnalysis,
+            AxiomData.AxiomTable hostAxioms,
+            BuiltinAxioms builtinAxioms,
+            Set<String> hostBindings,
+            Boolean verify) {
+        this.verify = verify;
         this.allowAxioms = allowAxioms;
         this.allowTopLevelIO = allowTopLevelIO;
         this.bytecodeEffectAnalysis = bytecodeEffectAnalysis;
@@ -97,16 +122,9 @@ public final class HostEffects {
 
     /** Returns a copy of this policy seeded with the given host binding names. */
     public HostEffects withHostBindings(Set<String> bindings) {
-        if (bindings == null || bindings.isEmpty()) {
-            return hostBindings.isEmpty()
-                    ? this
-                    : new HostEffects(
-                            allowAxioms,
-                            allowTopLevelIO,
-                            bytecodeEffectAnalysis,
-                            hostAxioms,
-                            builtinAxioms,
-                            Set.of());
+        Set<String> next = bindings == null || bindings.isEmpty() ? Set.of() : bindings;
+        if (next.isEmpty() && hostBindings.isEmpty()) {
+            return this;
         }
         return new HostEffects(
                 allowAxioms,
@@ -114,7 +132,28 @@ public final class HostEffects {
                 bytecodeEffectAnalysis,
                 hostAxioms,
                 builtinAxioms,
-                bindings);
+                next,
+                verify);
+    }
+
+    /** {@code babble.verify} for this analysis: the host's setting, else the system property. */
+    public boolean verify() {
+        return verify != null ? verify : Boolean.getBoolean("babble.verify");
+    }
+
+    /** Returns a copy of this policy whose analyses verify as {@code verify} says. */
+    public HostEffects withVerify(boolean verify) {
+        if (this.verify != null && this.verify == verify) {
+            return this;
+        }
+        return new HostEffects(
+                allowAxioms,
+                allowTopLevelIO,
+                bytecodeEffectAnalysis,
+                hostAxioms,
+                builtinAxioms,
+                hostBindings,
+                verify);
     }
 
     /** The host's assumptions, as axioms. */
