@@ -66,7 +66,7 @@ final class CollectionEffectAnalyzer {
                             true,
                             false,
                             true));
-            w.nothrow = false;
+            w.accum.nothrow = false;
             boolean staysUnique = true;
             Reachability.Origin freshArr = Reachability.Origin.ofUnique(ccc, null, false);
             for (int i = 0; i < paramsList.size(); i++) {
@@ -88,7 +88,7 @@ final class CollectionEffectAnalyzer {
                                                     ji.type(), "iterator"));
                             w.applyEffects(iterProf.effects());
                             if (!iterProf.effects().isHermetic()) {
-                                w.terminating = false;
+                                w.accum.terminating = false;
                             }
                         }
                         if (!ji.typeArguments().isEmpty()) {
@@ -104,10 +104,10 @@ final class CollectionEffectAnalyzer {
                         applyBabbleIteratorFromEffects(
                                 ec, w, inst, rawFrom, argOrigins[i], argExprs[i]);
                         staysUnique = false;
-                        w.terminating = false;
+                        w.accum.terminating = false;
                     } else {
                         staysUnique = false;
-                        w.terminating = false;
+                        w.accum.terminating = false;
                     }
                     if (!staysUnique) {
                         freshArr = freshArr.absorbElement(argOrigins[i]);
@@ -158,11 +158,11 @@ final class CollectionEffectAnalyzer {
                                     argOrigins[i], argExprs[i], "iterator", argExprs[i], false);
                         }
                         if (!iterProf.effects().isNothrow()) {
-                            w.nothrow = false;
-                            w.throwsJavaError = true;
+                            w.accum.nothrow = false;
+                            w.accum.throwsJavaError = true;
                         }
                         if (!iterProf.effects().isHermetic() || !iterProf.effects().terminating()) {
-                            w.terminating = false;
+                            w.accum.terminating = false;
                         }
                     } else if (java.util.Map.class.isAssignableFrom(ji.type())) {
                         EffectChecker.JavaCallProfile entryProf =
@@ -173,20 +173,20 @@ final class CollectionEffectAnalyzer {
                                                 ji.type(), "entrySet"));
                         w.applyEffects(entryProf.effects());
                         if (!entryProf.effects().isNothrow()) {
-                            w.nothrow = false;
-                            w.throwsJavaError = true;
+                            w.accum.nothrow = false;
+                            w.accum.throwsJavaError = true;
                         }
                         if (!entryProf.effects().isHermetic()
                                 || !entryProf.effects().terminating()) {
-                            w.terminating = false;
+                            w.accum.terminating = false;
                         }
                     }
                 } else if (fromType instanceof Type.Instance inst) {
                     applyBabbleIteratorFromEffects(
                             ec, w, inst, rawFrom, argOrigins[i], argExprs[i]);
-                    w.nothrow = false;
-                    w.throwsJavaError = true;
-                    w.terminating = false;
+                    w.accum.nothrow = false;
+                    w.accum.throwsJavaError = true;
+                    w.accum.terminating = false;
                 }
                 if ("set".equals(kind)) {
                     Type elem = ec.checker.extractSequenceElement(fromType);
@@ -281,7 +281,7 @@ final class CollectionEffectAnalyzer {
         if (hasCapacity
                 || ((hasFrom || hasElements)
                         && ("sortedset".equals(kind) || "sortedmap".equals(kind)))) {
-            w.nothrow = false;
+            w.accum.nothrow = false;
         }
         return staysUnique ? Reachability.Origin.ofUnique(ccc, null, false) : freshCol;
     }
@@ -456,7 +456,7 @@ final class CollectionEffectAnalyzer {
         return switch (methodName) {
             case "size" -> Reachability.Origin.IMMUTABLE;
             case "get" -> {
-                w.nothrow = false;
+                w.accum.nothrow = false;
                 w.recordTargetRead(recvOrig, recvType);
                 if (ec.javaResolver.isDeeplyImmutable(resType)) {
                     yield Reachability.Origin.IMMUTABLE;
@@ -465,7 +465,7 @@ final class CollectionEffectAnalyzer {
                         InitEffectAnalyzer.literalIndexSegment(argExprs), false);
             }
             case "set" -> {
-                w.nothrow = false;
+                w.accum.nothrow = false;
                 if (w.containsFrozen(recvType)) {
                     w.reportOnce("Cannot call mut method set on frozen value", call);
                 }

@@ -1244,53 +1244,53 @@ final class EffectChecker {
         analyzer.recordReturnOrigin(bodyResult, fn.functionBlock);
 
         EnumSet<Effect> nextEffects = EnumSet.noneOf(Effect.class);
-        if (analyzer.hermetic) {
+        if (analyzer.accum.hermetic) {
             nextEffects.add(Effect.HERMETIC);
         }
-        if (analyzer.deterministic) {
+        if (analyzer.accum.deterministic) {
             nextEffects.add(Effect.DETERMINISTIC);
         }
-        if (analyzer.nothrow) {
+        if (analyzer.accum.nothrow) {
             nextEffects.add(Effect.NOTHROW);
         }
         EffectSet nextSet =
                 new EffectSet(
                         nextEffects,
                         prefix.effects(),
-                        analyzer.mutThis,
-                        analyzer.borrowThis,
+                        analyzer.accum.mutThis,
+                        analyzer.accum.borrowThis,
                         prefix.explicitSharedThis(),
-                        analyzer.uniqueResult,
+                        analyzer.accum.uniqueResult,
                         prefix.uniqueReturn(),
-                        analyzer.terminating,
+                        analyzer.accum.terminating,
                         false,
                         false,
                         false);
         CallableSummary residual =
                 new CallableSummary(
                         nextSet,
-                        analyzer.mutParams,
-                        analyzer.borrowParams,
+                        analyzer.accum.mutParams,
+                        analyzer.accum.borrowParams,
                         current.uniqueParams(),
-                        Set.copyOf(analyzer.frameReadOwners),
-                        Set.copyOf(analyzer.frameWriteOwners),
-                        analyzer.deepMutThis,
-                        (BitSet) analyzer.returnParams.clone(),
-                        analyzer.returnThis,
-                        analyzer.returnExternal,
+                        Set.copyOf(analyzer.accum.frameReadOwners),
+                        Set.copyOf(analyzer.accum.frameWriteOwners),
+                        analyzer.accum.deepMutThis,
+                        (BitSet) analyzer.accum.returnParams.clone(),
+                        analyzer.accum.returnThis,
+                        analyzer.accum.returnExternal,
                         true,
                         EMPTY_SUMMARY_BITS,
-                        analyzer.readParams,
-                        analyzer.readsThis,
-                        analyzer.throwsJavaError);
+                        analyzer.accum.readParams,
+                        analyzer.accum.readsThis,
+                        analyzer.accum.throwsJavaError);
 
-        if (analyzer.trackSymbolic && !analyzer.calledCallbacks.isEmpty()) {
+        if (analyzer.config.trackSymbolic() && !analyzer.symbolic.calledCallbacks.isEmpty()) {
             int n = params.size();
             Type.Function[] defaultCbs = new Type.Function[n];
             EffectSet[] defaultCbEffects = new EffectSet[n];
-            for (int i = analyzer.calledCallbacks.nextSetBit(0);
+            for (int i = analyzer.symbolic.calledCallbacks.nextSetBit(0);
                     i >= 0 && i < n;
-                    i = analyzer.calledCallbacks.nextSetBit(i + 1)) {
+                    i = analyzer.symbolic.calledCallbacks.nextSetBit(i + 1)) {
                 Type pt = checker.typeOfDeclarationForEffects(params.get(i));
                 if (pt instanceof Type.Function tf) {
                     defaultCbs[i] = tf;
@@ -1361,7 +1361,7 @@ final class EffectChecker {
                         pseudoPrefix,
                         Set.of(),
                         emitDiagnostics);
-        analyzer.constructingSelf = true;
+        analyzer.flow.constructingSelf = true;
 
         for (int i = 0; i < params.size(); i++) {
             BabbleParser.ClassParamContext p = params.get(i);
@@ -1372,7 +1372,7 @@ final class EffectChecker {
             if ((isValue || ScopeAnalysis.paramIsMember(p))
                     && !current.uniqueParams()[i]
                     && !javaResolver.isDeeplyImmutable(checker.typeOfDeclarationForEffects(p))) {
-                analyzer.ctorStoredParams.set(i);
+                analyzer.accum.ctorStoredParams.set(i);
             }
         }
         analyzer.evalClassBody(cls.classBlock);
@@ -1385,24 +1385,30 @@ final class EffectChecker {
         }
 
         EnumSet<Effect> nextEffects = EnumSet.noneOf(Effect.class);
-        if (analyzer.hermetic) {
+        if (analyzer.accum.hermetic) {
             nextEffects.add(Effect.HERMETIC);
         }
-        if (analyzer.deterministic) {
+        if (analyzer.accum.deterministic) {
             nextEffects.add(Effect.DETERMINISTIC);
         }
-        if (analyzer.nothrow) {
+        if (analyzer.accum.nothrow) {
             nextEffects.add(Effect.NOTHROW);
         }
         boolean ctorUnique =
-                analyzer.hermetic && analyzer.borrowThis && analyzer.ctorStoredParams.isEmpty();
+                analyzer.accum.hermetic
+                        && analyzer.accum.borrowThis
+                        && analyzer.accum.ctorStoredParams.isEmpty();
         EffectSet nextSet =
                 EffectSet.ofInferred(
-                        nextEffects, false, analyzer.borrowThis, ctorUnique, analyzer.terminating);
+                        nextEffects,
+                        false,
+                        analyzer.accum.borrowThis,
+                        ctorUnique,
+                        analyzer.accum.terminating);
         return new CallableSummary(
                 nextSet,
-                analyzer.mutParams,
-                analyzer.borrowParams,
+                analyzer.accum.mutParams,
+                analyzer.accum.borrowParams,
                 current.uniqueParams(),
                 Set.of(),
                 Set.of(),
@@ -1411,10 +1417,10 @@ final class EffectChecker {
                 false,
                 false,
                 false,
-                (BitSet) analyzer.ctorStoredParams.clone(),
-                analyzer.readParams,
+                (BitSet) analyzer.accum.ctorStoredParams.clone(),
+                analyzer.accum.readParams,
                 false,
-                analyzer.throwsJavaError);
+                analyzer.accum.throwsJavaError);
     }
 
     CallableSummary finalizeSummary(ParserRuleContext callable, CallableSummary raw) {
@@ -1854,17 +1860,17 @@ final class EffectChecker {
                             false);
             probe.eval(call);
             EnumSet<Effect> effs = EnumSet.noneOf(Effect.class);
-            if (probe.hermetic) {
+            if (probe.accum.hermetic) {
                 effs.add(Effect.PURE);
                 effs.add(Effect.HERMETIC);
             }
-            if (probe.deterministic) {
+            if (probe.accum.deterministic) {
                 effs.add(Effect.DETERMINISTIC);
             }
-            if (probe.nothrow) {
+            if (probe.accum.nothrow) {
                 effs.add(Effect.NOTHROW);
             }
-            if (probe.hermetic) {
+            if (probe.accum.hermetic) {
                 EffectSet calleeFx = algebraic.calleeIntrinsicOrResolvedEffects(call);
                 if (calleeFx != null && calleeFx.isPure() && calleeFx.isDeterministic()) {
                     for (Effect alg : EffectSet.ALGEBRAIC_ORDER) {
@@ -1879,7 +1885,11 @@ final class EffectChecker {
                     .setCallEffects(
                             call,
                             EffectSet.ofInferred(
-                                    effs, false, false, probe.uniqueResult, probe.terminating));
+                                    effs,
+                                    false,
+                                    false,
+                                    probe.accum.uniqueResult,
+                                    probe.accum.terminating));
         }
         for (int i = 0; i < tree.getChildCount(); i++) {
             recordAllCallEffects(tree.getChild(i));

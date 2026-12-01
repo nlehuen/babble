@@ -828,7 +828,7 @@ final class EffectModifiers {
                 || !isEnclosingCallingParam(w.owner, param)) {
             return null;
         }
-        w.stmtHasSideEffect = true;
+        w.accum.stmtHasSideEffect = true;
         int n = fn.parameters().size();
         boolean[] mp = new boolean[n];
         boolean[] bp = new boolean[n];

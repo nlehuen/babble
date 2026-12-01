@@ -17,14 +17,17 @@ final class TryEffectAnalyzer {
 
     static Reachability.Origin evalThrow(
             EffectBodyWalker w, BabbleParser.ThrowExpressionContext ctx) {
-        w.stmtHasSideEffect = true;
+        w.accum.stmtHasSideEffect = true;
         Reachability.Origin orig = w.eval(ctx.expression());
         Type exprType = w.effectiveType(ctx.expression());
         boolean locallyCaught = false;
         if (exprType != null && exprType != Type.ERROR && exprType != Type.NOTHING) {
-            for (EffectBodyWalker.TryFrame frame : w.activeTryStack) {
-                for (int i = 0; i < frame.catches.size(); i++) {
-                    BabbleParser.CatchClauseContext cc = frame.catches.get(i);
+            for (EffectFlowState.TryFrame frame : w.flow.activeTryStack) {
+                @SuppressWarnings("unchecked")
+                List<BabbleParser.CatchClauseContext> catches =
+                        (List<BabbleParser.CatchClauseContext>) frame.catchClauses;
+                for (int i = 0; i < catches.size(); i++) {
+                    BabbleParser.CatchClauseContext cc = catches.get(i);
                     Type catchType = w.ec.checker.catchTargetType(cc);
                     boolean matches;
                     if (cc.type() == null) {
@@ -36,8 +39,8 @@ final class TryEffectAnalyzer {
                     }
                     if (matches) {
                         frame.hadLocalThrow = true;
-                        w.deepestThrowEscapeLevel =
-                                Math.min(w.deepestThrowEscapeLevel, frame.level);
+                        w.flow.deepestThrowEscapeLevel =
+                                Math.min(w.flow.deepestThrowEscapeLevel, frame.level);
                         if (orig != Reachability.Origin.IMMUTABLE) {
                             Reachability.Origin routed = orig.flattenElements();
                             if (orig.unique && orig.uniqueOwner != null) {
@@ -64,14 +67,14 @@ final class TryEffectAnalyzer {
             }
         }
         if (!locallyCaught) {
-            w.nothrow = false;
+            w.accum.nothrow = false;
             if (exprType != null
                     && exprType != Type.ERROR
                     && exprType != Type.NOTHING
                     && ExceptionTyper.mayBeJavaError(exprType)) {
-                w.throwsJavaError = true;
+                w.accum.throwsJavaError = true;
             }
-            w.deepestThrowEscapeLevel = -1;
+            w.flow.deepestThrowEscapeLevel = -1;
             if (orig != Reachability.Origin.IMMUTABLE) {
                 if (orig.unique && orig.uniqueOwner != null) {
                     w.demoteUniqueOwner(orig.uniqueOwner, Reachability.Origin.IMMUTABLE);
@@ -83,49 +86,49 @@ final class TryEffectAnalyzer {
     }
 
     static Reachability.Origin evalTry(EffectBodyWalker w, BabbleParser.TryExpressionContext ctx) {
-        Map<ParserRuleContext, Reachability.Origin> preEnv = new IdentityHashMap<>(w.env);
+        Map<Object, Reachability.Origin> preEnv = new IdentityHashMap<>(w.flow.env);
         List<BabbleParser.CatchClauseContext> catches = ctx.catchClause();
-        int outerFloor = w.activeTryStack.size();
-        EffectBodyWalker.TryFrame frame =
-                new EffectBodyWalker.TryFrame(outerFloor, catches, preEnv);
+        int outerFloor = w.flow.activeTryStack.size();
+        EffectFlowState.TryFrame frame =
+                new EffectFlowState.TryFrame(outerFloor, catches, catches.size(), preEnv);
 
-        boolean outerNothrow = w.nothrow;
-        boolean outerThrowsJavaError = w.throwsJavaError;
-        boolean outerHermetic = w.hermetic;
-        boolean outerDeterministic = w.deterministic;
-        int outerEscape = w.deepestThrowEscapeLevel;
-        w.nothrow = true;
-        w.throwsJavaError = false;
-        w.hermetic = true;
-        w.deterministic = true;
-        w.deepestThrowEscapeLevel = Integer.MAX_VALUE;
-        w.activeTryStack.push(frame);
+        boolean outerNothrow = w.accum.nothrow;
+        boolean outerThrowsJavaError = w.accum.throwsJavaError;
+        boolean outerHermetic = w.accum.hermetic;
+        boolean outerDeterministic = w.accum.deterministic;
+        int outerEscape = w.flow.deepestThrowEscapeLevel;
+        w.accum.nothrow = true;
+        w.accum.throwsJavaError = false;
+        w.accum.hermetic = true;
+        w.accum.deterministic = true;
+        w.flow.deepestThrowEscapeLevel = Integer.MAX_VALUE;
+        w.flow.activeTryStack.push(frame);
         Reachability.Origin tryOrig;
         try {
             tryOrig = w.evalBlock(ctx.tryBlock, false);
         } finally {
-            w.activeTryStack.pop();
+            w.flow.activeTryStack.pop();
         }
-        int tryEscape = w.deepestThrowEscapeLevel;
-        boolean tryThrowsJavaError = w.throwsJavaError;
-        boolean tryHermetic = w.hermetic;
-        boolean tryDeterministic = w.deterministic;
-        w.hermetic = outerHermetic && tryHermetic;
-        w.deterministic = outerDeterministic && tryDeterministic;
-        Map<ParserRuleContext, Reachability.Origin> afterTry = w.env;
-        frame.recordUnwindEnv(afterTry, w);
-        boolean tryHadNonLocalThrow = !w.nothrow || frame.hadEscapingThrow;
+        int tryEscape = w.flow.deepestThrowEscapeLevel;
+        boolean tryThrowsJavaError = w.accum.throwsJavaError;
+        boolean tryHermetic = w.accum.hermetic;
+        boolean tryDeterministic = w.accum.deterministic;
+        w.accum.hermetic = outerHermetic && tryHermetic;
+        w.accum.deterministic = outerDeterministic && tryDeterministic;
+        Map<Object, Reachability.Origin> afterTry = w.flow.env;
+        frame.recordUnwindEnv(afterTry);
+        boolean tryHadNonLocalThrow = !w.accum.nothrow || frame.hadEscapingThrow;
         boolean tryNothrow =
-                w.nothrow
+                w.accum.nothrow
                         && !frame.hadLocalThrow
                         && !frame.hadEscapingThrow
                         && tryEscape >= outerFloor;
 
         if (tryNothrow
                 && !catches.isEmpty()
-                && w.emitDiagnostics
-                && w.forwardedParams.isEmpty()
-                && w.pseudoForwarded.isEmpty()
+                && w.config.emitDiagnostics()
+                && w.config.forwardedParams().isEmpty()
+                && w.config.pseudoForwarded().isEmpty()
                 && !w.hasPriorDiagnostic(ctx)) {
             BabbleParser.CatchClauseContext firstCatch = catches.get(0);
             String warnMsg = "try block cannot throw; catch clause is unreachable";
@@ -140,12 +143,10 @@ final class TryEffectAnalyzer {
             }
         }
 
-        Map<ParserRuleContext, Reachability.Origin> catchEntryEnv = frame.unwindEnv;
-        Map<ParserRuleContext, Reachability.Origin> finallyEntryEnv =
-                w.mergeEnvs(catchEntryEnv, afterTry);
+        Map<Object, Reachability.Origin> catchEntryEnv = frame.unwindEnv;
+        Map<Object, Reachability.Origin> finallyEntryEnv = w.mergeEnvs(catchEntryEnv, afterTry);
         Type tryType = w.ec.checker.rawTypeOf(ctx.tryBlock);
-        Map<ParserRuleContext, Reachability.Origin> normalExitEnv =
-                tryType != Type.NOTHING ? afterTry : null;
+        Map<Object, Reachability.Origin> normalExitEnv = tryType != Type.NOTHING ? afterTry : null;
         Reachability.Origin resultOrig =
                 tryType != Type.NOTHING ? tryOrig : Reachability.Origin.IMMUTABLE;
         List<Reachability.Origin> resultParts = new ArrayList<>(List.of(resultOrig));
@@ -165,7 +166,7 @@ final class TryEffectAnalyzer {
             if (catchesJavaThrowable(catchType) || catchesJavaError(catchType)) {
                 catchesAllErrors = true;
             }
-            w.env = new IdentityHashMap<>(catchEntryEnv);
+            w.flow.env = new IdentityHashMap<>(catchEntryEnv);
             Type boundType = w.ec.checker.typeOfDeclarationForEffects(cc);
             Reachability.Origin eOrig;
             if (boundType != null && w.ec.javaResolver.isDeeplyImmutable(boundType)) {
@@ -191,19 +192,19 @@ final class TryEffectAnalyzer {
                     eOrig = w.withLocalAliasKey(localRouted, cc, boundType);
                 }
             }
-            w.env.put(cc, eOrig);
-            w.nothrow = true;
-            w.throwsJavaError = false;
-            w.deepestThrowEscapeLevel = Integer.MAX_VALUE;
+            w.flow.env.put(cc, eOrig);
+            w.accum.nothrow = true;
+            w.accum.throwsJavaError = false;
+            w.flow.deepestThrowEscapeLevel = Integer.MAX_VALUE;
             Reachability.Origin catchOrig = w.evalBlock(cc.catchBlock, false);
-            int catchEscape = w.deepestThrowEscapeLevel;
-            allCatchesNothrow &= w.nothrow && catchEscape >= outerFloor;
-            anyCatchThrowsJavaError |= w.throwsJavaError;
+            int catchEscape = w.flow.deepestThrowEscapeLevel;
+            allCatchesNothrow &= w.accum.nothrow && catchEscape >= outerFloor;
+            anyCatchThrowsJavaError |= w.accum.throwsJavaError;
             if (catchEscape < outerFloor) {
                 propagatedEscape = Math.min(propagatedEscape, catchEscape);
             }
-            w.env.remove(cc);
-            Map<ParserRuleContext, Reachability.Origin> afterCatch = w.env;
+            w.flow.env.remove(cc);
+            Map<Object, Reachability.Origin> afterCatch = w.flow.env;
             finallyEntryEnv = w.mergeEnvs(finallyEntryEnv, afterCatch);
             Type catchBlockType = w.ec.checker.rawTypeOf(cc.catchBlock);
             if (catchBlockType != Type.NOTHING) {
@@ -220,14 +221,14 @@ final class TryEffectAnalyzer {
         boolean finallyNothrow = true;
         boolean finallyThrowsJavaError = false;
         if (ctx.finallyBlock != null) {
-            w.env = new IdentityHashMap<>(finallyEntryEnv);
-            w.nothrow = true;
-            w.throwsJavaError = false;
-            w.deepestThrowEscapeLevel = Integer.MAX_VALUE;
+            w.flow.env = new IdentityHashMap<>(finallyEntryEnv);
+            w.accum.nothrow = true;
+            w.accum.throwsJavaError = false;
+            w.flow.deepestThrowEscapeLevel = Integer.MAX_VALUE;
             w.evalBlock(ctx.finallyBlock, false, true);
-            int finEscape = w.deepestThrowEscapeLevel;
-            finallyNothrow = w.nothrow && finEscape >= outerFloor;
-            finallyThrowsJavaError = w.throwsJavaError;
+            int finEscape = w.flow.deepestThrowEscapeLevel;
+            finallyNothrow = w.accum.nothrow && finEscape >= outerFloor;
+            finallyThrowsJavaError = w.accum.throwsJavaError;
             if (finEscape < outerFloor) {
                 propagatedEscape = Math.min(propagatedEscape, finEscape);
             }
@@ -236,7 +237,7 @@ final class TryEffectAnalyzer {
             // local stored or moved in `finally` cannot be returned with a stale `@UNIQUE` origin.
             resultOrig = Reachability.Origin.IMMUTABLE;
             for (int i = 0; i < resultParts.size(); i++) {
-                Reachability.Origin refreshed = refreshAfterFinally(resultParts.get(i), w.env);
+                Reachability.Origin refreshed = refreshAfterFinally(resultParts.get(i), w.flow.env);
                 resultParts.set(i, refreshed);
                 resultOrig =
                         resultOrig == Reachability.Origin.IMMUTABLE
@@ -244,7 +245,7 @@ final class TryEffectAnalyzer {
                                 : resultOrig.join(refreshed);
             }
         } else {
-            w.env = normalExitEnv != null ? normalExitEnv : preEnv;
+            w.flow.env = normalExitEnv != null ? normalExitEnv : preEnv;
         }
 
         // Untyped catch excludes java.lang.Error (BIP028-D4), so any escaping throw or call that
@@ -260,19 +261,19 @@ final class TryEffectAnalyzer {
                                 && !tryUncaughtByThis
                                 && allCatchesNothrow
                                 && finallyNothrow);
-        w.nothrow = outerNothrow && tryExprNothrow;
-        w.throwsJavaError =
+        w.accum.nothrow = outerNothrow && tryExprNothrow;
+        w.accum.throwsJavaError =
                 outerThrowsJavaError
                         || tryPropagatesError
                         || anyCatchThrowsJavaError
                         || finallyThrowsJavaError;
-        w.deepestThrowEscapeLevel = Math.min(outerEscape, propagatedEscape);
+        w.flow.deepestThrowEscapeLevel = Math.min(outerEscape, propagatedEscape);
 
-        return BranchValueJoins.settle(w, resultParts, resultOrig);
+        return EffectEscapeRules.settleBranchValues(w.state, resultParts, resultOrig);
     }
 
     private static Reachability.Origin refreshAfterFinally(
-            Reachability.Origin orig, Map<ParserRuleContext, Reachability.Origin> postFinallyEnv) {
+            Reachability.Origin orig, Map<Object, Reachability.Origin> postFinallyEnv) {
         if (orig == null || orig == Reachability.Origin.IMMUTABLE || orig.moved) {
             return orig;
         }

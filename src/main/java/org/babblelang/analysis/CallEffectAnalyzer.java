@@ -76,10 +76,10 @@ final class CallEffectAnalyzer {
                         "size".equals(arrayMethodName)
                                 && CollectionEffectAnalyzer.isNonReassignedBareBinding(
                                         ec, receiverExpr);
-                boolean detBefore = w.deterministic;
+                boolean detBefore = w.accum.deterministic;
                 recvOrig = w.eval(receiverExpr);
                 if (preserveSizeDet) {
-                    w.deterministic = detBefore;
+                    w.accum.deterministic = detBefore;
                 }
             }
         } else {
@@ -98,7 +98,7 @@ final class CallEffectAnalyzer {
                     EffectChecker.CallableSummary innerSum =
                             lit != null ? ec.summaries.get(lit) : null;
                     if (innerSum != null && !innerSum.frameWriteOwners().isEmpty()) {
-                        w.stmtHasSideEffect = true;
+                        w.accum.stmtHasSideEffect = true;
                         MatchEffectAnalyzer.checkCaseFrameWrite(w, argExprs[i]);
                     }
                 }
@@ -140,27 +140,27 @@ final class CallEffectAnalyzer {
                 }
             }
             if (!staticTopLevelHermeticImport) {
-                w.hermetic = false;
+                w.accum.hermetic = false;
             }
-            w.deterministic = false;
-            w.nothrow = false;
-            w.terminating = false;
+            w.accum.deterministic = false;
+            w.accum.nothrow = false;
+            w.accum.terminating = false;
             return Reachability.Origin.ofExternal(call, ec.javaResolver.isDeeplyImmutable(resType));
         }
         if (calleeType == OperatorTypes.DISCARD_FUNCTION) {
-            if (w.constructingSelf
+            if (w.flow.constructingSelf
                     && argExprs.length == 1
                     && InitEffectAnalyzer.isDirectThisExpr(argExprs[0])) {
                 w.reportOnce("Cannot move or consume this inside init", argExprs[0]);
             }
-            w.stmtHasSideEffect = true;
+            w.accum.stmtHasSideEffect = true;
             return Reachability.Origin.IMMUTABLE;
         }
         if (calleeType == OperatorTypes.MOVE_FUNCTION) {
             if (argExprs.length != 1) {
                 return Reachability.Origin.IMMUTABLE;
             }
-            if (w.constructingSelf && InitEffectAnalyzer.isDirectThisExpr(argExprs[0])) {
+            if (w.flow.constructingSelf && InitEffectAnalyzer.isDirectThisExpr(argExprs[0])) {
                 w.reportOnce("Cannot move or consume this inside init", argExprs[0]);
                 return Reachability.Origin.IMMUTABLE;
             }
@@ -178,7 +178,8 @@ final class CallEffectAnalyzer {
                 return Reachability.Origin.ofUnique(
                         call, null, ec.javaResolver.isDeeplyImmutable(resType));
             }
-            if (w.paramIndex.containsKey(decl) && w.borrowParams[w.paramIndex.get(decl)]) {
+            if (w.config.paramIndex().containsKey(decl)
+                    && w.accum.borrowParams[w.config.paramIndex().get(decl)]) {
                 w.reportOnce(
                         "Cannot move borrowed parameter " + argExprs[0].getText(), argExprs[0]);
                 return Reachability.Origin.ofExternal(
@@ -191,7 +192,7 @@ final class CallEffectAnalyzer {
                 return Reachability.Origin.ofExternal(
                         call, ec.javaResolver.isDeeplyImmutable(resType));
             }
-            w.env.put(decl, Reachability.Origin.MOVED);
+            w.flow.env.put(decl, Reachability.Origin.MOVED);
             return Reachability.Origin.ofUnique(
                     call, null, ec.javaResolver.isDeeplyImmutable(resType));
         }
@@ -199,7 +200,7 @@ final class CallEffectAnalyzer {
             if (argExprs.length != 1) {
                 return Reachability.Origin.IMMUTABLE;
             }
-            if (w.constructingSelf && InitEffectAnalyzer.isDirectThisExpr(argExprs[0])) {
+            if (w.flow.constructingSelf && InitEffectAnalyzer.isDirectThisExpr(argExprs[0])) {
                 w.reportOnce("Cannot move or consume this inside init", argExprs[0]);
                 return Reachability.Origin.IMMUTABLE;
             }
@@ -209,13 +210,13 @@ final class CallEffectAnalyzer {
                 if (orig.unique) {
                     if (orig.uniqueOwner instanceof ParserRuleContext decl) {
                         MatchEffectAnalyzer.checkCaseConsume(w, decl, "freeze", argExprs[0]);
-                        if (w.paramIndex.containsKey(decl)
-                                && w.borrowParams[w.paramIndex.get(decl)]) {
+                        if (w.config.paramIndex().containsKey(decl)
+                                && w.accum.borrowParams[w.config.paramIndex().get(decl)]) {
                             w.reportOnce(
                                     "Cannot freeze borrowed parameter " + argExprs[0].getText(),
                                     argExprs[0]);
                         } else {
-                            w.env.put(decl, Reachability.Origin.MOVED);
+                            w.flow.env.put(decl, Reachability.Origin.MOVED);
                         }
                     }
                 } else if (!ec.javaResolver.isDeeplyImmutable(argType)
@@ -415,11 +416,10 @@ final class CallEffectAnalyzer {
                 }
                 if (resolved.isSplit()) {
                     Reachability.Origin combinedOut = Reachability.Origin.IMMUTABLE;
-                    Map<ParserRuleContext, Reachability.Origin> initialEnv =
-                            new IdentityHashMap<>(w.env);
-                    Map<ParserRuleContext, Reachability.Origin> mergedEnv = null;
+                    Map<Object, Reachability.Origin> initialEnv = new IdentityHashMap<>(w.flow.env);
+                    Map<Object, Reachability.Origin> mergedEnv = null;
                     for (TypeChecker.ResolvedSplitBranch b : resolved.splitBranches()) {
-                        w.env = new IdentityHashMap<>(initialEnv);
+                        w.flow.env = new IdentityHashMap<>(initialEnv);
                         Reachability.Origin branchOut =
                                 applyBabbleCallableMember(
                                         call,
@@ -438,11 +438,11 @@ final class CallEffectAnalyzer {
                                         : combinedOut.join(branchOut);
                         mergedEnv =
                                 mergedEnv == null
-                                        ? new IdentityHashMap<>(w.env)
-                                        : w.mergeEnvs(mergedEnv, w.env);
+                                        ? new IdentityHashMap<>(w.flow.env)
+                                        : w.mergeEnvs(mergedEnv, w.flow.env);
                     }
                     if (mergedEnv != null) {
-                        w.env = mergedEnv;
+                        w.flow.env = mergedEnv;
                     }
                     return combinedOut;
                 }
@@ -486,7 +486,7 @@ final class CallEffectAnalyzer {
                                 || target == Type.FLOAT
                                 || target == Type.DOUBLE);
         if (target != src && !isTotalNumericWidening && !isTotalCharWidening) {
-            w.nothrow = false;
+            w.accum.nothrow = false;
         }
         return Reachability.Origin.IMMUTABLE;
     }
@@ -592,7 +592,7 @@ final class CallEffectAnalyzer {
         }
         w.applyEffects(profile.effects());
         if (ec.checker.hasCallCheck(call) && !profile.explicitNothrow()) {
-            w.nothrow = false;
+            w.accum.nothrow = false;
         }
         if (!profile.effects().isNothrow()
                 && owner != null
@@ -600,7 +600,7 @@ final class CallEffectAnalyzer {
                         || java.lang.reflect.Modifier.isAbstract(owner.getModifiers()))) {
             // An interface or abstract-class method may be implemented by a Babble class that
             // throws java.lang.Error, which untyped `catch e` does not intercept (BIP032 E1).
-            w.throwsJavaError = true;
+            w.accum.throwsJavaError = true;
         }
 
         // Receiver mut / borrow / frozen / read check:
@@ -619,8 +619,8 @@ final class CallEffectAnalyzer {
         if (profile.mutReceiver() && receiverExpr == null) {
             // Calling a first-class bound mut Java method (e.g. `adder()("y")`) mutates its
             // captured receiver.
-            w.hermetic = false;
-            w.stmtHasSideEffect = true;
+            w.accum.hermetic = false;
+            w.accum.stmtHasSideEffect = true;
         }
         if (receiverExpr != null && w.containsFrozen(recvType)) {
             if (effectiveMutRecv) {
@@ -683,7 +683,7 @@ final class CallEffectAnalyzer {
                     // Already reported above.
                 } else if (argOrigins[i].unique
                         && argOrigins[i].uniqueOwner instanceof ParserRuleContext decl0
-                        && w.env.get(decl0) == Reachability.Origin.MOVED) {
+                        && w.flow.env.get(decl0) == Reachability.Origin.MOVED) {
                     w.reportOnce("Use of moved variable " + argExprs[i].getText(), argExprs[i]);
                 } else if (!argOrigins[i].unique
                         && argOrigins[i] != Reachability.Origin.IMMUTABLE
@@ -694,12 +694,13 @@ final class CallEffectAnalyzer {
                         && argOrigins[i].unique
                         && argOrigins[i].uniqueOwner instanceof ParserRuleContext decl) {
                     MatchEffectAnalyzer.checkCaseConsume(w, decl, "consume", argExprs[i]);
-                    if (w.paramIndex.containsKey(decl) && w.borrowParams[w.paramIndex.get(decl)]) {
+                    if (w.config.paramIndex().containsKey(decl)
+                            && w.accum.borrowParams[w.config.paramIndex().get(decl)]) {
                         w.reportOnce(
                                 "Cannot move borrowed parameter " + argExprs[i].getText(),
                                 argExprs[i]);
                     } else {
-                        w.env.put(decl, Reachability.Origin.MOVED);
+                        w.flow.env.put(decl, Reachability.Origin.MOVED);
                     }
                 }
             }
@@ -722,7 +723,7 @@ final class CallEffectAnalyzer {
                             effectiveMutRecv ? recvOrig : Reachability.Origin.IMMUTABLE);
                 }
                 if (effectiveMutRecv) {
-                    StoredValueEscapes.taintReachableLocals(w, argOrigins[i], recvOrig);
+                    EffectEscapeRules.taintReachableLocals(w.state, argOrigins[i], recvOrig);
                 }
                 w.markStoredOrigin(argOrigins[i], "Java call argument", argExprs[i]);
             }
@@ -846,9 +847,9 @@ final class CallEffectAnalyzer {
                         w.applyEffects(tf.effects());
                         implEff = tf.effects();
                     } else {
-                        w.hermetic = false;
-                        w.deterministic = false;
-                        w.nothrow = false;
+                        w.accum.hermetic = false;
+                        w.accum.deterministic = false;
+                        w.accum.nothrow = false;
                     }
                     if (implEff != null) {
                         if (implEff.mutThis()) {
@@ -868,9 +869,9 @@ final class CallEffectAnalyzer {
                     }
                 }
             } else if (m != Type.ERROR) {
-                w.hermetic = false;
-                w.deterministic = false;
-                w.nothrow = false;
+                w.accum.hermetic = false;
+                w.accum.deterministic = false;
+                w.accum.nothrow = false;
             }
         }
     }
@@ -954,8 +955,8 @@ final class CallEffectAnalyzer {
                             !summary.deepMutThis());
                 } else {
                     // Unless proven frame-local, treat as external mutation.
-                    w.hermetic = false;
-                    w.stmtHasSideEffect = true;
+                    w.accum.hermetic = false;
+                    w.accum.stmtHasSideEffect = true;
                 }
             }
         }
@@ -1040,8 +1041,8 @@ final class CallEffectAnalyzer {
         if (!(resolved instanceof ParserRuleContext decl)) {
             return false;
         }
-        Integer idx = w.paramIndex.get(decl);
-        if (idx != null && w.forwardedParams.contains(idx)) {
+        Integer idx = w.config.paramIndex().get(decl);
+        if (idx != null && w.config.forwardedParams().contains(idx)) {
             return true;
         }
         if (decl instanceof BabbleParser.FnParamContext param) {
@@ -1056,8 +1057,8 @@ final class CallEffectAnalyzer {
                                 && EffectModifiers.resolveForwardedParamIndices(encFn)
                                         .contains(encIdx)
                         || EffectModifiers.capturesCallback(encFn, param)) {
-                    w.nothrow = false;
-                    w.terminating = false;
+                    w.accum.nothrow = false;
+                    w.accum.terminating = false;
                     return true;
                 }
             }
@@ -1079,7 +1080,7 @@ final class CallEffectAnalyzer {
                             name, ec.checker.occurrenceScopeOf(calleeExpr));
             if (resolved instanceof BabbleParser.FnParamContext param) {
                 if (forwardsParameter(param)) {
-                    w.stmtHasSideEffect = true;
+                    w.accum.stmtHasSideEffect = true;
                     continue;
                 }
                 if (ec.checker.typeOfDeclarationForEffects(param) instanceof Type.Function cb) {
@@ -1093,8 +1094,8 @@ final class CallEffectAnalyzer {
     }
 
     private boolean forwardsParameter(BabbleParser.FnParamContext param) {
-        Integer idx = w.paramIndex.get(param);
-        if (idx != null && w.forwardedParams.contains(idx)) {
+        Integer idx = w.config.paramIndex().get(param);
+        if (idx != null && w.config.forwardedParams().contains(idx)) {
             return true;
         }
         if (w.owner instanceof BabbleParser.FunctionLiteralContext ownerFn
@@ -1105,8 +1106,8 @@ final class CallEffectAnalyzer {
             int encIdx = encFn.fnParameters().fnParam().indexOf(param);
             if (encIdx >= 0 && EffectModifiers.resolveForwardedParamIndices(encFn).contains(encIdx)
                     || EffectModifiers.capturesCallback(encFn, param)) {
-                w.nothrow = false;
-                w.terminating = false;
+                w.accum.nothrow = false;
+                w.accum.terminating = false;
                 return true;
             }
         }
@@ -1130,7 +1131,7 @@ final class CallEffectAnalyzer {
             suppliedForwarded.add(pIdx);
             BabbleParser.ExpressionContext argExpr = argExprs[i];
             if (isForwardedParamExpr(argExpr)) {
-                w.stmtHasSideEffect = true;
+                w.accum.stmtHasSideEffect = true;
                 MatchEffectAnalyzer.checkCaseForwardedCallback(w, argExpr);
                 continue;
             }
@@ -1153,12 +1154,12 @@ final class CallEffectAnalyzer {
                 } else {
                     w.applyEffects(cbFn.effects());
                     if (!cbFn.effects().isNothrow()) {
-                        w.throwsJavaError = true;
+                        w.accum.throwsJavaError = true;
                     }
                     cbEffects = cbFn.effects();
                 }
                 if (!cbEffects.isHermetic() || !cbEffects.isDeterministic()) {
-                    w.stmtHasSideEffect = true;
+                    w.accum.stmtHasSideEffect = true;
                 }
                 if (cbEffects.mutThis()) {
                     BabbleParser.ExpressionContext unwrapped =
@@ -1199,14 +1200,14 @@ final class CallEffectAnalyzer {
                                 }
                             }
                         } else {
-                            w.hermetic = false;
-                            w.deterministic = false;
-                            w.stmtHasSideEffect = true;
+                            w.accum.hermetic = false;
+                            w.accum.deterministic = false;
+                            w.accum.stmtHasSideEffect = true;
                         }
                     } else {
-                        w.hermetic = false;
-                        w.deterministic = false;
-                        w.stmtHasSideEffect = true;
+                        w.accum.hermetic = false;
+                        w.accum.deterministic = false;
+                        w.accum.stmtHasSideEffect = true;
                     }
                 }
             }
@@ -1226,10 +1227,10 @@ final class CallEffectAnalyzer {
                 for (Type.Function cbFn : defFns) {
                     w.applyEffects(cbFn.effects());
                     if (!cbFn.effects().isNothrow()) {
-                        w.throwsJavaError = true;
+                        w.accum.throwsJavaError = true;
                     }
                     if (!cbFn.effects().isHermetic() || !cbFn.effects().isDeterministic()) {
-                        w.stmtHasSideEffect = true;
+                        w.accum.stmtHasSideEffect = true;
                     }
                 }
             }
@@ -1247,7 +1248,7 @@ final class CallEffectAnalyzer {
         // Forwarded callback parameter inside a `fn calling f` body: pure-modulo-forwarding
         // (BIP017-D1).
         if (isForwardedParamExpr(calleeExpr)) {
-            w.stmtHasSideEffect = true;
+            w.accum.stmtHasSideEffect = true;
             MatchEffectAnalyzer.checkCaseForwardedCallback(w, calleeExpr);
             int n = fn.parameters().size();
             boolean[] mp = new boolean[n];
@@ -1283,8 +1284,8 @@ final class CallEffectAnalyzer {
         // keeping residual effects clean of the callback's pessimistic default type.
         int cbParamIdx = w.resolveParamCallbackIndex(calleeExpr);
         if (cbParamIdx >= 0) {
-            w.stmtHasSideEffect = true;
-            w.calledCallbacks.set(cbParamIdx);
+            w.accum.stmtHasSideEffect = true;
+            w.symbolic.calledCallbacks.set(cbParamIdx);
             for (int i = 0; i < args.size(); i++) {
                 int slotIdx = ec.checker.parameterIndexForArg(fn.parameters(), args, args.get(i));
                 if (slotIdx >= 0) {
@@ -1446,7 +1447,7 @@ final class CallEffectAnalyzer {
             if (ownerCbIdx >= 0) {
                 // Transitive HOF forwarding: compose callee's symbolic callback flow into our own
                 // symbolic summary (parameters, receiver `this`, and external origins).
-                w.calledCallbacks.set(ownerCbIdx);
+                w.symbolic.calledCallbacks.set(ownerCbIdx);
                 if (pIdx < sym.paramFlow.length && sym.paramFlow[pIdx] != null) {
                     long[] masks = sym.paramFlow[pIdx];
                     for (int m = 0; m < masks.length; m++) {
@@ -1647,7 +1648,7 @@ final class CallEffectAnalyzer {
             boolean uniqueP = pIdx >= 0 && pIdx < calleeUnique.length && calleeUnique[pIdx];
             argIsExclusive[i] = mutP || uniqueP;
             if (uniqueP && !effectiveArgOrig.moved) {
-                if (w.constructingSelf && InitEffectAnalyzer.isDirectThisExpr(argExprs[i])) {
+                if (w.flow.constructingSelf && InitEffectAnalyzer.isDirectThisExpr(argExprs[i])) {
                     w.reportOnce("Cannot move or consume this inside init", argExprs[i]);
                 } else {
                     String pName =
@@ -1662,7 +1663,7 @@ final class CallEffectAnalyzer {
                                 argExprs[i]);
                     } else if (effectiveArgOrig.unique
                             && effectiveArgOrig.uniqueOwner instanceof ParserRuleContext decl0
-                            && w.env.get(decl0) == Reachability.Origin.MOVED) {
+                            && w.flow.env.get(decl0) == Reachability.Origin.MOVED) {
                         w.reportOnce("Use of moved variable " + argExprs[i].getText(), argExprs[i]);
                     } else if (!effectiveArgOrig.unique
                             && effectiveArgOrig != Reachability.Origin.IMMUTABLE
@@ -1675,13 +1676,13 @@ final class CallEffectAnalyzer {
                             && effectiveArgOrig.unique
                             && effectiveArgOrig.uniqueOwner instanceof ParserRuleContext decl) {
                         MatchEffectAnalyzer.checkCaseConsume(w, decl, "consume", argExprs[i]);
-                        if (w.paramIndex.containsKey(decl)
-                                && w.borrowParams[w.paramIndex.get(decl)]) {
+                        if (w.config.paramIndex().containsKey(decl)
+                                && w.accum.borrowParams[w.config.paramIndex().get(decl)]) {
                             w.reportOnce(
                                     "Cannot move borrowed parameter " + argExprs[i].getText(),
                                     argExprs[i]);
                         } else {
-                            w.env.put(decl, Reachability.Origin.MOVED);
+                            w.flow.env.put(decl, Reachability.Origin.MOVED);
                         }
                     }
                 }
@@ -1707,7 +1708,7 @@ final class CallEffectAnalyzer {
                             effectiveMutRecv ? recvOrig : Reachability.Origin.IMMUTABLE);
                 }
                 if (effectiveMutRecv) {
-                    StoredValueEscapes.taintReachableLocals(w, effectiveArgOrig, recvOrig);
+                    EffectEscapeRules.taintReachableLocals(w.state, effectiveArgOrig, recvOrig);
                 }
                 if (mutCopiedSpread && argOrigins[i].owned() && argOrigins[i].uniqueOwner != null) {
                     w.demoteUniqueOwner(argOrigins[i].uniqueOwner, Reachability.Origin.IMMUTABLE);
@@ -1746,7 +1747,7 @@ final class CallEffectAnalyzer {
         if (ec.javaResolver.isDeeplyImmutable(resType)) {
             return Reachability.Origin.IMMUTABLE;
         }
-        boolean resultDiscarded = call != null && call == w.discardedExpr;
+        boolean resultDiscarded = call != null && call == w.flow.discardedExprKey;
         boolean known = summary.returnKnown();
         boolean deterministicCallee =
                 summary.effects().isHermetic() && summary.effects().isDeterministic();
@@ -1762,7 +1763,7 @@ final class CallEffectAnalyzer {
             // result aliases that local's current value.
             for (ParserRuleContext decl : returnedLocals) {
                 Reachability.Origin captured =
-                        w.env.getOrDefault(decl, Reachability.Origin.ofExternal(decl, false));
+                        w.flow.env.getOrDefault(decl, Reachability.Origin.ofExternal(decl, false));
                 if (captured != Reachability.Origin.IMMUTABLE) {
                     out = out.join(captured.flattenElements());
                 }

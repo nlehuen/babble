@@ -41,16 +41,16 @@ final class MatchEffectAnalyzer {
                 && MatchExhaustiveness.containsExternalClosedJavaType(scrutType)) {
             // Runtime defense-in-depth throw if external Java enum/sealed adds a variant (BIP038
             // §5.3).
-            w.nothrow = false;
+            w.accum.nothrow = false;
         }
         Reachability.Origin activeScrutOrig = scrutOrig;
-        Map<ParserRuleContext, Reachability.Origin> fallthroughEnv = new IdentityHashMap<>(w.env);
-        List<Map<ParserRuleContext, Reachability.Origin>> armEnvs = new ArrayList<>();
+        Map<Object, Reachability.Origin> fallthroughEnv = new IdentityHashMap<>(w.flow.env);
+        List<Map<Object, Reachability.Origin>> armEnvs = new ArrayList<>();
         Reachability.Origin resultOrig = null;
         List<Reachability.Origin> armOrigins = new ArrayList<>();
 
         for (BabbleParser.CaseClauseContext cc : ctx.caseClause()) {
-            w.env = new IdentityHashMap<>(fallthroughEnv);
+            w.flow.env = new IdentityHashMap<>(fallthroughEnv);
             runCasePure(
                     w,
                     cc.pattern(),
@@ -59,8 +59,7 @@ final class MatchEffectAnalyzer {
                         return null;
                     });
             if (cc.guard != null) {
-                Map<ParserRuleContext, Reachability.Origin> postPatternEnv =
-                        new IdentityHashMap<>(w.env);
+                Map<Object, Reachability.Origin> postPatternEnv = new IdentityHashMap<>(w.flow.env);
                 runCasePure(
                         w,
                         cc.guard,
@@ -70,40 +69,40 @@ final class MatchEffectAnalyzer {
                         });
                 // Guard cannot mutate or move outer/pattern state; restore pre-guard ownership so
                 // confined guard-local aliases do not spuriously demote outer unique bindings.
-                w.env = postPatternEnv;
+                w.flow.env = postPatternEnv;
             }
             Reachability.Origin armOrig = w.eval(cc.armBlock);
-            armEnvs.add(w.env);
+            armEnvs.add(w.flow.env);
             armOrigins.add(armOrig);
             resultOrig = resultOrig == null ? armOrig : resultOrig.join(armOrig);
         }
         if (ctx.elseClause() != null) {
-            w.env = new IdentityHashMap<>(fallthroughEnv);
+            w.flow.env = new IdentityHashMap<>(fallthroughEnv);
             BabbleParser.ElseClauseContext ecNode = ctx.elseClause();
             if (ecNode.name != null) {
-                w.env.put(ecNode, bindPatternOrigin(w, ecNode, activeScrutOrig, true, true));
+                w.flow.env.put(ecNode, bindPatternOrigin(w, ecNode, activeScrutOrig, true, true));
             }
             Reachability.Origin elseOrig = w.eval(ecNode.elseBlock);
-            armEnvs.add(w.env);
+            armEnvs.add(w.flow.env);
             armOrigins.add(elseOrig);
             resultOrig = resultOrig == null ? elseOrig : resultOrig.join(elseOrig);
         } else {
             armEnvs.add(fallthroughEnv);
         }
-        Map<ParserRuleContext, Reachability.Origin> merged = armEnvs.get(0);
+        Map<Object, Reachability.Origin> merged = armEnvs.get(0);
         for (int i = 1; i < armEnvs.size(); i++) {
             merged = w.mergeEnvs(merged, armEnvs.get(i));
         }
-        w.env = merged;
+        w.flow.env = merged;
         return resultOrig != null
-                ? BranchValueJoins.settle(w, armOrigins, resultOrig)
+                ? EffectEscapeRules.settleBranchValues(w.state, armOrigins, resultOrig)
                 : Reachability.Origin.IMMUTABLE;
     }
 
     private static <T> T runCasePure(
             EffectBodyWalker w, ParserRuleContext root, Supplier<T> action) {
-        boolean prevHermetic = w.hermetic;
-        w.hermetic = true;
+        boolean prevHermetic = w.accum.hermetic;
+        w.accum.hermetic = true;
         CasePureFrame frame = new CasePureFrame(root);
         w.casePureStack.push(frame);
         T res;
@@ -112,8 +111,8 @@ final class MatchEffectAnalyzer {
         } finally {
             w.casePureStack.pop();
         }
-        boolean innerHermetic = w.hermetic;
-        w.hermetic = prevHermetic && innerHermetic;
+        boolean innerHermetic = w.accum.hermetic;
+        w.accum.hermetic = prevHermetic && innerHermetic;
         if (!innerHermetic && !frame.reportedViolation) {
             reportCaseViolation(
                     w, "Case expression must be pure: performs I/O or external mutation", root);
@@ -227,7 +226,7 @@ final class MatchEffectAnalyzer {
                         if (rps.step() != null) {
                             w.eval(rps.step());
                             if (!EffectBodyWalker.isPositiveIntegerConstant(rps.step())) {
-                                w.nothrow = false;
+                                w.accum.nothrow = false;
                             }
                         }
                         if (rps.elemKind() == PrimitiveKind.NONE && !rps.stringElement()) {
@@ -260,7 +259,7 @@ final class MatchEffectAnalyzer {
                     boolean subBindings = hasPatternBindings(bp.patternArgs());
                     Reachability.Origin bound =
                             bindPatternOrigin(w, bp, scrutOrig, isTopLevel, !subBindings);
-                    w.env.put(bp, bound);
+                    w.flow.env.put(bp, bound);
                     if (bp.patternArgs() != null) {
                         Reachability.Origin subScrut =
                                 bound != Reachability.Origin.IMMUTABLE ? bound : scrutOrig;
@@ -306,8 +305,8 @@ final class MatchEffectAnalyzer {
         w.recordTargetRead(contOrig, contType);
         switch (mt.kind()) {
             case DYNAMIC -> {
-                w.deterministic = false;
-                w.nothrow = false;
+                w.accum.deterministic = false;
+                w.accum.nothrow = false;
                 applyJavaMembership(w, java.util.Collection.class, "contains");
                 applyJavaMembership(w, java.util.Map.class, "containsKey");
             }
@@ -426,7 +425,7 @@ final class MatchEffectAnalyzer {
                                 scrutOrig.elementPaths);
                 restUnique = scrutOrig.unique && scrutOrig.uniqueOwner == null;
             }
-            w.env.put(
+            w.flow.env.put(
                     rp,
                     new Reachability.Origin(
                             Reachability.Origin.EMPTY_BITS,
