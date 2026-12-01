@@ -288,7 +288,7 @@ final class JavaCallSolver {
         if (!best.getReturnType().isPrimitive() && !Type.containsNull(result)) {
             String desc = LoweringAnalyzer.descriptor(result);
             if (desc != null) {
-                checker.callChecks.put(ctx, desc);
+                checker.walk.output.callChecks.put(ctx, desc);
             }
         }
         if (recordTarget) {

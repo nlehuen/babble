@@ -190,7 +190,7 @@ final class TypedModuleSummary {
                 new IdentityHashMap<>();
         if (checker.effectChecker != null) {
             for (Map.Entry<Type.Function, BabbleParser.FunctionLiteralContext> entry :
-                    checker.functionLiterals.entrySet()) {
+                    checker.walk.output.functionLiterals.entrySet()) {
                 if (checker.inFile(entry.getValue())) {
                     TypedModuleSummary.CallableEffectTemplate tpl =
                             checker.effectChecker.buildCallableTemplate(
@@ -241,14 +241,16 @@ final class TypedModuleSummary {
 
     private static Map<ParserRuleContext, Type> frozenDeclarations(TypeChecker checker) {
         Map<ParserRuleContext, Type> frozen = new HashMap<>();
-        for (Map.Entry<ParserRuleContext, Type> entry : checker.declarationTypes.entrySet()) {
+        for (Map.Entry<ParserRuleContext, Type> entry :
+                checker.walk.output.declarationTypes.entrySet()) {
             if (checker.inFile(entry.getKey())
                     && !TypeChecker.isUnresolved(entry.getValue())
                     && entry.getValue() != Type.NULL) {
                 frozen.put(entry.getKey(), entry.getValue());
             }
         }
-        for (Map.Entry<ParserRuleContext, Type> entry : checker.inferredDefs.entrySet()) {
+        for (Map.Entry<ParserRuleContext, Type> entry :
+                checker.slots.inferredSnapshot(SlotInference.DEFS).entrySet()) {
             if (checker.inFile(entry.getKey())
                     && !TypeChecker.isUnresolved(entry.getValue())
                     && entry.getValue() != Type.NULL) {

@@ -44,7 +44,7 @@ final class TypeHierarchyIndex {
     TypeHierarchyIndex(BlockScopes pass, TypeChecker checker) {
         this.pass = pass;
         this.checker = checker;
-        this.types = checker.types;
+        this.types = checker.walk.output.types;
     }
 
     Closure closureOf(TypeNode node) {

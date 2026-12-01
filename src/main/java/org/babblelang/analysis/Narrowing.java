@@ -63,7 +63,7 @@ final class Narrowing {
         if (checker.isCapturedReassigned(declaration)) {
             return null;
         }
-        return checker.env.lookup(declaration);
+        return checker.walk.env.lookup(declaration);
     }
 
     Type preferMoreSpecific(Type a, Type b) {
