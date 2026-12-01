@@ -330,12 +330,12 @@ final class ClassGen {
     void begin() {
         writer.visit(
                 V21,
-                ACC_PUBLIC | ACC_FINAL | ACC_SUPER | ACC_SYNTHETIC,
+                ACC_PUBLIC | ACC_FINAL | ACC_SUPER,
                 name,
                 null,
                 OBJECT,
                 implementedInterfaces.length == 0 ? null : implementedInterfaces);
-        writer.visitSource(emitter.sourceName, null);
+        writer.visitSource(emitter.sourceFile, null);
         writer.visitField(
                         ACC_PUBLIC | ACC_FINAL | ACC_SYNTHETIC,
                         "$babble$class",
@@ -373,6 +373,7 @@ final class ClassGen {
         if (!directCtorInit) {
             MethodVisitor init =
                     writer.visitMethod(ACC_PUBLIC, "<init>", initDescriptor, null, null);
+            markGenerated(init);
             init.visitCode();
             init.visitVarInsn(ALOAD, 0);
             init.visitMethodInsn(INVOKESPECIAL, OBJECT, "<init>", "()V", false);
@@ -1349,6 +1350,7 @@ final class ClassGen {
     private void emitEqualsMethod() {
         MethodVisitor m =
                 writer.visitMethod(ACC_PUBLIC, "equals", "(Ljava/lang/Object;)Z", null, null);
+        markGenerated(m);
         m.visitCode();
         m.visitVarInsn(ALOAD, 1);
         m.visitMethodInsn(
@@ -1460,6 +1462,7 @@ final class ClassGen {
 
     private void emitRecordHashCode() {
         MethodVisitor m = writer.visitMethod(ACC_PUBLIC, "hashCode", "()I", null, null);
+        markGenerated(m);
         m.visitCode();
         m.visitInsn(ICONST_1);
         for (int i = 0; i < shape.memberCount(); i++) {
@@ -1519,6 +1522,7 @@ final class ClassGen {
     private void emitToStringMethod() {
         MethodVisitor m =
                 writer.visitMethod(ACC_PUBLIC, "toString", "()Ljava/lang/String;", null, null);
+        markGenerated(m);
         m.visitCode();
         m.visitVarInsn(ALOAD, 0);
         m.visitMethodInsn(

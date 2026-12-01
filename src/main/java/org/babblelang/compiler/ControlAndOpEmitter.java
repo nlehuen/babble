@@ -147,7 +147,9 @@ final class ControlAndOpEmitter {
                     case GT -> "gt";
                 };
         String operatorMethod = Operators.method(b.op().symbol());
-        if (operatorMethod == null) {
+        if (operatorMethod == null
+                || b.left().meta().stringType()
+                || b.left().meta().kind().isPrimitive()) {
             emitter.emitBoxed(b.left());
             emitter.emitBoxed(b.right());
             emitter.constantPool.emitOpSite(mv, b.leftText(), b.rightText());
@@ -377,11 +379,14 @@ final class ControlAndOpEmitter {
         Label isTrue = new Label();
         Label end = new Label();
         emitCondition(l, true, isTrue);
+        c.line(l.meta().line());
         mv.visitInsn(ICONST_0);
         mv.visitJumpInsn(GOTO, end);
         mv.visitLabel(isTrue);
+        c.line(l.meta().line());
         mv.visitInsn(ICONST_1);
         mv.visitLabel(end);
+        c.line(l.meta().line());
         c.stackKind = PrimitiveKind.BOOL;
     }
 
@@ -391,6 +396,7 @@ final class ControlAndOpEmitter {
         while (expr instanceof HirExpr.Block b && b.isTransparentSingleExpr()) {
             expr = b.statements().get(0);
         }
+        c.line(expr.meta().line());
         if (expr instanceof HirExpr.Unary u && u.op() == HirExpr.UnaryOp.NOT) {
             emitCondition(u.operand(), !branchIfTrue, target);
             return;
@@ -807,6 +813,8 @@ final class ControlAndOpEmitter {
     void emitIf(HirExpr.If i, boolean valueNeeded) {
         MethodEmitContext c = ctx();
         MethodVisitor mv = c.mv;
+        int ln = i.meta().line();
+        c.line(ln);
         if (!valueNeeded) {
             Label otherwise = new Label();
             emitCondition(i.cond(), false, otherwise);
@@ -820,6 +828,7 @@ final class ControlAndOpEmitter {
             } else {
                 mv.visitLabel(otherwise);
             }
+            c.line(ln);
             c.stackKind = PrimitiveKind.NONE;
             return;
         }
@@ -827,16 +836,26 @@ final class ControlAndOpEmitter {
         Label otherwise = new Label();
         Label end = new Label();
         emitCondition(i.cond(), false, otherwise);
-        emitter.emitAs(i.thenBranch(), target);
-        mv.visitJumpInsn(GOTO, end);
+        if (TryCatchEmitter.isTerminator(i.thenBranch())) {
+            emitter.emitStmt(i.thenBranch());
+        } else {
+            emitter.emitAs(i.thenBranch(), target);
+            mv.visitJumpInsn(GOTO, end);
+        }
         mv.visitLabel(otherwise);
         if (i.elseBranch() != null) {
-            emitter.emitAs(i.elseBranch(), target);
+            if (TryCatchEmitter.isTerminator(i.elseBranch())) {
+                emitter.emitStmt(i.elseBranch());
+            } else {
+                emitter.emitAs(i.elseBranch(), target);
+            }
         } else {
+            c.line(ln);
             mv.visitInsn(ACONST_NULL);
             emitter.convertStack(PrimitiveKind.NONE, target);
         }
         mv.visitLabel(end);
+        c.line(ln);
         c.stackKind = target;
     }
 }

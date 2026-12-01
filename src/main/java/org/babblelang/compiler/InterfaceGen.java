@@ -42,12 +42,12 @@ final class InterfaceGen {
                         emitter.generatedInterfaceParents);
         this.writer.visit(
                 V21,
-                ACC_PUBLIC | ACC_INTERFACE | ACC_ABSTRACT | ACC_SYNTHETIC,
+                ACC_PUBLIC | ACC_INTERFACE | ACC_ABSTRACT,
                 name,
                 null,
                 OBJECT,
                 extended.length == 0 ? null : extended);
-        this.writer.visitSource(emitter.sourceName, null);
+        this.writer.visitSource(emitter.sourceFile, null);
     }
 
     private HirFunction defaultFunction(String member) {
@@ -86,7 +86,8 @@ final class InterfaceGen {
                     writer.visitMethod(ACC_PUBLIC | ACC_ABSTRACT, mName, desc, null, null)
                             .visitEnd();
                 } else {
-                    MethodVisitor m = writer.visitMethod(ACC_PUBLIC, mName, desc, null, null);
+                    MethodVisitor m =
+                            writer.visitMethod(ACC_PUBLIC | ACC_SYNTHETIC, mName, desc, null, null);
                     m.visitCode();
                     emitOwnDefaultInvoke(
                             m,
@@ -109,7 +110,9 @@ final class InterfaceGen {
                         writer.visitMethod(ACC_PUBLIC | ACC_ABSTRACT, mName, desc, null, null)
                                 .visitEnd();
                     } else {
-                        MethodVisitor m = writer.visitMethod(ACC_PUBLIC, mName, desc, null, null);
+                        MethodVisitor m =
+                                writer.visitMethod(
+                                        ACC_PUBLIC | ACC_SYNTHETIC, mName, desc, null, null);
                         m.visitCode();
                         emitOwnDefaultInvoke(
                                 m,

@@ -1,5 +1,11 @@
 package org.babblelang.compiler;
 
+import java.net.MalformedURLException;
+import java.net.URI;
+import java.net.URL;
+import java.security.CodeSource;
+import java.security.ProtectionDomain;
+import java.security.cert.Certificate;
 import java.util.Map;
 
 /**
@@ -9,8 +15,19 @@ import java.util.Map;
  * reference to them.
  */
 final class ScriptClassLoader extends ClassLoader {
+    private static final ProtectionDomain PROTECTION_DOMAIN = createProtectionDomain();
+
     static {
         registerAsParallelCapable();
+    }
+
+    private static ProtectionDomain createProtectionDomain() {
+        try {
+            URL location = URI.create("file:///babble/").toURL();
+            return new ProtectionDomain(new CodeSource(location, (Certificate[]) null), null);
+        } catch (MalformedURLException e) {
+            throw new AssertionError(e);
+        }
     }
 
     private final Map<String, byte[]> classes;
@@ -29,6 +46,6 @@ final class ScriptClassLoader extends ClassLoader {
         if (bytes == null) {
             throw new ClassNotFoundException(name);
         }
-        return defineClass(name, bytes, 0, bytes.length);
+        return defineClass(name, bytes, 0, bytes.length, PROTECTION_DOMAIN);
     }
 }

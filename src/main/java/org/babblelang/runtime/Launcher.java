@@ -15,7 +15,6 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.ServiceLoader;
-import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 
 /**
@@ -207,29 +206,32 @@ public final class Launcher {
             message = ErrorFormat.formatJavaException(t);
         }
         for (StackTraceElement frame : t.getStackTrace()) {
-            if (frame.getLineNumber() >= 0 && isProgramClass(frame.getClassName())) {
-                return message
-                        + " in "
-                        + frame.getFileName()
-                        + " at line number "
-                        + frame.getLineNumber();
+            if (frame.getLineNumber() >= 0) {
+                String sourceName = programSourceName(frame.getClassName());
+                if (sourceName != null) {
+                    return message
+                            + " in "
+                            + sourceName
+                            + " at line number "
+                            + frame.getLineNumber();
+                }
             }
         }
         return message;
     }
 
-    private boolean isProgramClass(String className) {
+    private String programSourceName(String className) {
         for (ProgramIndex.Entry entry : index.modules().values()) {
             if (isClassOf(className, entry.className())) {
-                return true;
+                return entry.displayName();
             }
         }
-        for (String compiled : modules.compiledClasses) {
-            if (isClassOf(className, compiled)) {
-                return true;
+        for (Map.Entry<String, String> compiled : modules.compiledClasses.entrySet()) {
+            if (isClassOf(className, compiled.getKey())) {
+                return compiled.getValue();
             }
         }
-        return false;
+        return null;
     }
 
     private static boolean isClassOf(String className, String scriptClass) {
@@ -246,8 +248,8 @@ public final class Launcher {
         private final Map<String, Module> loaded = new HashMap<>();
         private final Map<String, String> keysByName = new ConcurrentHashMap<>();
 
-        /** The script classes of the modules compiled while running, for error lines. */
-        final Set<String> compiledClasses = ConcurrentHashMap.newKeySet();
+        /** The script classes of the modules compiled while running, mapped to display names. */
+        final Map<String, String> compiledClasses = new ConcurrentHashMap<>();
 
         private ModuleCompiler compiler;
         private boolean compilerLookedUp;
@@ -288,7 +290,7 @@ public final class Launcher {
                                     compiled.exports());
                     script = compiled.script();
                     keysByName.put(entry.displayName(), entry.key());
-                    compiledClasses.add(entry.className());
+                    compiledClasses.put(entry.className(), entry.displayName());
                 }
                 Namespace root = newRoot();
                 module = new Module(entry.displayName(), root, entry.exports());

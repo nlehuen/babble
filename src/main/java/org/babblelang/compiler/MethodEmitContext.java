@@ -31,35 +31,41 @@ final class MethodEmitContext {
         final List<Label> rangeStarts = new ArrayList<>();
         final List<Label> rangeEnds = new ArrayList<>();
         Label currentStart;
+        int currentStartInsn;
 
         ActiveFinally(
                 org.babblelang.ir.hir.HirExpr.Try tryNode,
                 int loopDepthAtEntry,
                 Label start,
+                int startInsn,
                 boolean hasFinally) {
             this.tryNode = tryNode;
             this.loopDepthAtEntry = loopDepthAtEntry;
             this.currentStart = start;
+            this.currentStartInsn = startInsn;
             this.hasFinally = hasFinally;
         }
 
-        void splitBefore(MethodVisitor mv) {
+        void splitBefore(MethodVisitor mv, int insnCount) {
             if (currentStart != null) {
-                Label end = new Label();
-                mv.visitLabel(end);
-                rangeStarts.add(currentStart);
-                rangeEnds.add(end);
+                if (insnCount > currentStartInsn) {
+                    Label end = new Label();
+                    mv.visitLabel(end);
+                    rangeStarts.add(currentStart);
+                    rangeEnds.add(end);
+                }
                 currentStart = null;
             }
         }
 
-        void resumeAfter(MethodVisitor mv) {
+        void resumeAfter(MethodVisitor mv, int insnCount) {
             currentStart = new Label();
+            currentStartInsn = insnCount;
             mv.visitLabel(currentStart);
         }
 
-        void close(MethodVisitor mv) {
-            splitBefore(mv);
+        void close(MethodVisitor mv, int insnCount) {
+            splitBefore(mv, insnCount);
         }
     }
 
@@ -69,6 +75,7 @@ final class MethodEmitContext {
     int nsLocal;
     int nextLocal;
     int currentLine = -1;
+    int insnCount;
     List<Runnable> deferred;
     Map<Integer, Integer> slots;
     Map<Integer, Integer> definedSlots;
@@ -128,23 +135,92 @@ final class MethodEmitContext {
                     }
 
                     @Override
+                    public void visitInsn(int opcode) {
+                        insnCount++;
+                        super.visitInsn(opcode);
+                    }
+
+                    @Override
+                    public void visitIntInsn(int opcode, int operand) {
+                        insnCount++;
+                        super.visitIntInsn(opcode, operand);
+                    }
+
+                    @Override
+                    public void visitVarInsn(int opcode, int varIndex) {
+                        insnCount++;
+                        super.visitVarInsn(opcode, varIndex);
+                    }
+
+                    @Override
+                    public void visitTypeInsn(int opcode, String type) {
+                        insnCount++;
+                        super.visitTypeInsn(opcode, type);
+                    }
+
+                    @Override
+                    public void visitFieldInsn(
+                            int opcode, String owner, String name, String descriptor) {
+                        insnCount++;
+                        super.visitFieldInsn(opcode, owner, name, descriptor);
+                    }
+
+                    @Override
+                    public void visitMethodInsn(
+                            int opcode,
+                            String owner,
+                            String name,
+                            String descriptor,
+                            boolean isInterface) {
+                        insnCount++;
+                        super.visitMethodInsn(opcode, owner, name, descriptor, isInterface);
+                    }
+
+                    @Override
+                    public void visitInvokeDynamicInsn(
+                            String name,
+                            String descriptor,
+                            org.objectweb.asm.Handle bootstrapMethodHandle,
+                            Object... bootstrapMethodArguments) {
+                        insnCount++;
+                        super.visitInvokeDynamicInsn(
+                                name, descriptor, bootstrapMethodHandle, bootstrapMethodArguments);
+                    }
+
+                    @Override
                     public void visitJumpInsn(int opcode, Label label) {
+                        insnCount++;
                         checkedNonNullVars.clear();
                         super.visitJumpInsn(opcode, label);
                     }
 
                     @Override
+                    public void visitLdcInsn(Object value) {
+                        insnCount++;
+                        super.visitLdcInsn(value);
+                    }
+
+                    @Override
+                    public void visitIincInsn(int varIndex, int increment) {
+                        insnCount++;
+                        super.visitIincInsn(varIndex, increment);
+                    }
+
+                    @Override
                     public void visitTableSwitchInsn(int min, int max, Label dflt, Label... lbls) {
+                        insnCount++;
                         checkedNonNullVars.clear();
                         super.visitTableSwitchInsn(min, max, dflt, lbls);
                     }
 
                     @Override
                     public void visitLookupSwitchInsn(Label dflt, int[] keys, Label[] labels) {
+                        insnCount++;
                         checkedNonNullVars.clear();
                         super.visitLookupSwitchInsn(dflt, keys, labels);
                     }
                 };
+        this.insnCount = 0;
         this.methodOwnerId = ownerId;
         this.rtLocal = rt;
         this.nsLocal = ns;

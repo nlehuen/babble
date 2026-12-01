@@ -44,6 +44,8 @@ final class MatchEmitter {
         PrimitiveKind targetKind = m.meta().kind();
         PrimitiveKind scrutKind = m.scrutineeVar().primitiveKind();
 
+        int ln = m.meta().line();
+        c.line(ln);
         int scrutSlot = c.newLocal(scrutKind);
         c.slots.put(m.scrutineeVar().id(), scrutSlot);
         emitter.emitAs(m.scrutinee(), scrutKind);
@@ -57,6 +59,7 @@ final class MatchEmitter {
                     org.babblelang.ir.hir.HirLoweringRules.detectMatchConstantRun(
                             arms, i, scrutKind, false);
             if (run != null) {
+                c.line(ln);
                 emitConstantRun(run, arms, scrutSlot, scrutKind, targetKind, endLabel);
                 i = run.endExclusive();
             } else {
@@ -69,13 +72,14 @@ final class MatchEmitter {
 
         if (m.elseArm() != null) {
             HirExpr.MatchElse elseArm = m.elseArm();
+            c.line(elseArm.line());
             if (elseArm.var() != null) {
                 bindVarFromSlot(elseArm.var(), scrutSlot, scrutKind);
             }
             emitArmBody(elseArm.body(), elseArm.bodyWideningRank(), targetKind);
         } else {
             loadBoxed(scrutSlot, scrutKind);
-            c.line(m.meta().line());
+            c.line(ln);
             mv.visitMethodInsn(
                     INVOKESTATIC,
                     MATCH_SUPPORT,
@@ -85,6 +89,7 @@ final class MatchEmitter {
             mv.visitInsn(ATHROW);
         }
         mv.visitLabel(endLabel);
+        c.line(ln);
         c.stackKind = targetKind;
     }
 
@@ -108,6 +113,7 @@ final class MatchEmitter {
             Label endLabel) {
         MethodEmitContext c = ctx();
         MethodVisitor mv = c.mv;
+        c.line(arm.line());
         emitPatternTest(arm.pattern(), scrutSlot, scrutKind, failLabel);
         if (arm.guard() != null) {
             emitter.controlOps.emitCondition(arm.guard(), false, failLabel);

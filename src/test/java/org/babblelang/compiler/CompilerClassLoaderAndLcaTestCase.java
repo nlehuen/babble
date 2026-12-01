@@ -276,4 +276,51 @@ public class CompilerClassLoaderAndLcaTestCase {
                 "SAM loaded in child ClassLoader invisible to Faces must fall back to Proxy");
         Assertions.assertEquals(42, runIt.invoke(null, adapted, 2));
     }
+
+    @Test
+    public void testScriptClassLoaderCodeSourceAndSourceFileName() throws Exception {
+        byte[] clsBytes = emptyPublicClass("babble/code_source_probe");
+        ScriptClassLoader loader =
+                new ScriptClassLoader(
+                        CompilerClassLoaderAndLcaTestCase.class.getClassLoader(),
+                        Map.of("babble.code_source_probe", clsBytes));
+        Class<?> loaded = loader.loadClass("babble.code_source_probe");
+        Assertions.assertNotNull(loaded.getProtectionDomain());
+        Assertions.assertNotNull(loaded.getProtectionDomain().getCodeSource());
+        Assertions.assertNotNull(loaded.getProtectionDomain().getCodeSource().getLocation());
+
+        Assertions.assertEquals("<input>", JvmPrimitives.sourceFileName(null));
+        Assertions.assertEquals("<input>", JvmPrimitives.sourceFileName(""));
+        Assertions.assertEquals("<input>", JvmPrimitives.sourceFileName("<input>"));
+        Assertions.assertEquals("trace.ba", JvmPrimitives.sourceFileName("trace.ba"));
+        Assertions.assertEquals("math.ba", JvmPrimitives.sourceFileName("pkg/sub/math.ba"));
+        Assertions.assertEquals("win.ba", JvmPrimitives.sourceFileName("C:\\dir\\sub\\win.ba"));
+        Assertions.assertEquals("dir/", JvmPrimitives.sourceFileName("dir/"));
+    }
+
+    @Test
+    public void testArgumentsRequireAndRejectLeftoversHelpers() {
+        org.babblelang.runtime.Arguments.require("ok", "x");
+        Assertions.assertThrows(
+                org.babblelang.runtime.BabbleException.class,
+                () ->
+                        org.babblelang.runtime.Arguments.require(
+                                org.babblelang.runtime.Arguments.MISSING, "x"));
+
+        org.babblelang.runtime.Arguments.rejectLeftovers(null);
+        org.babblelang.runtime.Arguments.Binder binder =
+                org.babblelang.runtime.Arguments.binder(
+                        new String[] {"a", "b"}, new Object[] {"v1"}, null);
+        Assertions.assertEquals("v1", binder.takeRequired(0));
+        Assertions.assertThrows(
+                org.babblelang.runtime.BabbleException.class, () -> binder.takeRequired(1));
+        org.babblelang.runtime.Arguments.rejectLeftovers(binder);
+
+        org.babblelang.runtime.Arguments.Binder extra =
+                org.babblelang.runtime.Arguments.binder(
+                        new String[] {"a"}, new Object[] {"v1", "v2"}, null);
+        Assertions.assertThrows(
+                org.babblelang.runtime.BabbleException.class,
+                () -> org.babblelang.runtime.Arguments.rejectLeftovers(extra));
+    }
 }

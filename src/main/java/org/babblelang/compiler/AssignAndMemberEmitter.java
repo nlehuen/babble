@@ -1308,6 +1308,7 @@ final class AssignAndMemberEmitter {
                 emitter.controlOps.checkType(s.meta().checkedType());
             }
             mv.visitLabel(end);
+            c.line(ln);
             c.stackKind = PrimitiveKind.NONE;
             return;
         }
