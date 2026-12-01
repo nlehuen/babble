@@ -1,5 +1,5 @@
 # Build Once, Fan Out, Then Gate CI workflow for Babble:
-#   0. changes         (1 runner):  checks whether all changed files live under docs/ or root README.md; if so, runs docs-only-check (Spotless) and skips build/tests/batest
+#   0. changes         (1 runner):  checks whether all changed files live under docs/ or are README.md files (excluding axioms/README.md, checked by AxiomsTestCase); if so, runs docs-only-check (Spotless) and skips build/tests/batest
 #   0b. docs-only-check (1 runner): runs mvn spotless:check on docs-only changes so Markdown stays formatted without running full build/tests
 #   1. build         (1 runner):  compiles src/main + src/test and packages jars once, uploads target/
 #   2. unit-tests    (4 runners): downloads target/ and runs src/test/java (excluding batest runners), one runner per mode:
@@ -64,7 +64,8 @@ jobs:
         while IFS= read -r path; do
           [ -z "$path" ] && continue
           case "$path" in
-            docs/*|README.md) ;;
+            src/main/java/org/babblelang/axioms/README.md) DOCS_ONLY=false; break ;;
+            docs/*|README.md|*/README.md) ;;
             *) DOCS_ONLY=false; break ;;
           esac
         done <<< "$CHANGED"
