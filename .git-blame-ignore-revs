@@ -5,3 +5,5 @@
 1640e40a2176aee67695d9e60ee59e3ae5b426f1
 # Refactor: split JVM and WebAssembly code into backend/{jvm,wasm} and runtime/{jvm,wasm} (#279)
 a6a7335dbf0819826b518b9390cdc8fc97a71b8f
+# Spotless: format all Markdown files with Flexmark (#280)
+9807f358965e41f213705339a32cb143cc376c03
