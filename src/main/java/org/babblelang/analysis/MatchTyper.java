@@ -133,7 +133,7 @@ final class MatchTyper {
     Type typeMatch(BabbleParser.MatchExpressionContext ctx, Type expected, TypeChecker.Role role) {
         Type scrutineeType = checker.synth(ctx.scrutinee);
         ParserRuleContext scrutineeDecl = checker.narrowing.narrowableDeclaration(ctx.scrutinee);
-        TypeEnv baseEnv = checker.env;
+        TypeEnv baseEnv = checker.walk.env;
         TypeEnv fallthroughEnv = baseEnv;
         Type remaining = scrutineeType;
 
@@ -164,13 +164,13 @@ final class MatchTyper {
             if (clause.guard != null) {
                 checker.synth(clause.guard);
                 TypeEnv.Refinement guardRef = checker.narrowing.extractRefinement(clause.guard);
-                armEnv = checker.env.apply(guardRef.whenTrue());
+                armEnv = checker.walk.env.apply(guardRef.whenTrue());
                 checker.setEnv(armEnv);
             }
             Type armType = checker.type(clause.armBlock, expected, role);
             branchTypes.add(armType);
             branchNodes.add(clause.armBlock);
-            branchEnvs.add(checker.env);
+            branchEnvs.add(checker.walk.env);
 
             if (clause.guard == null && pt.subtractedType() != null) {
                 Type nextRemaining = pt.subtractedType();
@@ -192,13 +192,13 @@ final class MatchTyper {
                         (remaining == Type.NOTHING || remaining == Type.ERROR)
                                 ? scrutineeType
                                 : remaining;
-                checker.declarationTypes.put(ec, elseBindingType);
+                checker.walk.output.declarationTypes.put(ec, elseBindingType);
             }
             checker.setEnv(fallthroughEnv);
             Type elseType = checker.type(ec.elseBlock, expected, role);
             branchTypes.add(elseType);
             branchNodes.add(ec.elseBlock);
-            branchEnvs.add(checker.env);
+            branchEnvs.add(checker.walk.env);
         }
 
         // Exhaustiveness, reachability, and redundant-else checks (BIP038-I4)
@@ -723,7 +723,7 @@ final class MatchTyper {
             BabbleParser.BindingPatternContext bp, Type domain, Type remaining) {
         if (bp.patternBindingType() == null) {
             Type bindType = remaining != Type.NOTHING ? remaining : domain;
-            checker.declarationTypes.put(bp, bindType);
+            checker.walk.output.declarationTypes.put(bp, bindType);
             return new PatternTyping(bindType, Type.NOTHING);
         }
         ScopeNode scope = checker.scopeOf(bp);
@@ -733,7 +733,7 @@ final class MatchTyper {
         }
         Type target = resolveBindingType(typeCtx, scope, bp.patternArgs() != null, bp);
         if (target == Type.ERROR) {
-            checker.declarationTypes.put(bp, Type.ERROR);
+            checker.walk.output.declarationTypes.put(bp, Type.ERROR);
             return new PatternTyping(Type.ERROR, remaining);
         }
         if (bp.patternArgs() != null) {
@@ -750,7 +750,7 @@ final class MatchTyper {
                             + ": "
                             + target,
                     bp);
-            checker.declarationTypes.put(bp, Type.ERROR);
+            checker.walk.output.declarationTypes.put(bp, Type.ERROR);
             return new PatternTyping(Type.ERROR, remaining);
         }
         Type narrowBase =
@@ -765,7 +765,7 @@ final class MatchTyper {
                 !TypeChecker.isUnresolved(remaining) && remaining != Type.ERROR
                         ? checker.algebra.subtractType(remaining, target)
                         : remaining;
-        checker.declarationTypes.put(bp, matched);
+        checker.walk.output.declarationTypes.put(bp, matched);
         patternTargetTypes.put(bp, target);
         return new PatternTyping(matched, subtracted);
     }
@@ -817,7 +817,7 @@ final class MatchTyper {
         }
         checker.warn("Not a record type: " + baseTarget, owner);
         if (bindCtx != null) {
-            checker.declarationTypes.put(bindCtx, Type.ERROR);
+            checker.walk.output.declarationTypes.put(bindCtx, Type.ERROR);
         }
         return new PatternTyping(Type.ERROR, remaining);
     }
@@ -835,7 +835,7 @@ final class MatchTyper {
                 && !checker.algebra.overlapsErased(domain, target)) {
             checker.warn("Impossible pattern: " + domain + " cannot match is " + target, owner);
             if (bindCtx != null) {
-                checker.declarationTypes.put(bindCtx, Type.ERROR);
+                checker.walk.output.declarationTypes.put(bindCtx, Type.ERROR);
             }
             return new PatternTyping(Type.ERROR, remaining);
         }
@@ -848,7 +848,7 @@ final class MatchTyper {
                         ? checker.algebra.narrowTarget(narrowBase, target)
                         : target;
         if (bindCtx != null) {
-            checker.declarationTypes.put(bindCtx, matched);
+            checker.walk.output.declarationTypes.put(bindCtx, matched);
         }
         patternTargetTypes.put(owner, target);
 
@@ -860,7 +860,7 @@ final class MatchTyper {
             checker.warn(
                     "Rest binding is not allowed in record pattern: use ... without def",
                     args.restPattern());
-            checker.declarationTypes.put(args.restPattern(), Type.ERROR);
+            checker.walk.output.declarationTypes.put(args.restPattern(), Type.ERROR);
             return new PatternTyping(Type.ERROR, remaining);
         }
 
@@ -1021,7 +1021,7 @@ final class MatchTyper {
                 && !checker.algebra.overlapsErased(domain, target)) {
             checker.warn("Impossible pattern: " + domain + " cannot match is " + target, owner);
             if (bindCtx != null) {
-                checker.declarationTypes.put(bindCtx, Type.ERROR);
+                checker.walk.output.declarationTypes.put(bindCtx, Type.ERROR);
             }
             return new PatternTyping(Type.ERROR, remaining);
         }
@@ -1034,7 +1034,7 @@ final class MatchTyper {
                         ? checker.algebra.narrowTarget(narrowBase, target)
                         : target;
         if (bindCtx != null) {
-            checker.declarationTypes.put(bindCtx, matched);
+            checker.walk.output.declarationTypes.put(bindCtx, matched);
         }
         patternTargetTypes.put(owner, target);
 
@@ -1046,7 +1046,7 @@ final class MatchTyper {
             checker.warn(
                     "Rest binding is not allowed in record pattern: use ... without def",
                     args.restPattern());
-            checker.declarationTypes.put(args.restPattern(), Type.ERROR);
+            checker.walk.output.declarationTypes.put(args.restPattern(), Type.ERROR);
             return new PatternTyping(Type.ERROR, remaining);
         }
 
@@ -1202,7 +1202,7 @@ final class MatchTyper {
                 && !checker.algebra.overlapsErased(domain, target)) {
             checker.warn("Impossible pattern: " + domain + " cannot match is " + target, owner);
             if (bindCtx != null) {
-                checker.declarationTypes.put(bindCtx, Type.ERROR);
+                checker.walk.output.declarationTypes.put(bindCtx, Type.ERROR);
             }
             return new PatternTyping(Type.ERROR, remaining);
         }
@@ -1215,7 +1215,7 @@ final class MatchTyper {
                         ? checker.algebra.narrowTarget(narrowBase, target)
                         : target;
         if (bindCtx != null) {
-            checker.declarationTypes.put(bindCtx, matched);
+            checker.walk.output.declarationTypes.put(bindCtx, matched);
         }
         patternTargetTypes.put(owner, target);
 
@@ -1234,7 +1234,7 @@ final class MatchTyper {
         }
         boolean hasRest = args.restPattern() != null;
         if (hasRest && args.restPattern().name != null) {
-            checker.declarationTypes.put(
+            checker.walk.output.declarationTypes.put(
                     args.restPattern(),
                     new Type.JavaInstance(java.util.List.class, List.of(elemType)));
         }
@@ -1289,7 +1289,7 @@ final class MatchTyper {
                     && !checker.algebra.overlapsErased(domain, target)) {
                 checker.warn("Impossible pattern: " + domain + " cannot match is " + target, owner);
                 if (bindCtx != null) {
-                    checker.declarationTypes.put(bindCtx, Type.ERROR);
+                    checker.walk.output.declarationTypes.put(bindCtx, Type.ERROR);
                 }
                 return new PatternTyping(Type.ERROR, remaining);
             }
@@ -1321,7 +1321,7 @@ final class MatchTyper {
                     && domain != Type.ERROR) {
                 checker.warn("Impossible pattern: " + domain + " cannot match is array", owner);
                 if (bindCtx != null) {
-                    checker.declarationTypes.put(bindCtx, Type.ERROR);
+                    checker.walk.output.declarationTypes.put(bindCtx, Type.ERROR);
                 }
                 return new PatternTyping(Type.ERROR, remaining);
             }
@@ -1343,7 +1343,7 @@ final class MatchTyper {
             }
         }
         if (bindCtx != null) {
-            checker.declarationTypes.put(bindCtx, matched);
+            checker.walk.output.declarationTypes.put(bindCtx, matched);
         }
 
         boolean outerFrozen = matched instanceof Type.Frozen;
@@ -1399,7 +1399,7 @@ final class MatchTyper {
             } else {
                 restType = anyFrozen ? Type.frozen(Type.ANY) : Type.ANY;
             }
-            checker.declarationTypes.put(args.restPattern(), restType);
+            checker.walk.output.declarationTypes.put(args.restPattern(), restType);
         }
         int fixedCount = args.patternArg().size();
         sequenceDestructures.put(
@@ -1593,7 +1593,7 @@ final class MatchTyper {
     private LoweringTargets.PatternConst resolvePatternConst(
             BabbleParser.ExpressionContext expr, Type patType) {
         BabbleParser.ExpressionContext cur = unwrapSingleParen(expr);
-        Object resolved = checker.resolvedLiterals.get(cur);
+        Object resolved = checker.walk.output.resolvedLiterals.get(cur);
         if (resolved != null) {
             return new LoweringTargets.PatternConst(
                     resolved, null, null, PrimitiveKind.of(patType));
@@ -1654,7 +1654,7 @@ final class MatchTyper {
                     StringLiterals.decode(lit), null, null, PrimitiveKind.NONE);
         }
         if (cur instanceof BabbleParser.NegateContext neg) {
-            Object negResolved = checker.resolvedLiterals.get(neg);
+            Object negResolved = checker.walk.output.resolvedLiterals.get(neg);
             if (negResolved != null) {
                 return new LoweringTargets.PatternConst(
                         negResolved, null, null, PrimitiveKind.of(patType));
@@ -1680,7 +1680,7 @@ final class MatchTyper {
         if (cur instanceof BabbleParser.SelectorContext sel
                 && sel.expression() != null
                 && sel.safe == null) {
-            Type recvType = checker.types.get(sel.expression());
+            Type recvType = checker.walk.output.types.get(sel.expression());
             if (recvType instanceof Type.JavaClassValue jcv && jcv.type().isEnum()) {
                 String constName = ScopeAnalysis.selectorName(sel);
                 try {
@@ -1850,8 +1850,8 @@ final class MatchTyper {
         if (rps.stringElement()) {
             return MatchExhaustiveness.Pat.Opaque.INSTANCE;
         }
-        Type loType = checker.types.get(rps.lo());
-        Type hiType = checker.types.get(rps.hi());
+        Type loType = checker.walk.output.types.get(rps.lo());
+        Type hiType = checker.walk.output.types.get(rps.hi());
         LoweringTargets.PatternConst loC =
                 loType != null ? resolvePatternConst(rps.lo(), loType) : null;
         LoweringTargets.PatternConst hiC =
@@ -1861,7 +1861,7 @@ final class MatchTyper {
         }
         long step = 1L;
         if (rps.step() != null) {
-            Type st = checker.types.get(rps.step());
+            Type st = checker.walk.output.types.get(rps.step());
             LoweringTargets.PatternConst stC =
                     st != null ? resolvePatternConst(rps.step(), st) : null;
             if (stC == null || !(stC.value() instanceof Number sn)) {

@@ -107,7 +107,7 @@ final class DispatchTargetDeriver {
     DispatchTargetDeriver(BlockScopes pass, TypeChecker checker, TypeHierarchyIndex hierarchy) {
         this.pass = pass;
         this.checker = checker;
-        this.types = checker.types;
+        this.types = checker.walk.output.types;
         this.hierarchy = hierarchy;
     }
 
@@ -403,7 +403,8 @@ final class DispatchTargetDeriver {
             List<BabbleParser.CallParameterContext> arguments,
             LoweringTargets.SpreadAdapt[] spreadAdapts,
             BabbleParser.CallContext call) {
-        TypeChecker.ResolvedOverloadCall resolved = checker.resolvedOverloadCalls.get(call);
+        TypeChecker.ResolvedOverloadCall resolved =
+                checker.walk.output.resolvedOverloadCalls.get(call);
         if (resolved == null) {
             return;
         }
@@ -916,7 +917,8 @@ final class DispatchTargetDeriver {
                     && b.block().expression().size() == 1) {
                 calleeExpr = b.block().expression(0);
             }
-            BabbleParser.FunctionLiteralContext lit = checker.functionLiterals.get(function);
+            BabbleParser.FunctionLiteralContext lit =
+                    checker.walk.output.functionLiterals.get(function);
             if (lit != null && checker.inFile(lit) && checker.scopeOf(lit).memberOf == null) {
                 if (calleeExpr == lit) {
                     pass.analysis.calls().setBabbleCallFunction(ctx, lit);

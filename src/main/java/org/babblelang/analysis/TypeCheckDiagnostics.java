@@ -1,6 +1,5 @@
 package org.babblelang.analysis;
 
-import java.util.Map;
 import org.antlr.v4.runtime.ParserRuleContext;
 import org.antlr.v4.runtime.tree.ParseTree;
 import org.babblelang.parser.BabbleBaseVisitor;
@@ -31,7 +30,7 @@ final class TypeCheckDiagnostics {
                 message += note;
             }
         }
-        checker.diagnostics.add(
+        checker.diagSink.diagnostics.add(
                 new TypeChecker.Diagnostic(
                         at.getStart().getLine(),
                         at.getStart().getCharPositionInLine() + 1,
@@ -82,14 +81,14 @@ final class TypeCheckDiagnostics {
             }
         }
         if (tree instanceof BabbleParser.CallContext call
-                && checker.types.get(call.expression()) instanceof Type.Function fn
-                && checker.functionLiterals.get(fn)
+                && checker.walk.output.types.get(call.expression()) instanceof Type.Function fn
+                && checker.walk.output.functionLiterals.get(fn)
                         instanceof BabbleParser.FunctionLiteralContext lit) {
             for (BabbleParser.FnParamContext param : lit.fnParameters().fnParam()) {
                 String note =
                         wideningNote(
                                 param.ID().getText(),
-                                checker.paramWidenings.get(param),
+                                checker.slots.widening(SlotInference.PARAMS, param),
                                 null,
                                 diagnosticLine);
                 if (note != null) {
@@ -119,28 +118,28 @@ final class TypeCheckDiagnostics {
             BabbleParser.ExpressionContext receiver,
             int diagnosticLine) {
         ParserRuleContext declaration;
-        Map<ParserRuleContext, TypeChecker.Widening> assignments;
+        int slotKind;
         if (receiver == null) {
-            ScopeNode scope = checker.occurrenceScopes.get(occurrence);
+            ScopeNode scope = checker.facts.occurrenceScopes.get(occurrence);
             declaration =
                     scope != null
                                     && checker.resolveName(occurrence, name, scope)
                                             instanceof ParserRuleContext decl
                             ? decl
                             : null;
-            assignments = checker.defWidenings;
+            slotKind = SlotInference.DEFS;
         } else {
             TypeNode.Member member =
-                    checker.members.targetMember(checker.types.get(receiver), name);
+                    checker.members.targetMember(checker.walk.output.types.get(receiver), name);
             declaration = member != null ? member.declaration : null;
-            assignments = checker.memberWidenings;
+            slotKind = SlotInference.MEMBERS;
         }
         return declaration == null
                 ? null
                 : wideningNote(
                         name,
-                        checker.paramWidenings.get(declaration),
-                        assignments.get(declaration),
+                        checker.slots.widening(SlotInference.PARAMS, declaration),
+                        checker.slots.widening(slotKind, declaration),
                         diagnosticLine);
     }
 
@@ -174,7 +173,7 @@ final class TypeCheckDiagnostics {
         if (!inFile(at)) {
             return;
         }
-        checker.warnings.add(
+        checker.diagSink.warnings.add(
                 new TypeChecker.Diagnostic(
                         at.getStart().getLine(),
                         at.getStart().getCharPositionInLine() + 1,
@@ -227,22 +226,22 @@ final class TypeCheckDiagnostics {
         if (tree instanceof BabbleParser.BlockContext block
                 && block.getParent() instanceof BabbleParser.FunctionLiteralContext fn
                 && fn.functionBlock == block) {
-            TypeEnv saved = checker.env;
-            checker.env = saved.enterCallable();
+            TypeEnv saved = checker.walk.env;
+            checker.walk.env = saved.enterCallable();
             try {
                 checker.check(block, checker.callableTyper.expectedReturnType(fn));
             } finally {
-                checker.env = saved;
+                checker.walk.env = saved;
             }
         } else if (tree instanceof BabbleParser.BlockContext block
                 && block.getParent() instanceof BabbleParser.InitExpressionContext initCtx
                 && initCtx.initBlock == block) {
-            TypeEnv saved = checker.env;
-            checker.env = saved.enterCallable();
+            TypeEnv saved = checker.walk.env;
+            checker.walk.env = saved.enterCallable();
             try {
                 checker.stmt(block);
             } finally {
-                checker.env = saved;
+                checker.walk.env = saved;
             }
         } else if (tree instanceof BabbleParser.ExpressionContext expr
                 && expr.getParent() instanceof BabbleParser.FileContext) {
@@ -292,14 +291,14 @@ final class TypeCheckDiagnostics {
 
             @Override
             public Void visitDefExpression(BabbleParser.DefExpressionContext def) {
-                if (def.type() == null && !checker.failedDefs.contains(def)) {
+                if (def.type() == null && !checker.walk.failedDefs.contains(def)) {
                     LoweringTargets.DefKind kind =
                             checker.pass.analysis.lowering().defTarget(def).kind();
                     Type inferred =
                             (kind == LoweringTargets.DefKind.MEMBER
                                             || kind == LoweringTargets.DefKind.STATIC)
-                                    ? checker.inferredMembers.get(def)
-                                    : checker.inferredDefs.get(def);
+                                    ? checker.slots.inferredType(SlotInference.MEMBERS, def)
+                                    : checker.slots.inferredType(SlotInference.DEFS, def);
                     if (inferred == null
                             || TypeChecker.isUnresolved(inferred)
                             || inferred == Type.NULL) {
@@ -310,10 +309,10 @@ final class TypeCheckDiagnostics {
             }
 
             private void checkParam(ParserRuleContext parameter) {
-                Type type = checker.declarationTypes.get(parameter);
+                Type type = checker.walk.output.declarationTypes.get(parameter);
                 if (ScopeAnalysis.paramType(parameter) == null
                         && (type == null || TypeChecker.isUnresolved(type))
-                        && !checker.failedDefs.contains(parameter)) {
+                        && !checker.walk.failedDefs.contains(parameter)) {
                     warn("Missing type: " + ScopeAnalysis.paramId(parameter).getText(), parameter);
                 }
             }
@@ -333,12 +332,12 @@ final class TypeCheckDiagnostics {
     }
 
     Type isTargetType(BabbleParser.IsExpressionContext ctx) {
-        return checker.isTargetTypes.get(ctx);
+        return checker.walk.output.isTargetTypes.get(ctx);
     }
 
     Type resolveIsTarget(BabbleParser.IsExpressionContext ctx) {
-        if (checker.isTargetTypes.containsKey(ctx)) {
-            return checker.isTargetTypes.get(ctx);
+        if (checker.walk.output.isTargetTypes.containsKey(ctx)) {
+            return checker.walk.output.isTargetTypes.get(ctx);
         }
         BabbleParser.SimpleTypeContext singleSimple = null;
         if (ctx.right.nullableType().size() == 1
@@ -349,7 +348,7 @@ final class TypeCheckDiagnostics {
             singleSimple = simple;
             if ("void".equals(simple.typeName().getText())) {
                 warn("Type error: cannot test 'is void'", simple);
-                checker.isTargetTypes.put(ctx, Type.ERROR);
+                checker.walk.output.isTargetTypes.put(ctx, Type.ERROR);
                 return Type.ERROR;
             }
             if (simple.OF() != null
@@ -360,33 +359,33 @@ final class TypeCheckDiagnostics {
                                 + simple.typeName().getText()
                                 + "'",
                         simple);
-                checker.isTargetTypes.put(ctx, Type.ERROR);
+                checker.walk.output.isTargetTypes.put(ctx, Type.ERROR);
                 return Type.ERROR;
             }
         }
         if (singleSimple != null && singleSimple.frozen != null) {
             warn("Cannot test 'frozen' with 'is'", singleSimple);
-            checker.isTargetTypes.put(ctx, Type.ERROR);
+            checker.walk.output.isTargetTypes.put(ctx, Type.ERROR);
             return Type.ERROR;
         }
         Type target = checker.annotator.annotation(ctx.right, checker.scopeOf(ctx), true);
         if (target == Type.ERROR) {
-            checker.isTargetTypes.put(ctx, Type.ERROR);
+            checker.walk.output.isTargetTypes.put(ctx, Type.ERROR);
             return Type.ERROR;
         }
         if (target.anyMatch(Type.Frozen.class::isInstance)) {
             warn("Cannot test 'frozen' with 'is'", ctx.right);
-            checker.isTargetTypes.put(ctx, Type.ERROR);
+            checker.walk.output.isTargetTypes.put(ctx, Type.ERROR);
             return Type.ERROR;
         }
         if (target.hasTypeVar()) {
             warn("Cannot test type parameter with 'is': " + target, ctx.right);
-            checker.isTargetTypes.put(ctx, Type.ERROR);
+            checker.walk.output.isTargetTypes.put(ctx, Type.ERROR);
             return Type.ERROR;
         }
         if (TypeAlgebra.containsFunction(target)) {
             warn("Cannot test a function type with 'is'", ctx.right);
-            checker.isTargetTypes.put(ctx, Type.ERROR);
+            checker.walk.output.isTargetTypes.put(ctx, Type.ERROR);
             return Type.ERROR;
         }
         String erasedGeneric = findErasedGenericName(target);
@@ -394,7 +393,7 @@ final class TypeCheckDiagnostics {
             warn(
                     "Cannot test erased type arguments with 'is': use 'is " + erasedGeneric + "'",
                     ctx.right);
-            checker.isTargetTypes.put(ctx, Type.ERROR);
+            checker.walk.output.isTargetTypes.put(ctx, Type.ERROR);
             return Type.ERROR;
         }
         if (singleSimple != null
@@ -405,7 +404,7 @@ final class TypeCheckDiagnostics {
             checker.pass.analysis.lowering().setIsBuiltin(ctx, singleSimple.typeName().getText());
         }
         checker.pass.analysis.lowering().setCheckedType(ctx, LoweringAnalyzer.descriptor(target));
-        checker.isTargetTypes.put(ctx, target);
+        checker.walk.output.isTargetTypes.put(ctx, target);
         return target;
     }
 

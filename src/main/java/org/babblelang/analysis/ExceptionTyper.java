@@ -32,9 +32,9 @@ final class ExceptionTyper {
     }
 
     Type typeTry(BabbleParser.TryExpressionContext ctx, Type expected, TypeChecker.Role role) {
-        TypeEnv beforeTry = checker.env;
+        TypeEnv beforeTry = checker.walk.env;
         Type tryType = checker.type(ctx.tryBlock, expected, role);
-        TypeEnv afterTry = checker.env;
+        TypeEnv afterTry = checker.walk.env;
         TypeEnv catchEntryEnv = beforeTry.evictAll(checker.narrowing.assignedLocals(ctx.tryBlock));
 
         boolean caughtAllThrowable = false;
@@ -65,11 +65,11 @@ final class ExceptionTyper {
                             clause);
                 }
                 caughtAllNonError = true;
-                checker.catchTargetTypes.put(clause, null);
+                checker.walk.output.catchTargetTypes.put(clause, null);
                 boundType = Type.ANY;
             } else {
                 Type target = resolveCatchTarget(clause);
-                checker.catchTargetTypes.put(clause, target);
+                checker.walk.output.catchTargetTypes.put(clause, target);
                 boundType = target;
                 if (target != Type.ERROR) {
                     List<Type> members = flattenCatchUnion(target);
@@ -121,18 +121,18 @@ final class ExceptionTyper {
                     }
                 }
             }
-            checker.declarationTypes.put(clause, boundType);
-            checker.env = catchEntryEnv;
+            checker.walk.output.declarationTypes.put(clause, boundType);
+            checker.walk.env = catchEntryEnv;
             Type catchType = checker.type(clause.catchBlock, expected, role);
             branchTypes.add(catchType);
             branchNodes.add(clause.catchBlock);
-            branchEnvs.add(checker.env);
+            branchEnvs.add(checker.walk.env);
             allCatchAssigned.addAll(checker.narrowing.assignedLocals(clause.catchBlock));
         }
 
         Type finallyType = null;
         if (ctx.finallyBlock != null) {
-            checker.env = catchEntryEnv.evictAll(allCatchAssigned);
+            checker.walk.env = catchEntryEnv.evictAll(allCatchAssigned);
             finallyType = checker.stmt(ctx.finallyBlock);
         }
 
@@ -152,7 +152,7 @@ final class ExceptionTyper {
         if (ctx.finallyBlock != null) {
             joinedEnv = joinedEnv.evictAll(checker.narrowing.assignedLocals(ctx.finallyBlock));
         }
-        checker.env = joinedEnv;
+        checker.walk.env = joinedEnv;
 
         if (finallyType == Type.NOTHING) {
             return Type.NOTHING;

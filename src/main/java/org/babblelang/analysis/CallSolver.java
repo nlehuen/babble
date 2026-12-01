@@ -119,7 +119,7 @@ final class CallSolver {
             BabbleParser.ExpressionContext unwrapped =
                     EffectBodyWalker.unwrapParens(ctx.expression());
             if (unwrapped instanceof BabbleParser.SelectorContext sel && sel.expression() != null) {
-                Type recv = checker.types.get(sel.expression());
+                Type recv = checker.walk.output.types.get(sel.expression());
                 if (recv != null && Type.withoutNull(recv) instanceof Type.Frozen) {
                     return Type.frozen(result);
                 }
@@ -130,7 +130,7 @@ final class CallSolver {
 
     private boolean hasNothingArgument(BabbleParser.CallContext ctx) {
         for (BabbleParser.CallParameterContext argument : ctx.callParameters().callParameter()) {
-            if (checker.types.get(argument.expression()) == Type.NOTHING) {
+            if (checker.walk.output.types.get(argument.expression()) == Type.NOTHING) {
                 return true;
             }
         }
@@ -415,9 +415,9 @@ final class CallSolver {
                         fn.effects(),
                         fn.forwardedEffectParams(),
                         fn.capturedCallings());
-        BabbleParser.FunctionLiteralContext lit = checker.functionLiterals.get(fn);
+        BabbleParser.FunctionLiteralContext lit = checker.walk.output.functionLiterals.get(fn);
         if (lit != null) {
-            checker.functionLiterals.put(unparameterized, lit);
+            checker.walk.output.functionLiterals.put(unparameterized, lit);
         }
         ConstraintStore store = checker.algebra.store(solving, false);
         if (!checker.algebra.relate(
@@ -932,8 +932,8 @@ final class CallSolver {
             Type expectedParam,
             boolean borrowReadOnly,
             ParserRuleContext argument) {
-        if (decl != null && checker.p7Params.contains(decl)) {
-            Type inferredParam = checker.inferredParams.get(decl);
+        if (decl != null && checker.walk.p7Params.contains(decl)) {
+            Type inferredParam = checker.slots.inferredType(SlotInference.PARAMS, decl);
             boolean substitutedClassTypeVar =
                     inferredParam != null
                             && inferredParam.hasTypeVar()
@@ -946,7 +946,7 @@ final class CallSolver {
                 }
             } else {
                 checker.callableTyper.recordInferredParam(decl, actual, argument);
-                Type latest = checker.inferredParams.get(decl);
+                Type latest = checker.slots.inferredType(SlotInference.PARAMS, decl);
                 if (latest != null) {
                     checker.coerce(argument, actual, latest);
                 }
@@ -1824,9 +1824,9 @@ final class CallSolver {
                             fn.effects(),
                             fn.forwardedEffectParams(),
                             fn.capturedCallings());
-            BabbleParser.FunctionLiteralContext lit = checker.functionLiterals.get(fn);
+            BabbleParser.FunctionLiteralContext lit = checker.walk.output.functionLiterals.get(fn);
             if (lit != null) {
-                checker.functionLiterals.put(specialized, lit);
+                checker.walk.output.functionLiterals.put(specialized, lit);
             }
             return specialized;
         }

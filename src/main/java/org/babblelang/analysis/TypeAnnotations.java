@@ -1094,7 +1094,7 @@ final class TypeAnnotations {
                         Type pt =
                                 p.type() != null
                                         ? annotation(p.type(), clsScope)
-                                        : checker.inferredParams.get(p);
+                                        : checker.slots.inferredType(SlotInference.PARAMS, p);
                         TypeAlgebra.BadArraySubstitution bad =
                                 checker.algebra.findPrimitiveArraySubstitution(pt, env);
                         if (bad != null) {
@@ -1164,7 +1164,7 @@ final class TypeAnnotations {
                 Type pt =
                         fp.type() != null
                                 ? annotation(fp.type(), fnScope)
-                                : checker.inferredParams.get(fp);
+                                : checker.slots.inferredType(SlotInference.PARAMS, fp);
                 if (pt != null) {
                     params.add(new Type.Parameter(fp.ID().getText(), pt, fp.defaultValue != null));
                 }
@@ -1175,7 +1175,7 @@ final class TypeAnnotations {
                             : Type.NULLABLE_ANY;
             return new Type.Function(params, ret);
         }
-        return checker.inferredMembers.get(member.declaration);
+        return checker.slots.inferredType(SlotInference.MEMBERS, member.declaration);
     }
 
     private static JavaTypeBridge.BadJavaArrayTypeArg toBadArg(

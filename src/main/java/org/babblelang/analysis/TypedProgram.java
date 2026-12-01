@@ -19,8 +19,12 @@ final class TypedProgram {
         this.checker = checker;
     }
 
+    TypingResults results() {
+        return checker.typingResults();
+    }
+
     java.util.Map<ParserRuleContext, TypeChecker.ResolvedOverloadCall> resolvedOverloadCalls() {
-        return checker.resolvedOverloadCalls;
+        return results().resolvedOverloadCalls;
     }
 
     // ---------------------------------------------------------------- names and scopes
@@ -75,7 +79,7 @@ final class TypedProgram {
         if (ctx == null) {
             return Type.ERROR;
         }
-        Type t = checker.types.get(ctx);
+        Type t = results().typeOf(ctx);
         return t != null ? t : checker.synth(ctx);
     }
 
@@ -187,19 +191,19 @@ final class TypedProgram {
         return sel.expression() == null || sel.safe != null
                 ? null
                 : LoweringAnalyzer.fieldReadTarget(
-                        checker.types.get(sel.expression()),
+                        results().typeOf(sel.expression()),
                         ScopeAnalysis.selectorName(sel),
                         checker.algebra);
     }
 
     /** Whether the value of {@code ctx} is checked at runtime (a Java generic result, T9). */
     boolean hasCallCheck(ParserRuleContext ctx) {
-        return checker.callChecks.containsKey(ctx);
+        return results().hasCallCheck(ctx);
     }
 
     /** The function literal a function type was typed from, or null. */
     BabbleParser.FunctionLiteralContext literalOf(Type.Function fn) {
-        return checker.functionLiterals.get(fn);
+        return results().literalOf(fn);
     }
 
     /** The index of the parameter an argument binds to, or -1. */

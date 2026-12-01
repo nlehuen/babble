@@ -134,24 +134,24 @@ final class ExpressionTyper {
     private Type visitIfExpr(BabbleParser.IfExprContext ctx, Type expected, TypeChecker.Role role) {
         checker.synth(ctx.test);
         TypeEnv.Refinement refinement = checker.narrowing.extractRefinement(ctx.test);
-        TypeEnv baseEnv = checker.env;
+        TypeEnv baseEnv = checker.walk.env;
 
-        checker.env = baseEnv.apply(refinement.whenTrue());
+        checker.walk.env = baseEnv.apply(refinement.whenTrue());
         Type thenType = checker.type(ctx.thenBlock, expected, role);
-        TypeEnv thenEnv = checker.env;
+        TypeEnv thenEnv = checker.walk.env;
 
         ParserRuleContext otherwise = ctx.elseBlock != null ? ctx.elseBlock : ctx.elseIf;
         Type elseType;
         TypeEnv elseEnv;
         if (otherwise != null) {
-            checker.env = baseEnv.apply(refinement.whenFalse());
+            checker.walk.env = baseEnv.apply(refinement.whenFalse());
             elseType = checker.type(otherwise, expected, role);
-            elseEnv = checker.env;
+            elseEnv = checker.walk.env;
         } else {
             elseType = Type.NULL;
             elseEnv = baseEnv;
         }
-        checker.env = TypeEnv.joinBranches(baseEnv, thenEnv, elseEnv, checker.algebra);
+        checker.walk.env = TypeEnv.joinBranches(baseEnv, thenEnv, elseEnv, checker.algebra);
 
         boolean used = role.isUsed();
         if (expected != null && expected != Type.ERROR && used) {
@@ -170,7 +170,7 @@ final class ExpressionTyper {
             }
             if (!TypeChecker.isUnresolved(thenType) && !TypeChecker.isUnresolved(elseType)) {
                 checker.warn(
-                        "Type error: the branches of if have different checker.types: "
+                        "Type error: the branches of if have different checker.walk.output.types: "
                                 + thenType
                                 + " and "
                                 + elseType,
@@ -209,12 +209,12 @@ final class ExpressionTyper {
                 } else {
                     checker.subsumes(errorSite, ctx, value, declared);
                 }
-                checker.samTargets.remove(ctx);
+                checker.walk.output.samTargets.remove(ctx);
                 return Type.ERROR;
             }
             checker.subsumes(errorSite, ctx, value, declared);
             if ((kind == LoweringTargets.DefKind.MEMBER || kind == LoweringTargets.DefKind.STATIC)
-                    && checker.samTargets.containsKey(ctx)) {
+                    && checker.walk.output.samTargets.containsKey(ctx)) {
                 ScopeNode bodyScope = checker.scopeOf(ctx);
                 if (bodyScope != null && bodyScope.type != null) {
                     boolean isStatic = kind == LoweringTargets.DefKind.STATIC;
@@ -247,26 +247,27 @@ final class ExpressionTyper {
 
     private Type visitWhileExpression(
             BabbleParser.WhileExpressionContext ctx, Type expected, TypeChecker.Role role) {
-        checker.env = checker.env.evictAll(checker.narrowing.assignedLocals(ctx));
+        checker.walk.env = checker.walk.env.evictAll(checker.narrowing.assignedLocals(ctx));
         checker.synth(ctx.test);
-        TypeEnv afterTest = checker.env;
+        TypeEnv afterTest = checker.walk.env;
         TypeEnv.Refinement refinement = checker.narrowing.extractRefinement(ctx.test);
         Type blockExpected =
                 (expected == Type.ANY || expected == Type.NULLABLE_ANY) ? expected : null;
-        checker.env = afterTest.apply(refinement.whenTrue());
+        checker.walk.env = afterTest.apply(refinement.whenTrue());
         TypeChecker.LoopContext loop =
                 new TypeChecker.LoopContext(
                         expected != null && expected != Type.ERROR && role.isUsed()
                                 ? expected
                                 : null);
-        checker.loopStack.push(loop);
+        checker.walk.loopStack.push(loop);
         Type bodyType;
         try {
             bodyType = checker.type(ctx.whileBlock, blockExpected, role);
         } finally {
-            checker.loopStack.pop();
+            checker.walk.loopStack.pop();
         }
-        checker.env = TypeEnv.joinBranches(afterTest, checker.env, afterTest, checker.algebra);
+        checker.walk.env =
+                TypeEnv.joinBranches(afterTest, checker.walk.env, afterTest, checker.algebra);
         return finishLoop(ctx, ctx.whileBlock, "while", bodyType, loop, expected, role);
     }
 
@@ -275,7 +276,7 @@ final class ExpressionTyper {
         Type iterType = checker.synth(ctx.iterable);
         TypeChecker.ForIterableInfo info = resolveIterableInfo(iterType, ctx);
         if (info != null) {
-            checker.forInfos.put(ctx, info);
+            checker.walk.output.forInfos.put(ctx, info);
         }
         Type elemType = info != null ? info.elemType() : Type.ERROR;
         Type loopVarType = elemType;
@@ -287,13 +288,13 @@ final class ExpressionTyper {
                 }
                 int targetRank = checker.algebra.wideningRank(elemType, declared);
                 if (targetRank >= 0) {
-                    checker.widened.merge(ctx, targetRank, Math::max);
+                    checker.walk.output.widened.merge(ctx, targetRank, Math::max);
                 }
                 if (TypeAlgebra.mayContainBabbleCallable(elemType)) {
                     JavaTypeBridge.JavaSamResolution.Valid valid =
                             checker.callableTyper.resolveSamTargetForFlow(elemType, declared);
                     if (valid != null) {
-                        checker.forElemSamTargets.put(ctx, valid.toTarget());
+                        checker.walk.output.forElemSamTargets.put(ctx, valid.toTarget());
                     }
                 }
                 loopVarType = declared;
@@ -301,9 +302,9 @@ final class ExpressionTyper {
                 loopVarType = Type.ERROR;
             }
         }
-        checker.declarationTypes.put(ctx, loopVarType);
-        checker.env = checker.env.evictAll(checker.narrowing.assignedLocals(ctx));
-        TypeEnv beforeLoop = checker.env;
+        checker.walk.output.declarationTypes.put(ctx, loopVarType);
+        checker.walk.env = checker.walk.env.evictAll(checker.narrowing.assignedLocals(ctx));
+        TypeEnv beforeLoop = checker.walk.env;
         Type blockExpected =
                 (expected == Type.ANY || expected == Type.NULLABLE_ANY) ? expected : null;
         TypeChecker.LoopContext loop =
@@ -311,14 +312,15 @@ final class ExpressionTyper {
                         expected != null && expected != Type.ERROR && role.isUsed()
                                 ? expected
                                 : null);
-        checker.loopStack.push(loop);
+        checker.walk.loopStack.push(loop);
         Type bodyType;
         try {
             bodyType = checker.type(ctx.forBlock, blockExpected, role);
         } finally {
-            checker.loopStack.pop();
+            checker.walk.loopStack.pop();
         }
-        checker.env = TypeEnv.joinBranches(beforeLoop, checker.env, beforeLoop, checker.algebra);
+        checker.walk.env =
+                TypeEnv.joinBranches(beforeLoop, checker.walk.env, beforeLoop, checker.algebra);
         return finishLoop(ctx, ctx.forBlock, "for", bodyType, loop, expected, role);
     }
 
@@ -363,7 +365,7 @@ final class ExpressionTyper {
                 checker.warn(
                         "Type error: the branches of "
                                 + loopName
-                                + " have different checker.types: "
+                                + " have different checker.walk.output.types: "
                                 + bodyType
                                 + " and null",
                         loopCtx);
@@ -425,12 +427,12 @@ final class ExpressionTyper {
                 }
             }
         }
-        TypeEnv saved = checker.env;
-        checker.env = saved.enterCallable();
+        TypeEnv saved = checker.walk.env;
+        checker.walk.env = saved.enterCallable();
         try {
             checker.stmt(ctx.initBlock);
         } finally {
-            checker.env = saved;
+            checker.walk.env = saved;
         }
         return Type.NULL;
     }
@@ -447,12 +449,12 @@ final class ExpressionTyper {
 
     private Type visitThisExpression(
             BabbleParser.ThisExpressionContext ctx, Type expected, TypeChecker.Role role) {
-        Type result = checker.callableTyper.thisType(checker.occurrenceScopes.get(ctx));
+        Type result = checker.callableTyper.thisType(checker.facts.occurrenceScopes.get(ctx));
         if (result instanceof Type.ClassValue cv
                 && cv.node().ctx instanceof BabbleParser.ClassExpressionContext cls
                 && checker.inFile(cls)
                 && !role.isClassSafe()) {
-            checker.nextEscapingTargets.add(cls);
+            checker.walk.nextEscapingTargets.add(cls);
         }
         return result;
     }
@@ -505,7 +507,7 @@ final class ExpressionTyper {
         String name = ScopeAnalysis.selectorName(ctx);
         BabbleParser.ExpressionContext receiver = ctx.expression();
         if (receiver == null) {
-            ScopeNode scope = checker.occurrenceScopes.get(ctx);
+            ScopeNode scope = checker.facts.occurrenceScopes.get(ctx);
             Object resolved = checker.resolveName(ctx, name, scope);
             if (resolved instanceof ParserRuleContext declaration) {
                 Type narrowed = checker.narrowing.narrowedType(declaration);
@@ -518,7 +520,7 @@ final class ExpressionTyper {
                 if (babbleAx != null && babbleAx != Type.ERROR) {
                     String desc = LoweringAnalyzer.descriptor(babbleAx);
                     if (desc != null) {
-                        checker.callChecks.put(ctx, desc);
+                        checker.walk.output.callChecks.put(ctx, desc);
                     }
                     return babbleAx;
                 }
@@ -543,7 +545,8 @@ final class ExpressionTyper {
         if (receiver instanceof BabbleParser.SuperExpressionContext superExpr) {
             TypeChecks.Provider provider = checker.pass.superProviders.get(superExpr);
             if (provider != null) {
-                Type selfType = checker.callableTyper.thisType(checker.occurrenceScopes.get(ctx));
+                Type selfType =
+                        checker.callableTyper.thisType(checker.facts.occurrenceScopes.get(ctx));
                 if (provider.hasFunction() && provider.owner() instanceof TypeNode parentNode) {
                     TypeNode.Member defaultMember = parentNode.members.get(provider.name());
                     Type fnType =
@@ -600,7 +603,7 @@ final class ExpressionTyper {
                 && safeSelector.safe != null) {
             Type callee = this.selectUninstantiated(safeSelector);
             // A receiver that never yields a value: nothing, not nothing? (which is null).
-            checker.types.put(
+            checker.walk.output.types.put(
                     safeSelector,
                     TypeChecker.isUnresolved(callee) ? callee : Type.nullable(callee));
             Type result = checker.callSolver.call(callee, ctx, expected, true);
@@ -619,7 +622,7 @@ final class ExpressionTyper {
                         vars.isEmpty()
                                 ? new Type.ClassValue(node)
                                 : new Type.ClassValue(node, List.copyOf(vars));
-                checker.types.put(thisExpr, classVal);
+                checker.walk.output.types.put(thisExpr, classVal);
                 Type result =
                         checker.callSolver.callDelegatingConstructor(node, vars, ctx, expected);
                 for (BabbleParser.CallParameterContext argument :
@@ -660,7 +663,8 @@ final class ExpressionTyper {
         if (expression instanceof BabbleParser.SelectorContext sel && sel.expression() == null) {
             String name = sel.ID().getText();
             return (name.equals("import") || name.equals("importe"))
-                    && checker.resolveName(sel, name, checker.occurrenceScopes.get(sel)) == null;
+                    && checker.resolveName(sel, name, checker.facts.occurrenceScopes.get(sel))
+                            == null;
         }
         return false;
     }
@@ -681,7 +685,7 @@ final class ExpressionTyper {
         if (statements.isEmpty()) {
             return Type.NULL;
         }
-        TypeEnv blockEntryEnv = checker.env;
+        TypeEnv blockEntryEnv = checker.walk.env;
         Type type = Type.NULL;
         try {
             for (int i = 0; i < statements.size(); i++) {
@@ -693,33 +697,34 @@ final class ExpressionTyper {
                 if (i < statements.size() - 1
                         && statement instanceof BabbleParser.IfExpressionContext ifExprCtx) {
                     BabbleParser.IfExprContext ifCtx = ifExprCtx.ifExpr();
-                    Type thenType = checker.types.getOrDefault(ifCtx.thenBlock, Type.ERROR);
+                    Type thenType =
+                            checker.walk.output.types.getOrDefault(ifCtx.thenBlock, Type.ERROR);
                     ParserRuleContext otherwise =
                             ifCtx.elseBlock != null ? ifCtx.elseBlock : ifCtx.elseIf;
                     Type elseType =
                             otherwise != null
-                                    ? checker.types.getOrDefault(otherwise, Type.ERROR)
+                                    ? checker.walk.output.types.getOrDefault(otherwise, Type.ERROR)
                                     : Type.NULL;
                     if (thenType == Type.NOTHING && elseType != Type.NOTHING) {
                         TypeEnv.Refinement ref = checker.narrowing.extractRefinement(ifCtx.test);
                         if (otherwise != null) {
                             ref = ref.without(checker.narrowing.assignedLocals(otherwise));
                         }
-                        checker.env = checker.env.apply(ref.whenFalse());
+                        checker.walk.env = checker.walk.env.apply(ref.whenFalse());
                     } else if (elseType == Type.NOTHING && thenType != Type.NOTHING) {
                         TypeEnv.Refinement ref =
                                 checker.narrowing
                                         .extractRefinement(ifCtx.test)
                                         .without(checker.narrowing.assignedLocals(ifCtx.thenBlock));
-                        checker.env = checker.env.apply(ref.whenTrue());
+                        checker.walk.env = checker.walk.env.apply(ref.whenTrue());
                     }
                 }
             }
             return type;
         } finally {
-            checker.env =
+            checker.walk.env =
                     TypeEnv.joinBranches(
-                            blockEntryEnv, checker.env, blockEntryEnv, checker.algebra);
+                            blockEntryEnv, checker.walk.env, blockEntryEnv, checker.algebra);
         }
     }
 
@@ -730,22 +735,22 @@ final class ExpressionTyper {
     private Type visitNegate(BabbleParser.NegateContext ctx, Type expected, TypeChecker.Role role) {
         if (ctx.operand instanceof BabbleParser.IntegerContext literal) {
             Type resolved = checkIntLiteral(ctx, literal.getText(), true, expected);
-            checker.types.put(literal, resolved);
+            checker.walk.output.types.put(literal, resolved);
             return resolved;
         }
         if (ctx.operand instanceof BabbleParser.LongLiteralContext literal) {
             Type resolved = checkLongLiteral(ctx, literal.getText(), true);
-            checker.types.put(literal, resolved);
+            checker.walk.output.types.put(literal, resolved);
             return resolved;
         }
         if (ctx.operand instanceof BabbleParser.DoubleContext literal) {
             Type resolved = checkDoubleLiteral(ctx, literal.getText(), true, expected);
-            checker.types.put(literal, resolved);
+            checker.walk.output.types.put(literal, resolved);
             return resolved;
         }
         if (ctx.operand instanceof BabbleParser.FloatLiteralContext literal) {
             Type resolved = checkFloatLiteral(ctx, literal.getText(), true);
-            checker.types.put(literal, resolved);
+            checker.walk.output.types.put(literal, resolved);
             return resolved;
         }
         Type operand = checker.synth(ctx.operand);
@@ -830,7 +835,7 @@ final class ExpressionTyper {
                             ctx.right);
                     BabbleParser.ExpressionContext mark = ctx.right;
                     while (mark != null) {
-                        checker.types.put(mark, Type.ERROR);
+                        checker.walk.output.types.put(mark, Type.ERROR);
                         if (mark == unparenSel) break;
                         if (mark instanceof BabbleParser.CallContext c) mark = c.expression();
                         else if (mark instanceof BabbleParser.SelectorContext s)
@@ -982,7 +987,7 @@ final class ExpressionTyper {
             JavaTypeBridge.JavaSamResolution.Valid valid =
                     checker.callableTyper.resolveSamTargetForAs(source, target);
             if (valid != null) {
-                checker.asSamTargets.put(ctx, valid.toTarget());
+                checker.walk.output.asSamTargets.put(ctx, valid.toTarget());
             }
         }
         checker.pass.analysis.lowering().setCheckedType(ctx, LoweringAnalyzer.descriptor(target));
@@ -992,18 +997,19 @@ final class ExpressionTyper {
     private Type visitBooleanOp(
             BabbleParser.BooleanOpContext ctx, Type expected, TypeChecker.Role role) {
         checker.synth(ctx.left);
-        TypeEnv saved = checker.env;
+        TypeEnv saved = checker.walk.env;
         TypeEnv.Refinement leftRef = checker.narrowing.extractRefinement(ctx.left);
         Map<ParserRuleContext, Type> rightGuard =
                 ctx.op.getType() == BabbleLexer.AND ? leftRef.whenTrue() : leftRef.whenFalse();
         if (!rightGuard.isEmpty() && checker.inFile(ctx)) {
             checker.pass.analysis.lowering().markLogicRightNarrowed(ctx);
         }
-        checker.env = saved.apply(rightGuard);
+        checker.walk.env = saved.apply(rightGuard);
         try {
             checker.synth(ctx.right);
         } finally {
-            checker.env = TypeEnv.joinBranches(saved, checker.env, saved, checker.algebra);
+            checker.walk.env =
+                    TypeEnv.joinBranches(saved, checker.walk.env, saved, checker.algebra);
         }
         return Type.BOOL;
     }
@@ -1011,19 +1017,19 @@ final class ExpressionTyper {
     private Type visitFunctionLiteral(
             BabbleParser.FunctionLiteralContext ctx, Type expected, TypeChecker.Role role) {
         if (checker.inFile(ctx)) {
-            checker.functions.add(ctx);
+            checker.walk.functions.add(ctx);
         }
         Type.Function sig = checker.signature(ctx, expected);
-        checker.types.put(ctx, sig);
+        checker.walk.output.types.put(ctx, sig);
         if (ctx.functionBlock != null
-                && !checker.types.containsKey(ctx.functionBlock)
+                && !checker.walk.output.types.containsKey(ctx.functionBlock)
                 && (ctx.type() == null || checker.results.isEmpty())) {
-            TypeEnv saved = checker.env;
-            checker.env = saved.enterCallable();
+            TypeEnv saved = checker.walk.env;
+            checker.walk.env = saved.enterCallable();
             try {
                 checker.check(ctx.functionBlock, checker.callableTyper.expectedReturnType(ctx));
             } finally {
-                checker.env = saved;
+                checker.walk.env = saved;
             }
         }
         return sig;
@@ -1039,7 +1045,7 @@ final class ExpressionTyper {
         for (BabbleParser.ExpressionContext op : ctx.expression()) {
             if (op instanceof BabbleParser.FunctionLiteralContext lit) {
                 if (checker.inFile(lit)) {
-                    checker.functions.add(lit);
+                    checker.walk.functions.add(lit);
                 }
                 boolean litMissing = false;
                 for (BabbleParser.FnParamContext param : lit.fnParameters().fnParam()) {
@@ -1057,7 +1063,7 @@ final class ExpressionTyper {
                     continue;
                 }
                 Type.Function sig = checker.signature(lit, null);
-                checker.types.put(lit, sig);
+                checker.walk.output.types.put(lit, sig);
                 alts.add(sig);
                 flatLiterals.add(checker.inFile(lit) ? lit : null);
                 pendingBodies.add(lit);
@@ -1067,7 +1073,8 @@ final class ExpressionTyper {
                     failed = true;
                 } else if (t instanceof Type.Function fn) {
                     alts.add(fn);
-                    BabbleParser.FunctionLiteralContext lit = checker.functionLiterals.get(fn);
+                    BabbleParser.FunctionLiteralContext lit =
+                            checker.walk.output.functionLiterals.get(fn);
                     flatLiterals.add(lit != null && checker.inFile(lit) ? lit : null);
                 } else if (t instanceof Type.Overloaded nested) {
                     alts.addAll(nested.alternatives());
@@ -1093,21 +1100,23 @@ final class ExpressionTyper {
                 checker.warn(ambig, ctx);
             } else {
                 Type.Overloaded ovType = new Type.Overloaded(alts);
-                checker.types.put(ctx, ovType);
-                checker.overloadAltLiterals.put(ctx, Collections.unmodifiableList(flatLiterals));
+                checker.walk.output.types.put(ctx, ovType);
+                checker.walk.output.overloadAltLiterals.put(
+                        ctx, Collections.unmodifiableList(flatLiterals));
                 result = ovType;
             }
         }
         // Type literal bodies after registering the overload set type so recursive calls to the
         // set resolve.
         for (BabbleParser.FunctionLiteralContext lit : pendingBodies) {
-            if (lit.functionBlock != null && !checker.types.containsKey(lit.functionBlock)) {
-                TypeEnv saved = checker.env;
-                checker.env = saved.enterCallable();
+            if (lit.functionBlock != null
+                    && !checker.walk.output.types.containsKey(lit.functionBlock)) {
+                TypeEnv saved = checker.walk.env;
+                checker.walk.env = saved.enterCallable();
                 try {
                     checker.check(lit.functionBlock, checker.callableTyper.expectedReturnType(lit));
                 } finally {
-                    checker.env = saved;
+                    checker.walk.env = saved;
                 }
             }
         }
@@ -1125,7 +1134,7 @@ final class ExpressionTyper {
         String name = ScopeAnalysis.assignName(ctx);
         BabbleParser.ExpressionContext receiverExpr = ScopeAnalysis.assignReceiver(ctx);
         if (receiverExpr == null) {
-            ScopeNode scope = checker.occurrenceScopes.get(ctx);
+            ScopeNode scope = checker.facts.occurrenceScopes.get(ctx);
             Object resolved = checker.resolveName(ctx, name, scope);
             if (resolved instanceof ParserRuleContext declaration) {
                 Type current = Type.ERROR;
@@ -1168,7 +1177,7 @@ final class ExpressionTyper {
         Type declared = checker.members.assignedMemberType(receiver, name, own, ctx);
         TypeNode.Member member = checker.members.assignedBabbleMember(receiver, name, own);
         if (member != null && member.function != null && checker.inFile(member.function)) {
-            checker.nextEscapingTargets.add(member.function);
+            checker.walk.nextEscapingTargets.add(member.function);
         }
         Type current = Type.ERROR;
         if (readCurrent) {
@@ -1219,7 +1228,7 @@ final class ExpressionTyper {
                     checker.callableTyper.flowInto(
                             local.declaration(), false, value, errorSite, ctx);
                 }
-                checker.env = checker.env.evict(local.declaration());
+                checker.walk.env = checker.walk.env.evict(local.declaration());
             }
             case LValue.Member member -> {
                 if (member.declaredType() != null) {
@@ -1292,7 +1301,7 @@ final class ExpressionTyper {
             return Type.ERROR;
         }
         if (checker.inFile(function) && !role.isCallee()) {
-            checker.nextEscapingTargets.add(function);
+            checker.walk.nextEscapingTargets.add(function);
         }
         if (checker.results.isInferring(function)) {
             return checker.recursiveSignature(function);
@@ -1314,7 +1323,7 @@ final class ExpressionTyper {
         Type target = contextualNumericTarget(expected);
         if (target == Type.BYTE) {
             try {
-                checker.resolvedLiterals.put(ctx, Byte.parseByte(full));
+                checker.walk.output.resolvedLiterals.put(ctx, Byte.parseByte(full));
             } catch (NumberFormatException e) {
                 checker.warn("Out of byte range: " + full, ctx);
             }
@@ -1322,7 +1331,7 @@ final class ExpressionTyper {
         }
         if (target == Type.SHORT) {
             try {
-                checker.resolvedLiterals.put(ctx, Short.parseShort(full));
+                checker.walk.output.resolvedLiterals.put(ctx, Short.parseShort(full));
             } catch (NumberFormatException e) {
                 checker.warn("Out of short range: " + full, ctx);
             }
@@ -1330,7 +1339,7 @@ final class ExpressionTyper {
         }
         if (target == Type.LONG) {
             try {
-                checker.resolvedLiterals.put(ctx, Long.parseLong(full));
+                checker.walk.output.resolvedLiterals.put(ctx, Long.parseLong(full));
             } catch (NumberFormatException e) {
                 checker.warn("Out of long range: " + full, ctx);
             }
@@ -1339,7 +1348,7 @@ final class ExpressionTyper {
         try {
             int val = Integer.parseInt(full);
             if (negated) {
-                checker.resolvedLiterals.put(ctx, val);
+                checker.walk.output.resolvedLiterals.put(ctx, val);
             }
         } catch (NumberFormatException e) {
             checker.warn("Integer out of range: " + full, ctx);
@@ -1353,7 +1362,7 @@ final class ExpressionTyper {
         try {
             long val = Long.parseLong(full);
             if (negated) {
-                checker.resolvedLiterals.put(ctx, val);
+                checker.walk.output.resolvedLiterals.put(ctx, val);
             }
         } catch (NumberFormatException e) {
             checker.warn("Out of long range: " + (negated ? "-" : "") + raw, ctx);
@@ -1368,7 +1377,7 @@ final class ExpressionTyper {
         if (Float.isInfinite(val)) {
             checker.warn("Out of float range: " + (negated ? "-" : "") + raw, ctx);
         } else if (negated) {
-            checker.resolvedLiterals.put(ctx, val);
+            checker.walk.output.resolvedLiterals.put(ctx, val);
         }
         return Type.FLOAT;
     }
@@ -1383,7 +1392,7 @@ final class ExpressionTyper {
             if (Float.isInfinite(fv)) {
                 checker.warn("Out of float range: " + (negated ? "-" : "") + raw, ctx);
             } else {
-                checker.resolvedLiterals.put(ctx, fv);
+                checker.walk.output.resolvedLiterals.put(ctx, fv);
             }
             return Type.FLOAT;
         }
@@ -1391,7 +1400,7 @@ final class ExpressionTyper {
         if (Double.isInfinite(dv)) {
             checker.warn("Out of double range: " + (negated ? "-" : "") + raw, ctx);
         } else if (negated) {
-            checker.resolvedLiterals.put(ctx, dv);
+            checker.walk.output.resolvedLiterals.put(ctx, dv);
         }
         return Type.DOUBLE;
     }
@@ -1414,7 +1423,7 @@ final class ExpressionTyper {
 
     private Type visitBreakExpression(
             BabbleParser.BreakExpressionContext ctx, Type expected, TypeChecker.Role role) {
-        TypeChecker.LoopContext loop = checker.loopStack.peek();
+        TypeChecker.LoopContext loop = checker.walk.loopStack.peek();
         if (ctx.expression() != null) {
             Type value = checker.check(ctx.expression(), loop != null ? loop.expected : null);
             if (loop != null) {

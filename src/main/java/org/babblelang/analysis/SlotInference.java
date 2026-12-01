@@ -102,6 +102,8 @@ final class SlotInference {
             List.of(new IdentityHashMap<>(), new IdentityHashMap<>(), new IdentityHashMap<>());
     private final Map<BabbleParser.FunctionLiteralContext, SlotCell> resultCells =
             new IdentityHashMap<>();
+    final Set<ParserRuleContext> escapingTargets =
+            java.util.Collections.newSetFromMap(new IdentityHashMap<>());
     private final Deque<Integer> activeUnitStack = new ArrayDeque<>();
     private boolean inferenceMode;
     private Map<ParserRuleContext, Integer> topUnitIndex = new IdentityHashMap<>();
@@ -112,6 +114,41 @@ final class SlotInference {
 
     SlotInference(TypeChecker checker) {
         this.checker = checker;
+    }
+
+    /** The converged inferred type of a slot, or null if unresolved / escaping parameter. */
+    Type inferredType(int kind, ParserRuleContext decl) {
+        SlotCell cell = cells.get(kind).get(decl);
+        if (cell == null || cell.value == null || cell.value == Type.NULL) {
+            return null;
+        }
+        if (kind == PARAMS
+                && ScopeAnalysis.isParamDecl(decl)
+                && escapingTargets.contains(TypeChecker.ownerOfParam(decl))) {
+            return null;
+        }
+        return cell.value;
+    }
+
+    /** Widening provenance of a slot, or null if not widened. */
+    TypeChecker.Widening widening(int kind, ParserRuleContext decl) {
+        SlotCell cell = cells.get(kind).get(decl);
+        if (cell == null || cell.value == null || cell.value == Type.NULL || cell.widenedLine < 0) {
+            return null;
+        }
+        return new TypeChecker.Widening(cell.value, cell.widenedLine);
+    }
+
+    /** Snapshot map of all converged non-null slot types for {@code kind}. */
+    Map<ParserRuleContext, Type> inferredSnapshot(int kind) {
+        Map<ParserRuleContext, Type> out = new IdentityHashMap<>();
+        for (Map.Entry<ParserRuleContext, SlotCell> e : cells.get(kind).entrySet()) {
+            Type t = inferredType(kind, e.getKey());
+            if (t != null) {
+                out.put(e.getKey(), t);
+            }
+        }
+        return out;
     }
 
     /** Whether the slots are converging (rather than the final walk verifying). */
@@ -212,7 +249,8 @@ final class SlotInference {
         for (int i = 0; i < n; i++) {
             deps.add(new LinkedHashSet<>());
         }
-        for (Map.Entry<ParserRuleContext, ScopeNode> entry : checker.occurrenceScopes.entrySet()) {
+        for (Map.Entry<ParserRuleContext, ScopeNode> entry :
+                checker.facts.occurrenceScopes.entrySet()) {
             ParserRuleContext occ = entry.getKey();
             if (!checker.inFile(occ)) {
                 continue;
@@ -329,13 +367,13 @@ final class SlotInference {
                 } finally {
                     activeUnitStack.pop();
                 }
-                if (!checker.nextEscapingTargets.isEmpty()) {
-                    for (ParserRuleContext target : checker.nextEscapingTargets) {
-                        if (checker.escapingTargets.add(target)) {
+                if (!checker.walk.nextEscapingTargets.isEmpty()) {
+                    for (ParserRuleContext target : checker.walk.nextEscapingTargets) {
+                        if (escapingTargets.add(target)) {
                             wakeParamReadersForOwner(target);
                         }
                     }
-                    checker.nextEscapingTargets.clear();
+                    checker.walk.nextEscapingTargets.clear();
                 }
             }
         } finally {
@@ -359,7 +397,6 @@ final class SlotInference {
         for (Map.Entry<ParserRuleContext, SlotCell> entry : cells.get(PARAMS).entrySet()) {
             if (ScopeAnalysis.isParamDecl(entry.getKey())
                     && TypeChecker.ownerOfParam(entry.getKey()) == owner) {
-                checker.inferredParams.remove(entry.getKey());
                 wakeReaders(entry.getValue());
             }
         }
@@ -382,11 +419,9 @@ final class SlotInference {
      */
     void contribute(int slots, ParserRuleContext decl, Type valueType, ParserRuleContext at) {
         Map<ParserRuleContext, SlotCell> cells = this.cells.get(slots);
-        Map<ParserRuleContext, Type> targetMap = checker.inferred(slots);
-        Map<ParserRuleContext, TypeChecker.Widening> widenMap = checker.widenings(slots);
         boolean isParam = slots == PARAMS;
         if (TypeChecker.isUnresolved(valueType)) {
-            checker.failedDefs.add(decl);
+            checker.walk.failedDefs.add(decl);
             return;
         }
         int widenLine = -1;
@@ -422,16 +457,6 @@ final class SlotInference {
         }
         SlotCell cell = cells.computeIfAbsent(decl, k -> new SlotCell());
         boolean changed = cell.record(key, valueType);
-        if (cell.value != null
-                && cell.value != Type.NULL
-                && (!isParam
-                        || !ScopeAnalysis.isParamDecl(decl)
-                        || !checker.escapingTargets.contains(TypeChecker.ownerOfParam(decl)))) {
-            targetMap.put(decl, cell.value);
-            if (cell.widenedLine >= 0) {
-                widenMap.put(decl, new TypeChecker.Widening(cell.value, cell.widenedLine));
-            }
-        }
         if (changed) {
             wakeReaders(cell);
         }

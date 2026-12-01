@@ -28,7 +28,7 @@ final class LoweringAnalyzer {
     private LoweringAnalyzer(BlockScopes pass, TypeChecker checker) {
         this.pass = pass;
         this.checker = checker;
-        this.types = checker.types;
+        this.types = checker.walk.output.types;
         this.hierarchy = new TypeHierarchyIndex(pass, checker);
         this.dispatch = new DispatchTargetDeriver(pass, checker, hierarchy);
     }
@@ -41,36 +41,40 @@ final class LoweringAnalyzer {
     }
 
     private void run(BabbleParser.FileContext file) {
-        Map<ParserRuleContext, Type> declarationTypes = checker.declarationTypes;
-        Map<ParserRuleContext, Type> inferredDefs = checker.inferredDefs;
-        Map<ParserRuleContext, Type> inferredMembers = checker.inferredMembers;
-        Map<ParserRuleContext, Type> inferredParams = checker.inferredParams;
-        Map<ParserRuleContext, Integer> widened = checker.widened;
+        TypingResults results = checker.typingResults();
+        Map<ParserRuleContext, Type> declarationTypes = results.declarationTypes;
+        Map<ParserRuleContext, Type> inferredDefs =
+                checker.slots.inferredSnapshot(SlotInference.DEFS);
+        Map<ParserRuleContext, Type> inferredMembers =
+                checker.slots.inferredSnapshot(SlotInference.MEMBERS);
+        Map<ParserRuleContext, Type> inferredParams =
+                checker.slots.inferredSnapshot(SlotInference.PARAMS);
+        Map<ParserRuleContext, Integer> widened = results.widened;
         LoweringMetadata lowering = pass.analysis.lowering();
         CallMetadata calls = pass.analysis.calls();
 
         recordChecksTree(
                 file, pass, checker, declarationTypes, inferredDefs, inferredMembers, widened);
         widened.forEach(lowering::widenNumeric);
-        checker.resolvedLiterals.forEach(lowering::setResolvedLiteral);
-        checker.callChecks.forEach(lowering::setCheckedType);
+        checker.walk.output.resolvedLiterals.forEach(lowering::setResolvedLiteral);
+        checker.walk.output.callChecks.forEach(lowering::setCheckedType);
 
         publishExpressionMetadata(declarationTypes, widened);
         publishDeclarationKinds(declarationTypes, inferredDefs, inferredMembers, inferredParams);
         publishMemberDeclarationKinds(declarationTypes, inferredMembers, inferredParams);
         publishMatchTargets();
         for (Map.Entry<ParserRuleContext, TypeChecker.ResolvedOverloadCall> ovEntry :
-                checker.resolvedOverloadCalls.entrySet()) {
+                checker.walk.output.resolvedOverloadCalls.entrySet()) {
             ParserRuleContext site = ovEntry.getKey();
             if (!(site instanceof BabbleParser.CallContext) && checker.inFile(site)) {
                 dispatch.publishOperatorOverloadDispatch(site, ovEntry.getValue());
             }
         }
         publishFunctionMetadata();
-        publishInFile(checker.overloadSelections, calls::setOverloadSelection);
-        publishInFile(checker.samTargets, lowering::setJavaSamTarget);
-        publishInFile(checker.forElemSamTargets, lowering::setForElemSamTarget);
-        publishInFile(checker.asSamTargets, lowering::setAsSamTarget);
+        publishInFile(checker.walk.output.overloadSelections, calls::setOverloadSelection);
+        publishInFile(checker.walk.output.samTargets, lowering::setJavaSamTarget);
+        publishInFile(checker.walk.output.forElemSamTargets, lowering::setForElemSamTarget);
+        publishInFile(checker.walk.output.asSamTargets, lowering::setAsSamTarget);
 
         publishDefinitelyDefined(pass, checker);
         hierarchy.publishClassLoweringFacts();
@@ -245,7 +249,7 @@ final class LoweringAnalyzer {
 
     private void publishFunctionMetadata() {
         LoweringMetadata lowering = pass.analysis.lowering();
-        for (BabbleParser.FunctionLiteralContext fn : checker.functions) {
+        for (BabbleParser.FunctionLiteralContext fn : checker.walk.functions) {
             if (!(types.get(fn) instanceof Type.Function tf)) {
                 continue;
             }
