@@ -17,7 +17,7 @@ import org.babblelang.runtime.JavaTypes;
 /**
  * Reflection-aware adapter lowering Java methods, constructors, and functional interface SAM
  * wrappers into ANTLR-free {@link CallContract} + {@link CallTransfer.CallSiteInput} bundles for
- * {@link CallTransfer#apply} ({@code BIP052-D1}, {@code BIP052-P3}).
+ * {@link CallTransfer#apply} ({@code BIP052-D1}, {@code BIP052-I3}).
  *
  * <p>Absorbs {@code CallEffectAnalyzer.applyJavaCall}, {@code propagateSamCallbackEffects}, and
  * {@code JavaCallResultOrigins}.

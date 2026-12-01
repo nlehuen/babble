@@ -8,7 +8,7 @@ import java.util.Set;
 
 /**
  * ANTLR-free, reflection-free unified 8-step call transfer function ({@code BIP052-D1}, {@code
- * BIP052-D3}, {@code BIP052-D4}, {@code BIP052-P2}).
+ * BIP052-D3}, {@code BIP052-D4}, {@code BIP052-I2}).
  *
  * <p>Every call in Babble — Babble functions/methods/overloads/split-overloads, {@code recurse},
  * {@code init}/{@code this(...)}, core collections/arrays/ranges, builtins, and Java

@@ -1261,7 +1261,7 @@ final class EffectChecker {
                 }
             }
             SymbolicEffectSummary sym = analyzer.buildSymbolicSummary(residual, defaultCbEffects);
-            CallableSummary defaultInst = sym.instantiate(defaultCbs, null);
+            CallableSummary defaultInst = sym.instantiate(defaultCbs);
             symbolicSummaries.put(fn, sym.withFinalizedBase(defaultInst, false));
             return defaultInst;
         }

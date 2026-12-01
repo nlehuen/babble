@@ -118,8 +118,9 @@ java.lang.ArrayStoreException: [Ljava.lang.String;
 
 ```babble
 def ma = (array of (array of Box)).of((array of Box).of(Box(1)))
+def other = (array of (array of Box)).of((array of Box).of(Box(2)))
 def s = coerce of (fn io (i: int, v: any?): null)(ma.set)
-s(0, ma)
+s(0, other)
 ```
 
 ```error

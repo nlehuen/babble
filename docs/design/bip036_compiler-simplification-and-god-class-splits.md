@@ -4,7 +4,7 @@
 |---|---|
 | **BIP** | 036 |
 | **Date** | 2026-11-25 |
-| **Status** | Partially implemented (`BIP036-D1`–`BIP036-D6` settled; `BIP036-P2`/`P4` retired by `BIP039`; `BIP036-I3` (`HirBuilder`), `BIP036-I7` (`HirEmitter` + `CallEmitter`), `BIP036-P5` (`LoweringAnalyzer` split), `BIP036-P8` (`WasmFuncEmitter`/`WasmRuntimeGen`/`WasmCoreEmitter`/`WasmCallEmitter` splits), `BIP036-P9` (`ScalarReplacePass` + draining `GRANDFATHERED_CEILINGS` to `0` files > 2,000 LOC) landed; `BIP036-P1` Step 1A, `BIP036-P5` `TypingResults` wiring, `BIP036-P6`, `BIP036-P8` `WasmObjectSystem`, and `BIP036-P9` `AxiomData` + `<= 1,500`-LOC lock-in remain planned) |
+| **Status** | Partially implemented (`BIP036-D1`–`BIP036-D6` settled; `BIP036-P2`/`P4` retired by `BIP039`; `BIP036-I1` (`FileFacts`, `TypingPass`, `TypingResults`, `DiagnosticSink`, single-source `SlotInference`, `resetPass()` retired), `BIP036-I3` (`HirBuilder`), `BIP036-I7` (`HirEmitter` + `CallEmitter`), `BIP036-P5` (`LoweringAnalyzer` split), `BIP036-P6` (`EffectBodyWalker`/`CallEffectAnalyzer` delivered by `BIP052`), `BIP036-P8` (`WasmFuncEmitter`/`WasmRuntimeGen`/`WasmCoreEmitter`/`WasmCallEmitter` splits), `BIP036-P9` (`ScalarReplacePass` + draining `GRANDFATHERED_CEILINGS` to `0` files > 2,000 LOC) landed; `BIP036-P5` `TypingResults` wiring, `BIP036-P6` (`EffectAstExtractors`), `BIP036-P8` `WasmObjectSystem`, and `BIP036-P9` `AxiomData` + `<= 1,500`-LOC lock-in remain planned) |
 | **Depends on** | Type-checker simplification (`RM004`, [bip010_type-checker-simplification.md](bip010_type-checker-simplification.md)), unified structured `HIR` optimizer (`RM010`/`RM013`, [bip014_optimization-passes.md](bip014_optimization-passes.md), [bip039_mir-deorbitation.md](bip039_mir-deorbitation.md)), compiler modularity & structural ceilings (`RM012`, [bip027_tackling-complexity-in-the-compiler.md](bip027_tackling-complexity-in-the-compiler.md)), WebAssembly backend (`RM018`, [bip025_compile-to-wasm.md](bip025_compile-to-wasm.md)), exception handling ([bip028_exception-handling.md](bip028_exception-handling.md)), `.batest.md` v2 & IR goldens ([bip029_batest-v2-and-ir-goldens.md](bip029_batest-v2-and-ir-goldens.md)), immutable `def` / mutable `var` ([bip034_immutable-def-and-mutable-var.md](bip034_immutable-def-and-mutable-var.md)); prepares clean seams for [bip015_down-with-the-ants.md](bip015_down-with-the-ants.md) Option 2 |
 | **Scope** | Pure internal refactoring and data-model simplification across `org.babblelang.analysis`, `org.babblelang.compiler`, and `org.babblelang.wasm`: fixing the lifetime/state data model in `TypeChecker` (`resetPass()` retirement) and `EffectBodyWalker`, decomposing the remaining `> 1,500`-LOC multi-responsibility classes (`EffectBodyWalker`, `CallEffectAnalyzer`, `EffectAstExtractors`, `WasmObjectSystem`, `AxiomData`, etc.), and tightening `ArchitectureBoundaryTestCase`'s universal `<= 2,000`-LOC ceiling (now with zero grandfathered exemptions) to a universal `<= 1,500`-LOC ceiling across `src/main/java`. Zero surface-syntax, diagnostic, IR, `.wasm`, or `babble-runtime` behavioral changes. |
 
@@ -22,7 +22,7 @@ Since then, several major structural improvements have already landed alongside 
 * **`BIP039-I0` and periodic refactors cleared all `> 2,000`-LOC monoliths and several `BIP036` targets:** `HirBuilder` (`BIP036-I3`, 1,995 → 1,193 LOC via `HirDeclLowerer`, `HirCallLowerer`, `HirMatchLowerer`, registered in `HIR_BRIDGE_CLASSES`), `HirEmitter` (1,836 → 1,351 LOC via `FrameVarEmitter`, `MethodEntryEmitter`) and `CallEmitter` (`BIP036-I7`, 2,186 → 1,242 LOC via `CoreCollectionEmitter`, `OverloadAndSpreadEmitter`, `JavaCallEmitter`), `ScalarReplacePass` (1,369 → 1,239 LOC via `RecordLayout`, `RecordBetaReducer`, `UnboxedBorrowSpecializer`), `LoweringAnalyzer` (1,756 → 950 LOC via `DispatchTargetDeriver`), `WasmFuncEmitter` (2,360 → 1,341 LOC via `WasmVarAndDefEmitter`, `WasmControlAndTypeEmitter`), `WasmRuntimeGen` (1,628 → 1,186 LOC via `WasmNumericRuntimeGen`, `WasmValueRuntimeGen`, `WasmRuntimeOpsGen`), `WasmCoreEmitter` (2,463 → 984 LOC via `WasmLoopEmitter`, `WasmCollectionEmitter`), `WasmCallEmitter` (2,323 → 1,220 LOC via `WasmOverloadEmitter`, `WasmTrampolineEmitter`), and `TypeChecker` collaborator extractions (`ExpressionTyper`, `ExceptionTyper`, `CallableTyper`, `TypeCheckDiagnostics`, bringing `TypeChecker.java` from 3,852 → 1,812 LOC).
 * **[`ArchitectureBoundaryTestCase.java`](../../src/test/java/org/babblelang/tests/ArchitectureBoundaryTestCase.java) now enforces a universal `HARD_MAX_LOC = 2_000` ceiling with zero exemptions** (`GRANDFATHERED_CEILINGS = Map.of()`) across all production `*.java`/`*.g4`/`*.ba` files under `src/main`.
 
-What remains is the highest-leverage core of `BIP036`: retiring `TypeChecker.resetPass()` via explicit lifetime-separated data models (`BIP036-P1` Step 1A, plus `BIP036-P5` `TypingResults` wiring), breaking up the remaining multi-responsibility `1,500–2,000`-LOC classes (`EffectBodyWalker`, `CallEffectAnalyzer`, `EffectAstExtractors` in `BIP036-P6`; `WasmObjectSystem` in `BIP036-P8`; `AxiomData` in `BIP036-P9`), and tightening the repo-wide ceiling from `2,000` to `<= 1,500` LOC ahead of [`BIP015`](bip015_down-with-the-ants.md) Option 2 and [`BIP033`](bip033_tensors.md).
+What remains is the highest-leverage core of `BIP036`: retiring `TypeChecker.resetPass()` via explicit lifetime-separated data models (`BIP036-I1` Step 1A, plus `BIP036-P5` `TypingResults` wiring), breaking up the remaining multi-responsibility `1,500–2,000`-LOC classes (`EffectBodyWalker`, `CallEffectAnalyzer`, `EffectAstExtractors` in `BIP036-P6`; `WasmObjectSystem` in `BIP036-P8`; `AxiomData` in `BIP036-P9`), and tightening the repo-wide ceiling from `2,000` to `<= 1,500` LOC ahead of [`BIP015`](bip015_down-with-the-ants.md) Option 2 and [`BIP033`](bip033_tensors.md).
 
 ### 1.2 Quantitative Baseline (Refreshed: 177,134 LOC across 409 files in `src/main/java`)
 
@@ -37,7 +37,7 @@ Zero files exceed `2,000` LOC (`GRANDFATHERED_CEILINGS` is empty).
 | [`WasmObjectSystem.java`](../../src/main/java/org/babblelang/wasm/WasmObjectSystem.java) | **1,965** | Two phases in one class: Phase 1 declares every interface & class layout, Phase 2 emits constructors, vtable hooks, itables, and `init_objects` (`BIP036-P8`). |
 | [`AxiomData.java`](../../src/main/java/org/babblelang/analysis/AxiomData.java) | **1,949** | Split ANTLR axiom parsing & canonical-order checking (`AxiomParser`) from the AST-free model & lookup table (`AxiomData` → add to `ANTLR_FREE_ANALYSIS_CORES`), shrinking `BIP015` Option 2 surface area (`BIP036-P9`). |
 | [`CallEffectAnalyzer.java`](../../src/main/java/org/babblelang/analysis/CallEffectAnalyzer.java) | **1,868** | Fuses core-collection/array effects, Java call reflection & SAM propagation, Babble HOF symbolic instantiation & forwarding, and exclusivity checking (`BIP036-P6`). |
-| [`TypeChecker.java`](../../src/main/java/org/babblelang/analysis/TypeChecker.java) | **1,812** | Down from 3,852 LOC after extracting `ExpressionTyper` (1,424), `CallableTyper` (1,088), `ExceptionTyper` (512), and `TypeCheckDiagnostics` (538), but still retains `resetPass()` and tangled pass lifetimes (`BIP036-P1` Step 1A). |
+| [`TypeChecker.java`](../../src/main/java/org/babblelang/analysis/TypeChecker.java) | **1,812** | Down from 3,852 LOC after extracting `ExpressionTyper` (1,424), `CallableTyper` (1,088), `ExceptionTyper` (512), and `TypeCheckDiagnostics` (538), but still retains `resetPass()` and tangled pass lifetimes (`BIP036-I1` Step 1A). |
 | Other `1,500–2,000`-LOC files (`17` files) | 1,534–1,979 | `HirSccpPass` (1,979), `EffectChecker` (1,948), `CallSolver` (1,944), `TypeAlgebra` (1,934), `InlinePass` (1,912), `Interpreter` (1,905), `MatchTyper` (1,893), `JavaTypeBridge` (1,875), `WasmArrayOpsGen` (1,803), `WasmRuntimeOpsGen` (1,751), `WasmMemberEmitter` (1,725), `BytecodeEffectAnalyzer` (1,719), `HirCanonicalPrinter` (1,678), `BlockScopes` (1,659), `WasmStringOpsGen` (1,558), `HirSccpBounds` (1,542), `ClassGen` (1,534) — trim or split as needed before `BIP036-P9` locks in `<= 1,500` LOC (or keep `<= 1,500` on refactored modules while keeping `HARD_MAX_LOC` aligned with `periodic-refactor`). |
 
 Test files (`TypeCheckerTestCase.java`, `BatestCoverageReporter.java`) and `BytecodeEffectAnalyzer.analyzeSingleMethod` (deferred to `BIP018-P1` per `BIP027-D7`) are explicitly out of scope.
@@ -73,7 +73,7 @@ Merely slicing methods out of `TypeChecker.java` without fixing its underlying s
 
 ## 3. Architectural Decisions (`BIP036-D1`–`BIP036-D6`)
 
-* **`BIP036-D1` — Option A lifetime-separated front-end data model now, `BIP015` Option 2 soon after:** Refactor `TypeChecker` (`BIP036-P1`) and `EffectBodyWalker` (`BIP036-P6`) around explicit lifetime-scoped model objects (`FileFacts`, single-source-of-truth `SlotInference`, fresh-per-walk `TypingPass` + `TypingResults`, `DiagnosticSink`, `EffectFlowState`) without introducing throwaway ANTLR wrapper hierarchies. Every container stays minimal and cleanly keyed so migrating `ParserRuleContext` keys to Babble's owned Java 21 sealed-record AST in [`BIP015`](bip015_down-with-the-ants.md) Option 2 is mechanical.
+* **`BIP036-D1` — Option A lifetime-separated front-end data model now, `BIP015` Option 2 soon after:** Refactor `TypeChecker` (`BIP036-I1`) and `EffectBodyWalker` (`BIP036-P6`) around explicit lifetime-scoped model objects (`FileFacts`, single-source-of-truth `SlotInference`, fresh-per-walk `TypingPass` + `TypingResults`, `DiagnosticSink`, `EffectFlowState`) without introducing throwaway ANTLR wrapper hierarchies. Every container stays minimal and cleanly keyed so migrating `ParserRuleContext` keys to Babble's owned Java 21 sealed-record AST in [`BIP015`](bip015_down-with-the-ants.md) Option 2 is mechanical.
 * **`BIP036-D2` — Strict 100% behavioral & IR parity:** `BIP036` changes zero Babble syntax, runtime semantics, diagnostic text/`line:column` coordinates, HIR/`wat` canonical goldens, emitted `.wasm` bytes, or `babble-runtime` classes (`RuntimeBoundaryTestCase`).
 * **`BIP036-D3` — Cohesive stage/domain collaborators targeting `<= 1,200` LOC:** Every split extracts package-private collaborators along a single named responsibility (never arbitrary `Part1`/`Part2` slicing) with zero public API churn. Newly extracted or refactored classes target `<= 1,200` LOC to leave headroom for future proposals.
 * **`BIP036-D4` — Explicit AST→HIR bridge allowlist *(implemented in `BIP039-I0`)*:** `ArchitectureBoundaryTestCase.HIR_BRIDGE_CLASSES` already allows the explicit HIR bridge classes (`HirBuilder`, `HirDeclLowerer`, `HirCallLowerer`, `HirMatchLowerer`, plus `BabbleCompiler`), keeping every other class in `org.babblelang.ir.*`, `org.babblelang.opt.*`, `org.babblelang.compiler.*`, and `org.babblelang.wasm.*` strictly AST-free and `ScopeAnalysis`-free.
@@ -82,11 +82,11 @@ Merely slicing methods out of `TypeChecker.java` without fixing its underlying s
 
 ---
 
-## 4. Implementation Plan (`BIP036-P1`, `BIP036-P5`–`P6`, `BIP036-P8`–`P9` remaining; `BIP036-I3`/`I7` landed; `BIP036-P2`/`P4` retired)
+## 4. Implementation Plan (`BIP036-I1`, `BIP036-P5`–`P6`, `BIP036-P8`–`P9` remaining; `BIP036-I3`/`I7` landed; `BIP036-P2`/`P4` retired)
 
 ```mermaid
 flowchart LR
-    P1["BIP036-P1 (Step 1A)\nTypeChecker Data Model"] --> P5["BIP036-P5 (wire TypingResults)\nLoweringAnalyzer"]
+    P1["BIP036-I1 (Step 1A)\nTypeChecker Data Model"] --> P5["BIP036-P5 (wire TypingResults)\nLoweringAnalyzer"]
     P1 --> P6["BIP036-P6\nEffect layer"]
     P8["BIP036-P8 (WasmObjectSystem)\nWasm backend"]
     P5 --> P9["BIP036-P9\nAxiomData & <=1,500 lock-in"]
@@ -94,9 +94,9 @@ flowchart LR
     P8 --> P9
 ```
 
-`BIP036-P2` and `BIP036-P4` were retired by `BIP039`; `BIP036-I3` (`HirBuilder`), `BIP036-I7` (`HirEmitter` and `CallEmitter`), `WasmFuncEmitter`/`WasmRuntimeGen`/`WasmCoreEmitter`/`WasmCallEmitter` (`BIP036-P8` partial), and `ScalarReplacePass` + draining `GRANDFATHERED_CEILINGS` (`BIP036-P9` partial) have already landed. Among the remaining phases, `BIP036-P1` comes first because `BIP036-P5` (wiring `TypingResults`) and `BIP036-P6` consume `TypingResults`; `BIP036-P8` (`WasmObjectSystem`) touches a disjoint package and can run in any order or in parallel. `BIP036-P9` locks in the ceiling last.
+`BIP036-P2` and `BIP036-P4` were retired by `BIP039`; `BIP036-I3` (`HirBuilder`), `BIP036-I7` (`HirEmitter` and `CallEmitter`), `WasmFuncEmitter`/`WasmRuntimeGen`/`WasmCoreEmitter`/`WasmCallEmitter` (`BIP036-P8` partial), and `ScalarReplacePass` + draining `GRANDFATHERED_CEILINGS` (`BIP036-P9` partial) have already landed. Among the remaining phases, `BIP036-I1` comes first because `BIP036-P5` (wiring `TypingResults`) and `BIP036-P6` consume `TypingResults`; `BIP036-P8` (`WasmObjectSystem`) touches a disjoint package and can run in any order or in parallel. `BIP036-P9` locks in the ceiling last.
 
-### `BIP036-P1` — `TypeChecker` Data-Model Redesign & Split (1,636 LOC → ~900 LOC; down from 3,852 LOC after Step 1B extractions)
+### `BIP036-I1` — `TypeChecker` Data-Model Redesign & Split (1,636 LOC → ~900 LOC; down from 3,852 LOC after Step 1B extractions)
 
 Execute **Step 1A** to fix the data model inside `org.babblelang.analysis` and retire `resetPass()` (most of **Step 1B**'s collaborator extractions have already landed).
 
@@ -159,15 +159,15 @@ flowchart TD
 
 ---
 
-### `BIP036-P5` — `LoweringAnalyzer` Publisher Split *(Split landed; `TypingResults` wiring follows `BIP036-P1`)*
+### `BIP036-P5` — `LoweringAnalyzer` Publisher Split *(Split landed; `TypingResults` wiring follows `BIP036-I1`)*
 
-*Partially landed:* `DispatchTargetDeriver.java` (1,109 LOC) has already been extracted from `LoweringAnalyzer.java` (1,756 → 950 LOC). Once `BIP036-P1` introduces `TypingResults`, switch `LoweringAnalyzer` and `DispatchTargetDeriver` to consume `TypingResults` directly (optionally extracting `HierarchyPublisher` / `RuntimeCheckPublisher` if needed).
+*Partially landed:* `DispatchTargetDeriver.java` (1,109 LOC) has already been extracted from `LoweringAnalyzer.java` (1,756 → 950 LOC). Once `BIP036-I1` introduces `TypingResults`, switch `LoweringAnalyzer` and `DispatchTargetDeriver` to consume `TypingResults` directly (optionally extracting `HierarchyPublisher` / `RuntimeCheckPublisher` if needed).
 
 ---
 
 ### `BIP036-P6` — AST Effect-Layer Data-Model Cleanup & Split (`EffectBodyWalker` 2,360 + `CallEffectAnalyzer` 2,138 + `EffectAstExtractors` 1,837 LOC)
 
-> **Refinement note (`BIP052`):** Items 2 and 3 below (`EffectBodyWalker` and `CallEffectAnalyzer`) are now refined and superseded by [`BIP052`](bip052_unified-call-contract-and-effect-checker.md) (`BIP052-D7`), which achieves the same `<= 1,200`-LOC modular split and reflection isolation while unifying Java/Babble call transfer, capture origins, and callbacks into an ANTLR-free `CallContract` + `CallTransfer` core instead of preserving duplicated Java vs. Babble transfer paths across two files. Item 1 (`EffectAstExtractors` → `AlgebraicAstExtractor` + `ScpAstExtractor`) remains cleanly scoped in `BIP036-P6`.
+> **Implemented via `BIP052`:** Items 2 and 3 below (`EffectBodyWalker` and `CallEffectAnalyzer`) were delivered by [`BIP052`](bip052_unified-call-contract-and-effect-checker.md) (`BIP052-I1`–`I6`), which retired `CallEffectAnalyzer`, `JavaCallResultOrigins`, `StoredValueEscapes`, and `BranchValueJoins`, extracted ANTLR-free and reflection-free `EffectFlowState`, `EffectEscapeRules`, `CallContract`, `CallTransfer`, and `CallbackTransfer`, isolated `java.lang.reflect.*` out of `EffectBodyWalker`, and unified all Babble/Java/collection/callback transfers. Item 1 (`EffectAstExtractors` → `AlgebraicAstExtractor` + `ScpAstExtractor`) remains cleanly scoped in `BIP036-P6`.
 
 1. **Split [`EffectAstExtractors.java`](../../src/main/java/org/babblelang/analysis/EffectAstExtractors.java) (1,837 LOC → 2 files):**
    - `AlgebraicAstExtractor.java`: pure/mutating expression term extraction into `AlgebraicVerifier`.
@@ -237,7 +237,7 @@ flowchart LR
 
 ## 6. Verification & Exit Criteria
 
-**After every remaining phase (`BIP036-P1`, `BIP036-P5`–`P6`, `BIP036-P8`–`P9`):**
+**After every remaining phase (`BIP036-I1`, `BIP036-P5`–`P6`, `BIP036-P8`–`P9`):**
 1. `mvn test -PO2 -Dtest=ArchitectureBoundaryTestCase,RuntimeBoundaryTestCase`
 2. Targeted fast unit suites for the touched subsystem (`TypeCheckerTestCase`, `EffectsTestCase`, `OptimizerTestCase`, `BabbleCompilerTestCase`, `DifferentialTestCase`, `AxiomsTestCase`, and for `BIP036-P8` `WasmCompilerTestCase`, `WasmWriterTestCase`, `WasmBatestTestCase`).
 3. `mvn -q test -PO2 -Dtest=BatestTestCase` (4-way behavioral & canonical `HIR` golden parity across `interpret`, `-O0`, `-O1`, `-O2`).

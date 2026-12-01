@@ -209,7 +209,7 @@ public class BabbleObjectModelTestCase extends BabbleTestBase {
                     + "    private var n = 0\n"
                     + "    private def bump = fn mut () -> ( this.n = this.n + this.step )\n"
                     + "    def next = fn mut () -> ( this.bump(); this.n )\n"
-                    + "    def bumper = fn shared () -> ( this.bump )\n"
+                    + "    def bumper = fn mut shared () -> ( this.bump )\n"
                     + "    def nested = fn shared () -> ( (fn () -> ( this.n ))() )\n"
                     + ")\n";
 

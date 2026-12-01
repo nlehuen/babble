@@ -17,7 +17,7 @@ import org.babblelang.parser.BabbleParser;
  * AST adapter that lowers Babble call targets (functions, methods, overloads, split overloads,
  * {@code recurse}, builtins, and {@code init}/{@code this(...)} constructors) into ANTLR-free
  * {@link CallContract} + {@link CallTransfer.CallSiteInput} bundles and executes {@link
- * CallTransfer#apply} ({@code BIP052-D1}, {@code BIP052-D15}, {@code BIP052-P2}).
+ * CallTransfer#apply} ({@code BIP052-D1}, {@code BIP052-D15}, {@code BIP052-I2}).
  */
 final class CallTargetResolver {
     private final EffectChecker ec;
@@ -466,12 +466,49 @@ final class CallTargetResolver {
             BabbleParser.ExpressionContext[] argExprs,
             Reachability.Origin[] argOrigins,
             Type resType) {
-        List<Type> members = Type.membersOf(calleeType);
-        Reachability.Origin combinedOut = Reachability.Origin.IMMUTABLE;
-        for (Type member : members) {
-            if (!(member instanceof Type.Function fn)) {
-                continue;
+        List<Type.Function> fns = new ArrayList<>();
+        for (Type member : Type.membersOf(calleeType)) {
+            if (member instanceof Type.Function fn) {
+                fns.add(fn);
             }
+        }
+        if (fns.isEmpty()) {
+            return Reachability.Origin.IMMUTABLE;
+        }
+        if (fns.size() == 1) {
+            return evalBabbleCallableMember(
+                    call,
+                    calleeExpr,
+                    calleeOrig,
+                    fns.get(0),
+                    null,
+                    receiverExpr,
+                    recvOrig,
+                    args,
+                    argExprs,
+                    argOrigins,
+                    resType);
+        }
+        Reachability.Origin joinedOut =
+                tryEvalJoinedBabbleUnion(
+                        call,
+                        calleeExpr,
+                        calleeOrig,
+                        fns,
+                        receiverExpr,
+                        recvOrig,
+                        args,
+                        argExprs,
+                        argOrigins,
+                        resType);
+        if (joinedOut != null) {
+            return joinedOut;
+        }
+        Map<Object, Reachability.Origin> baseEnv = w.flow.snapshot();
+        Map<Object, Reachability.Origin> mergedEnv = null;
+        Reachability.Origin combinedOut = Reachability.Origin.IMMUTABLE;
+        for (Type.Function fn : fns) {
+            w.flow.restore(baseEnv);
             Reachability.Origin memberOut =
                     evalBabbleCallableMember(
                             call,
@@ -489,8 +526,146 @@ final class CallTargetResolver {
                     combinedOut == Reachability.Origin.IMMUTABLE
                             ? memberOut
                             : combinedOut.join(memberOut);
+            mergedEnv =
+                    mergedEnv == null
+                            ? w.flow.snapshot()
+                            : EffectFlowState.FlowEnv.mergeEnvs(mergedEnv, w.flow.env);
+        }
+        if (mergedEnv != null) {
+            w.flow.env = mergedEnv;
         }
         return combinedOut;
+    }
+
+    private Reachability.Origin tryEvalJoinedBabbleUnion(
+            ParserRuleContext call,
+            BabbleParser.ExpressionContext calleeExpr,
+            Reachability.Origin calleeOrig,
+            List<Type.Function> fns,
+            BabbleParser.ExpressionContext receiverExpr,
+            Reachability.Origin recvOrig,
+            List<BabbleParser.CallParameterContext> args,
+            BabbleParser.ExpressionContext[] argExprs,
+            Reachability.Origin[] argOrigins,
+            Type resType) {
+        boolean isSuperSel =
+                calleeExpr instanceof BabbleParser.SelectorContext s
+                        && s.expression() instanceof BabbleParser.SuperExpressionContext;
+        boolean isMethodCall =
+                receiverExpr != null
+                        || calleeExpr instanceof BabbleParser.SuperExpressionContext
+                        || isSuperSel;
+        CallContract joinedContract = null;
+        List<CallTransfer.CallArg> joinedArgs = null;
+        Map<Integer, List<CallTransfer.CallbackCandidate>> joinedOmitted = new HashMap<>();
+        boolean lexicallyEnclosed = true;
+        for (Type.Function fn : fns) {
+            ResolvedBabbleTarget target =
+                    resolveBabbleCallTarget(fn, calleeExpr, receiverExpr, args, argOrigins);
+            if (target.invokedCbParamIdx() >= 0) {
+                return null;
+            }
+            SymbolicEffectSummary symbolic = target.symbolic();
+            BabbleParser.FunctionLiteralContext lit = ec.checker.literalOf(fn);
+            boolean parametricSymbolic =
+                    symbolic != null
+                            && symbolic.isParametric()
+                            && fn.forwardedEffectParams().isEmpty();
+            CallContract contract =
+                    buildBabbleContract(
+                            target.summary(),
+                            isMethodCall,
+                            resType,
+                            fn.forwardedEffectParams(),
+                            symbolic,
+                            lit);
+            List<CallTransfer.CallArg> memberArgs =
+                    buildBabbleArgs(
+                            call,
+                            fn.parameters(),
+                            fn.forwardedEffectParams(),
+                            parametricSymbolic ? symbolic : null,
+                            args,
+                            argExprs,
+                            argOrigins,
+                            null);
+            if (joinedArgs == null) {
+                joinedArgs = new ArrayList<>(memberArgs);
+            } else {
+                if (joinedArgs.size() != memberArgs.size()) {
+                    return null;
+                }
+                for (int i = 0; i < joinedArgs.size(); i++) {
+                    CallTransfer.CallArg a = joinedArgs.get(i);
+                    CallTransfer.CallArg b = memberArgs.get(i);
+                    if (a.formalIndex() != b.formalIndex()) {
+                        return null;
+                    }
+                    if (!b.callbackCandidates().isEmpty()
+                            || b.forwardedCallbackParam() != a.forwardedCallbackParam()
+                            || b.copiedSpread() != a.copiedSpread()
+                            || b.mutableCopiedSpread() != a.mutableCopiedSpread()) {
+                        List<CallTransfer.CallbackCandidate> mergedCands =
+                                new ArrayList<>(a.callbackCandidates());
+                        mergedCands.addAll(b.callbackCandidates());
+                        joinedArgs.set(
+                                i,
+                                new CallTransfer.CallArg(
+                                        a.formalIndex(),
+                                        a.paramName(),
+                                        a.label(),
+                                        a.siteKey(),
+                                        a.type(),
+                                        a.rawOrigin(),
+                                        a.effectiveOrigin().join(b.effectiveOrigin()),
+                                        a.copiedSpread() && b.copiedSpread(),
+                                        a.mutableCopiedSpread() || b.mutableCopiedSpread(),
+                                        a.directThis(),
+                                        a.paramPreservesFrozen() && b.paramPreservesFrozen(),
+                                        a.forwardedCallbackParam() || b.forwardedCallbackParam(),
+                                        a.ownerSymbolicCallbackIdx() >= 0
+                                                ? a.ownerSymbolicCallbackIdx()
+                                                : b.ownerSymbolicCallbackIdx(),
+                                        List.copyOf(mergedCands)));
+                    }
+                }
+            }
+            Map<Integer, List<CallTransfer.CallbackCandidate>> memberOmitted =
+                    parametricSymbolic
+                            ? buildOmittedSymbolicDefaults(symbolic, memberArgs)
+                            : buildOmittedCallbackDefaults(fn, memberArgs);
+            for (Map.Entry<Integer, List<CallTransfer.CallbackCandidate>> e :
+                    memberOmitted.entrySet()) {
+                joinedOmitted
+                        .computeIfAbsent(e.getKey(), k -> new ArrayList<>())
+                        .addAll(e.getValue());
+            }
+            joinedContract = joinedContract == null ? contract : joinedContract.join(contract);
+            lexicallyEnclosed &= (!isMethodCall && lit != null && isLexicallyEnclosedInWalker(lit));
+        }
+        Reachability.Origin effectiveRecvOrig =
+                isSuperSel ? Reachability.Origin.ofThis(Reachability.THIS_KEY, false) : recvOrig;
+        Type recvType =
+                isMethodCall
+                        ? (receiverExpr != null ? w.effectiveType(receiverExpr) : Type.ANY)
+                        : null;
+        CallTransfer.CallSiteInput input =
+                new CallTransfer.CallSiteInput(
+                        call,
+                        calleeExpr.getText(),
+                        null,
+                        resType,
+                        isMethodCall,
+                        isMethodCall && receiverExpr == null,
+                        receiverExpr != null ? receiverExpr : call,
+                        receiverExpr != null ? receiverExpr.getText() : "this",
+                        recvType,
+                        effectiveRecvOrig,
+                        calleeOrig != null ? calleeOrig : Reachability.Origin.IMMUTABLE,
+                        lexicallyEnclosed,
+                        joinedArgs,
+                        joinedOmitted);
+        return CallTransfer.apply(joinedContract, input, w.state, w);
     }
 
     private record ResolvedBabbleTarget(
@@ -980,6 +1155,36 @@ final class CallTargetResolver {
                                         : Reachability.Origin.IMMUTABLE,
                                 false,
                                 EffectChecker.EMPTY_SUMMARY_BITS));
+            } else if (m instanceof Type.ClassValue cv && !cv.node().isInterface()) {
+                int ctorCount = Math.max(1, cv.node().constructors.size());
+                boolean added = false;
+                for (int ci = 0; ci < ctorCount; ci++) {
+                    EffectChecker.CallableSummary cs = ec.constructorSummary(cv.node(), ci);
+                    if (cs == null) {
+                        continue;
+                    }
+                    added = true;
+                    out.add(
+                            new CallTransfer.CallbackCandidate(
+                                    false,
+                                    cs.effects(),
+                                    cs.throwsJavaError(),
+                                    CallContract.SlotMode.CONST_BORROW,
+                                    cs.paramModes(),
+                                    cs.frameReadOwners(),
+                                    cs.frameWriteOwners(),
+                                    false,
+                                    null,
+                                    false,
+                                    argOrig != null
+                                            ? argOrig.flattenElements()
+                                            : Reachability.Origin.IMMUTABLE,
+                                    false,
+                                    cs.ctorStoredParams()));
+                }
+                if (!added) {
+                    out.add(CallTransfer.CallbackCandidate.UNKNOWN);
+                }
             } else if (m != Type.ERROR && m != Type.NULL) {
                 out.add(CallTransfer.CallbackCandidate.UNKNOWN);
             }

@@ -71,11 +71,6 @@ record CallContract(
             return !mut && !unique && borrow;
         }
 
-        /** Derived law: a slot requires exclusive access (cannot alias another argument/recv). */
-        boolean requiresExclusivity() {
-            return mut || unique;
-        }
-
         /** Derived law: a slot consumes a live {@code unique} variable on entry. */
         boolean consumesUnique() {
             return unique && !borrow;
@@ -90,11 +85,6 @@ record CallContract(
                     this.borrow && other.borrow,
                     this.unique || other.unique,
                     this.read || other.read);
-        }
-
-        /** Partial order {@code this ⊑ other} on the {@code SlotMode} join-semilattice. */
-        boolean subsumedBy(SlotMode other) {
-            return this.join(other).equals(other);
         }
 
         static SlotMode[] fromArrays(
@@ -170,18 +160,7 @@ record CallContract(
 
         record StoredIntoReceiver() implements CallbackReturnSink {}
 
-        record StoredIntoParams(BitSet paramIndices) implements CallbackReturnSink {
-            @Override
-            public boolean equals(Object o) {
-                return o instanceof StoredIntoParams that
-                        && Objects.equals(paramIndices, that.paramIndices);
-            }
-
-            @Override
-            public int hashCode() {
-                return Objects.hashCode(paramIndices);
-            }
-        }
+        record StoredIntoParams(BitSet paramIndices) implements CallbackReturnSink {}
 
         record Escaped() implements CallbackReturnSink {}
 
@@ -254,24 +233,6 @@ record CallContract(
                                 || (i < other.recvElemFlow.length && other.recvElemFlow[i]);
             }
             return new CallbackArgFlow(pm, tf, ef, rf);
-        }
-
-        @Override
-        public boolean equals(Object o) {
-            return o instanceof CallbackArgFlow that
-                    && Arrays.equals(paramMasks, that.paramMasks)
-                    && Arrays.equals(thisFlow, that.thisFlow)
-                    && Arrays.equals(extFlow, that.extFlow)
-                    && Arrays.equals(recvElemFlow, that.recvElemFlow);
-        }
-
-        @Override
-        public int hashCode() {
-            int h = Arrays.hashCode(paramMasks);
-            h = 31 * h + Arrays.hashCode(thisFlow);
-            h = 31 * h + Arrays.hashCode(extFlow);
-            h = 31 * h + Arrays.hashCode(recvElemFlow);
-            return h;
         }
     }
 
@@ -356,13 +317,10 @@ record CallContract(
         ReturnRecipe OPAQUE_EXTERNAL = new External(true, new BitSet(0));
 
         static ReturnRecipe join(ReturnRecipe a, ReturnRecipe b) {
-            if (a == null || a instanceof Immutable) {
-                return b != null ? b : IMMUTABLE;
+            if (a instanceof Immutable) {
+                return b;
             }
-            if (b == null || b instanceof Immutable) {
-                return a;
-            }
-            if (a.equals(b)) {
+            if (b instanceof Immutable || a.equals(b)) {
                 return a;
             }
             if (a instanceof Fresh fa && b instanceof Fresh fb) {
@@ -401,33 +359,32 @@ record CallContract(
                         locals,
                         sa.purePreserveFresh() && sb.purePreserveFresh());
             }
-            // Widen heterogeneous return recipes to External joining receiver and all mentioned
-            // arguments.
             BitSet args = new BitSet();
-            boolean recv = false;
-            for (ReturnRecipe r : new ReturnRecipe[] {a, b}) {
-                switch (r) {
-                    case Immutable ignored -> {}
-                    case Fresh f -> {
-                        args.or(f.absorbedArgs());
-                        recv |= f.absorbRecv();
-                    }
-                    case CursorView ignored -> recv = true;
-                    case Projection p -> {
-                        args.or(p.fromArgs());
-                        recv |= p.fromRecv();
-                    }
-                    case SummaryFlow s -> {
-                        args.or(s.returnParams());
-                        recv |= s.returnThis() || !s.known();
-                    }
-                    case External e -> {
-                        args.or(e.joinArgs());
-                        recv |= e.joinRecv();
-                    }
-                }
-            }
+            boolean recv = collectMentioned(a, args) | collectMentioned(b, args);
             return new External(recv, args);
+        }
+
+        private static boolean collectMentioned(ReturnRecipe r, BitSet args) {
+            return switch (r) {
+                case Immutable ignored -> false;
+                case Fresh f -> {
+                    args.or(f.absorbedArgs());
+                    yield f.absorbRecv();
+                }
+                case CursorView ignored -> true;
+                case Projection p -> {
+                    args.or(p.fromArgs());
+                    yield p.fromRecv();
+                }
+                case SummaryFlow s -> {
+                    args.or(s.returnParams());
+                    yield s.returnThis() || !s.known();
+                }
+                case External e -> {
+                    args.or(e.joinArgs());
+                    yield e.joinRecv();
+                }
+            };
         }
     }
 
@@ -550,47 +507,5 @@ record CallContract(
         List<CallbackClause> out = new ArrayList<>(byIdx.values());
         out.sort((x, y) -> Integer.compare(x.paramIndex(), y.paramIndex()));
         return List.copyOf(out);
-    }
-
-    @Override
-    public boolean equals(Object o) {
-        if (this == o) {
-            return true;
-        }
-        if (!(o instanceof CallContract that)) {
-            return false;
-        }
-        return throwsJavaError == that.throwsJavaError
-                && explicitNothrow == that.explicitNothrow
-                && hasRuntimeCallCheck == that.hasRuntimeCallCheck
-                && isJavaCall == that.isJavaCall
-                && varArgs == that.varArgs
-                && localFreshRecvConfined == that.localFreshRecvConfined
-                && Objects.equals(effects, that.effects)
-                && Objects.equals(frameReadOwners, that.frameReadOwners)
-                && Objects.equals(frameWriteOwners, that.frameWriteOwners)
-                && Objects.equals(receiverMode, that.receiverMode)
-                && Arrays.equals(paramModes, that.paramModes)
-                && Objects.equals(callbacks, that.callbacks)
-                && Objects.equals(returnRecipe, that.returnRecipe);
-    }
-
-    @Override
-    public int hashCode() {
-        int h =
-                Objects.hash(
-                        effects,
-                        throwsJavaError,
-                        explicitNothrow,
-                        hasRuntimeCallCheck,
-                        isJavaCall,
-                        frameReadOwners,
-                        frameWriteOwners,
-                        receiverMode,
-                        varArgs,
-                        callbacks,
-                        returnRecipe,
-                        localFreshRecvConfined);
-        return 31 * h + Arrays.hashCode(paramModes);
     }
 }

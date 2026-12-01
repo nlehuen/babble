@@ -19,7 +19,7 @@ import org.babblelang.runtime.Operators;
 
 /**
  * Intra-procedural ANTLR body walker extracted from {@link EffectChecker} ({@code BIP027-I3},
- * refactored in {@code BIP052-P1} to isolate flow state in {@link EffectFlowState} and abstract
+ * refactored in {@code BIP052-I1} to isolate flow state in {@link EffectFlowState} and abstract
  * ownership/escape transitions in {@link EffectEscapeRules}, with zero {@code java.lang.reflect.*}
  * imports).
  */

@@ -11,7 +11,7 @@ import org.babblelang.parser.BabbleParser;
 
 /**
  * Core collection, array, and range call-site lowering onto {@link CallContract} + {@link
- * CallTransfer#apply} ({@code BIP052-D1}, {@code BIP052-P3}).
+ * CallTransfer#apply} ({@code BIP052-D1}, {@code BIP052-I3}).
  */
 final class CollectionEffectAnalyzer {
     private CollectionEffectAnalyzer() {}

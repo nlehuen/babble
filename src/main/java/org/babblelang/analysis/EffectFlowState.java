@@ -14,7 +14,7 @@ import java.util.Set;
 
 /**
  * ANTLR-free, reflection-free lifetime-separated state of a single intra-procedural effect walk
- * ({@code BIP052-D6}, {@code BIP052-P1}).
+ * ({@code BIP052-D6}, {@code BIP052-I1}).
  *
  * <p>Replaces the ~35 tangled mutable fields formerly held directly on {@link EffectBodyWalker}
  * with four explicit sub-objects:

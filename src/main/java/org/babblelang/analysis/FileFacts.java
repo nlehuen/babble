@@ -15,7 +15,7 @@ import org.babblelang.parser.BabbleParser;
 
 /**
  * Immutable whole-file pre-pass facts collected once before type-checker slot convergence ({@code
- * BIP036-P1}): occurrence scopes, captured reassigned bindings, exported nominal type nodes, and
+ * BIP036-I1}): occurrence scopes, captured reassigned bindings, exported nominal type nodes, and
  * every {@code return} statement grouped by its enclosing function literal.
  */
 final class FileFacts {

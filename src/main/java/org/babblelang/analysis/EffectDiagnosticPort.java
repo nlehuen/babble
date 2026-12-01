@@ -2,7 +2,7 @@ package org.babblelang.analysis;
 
 /**
  * ANTLR-free diagnostic, case-purity, and immutability callback port used by {@link
- * EffectEscapeRules} and {@link CallTransfer} ({@code BIP052-P1}).
+ * EffectEscapeRules} and {@link CallTransfer} ({@code BIP052-I1}).
  */
 interface EffectDiagnosticPort {
     void report(String message, Object siteKey);
@@ -18,10 +18,5 @@ interface EffectDiagnosticPort {
 
     default void recordReturnedFrameLocals(Reachability.Origin retOrigin) {}
 
-    default boolean isDeeplyImmutable(Type type) {
-        return Type.isCoreScalar(type)
-                || type instanceof Type.Frozen
-                || type == Type.NULL
-                || type == Type.NOTHING;
-    }
+    boolean isDeeplyImmutable(Type type);
 }

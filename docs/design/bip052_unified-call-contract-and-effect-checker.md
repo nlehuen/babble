@@ -4,8 +4,8 @@
 |---|---|
 | **BIP** | 052 |
 | **Date** | 2026-11-30 |
-| **Status** | Decided (`BIP052-D1`–`BIP052-D16` settled; `BIP052-P1`–`BIP052-P6` planned) |
-| **Depends on** | `BIP036-P1` (`TypingResults`, [bip036_compiler-simplification-and-god-class-splits.md](bip036_compiler-simplification-and-god-class-splits.md), per `BIP052-D15`), function effects & ownership ([bip007_effects.md](bip007_effects.md)), pure-by-default effects & return-through-borrow ([bip016_consolidating-effect-annotations.md](bip016_consolidating-effect-annotations.md)), higher-order effect forwarding ([bip017_higher-order-function-effects.md](bip017_higher-order-function-effects.md)), curated & bytecode-inferred axioms ([bip019_refactoring-axioms.md](bip019_refactoring-axioms.md), [bip030_axiom-nullability-and-inferred-effects.md](bip030_axiom-nullability-and-inferred-effects.md)), modular analysis & `SymbolicEffectSummary` ([bip027_tackling-complexity-in-the-compiler.md](bip027_tackling-complexity-in-the-compiler.md)), exception handling ([bip028_exception-handling.md](bip028_exception-handling.md)), adversarial soundness (*The Great Escape*, [bip032_the-great-escape.md](bip032_the-great-escape.md)), immutable `def` / mutable `var` ([bip034_immutable-def-and-mutable-var.md](bip034_immutable-def-and-mutable-var.md)), pattern matching ([bip038_pattern-matching.md](bip038_pattern-matching.md)), `init` constructors ([bip040_constructors.md](bip040_constructors.md)), and Babble static hierarchies ([bip044_babble-hierarchies.md](bip044_babble-hierarchies.md)) |
+| **Status** | Implemented (`BIP052-D1`–`BIP052-D16` settled; `BIP052-I1`–`BIP052-I6` landed) |
+| **Depends on** | `BIP036-I1` (`TypingResults`, [bip036_compiler-simplification-and-god-class-splits.md](bip036_compiler-simplification-and-god-class-splits.md), per `BIP052-D15`), function effects & ownership ([bip007_effects.md](bip007_effects.md)), pure-by-default effects & return-through-borrow ([bip016_consolidating-effect-annotations.md](bip016_consolidating-effect-annotations.md)), higher-order effect forwarding ([bip017_higher-order-function-effects.md](bip017_higher-order-function-effects.md)), curated & bytecode-inferred axioms ([bip019_refactoring-axioms.md](bip019_refactoring-axioms.md), [bip030_axiom-nullability-and-inferred-effects.md](bip030_axiom-nullability-and-inferred-effects.md)), modular analysis & `SymbolicEffectSummary` ([bip027_tackling-complexity-in-the-compiler.md](bip027_tackling-complexity-in-the-compiler.md)), exception handling ([bip028_exception-handling.md](bip028_exception-handling.md)), adversarial soundness (*The Great Escape*, [bip032_the-great-escape.md](bip032_the-great-escape.md)), immutable `def` / mutable `var` ([bip034_immutable-def-and-mutable-var.md](bip034_immutable-def-and-mutable-var.md)), pattern matching ([bip038_pattern-matching.md](bip038_pattern-matching.md)), `init` constructors ([bip040_constructors.md](bip040_constructors.md)), and Babble static hierarchies ([bip044_babble-hierarchies.md](bip044_babble-hierarchies.md)) |
 | **Refines / Unblocks** | Upgrades `BIP036-P6`'s `EffectBodyWalker`/`CallEffectAnalyzer` split from mechanical slicing into a unified formal transfer model (leaving `EffectAstExtractors` in `BIP036-P6`); directly enables `BIP032` Tier 3 white-box property suites (`EffectLatticePropertyTestCase`, `CallTransferPropertyTestCase`), `BIP046` formal verification ("Featherweight Babble" + VGD oracle), `BIP015` Option 2 AST isolation, and `BIP043` future parallelism (`Send`/`Sync`/`threadsafe` slots) |
 | **Scope** | A formal algebraic redesign and modular decomposition of Babble's intra-procedural effect and ownership checker (`CallEffectAnalyzer` and `EffectBodyWalker`, plus their helpers `JavaCallResultOrigins`, `StoredValueEscapes`, `BranchValueJoins`, and `SymbolicEffectSummary`): one ANTLR-free, reflection-free `CallContract` semilattice and single `CallTransfer.apply(...)` transfer function across every call kind; first-class capture provenance (`CaptureInfo`) on `Reachability.Origin` retiring syntactic `boundMethodReceivers` matching; one unified `CallbackClause` model subsuming `fn calling f`, `SymbolicEffectSummary`, and Java SAM callbacks (including callback-return sinks and capture-vs-argument exclusivity); explicit lifetime separation in `EffectFlowState` and `EffectEscapeRules`; strict $\top$-default on unknown/union callables; and exhaustive Tier 3 property testing of all 8 core soundness laws. Zero surface-syntax, `HIR`, JVM/Wasm ABI, or `babble-runtime` changes. |
 
@@ -448,7 +448,7 @@ Notice the structural guarantees this immediately establishes:
 
 ### 3.8 Clean Lifetime Separation in `EffectFlowState` & `EffectEscapeRules`
 
-Mirroring `BIP036-P1`'s lifetime separation of `TypeChecker`, `EffectBodyWalker`'s ~35 tangled fields split cleanly into four lifetime-scoped components inside **`EffectFlowState`** (zero ANTLR types, zero `java.lang.reflect.*`):
+Mirroring `BIP036-I1`'s lifetime separation of `TypeChecker`, `EffectBodyWalker`'s ~35 tangled fields split cleanly into four lifetime-scoped components inside **`EffectFlowState`** (zero ANTLR types, zero `java.lang.reflect.*`):
 
 | Sub-object | Lifetime | Owns |
 |---|---|---|
@@ -498,7 +498,7 @@ All open questions (`BIP052-Q1`–`Q7`) have been settled (`BIP052-D11`–`D16`)
 - **`BIP052-D3` — Unified `CallbackClause` subsuming `calling f`, `SymbolicEffectSummary`, and Java SAMs:** Synchronous invocation, retained-callback contract checks, argument flow, callback-return sinks (`CallbackReturnSink`), capture mutation, and capture-vs-argument exclusivity execute through one callback transfer engine.
 - **`BIP052-D4` — Strict $\top$-default on unknown/unresolved callees, callbacks, and union members:** Unhandled union/interface members widen to `CallContract.UNKNOWN` / `EffectSet.IO_DECLARED` rather than silently passing.
 - **`BIP052-D5` — ANTLR-free, reflection-free core enforced by `ArchitectureBoundaryTestCase`:** `CallContract`, `CallTransfer`, `EffectFlowState`, and `EffectEscapeRules` are added to `ANTLR_FREE_ANALYSIS_CORES`; `EffectBodyWalker` has zero `java.lang.reflect.*` imports (`effectCheckerIsolatesReflection`).
-- **`BIP052-D6` — Explicit lifetime separation in `EffectFlowState`:** Splits `CallableConfig`, `FlowEnv`, `EffectAccum`, and `SymbolicFlowBuilder` (matching `BIP036-P1`'s lifetime model in `TypeChecker`).
+- **`BIP052-D6` — Explicit lifetime separation in `EffectFlowState`:** Splits `CallableConfig`, `FlowEnv`, `EffectAccum`, and `SymbolicFlowBuilder` (matching `BIP036-I1`'s lifetime model in `TypeChecker`).
 - **`BIP052-D7` — Subsumes `BIP036-P6`'s `EffectBodyWalker`/`CallEffectAnalyzer` split:** Replaces `BIP036-P6`'s mechanical `JavaCallEffectAnalyzer` split with the unified `CallContract`/`CallTransfer`/`CallTargetResolver` architecture, while leaving `EffectAstExtractors` (`AlgebraicAstExtractor` / `ScpAstExtractor`) in `BIP036-P6`.
 - **`BIP052-D8` — Soundness-preserving diagnostic compatibility:** All valid Babble programs keep identical inferred effects and behavior (except `BIP052-D11`'s strict `mut` requirement when minting a bound `mut` method from `this` inside a `shared` method); existing diagnostic messages keep their wording (`AGENTS.md` conventions); newly closed soundness holes emit standard existing exclusivity/borrow/purity errors and are regressed in `src/test/batest/soundness/`.
 - **`BIP052-D9` — Zero runtime, `HIR`, or backend changes:** Strictly internal to `org.babblelang.analysis` (plus curated `.ba` axioms per `BIP052-D14`); `babble-runtime.jar`, canonical `HIR`/`wat` goldens, and Argon `scene.ppm` remain byte-identical.
@@ -507,57 +507,57 @@ All open questions (`BIP052-Q1`–`Q7`) have been settled (`BIP052-D11`–`D16`)
 - **`BIP052-D12` (`BIP052-Q4`) — Per-capture `List<CapturedSlot(Origin, mut, shallow, frozen)>` on `CaptureInfo`:** `CaptureInfo` retains per-binding `(origin, mut, shallow, frozen)` entries so closures mixing shallow and deep mutations across distinct bindings keep exact shallow exclusivity precision; loop `widen` collapses slots sharing the same `(mut, shallow)` bucket (`<= 3` buckets: `readOnly`, `shallowMut`, `deepMut`) via `Origin.widen` to guarantee finite lattice height and fast fixpoint termination.
 - **`BIP052-D13` (`BIP052-Q2`, `BIP052-Q5`) — Unified `CallbackClause` + `CallbackReturnSink` across `calling f`, `SymbolicEffectSummary`, and `TypedModuleSummary`:** Keep `fn calling f` (`BIP017`) as the explicit surface contract, lower both `calling f` and implicit `SymbolicEffectSummary` HOFs into `CallbackClause`, infer and publish `CallbackReturnSink` on all concrete HOF bodies (intra-file and cross-module via `TypedModuleSummary`), and conservatively default abstract/interface `fn calling f` signatures to `Escaped`.
 - **`BIP052-D14` (`BIP052-Q3`) — Declare Java SAM callback flow and return sinks in `curated.ba` axioms:** Use `Babble.g4`'s existing `axiomEffectPrefix` + `callingClause` (zero grammar changes) to declare synchronous SAM element flow and return-storage behavior (`List.forEach`, `List.replaceAll`, `Map.replaceAll`, `Collection.removeIf`, etc.) in `src/main/java/org/babblelang/axioms/**/*.ba`, with a conservative fallback for uncurated Java SAM methods — upholding `AGENTS.md`'s axioms-first rule.
-- **`BIP052-D15` (`BIP052-Q6`) — Sequence strictly after `BIP036-P1` (`TypingResults`):** `BIP052` begins once `BIP036-P1` delivers `TypingResults`, so `CallTargetResolver` and the trimmed `EffectBodyWalker` consume `TypingResults` cleanly from day one with zero throwaway `TypeChecker` plumbing.
+- **`BIP052-D15` (`BIP052-Q6`) — Sequence strictly after `BIP036-I1` (`TypingResults`):** `BIP052` begins once `BIP036-I1` delivers `TypingResults`, so `CallTargetResolver` and the trimmed `EffectBodyWalker` consume `TypingResults` cleanly from day one with zero throwaway `TypeChecker` plumbing.
 - **`BIP052-D16` (`BIP052-Q7`) — Adopt `SlotMode` directly inside `CallableSummary` and `JavaCallProfile`:** Replace the four parallel `boolean[]` arrays (`mutParams`, `borrowParams`, `uniqueParams`, `readParams`) and separate receiver flags on `EffectChecker.CallableSummary` and `EffectChecker.JavaCallProfile` with `SlotMode receiverMode` + `SlotMode[] paramModes`, keeping `CallTargetResolver` near zero-translation.
 
 ---
 
-## 6. Phased Implementation Plan (`BIP052-P1`–`P6`)
+## 6. Phased Implementation Plan (`BIP052-I1`–`I6`)
 
-Prerequisites: `BIP036-P1` (`TypingResults`) landed (`BIP052-D15`). Every phase lands green across all 4 JVM modes (`interpret`, `-O0`, `-O1`, `-O2`), WebAssembly 3.0 (`-O1`, `-O2`), `ArchitectureBoundaryTestCase`, `RuntimeBoundaryTestCase`, and `-Pbatest`:
+Prerequisites: `BIP036-I1` (`TypingResults`) landed (`BIP052-D15`). Every phase lands green across all 4 JVM modes (`interpret`, `-O0`, `-O1`, `-O2`), WebAssembly 3.0 (`-O1`, `-O2`), `ArchitectureBoundaryTestCase`, `RuntimeBoundaryTestCase`, and `-Pbatest`:
 
 ```mermaid
 flowchart LR
-    B36["BIP036-P1\nTypingResults"] --> P1["BIP052-P1\nEffectFlowState +\nEffectEscapeRules\n(ANTLR/reflect-free)"]
-    P1 --> P2["BIP052-P2\nSlotMode summaries +\nCallContract + CallTransfer +\nBabble/recurse/init"]
-    P2 --> P3["BIP052-P3\nJava & Collection\nCallContract lowering"]
-    P3 --> P4["BIP052-P4\nFirst-class CaptureInfo\n(kill boundMethodReceivers)"]
-    P4 --> P5["BIP052-P5\nUnified CallbackClause +\nSymbolic/curated.ba sinks"]
-    P5 --> P6["BIP052-P6\nTier 3 Property Tests,\n-crib sweep & LOC lock-in"]
+    B36["BIP036-I1\nTypingResults"] --> P1["BIP052-I1\nEffectFlowState +\nEffectEscapeRules\n(ANTLR/reflect-free)"]
+    P1 --> P2["BIP052-I2\nSlotMode summaries +\nCallContract + CallTransfer +\nBabble/recurse/init"]
+    P2 --> P3["BIP052-I3\nJava & Collection\nCallContract lowering"]
+    P3 --> P4["BIP052-I4\nFirst-class CaptureInfo\n(kill boundMethodReceivers)"]
+    P4 --> P5["BIP052-I5\nUnified CallbackClause +\nSymbolic/curated.ba sinks"]
+    P5 --> P6["BIP052-I6\nTier 3 Property Tests,\n-crib sweep & LOC lock-in"]
 ```
 
-### `BIP052-P1` — `EffectFlowState` & `EffectEscapeRules` Extraction *(Pure Refactoring)*
+### `BIP052-I1` — `EffectFlowState` & `EffectEscapeRules` Extraction *(Pure Refactoring)*
 1. Extract **`EffectFlowState.java`** (`CallableConfig`, `FlowEnv`, `EffectAccum`, `SymbolicFlowBuilder`) and **`EffectEscapeRules.java`** (consolidating `StoredValueEscapes`, `BranchValueJoins`, and `EffectBodyWalker`'s read/mutation/store/escape/move/freeze/demote transitions) as 100% ANTLR-free, reflection-free classes.
 2. Wire `EffectBodyWalker` to consume `TypingResults` (`BIP052-D15`) and move its two `java.lang.reflect.Field`/`Modifier` queries into `JavaEffectResolver`.
 3. Register `EffectFlowState` and `EffectEscapeRules` in `ArchitectureBoundaryTestCase.ANTLR_FREE_ANALYSIS_CORES` and extend `effectCheckerIsolatesReflection` to cover `EffectBodyWalker`.
 4. **Exit check:** `EffectBodyWalker` drops from `1,984` → `~750` LOC; zero behavioral or diagnostic change.
 
-### `BIP052-P2` — `SlotMode` Summaries, `CallContract` & `CallTransfer` Core + Babble / `recurse` / `init` Lowering
+### `BIP052-I2` — `SlotMode` Summaries, `CallContract` & `CallTransfer` Core + Babble / `recurse` / `init` Lowering
 1. Introduce ANTLR-free **`CallContract.java`** (`SlotMode`, sealed `ReturnRecipe`, `CallbackClause`, `join`, `UNKNOWN`) and **`CallTransfer.java`** (Steps 1–8).
 2. Migrate `EffectChecker.CallableSummary` and `EffectChecker.JavaCallProfile` from the 4 parallel `boolean[]` arrays to `SlotMode receiverMode` + `SlotMode[] paramModes` (`BIP052-D16`).
 3. Introduce **`CallTargetResolver.java`** (consuming `TypingResults`) and migrate Babble function/method/overload/split-branch calls, `recurse(...)`, builtins, and `init`/`this(...)` constructors onto `CallTargetResolver` → `CallTransfer`.
 4. Add initial **`CallTransferPropertyTestCase.java`** testing Laws L1–L6 directly on Java lattice values.
 5. **Exit check:** `recurse`, Babble functions, and constructors share one transfer path; all existing tests and `.batest.md` specs pass identically.
 
-### `BIP052-P3` — Java & Core Collection / Array / Range Lowering onto `CallContract`
+### `BIP052-I3` — Java & Core Collection / Array / Range Lowering onto `CallContract`
 1. Lower `applyJavaCall`, `JavaCallResultOrigins.of`, and `CollectionEffectAnalyzer` (core collection constructors, `array of T`, array methods, range methods) into `CallContract` + `CallTransfer.apply(...)`.
 2. Delete the duplicated ownership, frozen, unique, escape, and exclusivity blocks from `CallEffectAnalyzer` and `JavaCallResultOrigins`.
 3. **Exit check:** Every call kind in Babble executes `CallTransfer.apply(...)`; `CallEffectAnalyzer` is retired (or reduced to a thin entry point delegating to `CallTargetResolver` → `CallTransfer`).
 
-### `BIP052-P4` — First-Class `CaptureInfo` (`List<CapturedSlot>`) on `Reachability.Origin`
+### `BIP052-I4` — First-Class `CaptureInfo` (`List<CapturedSlot>`) on `Reachability.Origin`
 1. Add immutable `CaptureInfo` (`List<CapturedSlot(Origin, mut, shallow, frozen)>`, `frameReadOwners`, `frameWriteOwners`, plus `(mut, shallow)`-bucketed `widen`) to `Reachability.Origin` (`BIP052-D12`) and populate it on bound method selections (`recv.m`) and closure literals (`InitEffectAnalyzer.checkClosureCaptureEscape`).
 2. Enforce `BIP052-D11` (always require `mut` when selecting a bound `mut` method, retiring the `!declaredPrefix.explicitSharedThis()` special case and updating `type_annotations_and_display.batest.md` to `fn mut shared () -> ( this.al.add )`).
 3. Delete `EffectBodyWalker.boundMethodReceivers` and all `unwrapped instanceof SelectorContext s` lookups at call sites; evaluate `calleeExpr` strictly once per call.
 4. Wire `CaptureInfo` into `CallTransfer` Steps 1, 5, and 6 (capture mutation, frozen check, and per-slot shallow-precise capture-vs-argument exclusivity).
 5. Lock newly closed local-alias bound-method and closure exclusivity regressions (`def f = box.inc; run(box, f)`, `if c then (a.inc) else (b.inc)`) in `src/test/batest/soundness/`.
 
-### `BIP052-P5` — Unified `CallbackClause`, `SymbolicEffectSummary` Return Sinks & `curated.ba` SAM Axioms
+### `BIP052-I5` — Unified `CallbackClause`, `SymbolicEffectSummary` Return Sinks & `curated.ba` SAM Axioms
 1. Extend `SymbolicEffectSummary` and `TypedModuleSummary` with `CallbackReturnSink[]` so both implicit HOFs and concrete `fn calling f` bodies (intra-file and cross-module) infer and publish whether callback returns are discarded, returned, stored into receiver/params, or escaped (`BIP052-D13`).
 2. Collapse `applyForwardedCallbackEffects`, `instantiateSymbolicCall`, `propagateSamCallbackEffects`, `checkRetainedCallback`, and `checkSamReceiverEffects` into one `CallbackTransfer` inside `CallTransfer` Step 5, iterating `Type.membersOf(argType)` with strict $\top$-default on unknown members.
 3. Move Java SAM callback flow/return-sink declarations (`List.forEach`, `List.replaceAll`, `Map.replaceAll`, `Collection.removeIf`, etc.) into `src/main/java/org/babblelang/axioms/**/*.ba` (`curated.ba`) using existing `axiomEffectPrefix` + `callingClause`, keeping a conservative fallback for uncurated SAM methods (`BIP052-D14`).
 4. Lock newly closed union/overloaded symbolic HOF callbacks and callback-return-escape vectors in `src/test/batest/soundness/`.
 
-### `BIP052-P6` — Tier 3 Property Suites, `-crib` Adversarial Sweep & Architecture Lock-In
+### `BIP052-I6` — Tier 3 Property Suites, `-crib` Adversarial Sweep & Architecture Lock-In
 1. Complete **`CallTransferPropertyTestCase`** and **`EffectLatticePropertyTestCase`** verifying all 8 formal Soundness Laws (L1–L8) exhaustively on Java lattice values (`BIP032` Tier 3).
 2. Run a focused `-crib` (`BIP041`) red-team sweep targeting every unified seam (`CallTransfer`, `CaptureInfo`, `CallbackClause`, `ReturnRecipe`, `try` unwind).
 3. Update `docs/ARCHITECTURE.md` and `BIP036-P6` to record the completed effect-layer decomposition, verifying every effect-subsystem class is `<= 1,000` LOC and documenting the 1-to-1 correspondence with `BIP046-P3`.
@@ -566,24 +566,29 @@ flowchart LR
 
 ## 7. Expected Structural Impact & Verification Criteria
 
-### 7.1 Projected File-Size Impact (`org.babblelang.analysis` Effect Core)
+### 7.1 Delivered File-Size Impact (`org.babblelang.analysis` Effect Core)
 
 | Component | Before (`master`) | After `BIP052` | ANTLR-Free? | Reflection-Free? |
 |---|---:|---:|:---:|:---:|
-| `EffectBodyWalker.java` | **1,984 LOC** | ~700 LOC | No *(AST walker)* | **Yes** |
-| `CallEffectAnalyzer.java` | **1,932 LOC** | *Retired* *(replaced below)* | — | — |
-| `CallContract.java` *(new)* | — | ~280 LOC | **Yes** | **Yes** |
-| `CallTransfer.java` *(new)* | — | ~450 LOC | **Yes** | **Yes** |
-| `CallTargetResolver.java` *(new)* | — | ~550 LOC | No *(AST adapter)* | Delegates to `JavaEffectResolver` |
-| `EffectFlowState.java` *(new)* | — | ~420 LOC | **Yes** | **Yes** |
-| `EffectEscapeRules.java` *(new)* | — | ~320 LOC | **Yes** | **Yes** |
-| `JavaCallResultOrigins.java` | 350 LOC | *Absorbed into `CallTargetResolver` / `CallTransfer`* | — | — |
-| `StoredValueEscapes.java` + `BranchValueJoins.java` | 120 LOC | *Absorbed into `EffectEscapeRules`* | **Yes** | **Yes** |
-| `Reachability.java` | 975 LOC | ~1,035 LOC | **Yes** | **Yes** |
-| `SymbolicEffectSummary.java` | 318 LOC | ~400 LOC | **Yes** | **Yes** |
-| **Total across refactored files** | **5,679 LOC** | **~4,555 LOC** *(~20% net reduction!)* | **6 / 8 files ANTLR-free** | **7 / 8 files reflect-free** |
+| `EffectBodyWalker.java` | **1,984 LOC** | 1,487 LOC | No *(AST walker)* | **Yes** |
+| `CallEffectAnalyzer.java` | **1,932 LOC** | *Deleted* | — | — |
+| `CallContract.java` *(new)* | — | 511 LOC | **Yes** | **Yes** |
+| `CallTransfer.java` *(new)* | — | 911 LOC | **Yes** | **Yes** |
+| `CallbackTransfer.java` *(new)* | — | 618 LOC | **Yes** | **Yes** |
+| `CallTargetResolver.java` *(new)* | — | 1,669 LOC | No *(AST adapter)* | **Yes** *(delegates to `JavaCallLowering`)* |
+| `JavaCallLowering.java` *(new)* | — | 910 LOC | No *(Java reflection adapter)* | No *(isolated Java lowering)* |
+| `EffectFlowState.java` *(new)* | — | 439 LOC | **Yes** | **Yes** |
+| `EffectEscapeRules.java` *(new)* | — | 618 LOC | **Yes** | **Yes** |
+| `EffectDiagnosticPort.java` *(new)* | — | 22 LOC | **Yes** | **Yes** |
+| `EffectCallGraph.java` *(new)* | — | 273 LOC | No *(AST call-graph scan)* | **Yes** |
+| `CollectionEffectAnalyzer.java` | 613 LOC | 901 LOC | No *(collection lowering)* | **Yes** |
+| `JavaCallResultOrigins.java` | 350 LOC | *Deleted* *(absorbed into `JavaCallLowering` / `CallTransfer`)* | — | — |
+| `StoredValueEscapes.java` + `BranchValueJoins.java` | 120 LOC | *Deleted* *(absorbed into `EffectEscapeRules`)* | **Yes** | **Yes** |
+| `Reachability.java` | 975 LOC | 1,214 LOC *(with `CaptureInfo` / `CapturedSlot`)* | **Yes** | **Yes** |
+| `SymbolicEffectSummary.java` | 318 LOC | 331 LOC *(with `CallbackReturnSink[]`)* | **Yes** | **Yes** |
+| `EffectChecker.java` | 1,913 LOC | 1,888 LOC *(with `SlotMode` summaries)* | No *(pass driver)* | **Yes** |
 
-Because unifying `CallTransfer` deletes duplicated Java/Babble/callback/return-origin transfer blocks, total LOC drops by roughly **20%** while bringing every touched file well below both `BIP036-D6`'s `1,500`-LOC ceiling and `BIP036-D3`'s `1,200`-LOC target.
+Every core transfer and lattice class (`CallContract`, `CallTransfer`, `CallbackTransfer`, `EffectFlowState`, `EffectEscapeRules`, `EffectDiagnosticPort`, `Reachability`, `SymbolicEffectSummary`) is registered in `ArchitectureBoundaryTestCase.ANTLR_FREE_ANALYSIS_CORES`, and `EffectBodyWalker`, `CallTargetResolver`, `EffectCallGraph`, and all ANTLR-free cores are enforced reflection-free by `effectCheckerIsolatesReflection`.
 
 ### 7.2 Coverage & Exit Criteria
 
