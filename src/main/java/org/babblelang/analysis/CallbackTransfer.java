@@ -490,6 +490,29 @@ final class CallbackTransfer {
         }
     }
 
+    private static boolean storeCallbackReturnIntoTarget(
+            Reachability.Origin dstOrig,
+            Reachability.Origin cbRet,
+            boolean allowAbsorb,
+            EffectFlowState state) {
+        if (dstOrig.owned() && allowAbsorb) {
+            EffectEscapeRules.absorbElementIntoLocalContainer(state, dstOrig.uniqueOwner, cbRet);
+        }
+        if (cbRet.owned() && cbRet.uniqueOwner != null) {
+            EffectEscapeRules.demoteUniqueOwner(
+                    state,
+                    cbRet.uniqueOwner,
+                    allowAbsorb ? dstOrig : Reachability.Origin.IMMUTABLE);
+        }
+        EffectEscapeRules.taintReachableLocals(state, cbRet, dstOrig);
+        boolean dstLocalFresh =
+                dstOrig.owned()
+                        && !dstOrig.external
+                        && dstOrig.params.isEmpty()
+                        && !dstOrig.aliasesThis;
+        return !dstLocalFresh && !originContainedIn(cbRet, dstOrig);
+    }
+
     private static Reachability.Origin applyCallbackReturnSink(
             CallContract.CallbackReturnSink sink,
             Reachability.Origin cbRet,
@@ -499,68 +522,31 @@ final class CallbackTransfer {
             CallTransfer.CallArg cbArg,
             EffectFlowState state,
             EffectDiagnosticPort port) {
-        if (sink == null
-                || sink instanceof CallContract.CallbackReturnSink.Discarded
-                || cbRet == null
-                || cbRet == Reachability.Origin.IMMUTABLE) {
+        if (sink == null || cbRet == null || cbRet == Reachability.Origin.IMMUTABLE) {
             return Reachability.Origin.IMMUTABLE;
         }
         return switch (sink) {
             case CallContract.CallbackReturnSink.Discarded ignored -> Reachability.Origin.IMMUTABLE;
             case CallContract.CallbackReturnSink.Returned ignored -> cbRet;
             case CallContract.CallbackReturnSink.StoredIntoReceiver ignored -> {
-                if (input.hasReceiver()) {
-                    boolean recvLocalFresh =
-                            recvOrig.owned()
-                                    && !recvOrig.external
-                                    && recvOrig.params.isEmpty()
-                                    && !recvOrig.aliasesThis;
-                    if (recvOrig.owned() && effectiveMutRecv) {
-                        EffectEscapeRules.absorbElementIntoLocalContainer(
-                                state, recvOrig.uniqueOwner, cbRet);
-                    }
-                    if (cbRet.owned() && cbRet.uniqueOwner != null) {
-                        EffectEscapeRules.demoteUniqueOwner(
-                                state,
-                                cbRet.uniqueOwner,
-                                effectiveMutRecv ? recvOrig : Reachability.Origin.IMMUTABLE);
-                    }
-                    EffectEscapeRules.taintReachableLocals(state, cbRet, recvOrig);
-                    if (!recvLocalFresh && !originContainedIn(cbRet, recvOrig)) {
-                        EffectEscapeRules.markStoredOrigin(
-                                state, cbRet, "callback return", cbArg.siteKey(), false, port);
-                    }
+                if (input.hasReceiver()
+                        && storeCallbackReturnIntoTarget(
+                                recvOrig, cbRet, effectiveMutRecv, state)) {
+                    EffectEscapeRules.markStoredOrigin(
+                            state, cbRet, "callback return", cbArg.siteKey(), false, port);
                 }
                 yield Reachability.Origin.IMMUTABLE;
             }
             case CallContract.CallbackReturnSink.StoredIntoParams sp -> {
-                boolean anyNonLocal = false;
-                boolean allSelfContained = true;
+                boolean escapes = false;
                 for (CallTransfer.CallArg dst : input.args()) {
                     if (dst.formalIndex() >= 0 && sp.paramIndices().get(dst.formalIndex())) {
-                        Reachability.Origin dstOrig = dst.effectiveOrigin();
-                        boolean dstLocalFresh =
-                                dstOrig.owned()
-                                        && !dstOrig.external
-                                        && dstOrig.params.isEmpty()
-                                        && !dstOrig.aliasesThis;
-                        if (!dstLocalFresh) {
-                            anyNonLocal = true;
-                        }
-                        if (!originContainedIn(cbRet, dstOrig)) {
-                            allSelfContained = false;
-                        }
-                        if (dstOrig.owned()) {
-                            EffectEscapeRules.absorbElementIntoLocalContainer(
-                                    state, dstOrig.uniqueOwner, cbRet);
-                        }
-                        if (cbRet.owned() && cbRet.uniqueOwner != null) {
-                            EffectEscapeRules.demoteUniqueOwner(state, cbRet.uniqueOwner, dstOrig);
-                        }
-                        EffectEscapeRules.taintReachableLocals(state, cbRet, dstOrig);
+                        escapes |=
+                                storeCallbackReturnIntoTarget(
+                                        dst.effectiveOrigin(), cbRet, true, state);
                     }
                 }
-                if (anyNonLocal && !allSelfContained) {
+                if (escapes) {
                     EffectEscapeRules.markStoredOrigin(
                             state, cbRet, "callback return", cbArg.siteKey(), false, port);
                 }

@@ -14,7 +14,7 @@ import org.junit.jupiter.api.Test;
 /**
  * Direct algebraic Tier-3 property tests verifying Soundness Laws L1–L6 over {@link CallContract},
  * {@link CallTransfer}, {@link EffectFlowState}, and {@link EffectEscapeRules} without ANTLR parse
- * trees or Java reflection ({@code BIP052-D10}, {@code BIP052-P2}).
+ * trees or Java reflection ({@code BIP052-D10}, {@code BIP052-I2}).
  */
 class CallTransferPropertyTestCase {
 
@@ -51,6 +51,14 @@ class CallTransferPropertyTestCase {
         @Override
         public void report(String message, Object siteKey) {
             diagnostics.add(message);
+        }
+
+        @Override
+        public boolean isDeeplyImmutable(Type type) {
+            return Type.isCoreScalar(type)
+                    || type instanceof Type.Frozen
+                    || type == Type.NULL
+                    || type == Type.NOTHING;
         }
     }
 
@@ -113,14 +121,15 @@ class CallTransferPropertyTestCase {
         for (CallContract.SlotMode a : all) {
             assertEquals(a, a.join(a), "idempotent: " + a);
             if (!a.unique()) {
-                assertTrue(
-                        a.subsumedBy(CallContract.SlotMode.UNKNOWN),
+                assertEquals(
+                        CallContract.SlotMode.UNKNOWN,
+                        a.join(CallContract.SlotMode.UNKNOWN),
                         "non-unique slot subsumed by UNKNOWN: " + a);
             }
             for (CallContract.SlotMode b : all) {
                 assertEquals(a.join(b), b.join(a), "commutative: " + a + " vs " + b);
-                assertTrue(a.subsumedBy(a.join(b)));
-                assertTrue(b.subsumedBy(a.join(b)));
+                assertEquals(a.join(b), a.join(a.join(b)));
+                assertEquals(a.join(b), b.join(a.join(b)));
                 for (CallContract.SlotMode c : all) {
                     assertEquals(
                             a.join(b).join(c),
@@ -195,7 +204,7 @@ class CallTransferPropertyTestCase {
                         CallContract.ReturnRecipe.IMMUTABLE,
                         false);
         CallContract strong = CallContract.unknown(false, 1);
-        assertEquals(strong, weak.join(strong));
+        EffectLatticePropertyTestCase.assertContractsEqual(strong, weak.join(strong));
 
         EffectFlowState sWeak = freshState(1, true);
         RecordingPort pWeak = new RecordingPort();
@@ -825,5 +834,515 @@ class CallTransferPropertyTestCase {
                 port.diagnostics.isEmpty(),
                 "run(box.inc) alone must not self-conflict: " + port.diagnostics);
         assertTrue(s.accum.mutParams[0], "run(box.inc) must still infer mut on box");
+    }
+
+    /**
+     * Direct unit coverage for CallbackTransfer retained, forwarding, argFlow, and return sinks.
+     */
+    @Test
+    void callbackTransfer_retainedForwardingArgFlowAndReturnSinks() {
+        EffectSet hermeticOnly =
+                EffectSet.ofInferred(EnumSet.of(Effect.HERMETIC), false, true, false, true);
+        EffectSet ioEff = EffectSet.IO_DECLARED;
+
+        // 1. Retained contract checks: non-hermetic contract skips; hermetic-only & mut-recv
+        // reject.
+        CallContract.RetainedContract nonHermeticRc =
+                new CallContract.RetainedContract("K", "O", "m", ioEff, true);
+        CallContract.RetainedContract hermeticRc =
+                new CallContract.RetainedContract("K", "O", "m", hermeticOnly, false);
+        CallTransfer.CallbackCandidate mutRecvCand =
+                new CallTransfer.CallbackCandidate(
+                        false,
+                        MUT_PURE,
+                        false,
+                        CallContract.SlotMode.MUT_BORROW,
+                        new CallContract.SlotMode[0],
+                        Set.of(),
+                        Set.of(),
+                        true,
+                        "apply",
+                        false,
+                        Reachability.Origin.IMMUTABLE);
+        CallTransfer.CallArg emptyCandsArg =
+                new CallTransfer.CallArg(
+                        0,
+                        "f",
+                        "f",
+                        new Object(),
+                        MUTABLE_BOX,
+                        Reachability.Origin.IMMUTABLE,
+                        Reachability.Origin.IMMUTABLE,
+                        false,
+                        false,
+                        false,
+                        false,
+                        false,
+                        -1,
+                        List.of());
+        CallTransfer.CallArg mutRecvArg =
+                new CallTransfer.CallArg(
+                        0,
+                        "f",
+                        "f",
+                        new Object(),
+                        MUTABLE_BOX,
+                        Reachability.Origin.IMMUTABLE,
+                        Reachability.Origin.IMMUTABLE,
+                        false,
+                        false,
+                        false,
+                        false,
+                        false,
+                        -1,
+                        List.of(mutRecvCand));
+        RecordingPort p1 = new RecordingPort();
+        CallbackTransfer.checkRetainedCallbackCandidates(emptyCandsArg, nonHermeticRc, p1);
+        assertTrue(p1.diagnostics.isEmpty());
+        CallbackTransfer.checkRetainedCallbackCandidates(emptyCandsArg, hermeticRc, p1);
+        assertEquals(1, p1.diagnostics.size());
+        assertTrue(p1.diagnostics.get(0).contains("hermetic"));
+        CallbackTransfer.checkRetainedCallbackCandidates(mutRecvArg, hermeticRc, p1);
+        assertEquals(2, p1.diagnostics.size());
+
+        // 2. SYNCHRONOUS_AND_RETAINED + null callback + omitted explicit forwarding fallback.
+        EffectFlowState s2 = freshState(1, true);
+        RecordingPort p2 = new RecordingPort();
+        CallContract syncAndRet =
+                new CallContract(
+                        PURE,
+                        false,
+                        false,
+                        false,
+                        false,
+                        Set.of(),
+                        Set.of(),
+                        null,
+                        new CallContract.SlotMode[] {
+                            CallContract.SlotMode.CONST_BORROW, CallContract.SlotMode.CONST_BORROW
+                        },
+                        false,
+                        List.of(
+                                new CallContract.CallbackClause(
+                                        0,
+                                        CallContract.CallbackInvocation.SYNCHRONOUS_AND_RETAINED,
+                                        false,
+                                        null,
+                                        CallContract.CallbackReturnSink.DISCARDED,
+                                        hermeticRc),
+                                new CallContract.CallbackClause(
+                                        1,
+                                        CallContract.CallbackInvocation.SYNCHRONOUS,
+                                        true,
+                                        null,
+                                        CallContract.CallbackReturnSink.DISCARDED,
+                                        null)),
+                        CallContract.ReturnRecipe.IMMUTABLE,
+                        false);
+        CallTransfer.CallArg nullCb =
+                CallTransfer.CallArg.simple(
+                        0, "f", "null", new Object(), Type.NULL, Reachability.Origin.IMMUTABLE);
+        CallTransfer.apply(
+                syncAndRet,
+                new CallTransfer.CallSiteInput(
+                        new Object(),
+                        "hof",
+                        null,
+                        Type.INT,
+                        false,
+                        false,
+                        null,
+                        null,
+                        null,
+                        Reachability.Origin.IMMUTABLE,
+                        Reachability.Origin.IMMUTABLE,
+                        false,
+                        List.of(nullCb),
+                        Map.of(1, List.of(CallTransfer.CallbackCandidate.UNKNOWN))),
+                s2,
+                p2);
+        assertFalse(
+                s2.accum.hermetic, "omitted explicit forwarding with no default falls back to IO");
+        assertTrue(s2.accum.throwsJavaError);
+
+        // 3. forwardSymbolicCallback with null argFlow, extFlow, and recvElemFlow.
+        EffectFlowState s3 = freshState(2, true);
+        RecordingPort p3 = new RecordingPort();
+        CallContract symForward =
+                new CallContract(
+                        PURE,
+                        false,
+                        false,
+                        false,
+                        false,
+                        Set.of(),
+                        Set.of(),
+                        CallContract.SlotMode.CONST_BORROW,
+                        new CallContract.SlotMode[] {
+                            CallContract.SlotMode.CONST_BORROW, CallContract.SlotMode.CONST_BORROW
+                        },
+                        false,
+                        List.of(
+                                new CallContract.CallbackClause(
+                                        0,
+                                        CallContract.CallbackInvocation.SYNCHRONOUS,
+                                        false,
+                                        null,
+                                        CallContract.CallbackReturnSink.DISCARDED,
+                                        null),
+                                new CallContract.CallbackClause(
+                                        1,
+                                        CallContract.CallbackInvocation.SYNCHRONOUS,
+                                        false,
+                                        new CallContract.CallbackArgFlow(
+                                                new long[] {0L},
+                                                new boolean[] {true},
+                                                new boolean[] {true},
+                                                new boolean[] {true}),
+                                        CallContract.CallbackReturnSink.DISCARDED,
+                                        null)),
+                        CallContract.ReturnRecipe.IMMUTABLE,
+                        false);
+        CallTransfer.CallArg fwd0 =
+                new CallTransfer.CallArg(
+                        0,
+                        "f0",
+                        "f0",
+                        new Object(),
+                        MUTABLE_BOX,
+                        Reachability.Origin.IMMUTABLE,
+                        Reachability.Origin.IMMUTABLE,
+                        false,
+                        false,
+                        false,
+                        false,
+                        false,
+                        0,
+                        List.of());
+        CallTransfer.CallArg fwd1 =
+                new CallTransfer.CallArg(
+                        1,
+                        "f1",
+                        "f1",
+                        new Object(),
+                        MUTABLE_BOX,
+                        Reachability.Origin.IMMUTABLE,
+                        Reachability.Origin.IMMUTABLE,
+                        false,
+                        false,
+                        false,
+                        false,
+                        false,
+                        1,
+                        List.of());
+        CallTransfer.apply(
+                symForward,
+                new CallTransfer.CallSiteInput(
+                        new Object(),
+                        "m",
+                        "m",
+                        Type.INT,
+                        true,
+                        false,
+                        new Object(),
+                        "r",
+                        MUTABLE_BOX,
+                        Reachability.Origin.ofThis(Reachability.THIS_KEY, false),
+                        Reachability.Origin.IMMUTABLE,
+                        false,
+                        List.of(fwd0, fwd1),
+                        Map.of()),
+                s3,
+                p3);
+        assertTrue(s3.symbolic.calledCallbacks.get(0));
+        assertTrue(s3.symbolic.calledCallbacks.get(1));
+
+        // 4. Synchronous candidate: samInstance non-borrow escape, lexicallyEnclosed mutThis,
+        //    thisFlow/recvElemFlow mutating frozen receiver, and StoredIntoReceiver containment.
+        EffectFlowState s4 = freshState(1, true);
+        RecordingPort p4 = new RecordingPort();
+        Object param0Key = s4.config.paramKeys().get(0);
+        Reachability.Origin param0Orig = Reachability.Origin.ofParam(0, param0Key, false);
+        CallTransfer.CallbackCandidate samEscaping =
+                new CallTransfer.CallbackCandidate(
+                        false,
+                        MUT_PURE,
+                        false,
+                        new CallContract.SlotMode(true, false, false, false, true),
+                        new CallContract.SlotMode[] {
+                            CallContract.SlotMode.MUT_BORROW,
+                            CallContract.SlotMode.UNIQUE_CONSUME,
+                            CallContract.SlotMode.SHARED_READ
+                        },
+                        Set.of(),
+                        Set.of(),
+                        true,
+                        "run",
+                        true,
+                        Reachability.Origin.ofThis(Reachability.THIS_KEY, false),
+                        false,
+                        new BitSet());
+        CallContract flowContract =
+                new CallContract(
+                        PURE,
+                        false,
+                        false,
+                        false,
+                        false,
+                        Set.of(),
+                        Set.of(),
+                        CallContract.SlotMode.MUT_BORROW,
+                        new CallContract.SlotMode[] {CallContract.SlotMode.CONST_BORROW},
+                        false,
+                        List.of(
+                                new CallContract.CallbackClause(
+                                        0,
+                                        CallContract.CallbackInvocation.SYNCHRONOUS,
+                                        false,
+                                        new CallContract.CallbackArgFlow(
+                                                new long[] {0L, 0L, 0L},
+                                                new boolean[] {true, true, true},
+                                                new boolean[] {false, false, false},
+                                                new boolean[] {true, false, false}),
+                                        CallContract.CallbackReturnSink.STORED_INTO_RECEIVER,
+                                        null)),
+                        CallContract.ReturnRecipe.IMMUTABLE,
+                        false);
+        CallTransfer.CallArg cbArg4 =
+                new CallTransfer.CallArg(
+                        0,
+                        "cb",
+                        "cb",
+                        new Object(),
+                        MUTABLE_BOX,
+                        param0Orig,
+                        param0Orig,
+                        false,
+                        false,
+                        false,
+                        false,
+                        false,
+                        -1,
+                        List.of(samEscaping));
+        CallTransfer.apply(
+                flowContract,
+                new CallTransfer.CallSiteInput(
+                        new Object(),
+                        "replaceAll",
+                        "replaceAll",
+                        Type.INT,
+                        true,
+                        false,
+                        null,
+                        null,
+                        new Type.Frozen(MUTABLE_BOX),
+                        Reachability.Origin.ofUnique(new Object(), null, false)
+                                .absorbElement(Reachability.Origin.ofExternal(null, false)),
+                        Reachability.Origin.IMMUTABLE,
+                        false,
+                        List.of(cbArg4),
+                        Map.of()),
+                s4,
+                p4);
+        assertFalse(p4.diagnostics.isEmpty(), "expected frozen + escape diagnostics");
+    }
+
+    /**
+     * Direct unit coverage for CallTransfer init/self-set, Fresh absorbRecv, and External demote.
+     */
+    @Test
+    void callTransfer_initSelfSetFreshAbsorbRecvAndExternalReturn() {
+        // 1. constructingSelf + directThis unique arg + frozen non-Java shared arg + array.set
+        // ctor.
+        EffectFlowState s1 = freshState(1, true);
+        s1.flow.constructingSelf = true;
+        RecordingPort p1 = new RecordingPort();
+        Object p0Key = s1.config.paramKeys().get(0);
+        Reachability.Origin p0Orig = Reachability.Origin.ofParam(0, p0Key, false);
+        CallContract c1 =
+                new CallContract(
+                        PURE,
+                        false,
+                        false,
+                        false,
+                        false,
+                        Set.of(),
+                        Set.of(),
+                        CallContract.SlotMode.MUT_BORROW,
+                        new CallContract.SlotMode[] {
+                            CallContract.SlotMode.UNIQUE_CONSUME,
+                            CallContract.SlotMode.SHARED_READ,
+                            new CallContract.SlotMode(false, false, false, false, false)
+                        },
+                        false,
+                        List.of(),
+                        new CallContract.ReturnRecipe.Fresh(new BitSet(), true, true),
+                        false);
+        CallTransfer.CallArg a0 =
+                new CallTransfer.CallArg(
+                        0,
+                        "u",
+                        "this",
+                        new Object(),
+                        new Type.Frozen(MUTABLE_BOX),
+                        Reachability.Origin.ofThis(Reachability.THIS_KEY, false),
+                        Reachability.Origin.ofThis(Reachability.THIS_KEY, false),
+                        false,
+                        false,
+                        true,
+                        false,
+                        false,
+                        -1,
+                        List.of());
+        CallTransfer.CallArg a1 =
+                new CallTransfer.CallArg(
+                        1,
+                        "s",
+                        "fb",
+                        new Object(),
+                        new Type.Frozen(MUTABLE_BOX),
+                        Reachability.Origin.IMMUTABLE,
+                        Reachability.Origin.IMMUTABLE,
+                        false,
+                        false,
+                        false,
+                        false,
+                        false,
+                        -1,
+                        List.of());
+        CallTransfer.CallArg a2 =
+                CallTransfer.CallArg.simple(2, "v", "p0", new Object(), MUTABLE_BOX, p0Orig);
+        CallTransfer.apply(
+                c1,
+                new CallTransfer.CallSiteInput(
+                        new Object(),
+                        "set",
+                        "set",
+                        MUTABLE_BOX,
+                        true,
+                        false,
+                        null,
+                        null,
+                        MUTABLE_BOX,
+                        Reachability.Origin.ofThis(Reachability.THIS_KEY, false),
+                        Reachability.Origin.IMMUTABLE,
+                        false,
+                        List.of(a0, a1, a2),
+                        Map.of()),
+                s1,
+                p1);
+        assertTrue(
+                p1.diagnostics.stream().anyMatch(m -> m.contains("Cannot move or consume this")),
+                "expected init this move error: " + p1.diagnostics);
+        assertTrue(
+                p1.diagnostics.stream().anyMatch(m -> m.contains("shared parameter")),
+                "expected frozen shared error: " + p1.diagnostics);
+        assertTrue(s1.accum.ctorStoredParams.get(0), "array.set on this records ctorStoredParams");
+
+        // 2. Callee capture with mutThis + lexicallyEnclosed vs calleeOrig.aliasesThis.
+        EffectFlowState s2 = freshState(0, true);
+        RecordingPort p2 = new RecordingPort();
+        CallContract mutThisCallee =
+                new CallContract(
+                        MUT_PURE,
+                        false,
+                        false,
+                        false,
+                        false,
+                        Set.of(),
+                        Set.of(),
+                        null,
+                        new CallContract.SlotMode[0],
+                        false,
+                        List.of(),
+                        CallContract.ReturnRecipe.IMMUTABLE,
+                        false);
+        CallTransfer.apply(
+                mutThisCallee,
+                new CallTransfer.CallSiteInput(
+                        new Object(),
+                        "m",
+                        null,
+                        Type.INT,
+                        false,
+                        false,
+                        null,
+                        null,
+                        null,
+                        Reachability.Origin.IMMUTABLE,
+                        Reachability.Origin.IMMUTABLE,
+                        true,
+                        List.of(),
+                        Map.of()),
+                s2,
+                p2);
+        assertTrue(s2.accum.mutThis);
+
+        EffectFlowState s3 = freshState(0, true);
+        RecordingPort p3 = new RecordingPort();
+        CallTransfer.apply(
+                mutThisCallee,
+                new CallTransfer.CallSiteInput(
+                        new Object(),
+                        "m",
+                        null,
+                        Type.INT,
+                        false,
+                        false,
+                        null,
+                        null,
+                        null,
+                        Reachability.Origin.IMMUTABLE,
+                        Reachability.Origin.ofThis(Reachability.THIS_KEY, false),
+                        false,
+                        List.of(),
+                        Map.of()),
+                s3,
+                p3);
+        assertTrue(s3.accum.mutThis);
+
+        // 3. External return recipe demotes unique arg and strips unique from return origin.
+        EffectFlowState s4 = freshState(0, true);
+        RecordingPort p4 = new RecordingPort();
+        Object localKey = new Object();
+        Reachability.Origin uniqueLocal = Reachability.Origin.ofUnique(localKey, localKey, false);
+        s4.flow.env.put(localKey, uniqueLocal);
+        BitSet join0 = new BitSet();
+        join0.set(0);
+        CallContract extRet =
+                new CallContract(
+                        PURE,
+                        false,
+                        false,
+                        false,
+                        false,
+                        Set.of(),
+                        Set.of(),
+                        null,
+                        new CallContract.SlotMode[] {CallContract.SlotMode.CONST_BORROW},
+                        false,
+                        List.of(),
+                        new CallContract.ReturnRecipe.External(false, join0),
+                        false);
+        Reachability.Origin out =
+                CallTransfer.apply(
+                        extRet,
+                        CallTransfer.CallSiteInput.receiverless(
+                                new Object(),
+                                "ext",
+                                MUTABLE_BOX,
+                                Reachability.Origin.IMMUTABLE,
+                                List.of(
+                                        CallTransfer.CallArg.simple(
+                                                0,
+                                                "x",
+                                                "x",
+                                                new Object(),
+                                                MUTABLE_BOX,
+                                                uniqueLocal))),
+                        s4,
+                        p4);
+        assertFalse(out.owned(), "External return must not be owned/unique");
+        assertFalse(s4.flow.env.get(localKey).owned(), "unique local arg must be demoted");
     }
 }

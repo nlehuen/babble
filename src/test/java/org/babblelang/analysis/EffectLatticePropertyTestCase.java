@@ -14,7 +14,7 @@ import org.junit.jupiter.api.Test;
  * Exhaustive Tier-3 algebraic lattice property tests for {@link CallContract}, {@link
  * Reachability}, and {@link EffectFlowState} verifying Soundness Law L1 (commutativity,
  * associativity, idempotence, top-bounding, and finite-height loop widening) without ANTLR parse
- * trees ({@code BIP052-D10}, {@code BIP052-P6}).
+ * trees ({@code BIP052-D10}, {@code BIP052-I6}).
  */
 class EffectLatticePropertyTestCase {
 
@@ -96,14 +96,55 @@ class EffectLatticePropertyTestCase {
                                 new boolean[] {true, false},
                                 new boolean[] {false, true}));
         for (var a : flows) {
-            assertEquals(a, a.join(a));
+            assertArgFlowsEqual(a, a.join(a));
             for (var b : flows) {
-                assertEquals(a.join(b), b.join(a));
+                assertArgFlowsEqual(a.join(b), b.join(a));
                 for (var c : flows) {
-                    assertEquals(a.join(b).join(c), a.join(b.join(c)));
+                    assertArgFlowsEqual(a.join(b).join(c), a.join(b.join(c)));
                 }
             }
         }
+    }
+
+    private static void assertArgFlowsEqual(
+            CallContract.CallbackArgFlow a, CallContract.CallbackArgFlow b) {
+        if (a == null || b == null) {
+            assertEquals(a, b);
+            return;
+        }
+        org.junit.jupiter.api.Assertions.assertArrayEquals(a.paramMasks(), b.paramMasks());
+        org.junit.jupiter.api.Assertions.assertArrayEquals(a.thisFlow(), b.thisFlow());
+        org.junit.jupiter.api.Assertions.assertArrayEquals(a.extFlow(), b.extFlow());
+        org.junit.jupiter.api.Assertions.assertArrayEquals(a.recvElemFlow(), b.recvElemFlow());
+    }
+
+    private static void assertClausesEqual(
+            CallContract.CallbackClause a, CallContract.CallbackClause b) {
+        assertEquals(a.paramIndex(), b.paramIndex());
+        assertEquals(a.invocation(), b.invocation());
+        assertEquals(a.explicitForwarding(), b.explicitForwarding());
+        assertArgFlowsEqual(a.argFlow(), b.argFlow());
+        assertEquals(a.returnSink(), b.returnSink());
+        assertEquals(a.retainedContract(), b.retainedContract());
+    }
+
+    static void assertContractsEqual(CallContract a, CallContract b) {
+        assertEquals(a.effects(), b.effects());
+        assertEquals(a.throwsJavaError(), b.throwsJavaError());
+        assertEquals(a.explicitNothrow(), b.explicitNothrow());
+        assertEquals(a.hasRuntimeCallCheck(), b.hasRuntimeCallCheck());
+        assertEquals(a.isJavaCall(), b.isJavaCall());
+        assertEquals(a.frameReadOwners(), b.frameReadOwners());
+        assertEquals(a.frameWriteOwners(), b.frameWriteOwners());
+        assertEquals(a.receiverMode(), b.receiverMode());
+        org.junit.jupiter.api.Assertions.assertArrayEquals(a.paramModes(), b.paramModes());
+        assertEquals(a.varArgs(), b.varArgs());
+        assertEquals(a.callbacks().size(), b.callbacks().size());
+        for (int i = 0; i < a.callbacks().size(); i++) {
+            assertClausesEqual(a.callbacks().get(i), b.callbacks().get(i));
+        }
+        assertEquals(a.returnRecipe(), b.returnRecipe());
+        assertEquals(a.localFreshRecvConfined(), b.localFreshRecvConfined());
     }
 
     @Test
@@ -202,11 +243,11 @@ class EffectLatticePropertyTestCase {
 
         List<CallContract> list = List.of(c1, c2, top);
         for (var a : list) {
-            assertEquals(a, a.join(a));
+            assertContractsEqual(a, a.join(a));
             for (var b : list) {
-                assertEquals(a.join(b), b.join(a));
+                assertContractsEqual(a.join(b), b.join(a));
                 for (var c : list) {
-                    assertEquals(a.join(b).join(c), a.join(b.join(c)));
+                    assertContractsEqual(a.join(b).join(c), a.join(b.join(c)));
                 }
             }
         }
@@ -227,7 +268,7 @@ class EffectLatticePropertyTestCase {
                         List.of(),
                         CallContract.ReturnRecipe.IMMUTABLE,
                         true);
-        assertEquals(top, simple.join(top));
+        assertContractsEqual(top, simple.join(top));
     }
 
     @Test

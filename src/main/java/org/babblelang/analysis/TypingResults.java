@@ -10,7 +10,7 @@ import org.babblelang.parser.BabbleParser;
 /**
  * Downstream read-only typing output tables produced by a single {@link TypingPass} walk and
  * consumed by {@link TypedProgram}, {@link EffectChecker}, {@link LoweringAnalyzer}, and {@link
- * DispatchTargetDeriver} ({@code BIP036-P1}, {@code BIP052-D15}).
+ * DispatchTargetDeriver} ({@code BIP036-I1}, {@code BIP052-D15}).
  */
 final class TypingResults {
     final Map<ParserRuleContext, Type> types = new HashMap<>();

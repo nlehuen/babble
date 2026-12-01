@@ -9,7 +9,7 @@ import java.util.Set;
 /**
  * ANTLR-free, reflection-free abstract ownership, mutation, escape, and branch-join transitions
  * over {@link EffectFlowState} and {@link Reachability.Origin} ({@code BIP052-D5}, {@code
- * BIP052-P1}).
+ * BIP052-I1}).
  *
  * <p>Unifies {@code StoredValueEscapes}, {@code BranchValueJoins}, and the escape/mutation/move
  * transitions formerly embedded in {@link EffectBodyWalker} so they can be verified algebraically

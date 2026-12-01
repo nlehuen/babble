@@ -10,7 +10,7 @@ import org.antlr.v4.runtime.ParserRuleContext;
 
 /**
  * Unified diagnostic and warning accumulator for {@link TypeChecker} and {@link EffectChecker}
- * ({@code BIP036-P1}). Separates per-walk type diagnostics/warnings from persistent effect and
+ * ({@code BIP036-I1}). Separates per-walk type diagnostics/warnings from persistent effect and
  * SAM-demotion diagnostics, and publishes them in deterministic source order to {@link
  * ScopeAnalysis}.
  */

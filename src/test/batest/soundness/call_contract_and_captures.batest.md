@@ -1,0 +1,531 @@
+# Soundness regressions: `CallContract`, first-class captures & callback contracts (`BIP052`)
+
+Regression tests for the unified `CallContract` / `CallTransfer` / `CallbackTransfer` engine (`BIP052`): first-class `CaptureInfo` on bound methods and closures across locals, branches, and loops (`BIP052-D2`, `BIP052-D12`), explicit `mut` for bound `mut` method selection on `this` (`BIP052-D11`), symbolic HOF lowering and `CallbackReturnSink` provenance (`BIP052-D3`, `BIP052-D13`), curated Java SAM `calling` axioms (`BIP052-D14`), and exception-path `MOVED` propagation (`BIP052-L8`).
+
+## Bound mut method aliased through local variable enforces exclusivity (BIP052-D2)
+
+```babble
+def Box = class (var x: int) (
+    def inc = fn mut (): int -> ( this.x += 1; this.x )
+)
+def run = fn calling f (b: Box, f: fn (): int): int -> (
+    def before = b.x
+    def after = f()
+    before + after
+)
+def bad = fn (mut b: Box): int -> (
+    def f = b.inc
+    run(b, f)
+)
+```
+
+```error
+Exclusivity error: mut target b aliases argument b
+```
+
+## Bound mut method joined across branches preserves capture exclusivity (BIP052-D2)
+
+```babble
+def Box = class (var x: int) (
+    def inc = fn mut (): int -> ( this.x += 1; this.x )
+)
+def run = fn calling f (b: Box, f: fn (): int): int -> ( f(); b.x )
+def bad = fn (c: bool, mut a: Box, mut b: Box): int -> (
+    def f = if c then ( a.inc ) else ( b.inc )
+    run(a, f)
+)
+```
+
+```error
+Exclusivity error: mut target a aliases argument a
+```
+
+## Selecting bound mut method on this inside shared method requires mut (BIP052-D11)
+
+```babble
+def Box = class (var x: int) (
+    def inc = fn mut (): int -> ( this.x += 1; this.x )
+    def leak = fn shared () -> ( this.inc )
+)
+```
+
+```error
+Cannot mutate this (bound mut method inc): function is not declared mut
+```
+
+## Direct call to bound mut method aliasing an argument is rejected (BIP052-D2)
+
+```babble
+def Box = class (var x: int) (
+    def incWith = fn mut (other: Box): int -> ( this.x += other.x; this.x )
+)
+def bad = fn (mut b: Box): int -> (
+    def f = b.incWith
+    f(b)
+)
+```
+
+```error
+Exclusivity error: mut target b aliases argument b
+```
+
+## Implicit symbolic HOF checks union callback members soundly (BIP052-D3)
+
+```babble
+def Box = class (var x: int) ()
+def apply = fn (x, f) -> ( f(x) )
+def good = fn (b: Box): int -> ( b.x )
+def impure = fn io (b: Box): int -> ( println(b.x); b.x )
+def bad = fn (c: bool, b: Box): int -> (
+    def cb = if c then ( good ) else ( impure )
+    apply(b, cb)
+)
+```
+
+```error
+Function bad violates pure guarantee (performs I/O or external mutation): mark function as io
+```
+
+## Implicit symbolic HOF enforces bound-method capture exclusivity (BIP052-D2, BIP052-D3)
+
+```babble
+def Box = class (var x: int) (
+    def inc = fn mut (): int -> ( this.x += 1; this.x )
+)
+def apply = fn (b, f) -> ( def before = b.x; def after = f(); before + after )
+def bad = fn (mut b: Box): int -> (
+    def f = b.inc
+    apply(b, f)
+)
+```
+
+```error
+Exclusivity error: mut target b aliases argument b
+```
+
+## Callback returning borrowed parameter into receiver via List.replaceAll is rejected (BIP052-D14)
+
+```babble
+def Box = class (var x: int) ()
+def bad = fn volatile (mut xs: list of Box, b: Box): void -> (
+    xs.replaceAll(fn volatile (e: Box): Box -> ( b ))
+)
+```
+
+```error
+Borrowed parameter b escapes via callback return: mark parameter as shared b
+```
+
+## Callback returning its own element in List.replaceAll stays borrowed (BIP052-D14)
+
+```babble
+def Box = class (var x: int) ()
+def ok = fn (mut xs: list of Box): int -> (
+    xs.replaceAll(fn (e: Box): Box -> ( e ))
+    xs.size()
+)
+assert(ok(list of Box(Box(1))) == 1)
+```
+
+## Callback returning borrowed parameter into container via concrete HOF is rejected (BIP052-D13)
+
+```babble
+def Box = class (var x: int) ()
+def fill = fn calling f (mut xs: list of Box, f: fn (): Box): void -> (
+    xs.add(f())
+    ()
+)
+def bad = fn (mut xs: list of Box, b: Box): void -> (
+    fill(xs, fn (): Box -> ( b ))
+)
+```
+
+```error
+Borrowed parameter b escapes via callback return: mark parameter as shared b
+```
+
+## List.forEach rejects escaping element from borrowed collection (BIP052-D14)
+
+```babble
+def Box = class (var x: int) ()
+var leaked: Box? = null
+def bad = fn io (xs: list of Box): void -> (
+    xs.forEach(fn io (shared e: Box): void -> ( leaked = e ))
+)
+```
+
+```error
+Borrowed parameter xs escapes via callback argument: mark parameter as shared xs
+```
+
+## Loop-widened bound mut method preserves capture exclusivity (BIP052-D12)
+
+```babble
+def Box = class (var x: int) (
+    def inc = fn mut (): int -> ( this.x += 1; this.x )
+)
+def run = fn calling f (b: Box, f: fn (): int): int -> ( f(); b.x )
+def bad = fn (mut a: Box, mut b: Box): int -> (
+    var f = a.inc
+    var i = 0
+    while i < 3 then (
+        if i == 1 then ( f = b.inc )
+        i += 1
+    )
+    run(a, f)
+)
+```
+
+```error
+Exclusivity error: mut target a aliases argument a
+```
+
+## Closure capturing mut binding enforces exclusivity in io functions (BIP052-D2)
+
+```babble
+def Box = class (var x: int) (
+    def inc = fn mut (): int -> ( this.x += 1; this.x )
+)
+def run = fn calling f (b: Box, f: fn (): int): int -> ( f(); b.x )
+def bad = fn io (mut b: Box): int -> (
+    def f = fn io (): int -> ( b.inc() )
+    run(b, f)
+)
+```
+
+```error
+Exclusivity error: mut target b aliases argument b
+```
+
+## Local-aliased Java bound mut method enforces exclusivity and stays pure when disjoint (BIP052-D2)
+
+```babble
+def run = fn calling f (xs: java.util.ArrayList of int, f: fn (int): bool): int -> ( f(1); xs.size() )
+def ok = fn (mut a: java.util.ArrayList of int, b: java.util.ArrayList of int): int -> (
+    def addFn = a.add
+    run(b, addFn)
+)
+def a = java.util.ArrayList of int()
+def b = java.util.ArrayList of int()
+b.add(10)
+b.add(20)
+assert(ok(a, b) == 2)
+```
+
+## Local-aliased Java bound mut method aliasing another argument is rejected (BIP052-D2)
+
+```babble
+def run = fn calling f (xs: java.util.ArrayList of int, f: fn (int): bool): int -> ( f(1); xs.size() )
+def bad = fn io (mut xs: java.util.ArrayList of int): int -> (
+    def addFn = xs.add
+    run(xs, addFn)
+)
+```
+
+```error
+Exclusivity error: mut target xs aliases argument xs
+```
+
+## Abstract interface calling method defaults callback return sink to Escaped (BIP052-D13)
+
+```babble
+def Box = class (var x: int) ()
+def Runner = interface (
+    def run: fn calling f (f: fn (): Box): void
+)
+def bad = fn volatile (r: Runner, b: Box): void -> (
+    r.run(fn (): Box -> ( b ))
+)
+```
+
+```error
+Borrowed parameter b escapes via callback return: mark parameter as shared b
+```
+
+## Implicit symbolic HOF returning callback identity result demotes unique owner (BIP052-D13)
+
+```babble
+def Box = class (var x: int) ()
+def apply = fn (x, f) -> ( f(x) )
+def takeU = fn (unique b: Box): int -> ( b.x )
+def bad = fn (): int -> (
+    def b = Box(1)
+    def alias = apply(b, fn (a: Box): Box -> ( a ))
+    takeU(b) + alias.x
+)
+```
+
+```error
+Argument for unique parameter b must be unique
+```
+
+## Throwing unique-consuming call propagates MOVED to catch handler (BIP052-L8)
+
+```babble
+def Box = class (var x: int) ()
+def takeAndThrow = fn (unique b: Box): int -> ( throw java.lang.RuntimeException("boom") )
+def bad = fn (): int -> (
+    def b = Box(1)
+    try ( takeAndThrow(b) ) catch e then ( b.x )
+)
+```
+
+```error
+Use of moved variable b
+```
+
+## Map.replaceAll and Map.forEach enforce curated SAM callback flow and return sink (BIP052-D14)
+
+```babble
+def Box = class (var x: int) ()
+def bad = fn volatile (mut m: map of (string, Box), b: Box): void -> (
+    m.replaceAll(fn (k: string, v: Box): Box -> ( b ))
+)
+```
+
+```error
+Borrowed parameter b escapes via callback return: mark parameter as shared b
+```
+
+## Map.forEach rejects escaping element from borrowed map (BIP052-D14)
+
+```babble
+def Box = class (var x: int) ()
+var leaked: Box? = null
+def bad = fn io (m: map of (string, Box)): void -> (
+    m.forEach(fn io (k: string, shared v: Box): void -> ( leaked = v ))
+)
+```
+
+```error
+Borrowed parameter m escapes via callback argument: mark parameter as shared m
+```
+
+## Closure capturing mut binding cannot mutate const parameter in io function (BIP052-D2)
+
+```babble
+def Box = class (var x: int) (
+    def inc = fn mut (): int -> ( this.x += 1; this.x )
+)
+def bad = fn io (b: Box): int -> (
+    def f = fn io (): int -> ( b.inc() )
+    f()
+)
+```
+
+```error
+Cannot mutate parameter b (bound mut method f): mark parameter as mut b
+```
+
+## Union callable joins mut and const contracts via CallContract.join (BIP052-D1)
+
+```babble
+def Box = class (var x: int) ()
+def readBox = fn (b: Box): int -> ( b.x )
+def bumpBox = fn (mut b: Box): int -> ( b.x += 1; b.x )
+def run = fn (c: bool, mut b: Box): int -> (
+    def f = if c then ( readBox ) else ( bumpBox )
+    f(b)
+)
+assert(run(true, Box(5)) == 5)
+assert(run(false, Box(5)) == 6)
+```
+
+## Union callable rejects const parameter when any branch mutates (BIP052-D1)
+
+```babble
+def Box = class (var x: int) ()
+def readBox = fn (b: Box): int -> ( b.x )
+def bumpBox = fn (mut b: Box): int -> ( b.x += 1; b.x )
+def bad = fn (c: bool, b: Box): int -> (
+    def f = if c then ( readBox ) else ( bumpBox )
+    f(b)
+)
+```
+
+```error
+Cannot mutate parameter b (mut parameter b): mark parameter as mut b
+```
+
+## Union callable with frame-local closures joins frame read and write owners (BIP052-D1)
+
+```babble
+def run = fn io (c: bool): int -> (
+    var a = 1
+    var b = 2
+    def incA = fn io (): int -> ( a += 1; a )
+    def incB = fn io (): int? -> ( b += 1; b )
+    def f = if c then ( incA ) else ( incB )
+    def r = f()
+    (if r != null then ( r ) else ( 0 )) + a + b
+)
+assert(run(true) == 6)
+assert(run(false) == 7)
+```
+
+## Union callable with unique-consuming branch consumes unique local once (BIP052-D1)
+
+```babble
+def Box = class (var x: int) ()
+def takeU = fn (unique b: Box): int -> ( b.x )
+def readB = fn (b: Box): int -> ( b.x )
+def ok = fn (c: bool): int -> (
+    def b = Box(7)
+    def f = if c then ( takeU ) else ( readB )
+    f(b)
+)
+assert(ok(true) == 7)
+assert(ok(false) == 7)
+```
+
+## Union of symbolic HOFs joins callback arg flows and return sinks (BIP052-D3, BIP052-D13)
+
+```babble
+def Box = class (var x: int) ()
+def h1 = fn (x: Box, f: fn (Box): Box): Box -> ( f(x) )
+def h2 = fn (x: Box, f: fn (Box): Box): Box? -> ( def r = f(x); x )
+def ok = fn (c: bool): int -> (
+    def b = Box(9)
+    def h = if c then ( h1 ) else ( h2 )
+    def r = h(b, fn (a: Box): Box -> ( a ))
+    (if r != null then ( r ) else ( b )).x
+)
+assert(ok(true) == 9)
+assert(ok(false) == 9)
+```
+
+## Union of explicit calling HOFs joins callback clauses and return sinks (BIP052-D13)
+
+```babble
+def Box = class (var x: int) ()
+def storeRet = fn calling f (mut xs: list of Box, f: fn (): Box): Box -> ( def v = f(); xs.add(v); v )
+def dropRet = fn calling f (mut xs: list of Box, f: fn (): Box): Box -> ( f(); Box(0) )
+def bad = fn (c: bool, mut xs: list of Box, b: Box): Box -> (
+    def h = if c then ( storeRet ) else ( dropRet )
+    h(xs, fn (): Box -> ( b ))
+)
+```
+
+```error
+Borrowed parameter b escapes via callback return: mark parameter as shared b
+```
+
+## Callback returning borrowed param into fresh local list via List.replaceAll stays borrowed (BIP052-D14)
+
+```babble
+def Box = class (var x: int) ()
+def ok = fn volatile (b: Box): int -> (
+    def xs = list of Box(Box(1))
+    xs.replaceAll(fn volatile (e: Box): Box -> ( b ))
+    xs.get(0).x
+)
+assert(ok(Box(42)) == 42)
+```
+
+## Callback returning unique local into container demotes unique owner (BIP052-D13)
+
+```babble
+def Box = class (var x: int) ()
+def fill = fn calling f (mut xs: list of Box, f: fn (): Box): void -> (
+    xs.add(f())
+    ()
+)
+def takeU = fn (unique b: Box): int -> ( b.x )
+def bad = fn (mut xs: list of Box): int -> (
+    def u = Box(3)
+    fill(xs, fn (): Box -> ( u ))
+    takeU(u)
+)
+```
+
+```error
+Argument for unique parameter b must be unique
+```
+
+## Callback returning unique local into Escaped sink demotes unique owner (BIP052-D13)
+
+```babble
+def Box = class (var x: int) ()
+def Runner = interface (
+    def run: fn calling f (f: fn (): Box): void
+)
+def takeU = fn (unique b: Box): int -> ( b.x )
+def bad = fn volatile (r: Runner): int -> (
+    def u = Box(3)
+    r.run(fn (): Box -> ( u ))
+    takeU(u)
+)
+```
+
+```error
+Argument for unique parameter b must be unique
+```
+
+## Collection.removeIf with pure predicate stays pure on local list (BIP052-D14)
+
+```babble
+def ok = fn (): int -> (
+    def xs = list of int(1, 2, 3, 4)
+    xs.removeIf(fn (x: int): bool -> ( x mod 2 == 0 ))
+    xs.size()
+)
+assert(ok() == 2)
+```
+
+## Symbolic HOF rejects passing frozen value into mut, unique, or shared callback param (BIP052-D3)
+
+```babble
+def Box = class (var x: int) ()
+def apply = fn (x, f) -> ( f(x) )
+def badMut = fn (): int -> (
+    def fb = freeze(Box(1))
+    apply(fb, fn (mut b: Box): int -> ( b.x += 1; b.x ))
+)
+```
+
+```error
+Cannot pass frozen value to mut parameter
+```
+
+## Symbolic HOF rejects passing frozen value to unique callback param (BIP052-D3)
+
+```babble
+def Box = class (var x: int) ()
+def apply = fn (x, f) -> ( f(x) )
+def badUnique = fn (): int -> (
+    def fb = freeze(Box(1))
+    apply(fb, fn (unique b: Box): int -> ( b.x ))
+)
+```
+
+```error
+Argument for unique parameter b cannot be frozen
+```
+
+## Java retained callback comparator rejects impure comparator on TreeSet (BIP052-D3)
+
+```babble
+def bad = fn io (): int -> (
+    def s = java.util.TreeSet of int(fn io (a: int, b: int): int -> ( println(a); a - b ))
+    s.size()
+)
+```
+
+```error
+Callback kept by java.util.TreeSet.<init> violates pure guarantee of axiom java.lang.Iterable.iterator
+```
+
+## First-class class constructor passed as callback propagates constructor io effect (BIP052-D3)
+
+```babble
+def Loud = class () (
+    def v: int
+    init io (x: int) -> ( println(x); this.v = x )
+)
+def callIt = fn calling f (f: fn (int): Loud, x: int): int -> ( f(x).v )
+def bad = fn (): int -> ( callIt(Loud, 1) )
+```
+
+```error
+Function bad violates pure guarantee (performs I/O or external mutation): mark function as io
+```

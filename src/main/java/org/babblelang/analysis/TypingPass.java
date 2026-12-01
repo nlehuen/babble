@@ -14,7 +14,7 @@ import org.antlr.v4.runtime.ParserRuleContext;
 import org.babblelang.parser.BabbleParser;
 
 /**
- * Per-walk transient state of {@link TypeChecker} ({@code BIP036-P1}). Instantiating a fresh {@code
+ * Per-walk transient state of {@link TypeChecker} ({@code BIP036-I1}). Instantiating a fresh {@code
  * TypingPass} replaces {@code TypeChecker.resetPass()} so no walk-scoped map or flag can leak
  * between convergence and verification walks.
  */

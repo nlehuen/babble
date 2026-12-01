@@ -1,11 +1,8 @@
 package org.babblelang.analysis;
 
 import java.util.BitSet;
-import java.util.Collections;
 import java.util.EnumSet;
-import java.util.IdentityHashMap;
 import java.util.List;
-import java.util.Set;
 import org.babblelang.effects.Effect;
 
 /**
@@ -148,12 +145,9 @@ final class SymbolicEffectSummary {
     }
 
     /**
-     * Instantiates this symbolic summary at a call site supplying {@code boundCallbacks} (and
-     * optional intra-file {@code boundSummaries} for exact {@code readParams} / frame-local closure
-     * propagation).
+     * Instantiates this symbolic summary using the declared parameter types {@code boundCallbacks}.
      */
-    EffectChecker.CallableSummary instantiate(
-            Type.Function[] boundCallbacks, EffectChecker.CallableSummary[] boundSummaries) {
+    EffectChecker.CallableSummary instantiate(Type.Function[] boundCallbacks) {
         if (!isParametric()) {
             return base;
         }
@@ -176,42 +170,18 @@ final class SymbolicEffectSummary {
         boolean[] mutParams = residualMutParams.clone();
         boolean[] borrowParams = residualBorrowParams.clone();
         boolean[] readParams = residualReadParams.clone();
-        Set<Object> frameReads = null;
-        Set<Object> frameWrites = null;
 
         for (int i = calledCallbacks.nextSetBit(0); i >= 0; i = calledCallbacks.nextSetBit(i + 1)) {
             Type.Function argFn = i < boundCallbacks.length ? boundCallbacks[i] : null;
-            EffectChecker.CallableSummary argSum =
-                    (boundSummaries != null && i < boundSummaries.length)
-                            ? boundSummaries[i]
-                            : null;
             EffectSet cbEffects =
-                    argSum != null
-                            ? argSum.effects()
-                            : (argFn != null
-                                    ? argFn.effects()
-                                    : (i < defaultCallbackEffects.length
-                                            ? defaultCallbackEffects[i]
-                                            : null));
+                    argFn != null
+                            ? argFn.effects()
+                            : (i < defaultCallbackEffects.length
+                                    ? defaultCallbackEffects[i]
+                                    : null);
             if (cbEffects != null) {
                 effs.retainAll(cbEffects.effects());
                 terminating &= cbEffects.terminating();
-            }
-            if (argSum != null) {
-                if (!argSum.frameReadOwners().isEmpty()) {
-                    if (frameReads == null) {
-                        frameReads = Collections.newSetFromMap(new IdentityHashMap<>());
-                        frameReads.addAll(base.frameReadOwners());
-                    }
-                    frameReads.addAll(argSum.frameReadOwners());
-                }
-                if (!argSum.frameWriteOwners().isEmpty()) {
-                    if (frameWrites == null) {
-                        frameWrites = Collections.newSetFromMap(new IdentityHashMap<>());
-                        frameWrites.addAll(base.frameWriteOwners());
-                    }
-                    frameWrites.addAll(argSum.frameWriteOwners());
-                }
             }
             if (i < paramFlow.length && paramFlow[i] != null) {
                 long[] masks = paramFlow[i];
@@ -220,20 +190,12 @@ final class SymbolicEffectSummary {
                 List<Type.Parameter> cbParams = argFn != null ? argFn.parameters() : List.of();
                 int cbArity = Math.max(masks.length, cbParams.size());
                 for (int m = 0; m < cbArity && m < masks.length; m++) {
-                    boolean cbMut =
-                            (argSum != null && m < argSum.mutParams().length)
-                                    ? argSum.mutParams()[m]
-                                    : (m < cbParams.size() && cbParams.get(m).mut());
-                    boolean cbBorrow =
-                            (argSum != null && m < argSum.borrowParams().length)
-                                    ? argSum.borrowParams()[m]
-                                    : (m >= cbParams.size() || cbParams.get(m).borrow());
+                    boolean cbMut = m < cbParams.size() && cbParams.get(m).mut();
+                    boolean cbBorrow = m >= cbParams.size() || cbParams.get(m).borrow();
                     boolean cbReads =
-                            (argSum != null && m < argSum.readParams().length)
-                                    ? argSum.readParams()[m]
-                                    : (m < cbParams.size()
-                                            && !cbParams.get(m).mut()
-                                            && !Type.isCoreScalar(cbParams.get(m).type()));
+                            m < cbParams.size()
+                                    && !cbParams.get(m).mut()
+                                    && !Type.isCoreScalar(cbParams.get(m).type());
 
                     long mask = masks[m];
                     if (cbMut) {
@@ -301,16 +263,13 @@ final class SymbolicEffectSummary {
                         isVol,
                         false);
 
-        Set<Object> nextFrameReads = frameReads != null ? frameReads : base.frameReadOwners();
-        Set<Object> nextFrameWrites = frameWrites != null ? frameWrites : base.frameWriteOwners();
-
         return new EffectChecker.CallableSummary(
                 combined,
                 mutParams,
                 borrowParams,
                 base.uniqueParams(),
-                nextFrameReads,
-                nextFrameWrites,
+                base.frameReadOwners(),
+                base.frameWriteOwners(),
                 base.deepMutThis() || mutThis,
                 base.returnParams(),
                 base.returnThis(),
