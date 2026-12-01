@@ -4,7 +4,7 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Locale;
-import org.babblelang.runtime.BabbleException;
+import org.babblelang.runtime.jvm.BabbleException;
 
 /**
  * CLI {@code -Dbabble.dumpIr} observer backed by the unified {@link IrObserver} pipeline ({@code

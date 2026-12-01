@@ -6,17 +6,21 @@ Read this reference before designing decompositions in Phase 2 or executing edit
 
 `src/test/java/org/babblelang/tests/ArchitectureBoundaryTestCase.java` enforces bytecode-level architectural boundaries on every test run:
 
-- **No reverse dependencies into interpreter**: `analysis`, `ir`, `opt`, `compiler`, and `wasm` must never reference `org.babblelang.engine.impl.*` (outside `org.babblelang.runtime.*`).
+- **No reverse dependencies into interpreter**: `analysis`, `ir`, `opt`, `compiler`, `backend.jvm`, `backend.wasm`, and `runtime.wasm` must never reference `org.babblelang.engine.impl.*`.
 - **ANTLR isolation**: Zero `org.antlr.*` or `org.babblelang.parser.*` references in:
-  - `org.babblelang.ir.*` (except `HirBuilder`),
+  - `org.babblelang.ir.*` (except `HirBuilder`, `HirDeclLowerer`, `HirCallLowerer`, `HirMatchLowerer`),
   - `org.babblelang.opt.*`,
   - `org.babblelang.compiler.*` (except `BabbleCompiler`),
-  - `org.babblelang.wasm.*`,
+  - `org.babblelang.backend.jvm.*`,
+  - `org.babblelang.backend.wasm.*` and `org.babblelang.runtime.wasm.*`,
   - any class listed in `ANTLR_FREE_ANALYSIS_CORES`.
   - *Implication for refactoring `HirBuilder`*: any extracted helper that touches ANTLR parse-tree nodes must stay out of ANTLR-free packages or be explicitly accounted for without weakening ANTLR isolation for the rest of `ir`.
-- **`ScopeAnalysis` isolation**: Zero `ScopeAnalysis` references in `ir` (except `HirBuilder`), `opt`, `compiler` (except `BabbleCompiler`), or `wasm`.
+- **`ScopeAnalysis` isolation**: Zero `ScopeAnalysis` references in `ir` (except HIR bridge), `opt`, `compiler` (except `BabbleCompiler`), `backend.jvm`, `backend.wasm`, or `runtime.wasm`.
 - **`EffectChecker` reflection isolation**: `EffectChecker` must not reference `java.lang.reflect.*` directly (keep reflection in `JavaEffectResolver` / `BytecodeEffectAnalyzer`).
-- **Wasm backend ASM isolation**: `org.babblelang.wasm.*` must never reference `org.objectweb.asm.*`.
+- **Backend & ASM isolation**:
+  - `org.babblelang.backend.wasm.*` and `org.babblelang.runtime.wasm.*` must never reference `org.objectweb.asm.*`, `org.babblelang.backend.jvm.*`, or `org.babblelang.runtime.jvm.*`.
+  - `org.babblelang.backend.jvm.*` and `org.babblelang.runtime.jvm.*` must never reference `org.babblelang.backend.wasm.*` or `org.babblelang.runtime.wasm.*`.
+  - `org.babblelang.ir.*`, `org.babblelang.opt.*`, and `org.babblelang.compiler.*` must never reference `org.objectweb.asm.*`.
 - **Hard 2,000-LOC ratchet**: Every `*.java`, `*.g4`, `*.ba` file under `src/main` must be `<= 2,000` physical LOC, except files pinned in `GRANDFATHERED_CEILINGS`. When refactoring shrinks a grandfathered file:
   - If still `> 2,000` LOC: lower its recorded ceiling in `GRANDFATHERED_CEILINGS` to the new line count (slack `> 50` lines fails the test).
   - If `<= 2,000` LOC: delete its entry from `GRANDFATHERED_CEILINGS` (the test fails on stale exemptions).
@@ -24,7 +28,7 @@ Read this reference before designing decompositions in Phase 2 or executing edit
 
 ## 2. Runtime & AOT Boundary (`RuntimeBoundaryTestCase`)
 
-- `org.babblelang.runtime.*` is packaged into standalone `babblec` AOT jars (`-target jvm`) and must remain free of compiler, analysis, ANTLR, ASM, and interpreter dependencies.
+- `org.babblelang.runtime.jvm.*` and `org.babblelang.common.*` are packaged into standalone `babblec` AOT jars (`-target jvm`) and must remain free of compiler, analysis, ANTLR, ASM, backend.wasm, and interpreter dependencies.
 - Run `mvn -q test -Dtest=ArchitectureBoundaryTestCase,RuntimeBoundaryTestCase` after any cross-package move or class extraction.
 
 ## 3. Axioms Rule (`AxiomsTestCase`)
@@ -37,7 +41,7 @@ Treat these subsystems as performance-sensitive when simplifying or decomposing:
 
 - **Interpreter**: `org.babblelang.engine.impl.Interpreter`
 - **IR lowering & codegen**: `HirBuilder`, `MirLowerer`, `HirEmitter`, `MirEmitter`, `WasmFuncEmitter`
-- **Runtime dispatch & collections**: `org.babblelang.runtime.*`
+- **Runtime dispatch & collections**: `org.babblelang.runtime.jvm.*` and `org.babblelang.common.*`
 
 Avoid introducing unnecessary boxing, extra per-node/per-call allocations, deep virtual/megamorphic dispatch layers, or redundant map lookups inside hot loops. When restructuring compiler/IR/runtime hot paths:
 

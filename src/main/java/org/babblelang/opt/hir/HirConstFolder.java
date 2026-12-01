@@ -14,7 +14,7 @@ import org.babblelang.ir.hir.HirPattern;
 import org.babblelang.ir.hir.HirVar;
 import org.babblelang.opt.HirPurity;
 import org.babblelang.opt.HirRewriter;
-import org.babblelang.runtime.Truth;
+import org.babblelang.runtime.jvm.Truth;
 
 /**
  * Shared deterministic constant folding, zero-divisor throw folding, range deforestation, and
@@ -380,11 +380,11 @@ final class HirConstFolder {
             return null;
         }
         Class<?> owner = c.target().method().getDeclaringClass();
-        if (owner != org.babblelang.runtime.Range.class
-                && owner != org.babblelang.runtime.IntRange.class
-                && owner != org.babblelang.runtime.LongRange.class
-                && owner != org.babblelang.runtime.CharRange.class
-                && owner != org.babblelang.runtime.DoubleRange.class) {
+        org.babblelang.analysis.CoreRuntimeTypes.Kind ownerKind =
+                org.babblelang.analysis.CoreRuntimeTypes.ofClass(owner);
+        if (ownerKind == null
+                || !ownerKind.isRange()
+                || ownerKind == org.babblelang.analysis.CoreRuntimeTypes.Kind.COMPARABLE_RANGE) {
             return null;
         }
         // Unwrap .reversed() and at most one .step(constPos) to reach the underlying HirExpr.Range.

@@ -28,7 +28,7 @@ import org.babblelang.opt.hir.HirSccpBounds.Flow;
 import org.babblelang.opt.hir.HirSccpBounds.Lat;
 import org.babblelang.opt.hir.HirSccpBounds.LatState;
 import org.babblelang.opt.hir.HirSccpBounds.PatternMatchResult;
-import org.babblelang.runtime.Truth;
+import org.babblelang.runtime.jvm.Truth;
 
 /**
  * Structured Conditional Value-Range &amp; Constant Propagation ({@code HirSccpPass} / CVRP) over

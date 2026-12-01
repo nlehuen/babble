@@ -7,7 +7,7 @@ import java.util.List;
 import javax.script.ScriptContext;
 import javax.script.ScriptException;
 import javax.script.SimpleScriptContext;
-import org.babblelang.compiler.CompiledBabbleScript;
+import org.babblelang.backend.jvm.CompiledBabbleScript;
 import org.babblelang.engine.BabbleScriptEngine;
 import org.babblelang.engine.BabbleScriptEngineFactory;
 import org.babblelang.engine.TypeCheckException;

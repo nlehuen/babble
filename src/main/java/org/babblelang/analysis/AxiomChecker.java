@@ -16,14 +16,14 @@ import java.util.SortedSet;
 import java.util.TreeMap;
 import java.util.TreeSet;
 import java.util.function.Function;
+import org.babblelang.common.ClassShape;
+import org.babblelang.common.TestOnly;
 import org.babblelang.effects.Effect;
 import org.babblelang.parser.BabbleParser;
-import org.babblelang.runtime.BabbleClass;
-import org.babblelang.runtime.Callable;
-import org.babblelang.runtime.ClassShape;
-import org.babblelang.runtime.ScriptRuntime;
-import org.babblelang.runtime.Slot;
-import org.babblelang.runtime.TestOnly;
+import org.babblelang.runtime.jvm.BabbleClass;
+import org.babblelang.runtime.jvm.Callable;
+import org.babblelang.runtime.jvm.ScriptRuntime;
+import org.babblelang.runtime.jvm.Slot;
 
 /**
  * Property-based axiom fuzzing for {@code axiom}-declared Babble functions ({@code

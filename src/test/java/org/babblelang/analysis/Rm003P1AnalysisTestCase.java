@@ -5,13 +5,13 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import org.babblelang.common.ClassShape;
 import org.babblelang.engine.BabbleScriptEngine;
 import org.babblelang.engine.MapModuleSource;
 import org.babblelang.engine.ModuleId;
 import org.babblelang.engine.ModuleText;
 import org.babblelang.parser.BabbleBaseVisitor;
 import org.babblelang.parser.BabbleParser;
-import org.babblelang.runtime.ClassShape;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
 

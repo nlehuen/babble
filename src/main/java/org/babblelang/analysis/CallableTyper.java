@@ -10,7 +10,7 @@ import java.util.Set;
 import org.antlr.v4.runtime.ParserRuleContext;
 import org.antlr.v4.runtime.tree.ParseTree;
 import org.babblelang.parser.BabbleParser;
-import org.babblelang.runtime.JavaTypes;
+import org.babblelang.runtime.jvm.JavaTypes;
 
 /**
  * Callable type inference, contextual typing, return-type synthesis, subsumption/coercion/SAM

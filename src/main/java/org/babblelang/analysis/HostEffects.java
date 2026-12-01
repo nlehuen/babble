@@ -7,8 +7,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import org.babblelang.common.TestOnly;
 import org.babblelang.effects.Effect;
-import org.babblelang.runtime.TestOnly;
 
 /**
  * Per-engine host effect policy (BIP007 §3.1, §6.2; BIP016-D8).

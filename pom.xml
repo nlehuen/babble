@@ -253,8 +253,8 @@
                         <configuration>
                             <classifier>runtime</classifier>
                             <includes>
-                                <include>org/babblelang/runtime/**</include>
-                                <include>org/babblelang/engine/impl/natives/**</include>
+                                <include>org/babblelang/runtime/jvm/**</include>
+                                <include>org/babblelang/common/**</include>
                             </includes>
                         </configuration>
                     </execution>
@@ -369,6 +369,9 @@
                                         <exclude>org.babblelang.crib.*</exclude>
                                         <exclude>org.babblelang.devserver.*</exclude>
                                         <exclude>org.babblelang.compiler.*</exclude>
+                                        <exclude>org.babblelang.backend.jvm.*</exclude>
+                                        <exclude>org.babblelang.backend.wasm.*</exclude>
+                                        <exclude>org.babblelang.runtime.wasm.*</exclude>
                                         <exclude>org.babblelang.ir.*</exclude>
                                         <exclude>org.babblelang.opt.*</exclude>
                                     </excludes>
@@ -483,7 +486,10 @@
                                         <exclude>org/babblelang/batest/**</exclude>
                                         <exclude>org/babblelang/crib/**</exclude>
                                         <exclude>org/babblelang/devserver/**</exclude>
+                                        <exclude>org/babblelang/backend/wasm/**</exclude>
+                                        <exclude>org/babblelang/runtime/wasm/**</exclude>
                                         <exclude>org/babblelang/compiler/**</exclude>
+                                        <exclude>org/babblelang/backend/jvm/**</exclude>
                                         <exclude>org/babblelang/ir/**</exclude>
                                         <exclude>org/babblelang/opt/**</exclude>
                                         <exclude>org/babblelang/analysis/IntBounds*</exclude>
@@ -504,6 +510,8 @@
                                         <exclude>org/babblelang/batest/**</exclude>
                                         <exclude>org/babblelang/crib/**</exclude>
                                         <exclude>org/babblelang/devserver/**</exclude>
+                                        <exclude>org/babblelang/backend/wasm/**</exclude>
+                                        <exclude>org/babblelang/runtime/wasm/**</exclude>
                                         <exclude>org/babblelang/engine/impl/*</exclude>
                                         <exclude>org/babblelang/analysis/IntBounds*</exclude>
                                         <exclude>org/babblelang/opt/hir/HirSccpPass*</exclude>
@@ -530,7 +538,7 @@
                                         <include>org/babblelang/opt/**</include>
                                         <include>org/babblelang/ir/egraph/**</include>
                                         <include>org/babblelang/ir/hir/IrEffect*</include>
-                                        <include>org/babblelang/compiler/HirSlotAllocator*</include>
+                                        <include>org/babblelang/backend/jvm/HirSlotAllocator*</include>
                                     </includes>
                                     <excludes>
                                         <exclude>org/babblelang/opt/hir/HirSccpPass*</exclude>
@@ -558,11 +566,13 @@
                                         <exclude>org/babblelang/batest/**</exclude>
                                         <exclude>org/babblelang/crib/**</exclude>
                                         <exclude>org/babblelang/devserver/**</exclude>
+                                        <exclude>org/babblelang/backend/wasm/**</exclude>
+                                        <exclude>org/babblelang/runtime/wasm/**</exclude>
                                         <exclude>org/babblelang/engine/impl/*</exclude>
                                         <exclude>org/babblelang/analysis/IntBounds*</exclude>
                                         <exclude>org/babblelang/opt/**</exclude>
                                         <exclude>org/babblelang/ir/hir/IrEffect*</exclude>
-                                        <exclude>org/babblelang/compiler/HirSlotAllocator*</exclude>
+                                        <exclude>org/babblelang/backend/jvm/HirSlotAllocator*</exclude>
                                     </excludes>
                                 </configuration>
                             </execution>
@@ -603,6 +613,8 @@
                                         <exclude>org/babblelang/batest/**</exclude>
                                         <exclude>org/babblelang/crib/**</exclude>
                                         <exclude>org/babblelang/devserver/**</exclude>
+                                        <exclude>org/babblelang/backend/wasm/**</exclude>
+                                        <exclude>org/babblelang/runtime/wasm/**</exclude>
                                     </excludes>
                                 </configuration>
                             </execution>
@@ -698,7 +710,10 @@
                                         <exclude>org/babblelang/batest/**</exclude>
                                         <exclude>org/babblelang/crib/**</exclude>
                                         <exclude>org/babblelang/devserver/**</exclude>
+                                        <exclude>org/babblelang/backend/wasm/**</exclude>
+                                        <exclude>org/babblelang/runtime/wasm/**</exclude>
                                         <exclude>org/babblelang/compiler/**</exclude>
+                                        <exclude>org/babblelang/backend/jvm/**</exclude>
                                         <exclude>org/babblelang/ir/**</exclude>
                                         <exclude>org/babblelang/opt/**</exclude>
                                         <exclude>org/babblelang/analysis/IntBounds*</exclude>
@@ -719,6 +734,8 @@
                                         <exclude>org/babblelang/batest/**</exclude>
                                         <exclude>org/babblelang/crib/**</exclude>
                                         <exclude>org/babblelang/devserver/**</exclude>
+                                        <exclude>org/babblelang/backend/wasm/**</exclude>
+                                        <exclude>org/babblelang/runtime/wasm/**</exclude>
                                         <exclude>org/babblelang/engine/impl/*</exclude>
                                         <exclude>org/babblelang/analysis/IntBounds*</exclude>
                                         <exclude>org/babblelang/opt/hir/HirSccpPass*</exclude>
@@ -745,7 +762,7 @@
                                         <include>org/babblelang/opt/**</include>
                                         <include>org/babblelang/ir/egraph/**</include>
                                         <include>org/babblelang/ir/hir/IrEffect*</include>
-                                        <include>org/babblelang/compiler/HirSlotAllocator*</include>
+                                        <include>org/babblelang/backend/jvm/HirSlotAllocator*</include>
                                     </includes>
                                     <excludes>
                                         <exclude>org/babblelang/opt/hir/HirSccpPass*</exclude>
@@ -773,11 +790,13 @@
                                         <exclude>org/babblelang/batest/**</exclude>
                                         <exclude>org/babblelang/crib/**</exclude>
                                         <exclude>org/babblelang/devserver/**</exclude>
+                                        <exclude>org/babblelang/backend/wasm/**</exclude>
+                                        <exclude>org/babblelang/runtime/wasm/**</exclude>
                                         <exclude>org/babblelang/engine/impl/*</exclude>
                                         <exclude>org/babblelang/analysis/IntBounds*</exclude>
                                         <exclude>org/babblelang/opt/**</exclude>
                                         <exclude>org/babblelang/ir/hir/IrEffect*</exclude>
-                                        <exclude>org/babblelang/compiler/HirSlotAllocator*</exclude>
+                                        <exclude>org/babblelang/backend/jvm/HirSlotAllocator*</exclude>
                                     </excludes>
                                 </configuration>
                             </execution>

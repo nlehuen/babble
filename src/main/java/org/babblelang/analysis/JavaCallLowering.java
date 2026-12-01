@@ -12,7 +12,7 @@ import java.util.Set;
 import org.antlr.v4.runtime.ParserRuleContext;
 import org.babblelang.effects.Effect;
 import org.babblelang.parser.BabbleParser;
-import org.babblelang.runtime.JavaTypes;
+import org.babblelang.runtime.jvm.JavaTypes;
 
 /**
  * Reflection-aware adapter lowering Java methods, constructors, and functional interface SAM

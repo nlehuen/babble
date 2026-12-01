@@ -4,7 +4,7 @@ import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import org.babblelang.runtime.ClassShape;
+import org.babblelang.common.ClassShape;
 
 /** Compiled {@code interface} declaration in {@link HirModule} (BIP014-I1). */
 public record HirInterface(

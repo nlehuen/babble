@@ -12,10 +12,10 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import org.antlr.v4.runtime.ParserRuleContext;
+import org.babblelang.common.ClassShape;
 import org.babblelang.parser.BabbleLexer;
 import org.babblelang.parser.BabbleParser;
 import org.babblelang.parser.StringLiterals;
-import org.babblelang.runtime.ClassShape;
 
 /**
  * Type-checking, narrowing, and lowering fact collection for {@code match} expressions ({@code

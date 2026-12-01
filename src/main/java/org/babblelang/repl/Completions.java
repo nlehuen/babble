@@ -11,17 +11,17 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.SortedSet;
 import java.util.TreeSet;
+import org.babblelang.common.ClassShape;
 import org.babblelang.engine.BabbleSession;
-import org.babblelang.engine.impl.natives.java.JavaClass;
 import org.babblelang.parser.BabbleLexer;
-import org.babblelang.runtime.BabbleClass;
-import org.babblelang.runtime.BabbleObjects;
-import org.babblelang.runtime.BabbleType;
-import org.babblelang.runtime.Callable;
-import org.babblelang.runtime.ClassShape;
-import org.babblelang.runtime.JavaValue;
-import org.babblelang.runtime.Members;
-import org.babblelang.runtime.Module;
+import org.babblelang.runtime.jvm.BabbleClass;
+import org.babblelang.runtime.jvm.BabbleObjects;
+import org.babblelang.runtime.jvm.BabbleType;
+import org.babblelang.runtime.jvm.Callable;
+import org.babblelang.runtime.jvm.JavaValue;
+import org.babblelang.runtime.jvm.Members;
+import org.babblelang.runtime.jvm.Module;
+import org.babblelang.runtime.jvm.natives.java.JavaClass;
 
 /**
  * What Tab offers in the interactive mode (docs/design/bip004_repl.md §9, {@code BIP004-D5}):

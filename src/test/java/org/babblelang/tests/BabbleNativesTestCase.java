@@ -35,7 +35,7 @@ public class BabbleNativesTestCase extends BabbleTestBase {
                         ScriptException.class, () -> interpret(" suppose(1 == 2) "));
         // ANTLR's getText() concatenates tokens, so the reported expression has no spaces.
         Assertions.assertEquals(
-                "org.babblelang.runtime.BabbleException: Assertion failed at line 1: 1==2 in <input> at line number 1",
+                "org.babblelang.runtime.jvm.BabbleException: Assertion failed at line 1: 1==2 in <input> at line number 1",
                 e.getMessage());
     }
 
@@ -46,7 +46,7 @@ public class BabbleNativesTestCase extends BabbleTestBase {
                         ScriptException.class,
                         () -> interpret(" suppose(1 == 2, \"one is not two\") "));
         Assertions.assertEquals(
-                "org.babblelang.runtime.BabbleException: one is not two in <input> at line number 1",
+                "org.babblelang.runtime.jvm.BabbleException: one is not two in <input> at line number 1",
                 e.getMessage());
     }
 

@@ -6,8 +6,8 @@ import org.antlr.v4.runtime.CommonTokenStream;
 import org.babblelang.engine.impl.Interpreter;
 import org.babblelang.parser.BabbleLexer;
 import org.babblelang.parser.BabbleParser;
-import org.babblelang.runtime.BabbleException;
-import org.babblelang.runtime.Namespace;
+import org.babblelang.runtime.jvm.BabbleException;
+import org.babblelang.runtime.jvm.Namespace;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
 

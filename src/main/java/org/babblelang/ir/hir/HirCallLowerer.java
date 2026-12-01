@@ -12,10 +12,9 @@ import org.babblelang.analysis.PrimitiveKind;
 import org.babblelang.analysis.Resolution;
 import org.babblelang.analysis.ScopeAnalysis;
 import org.babblelang.analysis.SyntaxText;
+import org.babblelang.common.CallSite;
+import org.babblelang.common.ClassShape;
 import org.babblelang.parser.BabbleParser;
-import org.babblelang.runtime.CallSite;
-import org.babblelang.runtime.ClassShape;
-import org.objectweb.asm.Type;
 
 /** Call, overload dispatch, operator-method, and direct-method lowering for {@link HirBuilder}. */
 final class HirCallLowerer {
@@ -118,7 +117,7 @@ final class HirCallLowerer {
                         arrCreate.componentClass() != null
                                 ? arrCreate.componentClass()
                                 : Object.class;
-                compInternalName = Type.getInternalName(comp);
+                compInternalName = comp.getName().replace('.', '/');
                 compIsJavaIface = comp.isInterface();
             }
             boolean babbleIsIface =

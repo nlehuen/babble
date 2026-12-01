@@ -12,12 +12,12 @@ import javax.script.CompiledScript;
 import javax.script.ScriptEngine;
 import javax.script.ScriptException;
 import javax.script.SimpleBindings;
-import org.babblelang.compiler.CompiledBabbleScript;
+import org.babblelang.backend.jvm.CompiledBabbleScript;
 import org.babblelang.engine.BabbleScriptEngine;
 import org.babblelang.engine.BabbleScriptEngineFactory;
-import org.babblelang.runtime.Arguments;
-import org.babblelang.runtime.CompiledFunction;
-import org.babblelang.runtime.ScriptRuntime;
+import org.babblelang.runtime.jvm.Arguments;
+import org.babblelang.runtime.jvm.CompiledFunction;
+import org.babblelang.runtime.jvm.ScriptRuntime;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.parallel.ResourceLock;
@@ -304,7 +304,7 @@ public class BabbleCompilerTestCase {
                 Assertions.assertThrows(
                         ScriptException.class, () -> engine.eval("1\nnosuchname", bindings));
         Assertions.assertEquals(
-                "org.babblelang.runtime.BabbleException: No such name: nosuchname in named.ba at line number 2 at column number 1",
+                "org.babblelang.runtime.jvm.BabbleException: No such name: nosuchname in named.ba at line number 2 at column number 1",
                 e.getMessage());
     }
 
@@ -529,20 +529,20 @@ public class BabbleCompilerTestCase {
     public void aModuleCompilesToTheSameClassesEveryTime() throws Exception {
         java.nio.file.Path first = java.nio.file.Files.createTempDirectory("babble-dump");
         java.nio.file.Path second = java.nio.file.Files.createTempDirectory("babble-dump");
-        String previous = System.getProperty(org.babblelang.compiler.BabbleCompiler.DUMP_CLASSES);
+        String previous = System.getProperty(org.babblelang.backend.jvm.JvmCompiler.DUMP_CLASSES);
         try {
             for (java.nio.file.Path dump : List.of(first, second)) {
                 System.setProperty(
-                        org.babblelang.compiler.BabbleCompiler.DUMP_CLASSES, dump.toString());
+                        org.babblelang.backend.jvm.JvmCompiler.DUMP_CLASSES, dump.toString());
                 // A new engine and source each time: nothing is shared but the module's text.
                 moduleEngine(new org.babblelang.engine.MapModuleSource().put("lib/vec3.ba", VEC3))
                         .eval("import(\"lib/vec3.ba\").zero");
             }
         } finally {
             if (previous == null) {
-                System.clearProperty(org.babblelang.compiler.BabbleCompiler.DUMP_CLASSES);
+                System.clearProperty(org.babblelang.backend.jvm.JvmCompiler.DUMP_CLASSES);
             } else {
-                System.setProperty(org.babblelang.compiler.BabbleCompiler.DUMP_CLASSES, previous);
+                System.setProperty(org.babblelang.backend.jvm.JvmCompiler.DUMP_CLASSES, previous);
             }
         }
         java.nio.file.Path module = java.nio.file.Path.of("babble", "lib");
@@ -581,7 +581,7 @@ public class BabbleCompilerTestCase {
                                                 String methodName,
                                                 String methodDescriptor,
                                                 boolean isInterface) {
-                                            if ("org/babblelang/runtime/Types".equals(owner)) {
+                                            if ("org/babblelang/runtime/jvm/Types".equals(owner)) {
                                                 calls.add(name + "->" + methodName);
                                             }
                                         }
@@ -648,7 +648,7 @@ public class BabbleCompilerTestCase {
                                     @Override
                                     public void visitLdcInsn(Object value) {
                                         if (value instanceof org.objectweb.asm.ConstantDynamic cd
-                                                && "Lorg/babblelang/runtime/Types$Type;"
+                                                && "Lorg/babblelang/runtime/jvm/Types$Type;"
                                                         .equals(cd.getDescriptor())) {
                                             found[0] = true;
                                         }
@@ -788,7 +788,7 @@ public class BabbleCompilerTestCase {
      */
     private static boolean isDynamicCall(String op) {
         return op.startsWith("INDY:")
-                && !op.startsWith("INDY:org/babblelang/runtime/Bootstrap.name:");
+                && !op.startsWith("INDY:org/babblelang/runtime/jvm/Bootstrap.name:");
     }
 
     private static List<String> methodInstructions(byte[] classFile, String methodPrefix) {
@@ -912,13 +912,13 @@ public class BabbleCompilerTestCase {
                 mainMethods.stream()
                         .anyMatch(m ->
                                 m.endsWith(
-                                        "$fib$spec:(Lorg/babblelang/runtime/CompiledFunction;Ljava/lang/Object;Lorg/babblelang/runtime/ScriptRuntime;I)I")),
+                                        "$fib$spec:(Lorg/babblelang/runtime/jvm/CompiledFunction;Ljava/lang/Object;Lorg/babblelang/runtime/jvm/ScriptRuntime;I)I")),
                 mainMethods.toString());
         Assertions.assertTrue(
                 mainMethods.stream()
                         .anyMatch(m ->
                                 m.endsWith(
-                                        "$spec:(Lorg/babblelang/runtime/CompiledFunction;Ljava/lang/Object;Lorg/babblelang/runtime/ScriptRuntime;)I")),
+                                        "$spec:(Lorg/babblelang/runtime/jvm/CompiledFunction;Ljava/lang/Object;Lorg/babblelang/runtime/jvm/ScriptRuntime;)I")),
                 mainMethods.toString());
 
         for (String fn : List.of("fn$3$fib$spec", "fn$4$loop$spec")) {
@@ -926,11 +926,11 @@ public class BabbleCompilerTestCase {
             Assertions.assertTrue(
                     ops.stream()
                             .noneMatch(o ->
-                                    o.contains("org/babblelang/runtime/Operators")
-                                            || o.contains("org/babblelang/runtime/Truth")
-                                            || o.contains("org/babblelang/runtime/JavaLinker")
+                                    o.contains("org/babblelang/runtime/jvm/Operators")
+                                            || o.contains("org/babblelang/runtime/jvm/Truth")
+                                            || o.contains("org/babblelang/runtime/jvm/JavaLinker")
                                             || o.startsWith(
-                                                    "INDY:org/babblelang/runtime/Bootstrap.")),
+                                                    "INDY:org/babblelang/runtime/jvm/Bootstrap.")),
                     fn + ": " + ops);
         }
         List<String> foldOps = methodInstructions(mainBytes, "fn$8$pureFold$spec");
@@ -947,8 +947,8 @@ public class BabbleCompilerTestCase {
                         .getValue();
         Assertions.assertEquals(
                 List.of(
-                        "$babble$class:Lorg/babblelang/runtime/BabbleClass;",
-                        "$babble$rt:Lorg/babblelang/runtime/ScriptRuntime;",
+                        "$babble$class:Lorg/babblelang/runtime/jvm/BabbleClass;",
+                        "$babble$rt:Lorg/babblelang/runtime/jvm/ScriptRuntime;",
                         "x:I",
                         "y:I"),
                 fieldEntries(pointBytes));
@@ -958,7 +958,8 @@ public class BabbleCompilerTestCase {
         Assertions.assertTrue(
                 normOps.stream()
                         .noneMatch(o ->
-                                o.contains("org/babblelang/runtime/Operators") || isDynamicCall(o)),
+                                o.contains("org/babblelang/runtime/jvm/Operators")
+                                        || isDynamicCall(o)),
                 normOps.toString());
 
         byte[] lazyBytes =
@@ -1010,8 +1011,9 @@ public class BabbleCompilerTestCase {
         Assertions.assertTrue(
                 workOps.stream()
                         .noneMatch(o ->
-                                o.contains("org/babblelang/runtime/JavaLinker")
-                                        || o.startsWith("INDY:org/babblelang/runtime/Bootstrap.")),
+                                o.contains("org/babblelang/runtime/jvm/JavaLinker")
+                                        || o.startsWith(
+                                                "INDY:org/babblelang/runtime/jvm/Bootstrap.")),
                 workOps.toString());
 
         Exception nullErr =
@@ -1040,12 +1042,12 @@ public class BabbleCompilerTestCase {
 
         java.nio.file.Path first = java.nio.file.Files.createTempDirectory("babble-rm001-a");
         java.nio.file.Path second = java.nio.file.Files.createTempDirectory("babble-rm001-b");
-        String previous = System.getProperty(org.babblelang.compiler.BabbleCompiler.DUMP_CLASSES);
+        String previous = System.getProperty(org.babblelang.backend.jvm.JvmCompiler.DUMP_CLASSES);
         try {
             Object res = null;
             for (java.nio.file.Path dump : List.of(first, second)) {
                 System.setProperty(
-                        org.babblelang.compiler.BabbleCompiler.DUMP_CLASSES, dump.toString());
+                        org.babblelang.backend.jvm.JvmCompiler.DUMP_CLASSES, dump.toString());
                 org.babblelang.engine.MapModuleSource src =
                         new org.babblelang.engine.MapModuleSource().put("lib/vec.ba", modSource);
                 res = moduleEngine(src).eval(mainSource);
@@ -1068,16 +1070,17 @@ public class BabbleCompilerTestCase {
                                     .orElseThrow(),
                             "m$dot$spec");
             Assertions.assertTrue(
-                    dotOps.stream().noneMatch(o -> o.contains("org/babblelang/runtime/Operators")),
+                    dotOps.stream()
+                            .noneMatch(o -> o.contains("org/babblelang/runtime/jvm/Operators")),
                     dotOps.toString());
             Assertions.assertArrayEquals(
                     dumpedMain,
                     java.nio.file.Files.readAllBytes(second.resolve("babble/lib/vec$ba.class")));
         } finally {
             if (previous == null) {
-                System.clearProperty(org.babblelang.compiler.BabbleCompiler.DUMP_CLASSES);
+                System.clearProperty(org.babblelang.backend.jvm.JvmCompiler.DUMP_CLASSES);
             } else {
-                System.setProperty(org.babblelang.compiler.BabbleCompiler.DUMP_CLASSES, previous);
+                System.setProperty(org.babblelang.backend.jvm.JvmCompiler.DUMP_CLASSES, previous);
             }
         }
     }
@@ -1162,7 +1165,8 @@ public class BabbleCompilerTestCase {
 
         List<String> ops = methodInstructions(script.getClassBytes(), "fn$1$run$spec");
         Assertions.assertTrue(
-                ops.contains("CALL:org/babblelang/runtime/ArgumentsView.ofInts"), ops.toString());
+                ops.contains("CALL:org/babblelang/runtime/jvm/ArgumentsView.ofInts"),
+                ops.toString());
         Assertions.assertTrue(
                 ops.stream().anyMatch(o -> o.endsWith(".fn$0$sumInts$spec")), ops.toString());
         Assertions.assertTrue(ops.stream().noneMatch(o -> isDynamicCall(o)), ops.toString());
@@ -1400,7 +1404,7 @@ public class BabbleCompilerTestCase {
         Assertions.assertEquals(
                 1,
                 mixedOps.stream()
-                        .filter("CALL:org/babblelang/runtime/Values.unwrap"::equals)
+                        .filter("CALL:org/babblelang/runtime/jvm/Values.unwrap"::equals)
                         .count(),
                 mixedOps.toString());
         Assertions.assertTrue(
@@ -1472,7 +1476,7 @@ public class BabbleCompilerTestCase {
                 javaCatchTypes.contains("java/lang/NumberFormatException"),
                 javaCatchTypes.toString());
         Assertions.assertFalse(
-                javaCatchTypes.contains("org/babblelang/runtime/ThrownException"),
+                javaCatchTypes.contains("org/babblelang/runtime/jvm/ThrownException"),
                 javaCatchTypes.toString());
 
         // parseBabble dispatches via ThrownException
@@ -1484,7 +1488,7 @@ public class BabbleCompilerTestCase {
         List<String> babbleCatchTypes =
                 parseBabble.tryCatchBlocks.stream().map(t -> t.type).toList();
         Assertions.assertTrue(
-                babbleCatchTypes.contains("org/babblelang/runtime/ThrownException"),
+                babbleCatchTypes.contains("org/babblelang/runtime/jvm/ThrownException"),
                 babbleCatchTypes.toString());
 
         // plainJava has zero synthetic try/catch wrapper around direct Java invocation (BIP028-D3)
@@ -1502,7 +1506,7 @@ public class BabbleCompilerTestCase {
         java.lang.invoke.MethodHandles.Lookup lookup = java.lang.invoke.MethodHandles.lookup();
         java.lang.invoke.MethodType nameType =
                 java.lang.invoke.MethodType.methodType(
-                        Object.class, org.babblelang.runtime.Namespace.class);
+                        Object.class, org.babblelang.runtime.jvm.Namespace.class);
         java.lang.invoke.MethodType selectType =
                 java.lang.invoke.MethodType.methodType(Object.class, Object.class);
 
@@ -1510,13 +1514,14 @@ public class BabbleCompilerTestCase {
         // constant-folds,
         //    and epoch bump on shadowing invalidates the cached constant.
         java.lang.invoke.CallSite defSite =
-                org.babblelang.runtime.Bootstrap.name(lookup, "name", nameType, "x");
+                org.babblelang.runtime.jvm.Bootstrap.name(lookup, "name", nameType, "x");
         java.lang.invoke.MethodHandle defHandle = defSite.dynamicInvoker();
-        org.babblelang.runtime.Namespace root = new org.babblelang.runtime.Namespace();
+        org.babblelang.runtime.jvm.Namespace root = new org.babblelang.runtime.jvm.Namespace();
         root.declare(new String[] {"x"}, new boolean[] {true});
-        org.babblelang.runtime.Namespace child = root.enter();
+        org.babblelang.runtime.jvm.Namespace child = root.enter();
         Assertions.assertThrows(
-                org.babblelang.runtime.BabbleException.class, () -> defHandle.invokeExact(child));
+                org.babblelang.runtime.jvm.BabbleException.class,
+                () -> defHandle.invokeExact(child));
         root.initialize("x", "v1");
         Assertions.assertEquals("v1", defHandle.invokeExact(child));
         Assertions.assertEquals("v1", defHandle.invokeExact(child));
@@ -1529,9 +1534,9 @@ public class BabbleCompilerTestCase {
         // 2. NameCache: mutable var slot reads live updates (never constant-folded) and handles >
         // MAX_DEPTH namespaces.
         java.lang.invoke.CallSite varSite =
-                org.babblelang.runtime.Bootstrap.name(lookup, "name", nameType, "v");
+                org.babblelang.runtime.jvm.Bootstrap.name(lookup, "name", nameType, "v");
         java.lang.invoke.MethodHandle varHandle = varSite.dynamicInvoker();
-        org.babblelang.runtime.Namespace varNs = new org.babblelang.runtime.Namespace();
+        org.babblelang.runtime.jvm.Namespace varNs = new org.babblelang.runtime.jvm.Namespace();
         varNs.declare(new String[] {"v"}, new boolean[] {false});
         varNs.initialize("v", 1);
         Assertions.assertEquals(1, varHandle.invokeExact(varNs));
@@ -1540,7 +1545,7 @@ public class BabbleCompilerTestCase {
         // Exceed MAX_DEPTH distinct namespaces to exercise the polymorphic Resolution fallback for
         // both def and var.
         for (int i = 0; i < 8; i++) {
-            org.babblelang.runtime.Namespace n = new org.babblelang.runtime.Namespace();
+            org.babblelang.runtime.jvm.Namespace n = new org.babblelang.runtime.jvm.Namespace();
             n.define("v", i % 2 == 0).set(i * 10);
             Assertions.assertEquals(i * 10, varHandle.invokeExact(n));
             Assertions.assertEquals(i * 10, varHandle.invokeExact(n));
@@ -1553,23 +1558,23 @@ public class BabbleCompilerTestCase {
         // 3. SelectCache: Module final exports constant-fold per Module instance and never cache
         // uninitialized exports.
         java.lang.invoke.CallSite modSite =
-                org.babblelang.runtime.Bootstrap.select(lookup, "select", selectType, "k", "m");
+                org.babblelang.runtime.jvm.Bootstrap.select(lookup, "select", selectType, "k", "m");
         java.lang.invoke.MethodHandle modHandle = modSite.dynamicInvoker();
-        org.babblelang.runtime.Namespace m1Ns = new org.babblelang.runtime.Namespace();
+        org.babblelang.runtime.jvm.Namespace m1Ns = new org.babblelang.runtime.jvm.Namespace();
         m1Ns.declare(new String[] {"k"}, new boolean[] {true});
-        org.babblelang.runtime.Module m1 =
-                new org.babblelang.runtime.Module("m1.ba", m1Ns, new String[] {"k"});
+        org.babblelang.runtime.jvm.Module m1 =
+                new org.babblelang.runtime.jvm.Module("m1.ba", m1Ns, new String[] {"k"});
         Assertions.assertThrows(
-                org.babblelang.runtime.BabbleException.class,
+                org.babblelang.runtime.jvm.BabbleException.class,
                 () -> modHandle.invokeExact((Object) m1));
         m1Ns.initialize("k", 101);
         Assertions.assertEquals(101, modHandle.invokeExact((Object) m1));
         Assertions.assertEquals(101, modHandle.invokeExact((Object) m1));
-        org.babblelang.runtime.Namespace m2Ns = new org.babblelang.runtime.Namespace();
+        org.babblelang.runtime.jvm.Namespace m2Ns = new org.babblelang.runtime.jvm.Namespace();
         m2Ns.declare(new String[] {"k"}, new boolean[] {true});
         m2Ns.initialize("k", 202);
-        org.babblelang.runtime.Module m2 =
-                new org.babblelang.runtime.Module("m2.ba", m2Ns, new String[] {"k"});
+        org.babblelang.runtime.jvm.Module m2 =
+                new org.babblelang.runtime.jvm.Module("m2.ba", m2Ns, new String[] {"k"});
         Assertions.assertEquals(202, modHandle.invokeExact((Object) m2));
         Assertions.assertEquals(101, modHandle.invokeExact((Object) m1));
 
@@ -1601,12 +1606,14 @@ public class BabbleCompilerTestCase {
                                 + "V");
         Object vType = typeScript.eval(new SimpleBindings());
         java.lang.invoke.CallSite zeroSite =
-                org.babblelang.runtime.Bootstrap.select(lookup, "select", selectType, "zero", "V");
+                org.babblelang.runtime.jvm.Bootstrap.select(
+                        lookup, "select", selectType, "zero", "V");
         Object z1 = zeroSite.dynamicInvoker().invokeExact(vType);
         Object z2 = zeroSite.dynamicInvoker().invokeExact(vType);
         Assertions.assertSame(z1, z2);
         java.lang.invoke.CallSite makeSite =
-                org.babblelang.runtime.Bootstrap.select(lookup, "select", selectType, "make", "V");
+                org.babblelang.runtime.jvm.Bootstrap.select(
+                        lookup, "select", selectType, "make", "V");
         Object fn1 = makeSite.dynamicInvoker().invokeExact(vType);
         Object fn2 = makeSite.dynamicInvoker().invokeExact(vType);
         Assertions.assertSame(

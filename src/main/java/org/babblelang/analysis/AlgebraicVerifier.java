@@ -7,11 +7,11 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.function.BiPredicate;
+import org.babblelang.common.TestOnly;
 import org.babblelang.effects.Effect;
 import org.babblelang.ir.egraph.AlgebraicRules;
 import org.babblelang.ir.egraph.EGraph;
 import org.babblelang.ir.egraph.ENode;
-import org.babblelang.runtime.TestOnly;
 
 /**
  * ANTLR-free algebraic signature validation, bounded E-graph equational law verification ({@code

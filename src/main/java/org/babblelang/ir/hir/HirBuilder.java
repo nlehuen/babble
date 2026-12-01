@@ -14,11 +14,11 @@ import org.babblelang.analysis.PrimitiveKind;
 import org.babblelang.analysis.Resolution;
 import org.babblelang.analysis.ScopeAnalysis;
 import org.babblelang.analysis.SyntaxText;
+import org.babblelang.common.ClassShape;
 import org.babblelang.parser.BabbleLexer;
 import org.babblelang.parser.BabbleParser;
 import org.babblelang.parser.StringLiterals;
-import org.babblelang.runtime.ClassShape;
-import org.babblelang.runtime.Operators;
+import org.babblelang.runtime.jvm.Operators;
 
 /**
  * Translates an ANTLR4 {@link BabbleParser.FileContext} plus its {@link ScopeAnalysis} and {@link

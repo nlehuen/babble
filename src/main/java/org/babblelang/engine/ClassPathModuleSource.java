@@ -4,7 +4,7 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
-import org.babblelang.runtime.LogicalPaths;
+import org.babblelang.common.LogicalPaths;
 
 /**
  * Modules shipped as resources, for libraries in jars (docs/design/bip006_module-sources-and-aot.md

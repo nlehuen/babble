@@ -505,7 +505,7 @@ public class TypeCheckerTestCase {
             ScriptException e =
                     Assertions.assertThrows(ScriptException.class, () -> run(script, mode, errors));
             Assertions.assertEquals(
-                    "org.babblelang.runtime.BabbleException: Type error: expected int, got string in <input> at line number 1 at column number 14",
+                    "org.babblelang.runtime.jvm.BabbleException: Type error: expected int, got string in <input> at line number 1 at column number 14",
                     e.getMessage(),
                     mode);
             Assertions.assertEquals(1, e.getLineNumber());
@@ -530,7 +530,7 @@ public class TypeCheckerTestCase {
                     Assertions.assertThrows(
                             ScriptException.class, () -> run(script, mode, new StringWriter()));
             Assertions.assertEquals(
-                    "org.babblelang.runtime.BabbleException: Type error: expected int, got string in <input> at line number 3",
+                    "org.babblelang.runtime.jvm.BabbleException: Type error: expected int, got string in <input> at line number 3",
                     e.getMessage(),
                     mode);
         }

@@ -396,11 +396,11 @@ public final class InlinePass implements HirPass {
 
     private static boolean isSamTargetCrossModuleAccessible(LoweringTargets.JavaSamTarget target) {
         if (target == null
-                || !org.babblelang.runtime.JavaTypes.isAccessible(target.samInterface())) {
+                || !org.babblelang.runtime.jvm.JavaTypes.isAccessible(target.samInterface())) {
             return false;
         }
         for (Class<?> m : target.markers()) {
-            if (!org.babblelang.runtime.JavaTypes.isAccessible(m)) {
+            if (!org.babblelang.runtime.jvm.JavaTypes.isAccessible(m)) {
                 return false;
             }
         }

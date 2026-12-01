@@ -789,8 +789,8 @@ public class JacocoCoverageAccuracyTestCase {
                 insn = insn.getNext()) {
             if (insn instanceof FieldInsnNode fin && fin.getOpcode() == Opcodes.GETSTATIC) {
                 Assertions.assertFalse(
-                        fin.desc.equals("Lorg/babblelang/runtime/CompiledMethod;")
-                                || fin.desc.equals("Lorg/babblelang/runtime/OverloadSet;"),
+                        fin.desc.equals("Lorg/babblelang/runtime/jvm/CompiledMethod;")
+                                || fin.desc.equals("Lorg/babblelang/runtime/jvm/OverloadSet;"),
                         mn.name + " should not emit dead GETSTATIC for " + fin.name);
             }
         }

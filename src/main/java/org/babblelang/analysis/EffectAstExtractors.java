@@ -9,13 +9,13 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import org.antlr.v4.runtime.ParserRuleContext;
+import org.babblelang.common.ClassShape;
 import org.babblelang.effects.Effect;
 import org.babblelang.ir.egraph.EGraph;
 import org.babblelang.ir.egraph.ENode;
 import org.babblelang.parser.BabbleParser;
 import org.babblelang.parser.StringLiterals;
-import org.babblelang.runtime.ClassShape;
-import org.babblelang.runtime.Operators;
+import org.babblelang.runtime.jvm.Operators;
 
 /**
  * Thin ANTLR AST extraction adapters feeding the ANTLR-free {@link AlgebraicVerifier} (and {@code

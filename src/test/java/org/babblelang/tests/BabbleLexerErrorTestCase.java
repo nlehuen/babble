@@ -48,7 +48,7 @@ public class BabbleLexerErrorTestCase extends BabbleTestBase {
     public void testSyntaxErrorsSayWhatAndWhere() {
         ScriptException e = assertRejected("def a = 1\ndef = 2");
         Assertions.assertEquals(
-                "org.babblelang.runtime.BabbleException: Syntax error: unexpected '=' in <input> at line number 2 at column number 5",
+                "org.babblelang.runtime.jvm.BabbleException: Syntax error: unexpected '=' in <input> at line number 2 at column number 5",
                 e.getMessage());
         Assertions.assertEquals(2, e.getLineNumber());
         Assertions.assertEquals(5, e.getColumnNumber());

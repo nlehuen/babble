@@ -7,9 +7,9 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import org.antlr.v4.runtime.ParserRuleContext;
+import org.babblelang.common.ClassShape;
 import org.babblelang.parser.BabbleParser;
-import org.babblelang.runtime.ClassShape;
-import org.babblelang.runtime.Operators;
+import org.babblelang.runtime.jvm.Operators;
 
 /** ANTLR AST extraction adapter feeding {@link SizeChangeTermination} ({@code BIP027-I6}). */
 final class ScpAstExtractor {

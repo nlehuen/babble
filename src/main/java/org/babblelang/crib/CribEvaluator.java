@@ -11,12 +11,16 @@ import java.util.Set;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 import org.babblelang.analysis.CompilationTarget;
+import org.babblelang.backend.wasm.WasmCompiler;
+import org.babblelang.backend.wasm.WasmProgramLinker;
+import org.babblelang.backend.wasm.WatPrinter;
 import org.babblelang.batest.BatestFile;
 import org.babblelang.batest.BatestFilter;
 import org.babblelang.batest.BatestParser;
 import org.babblelang.batest.BatestRunner;
 import org.babblelang.batest.HirEquivalenceChecker;
 import org.babblelang.batest.IrAssertionChecker;
+import org.babblelang.common.TestOnly;
 import org.babblelang.compiler.BabbleCompiler;
 import org.babblelang.engine.BabbleScriptEngine;
 import org.babblelang.engine.BabbleScriptEngineFactory;
@@ -24,10 +28,7 @@ import org.babblelang.engine.ExecutionInterruptedError;
 import org.babblelang.engine.MapModuleSource;
 import org.babblelang.ir.IrSnapshot;
 import org.babblelang.ir.IrTier;
-import org.babblelang.runtime.TestOnly;
-import org.babblelang.wasm.WasmCompiler;
-import org.babblelang.wasm.WasmProgramLinker;
-import org.babblelang.wasm.WatPrinter;
+import org.babblelang.runtime.wasm.WasmExecWorker;
 
 /**
  * Evaluates a parsed {@link BatestFile} across requested {@link CribMode}s with per-(case, mode)

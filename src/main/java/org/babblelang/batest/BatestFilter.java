@@ -8,7 +8,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
-import org.babblelang.runtime.TestOnly;
+import org.babblelang.common.TestOnly;
 
 /**
  * Parses and matches {@code -Dbatest.filter=<selector>} expressions ({@code BIP009} §5.1, {@code

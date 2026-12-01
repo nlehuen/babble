@@ -1,0 +1,776 @@
+package org.babblelang.backend.wasm;
+
+import java.util.List;
+import org.babblelang.analysis.PrimitiveKind;
+import org.babblelang.ir.hir.ExprMeta;
+import org.babblelang.ir.hir.HirCallArg;
+import org.babblelang.ir.hir.HirExpr;
+import org.babblelang.runtime.wasm.WasmCollectionOpsGen;
+import org.babblelang.runtime.wasm.WasmRangeOpsGen;
+import org.babblelang.runtime.wasm.WasmRuntimeGen;
+
+/**
+ * Emits portable core collection constructors, factories, references, and methods ({@code list},
+ * {@code set}, {@code sortedset}, {@code collection}, {@code map}, {@code sortedmap}, {@code
+ * entry}) for the WebAssembly 3.0 backend.
+ */
+public final class WasmCollectionEmitter {
+    private final WasmProgramLinker linker;
+    private final WasmTypeSystem ts;
+    private final WasmRuntimeGen rt;
+    private final WasmCollectionOpsGen cols;
+    private final WasmRangeOpsGen ranges;
+    private final WasmFuncEmitter fe;
+    private final WasmCoreEmitter core;
+
+    public WasmCollectionEmitter(
+            WasmProgramLinker linker, WasmFuncEmitter fe, WasmCoreEmitter core) {
+        this.linker = linker;
+        this.ts = linker.types();
+        this.rt = linker.runtime();
+        this.cols = linker.collections();
+        this.ranges = linker.ranges();
+        this.fe = fe;
+        this.core = core;
+    }
+
+    // ---------------------------------------------------------------- CoreCollectionCall &
+    // CoreCollectionRef
+
+    public void emitCoreCollectionCall(HirExpr.CoreCollectionCall call) {
+        WasmFuncEmitter.EmitCtx ctx = fe.ctx();
+        WasmCodeBuilder c = ctx.code;
+        String kind = call.collectionKind();
+        List<HirCallArg> args = call.args();
+        int line = call.meta().line();
+
+        switch (kind) {
+            case "list$reuse" ->
+                    emitReuseCollection(
+                            args,
+                            "$reuseL",
+                            "$newL",
+                            ts.listType,
+                            4,
+                            cols.fnListNew,
+                            cols.fnListAddAll,
+                            true,
+                            line,
+                            tmp ->
+                                    c.localGet(tmp)
+                                            .refCast(ts.listType)
+                                            .structGet(ts.listType, 2)
+                                            .refIsNull());
+            case "set$reuse" ->
+                    emitReuseCollection(
+                            args,
+                            "$reuseS",
+                            "$newS",
+                            ts.setType,
+                            0,
+                            cols.fnSetNew,
+                            cols.fnSetAddAll,
+                            true,
+                            line,
+                            tmp ->
+                                    c.localGet(tmp)
+                                            .refCast(ts.setType)
+                                            .structGet(ts.setType, 2)
+                                            .op(WasmInstr.SimpleOp.I32_EQZ)
+                                            .localGet(tmp)
+                                            .refCast(ts.setType)
+                                            .structGet(ts.setType, 3)
+                                            .refIsNull()
+                                            .op(WasmInstr.SimpleOp.I32_AND));
+            case "map$reuse" ->
+                    emitReuseCollection(
+                            args,
+                            "$reuseM",
+                            "$newM",
+                            ts.mapType,
+                            0,
+                            cols.fnMapNew,
+                            cols.fnMapPutAll,
+                            false,
+                            line,
+                            tmp ->
+                                    c.localGet(tmp)
+                                            .refCast(ts.mapType)
+                                            .structGet(ts.mapType, 3)
+                                            .op(WasmInstr.SimpleOp.I32_EQZ));
+            case "list" -> {
+                HirExpr fromArg = findNamedArg(args, "from");
+                HirExpr capArg = findNamedArg(args, "capacity");
+                if (fromArg != null) {
+                    int l = ctx.newLocal("$newL", WasmValType.ref(ts.listType));
+                    c.i32Const(4).call(cols.fnListNew).localTee(l);
+                    fe.emitBoxed(fromArg);
+                    c.i32Const(line).call(cols.fnListAddAll).drop();
+                    c.localGet(l);
+                } else if (capArg != null) {
+                    fe.emitAs(capArg, PrimitiveKind.INT);
+                    int cap = ctx.newLocal("$cap", WasmValType.I32);
+                    c.localTee(cap).i32Const(0).op(WasmInstr.SimpleOp.I32_LT_S).if_();
+                    rt.emitStringLit(c, "java.lang.IllegalArgumentException: Illegal Capacity: ");
+                    c.localGet(cap)
+                            .call(rt.fnIntToStr)
+                            .call(rt.fnStrConcat)
+                            .i32Const(line)
+                            .call(rt.fnThrowMsg)
+                            .unreachable()
+                            .end();
+                    c.localGet(cap).call(cols.fnListNew);
+                } else {
+                    int l = ctx.newLocal("$newL", WasmValType.ref(ts.listType));
+                    c.i32Const(Math.max(4, args.size())).call(cols.fnListNew).localSet(l);
+                    for (HirCallArg a : args) {
+                        c.localGet(l);
+                        fe.emitBoxed(a.value());
+                        c.call(cols.fnListAdd).drop();
+                    }
+                    c.localGet(l);
+                }
+            }
+            case "set", "sortedset" -> {
+                int sorted = "sortedset".equals(kind) ? 1 : 0;
+                HirExpr fromArg = findNamedArg(args, "from");
+                HirExpr capArg = findNamedArg(args, "capacity");
+                if (capArg != null) {
+                    emitCapacityGuard(capArg, line);
+                    c.i32Const(sorted).call(cols.fnSetNew);
+                } else if (fromArg != null) {
+                    int s = ctx.newLocal("$newS", WasmValType.ref(ts.setType));
+                    c.i32Const(sorted).call(cols.fnSetNew).localTee(s);
+                    fe.emitBoxed(fromArg);
+                    c.i32Const(line).call(cols.fnSetAddAll).drop();
+                    c.localGet(s);
+                } else {
+                    int s = ctx.newLocal("$newS", WasmValType.ref(ts.setType));
+                    c.i32Const(sorted).call(cols.fnSetNew).localSet(s);
+                    for (HirCallArg a : args) {
+                        c.localGet(s);
+                        fe.emitBoxed(a.value());
+                        c.i32Const(line).call(cols.fnSetAdd).drop();
+                    }
+                    c.localGet(s);
+                }
+            }
+            case "entry" -> {
+                HirExpr keyArg = findNamedArg(args, "key");
+                HirExpr valArg = findNamedArg(args, "value");
+                if (keyArg == null && args.size() >= 1) keyArg = args.get(0).value();
+                if (valArg == null && args.size() >= 2) valArg = args.get(1).value();
+                if (keyArg != null) fe.emitBoxed(keyArg);
+                else c.refNull(ts.anyType);
+                if (valArg != null) fe.emitBoxed(valArg);
+                else c.refNull(ts.anyType);
+                c.call(cols.fnEntryNew);
+            }
+            case "map", "sortedmap" -> {
+                int sorted = "sortedmap".equals(kind) ? 1 : 0;
+                HirExpr fromArg = findNamedArg(args, "from");
+                HirExpr capArg = findNamedArg(args, "capacity");
+                if (capArg != null) {
+                    emitCapacityGuard(capArg, line);
+                    c.i32Const(sorted).call(cols.fnMapNew);
+                } else if (fromArg != null) {
+                    int m = ctx.newLocal("$newM", WasmValType.ref(ts.mapType));
+                    c.i32Const(sorted).call(cols.fnMapNew).localTee(m);
+                    fe.emitBoxed(fromArg);
+                    c.i32Const(line).call(cols.fnMapPutAll);
+                    c.localGet(m);
+                } else {
+                    int m = ctx.newLocal("$newM", WasmValType.ref(ts.mapType));
+                    c.i32Const(sorted).call(cols.fnMapNew).localSet(m);
+                    int eTmp = ctx.newLocal("$mapEnt", ts.anyRef());
+                    for (HirCallArg a : args) {
+                        fe.emitBoxed(a.value());
+                        c.localSet(eTmp);
+                        c.localGet(m)
+                                .localGet(eTmp)
+                                .refCast(ts.entryType)
+                                .structGet(ts.entryType, 0)
+                                .localGet(eTmp)
+                                .refCast(ts.entryType)
+                                .structGet(ts.entryType, 1)
+                                .i32Const(line)
+                                .call(cols.fnMapPut)
+                                .drop();
+                    }
+                    c.localGet(m);
+                }
+            }
+            default -> {
+                rt.emitStringLit(c, "Unknown core collection: " + kind);
+                c.i32Const(line).call(rt.fnThrowMsg).unreachable();
+            }
+        }
+        ctx.stackKind = PrimitiveKind.NONE;
+    }
+
+    private void emitReuseCollection(
+            List<HirCallArg> args,
+            String reuseLocalName,
+            String newLocalName,
+            int structType,
+            int initArg,
+            int fnNew,
+            int fnAddAll,
+            boolean dropAddAllResult,
+            int line,
+            java.util.function.IntConsumer emitReusablePredicate) {
+        WasmFuncEmitter.EmitCtx ctx = fe.ctx();
+        WasmCodeBuilder c = ctx.code;
+        HirExpr fromArg = findNamedArg(args, "from");
+        if (fromArg == null && !args.isEmpty()) {
+            fromArg = args.get(0).value();
+        }
+        if (fromArg == null) {
+            c.i32Const(initArg).call(fnNew);
+            return;
+        }
+        fe.emitBoxed(fromArg);
+        int tmp = ctx.newLocal(reuseLocalName, ts.anyRef());
+        c.localTee(tmp).refTest(structType).if_(WasmValType.I32);
+        emitReusablePredicate.accept(tmp);
+        c.else_().i32Const(0).end().if_(ts.anyRef()).localGet(tmp).else_();
+        int fresh = ctx.newLocal(newLocalName, WasmValType.ref(structType));
+        c.i32Const(initArg).call(fnNew).localTee(fresh).localGet(tmp).i32Const(line).call(fnAddAll);
+        if (dropAddAllResult) {
+            c.drop();
+        }
+        c.localGet(fresh).end();
+    }
+
+    private void emitCapacityGuard(HirExpr capArg, int line) {
+        WasmCodeBuilder c = fe.ctx().code;
+        fe.emitAs(capArg, PrimitiveKind.INT);
+        c.i32Const(0).op(WasmInstr.SimpleOp.I32_LT_S).if_();
+        rt.emitStringLit(c, "Illegal Capacity");
+        c.i32Const(line).call(rt.fnThrowMsg).unreachable().end();
+    }
+
+    /**
+     * Emits {@code list.of(...)}, {@code set.of(...)}, {@code map.of(...)}, {@code copyOf(...)},
+     * etc.
+     */
+    public void emitCollectionFactoryCall(
+            String kind, String method, List<HirCallArg> args, int line) {
+        if (("map".equals(kind) || "sortedmap".equals(kind)) && "of".equals(method)) {
+            WasmFuncEmitter.EmitCtx ctx = fe.ctx();
+            WasmCodeBuilder c = ctx.code;
+            int sorted = "sortedmap".equals(kind) ? 1 : 0;
+            int m = ctx.newLocal("$mapOf", WasmValType.ref(ts.mapType));
+            c.i32Const(sorted).call(cols.fnMapNew).localSet(m);
+            for (int i = 0; i + 1 < args.size(); i += 2) {
+                c.localGet(m);
+                fe.emitBoxed(args.get(i).value());
+                fe.emitBoxed(args.get(i + 1).value());
+                c.i32Const(line).call(cols.fnMapPut).drop();
+            }
+            c.localGet(m);
+            ctx.stackKind = PrimitiveKind.NONE;
+            return;
+        }
+        List<HirCallArg> effectiveArgs = args;
+        if ("copyOf".equals(method) && args.size() == 1 && args.get(0).name() == null) {
+            effectiveArgs = List.of(new HirCallArg("from", args.get(0).value()));
+        }
+        emitCoreCollectionCall(
+                new HirExpr.CoreCollectionCall(
+                        kind,
+                        effectiveArgs,
+                        new ExprMeta(line, PrimitiveKind.NONE, 0, null, null, false, false)));
+    }
+
+    public void emitCoreCollectionRef(HirExpr.CoreCollectionRef ref) {
+        WasmFuncEmitter.EmitCtx ctx = fe.ctx();
+        int g = linker.ops().builtinCallableGlobal("col_" + ref.collectionKind());
+        ctx.code.globalGet(g).refAsNonNull();
+        ctx.stackKind = PrimitiveKind.NONE;
+    }
+
+    private static HirExpr findNamedArg(List<HirCallArg> args, String name) {
+        for (HirCallArg a : args) {
+            if (name.equals(a.name())) {
+                return a.value();
+            }
+        }
+        return null;
+    }
+
+    // ---------------------------------------------------------------- Portable collection methods
+
+    boolean emitListMethod(String name, HirExpr recv, List<HirExpr> args, int line) {
+        WasmFuncEmitter.EmitCtx ctx = fe.ctx();
+        WasmCodeBuilder c = ctx.code;
+        fe.emitBoxed(recv);
+        c.refCast(ts.listType);
+        switch (name) {
+            case "size" -> {
+                c.structGet(ts.listType, 1);
+                ctx.stackKind = PrimitiveKind.INT;
+                return true;
+            }
+            case "isEmpty" -> {
+                c.structGet(ts.listType, 1).op(WasmInstr.SimpleOp.I32_EQZ);
+                ctx.stackKind = PrimitiveKind.BOOL;
+                return true;
+            }
+            case "add" -> {
+                if (args.size() == 2) {
+                    fe.emitAs(args.get(0), PrimitiveKind.INT);
+                    fe.emitBoxed(args.get(1));
+                    c.i32Const(line).call(cols.fnListAddAt).refNull(ts.anyType);
+                    ctx.stackKind = PrimitiveKind.NONE;
+                } else {
+                    fe.emitBoxed(args.get(0));
+                    c.call(cols.fnListAdd);
+                    ctx.stackKind = PrimitiveKind.BOOL;
+                }
+                return true;
+            }
+            case "get" -> {
+                fe.emitAs(args.get(0), PrimitiveKind.INT);
+                c.i32Const(line).call(cols.fnListGet);
+                ctx.stackKind = PrimitiveKind.NONE;
+                return true;
+            }
+            case "getFirst" -> {
+                c.i32Const(0).i32Const(line).call(cols.fnListGet);
+                ctx.stackKind = PrimitiveKind.NONE;
+                return true;
+            }
+            case "getLast" -> {
+                int l = ctx.newLocal("$gl", WasmValType.ref(ts.listType));
+                c.localTee(l)
+                        .localGet(l)
+                        .structGet(ts.listType, 1)
+                        .i32Const(1)
+                        .op(WasmInstr.SimpleOp.I32_SUB)
+                        .i32Const(line)
+                        .call(cols.fnListGet);
+                ctx.stackKind = PrimitiveKind.NONE;
+                return true;
+            }
+            case "set" -> {
+                fe.emitAs(args.get(0), PrimitiveKind.INT);
+                fe.emitBoxed(args.get(1));
+                c.i32Const(line).call(cols.fnListSet);
+                ctx.stackKind = PrimitiveKind.NONE;
+                return true;
+            }
+            case "remove" -> {
+                PrimitiveKind ak = args.get(0).meta().kind();
+                if (ak == PrimitiveKind.INT
+                        || ak == PrimitiveKind.BYTE
+                        || ak == PrimitiveKind.SHORT) {
+                    fe.emitAs(args.get(0), PrimitiveKind.INT);
+                    c.i32Const(line).call(cols.fnListRemoveAt);
+                    ctx.stackKind = PrimitiveKind.NONE;
+                } else {
+                    fe.emitBoxed(args.get(0));
+                    c.call(cols.fnListRemoveVal);
+                    ctx.stackKind = PrimitiveKind.BOOL;
+                }
+                return true;
+            }
+            case "indexOf" -> {
+                fe.emitBoxed(args.get(0));
+                c.call(cols.fnListIndexOf);
+                ctx.stackKind = PrimitiveKind.INT;
+                return true;
+            }
+            case "lastIndexOf" -> {
+                fe.emitBoxed(args.get(0));
+                c.call(cols.fnListLastIndexOf);
+                ctx.stackKind = PrimitiveKind.INT;
+                return true;
+            }
+            case "contains" -> {
+                fe.emitBoxed(args.get(0));
+                c.call(cols.fnListContains);
+                ctx.stackKind = PrimitiveKind.BOOL;
+                return true;
+            }
+            case "clear" -> {
+                c.call(cols.fnListClear).refNull(ts.anyType);
+                ctx.stackKind = PrimitiveKind.NONE;
+                return true;
+            }
+            case "addAll" -> {
+                fe.emitBoxed(args.get(0));
+                c.i32Const(line).call(cols.fnListAddAll);
+                ctx.stackKind = PrimitiveKind.BOOL;
+                return true;
+            }
+            case "subList" -> {
+                fe.emitAs(args.get(0), PrimitiveKind.INT);
+                fe.emitAs(args.get(1), PrimitiveKind.INT);
+                c.i32Const(line).call(cols.fnListSubList);
+                ctx.stackKind = PrimitiveKind.NONE;
+                return true;
+            }
+            case "iterator" -> {
+                c.call(cols.fnListIter);
+                ctx.stackKind = PrimitiveKind.NONE;
+                return true;
+            }
+            default -> {
+                return core.emitObjectMethodOrDrop(name, args);
+            }
+        }
+    }
+
+    boolean emitSetMethod(String name, HirExpr recv, List<HirExpr> args, int line) {
+        WasmFuncEmitter.EmitCtx ctx = fe.ctx();
+        WasmCodeBuilder c = ctx.code;
+        fe.emitBoxed(recv);
+        c.refCast(ts.setType);
+        switch (name) {
+            case "size" -> {
+                c.structGet(ts.setType, 1);
+                ctx.stackKind = PrimitiveKind.INT;
+                return true;
+            }
+            case "isEmpty" -> {
+                c.structGet(ts.setType, 1).op(WasmInstr.SimpleOp.I32_EQZ);
+                ctx.stackKind = PrimitiveKind.BOOL;
+                return true;
+            }
+            case "add" -> {
+                fe.emitBoxed(args.get(0));
+                c.i32Const(line).call(cols.fnSetAdd);
+                ctx.stackKind = PrimitiveKind.BOOL;
+                return true;
+            }
+            case "contains" -> {
+                fe.emitBoxed(args.get(0));
+                c.call(cols.fnSetContains);
+                ctx.stackKind = PrimitiveKind.BOOL;
+                return true;
+            }
+            case "remove" -> {
+                fe.emitBoxed(args.get(0));
+                c.call(cols.fnSetRemove);
+                ctx.stackKind = PrimitiveKind.BOOL;
+                return true;
+            }
+            case "clear" -> {
+                c.call(cols.fnSetClear).refNull(ts.anyType);
+                ctx.stackKind = PrimitiveKind.NONE;
+                return true;
+            }
+            case "first", "getFirst" -> {
+                c.i32Const(line).call(cols.fnSetFirst);
+                ctx.stackKind = PrimitiveKind.NONE;
+                return true;
+            }
+            case "last", "getLast" -> {
+                c.i32Const(line).call(cols.fnSetLast);
+                ctx.stackKind = PrimitiveKind.NONE;
+                return true;
+            }
+            case "addAll" -> {
+                fe.emitBoxed(args.get(0));
+                c.i32Const(line).call(cols.fnSetAddAll);
+                ctx.stackKind = PrimitiveKind.BOOL;
+                return true;
+            }
+            case "iterator" -> {
+                c.call(cols.fnSetIter);
+                ctx.stackKind = PrimitiveKind.NONE;
+                return true;
+            }
+            default -> {
+                return core.emitObjectMethodOrDrop(name, args);
+            }
+        }
+    }
+
+    boolean emitCollectionMethod(String name, HirExpr recv, List<HirExpr> args, int line) {
+        WasmFuncEmitter.EmitCtx ctx = fe.ctx();
+        WasmCodeBuilder c = ctx.code;
+        fe.emitBoxed(recv);
+        int col = ctx.newLocal("$colRecv", ts.anyRef());
+        c.localSet(col);
+        switch (name) {
+            case "size" -> {
+                c.localGet(col)
+                        .refTest(ts.listType)
+                        .if_(WasmValType.I32)
+                        .localGet(col)
+                        .refCast(ts.listType)
+                        .structGet(ts.listType, 1)
+                        .else_()
+                        .localGet(col)
+                        .refCast(ts.setType)
+                        .structGet(ts.setType, 1)
+                        .end();
+                ctx.stackKind = PrimitiveKind.INT;
+                return true;
+            }
+            case "isEmpty" -> {
+                c.localGet(col)
+                        .refTest(ts.listType)
+                        .if_(WasmValType.I32)
+                        .localGet(col)
+                        .refCast(ts.listType)
+                        .structGet(ts.listType, 1)
+                        .op(WasmInstr.SimpleOp.I32_EQZ)
+                        .else_()
+                        .localGet(col)
+                        .refCast(ts.setType)
+                        .structGet(ts.setType, 1)
+                        .op(WasmInstr.SimpleOp.I32_EQZ)
+                        .end();
+                ctx.stackKind = PrimitiveKind.BOOL;
+                return true;
+            }
+            case "contains" -> {
+                emitListOrSetArgBool(
+                        col,
+                        args.get(0),
+                        "$cv",
+                        cols.fnListContains,
+                        false,
+                        cols.fnSetContains,
+                        false,
+                        line);
+                return true;
+            }
+            case "add" -> {
+                emitListOrSetArgBool(
+                        col, args.get(0), "$cv", cols.fnListAdd, false, cols.fnSetAdd, true, line);
+                return true;
+            }
+            case "remove" -> {
+                emitListOrSetArgBool(
+                        col,
+                        args.get(0),
+                        "$cv",
+                        cols.fnListRemoveVal,
+                        false,
+                        cols.fnSetRemove,
+                        false,
+                        line);
+                return true;
+            }
+            case "addAll" -> {
+                emitListOrSetArgBool(
+                        col,
+                        args.get(0),
+                        "$cSrc",
+                        cols.fnListAddAll,
+                        true,
+                        cols.fnSetAddAll,
+                        true,
+                        line);
+                return true;
+            }
+            case "clear" -> {
+                c.localGet(col)
+                        .refTest(ts.listType)
+                        .if_()
+                        .localGet(col)
+                        .refCast(ts.listType)
+                        .call(cols.fnListClear)
+                        .else_()
+                        .localGet(col)
+                        .refCast(ts.setType)
+                        .call(cols.fnSetClear)
+                        .end()
+                        .refNull(ts.anyType);
+                ctx.stackKind = PrimitiveKind.NONE;
+                return true;
+            }
+            case "iterator" -> {
+                c.localGet(col)
+                        .refTest(ts.listType)
+                        .if_(ts.anyRef())
+                        .localGet(col)
+                        .refCast(ts.listType)
+                        .call(cols.fnListIter)
+                        .else_()
+                        .localGet(col)
+                        .refTest(ts.setType)
+                        .if_(ts.anyRef())
+                        .localGet(col)
+                        .refCast(ts.setType)
+                        .call(cols.fnSetIter)
+                        .else_()
+                        .localGet(col)
+                        .refTest(ts.rangeBaseType)
+                        .if_(ts.anyRef())
+                        .localGet(col)
+                        .refCast(ts.rangeBaseType)
+                        .i32Const(line)
+                        .call(ranges.fnRangeIter)
+                        .else_();
+                core.loops().emitCallZeroArgMember(col, "iterator", line);
+                c.end().end().end();
+                ctx.stackKind = PrimitiveKind.NONE;
+                return true;
+            }
+            default -> {
+                c.localGet(col);
+                return core.emitObjectMethodOrDrop(name, args);
+            }
+        }
+    }
+
+    private void emitListOrSetArgBool(
+            int col,
+            HirExpr arg,
+            String argLocalName,
+            int listFn,
+            boolean listTakesLine,
+            int setFn,
+            boolean setTakesLine,
+            int line) {
+        WasmFuncEmitter.EmitCtx ctx = fe.ctx();
+        WasmCodeBuilder c = ctx.code;
+        fe.emitBoxed(arg);
+        int v = ctx.newLocal(argLocalName, ts.anyRef());
+        c.localSet(v);
+        c.localGet(col)
+                .refTest(ts.listType)
+                .if_(WasmValType.I32)
+                .localGet(col)
+                .refCast(ts.listType)
+                .localGet(v);
+        if (listTakesLine) {
+            c.i32Const(line);
+        }
+        c.call(listFn).else_().localGet(col).refCast(ts.setType).localGet(v);
+        if (setTakesLine) {
+            c.i32Const(line);
+        }
+        c.call(setFn).end();
+        ctx.stackKind = PrimitiveKind.BOOL;
+    }
+
+    boolean emitMapMethod(String name, HirExpr recv, List<HirExpr> args, int line) {
+        WasmFuncEmitter.EmitCtx ctx = fe.ctx();
+        WasmCodeBuilder c = ctx.code;
+        fe.emitBoxed(recv);
+        c.refCast(ts.mapType);
+        switch (name) {
+            case "size" -> {
+                c.structGet(ts.mapType, 2);
+                ctx.stackKind = PrimitiveKind.INT;
+                return true;
+            }
+            case "isEmpty" -> {
+                c.structGet(ts.mapType, 2).op(WasmInstr.SimpleOp.I32_EQZ);
+                ctx.stackKind = PrimitiveKind.BOOL;
+                return true;
+            }
+            case "put" -> {
+                fe.emitBoxed(args.get(0));
+                fe.emitBoxed(args.get(1));
+                c.i32Const(line).call(cols.fnMapPut);
+                ctx.stackKind = PrimitiveKind.NONE;
+                return true;
+            }
+            case "get" -> {
+                fe.emitBoxed(args.get(0));
+                c.call(cols.fnMapGet);
+                ctx.stackKind = PrimitiveKind.NONE;
+                return true;
+            }
+            case "getOrDefault" -> {
+                fe.emitBoxed(args.get(0));
+                fe.emitBoxed(args.get(1));
+                c.call(cols.fnMapGetOrDefault);
+                ctx.stackKind = PrimitiveKind.NONE;
+                return true;
+            }
+            case "containsKey" -> {
+                fe.emitBoxed(args.get(0));
+                c.call(cols.fnMapContainsKey);
+                ctx.stackKind = PrimitiveKind.BOOL;
+                return true;
+            }
+            case "containsValue" -> {
+                fe.emitBoxed(args.get(0));
+                c.call(cols.fnMapContainsValue);
+                ctx.stackKind = PrimitiveKind.BOOL;
+                return true;
+            }
+            case "remove" -> {
+                fe.emitBoxed(args.get(0));
+                c.call(cols.fnMapRemove);
+                ctx.stackKind = PrimitiveKind.NONE;
+                return true;
+            }
+            case "clear" -> {
+                c.call(cols.fnMapClear).refNull(ts.anyType);
+                ctx.stackKind = PrimitiveKind.NONE;
+                return true;
+            }
+            case "keySet" -> {
+                c.call(cols.fnMapKeySet);
+                ctx.stackKind = PrimitiveKind.NONE;
+                return true;
+            }
+            case "values" -> {
+                c.call(cols.fnMapValues);
+                ctx.stackKind = PrimitiveKind.NONE;
+                return true;
+            }
+            case "entrySet" -> {
+                c.call(cols.fnMapEntrySet);
+                ctx.stackKind = PrimitiveKind.NONE;
+                return true;
+            }
+            case "firstKey" -> {
+                c.i32Const(line).call(cols.fnMapFirstKey);
+                ctx.stackKind = PrimitiveKind.NONE;
+                return true;
+            }
+            case "lastKey" -> {
+                c.i32Const(line).call(cols.fnMapLastKey);
+                ctx.stackKind = PrimitiveKind.NONE;
+                return true;
+            }
+            case "putAll" -> {
+                fe.emitBoxed(args.get(0));
+                c.i32Const(line).call(cols.fnMapPutAll).refNull(ts.anyType);
+                ctx.stackKind = PrimitiveKind.NONE;
+                return true;
+            }
+            default -> {
+                return core.emitObjectMethodOrDrop(name, args);
+            }
+        }
+    }
+
+    boolean emitEntryMethod(String name, HirExpr recv, List<HirExpr> args, int line) {
+        WasmFuncEmitter.EmitCtx ctx = fe.ctx();
+        WasmCodeBuilder c = ctx.code;
+        fe.emitBoxed(recv);
+        c.refCast(ts.entryType);
+        switch (name) {
+            case "getKey" -> {
+                c.structGet(ts.entryType, 0);
+                ctx.stackKind = PrimitiveKind.NONE;
+                return true;
+            }
+            case "getValue" -> {
+                c.structGet(ts.entryType, 1);
+                ctx.stackKind = PrimitiveKind.NONE;
+                return true;
+            }
+            case "setValue" -> {
+                fe.emitBoxed(args.get(0));
+                c.i32Const(line).call(cols.fnEntrySetValue);
+                ctx.stackKind = PrimitiveKind.NONE;
+                return true;
+            }
+            default -> {
+                return core.emitObjectMethodOrDrop(name, args);
+            }
+        }
+    }
+}

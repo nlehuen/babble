@@ -644,7 +644,7 @@ Unlike Enclosures 1–8 (which rewrite HIR trees), the exhibits below happen dur
 
 <a id="Z9.1"></a>
 ### Z9.1 — Unboxed Primitive Lowering & `$spec` Specialized Entry Points
-*Level: `-O0`, `-O1`, `-O2` | Targets: JVM, Wasm | Component: [`HirBuilder.java`](../../src/main/java/org/babblelang/ir/hir/HirBuilder.java), [`HirEmitter.java`](../../src/main/java/org/babblelang/compiler/HirEmitter.java), [`WasmFuncEmitter.java`](../../src/main/java/org/babblelang/wasm/WasmFuncEmitter.java)*
+*Level: `-O0`, `-O1`, `-O2` | Targets: JVM, Wasm | Component: [`HirBuilder.java`](../../src/main/java/org/babblelang/ir/hir/HirBuilder.java), [`HirEmitter.java`](../../src/main/java/org/babblelang/backend/jvm/HirEmitter.java), [`WasmFuncEmitter.java`](../../src/main/java/org/babblelang/backend/wasm/WasmFuncEmitter.java)*
 
 Every non-nullable core scalar (`byte`, `short`, `int`, `long`, `float`, `double`, `bool`, `char`) stays strictly unboxed across locals, fields, `array of T`, closure cells (`IntCell`..`CharCell`), arithmetic, comparisons, and direct calls via specialized `$spec` entry points.
 
@@ -656,7 +656,7 @@ Every non-nullable core scalar (`byte`, `short`, `int`, `long`, `float`, `double
 
 <a id="Z9.2"></a>
 ### Z9.2 — Allocation-Free Counted Range Loops & Inline Range Deforestation
-*Level: `-O0`+ (counted loops), `-O1`+ (`.contains`/accessors) | Targets: JVM, Wasm | Component: [`HirBuilder.java`](../../src/main/java/org/babblelang/ir/hir/HirBuilder.java), [`LoopEmitter.java`](../../src/main/java/org/babblelang/compiler/LoopEmitter.java), [`HirConstFolder.java`](../../src/main/java/org/babblelang/opt/hir/HirConstFolder.java)*
+*Level: `-O0`+ (counted loops), `-O1`+ (`.contains`/accessors) | Targets: JVM, Wasm | Component: [`HirBuilder.java`](../../src/main/java/org/babblelang/ir/hir/HirBuilder.java), [`LoopEmitter.java`](../../src/main/java/org/babblelang/backend/jvm/LoopEmitter.java), [`HirConstFolder.java`](../../src/main/java/org/babblelang/opt/hir/HirConstFolder.java)*
 
 Two cooperative range optimizations eliminate `Range` and `Iterator` objects completely:
 1. `for i in lo..hi` / `lo..<hi` (including `.step(k)` and `.reversed()`) lowers directly to an unboxed primitive counter loop.
@@ -670,7 +670,7 @@ Two cooperative range optimizations eliminate `Range` and `Iterator` objects com
 
 <a id="Z9.3"></a>
 ### Z9.3 — Power-of-Two & Non-Negative Floored `mod` / `//` Strength Reduction
-*Level: `-O0`, `-O1`, `-O2` | Targets: JVM, Wasm | Component: [`JvmOpEmitter.java`](../../src/main/java/org/babblelang/compiler/JvmOpEmitter.java), [`LoopEmitter.java`](../../src/main/java/org/babblelang/compiler/LoopEmitter.java), [`WasmCoreEmitter.java`](../../src/main/java/org/babblelang/wasm/WasmCoreEmitter.java)*
+*Level: `-O0`, `-O1`, `-O2` | Targets: JVM, Wasm | Component: [`JvmOpEmitter.java`](../../src/main/java/org/babblelang/backend/jvm/JvmOpEmitter.java), [`LoopEmitter.java`](../../src/main/java/org/babblelang/backend/jvm/LoopEmitter.java), [`WasmCoreEmitter.java`](../../src/main/java/org/babblelang/backend/wasm/WasmCoreEmitter.java)*
 
 Replaces general floored `mod` and `//` calls (`Math.floorMod` / `Math.floorDiv`) with fast single-instruction hardware ops whenever possible:
 - Positive power-of-two divisor $2^k$: `x mod 8` uses a bitmask (`x & 7`) and `x // 8` uses an arithmetic right shift (`x >> 3`), which are exact for **all** signed `int`/`long` values including negatives!
@@ -684,7 +684,7 @@ Replaces general floored `mod` and `//` calls (`Math.floorMod` / `Math.floorDiv`
 
 <a id="Z9.4"></a>
 ### Z9.4 — Constant-Space Self Tail-Call Elimination (TCE)
-*Level: `-O0`, `-O1`, `-O2` (and Interpreter) | Targets: JVM, Wasm, Interpreter | Component: [`TailCalls.java`](../../src/main/java/org/babblelang/analysis/TailCalls.java), [`CallEmitter.java`](../../src/main/java/org/babblelang/compiler/CallEmitter.java), [`WasmCallEmitter.java`](../../src/main/java/org/babblelang/wasm/WasmCallEmitter.java)*
+*Level: `-O0`, `-O1`, `-O2` (and Interpreter) | Targets: JVM, Wasm, Interpreter | Component: [`TailCalls.java`](../../src/main/java/org/babblelang/analysis/TailCalls.java), [`CallEmitter.java`](../../src/main/java/org/babblelang/backend/jvm/CallEmitter.java), [`WasmCallEmitter.java`](../../src/main/java/org/babblelang/backend/wasm/WasmCallEmitter.java)*
 
 Rewrites self-recursive calls in strict tail position into a parameter reassignment and jump back to function entry on JVM (and `return_call` on WebAssembly 3.0), executing arbitrarily deep tail recursion in $O(1)$ stack space.
 
@@ -696,7 +696,7 @@ Rewrites self-recursive calls in strict tail position into a parameter reassignm
 
 <a id="Z9.5"></a>
 ### Z9.5 — Immutable `def` Value Capture, `ACC_FINAL` Fields & TDZ-Free Reads
-*Level: `-O0`+ (`def` capture, `ACC_FINAL`, TDZ-free reads), `-O1`+ (self-class & `NameCache`) | Targets: JVM, Wasm | Component: [`HirNameInitAnalysis.java`](../../src/main/java/org/babblelang/ir/hir/HirNameInitAnalysis.java), [`ClassGen.java`](../../src/main/java/org/babblelang/compiler/ClassGen.java), [`Bootstrap.java`](../../src/main/java/org/babblelang/runtime/Bootstrap.java), [`WasmVarAndDefEmitter.java`](../../src/main/java/org/babblelang/wasm/WasmVarAndDefEmitter.java)*
+*Level: `-O0`+ (`def` capture, `ACC_FINAL`, TDZ-free reads), `-O1`+ (self-class & `NameCache`) | Targets: JVM, Wasm | Component: [`HirNameInitAnalysis.java`](../../src/main/java/org/babblelang/ir/hir/HirNameInitAnalysis.java), [`ClassGen.java`](../../src/main/java/org/babblelang/backend/jvm/ClassGen.java), [`Bootstrap.java`](../../src/main/java/org/babblelang/runtime/jvm/Bootstrap.java), [`WasmVarAndDefEmitter.java`](../../src/main/java/org/babblelang/backend/wasm/WasmVarAndDefEmitter.java)*
 
 Immutability of `def` (`BIP034`) and definite single assignment in `init` (`BIP040`) unlock four representation wins:
 1. **By-value closure capture:** capturing a definitely-initialized `def` local stores its raw value directly in the closure — zero heap `Cell` box!
@@ -712,7 +712,7 @@ Immutability of `def` (`BIP034`) and definite single assignment in `init` (`BIP0
 
 <a id="Z9.6"></a>
 ### Z9.6 — Static Dispatch, `fastRecord`, Jump Tables, Devirtualization & Inline Caches
-*Level: `-O0`+ (`-O1`+ for `NameCache`) | Targets: JVM, Wasm | Component: [`CallEmitter.java`](../../src/main/java/org/babblelang/compiler/CallEmitter.java), [`MatchEmitter.java`](../../src/main/java/org/babblelang/compiler/MatchEmitter.java), [`WasmMemberEmitter.java`](../../src/main/java/org/babblelang/wasm/WasmMemberEmitter.java), [`Bootstrap.java`](../../src/main/java/org/babblelang/runtime/Bootstrap.java)*
+*Level: `-O0`+ (`-O1`+ for `NameCache`) | Targets: JVM, Wasm | Component: [`CallEmitter.java`](../../src/main/java/org/babblelang/backend/jvm/CallEmitter.java), [`MatchEmitter.java`](../../src/main/java/org/babblelang/backend/jvm/MatchEmitter.java), [`WasmMemberEmitter.java`](../../src/main/java/org/babblelang/backend/wasm/WasmMemberEmitter.java), [`Bootstrap.java`](../../src/main/java/org/babblelang/runtime/jvm/Bootstrap.java)*
 
 Replaces dynamic lookup with the tightest dispatch mechanism the static types allow:
 - **Direct calls & fields:** statically typed Babble functions, class/record fields & methods, Babble/Java interfaces, arrays, and module exports emit direct field/call ops (and `fastRecord`s omit per-instance method fields and use a direct `$new` factory).
@@ -728,7 +728,7 @@ Replaces dynamic lookup with the tightest dispatch mechanism the static types al
 
 <a id="Z9.7"></a>
 ### Z9.7 — Live-Range Slot Coloring, Dead-Result Suppression & AOT Tree-Shaking
-*Level: `-O0`+ (dead-result suppression, null branches), `-O1`+ (slot coloring), `babblec` / `-wasm-opt` | Targets: JVM, Wasm | Component: [`HirSlotAllocator.java`](../../src/main/java/org/babblelang/compiler/HirSlotAllocator.java), [`ControlAndOpEmitter.java`](../../src/main/java/org/babblelang/compiler/ControlAndOpEmitter.java), [`RuntimeShaker.java`](../../src/main/java/org/babblelang/compiler/RuntimeShaker.java)*
+*Level: `-O0`+ (dead-result suppression, null branches), `-O1`+ (slot coloring), `babblec` / `-wasm-opt` | Targets: JVM, Wasm | Component: [`HirSlotAllocator.java`](../../src/main/java/org/babblelang/backend/jvm/HirSlotAllocator.java), [`ControlAndOpEmitter.java`](../../src/main/java/org/babblelang/backend/jvm/ControlAndOpEmitter.java), [`RuntimeShaker.java`](../../src/main/java/org/babblelang/backend/jvm/RuntimeShaker.java)*
 
 Shrinks frame size, bytecode footprint, and AOT artifact size without altering observable behavior:
 - **Live-range slot coloring (`-O1`+, JVM):** greedily reuses local variable slots across non-overlapping variable lifetimes of the same JVM category (`int`/`float`/`long`/`double`/`ref`).
@@ -743,7 +743,7 @@ Shrinks frame size, bytecode footprint, and AOT artifact size without altering o
 
 <a id="Z9.8"></a>
 ### Z9.8 — Bounds-Driven Array BCE, Inline `div_u`/`rem_u` & `validateStep` Elision
-*Level: `-O2` | Targets: JVM, Wasm | Component: [`HirSccpPass.java`](../../src/main/java/org/babblelang/opt/hir/HirSccpPass.java), [`WasmArrayOpsGen.java`](../../src/main/java/org/babblelang/wasm/WasmArrayOpsGen.java), [`WasmFuncEmitter.java`](../../src/main/java/org/babblelang/wasm/WasmFuncEmitter.java), [`JvmOpEmitter.java`](../../src/main/java/org/babblelang/compiler/JvmOpEmitter.java), [`LoopEmitter.java`](../../src/main/java/org/babblelang/compiler/LoopEmitter.java)*
+*Level: `-O2` | Targets: JVM, Wasm | Component: [`HirSccpPass.java`](../../src/main/java/org/babblelang/opt/hir/HirSccpPass.java), [`WasmArrayOpsGen.java`](../../src/main/java/org/babblelang/runtime/wasm/WasmArrayOpsGen.java), [`WasmFuncEmitter.java`](../../src/main/java/org/babblelang/backend/wasm/WasmFuncEmitter.java), [`JvmOpEmitter.java`](../../src/main/java/org/babblelang/backend/jvm/JvmOpEmitter.java), [`LoopEmitter.java`](../../src/main/java/org/babblelang/backend/jvm/LoopEmitter.java)*
 
 Turns compiler-inferred scalar bounds (`BIP047`) directly into tighter machine instructions on both backends:
 - **Array bounds-check & negative-size check elision (Wasm 3.0):** when `0 <= i < a.size()` is proven (from `for i in 0..<a.size()`, `while i < a.size()`, `k mod a.size()`, or constant array size), emits direct WasmGC `array.get`/`array.set` with zero `call $arr_check_bounds`; `array(n)` with proven `n >= 0` skips `call $arr_check_neg`.

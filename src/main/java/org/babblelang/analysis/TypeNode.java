@@ -6,8 +6,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicLong;
 import org.antlr.v4.runtime.ParserRuleContext;
+import org.babblelang.common.ClassShape;
 import org.babblelang.parser.BabbleParser;
-import org.babblelang.runtime.ClassShape;
 
 /** A class, object or interface expression, as the analysis sees it. */
 final class TypeNode {

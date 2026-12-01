@@ -15,7 +15,7 @@ import org.babblelang.opt.HirPass;
 import org.babblelang.opt.HirPurity;
 import org.babblelang.opt.HirRewriter;
 import org.babblelang.opt.PassContext;
-import org.babblelang.runtime.Truth;
+import org.babblelang.runtime.jvm.Truth;
 
 /**
  * Unified constant folding, single-assignment constant propagation, constant branch/loop pruning,

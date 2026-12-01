@@ -3,7 +3,7 @@ package org.babblelang.devserver;
 import java.nio.file.Path;
 import java.util.Locale;
 import java.util.Map;
-import org.babblelang.runtime.TestOnly;
+import org.babblelang.common.TestOnly;
 
 /**
  * Explicit, OS-independent MIME types for {@code -dev-server}, ensuring modern web and WebAssembly

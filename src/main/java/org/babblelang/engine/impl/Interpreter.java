@@ -9,32 +9,32 @@ import org.babblelang.analysis.BlockScopes;
 import org.babblelang.analysis.CallMetadata;
 import org.babblelang.analysis.LoweringTargets;
 import org.babblelang.analysis.ScopeAnalysis;
+import org.babblelang.common.CallSite;
+import org.babblelang.common.ClassShape;
+import org.babblelang.common.OpSite;
 import org.babblelang.parser.BabbleBaseVisitor;
 import org.babblelang.parser.BabbleLexer;
 import org.babblelang.parser.BabbleParser;
-import org.babblelang.runtime.Arguments;
-import org.babblelang.runtime.ArraySupport;
-import org.babblelang.runtime.BabbleClass;
-import org.babblelang.runtime.BabbleException;
-import org.babblelang.runtime.BabbleInterface;
-import org.babblelang.runtime.BabbleObjects;
-import org.babblelang.runtime.CallSite;
-import org.babblelang.runtime.Callable;
-import org.babblelang.runtime.Calls;
-import org.babblelang.runtime.ClassBody;
-import org.babblelang.runtime.ClassShape;
-import org.babblelang.runtime.Classes;
-import org.babblelang.runtime.Faces;
-import org.babblelang.runtime.InterpretedInstance;
-import org.babblelang.runtime.Members;
-import org.babblelang.runtime.Namespace;
-import org.babblelang.runtime.OpSite;
-import org.babblelang.runtime.Operators;
-import org.babblelang.runtime.ScriptRuntime;
-import org.babblelang.runtime.Supers;
-import org.babblelang.runtime.Truth;
-import org.babblelang.runtime.Types;
-import org.babblelang.runtime.Values;
+import org.babblelang.runtime.jvm.Arguments;
+import org.babblelang.runtime.jvm.ArraySupport;
+import org.babblelang.runtime.jvm.BabbleClass;
+import org.babblelang.runtime.jvm.BabbleException;
+import org.babblelang.runtime.jvm.BabbleInterface;
+import org.babblelang.runtime.jvm.BabbleObjects;
+import org.babblelang.runtime.jvm.Callable;
+import org.babblelang.runtime.jvm.Calls;
+import org.babblelang.runtime.jvm.ClassBody;
+import org.babblelang.runtime.jvm.Classes;
+import org.babblelang.runtime.jvm.Faces;
+import org.babblelang.runtime.jvm.InterpretedInstance;
+import org.babblelang.runtime.jvm.Members;
+import org.babblelang.runtime.jvm.Namespace;
+import org.babblelang.runtime.jvm.Operators;
+import org.babblelang.runtime.jvm.ScriptRuntime;
+import org.babblelang.runtime.jvm.Supers;
+import org.babblelang.runtime.jvm.Truth;
+import org.babblelang.runtime.jvm.Types;
+import org.babblelang.runtime.jvm.Values;
 
 public class Interpreter extends BabbleBaseVisitor<Object> {
     private final ScriptRuntime runtime;
@@ -56,7 +56,7 @@ public class Interpreter extends BabbleBaseVisitor<Object> {
      * scope analysis runs when a file is visited (no type checking, so no lowering metadata), and
      * output goes to a default ScriptContext.
      */
-    @org.babblelang.runtime.TestOnly
+    @org.babblelang.common.TestOnly
     public Interpreter(Namespace root) {
         this(new ScriptRuntime(root, new SimpleScriptContext().getWriter(), null), null, "<input>");
     }
@@ -446,7 +446,7 @@ public class Interpreter extends BabbleBaseVisitor<Object> {
         Object value = visit(ctx.left);
         Object container = visit(ctx.right);
         last = ctx;
-        return org.babblelang.runtime.MatchSupport.inContainer(value, container)
+        return org.babblelang.runtime.jvm.MatchSupport.inContainer(value, container)
                 != (ctx.negated != null);
     }
 
@@ -574,8 +574,8 @@ public class Interpreter extends BabbleBaseVisitor<Object> {
         last = ctx;
         Object value = visit(ctx.expression());
         last = ctx;
-        throw org.babblelang.runtime.Throwables.sneakyThrow(
-                org.babblelang.runtime.Throwables.toThrowable(value));
+        throw org.babblelang.runtime.jvm.Throwables.sneakyThrow(
+                org.babblelang.runtime.jvm.Throwables.toThrowable(value));
     }
 
     @Override
@@ -595,7 +595,7 @@ public class Interpreter extends BabbleBaseVisitor<Object> {
                 for (BabbleParser.CatchClauseContext cc : ctx.catchClause()) {
                     LoweringTargets.CatchTarget target = scopes.lowering().catchTarget(cc);
                     boolean catchesJavaThrowable = target.catchesJavaThrowable();
-                    if (org.babblelang.runtime.Throwables.matchesCatch(
+                    if (org.babblelang.runtime.jvm.Throwables.matchesCatch(
                             t,
                             target.typeDescriptor(),
                             target.catchesNonErrorAny(),
@@ -604,7 +604,7 @@ public class Interpreter extends BabbleBaseVisitor<Object> {
                         Object bound =
                                 catchesJavaThrowable
                                         ? Values.fromJava(t)
-                                        : org.babblelang.runtime.Throwables.unwrapForCatch(t);
+                                        : org.babblelang.runtime.jvm.Throwables.unwrapForCatch(t);
                         result = widen(cc.catchBlock, runCatchBlock(cc, bound));
                         matched = true;
                         break;
@@ -612,7 +612,7 @@ public class Interpreter extends BabbleBaseVisitor<Object> {
                 }
                 if (!matched) {
                     primary = t;
-                    throw org.babblelang.runtime.Throwables.sneakyThrow(t);
+                    throw org.babblelang.runtime.jvm.Throwables.sneakyThrow(t);
                 }
             }
         } catch (ControlFlowSignal | org.babblelang.engine.ExecutionInterruptedError control) {
@@ -622,14 +622,14 @@ public class Interpreter extends BabbleBaseVisitor<Object> {
                 failingAt = last;
                 primary = t;
             }
-            throw org.babblelang.runtime.Throwables.sneakyThrow(t);
+            throw org.babblelang.runtime.jvm.Throwables.sneakyThrow(t);
         } finally {
             if (ctx.finallyBlock != null) {
                 if (primary != null) {
                     try {
                         visitBlock(ctx.finallyBlock);
                     } catch (Throwable secondary) {
-                        org.babblelang.runtime.Throwables.addSuppressed(primary, secondary);
+                        org.babblelang.runtime.jvm.Throwables.addSuppressed(primary, secondary);
                     }
                     last = failingAt;
                 } else {
@@ -682,7 +682,7 @@ public class Interpreter extends BabbleBaseVisitor<Object> {
                 namespace = before;
             }
         }
-        throw org.babblelang.runtime.MatchSupport.noMatchingCase(scrutinee);
+        throw org.babblelang.runtime.jvm.MatchSupport.noMatchingCase(scrutinee);
     }
 
     private boolean matchPattern(
@@ -713,7 +713,7 @@ public class Interpreter extends BabbleBaseVisitor<Object> {
                     Object lo = visit(rangeSrc.lo());
                     Object hi = visit(rangeSrc.hi());
                     Object step = rangeSrc.step() != null ? visit(rangeSrc.step()) : null;
-                    yield org.babblelang.runtime.MatchSupport.rangeMatch(
+                    yield org.babblelang.runtime.jvm.MatchSupport.rangeMatch(
                             value, lo, hi, rangeSrc.inclusive(), step);
                 }
                 Object target = visit(vp.expr);
@@ -725,23 +725,23 @@ public class Interpreter extends BabbleBaseVisitor<Object> {
                     case BabbleLexer.EQ -> Operators.equal(value, rhs);
                     case BabbleLexer.NEQ -> !Operators.equal(value, rhs);
                     case BabbleLexer.LT ->
-                            org.babblelang.runtime.MatchSupport.relational(
-                                    value, rhs, org.babblelang.runtime.MatchSupport.OP_LT);
+                            org.babblelang.runtime.jvm.MatchSupport.relational(
+                                    value, rhs, org.babblelang.runtime.jvm.MatchSupport.OP_LT);
                     case BabbleLexer.LTE ->
-                            org.babblelang.runtime.MatchSupport.relational(
-                                    value, rhs, org.babblelang.runtime.MatchSupport.OP_LTE);
+                            org.babblelang.runtime.jvm.MatchSupport.relational(
+                                    value, rhs, org.babblelang.runtime.jvm.MatchSupport.OP_LTE);
                     case BabbleLexer.GT ->
-                            org.babblelang.runtime.MatchSupport.relational(
-                                    value, rhs, org.babblelang.runtime.MatchSupport.OP_GT);
+                            org.babblelang.runtime.jvm.MatchSupport.relational(
+                                    value, rhs, org.babblelang.runtime.jvm.MatchSupport.OP_GT);
                     // The last of the grammar's relational pattern operators: >=.
                     default ->
-                            org.babblelang.runtime.MatchSupport.relational(
-                                    value, rhs, org.babblelang.runtime.MatchSupport.OP_GTE);
+                            org.babblelang.runtime.jvm.MatchSupport.relational(
+                                    value, rhs, org.babblelang.runtime.jvm.MatchSupport.OP_GTE);
                 };
             }
             case BabbleParser.MembershipPatternContext mp -> {
                 Object container = visit(mp.container);
-                yield org.babblelang.runtime.MatchSupport.inContainer(value, container);
+                yield org.babblelang.runtime.jvm.MatchSupport.inContainer(value, container);
             }
             case BabbleParser.TypeOrDestructurePatternContext tp -> {
                 if (tp.patternArgs() != null) {
@@ -798,7 +798,7 @@ public class Interpreter extends BabbleBaseVisitor<Object> {
                 try {
                     fv = Values.fromJava(rd.javaAccessors()[i].invoke(raw));
                 } catch (java.lang.reflect.InvocationTargetException ite) {
-                    throw org.babblelang.runtime.Throwables.sneakyThrow(ite.getCause());
+                    throw org.babblelang.runtime.jvm.Throwables.sneakyThrow(ite.getCause());
                 } catch (IllegalAccessException iae) {
                     // Record accessors are public methods of the public records patterns name.
                     throw new IllegalStateException(iae);
@@ -838,7 +838,7 @@ public class Interpreter extends BabbleBaseVisitor<Object> {
             if (args.restPattern() != null && args.restPattern().name != null) {
                 bindings.put(
                         args.restPattern().name.getText(),
-                        org.babblelang.runtime.CoreCollections.listSlice(list, fixed));
+                        org.babblelang.runtime.jvm.CoreCollections.listSlice(list, fixed));
             }
             return true;
         }
@@ -998,30 +998,30 @@ public class Interpreter extends BabbleBaseVisitor<Object> {
         LoweringTargets.RangeTarget target = scopes.lowering().rangeTarget(ctx);
         return switch (target.elemKind()) {
             case BYTE ->
-                    org.babblelang.runtime.Ranges.ofByte(
+                    org.babblelang.runtime.jvm.Ranges.ofByte(
                             ((Number) left).byteValue(), ((Number) right).byteValue(), inclusive);
             case SHORT ->
-                    org.babblelang.runtime.Ranges.ofShort(
+                    org.babblelang.runtime.jvm.Ranges.ofShort(
                             ((Number) left).shortValue(), ((Number) right).shortValue(), inclusive);
             case INT ->
-                    org.babblelang.runtime.Ranges.ofInt(
+                    org.babblelang.runtime.jvm.Ranges.ofInt(
                             ((Number) left).intValue(), ((Number) right).intValue(), inclusive);
             case LONG ->
-                    org.babblelang.runtime.Ranges.ofLong(
+                    org.babblelang.runtime.jvm.Ranges.ofLong(
                             ((Number) left).longValue(), ((Number) right).longValue(), inclusive);
             case CHAR ->
-                    org.babblelang.runtime.Ranges.ofChar(
+                    org.babblelang.runtime.jvm.Ranges.ofChar(
                             (Character) left, (Character) right, inclusive);
             case FLOAT ->
-                    org.babblelang.runtime.Ranges.ofFloat(
+                    org.babblelang.runtime.jvm.Ranges.ofFloat(
                             ((Number) left).floatValue(), ((Number) right).floatValue(), inclusive);
             case DOUBLE ->
-                    org.babblelang.runtime.Ranges.ofDouble(
+                    org.babblelang.runtime.jvm.Ranges.ofDouble(
                             ((Number) left).doubleValue(),
                             ((Number) right).doubleValue(),
                             inclusive);
             default ->
-                    org.babblelang.runtime.Ranges.ofComparable(
+                    org.babblelang.runtime.jvm.Ranges.ofComparable(
                             (Comparable<Object>) Faces.toJava(left, Comparable.class, runtime),
                             (Comparable<Object>) Faces.toJava(right, Comparable.class, runtime),
                             inclusive);
@@ -1079,9 +1079,9 @@ public class Interpreter extends BabbleBaseVisitor<Object> {
                 CallMetadata.OverloadCallTarget target = ovDispatch.direct();
                 Callable chosen =
                         target.exactSet()
-                                ? org.babblelang.runtime.OverloadSet.memberOf(
+                                ? org.babblelang.runtime.jvm.OverloadSet.memberOf(
                                         member, target.altIndex())
-                                : org.babblelang.runtime.OverloadSet.selectFrom(
+                                : org.babblelang.runtime.jvm.OverloadSet.selectFrom(
                                         member, target.signatureKey());
                 last = ctx;
                 return chosen.call(runtime, rawArgs, null, site);
@@ -1091,9 +1091,9 @@ public class Interpreter extends BabbleBaseVisitor<Object> {
                     CallMetadata.OverloadCallTarget target = branch.target();
                     Callable chosen =
                             target.exactSet()
-                                    ? org.babblelang.runtime.OverloadSet.memberOf(
+                                    ? org.babblelang.runtime.jvm.OverloadSet.memberOf(
                                             member, target.altIndex())
-                                    : org.babblelang.runtime.OverloadSet.selectFrom(
+                                    : org.babblelang.runtime.jvm.OverloadSet.selectFrom(
                                             member, target.signatureKey());
                     last = ctx;
                     return chosen.call(runtime, rawArgs, null, site);
@@ -1413,7 +1413,7 @@ public class Interpreter extends BabbleBaseVisitor<Object> {
         last = ctx;
         String expected = scopes.lowering().nonNullAssertionTarget(ctx);
         if (expected != null) {
-            return org.babblelang.runtime.JavaTypes.checkNotNull(value, expected);
+            return org.babblelang.runtime.jvm.JavaTypes.checkNotNull(value, expected);
         }
         return value;
     }
@@ -1427,14 +1427,14 @@ public class Interpreter extends BabbleBaseVisitor<Object> {
     @Override
     public Object visitCoreCollection(BabbleParser.CoreCollectionContext ctx) {
         last = ctx;
-        return org.babblelang.runtime.CoreCollections.constructor(
+        return org.babblelang.runtime.jvm.CoreCollections.constructor(
                 ctx.coreCollectionKeyword().getText());
     }
 
     @Override
     public Object visitCoreExceptionRef(BabbleParser.CoreExceptionRefContext ctx) {
         last = ctx;
-        return org.babblelang.engine.impl.natives.java.JavaClass.of(BabbleException.class);
+        return org.babblelang.runtime.jvm.natives.java.JavaClass.of(BabbleException.class);
     }
 
     @Override
@@ -1452,8 +1452,8 @@ public class Interpreter extends BabbleBaseVisitor<Object> {
         if (sel != null) {
             value =
                     sel.exactSet()
-                            ? org.babblelang.runtime.OverloadSet.memberOf(value, sel.index())
-                            : org.babblelang.runtime.OverloadSet.selectFrom(
+                            ? org.babblelang.runtime.jvm.OverloadSet.memberOf(value, sel.index())
+                            : org.babblelang.runtime.jvm.OverloadSet.selectFrom(
                                     value, sel.signatureKey());
         }
         return value;
@@ -1474,12 +1474,12 @@ public class Interpreter extends BabbleBaseVisitor<Object> {
             operands[i] = visit(exprs.get(i));
         }
         List<LoweringTargets.OverloadAltMetaInfo> metaInfos = scopes.calls().overloadMetas(ctx);
-        org.babblelang.runtime.OverloadSet.AltMeta[] metas =
-                new org.babblelang.runtime.OverloadSet.AltMeta[metaInfos.size()];
+        org.babblelang.common.OverloadAltMeta[] metas =
+                new org.babblelang.common.OverloadAltMeta[metaInfos.size()];
         for (int i = 0; i < metaInfos.size(); i++) {
             LoweringTargets.OverloadAltMetaInfo info = metaInfos.get(i);
             metas[i] =
-                    new org.babblelang.runtime.OverloadSet.AltMeta(
+                    new org.babblelang.common.OverloadAltMeta(
                             info.signatureKey(),
                             info.display(),
                             info.minArity(),
@@ -1488,7 +1488,7 @@ public class Interpreter extends BabbleBaseVisitor<Object> {
                             info.paramDescriptors());
         }
         last = ctx;
-        return org.babblelang.runtime.OverloadSet.of(operands, metas);
+        return org.babblelang.runtime.jvm.OverloadSet.of(operands, metas);
     }
 
     @Override
@@ -1645,10 +1645,11 @@ public class Interpreter extends BabbleBaseVisitor<Object> {
         CallSite site = callSite(ctx);
         if (!dispatch.isSplit()) {
             CallMetadata.OverloadCallTarget target = dispatch.direct();
-            org.babblelang.runtime.Callable chosen =
+            org.babblelang.runtime.jvm.Callable chosen =
                     target.exactSet()
-                            ? org.babblelang.runtime.OverloadSet.memberOf(callee, target.altIndex())
-                            : org.babblelang.runtime.OverloadSet.selectFrom(
+                            ? org.babblelang.runtime.jvm.OverloadSet.memberOf(
+                                    callee, target.altIndex())
+                            : org.babblelang.runtime.jvm.OverloadSet.selectFrom(
                                     callee, target.signatureKey());
             Object[] args = bindArgumentsWith(target.binding(), rawArgs);
             last = ctx;
@@ -1658,11 +1659,11 @@ public class Interpreter extends BabbleBaseVisitor<Object> {
         for (CallMetadata.OverloadSplitBranch branch : dispatch.splitBranches()) {
             if (matchesSplitChecks(branch.checks(), rawArgs)) {
                 CallMetadata.OverloadCallTarget target = branch.target();
-                org.babblelang.runtime.Callable chosen =
+                org.babblelang.runtime.jvm.Callable chosen =
                         target.exactSet()
-                                ? org.babblelang.runtime.OverloadSet.memberOf(
+                                ? org.babblelang.runtime.jvm.OverloadSet.memberOf(
                                         callee, target.altIndex())
-                                : org.babblelang.runtime.OverloadSet.selectFrom(
+                                : org.babblelang.runtime.jvm.OverloadSet.selectFrom(
                                         callee, target.signatureKey());
                 Object[] adapted = rawArgs;
                 if (target.binding() != null && target.binding().argAdapts() != null) {
@@ -1754,8 +1755,8 @@ public class Interpreter extends BabbleBaseVisitor<Object> {
                     parts[k] = rawArgs[restArgs[k]];
                 }
                 pos[p] =
-                        org.babblelang.runtime.Spreads.packedRest(
-                                org.babblelang.runtime.Spreads.packRest(
+                        org.babblelang.runtime.jvm.Spreads.packedRest(
+                                org.babblelang.runtime.jvm.Spreads.packRest(
                                         parts, binding.restArgIsSpread()));
             } else {
                 int a = map[p];
@@ -1807,21 +1808,21 @@ public class Interpreter extends BabbleBaseVisitor<Object> {
             case NONE, AS_IS -> value;
             case TO_ITERABLE ->
                     samCls != null
-                            ? org.babblelang.runtime.Spreads.asIterable(
+                            ? org.babblelang.runtime.jvm.Spreads.asIterable(
                                     value, samCls, markers, runtime)
-                            : org.babblelang.runtime.Spreads.asIterable(value);
+                            : org.babblelang.runtime.jvm.Spreads.asIterable(value);
             // A borrowed list spread never adapts its elements (CallSolver), so it can share them.
-            case TO_LIST_BORROWED -> org.babblelang.runtime.Spreads.asList(value, true);
+            case TO_LIST_BORROWED -> org.babblelang.runtime.jvm.Spreads.asList(value, true);
             case TO_LIST_COPY ->
                     samCls != null
-                            ? org.babblelang.runtime.Spreads.asList(
+                            ? org.babblelang.runtime.jvm.Spreads.asList(
                                     value, false, samCls, markers, runtime)
-                            : org.babblelang.runtime.Spreads.asList(value, false);
+                            : org.babblelang.runtime.jvm.Spreads.asList(value, false);
             case TO_ARRAY ->
                     samCls != null
-                            ? org.babblelang.runtime.Spreads.asArray(
+                            ? org.babblelang.runtime.jvm.Spreads.asArray(
                                     value, adapt.arrayComponentType(), samCls, markers, runtime)
-                            : org.babblelang.runtime.Spreads.asArray(
+                            : org.babblelang.runtime.jvm.Spreads.asArray(
                                     value, adapt.arrayComponentType(), runtime);
             // A SAM spread always has its SAM target (SpreadAdapt.toSam).
             case TO_SAM -> Faces.toJavaSam(value, samCls, markers, runtime);

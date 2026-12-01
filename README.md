@@ -824,7 +824,7 @@ The jar holds the program's classes and a tree-shaken copy of Babble's runtime (
 time (a hello world in 100 to 140 ms, against 200 to 270 ms through the engine), compiling the
 same program twice gives the same bytes, and errors read as they do through the engine. A
 dynamic import only finds the modules the program imports statically. With Babble on the class path,
-`java -cp hello.jar:target/babble-1.0-SNAPSHOT.jar org.babblelang.runtime.Launcher Ada`, the
+`java -cp hello.jar:target/babble-1.0-SNAPSHOT.jar org.babblelang.runtime.jvm.Launcher Ada`, the
 others are compiled from their files when they are imported. Imports may not leave the root,
 the script's directory by default (`-Dbabble.root=dir` tells a jar moved away from it). See [BIP006](docs/design/bip006_module-sources-and-aot.md) (§5) and [BIP025](docs/design/bip025_compile-to-wasm.md) for WebAssembly 3.0 compilation, `axiom wasm.<mod>.<name>` host imports, and browser/Node.js embedding.
 

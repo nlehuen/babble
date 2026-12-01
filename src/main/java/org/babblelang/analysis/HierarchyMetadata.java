@@ -10,8 +10,8 @@ import java.util.Queue;
 import java.util.Set;
 import org.antlr.v4.runtime.ParserRuleContext;
 import org.antlr.v4.runtime.tree.ParseTreeProperty;
+import org.babblelang.common.ClassShape;
 import org.babblelang.parser.BabbleParser;
-import org.babblelang.runtime.ClassShape;
 
 /**
  * Class, interface, {@code super}, and type-hierarchy metadata sub-view of {@link ScopeAnalysis}

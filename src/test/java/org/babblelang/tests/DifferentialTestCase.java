@@ -7,8 +7,8 @@ import javax.script.ScriptEngine;
 import javax.script.SimpleScriptContext;
 import org.babblelang.engine.BabbleScriptEngine;
 import org.babblelang.engine.BabbleScriptEngineFactory;
-import org.babblelang.runtime.BabbleFunction;
-import org.babblelang.runtime.Namespace;
+import org.babblelang.runtime.jvm.BabbleFunction;
+import org.babblelang.runtime.jvm.Namespace;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
@@ -240,12 +240,12 @@ public class DifferentialTestCase {
             return "<namespace>";
         }
         // Both modes represent instances cleanly via BabbleObjects.
-        if (org.babblelang.runtime.BabbleObjects.isInstance(value)) {
+        if (org.babblelang.runtime.jvm.BabbleObjects.isInstance(value)) {
             return "<instance>:" + value;
         }
         if (value != null && value.getClass().isArray()) {
             String tag = value instanceof Object[] ? "<array>" : value.getClass().getName();
-            return tag + ":" + org.babblelang.runtime.ArraySupport.deepToString(value);
+            return tag + ":" + org.babblelang.runtime.jvm.ArraySupport.deepToString(value);
         }
         return value == null ? "null" : value.getClass().getName() + ":" + value;
     }

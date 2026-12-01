@@ -13,7 +13,7 @@ import java.util.TreeSet;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Stream;
-import org.babblelang.runtime.Namespace;
+import org.babblelang.runtime.jvm.Namespace;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
 
@@ -30,8 +30,12 @@ public class RuntimeBoundaryTestCase {
             Object.class.getModule().getDescriptor().packages();
 
     static boolean isRuntime(String internalName) {
-        return internalName.startsWith("org/babblelang/runtime/")
-                || internalName.startsWith("org/babblelang/engine/impl/natives/");
+        return internalName.startsWith("org/babblelang/runtime/jvm/")
+                || internalName.startsWith("org/babblelang/common/");
+    }
+
+    static boolean isCommon(String internalName) {
+        return internalName.startsWith("org/babblelang/common/");
     }
 
     private static Path classesDirectory() throws URISyntaxException {
@@ -133,9 +137,9 @@ public class RuntimeBoundaryTestCase {
         Path root = classesDirectory();
         List<String> classes = runtimeClasses();
         Assertions.assertTrue(
-                classes.contains("org/babblelang/runtime/Bootstrap"), classes.toString());
+                classes.contains("org/babblelang/runtime/jvm/Bootstrap"), classes.toString());
         Assertions.assertTrue(
-                classes.contains("org/babblelang/engine/impl/natives/java/ImportFunction"),
+                classes.contains("org/babblelang/runtime/jvm/natives/java/ImportFunction"),
                 classes.toString());
         List<String> violations = new ArrayList<>();
         for (String name : classes) {
@@ -144,6 +148,33 @@ public class RuntimeBoundaryTestCase {
                     String why = violation(referenced);
                     if (why != null) {
                         violations.add(name + " -> " + referenced + " (" + why + ")");
+                    }
+                }
+            }
+        }
+        Assertions.assertEquals(List.of(), violations);
+    }
+
+    @Test
+    public void commonMetadataNeedsNothingButItselfAndJavaBase() throws Exception {
+        Path root = classesDirectory();
+        List<String> classes =
+                runtimeClasses().stream().filter(RuntimeBoundaryTestCase::isCommon).toList();
+        Assertions.assertTrue(
+                classes.contains("org/babblelang/common/ClassShape"), classes.toString());
+        Assertions.assertTrue(
+                classes.contains("org/babblelang/common/OverloadAltMeta"), classes.toString());
+        List<String> violations = new ArrayList<>();
+        for (String name : classes) {
+            try (InputStream in = Files.newInputStream(root.resolve(name + ".class"))) {
+                for (String referenced : referencedClasses(in)) {
+                    if (referenced.startsWith("org/babblelang/") && !isCommon(referenced)) {
+                        violations.add(name + " -> " + referenced + " (non-common Babble class)");
+                    } else if (!referenced.startsWith("org/babblelang/")) {
+                        String why = violation(referenced);
+                        if (why != null) {
+                            violations.add(name + " -> " + referenced + " (" + why + ")");
+                        }
                     }
                 }
             }
@@ -162,7 +193,7 @@ public class RuntimeBoundaryTestCase {
         Assertions.assertEquals(
                 "a JDK module other than java.base", violation("javax/script/ScriptContext"));
         Assertions.assertNull(violation("java/lang/invoke/MethodHandle"));
-        Assertions.assertNull(violation("org/babblelang/runtime/Operators"));
+        Assertions.assertNull(violation("org/babblelang/runtime/jvm/Operators"));
         // And the class file reader finds references in descriptors, not only in class constants.
         try (InputStream in =
                 org.babblelang.engine.BabbleScriptEngine.class.getResourceAsStream(

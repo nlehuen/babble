@@ -22,7 +22,7 @@ public class BabbleObjectModelTestCase extends BabbleTestBase {
     private void assertFails(String script, String message, int line) {
         ScriptException e = Assertions.assertThrows(ScriptException.class, () -> interpret(script));
         Assertions.assertEquals(
-                "org.babblelang.runtime.BabbleException: "
+                "org.babblelang.runtime.jvm.BabbleException: "
                         + message
                         + " in <input> at line number "
                         + line,
@@ -32,7 +32,7 @@ public class BabbleObjectModelTestCase extends BabbleTestBase {
     private void assertStaticFails(String script, String message, int line, int column) {
         ScriptException e = Assertions.assertThrows(ScriptException.class, () -> interpret(script));
         Assertions.assertEquals(
-                "org.babblelang.runtime.BabbleException: "
+                "org.babblelang.runtime.jvm.BabbleException: "
                         + message
                         + " in <input> at line number "
                         + line

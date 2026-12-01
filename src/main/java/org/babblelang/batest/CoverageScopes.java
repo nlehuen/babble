@@ -59,9 +59,10 @@ public final class CoverageScopes {
                     "org.babblelang.analysis.AxiomDumper",
                     "org.babblelang.analysis.BytecodeEffectAnalyzer",
                     "org.babblelang.compiler.Babblec",
-                    "org.babblelang.compiler.FileModuleCompiler",
-                    "org.babblelang.compiler.RuntimeShaker",
-                    "org.babblelang.compiler.Debugging",
+                    "org.babblelang.backend.jvm.JvmAotCompiler",
+                    "org.babblelang.backend.jvm.FileModuleCompiler",
+                    "org.babblelang.backend.jvm.RuntimeShaker",
+                    "org.babblelang.backend.jvm.Debugging",
                     "org.babblelang.ir.CliIrDumper",
                     "org.babblelang.ir.IrCanonicalSupport",
                     "org.babblelang.ir.IrObserver",
@@ -70,27 +71,28 @@ public final class CoverageScopes {
                     "org.babblelang.ir.IrTier",
                     "org.babblelang.ir.hir.HirPrinter",
                     "org.babblelang.ir.hir.HirCanonicalPrinter",
-                    "org.babblelang.runtime.Launcher",
-                    "org.babblelang.runtime.ModuleImportFunction",
-                    "org.babblelang.runtime.ProgramIndex",
+                    "org.babblelang.runtime.jvm.Launcher",
+                    "org.babblelang.runtime.jvm.ModuleImportFunction",
+                    "org.babblelang.runtime.jvm.ProgramIndex",
                     "org.babblelang.engine.FileModuleSource",
                     "org.babblelang.engine.ClassPathModuleSource");
 
     private static final Set<String> COMPILER_RUNTIME_CLASSES =
             Set.of(
-                    "org.babblelang.runtime.Bootstrap",
-                    "org.babblelang.runtime.CompiledFunction",
-                    "org.babblelang.runtime.CompiledMethod",
-                    "org.babblelang.runtime.Frames",
-                    "org.babblelang.runtime.Cell",
-                    "org.babblelang.runtime.ByteCell",
-                    "org.babblelang.runtime.ShortCell",
-                    "org.babblelang.runtime.IntCell",
-                    "org.babblelang.runtime.LongCell",
-                    "org.babblelang.runtime.FloatCell",
-                    "org.babblelang.runtime.DoubleCell",
-                    "org.babblelang.runtime.BoolCell",
-                    "org.babblelang.runtime.CharCell");
+                    "org.babblelang.runtime.jvm.Bootstrap",
+                    "org.babblelang.runtime.jvm.CompiledFunction",
+                    "org.babblelang.runtime.jvm.CompiledMethod",
+                    "org.babblelang.runtime.jvm.Frames",
+                    "org.babblelang.runtime.jvm.SiteConstants",
+                    "org.babblelang.runtime.jvm.Cell",
+                    "org.babblelang.runtime.jvm.ByteCell",
+                    "org.babblelang.runtime.jvm.ShortCell",
+                    "org.babblelang.runtime.jvm.IntCell",
+                    "org.babblelang.runtime.jvm.LongCell",
+                    "org.babblelang.runtime.jvm.FloatCell",
+                    "org.babblelang.runtime.jvm.DoubleCell",
+                    "org.babblelang.runtime.jvm.BoolCell",
+                    "org.babblelang.runtime.jvm.CharCell");
 
     private static final Set<String> O2_OPTIMIZER_CLASSES =
             Set.of(
@@ -124,11 +126,10 @@ public final class CoverageScopes {
                 || qualifiedClass.startsWith("org.babblelang.batest.")
                 || qualifiedClass.startsWith("org.babblelang.crib.")
                 || qualifiedClass.startsWith("org.babblelang.devserver.")
+                || qualifiedClass.startsWith("org.babblelang.backend.wasm.")
+                || qualifiedClass.startsWith("org.babblelang.runtime.wasm.")
                 || EXCLUDED_CLASSES.contains(topClass)) {
             return Scope.EXCLUDED;
-        }
-        if (qualifiedClass.startsWith("org.babblelang.engine.impl.natives.")) {
-            return Scope.SHARED_RUNTIME;
         }
         if (qualifiedClass.startsWith("org.babblelang.engine.impl.")) {
             return Scope.INTERPRETER;
@@ -139,12 +140,17 @@ public final class CoverageScopes {
         if (qualifiedClass.startsWith("org.babblelang.opt.")
                 || qualifiedClass.startsWith("org.babblelang.ir.egraph.")
                 || "org.babblelang.ir.hir.IrEffect".equals(topClass)
-                || "org.babblelang.compiler.HirSlotAllocator".equals(topClass)) {
+                || "org.babblelang.backend.jvm.HirSlotAllocator".equals(topClass)) {
             return Scope.OPTIMIZER;
         }
+        if (qualifiedClass.startsWith("org.babblelang.runtime.jvm.")) {
+            return COMPILER_RUNTIME_CLASSES.contains(topClass)
+                    ? Scope.COMPILER
+                    : Scope.SHARED_RUNTIME;
+        }
         if (qualifiedClass.startsWith("org.babblelang.compiler.")
-                || qualifiedClass.startsWith("org.babblelang.ir.")
-                || COMPILER_RUNTIME_CLASSES.contains(topClass)) {
+                || qualifiedClass.startsWith("org.babblelang.backend.jvm.")
+                || qualifiedClass.startsWith("org.babblelang.ir.")) {
             return Scope.COMPILER;
         }
         if (qualifiedClass.startsWith("org.babblelang.analysis.")
@@ -152,7 +158,7 @@ public final class CoverageScopes {
                 || qualifiedClass.startsWith("org.babblelang.engine.")) {
             return Scope.FRONT_END;
         }
-        if (qualifiedClass.startsWith("org.babblelang.runtime.")) {
+        if (qualifiedClass.startsWith("org.babblelang.common.")) {
             return Scope.SHARED_RUNTIME;
         }
         return Scope.EXCLUDED;

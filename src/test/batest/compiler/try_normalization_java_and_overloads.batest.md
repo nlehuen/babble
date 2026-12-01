@@ -30,7 +30,7 @@ fn run (s:obj, f:bool) -> int {io}
         (try
           (block
             (call-fn parse var(s)))
-          (catch _:java|org.babblelang.runtime.BabbleException|org.babblelang.runtime.BabbleException
+          (catch _:java|org.babblelang.runtime.jvm.BabbleException|org.babblelang.runtime.jvm.BabbleException
             2:int)))
       (jnew Point var($try0) var($try1))))
   (def p2
@@ -41,7 +41,7 @@ fn run (s:obj, f:bool) -> int {io}
         (try
           (block
             (call-fn parse var(s)))
-          (catch _:java|org.babblelang.runtime.BabbleException|org.babblelang.runtime.BabbleException
+          (catch _:java|org.babblelang.runtime.jvm.BabbleException|org.babblelang.runtime.jvm.BabbleException
             4:int)))
       (jnew Point var($try3) var($try4))))
   (+:int (get-jfield Point.y var(p1)) (get-jfield Point.y var(p2)))
@@ -57,7 +57,7 @@ fn run (s:obj, f:bool) -> int {io}
         (try
           (block
             (call-fn parse var(s)))
-          (catch _:java|org.babblelang.runtime.BabbleException|org.babblelang.runtime.BabbleException
+          (catch _:java|org.babblelang.runtime.jvm.BabbleException|org.babblelang.runtime.jvm.BabbleException
             2:int)))
       (jnew Point var($try0) var($try1))))
   (def p2
@@ -68,7 +68,7 @@ fn run (s:obj, f:bool) -> int {io}
         (try
           (block
             (call-fn parse var(s)))
-          (catch _:java|org.babblelang.runtime.BabbleException|org.babblelang.runtime.BabbleException
+          (catch _:java|org.babblelang.runtime.jvm.BabbleException|org.babblelang.runtime.jvm.BabbleException
             4:int)))
       (jnew Point var($try3) var($try4))))
   (+:int (get-jfield Point.y var(p1)) (get-jfield Point.y var(p2)))
@@ -84,7 +84,7 @@ fn run (s:obj, f:bool) -> int {io}
         (try
           (block
             (call-fn parse var(s)))
-          (catch _:java|org.babblelang.runtime.BabbleException|org.babblelang.runtime.BabbleException
+          (catch _:java|org.babblelang.runtime.jvm.BabbleException|org.babblelang.runtime.jvm.BabbleException
             2:int)))
       (jnew Point var($try0) var($try1))))
   (def p2
@@ -95,7 +95,7 @@ fn run (s:obj, f:bool) -> int {io}
         (try
           (block
             (call-fn parse var(s)))
-          (catch _:java|org.babblelang.runtime.BabbleException|org.babblelang.runtime.BabbleException
+          (catch _:java|org.babblelang.runtime.jvm.BabbleException|org.babblelang.runtime.jvm.BabbleException
             4:int)))
       (jnew Point var($try3) var($try4))))
   (+:int (get-jfield Point.y var(p1)) (get-jfield Point.y var(p2)))
@@ -148,7 +148,7 @@ fn run (s:obj, f:bool) -> obj {io}
         (try
           (block
             (call-fn parse var(s)))
-          (catch _:java|org.babblelang.runtime.BabbleException|org.babblelang.runtime.BabbleException
+          (catch _:java|org.babblelang.runtime.jvm.BabbleException|org.babblelang.runtime.jvm.BabbleException
             2:int)))
       (jcall Math.max var($try0) var($try1))))
   (def sb (jnew StringBuilder))
@@ -158,14 +158,14 @@ fn run (s:obj, f:bool) -> obj {io}
       (try
         (block
           (call-fn parse var(s)))
-        (catch _:java|org.babblelang.runtime.BabbleException|org.babblelang.runtime.BabbleException
+        (catch _:java|org.babblelang.runtime.jvm.BabbleException|org.babblelang.runtime.jvm.BabbleException
           9:int)))
     (jcall StringBuilder.append var($try2) var($try3)))
   (jcall StringBuilder.append (block
       (try
         (block
           (call name(fail) var(f) var(sb)))
-        (catch _:java|org.babblelang.runtime.BabbleException|org.babblelang.runtime.BabbleException
+        (catch _:java|org.babblelang.runtime.jvm.BabbleException|org.babblelang.runtime.jvm.BabbleException
           var(sb)))) (+:obj ":" var(m)))
   (jcall StringBuilder.toString var(sb))
 ```
@@ -180,7 +180,7 @@ fn run (s:obj, f:bool) -> obj {io}
         (try
           (block
             (call-fn parse var(s)))
-          (catch _:java|org.babblelang.runtime.BabbleException|org.babblelang.runtime.BabbleException
+          (catch _:java|org.babblelang.runtime.jvm.BabbleException|org.babblelang.runtime.jvm.BabbleException
             2:int)))
       (jcall Math.max var($try0) var($try1))))
   (def sb (jnew StringBuilder))
@@ -190,13 +190,13 @@ fn run (s:obj, f:bool) -> obj {io}
       (try
         (block
           (call-fn parse var(s)))
-        (catch _:java|org.babblelang.runtime.BabbleException|org.babblelang.runtime.BabbleException
+        (catch _:java|org.babblelang.runtime.jvm.BabbleException|org.babblelang.runtime.jvm.BabbleException
           9:int)))
     (jcall StringBuilder.append var($try2) var($try3)))
   (jcall StringBuilder.append (try
       (block
         (call name(fail) var(f) var(sb)))
-      (catch _:java|org.babblelang.runtime.BabbleException|org.babblelang.runtime.BabbleException
+      (catch _:java|org.babblelang.runtime.jvm.BabbleException|org.babblelang.runtime.jvm.BabbleException
         var(sb))) (+:obj ":" var(m)))
   (jcall StringBuilder.toString var(sb))
 ```
@@ -211,7 +211,7 @@ fn run (s:obj, f:bool) -> obj {io}
         (try
           (block
             (call-fn parse var(s)))
-          (catch _:java|org.babblelang.runtime.BabbleException|org.babblelang.runtime.BabbleException
+          (catch _:java|org.babblelang.runtime.jvm.BabbleException|org.babblelang.runtime.jvm.BabbleException
             2:int)))
       (jcall Math.max var($try0) var($try1))))
   (def sb (jnew StringBuilder))
@@ -221,13 +221,13 @@ fn run (s:obj, f:bool) -> obj {io}
       (try
         (block
           (call-fn parse var(s)))
-        (catch _:java|org.babblelang.runtime.BabbleException|org.babblelang.runtime.BabbleException
+        (catch _:java|org.babblelang.runtime.jvm.BabbleException|org.babblelang.runtime.jvm.BabbleException
           9:int)))
     (jcall StringBuilder.append var($try2) var($try3)))
   (jcall StringBuilder.append (try
       (block
         (call name(fail) var(f) var(sb)))
-      (catch _:java|org.babblelang.runtime.BabbleException|org.babblelang.runtime.BabbleException
+      (catch _:java|org.babblelang.runtime.jvm.BabbleException|org.babblelang.runtime.jvm.BabbleException
         var(sb))) (+:obj ":" var(m)))
   (jcall StringBuilder.toString var(sb))
 ```
@@ -253,13 +253,13 @@ fn run (f:bool) -> int {io}
         (try
           (block
             (call name(fail) var(f) var(g)))
-          (catch _:java|org.babblelang.runtime.BabbleException|org.babblelang.runtime.BabbleException
+          (catch _:java|org.babblelang.runtime.jvm.BabbleException|org.babblelang.runtime.jvm.BabbleException
             var(g)))) 4:int))
   (def b (safe-call (block
         (try
           (block
             (call-fn getOpt var(f)))
-          (catch _:java|org.babblelang.runtime.BabbleException|org.babblelang.runtime.BabbleException
+          (catch _:java|org.babblelang.runtime.jvm.BabbleException|org.babblelang.runtime.jvm.BabbleException
             null)))?.length))
   (+:int var(a) (block (if (<>:bool var(b) null) (block (narrow.nonnull var(b))) (block 0:int))))
 ```
@@ -271,12 +271,12 @@ fn run (f:bool) -> int {io}
   (def a (call (try
         (block
           (call name(fail) var(f) var(g)))
-        (catch _:java|org.babblelang.runtime.BabbleException|org.babblelang.runtime.BabbleException
+        (catch _:java|org.babblelang.runtime.jvm.BabbleException|org.babblelang.runtime.jvm.BabbleException
           var(g))) 4:int))
   (def b (safe-call (try
         (block
           (call-fn getOpt var(f)))
-        (catch _:java|org.babblelang.runtime.BabbleException|org.babblelang.runtime.BabbleException
+        (catch _:java|org.babblelang.runtime.jvm.BabbleException|org.babblelang.runtime.jvm.BabbleException
           null))?.length))
   (+:int var(a) (if (<>:bool var(b) null) (narrow.nonnull var(b)) 0:int))
 ```
@@ -288,12 +288,12 @@ fn run (f:bool) -> int {io}
   (def a (call (try
         (block
           (call name(fail) var(f) var(g)))
-        (catch _:java|org.babblelang.runtime.BabbleException|org.babblelang.runtime.BabbleException
+        (catch _:java|org.babblelang.runtime.jvm.BabbleException|org.babblelang.runtime.jvm.BabbleException
           var(g))) 4:int))
   (def b (safe-call (try
         (block
           (call-fn getOpt var(f)))
-        (catch _:java|org.babblelang.runtime.BabbleException|org.babblelang.runtime.BabbleException
+        (catch _:java|org.babblelang.runtime.jvm.BabbleException|org.babblelang.runtime.jvm.BabbleException
           null))?.length))
   (+:int var(a) (if (<>:bool var(b) null) (narrow.nonnull var(b)) 0:int))
 ```
@@ -322,7 +322,7 @@ fn run (f:bool, u:obj) -> int {io}
         (try
           (block
             (call name(fail) var(f) name(fs)))
-          (catch _:java|org.babblelang.runtime.BabbleException|org.babblelang.runtime.BabbleException
+          (catch _:java|org.babblelang.runtime.jvm.BabbleException|org.babblelang.runtime.jvm.BabbleException
             name(fs))))
       (overload var($try0) var($try1))))
   (def a
@@ -332,14 +332,14 @@ fn run (f:bool, u:obj) -> int {io}
         (try
           (block
             (call name(fail) var(f) var(u)))
-          (catch _:java|org.babblelang.runtime.BabbleException|org.babblelang.runtime.BabbleException
+          (catch _:java|org.babblelang.runtime.jvm.BabbleException|org.babblelang.runtime.jvm.BabbleException
             "ab")))
       (overload-dispatch var($try2) var($try3))))
   (def b (overload-dispatch (block
         (try
           (block
             (call name(fail) var(f) var(ov)))
-          (catch _:java|org.babblelang.runtime.BabbleException|org.babblelang.runtime.BabbleException
+          (catch _:java|org.babblelang.runtime.jvm.BabbleException|org.babblelang.runtime.jvm.BabbleException
             var(ov)))) var(u)))
   (+:int var(a) var(b))
 ```
@@ -354,7 +354,7 @@ fn run (f:bool, u:obj) -> int {io}
         (try
           (block
             (call name(fail) var(f) name(fs)))
-          (catch _:java|org.babblelang.runtime.BabbleException|org.babblelang.runtime.BabbleException
+          (catch _:java|org.babblelang.runtime.jvm.BabbleException|org.babblelang.runtime.jvm.BabbleException
             name(fs))))
       (overload var($try0) var($try1))))
   (def a
@@ -364,13 +364,13 @@ fn run (f:bool, u:obj) -> int {io}
         (try
           (block
             (call name(fail) var(f) var(u)))
-          (catch _:java|org.babblelang.runtime.BabbleException|org.babblelang.runtime.BabbleException
+          (catch _:java|org.babblelang.runtime.jvm.BabbleException|org.babblelang.runtime.jvm.BabbleException
             "ab")))
       (overload-dispatch var($try2) var($try3))))
   (def b (overload-dispatch (try
         (block
           (call name(fail) var(f) var(ov)))
-        (catch _:java|org.babblelang.runtime.BabbleException|org.babblelang.runtime.BabbleException
+        (catch _:java|org.babblelang.runtime.jvm.BabbleException|org.babblelang.runtime.jvm.BabbleException
           var(ov))) var(u)))
   (+:int var(a) var(b))
 ```
@@ -385,7 +385,7 @@ fn run (f:bool, u:obj) -> int {io}
         (try
           (block
             (call name(fail) var(f) name(fs)))
-          (catch _:java|org.babblelang.runtime.BabbleException|org.babblelang.runtime.BabbleException
+          (catch _:java|org.babblelang.runtime.jvm.BabbleException|org.babblelang.runtime.jvm.BabbleException
             name(fs))))
       (overload var($try0) var($try1))))
   (def a
@@ -395,13 +395,13 @@ fn run (f:bool, u:obj) -> int {io}
         (try
           (block
             (call name(fail) var(f) var(u)))
-          (catch _:java|org.babblelang.runtime.BabbleException|org.babblelang.runtime.BabbleException
+          (catch _:java|org.babblelang.runtime.jvm.BabbleException|org.babblelang.runtime.jvm.BabbleException
             "ab")))
       (overload-dispatch var($try2) var($try3))))
   (def b (overload-dispatch (try
         (block
           (call name(fail) var(f) var(ov)))
-        (catch _:java|org.babblelang.runtime.BabbleException|org.babblelang.runtime.BabbleException
+        (catch _:java|org.babblelang.runtime.jvm.BabbleException|org.babblelang.runtime.jvm.BabbleException
           var(ov))) var(u)))
   (+:int var(a) var(b))
 ```

@@ -5,11 +5,11 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
 import org.babblelang.analysis.CompilationTarget;
+import org.babblelang.backend.wasm.WasmCompiler;
+import org.babblelang.backend.wasm.WasmProgramLinker;
 import org.babblelang.compiler.BabbleCompiler;
 import org.babblelang.engine.BabbleScriptEngine;
 import org.babblelang.engine.BabbleScriptEngineFactory;
-import org.babblelang.wasm.WasmCompiler;
-import org.babblelang.wasm.WasmProgramLinker;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.Test;
@@ -170,7 +170,7 @@ public class WasmCompilerTestCase {
                 sumTo(500000L, 0L)
                 """;
         WasmCompiler.CompileResult compiled = compile(code, CompilationTarget.WASM_BARE, 1);
-        String wat = org.babblelang.wasm.WatPrinter.print(compiled.module());
+        String wat = org.babblelang.backend.wasm.WatPrinter.print(compiled.module());
         Assertions.assertTrue(
                 wat.contains("return_call"), "Expected return_call in WAT for BIP024 tail call");
 
@@ -427,7 +427,7 @@ public class WasmCompilerTestCase {
                 string(sum)
                 """;
         WasmCompiler.CompileResult compiled = compile(code, CompilationTarget.WASM_BARE, 1);
-        String wat = org.babblelang.wasm.WatPrinter.print(compiled.module());
+        String wat = org.babblelang.backend.wasm.WatPrinter.print(compiled.module());
         // BIP025-D11: record parameter fields must be strictly immutable (no `(mut f64)`)!
         Assertions.assertTrue(
                 wat.contains("(field $f_x f64)") && wat.contains("(field $f_y f64)"),
@@ -546,7 +546,7 @@ public class WasmCompilerTestCase {
                 describe(d)
                 """;
         WasmCompiler.CompileResult compiled = compile(code, CompilationTarget.WASM_BARE, 1);
-        String wat = org.babblelang.wasm.WatPrinter.print(compiled.module());
+        String wat = org.babblelang.backend.wasm.WatPrinter.print(compiled.module());
         // BIP025-D7: single-mask i64.and + i64.eq for intersection `x is (Named & Aged)`
         Assertions.assertTrue(
                 wat.contains("i64.and") && wat.contains("i64.eq"),
@@ -1053,7 +1053,7 @@ public class WasmCompilerTestCase {
                 msg + ":" + sum
                 """;
         WasmCompiler.CompileResult compiled = compile(code, CompilationTarget.WASM_JS, 1);
-        String wat = org.babblelang.wasm.WatPrinter.print(compiled.module());
+        String wat = org.babblelang.backend.wasm.WatPrinter.print(compiled.module());
         Assertions.assertTrue(
                 wat.contains("(import \"host\" \"add\""), "Expected host.add import in WAT");
         Assertions.assertTrue(
@@ -1601,7 +1601,7 @@ public class WasmCompilerTestCase {
     @Test
     public void jsGlueFormatFloatParseDoubleAndImportMerging(@TempDir Path dir) throws Exception {
         Assumptions.assumeTrue(NodeWasmRunner.isNodeAvailable(), "Node.js not available");
-        String glue = org.babblelang.wasm.WasmJsGlueGen.generate("my \"odd\"\nfile.wasm");
+        String glue = org.babblelang.runtime.wasm.WasmJsGlueGen.generate("my \"odd\"\nfile.wasm");
         Path mjs = dir.resolve("glue_check.mjs");
         Files.writeString(mjs, glue, StandardCharsets.UTF_8);
 
@@ -1709,7 +1709,7 @@ public class WasmCompilerTestCase {
         WasmCompiler.CompileResult compiled =
                 compileRaw(code, CompilationTarget.WASM_BARE, 1, false);
         Assertions.assertTrue(compiled.ok(), "Portability errors: " + compiled.portabilityErrors());
-        String wat = org.babblelang.wasm.WatPrinter.print(compiled.module());
+        String wat = org.babblelang.backend.wasm.WatPrinter.print(compiled.module());
 
         // 1. Header `def a: int` is strictly immutable in WasmGC struct, while `var b: int` is
         // mutable

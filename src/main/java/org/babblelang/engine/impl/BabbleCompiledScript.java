@@ -5,8 +5,8 @@ import org.babblelang.analysis.ScopeAnalysis;
 import org.babblelang.engine.BabbleScript;
 import org.babblelang.engine.BabbleScriptEngine;
 import org.babblelang.parser.BabbleParser;
-import org.babblelang.runtime.ArraySupport;
-import org.babblelang.runtime.ScriptRuntime;
+import org.babblelang.runtime.jvm.ArraySupport;
+import org.babblelang.runtime.jvm.ScriptRuntime;
 
 /** A script run by the interpreter. */
 public class BabbleCompiledScript extends BabbleScript {

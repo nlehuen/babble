@@ -18,9 +18,9 @@ import javax.script.SimpleBindings;
 import org.antlr.v4.runtime.CharStreams;
 import org.babblelang.analysis.BlockScopes;
 import org.babblelang.analysis.ScopeAnalysis;
+import org.babblelang.backend.jvm.CompiledBabbleScript;
 import org.babblelang.compiler.BabbleCompiler;
 import org.babblelang.compiler.Babblec;
-import org.babblelang.compiler.CompiledBabbleScript;
 import org.babblelang.engine.BabbleScriptEngine;
 import org.babblelang.engine.BabbleScriptEngineFactory;
 import org.babblelang.ir.hir.HirBuilder;
@@ -274,8 +274,8 @@ public class OptimizerTestCase {
         engine.put(
                 BabbleScriptEngine.MODULE_SOURCE,
                 org.babblelang.engine.FileModuleSource.rooted(dir));
-        org.babblelang.compiler.CompiledBabbleScript compiled =
-                (org.babblelang.compiler.CompiledBabbleScript)
+        org.babblelang.backend.jvm.CompiledBabbleScript compiled =
+                (org.babblelang.backend.jvm.CompiledBabbleScript)
                         engine.compile(Files.readString(dir.resolve("main.ba")));
         byte[] mainBytes = compiled.getClassBytes();
         List<String> jitSqCalls = findCallsInClassBytes(mainBytes, "fn$0$calc$spec");
@@ -405,7 +405,7 @@ public class OptimizerTestCase {
         engine.put(BabbleCompiler.OPT_LEVEL, 1);
         CompiledScript cs = engine.compile(source);
         Assertions.assertEquals(41, cs.eval(new SimpleBindings()));
-        byte[] bytes = ((org.babblelang.compiler.CompiledBabbleScript) cs).getClassBytes();
+        byte[] bytes = ((org.babblelang.backend.jvm.CompiledBabbleScript) cs).getClassBytes();
         ClassNode cn = new ClassNode();
         new ClassReader(bytes).accept(cn, 0);
         MethodNode calc =
@@ -436,7 +436,7 @@ public class OptimizerTestCase {
         CompiledScript cs = engine.compile(deadCatch);
         Assertions.assertEquals(42, cs.eval(new SimpleBindings()));
         ClassNode cn = new ClassNode();
-        new ClassReader(((org.babblelang.compiler.CompiledBabbleScript) cs).getClassBytes())
+        new ClassReader(((org.babblelang.backend.jvm.CompiledBabbleScript) cs).getClassBytes())
                 .accept(cn, 0);
         MethodNode fMethod =
                 cn.methods.stream()
@@ -475,7 +475,7 @@ public class OptimizerTestCase {
         CompiledScript cs3 = engine.compile(inlineTry);
         Assertions.assertEquals(6, cs3.eval(new SimpleBindings()));
         ClassNode cn3 = new ClassNode();
-        new ClassReader(((org.babblelang.compiler.CompiledBabbleScript) cs3).getClassBytes())
+        new ClassReader(((org.babblelang.backend.jvm.CompiledBabbleScript) cs3).getClassBytes())
                 .accept(cn3, 0);
         MethodNode wrapped =
                 cn3.methods.stream()
@@ -673,15 +673,15 @@ public class OptimizerTestCase {
 
         List<String> listCalls = methodCalls(cn, "fn$0$reuseList");
         Assertions.assertTrue(
-                listCalls.contains("org/babblelang/runtime/CoreCollections.listReuseOrCopy"),
+                listCalls.contains("org/babblelang/runtime/jvm/CoreCollections.listReuseOrCopy"),
                 "Expected listReuseOrCopy in reuseList, got: " + listCalls);
         List<String> setCalls = methodCalls(cn, "fn$1$reuseSet");
         Assertions.assertTrue(
-                setCalls.contains("org/babblelang/runtime/CoreCollections.setReuseOrCopy"),
+                setCalls.contains("org/babblelang/runtime/jvm/CoreCollections.setReuseOrCopy"),
                 "Expected setReuseOrCopy in reuseSet, got: " + setCalls);
         List<String> mapCalls = methodCalls(cn, "fn$2$reuseMap");
         Assertions.assertTrue(
-                mapCalls.contains("org/babblelang/runtime/CoreCollections.mapReuseOrCopy"),
+                mapCalls.contains("org/babblelang/runtime/jvm/CoreCollections.mapReuseOrCopy"),
                 "Expected mapReuseOrCopy in reuseMap, got: " + mapCalls);
         List<String> holderCalls = methodCalls(cn, "fn$3$bumpHolder");
         Assertions.assertTrue(
@@ -857,7 +857,8 @@ public class OptimizerTestCase {
                                 c.equals("java/lang/Double.valueOf")
                                         || c.equals("java/lang/Integer.valueOf")
                                         || c.equals("java/lang/Boolean.valueOf")
-                                        || c.startsWith("org/babblelang/runtime/JavaTypes.unbox")),
+                                        || c.startsWith(
+                                                "org/babblelang/runtime/jvm/JavaTypes.unbox")),
                 "Expected zero box/unbox round-trips for primitive typedCall returns at -O2, got: "
                         + calls);
     }
@@ -971,8 +972,8 @@ public class OptimizerTestCase {
                 unboxBoxCalls.stream()
                         .noneMatch(c ->
                                 c.equals("java/lang/Integer.valueOf")
-                                        || c.equals("org/babblelang/runtime/JavaTypes.unboxInt")
-                                        || c.equals("org/babblelang/runtime/Types.check")),
+                                        || c.equals("org/babblelang/runtime/jvm/JavaTypes.unboxInt")
+                                        || c.equals("org/babblelang/runtime/jvm/Types.check")),
                 "Expected unbox(box(a)) + CheckCast eliminated at -O2, got: " + unboxBoxCalls);
 
         String boxUnboxMethod =
@@ -986,7 +987,8 @@ public class OptimizerTestCase {
                 boxUnboxCalls.stream()
                         .noneMatch(c ->
                                 c.equals("java/lang/Integer.valueOf")
-                                        || c.equals("org/babblelang/runtime/JavaTypes.unboxInt")),
+                                        || c.equals(
+                                                "org/babblelang/runtime/jvm/JavaTypes.unboxInt")),
                 "Expected box(unbox(narrow(a))) eliminated at -O2, got: " + boxUnboxCalls);
     }
 

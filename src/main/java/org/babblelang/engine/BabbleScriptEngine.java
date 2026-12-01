@@ -34,17 +34,18 @@ import org.babblelang.analysis.HostEffects;
 import org.babblelang.analysis.ModuleInterface;
 import org.babblelang.analysis.ModuleLoader;
 import org.babblelang.analysis.ScopeAnalysis;
+import org.babblelang.backend.jvm.CompiledBabbleScript;
+import org.babblelang.backend.jvm.JvmCompiler;
 import org.babblelang.compiler.BabbleCompiler;
-import org.babblelang.compiler.CompiledBabbleScript;
 import org.babblelang.engine.impl.BabbleCompiledScript;
 import org.babblelang.parser.BabbleLexer;
 import org.babblelang.parser.BabbleParser;
-import org.babblelang.runtime.BabbleException;
-import org.babblelang.runtime.Implicits;
-import org.babblelang.runtime.Module;
-import org.babblelang.runtime.Modules;
-import org.babblelang.runtime.Namespace;
-import org.babblelang.runtime.ScriptRuntime;
+import org.babblelang.runtime.jvm.BabbleException;
+import org.babblelang.runtime.jvm.Implicits;
+import org.babblelang.runtime.jvm.Module;
+import org.babblelang.runtime.jvm.Modules;
+import org.babblelang.runtime.jvm.Namespace;
+import org.babblelang.runtime.jvm.ScriptRuntime;
 
 public class BabbleScriptEngine extends AbstractScriptEngine implements Compilable {
     /**
@@ -1200,16 +1201,22 @@ public class BabbleScriptEngine extends AbstractScriptEngine implements Compilab
                             knownInterfaceJvmNames,
                             knownClassJvmNames,
                             crossModuleInlineExports);
-                    yield BabbleCompiler.compile(
-                            this,
-                            file,
-                            scopes,
-                            sourceName,
-                            module != null ? module.key() : null,
-                            dependencyLoaders,
-                            knownInterfaceJvmNames,
-                            knownClassJvmNames,
-                            crossModuleInlineExports);
+                    String moduleKey = module != null ? module.key() : null;
+                    String internalName = JvmCompiler.internalNameFor(moduleKey);
+                    BabbleCompiler.HirPipelineResult hirRes =
+                            BabbleCompiler.buildAndOptimizeHirWithContext(
+                                    this,
+                                    file,
+                                    scopes,
+                                    sourceName,
+                                    internalName,
+                                    moduleKey,
+                                    knownInterfaceJvmNames,
+                                    knownClassJvmNames,
+                                    crossModuleInlineExports,
+                                    org.babblelang.analysis.CompilationTarget.JVM);
+                    yield JvmCompiler.compile(
+                            this, hirRes, sourceName, moduleKey, dependencyLoaders);
                 }
             };
         } catch (RuntimeException e) {

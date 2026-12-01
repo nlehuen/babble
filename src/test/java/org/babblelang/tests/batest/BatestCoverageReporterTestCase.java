@@ -26,16 +26,16 @@ public class BatestCoverageReporterTestCase {
 
         Assertions.assertEquals(
                 BatestCoverageReporter.Scope.COMPILER,
-                BatestCoverageReporter.scopeOf("org.babblelang.compiler.CodeGenerator"));
+                BatestCoverageReporter.scopeOf("org.babblelang.backend.jvm.CodeGenerator"));
         Assertions.assertEquals(
                 BatestCoverageReporter.Scope.COMPILER,
                 BatestCoverageReporter.scopeOf("org.babblelang.ir.hir.HirBuilder"));
         Assertions.assertEquals(
                 BatestCoverageReporter.Scope.COMPILER,
-                BatestCoverageReporter.scopeOf("org.babblelang.runtime.Bootstrap"));
+                BatestCoverageReporter.scopeOf("org.babblelang.runtime.jvm.Bootstrap"));
         Assertions.assertEquals(
                 BatestCoverageReporter.Scope.COMPILER,
-                BatestCoverageReporter.scopeOf("org.babblelang.runtime.IntCell"));
+                BatestCoverageReporter.scopeOf("org.babblelang.runtime.jvm.IntCell"));
         Assertions.assertEquals(
                 BatestCoverageReporter.Scope.OPTIMIZER,
                 BatestCoverageReporter.scopeOf("org.babblelang.opt.PassManager"));
@@ -67,11 +67,11 @@ public class BatestCoverageReporterTestCase {
 
         Assertions.assertEquals(
                 BatestCoverageReporter.Scope.SHARED_RUNTIME,
-                BatestCoverageReporter.scopeOf("org.babblelang.runtime.Operators"));
+                BatestCoverageReporter.scopeOf("org.babblelang.runtime.jvm.Operators"));
         Assertions.assertEquals(
                 BatestCoverageReporter.Scope.SHARED_RUNTIME,
                 BatestCoverageReporter.scopeOf(
-                        "org.babblelang.engine.impl.natives.java.JavaMethod"));
+                        "org.babblelang.runtime.jvm.natives.java.JavaMethod"));
 
         Assertions.assertEquals(
                 BatestCoverageReporter.Scope.EXCLUDED,
@@ -87,13 +87,13 @@ public class BatestCoverageReporterTestCase {
                 BatestCoverageReporter.scopeOf("org.babblelang.compiler.Babblec"));
         Assertions.assertEquals(
                 BatestCoverageReporter.Scope.EXCLUDED,
-                BatestCoverageReporter.scopeOf("org.babblelang.compiler.Debugging"));
+                BatestCoverageReporter.scopeOf("org.babblelang.backend.jvm.Debugging"));
         Assertions.assertEquals(
                 BatestCoverageReporter.Scope.EXCLUDED,
                 BatestCoverageReporter.scopeOf("org.babblelang.ir.hir.HirPrinter"));
         Assertions.assertEquals(
                 BatestCoverageReporter.Scope.EXCLUDED,
-                BatestCoverageReporter.scopeOf("org.babblelang.runtime.Launcher"));
+                BatestCoverageReporter.scopeOf("org.babblelang.runtime.jvm.Launcher"));
         Assertions.assertEquals(
                 BatestCoverageReporter.Scope.EXCLUDED,
                 BatestCoverageReporter.scopeOf("org.babblelang.engine.FileModuleSource"));
@@ -126,8 +126,8 @@ public class BatestCoverageReporterTestCase {
                       <counter type="BRANCH" missed="0" covered="2"/>
                     </sourcefile>
                   </package>
-                  <package name="org/babblelang/runtime">
-                    <class name="org/babblelang/runtime/Operators" sourcefilename="Operators.java"/>
+                  <package name="org/babblelang/runtime/jvm">
+                    <class name="org/babblelang/runtime/jvm/Operators" sourcefilename="Operators.java"/>
                     <sourcefile name="Operators.java">
                       <line nr="20" mi="0" ci="4" mb="1" cb="1"/>
                       <line nr="21" mi="3" ci="0" mb="2" cb="0"/>
@@ -142,15 +142,15 @@ public class BatestCoverageReporterTestCase {
                 <?xml version="1.0" encoding="UTF-8"?>
                 <report name="compile">
                   <package name="org/babblelang/compiler">
-                    <class name="org/babblelang/compiler/CodeGenerator" sourcefilename="CodeGenerator.java"/>
+                    <class name="org/babblelang/backend/jvm/CodeGenerator" sourcefilename="CodeGenerator.java"/>
                     <sourcefile name="CodeGenerator.java">
                       <line nr="5" mi="0" ci="2" mb="0" cb="0"/>
                       <counter type="LINE" missed="0" covered="1"/>
                       <counter type="BRANCH" missed="0" covered="0"/>
                     </sourcefile>
                   </package>
-                  <package name="org/babblelang/runtime">
-                    <class name="org/babblelang/runtime/Operators" sourcefilename="Operators.java"/>
+                  <package name="org/babblelang/runtime/jvm">
+                    <class name="org/babblelang/runtime/jvm/Operators" sourcefilename="Operators.java"/>
                     <sourcefile name="Operators.java">
                       <line nr="20" mi="2" ci="0" mb="2" cb="0"/>
                       <line nr="21" mi="0" ci="3" mb="0" cb="2"/>
@@ -189,7 +189,7 @@ public class BatestCoverageReporterTestCase {
         String uncovered =
                 Files.readString(reportDir.resolve("uncovered.txt"), StandardCharsets.UTF_8);
         Assertions.assertTrue(
-                uncovered.contains("    org.babblelang.runtime.Operators:20:br [BR 1/2]"),
+                uncovered.contains("    org.babblelang.runtime.jvm.Operators:20:br [BR 1/2]"),
                 uncovered);
 
         // Verify branch threshold enforcement (sharedRuntimeCombined is 3/4 = 75.0% < 80.0%)
@@ -228,8 +228,8 @@ public class BatestCoverageReporterTestCase {
                       <counter type="BRANCH" missed="0" covered="2"/>
                     </sourcefile>
                   </package>
-                  <package name="org/babblelang/runtime">
-                    <class name="org/babblelang/runtime/Operators" sourcefilename="Operators.java"/>
+                  <package name="org/babblelang/runtime/jvm">
+                    <class name="org/babblelang/runtime/jvm/Operators" sourcefilename="Operators.java"/>
                     <sourcefile name="Operators.java">
                       <line nr="20" mi="0" ci="2" mb="1" cb="1"/>
                       <line nr="21" mi="2" ci="0" mb="2" cb="0"/>
@@ -260,8 +260,8 @@ public class BatestCoverageReporterTestCase {
                       <counter type="BRANCH" missed="1" covered="3"/>
                     </sourcefile>
                   </package>
-                  <package name="org/babblelang/runtime">
-                    <class name="org/babblelang/runtime/Operators" sourcefilename="Operators.java"/>
+                  <package name="org/babblelang/runtime/jvm">
+                    <class name="org/babblelang/runtime/jvm/Operators" sourcefilename="Operators.java"/>
                     <sourcefile name="Operators.java">
                       <line nr="20" mi="2" ci="0" mb="2" cb="0"/>
                       <line nr="21" mi="2" ci="0" mb="2" cb="0"/>
@@ -292,8 +292,8 @@ public class BatestCoverageReporterTestCase {
                       <counter type="BRANCH" missed="4" covered="0"/>
                     </sourcefile>
                   </package>
-                  <package name="org/babblelang/runtime">
-                    <class name="org/babblelang/runtime/Operators" sourcefilename="Operators.java"/>
+                  <package name="org/babblelang/runtime/jvm">
+                    <class name="org/babblelang/runtime/jvm/Operators" sourcefilename="Operators.java"/>
                     <sourcefile name="Operators.java">
                       <line nr="20" mi="2" ci="0" mb="2" cb="0"/>
                       <line nr="21" mi="0" ci="2" mb="0" cb="2"/>
@@ -494,8 +494,8 @@ public class BatestCoverageReporterTestCase {
                       <counter type="BRANCH" missed="0" covered="0"/>
                     </sourcefile>
                   </package>
-                  <package name="org/babblelang/runtime">
-                    <class name="org/babblelang/runtime/Operators" sourcefilename="Operators.java">
+                  <package name="org/babblelang/runtime/jvm">
+                    <class name="org/babblelang/runtime/jvm/Operators" sourcefilename="Operators.java">
                       <method name="add" desc="(II)I" line="10">
                         <counter type="LINE" missed="0" covered="4"/>
                         <counter type="BRANCH" missed="0" covered="2"/>
@@ -524,11 +524,11 @@ public class BatestCoverageReporterTestCase {
                 """
                 <?xml version="1.0" encoding="UTF-8"?>
                 <report name="compile-O0">
-                  <package name="org/babblelang/compiler">
-                    <class name="org/babblelang/compiler/TinyOutlier" sourcefilename="TinyOutlier.java"/>
-                    <class name="org/babblelang/compiler/BalancedBig" sourcefilename="BalancedBig.java"/>
-                    <class name="org/babblelang/compiler/BranchHeavy" sourcefilename="BranchHeavy.java"/>
-                    <class name="org/babblelang/compiler/LineHeavy" sourcefilename="LineHeavy.java"/>
+                  <package name="org/babblelang/backend/jvm">
+                    <class name="org/babblelang/backend/jvm/TinyOutlier" sourcefilename="TinyOutlier.java"/>
+                    <class name="org/babblelang/backend/jvm/BalancedBig" sourcefilename="BalancedBig.java"/>
+                    <class name="org/babblelang/backend/jvm/BranchHeavy" sourcefilename="BranchHeavy.java"/>
+                    <class name="org/babblelang/backend/jvm/LineHeavy" sourcefilename="LineHeavy.java"/>
                     <sourcefile name="TinyOutlier.java">
                       <line nr="5" mi="2" ci="0" mb="2" cb="0"/>
                       <counter type="LINE" missed="2" covered="0"/>
@@ -550,8 +550,8 @@ public class BatestCoverageReporterTestCase {
                       <counter type="BRANCH" missed="1" covered="49"/>
                     </sourcefile>
                   </package>
-                  <package name="org/babblelang/runtime">
-                    <class name="org/babblelang/runtime/Operators" sourcefilename="Operators.java">
+                  <package name="org/babblelang/runtime/jvm">
+                    <class name="org/babblelang/runtime/jvm/Operators" sourcefilename="Operators.java">
                       <method name="add" desc="(II)I" line="10">
                         <counter type="LINE" missed="4" covered="0"/>
                         <counter type="BRANCH" missed="2" covered="0"/>
@@ -584,8 +584,8 @@ public class BatestCoverageReporterTestCase {
                       <counter type="BRANCH" missed="0" covered="4"/>
                     </sourcefile>
                   </package>
-                  <package name="org/babblelang/runtime">
-                    <class name="org/babblelang/runtime/Operators" sourcefilename="Operators.java">
+                  <package name="org/babblelang/runtime/jvm">
+                    <class name="org/babblelang/runtime/jvm/Operators" sourcefilename="Operators.java">
                       <method name="add" desc="(II)I" line="10">
                         <counter type="LINE" missed="4" covered="0"/>
                         <counter type="BRANCH" missed="2" covered="0"/>
@@ -670,10 +670,10 @@ public class BatestCoverageReporterTestCase {
 
         // Outlier resistance: BalancedBig (score 120) ranks #1 ahead of BranchHeavy (score 51);
         // TinyOutlier (0%, score 8) is truncated past top=2!
-        int idxBalanced = console.indexOf("compiler.BalancedBig");
-        int idxBranchHeavy = console.indexOf("compiler.BranchHeavy");
+        int idxBalanced = console.indexOf("backend.jvm.BalancedBig");
+        int idxBranchHeavy = console.indexOf("backend.jvm.BranchHeavy");
         Assertions.assertTrue(idxBalanced > 0 && idxBranchHeavy > idxBalanced, console);
-        Assertions.assertFalse(console.contains("compiler.TinyOutlier"), console);
+        Assertions.assertFalse(console.contains("backend.jvm.TinyOutlier"), console);
         Assertions.assertTrue(
                 console.contains("... and 2 more uncovered files (3 missed br, 27 missed ln)"),
                 console);
@@ -694,7 +694,7 @@ public class BatestCoverageReporterTestCase {
         // Shared runtime method merging: `add` was 100% covered in interpret, so ONLY `sub` appears
         // as uncovered!
         Assertions.assertTrue(
-                console.contains("runtime.Operators") && console.contains("sub:L20(2br/4ln)"),
+                console.contains("runtime.jvm.Operators") && console.contains("sub:L20(2br/4ln)"),
                 console);
         Assertions.assertFalse(console.contains("add:L10"), console);
 
@@ -708,8 +708,8 @@ public class BatestCoverageReporterTestCase {
                 Files.readString(reportDir.resolve("uncovered.txt"), StandardCharsets.UTF_8);
         Assertions.assertTrue(uncoveredTxt.contains("# SCOPE: Compiler (-O0)"), uncoveredTxt);
         Assertions.assertTrue(
-                uncoveredTxt.indexOf("=== #1 org.babblelang.compiler.BalancedBig")
-                        < uncoveredTxt.indexOf("=== #2 org.babblelang.compiler.BranchHeavy"),
+                uncoveredTxt.indexOf("=== #1 org.babblelang.backend.jvm.BalancedBig")
+                        < uncoveredTxt.indexOf("=== #2 org.babblelang.backend.jvm.BranchHeavy"),
                 uncoveredTxt);
         Assertions.assertFalse(uncoveredTxt.contains("    add "), uncoveredTxt);
 
@@ -736,10 +736,10 @@ public class BatestCoverageReporterTestCase {
                 new PrintStream(bufBr, true, StandardCharsets.UTF_8));
         String consoleBr = bufBr.toString(StandardCharsets.UTF_8);
         Assertions.assertTrue(
-                consoleBr.indexOf("compiler.BranchHeavy")
-                        < consoleBr.indexOf("compiler.BalancedBig"),
+                consoleBr.indexOf("backend.jvm.BranchHeavy")
+                        < consoleBr.indexOf("backend.jvm.BalancedBig"),
                 consoleBr);
-        Assertions.assertTrue(consoleBr.contains("compiler.TinyOutlier"), consoleBr);
+        Assertions.assertTrue(consoleBr.contains("backend.jvm.TinyOutlier"), consoleBr);
 
         // 3. SortMode.LINES ranks LineHeavy #1 (25 missed ln)
         ByteArrayOutputStream bufLn = new ByteArrayOutputStream();
@@ -758,7 +758,8 @@ public class BatestCoverageReporterTestCase {
                 new PrintStream(bufLn, true, StandardCharsets.UTF_8));
         String consoleLn = bufLn.toString(StandardCharsets.UTF_8);
         Assertions.assertTrue(
-                consoleLn.indexOf("compiler.LineHeavy") < consoleLn.indexOf("compiler.BalancedBig"),
+                consoleLn.indexOf("backend.jvm.LineHeavy")
+                        < consoleLn.indexOf("backend.jvm.BalancedBig"),
                 consoleLn);
 
         // 4. Gate column shows PASS and NEED +N br when minBranchPct > 0
@@ -1485,7 +1486,8 @@ public class BatestCoverageReporterTestCase {
                 StandardCharsets.UTF_8);
         Files.writeString(
                 xmlC,
-                xmlWithSingleClass("compile", "org/babblelang/runtime", "Operators", 0, 5, 0, 4),
+                xmlWithSingleClass(
+                        "compile", "org/babblelang/runtime/jvm", "Operators", 0, 5, 0, 4),
                 StandardCharsets.UTF_8);
         Files.writeString(
                 xmlC0,

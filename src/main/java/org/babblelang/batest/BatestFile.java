@@ -7,9 +7,9 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.regex.Pattern;
+import org.babblelang.common.TestOnly;
 import org.babblelang.ir.IrTarget;
 import org.babblelang.ir.IrTier;
-import org.babblelang.runtime.TestOnly;
 
 /**
  * Parsed representation of a {@code .batest} (v1, {@code BIP009}) or {@code .batest.md} (v2, {@code

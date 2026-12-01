@@ -121,7 +121,7 @@ final class JavaCallSolver {
             return;
         }
         java.lang.reflect.Method sam =
-                org.babblelang.runtime.JavaTypes.functionalMethod(samTarget.type());
+                org.babblelang.runtime.jvm.JavaTypes.functionalMethod(samTarget.type());
         if (sam == null) {
             return;
         }
@@ -297,7 +297,7 @@ final class JavaCallSolver {
                     return Type.ERROR;
                 }
             }
-            if (org.babblelang.runtime.JavaTypes.isFunctionalInterface(java)
+            if (org.babblelang.runtime.jvm.JavaTypes.isFunctionalInterface(java)
                     && arguments.size() == 1
                     && !ScopeAnalysis.isSpread(arguments.get(0))
                     && TypeAlgebra.mayContainBabbleCallable(argumentTypes.get(0))) {
@@ -619,7 +619,8 @@ final class JavaCallSolver {
                 if (TypeAlgebra.isCallable(argType)) {
                     Type unwrappedParam = TypeAlgebra.unwrapFrozen(Type.withoutNull(solvedParam));
                     if (unwrappedParam instanceof Type.JavaInstance ji
-                            && org.babblelang.runtime.JavaTypes.isFunctionalInterface(ji.type())) {
+                            && org.babblelang.runtime.jvm.JavaTypes.isFunctionalInterface(
+                                    ji.type())) {
                         checkJavaSamCallable(argCtx.expression(), argType, ji);
                         continue;
                     }

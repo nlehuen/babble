@@ -8,7 +8,7 @@ import java.nio.file.Path;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.HexFormat;
-import org.babblelang.runtime.LogicalPaths;
+import org.babblelang.common.LogicalPaths;
 
 /**
  * Modules in files, the default source. A relative name is resolved against the directory of the

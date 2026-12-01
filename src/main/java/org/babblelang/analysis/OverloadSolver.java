@@ -9,7 +9,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.stream.Collectors;
-import org.babblelang.runtime.ClassShape;
+import org.babblelang.common.ClassShape;
 
 /**
  * Static well-formedness checking ({@code BIP021-D10}), most-specific overload ordering ({@code
@@ -789,7 +789,7 @@ final class OverloadSolver {
         return cls == java.util.Map.Entry.class
                 || cls == Iterable.class
                 || cls == java.util.Iterator.class
-                || cls == org.babblelang.runtime.Range.class;
+                || cls == org.babblelang.runtime.jvm.Range.class;
     }
 
     private static boolean typeArgsOverlap(
@@ -1106,7 +1106,9 @@ final class OverloadSolver {
         return sb.append(')').toString();
     }
 
-    /** Canonical signature key for {@link org.babblelang.runtime.OverloadSet#select(String)}. */
+    /**
+     * Canonical signature key for {@link org.babblelang.runtime.jvm.OverloadSet#select(String)}.
+     */
     static String signatureKey(Type.Function fn) {
         StringBuilder sb = new StringBuilder();
         List<Type.Parameter> params = fn.parameters();
@@ -1122,7 +1124,7 @@ final class OverloadSolver {
 
     /**
      * Runtime type descriptor for a parameter type (used in {@link
-     * org.babblelang.runtime.OverloadSet}).
+     * org.babblelang.runtime.jvm.OverloadSet}).
      */
     static String paramDescriptor(Type type) {
         if (type == null
@@ -1135,9 +1137,7 @@ final class OverloadSolver {
         return desc != null ? desc : "";
     }
 
-    /**
-     * Parameter descriptors array for runtime {@link org.babblelang.runtime.OverloadSet.AltMeta}.
-     */
+    /** Parameter descriptors array for runtime {@link org.babblelang.common.OverloadAltMeta}. */
     static String[] paramDescriptors(Type.Function fn) {
         List<Type.Parameter> params = fn.parameters();
         String[] descs = new String[params.size()];

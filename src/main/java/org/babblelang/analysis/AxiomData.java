@@ -22,10 +22,10 @@ import org.antlr.v4.runtime.ParserRuleContext;
 import org.antlr.v4.runtime.Token;
 import org.antlr.v4.runtime.tree.ParseTree;
 import org.antlr.v4.runtime.tree.TerminalNode;
+import org.babblelang.common.TestOnly;
 import org.babblelang.effects.Effect;
 import org.babblelang.parser.BabbleLexer;
 import org.babblelang.parser.BabbleParser;
-import org.babblelang.runtime.TestOnly;
 
 /**
  * Parsed representation, parser, hierarchy lookup, and canonical-order checker for BIP019 axioms
@@ -1457,7 +1457,9 @@ final class AxiomData {
                         primary);
             }
             return new TypeErasure(
-                    "Lorg/babblelang/runtime/Callable;", JavaNullability.Nullness.NON_NULL, false);
+                    "Lorg/babblelang/runtime/jvm/Callable;",
+                    JavaNullability.Nullness.NON_NULL,
+                    false);
         }
         BabbleParser.SimpleTypeContext simple =
                 ((BabbleParser.NonParenSimpleContext) primary).simpleType();
@@ -1530,8 +1532,8 @@ final class AxiomData {
                         case "map" -> "Ljava/util/Map;";
                         case "sortedmap" -> "Ljava/util/SortedMap;";
                         case "entry" -> "Ljava/util/Map$Entry;";
-                        case "range" -> "Lorg/babblelang/runtime/Range;";
-                        case "exception" -> "Lorg/babblelang/runtime/BabbleException;";
+                        case "range" -> "Lorg/babblelang/runtime/jvm/Range;";
+                        case "exception" -> "Lorg/babblelang/runtime/jvm/BabbleException;";
                         default -> null;
                     };
             if (refBuiltinDesc != null) {
@@ -1924,7 +1926,7 @@ final class AxiomData {
                             case "string" -> Type.STRING;
                             case "exception" ->
                                     new Type.JavaInstance(
-                                            org.babblelang.runtime.BabbleException.class);
+                                            org.babblelang.runtime.jvm.BabbleException.class);
                             case "any" -> Type.ANY;
                             case "void" -> Type.NULL;
                             case "array" -> {

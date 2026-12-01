@@ -518,7 +518,7 @@ public final class ScopeAnalysis {
      */
     public boolean isFinalName(ParserRuleContext occurrence, String name) {
         if (pass == null) {
-            return org.babblelang.runtime.Implicits.isImplicit(name);
+            return org.babblelang.runtime.jvm.Implicits.isImplicit(name);
         }
         ScopeNode scope = enclosingScopeOf(occurrence);
         for (ScopeNode s = scope; s != null; s = s.parent) {
@@ -527,7 +527,7 @@ public final class ScopeAnalysis {
                 return !isVar(decl);
             }
         }
-        return org.babblelang.runtime.Implicits.isImplicit(name);
+        return org.babblelang.runtime.jvm.Implicits.isImplicit(name);
     }
 
     /**
@@ -538,7 +538,7 @@ public final class ScopeAnalysis {
     public boolean isDefinitelyDefinedFromSessionOrPrelude(
             ParserRuleContext occurrence, String name) {
         if (pass == null) {
-            return org.babblelang.runtime.Implicits.isImplicit(name);
+            return org.babblelang.runtime.jvm.Implicits.isImplicit(name);
         }
         ScopeNode scope = enclosingScopeOf(occurrence);
         for (ScopeNode s = scope; s != null; s = s.parent) {
@@ -550,7 +550,7 @@ public final class ScopeAnalysis {
                 return s.kind == ScopeNode.Kind.FILE && session != null && session.isCleanScope(s);
             }
         }
-        return org.babblelang.runtime.Implicits.isImplicit(name);
+        return org.babblelang.runtime.jvm.Implicits.isImplicit(name);
     }
 
     /**
