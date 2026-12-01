@@ -115,6 +115,12 @@ axiom java.util.Deque of E: class notnull (
     def pollLast: fn mut (): E?
 )
 
+;; String.format / String.formatted are curated volatile (hermetic) and invoke Formattable.formatTo,
+;; so Formattable implementations must remain hermetic (BIP032 J2).
+axiom java.util.Formattable: class (
+    def formatTo: fn volatile (mut formatter: java.util.Formatter?, flags: int, width: int, precision: int): void
+)
+
 axiom java.util.HashMap of (K, V): class (
 ) static (
     def new: fn shared

@@ -222,3 +222,298 @@ def corrupt = fn io (): int -> (
 ```error
 Cannot freeze expression: value is not unique or deeply immutable
 ```
+
+## Frame-local closure capturing local alias of borrowed parameter must not escape it (BIP032 round 22)
+
+```babble
+def Box = class (var v: int) ()
+def leaked = list of Box ()
+def steal = fn io (p: Box) -> (
+    def alias = p
+    def f = fn io () -> (leaked.add(alias))
+    f()
+)
+def b = Box(42)
+steal(b)
+println(same(leaked.get(0), b))
+```
+
+```error
+Borrowed parameter p escapes via captured closure: mark parameter as shared p
+```
+
+## Local object method must not escape captured borrowed parameter into global state (BIP032 round 22)
+
+```babble
+def Box = class (var v: int) ()
+def leaked = list of Box ()
+def steal = fn io (p: Box) -> (
+    def o = object (
+        def run = fn io () -> (leaked.add(p))
+    )
+    o.run()
+)
+def b = Box(42)
+steal(b)
+println(same(leaked.get(0), b))
+```
+
+```error
+Borrowed parameter p escapes via object method run: mark parameter as shared p
+```
+
+## Anonymous object implementing UnaryOperator must not leak borrowed parameter into replaceAll (BIP032 round 22)
+
+```babble
+def Box = class (var v: int) ()
+def steal = fn io (mut dst: list of Box, p: Box) -> (
+    def op = object implements java.util.function.UnaryOperator of Box (
+        def apply = fn volatile (old: Box): Box -> (p)
+    )
+    dst.replaceAll(op)
+)
+def dst = list of Box (Box(0))
+def b = Box(42)
+steal(dst, b)
+println(same(dst.get(0), b))
+```
+
+```error
+Borrowed parameter p escapes via callback return: mark parameter as shared p
+```
+
+## Coercing bound JavaMethod on frozen list to fn type must not strip frozen (BIP032 round 22)
+
+```babble
+def Box = class (var v: int) ()
+def f: frozen list of Box = freeze(list(Box(1)))
+def getter: fn (int): Box = f.get
+def b: Box = getter(0)
+b.v = 99
+println(f.get(0).v)
+```
+
+```error
+Type error: expected (p0: int): Box, got java.util.List.get
+```
+
+## Borrow parameter must not unwrap frozen function type exposing mutable interior ref (BIP032 round 22)
+
+```babble
+def Box = class (var v: int) ()
+def H = class (def b: Box) (
+    def get = fn (): fn (): Box -> (fn (): Box -> (this.b))
+)
+def hit = fn io (f: fn (): Box): int -> (def b: Box = f(); b.v = 99; b.v)
+def corrupt = fn io (): int -> (
+    def fh: frozen H = freeze(H(Box(1)))
+    discard(hit(fh.get()))
+    fh.b.v
+)
+```
+
+```error
+Type error: expected (): Box, got frozen ((): Box)
+```
+
+## Pure abstract closure call must not fabricate unique origin for aliased field (BIP032 round 22)
+
+```babble
+def Box = class (var v: int) ()
+def Holder = class (def b: Box) (
+    def get = fn (): Box -> (this.b)
+)
+def corrupt = fn io (f: fn (): Box): int -> (
+    def a = f()
+    def fb: frozen Box = freeze(f())
+    a.v = 99
+    fb.v
+)
+def h = Holder(Box(1))
+println(corrupt(h.get))
+```
+
+```error
+Cannot freeze expression: value is not unique or deeply immutable
+```
+
+## Range.start() must not return fresh unique origin allowing freeze of aliased endpoint (BIP032 round 22)
+
+```babble
+def Box = class (var v: int) implements java.lang.Comparable of Box (
+    def compareTo = fn (o: Box): int -> (this.v - o.v)
+)
+def corrupt = fn io (): int -> (
+    def b = Box(1)
+    def c: java.lang.Comparable of Box = b
+    def r = c .. c
+    def fc = freeze(r.start())
+    b.v = 99
+    if fc is Box then (fc.v) else (0)
+)
+println(corrupt())
+```
+
+```error
+Cannot freeze expression: value is not unique or deeply immutable
+```
+
+## Continue before reassignment must not hide moved unique variable across loop back-edge (BIP032 round 22)
+
+```babble
+def Box = class (var v: int) ()
+def exploit = fn (): int -> (
+    var x = Box(1)
+    var frozenRef: (frozen Box)? = null
+    var i = 0
+    while i < 2 then (
+        i += 1
+        if i == 1 then (
+            frozenRef = freeze(move(x))
+            continue
+        ) else (
+            x.v = 99
+        )
+        x = Box(2)
+    )
+    frozenRef!.v
+)
+println(exploit())
+```
+
+```error
+Use of moved variable x
+```
+
+## Collections.nCopies must not duplicate unique element across disjoint index paths (BIP032 round 22)
+
+```babble
+def Box = class (var v: int) ()
+def swap = fn (mut a: Box, mut b: Box): bool -> (a.v = 10; b.v = 20; same(a, b))
+def exploit = fn io (): bool -> (
+    def xs = java.util.Collections.nCopies(2, Box(1))
+    swap(xs.get(0), xs.get(1))
+)
+println(exploit())
+```
+
+```error
+Exclusivity error: mut target xs.get(0) aliases argument xs.get(1)
+```
+
+## Multi-hop field store must preserve alias paths for mut exclusivity (BIP032 round 22)
+
+```babble
+def Box = class (var v: int) ()
+def Inner = class (var b: Box) ()
+def Outer = class (def inner: Inner) ()
+def swap = fn (mut a: Box, mut b: Box): bool -> (a.v = 10; b.v = 20; same(a, b))
+def exploit = fn io (): bool -> (
+    def o = Outer(Inner(Box(0)))
+    def x = Box(1)
+    o.inner.b = x
+    swap(o.inner.b, x)
+)
+println(exploit())
+```
+
+```error
+Exclusivity error: mut target o.inner.b aliases argument x
+```
+
+## Default mut parameter aliasing explicit mut argument must be rejected (BIP032 round 22)
+
+```babble
+def Box = class (var v: int) ()
+def g = Box(1)
+def f = fn io (mut a: Box, mut b: Box = g): bool -> (a.v = 10; b.v = 20; same(a, b))
+println(f(g))
+```
+
+```error
+Exclusivity error: default value for mut parameter b must be a fresh unique value
+```
+
+## Shallow mut operator method must enforce reverse exclusivity check against mut argument (BIP032 round 22)
+
+```babble
+def Box = class (var v: int) ()
+def Holder = class (var tag: int, def b: Box) (
+    def plus = fn mut (mut other: Box): bool -> (
+        this.tag = 1
+        other.v = 99
+        same(this.b, other)
+    )
+)
+def exploit = fn io (): bool -> (
+    def b = Box(1)
+    def h = Holder(0, b)
+    h + b
+)
+println(exploit())
+```
+
+```error
+Exclusivity error: mut target h aliases argument b
+```
+
+## Arrays.fill must not duplicate fresh element across disjoint indices (BIP032 round 22)
+
+```babble
+def Box = class (var v: int) ()
+def swap = fn (mut a: Box, mut b: Box): bool -> (a.v = 10; b.v = 20; same(a, b))
+def exploit = fn io (): bool -> (
+    def arr = array of Box? (2)
+    java.util.Arrays.fill(arr, Box(1))
+    swap(arr.get(0)!, arr.get(1)!)
+)
+```
+
+```error
+Exclusivity error: mut target arr.get(0)! aliases argument arr.get(1)!
+```
+
+## Collections.fill must not duplicate fresh element across disjoint indices (BIP032 round 22)
+
+```babble
+def Box = class (var v: int) ()
+def swap = fn (mut a: Box, mut b: Box): bool -> (a.v = 10; b.v = 20; same(a, b))
+def exploit = fn io (): bool -> (
+    def xs = list of Box (Box(0), Box(0))
+    java.util.Collections.fill(xs, Box(1))
+    swap(xs.get(0), xs.get(1))
+)
+```
+
+```error
+Exclusivity error: mut target xs.get(0) aliases argument xs.get(1)
+```
+
+## Non-unique mut list parameter must not treat distinct constant indices as disjoint (BIP032 round 22)
+
+```babble
+def Box = class (var v: int) ()
+def swap = fn (mut a: Box, mut b: Box): bool -> (a.v = 10; b.v = 20; same(a, b))
+def evil = fn (mut xs: list of Box): bool -> (swap(xs.get(0), xs.get(1)))
+```
+
+```error
+Exclusivity error: mut target xs.get(0) aliases argument xs.get(1)
+```
+
+## Collections.fill on nested field list must still track element aliasing (BIP032 round 22)
+
+```babble
+def Box = class (var v: int) ()
+def Wrap = class (def xs: list of Box) ()
+def swap = fn (mut a: Box, mut b: Box): bool -> (a.v = 10; b.v = 20; same(a, b))
+def exploit = fn io (): bool -> (
+    def w = Wrap(list of Box (Box(0), Box(0)))
+    java.util.Collections.fill(w.xs, Box(1))
+    swap(w.xs.get(0), w.xs.get(1))
+)
+```
+
+```error
+Exclusivity error: mut target w.xs.get(0) aliases argument w.xs.get(1)
+```

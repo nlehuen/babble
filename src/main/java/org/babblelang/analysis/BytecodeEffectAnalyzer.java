@@ -859,6 +859,12 @@ public final class BytecodeEffectAnalyzer {
                         if (obj.mayBeNull) {
                             nothrow = false;
                         }
+                        // Escape of stored value: even storing into a fresh object can let the
+                        // stored value escape if that fresh object is later returned or passed out.
+                        if (val.hasThis() && !(obj.hasThis() && (obj.provBits & ~PROV_THIS) == 0)) {
+                            borrowReceiver = false;
+                        }
+                        clearParamBits(val.provBits, borrowParams);
                         if (!obj.isPurelyFresh()) {
                             if (obj.hasThis() && !(isCtor && (obj.provBits & ~PROV_THIS) == 0)) {
                                 mutReceiver = true;
@@ -868,12 +874,6 @@ public final class BytecodeEffectAnalyzer {
                                 hermetic = false;
                                 reasons.add("writes external field " + fi.owner + "." + fi.name);
                             }
-                            // Escape of stored value:
-                            if (val.hasThis()
-                                    && !(obj.hasThis() && (obj.provBits & ~PROV_THIS) == 0)) {
-                                borrowReceiver = false;
-                            }
-                            clearParamBits(val.provBits, borrowParams);
                         }
                     }
                     case Opcodes.GETFIELD -> {
@@ -905,6 +905,13 @@ public final class BytecodeEffectAnalyzer {
                         int top = frame.getStackSize();
                         ProvValue arr = frame.getStack(top - 3);
                         ProvValue val = frame.getStack(top - 1);
+                        if (op == Opcodes.AASTORE) {
+                            if (val.hasThis()
+                                    && !(arr.hasThis() && (arr.provBits & ~PROV_THIS) == 0)) {
+                                borrowReceiver = false;
+                            }
+                            clearParamBits(val.provBits, borrowParams);
+                        }
                         if (!arr.isPurelyFresh()) {
                             if (arr.hasThis() && !(isCtor && (arr.provBits & ~PROV_THIS) == 0)) {
                                 mutReceiver = true;
@@ -913,13 +920,6 @@ public final class BytecodeEffectAnalyzer {
                             if (arr.hasExternal()) {
                                 hermetic = false;
                                 reasons.add("writes external array");
-                            }
-                            if (op == Opcodes.AASTORE) {
-                                if (val.hasThis()
-                                        && !(arr.hasThis() && (arr.provBits & ~PROV_THIS) == 0)) {
-                                    borrowReceiver = false;
-                                }
-                                clearParamBits(val.provBits, borrowParams);
                             }
                         }
                     }
@@ -962,6 +962,7 @@ public final class BytecodeEffectAnalyzer {
                     case Opcodes.ARETURN -> {
                         hasObjectReturn = true;
                         ProvValue ret = frame.getStack(frame.getStackSize() - 1);
+                        clearParamBits(ret.provBits, borrowParams);
                         if (ret.mayBeNull) {
                             returnNonNull = false;
                         }

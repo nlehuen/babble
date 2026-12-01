@@ -29,7 +29,7 @@ final class OperatorAndLoopEffectAnalyzer {
         if (info != null) {
             w.recordTargetRead(iterOrig, iterType);
             boolean[] flags = {isArrayLoop, curatedFinite, trackConcurrentMut};
-            applyForIterableEffects(w, iterType, info, iterOrig, ctx, flags);
+            applyForIterableEffects(w, iterType, info, iterOrig, ctx.iterable, flags);
             isArrayLoop = flags[0];
             curatedFinite = flags[1];
             trackConcurrentMut = flags[2];
@@ -57,7 +57,11 @@ final class OperatorAndLoopEffectAnalyzer {
             elemOrig = elemOrig.join(element.owned() ? element.withoutUnique() : element);
         }
         Reachability.Origin[] breakAcc = new Reachability.Origin[1];
+        List<Map<Object, Reachability.Origin>> breakEnvs = new ArrayList<>();
+        List<Map<Object, Reachability.Origin>> continueEnvs = new ArrayList<>();
         w.flow.loopBreakOrigins.push(breakAcc);
+        w.flow.loopBreakEnvs.push(breakEnvs);
+        w.flow.loopContinueEnvs.push(continueEnvs);
         EffectFlowState.ActiveForLoop activeLoop =
                 trackConcurrentMut ? new EffectFlowState.ActiveForLoop(iterOrig) : null;
         if (activeLoop != null) {
@@ -73,21 +77,32 @@ final class OperatorAndLoopEffectAnalyzer {
         try {
             int iter = 0;
             while (true) {
+                breakEnvs.clear();
+                continueEnvs.clear();
                 Map<Object, Reachability.Origin> before = new IdentityHashMap<>(w.flow.env);
                 w.flow.env.put(ctx, elemOrig);
                 bodyOrig = w.eval(ctx.forBlock);
                 w.flow.env.remove(ctx);
+                Map<Object, Reachability.Origin> backEdge = w.flow.env;
+                for (Map<Object, Reachability.Origin> ce : continueEnvs) {
+                    ce.remove(ctx);
+                    backEdge = w.mergeEnvs(backEdge, ce);
+                }
                 Map<Object, Reachability.Origin> merged =
-                        iter++ < 2
-                                ? w.mergeEnvs(before, w.flow.env)
-                                : w.widenEnvs(before, w.flow.env);
+                        iter++ < 2 ? w.mergeEnvs(before, backEdge) : w.widenEnvs(before, backEdge);
                 if (EffectBodyWalker.envsEqual(merged, before)) {
+                    for (Map<Object, Reachability.Origin> be : breakEnvs) {
+                        be.remove(ctx);
+                        merged = w.mergeEnvs(merged, be);
+                    }
                     w.flow.env = merged;
                     break;
                 }
                 w.flow.env = merged;
             }
         } finally {
+            w.flow.loopBreakEnvs.pop();
+            w.flow.loopContinueEnvs.pop();
             boolean bodyHermetic = w.accum.hermetic;
             boolean bodyNothrow = w.accum.nothrow;
             boolean bodyTerminating = w.accum.terminating;
@@ -331,6 +346,37 @@ final class OperatorAndLoopEffectAnalyzer {
                 w.accum.throwsJavaError = true;
             }
         }
+        if (argExpr != null && tf.forwardedEffectParams().contains(0)) {
+            Type argT = w.effectiveType(argExpr);
+            for (Type member : Type.membersOf(TypeAlgebra.unwrapFrozen(Type.withoutNull(argT)))) {
+                if (member instanceof Type.Function cbFn) {
+                    BabbleParser.FunctionLiteralContext cbLit = ec.checker.literalOf(cbFn);
+                    EffectChecker.CallableSummary cbSum =
+                            cbLit != null ? ec.summaries.get(cbLit) : null;
+                    if (cbSum != null) {
+                        w.applyCallableSummaryEffects(cbSum);
+                    } else {
+                        w.applyEffects(cbFn.effects());
+                        if (!cbFn.effects().isNothrow()) {
+                            w.accum.throwsJavaError = true;
+                        }
+                    }
+                } else {
+                    w.applyEffects(EffectSet.EMPTY);
+                }
+            }
+        } else if (argExpr == null
+                && !tf.forwardedEffectParams().isEmpty()
+                && !tf.parameters().isEmpty()) {
+            for (int fIdx : tf.forwardedEffectParams()) {
+                if (fIdx < tf.parameters().size()
+                        && tf.parameters().get(fIdx).type() instanceof Type.Function cbFn) {
+                    w.applyEffects(cbFn.effects());
+                } else {
+                    w.applyEffects(EffectSet.EMPTY);
+                }
+            }
+        }
         boolean recvShallow = sum == null || !sum.deepMutThis();
         if (eff.mutThis()) {
             if (w.containsFrozen(recvType)) {
@@ -419,9 +465,14 @@ final class OperatorAndLoopEffectAnalyzer {
                 }
                 w.markStoredOrigin(argOrig, "operator method " + methodName, at);
             }
-            if ((eff.mutThis() || mutP || uniqueP)
-                    && Reachability.staticallyAliases(
-                            recvOrig, eff.mutThis() && recvShallow, argOrig, false)) {
+            boolean conflict =
+                    (eff.mutThis()
+                                    && Reachability.staticallyAliases(
+                                            recvOrig, recvShallow, argOrig, false))
+                            || ((mutP || uniqueP)
+                                    && Reachability.staticallyAliases(
+                                            argOrig, false, recvOrig, false));
+            if (conflict) {
                 String mutLabel = eff.mutThis() ? recvExpr.getText() : argExpr.getText();
                 String otherLabel = eff.mutThis() ? argExpr.getText() : recvExpr.getText();
                 w.reportOnce(
@@ -479,12 +530,12 @@ final class OperatorAndLoopEffectAnalyzer {
                 && fp.VAR() == null;
     }
 
-    private static void applyForIterableEffects(
+    static void applyForIterableEffects(
             EffectBodyWalker w,
             Type iterType,
             TypeChecker.ForIterableInfo info,
             Reachability.Origin iterOrig,
-            BabbleParser.ForExpressionContext ctx,
+            BabbleParser.ExpressionContext iterableExpr,
             boolean[] flags) {
         EffectChecker ec = w.ec;
         if (info == null) {
@@ -514,7 +565,7 @@ final class OperatorAndLoopEffectAnalyzer {
                         w.applyEffects(iterProf.effects());
                         if (iterProf.mutReceiver()) {
                             w.recordTargetMutation(
-                                    iterOrig, ctx.iterable, "iterator", ctx.iterable, false);
+                                    iterOrig, iterableExpr, "iterator", iterableExpr, false);
                         }
                         Type unorderedKey = JavaEffectResolver.unorderedHashKeyType(iterType);
                         if (unorderedKey != null) {
@@ -524,7 +575,7 @@ final class OperatorAndLoopEffectAnalyzer {
                             flags[2] = true;
                             boolean finiteIterable =
                                     java.util.Collection.class.isAssignableFrom(ji.type())
-                                            || isRestParamExpr(ctx.iterable, w);
+                                            || isRestParamExpr(iterableExpr, w);
                             if (finiteIterable
                                     && iterProf.effects().isHermetic()
                                     && iterProf.effects().terminating()) {
@@ -550,9 +601,9 @@ final class OperatorAndLoopEffectAnalyzer {
                 w.accum.throwsJavaError = true;
                 applyJavaIteratorMethodEffects(w, iterType);
                 if (w.containsFrozen(iterType)) {
-                    w.reportOnce("Cannot mutate frozen value via for loop", ctx.iterable);
+                    w.reportOnce("Cannot mutate frozen value via for loop", iterableExpr);
                 }
-                w.recordTargetMutation(iterOrig, ctx.iterable, "iterator.next", ctx.iterable, true);
+                w.recordTargetMutation(iterOrig, iterableExpr, "iterator.next", iterableExpr, true);
             }
             case BABBLE_TO_JAVA_ITERABLE -> {
                 w.accum.terminating = false;
@@ -578,17 +629,17 @@ final class OperatorAndLoopEffectAnalyzer {
                         iterReturnsAlias = !iterEff.uniqueResult() || !iterEff.borrowThis();
                     }
                     if (!iterEff.borrowThis()) {
-                        w.markStoredOrigin(iterOrig, "iterator", ctx.iterable);
+                        w.markStoredOrigin(iterOrig, "iterator", iterableExpr);
                     }
                     if (iterEff.mutThis() || iterReturnsAlias) {
                         if (w.containsFrozen(iterType)) {
-                            w.reportOnce("Cannot mutate frozen value via for loop", ctx.iterable);
+                            w.reportOnce("Cannot mutate frozen value via for loop", iterableExpr);
                         }
                         w.recordTargetMutation(
                                 iterOrig,
-                                ctx.iterable,
+                                iterableExpr,
                                 iterEff.mutThis() ? "iterator" : "for loop iterator",
-                                ctx.iterable,
+                                iterableExpr,
                                 false);
                     }
                 }
@@ -617,14 +668,14 @@ final class OperatorAndLoopEffectAnalyzer {
                         iterReturnsAlias = !iterEff.uniqueResult();
                     }
                     if (!iterEff.borrowThis()) {
-                        w.markStoredOrigin(iterOrig, "iterator", ctx.iterable);
+                        w.markStoredOrigin(iterOrig, "iterator", iterableExpr);
                     }
                     if (iterEff.mutThis()) {
                         if (w.containsFrozen(iterType)) {
-                            w.reportOnce("Cannot mutate frozen value via for loop", ctx.iterable);
+                            w.reportOnce("Cannot mutate frozen value via for loop", iterableExpr);
                         }
                         w.recordTargetMutation(
-                                iterOrig, ctx.iterable, "iterator", ctx.iterable, false);
+                                iterOrig, iterableExpr, "iterator", iterableExpr, false);
                     }
                 }
                 boolean mutIter = false;
@@ -663,14 +714,14 @@ final class OperatorAndLoopEffectAnalyzer {
                     sharedIter |= !nxEff.borrowThis();
                 }
                 if (sharedIter && iterReturnsAlias) {
-                    w.markStoredOrigin(iterOrig, "for loop iterator", ctx.iterable);
+                    w.markStoredOrigin(iterOrig, "for loop iterator", iterableExpr);
                 }
                 if (mutIter && iterReturnsAlias) {
                     if (w.containsFrozen(iterType)) {
-                        w.reportOnce("Cannot mutate frozen value via for loop", ctx.iterable);
+                        w.reportOnce("Cannot mutate frozen value via for loop", iterableExpr);
                     }
                     w.recordTargetMutation(
-                            iterOrig, ctx.iterable, "for loop iterator", ctx.iterable, false);
+                            iterOrig, iterableExpr, "for loop iterator", iterableExpr, false);
                 }
             }
             case BABBLE_ITERATOR -> {
@@ -687,12 +738,12 @@ final class OperatorAndLoopEffectAnalyzer {
                         w.accum.throwsJavaError = true;
                     }
                     if (!info.hasNextFn().effects().borrowThis()) {
-                        w.markStoredOrigin(iterOrig, "hasNext", ctx.iterable);
+                        w.markStoredOrigin(iterOrig, "hasNext", iterableExpr);
                     }
                     if (info.hasNextFn().effects().mutThis()) {
                         mutIter = true;
                         w.recordTargetMutation(
-                                iterOrig, ctx.iterable, "hasNext", ctx.iterable, false);
+                                iterOrig, iterableExpr, "hasNext", iterableExpr, false);
                     }
                 }
                 if (info.nextFn() != null) {
@@ -705,15 +756,15 @@ final class OperatorAndLoopEffectAnalyzer {
                         w.accum.throwsJavaError = true;
                     }
                     if (!info.nextFn().effects().borrowThis()) {
-                        w.markStoredOrigin(iterOrig, "next", ctx.iterable);
+                        w.markStoredOrigin(iterOrig, "next", iterableExpr);
                     }
                     if (info.nextFn().effects().mutThis()) {
                         mutIter = true;
-                        w.recordTargetMutation(iterOrig, ctx.iterable, "next", ctx.iterable, false);
+                        w.recordTargetMutation(iterOrig, iterableExpr, "next", iterableExpr, false);
                     }
                 }
                 if (mutIter && w.containsFrozen(iterType)) {
-                    w.reportOnce("Cannot mutate frozen value via for loop", ctx.iterable);
+                    w.reportOnce("Cannot mutate frozen value via for loop", iterableExpr);
                 }
             }
             case DYNAMIC_UNION -> {
@@ -727,7 +778,8 @@ final class OperatorAndLoopEffectAnalyzer {
                             ec.checker.resolveForIterableInfoForEffects(effMember);
                     if (sub != null && sub.kind() != LoweringTargets.ForKind.DYNAMIC_UNION) {
                         boolean[] subFlags = {false, false, false};
-                        applyForIterableEffects(w, effMember, sub, iterOrig, ctx, subFlags);
+                        applyForIterableEffects(
+                                w, effMember, sub, iterOrig, iterableExpr, subFlags);
                         flags[2] |= subFlags[2];
                     }
                 }
@@ -737,23 +789,46 @@ final class OperatorAndLoopEffectAnalyzer {
 
     private static void applyJavaIteratorMethodEffects(EffectBodyWalker w, Type iterType) {
         Type unwrapped = TypeAlgebra.unwrapFrozen(Type.withoutNull(iterType));
-        Class<?> cls =
-                unwrapped instanceof Type.JavaInstance ji
-                                && java.util.Iterator.class.isAssignableFrom(ji.type())
-                        ? ji.type()
-                        : java.util.Iterator.class;
-        w.applyEffects(
-                w.ec.javaResolver
-                        .resolveJavaMethodProfile(
-                                cls,
-                                "hasNext",
-                                JavaEffectResolver.lookupPublicMethod(cls, "hasNext"))
-                        .effects());
-        w.applyEffects(
-                w.ec.javaResolver
-                        .resolveJavaMethodProfile(
-                                cls, "next", JavaEffectResolver.lookupPublicMethod(cls, "next"))
-                        .effects());
+        List<Class<?>> classes = new ArrayList<>();
+        collectJavaIteratorClasses(unwrapped, classes);
+        if (classes.isEmpty()) {
+            classes.add(java.util.Iterator.class);
+        }
+        for (Class<?> cls : classes) {
+            w.applyEffects(
+                    w.ec.javaResolver
+                            .resolveJavaMethodProfile(
+                                    cls,
+                                    "hasNext",
+                                    JavaEffectResolver.lookupPublicMethod(cls, "hasNext"))
+                            .effects());
+            w.applyEffects(
+                    w.ec.javaResolver
+                            .resolveJavaMethodProfile(
+                                    cls, "next", JavaEffectResolver.lookupPublicMethod(cls, "next"))
+                            .effects());
+        }
+    }
+
+    private static void collectJavaIteratorClasses(Type t, List<Class<?>> out) {
+        if (t == null) {
+            return;
+        }
+        Type u = TypeAlgebra.unwrapFrozen(Type.withoutNull(t));
+        if (u instanceof Type.JavaInstance ji
+                && java.util.Iterator.class.isAssignableFrom(ji.type())) {
+            out.add(ji.type());
+        } else if (u instanceof Type.Union union) {
+            for (Type m : union.members()) {
+                collectJavaIteratorClasses(m, out);
+            }
+        } else if (u instanceof Type.Intersection inter) {
+            for (Type m : inter.members()) {
+                collectJavaIteratorClasses(m, out);
+            }
+        } else if (u instanceof Type.TypeVar tv) {
+            collectJavaIteratorClasses(tv.effectiveBound(), out);
+        }
     }
 
     static Reachability.Origin evalRange(

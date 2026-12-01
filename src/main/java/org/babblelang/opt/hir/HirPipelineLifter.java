@@ -659,7 +659,7 @@ final class HirPipelineLifter {
                     && c.target().isStatic()
                     && c.args().size() == 2) {
                 Method m = c.target().method();
-                opSym = "jstatic#" + m.getDeclaringClass().getName() + "." + m.getName() + ":2";
+                opSym = HirEGraphCodec.javaMethodSymbol(true, m);
                 args = c.args();
             } else {
                 return -1;
@@ -792,13 +792,7 @@ final class HirPipelineLifter {
             if (expr instanceof HirExpr.JavaMethodCall c
                     && HirEGraphCodec.isAlgebraicUnaryJavaEligible(c, module)) {
                 Method m = c.target().method();
-                String sym =
-                        (c.target().isStatic() ? "jstatic#" : "jinst#")
-                                + m.getDeclaringClass().getName()
-                                + "."
-                                + m.getName()
-                                + ":"
-                                + m.getParameterCount();
+                String sym = HirEGraphCodec.javaMethodSymbol(c.target().isStatic(), m);
                 HirExpr arg = c.target().isStatic() ? c.args().get(0) : c.receiver();
                 return lowerUnaryAlgebraicCall(sym, c, arg);
             }

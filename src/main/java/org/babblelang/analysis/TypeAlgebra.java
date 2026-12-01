@@ -450,7 +450,9 @@ final class TypeAlgebra {
                 return null;
             }
             if (sub instanceof Type.Frozen subf) {
-                return mode != RelateMode.RUNTIME_EXACT && borrow
+                return mode != RelateMode.RUNTIME_EXACT
+                                && borrow
+                                && !hasMutableFunctionReturn(subf.of())
                         ? rel(subf.of(), sup, mode, true, waive)
                         : null;
             }
@@ -868,10 +870,27 @@ final class TypeAlgebra {
         private boolean effectsRelate(Type.Function from, Type.Function to) {
             EffectSet effectiveFromEffects = from.effects();
             for (int idx : from.forwardedEffectParams()) {
-                if (!to.forwardedEffectParams().contains(idx)
-                        && idx < to.parameters().size()
-                        && to.parameters().get(idx).type() instanceof Type.Function toCb) {
-                    effectiveFromEffects = effectiveFromEffects.combineForwarded(toCb.effects());
+                if (idx >= to.parameters().size()) {
+                    // Omitted optional calling param: invoking through `to` runs `from`'s default
+                    // callback, whose effects must be subsumed by `to.effects()` (BIP032 E2).
+                    if (idx < from.parameters().size()
+                            && from.parameters().get(idx).type() instanceof Type.Function fromCb) {
+                        effectiveFromEffects =
+                                effectiveFromEffects.combineForwarded(fromCb.effects());
+                    } else {
+                        return false;
+                    }
+                } else if (!to.forwardedEffectParams().contains(idx)) {
+                    if (to.parameters().get(idx).type() instanceof Type.Function toCb) {
+                        effectiveFromEffects =
+                                effectiveFromEffects.combineForwarded(toCb.effects());
+                    }
+                    if (to.parameters().get(idx).optional()
+                            && idx < from.parameters().size()
+                            && from.parameters().get(idx).type() instanceof Type.Function fromCb) {
+                        effectiveFromEffects =
+                                effectiveFromEffects.combineForwarded(fromCb.effects());
+                    }
                 }
             }
             // A function forwarding a captured callback's effects has those effects on top of its
@@ -1217,7 +1236,92 @@ final class TypeAlgebra {
         if (Type.isNumericScalar(from) && Type.isNumericScalar(to)) {
             return Type.numericRank(from) <= Type.numericRank(to);
         }
+        if (from instanceof Type.JavaInstance fj
+                && to instanceof Type.JavaInstance tj
+                && BuiltinAxioms.current().violatesSupertypeEffects(fj.type(), tj.type())) {
+            return false;
+        }
         return assignable(from, to) || assignable(to, from) || overlapsErased(from, to);
+    }
+
+    private boolean hasMutableFunctionReturn(Type t) {
+        if (t instanceof Type.Function fn) {
+            return !env.isDeeplyImmutable(fn.result());
+        }
+        if (t instanceof Type.Overloaded ov) {
+            for (Type.Function alt : ov.alternatives()) {
+                if (!env.isDeeplyImmutable(alt.result())) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    boolean isUnsoundMutableNarrow(Type current, Type target) {
+        if (current == null || target == null || current instanceof Type.Frozen) {
+            return false;
+        }
+        if (!isUnsoundMutableNarrowTarget(target)) {
+            return false;
+        }
+        for (Type member : alternatives(current)) {
+            if (member == Type.NULL || member instanceof Type.Frozen) {
+                continue;
+            }
+            if (!runtimeSubtype(member, target) && overlapsErased(member, target)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private boolean isUnsoundMutableNarrowTarget(Type target) {
+        if (target == null || target instanceof Type.Frozen) {
+            return false;
+        }
+        Type base = Type.withoutNull(target);
+        if (base instanceof Type.Union u) {
+            for (Type m : u.members()) {
+                if (isUnsoundMutableNarrowTarget(m)) {
+                    return true;
+                }
+            }
+            return false;
+        }
+        if (base instanceof Type.Intersection inter) {
+            for (Type m : inter.members()) {
+                if (isUnsoundMutableNarrowTarget(m)) {
+                    return true;
+                }
+            }
+            return false;
+        }
+        if (base instanceof Type.Array arr) {
+            Type elem = arr.element();
+            if (Type.isPrimitiveScalar(elem)) {
+                return false;
+            }
+            Type elemBase = Type.withoutNull(elem);
+            return !(Type.containsNull(elem) && Type.isPrimitiveScalar(elemBase));
+        }
+        if (base instanceof Type.Instance inst && !inst.typeArguments().isEmpty()) {
+            for (int i = 0; i < inst.typeArguments().size(); i++) {
+                if (!env.isBabbleParamCovariant(inst.node(), i, false)) {
+                    return true;
+                }
+            }
+            return false;
+        }
+        if (base instanceof Type.JavaInstance ji && !ji.typeArguments().isEmpty()) {
+            for (int i = 0; i < ji.typeArguments().size(); i++) {
+                if (!env.isJavaParamCovariant(ji.type(), i, false)) {
+                    return true;
+                }
+            }
+            return false;
+        }
+        return false;
     }
 
     /**

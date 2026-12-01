@@ -840,11 +840,50 @@ final class EffectChecker {
                                 effects.axiomatic());
             }
         } else if (from instanceof Type.ClassValue cv && !cv.node().isInterface()) {
-            CallableSummary summary = constructorSummary(cv.node());
-            effects = summary != null ? summary.effects() : EffectSet.EMPTY;
-            mutParams = summary != null ? summary.mutParams() : new boolean[0];
-            borrowParams = summary != null ? summary.borrowParams() : new boolean[0];
-            borrowRest = false;
+            List<TypeNode.Constructor> ctors = cv.node().constructors;
+            int targetArity = target.parameters().size();
+            boolean anyMatched = false;
+            EffectSet joinedEffects = null;
+            boolean[] joinedMut = new boolean[targetArity];
+            boolean[] joinedBorrow = new boolean[targetArity];
+            java.util.Arrays.fill(joinedBorrow, true);
+            for (int ci = 0; ci < ctors.size(); ci++) {
+                TypeNode.Constructor ctor = ctors.get(ci);
+                int minA = ctor.requiredParameters;
+                int maxA = ctor.restIndex >= 0 ? Integer.MAX_VALUE : ctor.parameters.size();
+                if (targetArity < minA || targetArity > maxA) {
+                    continue;
+                }
+                anyMatched = true;
+                CallableSummary cs = constructorSummary(cv.node(), ci);
+                EffectSet cEff = cs != null ? cs.effects() : EffectSet.EMPTY;
+                joinedEffects =
+                        joinedEffects == null
+                                ? cEff
+                                : CallContract.joinEffects(joinedEffects, cEff);
+                boolean[] cMut = cs != null ? cs.mutParams() : new boolean[0];
+                boolean[] cBorrow = cs != null ? cs.borrowParams() : new boolean[0];
+                for (int pi = 0; pi < targetArity; pi++) {
+                    if (pi < cMut.length && cMut[pi]) {
+                        joinedMut[pi] = true;
+                    }
+                    if (pi >= cBorrow.length || !cBorrow[pi]) {
+                        joinedBorrow[pi] = false;
+                    }
+                }
+            }
+            if (anyMatched) {
+                effects = joinedEffects;
+                mutParams = joinedMut;
+                borrowParams = joinedBorrow;
+                borrowRest = false;
+            } else {
+                CallableSummary summary = constructorSummary(cv.node());
+                effects = summary != null ? summary.effects() : EffectSet.EMPTY;
+                mutParams = summary != null ? summary.mutParams() : new boolean[0];
+                borrowParams = summary != null ? summary.borrowParams() : new boolean[0];
+                borrowRest = false;
+            }
         } else {
             return true;
         }

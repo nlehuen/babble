@@ -401,10 +401,10 @@ assert(g5(null, null, 0) == 0 and g5(array.of(1, 2), Pt(5), 2) == 26)
 
 ```babble
 def C = class () (
-    var step: fn mut (int): int = fn mut (n: int): int -> (
+    var step: fn io mut (int): int = fn io mut (n: int): int -> (
         if n <= 0 then (0)
         else (
-            this.step = fn mut (k: int): int -> (999)
+            this.step = fn io mut (k: int): int -> (999)
             this.step(n - 1)
         )
     )

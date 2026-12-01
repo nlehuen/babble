@@ -211,13 +211,7 @@ final class HirEGraphCodec {
             if (expr instanceof HirExpr.JavaMethodCall c
                     && isAlgebraicUnaryJavaEligible(c, module)) {
                 Method m = c.target().method();
-                String sym =
-                        (c.target().isStatic() ? "jstatic#" : "jinst#")
-                                + m.getDeclaringClass().getName()
-                                + "."
-                                + m.getName()
-                                + ":"
-                                + m.getParameterCount();
+                String sym = javaMethodSymbol(c.target().isStatic(), m);
                 callTemplates.putIfAbsent(sym, c);
                 graph.registerCallProps(
                         sym,
@@ -477,6 +471,24 @@ final class HirEGraphCodec {
 
     static boolean isIdempotentJavaEligible(HirExpr.JavaMethodCall c, HirModule module) {
         return isUnaryJavaCallShape(c, true) && HirPurity.isIdempotentCall(c, module);
+    }
+
+    static String javaMethodSymbol(boolean isStatic, Method m) {
+        StringBuilder sb = new StringBuilder();
+        sb.append(isStatic ? "jstatic#" : "jinst#")
+                .append(m.getDeclaringClass().getName())
+                .append('.')
+                .append(m.getName())
+                .append('(');
+        Class<?>[] params = m.getParameterTypes();
+        for (int i = 0; i < params.length; i++) {
+            if (i > 0) {
+                sb.append(',');
+            }
+            sb.append(params[i].getName());
+        }
+        sb.append(')');
+        return sb.toString();
     }
 
     static boolean isAlgebraicUnaryJavaEligible(HirExpr.JavaMethodCall c, HirModule module) {

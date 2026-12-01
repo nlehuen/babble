@@ -255,12 +255,12 @@ h.invoke(p17, findM(p17.getClass(), "apply"), args17(1, 1.0, fn () -> (), "s"))
 Type error: expected java.io.File, got function
 ```
 
-## OverloadSet dynamic call via Comparator rejects mismatched null and bool args
+## OverloadSet dynamic call via BiFunction rejects mismatched null and bool args
 
 ```babble
 def ov = overload ( fn (n: int): string -> ( "i:" + n ), fn (s: string): string -> ( "s:" + s ) )
-def cmp = dyn(ov) as java.util.Comparator
-cmp.compare(null, true)
+def bf = dyn(ov) as java.util.function.BiFunction
+bf.apply(null, true)
 ```
 
 ```error

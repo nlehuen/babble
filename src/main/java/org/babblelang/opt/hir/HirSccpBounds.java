@@ -147,10 +147,39 @@ final class HirSccpBounds {
             return null;
         }
         if (value instanceof Character ch) {
-            return IntBounds.exact(ch.charValue());
+            return kind == PrimitiveKind.CHAR ? IntBounds.exact(ch.charValue()) : null;
+        }
+        if (kind == PrimitiveKind.CHAR) {
+            return null;
+        }
+        if (value instanceof Double || value instanceof Float) {
+            double dv = ((Number) value).doubleValue();
+            if (!Double.isFinite(dv) || Math.rint(dv) != dv) {
+                return null;
+            }
+            if (kind == PrimitiveKind.LONG) {
+                if (dv < (double) Long.MIN_VALUE || dv >= 9223372036854775808.0) {
+                    return null;
+                }
+                long lv = (long) dv;
+                if ((double) lv != dv) {
+                    return null;
+                }
+                return IntBounds.exact(lv);
+            }
+            IntBounds domain = IntBounds.full(kind);
+            if (dv < domain.min() || dv > domain.max()) {
+                return null;
+            }
+            return IntBounds.exact((long) dv);
         }
         if (value instanceof Number n) {
-            return IntBounds.exact(kind == PrimitiveKind.LONG ? n.longValue() : n.intValue());
+            long lv = n.longValue();
+            IntBounds domain = IntBounds.full(kind);
+            if (lv < domain.min() || lv > domain.max()) {
+                return null;
+            }
+            return IntBounds.exact(lv);
         }
         return null;
     }

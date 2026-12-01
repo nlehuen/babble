@@ -830,7 +830,8 @@ public class Interpreter extends BabbleBaseVisitor<Object> {
                 return false;
             }
             for (int i = 0; i < fixed; i++) {
-                if (!matchPattern(list.get(i), argList.get(i).pattern(), bindings)) {
+                if (!matchPattern(
+                        Values.fromJava(list.get(i)), argList.get(i).pattern(), bindings)) {
                     return false;
                 }
             }

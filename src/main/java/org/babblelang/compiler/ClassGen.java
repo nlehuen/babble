@@ -797,12 +797,19 @@ final class ClassGen {
         return descs;
     }
 
-    private HirFunction inheritedInterfaceDefaultFunction(String providerId, String memberName) {
+    private HirFunction inheritedInterfaceDefaultFunction(
+            String providerId, String memberName, Integer overloadAltIdx) {
         if (providerId == null) {
             return null;
         }
         for (org.babblelang.ir.hir.HirInterface iface : emitter.module.interfaces().values()) {
             if (providerId.equals(iface.typeId())) {
+                if (overloadAltIdx != null) {
+                    List<Integer> ovIds = iface.defaultOverloadFunctionIds().get(memberName);
+                    if (ovIds != null && overloadAltIdx >= 0 && overloadAltIdx < ovIds.size()) {
+                        return emitter.module.functions().get(ovIds.get(overloadAltIdx));
+                    }
+                }
                 Integer fnId = iface.defaultFunctionIds().get(memberName);
                 return fnId != null ? emitter.module.functions().get(fnId) : null;
             }
@@ -1031,7 +1038,8 @@ final class ClassGen {
                 && !inheritedBabbleDefault.providerSpec().isOverloaded()
                 && babbleAnc.signature().parameterKinds().length == paramTypes.length) {
             HirFunction provFn =
-                    inheritedInterfaceDefaultFunction(inheritedBabbleDefault.providerId(), mName);
+                    inheritedInterfaceDefaultFunction(
+                            inheritedBabbleDefault.providerId(), mName, null);
             if (provFn != null && provFn.params().size() == paramTypes.length) {
                 LoweringTargets.FunctionSignature ancSig = babbleAnc.signature();
                 m.visitVarInsn(ALOAD, 0);
@@ -1090,7 +1098,7 @@ final class ClassGen {
         HirFunction fallbackFn =
                 !ownMethod && inheritedBabbleDefault != null
                         ? inheritedInterfaceDefaultFunction(
-                                inheritedBabbleDefault.providerId(), mName)
+                                inheritedBabbleDefault.providerId(), mName, overloadAltIdx)
                         : null;
         m.visitVarInsn(ALOAD, rtSlot);
         emitPackJavaBridgeArgs(

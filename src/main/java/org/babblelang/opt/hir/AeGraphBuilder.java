@@ -753,14 +753,7 @@ final class AeGraphBuilder {
         boolean mono = algUnary && HirPurity.isMonotoneCall(cur, module);
         boolean inj = algUnary && HirPurity.isInjectiveCall(cur, module);
         String unarySym =
-                algUnary
-                        ? ((cur.target().isStatic() ? "jstatic#" : "jinst#")
-                                + m.getDeclaringClass().getName()
-                                + "."
-                                + m.getName()
-                                + ":"
-                                + m.getParameterCount())
-                        : null;
+                algUnary ? HirEGraphCodec.javaMethodSymbol(cur.target().isStatic(), m) : null;
         int unaryArgId = algUnary ? (cur.target().isStatic() ? argIds.get(0) : recv.valId()) : -1;
         HirExpr unaryArgExpr =
                 algUnary ? (cur.target().isStatic() ? cur.args().get(0) : cur.receiver()) : null;

@@ -783,3 +783,97 @@ println(DefBox().a.length())
 ```error
 Member used before definition: b
 ```
+
+## as cast through type alias must reject parameterized target without silent erasure (BIP032 round 22)
+
+```babble
+def StrList = type list of string
+def xs: any = list of int (42)
+def ys = xs as StrList
+println(ys.get(0).length())
+```
+
+```error
+Cannot cast to parameterized type: list(string)
+```
+
+## Borrowed generic interface with mut callback parameter must not be covariant (BIP032 round 22)
+
+```babble
+def S of T = interface (def run: fn (f: fn (mut shared xs: list of T): int): int)
+def I = class () implements S of string (
+    def run = fn (f: fn (mut shared xs: list of string): int): int -> (
+        def xs = list of string ("ok"); f(xs); xs.get(0).length()
+    )
+)
+def p = fn (s: S of any): int -> (s.run(fn (mut shared a: list of any): int -> (a.set(0, 42); 0)))
+discard(p(I()))
+```
+
+```error
+Type error: expected S(any), got I
+```
+
+## Function default parameter must not observe outer narrowing of mutable var (BIP032 round 22)
+
+```babble
+var x: string | int = "hello"
+var h = fn volatile (n: int = 0): int -> (n)
+if x is string then (
+    h = fn volatile (n: int = x.length()): int -> (n)
+)
+x = 42
+println(h())
+```
+
+```error
+Not a scope: x
+```
+
+## Destructuring union of generic records must not merge invariant type arguments into mutable field (BIP032 round 22)
+
+```babble
+def Wrap of T = record (xs: list of T) ()
+def s = list of string ("hi")
+def x: Wrap of string | Wrap of int = Wrap of string (s)
+match x
+case is Wrap (def xs) then (xs.add(42))
+println(s.get(1).length())
+```
+
+```error
+No applicable overload of java.util.List.add for (int)
+```
+
+## Secondary init default parameter assignment must not satisfy definite initialization (BIP032 round 22)
+
+```babble
+def C = class () (
+    def s: string
+    init (x: int = (this.s = "default"; 0)) -> (())
+)
+def c = C(1)
+println(c.s.length())
+```
+
+```error
+Field may not be initialized by init: s
+```
+
+## Non-literal overload field initializer must not skip TDZ and nothrow field-init analysis (BIP032 round 22)
+
+```babble
+def C = class () (
+    def f = overload ((def n = this.s.length(); fn (): int -> (n)), fn (x: int): int -> (x))
+    def s: string = "hello"
+)
+def run = fn nothrow (): int -> (
+    def c = C()
+    0
+)
+println(run())
+```
+
+```error
+Function run declared nothrow violates nothrow guarantee
+```

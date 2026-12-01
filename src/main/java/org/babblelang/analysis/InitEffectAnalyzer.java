@@ -411,6 +411,8 @@ final class InitEffectAnalyzer {
         if (res == null || scopeOwner == null) {
             return Reachability.Origin.IMMUTABLE;
         }
+        Set<Object> scopeEscaped = collectMethodEscapedDecls(ec, scopeOwner);
+        Map<Object, Boolean> scopeMutated = collectMethodMutatedDecls(ec, scopeOwner);
         Reachability.Origin captured = Reachability.Origin.IMMUTABLE;
         for (Resolution.Variable cap : res.captured(scopeOwner)) {
             ParserRuleContext decl = cap.declaration();
@@ -431,6 +433,13 @@ final class InitEffectAnalyzer {
                                 w.config.pseudoForwarded().get(decl), decl, false);
             }
             if (orig == null) {
+                if (scopeEscaped.contains(decl)) {
+                    w.accum.escapedOuterDecls.add(decl);
+                }
+                Boolean innerShallow = scopeMutated.get(decl);
+                if (innerShallow != null) {
+                    w.accum.mutatedOuterDecls.merge(decl, innerShallow, (a, b) -> a && b);
+                }
                 continue;
             }
             if (orig.moved) {
@@ -440,6 +449,13 @@ final class InitEffectAnalyzer {
             if (orig.unique && orig.uniqueOwner != null) {
                 w.demoteUniqueOwner(orig.uniqueOwner, Reachability.Origin.IMMUTABLE);
                 orig = w.flow.env.getOrDefault(decl, orig.withoutUnique());
+            }
+            if (scopeEscaped.contains(decl)) {
+                w.markStoredOrigin(orig, destination, site);
+            }
+            Boolean innerShallow = scopeMutated.get(decl);
+            if (innerShallow != null) {
+                w.recordTargetMutation(orig, site, destination, site, innerShallow);
             }
             if (w.config.paramIndex().containsKey(decl)
                     || w.config.pseudoForwarded().containsKey(decl)) {
@@ -451,6 +467,50 @@ final class InitEffectAnalyzer {
             }
         }
         return captured;
+    }
+
+    private static Set<Object> collectMethodEscapedDecls(
+            EffectChecker ec, ParserRuleContext scopeOwner) {
+        if (scopeOwner instanceof BabbleParser.FunctionLiteralContext fnLit) {
+            return ec.closureEscapedDecls.getOrDefault(fnLit, Set.of());
+        }
+        TypeNode tn = ec.pass.typeNodes.get(scopeOwner);
+        if (tn == null) {
+            return Set.of();
+        }
+        Set<Object> out = java.util.Collections.newSetFromMap(new java.util.IdentityHashMap<>());
+        for (TypeNode.Member m : tn.members.values()) {
+            if (m.function != null) {
+                Set<Object> esc = ec.closureEscapedDecls.get(m.function);
+                if (esc != null) {
+                    out.addAll(esc);
+                }
+            }
+        }
+        return out;
+    }
+
+    private static Map<Object, Boolean> collectMethodMutatedDecls(
+            EffectChecker ec, ParserRuleContext scopeOwner) {
+        if (scopeOwner instanceof BabbleParser.FunctionLiteralContext fnLit) {
+            return ec.closureMutatedDecls.getOrDefault(fnLit, Map.of());
+        }
+        TypeNode tn = ec.pass.typeNodes.get(scopeOwner);
+        if (tn == null) {
+            return Map.of();
+        }
+        Map<Object, Boolean> out = new java.util.IdentityHashMap<>();
+        for (TypeNode.Member m : tn.members.values()) {
+            if (m.function != null) {
+                Map<Object, Boolean> mut = ec.closureMutatedDecls.get(m.function);
+                if (mut != null) {
+                    for (Map.Entry<Object, Boolean> e : mut.entrySet()) {
+                        out.merge(e.getKey(), e.getValue(), (a, b) -> a && b);
+                    }
+                }
+            }
+        }
+        return out;
     }
 
     /**
@@ -524,14 +584,12 @@ final class InitEffectAnalyzer {
                                 w.config.pseudoForwarded().get(decl), decl, false);
             }
             if (orig == null) {
-                if (decl instanceof BabbleParser.FnParamContext) {
-                    if (innerEscaped != null && innerEscaped.contains(decl)) {
-                        w.accum.escapedOuterDecls.add(decl);
-                    }
-                    Boolean innerShallow = mutatedOuter.get(decl);
-                    if (innerShallow != null) {
-                        w.accum.mutatedOuterDecls.merge(decl, innerShallow, (a, b) -> a && b);
-                    }
+                if (innerEscaped != null && innerEscaped.contains(decl)) {
+                    w.accum.escapedOuterDecls.add(decl);
+                }
+                Boolean innerShallow = mutatedOuter.get(decl);
+                if (innerShallow != null) {
+                    w.accum.mutatedOuterDecls.merge(decl, innerShallow, (a, b) -> a && b);
                 }
                 continue;
             }
@@ -582,6 +640,14 @@ final class InitEffectAnalyzer {
                 closure = closure == Reachability.Origin.IMMUTABLE ? alias : closure.join(alias);
             } else if (!frameLocal) {
                 w.markStoredOrigin(orig, "captured closure", inner);
+            } else {
+                if (innerEscaped != null && innerEscaped.contains(decl)) {
+                    w.markStoredOrigin(orig, "captured closure", inner);
+                }
+                Boolean innerShallow = mutatedOuter.get(decl);
+                if (innerShallow != null) {
+                    w.recordTargetMutation(orig, inner, "captured closure", inner, innerShallow);
+                }
             }
         }
         collectOuterRefPaths(ec, w, inner, inner, capturedPaths);
@@ -734,11 +800,15 @@ final class InitEffectAnalyzer {
                     "default value for mut parameter " + paramName,
                     defaultExpr,
                     false);
-            if (!defOrig.params.isEmpty() || defOrig.aliasesThis) {
+            if (!defOrig.params.isEmpty()
+                    || defOrig.aliasesThis
+                    || defOrig.external
+                    || (!defOrig.unique && defOrig != Reachability.Origin.IMMUTABLE)
+                    || (defOrig.unique && defOrig.uniqueOwner != null)) {
                 w.reportOnce(
                         "Exclusivity error: default value for mut parameter "
                                 + paramName
-                                + " aliases another parameter or this",
+                                + " must be a fresh unique value",
                         defaultExpr);
             }
         }

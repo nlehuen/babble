@@ -311,7 +311,7 @@ final class AlgebraicVerifier {
     }
 
     static void verifyMutProperties(MutBody body, boolean nothrow, EnumSet<Effect> out) {
-        if (body == null) {
+        if (body == null || !nothrow) {
             return;
         }
         if (body instanceof ForwardMutCall fwd) {
@@ -324,9 +324,6 @@ final class AlgebraicVerifier {
                     out.add(Effect.COMMUTATIVE);
                 }
             }
-            return;
-        }
-        if (!nothrow) {
             return;
         }
         FieldTransition ft = (FieldTransition) body;
@@ -515,12 +512,21 @@ final class AlgebraicVerifier {
         }
     }
 
-    record RelVal(Sign sign, boolean injective, boolean nanPreserving) {
-        static final RelVal CONST = new RelVal(Sign.CONST, false, false);
-        static final RelVal TOP = new RelVal(Sign.TOP, false, false);
+    record RelVal(
+            Sign sign,
+            boolean injective,
+            boolean nanPreserving,
+            boolean zeroPreserving,
+            boolean signAligned) {
+        static final RelVal CONST = new RelVal(Sign.CONST, false, false, false, false);
+        static final RelVal TOP = new RelVal(Sign.TOP, false, false, false, false);
 
         RelVal(Sign sign, boolean injective) {
-            this(sign, injective, false);
+            this(sign, injective, false, false, false);
+        }
+
+        RelVal(Sign sign, boolean injective, boolean nanPreserving) {
+            this(sign, injective, nanPreserving, false, false);
         }
     }
 
@@ -593,7 +599,9 @@ final class AlgebraicVerifier {
                                     isOrderedType(p.type()) ? Sign.INC : Sign.TOP,
                                     true,
                                     p.kind() == PrimitiveKind.FLOAT
-                                            || p.kind() == PrimitiveKind.DOUBLE)
+                                            || p.kind() == PrimitiveKind.DOUBLE,
+                                    true,
+                                    true)
                             : RelVal.CONST;
             case Const c -> RelVal.CONST;
             case Opaque o -> RelVal.CONST;
@@ -621,7 +629,12 @@ final class AlgebraicVerifier {
                 // -NaN == NaN, so negation only composes into monotone double-negation when the
                 // operand preserves NaN (not after clamping min/max or opaque monotone calls).
                 return sub.nanPreserving()
-                        ? new RelVal(sub.sign().negate(), sub.injective(), true)
+                        ? new RelVal(
+                                sub.sign().negate(),
+                                sub.injective(),
+                                true,
+                                sub.zeroPreserving(),
+                                sub.signAligned())
                         : new RelVal(Sign.TOP, sub.injective(), false);
             }
         }
@@ -660,37 +673,60 @@ final class AlgebraicVerifier {
             return RelVal.TOP;
         }
         if (b.kind() == PrimitiveKind.DOUBLE || b.kind() == PrimitiveKind.FLOAT) {
-            if (b.op() == ENode.Op.ADD) {
-                if ((r.sign() == Sign.CONST && evalConstDouble(b.right()) == null)
-                        || (l.sign() == Sign.CONST && evalConstDouble(b.left()) == null)) {
+            double halfMax =
+                    b.kind() == PrimitiveKind.FLOAT
+                            ? Float.MAX_VALUE / 2.0
+                            : Double.MAX_VALUE / 2.0;
+            if (b.op() == ENode.Op.ADD || b.op() == ENode.Op.SUB) {
+                boolean isSub = b.op() == ENode.Op.SUB;
+                if (l.sign() != Sign.CONST && r.sign() != Sign.CONST) {
+                    // Two varying float terms can only safely combine when both are sign-aligned
+                    // with the active parameter so neither can reach +Inf while the other hits
+                    // -Inf.
+                    if (!l.signAligned() || !r.signAligned()) {
+                        return RelVal.TOP;
+                    }
+                    Sign rEff =
+                            isSub ? (r.nanPreserving() ? r.sign().negate() : Sign.TOP) : r.sign();
+                    Sign sumSign = Sign.add(l.sign(), rEff);
+                    if (sumSign != Sign.INC && sumSign != Sign.DEC) {
+                        return RelVal.TOP;
+                    }
+                    boolean zp = l.zeroPreserving() && r.zeroPreserving();
+                    return new RelVal(
+                            sumSign, false, l.nanPreserving() || r.nanPreserving(), zp, zp);
+                }
+                if (r.sign() == Sign.CONST) {
+                    Double k = evalConstDouble(b.right());
+                    if (k == null) {
+                        return RelVal.TOP;
+                    }
+                    boolean zp = l.zeroPreserving() && k == 0.0;
+                    boolean sa = l.zeroPreserving() && Math.abs(k) <= halfMax;
+                    return new RelVal(l.sign(), false, l.nanPreserving(), zp, sa);
+                }
+                Double k = evalConstDouble(b.left());
+                if (k == null) {
                     return RelVal.TOP;
                 }
-                return new RelVal(
-                        Sign.add(l.sign(), r.sign()),
-                        false,
-                        l.nanPreserving() || r.nanPreserving());
-            }
-            if (b.op() == ENode.Op.SUB) {
-                if ((r.sign() == Sign.CONST && evalConstDouble(b.right()) == null)
-                        || (l.sign() == Sign.CONST && evalConstDouble(b.left()) == null)) {
+                Sign rEff = isSub ? (r.nanPreserving() ? r.sign().negate() : Sign.TOP) : r.sign();
+                if (rEff != Sign.INC && rEff != Sign.DEC) {
                     return RelVal.TOP;
                 }
-                Sign rNeg =
-                        r.sign() == Sign.CONST
-                                ? Sign.CONST
-                                : (r.nanPreserving() ? r.sign().negate() : Sign.TOP);
-                return new RelVal(
-                        Sign.add(l.sign(), rNeg), false, l.nanPreserving() || r.nanPreserving());
+                boolean zp = r.zeroPreserving() && k == 0.0;
+                boolean sa = r.zeroPreserving() && Math.abs(k) <= halfMax;
+                return new RelVal(rEff, false, r.nanPreserving(), zp, sa);
             }
             if (b.op() == ENode.Op.MUL) {
                 if (l.sign() != Sign.CONST && r.sign() == Sign.CONST) {
                     Double k = evalConstDouble(b.right());
                     if (k != null && k != 0.0) {
+                        boolean zp = l.zeroPreserving();
                         if (k > 0.0) {
-                            return new RelVal(l.sign(), false, l.nanPreserving());
+                            return new RelVal(l.sign(), false, l.nanPreserving(), zp, zp);
                         }
                         return l.nanPreserving()
-                                ? new RelVal(l.sign().negate(), false, true)
+                                ? new RelVal(l.sign().negate(), false, true, zp, zp)
                                 : RelVal.TOP;
                     }
                     return RelVal.TOP;
@@ -698,11 +734,12 @@ final class AlgebraicVerifier {
                 if (l.sign() == Sign.CONST && r.sign() != Sign.CONST) {
                     Double k = evalConstDouble(b.left());
                     if (k != null && k != 0.0) {
+                        boolean zp = r.zeroPreserving();
                         if (k > 0.0) {
-                            return new RelVal(r.sign(), false, r.nanPreserving());
+                            return new RelVal(r.sign(), false, r.nanPreserving(), zp, zp);
                         }
                         return r.nanPreserving()
-                                ? new RelVal(r.sign().negate(), false, true)
+                                ? new RelVal(r.sign().negate(), false, true, zp, zp)
                                 : RelVal.TOP;
                     }
                     return RelVal.TOP;
@@ -711,11 +748,12 @@ final class AlgebraicVerifier {
             if (b.op() == ENode.Op.DIV && l.sign() != Sign.CONST && r.sign() == Sign.CONST) {
                 Double k = evalConstDouble(b.right());
                 if (k != null && k != 0.0) {
+                    boolean zp = l.zeroPreserving();
                     if (k > 0.0) {
-                        return new RelVal(l.sign(), false, l.nanPreserving());
+                        return new RelVal(l.sign(), false, l.nanPreserving(), zp, zp);
                     }
                     return l.nanPreserving()
-                            ? new RelVal(l.sign().negate(), false, true)
+                            ? new RelVal(l.sign().negate(), false, true, zp, zp)
                             : RelVal.TOP;
                 }
             }
@@ -747,7 +785,15 @@ final class AlgebraicVerifier {
         if (isMonotoneNumericWidening(src, dst)) {
             boolean lossless = isLosslessWidening(src, dst);
             boolean preservesNan = sub.nanPreserving() && (dst == Type.DOUBLE || dst == Type.FLOAT);
-            return new RelVal(sub.sign(), lossless && sub.injective(), preservesNan);
+            boolean finiteFromInt =
+                    (src == Type.BYTE || src == Type.SHORT || src == Type.INT || src == Type.LONG)
+                            && (dst == Type.FLOAT || dst == Type.DOUBLE);
+            return new RelVal(
+                    sub.sign(),
+                    lossless && sub.injective(),
+                    preservesNan,
+                    sub.zeroPreserving(),
+                    sub.signAligned() || finiteFromInt);
         }
         return RelVal.TOP;
     }

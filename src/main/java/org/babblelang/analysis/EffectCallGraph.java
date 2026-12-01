@@ -138,6 +138,10 @@ final class EffectCallGraph {
                     ec, ec.checker.rawTypeOf(neg.operand), Operators.NEGATE, callableSet, out);
         } else if (tree instanceof BabbleParser.AssignExpressionContext assign) {
             String baseOp = Operators.compound(assign.op.getText());
+            if ("+".equals(baseOp)) {
+                addToStringTargets(ec, compoundAssignLhsType(ec, assign), callableSet, out);
+                addToStringTargets(ec, ec.checker.rawTypeOf(assign.value), callableSet, out);
+            }
             String opMethod = baseOp != null ? Operators.method(baseOp) : null;
             if (opMethod != null) {
                 addOperatorTargets(

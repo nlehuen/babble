@@ -393,6 +393,11 @@ final class JavaEffectResolver {
                     visiting.remove(node);
                 }
             }
+            if (node.isInterface()) {
+                // Any implementing class can override toString to throw or diverge (BIP032 E1).
+                return EffectSet.ofInferred(
+                        EnumSet.of(Effect.PURE, Effect.HERMETIC), false, true, false, false);
+            }
             return EffectSet.ofInferred(
                     EnumSet.of(Effect.PURE, Effect.HERMETIC, Effect.NOTHROW),
                     false,
@@ -466,7 +471,11 @@ final class JavaEffectResolver {
             Class<?> cls = ji.type();
             if (cls == java.util.HashSet.class
                     || cls == java.util.HashMap.class
-                    || cls == java.util.Hashtable.class) {
+                    || cls == java.util.Hashtable.class
+                    || cls == java.util.concurrent.ConcurrentHashMap.class
+                    || cls == java.util.concurrent.ConcurrentHashMap.KeySetView.class
+                    || cls == java.util.IdentityHashMap.class
+                    || cls == java.util.WeakHashMap.class) {
                 return ji.typeArguments().get(0);
             }
         }

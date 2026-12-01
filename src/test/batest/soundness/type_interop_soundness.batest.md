@@ -171,3 +171,229 @@ def boom = fn nothrow (x: array of any?): int -> (
 ```error
 Non-exhaustive match: add an else branch
 ```
+
+## Raw is generic class narrowing must not allow mutating invariant var field as any? (BIP032 round 22)
+
+```babble
+def Cell of T = class (var v: T) ()
+def c = Cell of string ("hi")
+def x: any = c
+if x is Cell then (
+    x.v = 42
+)
+println(c.v.length())
+```
+
+```error
+Type error: cannot mutate erased narrowed value (field assignment .v)
+```
+
+## is array of string? must not allow writing null into non-null array of string (BIP032 round 22)
+
+```babble
+def a = array.of("hi")
+def x: any = a
+if x is array of string? then (
+    x.set(0, null)
+)
+println(a.get(0).length())
+```
+
+```error
+Type error: cannot mutate erased narrowed value (mut method set)
+```
+
+## Spreading array of list of string into Arrays.fill must not pollute backing array (BIP032 round 22)
+
+```babble
+def a = array.of(list of string ("hello"))
+java.util.Arrays.fill(...a, list of int (42))
+println(a.get(0).get(0).length())
+```
+
+```error
+No applicable overload of java.util.Arrays.fill for (...array of (list(string)), list(int))
+```
+
+## Generic Java method with SAM parameter must reject mismatched lambda parameter type (BIP032 round 22)
+
+```babble
+def opt: java.util.Optional of int = java.util.Optional.of("hello").map(fn (n: int): int -> (n + 1))
+println(opt.get())
+```
+
+```error
+Type error: expected java.util.function.Function(string, int), got (n: int): int
+```
+
+## Class implementing erased Java Supplier of string? must not bypass return check via any (BIP032 round 22)
+
+```babble
+def FakeSup = class () implements java.util.function.Supplier of string? (
+    def get = fn (): any -> (42)
+)
+def sup: java.util.function.Supplier of string? = FakeSup()
+def s = sup.get()
+println(if s != null then (s.length()) else (0))
+```
+
+```error
+Type error: expected (): string?, got (): any
+```
+
+## SAM constructor must not bypass signature check for generic function (BIP032 round 22)
+
+```babble
+def bad = fn of T (s: string): int -> (s.length())
+def op = java.util.function.IntUnaryOperator(bad)
+println(op.applyAsInt(42))
+```
+
+```error
+Type error: expected java.util.function.IntUnaryOperator, got fn of T (s: string): int
+```
+
+## Inherited overloaded Babble interface default must enforce inbound checks on Java bridge (BIP032 round 22)
+
+```babble
+def Base = interface (
+    def apply = overload (
+        fn (s: string): int -> (s.length()),
+        fn (a: int, b: int): int -> (a + b)
+    )
+)
+def Impl = class () implements Base, java.util.function.Function of (string, int) ()
+def a: any = Impl()
+def raw = a as java.util.function.Function
+println(raw.apply(42))
+```
+
+```error
+Type error: expected string, got int
+```
+
+## Erased narrowed array must not escape if expression into mutable binding (BIP032 round 22)
+
+```babble
+def leak = fn (shared x: any): (array of string?)? -> (
+    if x is array of string? then (x) else (null)
+)
+```
+
+```error
+Type error: cannot escape erased narrowed value from if expression
+```
+
+## Match pattern is array of nullable must reject mutation of erased narrowed array (BIP032 round 22)
+
+```babble
+def a = (array of string).of("hi")
+def dyn: any = a
+match dyn
+case is array of string? then (dyn.set(0, null))
+else ()
+```
+
+```error
+Type error: cannot mutate erased narrowed value (mut method set)
+```
+
+## Match pattern raw generic class must reject mutation of erased narrowed instance (BIP032 round 22)
+
+```babble
+def Box of T = class (var v: T) ()
+def b = Box of string ("hi")
+def dyn: any = b
+match dyn
+case is Box then (dyn.v = 42)
+else ()
+```
+
+```error
+Type error: cannot mutate erased narrowed value (field assignment .v)
+```
+
+## Aliasing erased narrowed array into local binding must remain read-only (BIP032 round 22)
+
+```babble
+def f = fn (x: any) -> (
+    if x is array of string? and x.size() > 0 then (
+        def y = x
+        y.set(0, null)
+    )
+)
+```
+
+```error
+Type error: cannot mutate erased narrowed value (mut method set)
+```
+
+## Erased narrowed array must not escape via explicit return or field store (BIP032 round 22)
+
+```babble
+def leak = fn (shared x: any): (array of string?)? -> (
+    if x is array of string? then (return x)
+    null
+)
+```
+
+```error
+Type error: cannot escape erased narrowed value via return
+```
+
+## Erased narrowed array must not escape match arm into mutable binding (BIP032 round 22)
+
+```babble
+def leak = fn (shared x: any): (array of string?)? -> (
+    def r = match x
+    case is array of string? then (x)
+    else (null)
+    r
+)
+```
+
+```error
+Type error: cannot escape erased narrowed value from match arm
+```
+
+## Match binding pattern on erased nullable array must reject mutation (BIP032 round 22)
+
+```babble
+def f = fn (x: any) -> (
+    match x
+    case def a: array of string? then (a.set(0, null))
+    else ()
+)
+```
+
+```error
+Type error: cannot mutate erased narrowed value (mut method set)
+```
+
+## Erased narrowed array must not escape via field assignment (BIP032 round 22)
+
+```babble
+def H = class (var a: (array of string?)? = null) ()
+def f = fn (mut h: H, shared x: any) -> (
+    if x is array of string? then (h.a = x; ())
+)
+```
+
+```error
+Type error: cannot escape erased narrowed value via field .a
+```
+
+## Borrowed interface extending generic parent with read-only callback overload remains covariant (BIP032 round 22)
+
+```babble
+def Base of T = interface (def get: fn (): T)
+def Sub of T = interface extends Base of T (
+    def run = overload (
+        fn (f: fn (xs: list of T): int): int -> (f(list of T ())),
+        fn (): int -> (0)
+    )
+)
+def Impl = class () implements Sub of string (def get = fn (): string -> ("a"))
+def use = fn (s: Sub of any): int -> (s.run())
+assert(use(Impl()) == 0)
+```

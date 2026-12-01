@@ -223,7 +223,7 @@ final class CollectionEffectAnalyzer {
             BabbleParser.CallParameterContext p = paramsList.get(i);
             if (p.memberName() != null
                     && "comparator".equals(p.memberName().getText())
-                    && w.effectiveType(argExprs[i]) != Type.NULL) {
+                    && !Type.containsNull(w.effectiveType(argExprs[i]))) {
                 hasNonNullComparator = true;
                 break;
             }
@@ -347,11 +347,14 @@ final class CollectionEffectAnalyzer {
                 if (!imm) {
                     absorbed.set(i);
                 }
+                if (spec.isMap && !isDirectEntryFactoryCall(argExprs[i])) {
+                    eff = applyMapEntryAccessEffects(ec, rawType, eff);
+                }
                 eff =
                         applyKeyProtocol(
                                 ec,
                                 spec,
-                                extractElementKeyType(spec, rawType),
+                                extractElementKeyType(ec, spec, rawType),
                                 hasNonNullComparator,
                                 eff);
             }
@@ -404,16 +407,80 @@ final class CollectionEffectAnalyzer {
         return ec.checker.extractSequenceElement(fromType);
     }
 
-    private static Type extractElementKeyType(CoreCollectionSpec spec, Type rawType) {
+    private static boolean isDirectEntryFactoryCall(BabbleParser.ExpressionContext expr) {
+        BabbleParser.ExpressionContext u = EffectBodyWalker.unwrapParens(expr);
+        return u instanceof BabbleParser.CallContext cc
+                && cc.expression() instanceof BabbleParser.CoreCollectionContext ccc
+                && "entry".equals(ccc.getText());
+    }
+
+    private static EffectSet applyMapEntryAccessEffects(
+            EffectChecker ec, Type rawType, EffectSet eff) {
+        Type unwrapped = TypeAlgebra.unwrapFrozen(Type.withoutNull(rawType));
+        for (Type m : Type.membersOf(unwrapped)) {
+            Type um = TypeAlgebra.unwrapFrozen(m);
+            if (um instanceof Type.Instance inst) {
+                for (String method : new String[] {"getKey", "getValue"}) {
+                    TypeNode.Member mem = ec.checker.findMemberOnNode(inst.node(), method);
+                    if (mem != null && mem.hasFunction) {
+                        EffectChecker.CallableSummary cs =
+                                mem.function != null ? ec.summaries.get(mem.function) : null;
+                        if (cs != null) {
+                            eff = CallContract.joinEffects(eff, cs.effects());
+                            continue;
+                        }
+                        Type mt = ec.checker.memberTypeForEffects(inst.node(), mem);
+                        if (mt instanceof Type.Function tf) {
+                            eff = CallContract.joinEffects(eff, tf.effects());
+                            continue;
+                        }
+                    }
+                    eff = stripNothrow(eff);
+                }
+            } else {
+                // Any non-fresh Map.Entry (e.g. removed IdentityHashMap/EnumMap entry or custom
+                // Java Map.Entry) can throw from getKey()/getValue() (BIP032 E1/J2).
+                eff =
+                        CallContract.joinEffects(
+                                eff,
+                                ec.javaResolver
+                                        .resolveJavaMethodProfile(
+                                                java.util.Map.Entry.class,
+                                                "getKey",
+                                                JavaEffectResolver.lookupPublicMethod(
+                                                        java.util.Map.Entry.class, "getKey"))
+                                        .effects());
+                eff =
+                        CallContract.joinEffects(
+                                eff,
+                                ec.javaResolver
+                                        .resolveJavaMethodProfile(
+                                                java.util.Map.Entry.class,
+                                                "getValue",
+                                                JavaEffectResolver.lookupPublicMethod(
+                                                        java.util.Map.Entry.class, "getValue"))
+                                        .effects());
+            }
+        }
+        return eff;
+    }
+
+    private static Type extractElementKeyType(
+            EffectChecker ec, CoreCollectionSpec spec, Type rawType) {
         if (!spec.isMap) {
             return rawType;
         }
         Type unwrapped = rawType instanceof Type.Frozen f ? f.of() : rawType;
-        return unwrapped instanceof Type.JavaInstance ji
-                        && java.util.Map.Entry.class.isAssignableFrom(ji.type())
-                        && !ji.typeArguments().isEmpty()
-                ? ji.typeArguments().get(0)
-                : null;
+        if (unwrapped instanceof Type.JavaInstance ji
+                && java.util.Map.Entry.class.isAssignableFrom(ji.type())
+                && !ji.typeArguments().isEmpty()) {
+            return ji.typeArguments().get(0);
+        }
+        Type projected = ec.checker.projectToJava(unwrapped, java.util.Map.Entry.class);
+        if (projected instanceof Type.JavaInstance ji && !ji.typeArguments().isEmpty()) {
+            return ji.typeArguments().get(0);
+        }
+        return null;
     }
 
     private static EffectSet applyKeyProtocol(
@@ -828,6 +895,8 @@ final class CollectionEffectAnalyzer {
             EffectChecker ec,
             EffectBodyWalker w,
             ParserRuleContext call,
+            BabbleParser.ExpressionContext receiverExpr,
+            Reachability.Origin recvOrig,
             Type elemType,
             String methodName,
             BabbleParser.ExpressionContext[] argExprs,
@@ -876,6 +945,14 @@ final class CollectionEffectAnalyzer {
                 eff = PURE_NOTHROW;
             }
         }
+        boolean hasRecv = receiverExpr != null;
+        CallContract.ReturnRecipe recipe =
+                ec.javaResolver.isDeeplyImmutable(resType)
+                        ? CallContract.ReturnRecipe.IMMUTABLE
+                        : (hasRecv
+                                ? new CallContract.ReturnRecipe.Projection(
+                                        true, new BitSet(0), null, false)
+                                : new CallContract.ReturnRecipe.Fresh(new BitSet(0), false, false));
         CallContract contract =
                 new CallContract(
                         eff,
@@ -885,20 +962,31 @@ final class CollectionEffectAnalyzer {
                         false,
                         Set.of(),
                         Set.of(),
-                        null,
+                        hasRecv ? CallContract.SlotMode.CONST_BORROW : null,
                         new CallContract.SlotMode[0],
                         false,
                         List.of(),
-                        ec.javaResolver.isDeeplyImmutable(resType)
-                                ? CallContract.ReturnRecipe.IMMUTABLE
-                                : new CallContract.ReturnRecipe.Fresh(new BitSet(0), false, false),
+                        recipe,
                         false);
-        return CallTransfer.apply(
-                contract,
-                CallTransfer.CallSiteInput.receiverless(
-                        call, methodName, resType, Reachability.Origin.IMMUTABLE, List.of()),
-                w.state,
-                w);
+        CallTransfer.CallSiteInput input =
+                hasRecv
+                        ? CallTransfer.CallSiteInput.methodCall(
+                                call,
+                                methodName,
+                                methodName,
+                                resType,
+                                receiverExpr,
+                                receiverExpr.getText(),
+                                w.effectiveType(receiverExpr),
+                                recvOrig,
+                                List.of())
+                        : CallTransfer.CallSiteInput.receiverless(
+                                call,
+                                methodName,
+                                resType,
+                                Reachability.Origin.IMMUTABLE,
+                                List.of());
+        return CallTransfer.apply(contract, input, w.state, w);
     }
 
     private static Class<?> rangeRuntimeClass(Type elemType) {
