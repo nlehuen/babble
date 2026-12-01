@@ -29,10 +29,10 @@ Yet the very next adversarial campaign — **`BIP032` Round 22** (merged in PR #
 - Retire every remaining hardcoded JDK class/method table in `JavaEffectResolver` and `JavaCallLowering` using declarative `curated.ba` axioms (`unordered`, `aliasesElements`) and bytecode-inferred `throwsJavaError`, while splitting `AxiomParser` out of `AxiomData` (`BIP053-P1`).
 - Replace `frozen T`, `Bridge 3`, and `readOnlyNarrowedKeys` with one completely symmetric **2×3 reference capability matrix** `{const, mut} × {unique, @BORROWED, shared}` where `const` is the unmarked default everywhere except `unique T`, and `mut shared → const shared = ❌` guarantees deep immutability by construction (`BIP053-P2`).
 - Replace flat `Reachability.Origin` + `PathKey` + `Provenance` with a finite-height **`AliasHeap`** points-to/region graph supporting sound strong field updates on non-summary singleton owned nodes (`BIP053-P3`).
-- Introduce one canonical, ANTLR-free, structured **`TypedTree`** (`org.babblelang.analysis.typed`) lowered once from ANTLR4 + `TypingResults`, migrating all five front-end analyzers **and** `HirBuilder` onto it and locking them ANTLR-free in `ArchitectureBoundaryTestCase` (`BIP053-P4`).
+- Introduce one canonical, ANTLR-free, structured **`TypedTree`** (`org.babblelang.analysis.typed`) emitted **directly** by `TypeChecker` as the output of each `TypingPass` — **unifying and retiring `TypingResults` and `TypedProgram`** — and migrate all five front-end analyzers **and** `HirBuilder` onto it, locking them ANTLR-free in `ArchitectureBoundaryTestCase` (`BIP053-P4`).
 
 **Non-Goals:**
-- Replacing ANTLR4 itself (remains [`BIP015`](bip015_down-with-the-ants.md); `BIP053-P4` shrinks `BIP015`'s parser-replacement blast radius to just `BlockScopes`, `TypeChecks`, `Resolver`, `TypeChecker`, `TypedTreeLowerer`, `Formatter`, and `Interpreter`).
+- Replacing ANTLR4 itself (remains [`BIP015`](bip015_down-with-the-ants.md); `BIP053-P4` shrinks `BIP015`'s parser-replacement blast radius to just `BlockScopes`, `TypeChecks`, `Resolver`, `TypeChecker`, `Formatter`, and `Interpreter`).
 - Implementing multi-threaded parallelism (`BIP043`) or native Perceus RC (`BIP050`) — though `BIP053-P2` directly simplifies both (`const shared` subsumes `frozen` for `Sync`, and `const unique` preserves refcount-1 ownership for FBIP/Perceus reuse).
 - Adding lifetime parameters (`'a`) to Babble's surface syntax — `@BORROWED` remains strictly frame-scoped and zero-annotation.
 
@@ -46,9 +46,8 @@ flowchart TB
     BC["BytecodeEffectAnalyzer\n(+ inferred throwsJavaError — BIP053-P1)"] --> JCL["JavaEffectResolver + JavaCallLowering\n(zero hardcoded JDK tables)"]
     AD --> JCL
 
-    PARSE --> FE["BlockScopes -> TypeChecks -> Resolver -> TypeChecker\n(2x3 Reference Capabilities — BIP053-P2)"]
-    FE -->|"TypingResults (converged)"| TTL["TypedTreeLowerer\n(single desugaring point — BIP053-P4)"]
-    TTL --> TT["Canonical Structured TypedTree\n(org.babblelang.analysis.typed — ANTLR-free)"]
+    PARSE --> FE["BlockScopes -> TypeChecks -> Resolver -> TypeChecker\n(2x3 Reference Capabilities — BIP053-P2;\ndirect TypedTree emission retiring TypingResults — BIP053-P4)"]
+    FE -->|"direct TypingPass output\n(replaces TypingResults + TypedProgram)"| TT["Canonical Structured TypedTree\n(org.babblelang.analysis.typed — ANTLR-free)"]
 
     TT --> FIA["FieldInitAnalysis\n(ANTLR-free)"]
     TT --> ECG["EffectCallGraph\n(ANTLR-free)"]
@@ -69,12 +68,12 @@ flowchart TB
 | **`BIP053-D2`** | `BIP053-P1` | Infer `throwsJavaError` directly in `BytecodeEffectAnalyzer.Result` (no new axiom keyword), propagating across SCCs and defaulting unverified non-`nothrow` interface/abstract axioms to `throwsJavaError = true`. |
 | **`BIP053-D3`** | `BIP053-P2` | Adopt a unified, orthogonal **2×3 reference capability matrix** `{const, mut} × {unique, @BORROWED, shared}` (`6` cells, `36`-cell assignment table); deeply immutable value types collapse all 6 cells via `ModalKindTable` mode crossing. |
 | **`BIP053-D4`** | `BIP053-P2` | Forbid **`mut shared → const shared` (`❌`)**. Because no live mutable alias can ever coexist with a `const unique` or `const shared` reference, `const shared` guarantees deep immutability and **retires `frozen` completely**. |
-| **`BIP053-D5`** | `BIP053-P2` | Retain **`const unique`** (sole-owned immutable reference) and give `freeze` the one-way signature `def freeze of T = fn (t: unique T): const unique T -> (move(t))` (`const unique → unique mut` is `❌`). `const unique` enables `FbipReusePass` / future `BIP050` Perceus reuse while linearly held, and implicitly promotes to `const shared` when aliased or stored. |
-| **`BIP053-D6`** | `BIP053-P2` | Uniform defaults with **zero `readonly` or `borrow` keywords**: `const` is unmarked everywhere *except* `unique T` (`unique mut T`; sole immutable owner writes `const unique T`). Parameters **and** return types default to **`@BORROWED`** (`fn (x: Box): Box` = `const @BORROWED → const @BORROWED`). Stored heap positions (fields, `list of T`, `array of T`, globals) cannot be `@BORROWED` and default to **`const shared`** (`def b: Box` / `list of Box` = `const shared Box`; mutable stored refs write `mut Box` / `list of mut Box`). |
+| **`BIP053-D5`** | `BIP053-P2` | Retain **`const unique`** (sole-owned immutable reference) and give `freeze` the one-way signature `def freeze of T = fn (t: unique T): const unique T -> (move(t))` (`const unique → mut unique` is `❌`). `const unique` enables `FbipReusePass` / future `BIP050` Perceus reuse while linearly held, and implicitly promotes to `const shared` when aliased or stored. |
+| **`BIP053-D6`** | `BIP053-P2` | Uniform defaults with **zero `readonly` or `borrow` keywords**: `const` is unmarked everywhere *except* `unique T` (`mut unique T`; sole immutable owner writes `const unique T`). Parameters **and** return types default to **`@BORROWED`** (`fn (x: Box): Box` = `const @BORROWED → const @BORROWED`). Stored heap positions (fields, `list of T`, `array of T`, globals) cannot be `@BORROWED` and default to **`const shared`** (`def b: Box` / `list of Box` = `const shared Box`; mutable stored refs write `mut Box` / `list of mut Box`). |
 | **`BIP053-D7`** | `BIP053-P2` | Erased narrowing (`if x is array of string?`, raw `is Box`, `match` equivalents) types the narrowed binding as **`const @BORROWED`** — readable, non-mutable, non-storable, and impossible to launder, retiring `readOnlyNarrowedKeys` and `Bridge 3` entirely. |
 | **`BIP053-D8`** | `BIP053-P3` | Replace flat `Reachability.Origin` + `PathKey` + `Provenance` with a finite-height **`AliasHeap`** (`NodeId → HeapNode`) + `ValueRef(Set<NodeId>, boolean moved)` inside `EffectFlowState.FlowEnv`, with `UNIQUE`-gated `indexedElements` and `reachable(a, aShallow) ∩ reachable(b, bShallow)` exclusivity. |
 | **`BIP053-D9`** | `BIP053-P3` | Carry `boolean summary` on `HeapNode` (set `true` on loop back-edge merges) to enable **sound strong field updates** (`fields[f] = rhs.nodes`) on non-summary singleton `UNIQUE`/`LOCAL_FRESH` nodes, falling back to weak union (`∪=`) on `SHARED`, multi-node, or loop-summary nodes. |
-| **`BIP053-D10`** | `BIP053-P4` | Introduce canonical structured **`TypedTree`** (`org.babblelang.analysis.typed`) lowered once by `TypedTreeLowerer` with structured `If`/`While`/`For`/`Match`/`Try` + explicit `LoopId` targets and one shared structured dataflow join helper. Migrate all five front-end analyzers (`FieldInitAnalysis`, `EffectCallGraph`, `CoreEffectAnalyzer`, `AlgebraicTermExtractor`, `ScpTerminationExtractor`) **and** `HirBuilder` onto `TypedTree`, locking all of them ANTLR-free in `ArchitectureBoundaryTestCase`. |
+| **`BIP053-D10`** | `BIP053-P4` | Introduce canonical structured **`TypedTree`** (`org.babblelang.analysis.typed`) emitted **directly** by `TypeChecker` as the output of each `TypingPass` — unifying and retiring `TypingResults` and `TypedProgram` (no separate post-pass lowerer) — with structured `If`/`While`/`For`/`Match`/`Try` + explicit `LoopId` targets and one shared structured dataflow join helper. Migrate all five front-end analyzers (`FieldInitAnalysis`, `EffectCallGraph`, `CoreEffectAnalyzer` + helpers, `AlgebraicTermExtractor`, `ScpTerminationExtractor`) **and** `HirBuilder` onto `TypedTree`, locking all of them ANTLR-free in `ArchitectureBoundaryTestCase`. |
 
 ---
 
@@ -84,7 +83,7 @@ flowchart TB
 
 | Reference System | Core Mechanism | How `BIP053` Adapts It |
 |---|---|---|
-| **Pony** (Clebsch et al., *Deny Capabilities for Safe, Fast Actors*, AGERE 2015) | 6 reference capabilities (`iso`, `val`, `ref`, `box`, `trn`, `tag`) formed by denying local/global read/write aliases; notably `ref` (mutable shared) **cannot** subtype `val` (immutable shared) because live mutable aliases would break `val`'s deep immutability, whereas both `ref` and `val` subtype `box` (read-only view). | `BIP053-P2` adopts the exact algebraic heart of Pony's lattice while making it a transparent **2×3 orthogonal grid**: `unique mut` ≈ `iso`, `const unique` ≈ immutable `iso` (one-way frozen sole owner), `const shared` ≈ `val`, `mut shared` ≈ `ref`, `const @BORROWED` ≈ frame-scoped `box`, and `mut @BORROWED` ≈ frame-scoped exclusive `&mut`. Because `box` (`const @BORROWED`) is frame-scoped and non-storable, Babble needs no `trn`, no `tag`, and no `recover` blocks — while achieving Pony's exact `val` soundness (`mut shared → const shared = ❌`) with **zero `frozen` keyword**. |
+| **Pony** (Clebsch et al., *Deny Capabilities for Safe, Fast Actors*, AGERE 2015) | 6 reference capabilities (`iso`, `val`, `ref`, `box`, `trn`, `tag`) formed by denying local/global read/write aliases; notably `ref` (mutable shared) **cannot** subtype `val` (immutable shared) because live mutable aliases would break `val`'s deep immutability, whereas both `ref` and `val` subtype `box` (read-only view). | `BIP053-P2` adopts the exact algebraic heart of Pony's lattice while making it a transparent **2×3 orthogonal grid**: `mut unique` ≈ `iso`, `const unique` ≈ immutable `iso` (one-way frozen sole owner), `const shared` ≈ `val`, `mut shared` ≈ `ref`, `const @BORROWED` ≈ frame-scoped `box`, and `mut @BORROWED` ≈ frame-scoped exclusive `&mut`. Because `box` (`const @BORROWED`) is frame-scoped and non-storable, Babble needs no `trn`, no `tag`, and no `recover` blocks — while achieving Pony's exact `val` soundness (`mut shared → const shared = ❌`) with **zero `frozen` keyword**. |
 | **Rust** (`THIR`, NLL/Polonius, `&T` vs. `&mut T`) | Typed High-Level IR (`THIR`) sits between HIR type-checking and MIR/analysis, desugaring overloaded operators, method receivers, implicit coercions, and patterns once so exhaustiveness, borrow checking, and MIR building share one representation. | `BIP053-P4`'s **`TypedTree`** is Babble's `THIR`: it preserves structured control flow (`If`, `While`, `For`, `Match`, `Try` with explicit `LoopId` targets) rather than flattening to a CFG, because Babble's five analyzers and `HirBuilder` all operate naturally on structured trees. Unlike Rust, Babble's `@BORROWED` has no named lifetime parameters `'a`; frame-local borrows obey call-scoped return-through-borrow checked by `AliasHeap`. |
 | **OxCaml** (Lorenzen et al., *Oxidizing OCaml with Locality / Uniqueness / Modes*, 2024–2025) | Modes (`local`/`global`, `unique`/`aliased`, `once`/`many`) with **mode crossing**: deeply immutable values freely cross locality and uniqueness boundaries without wrapper types. | Babble already has `ModalKindTable` (`BIP027-I5`). In `BIP053-P2`, deeply immutable types (9 core scalars, `null`, deep `record`s, stateless `object`s, `range of T`, `immutable` Java classes) cross all 6 cells of the 2×3 matrix automatically, so `int`, `string`, `Vec3`, and `AABB` never require `mut`, `shared`, or `unique` annotations in any position. |
 | **Shape Analysis & Points-To Graphs** (Sagiv, Reps & Wilhelm; Chase–Wegman–Zadeck summary nodes) | Abstract heap graphs distinguish **singleton concrete allocation sites** (`summary = false`, allowing sound **strong updates** `n.f := rhs`) from **summary nodes** (`summary = true` created across loop iterations or joins, requiring **weak updates** `n.f ∪= rhs`), guaranteeing finite lattice height when allocation sites are finite. | `BIP053-P3`'s **`AliasHeap`** uses finite syntactic allocation/parameter `NodeId`s plus `boolean summary` set on loop back-edge merges. That gives Babble exact field-level points-to precision, sound strong updates on fresh/unique local objects, and guaranteed loop fixed-point termination without unbounded path expansion. |
@@ -164,18 +163,18 @@ $$\{\,\texttt{const},\; \texttt{mut}\,\} \;\times\; \{\,\texttt{unique},\; \text
 
 | Ownership \ Mutability | **`const`** *(`@CONST` — no writes through this ref)* | **`mut`** *(`@MUTABLE` — writes allowed through this ref)* |
 |---|---|---|
-| **`unique`** *(`@UNIQUE` — sole owner, linear)* | **`const unique`** — **sole-owned & deeply immutable.** Zero other aliases exist (mutable or immutable). Eligible for `FbipReusePass` / `BIP050` Perceus in-place reuse while linearly held; implicitly promotes to `const shared` when aliased or stored. | **`unique mut`** *(written `unique T`)* — **sole-owned & mutable.** Zero other aliases exist. Mutable privately even inside a pure function (`BIP007-D6`). Can be frozen via `freeze(x) -> const unique T` or demoted to `mut shared`. |
-| **`@BORROWED`** *(frame-local loan, non-storable)* | **`const @BORROWED`** *(written `T` in params/returns)* — **read-only call-scoped view.** Accepts *any* of the 6 capabilities safely (even `mut shared` or `unique mut`, because the borrow cannot escape or mutate). | **`mut @BORROWED`** *(written `mut T` in params/returns)* — **exclusive call-scoped mutable borrow.** Static call-site exclusivity; cannot escape past the call. |
+| **`unique`** *(`@UNIQUE` — sole owner, linear)* | **`const unique`** — **sole-owned & deeply immutable.** Zero other aliases exist (mutable or immutable). Eligible for `FbipReusePass` / `BIP050` Perceus in-place reuse while linearly held; implicitly promotes to `const shared` when aliased or stored. | **`mut unique`** *(written `unique T`)* — **sole-owned & mutable.** Zero other aliases exist. Mutable privately even inside a pure function (`BIP007-D6`). Can be frozen via `freeze(x) -> const unique T` or demoted to `mut shared`. |
+| **`@BORROWED`** *(frame-local loan, non-storable)* | **`const @BORROWED`** *(written `T` in params/returns)* — **read-only call-scoped view.** Accepts *any* of the 6 capabilities safely (even `mut shared` or `mut unique`, because the borrow cannot escape or mutate). | **`mut @BORROWED`** *(written `mut T` in params/returns)* — **exclusive call-scoped mutable borrow.** Static call-site exclusivity; cannot escape past the call. |
 | **`shared`** *(`@SHARED` — storable, may escape)* | **`const shared`** *(written `T` in stored heap positions; `shared T` in params/returns)* — **deeply immutable shared reference.** Zero mutable aliases exist anywhere in the program (exact equivalent of Pony `val` and retired `frozen T`). | **`mut shared`** *(written `mut T` in stored heap positions; `mut shared T` in params/returns)* — **aliased mutable reference.** Multiple mutable aliases may coexist; can never be forged into `const shared`. |
 
 #### Complete 6×6 (36-Cell) Assignment Matrix (`Source → Target`)
 
 Reading row = **source capability** (what the caller/expression produces), column = **target capability** (what the parameter, return slot, local, field, or collection slot expects):
 
-| Source \ Target | `const unique` | `unique mut` (`unique T`) | `const @BORROWED` | `mut @BORROWED` | `const shared` | `mut shared` |
+| Source \ Target | `const unique` | `mut unique` (`unique T`) | `const @BORROWED` | `mut @BORROWED` | `const shared` | `mut shared` |
 |---|---|---|---|---|---|---|
 | **`const unique`** | ✅ move | ❌ *(freeze is one-way)* | ✅ loan *(stays `const unique`)* | ❌ *(immutable)* | ✅ share *(consumes uniqueness → `const shared`)* | ❌ *(immutable)* |
-| **`unique mut`** | ✅ freeze/move *(consumes; yields `const unique`)* | ✅ move | ✅ loan *(stays `unique mut`)* | ✅ exclusive loan *(stays `unique mut` if hermetic)* | ✅ freeze-share *(consumes → `const shared`)* | ✅ demote *(consumes uniqueness → `mut shared`)* |
+| **`mut unique`** | ✅ freeze/move *(consumes; yields `const unique`)* | ✅ move | ✅ loan *(stays `mut unique`)* | ✅ exclusive loan *(stays `mut unique` if hermetic)* | ✅ freeze-share *(consumes → `const shared`)* | ✅ demote *(consumes uniqueness → `mut shared`)* |
 | **`const @BORROWED`** | ❌ *(not sole owner)* | ❌ *(not sole owner)* | ✅ re-borrow *(same/inner frame)* | ❌ *(immutable)* | ❌ *(cannot escape frame)* | ❌ *(immutable & cannot escape)* |
 | **`mut @BORROWED`** | ❌ *(not sole owner)* | ❌ *(not sole owner)* | ✅ read-only re-borrow *(temporarily frozen for callee)* | ✅ exclusive re-borrow | ❌ *(cannot escape & has mut alias)* | ❌ *(cannot escape frame)* |
 | **`const shared`** | ❌ *(aliased)* | ❌ *(aliased & immutable)* | ✅ loan *(stays `const shared`)* | ❌ *(immutable)* | ✅ copy/share | ❌ *(immutable)* |
@@ -183,14 +182,14 @@ Reading row = **source capability** (what the caller/expression produces), colum
 
 #### Why This Matrix Is Sound (Deep-Immutability Induction Theorem)
 
-**Invariant ($\mathcal{I}$):** *If any reference in the program has capability `const unique` or `const shared`, then no live `mut` reference (`unique mut`, `mut @BORROWED`, or `mut shared`) anywhere in the program reaches that object or any mutable object transitively reachable from it.*
+**Invariant ($\mathcal{I}$):** *If any reference in the program has capability `const unique` or `const shared`, then no live `mut` reference (`mut unique`, `mut @BORROWED`, or `mut shared`) anywhere in the program reaches that object or any mutable object transitively reachable from it.*
 
 **Proof by induction over the 36 cells:**
-1. **Creation of `const unique`:** Only reachable from `const unique` (move, preserving sole ownership) or from `unique mut` (consuming the sole mutable handle via `freeze`/`move`, leaving zero live `mut` references). All transitively reachable fields of a `unique mut` graph are either deeply immutable or owned exclusively within that graph, so consuming the root extinguishes every mutable handle to the entire subgraph.
-2. **Creation of `const shared`:** Only reachable from `const unique` (already satisfies $\mathcal{I}$), from `unique mut` (consumes the sole mutable handle, establishing $\mathcal{I}$), or from `const shared` (preserves $\mathcal{I}$). The critical cell **`mut shared → const shared = ❌`** (`BIP053-D4`) and **`mut @BORROWED → const shared = ❌`** make it impossible to forge `const shared` while a mutable alias exists.
+1. **Creation of `const unique`:** Only reachable from `const unique` (move, preserving sole ownership) or from `mut unique` (consuming the sole mutable handle via `freeze`/`move`, leaving zero live `mut` references). All transitively reachable fields of a `mut unique` graph are either deeply immutable or owned exclusively within that graph, so consuming the root extinguishes every mutable handle to the entire subgraph.
+2. **Creation of `const shared`:** Only reachable from `const unique` (already satisfies $\mathcal{I}$), from `mut unique` (consumes the sole mutable handle, establishing $\mathcal{I}$), or from `const shared` (preserves $\mathcal{I}$). The critical cell **`mut shared → const shared = ❌`** (`BIP053-D4`) and **`mut @BORROWED → const shared = ❌`** make it impossible to forge `const shared` while a mutable alias exists.
 3. **Elimination (reads & calls):** No `const` capability can convert to `mut` (`const * → mut * = ❌` across all 9 cells). A `const unique` or `const shared` reference may be lent to `const @BORROWED` (and even returned as `const @BORROWED`), which still permits zero writes and cannot escape into `mut shared` or `const shared`.
 4. **Field reads through `const`:** Reading any field `x.f` through a `const` reference (`const unique`, `const shared`, or `const @BORROWED`) applies **viewpoint adaptation** (`const ▷ cap(f)`):
-   - Through `const unique` or `const shared`: if `f` is a `const` field (default!) or deeply immutable, `x.f` has `const shared` (or `const unique` if `x` is moved/destructured and `f` is `const unique`). If `f` was declared `mut` on a mutable `class` that was subsequently frozen (`unique mut → const unique`/`const shared`), reading `x.f` yields **`const shared`** — deep immutability propagates transitively into every field!
+   - Through `const unique` or `const shared`: if `f` is a `const` field (default!) or deeply immutable, `x.f` has `const shared` (or `const unique` if `x` is moved/destructured and `f` is `const unique`). If `f` was declared `mut` on a mutable `class` that was subsequently frozen (`mut unique → const unique`/`const shared`), reading `x.f` yields **`const shared`** — deep immutability propagates transitively into every field!
    - Through `const @BORROWED`: reading `x.f` yields **`const @BORROWED`** (unless `f`'s own declared field capability is `const shared`, in which case `x.f` is already globally deeply immutable `const shared` and may freely escape!).
 
 **Mode Crossing Collapse (`ModalKindTable`):**
@@ -202,8 +201,8 @@ If a Data Type `T` is **deeply immutable** (`ModalKindTable.isDeeplyImmutable(T)
 def freeze of T = fn (t: unique T): const unique T -> ( move(t) )
 ```
 
-- `freeze(x)` consumes a `unique T` (`unique mut T`) and returns `const unique T`.
-- Because `const unique → unique mut` is ❌, freezing is strictly **one-way**.
+- `freeze(x)` consumes a `unique T` (`mut unique T`) and returns `const unique T`.
+- Because `const unique → mut unique` is ❌, freezing is strictly **one-way**.
 - While held linearly as `const unique T`, the value retains sole ownership (refcount 1): `FbipReusePass` (`BIP014-I4`) and future `BIP050` Perceus RC can reuse its memory allocation in place on destructive updates/rebuilds (`const unique` → allocate replacement record of same shape) or deallocate deterministically with zero refcount traffic.
 - The moment a `const unique T` is copied into a second binding, stored in a field/collection, or returned as `: shared T`, it **implicitly promotes `const unique T → const shared T`** (exact cell in the matrix above) with zero runtime cost.
 - A `record` holding `const unique` fields is deeply immutable **and** uniquely owned (moving the record moves ownership of its fields).
@@ -215,7 +214,7 @@ def freeze of T = fn (t: unique T): const unique T -> ( move(t) )
 #### Grammar Summary (`Babble.g4`)
 
 - Parameter & type capability prefix grammar (pure `SLL`, LL(1)/LL(2)):
-  - `[const | mut] [unique | shared] Type` (canonical formatted order: `mut` / `const` before `unique` / `shared`, e.g., `const unique T`, `mut shared T`; `unique T` is canonical shorthand for `unique mut T`, and `mut unique T` is formatted to `unique T` or rejected as redundant per `Babblefmt`).
+  - `[const | mut] [unique | shared] Type` (canonical formatted order: `mut` / `const` before `unique` / `shared`, e.g., `const unique T`, `mut shared T`; `unique T` is canonical shorthand for `mut unique T`, and `mut unique T` is formatted to `unique T` or rejected as redundant per `Babblefmt`).
   - `frozen` is removed from `typeAtom` and lexer keywords (`FROZEN` deleted).
   - Receiver modifiers on `fn`: `fn [mut] [shared]` (unchanged: default receiver is `const @BORROWED`; `fn mut` = `mut @BORROWED`; `fn shared` = `const shared`; `fn mut shared` = `mut shared`).
   - Return capability on `fn`: `: [const | mut] [unique | shared] ReturnType`.
@@ -224,10 +223,10 @@ def freeze of T = fn (t: unique T): const unique T -> ( move(t) )
 
 | Position | Bare `T` | `mut T` | `shared T` | `mut shared T` | `unique T` | `const unique T` |
 |---|---|---|---|---|---|---|
-| **Function / method parameter** | `const @BORROWED T` | `mut @BORROWED T` | `const shared T` | `mut shared T` | `unique mut T` | `const unique T` |
-| **Function / method return type** | `const @BORROWED T` | `mut @BORROWED T` | `const shared T` | `mut shared T` | `unique mut T` | `const unique T` |
-| **Stored heap position** *(class/record field `def f: T` / `var f: T`, `list of T`, `array of T`, `set of T`, `map of (K, V)`, module global)* | **`const shared T`** *(cannot be `@BORROWED`)* | **`mut shared T`** | `const shared T` *(redundant `shared`)* | `mut shared T` *(redundant `shared`)* | `unique mut T` *(owned field; moving out consumes/replaces)* | `const unique T` *(owned immutable field)* |
-| **Local binding** (`def x = expr` / `var x = expr`) | **Inferred from RHS** *(e.g. `Box(1)` → `unique mut Box`; `freeze(b)` → `const unique Box`; `param` → `param`'s cap)* | Explicit `def x: mut T` = `mut @BORROWED` or `mut shared` matching RHS | Explicit `def x: shared T` = `const shared T` | Explicit `def x: mut shared T` = `mut shared T` | Explicit `def x: unique T` = `unique mut T` | Explicit `def x: const unique T` = `const unique T` |
+| **Function / method parameter** | `const @BORROWED T` | `mut @BORROWED T` | `const shared T` | `mut shared T` | `mut unique T` | `const unique T` |
+| **Function / method return type** | `const @BORROWED T` | `mut @BORROWED T` | `const shared T` | `mut shared T` | `mut unique T` | `const unique T` |
+| **Stored heap position** *(class/record field `def f: T` / `var f: T`, `list of T`, `array of T`, `set of T`, `map of (K, V)`, module global)* | **`const shared T`** *(cannot be `@BORROWED`)* | **`mut shared T`** | `const shared T` *(redundant `shared`)* | `mut shared T` *(redundant `shared`)* | `mut unique T` *(owned field; moving out consumes/replaces)* | `const unique T` *(owned immutable field)* |
+| **Local binding** (`def x = expr` / `var x = expr`) | **Inferred from RHS** *(e.g. `Box(1)` → `mut unique Box`; `freeze(b)` → `const unique Box`; `param` → `param`'s cap)* | Explicit `def x: mut T` = `mut @BORROWED` or `mut shared` matching RHS | Explicit `def x: shared T` = `const shared T` | Explicit `def x: mut shared T` = `mut shared T` | Explicit `def x: unique T` = `mut unique T` | Explicit `def x: const unique T` = `const unique T` |
 | **Erased narrowing (`BIP053-D7`)** (`if x is array of string?`, `if x is Box` from `any`) | **`const @BORROWED`** *(never mutable, never storable)* | — | — | — | — | — |
 
 #### Generic Container Capabilities (Outer vs. Element Capability)
@@ -276,7 +275,7 @@ Under `BIP053-D7`, **the narrowed binding `x` is typed directly as `const @BORRO
 def id of T = fn (x: T): T -> ( x )
 
 ;; Caller:
-def u = Box(1)                    ;; unique Box (= unique mut Box)
+def u = Box(1)                    ;; unique Box (= mut unique Box)
 def v = id(u)                     ;; const @BORROWED Box (aliases u; u remains usable after v's last use)
 ;; v.val = 2                      ;; ERROR: cannot mutate const @BORROWED Box
 ;; def s: shared Box = v          ;; ERROR: cannot assign const @BORROWED Box to const shared Box
@@ -318,7 +317,7 @@ def Holder = class (
 
 ```babble
 def buildScene = fn (): const unique list of int -> (
-    def xs = list of int ()       ;; unique list of int (= unique mut)
+    def xs = list of int ()       ;; unique list of int (= mut unique)
     xs.add(1)
     xs.add(2)
     freeze(xs)                    ;; consumes xs -> const unique list of int (refcount 1, deeply immutable)
@@ -334,7 +333,7 @@ def s3: shared list of int = s2   ;; freely shared, zero mutable aliases anywher
 
 With `frozen` retired:
 - `const shared T` (where `T <: Send`, i.e., `ModalKindTable.PORTABILITY`) is **automatically `Sync`** (zero mutable aliases exist, safe to share across threads with zero synchronization).
-- `unique mut T` (where `T <: Send`) can be moved across `parallel (...)` branches or lent as scoped `const @BORROWED T` across a structured join.
+- `mut unique T` (where `T <: Send`) can be moved across `parallel (...)` branches or lent as scoped `const @BORROWED T` across a structured join.
 - `mut shared T` is `!Sync` unless backed by synchronized interior mutability (`AtomicInteger`, `ConcurrentHashMap`).
 - Hierarchy 1 no longer has a parallel `frozen any` sub-lattice, making `BIP044`'s Data Type lattice a single unified bounded lattice from `nothing` to `any?`.
 
@@ -498,15 +497,22 @@ Today, **six** separate analysis/lowering surfaces (spanning 14 classes) indepen
 
 Every consumer must separately remember how `+=` desugars, where implicit numeric widening occurs, whether `a + b` is a primitive op or an operator method `a.plus(b)`, whether `x(y)` is a direct function call, a constructor, a `ClassValue`, an `Overloaded` call, or an `InvokeValue` on a closure, how default arguments and `...spread` expand, and how `for x in xs` lowers to `range`/`array`/`Iterable`/`Iterator`.
 
-**Why not reuse `HIR` for those five analyzers?** Because `HIR` is an *optimization & codegen IR* built **after** effect checking completes (it depends on inferred `EffectSet`s, `IrEffect`, `Purity`, `LoweringTargets`, closure cell promotion, and `ClassShape` layout). `TypedTree` sits one step earlier — right after `TypeChecker` produces `TypingResults`:
+**Why unify `TypedTree` with `TypingResults` (retiring `TypingResults` and `TypedProgram`)?**
+Today `TypingResults.java` (16 `IdentityHashMap<ParserRuleContext, ...>` side-tables), `MatchTyper`'s 5 side-maps, `CallSolver`'s 4 side-maps, and `TypedProgram.java` (280 LOC of ANTLR-keyed proxy getters) exist **only** because `TypeChecker` returns a bare `Type` and must stash all resolved call targets, widenings, destructuring plans, SAM wrappers, and `for` protocols in external side-maps keyed by ANTLR nodes. Having `TypeChecker` (`ExpressionTyper`, `CallableTyper`, `ExceptionTyper`, `MatchTyper`, `CallSolver`) return **`TypedExpr` directly** from `synth(...)` / `check(...)` unifies the two:
+- Every `TypedExpr` already carries `.type()` and `.capability()`, so intra-pass typing reads `expr.type()` directly while building the canonical tree in one pass.
+- **No separate `TypedTreeLowerer` pass is needed**, and **zero** Struct-of-Arrays side-tables remain (`TypingResults.java`, `TypedProgram.java`, and `MatchTyper`/`CallSolver`'s output maps are deleted completely).
+- On pre-convergence `SlotInference` rounds, discarding the provisional `TypedProgramTree` on `TypingPass` is identical to (and cheaper than) discarding provisional `TypingResults` maps today.
+- `Interpreter` never reads `TypingResults` or `TypedProgram` directly (only its thin `ScopeAnalysis` projection), so unifying `TypingResults` into `TypedTree` has zero impact on `Interpreter`.
+
+**Why not reuse `HIR` for those five analyzers?** Because `HIR` is an *optimization & codegen IR* built **after** effect checking completes (it depends on inferred `EffectSet`s, `IrEffect`, `Purity`, `LoweringTargets`, closure cell promotion, and `ClassShape` layout). `TypedTree` sits one step earlier — emitted directly by `TypeChecker`:
 
 | Dimension | **`TypedTree`** (`org.babblelang.analysis.typed`) | **`HIR`** (`org.babblelang.ir.hir`) |
 |---|---|---|
-| **When built** | Immediately after `TypeChecker` (`TypingResults`) — **before** effect, init, algebraic, and termination analysis | **After** effect/ownership/termination analysis succeeds (needs `EffectSet`, `IrEffect`, `LoweringTargets`) |
+| **When built** | Directly during `TypeChecker` (`TypingPass` output, replacing `TypingResults` + `TypedProgram`) — **before** effect, init, algebraic, and termination analysis | **After** effect/ownership/termination analysis succeeds (needs `EffectSet`, `IrEffect`, `LoweringTargets`) |
 | **Control flow** | **Structured** (`If`, `While`, `For`, `Match`, `Try`, `Break(loopId, val)`, `Continue(loopId)`, `Return(val)`) | **Structured** (also `If`, `While`, `Match`, `Try`, plus lowered `For` loops, `CellNew`/`CellGet`, `RecordReuse`, `Narrow`) |
 | **Typing & capabilities** | Exact Babble `Type` + 2×3 `Capability` + resolved target (`BindingId`, `CallableId`, `JavaMember`, `FieldId`) on **every node** | Lowered JVM/Wasm `IrType` + `PrimitiveKind` + `DispatchTarget` + `IrEffect` |
-| **Desugaring** | Complete surface desugaring done **once** (`+=`, `Widen`, `ProtocolCall`, `MethodCall` vs. `InvokeValue`, operator methods, default args, spreads, SAM wraps) | Backend lowering (closure environments, boxing, vtables/itables, `match` decision trees, `try`/`finally` normalization) |
-| **ANTLR4 imports** | **Zero** (`TypedTreeLowerer` is the single ANTLR → `TypedTree` bridge) | **Zero** (`HirBuilder` consumes `TypedTree` directly — retiring `HIR_BRIDGE_CLASSES`'s ANTLR exemption!) |
+| **Desugaring** | Complete surface desugaring done **once** inside `TypeChecker` (`+=`, `Widen`, `ProtocolCall`, `MethodCall` vs. `InvokeValue`, operator methods, default args, spreads, SAM wraps) | Backend lowering (closure environments, boxing, vtables/itables, `match` decision trees, `try`/`finally` normalization) |
+| **ANTLR4 imports** | **Zero** (`TypeChecker` is the single ANTLR → `TypedTree` producer; no secondary lowerer!) | **Zero** (`HirBuilder` consumes `TypedTree` directly — retiring `HIR_BRIDGE_CLASSES`'s ANTLR exemption!) |
 
 ### 6.2 `BIP053-D10`: `TypedTree` Package & Node Inventory
 
@@ -549,15 +555,15 @@ record TypedCallable(
 
 Every `TypedExpr` carries `int nodeId()`, `Type type()`, `Capability capability()`, and `SourceSpan span()`:
 
-| Category | Sealed `TypedExpr` Variants | Single-Point Desugaring Done by `TypedTreeLowerer` |
+| Category | Sealed `TypedExpr` Variants | Single-Point Desugaring Done Directly by `TypeChecker` |
 |---|---|---|
 | **Atoms & bindings** | `Literal`, `VarRef(BindingId)`, `ThisRef`, `LocalDecl(BindingId, isVar, init)`, `Assign(BindingId, rhs)` | Compound assignments (`x += e`, `x //= e`) desugared once into explicit read + op/method + write (with single-evaluation temp binding for `recv.f += e` / `arr.set(i, ...)`). |
 | **Control flow** | `Block(stmts, result)`, `If(cond, thenE, elseE)`, `While(loopId, cond, body)`, `For(loopId, binding, iterable, protocol, body)`, `Break(loopId, value)`, `Continue(loopId)`, `Return(value)`, `Forever(body)` | Explicit `LoopId` attached to every `Break`/`Continue` so analyzers never maintain ad-hoc loop stacks; `For` records the exact resolved iteration `ForProtocol` (`RANGE`, `ARRAY`, `ITERABLE`, `ITERATOR`). |
 | **Exceptions** | `Try(body, catches, finallyBlock)`, `Throw(expr)` | Catch target types pre-resolved (`Type`), no `catchTargetTypes` map lookup. |
 | **Pattern matching** | `Match(scrutinee, arms, elseBranch)` with sealed `TypedPattern` (`Wildcard`, `Bind`, `Literal`, `TypeTest`, `Range`, `InCollection`, `RecordDestructure`, `SeqDestructure`, `Or`) | All `BIP038` pattern bindings carry explicit `BindingId`s, resolved record field offsets, and narrowed `const @BORROWED` capability where erased. |
-| **Calls & operators** | `CallBabble(target, args, typeArgs)`, `CallJava(methodOrCtor, recv, args)`, `CallCollection(kind, recv, args)`, `InvokeValue(callee, args)`, `NewBabble(typeNode, initTarget, args)`, `RecordNew(typeNode, args)`, `UnaryOp`, `BinaryOp` | **Zero dispatch ambiguity downstream:** operator methods (`a + b` → `a.plus(b)`), default arguments (filled with default thunk/expr), named-argument reordering, `...spread` expansion, overload resolution, and SAM lambda wrapping (`SamWrap(expr, targetInterface)`) are all resolved **once** in `TypedTreeLowerer`. |
+| **Calls & operators** | `CallBabble(target, args, typeArgs)`, `CallJava(methodOrCtor, recv, args)`, `CallCollection(kind, recv, args)`, `InvokeValue(callee, args)`, `NewBabble(typeNode, initTarget, args)`, `RecordNew(typeNode, args)`, `UnaryOp`, `BinaryOp` | **Zero dispatch ambiguity downstream:** operator methods (`a + b` → `a.plus(b)`), default arguments (filled with default thunk/expr), named-argument reordering, `...spread` expansion, overload resolution, and SAM lambda wrapping (`SamWrap(expr, targetInterface)`) are all resolved **once** during typing and stored directly on the `TypedExpr` node. |
 | **Members & objects** | `FieldRead(recv, fieldId)`, `FieldWrite(recv, fieldId, rhs)`, `JavaFieldRead`, `JavaFieldWrite`, `ArrayNew`, `CollectionNew`, `Lambda(TypedCallable, captures)`, `BoundMethod(recv, target)` | `BoundMethod` explicitly distinguished from `FieldRead`; lambda capture lists pre-computed. |
-| **Types & ownership** | `Widen(expr, targetType)`, `Narrow(expr, targetType, capability)`, `TypeTest(expr, targetType)`, `TypeCast(expr, targetType)`, `Move(expr)`, `Freeze(expr)`, `Discard(expr)`, `SamWrap(expr, iface)` | Implicit numeric widening (`int → double`), `is`/`as`, and `move`/`freeze`/`discard` are explicit nodes — never queried from external `TypingResults.widened` maps. |
+| **Types & ownership** | `Widen(expr, targetType)`, `Narrow(expr, targetType, capability)`, `TypeTest(expr, targetType)`, `TypeCast(expr, targetType)`, `Move(expr)`, `Freeze(expr)`, `Discard(expr)`, `SamWrap(expr, iface)` | Implicit numeric widening (`int → double`), `is`/`as`, and `move`/`freeze`/`discard` are explicit nodes — retiring `TypingResults.widened` and every other side-map. |
 
 ### 6.3 Shared Structured Dataflow Helper & Convergence Integration
 
@@ -566,7 +572,7 @@ Every `TypedExpr` carries `int nodeId()`, `Type type()`, `Capability capability(
    - Instead of duplicating `try`/`finally` exceptional-edge joins and `break`/`continue` loop fixed-point plumbing twice (including PR #277's `EffectFlowState.loopBreakEnvs`/`loopContinueEnvs`), `org.babblelang.analysis.typed` provides a ~180-LOC generic `StructuredFlow<S>` helper handling branch joins, dead-after-jump propagation, `LoopId`-keyed break/continue accumulators, and `try`/`catch`/`finally` abnormal-exit merging.
 2. **Integration with `TypeChecker.convergeWithEffects`:**
    - `TypeChecker` may run multiple inference/effect convergence rounds when an unannotated lambda or helper's inferred effect refines a slot type.
-   - `TypedTreeLowerer` lowers `TypedProgramTree` once at the end of a typing pass; `TypeChecker.convergeWithEffects` caches a lightweight **shape fingerprint** (resolved types + overload picks + SAM targets) and only re-lowers changed callables if a subsequent round actually alters a callable's typing shape (typically 1 lowering per compilation, 2 at most on mutually recursive unannotated helpers).
+   - Because each `TypingPass` emits `TypedProgramTree` directly as its output (replacing `TypingPass.output: TypingResults`), `TypeChecker.convergeWithEffects` requires **zero separate re-lowering step**: when effect feedback triggers another typing round, the fresh `TypingPass` naturally produces the updated `TypedProgramTree`, and provisional trees from earlier unconverged rounds are discarded just like provisional `TypingResults` maps today.
 3. **Migrating all 5 analyzers (plus helpers) AND `HirBuilder`:**
    - `FieldInitAnalysis` → walks `TypedTypeDecl.inits` via `StructuredFlow`.
    - `EffectCallGraph` → walks `TypedCallable.body` (`CallBabble`, `NewBabble`, `Lambda`, `BoundMethod`).
@@ -576,7 +582,7 @@ Every `TypedExpr` carries `int nodeId()`, `Type type()`, `Capability capability(
 4. **Architectural Lock-In & `BIP015` Synergy:**
    - Add `FieldInitAnalysis`, `EffectCallGraph`, `CoreEffectAnalyzer` (and its migrated effect helpers), `AlgebraicTermExtractor`, `ScpTerminationExtractor`, and the entire `org.babblelang.analysis.typed.*` package to `ArchitectureBoundaryTestCase.ANTLR_FREE_ANALYSIS_CORES`.
    - **Empty `HIR_BRIDGE_CLASSES`'s ANTLR exemption** (except `BabbleCompiler`'s top-level driver): `org.babblelang.ir.hir.*` becomes **100% ANTLR-free**!
-   - When [`BIP015`](bip015_down-with-the-ants.md) later swaps or wraps ANTLR4, zero analyzers and zero HIR builders change — only `TypedTreeLowerer` and the front-end typing/scope passes see the parser AST.
+   - When [`BIP015`](bip015_down-with-the-ants.md) later swaps or wraps ANTLR4, zero analyzers and zero HIR builders change — only the front-end typing/scope passes (`BlockScopes`, `TypeChecks`, `Resolver`, `TypeChecker`) see the parser AST.
 
 ---
 
@@ -630,15 +636,16 @@ flowchart LR
 ### `BIP053-P4` — Canonical Structured `TypedTree` (5 Analyzers + `HirBuilder`)
 
 - **Primary files:**
-  - `[NEW]` `src/main/java/org/babblelang/analysis/typed/`: `TypedProgramTree.java`, `TypedTypeDecl.java`, `TypedCallable.java`, `TypedExpr.java`, `TypedPattern.java`, `StructuredFlow.java`, `TypedTreeLowerer.java`
-  - `[MODIFY]` `src/main/java/org/babblelang/analysis/TypeChecker.java` (shape-gated `TypedTreeLowerer` invocation inside `convergeWithEffects`)
+  - `[NEW]` `src/main/java/org/babblelang/analysis/typed/`: `TypedProgramTree.java`, `TypedTypeDecl.java`, `TypedCallable.java`, `TypedExpr.java`, `TypedPattern.java`, `StructuredFlow.java`
+  - `[MODIFY]` `src/main/java/org/babblelang/analysis/TypeChecker.java`, `TypingPass.java`, `ExpressionTyper.java`, `CallableTyper.java`, `ExceptionTyper.java`, `MatchTyper.java`, `CallSolver.java` (emit `TypedExpr` / `TypedProgramTree` directly as the output of each `TypingPass`)
+  - `[DELETE]` `src/main/java/org/babblelang/analysis/TypingResults.java`, `src/main/java/org/babblelang/analysis/TypedProgram.java` (superseded by `TypedProgramTree`)
   - `[MODIFY]` `FieldInitAnalysis.java`, `EffectCallGraph.java` (migrate to `TypedTree` + `StructuredFlow`)
   - `[NEW]` `CoreEffectAnalyzer.java` (replacing `EffectBodyWalker.java`), `AlgebraicTermExtractor.java` & `ScpTerminationExtractor.java` (replacing `EffectAstExtractors.java` and `ScpAstExtractor.java`), plus migrating `InitEffectAnalyzer.java`, `MatchEffectAnalyzer.java`, `OperatorAndLoopEffectAnalyzer.java`, `TryEffectAnalyzer.java`, and `CollectionEffectAnalyzer.java` onto `TypedTree`
   - `[MODIFY]` `src/main/java/org/babblelang/ir/hir/HirBuilder.java`, `HirDeclLowerer.java`, `HirCallLowerer.java`, `HirMatchLowerer.java` (consume `TypedProgramTree`; retire ANTLR imports from `org.babblelang.ir.hir.*`)
   - `[MODIFY]` `src/test/java/org/babblelang/tests/ArchitectureBoundaryTestCase.java` (lock all 5 analyzers + migrated effect helpers, `org.babblelang.analysis.typed.*`, and `org.babblelang.ir.hir.*` ANTLR-free)
   - `[MODIFY]` `docs/ARCHITECTURE.md`, `docs/design/bip036_compiler-simplification-and-god-class-splits.md`
 - **Entry criteria:** `BIP053-P3` merged.
-- **Exit criteria:** All five front-end analyzers (plus migrated effect helpers) and all of `org.babblelang.ir.hir.*` are 100% ANTLR-free and enforced by `ArchitectureBoundaryTestCase`; `EffectBodyWalker.java`, `EffectAstExtractors.java`, and `ScpAstExtractor.java` deleted; 100% behavioral, `HIR`/`wat` golden, and Argon `scene.ppm` parity; `-crib` coverage `>= 90%` + preemptive `BIP032` trials (`0` escapes); full `./src/tools/ci_gate.sh` green.
+- **Exit criteria:** `TypingResults.java` and `TypedProgram.java` deleted (unified into `TypedProgramTree`); all five front-end analyzers (plus migrated effect helpers) and all of `org.babblelang.ir.hir.*` are 100% ANTLR-free and enforced by `ArchitectureBoundaryTestCase`; `EffectBodyWalker.java`, `EffectAstExtractors.java`, and `ScpAstExtractor.java` deleted; 100% behavioral, `HIR`/`wat` golden, and Argon `scene.ppm` parity; `-crib` coverage `>= 90%` + preemptive `BIP032` trials (`0` escapes); full `./src/tools/ci_gate.sh` green.
 
 ---
 
