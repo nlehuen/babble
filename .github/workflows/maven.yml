@@ -1,6 +1,6 @@
 # Build Once, Fan Out, Then Gate CI workflow for Babble:
-#   0. changes       (1 runner):  checks whether all changed files live under docs/ or root README.md; if so, runs docs-check (Spotless) and skips build/tests/batest
-#   0b. docs-check   (1 runner):  runs mvn spotless:check on docs-only changes so Markdown stays formatted without running full build/tests
+#   0. changes         (1 runner):  checks whether all changed files live under docs/ or root README.md; if so, runs docs-only-check (Spotless) and skips build/tests/batest
+#   0b. docs-only-check (1 runner): runs mvn spotless:check on docs-only changes so Markdown stays formatted without running full build/tests
 #   1. build         (1 runner):  compiles src/main + src/test and packages jars once, uploads target/
 #   2. unit-tests    (4 runners): downloads target/ and runs src/test/java (excluding batest runners), one runner per mode:
 #                                  interpreter, compiler-jvm-O0, compiler-jvm-O1, compiler-jvm-O2
@@ -73,8 +73,8 @@ jobs:
         echo "docs_only=$DOCS_ONLY"
         echo "docs_only=$DOCS_ONLY" >> "$GITHUB_OUTPUT"
 
-  docs-check:
-    name: Docs Format Check
+  docs-only-check:
+    name: Docs-Only Format Check
     needs: changes
     if: needs.changes.outputs.docs_only == 'true'
     runs-on: ubuntu-latest
@@ -309,7 +309,7 @@ jobs:
 
   ci:
     name: CI Gate
-    needs: [changes, docs-check, build, unit-tests, batest, unit-coverage, batest-report]
+    needs: [changes, docs-only-check, build, unit-tests, batest, unit-coverage, batest-report]
     if: always()
     runs-on: ubuntu-latest
     steps:
@@ -317,27 +317,27 @@ jobs:
       env:
         CHANGES_RESULT: ${{ needs.changes.result }}
         DOCS_ONLY: ${{ needs.changes.outputs.docs_only }}
-        DOCS_CHECK_RESULT: ${{ needs.docs-check.result }}
+        DOCS_ONLY_CHECK_RESULT: ${{ needs.docs-only-check.result }}
         BUILD_RESULT: ${{ needs.build.result }}
         UNIT_TESTS_RESULT: ${{ needs.unit-tests.result }}
         BATEST_RESULT: ${{ needs.batest.result }}
         UNIT_COVERAGE_RESULT: ${{ needs.unit-coverage.result }}
         BATEST_REPORT_RESULT: ${{ needs.batest-report.result }}
       run: |
-        echo "changes:       $CHANGES_RESULT (docs_only=$DOCS_ONLY)"
-        echo "docs-check:    $DOCS_CHECK_RESULT"
-        echo "build:         $BUILD_RESULT"
-        echo "unit-tests:    $UNIT_TESTS_RESULT"
-        echo "batest:        $BATEST_RESULT"
-        echo "unit-coverage: $UNIT_COVERAGE_RESULT"
-        echo "batest-report: $BATEST_REPORT_RESULT"
+        echo "changes:         $CHANGES_RESULT (docs_only=$DOCS_ONLY)"
+        echo "docs-only-check: $DOCS_ONLY_CHECK_RESULT"
+        echo "build:           $BUILD_RESULT"
+        echo "unit-tests:      $UNIT_TESTS_RESULT"
+        echo "batest:          $BATEST_RESULT"
+        echo "unit-coverage:   $UNIT_COVERAGE_RESULT"
+        echo "batest-report:   $BATEST_REPORT_RESULT"
         if [ "$CHANGES_RESULT" != "success" ]; then
           echo "::error::Change detection failed."
           exit 1
         fi
         if [ "$DOCS_ONLY" = "true" ]; then
-          if [ "$DOCS_CHECK_RESULT" != "success" ]; then
-            echo "::error::Docs format check (Spotless) failed."
+          if [ "$DOCS_ONLY_CHECK_RESULT" != "success" ]; then
+            echo "::error::Docs-only format check (Spotless) failed."
             exit 1
           fi
           echo "Docs-only change detected — Spotless passed, skipping build, unit tests, and batest."
