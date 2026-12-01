@@ -371,6 +371,7 @@ final class EffectEscapeRules {
             }
             return;
         }
+        recordCallbackReturnStoreSink(state, target, value);
         if (fieldName != null && !isUnattachedUniqueOrImmutable(value, valueType, port)) {
             for (Object key : target.directKeys) {
                 Reachability.Origin cur = state.flow.env.get(key);
@@ -396,7 +397,48 @@ final class EffectEscapeRules {
         taintReachableLocals(state, value, target);
         boolean storingIntoSelfThis =
                 target.aliasesThis && target.params.isEmpty() && !target.external;
-        markStoredOrigin(state, value, "field ." + fieldName, atKey, storingIntoSelfThis, port);
+        markStoredOrigin(
+                state, value, "field ." + fieldName, atKey, storingIntoSelfThis, false, port);
+    }
+
+    static boolean recordCallbackReturnStoreSink(
+            EffectFlowState state, Reachability.Origin target, Reachability.Origin value) {
+        if (state.symbolic.callbackReturnKeys.isEmpty()
+                || value == null
+                || value == Reachability.Origin.IMMUTABLE) {
+            return false;
+        }
+        if (target != null
+                && target.owned()
+                && !target.external
+                && target.params.isEmpty()
+                && !target.aliasesThis) {
+            return false;
+        }
+        CallContract.CallbackReturnSink sink = null;
+        if (target != null) {
+            if (target.aliasesThis) {
+                sink =
+                        CallContract.CallbackReturnSink.join(
+                                sink, CallContract.CallbackReturnSink.STORED_INTO_RECEIVER);
+            }
+            if (!target.params.isEmpty()) {
+                sink =
+                        CallContract.CallbackReturnSink.join(
+                                sink,
+                                new CallContract.CallbackReturnSink.StoredIntoParams(
+                                        (BitSet) target.params.clone()));
+            }
+            if (target.external) {
+                sink =
+                        CallContract.CallbackReturnSink.join(
+                                sink, CallContract.CallbackReturnSink.ESCAPED);
+            }
+        }
+        if (sink == null) {
+            sink = CallContract.CallbackReturnSink.ESCAPED;
+        }
+        return state.symbolic.recordOriginSink(value, sink);
     }
 
     static void markStoredOrigin(
@@ -406,8 +448,22 @@ final class EffectEscapeRules {
             Object atKey,
             boolean ignoreThis,
             EffectDiagnosticPort port) {
+        markStoredOrigin(state, value, destination, atKey, ignoreThis, true, port);
+    }
+
+    static void markStoredOrigin(
+            EffectFlowState state,
+            Reachability.Origin value,
+            String destination,
+            Object atKey,
+            boolean ignoreThis,
+            boolean recordCallbackEscape,
+            EffectDiagnosticPort port) {
         if (value == Reachability.Origin.IMMUTABLE) {
             return;
+        }
+        if (recordCallbackEscape) {
+            state.symbolic.recordOriginSink(value, CallContract.CallbackReturnSink.ESCAPED);
         }
         Reachability.Origin flat = value.flattenElements();
         if (flat.aliasesThis && !ignoreThis) {
@@ -518,6 +574,7 @@ final class EffectEscapeRules {
         if (retOrigin == Reachability.Origin.IMMUTABLE) {
             return;
         }
+        state.symbolic.recordOriginSink(retOrigin, CallContract.CallbackReturnSink.RETURNED);
         Reachability.Origin flat = retOrigin.flattenElements();
         if (flat.external) {
             port.recordReturnedFrameLocals(retOrigin);

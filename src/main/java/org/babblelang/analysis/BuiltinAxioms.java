@@ -377,6 +377,7 @@ public final class BuiltinAxioms {
                     if (ax.kind() == AxiomData.MemberKind.INSTANCE
                             && ax.curated()
                             && !ax.inferredEffects()
+                            && ax.callingParams().isEmpty()
                             && ax.effects().isHermetic()) {
                         best = stricter(best, ax);
                     }

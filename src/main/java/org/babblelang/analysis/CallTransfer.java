@@ -30,7 +30,37 @@ final class CallTransfer {
             boolean samInstance,
             String samMethodName,
             boolean lexicallyEnclosed,
-            Reachability.Origin returnOrigin) {
+            Reachability.Origin returnOrigin,
+            boolean returnKnown,
+            BitSet returnParams) {
+
+        CallbackCandidate(
+                boolean unknown,
+                EffectSet effects,
+                boolean throwsJavaError,
+                CallContract.SlotMode receiverMode,
+                CallContract.SlotMode[] paramModes,
+                Set<Object> frameReadOwners,
+                Set<Object> frameWriteOwners,
+                boolean samInstance,
+                String samMethodName,
+                boolean lexicallyEnclosed,
+                Reachability.Origin returnOrigin) {
+            this(
+                    unknown,
+                    effects,
+                    throwsJavaError,
+                    receiverMode,
+                    paramModes,
+                    frameReadOwners,
+                    frameWriteOwners,
+                    samInstance,
+                    samMethodName,
+                    lexicallyEnclosed,
+                    returnOrigin,
+                    true,
+                    EffectChecker.EMPTY_SUMMARY_BITS);
+        }
 
         static final CallbackCandidate UNKNOWN =
                 new CallbackCandidate(
@@ -44,7 +74,9 @@ final class CallTransfer {
                         false,
                         null,
                         false,
-                        Reachability.Origin.ofExternal(null, false));
+                        Reachability.Origin.ofExternal(null, false),
+                        false,
+                        EffectChecker.EMPTY_SUMMARY_BITS);
     }
 
     /** Evaluated actual argument bound to a call site. */
@@ -548,6 +580,11 @@ final class CallTransfer {
             EffectEscapeRules.demoteUniqueOwner(
                     state, arg.rawOrigin().uniqueOwner, Reachability.Origin.IMMUTABLE);
         }
+        boolean classifiedIntoRecv = false;
+        if (effectiveMutRecv) {
+            classifiedIntoRecv =
+                    EffectEscapeRules.recordCallbackReturnStoreSink(state, recvOrig, effOrig);
+        }
         if (!localFreshRecvOnly) {
             if (!contract.isJavaCall()
                     && state.flow.constructingSelf
@@ -561,7 +598,8 @@ final class CallTransfer {
             }
             String dest =
                     contract.isJavaCall() ? "Java call argument" : "call to " + input.callLabel();
-            EffectEscapeRules.markStoredOrigin(state, effOrig, dest, arg.siteKey(), false, port);
+            EffectEscapeRules.markStoredOrigin(
+                    state, effOrig, dest, arg.siteKey(), false, !classifiedIntoRecv, port);
         }
     }
 
@@ -629,7 +667,21 @@ final class CallTransfer {
                             evaluateExternal(input, recvOrig, ext, resultDiscarded, state);
                 };
         if (cbReturned != Reachability.Origin.IMMUTABLE) {
-            out = out == Reachability.Origin.IMMUTABLE ? cbReturned : out.join(cbReturned);
+            if (!resultDiscarded && cbReturned.owned() && cbReturned.uniqueOwner != null) {
+                EffectEscapeRules.demoteUniqueOwner(
+                        state, cbReturned.uniqueOwner, Reachability.Origin.IMMUTABLE);
+            }
+            boolean outIsFreshPlaceholder =
+                    out.unique
+                            && out.uniqueOwner == null
+                            && out.params.isEmpty()
+                            && !out.aliasesThis
+                            && !out.external;
+            if (out == Reachability.Origin.IMMUTABLE || outIsFreshPlaceholder) {
+                out = cbReturned;
+            } else {
+                out = out.join(cbReturned);
+            }
             if (out.owned()) {
                 out = out.withoutUnique();
             }

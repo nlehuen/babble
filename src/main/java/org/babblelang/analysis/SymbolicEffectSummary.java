@@ -47,6 +47,12 @@ final class SymbolicEffectSummary {
      */
     final boolean[][] extFlow;
 
+    /**
+     * {@code returnSinks[i]} = where the return value of callback {@code p_i} flows ({@code
+     * BIP052-D13}).
+     */
+    final CallContract.CallbackReturnSink[] returnSinks;
+
     SymbolicEffectSummary(
             EffectChecker.CallableSummary base,
             boolean lockedContract,
@@ -60,6 +66,36 @@ final class SymbolicEffectSummary {
             long[][] paramFlow,
             boolean[][] thisFlow,
             boolean[][] extFlow) {
+        this(
+                base,
+                lockedContract,
+                residualEffects,
+                residualMutParams,
+                residualBorrowParams,
+                residualReadParams,
+                residualReadsThis,
+                calledCallbacks,
+                defaultCallbackEffects,
+                paramFlow,
+                thisFlow,
+                extFlow,
+                null);
+    }
+
+    SymbolicEffectSummary(
+            EffectChecker.CallableSummary base,
+            boolean lockedContract,
+            EffectSet residualEffects,
+            boolean[] residualMutParams,
+            boolean[] residualBorrowParams,
+            boolean[] residualReadParams,
+            boolean residualReadsThis,
+            BitSet calledCallbacks,
+            EffectSet[] defaultCallbackEffects,
+            long[][] paramFlow,
+            boolean[][] thisFlow,
+            boolean[][] extFlow,
+            CallContract.CallbackReturnSink[] returnSinks) {
         this.base = base;
         this.lockedContract = lockedContract;
         this.residualEffects = residualEffects;
@@ -72,9 +108,25 @@ final class SymbolicEffectSummary {
         this.paramFlow = paramFlow;
         this.thisFlow = thisFlow;
         this.extFlow = extFlow;
+        this.returnSinks =
+                returnSinks != null ? returnSinks : new CallContract.CallbackReturnSink[0];
+    }
+
+    CallContract.CallbackReturnSink returnSinkFor(int cbIdx) {
+        if (cbIdx >= 0 && cbIdx < returnSinks.length && returnSinks[cbIdx] != null) {
+            return returnSinks[cbIdx];
+        }
+        return CallContract.CallbackReturnSink.DISCARDED;
     }
 
     static SymbolicEffectSummary fixed(EffectChecker.CallableSummary base, boolean lockedContract) {
+        return fixed(base, lockedContract, null);
+    }
+
+    static SymbolicEffectSummary fixed(
+            EffectChecker.CallableSummary base,
+            boolean lockedContract,
+            CallContract.CallbackReturnSink[] returnSinks) {
         return new SymbolicEffectSummary(
                 base,
                 lockedContract,
@@ -87,7 +139,8 @@ final class SymbolicEffectSummary {
                 new EffectSet[0],
                 new long[0][],
                 new boolean[0][],
-                new boolean[0][]);
+                new boolean[0][],
+                returnSinks);
     }
 
     boolean isParametric() {
@@ -276,7 +329,7 @@ final class SymbolicEffectSummary {
     SymbolicEffectSummary withFinalizedBase(
             EffectChecker.CallableSummary finalizedBase, boolean locked) {
         if (locked || calledCallbacks.isEmpty()) {
-            return fixed(finalizedBase, locked);
+            return fixed(finalizedBase, locked, returnSinks);
         }
         EnumSet<Effect> resEffs = EffectSet.copySet(residualEffects.effects());
         boolean anyMut = residualEffects.mutThis();
@@ -313,6 +366,7 @@ final class SymbolicEffectSummary {
                 defaultCallbackEffects,
                 paramFlow,
                 thisFlow,
-                extFlow);
+                extFlow,
+                returnSinks);
     }
 }

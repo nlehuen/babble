@@ -383,7 +383,7 @@ final class JavaCallLowering {
                 if (unforwardedEnclosingCalling) {
                     candidates = List.of(CallTransfer.CallbackCandidate.UNKNOWN);
                 } else {
-                    candidates = buildSamCandidates(ec, argType, samClass);
+                    candidates = buildSamCandidates(ec, w, argType, argOrigins[i], samClass);
                 }
                 CallContract.RetainedContract rc =
                         !pm.borrow()
@@ -393,14 +393,22 @@ final class JavaCallLowering {
                         rc != null
                                 ? CallContract.CallbackInvocation.SYNCHRONOUS_AND_RETAINED
                                 : CallContract.CallbackInvocation.SYNCHRONOUS;
-                callbacks.add(
-                        new CallContract.CallbackClause(
-                                pIdx,
-                                inv,
-                                false,
-                                null,
-                                CallContract.CallbackReturnSink.DISCARDED,
-                                rc));
+                boolean curatedCalling = profile.callingParams().contains(pIdx);
+                CallContract.CallbackArgFlow argFlow = null;
+                CallContract.CallbackReturnSink sink = CallContract.CallbackReturnSink.DISCARDED;
+                if (curatedCalling) {
+                    Method samMethod = JavaTypes.functionalMethod(samClass);
+                    int samArity = samMethod != null ? samMethod.getParameterCount() : 0;
+                    if (samArity > 0) {
+                        argFlow = CallContract.CallbackArgFlow.recvElements(samArity);
+                    }
+                    if (profile.storesCallback()) {
+                        sink = CallContract.CallbackReturnSink.STORED_INTO_RECEIVER;
+                    }
+                } else if (!pm.borrow()) {
+                    sink = CallContract.CallbackReturnSink.ESCAPED;
+                }
+                callbacks.add(new CallContract.CallbackClause(pIdx, inv, false, argFlow, sink, rc));
             }
             callArgs.add(
                     new CallTransfer.CallArg(
@@ -556,6 +564,15 @@ final class JavaCallLowering {
 
     static List<CallTransfer.CallbackCandidate> buildSamCandidates(
             EffectChecker ec, Type argType, Class<?> samClass) {
+        return buildSamCandidates(ec, null, argType, Reachability.Origin.IMMUTABLE, samClass);
+    }
+
+    static List<CallTransfer.CallbackCandidate> buildSamCandidates(
+            EffectChecker ec,
+            EffectBodyWalker w,
+            Type argType,
+            Reachability.Origin argOrig,
+            Class<?> samClass) {
         List<CallTransfer.CallbackCandidate> out = new ArrayList<>();
         Method sam = JavaTypes.functionalMethod(samClass);
         for (Type m : Type.membersOf(argType)) {
@@ -563,7 +580,8 @@ final class JavaCallLowering {
                 continue;
             }
             Type unwrapped = TypeAlgebra.unwrapFrozen(m);
-            CallTransfer.CallbackCandidate cand = buildSingleSamCandidate(ec, unwrapped, sam);
+            CallTransfer.CallbackCandidate cand =
+                    buildSingleSamCandidate(ec, w, unwrapped, argOrig, sam);
             out.add(cand);
         }
         return out;
@@ -571,16 +589,20 @@ final class JavaCallLowering {
 
     private static List<CallTransfer.CallbackCandidate> buildRetainedCandidates(
             EffectChecker ec, Type argType, Class<?> samClass) {
-        return buildSamCandidates(ec, argType, samClass);
+        return buildSamCandidates(ec, null, argType, Reachability.Origin.IMMUTABLE, samClass);
     }
 
     private static CallTransfer.CallbackCandidate buildSingleSamCandidate(
-            EffectChecker ec, Type unwrapped, Method sam) {
+            EffectChecker ec,
+            EffectBodyWalker w,
+            Type unwrapped,
+            Reachability.Origin argOrig,
+            Method sam) {
         if (unwrapped instanceof Type.Intersection inter) {
-            // An intersection satisfies a SAM if any member is a compatible callable/SAM.
             for (Type part : inter.members()) {
                 CallTransfer.CallbackCandidate c =
-                        buildSingleSamCandidate(ec, TypeAlgebra.unwrapFrozen(part), sam);
+                        buildSingleSamCandidate(
+                                ec, w, TypeAlgebra.unwrapFrozen(part), argOrig, sam);
                 if (!c.unknown()) {
                     return c;
                 }
@@ -589,20 +611,27 @@ final class JavaCallLowering {
         }
         if (unwrapped instanceof Type.Function fn) {
             BabbleParser.FunctionLiteralContext lit = ec.checker.literalOf(fn);
+            boolean immRet = ec.javaResolver.isDeeplyImmutable(fn.result());
             if (lit != null && ec.summaries.containsKey(lit)) {
                 EffectChecker.CallableSummary sum = ec.summaries.get(lit);
+                Reachability.Origin retOrig =
+                        immRet
+                                ? Reachability.Origin.IMMUTABLE
+                                : computeCandidateReturnOrigin(ec, w, lit, sum, argOrig);
                 return new CallTransfer.CallbackCandidate(
                         false,
                         sum.effects(),
                         sum.throwsJavaError(),
                         sum.receiverMode(),
-                        sum.paramModes(),
+                        slotModesFromSummaryOrParams(ec, sum.paramModes(), fn.parameters()),
                         sum.frameReadOwners(),
                         sum.frameWriteOwners(),
                         false,
                         null,
                         false,
-                        Reachability.Origin.IMMUTABLE);
+                        retOrig,
+                        sum.returnKnown(),
+                        sum.returnParams());
             }
             return new CallTransfer.CallbackCandidate(
                     false,
@@ -610,18 +639,26 @@ final class JavaCallLowering {
                     false,
                     new CallContract.SlotMode(
                             fn.effects().mutThis(), false, fn.effects().borrowThis(), false, true),
-                    slotModesFromParams(fn.parameters()),
+                    slotModesFromParams(ec, fn.parameters()),
                     Set.of(),
                     Set.of(),
                     false,
                     null,
                     false,
-                    Reachability.Origin.IMMUTABLE);
+                    immRet || argOrig == null
+                            ? Reachability.Origin.IMMUTABLE
+                            : argOrig.flattenElements(),
+                    immRet,
+                    EffectChecker.EMPTY_SUMMARY_BITS);
         }
         if (unwrapped instanceof Type.Instance inst && sam != null) {
             TypeNode.Member impl = ec.checker.findMemberOnNode(inst.node(), sam.getName());
             if (impl != null && impl.function != null && ec.summaries.containsKey(impl.function)) {
                 EffectChecker.CallableSummary sum = ec.summaries.get(impl.function);
+                Reachability.Origin retOrig =
+                        sum.returnThis() && argOrig != null
+                                ? argOrig.flattenElements()
+                                : Reachability.Origin.IMMUTABLE;
                 return new CallTransfer.CallbackCandidate(
                         false,
                         sum.effects(),
@@ -633,11 +670,14 @@ final class JavaCallLowering {
                         true,
                         sam.getName(),
                         false,
-                        Reachability.Origin.IMMUTABLE);
+                        retOrig,
+                        sum.returnKnown(),
+                        sum.returnParams());
             }
             if (impl != null
                     && ec.checker.memberTypeForEffects(inst.node(), impl)
                             instanceof Type.Function tf) {
+                boolean immRet = ec.javaResolver.isDeeplyImmutable(tf.result());
                 return new CallTransfer.CallbackCandidate(
                         false,
                         tf.effects(),
@@ -648,13 +688,17 @@ final class JavaCallLowering {
                                 tf.effects().borrowThis(),
                                 false,
                                 true),
-                        slotModesFromParams(tf.parameters()),
+                        slotModesFromParams(ec, tf.parameters()),
                         Set.of(),
                         Set.of(),
                         true,
                         sam.getName(),
                         false,
-                        Reachability.Origin.IMMUTABLE);
+                        immRet || argOrig == null
+                                ? Reachability.Origin.IMMUTABLE
+                                : argOrig.flattenElements(),
+                        immRet,
+                        EffectChecker.EMPTY_SUMMARY_BITS);
             }
             return CallTransfer.CallbackCandidate.UNKNOWN;
         }
@@ -692,11 +736,63 @@ final class JavaCallLowering {
         return CallTransfer.CallbackCandidate.UNKNOWN;
     }
 
-    private static CallContract.SlotMode[] slotModesFromParams(List<Type.Parameter> params) {
+    static Reachability.Origin computeCandidateReturnOrigin(
+            EffectChecker ec,
+            EffectBodyWalker w,
+            BabbleParser.FunctionLiteralContext lit,
+            EffectChecker.CallableSummary sum,
+            Reachability.Origin argOrig) {
+        Reachability.Origin out = Reachability.Origin.IMMUTABLE;
+        Set<ParserRuleContext> retLocals = lit != null ? ec.returnedFrameLocals.get(lit) : null;
+        if (w != null && retLocals != null && !retLocals.isEmpty()) {
+            for (ParserRuleContext decl : retLocals) {
+                Reachability.Origin cap =
+                        w.flow.env.getOrDefault(decl, Reachability.Origin.ofExternal(decl, false));
+                if (cap != Reachability.Origin.IMMUTABLE) {
+                    out =
+                            out == Reachability.Origin.IMMUTABLE
+                                    ? cap.flattenElements()
+                                    : out.join(cap.flattenElements());
+                }
+            }
+        } else if (sum != null
+                && sum.returnExternal()
+                && argOrig != null
+                && argOrig != Reachability.Origin.IMMUTABLE) {
+            out = argOrig.flattenElements();
+        }
+        if (sum != null && sum.returnThis() && argOrig != null && argOrig.capture != null) {
+            for (Reachability.CapturedSlot slot : argOrig.capture.slots()) {
+                Reachability.Origin flat = slot.origin().flattenElements();
+                out = out == Reachability.Origin.IMMUTABLE ? flat : out.join(flat);
+            }
+        }
+        return out;
+    }
+
+    private static CallContract.SlotMode[] slotModesFromSummaryOrParams(
+            EffectChecker ec, CallContract.SlotMode[] sumModes, List<Type.Parameter> params) {
+        CallContract.SlotMode[] out = new CallContract.SlotMode[sumModes.length];
+        for (int i = 0; i < sumModes.length; i++) {
+            if (i < params.size() && ec.javaResolver.isDeeplyImmutable(params.get(i).type())) {
+                out[i] = CallContract.SlotMode.IMMUTABLE_BORROW;
+            } else {
+                out[i] = sumModes[i];
+            }
+        }
+        return out;
+    }
+
+    private static CallContract.SlotMode[] slotModesFromParams(
+            EffectChecker ec, List<Type.Parameter> params) {
         CallContract.SlotMode[] out = new CallContract.SlotMode[params.size()];
         for (int i = 0; i < params.size(); i++) {
             Type.Parameter p = params.get(i);
-            out[i] = new CallContract.SlotMode(p.mut(), false, p.borrow(), p.unique(), true);
+            if (ec.javaResolver.isDeeplyImmutable(p.type())) {
+                out[i] = CallContract.SlotMode.IMMUTABLE_BORROW;
+            } else {
+                out[i] = new CallContract.SlotMode(p.mut(), false, p.borrow(), p.unique(), true);
+            }
         }
         return out;
     }
