@@ -694,6 +694,7 @@ final class CallEmitter {
             emitter.controlOps.checkType(c.meta().checkedType());
         }
         mv.visitLabel(end);
+        mc.line(c.meta().line());
         mc.stackKind = PrimitiveKind.NONE;
     }
 

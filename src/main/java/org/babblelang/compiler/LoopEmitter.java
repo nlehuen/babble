@@ -37,6 +37,8 @@ final class LoopEmitter {
     void emitWhile(HirExpr.While w, boolean valueNeeded) {
         MethodEmitContext c = ctx();
         MethodVisitor mv = c.mv;
+        int ln = w.meta().line();
+        c.line(ln);
         Label head = new Label();
         Label end = new Label();
         int result = -1;
@@ -62,6 +64,7 @@ final class LoopEmitter {
         }
         mv.visitJumpInsn(GOTO, head);
         mv.visitLabel(end);
+        c.line(ln);
         if (valueNeeded) {
             mv.visitVarInsn(ALOAD, result);
         }
@@ -76,6 +79,7 @@ final class LoopEmitter {
         MethodEmitContext c = ctx();
         MethodVisitor mv = c.mv;
         int ln = f.meta().line();
+        c.line(ln);
         LoweringTargets.ForLoopTarget target = f.target();
         LoweringTargets.ForKind kind =
                 target != null ? target.kind() : LoweringTargets.ForKind.DYNAMIC_UNION;
@@ -252,6 +256,7 @@ final class LoopEmitter {
         mv.visitJumpInsn(GOTO, head);
 
         mv.visitLabel(end);
+        c.line(ln);
         if (result >= 0) {
             mv.visitVarInsn(ALOAD, result);
         }
@@ -376,6 +381,7 @@ final class LoopEmitter {
         mv.visitVarInsn(ISTORE, idxLocal);
 
         mv.visitLabel(head);
+        c.line(f.meta().line());
         mv.visitVarInsn(ILOAD, idxLocal);
         mv.visitVarInsn(ILOAD, lenLocal);
         mv.visitJumpInsn(IF_ICMPGE, end);
@@ -407,9 +413,11 @@ final class LoopEmitter {
         }
         emitForIterationBody(f, result, end, step, elemStackKind);
         mv.visitLabel(step);
+        c.line(f.meta().line());
         mv.visitIincInsn(idxLocal, 1);
         mv.visitJumpInsn(GOTO, head);
         mv.visitLabel(end);
+        c.line(f.meta().line());
         if (result >= 0) {
             mv.visitVarInsn(ALOAD, result);
         }
@@ -475,6 +483,7 @@ final class LoopEmitter {
         emitForIterationBody(f, result, end, head, PrimitiveKind.NONE);
         mv.visitJumpInsn(GOTO, head);
         mv.visitLabel(end);
+        c.line(ln);
         if (result >= 0) {
             mv.visitVarInsn(ALOAD, result);
         }
@@ -514,6 +523,7 @@ final class LoopEmitter {
         emitForIterationBody(f, result, end, head, c.stackKind);
         mv.visitJumpInsn(GOTO, head);
         mv.visitLabel(end);
+        c.line(ln);
         if (result >= 0) {
             mv.visitVarInsn(ALOAD, result);
         }
@@ -601,6 +611,7 @@ final class LoopEmitter {
         mv.visitVarInsn(ASTORE, itLocal);
 
         mv.visitLabel(iterLoop);
+        c.line(f.meta().line());
         mv.visitVarInsn(ALOAD, itLocal);
         mv.visitMethodInsn(INVOKEINTERFACE, "java/util/Iterator", "hasNext", "()Z", true);
         mv.visitJumpInsn(IFEQ, end);
@@ -613,6 +624,7 @@ final class LoopEmitter {
         mv.visitJumpInsn(GOTO, iterLoop);
 
         mv.visitLabel(end);
+        c.line(f.meta().line());
         if (result >= 0) {
             mv.visitVarInsn(ALOAD, result);
         }
@@ -724,9 +736,11 @@ final class LoopEmitter {
         }
     }
 
-    void emitBreak(HirExpr.Break b) {
+    void emitBreak(HirExpr.Break b, boolean valueNeeded) {
         MethodEmitContext c = ctx();
         MethodVisitor mv = c.mv;
+        int ln = b.meta().line();
+        c.line(ln);
         MethodEmitContext.LoopTarget loop = c.loopTargets.peek();
         if (loop.resultSlot() >= 0) {
             if (b.value() != null) {
@@ -735,6 +749,7 @@ final class LoopEmitter {
             } else {
                 mv.visitInsn(ACONST_NULL);
             }
+            c.line(ln);
             mv.visitVarInsn(ASTORE, loop.resultSlot());
         } else if (b.value() != null) {
             emitter.emitStmt(b.value());
@@ -742,22 +757,30 @@ final class LoopEmitter {
         int currentLoopDepth = c.loopTargets.size();
         List<MethodEmitContext.ActiveFinally> popped =
                 controlOps.tryCatch.unwindFinallies(currentLoopDepth);
+        c.line(ln);
         mv.visitJumpInsn(GOTO, loop.breakLabel());
         controlOps.tryCatch.restoreFinallies(popped);
-        mv.visitInsn(ACONST_NULL);
+        if (valueNeeded) {
+            mv.visitInsn(ACONST_NULL);
+        }
         c.stackKind = PrimitiveKind.NONE;
     }
 
-    void emitContinue() {
+    void emitContinue(HirExpr.Continue cont, boolean valueNeeded) {
         MethodEmitContext c = ctx();
         MethodVisitor mv = c.mv;
+        int ln = cont.meta().line();
+        c.line(ln);
         MethodEmitContext.LoopTarget loop = c.loopTargets.peek();
         int currentLoopDepth = c.loopTargets.size();
         List<MethodEmitContext.ActiveFinally> popped =
                 controlOps.tryCatch.unwindFinallies(currentLoopDepth);
+        c.line(ln);
         mv.visitJumpInsn(GOTO, loop.continueLabel());
         controlOps.tryCatch.restoreFinallies(popped);
-        mv.visitInsn(ACONST_NULL);
+        if (valueNeeded) {
+            mv.visitInsn(ACONST_NULL);
+        }
         c.stackKind = PrimitiveKind.NONE;
     }
 }

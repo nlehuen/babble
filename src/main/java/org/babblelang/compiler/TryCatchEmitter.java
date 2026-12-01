@@ -29,27 +29,33 @@ final class TryCatchEmitter {
         return emitter.ctx;
     }
 
-    void emitReturn(HirExpr.Return r) {
+    void emitReturn(HirExpr.Return r, boolean valueNeeded) {
         MethodEmitContext c = ctx();
         MethodVisitor mv = c.mv;
+        int ln = r.meta().line();
+        c.line(ln);
         emitter.emitAndWiden(r.value());
+        c.line(ln);
         emitter.widenStackRank(r.meta().wideningRank());
         emitter.convertStack(c.stackKind, c.methodReturnKind);
         if (!c.activeFinallies.isEmpty()) {
             int retTmp = c.newLocal(c.methodReturnKind);
             storeKindOn(mv, c.methodReturnKind, retTmp);
             List<MethodEmitContext.ActiveFinally> popped = unwindFinallies(0);
+            c.line(ln);
             loadKindOn(mv, c.methodReturnKind, retTmp);
             mv.visitInsn(returnInsn(c.methodReturnKind));
             restoreFinallies(popped);
         } else {
             mv.visitInsn(returnInsn(c.methodReturnKind));
         }
-        mv.visitInsn(ACONST_NULL);
+        if (valueNeeded) {
+            mv.visitInsn(ACONST_NULL);
+        }
         c.stackKind = PrimitiveKind.NONE;
     }
 
-    void emitThrow(HirExpr.Throw th) {
+    void emitThrow(HirExpr.Throw th, boolean valueNeeded) {
         MethodEmitContext c = ctx();
         MethodVisitor mv = c.mv;
         emitter.emitBoxed(th.value());
@@ -71,7 +77,9 @@ final class TryCatchEmitter {
                     false);
         }
         mv.visitInsn(ATHROW);
-        mv.visitInsn(ACONST_NULL);
+        if (valueNeeded) {
+            mv.visitInsn(ACONST_NULL);
+        }
         c.stackKind = PrimitiveKind.NONE;
     }
 
@@ -86,7 +94,7 @@ final class TryCatchEmitter {
                 && c.activeFinallies.peek().loopDepthAtEntry >= minLoopDepth) {
             MethodEmitContext.ActiveFinally af = c.activeFinallies.pop();
             popped.add(af);
-            af.splitBefore(mv);
+            af.splitBefore(mv, c.insnCount);
             if (af.hasFinally) {
                 emitTryFinallyBlock(af.tryNode);
             }
@@ -103,18 +111,51 @@ final class TryCatchEmitter {
         for (int i = popped.size() - 1; i >= 0; i--) {
             MethodEmitContext.ActiveFinally af = popped.get(i);
             c.activeFinallies.push(af);
-            af.resumeAfter(mv);
+            af.resumeAfter(mv, c.insnCount);
+        }
+    }
+
+    static boolean endsWithTerminator(List<HirExpr> stmts) {
+        return !stmts.isEmpty() && isTerminator(stmts.get(stmts.size() - 1));
+    }
+
+    static boolean isTerminator(HirExpr expr) {
+        while (true) {
+            if (expr instanceof HirExpr.Move m) {
+                expr = m.operand();
+            } else if (expr instanceof HirExpr.Freeze f) {
+                expr = f.operand();
+            } else if (expr instanceof HirExpr.Narrow n) {
+                expr = n.operand();
+            } else if (expr instanceof HirExpr.Convert cv) {
+                expr = cv.operand();
+            } else if (expr instanceof HirExpr.Widen w) {
+                expr = w.operand();
+            } else if (expr instanceof HirExpr.Block b && !b.statements().isEmpty()) {
+                expr = b.statements().get(b.statements().size() - 1);
+            } else {
+                return expr instanceof HirExpr.Throw
+                        || expr instanceof HirExpr.Return
+                        || expr instanceof HirExpr.Break
+                        || expr instanceof HirExpr.Continue;
+            }
         }
     }
 
     private void emitScopedBody(
-            List<HirExpr> stmts, List<HirVar> declVars, boolean opensNs, String[] declNames) {
+            List<HirExpr> stmts,
+            List<HirVar> declVars,
+            boolean opensNs,
+            String[] declNames,
+            boolean valueNeeded) {
         MethodEmitContext c = ctx();
         MethodVisitor mv = c.mv;
+        Runnable emit =
+                valueNeeded ? () -> emitter.statements(stmts) : () -> emitter.statementsVoid(stmts);
         if (!declVars.isEmpty()) {
             emitter.inFrameScope(() -> {
                 emitter.declareVariables(declVars);
-                emitter.statements(stmts);
+                emit.run();
             });
         } else if (opensNs) {
             mv.visitVarInsn(ALOAD, c.nsLocal);
@@ -127,9 +168,9 @@ final class TryCatchEmitter {
                     false);
             int ns = c.newLocal();
             mv.visitVarInsn(ASTORE, ns);
-            emitter.withNamespace(ns, () -> emitter.statements(stmts));
+            emitter.withNamespace(ns, emit);
         } else {
-            emitter.statements(stmts);
+            emit.run();
         }
     }
 
@@ -142,8 +183,8 @@ final class TryCatchEmitter {
                 t.finallyBody(),
                 t.finallyDeclaredVars(),
                 t.finallyOpensNamespaceScope(),
-                t.finallyDeclaredNames());
-        popOn(c.mv, c.stackKind);
+                t.finallyDeclaredNames(),
+                false);
         c.stackKind = PrimitiveKind.NONE;
     }
 
@@ -165,25 +206,32 @@ final class TryCatchEmitter {
         mv.visitLabel(tryStart);
         MethodEmitContext.ActiveFinally tryRange =
                 new MethodEmitContext.ActiveFinally(
-                        t, c.loopTargets.size(), tryStart, hasNonEmptyFinally);
+                        t, c.loopTargets.size(), tryStart, c.insnCount, hasNonEmptyFinally);
         c.activeFinallies.push(tryRange);
+        boolean tryTerminates = endsWithTerminator(t.tryBody());
         try {
             emitScopedBody(
                     t.tryBody(),
                     t.tryDeclaredVars(),
                     t.tryOpensNamespaceScope(),
-                    t.tryDeclaredNames());
-            emitter.widenStackRank(t.tryWideningRank());
-            emitter.convertStack(c.stackKind, targetKind);
-            storeKindOn(mv, targetKind, resultLocal);
+                    t.tryDeclaredNames(),
+                    !tryTerminates);
+            if (!tryTerminates) {
+                emitter.widenStackRank(t.tryWideningRank());
+                emitter.convertStack(c.stackKind, targetKind);
+                storeKindOn(mv, targetKind, resultLocal);
+            }
         } finally {
             c.activeFinallies.pop();
         }
-        tryRange.close(mv);
-        if (hasNonEmptyFinally) {
-            emitTryFinallyBlock(t);
+        tryRange.close(mv, c.insnCount);
+        if (!tryTerminates) {
+            if (hasNonEmptyFinally) {
+                emitTryFinallyBlock(t);
+            }
+            c.line(t.meta().line());
+            mv.visitJumpInsn(GOTO, tryEnd);
         }
-        mv.visitJumpInsn(GOTO, tryEnd);
 
         // 2. Determine whether we need a ThrownException dispatcher ahead of Java handlers.
         boolean needsThrownDispatcher = false;
@@ -333,13 +381,18 @@ final class TryCatchEmitter {
             MethodEmitContext.ActiveFinally catchRange =
                     hasNonEmptyFinally
                             ? new MethodEmitContext.ActiveFinally(
-                                    t, c.loopTargets.size(), catchSegStart, true)
+                                    t, c.loopTargets.size(), catchSegStart, c.insnCount, true)
                             : null;
             if (catchRange != null) {
                 c.activeFinallies.push(catchRange);
             }
+            boolean catchTerminates = endsWithTerminator(cc.body());
             try {
                 final int boundSlot = boundTmp;
+                Runnable emitCatchBody =
+                        catchTerminates
+                                ? () -> emitter.statementsVoid(cc.body())
+                                : () -> emitter.statements(cc.body());
                 if (!cc.declaredVars().isEmpty()) {
                     emitter.inFrameScope(() -> {
                         emitter.declareVariables(cc.declaredVars());
@@ -347,7 +400,7 @@ final class TryCatchEmitter {
                             mv.visitVarInsn(ALOAD, boundSlot);
                             emitter.initVariable(cc.var(), PrimitiveKind.NONE);
                         }
-                        emitter.statements(cc.body());
+                        emitCatchBody.run();
                     });
                 } else if (cc.opensNamespaceScope()) {
                     mv.visitVarInsn(ALOAD, c.nsLocal);
@@ -360,24 +413,29 @@ final class TryCatchEmitter {
                             false);
                     int ns = c.newLocal();
                     mv.visitVarInsn(ASTORE, ns);
-                    emitter.withNamespace(ns, () -> emitter.statements(cc.body()));
+                    emitter.withNamespace(ns, emitCatchBody);
                 } else {
-                    emitter.statements(cc.body());
+                    emitCatchBody.run();
                 }
-                emitter.widenStackRank(cc.wideningRank());
-                emitter.convertStack(c.stackKind, targetKind);
-                storeKindOn(mv, targetKind, resultLocal);
+                if (!catchTerminates) {
+                    emitter.widenStackRank(cc.wideningRank());
+                    emitter.convertStack(c.stackKind, targetKind);
+                    storeKindOn(mv, targetKind, resultLocal);
+                }
             } finally {
                 if (catchRange != null) {
                     c.activeFinallies.pop();
-                    catchRange.close(mv);
+                    catchRange.close(mv, c.insnCount);
                     catchRanges.add(catchRange);
                 }
             }
-            if (hasNonEmptyFinally) {
-                emitTryFinallyBlock(t);
+            if (!catchTerminates) {
+                if (hasNonEmptyFinally) {
+                    emitTryFinallyBlock(t);
+                }
+                c.line(t.meta().line());
+                mv.visitJumpInsn(GOTO, tryEnd);
             }
-            mv.visitJumpInsn(GOTO, tryEnd);
         }
 
         // 5. Emit abnormal finally handler with automatic addSuppressed when !finallyNothrow
@@ -397,6 +455,7 @@ final class TryCatchEmitter {
                 }
             }
             mv.visitLabel(finallyAbnormal);
+            c.line(t.meta().line());
             // Stack: [Throwable primary]
             int primaryLocal = c.newLocal();
             mv.visitVarInsn(ASTORE, primaryLocal);
@@ -425,12 +484,14 @@ final class TryCatchEmitter {
                 mv.visitLabel(rethrowLabel);
                 mv.visitTryCatchBlock(finStart, finEnd, suppressHandler, "java/lang/Throwable");
             }
+            c.line(t.meta().line());
             mv.visitVarInsn(ALOAD, primaryLocal);
             mv.visitInsn(ATHROW);
         }
 
         // 6. Merge point: load result.
         mv.visitLabel(tryEnd);
+        c.line(t.meta().line());
         loadKindOn(mv, targetKind, resultLocal);
         c.stackKind = targetKind;
     }

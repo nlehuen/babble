@@ -50,6 +50,7 @@ final class HirEmitter {
     final HirModule module;
     final String className;
     final String sourceName;
+    final String sourceFile;
     final ClassLoader runtimeLoader;
     final ConstantPool constantPool;
     final Map<String, String> allInterfaceJvmNames;
@@ -84,6 +85,7 @@ final class HirEmitter {
         this.module = module;
         this.className = module.className();
         this.sourceName = module.sourceName();
+        this.sourceFile = sourceFileName(sourceName);
         this.runtimeLoader = runtimeLoader;
         this.constantPool = new ConstantPool(className, sourceName);
         this.allInterfaceJvmNames = module.allInterfaceJvmNames();
@@ -121,14 +123,8 @@ final class HirEmitter {
      */
     Map<String, byte[]> generate() {
         prepareTypes();
-        classWriter.visit(
-                V21,
-                ACC_PUBLIC | ACC_FINAL | ACC_SUPER | ACC_SYNTHETIC,
-                className,
-                null,
-                OBJECT,
-                null);
-        classWriter.visitSource(sourceName, null);
+        classWriter.visit(V21, ACC_PUBLIC | ACC_FINAL | ACC_SUPER, className, null, OBJECT, null);
+        classWriter.visitSource(sourceFile, null);
 
         generateRun();
         entries.drainPendingMethods();
@@ -535,15 +531,34 @@ final class HirEmitter {
         ctx.stackKind = PrimitiveKind.NONE;
         switch (expr) {
             case HirExpr.Const ignored -> {}
-            case HirExpr.Def d -> assigns.emitDef(d, false);
-            case HirExpr.VarAssign a -> assigns.emitVarAssign(a, false);
-            case HirExpr.ThisFieldInit a -> assigns.emitThisFieldInit(a, false);
-            case HirExpr.ThisFieldAssign a -> assigns.emitThisFieldAssign(a, false);
-            case HirExpr.JavaFieldAssign a -> assigns.emitJavaFieldAssignExpr(a, false);
+            case HirExpr.Def d -> {
+                ctx.line(d.meta().line());
+                assigns.emitDef(d, false);
+            }
+            case HirExpr.VarAssign a -> {
+                ctx.line(a.meta().line());
+                assigns.emitVarAssign(a, false);
+            }
+            case HirExpr.ThisFieldInit a -> {
+                ctx.line(a.meta().line());
+                assigns.emitThisFieldInit(a, false);
+            }
+            case HirExpr.ThisFieldAssign a -> {
+                ctx.line(a.meta().line());
+                assigns.emitThisFieldAssign(a, false);
+            }
+            case HirExpr.JavaFieldAssign a -> {
+                ctx.line(a.meta().line());
+                assigns.emitJavaFieldAssignExpr(a, false);
+            }
             case HirExpr.While w -> controlOps.loops.emitWhile(w, false);
             case HirExpr.For f -> controlOps.loops.emitFor(f, false);
             case HirExpr.Block b -> controlOps.emitBlock(b, false);
             case HirExpr.If i -> controlOps.emitIf(i, false);
+            case HirExpr.Return r -> controlOps.tryCatch.emitReturn(r, false);
+            case HirExpr.Throw th -> controlOps.tryCatch.emitThrow(th, false);
+            case HirExpr.Break b -> controlOps.loops.emitBreak(b, false);
+            case HirExpr.Continue c -> controlOps.loops.emitContinue(c, false);
             case HirExpr.Move m -> emitStmt(m.operand());
             case HirExpr.Freeze f -> emitStmt(f.operand());
             case HirExpr.Narrow n -> emitStmt(n.operand());
@@ -564,6 +579,15 @@ final class HirEmitter {
 
     void emitExpr(HirExpr expr) {
         ctx.stackKind = PrimitiveKind.NONE;
+        if (!(expr instanceof HirExpr.Block
+                || expr instanceof HirExpr.Move
+                || expr instanceof HirExpr.Freeze
+                || expr instanceof HirExpr.Narrow
+                || expr instanceof HirExpr.Convert
+                || expr instanceof HirExpr.Widen
+                || expr instanceof HirExpr.TypeApply)) {
+            ctx.line(expr.meta().line());
+        }
         switch (expr) {
             case HirExpr.Const c -> emitConst(c);
             case HirExpr.IntParseFallback f -> emitIntParseFallback(f);
@@ -606,10 +630,10 @@ final class HirEmitter {
             case HirExpr.While w -> controlOps.loops.emitWhile(w);
             case HirExpr.For f -> controlOps.loops.emitFor(f);
             case HirExpr.Try t -> controlOps.tryCatch.emitTry(t);
-            case HirExpr.Break b -> controlOps.loops.emitBreak(b);
-            case HirExpr.Continue c -> controlOps.loops.emitContinue();
-            case HirExpr.Return r -> controlOps.tryCatch.emitReturn(r);
-            case HirExpr.Throw th -> controlOps.tryCatch.emitThrow(th);
+            case HirExpr.Break b -> controlOps.loops.emitBreak(b, true);
+            case HirExpr.Continue c -> controlOps.loops.emitContinue(c, true);
+            case HirExpr.Return r -> controlOps.tryCatch.emitReturn(r, true);
+            case HirExpr.Throw th -> controlOps.tryCatch.emitThrow(th, true);
             case HirExpr.CoreCollectionCall c -> calls.emitCoreCollectionCall(c);
             case HirExpr.SuperCall c -> calls.emitSuperCall(c);
             case HirExpr.SelfRecurseCall c -> calls.emitSelfRecurseCall(c);

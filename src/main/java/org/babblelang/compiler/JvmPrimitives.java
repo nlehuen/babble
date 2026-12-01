@@ -62,7 +62,31 @@ final class JvmPrimitives {
     static final String TYPES_TYPE = RUNTIME + "Types$Type";
     static final String VALUES = RUNTIME + "Values";
     static final String JAVA_TYPES = RUNTIME + "JavaTypes";
+    static final String BABBLE_GENERATED_DESC = "L" + RUNTIME + "BabbleGenerated;";
     static final String JAVA_OBJECT = "org/babblelang/engine/impl/natives/java/JavaObject";
+
+    /**
+     * Annotates a compiler-generated public JVM member with {@code @BabbleGenerated} ({@code
+     * RetentionPolicy.CLASS}) so coverage tools such as JaCoCo exclude it automatically.
+     */
+    static void markGenerated(MethodVisitor mv) {
+        mv.visitAnnotation(BABBLE_GENERATED_DESC, false).visitEnd();
+    }
+
+    /**
+     * Returns the JVMS §4.7.10 basename for a {@code SourceFile} attribute (stripping any leading
+     * directory path). Preserves {@code "<input>"} and plain file names unchanged.
+     */
+    static String sourceFileName(String sourceName) {
+        if (sourceName == null || sourceName.isEmpty()) {
+            return "<input>";
+        }
+        int slash = Math.max(sourceName.lastIndexOf('/'), sourceName.lastIndexOf('\\'));
+        if (slash >= 0 && slash + 1 < sourceName.length()) {
+            return sourceName.substring(slash + 1);
+        }
+        return sourceName;
+    }
 
     static final String RUN_DESCRIPTOR =
             "(L" + SCRIPT_RUNTIME + ";L" + NAMESPACE + ";)Ljava/lang/Object;";

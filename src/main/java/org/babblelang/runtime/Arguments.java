@@ -51,6 +51,20 @@ public final class Arguments {
         return new BabbleException("Missing parameter: " + parameter);
     }
 
+    /** Throws {@link #missing} if {@code value} is {@link #MISSING}. */
+    public static void require(Object value, String parameter) {
+        if (value == MISSING) {
+            throw missing(parameter);
+        }
+    }
+
+    /** Rejects leftover arguments when {@code binder} is non-null. */
+    public static void rejectLeftovers(Binder binder) {
+        if (binder != null) {
+            binder.rejectLeftovers();
+        }
+    }
+
     /**
      * Maps caller parameter-index missing bits ({@code bit i == 1} when parameter {@code i} was
      * omitted) into a callee {@code $spec}'s ordinal optional-parameter mask ({@code BIP021-D3}).
@@ -179,6 +193,15 @@ public final class Arguments {
 
         public BabbleException missing(int index) {
             return Arguments.missing(parameters[index]);
+        }
+
+        /** Like {@link #take}, throwing {@link #missing} when no argument matched. */
+        public Object takeRequired(int index) {
+            Object value = take(index);
+            if (value == MISSING) {
+                throw missing(index);
+            }
+            return value;
         }
 
         /** Arguments the caller supplied that no declared parameter claimed. */
