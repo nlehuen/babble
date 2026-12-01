@@ -1,0 +1,596 @@
+package org.babblelang.analysis;
+
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.BitSet;
+import java.util.Collections;
+import java.util.EnumSet;
+import java.util.HashMap;
+import java.util.IdentityHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.Set;
+import org.babblelang.effects.Effect;
+
+/**
+ * ANTLR-free, reflection-free formal call contract and semilattice ({@code BIP052-D1}, {@code
+ * BIP052-D3}, {@code BIP052-D4}, {@code BIP052-D16}).
+ *
+ * <p>Every call target in Babble (Babble function, method, overload, {@code recurse}, constructor,
+ * core collection/array/range op, builtin, Java method/constructor/SAM) lowers to a single {@link
+ * CallContract} and executes one uniform {@link CallTransfer#apply} transfer function.
+ */
+record CallContract(
+        EffectSet effects,
+        boolean throwsJavaError,
+        boolean explicitNothrow,
+        boolean hasRuntimeCallCheck,
+        boolean isJavaCall,
+        Set<Object> frameReadOwners,
+        Set<Object> frameWriteOwners,
+        SlotMode receiverMode,
+        SlotMode[] paramModes,
+        boolean varArgs,
+        List<CallbackClause> callbacks,
+        ReturnRecipe returnRecipe,
+        boolean localFreshRecvConfined) {
+
+    /**
+     * Uniform per-slot reference capability contract (Hierarchy 2, {@code BIP044}, {@code
+     * BIP052-D16}). Replaces the 4 parallel {@code boolean[]} arrays ({@code mutParams}, {@code
+     * borrowParams}, {@code uniqueParams}, {@code readParams}) across summaries and call profiles.
+     */
+    record SlotMode(boolean mut, boolean shallow, boolean borrow, boolean unique, boolean read) {
+
+        SlotMode {
+            if (!mut) {
+                shallow = false;
+            }
+        }
+
+        static final SlotMode IMMUTABLE_BORROW = new SlotMode(false, false, true, false, false);
+        static final SlotMode CONST_BORROW = new SlotMode(false, false, true, false, true);
+        static final SlotMode MUT_BORROW = new SlotMode(true, false, true, false, true);
+        static final SlotMode SHALLOW_MUT = new SlotMode(true, true, true, false, true);
+        static final SlotMode SHARED_READ = new SlotMode(false, false, false, false, true);
+        static final SlotMode UNIQUE_CONSUME = new SlotMode(false, false, false, true, true);
+
+        /** Pessimistic upper bound for an unknown/opaque callee slot (mutates, escapes, reads). */
+        static final SlotMode UNKNOWN = new SlotMode(true, false, false, false, true);
+
+        int mutRank() {
+            return !mut ? 0 : (shallow ? 1 : 2);
+        }
+
+        /**
+         * Derived law: a {@code frozen} value may enter a slot iff the slot neither mutates,
+         * consumes ({@code unique}), nor escapes ({@code !borrow}) it.
+         */
+        boolean allowsFrozen() {
+            return !mut && !unique && borrow;
+        }
+
+        /** Derived law: a slot requires exclusive access (cannot alias another argument/recv). */
+        boolean requiresExclusivity() {
+            return mut || unique;
+        }
+
+        /** Derived law: a slot consumes a live {@code unique} variable on entry. */
+        boolean consumesUnique() {
+            return unique && !borrow;
+        }
+
+        /** Sound join when dispatching across a union/overload of candidate contracts. */
+        SlotMode join(SlotMode other) {
+            int rank = Math.max(this.mutRank(), other.mutRank());
+            return new SlotMode(
+                    rank > 0,
+                    rank == 1,
+                    this.borrow && other.borrow,
+                    this.unique || other.unique,
+                    this.read || other.read);
+        }
+
+        /** Partial order {@code this ⊑ other} on the {@code SlotMode} join-semilattice. */
+        boolean subsumedBy(SlotMode other) {
+            return this.join(other).equals(other);
+        }
+
+        static SlotMode[] fromArrays(
+                boolean[] mut, boolean[] borrow, boolean[] unique, boolean[] read) {
+            int n = mut != null ? mut.length : 0;
+            SlotMode[] out = new SlotMode[n];
+            for (int i = 0; i < n; i++) {
+                boolean m = mut[i];
+                boolean b = borrow != null && i < borrow.length && borrow[i];
+                boolean u = unique != null && i < unique.length && unique[i];
+                boolean r = read == null || i >= read.length || read[i];
+                out[i] = new SlotMode(m, false, b, u, r);
+            }
+            return out;
+        }
+
+        static boolean[] mutFlags(SlotMode[] modes) {
+            boolean[] out = new boolean[modes.length];
+            for (int i = 0; i < modes.length; i++) {
+                out[i] = modes[i].mut();
+            }
+            return out;
+        }
+
+        static boolean[] borrowFlags(SlotMode[] modes) {
+            boolean[] out = new boolean[modes.length];
+            for (int i = 0; i < modes.length; i++) {
+                out[i] = modes[i].borrow();
+            }
+            return out;
+        }
+
+        static boolean[] uniqueFlags(SlotMode[] modes) {
+            boolean[] out = new boolean[modes.length];
+            for (int i = 0; i < modes.length; i++) {
+                out[i] = modes[i].unique();
+            }
+            return out;
+        }
+
+        static boolean[] readFlags(SlotMode[] modes) {
+            boolean[] out = new boolean[modes.length];
+            for (int i = 0; i < modes.length; i++) {
+                out[i] = modes[i].read();
+            }
+            return out;
+        }
+    }
+
+    enum CallbackInvocation {
+        SYNCHRONOUS,
+        RETAINED,
+        SYNCHRONOUS_AND_RETAINED;
+
+        boolean isSynchronous() {
+            return this == SYNCHRONOUS || this == SYNCHRONOUS_AND_RETAINED;
+        }
+
+        boolean isRetained() {
+            return this == RETAINED || this == SYNCHRONOUS_AND_RETAINED;
+        }
+
+        CallbackInvocation join(CallbackInvocation other) {
+            return this == other ? this : SYNCHRONOUS_AND_RETAINED;
+        }
+    }
+
+    /** Where a higher-order function sends its callback's return value ({@code BIP052-D13}). */
+    sealed interface CallbackReturnSink {
+        record Discarded() implements CallbackReturnSink {}
+
+        record Returned() implements CallbackReturnSink {}
+
+        record StoredIntoReceiver() implements CallbackReturnSink {}
+
+        record StoredIntoParams(BitSet paramIndices) implements CallbackReturnSink {
+            @Override
+            public boolean equals(Object o) {
+                return o instanceof StoredIntoParams that
+                        && Objects.equals(paramIndices, that.paramIndices);
+            }
+
+            @Override
+            public int hashCode() {
+                return Objects.hashCode(paramIndices);
+            }
+        }
+
+        record Escaped() implements CallbackReturnSink {}
+
+        CallbackReturnSink DISCARDED = new Discarded();
+        CallbackReturnSink RETURNED = new Returned();
+        CallbackReturnSink STORED_INTO_RECEIVER = new StoredIntoReceiver();
+        CallbackReturnSink ESCAPED = new Escaped();
+
+        static CallbackReturnSink join(CallbackReturnSink a, CallbackReturnSink b) {
+            if (a == null || a instanceof Discarded) {
+                return b != null ? b : DISCARDED;
+            }
+            if (b == null || b instanceof Discarded) {
+                return a;
+            }
+            if (a.equals(b)) {
+                return a;
+            }
+            if (a instanceof StoredIntoParams pa && b instanceof StoredIntoParams pb) {
+                BitSet merged = (BitSet) pa.paramIndices().clone();
+                merged.or(pb.paramIndices());
+                return new StoredIntoParams(merged);
+            }
+            return ESCAPED;
+        }
+    }
+
+    /** Caller provenance flowing into each formal argument {@code m} of a synchronous callback. */
+    record CallbackArgFlow(
+            long[] paramMasks, boolean[] thisFlow, boolean[] extFlow, boolean[] recvElemFlow) {
+        static final CallbackArgFlow NONE =
+                new CallbackArgFlow(new long[0], new boolean[0], new boolean[0], new boolean[0]);
+
+        static CallbackArgFlow recvElements(int arity) {
+            boolean[] re = new boolean[arity];
+            Arrays.fill(re, true);
+            return new CallbackArgFlow(new long[arity], new boolean[arity], new boolean[arity], re);
+        }
+
+        int arity() {
+            return Math.max(
+                    Math.max(paramMasks.length, thisFlow.length),
+                    Math.max(extFlow.length, recvElemFlow.length));
+        }
+
+        CallbackArgFlow join(CallbackArgFlow other) {
+            if (other == null || other.arity() == 0) {
+                return this;
+            }
+            if (this.arity() == 0) {
+                return other;
+            }
+            int len = Math.max(this.arity(), other.arity());
+            long[] pm = new long[len];
+            boolean[] tf = new boolean[len];
+            boolean[] ef = new boolean[len];
+            boolean[] rf = new boolean[len];
+            for (int i = 0; i < len; i++) {
+                pm[i] =
+                        (i < paramMasks.length ? paramMasks[i] : 0L)
+                                | (i < other.paramMasks.length ? other.paramMasks[i] : 0L);
+                tf[i] =
+                        (i < thisFlow.length && thisFlow[i])
+                                || (i < other.thisFlow.length && other.thisFlow[i]);
+                ef[i] =
+                        (i < extFlow.length && extFlow[i])
+                                || (i < other.extFlow.length && other.extFlow[i]);
+                rf[i] =
+                        (i < recvElemFlow.length && recvElemFlow[i])
+                                || (i < other.recvElemFlow.length && other.recvElemFlow[i]);
+            }
+            return new CallbackArgFlow(pm, tf, ef, rf);
+        }
+
+        @Override
+        public boolean equals(Object o) {
+            return o instanceof CallbackArgFlow that
+                    && Arrays.equals(paramMasks, that.paramMasks)
+                    && Arrays.equals(thisFlow, that.thisFlow)
+                    && Arrays.equals(extFlow, that.extFlow)
+                    && Arrays.equals(recvElemFlow, that.recvElemFlow);
+        }
+
+        @Override
+        public int hashCode() {
+            int h = Arrays.hashCode(paramMasks);
+            h = 31 * h + Arrays.hashCode(thisFlow);
+            h = 31 * h + Arrays.hashCode(extFlow);
+            h = 31 * h + Arrays.hashCode(recvElemFlow);
+            return h;
+        }
+    }
+
+    /** ANTLR-free summary of a curated axiom contract that a retained callback must satisfy. */
+    record RetainedContract(
+            String keeperLabel,
+            String contractOwnerName,
+            String contractMethodName,
+            EffectSet requiredEffects,
+            boolean allowMutReceiver) {}
+
+    /**
+     * Unified callback contract subsuming {@code fn calling f}, {@link SymbolicEffectSummary}, and
+     * Java SAM callbacks ({@code BIP052-D3}).
+     */
+    record CallbackClause(
+            int paramIndex,
+            CallbackInvocation invocation,
+            boolean explicitForwarding,
+            CallbackArgFlow argFlow,
+            CallbackReturnSink returnSink,
+            RetainedContract retainedContract) {
+
+        CallbackClause join(CallbackClause other) {
+            CallbackArgFlow mergedFlow =
+                    argFlow == null
+                            ? other.argFlow
+                            : (other.argFlow == null ? argFlow : argFlow.join(other.argFlow));
+            RetainedContract mergedRet =
+                    retainedContract == null
+                            ? other.retainedContract
+                            : (other.retainedContract == null
+                                    ? retainedContract
+                                    : (other.retainedContract.requiredEffects().isDeterministic()
+                                                    && !retainedContract
+                                                            .requiredEffects()
+                                                            .isDeterministic()
+                                            ? other.retainedContract
+                                            : retainedContract));
+            return new CallbackClause(
+                    paramIndex,
+                    invocation.join(other.invocation),
+                    explicitForwarding || other.explicitForwarding,
+                    mergedFlow,
+                    CallbackReturnSink.join(returnSink, other.returnSink),
+                    mergedRet);
+        }
+    }
+
+    /** Sealed algebraic recipe for computing a call's return {@link Reachability.Origin}. */
+    sealed interface ReturnRecipe {
+        record Immutable() implements ReturnRecipe {}
+
+        record Fresh(
+                BitSet absorbedArgs,
+                boolean absorbRecv,
+                boolean skipBorrowedImmutableElemContainers)
+                implements ReturnRecipe {}
+
+        record CursorView() implements ReturnRecipe {}
+
+        record Projection(
+                boolean fromRecv,
+                BitSet fromArgs,
+                String literalIndexSegment,
+                boolean preserveUniqueWhenNoArgs)
+                implements ReturnRecipe {}
+
+        record SummaryFlow(
+                boolean known,
+                boolean returnThis,
+                BitSet returnParams,
+                boolean returnExternal,
+                Set<Object> returnedFrameLocals,
+                boolean purePreserveFresh)
+                implements ReturnRecipe {}
+
+        record External(boolean joinRecv, BitSet joinArgs) implements ReturnRecipe {}
+
+        ReturnRecipe IMMUTABLE = new Immutable();
+        ReturnRecipe CURSOR_VIEW = new CursorView();
+        ReturnRecipe OPAQUE_EXTERNAL = new External(true, new BitSet(0));
+
+        static ReturnRecipe join(ReturnRecipe a, ReturnRecipe b) {
+            if (a == null || a instanceof Immutable) {
+                return b != null ? b : IMMUTABLE;
+            }
+            if (b == null || b instanceof Immutable) {
+                return a;
+            }
+            if (a.equals(b)) {
+                return a;
+            }
+            if (a instanceof Fresh fa && b instanceof Fresh fb) {
+                BitSet merged = (BitSet) fa.absorbedArgs().clone();
+                merged.or(fb.absorbedArgs());
+                return new Fresh(
+                        merged,
+                        fa.absorbRecv() || fb.absorbRecv(),
+                        fa.skipBorrowedImmutableElemContainers()
+                                && fb.skipBorrowedImmutableElemContainers());
+            }
+            if (a instanceof Projection pa && b instanceof Projection pb) {
+                BitSet merged = (BitSet) pa.fromArgs().clone();
+                merged.or(pb.fromArgs());
+                String seg =
+                        Objects.equals(pa.literalIndexSegment(), pb.literalIndexSegment())
+                                ? pa.literalIndexSegment()
+                                : null;
+                return new Projection(
+                        pa.fromRecv() || pb.fromRecv(),
+                        merged,
+                        seg,
+                        pa.preserveUniqueWhenNoArgs() && pb.preserveUniqueWhenNoArgs());
+            }
+            if (a instanceof SummaryFlow sa && b instanceof SummaryFlow sb) {
+                BitSet merged = (BitSet) sa.returnParams().clone();
+                merged.or(sb.returnParams());
+                Set<Object> locals = Collections.newSetFromMap(new IdentityHashMap<>());
+                locals.addAll(sa.returnedFrameLocals());
+                locals.addAll(sb.returnedFrameLocals());
+                return new SummaryFlow(
+                        sa.known() && sb.known(),
+                        sa.returnThis() || sb.returnThis(),
+                        merged,
+                        sa.returnExternal() || sb.returnExternal(),
+                        locals,
+                        sa.purePreserveFresh() && sb.purePreserveFresh());
+            }
+            // Widen heterogeneous return recipes to External joining receiver and all mentioned
+            // arguments.
+            BitSet args = new BitSet();
+            boolean recv = false;
+            for (ReturnRecipe r : new ReturnRecipe[] {a, b}) {
+                switch (r) {
+                    case Immutable ignored -> {}
+                    case Fresh f -> {
+                        args.or(f.absorbedArgs());
+                        recv |= f.absorbRecv();
+                    }
+                    case CursorView ignored -> recv = true;
+                    case Projection p -> {
+                        args.or(p.fromArgs());
+                        recv |= p.fromRecv();
+                    }
+                    case SummaryFlow s -> {
+                        args.or(s.returnParams());
+                        recv |= s.returnThis() || !s.known();
+                    }
+                    case External e -> {
+                        args.or(e.joinArgs());
+                        recv |= e.joinRecv();
+                    }
+                }
+            }
+            return new External(recv, args);
+        }
+    }
+
+    SlotMode paramModeFor(int slotIndex) {
+        if (paramModes.length == 0) {
+            return SlotMode.SHARED_READ;
+        }
+        if (slotIndex < 0) {
+            return SlotMode.SHARED_READ;
+        }
+        if (slotIndex < paramModes.length) {
+            return paramModes[slotIndex];
+        }
+        return varArgs ? paramModes[paramModes.length - 1] : SlotMode.SHARED_READ;
+    }
+
+    /** Pessimistic top contract for unknown/opaque callees ({@code BIP052-D4}). */
+    static CallContract unknown(boolean hasReceiver, int arity) {
+        SlotMode[] pModes = new SlotMode[arity];
+        Arrays.fill(pModes, SlotMode.UNKNOWN);
+        BitSet allArgs = new BitSet(arity);
+        if (arity > 0) {
+            allArgs.set(0, arity);
+        }
+        EffectSet topEffects =
+                EffectSet.ofInferred(
+                        EnumSet.noneOf(Effect.class), hasReceiver, false, false, false);
+        return new CallContract(
+                topEffects,
+                true,
+                false,
+                false,
+                false,
+                Set.of(),
+                Set.of(),
+                hasReceiver ? SlotMode.UNKNOWN : null,
+                pModes,
+                false,
+                List.of(),
+                new ReturnRecipe.External(hasReceiver, allArgs),
+                false);
+    }
+
+    /** Sound join on the {@code CallContract} semilattice (for union/overloaded callees). */
+    CallContract join(CallContract other) {
+        EffectSet joinedFx = joinEffects(this.effects, other.effects);
+        SlotMode joinedRecv =
+                this.receiverMode == null
+                        ? other.receiverMode
+                        : (other.receiverMode == null
+                                ? this.receiverMode
+                                : this.receiverMode.join(other.receiverMode));
+        int maxArity = Math.max(this.paramModes.length, other.paramModes.length);
+        SlotMode[] joinedParams = new SlotMode[maxArity];
+        for (int i = 0; i < maxArity; i++) {
+            SlotMode a = i < this.paramModes.length ? this.paramModes[i] : this.paramModeFor(i);
+            SlotMode b = i < other.paramModes.length ? other.paramModes[i] : other.paramModeFor(i);
+            joinedParams[i] = a.join(b);
+        }
+        Set<Object> reads = unionIdentity(this.frameReadOwners, other.frameReadOwners);
+        Set<Object> writes = unionIdentity(this.frameWriteOwners, other.frameWriteOwners);
+        List<CallbackClause> mergedCbs = joinCallbacks(this.callbacks, other.callbacks);
+        return new CallContract(
+                joinedFx,
+                this.throwsJavaError || other.throwsJavaError,
+                this.explicitNothrow && other.explicitNothrow,
+                this.hasRuntimeCallCheck || other.hasRuntimeCallCheck,
+                this.isJavaCall && other.isJavaCall,
+                reads,
+                writes,
+                joinedRecv,
+                joinedParams,
+                this.varArgs || other.varArgs,
+                mergedCbs,
+                ReturnRecipe.join(this.returnRecipe, other.returnRecipe),
+                this.localFreshRecvConfined && other.localFreshRecvConfined);
+    }
+
+    static EffectSet joinEffects(EffectSet a, EffectSet b) {
+        EnumSet<Effect> kept = EffectSet.copySet(a.effects());
+        kept.retainAll(b.effects());
+        boolean mutThis = a.mutThis() || b.mutThis();
+        boolean borrowThis = a.borrowThis() && b.borrowThis();
+        boolean uniqueResult = a.uniqueResult() && b.uniqueResult();
+        boolean terminating = a.terminating() && b.terminating();
+        if (mutThis) {
+            kept.remove(Effect.PURE);
+        }
+        return EffectSet.ofInferred(kept, mutThis, borrowThis, uniqueResult, terminating);
+    }
+
+    private static Set<Object> unionIdentity(Set<Object> a, Set<Object> b) {
+        if (a.isEmpty()) {
+            return b;
+        }
+        if (b.isEmpty()) {
+            return a;
+        }
+        Set<Object> out = Collections.newSetFromMap(new IdentityHashMap<>());
+        out.addAll(a);
+        out.addAll(b);
+        return out;
+    }
+
+    private static List<CallbackClause> joinCallbacks(
+            List<CallbackClause> a, List<CallbackClause> b) {
+        if (a.isEmpty()) {
+            return b;
+        }
+        if (b.isEmpty()) {
+            return a;
+        }
+        Map<Integer, CallbackClause> byIdx = new HashMap<>();
+        for (CallbackClause c : a) {
+            byIdx.merge(c.paramIndex(), c, CallbackClause::join);
+        }
+        for (CallbackClause c : b) {
+            byIdx.merge(c.paramIndex(), c, CallbackClause::join);
+        }
+        List<CallbackClause> out = new ArrayList<>(byIdx.values());
+        out.sort((x, y) -> Integer.compare(x.paramIndex(), y.paramIndex()));
+        return List.copyOf(out);
+    }
+
+    @Override
+    public boolean equals(Object o) {
+        if (this == o) {
+            return true;
+        }
+        if (!(o instanceof CallContract that)) {
+            return false;
+        }
+        return throwsJavaError == that.throwsJavaError
+                && explicitNothrow == that.explicitNothrow
+                && hasRuntimeCallCheck == that.hasRuntimeCallCheck
+                && isJavaCall == that.isJavaCall
+                && varArgs == that.varArgs
+                && localFreshRecvConfined == that.localFreshRecvConfined
+                && Objects.equals(effects, that.effects)
+                && Objects.equals(frameReadOwners, that.frameReadOwners)
+                && Objects.equals(frameWriteOwners, that.frameWriteOwners)
+                && Objects.equals(receiverMode, that.receiverMode)
+                && Arrays.equals(paramModes, that.paramModes)
+                && Objects.equals(callbacks, that.callbacks)
+                && Objects.equals(returnRecipe, that.returnRecipe);
+    }
+
+    @Override
+    public int hashCode() {
+        int h =
+                Objects.hash(
+                        effects,
+                        throwsJavaError,
+                        explicitNothrow,
+                        hasRuntimeCallCheck,
+                        isJavaCall,
+                        frameReadOwners,
+                        frameWriteOwners,
+                        receiverMode,
+                        varArgs,
+                        callbacks,
+                        returnRecipe,
+                        localFreshRecvConfined);
+        return 31 * h + Arrays.hashCode(paramModes);
+    }
+}

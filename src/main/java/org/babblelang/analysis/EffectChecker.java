@@ -15,7 +15,6 @@ import org.antlr.v4.runtime.tree.ParseTree;
 import org.babblelang.effects.Effect;
 import org.babblelang.parser.BabbleParser;
 import org.babblelang.runtime.ClassShape;
-import org.babblelang.runtime.Operators;
 import org.babblelang.runtime.TestOnly;
 
 /**
@@ -73,20 +72,53 @@ final class EffectChecker {
 
     record CallableSummary(
             EffectSet effects,
-            boolean[] mutParams,
-            boolean[] borrowParams,
-            boolean[] uniqueParams,
+            CallContract.SlotMode receiverMode,
+            CallContract.SlotMode[] paramModes,
             Set<Object> frameReadOwners,
             Set<Object> frameWriteOwners,
-            boolean deepMutThis,
             BitSet returnParams,
             boolean returnThis,
             boolean returnExternal,
             boolean returnKnown,
             BitSet ctorStoredParams,
-            boolean[] readParams,
-            boolean readsThis,
             boolean throwsJavaError) {
+
+        CallableSummary(
+                EffectSet effects,
+                boolean[] mutParams,
+                boolean[] borrowParams,
+                boolean[] uniqueParams,
+                Set<Object> frameReadOwners,
+                Set<Object> frameWriteOwners,
+                boolean deepMutThis,
+                BitSet returnParams,
+                boolean returnThis,
+                boolean returnExternal,
+                boolean returnKnown,
+                BitSet ctorStoredParams,
+                boolean[] readParams,
+                boolean readsThis,
+                boolean throwsJavaError) {
+            this(
+                    effects,
+                    new CallContract.SlotMode(
+                            effects.mutThis(),
+                            effects.mutThis() && !deepMutThis,
+                            effects.borrowThis(),
+                            false,
+                            readsThis),
+                    CallContract.SlotMode.fromArrays(
+                            mutParams, borrowParams, uniqueParams, readParams),
+                    frameReadOwners,
+                    frameWriteOwners,
+                    returnParams,
+                    returnThis,
+                    returnExternal,
+                    returnKnown,
+                    ctorStoredParams,
+                    throwsJavaError);
+        }
+
         CallableSummary(
                 EffectSet effects,
                 boolean[] mutParams,
@@ -151,12 +183,36 @@ final class EffectChecker {
                     false);
         }
 
+        boolean[] mutParams() {
+            return CallContract.SlotMode.mutFlags(paramModes);
+        }
+
+        boolean[] borrowParams() {
+            return CallContract.SlotMode.borrowFlags(paramModes);
+        }
+
+        boolean[] uniqueParams() {
+            return CallContract.SlotMode.uniqueFlags(paramModes);
+        }
+
+        boolean[] readParams() {
+            return CallContract.SlotMode.readFlags(paramModes);
+        }
+
+        boolean deepMutThis() {
+            return receiverMode.mut() && !receiverMode.shallow();
+        }
+
+        boolean readsThis() {
+            return receiverMode.read();
+        }
+
         /**
          * Where this callable sits on the purity lattice it shares with Java call profiles
          * (BIP027-I5).
          */
         Purity purity() {
-            return Purity.of(effects, mutParams);
+            return Purity.of(effects, paramModes);
         }
 
         @TestOnly
@@ -208,17 +264,13 @@ final class EffectChecker {
             if (!(o instanceof CallableSummary that)) {
                 return false;
             }
-            return deepMutThis == that.deepMutThis
-                    && returnThis == that.returnThis
+            return returnThis == that.returnThis
                     && returnExternal == that.returnExternal
                     && returnKnown == that.returnKnown
-                    && readsThis == that.readsThis
                     && throwsJavaError == that.throwsJavaError
                     && Objects.equals(effects, that.effects)
-                    && Arrays.equals(mutParams, that.mutParams)
-                    && Arrays.equals(borrowParams, that.borrowParams)
-                    && Arrays.equals(uniqueParams, that.uniqueParams)
-                    && Arrays.equals(readParams, that.readParams)
+                    && Objects.equals(receiverMode, that.receiverMode)
+                    && Arrays.equals(paramModes, that.paramModes)
                     && Objects.equals(frameReadOwners, that.frameReadOwners)
                     && Objects.equals(frameWriteOwners, that.frameWriteOwners)
                     && Objects.equals(returnParams, that.returnParams)
@@ -230,37 +282,51 @@ final class EffectChecker {
             int result =
                     Objects.hash(
                             effects,
+                            receiverMode,
                             frameReadOwners,
                             frameWriteOwners,
-                            deepMutThis,
                             returnParams,
                             returnThis,
                             returnExternal,
                             returnKnown,
                             ctorStoredParams,
-                            readsThis,
                             throwsJavaError);
-            result = 31 * result + Arrays.hashCode(mutParams);
-            result = 31 * result + Arrays.hashCode(borrowParams);
-            result = 31 * result + Arrays.hashCode(uniqueParams);
-            result = 31 * result + Arrays.hashCode(readParams);
-            return result;
+            return 31 * result + Arrays.hashCode(paramModes);
         }
     }
 
     record JavaCallProfile(
             EffectSet effects,
-            boolean mutReceiver,
-            boolean borrowReceiver,
-            boolean[] mutParams,
-            boolean[] borrowParams,
-            boolean[] uniqueParams,
+            CallContract.SlotMode receiverMode,
+            CallContract.SlotMode[] paramModes,
             boolean explicitNothrow,
             boolean view,
-            boolean shallow,
-            boolean fresh,
-            boolean readsReceiver,
-            boolean[] readParams) {
+            boolean fresh) {
+
+        JavaCallProfile(
+                EffectSet effects,
+                boolean mutReceiver,
+                boolean borrowReceiver,
+                boolean[] mutParams,
+                boolean[] borrowParams,
+                boolean[] uniqueParams,
+                boolean explicitNothrow,
+                boolean view,
+                boolean shallow,
+                boolean fresh,
+                boolean readsReceiver,
+                boolean[] readParams) {
+            this(
+                    effects,
+                    new CallContract.SlotMode(
+                            mutReceiver, shallow, borrowReceiver, false, readsReceiver),
+                    CallContract.SlotMode.fromArrays(
+                            mutParams, borrowParams, uniqueParams, readParams),
+                    explicitNothrow,
+                    view,
+                    fresh);
+        }
+
         JavaCallProfile(
                 EffectSet effects,
                 boolean mutReceiver,
@@ -332,12 +398,66 @@ final class EffectChecker {
                     allTrue(mutParams.length));
         }
 
+        boolean mutReceiver() {
+            return receiverMode.mut();
+        }
+
+        boolean borrowReceiver() {
+            return receiverMode.borrow();
+        }
+
+        boolean shallow() {
+            return receiverMode.shallow();
+        }
+
+        boolean readsReceiver() {
+            return receiverMode.read();
+        }
+
+        boolean[] mutParams() {
+            return CallContract.SlotMode.mutFlags(paramModes);
+        }
+
+        boolean[] borrowParams() {
+            return CallContract.SlotMode.borrowFlags(paramModes);
+        }
+
+        boolean[] uniqueParams() {
+            return CallContract.SlotMode.uniqueFlags(paramModes);
+        }
+
+        boolean[] readParams() {
+            return CallContract.SlotMode.readFlags(paramModes);
+        }
+
         /**
          * Where this Java callee sits on the purity lattice it shares with Babble callable
          * summaries (BIP027-I5).
          */
         Purity purity() {
-            return Purity.of(effects, mutParams);
+            return Purity.of(effects, paramModes);
+        }
+
+        @Override
+        public boolean equals(Object o) {
+            if (this == o) {
+                return true;
+            }
+            if (!(o instanceof JavaCallProfile that)) {
+                return false;
+            }
+            return explicitNothrow == that.explicitNothrow
+                    && view == that.view
+                    && fresh == that.fresh
+                    && Objects.equals(effects, that.effects)
+                    && Objects.equals(receiverMode, that.receiverMode)
+                    && Arrays.equals(paramModes, that.paramModes);
+        }
+
+        @Override
+        public int hashCode() {
+            int result = Objects.hash(effects, receiverMode, explicitNothrow, view, fresh);
+            return 31 * result + Arrays.hashCode(paramModes);
         }
 
         private static boolean[] allTrue(int n) {
@@ -939,244 +1059,16 @@ final class EffectChecker {
 
     private Map<ParserRuleContext, Set<ParserRuleContext>> buildCallGraph(
             List<ParserRuleContext> callables) {
-        Set<ParserRuleContext> callableSet = Collections.newSetFromMap(new IdentityHashMap<>());
-        callableSet.addAll(callables);
-        Map<ParserRuleContext, Set<ParserRuleContext>> edges = new IdentityHashMap<>();
-        for (ParserRuleContext c : callables) {
-            Set<ParserRuleContext> targets = Collections.newSetFromMap(new IdentityHashMap<>());
-            collectCallsInCallable(c, c, callableSet, targets);
-            edges.put(c, targets);
-        }
-        return edges;
-    }
-
-    private void collectCallsInCallable(
-            ParseTree tree,
-            ParserRuleContext owner,
-            Set<ParserRuleContext> callableSet,
-            Set<ParserRuleContext> out) {
-        if (tree != owner
-                && (tree instanceof BabbleParser.FunctionLiteralContext
-                        || tree instanceof BabbleParser.ClassExpressionContext
-                        || (tree instanceof BabbleParser.InitExpressionContext initTree
-                                && initTree.fnParameters() != null))) {
-            if (tree instanceof BabbleParser.FunctionLiteralContext innerFn
-                    && frameLocalOwner.containsKey(innerFn)) {
-                out.add(innerFn);
-            }
-            return;
-        }
-        if (tree instanceof BabbleParser.CallContext call) {
-            if (pass.analysis.calls().isDelegatingThisCall(call)) {
-                ScopeNode ownerScope = checker.scopeOf(owner);
-                TypeNode ownerNode = ownerScope != null ? ownerScope.type : null;
-                int targetIdx = checker.resolvedConstructorIndexForEffects(call);
-                if (ownerNode != null
-                        && targetIdx >= 0
-                        && targetIdx < ownerNode.constructors.size()) {
-                    TypeNode.Constructor target = ownerNode.constructors.get(targetIdx);
-                    ParserRuleContext key = target.isPrimary ? ownerNode.ctx : target.initBlock;
-                    if (key != null && callableSet.contains(key)) {
-                        out.add(key);
-                    }
-                }
-            }
-            if (call.expression() instanceof BabbleParser.SelectorContext sel
-                    && sel.expression() == null) {
-                Object resolved =
-                        checker.resolveNameForEffects(
-                                sel.ID().getText(), checker.occurrenceScopeOf(sel));
-                if (resolved instanceof BabbleParser.DefExpressionContext def
-                        && def.value instanceof BabbleParser.FunctionLiteralContext lit
-                        && callableSet.contains(lit)) {
-                    out.add(lit);
-                }
-            }
-            Type callee = checker.rawTypeOf(call.expression());
-            for (Type m : Type.membersOf(callee)) {
-                if (m instanceof Type.Function fn) {
-                    BabbleParser.FunctionLiteralContext lit = checker.literalOf(fn);
-                    if (lit != null && callableSet.contains(lit)) {
-                        out.add(lit);
-                    }
-                } else if (m instanceof Type.Overloaded ov) {
-                    for (Type.Function fn : ov.alternatives()) {
-                        BabbleParser.FunctionLiteralContext lit = checker.literalOf(fn);
-                        if (lit != null && callableSet.contains(lit)) {
-                            out.add(lit);
-                        }
-                    }
-                } else if (m instanceof Type.ClassValue cv) {
-                    int ctorIdx = checker.resolvedConstructorIndexForEffects(call);
-                    ParserRuleContext key = cv.node().ctx;
-                    if (ctorIdx >= 0 && ctorIdx < cv.node().constructors.size()) {
-                        TypeNode.Constructor c = cv.node().constructors.get(ctorIdx);
-                        key = c.isPrimary ? cv.node().ctx : c.initBlock;
-                    }
-                    if (key != null && callableSet.contains(key)) {
-                        out.add(key);
-                    }
-                }
-            }
-            for (BabbleParser.CallParameterContext arg : call.callParameters().callParameter()) {
-                Type argType = checker.rawTypeOf(arg.expression());
-                for (Type m : Type.membersOf(argType)) {
-                    if (m instanceof Type.Function fn) {
-                        BabbleParser.FunctionLiteralContext lit = checker.literalOf(fn);
-                        if (lit != null && callableSet.contains(lit)) {
-                            out.add(lit);
-                        }
-                    }
-                }
-            }
-        } else if (tree instanceof BabbleParser.SelectorContext sel && sel.expression() != null) {
-            // Possible Babble `.toString()` invocation or field access.
-            Type recv = checker.rawTypeOf(sel.expression());
-            for (Type m : Type.membersOf(recv)) {
-                if (m instanceof Type.Instance inst) {
-                    TypeNode.Member mem = inst.node().members.get(ScopeAnalysis.selectorName(sel));
-                    if (mem != null && mem.function != null && callableSet.contains(mem.function)) {
-                        out.add(mem.function);
-                    }
-                }
-            }
-        } else if (tree instanceof BabbleParser.BinaryOpContext bin) {
-            String op = bin.op.getText();
-            if ("+".equals(op)) {
-                addToStringTargets(checker.rawTypeOf(bin.left), callableSet, out);
-                addToStringTargets(checker.rawTypeOf(bin.right), callableSet, out);
-            }
-            String opMethod = Operators.method(op);
-            if (opMethod != null) {
-                addOperatorTargets(checker.rawTypeOf(bin.left), opMethod, callableSet, out);
-            }
-        } else if (tree instanceof BabbleParser.NegateContext neg) {
-            addOperatorTargets(checker.rawTypeOf(neg.operand), Operators.NEGATE, callableSet, out);
-        } else if (tree instanceof BabbleParser.AssignExpressionContext assign) {
-            String baseOp = Operators.compound(assign.op.getText());
-            String opMethod = baseOp != null ? Operators.method(baseOp) : null;
-            if (opMethod != null) {
-                addOperatorTargets(compoundAssignLhsType(assign), opMethod, callableSet, out);
-                addOperatorTargets(checker.rawTypeOf(assign), opMethod, callableSet, out);
-            }
-        }
-        for (int i = 0; i < tree.getChildCount(); i++) {
-            collectCallsInCallable(tree.getChild(i), owner, callableSet, out);
-        }
-    }
-
-    private void addOperatorTargets(
-            Type type,
-            String methodName,
-            Set<ParserRuleContext> callableSet,
-            Set<ParserRuleContext> out) {
-        if (type == null) {
-            return;
-        }
-        for (Type m : Type.membersOf(TypeAlgebra.unwrapFrozen(type))) {
-            if (m instanceof Type.Instance inst) {
-                TypeNode.Member mem = checker.findMemberOnNode(inst.node(), methodName);
-                if (mem == null) {
-                    continue;
-                }
-                if (mem.function != null && callableSet.contains(mem.function)) {
-                    out.add(mem.function);
-                }
-                Type mt = checker.memberTypeForEffects(inst.node(), mem);
-                if (mt instanceof Type.Function tf) {
-                    BabbleParser.FunctionLiteralContext lit = checker.literalOf(tf);
-                    if (lit != null && callableSet.contains(lit)) {
-                        out.add(lit);
-                    }
-                } else if (mt instanceof Type.Overloaded ov) {
-                    for (Type.Function tf : ov.alternatives()) {
-                        BabbleParser.FunctionLiteralContext lit = checker.literalOf(tf);
-                        if (lit != null && callableSet.contains(lit)) {
-                            out.add(lit);
-                        }
-                    }
-                }
-            }
-        }
+        return EffectCallGraph.build(this, callables);
     }
 
     Type compoundAssignLhsType(BabbleParser.AssignExpressionContext assign) {
-        BabbleParser.ExpressionContext recv = ScopeAnalysis.assignReceiver(assign);
-        String name = ScopeAnalysis.assignName(assign);
-        if (recv == null) {
-            Object resolved =
-                    checker.resolveNameForEffects(name, checker.occurrenceScopeOf(assign));
-            return resolved instanceof ParserRuleContext decl
-                    ? checker.typeOfDeclarationForEffects(decl)
-                    : checker.rawTypeOf(assign);
-        }
-        Type recvType = TypeAlgebra.unwrapFrozen(checker.rawTypeOf(recv));
-        List<Type> memberTypes = new ArrayList<>();
-        for (Type m : Type.membersOf(recvType)) {
-            if (m instanceof Type.Instance inst) {
-                TypeNode.Member member = checker.findMemberOnNode(inst.node(), name);
-                if (member != null) {
-                    memberTypes.add(checker.memberTypeForEffects(inst.node(), member));
-                }
-            }
-        }
-        if (!memberTypes.isEmpty()) {
-            return memberTypes.size() == 1 ? memberTypes.get(0) : Type.union(memberTypes);
-        }
-        return checker.rawTypeOf(assign);
+        return EffectCallGraph.compoundAssignLhsType(this, assign);
     }
 
     void addToStringTargets(
             Type type, Set<? extends ParserRuleContext> callableSet, Set<ParserRuleContext> out) {
-        addToStringTargets(type, callableSet, out, new java.util.HashSet<>());
-    }
-
-    private void addToStringTargets(
-            Type type,
-            Set<? extends ParserRuleContext> callableSet,
-            Set<ParserRuleContext> out,
-            Set<Type> visited) {
-        if (type == null || !visited.add(type)) {
-            return;
-        }
-        if (type instanceof Type.Frozen f) {
-            addToStringTargets(f.of(), callableSet, out, visited);
-            return;
-        }
-        if (type instanceof Type.Array arr) {
-            addToStringTargets(arr.element(), callableSet, out, visited);
-            return;
-        }
-        if (type instanceof Type.Intersection inter) {
-            for (Type m : inter.members()) {
-                addToStringTargets(m, callableSet, out, visited);
-            }
-            return;
-        }
-        for (Type m : Type.membersOf(type)) {
-            if (m instanceof Type.Instance inst) {
-                TypeNode.Member ts = checker.findMemberOnNode(inst.node(), "toString");
-                if (ts != null && ts.function != null && callableSet.contains(ts.function)) {
-                    out.add(ts.function);
-                } else if (ts == null && inst.node().kind == ClassShape.Kind.VALUE_CLASS) {
-                    for (TypeNode.Member field : inst.node().members.values()) {
-                        if (!field.isMethod()) {
-                            addToStringTargets(
-                                    checker.memberTypeForEffects(inst.node(), field),
-                                    callableSet,
-                                    out,
-                                    visited);
-                        }
-                    }
-                }
-            } else if (m instanceof Type.JavaInstance ji) {
-                for (Type arg : ji.typeArguments()) {
-                    addToStringTargets(arg, callableSet, out, visited);
-                }
-            } else if (m != type) {
-                addToStringTargets(m, callableSet, out, visited);
-            }
-        }
+        EffectCallGraph.addToStringTargets(this, type, callableSet, out);
     }
 
     // ================================================================ 7. Body Transfer & Alias

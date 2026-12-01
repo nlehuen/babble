@@ -399,7 +399,7 @@ final class InitEffectAnalyzer {
         return acc;
     }
 
-    private static Reachability.Origin collectCapturedOrigin(
+    static Reachability.Origin collectCapturedOrigin(
             EffectChecker ec,
             EffectBodyWalker w,
             ParserRuleContext scopeOwner,
@@ -625,151 +625,7 @@ final class InitEffectAnalyzer {
         return a.join(b);
     }
 
-    static Reachability.Origin evalDelegatingThisCall(
-            EffectChecker ec,
-            EffectBodyWalker w,
-            CallEffectAnalyzer calls,
-            BabbleParser.CallContext cc,
-            BabbleParser.ExpressionContext calleeExpr,
-            List<BabbleParser.CallParameterContext> args,
-            BabbleParser.ExpressionContext[] argExprs,
-            Reachability.Origin[] argOrigins) {
-        ScopeNode ts = BlockScopes.thisScope(w.ownerScope);
-        TypeNode node = ts != null ? ts.type : null;
-        if (node != null) {
-            int ctorIdx = ec.checker.resolvedConstructorIndexForEffects(cc);
-            EffectChecker.CallableSummary cs = ec.constructorSummary(node, ctorIdx);
-            if (cs != null) {
-                w.applyEffects(cs.effects());
-                if (!cs.effects().borrowThis()) {
-                    w.accum.borrowThis = false;
-                }
-                List<Type.Parameter> cParams =
-                        ec.checker.constructorParamsForEffects(node, ctorIdx);
-                for (int i = 0; i < args.size(); i++) {
-                    int pIdx = ec.checker.parameterIndexForArg(cParams, args, args.get(i));
-                    boolean storedInSelf = pIdx >= 0 && cs.ctorStoredParams().get(pIdx);
-                    boolean uniqueP =
-                            pIdx >= 0 && pIdx < cs.uniqueParams().length && cs.uniqueParams()[pIdx];
-                    if (storedInSelf
-                            && !uniqueP
-                            && !w.isUnattachedUniqueOrImmutable(
-                                    argOrigins[i], w.effectiveType(argExprs[i]))) {
-                        w.accum.ctorStoredParams.or(argOrigins[i].flattenElements().params);
-                    }
-                }
-                calls.applyBabbleArgEffects(
-                        cc,
-                        calleeExpr,
-                        cParams,
-                        cs.mutParams(),
-                        cs.borrowParams(),
-                        cs.uniqueParams(),
-                        null,
-                        Reachability.Origin.IMMUTABLE,
-                        false,
-                        false,
-                        true,
-                        cs.effects().isHermetic(),
-                        args,
-                        argExprs,
-                        argOrigins);
-                applyConstructorCallingEffects(
-                        calls, node, ctorIdx, cParams, cc, args, argExprs, argOrigins);
-            }
-        }
-        return Reachability.Origin.IMMUTABLE;
-    }
-
-    static Reachability.Origin evalClassConstructorCall(
-            EffectChecker ec,
-            EffectBodyWalker w,
-            CallEffectAnalyzer calls,
-            Type.ClassValue cv,
-            ParserRuleContext call,
-            BabbleParser.ExpressionContext calleeExpr,
-            List<BabbleParser.CallParameterContext> args,
-            BabbleParser.ExpressionContext[] argExprs,
-            Reachability.Origin[] argOrigins,
-            Type resType) {
-        int ctorIdx =
-                call instanceof BabbleParser.CallContext cc
-                        ? ec.checker.resolvedConstructorIndexForEffects(cc)
-                        : 0;
-        EffectChecker.CallableSummary cs = ec.constructorSummary(cv.node(), ctorIdx);
-        boolean imm = ec.javaResolver.isDeeplyImmutable(resType);
-        boolean ctorHermetic = cs != null && cs.effects().isHermetic();
-        boolean ctorFresh = ctorHermetic && cs.effects().borrowThis();
-        Reachability.Origin ctorOrigin =
-                ctorFresh
-                        ? Reachability.Origin.ofUnique(call, null, imm)
-                        : Reachability.Origin.ofExternal(call, imm);
-        if (cv.node().ctx instanceof BabbleParser.ClassExpressionContext clsCtx) {
-            Reachability.Origin clsCaptured =
-                    collectCapturedOrigin(ec, w, clsCtx, "captured class", call);
-            if (clsCaptured != Reachability.Origin.IMMUTABLE) {
-                ctorOrigin =
-                        ctorOrigin == Reachability.Origin.IMMUTABLE
-                                ? Reachability.Origin.ofUnique(call, null, false)
-                                        .absorbElement(clsCaptured)
-                                : ctorOrigin.absorbElement(clsCaptured);
-            }
-        }
-        if (cs != null) {
-            w.applyCallableSummaryEffects(cs);
-            List<Type.Parameter> cParams =
-                    ec.checker.constructorParamsForEffects(cv.node(), ctorIdx);
-            boolean directPrimaryFields = isDirectPrimaryFieldConstructor(cv.node(), ctorIdx);
-            for (int i = 0; i < args.size(); i++) {
-                int pIdx = ec.checker.parameterIndexForArg(cParams, args, args.get(i));
-                boolean storedInSelf = pIdx >= 0 && cs.ctorStoredParams().get(pIdx);
-                boolean borrowed =
-                        pIdx >= 0 && pIdx < cs.borrowParams().length && cs.borrowParams()[pIdx];
-                boolean uniqueP =
-                        pIdx >= 0 && pIdx < cs.uniqueParams().length && cs.uniqueParams()[pIdx];
-                if ((storedInSelf || !borrowed)
-                        && !uniqueP
-                        && !w.isUnattachedUniqueOrImmutable(
-                                argOrigins[i], w.effectiveType(argExprs[i]))) {
-                    if (argOrigins[i].owned() && argOrigins[i].uniqueOwner != null) {
-                        w.demoteUniqueOwner(
-                                argOrigins[i].uniqueOwner, Reachability.Origin.IMMUTABLE);
-                    }
-                    if (!imm) {
-                        String fieldName =
-                                (directPrimaryFields && pIdx >= 0 && pIdx < cParams.size())
-                                        ? cParams.get(pIdx).name()
-                                        : Reachability.ANY_FIELD;
-                        ctorOrigin =
-                                ctorFresh
-                                        ? ctorOrigin.absorbField(fieldName, argOrigins[i])
-                                        : ctorOrigin.withFieldPaths(fieldName, argOrigins[i]);
-                    }
-                }
-            }
-            calls.applyBabbleArgEffects(
-                    call,
-                    calleeExpr,
-                    cParams,
-                    cs.mutParams(),
-                    cs.borrowParams(),
-                    cs.uniqueParams(),
-                    null,
-                    Reachability.Origin.IMMUTABLE,
-                    false,
-                    false,
-                    true,
-                    ctorHermetic,
-                    args,
-                    argExprs,
-                    argOrigins);
-            applyConstructorCallingEffects(
-                    calls, cv.node(), ctorIdx, cParams, call, args, argExprs, argOrigins);
-        }
-        return ctorOrigin;
-    }
-
-    private static boolean isDirectPrimaryFieldConstructor(TypeNode node, int ctorIdx) {
+    static boolean isDirectPrimaryFieldConstructor(TypeNode node, int ctorIdx) {
         if (node == null
                 || ctorIdx != 0
                 || !(node.ctx instanceof BabbleParser.ClassExpressionContext cls)) {
@@ -844,34 +700,6 @@ final class InitEffectAnalyzer {
 
     static boolean isDirectThisExpr(BabbleParser.ExpressionContext expr) {
         return EffectBodyWalker.unwrapParens(expr) instanceof BabbleParser.ThisExpressionContext;
-    }
-
-    private static void applyConstructorCallingEffects(
-            CallEffectAnalyzer calls,
-            TypeNode node,
-            int ctorIdx,
-            List<Type.Parameter> cParams,
-            ParserRuleContext call,
-            List<BabbleParser.CallParameterContext> args,
-            BabbleParser.ExpressionContext[] argExprs,
-            Reachability.Origin[] argOrigins) {
-        if (node == null || ctorIdx < 0 || ctorIdx >= node.constructors.size()) {
-            return;
-        }
-        TypeNode.Constructor ctor = node.constructors.get(ctorIdx);
-        if (ctor.initBlock == null || ctor.initBlock.effectPrefix() == null) {
-            return;
-        }
-        Set<Integer> forwarded =
-                TypeAnnotations.resolveForwardedParams(ctor.initBlock.effectPrefix(), cParams);
-        if (forwarded.isEmpty()) {
-            return;
-        }
-        Type.Function synthetic =
-                new Type.Function(
-                        List.of(), cParams, Type.ANY, EffectSet.EMPTY, forwarded, Set.of());
-        calls.applyForwardedCallbackEffects(
-                call, synthetic, null, Reachability.Origin.IMMUTABLE, args, argExprs, argOrigins);
     }
 
     static void verifyTopLevelAndStatics(EffectChecker ec, BabbleParser.FileContext file) {

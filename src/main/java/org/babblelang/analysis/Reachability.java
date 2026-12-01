@@ -46,6 +46,146 @@ final class Reachability {
     }
 
     /**
+     * Per-binding capture entry on a callable value ({@code BIP052-D2}, {@code BIP052-D12}).
+     *
+     * <p>The {@code (mut, shallow)} mode forms a 3-element total order: {@code readOnly (0) <
+     * shallowMut (1) < deepMut (2)}; {@code shallow} is normalized to {@code false} whenever {@code
+     * !mut}.
+     */
+    record CapturedSlot(Origin origin, boolean mut, boolean shallow, boolean frozen) {
+        CapturedSlot {
+            Objects.requireNonNull(origin, "origin");
+            if (!mut) {
+                shallow = false;
+            }
+        }
+
+        int modeRank() {
+            return !mut ? 0 : (shallow ? 1 : 2);
+        }
+
+        CapturedSlot mergeSameOrigin(CapturedSlot other) {
+            int rank = Math.max(this.modeRank(), other.modeRank());
+            return new CapturedSlot(this.origin, rank > 0, rank == 1, this.frozen || other.frozen);
+        }
+    }
+
+    /**
+     * First-class capture provenance carried on callable {@link Origin}s ({@code BIP052-D2}, {@code
+     * BIP052-D12}). {@code null} on ordinary non-callable data values.
+     */
+    record CaptureInfo(
+            Set<CapturedSlot> slots, Set<Object> frameReadOwners, Set<Object> frameWriteOwners) {
+        static final CaptureInfo NONE = new CaptureInfo(Set.of(), Set.of(), Set.of());
+
+        boolean isEmpty() {
+            return slots.isEmpty() && frameReadOwners.isEmpty() && frameWriteOwners.isEmpty();
+        }
+
+        static CaptureInfo of(
+                List<CapturedSlot> rawSlots,
+                Set<Object> frameReadOwners,
+                Set<Object> frameWriteOwners) {
+            java.util.Map<Origin, CapturedSlot> byOrigin = new java.util.HashMap<>();
+            if (rawSlots != null) {
+                for (CapturedSlot s : rawSlots) {
+                    if (s != null) {
+                        byOrigin.merge(s.origin(), s, CapturedSlot::mergeSameOrigin);
+                    }
+                }
+            }
+            Set<CapturedSlot> normSlots =
+                    byOrigin.isEmpty() ? Set.of() : Set.copyOf(byOrigin.values());
+            Set<Object> reads =
+                    frameReadOwners == null || frameReadOwners.isEmpty()
+                            ? Set.of()
+                            : Set.copyOf(frameReadOwners);
+            Set<Object> writes =
+                    frameWriteOwners == null || frameWriteOwners.isEmpty()
+                            ? Set.of()
+                            : Set.copyOf(frameWriteOwners);
+            if (normSlots.isEmpty() && reads.isEmpty() && writes.isEmpty()) {
+                return null;
+            }
+            return new CaptureInfo(normSlots, reads, writes);
+        }
+
+        static CaptureInfo join(CaptureInfo a, CaptureInfo b) {
+            if (a == null || a.isEmpty()) {
+                return b == null || b.isEmpty() ? null : b;
+            }
+            if (b == null || b.isEmpty()) {
+                return a;
+            }
+            if (a.equals(b)) {
+                return a;
+            }
+            java.util.Map<Origin, CapturedSlot> byOrigin = new java.util.HashMap<>();
+            for (CapturedSlot s : a.slots) {
+                byOrigin.merge(s.origin(), s, CapturedSlot::mergeSameOrigin);
+            }
+            for (CapturedSlot s : b.slots) {
+                byOrigin.merge(s.origin(), s, CapturedSlot::mergeSameOrigin);
+            }
+            Set<Object> reads = unionObjects(a.frameReadOwners, b.frameReadOwners);
+            Set<Object> writes = unionObjects(a.frameWriteOwners, b.frameWriteOwners);
+            return new CaptureInfo(Set.copyOf(byOrigin.values()), reads, writes);
+        }
+
+        /**
+         * Loop widening: collapses slots sharing the same {@code (mut, shallow)} bucket ({@code <=
+         * 3} buckets: readOnly, shallowMut, deepMut) via {@link Origin#widen} to guarantee finite
+         * lattice height ({@code BIP052-D12}).
+         */
+        static CaptureInfo widen(CaptureInfo a, CaptureInfo b) {
+            if (a == null || a.isEmpty()) {
+                return b == null || b.isEmpty() ? null : b;
+            }
+            if (b == null || b.isEmpty()) {
+                return a;
+            }
+            Origin[] bucketOrigin = new Origin[3];
+            boolean[] bucketFrozen = new boolean[3];
+            for (CapturedSlot s : a.slots) {
+                int r = s.modeRank();
+                bucketOrigin[r] =
+                        bucketOrigin[r] == null ? s.origin() : bucketOrigin[r].widen(s.origin());
+                bucketFrozen[r] |= s.frozen();
+            }
+            for (CapturedSlot s : b.slots) {
+                int r = s.modeRank();
+                bucketOrigin[r] =
+                        bucketOrigin[r] == null ? s.origin() : bucketOrigin[r].widen(s.origin());
+                bucketFrozen[r] |= s.frozen();
+            }
+            java.util.Map<Origin, CapturedSlot> out = new java.util.HashMap<>();
+            for (int r = 0; r < 3; r++) {
+                if (bucketOrigin[r] != null) {
+                    CapturedSlot cs =
+                            new CapturedSlot(bucketOrigin[r], r > 0, r == 1, bucketFrozen[r]);
+                    out.merge(cs.origin(), cs, CapturedSlot::mergeSameOrigin);
+                }
+            }
+            Set<Object> reads = unionObjects(a.frameReadOwners, b.frameReadOwners);
+            Set<Object> writes = unionObjects(a.frameWriteOwners, b.frameWriteOwners);
+            return new CaptureInfo(Set.copyOf(out.values()), reads, writes);
+        }
+
+        private static Set<Object> unionObjects(Set<Object> a, Set<Object> b) {
+            if (a.isEmpty()) {
+                return b;
+            }
+            if (b.isEmpty()) {
+                return a;
+            }
+            Set<Object> out = new HashSet<>(a.size() + b.size());
+            out.addAll(a);
+            out.addAll(b);
+            return Set.copyOf(out);
+        }
+    }
+
+    /**
      * Tracks alias provenance and direct binding identity for static mut/borrow/exclusivity checks.
      */
     static final class Origin {
@@ -119,6 +259,39 @@ final class Reachability {
          */
         final java.util.Map<String, Set<PathKey>> fieldPaths;
 
+        /**
+         * First-class capture provenance on callable values ({@code BIP052-D2}, {@code
+         * BIP052-D12}); {@code null} for ordinary data values.
+         */
+        final CaptureInfo capture;
+
+        Origin(
+                BitSet params,
+                boolean aliasesThis,
+                boolean external,
+                boolean unique,
+                Provenance shallow,
+                boolean moved,
+                Object uniqueOwner,
+                Set<Object> directKeys,
+                Set<PathKey> paths,
+                Set<PathKey> elementPaths,
+                java.util.Map<String, Set<PathKey>> fieldPaths,
+                CaptureInfo capture) {
+            this.params = params;
+            this.aliasesThis = aliasesThis;
+            this.external = external;
+            this.unique = unique;
+            this.shallow = shallow;
+            this.moved = moved;
+            this.uniqueOwner = uniqueOwner;
+            this.directKeys = directKeys;
+            this.paths = paths;
+            this.elementPaths = elementPaths;
+            this.fieldPaths = fieldPaths;
+            this.capture = (capture != null && capture.isEmpty()) ? null : capture;
+        }
+
         Origin(
                 BitSet params,
                 boolean aliasesThis,
@@ -131,17 +304,19 @@ final class Reachability {
                 Set<PathKey> paths,
                 Set<PathKey> elementPaths,
                 java.util.Map<String, Set<PathKey>> fieldPaths) {
-            this.params = params;
-            this.aliasesThis = aliasesThis;
-            this.external = external;
-            this.unique = unique;
-            this.shallow = shallow;
-            this.moved = moved;
-            this.uniqueOwner = uniqueOwner;
-            this.directKeys = directKeys;
-            this.paths = paths;
-            this.elementPaths = elementPaths;
-            this.fieldPaths = fieldPaths;
+            this(
+                    params,
+                    aliasesThis,
+                    external,
+                    unique,
+                    shallow,
+                    moved,
+                    uniqueOwner,
+                    directKeys,
+                    paths,
+                    elementPaths,
+                    fieldPaths,
+                    null);
         }
 
         Origin(
@@ -347,7 +522,8 @@ final class Reachability {
                     directKeys,
                     paths,
                     elementPaths,
-                    fieldPaths);
+                    fieldPaths,
+                    capture);
         }
 
         Origin deriveMember(String field, boolean immutable) {
@@ -454,7 +630,8 @@ final class Reachability {
                     directKeys,
                     paths,
                     elementPaths,
-                    fieldPaths);
+                    fieldPaths,
+                    capture);
         }
 
         /**
@@ -561,7 +738,32 @@ final class Reachability {
                     directKeys,
                     nextPaths,
                     elementPaths,
-                    fieldPaths);
+                    fieldPaths,
+                    capture);
+        }
+
+        /** Attaches first-class {@link CaptureInfo} onto a callable value ({@code BIP052-D2}). */
+        Origin withCapture(CaptureInfo nextCapture) {
+            if (this == MOVED) {
+                return this;
+            }
+            CaptureInfo norm = (nextCapture != null && nextCapture.isEmpty()) ? null : nextCapture;
+            if (Objects.equals(this.capture, norm)) {
+                return this;
+            }
+            return new Origin(
+                    (BitSet) params.clone(),
+                    aliasesThis,
+                    external,
+                    unique,
+                    cloned(shallow),
+                    moved,
+                    uniqueOwner,
+                    directKeys,
+                    paths,
+                    elementPaths,
+                    fieldPaths,
+                    norm);
         }
 
         Set<PathKey> exactAndInnerPaths() {
@@ -602,7 +804,8 @@ final class Reachability {
                     directKeys,
                     paths,
                     elementPaths,
-                    fieldPaths);
+                    fieldPaths,
+                    capture);
         }
 
         Origin join(Origin other) {
@@ -630,6 +833,7 @@ final class Reachability {
             Set<PathKey> mergedElemPaths = unionPaths(this.elementPaths, other.elementPaths);
             java.util.Map<String, Set<PathKey>> mergedFieldPaths =
                     unionFieldPaths(this.fieldPaths, other.fieldPaths);
+            CaptureInfo mergedCapture = CaptureInfo.join(this.capture, other.capture);
             boolean mergedThis = aliasesThis || other.aliasesThis;
             boolean confined = !this.external && !other.external && !mergedThis && merged.isEmpty();
             boolean mergedUnique = this.unique && other.unique && confined;
@@ -659,7 +863,8 @@ final class Reachability {
                         keys,
                         mergedPaths,
                         mergedElemPaths,
-                        mergedFieldPaths);
+                        mergedFieldPaths,
+                        mergedCapture);
             }
             return new Origin(
                     merged,
@@ -672,7 +877,8 @@ final class Reachability {
                     keys,
                     mergedPaths,
                     mergedElemPaths,
-                    mergedFieldPaths);
+                    mergedFieldPaths,
+                    mergedCapture);
         }
 
         Origin widen(Origin other) {
@@ -684,9 +890,11 @@ final class Reachability {
             Set<PathKey> widenedElemPaths = widenPaths(this.elementPaths, other.elementPaths);
             java.util.Map<String, Set<PathKey>> widenedFieldPaths =
                     widenFieldPaths(this.fieldPaths, other.fieldPaths);
+            CaptureInfo widenedCapture = CaptureInfo.widen(this.capture, other.capture);
             if (widenedPaths.equals(joined.paths)
                     && widenedElemPaths.equals(joined.elementPaths)
-                    && widenedFieldPaths.equals(joined.fieldPaths)) {
+                    && widenedFieldPaths.equals(joined.fieldPaths)
+                    && Objects.equals(widenedCapture, joined.capture)) {
                 return joined;
             }
             return new Origin(
@@ -700,7 +908,8 @@ final class Reachability {
                     joined.directKeys,
                     widenedPaths,
                     widenedElemPaths,
-                    widenedFieldPaths);
+                    widenedFieldPaths,
+                    widenedCapture);
         }
 
         private Origin withoutExactSingleKey() {
@@ -715,7 +924,8 @@ final class Reachability {
                     directKeys,
                     paths,
                     elementPaths,
-                    fieldPaths);
+                    fieldPaths,
+                    capture);
         }
 
         private static Provenance cloned(Provenance p) {
@@ -742,7 +952,8 @@ final class Reachability {
                     && directKeys.equals(that.directKeys)
                     && paths.equals(that.paths)
                     && elementPaths.equals(that.elementPaths)
-                    && fieldPaths.equals(that.fieldPaths);
+                    && fieldPaths.equals(that.fieldPaths)
+                    && Objects.equals(capture, that.capture);
         }
 
         @Override
@@ -758,7 +969,8 @@ final class Reachability {
                     directKeys,
                     paths,
                     elementPaths,
-                    fieldPaths);
+                    fieldPaths,
+                    capture);
         }
     }
 

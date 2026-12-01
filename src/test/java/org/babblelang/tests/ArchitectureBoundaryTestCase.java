@@ -70,6 +70,9 @@ public class ArchitectureBoundaryTestCase {
                     "org/babblelang/analysis/EffectDiagnosticPort",
                     "org/babblelang/analysis/EffectFlowState",
                     "org/babblelang/analysis/EffectEscapeRules",
+                    "org/babblelang/analysis/CallContract",
+                    "org/babblelang/analysis/CallTransfer",
+                    "org/babblelang/analysis/CallbackTransfer",
                     "org/babblelang/analysis/JavaEffectResolver",
                     "org/babblelang/analysis/EffectFixpointDriver",
                     "org/babblelang/analysis/SymbolicEffectSummary",
@@ -308,7 +311,10 @@ public class ArchitectureBoundaryTestCase {
                         "org/babblelang/analysis/EffectBodyWalker",
                         "org/babblelang/analysis/EffectFlowState",
                         "org/babblelang/analysis/EffectEscapeRules",
-                        "org/babblelang/analysis/EffectDiagnosticPort");
+                        "org/babblelang/analysis/EffectDiagnosticPort",
+                        "org/babblelang/analysis/CallContract",
+                        "org/babblelang/analysis/CallTransfer",
+                        "org/babblelang/analysis/CallbackTransfer");
         List<String> violations = new ArrayList<>();
         for (String name : compiledClassesUnder(root, "org/babblelang/analysis")) {
             if (!reflectionFreeEffectClasses.contains(topLevelClass(name))) {
