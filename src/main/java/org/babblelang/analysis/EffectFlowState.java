@@ -207,6 +207,7 @@ final class EffectFlowState {
         boolean stmtHasError;
         final Set<Object> frameReadOwners = Collections.newSetFromMap(new IdentityHashMap<>());
         final Set<Object> frameWriteOwners = Collections.newSetFromMap(new IdentityHashMap<>());
+        final Map<Object, Boolean> mutatedOuterDecls = new IdentityHashMap<>();
 
         EffectAccum(
                 boolean[] mutParams,

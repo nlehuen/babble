@@ -346,17 +346,25 @@ final class CallTransfer {
                         state,
                         port);
             }
-            Reachability.Origin exclArg =
-                    arg.type() == Type.STRING ? Reachability.Origin.IMMUTABLE : arg.rawOrigin();
-            participants.add(
-                    new ExclusivityParticipant(
-                            exclArg,
-                            effectiveMutP || uniqueP,
-                            pm.shallow(),
-                            arg.siteKey(),
-                            arg.label(),
-                            i,
-                            nextOrder++));
+            boolean opaqueArrayStoreVal =
+                    !contract.isJavaCall()
+                            && "set".equals(input.methodName())
+                            && !pm.read()
+                            && !effectiveMutP
+                            && !uniqueP;
+            if (!opaqueArrayStoreVal) {
+                Reachability.Origin exclArg =
+                        arg.type() == Type.STRING ? Reachability.Origin.IMMUTABLE : arg.rawOrigin();
+                participants.add(
+                        new ExclusivityParticipant(
+                                exclArg,
+                                effectiveMutP || uniqueP,
+                                pm.shallow(),
+                                arg.siteKey(),
+                                arg.label(),
+                                i,
+                                nextOrder++));
+            }
         }
 
         // Step 5: Unified callback transfer (calling f, SymbolicEffectSummary, Java SAMs).
