@@ -206,6 +206,8 @@ All new classes are package-private in `org.babblelang.wasm`, follow the existin
 
 ### `BIP036-P9` — `AxiomData` AST Isolation & Repo-Wide Ceiling Lock-In (`ScalarReplacePass` & `GRANDFATHERED_CEILINGS` drain landed)
 
+> **Alignment with `BIP053` (planned):** [`BIP053`](bip053_unified-capabilities-alias-heap-and-typed-tree.md) delivers item 1 below (`AxiomParser` / `AxiomData` AST isolation) in **`BIP053-P1`**, and in **`BIP053-P4`** replaces `EffectAstExtractors` and `EffectBodyWalker` (completing `BIP036-P6`) while migrating all five front-end analyzers (`FieldInitAnalysis`, `EffectCallGraph`, `CoreEffectAnalyzer`, `AlgebraicTermExtractor`, `ScpTerminationExtractor`) and `HirBuilder` onto ANTLR-free `TypedTree` — removing ANTLR from `org.babblelang.ir.hir.*` altogether.
+
 1. **Split [`AxiomData.java`](../../src/main/java/org/babblelang/analysis/AxiomData.java) (1,949 LOC):**
    - Extract **`AxiomParser.java`** (ANTLR parsing + canonical-order validation) so **`AxiomData.java`** becomes **100% ANTLR-free** and joins `ANTLR_FREE_ANALYSIS_CORES`.
 2. **[`ScalarReplacePass.java`](../../src/main/java/org/babblelang/opt/hir/ScalarReplacePass.java) *(landed in `BIP039-I0`)*:** `RecordLayout.java`, `RecordBetaReducer.java`, and `UnboxedBorrowSpecializer.java` have already been extracted, bringing `ScalarReplacePass.java` from 1,369 → 1,239 LOC.

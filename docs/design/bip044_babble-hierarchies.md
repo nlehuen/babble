@@ -62,6 +62,8 @@ flowchart TB
 ```
 
 > **Reading guide:** Sections **§2–§6** describe **today's implemented Babble semantics**, grounded directly in the compiler's source files. Section **§7** is clearly demarcated and describes **how draft `BIP043` (Verified Structured Parallelism)** extends the exact same three hierarchies without adding a fourth. See also [BIP046](bip046_formal-verification-strategies.md) for a survey of formal verification strategies and tooling targeting these three hierarchies and their seven cross-hierarchy bridges.
+>
+> **Planned unification (`BIP053-P2`):** [BIP053](bip053_unified-capabilities-alias-heap-and-typed-tree.md) (`BIP053-D3`–`D7`, planned) unifies Hierarchy 2 into a completely symmetric 2×3 reference capability matrix (`{const, mut} × {unique, @BORROWED, shared}` with `mut shared → const shared = ❌`), so `const shared` and `const unique` guarantee deep immutability by construction, retiring `frozen T` from Hierarchy 1, retiring `Bridge 3` return-through-borrow gates, and typing erased narrowing directly as `const @BORROWED`. Sections §2–§6 below continue to document today's implemented semantics until `BIP053-P2` lands, at which point `BIP044` will be updated in the same change.
 
 ---
 
