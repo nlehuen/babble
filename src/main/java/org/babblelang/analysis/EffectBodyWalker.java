@@ -26,7 +26,7 @@ import org.babblelang.runtime.Operators;
 final class EffectBodyWalker implements EffectDiagnosticPort {
     final EffectChecker ec;
     final TypingResults typingResults;
-    final CallEffectAnalyzer calls;
+    final CallTargetResolver calls;
 
     final ParserRuleContext owner;
     final ScopeNode ownerScope;
@@ -94,7 +94,7 @@ final class EffectBodyWalker implements EffectDiagnosticPort {
             boolean verifyCasePurity) {
         this.ec = ec;
         this.typingResults = ec.checker.results();
-        this.calls = new CallEffectAnalyzer(ec, this);
+        this.calls = new CallTargetResolver(ec, this);
         this.owner = owner;
         this.ownerScope = ownerScope;
         this.params = params;

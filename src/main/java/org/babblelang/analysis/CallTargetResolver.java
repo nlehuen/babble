@@ -30,6 +30,333 @@ final class CallTargetResolver {
         this.typing = ec.checker.results();
     }
 
+    Reachability.Origin evalCall(BabbleParser.CallContext call) {
+        return evalCallLike(call, call.expression(), call.callParameters().callParameter());
+    }
+
+    private Reachability.Origin evalCallLike(
+            ParserRuleContext call,
+            BabbleParser.ExpressionContext calleeExpr,
+            List<BabbleParser.CallParameterContext> args) {
+        if (w.effectiveType(calleeExpr) instanceof Type.CoreCollection cc) {
+            return CollectionEffectAnalyzer.evalCoreCollectionCall(ec, w, cc.kind(), call, args);
+        }
+        if (w.effectiveType(calleeExpr) instanceof Type.ArrayOfFactory) {
+            return CollectionEffectAnalyzer.evalArrayOfCall(ec, w, call, args);
+        }
+        BabbleParser.ExpressionContext unwrappedCallee = EffectBodyWalker.unwrapParens(calleeExpr);
+        if (unwrappedCallee instanceof BabbleParser.TypeApplyContext ta) {
+            unwrappedCallee = EffectBodyWalker.unwrapParens(ta.expression());
+        }
+        Reachability.Origin recvOrig = Reachability.Origin.IMMUTABLE;
+        Reachability.Origin calleeOrig = Reachability.Origin.IMMUTABLE;
+        BabbleParser.ExpressionContext receiverExpr = null;
+        Type arrayRecvType = null;
+        Type.Array arrayRecv = null;
+        String arrayMethodName = null;
+        Type rangeElemType = null;
+        String rangeMethodName = null;
+        if (unwrappedCallee instanceof BabbleParser.SelectorContext sel
+                && sel.expression() != null) {
+            receiverExpr = sel.expression();
+            Type recvType = w.effectiveType(receiverExpr);
+            Type unwrappedRecv = TypeAlgebra.unwrapFrozen(recvType);
+            if (unwrappedRecv instanceof Type.Array arr) {
+                String mName = ScopeAnalysis.selectorName(sel);
+                if (CollectionEffectAnalyzer.isArrayProtocolMethod(mName)) {
+                    arrayRecvType = recvType;
+                    arrayRecv = arr;
+                    arrayMethodName = mName;
+                }
+            } else if (Type.rangeElement(unwrappedRecv) != null) {
+                rangeElemType = Type.rangeElement(unwrappedRecv);
+                rangeMethodName = ScopeAnalysis.selectorName(sel);
+            }
+            if (!(recvType instanceof Type.JavaPackage || recvType instanceof Type.Module)) {
+                boolean preserveSizeDet =
+                        "size".equals(arrayMethodName)
+                                && CollectionEffectAnalyzer.isNonReassignedBareBinding(
+                                        ec, receiverExpr);
+                boolean detBefore = w.accum.deterministic;
+                recvOrig = w.eval(receiverExpr);
+                if (preserveSizeDet) {
+                    w.accum.deterministic = detBefore;
+                }
+            }
+        } else {
+            calleeOrig = w.eval(calleeExpr);
+        }
+
+        Reachability.Origin[] argOrigins = new Reachability.Origin[args.size()];
+        BabbleParser.ExpressionContext[] argExprs = new BabbleParser.ExpressionContext[args.size()];
+        for (int i = 0; i < args.size(); i++) {
+            argExprs[i] = args.get(i).expression();
+            argOrigins[i] = w.eval(argExprs[i]);
+            Type argType = w.effectiveType(argExprs[i]);
+            for (Type m : Type.membersOf(argType)) {
+                if (m instanceof Type.Function fn) {
+                    BabbleParser.FunctionLiteralContext lit = ec.checker.literalOf(fn);
+                    EffectChecker.CallableSummary innerSum =
+                            lit != null ? ec.summaries.get(lit) : null;
+                    if (innerSum != null && !innerSum.frameWriteOwners().isEmpty()) {
+                        w.accum.stmtHasSideEffect = true;
+                        MatchEffectAnalyzer.checkCaseFrameWrite(w, argExprs[i]);
+                    }
+                }
+            }
+        }
+
+        Type resType = ec.checker.rawTypeOf(call);
+        if (arrayMethodName != null) {
+            return CollectionEffectAnalyzer.evalArrayMethodCall(
+                    ec,
+                    w,
+                    call,
+                    receiverExpr,
+                    recvOrig,
+                    arrayRecvType,
+                    arrayRecv,
+                    arrayMethodName,
+                    args,
+                    argExprs,
+                    argOrigins,
+                    resType);
+        }
+        if (rangeMethodName != null) {
+            return CollectionEffectAnalyzer.evalRangeMethodCall(
+                    ec, w, call, rangeElemType, rangeMethodName, argExprs, resType);
+        }
+        Type calleeType = ec.checker.rawTypeOf(calleeExpr);
+
+        // 1. Non-call linguistic special forms (`import`, `discard`, `move`, `freeze`, scalar cast)
+        if (calleeExpr instanceof BabbleParser.CoreScalarRefContext) {
+            return evalCoreConversionCall(resType, argExprs);
+        }
+        if (isImportCall(calleeExpr)) {
+            return evalImportCall(call, resType);
+        }
+        if (calleeType == OperatorTypes.DISCARD_FUNCTION) {
+            if (w.flow.constructingSelf
+                    && argExprs.length == 1
+                    && InitEffectAnalyzer.isDirectThisExpr(argExprs[0])) {
+                w.reportOnce("Cannot move or consume this inside init", argExprs[0]);
+            }
+            w.accum.stmtHasSideEffect = true;
+            return Reachability.Origin.IMMUTABLE;
+        }
+        if (calleeType == OperatorTypes.MOVE_FUNCTION) {
+            return evalMoveCall(call, argExprs, argOrigins, resType);
+        }
+        if (calleeType == OperatorTypes.FREEZE_FUNCTION) {
+            return evalFreezeCall(argExprs, argOrigins);
+        }
+
+        // 2 & 3. Java methods, constructors, and functional-interface SAM wrappers
+        Reachability.Origin javaOut =
+                JavaCallLowering.tryEvalJavaCall(
+                        ec,
+                        w,
+                        this,
+                        call,
+                        calleeExpr,
+                        calleeType,
+                        receiverExpr,
+                        recvOrig,
+                        calleeOrig,
+                        argExprs,
+                        argOrigins,
+                        resType);
+        if (javaOut != null) {
+            return javaOut;
+        }
+
+        // 4a. Delegating constructor call `this(...)` inside `init` (BIP040-D5)
+        if (call instanceof BabbleParser.CallContext cc
+                && ec.pass.analysis.calls().isDelegatingThisCall(cc)) {
+            return evalDelegatingThisCall(cc, calleeExpr, args, argExprs, argOrigins);
+        }
+
+        // 4. Babble class constructor call `Point(1, 2)`
+        if (calleeType instanceof Type.ClassValue cv && !cv.node().isInterface()) {
+            return evalClassConstructorCall(
+                    cv, call, calleeExpr, args, argExprs, argOrigins, resType);
+        }
+
+        // 5. Babble `recurse(...)`
+        if (calleeExpr instanceof BabbleParser.RecurseContext
+                && w.owner instanceof BabbleParser.FunctionLiteralContext selfFn) {
+            return evalBabbleRecurse(call, calleeExpr, selfFn, args, argExprs, argOrigins, resType);
+        }
+
+        // 6. Babble function / method / overload set / union of functions
+        if (calleeType instanceof Type.Overloaded) {
+            TypeChecker.ResolvedOverloadCall resolved =
+                    call instanceof BabbleParser.CallContext cc
+                            ? typing.resolvedOverloadCall(cc)
+                            : null;
+            if (resolved != null) {
+                return evalBabbleOverload(
+                        call,
+                        calleeExpr,
+                        calleeOrig,
+                        resolved,
+                        receiverExpr,
+                        recvOrig,
+                        args,
+                        argExprs,
+                        argOrigins,
+                        resType);
+            }
+        }
+        if (calleeType instanceof Type.Function || calleeType instanceof Type.Union) {
+            return evalBabbleCallableType(
+                    call,
+                    calleeExpr,
+                    calleeOrig,
+                    calleeType,
+                    receiverExpr,
+                    recvOrig,
+                    args,
+                    argExprs,
+                    argOrigins,
+                    resType);
+        }
+        return Reachability.Origin.IMMUTABLE;
+    }
+
+    private Reachability.Origin evalCoreConversionCall(
+            Type target, BabbleParser.ExpressionContext[] argExprs) {
+        if (argExprs.length != 1) {
+            return Reachability.Origin.IMMUTABLE;
+        }
+        Type src = w.effectiveType(argExprs[0]);
+        if (target == Type.STRING) {
+            w.applyEffects(ec.javaResolver.toStringProfile(src));
+            return Reachability.Origin.IMMUTABLE;
+        }
+        boolean isTotalNumericWidening =
+                Type.isNumericScalar(src)
+                        && Type.isNumericScalar(target)
+                        && Type.numericRank(src) <= Type.numericRank(target);
+        boolean isTotalCharWidening =
+                src == Type.CHAR
+                        && (target == Type.INT
+                                || target == Type.LONG
+                                || target == Type.FLOAT
+                                || target == Type.DOUBLE);
+        if (target != src && !isTotalNumericWidening && !isTotalCharWidening) {
+            w.accum.nothrow = false;
+        }
+        return Reachability.Origin.IMMUTABLE;
+    }
+
+    private boolean isImportCall(BabbleParser.ExpressionContext calleeExpr) {
+        if (calleeExpr.getParent() instanceof BabbleParser.CallContext cc
+                && BlockScopes.staticImport(cc) != null) {
+            return true;
+        }
+        if (calleeExpr instanceof BabbleParser.SelectorContext sel && sel.expression() == null) {
+            String name = sel.ID().getText();
+            if (("import".equals(name) || "importe".equals(name))
+                    && ec.checker.resolveNameForEffects(name, ec.checker.occurrenceScopeOf(sel))
+                            == null) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private Reachability.Origin evalImportCall(ParserRuleContext call, Type resType) {
+        boolean staticTopLevelHermeticImport = false;
+        if (w.owner instanceof BabbleParser.FileContext) {
+            ModuleInterface imported = ec.pass.modules.get(call);
+            if (imported != null && imported.isInitHermetic()) {
+                staticTopLevelHermeticImport = true;
+            }
+        }
+        if (!staticTopLevelHermeticImport) {
+            w.accum.hermetic = false;
+        }
+        w.accum.deterministic = false;
+        w.accum.nothrow = false;
+        w.accum.terminating = false;
+        return Reachability.Origin.ofExternal(call, ec.javaResolver.isDeeplyImmutable(resType));
+    }
+
+    private Reachability.Origin evalMoveCall(
+            ParserRuleContext call,
+            BabbleParser.ExpressionContext[] argExprs,
+            Reachability.Origin[] argOrigins,
+            Type resType) {
+        if (argExprs.length != 1) {
+            return Reachability.Origin.IMMUTABLE;
+        }
+        if (w.flow.constructingSelf && InitEffectAnalyzer.isDirectThisExpr(argExprs[0])) {
+            w.reportOnce("Cannot move or consume this inside init", argExprs[0]);
+            return Reachability.Origin.IMMUTABLE;
+        }
+        ParserRuleContext decl = w.resolveOwnedLocalDecl(argExprs[0]);
+        Reachability.Origin orig = argOrigins[0];
+        if (decl == null) {
+            w.reportOnce(
+                    "Cannot move expression: target must be a unique local variable", argExprs[0]);
+            return Reachability.Origin.ofExternal(call, ec.javaResolver.isDeeplyImmutable(resType));
+        }
+        MatchEffectAnalyzer.checkCaseConsume(w, decl, "move", argExprs[0]);
+        if (orig.moved) {
+            return Reachability.Origin.ofUnique(
+                    call, null, ec.javaResolver.isDeeplyImmutable(resType));
+        }
+        if (w.config.paramIndex().containsKey(decl)
+                && w.accum.borrowParams[w.config.paramIndex().get(decl)]) {
+            w.reportOnce("Cannot move borrowed parameter " + argExprs[0].getText(), argExprs[0]);
+            return Reachability.Origin.ofExternal(call, ec.javaResolver.isDeeplyImmutable(resType));
+        }
+        if (!orig.unique) {
+            w.reportOnce(
+                    "Cannot move " + argExprs[0].getText() + ": variable is not unique",
+                    argExprs[0]);
+            return Reachability.Origin.ofExternal(call, ec.javaResolver.isDeeplyImmutable(resType));
+        }
+        w.flow.env.put(decl, Reachability.Origin.MOVED);
+        return Reachability.Origin.ofUnique(call, null, ec.javaResolver.isDeeplyImmutable(resType));
+    }
+
+    private Reachability.Origin evalFreezeCall(
+            BabbleParser.ExpressionContext[] argExprs, Reachability.Origin[] argOrigins) {
+        if (argExprs.length != 1) {
+            return Reachability.Origin.IMMUTABLE;
+        }
+        if (w.flow.constructingSelf && InitEffectAnalyzer.isDirectThisExpr(argExprs[0])) {
+            w.reportOnce("Cannot move or consume this inside init", argExprs[0]);
+            return Reachability.Origin.IMMUTABLE;
+        }
+        Reachability.Origin orig = argOrigins[0];
+        Type argType = w.effectiveType(argExprs[0]);
+        if (!orig.moved) {
+            if (orig.unique) {
+                if (orig.uniqueOwner instanceof ParserRuleContext decl) {
+                    MatchEffectAnalyzer.checkCaseConsume(w, decl, "freeze", argExprs[0]);
+                    if (w.config.paramIndex().containsKey(decl)
+                            && w.accum.borrowParams[w.config.paramIndex().get(decl)]) {
+                        w.reportOnce(
+                                "Cannot freeze borrowed parameter " + argExprs[0].getText(),
+                                argExprs[0]);
+                    } else {
+                        w.flow.env.put(decl, Reachability.Origin.MOVED);
+                    }
+                }
+            } else if (!ec.javaResolver.isDeeplyImmutable(argType)
+                    && orig != Reachability.Origin.IMMUTABLE
+                    && argType != Type.ERROR) {
+                w.reportOnce(
+                        "Cannot freeze expression: value is not unique or deeply immutable",
+                        argExprs[0]);
+            }
+        }
+        return Reachability.Origin.IMMUTABLE;
+    }
+
     Reachability.Origin evalBabbleRecurse(
             ParserRuleContext call,
             BabbleParser.ExpressionContext calleeExpr,
@@ -553,7 +880,11 @@ final class CallTargetResolver {
                                     Reachability.CaptureInfo.of(
                                             List.of(
                                                     new Reachability.CapturedSlot(
-                                                            boundRecv, true, false, frozen)),
+                                                            boundRecv,
+                                                            true,
+                                                            false,
+                                                            frozen,
+                                                            s.expression().getText())),
                                             Set.of(),
                                             Set.of());
                             effectiveOrig = effectiveOrig.withCapture(cap);

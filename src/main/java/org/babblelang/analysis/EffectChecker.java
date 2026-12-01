@@ -25,7 +25,7 @@ import org.babblelang.runtime.TestOnly;
  * <p>Delegates syntax/modifier extraction to {@link EffectModifiers}, reflection and 7-tier Java
  * effect resolution to {@link JavaEffectResolver}, algebraic property verification to {@link
  * AlgebraicVerifier}, intra-procedural body walking to {@link EffectBodyWalker}, and call-site
- * effect propagation/specialization to {@link CallEffectAnalyzer}.
+ * effect propagation/specialization to {@link CallTargetResolver} and {@link CallTransfer}.
  */
 final class EffectChecker {
 

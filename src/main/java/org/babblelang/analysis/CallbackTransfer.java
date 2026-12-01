@@ -56,6 +56,10 @@ final class CallbackTransfer {
                 }
                 continue;
             }
+            if (matched.callbackCandidates().isEmpty()
+                    && (matched.type() == Type.NULL || matched.type() == Type.ERROR)) {
+                continue;
+            }
             List<CallTransfer.CallbackCandidate> candidates =
                     matched.callbackCandidates().isEmpty()
                             ? List.of(CallTransfer.CallbackCandidate.UNKNOWN)
@@ -226,7 +230,7 @@ final class CallbackTransfer {
                                     true,
                                     slot.shallow(),
                                     arg.siteKey(),
-                                    arg.label(),
+                                    slot.label() != null ? slot.label() : arg.label(),
                                     argIndex,
                                     orderKey));
                 } else {
@@ -237,7 +241,7 @@ final class CallbackTransfer {
                                     false,
                                     false,
                                     arg.siteKey(),
-                                    arg.label(),
+                                    slot.label() != null ? slot.label() : arg.label(),
                                     argIndex,
                                     orderKey));
                 }

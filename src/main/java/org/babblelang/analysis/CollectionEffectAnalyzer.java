@@ -1,20 +1,42 @@
 package org.babblelang.analysis;
 
+import java.util.ArrayList;
+import java.util.BitSet;
 import java.util.EnumSet;
 import java.util.List;
+import java.util.Set;
 import org.antlr.v4.runtime.ParserRuleContext;
 import org.babblelang.effects.Effect;
 import org.babblelang.parser.BabbleParser;
 
 /**
- * Core collection, array, and range call-site effect analysis extracted from {@link
- * CallEffectAnalyzer}.
+ * Core collection, array, and range call-site lowering onto {@link CallContract} + {@link
+ * CallTransfer#apply} ({@code BIP052-D1}, {@code BIP052-P3}).
  */
 final class CollectionEffectAnalyzer {
     private CollectionEffectAnalyzer() {}
 
+    private static final EffectSet PURE_NOTHROW =
+            EffectSet.ofInferred(
+                    EnumSet.of(Effect.PURE, Effect.HERMETIC, Effect.DETERMINISTIC, Effect.NOTHROW),
+                    false,
+                    true,
+                    false,
+                    true);
+
+    private static final EffectSet ALLOC_NOTHROW =
+            EffectSet.ofInferred(
+                    EnumSet.of(Effect.HERMETIC, Effect.DETERMINISTIC, Effect.NOTHROW),
+                    false,
+                    true,
+                    false,
+                    true);
+
+    private static final EffectSet ALLOC_THROWING =
+            EffectSet.ofInferred(
+                    EnumSet.of(Effect.HERMETIC, Effect.DETERMINISTIC), false, true, false, true);
+
     static Reachability.Origin evalCoreCollectionCall(
-            CallEffectAnalyzer calls,
             EffectChecker ec,
             EffectBodyWalker w,
             String kind,
@@ -28,119 +50,190 @@ final class CollectionEffectAnalyzer {
             argOrigins[i] = w.eval(argExprs[i]);
         }
         if ("entry".equals(kind)) {
-            boolean immutableEntry = true;
-            boolean uniqueEntry = true;
-            Reachability.Origin freshEntry = Reachability.Origin.ofUnique(ccc, null, false);
-            for (int i = 0; i < argExprs.length; i++) {
-                Type argType = w.effectiveType(argExprs[i]);
-                if (!ec.javaResolver.isDeeplyImmutable(argType)) {
-                    immutableEntry = false;
-                    if (!w.isUnattachedUniqueOrImmutable(argOrigins[i], argType)) {
-                        uniqueEntry = false;
-                        freshEntry = freshEntry.absorbElement(argOrigins[i]);
-                        if (argOrigins[i].unique && argOrigins[i].uniqueOwner != null) {
-                            w.demoteUniqueOwner(
-                                    argOrigins[i].uniqueOwner, Reachability.Origin.IMMUTABLE);
-                        }
-                    }
-                    w.markStoredOrigin(argOrigins[i], "entry", argExprs[i]);
-                }
-            }
-            if (!immutableEntry) {
-                w.applyEffects(
-                        EffectSet.ofInferred(
-                                EnumSet.of(Effect.HERMETIC, Effect.DETERMINISTIC, Effect.NOTHROW),
-                                false,
-                                true,
-                                false,
-                                true));
-                return uniqueEntry ? Reachability.Origin.ofUnique(ccc, null, false) : freshEntry;
-            }
-            return Reachability.Origin.IMMUTABLE;
+            return evalEntryCall(ec, w, ccc, argExprs, argOrigins);
         }
         if ("array".equals(kind)) {
-            w.applyEffects(
-                    EffectSet.ofInferred(
-                            EnumSet.of(Effect.HERMETIC, Effect.DETERMINISTIC),
-                            false,
-                            true,
-                            false,
-                            true));
-            w.accum.nothrow = false;
-            boolean staysUnique = true;
-            Reachability.Origin freshArr = Reachability.Origin.ofUnique(ccc, null, false);
-            for (int i = 0; i < paramsList.size(); i++) {
-                BabbleParser.CallParameterContext p = paramsList.get(i);
-                String name = p.memberName() != null ? p.memberName().getText() : null;
-                if ("from".equals(name)) {
-                    Type rawFrom = w.effectiveType(argExprs[i]);
-                    w.recordTargetRead(argOrigins[i], rawFrom);
-                    Type fromType = rawFrom instanceof Type.Frozen f ? f.of() : rawFrom;
-                    if (fromType instanceof Type.Array arr) {
-                        staysUnique = ec.javaResolver.isDeeplyImmutable(arr.element());
-                    } else if (fromType instanceof Type.JavaInstance ji) {
-                        if (java.lang.Iterable.class.isAssignableFrom(ji.type())) {
-                            EffectChecker.JavaCallProfile iterProf =
-                                    ec.javaResolver.resolveJavaMethodProfile(
-                                            ji.type(),
-                                            "iterator",
-                                            JavaEffectResolver.lookupPublicMethod(
-                                                    ji.type(), "iterator"));
-                            w.applyEffects(iterProf.effects());
-                            if (!iterProf.effects().isHermetic()) {
-                                w.accum.terminating = false;
-                            }
-                        }
-                        if (!ji.typeArguments().isEmpty()) {
-                            for (Type ta : ji.typeArguments()) {
-                                if (!ec.javaResolver.isDeeplyImmutable(ta)) {
-                                    staysUnique = false;
-                                }
-                            }
-                        } else {
-                            staysUnique = false;
-                        }
-                    } else if (fromType instanceof Type.Instance inst) {
-                        applyBabbleIteratorFromEffects(
-                                ec, w, inst, rawFrom, argOrigins[i], argExprs[i]);
-                        staysUnique = false;
-                        w.accum.terminating = false;
-                    } else {
-                        staysUnique = false;
-                        w.accum.terminating = false;
-                    }
-                    if (!staysUnique) {
-                        freshArr = freshArr.absorbElement(argOrigins[i]);
-                    }
-                }
-            }
-            return staysUnique ? Reachability.Origin.ofUnique(ccc, null, false) : freshArr;
+            return evalArrayFactoryCall(ec, w, ccc, paramsList, argExprs, argOrigins);
         }
+        return evalMutableCollectionFactoryCall(ec, w, kind, ccc, paramsList, argExprs, argOrigins);
+    }
 
-        // list, set, sortedset, map, sortedmap: hermetic deterministic allocation (BIP007-D6)
-        w.applyEffects(
-                EffectSet.ofInferred(
-                        EnumSet.of(Effect.HERMETIC, Effect.DETERMINISTIC, Effect.NOTHROW),
+    private static Reachability.Origin evalEntryCall(
+            EffectChecker ec,
+            EffectBodyWalker w,
+            ParserRuleContext ccc,
+            BabbleParser.ExpressionContext[] argExprs,
+            Reachability.Origin[] argOrigins) {
+        boolean immutableEntry = true;
+        CallContract.SlotMode[] modes = new CallContract.SlotMode[argExprs.length];
+        List<CallTransfer.CallArg> callArgs = new ArrayList<>(argExprs.length);
+        BitSet absorbed = new BitSet(argExprs.length);
+        for (int i = 0; i < argExprs.length; i++) {
+            Type argType = w.effectiveType(argExprs[i]);
+            boolean imm = ec.javaResolver.isDeeplyImmutable(argType);
+            if (!imm) {
+                immutableEntry = false;
+                absorbed.set(i);
+            }
+            modes[i] =
+                    imm
+                            ? CallContract.SlotMode.IMMUTABLE_BORROW
+                            : new CallContract.SlotMode(false, false, false, false, false);
+            callArgs.add(simplePreservingArg(i, argExprs[i], argType, argOrigins[i], List.of()));
+        }
+        CallContract contract =
+                new CallContract(
+                        immutableEntry ? PURE_NOTHROW : ALLOC_NOTHROW,
                         false,
                         true,
                         false,
-                        true));
+                        false,
+                        Set.of(),
+                        Set.of(),
+                        null,
+                        modes,
+                        false,
+                        List.of(),
+                        immutableEntry
+                                ? CallContract.ReturnRecipe.IMMUTABLE
+                                : new CallContract.ReturnRecipe.Fresh(absorbed, false, false),
+                        false);
+        return CallTransfer.apply(
+                contract,
+                CallTransfer.CallSiteInput.receiverless(
+                        ccc,
+                        "entry",
+                        immutableEntry ? Type.INT : Type.ANY,
+                        Reachability.Origin.IMMUTABLE,
+                        callArgs),
+                w.state,
+                w);
+    }
+
+    private static Reachability.Origin evalArrayFactoryCall(
+            EffectChecker ec,
+            EffectBodyWalker w,
+            ParserRuleContext ccc,
+            List<BabbleParser.CallParameterContext> paramsList,
+            BabbleParser.ExpressionContext[] argExprs,
+            Reachability.Origin[] argOrigins) {
+        EffectSet eff = ALLOC_THROWING;
+        boolean terminating = true;
+        CallContract.SlotMode[] modes = new CallContract.SlotMode[paramsList.size()];
+        List<CallTransfer.CallArg> callArgs = new ArrayList<>(paramsList.size());
+        BitSet absorbed = new BitSet(paramsList.size());
+        for (int i = 0; i < paramsList.size(); i++) {
+            BabbleParser.CallParameterContext p = paramsList.get(i);
+            String name = p.memberName() != null ? p.memberName().getText() : null;
+            Type rawType = w.effectiveType(argExprs[i]);
+            if ("from".equals(name)) {
+                modes[i] = CallContract.SlotMode.CONST_BORROW;
+                Type fromType = rawType instanceof Type.Frozen f ? f.of() : rawType;
+                boolean staysUnique = true;
+                if (fromType instanceof Type.Array arr) {
+                    staysUnique = ec.javaResolver.isDeeplyImmutable(arr.element());
+                } else if (fromType instanceof Type.JavaInstance ji) {
+                    if (java.lang.Iterable.class.isAssignableFrom(ji.type())) {
+                        EffectChecker.JavaCallProfile iterProf =
+                                ec.javaResolver.resolveJavaMethodProfile(
+                                        ji.type(),
+                                        "iterator",
+                                        JavaEffectResolver.lookupPublicMethod(
+                                                ji.type(), "iterator"));
+                        eff = CallContract.joinEffects(eff, iterProf.effects());
+                        if (!iterProf.effects().isHermetic()) {
+                            terminating = false;
+                        }
+                    }
+                    if (!ji.typeArguments().isEmpty()) {
+                        for (Type ta : ji.typeArguments()) {
+                            if (!ec.javaResolver.isDeeplyImmutable(ta)) {
+                                staysUnique = false;
+                            }
+                        }
+                    } else {
+                        staysUnique = false;
+                    }
+                } else if (fromType instanceof Type.Instance inst) {
+                    applyBabbleIteratorFromEffects(
+                            ec, w, inst, rawType, argOrigins[i], argExprs[i]);
+                    staysUnique = false;
+                    terminating = false;
+                } else {
+                    staysUnique = false;
+                    terminating = false;
+                }
+                if (!staysUnique) {
+                    absorbed.set(i);
+                }
+            } else {
+                modes[i] = CallContract.SlotMode.IMMUTABLE_BORROW;
+            }
+            callArgs.add(simplePreservingArg(i, argExprs[i], rawType, argOrigins[i], List.of()));
+        }
+        if (!terminating) {
+            eff =
+                    EffectSet.ofInferred(
+                            EffectSet.copySet(eff.effects()),
+                            eff.mutThis(),
+                            eff.borrowThis(),
+                            eff.uniqueResult(),
+                            false);
+        }
+        CallContract contract =
+                new CallContract(
+                        eff,
+                        false,
+                        false,
+                        false,
+                        false,
+                        Set.of(),
+                        Set.of(),
+                        null,
+                        modes,
+                        false,
+                        List.of(),
+                        new CallContract.ReturnRecipe.Fresh(absorbed, false, false),
+                        false);
+        return CallTransfer.apply(
+                contract,
+                CallTransfer.CallSiteInput.receiverless(
+                        ccc, "array", Type.ANY, Reachability.Origin.IMMUTABLE, callArgs),
+                w.state,
+                w);
+    }
+
+    private static Reachability.Origin evalMutableCollectionFactoryCall(
+            EffectChecker ec,
+            EffectBodyWalker w,
+            String kind,
+            ParserRuleContext ccc,
+            List<BabbleParser.CallParameterContext> paramsList,
+            BabbleParser.ExpressionContext[] argExprs,
+            Reachability.Origin[] argOrigins) {
+        EffectSet eff = ALLOC_NOTHROW;
+        boolean throwsJavaError = false;
+        boolean terminating = true;
         boolean hasCapacity = false;
         boolean hasFrom = false;
         boolean hasComparator = false;
         boolean hasElements = false;
-        boolean staysUnique = true;
-        Reachability.Origin freshCol = Reachability.Origin.ofUnique(ccc, null, false);
+        CallContract.SlotMode[] modes = new CallContract.SlotMode[paramsList.size()];
+        List<CallTransfer.CallArg> callArgs = new ArrayList<>(paramsList.size());
+        List<CallContract.CallbackClause> callbacks = new ArrayList<>();
+        BitSet absorbed = new BitSet(paramsList.size());
         for (int i = 0; i < paramsList.size(); i++) {
             BabbleParser.CallParameterContext p = paramsList.get(i);
             String name = p.memberName() != null ? p.memberName().getText() : null;
+            Type rawType = w.effectiveType(argExprs[i]);
+            List<CallTransfer.CallbackCandidate> candidates = List.of();
             if ("capacity".equals(name)) {
                 hasCapacity = true;
+                modes[i] = CallContract.SlotMode.IMMUTABLE_BORROW;
             } else if ("from".equals(name)) {
                 hasFrom = true;
-                Type rawFrom = w.effectiveType(argExprs[i]);
-                w.recordTargetRead(argOrigins[i], rawFrom);
-                Type fromType = rawFrom instanceof Type.Frozen f ? f.of() : rawFrom;
+                modes[i] = CallContract.SlotMode.CONST_BORROW;
+                Type fromType = rawType instanceof Type.Frozen f ? f.of() : rawType;
                 if (fromType instanceof Type.JavaInstance ji) {
                     if (java.lang.Iterable.class.isAssignableFrom(ji.type())) {
                         EffectChecker.JavaCallProfile iterProf =
@@ -149,20 +242,19 @@ final class CollectionEffectAnalyzer {
                                         "iterator",
                                         JavaEffectResolver.lookupPublicMethod(
                                                 ji.type(), "iterator"));
-                        w.applyEffects(iterProf.effects());
+                        eff = CallContract.joinEffects(eff, iterProf.effects());
                         if (iterProf.mutReceiver()) {
-                            if (w.containsFrozen(rawFrom)) {
+                            if (w.containsFrozen(rawType)) {
                                 w.reportOnce("Cannot mutate frozen value via " + kind, argExprs[i]);
                             }
                             w.recordTargetMutation(
                                     argOrigins[i], argExprs[i], "iterator", argExprs[i], false);
                         }
                         if (!iterProf.effects().isNothrow()) {
-                            w.accum.nothrow = false;
-                            w.accum.throwsJavaError = true;
+                            throwsJavaError = true;
                         }
                         if (!iterProf.effects().isHermetic() || !iterProf.effects().terminating()) {
-                            w.accum.terminating = false;
+                            terminating = false;
                         }
                     } else if (java.util.Map.class.isAssignableFrom(ji.type())) {
                         EffectChecker.JavaCallProfile entryProf =
@@ -171,36 +263,39 @@ final class CollectionEffectAnalyzer {
                                         "entrySet",
                                         JavaEffectResolver.lookupPublicMethod(
                                                 ji.type(), "entrySet"));
-                        w.applyEffects(entryProf.effects());
+                        eff = CallContract.joinEffects(eff, entryProf.effects());
                         if (!entryProf.effects().isNothrow()) {
-                            w.accum.nothrow = false;
-                            w.accum.throwsJavaError = true;
+                            throwsJavaError = true;
                         }
                         if (!entryProf.effects().isHermetic()
                                 || !entryProf.effects().terminating()) {
-                            w.accum.terminating = false;
+                            terminating = false;
                         }
                     }
                 } else if (fromType instanceof Type.Instance inst) {
                     applyBabbleIteratorFromEffects(
-                            ec, w, inst, rawFrom, argOrigins[i], argExprs[i]);
-                    w.accum.nothrow = false;
-                    w.accum.throwsJavaError = true;
-                    w.accum.terminating = false;
+                            ec, w, inst, rawType, argOrigins[i], argExprs[i]);
+                    eff = stripNothrow(eff);
+                    throwsJavaError = true;
+                    terminating = false;
                 }
                 if ("set".equals(kind)) {
                     Type elem = ec.checker.extractSequenceElement(fromType);
                     if (elem != null) {
-                        w.applyEffects(ec.javaResolver.equalityProfile(elem, elem));
-                        w.applyEffects(ec.javaResolver.hashCodeProfile(elem));
+                        eff =
+                                CallContract.joinEffects(
+                                        eff, ec.javaResolver.equalityProfile(elem, elem));
+                        eff = CallContract.joinEffects(eff, ec.javaResolver.hashCodeProfile(elem));
                     }
                 } else if ("map".equals(kind)
                         && fromType instanceof Type.JavaInstance ji
                         && java.util.Map.class.isAssignableFrom(ji.type())
                         && !ji.typeArguments().isEmpty()) {
                     Type keyType = ji.typeArguments().get(0);
-                    w.applyEffects(ec.javaResolver.equalityProfile(keyType, keyType));
-                    w.applyEffects(ec.javaResolver.hashCodeProfile(keyType));
+                    eff =
+                            CallContract.joinEffects(
+                                    eff, ec.javaResolver.equalityProfile(keyType, keyType));
+                    eff = CallContract.joinEffects(eff, ec.javaResolver.hashCodeProfile(keyType));
                 }
                 boolean fromImm = true;
                 if (fromType instanceof Type.JavaInstance ji && !ji.typeArguments().isEmpty()) {
@@ -213,77 +308,152 @@ final class CollectionEffectAnalyzer {
                     fromImm = false;
                 }
                 if (!fromImm) {
-                    staysUnique = false;
-                    freshCol = freshCol.absorbElement(argOrigins[i]);
+                    absorbed.set(i);
                 }
             } else if ("comparator".equals(name)) {
                 hasComparator = true;
-                w.markStoredOrigin(argOrigins[i], kind + " comparator", argExprs[i]);
-                Type cmpType = w.effectiveType(argExprs[i]);
-                calls.propagateSamCallbackEffects(
-                        cmpType,
-                        java.util.Comparator.class,
-                        argExprs[i],
-                        argOrigins[i],
-                        argExprs[i]);
-                calls.checkRetainedCallback(
-                        cmpType,
-                        java.util.Comparator.class,
-                        argExprs[i],
+                modes[i] = new CallContract.SlotMode(false, false, false, false, false);
+                candidates =
+                        JavaCallLowering.buildSamCandidates(
+                                ec, rawType, java.util.Comparator.class);
+                Class<?> keeperOwner =
                         "sortedmap".equals(kind)
                                 ? java.util.SortedMap.class
-                                : java.util.SortedSet.class,
-                        kind,
-                        new Type.JavaInstance(java.util.Comparator.class, List.of(Type.ANY)));
-                if (!(cmpType instanceof Type.Function cmpFn)
+                                : java.util.SortedSet.class;
+                CallContract.RetainedContract rc =
+                        JavaCallLowering.resolveRetainedContract(
+                                ec,
+                                keeperOwner,
+                                kind,
+                                new Type.JavaInstance(
+                                        java.util.Comparator.class, List.of(Type.ANY)));
+                callbacks.add(
+                        new CallContract.CallbackClause(
+                                i,
+                                rc != null
+                                        ? CallContract.CallbackInvocation.SYNCHRONOUS_AND_RETAINED
+                                        : CallContract.CallbackInvocation.SYNCHRONOUS,
+                                false,
+                                null,
+                                CallContract.CallbackReturnSink.DISCARDED,
+                                rc));
+                if (!(rawType instanceof Type.Function cmpFn)
                         || !cmpFn.effects().isPure()
                         || !cmpFn.effects().isDeterministic()) {
-                    staysUnique = false;
-                    freshCol = freshCol.absorbElement(argOrigins[i]);
+                    absorbed.set(i);
                 }
             } else {
                 hasElements = true;
-                Type argType = w.effectiveType(argExprs[i]);
-                if (!ec.javaResolver.isDeeplyImmutable(argType)) {
-                    if (!w.isUnattachedUniqueOrImmutable(argOrigins[i], argType)) {
-                        staysUnique = false;
-                        freshCol = freshCol.absorbElement(argOrigins[i]);
-                        if (argOrigins[i].unique && argOrigins[i].uniqueOwner != null) {
-                            w.demoteUniqueOwner(
-                                    argOrigins[i].uniqueOwner, Reachability.Origin.IMMUTABLE);
-                        }
-                    }
-                    w.markStoredOrigin(argOrigins[i], kind, argExprs[i]);
+                boolean imm = ec.javaResolver.isDeeplyImmutable(rawType);
+                modes[i] =
+                        imm
+                                ? CallContract.SlotMode.IMMUTABLE_BORROW
+                                : new CallContract.SlotMode(false, false, false, false, false);
+                if (!imm) {
+                    absorbed.set(i);
                 }
                 if ("set".equals(kind)) {
-                    w.applyEffects(ec.javaResolver.equalityProfile(argType, argType));
-                    w.applyEffects(ec.javaResolver.hashCodeProfile(argType));
+                    eff =
+                            CallContract.joinEffects(
+                                    eff, ec.javaResolver.equalityProfile(rawType, rawType));
+                    eff = CallContract.joinEffects(eff, ec.javaResolver.hashCodeProfile(rawType));
                 } else if ("map".equals(kind)) {
-                    if (argType instanceof Type.JavaInstance ji
+                    if (rawType instanceof Type.JavaInstance ji
                             && java.util.Map.Entry.class.isAssignableFrom(ji.type())
                             && !ji.typeArguments().isEmpty()) {
                         Type keyType = ji.typeArguments().get(0);
-                        w.applyEffects(ec.javaResolver.equalityProfile(keyType, keyType));
-                        w.applyEffects(ec.javaResolver.hashCodeProfile(keyType));
+                        eff =
+                                CallContract.joinEffects(
+                                        eff, ec.javaResolver.equalityProfile(keyType, keyType));
+                        eff =
+                                CallContract.joinEffects(
+                                        eff, ec.javaResolver.hashCodeProfile(keyType));
                     }
                 } else if ("sortedset".equals(kind) && !hasComparator) {
-                    w.applyEffects(ec.javaResolver.comparisonProfile(argType, argType));
+                    eff =
+                            CallContract.joinEffects(
+                                    eff, ec.javaResolver.comparisonProfile(rawType, rawType));
                 } else if ("sortedmap".equals(kind) && !hasComparator) {
-                    if (argType instanceof Type.JavaInstance ji
+                    if (rawType instanceof Type.JavaInstance ji
                             && java.util.Map.Entry.class.isAssignableFrom(ji.type())
                             && !ji.typeArguments().isEmpty()) {
                         Type keyType = ji.typeArguments().get(0);
-                        w.applyEffects(ec.javaResolver.comparisonProfile(keyType, keyType));
+                        eff =
+                                CallContract.joinEffects(
+                                        eff, ec.javaResolver.comparisonProfile(keyType, keyType));
                     }
                 }
             }
+            callArgs.add(simplePreservingArg(i, argExprs[i], rawType, argOrigins[i], candidates));
         }
         if (hasCapacity
                 || ((hasFrom || hasElements)
                         && ("sortedset".equals(kind) || "sortedmap".equals(kind)))) {
-            w.accum.nothrow = false;
+            eff = stripNothrow(eff);
         }
-        return staysUnique ? Reachability.Origin.ofUnique(ccc, null, false) : freshCol;
+        if (!terminating) {
+            eff =
+                    EffectSet.ofInferred(
+                            EffectSet.copySet(eff.effects()),
+                            eff.mutThis(),
+                            eff.borrowThis(),
+                            eff.uniqueResult(),
+                            false);
+        }
+        CallContract contract =
+                new CallContract(
+                        eff,
+                        throwsJavaError,
+                        false,
+                        false,
+                        false,
+                        Set.of(),
+                        Set.of(),
+                        null,
+                        modes,
+                        false,
+                        callbacks,
+                        new CallContract.ReturnRecipe.Fresh(absorbed, false, false),
+                        false);
+        return CallTransfer.apply(
+                contract,
+                CallTransfer.CallSiteInput.receiverless(
+                        ccc, kind, Type.ANY, Reachability.Origin.IMMUTABLE, callArgs),
+                w.state,
+                w);
+    }
+
+    private static EffectSet stripNothrow(EffectSet eff) {
+        if (!eff.isNothrow()) {
+            return eff;
+        }
+        EnumSet<Effect> copy = EffectSet.copySet(eff.effects());
+        copy.remove(Effect.NOTHROW);
+        return EffectSet.ofInferred(
+                copy, eff.mutThis(), eff.borrowThis(), eff.uniqueResult(), eff.terminating());
+    }
+
+    private static CallTransfer.CallArg simplePreservingArg(
+            int idx,
+            BabbleParser.ExpressionContext expr,
+            Type type,
+            Reachability.Origin orig,
+            List<CallTransfer.CallbackCandidate> candidates) {
+        return new CallTransfer.CallArg(
+                idx,
+                "#" + idx,
+                expr.getText(),
+                expr,
+                type,
+                orig,
+                orig,
+                false,
+                false,
+                false,
+                true,
+                false,
+                -1,
+                candidates);
     }
 
     private static void applyBabbleIteratorFromEffects(
@@ -331,8 +501,6 @@ final class CollectionEffectAnalyzer {
             }
         } else if (retType instanceof Type.JavaInstance ji
                 && java.util.Iterator.class.isAssignableFrom(ji.type())) {
-            // If `inst` itself implements `java.util.Iterator`, inspect its own `hasNext`/`next`,
-            // and otherwise conservatively treat Java `Iterator.next` as mutating the iterator.
             boolean[] flags = applyBabbleIteratorStep(ec, w, inst);
             if (iterReturnsAlias) {
                 mutReceiver |= flags[0] || true;
@@ -407,34 +575,44 @@ final class CollectionEffectAnalyzer {
         BabbleParser.ExpressionContext[] argExprs =
                 new BabbleParser.ExpressionContext[paramsList.size()];
         Reachability.Origin[] argOrigins = new Reachability.Origin[paramsList.size()];
+        CallContract.SlotMode[] modes = new CallContract.SlotMode[paramsList.size()];
+        List<CallTransfer.CallArg> callArgs = new ArrayList<>(paramsList.size());
+        BitSet absorbed = new BitSet(paramsList.size());
         for (int i = 0; i < paramsList.size(); i++) {
             argExprs[i] = paramsList.get(i).expression();
             argOrigins[i] = w.eval(argExprs[i]);
+            Type argType = w.effectiveType(argExprs[i]);
+            boolean imm = ec.javaResolver.isDeeplyImmutable(argType);
+            modes[i] =
+                    imm
+                            ? CallContract.SlotMode.IMMUTABLE_BORROW
+                            : new CallContract.SlotMode(false, false, false, false, false);
+            if (!imm) {
+                absorbed.set(i);
+            }
+            callArgs.add(simplePreservingArg(i, argExprs[i], argType, argOrigins[i], List.of()));
         }
-        w.applyEffects(
-                EffectSet.ofInferred(
-                        EnumSet.of(Effect.HERMETIC, Effect.DETERMINISTIC, Effect.NOTHROW),
+        CallContract contract =
+                new CallContract(
+                        ALLOC_NOTHROW,
                         false,
                         true,
                         false,
-                        true));
-        boolean staysUnique = true;
-        Reachability.Origin freshArr = Reachability.Origin.ofUnique(call, null, false);
-        for (int i = 0; i < argExprs.length; i++) {
-            Type argType = w.effectiveType(argExprs[i]);
-            if (!ec.javaResolver.isDeeplyImmutable(argType)) {
-                if (!w.isUnattachedUniqueOrImmutable(argOrigins[i], argType)) {
-                    staysUnique = false;
-                    freshArr = freshArr.absorbElement(argOrigins[i]);
-                    if (argOrigins[i].unique && argOrigins[i].uniqueOwner != null) {
-                        w.demoteUniqueOwner(
-                                argOrigins[i].uniqueOwner, Reachability.Origin.IMMUTABLE);
-                    }
-                }
-                w.markStoredOrigin(argOrigins[i], "array", argExprs[i]);
-            }
-        }
-        return staysUnique ? Reachability.Origin.ofUnique(call, null, false) : freshArr;
+                        false,
+                        Set.of(),
+                        Set.of(),
+                        null,
+                        modes,
+                        false,
+                        List.of(),
+                        new CallContract.ReturnRecipe.Fresh(absorbed, false, false),
+                        false);
+        return CallTransfer.apply(
+                contract,
+                CallTransfer.CallSiteInput.receiverless(
+                        call, "array", Type.ANY, Reachability.Origin.IMMUTABLE, callArgs),
+                w.state,
+                w);
     }
 
     static Reachability.Origin evalArrayMethodCall(
@@ -453,23 +631,59 @@ final class CollectionEffectAnalyzer {
         if (resType == Type.ERROR) {
             return Reachability.Origin.IMMUTABLE;
         }
-        return switch (methodName) {
-            case "size" -> Reachability.Origin.IMMUTABLE;
+        CallContract contract;
+        List<CallTransfer.CallArg> callArgs = new ArrayList<>(argExprs.length);
+        switch (methodName) {
+            case "size" -> {
+                contract =
+                        new CallContract(
+                                PURE_NOTHROW,
+                                false,
+                                true,
+                                false,
+                                false,
+                                Set.of(),
+                                Set.of(),
+                                CallContract.SlotMode.IMMUTABLE_BORROW,
+                                new CallContract.SlotMode[0],
+                                false,
+                                List.of(),
+                                CallContract.ReturnRecipe.IMMUTABLE,
+                                false);
+            }
             case "get" -> {
-                w.accum.nothrow = false;
-                w.recordTargetRead(recvOrig, recvType);
-                if (ec.javaResolver.isDeeplyImmutable(resType)) {
-                    yield Reachability.Origin.IMMUTABLE;
+                contract =
+                        new CallContract(
+                                ALLOC_THROWING,
+                                false,
+                                false,
+                                false,
+                                false,
+                                Set.of(),
+                                Set.of(),
+                                CallContract.SlotMode.CONST_BORROW,
+                                new CallContract.SlotMode[] {
+                                    CallContract.SlotMode.IMMUTABLE_BORROW
+                                },
+                                false,
+                                List.of(),
+                                new CallContract.ReturnRecipe.Projection(
+                                        true,
+                                        new BitSet(0),
+                                        InitEffectAnalyzer.literalIndexSegment(argExprs),
+                                        true),
+                                false);
+                for (int i = 0; i < argExprs.length; i++) {
+                    callArgs.add(
+                            simplePreservingArg(
+                                    i,
+                                    argExprs[i],
+                                    w.effectiveType(argExprs[i]),
+                                    argOrigins[i],
+                                    List.of()));
                 }
-                yield recvOrig.deriveIndexedProjection(
-                        InitEffectAnalyzer.literalIndexSegment(argExprs), false);
             }
             case "set" -> {
-                w.accum.nothrow = false;
-                if (w.containsFrozen(recvType)) {
-                    w.reportOnce("Cannot call mut method set on frozen value", call);
-                }
-                w.recordTargetMutation(recvOrig, receiverExpr, "mut method set", call, true);
                 int valIdx = -1;
                 for (int i = 0; i < args.size(); i++) {
                     if ("value".equals(ScopeAnalysis.callParamName(args.get(i)))) {
@@ -482,39 +696,114 @@ final class CollectionEffectAnalyzer {
                         && ScopeAnalysis.callParamName(args.get(1)) == null) {
                     valIdx = 1;
                 }
-                if (valIdx >= 0 && valIdx < argExprs.length) {
-                    Reachability.Origin valOrig = argOrigins[valIdx];
-                    Type valType = w.effectiveType(argExprs[valIdx]);
-                    if (!ec.javaResolver.isDeeplyImmutable(valType)) {
-                        if (valOrig.owned() && valOrig.uniqueOwner != null) {
-                            w.demoteUniqueOwner(valOrig.uniqueOwner, Reachability.Origin.IMMUTABLE);
-                        }
-                        w.markStoredIntoTarget(
-                                recvOrig, valOrig, valType, "element", argExprs[valIdx]);
-                    }
+                CallContract.SlotMode[] pModes = new CallContract.SlotMode[argExprs.length];
+                for (int i = 0; i < argExprs.length; i++) {
+                    Type t = w.effectiveType(argExprs[i]);
+                    boolean isVal = (i == valIdx) && !ec.javaResolver.isDeeplyImmutable(t);
+                    pModes[i] =
+                            isVal
+                                    ? new CallContract.SlotMode(false, false, false, false, false)
+                                    : CallContract.SlotMode.IMMUTABLE_BORROW;
+                    callArgs.add(simplePreservingArg(i, argExprs[i], t, argOrigins[i], List.of()));
                 }
-                yield Reachability.Origin.IMMUTABLE;
+                contract =
+                        new CallContract(
+                                ALLOC_THROWING,
+                                false,
+                                false,
+                                false,
+                                false,
+                                Set.of(),
+                                Set.of(),
+                                CallContract.SlotMode.SHALLOW_MUT,
+                                pModes,
+                                false,
+                                List.of(),
+                                CallContract.ReturnRecipe.IMMUTABLE,
+                                true);
             }
             case "equals" -> {
-                w.applyEffects(ec.javaResolver.singleEqualityProfile(arr.element()));
-                w.recordTargetRead(recvOrig, recvType);
-                if (argExprs.length == 1) {
-                    w.recordTargetRead(argOrigins[0], w.effectiveType(argExprs[0]));
+                CallContract.SlotMode[] pModes =
+                        argExprs.length == 1
+                                ? new CallContract.SlotMode[] {CallContract.SlotMode.CONST_BORROW}
+                                : new CallContract.SlotMode[0];
+                for (int i = 0; i < argExprs.length; i++) {
+                    callArgs.add(
+                            simplePreservingArg(
+                                    i,
+                                    argExprs[i],
+                                    w.effectiveType(argExprs[i]),
+                                    argOrigins[i],
+                                    List.of()));
                 }
-                yield Reachability.Origin.IMMUTABLE;
+                contract =
+                        new CallContract(
+                                ec.javaResolver.singleEqualityProfile(arr.element()),
+                                false,
+                                false,
+                                false,
+                                false,
+                                Set.of(),
+                                Set.of(),
+                                CallContract.SlotMode.CONST_BORROW,
+                                pModes,
+                                false,
+                                List.of(),
+                                CallContract.ReturnRecipe.IMMUTABLE,
+                                false);
             }
             case "hashCode" -> {
-                w.applyEffects(ec.javaResolver.hashCodeProfile(arr.element()));
-                w.recordTargetRead(recvOrig, recvType);
-                yield Reachability.Origin.IMMUTABLE;
+                contract =
+                        new CallContract(
+                                ec.javaResolver.hashCodeProfile(arr.element()),
+                                false,
+                                false,
+                                false,
+                                false,
+                                Set.of(),
+                                Set.of(),
+                                CallContract.SlotMode.CONST_BORROW,
+                                new CallContract.SlotMode[0],
+                                false,
+                                List.of(),
+                                CallContract.ReturnRecipe.IMMUTABLE,
+                                false);
             }
             case "toString" -> {
-                w.applyEffects(ec.javaResolver.toStringProfile(arr.element()));
-                w.recordTargetRead(recvOrig, recvType);
-                yield Reachability.Origin.IMMUTABLE;
+                contract =
+                        new CallContract(
+                                ec.javaResolver.toStringProfile(arr.element()),
+                                false,
+                                false,
+                                false,
+                                false,
+                                Set.of(),
+                                Set.of(),
+                                CallContract.SlotMode.CONST_BORROW,
+                                new CallContract.SlotMode[0],
+                                false,
+                                List.of(),
+                                CallContract.ReturnRecipe.IMMUTABLE,
+                                false);
             }
-            default -> Reachability.Origin.IMMUTABLE;
-        };
+            default -> {
+                return Reachability.Origin.IMMUTABLE;
+            }
+        }
+        return CallTransfer.apply(
+                contract,
+                CallTransfer.CallSiteInput.methodCall(
+                        call,
+                        methodName,
+                        methodName,
+                        resType,
+                        receiverExpr,
+                        receiverExpr.getText(),
+                        recvType,
+                        recvOrig,
+                        callArgs),
+                w.state,
+                w);
     }
 
     static Reachability.Origin evalRangeMethodCall(
@@ -554,17 +843,7 @@ final class CollectionEffectAnalyzer {
                 && eff.isPure()
                 && eff.isHermetic()
                 && eff.isDeterministic()) {
-            eff =
-                    EffectSet.ofInferred(
-                            EnumSet.of(
-                                    Effect.PURE,
-                                    Effect.HERMETIC,
-                                    Effect.DETERMINISTIC,
-                                    Effect.NOTHROW),
-                            false,
-                            false,
-                            false,
-                            true);
+            eff = PURE_NOTHROW;
         } else if (elemType == Type.STRING
                 && ("contains".equals(methodName)
                         || "isEmpty".equals(methodName)
@@ -576,23 +855,32 @@ final class CollectionEffectAnalyzer {
                 && eff.isDeterministic()) {
             EffectSet cmpEff = ec.javaResolver.comparisonProfile(Type.STRING, Type.STRING);
             if (cmpEff.isNothrow()) {
-                eff =
-                        EffectSet.ofInferred(
-                                EnumSet.of(
-                                        Effect.PURE,
-                                        Effect.HERMETIC,
-                                        Effect.DETERMINISTIC,
-                                        Effect.NOTHROW),
-                                false,
-                                false,
-                                false,
-                                true);
+                eff = PURE_NOTHROW;
             }
         }
-        w.applyEffects(eff);
-        return ec.javaResolver.isDeeplyImmutable(resType)
-                ? Reachability.Origin.IMMUTABLE
-                : Reachability.Origin.ofUnique(call, null, false);
+        CallContract contract =
+                new CallContract(
+                        eff,
+                        false,
+                        false,
+                        false,
+                        false,
+                        Set.of(),
+                        Set.of(),
+                        null,
+                        new CallContract.SlotMode[0],
+                        false,
+                        List.of(),
+                        ec.javaResolver.isDeeplyImmutable(resType)
+                                ? CallContract.ReturnRecipe.IMMUTABLE
+                                : new CallContract.ReturnRecipe.Fresh(new BitSet(0), false, false),
+                        false);
+        return CallTransfer.apply(
+                contract,
+                CallTransfer.CallSiteInput.receiverless(
+                        call, methodName, resType, Reachability.Origin.IMMUTABLE, List.of()),
+                w.state,
+                w);
     }
 
     private static Class<?> rangeRuntimeClass(Type elemType) {
