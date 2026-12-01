@@ -301,7 +301,47 @@ final class EffectChecker {
             CallContract.SlotMode[] paramModes,
             boolean explicitNothrow,
             boolean view,
-            boolean fresh) {
+            boolean fresh,
+            Set<Integer> callingParams,
+            boolean storesCallback) {
+
+        JavaCallProfile(
+                EffectSet effects,
+                CallContract.SlotMode receiverMode,
+                CallContract.SlotMode[] paramModes,
+                boolean explicitNothrow,
+                boolean view,
+                boolean fresh) {
+            this(effects, receiverMode, paramModes, explicitNothrow, view, fresh, Set.of(), false);
+        }
+
+        JavaCallProfile(
+                EffectSet effects,
+                boolean mutReceiver,
+                boolean borrowReceiver,
+                boolean[] mutParams,
+                boolean[] borrowParams,
+                boolean[] uniqueParams,
+                boolean explicitNothrow,
+                boolean view,
+                boolean shallow,
+                boolean fresh,
+                boolean readsReceiver,
+                boolean[] readParams,
+                Set<Integer> callingParams,
+                boolean storesCallback) {
+            this(
+                    effects,
+                    new CallContract.SlotMode(
+                            mutReceiver, shallow, borrowReceiver, false, readsReceiver),
+                    CallContract.SlotMode.fromArrays(
+                            mutParams, borrowParams, uniqueParams, readParams),
+                    explicitNothrow,
+                    view,
+                    fresh,
+                    callingParams != null ? callingParams : Set.of(),
+                    storesCallback);
+        }
 
         JavaCallProfile(
                 EffectSet effects,
@@ -318,13 +358,19 @@ final class EffectChecker {
                 boolean[] readParams) {
             this(
                     effects,
-                    new CallContract.SlotMode(
-                            mutReceiver, shallow, borrowReceiver, false, readsReceiver),
-                    CallContract.SlotMode.fromArrays(
-                            mutParams, borrowParams, uniqueParams, readParams),
+                    mutReceiver,
+                    borrowReceiver,
+                    mutParams,
+                    borrowParams,
+                    uniqueParams,
                     explicitNothrow,
                     view,
-                    fresh);
+                    shallow,
+                    fresh,
+                    readsReceiver,
+                    readParams,
+                    Set.of(),
+                    false);
         }
 
         JavaCallProfile(
@@ -449,14 +495,24 @@ final class EffectChecker {
             return explicitNothrow == that.explicitNothrow
                     && view == that.view
                     && fresh == that.fresh
+                    && storesCallback == that.storesCallback
                     && Objects.equals(effects, that.effects)
                     && Objects.equals(receiverMode, that.receiverMode)
+                    && Objects.equals(callingParams, that.callingParams)
                     && Arrays.equals(paramModes, that.paramModes);
         }
 
         @Override
         public int hashCode() {
-            int result = Objects.hash(effects, receiverMode, explicitNothrow, view, fresh);
+            int result =
+                    Objects.hash(
+                            effects,
+                            receiverMode,
+                            explicitNothrow,
+                            view,
+                            fresh,
+                            callingParams,
+                            storesCallback);
             return 31 * result + Arrays.hashCode(paramModes);
         }
 
@@ -1213,7 +1269,11 @@ final class EffectChecker {
             symbolicSummaries.put(
                     fn,
                     SymbolicEffectSummary.fixed(
-                            residual, prefix.axiom() || prefix.explicitVolatile() || prefix.io()));
+                            residual,
+                            prefix.axiom() || prefix.explicitVolatile() || prefix.io(),
+                            analyzer.symbolic.hasNonDiscardedReturnSinks()
+                                    ? analyzer.symbolic.returnSinks.clone()
+                                    : null));
         }
         return residual;
     }

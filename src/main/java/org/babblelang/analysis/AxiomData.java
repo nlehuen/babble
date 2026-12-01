@@ -86,6 +86,7 @@ final class AxiomData {
                     "injective",
                     "view",
                     "shallow",
+                    "storesCallback",
                     "fresh",
                     "foldable",
                     "nonneg",
@@ -123,7 +124,9 @@ final class AxiomData {
             boolean explicitNothrow,
             boolean readsReceiver,
             boolean[] readParams,
-            boolean curated) {
+            boolean curated,
+            Set<Integer> callingParams,
+            boolean storesCallback) {
 
         /**
          * An axiom without a signature stating {@code effects}, which a host registered on its
@@ -167,6 +170,8 @@ final class AxiomData {
                     nothrow,
                     true,
                     new boolean[0],
+                    false,
+                    Set.of(),
                     false);
         }
 
@@ -320,7 +325,13 @@ final class AxiomData {
                     explicitNothrow,
                     view,
                     shallow,
-                    fresh);
+                    fresh,
+                    readsReceiver,
+                    readParams.length == paramCount
+                            ? readParams
+                            : EffectChecker.allTrue(paramCount),
+                    callingParams,
+                    storesCallback);
         }
 
         /** Specificity rank within the same declaring class: higher wins. */
@@ -916,6 +927,7 @@ final class AxiomData {
         boolean uniqueReturn = typeCtx.uniqueReturn != null;
         boolean view = false;
         boolean shallow = false;
+        boolean storesCallback = false;
         boolean fresh = false;
         boolean foldable = false;
         ReturnBound returnBound = ReturnBound.NONE;
@@ -940,6 +952,7 @@ final class AxiomData {
                     case "injective" -> algebraic.add(Effect.INJECTIVE);
                     case "view" -> view = true;
                     case "shallow" -> shallow = true;
+                    case "storesCallback" -> storesCallback = true;
                     case "fresh" -> {
                         fresh = true;
                         uniqueReturn = true;
@@ -1136,6 +1149,19 @@ final class AxiomData {
 
         boolean[] readParams = new boolean[paramDescriptors.size()];
         Arrays.fill(readParams, true);
+        Set<Integer> callingParams = Set.of();
+        if (prefix != null && prefix.callingClause() != null && hasSignature) {
+            List<BabbleParser.FnTypeParamContext> ps = fnParams.fnTypeParam();
+            Set<Integer> idxs = new HashSet<>();
+            for (TerminalNode id : prefix.callingClause().ID()) {
+                for (int i = 0; i < ps.size(); i++) {
+                    if (ps.get(i).ID() != null && ps.get(i).ID().getText().equals(id.getText())) {
+                        idxs.add(i);
+                    }
+                }
+            }
+            callingParams = Set.copyOf(idxs);
+        }
         return new MemberAxiom(
                 ownerClass,
                 memberName,
@@ -1165,7 +1191,9 @@ final class AxiomData {
                 nothrow,
                 true,
                 readParams,
-                curated);
+                curated,
+                callingParams,
+                storesCallback);
     }
 
     static Map<String, String> buildClassTypeVars(

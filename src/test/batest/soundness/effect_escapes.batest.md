@@ -852,3 +852,92 @@ def bad = fn (mut b: Box): int -> (
 ```error
 Exclusivity error: mut target b aliases argument b
 ```
+
+## Implicit symbolic HOF checks union callback members soundly (BIP052-D3)
+
+```babble
+def Box = class (var x: int) ()
+def apply = fn (x, f) -> ( f(x) )
+def good = fn (b: Box): int -> ( b.x )
+def impure = fn io (b: Box): int -> ( println(b.x); b.x )
+def bad = fn (c: bool, b: Box): int -> (
+    def cb = if c then ( good ) else ( impure )
+    apply(b, cb)
+)
+```
+
+```error
+Function bad violates pure guarantee (performs I/O or external mutation): mark function as io
+```
+
+## Implicit symbolic HOF enforces bound-method capture exclusivity (BIP052-D2, BIP052-D3)
+
+```babble
+def Box = class (var x: int) (
+    def inc = fn mut (): int -> ( this.x += 1; this.x )
+)
+def apply = fn (b, f) -> ( def before = b.x; def after = f(); before + after )
+def bad = fn (mut b: Box): int -> (
+    def f = b.inc
+    apply(b, f)
+)
+```
+
+```error
+Exclusivity error: mut target b aliases argument b
+```
+
+## Callback returning borrowed parameter into receiver via List.replaceAll is rejected (BIP052-D14)
+
+```babble
+def Box = class (var x: int) ()
+def bad = fn volatile (mut xs: list of Box, b: Box): void -> (
+    xs.replaceAll(fn (e: Box): Box -> ( b ))
+)
+```
+
+```error
+Borrowed parameter b escapes via callback return: mark parameter as shared b
+```
+
+## Callback returning its own element in List.replaceAll stays borrowed (BIP052-D14)
+
+```babble
+def Box = class (var x: int) ()
+def ok = fn (mut xs: list of Box): int -> (
+    xs.replaceAll(fn (e: Box): Box -> ( e ))
+    xs.size()
+)
+assert(ok(list of Box(Box(1))) == 1)
+```
+
+## Callback returning borrowed parameter into container via concrete HOF is rejected (BIP052-D13)
+
+```babble
+def Box = class (var x: int) ()
+def fill = fn calling f (mut xs: list of Box, f: fn (): Box): void -> (
+    xs.add(f())
+    ()
+)
+def bad = fn (mut xs: list of Box, b: Box): void -> (
+    fill(xs, fn (): Box -> ( b ))
+)
+```
+
+```error
+Borrowed parameter b escapes via callback return: mark parameter as shared b
+```
+
+## List.forEach rejects escaping element from borrowed collection (BIP052-D14)
+
+```babble
+def Box = class (var x: int) ()
+var leaked: Box? = null
+def bad = fn io (xs: list of Box): void -> (
+    xs.forEach(fn io (shared e: Box): void -> ( leaked = e ))
+)
+```
+
+```error
+Borrowed parameter xs escapes via callback argument: mark parameter as shared xs
+```

@@ -269,19 +269,91 @@ final class EffectFlowState {
         }
     }
 
-    /** Parametric higher-order callback flow accumulator ({@code BIP027-I4}). */
+    /**
+     * Parametric higher-order callback flow accumulator ({@code BIP027-I4}, {@code BIP052-D13}).
+     */
     static final class SymbolicFlowBuilder {
         final boolean enabled;
         final BitSet calledCallbacks = new BitSet();
         final long[][] symParamFlow;
         final boolean[][] symThisFlow;
         final boolean[][] symExtFlow;
+        final CallContract.CallbackReturnSink[] returnSinks;
+        final Object[] callbackReturnTokens;
+        final Map<Object, Integer> callbackReturnKeys = new IdentityHashMap<>();
 
         SymbolicFlowBuilder(boolean enabled, int paramCount) {
             this.enabled = enabled;
             this.symParamFlow = enabled ? new long[paramCount][] : null;
             this.symThisFlow = enabled ? new boolean[paramCount][] : null;
             this.symExtFlow = enabled ? new boolean[paramCount][] : null;
+            this.returnSinks = new CallContract.CallbackReturnSink[paramCount];
+            Arrays.fill(this.returnSinks, CallContract.CallbackReturnSink.DISCARDED);
+            this.callbackReturnTokens = new Object[paramCount];
+        }
+
+        Reachability.Origin freshCallbackReturnOrigin(
+                int cbIdx, boolean uniqueResult, boolean immutable) {
+            if (immutable || cbIdx < 0 || cbIdx >= returnSinks.length) {
+                return Reachability.Origin.IMMUTABLE;
+            }
+            Object token = callbackReturnTokens[cbIdx];
+            if (token == null) {
+                token = new Object();
+                callbackReturnTokens[cbIdx] = token;
+                callbackReturnKeys.put(token, cbIdx);
+            }
+            return new Reachability.Origin(
+                    new BitSet(0),
+                    false,
+                    false,
+                    uniqueResult,
+                    uniqueResult ? Reachability.Provenance.EMPTY : null,
+                    false,
+                    null,
+                    Set.of(token),
+                    Set.of(new Reachability.PathKey(token, List.of())),
+                    Set.of());
+        }
+
+        void recordCallbackReturnSink(int cbIdx, CallContract.CallbackReturnSink sink) {
+            if (cbIdx < 0 || cbIdx >= returnSinks.length || sink == null) {
+                return;
+            }
+            returnSinks[cbIdx] = CallContract.CallbackReturnSink.join(returnSinks[cbIdx], sink);
+        }
+
+        boolean recordOriginSink(Reachability.Origin value, CallContract.CallbackReturnSink sink) {
+            if (callbackReturnKeys.isEmpty()
+                    || value == null
+                    || value == Reachability.Origin.IMMUTABLE) {
+                return false;
+            }
+            boolean matched = false;
+            for (Object k : value.directKeys) {
+                Integer cbIdx = callbackReturnKeys.get(k);
+                if (cbIdx != null) {
+                    recordCallbackReturnSink(cbIdx, sink);
+                    matched = true;
+                }
+            }
+            for (Reachability.PathKey pk : value.allReachablePaths()) {
+                Integer cbIdx = callbackReturnKeys.get(pk.root());
+                if (cbIdx != null) {
+                    recordCallbackReturnSink(cbIdx, sink);
+                    matched = true;
+                }
+            }
+            return matched;
+        }
+
+        boolean hasNonDiscardedReturnSinks() {
+            for (CallContract.CallbackReturnSink s : returnSinks) {
+                if (s != null && !(s instanceof CallContract.CallbackReturnSink.Discarded)) {
+                    return true;
+                }
+            }
+            return false;
         }
 
         void recordCallbackArgFlow(int cbIdx, int slotIdx, Reachability.Origin argOrigin) {
@@ -340,7 +412,8 @@ final class EffectFlowState {
                     defaultCbEffects,
                     symParamFlow,
                     symThisFlow,
-                    symExtFlow);
+                    symExtFlow,
+                    returnSinks.clone());
         }
     }
 

@@ -62,6 +62,7 @@ axiom java.util.Collection of E: class notnull (
     def iterator: fn shared view (): (java.util.Iterator of E)!
     def remove: fn mut shared shallow (o: any?): bool
     def removeAll: fn mut shared shallow (c: (java.util.Collection of any?)!): bool
+    def removeIf: fn mut shared shallow calling filter (filter: (java.util.function.Predicate of E)!): bool
     def retainAll: fn mut shared shallow (c: (java.util.Collection of any?)!): bool
     def size: fn (): int
     ;; Elements may be null (a collection of nullable elements, or the null written after the last
@@ -169,7 +170,7 @@ axiom java.util.List of E: class notnull (
     def listIterator: fn view (): (java.util.ListIterator of E)!
     def listIterator: fn view (index: int): (java.util.ListIterator of E)!
     def remove: fn mut shared shallow (index: int): E
-    def replaceAll: fn mut shared shallow (operator: (java.util.function.UnaryOperator of E)!): void
+    def replaceAll: fn mut shared shallow storesCallback calling operator (operator: (java.util.function.UnaryOperator of E)!): void
     def reversed: fn nothrow view (): (java.util.List of E)!
     def set: fn mut shared shallow (index: int, shared element: E): E
     def sort: fn mut shared shallow (c: (java.util.Comparator of E)?): void
@@ -193,6 +194,7 @@ axiom java.util.Map of (K, V): class notnull (
     def containsValue: fn (value: any?): bool
     def entrySet: fn nothrow view (): java.util.Set of (java.util.Map.Entry of (K, V)!)!
     def equals: fn (o: any?): bool
+    def forEach: fn calling action (action: java.util.function.BiConsumer of (K, V)!): void
     def get: fn (key: any?): V?
     def getOrDefault: fn (key: any?, defaultValue: V): V
     def hashCode: fn (): int
@@ -206,7 +208,7 @@ axiom java.util.Map of (K, V): class notnull (
     def remove: fn mut shared shallow (key: any?, value: any?): bool
     def replace: fn mut shared shallow (shared key: K, shared value: V): V?
     def replace: fn mut shared shallow (shared key: K, oldValue: V, shared newValue: V): bool
-    def replaceAll: fn mut shared shallow (function: java.util.function.BiFunction of (K, V, V)!): void
+    def replaceAll: fn mut shared shallow storesCallback calling function (function: java.util.function.BiFunction of (K, V, V)!): void
     def size: fn (): int
     def toString: fn (): string!
     def values: fn nothrow view (): (java.util.Collection of V)!
@@ -358,7 +360,7 @@ axiom java.util.WeakHashMap of (K, V): class notnull (
     def remove: fn volatile mut shared shallow (key: any?, value: any?): bool
     def replace: fn volatile mut shared shallow (shared key: K, shared value: V): V?
     def replace: fn volatile mut shared shallow (shared key: K, oldValue: V, shared newValue: V): bool
-    def replaceAll: fn volatile mut shared shallow (function: java.util.function.BiFunction of (K, V, V)!): void
+    def replaceAll: fn volatile mut shared shallow storesCallback calling function (function: java.util.function.BiFunction of (K, V, V)!): void
     def size: fn volatile mut (): int
     def toString: fn volatile mut (): string!
     def values: fn volatile view (): (java.util.Collection of V)!
