@@ -1113,11 +1113,11 @@ final class MethodEntryEmitter {
         int kwStart = ctor != null ? ctor.keywordOnlyStart() : shape.keywordOnlyStart();
         int restIndex = ctor != null ? ctor.restIndex() : -1;
         // Package-private so compiled sibling class/interface bodies in this script can adapt
-        // cls$... via LambdaMetafactory. Mark synthetic when the class/ctor has no user body or
-        // default-argument expressions (pure field-copy plumbing, bypassed by $new for fast
-        // records).
+        // cls$... via LambdaMetafactory. Mark synthetic when the class/ctor has no executable user
+        // body (fastRecord bodies hold only per-class method constants) or default-argument
+        // expressions (pure field-copy plumbing, bypassed by $new for fast records).
         boolean hasUserCode =
-                !cls.body().isEmpty()
+                (!cls.fastRecord() && !cls.body().isEmpty())
                         || (ctor != null && !ctor.body().isEmpty())
                         || hasAnyDefault(ctorParams);
         emitter.beginMethod(
@@ -1203,8 +1203,10 @@ final class MethodEntryEmitter {
                 }
             }
         }
-        emitter.statements(cls.body());
-        popOn(mv, ctx.stackKind);
+        if (!cls.fastRecord() && !cls.body().isEmpty()) {
+            emitter.statements(cls.body());
+            popOn(mv, ctx.stackKind);
+        }
         if (ctor != null && !ctor.body().isEmpty()) {
             emitter.statements(ctor.body());
             popOn(mv, ctx.stackKind);
