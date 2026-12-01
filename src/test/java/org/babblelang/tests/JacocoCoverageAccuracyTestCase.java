@@ -28,6 +28,13 @@ import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.objectweb.asm.ClassReader;
+import org.objectweb.asm.Opcodes;
+import org.objectweb.asm.tree.AbstractInsnNode;
+import org.objectweb.asm.tree.ClassNode;
+import org.objectweb.asm.tree.FieldInsnNode;
+import org.objectweb.asm.tree.LineNumberNode;
+import org.objectweb.asm.tree.MethodNode;
 
 /**
  * End-to-end verification that stock JaCoCo ({@code -javaagent:org.jacoco.agent-*-runtime.jar} with
@@ -103,6 +110,10 @@ public class JacocoCoverageAccuracyTestCase {
                     tp.withDefaultBoth(5)
                     tp.withDefaultBoth(5, 2)
                     tp.withRefDefault("hi")
+                    def v = tp.Vec2(3, 4)
+                    assert(v.norm2() == 25)
+                    def s = tp.Scaled(5)
+                    assert(s.scale() == 10)
                     """);
         }
     }
@@ -290,7 +301,20 @@ public class JacocoCoverageAccuracyTestCase {
                     ")", // 21
                     "export def Delegating = class (def v: int) (", // 22
                     "    init () -> (this(42))", // 23
-                    ")"); // 24
+                    ")", // 24
+                    "export def Vec2 = record (x: int, y: int) (", // 25
+                    "    def norm2 = fn (): int -> (", // 26
+                    "        this.x * this.x + this.y * this.y", // 27
+                    "    )", // 28
+                    "    def unused = fn (): int -> (", // 29
+                    "        this.x - this.y", // 30
+                    "    )", // 31
+                    ")", // 32
+                    "export def Scaled = record (x: int, factor: int = 2) (", // 33
+                    "    def scale = fn (): int -> (", // 34
+                    "        this.x * this.factor", // 35
+                    "    )", // 36
+                    ")"); // 37
 
     @BeforeAll
     static void runUnderStockJacocoAgent() throws Exception {
@@ -679,5 +703,96 @@ public class JacocoCoverageAccuracyTestCase {
 
         // Delegating constructor line 23 is covered
         assertLineStatus(sf, 23, ICounter.FULLY_COVERED);
+
+        // Fast record Vec2 with methods: cls$*$Vec2 is ACC_SYNTHETIC and emits no dead
+        // getstatic METHOD; pop pairs, so method def header lines (26, 29) have no phantom
+        // uncovered instructions while method bodies (27, 30) are measured accurately.
+        IClassCoverage vec2Cls =
+                classes.stream()
+                        .filter(c -> c.getName().endsWith("$Vec2"))
+                        .findFirst()
+                        .orElseThrow();
+        List<String> vec2Methods =
+                vec2Cls.getMethods().stream().map(IMethodCoverage::getName).sorted().toList();
+        Assertions.assertEquals(
+                List.of("m$norm2$spec", "m$unused$spec"),
+                vec2Methods,
+                "Vec2 should expose only user methods m$norm2$spec and m$unused$spec to JaCoCo");
+        IClassCoverage scriptCls =
+                classes.stream()
+                        .filter(c -> c.getName().endsWith("types_and_params$ba"))
+                        .findFirst()
+                        .orElseThrow();
+        Assertions.assertTrue(
+                scriptCls.getMethods().stream().noneMatch(m -> m.getName().endsWith("$Vec2")),
+                "Fast record cls$*$Vec2 must be ACC_SYNTHETIC and excluded from JaCoCo");
+        assertLineStatus(sf, 26, ICounter.EMPTY);
+        assertLineStatus(sf, 27, ICounter.FULLY_COVERED);
+        assertLineStatus(sf, 29, ICounter.EMPTY);
+        assertLineStatus(sf, 30, ICounter.NOT_COVERED);
+
+        // Fast record Scaled with methods AND default parameter: cls$*$Scaled is NOT synthetic
+        // (default parameter branch on line 33 is measured), yet static method def header line 34
+        // emits no dead getstatic/pop or line number inside cls$*$Scaled.
+        assertLineBranches(sf, 33, 1, 2);
+        assertLineStatus(sf, 34, ICounter.EMPTY);
+        assertLineStatus(sf, 35, ICounter.FULLY_COVERED);
+    }
+
+    @Test
+    void fastRecordClassBodiesEmitNoDeadMethodConstantLoads() throws Exception {
+        Path scriptClassFile;
+        try (Stream<Path> walk = Files.walk(tempDir.resolve("classes"))) {
+            scriptClassFile =
+                    walk.filter(p -> p.getFileName().toString().equals("types_and_params$ba.class"))
+                            .findFirst()
+                            .orElseThrow();
+        }
+        ClassNode cn = new ClassNode();
+        new ClassReader(Files.readAllBytes(scriptClassFile)).accept(cn, 0);
+
+        MethodNode vec2Body =
+                cn.methods.stream()
+                        .filter(m -> m.name.startsWith("cls$") && m.name.endsWith("$Vec2"))
+                        .findFirst()
+                        .orElseThrow();
+        Assertions.assertTrue(
+                (vec2Body.access & Opcodes.ACC_SYNTHETIC) != 0,
+                "cls$*$Vec2 should be ACC_SYNTHETIC");
+        assertNoMethodConstantGetstatic(vec2Body);
+
+        MethodNode scaledBody =
+                cn.methods.stream()
+                        .filter(m -> m.name.startsWith("cls$") && m.name.endsWith("$Scaled"))
+                        .findFirst()
+                        .orElseThrow();
+        Assertions.assertEquals(
+                0,
+                scaledBody.access & Opcodes.ACC_SYNTHETIC,
+                "cls$*$Scaled has a default parameter expression so must not be ACC_SYNTHETIC");
+        assertNoMethodConstantGetstatic(scaledBody);
+        for (AbstractInsnNode insn = scaledBody.instructions.getFirst();
+                insn != null;
+                insn = insn.getNext()) {
+            if (insn instanceof LineNumberNode lnn) {
+                Assertions.assertNotEquals(
+                        34,
+                        lnn.line,
+                        "cls$*$Scaled must not emit a line number for static method def line 34");
+            }
+        }
+    }
+
+    private static void assertNoMethodConstantGetstatic(MethodNode mn) {
+        for (AbstractInsnNode insn = mn.instructions.getFirst();
+                insn != null;
+                insn = insn.getNext()) {
+            if (insn instanceof FieldInsnNode fin && fin.getOpcode() == Opcodes.GETSTATIC) {
+                Assertions.assertFalse(
+                        fin.desc.equals("Lorg/babblelang/runtime/CompiledMethod;")
+                                || fin.desc.equals("Lorg/babblelang/runtime/OverloadSet;"),
+                        mn.name + " should not emit dead GETSTATIC for " + fin.name);
+            }
+        }
     }
 }
