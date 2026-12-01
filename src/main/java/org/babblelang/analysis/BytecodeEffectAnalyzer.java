@@ -39,6 +39,8 @@ import org.objectweb.asm.tree.LabelNode;
 import org.objectweb.asm.tree.LdcInsnNode;
 import org.objectweb.asm.tree.MethodInsnNode;
 import org.objectweb.asm.tree.MethodNode;
+import org.objectweb.asm.tree.TryCatchBlockNode;
+import org.objectweb.asm.tree.TypeInsnNode;
 import org.objectweb.asm.tree.analysis.Analyzer;
 import org.objectweb.asm.tree.analysis.AnalyzerException;
 import org.objectweb.asm.tree.analysis.Frame;
@@ -83,6 +85,7 @@ public final class BytecodeEffectAnalyzer {
             boolean fresh,
             boolean view,
             boolean shallow,
+            boolean throwsJavaError,
             List<String> reasons) {
 
         public static final Result UNCONSTRAINED =
@@ -98,6 +101,7 @@ public final class BytecodeEffectAnalyzer {
                         false,
                         false,
                         false,
+                        true,
                         List.of("unconstrained"));
 
         public Result(EffectSet effects, List<String> reasons) {
@@ -113,6 +117,7 @@ public final class BytecodeEffectAnalyzer {
                     effects.uniqueResult(),
                     false,
                     false,
+                    !effects.isNothrow(),
                     reasons);
         }
 
@@ -131,6 +136,7 @@ public final class BytecodeEffectAnalyzer {
                     false,
                     false,
                     false,
+                    true,
                     List.copyOf(reasons));
         }
 
@@ -155,7 +161,11 @@ public final class BytecodeEffectAnalyzer {
                     shallow,
                     fresh,
                     !isStatic && readsReceiver,
-                    rp);
+                    rp,
+                    Set.of(),
+                    false,
+                    false,
+                    throwsJavaError);
         }
 
         private static boolean[] padOrCopy(boolean[] src, int len, boolean fill) {
@@ -177,6 +187,7 @@ public final class BytecodeEffectAnalyzer {
                     && fresh == other.fresh
                     && view == other.view
                     && shallow == other.shallow
+                    && throwsJavaError == other.throwsJavaError
                     && effects.equals(other.effects)
                     && Arrays.equals(mutParams, other.mutParams)
                     && Arrays.equals(borrowParams, other.borrowParams)
@@ -201,6 +212,14 @@ public final class BytecodeEffectAnalyzer {
 
     /** Lock-free fast-path cache for standard axioms + bootstrap class loader (java.base). */
     private static final ConcurrentHashMap<MethodKey, Result> STANDARD_BOOTSTRAP_CACHE =
+            new ConcurrentHashMap<>();
+
+    /** Per-(BuiltinAxioms, ClassLoader) cache for raw (ignoreRootCurated) bytecode results. */
+    private static final Map<BuiltinAxioms, Map<ClassLoader, Map<MethodKey, Result>>> RAW_CACHES =
+            Collections.synchronizedMap(new IdentityHashMap<>());
+
+    /** Lock-free fast-path raw cache for standard axioms + bootstrap class loader (java.base). */
+    private static final ConcurrentHashMap<MethodKey, Result> STANDARD_BOOTSTRAP_RAW_CACHE =
             new ConcurrentHashMap<>();
 
     /** ClassNode cache per ClassLoader so each class file is parsed with ASM only once. */
@@ -233,6 +252,23 @@ public final class BytecodeEffectAnalyzer {
         }
     }
 
+    private static Map<MethodKey, Result> rawCacheFor(BuiltinAxioms axioms, ClassLoader loader) {
+        BuiltinAxioms keyAxioms = axioms != null ? axioms : BuiltinAxioms.standard();
+        if (loader == null && keyAxioms == BuiltinAxioms.standard()) {
+            return STANDARD_BOOTSTRAP_RAW_CACHE;
+        }
+        ClassLoader keyLoader = loader != null ? loader : NULL_LOADER_SENTINEL;
+        Map<ClassLoader, Map<MethodKey, Result>> byLoader;
+        synchronized (RAW_CACHES) {
+            byLoader =
+                    RAW_CACHES.computeIfAbsent(
+                            keyAxioms, k -> Collections.synchronizedMap(new WeakHashMap<>()));
+        }
+        synchronized (byLoader) {
+            return byLoader.computeIfAbsent(keyLoader, k -> new ConcurrentHashMap<>());
+        }
+    }
+
     /** Analyzes a single Java {@link Method} using the active {@link BuiltinAxioms}. */
     @TestOnly
     public static Result analyze(Method method) {
@@ -247,7 +283,7 @@ public final class BytecodeEffectAnalyzer {
      * InputStream.available()}, {@code OutputStream.flush()}) are template/default methods meant to
      * be overridden by subclasses and must never be analyzed as closed ({@code BIP032} J1).
      */
-    private static boolean isAnalyzableRootExecutable(Executable exec) {
+    static boolean isAnalyzableRootExecutable(Executable exec) {
         if (exec instanceof Constructor<?>) {
             return true;
         }
@@ -300,9 +336,18 @@ public final class BytecodeEffectAnalyzer {
                         : Type.getMethodDescriptor((Method) exec);
         MethodKey root = new MethodKey(ownerInternal, name, desc);
         BuiltinAxioms effectiveAxioms = axioms != null ? axioms : BuiltinAxioms.standard();
+        Map<MethodKey, Result> rawCache = rawCacheFor(effectiveAxioms, owner.getClassLoader());
+        Result cached = rawCache.get(root);
+        if (cached != null) {
+            return cached;
+        }
         Map<MethodKey, Result> cache = cacheFor(effectiveAxioms, owner.getClassLoader());
         Session session = new Session(effectiveAxioms, owner.getClassLoader(), cache, true);
-        return session.solveRoot(root);
+        Result out = session.solveRoot(root);
+        if (!session.budgetExceeded) {
+            rawCache.putIfAbsent(root, out);
+        }
+        return out;
     }
 
     /**
@@ -343,8 +388,11 @@ public final class BytecodeEffectAnalyzer {
         if (curated.inferredEffects() || req.isIO()) {
             return true;
         }
-        // Foldable, return bounds, and algebraic properties cannot be inferred from bytecode alone.
-        if (curated.foldable() || curated.returnBound() != AxiomData.ReturnBound.NONE) {
+        // Foldable, aliasesElements, return bounds, and algebraic properties cannot be inferred
+        // from bytecode alone.
+        if (curated.foldable()
+                || curated.aliasesElements()
+                || curated.returnBound() != AxiomData.ReturnBound.NONE) {
             return false;
         }
         for (Effect e : req.effects()) {
@@ -440,36 +488,47 @@ public final class BytecodeEffectAnalyzer {
     // ================================================================ Value Lattice (§5.2)
 
     private static final class ProvValue implements Value {
-        static final ProvValue UNINITIALIZED = new ProvValue(1, 0L, true);
-        static final ProvValue CONST_1 = new ProvValue(1, PROV_CONST, false);
-        static final ProvValue CONST_2 = new ProvValue(2, PROV_CONST, false);
-        static final ProvValue NULL_VAL = new ProvValue(1, PROV_CONST, true);
-        static final ProvValue THIS_VAL = new ProvValue(1, PROV_THIS, false);
-        static final ProvValue FRESH_VAL = new ProvValue(1, PROV_FRESH, false);
-        static final ProvValue EXTERNAL_NULLABLE = new ProvValue(1, PROV_EXTERNAL, true);
-        static final ProvValue EXTERNAL_NONNULL = new ProvValue(1, PROV_EXTERNAL, false);
+        static final ProvValue UNINITIALIZED = new ProvValue(1, 0L, true, false);
+        static final ProvValue CONST_1 = new ProvValue(1, PROV_CONST, false, false);
+        static final ProvValue CONST_2 = new ProvValue(2, PROV_CONST, false, false);
+        static final ProvValue NULL_VAL = new ProvValue(1, PROV_CONST, true, false);
+        static final ProvValue THIS_VAL = new ProvValue(1, PROV_THIS, false, false);
+        static final ProvValue FRESH_VAL = new ProvValue(1, PROV_FRESH, false, false);
+        static final ProvValue FRESH_EXC = new ProvValue(1, PROV_FRESH, false, true);
+        static final ProvValue EXTERNAL_NULLABLE = new ProvValue(1, PROV_EXTERNAL, true, false);
+        static final ProvValue EXTERNAL_NONNULL = new ProvValue(1, PROV_EXTERNAL, false, false);
 
         final int size;
         final long provBits;
         final boolean mayBeNull;
+        final boolean strictlyException;
 
-        ProvValue(int size, long provBits, boolean mayBeNull) {
+        ProvValue(int size, long provBits, boolean mayBeNull, boolean strictlyException) {
             this.size = size;
             this.provBits = provBits;
             this.mayBeNull = mayBeNull;
+            this.strictlyException = strictlyException;
         }
 
         static ProvValue of(int size, long provBits, boolean mayBeNull) {
-            if (size == 2 && provBits == PROV_CONST && !mayBeNull) return CONST_2;
-            if (size == 1 && provBits == PROV_CONST && !mayBeNull) return CONST_1;
-            if (size == 1 && provBits == PROV_THIS && !mayBeNull) return THIS_VAL;
-            if (size == 1 && provBits == PROV_FRESH && !mayBeNull) return FRESH_VAL;
-            if (size == 1 && provBits == PROV_EXTERNAL)
-                return mayBeNull ? EXTERNAL_NULLABLE : EXTERNAL_NONNULL;
-            return new ProvValue(size, provBits, mayBeNull);
+            return of(size, provBits, mayBeNull, false);
         }
 
-        static ProvValue ofParam(int paramIndex, Type type) {
+        static ProvValue of(int size, long provBits, boolean mayBeNull, boolean strictlyException) {
+            if (!strictlyException) {
+                if (size == 2 && provBits == PROV_CONST && !mayBeNull) return CONST_2;
+                if (size == 1 && provBits == PROV_CONST && !mayBeNull) return CONST_1;
+                if (size == 1 && provBits == PROV_THIS && !mayBeNull) return THIS_VAL;
+                if (size == 1 && provBits == PROV_FRESH && !mayBeNull) return FRESH_VAL;
+                if (size == 1 && provBits == PROV_EXTERNAL)
+                    return mayBeNull ? EXTERNAL_NULLABLE : EXTERNAL_NONNULL;
+            } else if (size == 1 && provBits == PROV_FRESH && !mayBeNull) {
+                return FRESH_EXC;
+            }
+            return new ProvValue(size, provBits, mayBeNull, strictlyException);
+        }
+
+        static ProvValue ofParam(int paramIndex, Type type, boolean strictlyException) {
             int sz = type.getSize();
             if (isPrimitive(type)) {
                 return sz == 2 ? CONST_2 : CONST_1;
@@ -478,7 +537,7 @@ public final class BytecodeEffectAnalyzer {
                     paramIndex < MAX_TRACKED_PARAMS
                             ? (1L << (PROV_PARAM_SHIFT + paramIndex))
                             : PROV_EXTERNAL;
-            return new ProvValue(1, bit, true);
+            return new ProvValue(1, bit, true, strictlyException);
         }
 
         boolean isPurelyFresh() {
@@ -506,7 +565,10 @@ public final class BytecodeEffectAnalyzer {
         public boolean equals(Object o) {
             if (this == o) return true;
             if (!(o instanceof ProvValue that)) return false;
-            return size == that.size && provBits == that.provBits && mayBeNull == that.mayBeNull;
+            return size == that.size
+                    && provBits == that.provBits
+                    && mayBeNull == that.mayBeNull
+                    && strictlyException == that.strictlyException;
         }
 
         @Override
@@ -514,6 +576,7 @@ public final class BytecodeEffectAnalyzer {
             int r = Long.hashCode(provBits);
             r = 31 * r + size;
             r = 31 * r + (mayBeNull ? 1 : 0);
+            r = 31 * r + (strictlyException ? 1 : 0);
             return r;
         }
     }
@@ -719,6 +782,7 @@ public final class BytecodeEffectAnalyzer {
                                 true,
                                 false,
                                 true,
+                                false,
                                 List.of()));
             }
             for (int iter = 0; iter < MAX_SCC_ITERATIONS; iter++) {
@@ -786,6 +850,7 @@ public final class BytecodeEffectAnalyzer {
             boolean hermetic = true;
             boolean deterministic = true;
             boolean nothrow = true;
+            boolean throwsJavaError = false;
             boolean terminating = !cyclic;
             boolean mutReceiver = false;
             boolean borrowReceiver = !(isStatic || isCtor);
@@ -951,7 +1016,13 @@ public final class BytecodeEffectAnalyzer {
                         }
                     }
                     case Opcodes.IDIV, Opcodes.IREM, Opcodes.LDIV, Opcodes.LREM -> nothrow = false;
-                    case Opcodes.ATHROW -> nothrow = false;
+                    case Opcodes.ATHROW -> {
+                        nothrow = false;
+                        ProvValue thrown = frame.getStack(frame.getStackSize() - 1);
+                        if (!thrown.strictlyException) {
+                            throwsJavaError = true;
+                        }
+                    }
                     case Opcodes.CHECKCAST -> nothrow = false;
                     case Opcodes.MONITORENTER, Opcodes.MONITOREXIT -> {
                         hermetic = false;
@@ -1000,6 +1071,7 @@ public final class BytecodeEffectAnalyzer {
                             hermetic = false;
                             deterministic = false;
                             nothrow = false;
+                            throwsJavaError = true;
                             terminating = false;
                             borrowReceiver = false;
                             Arrays.fill(borrowParams, false);
@@ -1011,6 +1083,11 @@ public final class BytecodeEffectAnalyzer {
                         if (!ce.isDeterministic()) deterministic = false;
                         if (!ce.isNothrow()) nothrow = false;
                         if (!ce.terminating()) terminating = false;
+                        if (calleeRes.throwsJavaError()
+                                || (!ce.isNothrow()
+                                        && !isClosedCall(op, mi.owner, mi.name, mi.desc))) {
+                            throwsJavaError = true;
+                        }
 
                         if (cRecv != null) {
                             if (calleeRes.mutReceiver() && !cRecv.isPurelyFresh()) {
@@ -1103,6 +1180,7 @@ public final class BytecodeEffectAnalyzer {
                             hermetic = false;
                             deterministic = false;
                             nothrow = false;
+                            throwsJavaError = true;
                             terminating = false;
                             reasons.add("invokedynamic " + indy.name);
                         }
@@ -1127,6 +1205,7 @@ public final class BytecodeEffectAnalyzer {
                         false,
                         false,
                         false,
+                        true,
                         List.copyOf(reasons));
             }
             boolean anyMutParam = false;
@@ -1167,6 +1246,7 @@ public final class BytecodeEffectAnalyzer {
                     isFresh,
                     isView,
                     isShallow,
+                    throwsJavaError,
                     List.copyOf(reasons));
         }
 
@@ -1189,6 +1269,7 @@ public final class BytecodeEffectAnalyzer {
                     false,
                     false,
                     false,
+                    true,
                     List.copyOf(reasons));
         }
 
@@ -1218,6 +1299,7 @@ public final class BytecodeEffectAnalyzer {
                         new boolean[0],
                         true,
                         true,
+                        false,
                         false,
                         false,
                         List.of());
@@ -1284,6 +1366,11 @@ public final class BytecodeEffectAnalyzer {
             boolean retNonNull =
                     exec instanceof Constructor<?>
                             || ax.returnNullness() == JavaNullability.Nullness.NON_NULL;
+            boolean tje =
+                    !prof.effects().isNothrow()
+                            && (prof.throwsJavaError()
+                                    || ax.ownerClass().isInterface()
+                                    || Modifier.isAbstract(ax.ownerClass().getModifiers()));
             return new Result(
                     prof.effects(),
                     prof.mutReceiver(),
@@ -1296,6 +1383,7 @@ public final class BytecodeEffectAnalyzer {
                     prof.fresh(),
                     prof.view(),
                     prof.shallow(),
+                    tje,
                     List.of(reason));
         }
 
@@ -1402,7 +1490,23 @@ public final class BytecodeEffectAnalyzer {
                 return ProvValue.THIS_VAL;
             }
             int paramIdx = findParamIndex(isInstanceMethod, local);
-            return ProvValue.ofParam(paramIdx, type);
+            boolean strictExc =
+                    type.getSort() == Type.OBJECT
+                            && isStrictExceptionType(type.getInternalName(), session.loader);
+            return ProvValue.ofParam(paramIdx, type, strictExc);
+        }
+
+        @Override
+        public ProvValue newExceptionValue(
+                TryCatchBlockNode tryCatchBlock,
+                Frame<ProvValue> handlerFrame,
+                Type exceptionType) {
+            boolean strictExc =
+                    exceptionType != null
+                            && exceptionType.getSort() == Type.OBJECT
+                            && isStrictExceptionType(
+                                    exceptionType.getInternalName(), session.loader);
+            return ProvValue.of(1, PROV_EXTERNAL, false, strictExc);
         }
 
         private int findParamIndex(boolean isInstanceMethod, int local) {
@@ -1456,7 +1560,12 @@ public final class BytecodeEffectAnalyzer {
                     boolean nonNull = isNonNullFinalStatic(fi.owner, fi.name);
                     yield nonNull ? ProvValue.EXTERNAL_NONNULL : ProvValue.EXTERNAL_NULLABLE;
                 }
-                case Opcodes.NEW -> ProvValue.FRESH_VAL;
+                case Opcodes.NEW -> {
+                    TypeInsnNode ti = (TypeInsnNode) insn;
+                    yield isStrictExceptionType(ti.desc, session.loader)
+                            ? ProvValue.FRESH_EXC
+                            : ProvValue.FRESH_VAL;
+                }
                 default -> ProvValue.CONST_1;
             };
         }
@@ -1494,7 +1603,15 @@ public final class BytecodeEffectAnalyzer {
                         Opcodes.D2L ->
                         ProvValue.CONST_2;
                 case Opcodes.NEWARRAY, Opcodes.ANEWARRAY -> ProvValue.FRESH_VAL;
-                case Opcodes.CHECKCAST -> value; // preserves provenance and nullness
+                case Opcodes.CHECKCAST -> {
+                    TypeInsnNode ti = (TypeInsnNode) insn;
+                    boolean strictExc =
+                            value.strictlyException
+                                    || isStrictExceptionType(ti.desc, session.loader);
+                    yield strictExc == value.strictlyException
+                            ? value
+                            : ProvValue.of(value.size, value.provBits, value.mayBeNull, strictExc);
+                }
                 case Opcodes.GETFIELD -> {
                     FieldInsnNode fi = (FieldInsnNode) insn;
                     Type ft = Type.getType(fi.desc);
@@ -1577,15 +1694,17 @@ public final class BytecodeEffectAnalyzer {
             if (isPrimitive(ret)) return ret.getSize() == 2 ? ProvValue.CONST_2 : ProvValue.CONST_1;
 
             MethodKey calleeKey = new MethodKey(mi.owner, mi.name, mi.desc);
+            boolean strictExc =
+                    ret.getSort() == Type.OBJECT
+                            && isStrictExceptionType(ret.getInternalName(), session.loader);
             Result res = session.resolveCalleeResult(op, mi, calleeKey, null);
             if (res == null) {
-                return session.curatedReturnNonNull(calleeKey, false)
-                        ? ProvValue.EXTERNAL_NONNULL
-                        : ProvValue.EXTERNAL_NULLABLE;
+                boolean nonNull = session.curatedReturnNonNull(calleeKey, false);
+                return ProvValue.of(1, PROV_EXTERNAL, !nonNull, strictExc);
             }
             boolean mayBeNull = !res.returnNonNull();
             if (res.fresh() || res.effects().uniqueResult()) {
-                return ProvValue.of(1, PROV_FRESH, mayBeNull);
+                return ProvValue.of(1, PROV_FRESH, mayBeNull, strictExc);
             }
             if (res.effects().isHermetic() && res.effects().isDeterministic()) {
                 long bits = 0L;
@@ -1595,9 +1714,9 @@ public final class BytecodeEffectAnalyzer {
                 if (bits == 0L) {
                     bits = PROV_FRESH;
                 }
-                return ProvValue.of(1, bits, mayBeNull);
+                return ProvValue.of(1, bits, mayBeNull, strictExc);
             }
-            return ProvValue.of(1, PROV_EXTERNAL, mayBeNull);
+            return ProvValue.of(1, PROV_EXTERNAL, mayBeNull, strictExc);
         }
 
         @Override
@@ -1607,8 +1726,20 @@ public final class BytecodeEffectAnalyzer {
         public ProvValue merge(ProvValue v1, ProvValue v2) {
             if (v1.equals(v2)) return v1;
             int sz = v1.size == v2.size ? v1.size : 1;
-            return ProvValue.of(sz, v1.provBits | v2.provBits, v1.mayBeNull | v2.mayBeNull);
+            return ProvValue.of(
+                    sz,
+                    v1.provBits | v2.provBits,
+                    v1.mayBeNull | v2.mayBeNull,
+                    v1.strictlyException && v2.strictlyException);
         }
+    }
+
+    private static boolean isStrictExceptionType(String internalName, ClassLoader loader) {
+        if (internalName == null || internalName.isEmpty() || internalName.startsWith("[")) {
+            return false;
+        }
+        Class<?> cls = loadClass(internalName, loader);
+        return cls != null && Exception.class.isAssignableFrom(cls);
     }
 
     // ================================================================ Helpers

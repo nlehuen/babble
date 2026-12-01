@@ -85,6 +85,9 @@ public class AxiomsTestCase {
         Assertions.assertFalse(empty.nullMarked(String.class));
         Assertions.assertFalse(empty.nullMarked(java.util.List.class));
         Assertions.assertFalse(empty.isDeeplyImmutable(java.util.Map.Entry.class));
+        Assertions.assertFalse(empty.isUnordered(java.util.HashMap.class));
+        Assertions.assertFalse(empty.isUnordered(java.util.HashSet.class));
+        Assertions.assertFalse(empty.isUnordered(java.util.concurrent.ConcurrentHashMap.class));
         Assertions.assertTrue(empty.builtins().isEmpty());
 
         Method mathSqrt = Math.class.getMethod("sqrt", double.class);
@@ -216,6 +219,36 @@ public class AxiomsTestCase {
         Assertions.assertTrue(
                 listDump.contains("def add: fn mut shared shallow (shared p0: any!): bool"),
                 listDump);
+
+        // BIP053-I1: unordered & aliasesElements round-trip cleanly through -axioms formatting.
+        BuiltinAxioms std = BuiltinAxioms.standard();
+        Assertions.assertTrue(std.isUnordered(java.util.HashMap.class));
+        Assertions.assertTrue(std.isUnordered(java.util.HashSet.class));
+        Assertions.assertTrue(std.isUnordered(java.util.Hashtable.class));
+        Assertions.assertTrue(std.isUnordered(java.util.IdentityHashMap.class));
+        Assertions.assertTrue(std.isUnordered(java.util.WeakHashMap.class));
+        Assertions.assertTrue(std.isUnordered(java.util.concurrent.ConcurrentHashMap.class));
+        Assertions.assertTrue(
+                std.isUnordered(java.util.concurrent.ConcurrentHashMap.KeySetView.class));
+        Assertions.assertFalse(std.isUnordered(java.util.LinkedHashMap.class));
+        Assertions.assertFalse(std.isUnordered(java.util.LinkedHashSet.class));
+        Assertions.assertFalse(std.isUnordered(java.util.TreeMap.class));
+
+        String hashMapDump = AxiomDumper.dumpClass(java.util.HashMap.class, std);
+        Assertions.assertEquals(
+                List.of(), CuratedAxiomValidation.checkCanonicalOrder(hashMapDump, "HashMap"));
+        Assertions.assertTrue(
+                hashMapDump.startsWith(
+                        "axiom java.util.HashMap of (K, V): class notnull unordered (\n"),
+                hashMapDump);
+
+        String collectionsDump = AxiomDumper.dumpClass(java.util.Collections.class, std);
+        Assertions.assertEquals(
+                List.of(),
+                CuratedAxiomValidation.checkCanonicalOrder(collectionsDump, "Collections"));
+        Assertions.assertTrue(
+                collectionsDump.contains("def singletonList: fn nothrow aliasesElements fresh"),
+                collectionsDump);
     }
 
     @Test

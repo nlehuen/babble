@@ -946,13 +946,14 @@ public final class BlockScopes extends BabbleBaseVisitor<Void> {
                     "export only applies to the top-level definitions of a file",
                     ctx.EXPORT().getSymbol());
         }
-        if (AxiomData.isBabbleNameAxiom(ctx)) {
-            scope.babbleAxioms.put(AxiomData.babbleName(ctx), ctx);
-        } else if (AxiomData.isWasmImportAxiom(ctx)) {
+        if (AxiomAnalyzer.isBabbleNameAxiom(ctx)) {
+            scope.babbleAxioms.put(AxiomAnalyzer.babbleName(ctx), ctx);
+        } else if (AxiomAnalyzer.isWasmImportAxiom(ctx)) {
             scope.wasmAxioms
                     .computeIfAbsent(
-                            AxiomData.wasmImportModule(ctx), k -> new java.util.LinkedHashMap<>())
-                    .put(AxiomData.wasmImportName(ctx), ctx);
+                            AxiomAnalyzer.wasmImportModule(ctx),
+                            k -> new java.util.LinkedHashMap<>())
+                    .put(AxiomAnalyzer.wasmImportName(ctx), ctx);
         }
         axiomExpressions.add(new PendingAxiomExpr(ctx, scope));
         return null;

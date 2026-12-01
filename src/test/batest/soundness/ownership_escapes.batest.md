@@ -517,3 +517,53 @@ def exploit = fn io (): bool -> (
 ```error
 Exclusivity error: mut target w.xs.get(0) aliases argument w.xs.get(1)
 ```
+
+## Collections.unmodifiableList must not launder unique element (BIP053-I1)
+
+```babble
+def Box = class (var v: int) ()
+def bad = fn io (): int -> (
+    def u = Box(1)
+    def xs = java.util.Collections.unmodifiableList(java.util.List.of(u))
+    def f = freeze(u)
+    xs.get(0).v = 99
+    f.v
+)
+```
+
+```error
+Cannot freeze expression: value is not unique or deeply immutable
+```
+
+## Arrays.asList must not allow disjoint mut exclusivity on aliased elements (BIP053-I1)
+
+```babble
+def Box = class (var v: int) ()
+def swap = fn (mut a: Box, mut b: Box): bool -> (a.v = 10; b.v = 20; same(a, b))
+def bad = fn io (): bool -> (
+    def u = Box(1)
+    def xs = java.util.Arrays.asList(array.of(u, u))
+    swap(xs.get(0), xs.get(1))
+)
+```
+
+```error
+Exclusivity error: mut target xs.get(0) aliases argument xs.get(1)
+```
+
+## Collections.singletonList must not launder unique element (BIP053-I1)
+
+```babble
+def Box = class (var v: int) ()
+def bad = fn io (): int -> (
+    def u = Box(1)
+    def xs = java.util.Collections.singletonList(u)
+    def f = freeze(u)
+    xs.get(0).v = 99
+    f.v
+)
+```
+
+```error
+Cannot freeze expression: value is not unique or deeply immutable
+```

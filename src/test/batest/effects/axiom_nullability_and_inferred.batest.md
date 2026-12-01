@@ -323,3 +323,186 @@ axiom java.lang.StringBuilder: class () static (
 ```error
 Constructor axiom new cannot declare a return type: java.lang.StringBuilder
 ```
+
+## Declarative `unordered` axiom marks hash containers volatile over identity-hashed keys (BIP053-I1)
+
+```babble
+def Tag = class (def label: string) (
+    def toString = fn (): string -> (this.label)
+)
+def detLinked = fn (): string -> (
+    def m = java.util.LinkedHashMap of (Tag, int) ()
+    m.put(Tag("a"), 1)
+    m.toString()
+)
+assert(detLinked() == "{a=1}")
+```
+
+## Error: `Hashtable.toString()` over identity-hashed keys requires `volatile` via curated `unordered` axiom
+
+```babble
+def Tag = class (def label: string) (
+    def toString = fn (): string -> (this.label)
+)
+def det = fn (): string -> (
+    def m = java.util.Hashtable of (Tag, int) ()
+    m.put(Tag("a"), 1)
+    m.toString()
+)
+```
+
+```error
+Function det violates deterministic guarantee: mark function as volatile (or io)
+```
+
+## Error: `ConcurrentHashMap.KeySetView` iteration over identity-hashed keys requires `volatile` via curated `unordered` axiom
+
+```babble
+def Tag = class (def label: string) (
+    def toString = fn (): string -> (this.label)
+)
+def det = fn (): int -> (
+    def m = java.util.concurrent.ConcurrentHashMap of (Tag, int) ()
+    m.put(Tag("a"), 1)
+    var n = 0
+    for k in m.keySet() then (n += 1)
+    n
+)
+```
+
+```error
+Function det violates deterministic guarantee: mark function as volatile (or io)
+```
+
+## Error: Duplicate `unordered` class modifier in axiom
+
+```babble
+axiom java.util.HashMap: class unordered unordered ()
+```
+
+```error
+Duplicate axiom class modifier: unordered
+```
+
+## Error: `aliasesElements` is rejected on a Babble name axiom
+
+```babble
+axiom myFn: fn aliasesElements (x: int): int
+```
+
+```error
+Java member word 'aliasesElements' is not valid on a Babble name axiom: myFn
+```
+
+## Error: `storesCallback` is rejected on a Babble name axiom
+
+```babble
+axiom myFn: fn storesCallback (x: int): int
+```
+
+```error
+Java member word 'storesCallback' is not valid on a Babble name axiom: myFn
+```
+
+## Error: `io` cannot be combined with `aliasesElements` in a Java axiom
+
+```babble
+axiom java.lang.String.trim: fn io aliasesElements (): string!
+```
+
+```error
+io cannot be combined with other effect modifiers in axiom: java.lang.String.trim
+```
+
+## Error: `...` cannot be combined with `storesCallback` or `unique` in a Java axiom
+
+```babble
+axiom java.lang.String.trim: fn ... storesCallback (): string!
+```
+
+```error
+... cannot be combined with effect modifiers in axiom: java.lang.String.trim
+```
+
+## Error: `...` cannot be combined with `unique` in a Java axiom
+
+```babble
+axiom java.lang.String.trim: fn ... unique (): string!
+```
+
+```error
+... cannot be combined with effect modifiers in axiom: java.lang.String.trim
+```
+
+## Local `unordered` class axiom marks custom container `toString()` volatile over identity-hashed keys (BIP053-I1)
+
+```babble
+axiom java.util.ArrayList of E: class unordered ()
+def Tag = class (def label: string) (
+    def toString = fn (): string -> (this.label)
+)
+def det = fn (): string -> (
+    def xs = java.util.ArrayList of Tag ()
+    xs.add(Tag("a"))
+    xs.toString()
+)
+```
+
+```error
+Function det violates deterministic guarantee: mark function as volatile (or io)
+```
+
+## Local `... fresh` and `... aliasesElements` overlays combine with bytecode inference (BIP053-I1)
+
+```babble
+axiom java.util.ArrayList of E: class () static (
+    def new: fn ... aliasesElements
+)
+axiom java.util.Collections.emptyList: fn ... fresh
+def run = fn (): int -> (
+    def empty = java.util.Collections.emptyList of int ()
+    def xs = java.util.ArrayList of int ()
+    empty.size() + xs.size()
+)
+assert(run() == 0)
+```
+
+## Bytecode `throwsJavaError` inference distinguishes Exception vs Throwable/Error across catch and SCCs (BIP053-I1)
+
+```babble
+def H = import("org.babblelang.tests").BytecodeEffectAnalyzerTestCase.SampleHelpers
+def okCatch = fn nothrow (x: int): int -> (
+    try (H.catchesExceptionRethrows(x) + H.sccExcOnlyA(x))
+    catch then (-1)
+)
+assert(okCatch(2) == 2)
+assert(okCatch(-1) == -1)
+```
+
+## Error: Bytecode `throwsJavaError` propagates across SCC and Throwable rethrow (BIP053-I1)
+
+```babble
+def H = import("org.babblelang.tests").BytecodeEffectAnalyzerTestCase.SampleHelpers
+def badScc = fn nothrow (x: int): int -> (
+    try (H.sccErrorA(x))
+    catch then (-1)
+)
+```
+
+```error
+Function badScc declared nothrow violates nothrow guarantee
+```
+
+## Error: Bytecode `throwsJavaError` flags catch-and-rethrow of Throwable (BIP053-I1)
+
+```babble
+def H = import("org.babblelang.tests").BytecodeEffectAnalyzerTestCase.SampleHelpers
+def badCatch = fn nothrow (x: int): int -> (
+    try (H.catchesThrowableRethrows(x))
+    catch then (-1)
+)
+```
+
+```error
+Function badCatch declared nothrow violates nothrow guarantee
+```

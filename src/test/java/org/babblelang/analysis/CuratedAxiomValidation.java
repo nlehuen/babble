@@ -64,7 +64,7 @@ public final class CuratedAxiomValidation {
                         "Non-axiom expression in curated.ba at line " + expr.getStart().getLine());
                 continue;
             }
-            List<String> path = AxiomData.targetPathOf(ax.target);
+            List<String> path = AxiomAnalyzer.targetPathOf(ax.target);
             boolean isClass = ax.axiomType().CLASS() != null;
             List<String> clsPath = isClass ? path : path.subList(0, path.size() - 1);
             Class<?> cls = JavaTypeBridge.loadClass(String.join(".", clsPath));
@@ -88,8 +88,8 @@ public final class CuratedAxiomValidation {
             List<String> memberParams = List.of();
             if (!isClass) {
                 List<String> errs = new ArrayList<>();
-                AxiomData.ParsedAxiom parsed =
-                        AxiomData.parse(ax, null, true, (m, at) -> errs.add(m));
+                AxiomAnalyzer.ParsedAxiom parsed =
+                        AxiomAnalyzer.parse(ax, null, true, (m, at) -> errs.add(m));
                 if (parsed != null && parsed.memberAxiom() != null) {
                     memberParams = parsed.memberAxiom().paramDescriptors();
                 }
@@ -131,7 +131,7 @@ public final class CuratedAxiomValidation {
                 checkClassWordOrder(ax.axiomType(), binary, violations);
                 List<BabbleParser.AxiomMembersContext> sections = ax.axiomType().axiomMembers();
                 Map<String, String> classTypeVars =
-                        AxiomData.buildClassTypeVars(ax.typeParameters(), cls, (m, at) -> {});
+                        AxiomAnalyzer.buildClassTypeVars(ax.typeParameters(), cls, (m, at) -> {});
                 for (BabbleParser.AxiomMembersContext sec : sections) {
                     checkMemberSectionOrder(sec, cls, classTypeVars, violations);
                 }
@@ -190,7 +190,7 @@ public final class CuratedAxiomValidation {
             String name = mCtx.memberName() != null ? mCtx.memberName().getText() : "*";
             checkEffectWordOrder(mCtx.axiomType(), cls.getName() + "." + name, violations);
             AxiomData.MemberAxiom parsed =
-                    AxiomData.parseFnAxiom(
+                    AxiomAnalyzer.parseFnAxiom(
                             mCtx.axiomType(),
                             cls,
                             name,

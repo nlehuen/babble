@@ -472,7 +472,7 @@ final class EffectModifiers {
         AxiomData.Builder localBuilder = new AxiomData.Builder();
         AxiomData.Builder committedBuilder = new AxiomData.Builder();
         AxiomData.Builder exportedBuilder = new AxiomData.Builder();
-        AxiomData.ErrorSink sink =
+        AxiomAnalyzer.ErrorSink sink =
                 (msg, at) -> ec.pendingAxiomDiags.add(new EffectChecker.PendingAxiomDiag(msg, at));
 
         for (BlockScopes.PendingAxiomExpr pending : ec.pass.axiomExpressions) {
@@ -482,11 +482,11 @@ final class EffectModifiers {
                 sink.report("axiom declarations are disabled on this engine", ctx);
                 continue;
             }
-            if (AxiomData.isWasmImportAxiom(ctx)) {
+            if (AxiomAnalyzer.isWasmImportAxiom(ctx)) {
                 continue;
             }
-            AxiomData.ClassResolver resolver = path -> resolveAxiomClassPath(path, scope);
-            AxiomData.ParsedAxiom parsed = AxiomData.parse(ctx, resolver, false, sink);
+            AxiomAnalyzer.ClassResolver resolver = path -> resolveAxiomClassPath(path, scope);
+            AxiomAnalyzer.ParsedAxiom parsed = AxiomAnalyzer.parse(ctx, resolver, false, sink);
             if (parsed == null || !parsed.isJava()) {
                 continue;
             }
@@ -615,7 +615,7 @@ final class EffectModifiers {
         // (an axiom typing a host binding by name may: BIP019 §3.2).
         if (ec.pass.hostEffects.allowAxioms()) {
             for (BlockScopes.PendingAxiomExpr pending : ec.pass.axiomExpressions) {
-                if (!AxiomData.isBabbleNameAxiom(pending.ctx())) {
+                if (!AxiomAnalyzer.isBabbleNameAxiom(pending.ctx())) {
                     checkDeclarationPlacement(pending.scope(), pending.ctx());
                 }
             }

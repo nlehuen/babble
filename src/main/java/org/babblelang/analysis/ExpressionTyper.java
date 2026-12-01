@@ -56,9 +56,9 @@ final class ExpressionTyper {
             case BabbleParser.WhileExpressionContext c -> visitWhileExpression(c, expected, role);
             case BabbleParser.TypeAliasExpressionContext c -> visitTypeAlias(c);
             case BabbleParser.AxiomExpressionContext c -> {
-                if (AxiomData.isWasmImportAxiom(c)) {
+                if (AxiomAnalyzer.isWasmImportAxiom(c)) {
                     checker.parseBabbleAxiom(c, checker.scopeOf(c), checker.checkingEffects);
-                } else if (AxiomData.isBabbleNameAxiom(c) && checker.checkingEffects) {
+                } else if (AxiomAnalyzer.isBabbleNameAxiom(c) && checker.checkingEffects) {
                     checker.parseBabbleAxiom(c, checker.scopeOf(c), true);
                 }
                 yield Type.NULL;

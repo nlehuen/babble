@@ -719,14 +719,14 @@ final class TypeChecker {
 
     Type parseBabbleAxiom(
             BabbleParser.AxiomExpressionContext ctx, ScopeNode scope, boolean reportErrors) {
-        boolean isWasm = AxiomData.isWasmImportAxiom(ctx);
-        if (!AxiomData.isBabbleNameAxiom(ctx) && !isWasm) {
+        boolean isWasm = AxiomAnalyzer.isWasmImportAxiom(ctx);
+        if (!AxiomAnalyzer.isBabbleNameAxiom(ctx) && !isWasm) {
             return null;
         }
         if (!reportErrors && walk.babbleAxiomTypes.containsKey(ctx)) {
             return walk.babbleAxiomTypes.get(ctx);
         }
-        if (AxiomData.isBabbleValueAxiom(ctx)) {
+        if (AxiomAnalyzer.isBabbleValueAxiom(ctx)) {
             if (ctx.EXPORT() != null || ctx.typeParameters() != null) {
                 walk.babbleAxiomTypes.put(ctx, Type.ERROR);
                 return Type.ERROR;
@@ -738,9 +738,10 @@ final class TypeChecker {
             walk.babbleAxiomTypes.put(ctx, valType);
             return valType;
         }
-        AxiomData.ErrorSink sink = reportErrors ? this::warn : (msg, at) -> {};
+        AxiomAnalyzer.ErrorSink sink = reportErrors ? this::warn : (msg, at) -> {};
         Type.Function fn =
-                AxiomData.parseBabbleAxiomFunction(ctx, t -> annotator.annotation(t, scope), sink);
+                AxiomAnalyzer.parseBabbleAxiomFunction(
+                        ctx, t -> annotator.annotation(t, scope), sink);
         if (fn != null) {
             walk.babbleAxiomTypes.put(ctx, fn);
             if (isWasm) {
@@ -751,8 +752,8 @@ final class TypeChecker {
     }
 
     private void recordWasmImportSpec(BabbleParser.AxiomExpressionContext ctx, Type.Function fn) {
-        String mod = AxiomData.wasmImportModule(ctx);
-        String name = AxiomData.wasmImportName(ctx);
+        String mod = AxiomAnalyzer.wasmImportModule(ctx);
+        String name = AxiomAnalyzer.wasmImportName(ctx);
         int n = fn.parameters().size();
         PrimitiveKind[] pKinds = new PrimitiveKind[n];
         boolean[] pStrings = new boolean[n];

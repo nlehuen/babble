@@ -60,13 +60,19 @@ final class JavaEffectResolver {
 
     EffectChecker.JavaCallProfile resolveJavaMethodProfile(
             Class<?> owner, String methodName, Method exactMethod) {
+        boolean overlayFresh = false;
+        boolean overlayAliasesElements = false;
         AxiomData.AxiomTable axioms = localAxioms.get();
         // Tier 1: File / module / session axioms (BIP019, BIP030).
         if (!axioms.isEmpty()) {
             AxiomData.MemberAxiom localAx =
                     AxiomData.lookupMethod(owner, methodName, exactMethod, axioms::directMembers);
-            if (localAx != null && !localAx.inferredEffects()) {
-                return localAx.toProfile(exactMethod);
+            if (localAx != null) {
+                if (!localAx.inferredEffects()) {
+                    return refineThrowsJavaError(localAx.toProfile(exactMethod), exactMethod);
+                }
+                overlayFresh |= localAx.fresh();
+                overlayAliasesElements |= localAx.aliasesElements();
             }
         }
         // Tier 2: Engine method assumptions (host axioms naming the method, BIP027-D6).
@@ -75,12 +81,17 @@ final class JavaEffectResolver {
             AxiomData.MemberAxiom hostAx =
                     AxiomData.lookupMethod(owner, methodName, exactMethod, c -> named(host, c));
             if (hostAx != null) {
-                return hostAx.toProfile(exactMethod);
+                return refineThrowsJavaError(hostAx.toProfile(exactMethod), exactMethod)
+                        .withOverlay(overlayFresh, overlayAliasesElements);
             }
         }
         // Tier 3: Java method annotations (@Pure, @Hermetic, @Mut, ...).
         if (exactMethod != null && hasAnyEffectAnnotation(exactMethod)) {
-            return profileFromAnnotations(exactMethod, exactMethod.getDeclaringClass(), false);
+            return refineThrowsJavaError(
+                            profileFromAnnotations(
+                                    exactMethod, exactMethod.getDeclaringClass(), false),
+                            exactMethod)
+                    .withOverlay(overlayFresh, overlayAliasesElements);
         }
         // Tier 4: Engine class assumptions (exact host wildcards on the owner or the declaring
         // class).
@@ -89,17 +100,22 @@ final class JavaEffectResolver {
             AxiomData.MemberAxiom hostClass =
                     AxiomData.lookupMethod(owner, methodName, exactMethod, c -> wildcards(host, c));
             if (hostClass != null) {
-                return hostClass.toProfile(exactMethod);
+                return refineThrowsJavaError(hostClass.toProfile(exactMethod), exactMethod)
+                        .withOverlay(overlayFresh, overlayAliasesElements);
             }
         }
         // Tier 5: Java class-level annotations on owner / declaring class.
         if (hasClassEffectAnnotation(owner)) {
-            return profileFromAnnotations(exactMethod, owner, true);
+            return refineThrowsJavaError(
+                            profileFromAnnotations(exactMethod, owner, true), exactMethod)
+                    .withOverlay(overlayFresh, overlayAliasesElements);
         }
         if (declOwner != owner && hasClassEffectAnnotation(declOwner)) {
-            return profileFromAnnotations(exactMethod, declOwner, true);
+            return refineThrowsJavaError(
+                            profileFromAnnotations(exactMethod, declOwner, true), exactMethod)
+                    .withOverlay(overlayFresh, overlayAliasesElements);
         }
-        // Tier 6: Curated axioms (BIP019, BIP030).
+        // Tier 6: Curated axioms (BIP019, BIP030, BIP053-I1).
         AxiomData.MemberAxiom curatedAx =
                 hostEffects.builtinAxioms().methodAxiom(owner, methodName, exactMethod);
         if (curatedAx != null) {
@@ -119,40 +135,55 @@ final class JavaEffectResolver {
                                     exactMethod, hostEffects.builtinAxioms());
                     if (BytecodeEffectAnalyzer.isAtLeastAsStrongAs(
                             analyzed, curatedAx, exactMethod)) {
-                        return analyzed.toProfile(exactMethod);
+                        return analyzed.toProfile(exactMethod)
+                                .withOverlay(
+                                        overlayFresh || curatedAx.fresh(),
+                                        overlayAliasesElements || curatedAx.aliasesElements());
                     }
                 }
-                return curatedAx.toProfile(exactMethod);
+                return refineThrowsJavaError(curatedAx.toProfile(exactMethod), exactMethod)
+                        .withOverlay(overlayFresh, overlayAliasesElements);
             }
+            overlayFresh |= curatedAx.fresh();
+            overlayAliasesElements |= curatedAx.aliasesElements();
         }
         // Tier 7: ASM bytecode static analysis (on by default, BIP019 §5).
         if (exactMethod != null && hostEffects.bytecodeEffectAnalysis()) {
             BytecodeEffectAnalyzer.Result analyzed =
                     BytecodeEffectAnalyzer.analyze(exactMethod, hostEffects.builtinAxioms());
             if (!analyzed.effects().isUnconstrained()) {
-                return analyzed.toProfile(exactMethod);
+                return analyzed.toProfile(exactMethod)
+                        .withOverlay(overlayFresh, overlayAliasesElements);
             }
         }
         // Tier 8: Unconstrained default.
         int paramCount = exactMethod != null ? exactMethod.getParameterCount() : 0;
         return new EffectChecker.JavaCallProfile(
-                EffectSet.EMPTY,
-                false,
-                false,
-                new boolean[paramCount],
-                new boolean[paramCount],
-                false);
+                        EffectSet.EMPTY,
+                        false,
+                        false,
+                        new boolean[paramCount],
+                        new boolean[paramCount],
+                        false)
+                .withOverlay(overlayFresh, overlayAliasesElements)
+                .withThrowsJavaError(true);
     }
 
     EffectChecker.JavaCallProfile resolveJavaConstructorProfile(
             Class<?> owner, Constructor<?> exactCtor) {
+        boolean overlayFresh = false;
+        boolean overlayAliasesElements = false;
         AxiomData.AxiomTable axioms = localAxioms.get();
         // Tier 1: File / module / session constructor axioms (BIP019, BIP030).
         if (!axioms.isEmpty()) {
             AxiomData.MemberAxiom localAx =
                     AxiomData.lookupConstructor(owner, exactCtor, axioms::directMembers);
-            if (localAx != null && !localAx.inferredEffects()) {
-                return localAx.toProfile(exactCtor);
+            if (localAx != null) {
+                if (!localAx.inferredEffects()) {
+                    return refineThrowsJavaError(localAx.toProfile(exactCtor), exactCtor);
+                }
+                overlayFresh |= localAx.fresh();
+                overlayAliasesElements |= localAx.aliasesElements();
             }
         }
         // Tier 2: Engine constructor assumptions.
@@ -161,24 +192,28 @@ final class JavaEffectResolver {
             AxiomData.MemberAxiom hostCtor =
                     AxiomData.lookupConstructor(owner, exactCtor, c -> named(host, c));
             if (hostCtor != null) {
-                return hostCtor.toProfile(exactCtor);
+                return refineThrowsJavaError(hostCtor.toProfile(exactCtor), exactCtor)
+                        .withOverlay(overlayFresh, overlayAliasesElements);
             }
         }
         // Tier 3: Java constructor annotations.
         if (exactCtor != null && hasAnyEffectAnnotation(exactCtor)) {
-            return profileFromAnnotations(exactCtor, owner, false);
+            return refineThrowsJavaError(profileFromAnnotations(exactCtor, owner, false), exactCtor)
+                    .withOverlay(overlayFresh, overlayAliasesElements);
         }
         // Tier 4: Engine class assumptions.
         if (!host.isEmpty()) {
             AxiomData.MemberAxiom hostClass =
                     AxiomData.lookupConstructor(owner, exactCtor, c -> wildcards(host, c));
             if (hostClass != null) {
-                return hostClass.toProfile(exactCtor);
+                return refineThrowsJavaError(hostClass.toProfile(exactCtor), exactCtor)
+                        .withOverlay(overlayFresh, overlayAliasesElements);
             }
         }
         // Tier 5: Java class-level annotations.
         if (hasClassEffectAnnotation(owner)) {
-            return profileFromAnnotations(exactCtor, owner, true);
+            return refineThrowsJavaError(profileFromAnnotations(exactCtor, owner, true), exactCtor)
+                    .withOverlay(overlayFresh, overlayAliasesElements);
         }
         // Tier 6: Curated axioms (BIP019, BIP030).
         AxiomData.MemberAxiom curatedAx =
@@ -188,8 +223,11 @@ final class JavaEffectResolver {
                 reportRedundantCuratedAxiom(exactCtor, curatedAx);
             }
             if (!curatedAx.inferredEffects()) {
-                return curatedAx.toProfile(exactCtor);
+                return refineThrowsJavaError(curatedAx.toProfile(exactCtor), exactCtor)
+                        .withOverlay(overlayFresh, overlayAliasesElements);
             }
+            overlayFresh |= curatedAx.fresh();
+            overlayAliasesElements |= curatedAx.aliasesElements();
         }
         int paramCount = exactCtor != null ? exactCtor.getParameterCount() : 0;
         // Tier 7: ASM bytecode static analysis of constructors (on by default, BIP019 §5).
@@ -197,17 +235,40 @@ final class JavaEffectResolver {
             BytecodeEffectAnalyzer.Result analyzed =
                     BytecodeEffectAnalyzer.analyze(exactCtor, hostEffects.builtinAxioms());
             if (!analyzed.effects().isUnconstrained()) {
-                return analyzed.toProfile(exactCtor);
+                return analyzed.toProfile(exactCtor)
+                        .withOverlay(overlayFresh, overlayAliasesElements);
             }
         }
         // Tier 8: Unconstrained default.
         return new EffectChecker.JavaCallProfile(
-                EffectSet.EMPTY,
-                false,
-                false,
-                new boolean[paramCount],
-                new boolean[paramCount],
-                false);
+                        EffectSet.EMPTY,
+                        false,
+                        false,
+                        new boolean[paramCount],
+                        new boolean[paramCount],
+                        false)
+                .withOverlay(overlayFresh, overlayAliasesElements)
+                .withThrowsJavaError(true);
+    }
+
+    private EffectChecker.JavaCallProfile refineThrowsJavaError(
+            EffectChecker.JavaCallProfile profile, Executable exec) {
+        if (profile.effects().isNothrow()) {
+            return profile.withThrowsJavaError(false);
+        }
+        if (profile.throwsJavaError()) {
+            return profile;
+        }
+        if (exec == null || !BytecodeEffectAnalyzer.isAnalyzableRootExecutable(exec)) {
+            return profile.withThrowsJavaError(true);
+        }
+        if (hostEffects.bytecodeEffectAnalysis()) {
+            boolean tje =
+                    BytecodeEffectAnalyzer.analyzeRaw(exec, hostEffects.builtinAxioms())
+                            .throwsJavaError();
+            return profile.withThrowsJavaError(tje);
+        }
+        return profile;
     }
 
     private void reportRedundantCuratedAxiom(Executable exec, AxiomData.MemberAxiom curated) {
@@ -246,6 +307,19 @@ final class JavaEffectResolver {
             return true;
         }
         return hostEffects.builtinAxioms().isDeeplyImmutable(cls);
+    }
+
+    boolean isJavaClassUnordered(Class<?> cls) {
+        if (cls == null) {
+            return false;
+        }
+        AxiomData.AxiomTable axioms = localAxioms.get();
+        if (!axioms.isEmpty()
+                && AxiomData.lookupClassFlag(
+                        cls, axioms::directClassAxiom, AxiomData.ClassAxiom::unordered)) {
+            return true;
+        }
+        return hostEffects.builtinAxioms().isUnordered(cls);
     }
 
     boolean isDeeplyImmutable(Type type) {
@@ -465,19 +539,10 @@ final class JavaEffectResolver {
         return acc;
     }
 
-    static Type unorderedHashKeyType(Type type) {
+    Type unorderedHashKeyType(Type type) {
         if (Type.withoutNull(TypeAlgebra.unwrapFrozen(type)) instanceof Type.JavaInstance ji
-                && !ji.typeArguments().isEmpty()) {
-            Class<?> cls = ji.type();
-            if (cls == java.util.HashSet.class
-                    || cls == java.util.HashMap.class
-                    || cls == java.util.Hashtable.class
-                    || cls == java.util.concurrent.ConcurrentHashMap.class
-                    || cls == java.util.concurrent.ConcurrentHashMap.KeySetView.class
-                    || cls == java.util.IdentityHashMap.class
-                    || cls == java.util.WeakHashMap.class) {
-                return ji.typeArguments().get(0);
-            }
+                && isJavaClassUnordered(ji.type())) {
+            return ji.typeArguments().isEmpty() ? Type.ANY : ji.typeArguments().get(0);
         }
         return null;
     }
@@ -763,30 +828,6 @@ final class JavaEffectResolver {
             if (m.getName().equals(name) && m.getParameterCount() == arity) {
                 return true;
             }
-        }
-        return false;
-    }
-
-    static boolean isCollectionFactoryMethod(Class<?> owner, String methodName) {
-        if (owner == null || methodName == null) {
-            return false;
-        }
-        if (owner == java.util.List.class
-                || owner == java.util.Set.class
-                || owner == java.util.Map.class) {
-            return "of".equals(methodName) || "copyOf".equals(methodName);
-        }
-        if (owner == java.util.Arrays.class) {
-            return "asList".equals(methodName);
-        }
-        if (owner == java.util.Collections.class) {
-            return "nCopies".equals(methodName)
-                    || "singletonList".equals(methodName)
-                    || "singleton".equals(methodName)
-                    || "singletonMap".equals(methodName)
-                    || "emptyList".equals(methodName)
-                    || "emptySet".equals(methodName)
-                    || "emptyMap".equals(methodName);
         }
         return false;
     }

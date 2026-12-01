@@ -117,6 +117,9 @@ public final class AxiomDumper {
         if (effective.isDeeplyImmutable(cls)) {
             sb.append(" immutable");
         }
+        if (effective.isUnordered(cls)) {
+            sb.append(" unordered");
+        }
         sb.append(" (\n");
 
         List<Method> instanceMethods = new ArrayList<>();
@@ -187,6 +190,8 @@ public final class AxiomDumper {
         boolean[] borrowParams;
         boolean view;
         boolean shallow;
+        boolean storesCallback;
+        boolean aliasesElements;
         boolean fresh;
         boolean foldable;
         AxiomData.ReturnBound returnBound;
@@ -213,7 +218,9 @@ public final class AxiomDumper {
             borrowParams = prof.borrowParams();
             view = prof.view();
             shallow = prof.shallow();
-            fresh = prof.fresh();
+            storesCallback = curated.storesCallback();
+            aliasesElements = curated.aliasesElements();
+            fresh = prof.fresh() || curated.fresh();
             foldable = false;
             returnBound = AxiomData.ReturnBound.NONE;
             paramNulls = curated.hasSignature() ? curated.paramNullness() : null;
@@ -234,6 +241,8 @@ public final class AxiomDumper {
             borrowParams = prof.borrowParams();
             view = prof.view();
             shallow = prof.shallow();
+            storesCallback = curated.storesCallback();
+            aliasesElements = curated.aliasesElements();
             fresh = prof.fresh();
             foldable = curated.foldable();
             returnBound = curated.returnBound();
@@ -258,6 +267,8 @@ public final class AxiomDumper {
             borrowParams = prof.borrowParams();
             view = prof.view();
             shallow = prof.shallow();
+            storesCallback = false;
+            aliasesElements = false;
             fresh = prof.fresh();
             foldable = false;
             returnBound = AxiomData.ReturnBound.NONE;
@@ -302,6 +313,8 @@ public final class AxiomDumper {
             }
             if (view) words.add("view");
             if (shallow) words.add("shallow");
+            if (storesCallback) words.add("storesCallback");
+            if (aliasesElements) words.add("aliasesElements");
             if (fresh) words.add("fresh");
             if (foldable) words.add("foldable");
             if (returnBound != null && returnBound.keyword() != null) {

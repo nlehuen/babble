@@ -330,16 +330,7 @@ final class JavaCallLowering {
                             ec.javaResolver.containerElementsProfile(recvType, methodName));
         }
         effects = applyStringCharSequenceEffects(ec, w, owner, methodName, argExprs, effects);
-        boolean throwsJavaError =
-                !profile.effects().isNothrow()
-                        && owner != null
-                        && (owner.isInterface()
-                                || Modifier.isAbstract(owner.getModifiers())
-                                || owner == java.util.Collections.class
-                                || owner == java.util.Arrays.class
-                                || java.util.Collection.class.isAssignableFrom(owner)
-                                || java.util.Map.class.isAssignableFrom(owner)
-                                || owner == java.util.Optional.class);
+        boolean throwsJavaError = profile.throwsJavaError();
 
         boolean frozenBorrowRecv = profile.borrowReceiver() || profile.effects().isPure();
         boolean recvCanEscape =
@@ -554,8 +545,7 @@ final class JavaCallLowering {
         if (argExprs.length > 0) {
             allArgs.set(0, argExprs.length);
         }
-        boolean aliasesElements =
-                owner == java.util.Collections.class && "nCopies".equals(methodName);
+        boolean aliasesElements = profile.aliasesElements();
         if (profile.fresh() || profile.effects().uniqueResult()) {
             return new CallContract.ReturnRecipe.Fresh(
                     allArgs, hasReceiver, !aliasesElements, aliasesElements);
@@ -581,8 +571,7 @@ final class JavaCallLowering {
         }
         boolean deterministicCall =
                 profile.effects().isHermetic() && profile.effects().isDeterministic();
-        if ("<init>".equals(methodName)
-                || JavaEffectResolver.isCollectionFactoryMethod(owner, methodName)) {
+        if ("<init>".equals(methodName) || aliasesElements) {
             if (deterministicCall) {
                 return new CallContract.ReturnRecipe.Fresh(
                         allArgs, false, !aliasesElements, aliasesElements);

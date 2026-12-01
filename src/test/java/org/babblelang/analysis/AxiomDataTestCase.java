@@ -80,7 +80,7 @@ public class AxiomDataTestCase {
                     "fixture.Sub", Sub.class,
                     "fixture.Marker", Marker.class);
 
-    private static final AxiomData.ClassResolver RESOLVER =
+    private static final AxiomAnalyzer.ClassResolver RESOLVER =
             path -> FIXTURES.get(String.join(".", path));
 
     private static final String SOURCE =
@@ -103,13 +103,13 @@ public class AxiomDataTestCase {
             )
             """;
 
-    private static List<AxiomData.ParsedAxiom> parseAll(String source, List<String> errors)
+    private static List<AxiomAnalyzer.ParsedAxiom> parseAll(String source, List<String> errors)
             throws Exception {
         BabbleParser.FileContext file = BabbleScriptEngine.parseSource(source, "axioms.ba");
-        List<AxiomData.ParsedAxiom> out = new ArrayList<>();
+        List<AxiomAnalyzer.ParsedAxiom> out = new ArrayList<>();
         for (BabbleParser.ExpressionContext expr : file.expression()) {
             out.add(
-                    AxiomData.parse(
+                    AxiomAnalyzer.parse(
                             (BabbleParser.AxiomExpressionContext) expr,
                             RESOLVER,
                             false,
@@ -121,7 +121,7 @@ public class AxiomDataTestCase {
     private static AxiomData.AxiomTable table() throws Exception {
         List<String> errors = new ArrayList<>();
         AxiomData.Builder builder = new AxiomData.Builder();
-        for (AxiomData.ParsedAxiom p : parseAll(SOURCE, errors)) {
+        for (AxiomAnalyzer.ParsedAxiom p : parseAll(SOURCE, errors)) {
             builder.addClassAxiom(p.classAxiom());
         }
         assertEquals(List.of(), errors);
@@ -375,13 +375,13 @@ public class AxiomDataTestCase {
     public void testBuilderDetectsConflictingMembers() throws Exception {
         AxiomData.Builder builder = new AxiomData.Builder();
         List<String> errors = new ArrayList<>();
-        for (AxiomData.ParsedAxiom p : parseAll(SOURCE, errors)) {
+        for (AxiomAnalyzer.ParsedAxiom p : parseAll(SOURCE, errors)) {
             builder.addClassAxiom(p.classAxiom());
         }
         assertTrue(builder.hasClassAxiom(Base.class));
         assertFalse(builder.hasClassAxiom(Inheriting.class));
 
-        List<AxiomData.ParsedAxiom> candidates =
+        List<AxiomAnalyzer.ParsedAxiom> candidates =
                 parseAll(
                         """
                         axiom fixture.Base.size: fn volatile (): int
@@ -421,5 +421,52 @@ public class AxiomDataTestCase {
                 lookup(merged, Base.class, "size", Base.class.getMethod("size"));
         assertTrue(size.effects().isVolatile());
         assertSame(base.directClassAxiom(Sub.class), merged.directClassAxiom(Sub.class));
+    }
+
+    @Test
+    public void testUnorderedAndAliasesElementsAxioms() throws Exception {
+        assertTrue(AxiomData.CLASS_WORD_ORDER.contains("unordered"));
+        assertTrue(AxiomData.EFFECT_WORD_ORDER.contains("aliasesElements"));
+
+        List<String> errors = new ArrayList<>();
+        List<AxiomAnalyzer.ParsedAxiom> parsed =
+                parseAll(
+                        """
+                        axiom fixture.Base: class exact unordered (
+                            def name: fn ... aliasesElements (s: string?): string!
+                        ) static (
+                            def make: fn ... fresh (x: int): int
+                        )
+                        """,
+                        errors);
+        assertEquals(List.of(), errors);
+        AxiomData.ClassAxiom cls = parsed.get(0).classAxiom();
+        assertTrue(cls.unordered());
+        assertTrue(cls.exact());
+        assertTrue(cls.members().get(0).aliasesElements());
+        assertTrue(cls.members().get(0).inferredEffects());
+        assertTrue(cls.members().get(1).fresh());
+        assertTrue(cls.members().get(1).inferredEffects());
+
+        AxiomData.Builder builder = new AxiomData.Builder();
+        builder.addClassAxiom(cls);
+        AxiomData.AxiomTable t = builder.build();
+        assertTrue(
+                AxiomData.lookupClassFlag(
+                        Base.class, t::directClassAxiom, AxiomData.ClassAxiom::unordered));
+        assertFalse(
+                AxiomData.lookupClassFlag(
+                        Sub.class, t::directClassAxiom, AxiomData.ClassAxiom::unordered),
+                "exact unordered does not propagate to subclasses");
+
+        assertTrue(
+                parseErrors("axiom fixture.Base: class unordered unordered ()")
+                        .contains("Duplicate axiom class modifier: unordered"));
+        assertTrue(
+                parseErrors("axiom fixture.Base.size: fn io aliasesElements (): int")
+                        .contains(
+                                "io cannot be combined with other effect modifiers in axiom: "
+                                        + Base.class.getName()
+                                        + ".size"));
     }
 }

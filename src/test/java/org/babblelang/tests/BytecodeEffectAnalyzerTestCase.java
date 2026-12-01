@@ -58,6 +58,76 @@ public class BytecodeEffectAnalyzerTestCase {
         public static int callsHelper(int a, int b) {
             return pureAdd(a, b) * 2;
         }
+
+        public static int throwsExceptionOnly(int x) {
+            if (x < 0) {
+                throw new IllegalArgumentException("negative");
+            }
+            return x;
+        }
+
+        public static int throwsAssertionError(int x) {
+            if (x < 0) {
+                throw new AssertionError("boom");
+            }
+            return x;
+        }
+
+        public static int throwsThrowableParam(Throwable t) throws Throwable {
+            if (t != null) {
+                throw t;
+            }
+            return 0;
+        }
+
+        public static int throwsExceptionParam(Exception e) throws Exception {
+            if (e != null) {
+                throw e;
+            }
+            return 0;
+        }
+
+        public static int catchesExceptionRethrows(int x) {
+            try {
+                return throwsExceptionOnly(x);
+            } catch (IllegalArgumentException e) {
+                throw e;
+            }
+        }
+
+        public static int catchesThrowableRethrows(int x) throws Throwable {
+            try {
+                return throwsExceptionOnly(x);
+            } catch (Throwable t) {
+                throw t;
+            }
+        }
+
+        public static int sccErrorA(int n) {
+            return n <= 0 ? sccErrorB(n) : sccErrorA(n - 1);
+        }
+
+        public static int sccErrorB(int n) {
+            if (n < 0) {
+                throw new AssertionError("scc");
+            }
+            return n == 0 ? 0 : sccErrorA(n - 1);
+        }
+
+        public static int sccExcOnlyA(int n) {
+            return n <= 0 ? sccExcOnlyB(n) : sccExcOnlyA(n - 1);
+        }
+
+        public static int sccExcOnlyB(int n) {
+            if (n < 0) {
+                throw new IllegalArgumentException("scc");
+            }
+            return n == 0 ? 0 : sccExcOnlyA(n - 1);
+        }
+
+        public static void callsRunnable(Runnable r) {
+            r.run();
+        }
     }
 
     @Test
@@ -466,5 +536,57 @@ public class BytecodeEffectAnalyzerTestCase {
                 ioDump);
         Assertions.assertFalse(
                 ioDump.contains(";; curated, inferred the same\n    def getBuffer:"), ioDump);
+    }
+
+    @Test
+    public void testInfersThrowsJavaErrorAcrossInstructionsAndSccs() throws Exception {
+        BytecodeEffectAnalyzer.Result excOnly =
+                BytecodeEffectAnalyzer.analyze(
+                        SampleHelpers.class.getMethod("throwsExceptionOnly", int.class));
+        Assertions.assertFalse(excOnly.effects().isNothrow());
+        Assertions.assertFalse(excOnly.throwsJavaError());
+
+        BytecodeEffectAnalyzer.Result err =
+                BytecodeEffectAnalyzer.analyze(
+                        SampleHelpers.class.getMethod("throwsAssertionError", int.class));
+        Assertions.assertFalse(err.effects().isNothrow());
+        Assertions.assertTrue(err.throwsJavaError());
+
+        BytecodeEffectAnalyzer.Result thrParam =
+                BytecodeEffectAnalyzer.analyze(
+                        SampleHelpers.class.getMethod("throwsThrowableParam", Throwable.class));
+        Assertions.assertTrue(thrParam.throwsJavaError());
+
+        BytecodeEffectAnalyzer.Result excParam =
+                BytecodeEffectAnalyzer.analyze(
+                        SampleHelpers.class.getMethod("throwsExceptionParam", Exception.class));
+        Assertions.assertFalse(excParam.throwsJavaError());
+
+        BytecodeEffectAnalyzer.Result catchExc =
+                BytecodeEffectAnalyzer.analyze(
+                        SampleHelpers.class.getMethod("catchesExceptionRethrows", int.class));
+        Assertions.assertFalse(catchExc.throwsJavaError());
+
+        BytecodeEffectAnalyzer.Result catchThr =
+                BytecodeEffectAnalyzer.analyze(
+                        SampleHelpers.class.getMethod("catchesThrowableRethrows", int.class));
+        Assertions.assertTrue(catchThr.throwsJavaError());
+
+        // SCC fixed-point propagation: Error in sccErrorB propagates to sccErrorA;
+        // IllegalArgumentException-only SCC keeps throwsJavaError == false.
+        Assertions.assertTrue(
+                BytecodeEffectAnalyzer.analyze(
+                                SampleHelpers.class.getMethod("sccErrorA", int.class))
+                        .throwsJavaError());
+        Assertions.assertFalse(
+                BytecodeEffectAnalyzer.analyze(
+                                SampleHelpers.class.getMethod("sccExcOnlyA", int.class))
+                        .throwsJavaError());
+
+        // Open interface dispatch sets throwsJavaError = true.
+        Assertions.assertTrue(
+                BytecodeEffectAnalyzer.analyze(
+                                SampleHelpers.class.getMethod("callsRunnable", Runnable.class))
+                        .throwsJavaError());
     }
 }

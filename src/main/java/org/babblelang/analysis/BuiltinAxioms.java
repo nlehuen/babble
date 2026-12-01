@@ -57,6 +57,7 @@ public final class BuiltinAxioms {
     private final Map<String, AxiomData.AxiomTable> packageCache = new ConcurrentHashMap<>();
     private final Map<Class<?>, Boolean> nullMarkedCache = new ConcurrentHashMap<>();
     private final Map<Class<?>, Boolean> immutableCache = new ConcurrentHashMap<>();
+    private final Map<Class<?>, Boolean> unorderedCache = new ConcurrentHashMap<>();
     private final Map<ClassPair, Boolean> effectLiskovViolationCache = new ConcurrentHashMap<>();
     private final Map<Class<?>, Optional<AxiomData.MemberAxiom>> retainedCallbackContractCache =
             new ConcurrentHashMap<>();
@@ -281,6 +282,22 @@ public final class BuiltinAxioms {
                 c ->
                         AxiomData.lookupClassFlag(
                                 c, this::directClassAxiom, AxiomData.ClassAxiom::immutable));
+    }
+
+    /**
+     * Whether a Java collection/map class is declared {@code unordered} (iterates in
+     * hash/memory-address order, making iteration/toString {@code volatile} unless elements/keys
+     * have deterministic {@code hashCode}) by a curated axiom ({@code BIP053-I1}).
+     */
+    public boolean isUnordered(Class<?> cls) {
+        if (isEmpty() || cls == null) {
+            return false;
+        }
+        return unorderedCache.computeIfAbsent(
+                cls,
+                c ->
+                        AxiomData.lookupClassFlag(
+                                c, this::directClassAxiom, AxiomData.ClassAxiom::unordered));
     }
 
     /**
@@ -659,7 +676,7 @@ public final class BuiltinAxioms {
         }
         AxiomData.Builder builder = new AxiomData.Builder();
         List<String> errors = new ArrayList<>();
-        AxiomData.ErrorSink sink =
+        AxiomAnalyzer.ErrorSink sink =
                 (msg, at) -> {
                     int line = at != null && at.getStart() != null ? at.getStart().getLine() : 0;
                     errors.add(sourceName + ":" + line + ": " + msg);
@@ -669,11 +686,11 @@ public final class BuiltinAxioms {
                 sink.report("Expected axiom declaration", expr);
                 continue;
             }
-            if (AxiomData.isBabbleFunctionAxiom(ax)) {
-                String bName = AxiomData.babbleName(ax);
+            if (AxiomAnalyzer.isBabbleFunctionAxiom(ax)) {
+                String bName = AxiomAnalyzer.babbleName(ax);
                 Type.Function fn =
-                        AxiomData.parseBabbleAxiomFunction(
-                                ax, t -> AxiomData.resolveStandaloneType(t, sink), sink);
+                        AxiomAnalyzer.parseBabbleAxiomFunction(
+                                ax, t -> AxiomAnalyzer.resolveStandaloneType(t, sink), sink);
                 if (fn != null && babbleBuiltinsOut != null) {
                     if (babbleBuiltinsOut.containsKey(bName)) {
                         sink.report("Duplicate built-in axiom: " + bName, ax);
@@ -683,13 +700,14 @@ public final class BuiltinAxioms {
                 }
                 continue;
             }
-            if (AxiomData.isBabbleValueAxiom(ax)) {
+            if (AxiomAnalyzer.isBabbleValueAxiom(ax)) {
                 sink.report(
-                        "Built-in prelude axiom must be a function: " + AxiomData.babbleName(ax),
+                        "Built-in prelude axiom must be a function: "
+                                + AxiomAnalyzer.babbleName(ax),
                         ax);
                 continue;
             }
-            AxiomData.ParsedAxiom parsed = AxiomData.parse(ax, null, curated, sink);
+            AxiomAnalyzer.ParsedAxiom parsed = AxiomAnalyzer.parse(ax, null, curated, sink);
             if (parsed == null) {
                 continue;
             }

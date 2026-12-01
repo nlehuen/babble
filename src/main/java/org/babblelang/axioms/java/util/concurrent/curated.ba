@@ -1,0 +1,9 @@
+;; Curated axioms for java.util.concurrent (BIP053-P1)
+
+axiom java.util.concurrent.ConcurrentHashMap of (K, V): class unordered (
+) static (
+    def new: fn shared
+)
+
+axiom java.util.concurrent.ConcurrentHashMap.KeySetView of (K, V): class unordered (
+)

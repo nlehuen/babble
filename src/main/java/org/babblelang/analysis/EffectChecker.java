@@ -303,7 +303,9 @@ final class EffectChecker {
             boolean view,
             boolean fresh,
             Set<Integer> callingParams,
-            boolean storesCallback) {
+            boolean storesCallback,
+            boolean aliasesElements,
+            boolean throwsJavaError) {
 
         JavaCallProfile(
                 EffectSet effects,
@@ -312,7 +314,49 @@ final class EffectChecker {
                 boolean explicitNothrow,
                 boolean view,
                 boolean fresh) {
-            this(effects, receiverMode, paramModes, explicitNothrow, view, fresh, Set.of(), false);
+            this(
+                    effects,
+                    receiverMode,
+                    paramModes,
+                    explicitNothrow,
+                    view,
+                    fresh,
+                    Set.of(),
+                    false,
+                    false,
+                    !effects.isNothrow() && effects.isUnconstrained());
+        }
+
+        JavaCallProfile(
+                EffectSet effects,
+                boolean mutReceiver,
+                boolean borrowReceiver,
+                boolean[] mutParams,
+                boolean[] borrowParams,
+                boolean[] uniqueParams,
+                boolean explicitNothrow,
+                boolean view,
+                boolean shallow,
+                boolean fresh,
+                boolean readsReceiver,
+                boolean[] readParams,
+                Set<Integer> callingParams,
+                boolean storesCallback,
+                boolean aliasesElements,
+                boolean throwsJavaError) {
+            this(
+                    effects,
+                    new CallContract.SlotMode(
+                            mutReceiver, shallow, borrowReceiver, false, readsReceiver),
+                    CallContract.SlotMode.fromArrays(
+                            mutParams, borrowParams, uniqueParams, readParams),
+                    explicitNothrow,
+                    view,
+                    fresh,
+                    callingParams != null ? callingParams : Set.of(),
+                    storesCallback,
+                    aliasesElements,
+                    throwsJavaError);
         }
 
         JavaCallProfile(
@@ -332,15 +376,61 @@ final class EffectChecker {
                 boolean storesCallback) {
             this(
                     effects,
-                    new CallContract.SlotMode(
-                            mutReceiver, shallow, borrowReceiver, false, readsReceiver),
-                    CallContract.SlotMode.fromArrays(
-                            mutParams, borrowParams, uniqueParams, readParams),
+                    mutReceiver,
+                    borrowReceiver,
+                    mutParams,
+                    borrowParams,
+                    uniqueParams,
+                    explicitNothrow,
+                    view,
+                    shallow,
+                    fresh,
+                    readsReceiver,
+                    readParams,
+                    callingParams,
+                    storesCallback,
+                    false,
+                    !effects.isNothrow() && effects.isUnconstrained());
+        }
+
+        JavaCallProfile withOverlay(boolean extraFresh, boolean extraAliasesElements) {
+            if (!extraFresh && !extraAliasesElements) {
+                return this;
+            }
+            boolean nextFresh =
+                    fresh || (extraFresh && effects.isHermetic() && effects.isDeterministic());
+            boolean nextAliases = aliasesElements || extraAliasesElements;
+            if (nextFresh == fresh && nextAliases == aliasesElements) {
+                return this;
+            }
+            return new JavaCallProfile(
+                    effects,
+                    receiverMode,
+                    paramModes,
+                    explicitNothrow,
+                    view,
+                    nextFresh,
+                    callingParams,
+                    storesCallback,
+                    nextAliases,
+                    throwsJavaError);
+        }
+
+        JavaCallProfile withThrowsJavaError(boolean value) {
+            if (throwsJavaError == value) {
+                return this;
+            }
+            return new JavaCallProfile(
+                    effects,
+                    receiverMode,
+                    paramModes,
                     explicitNothrow,
                     view,
                     fresh,
-                    callingParams != null ? callingParams : Set.of(),
-                    storesCallback);
+                    callingParams,
+                    storesCallback,
+                    aliasesElements,
+                    value);
         }
 
         JavaCallProfile(
@@ -496,6 +586,8 @@ final class EffectChecker {
                     && view == that.view
                     && fresh == that.fresh
                     && storesCallback == that.storesCallback
+                    && aliasesElements == that.aliasesElements
+                    && throwsJavaError == that.throwsJavaError
                     && Objects.equals(effects, that.effects)
                     && Objects.equals(receiverMode, that.receiverMode)
                     && Objects.equals(callingParams, that.callingParams)
@@ -512,7 +604,9 @@ final class EffectChecker {
                             view,
                             fresh,
                             callingParams,
-                            storesCallback);
+                            storesCallback,
+                            aliasesElements,
+                            throwsJavaError);
             return 31 * result + Arrays.hashCode(paramModes);
         }
 

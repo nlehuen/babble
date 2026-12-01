@@ -69,7 +69,7 @@ final class TypedProgram {
      * T}).
      */
     boolean isBabbleValueAxiomForEffects(String name, ScopeNode scope) {
-        return AxiomData.isBabbleValueAxiom(checker.resolveBabbleAxiomNode(name, scope));
+        return AxiomAnalyzer.isBabbleValueAxiom(checker.resolveBabbleAxiomNode(name, scope));
     }
 
     // ---------------------------------------------------------------- types

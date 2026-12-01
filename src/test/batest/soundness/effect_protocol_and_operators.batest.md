@@ -648,3 +648,87 @@ catch e then (println("ESCAPE:NOTHROW"))
 ```error
 Function escape declared nothrow violates nothrow guarantee
 ```
+
+## Untyped catch around Java method throwing AssertionError must not certify nothrow (BIP053-I1)
+
+```babble
+def H = import("org.babblelang.tests").BytecodeEffectAnalyzerTestCase.SampleHelpers
+def bad = fn nothrow (x: int): int -> (
+    try (H.throwsAssertionError(x))
+    catch then (0)
+)
+```
+
+```error
+Function bad declared nothrow violates nothrow guarantee
+```
+
+## Untyped catch around Java method throwing only RuntimeException certifies nothrow (BIP053-I1)
+
+```babble
+def H = import("org.babblelang.tests").BytecodeEffectAnalyzerTestCase.SampleHelpers
+def good = fn nothrow (x: int): int -> (
+    try (H.throwsExceptionOnly(x))
+    catch then (-1)
+)
+assert(good(5) == 5)
+assert(good(-1) == -1)
+```
+
+## Untyped catch around HashSet.add with Error-throwing hashCode must not certify nothrow (BIP053-I1)
+
+```babble
+def BadKey = class () (
+    def hashCode = fn (): int -> (throw java.lang.Error("boom"))
+)
+def bad = fn nothrow (): bool -> (
+    def s = java.util.HashSet of BadKey ()
+    try (s.add(BadKey()))
+    catch then (false)
+)
+```
+
+```error
+Function bad declared nothrow violates nothrow guarantee
+```
+
+## Untyped catch around Optional.orElseThrow(Supplier) throwing Error must not certify nothrow (BIP053-I1)
+
+```babble
+def bad = fn nothrow (): int -> (
+    def opt = java.util.Optional.empty of int ()
+    try (opt.orElseThrow(fn (): java.lang.RuntimeException -> (throw java.lang.Error("boom"))))
+    catch then (0)
+)
+```
+
+```error
+Function bad declared nothrow violates nothrow guarantee
+```
+
+## Untyped catch around Arrays.sort with Error-throwing Comparator must not certify nothrow (BIP053-I1)
+
+```babble
+def BadCmp = class () implements java.util.Comparator of string (
+    def compare = fn (a: string, b: string): int -> (throw java.lang.Error("boom"))
+)
+def bad = fn nothrow (): int -> (
+    def a = array.of("b", "a")
+    try (java.util.Arrays.sort(a, BadCmp()); 1)
+    catch then (0)
+)
+```
+
+```error
+Function bad declared nothrow violates nothrow guarantee
+```
+
+## Raw unordered Java subclass Properties.toString requires volatile (BIP053-I1)
+
+```babble
+def det = fn (p: java.util.Properties): string -> (p.toString())
+```
+
+```error
+Function det violates deterministic guarantee: mark function as volatile (or io)
+```
