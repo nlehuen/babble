@@ -18,9 +18,11 @@ Every assumption the analysis, compiler, interpreter, and optimizer make about s
 ## Files
 
 ### Built-in Prelude
+
 - `builtins.ba` — ordinary Babble built-ins (`assert`, `bool`, `byte`, `char`, `classof`, `double`, `float`, `int`, `long`, `same`, `short`, `string`, `suppose`)
 
 ### Curated Java Package Axioms
+
 - `java/io/curated.ba` — `StringWriter`
 - `java/lang/curated.ba` — protocol contracts (`Comparable`, `Iterable`, `Object`), `Class`, `String`, `StringBuilder`/`StringBuffer`, `CharSequence`, boxed wrappers, `Math`/`StrictMath`, `System`, `Runtime`, `ProcessBuilder`, `Thread`, `Throwable` and `Error` constructors (JFR's `jfrTracing` read, JDK 22+)
 - `java/lang/reflect/curated.ba` — `Proxy`
@@ -36,6 +38,7 @@ Every assumption the analysis, compiler, interpreter, and optimizer make about s
 - `org/babblelang/runtime/jvm/curated.ba` — `Range`, `IntRange`, `LongRange`, `CharRange`, `DoubleRange`, `ComparableRange`
 
 ### Third-Party Nullness Annotation Stubs
+
 - `android/annotation/NonNullAxioms.java`, `NullableAxioms.java`
 - `androidx/annotation/NonNullAxioms.java`, `NullableAxioms.java`
 - `edu/umd/cs/findbugs/annotations/NonNullAxioms.java`, `NullableAxioms.java`

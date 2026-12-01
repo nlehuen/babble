@@ -50,7 +50,6 @@ def fmtInt = fn (x: int): string -> ( "i:" + x )
 def fmtStr = fn (s: string): string -> ( "s:" + s )
 ```
 
-
 ## InterfaceGen: sub-interface re-abstracting covariant method and overriding with overloaded defaults
 
 ```babble

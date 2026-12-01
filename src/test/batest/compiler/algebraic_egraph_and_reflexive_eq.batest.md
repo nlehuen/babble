@@ -17,7 +17,6 @@ var tick = 0
 def bump = fn io (): int -> (tick += 1; tick)
 ```
 
-
 ## Canonical HIR golden: algebraic identities and integer reassociation (-O0 vs -O1)
 
 ```babble

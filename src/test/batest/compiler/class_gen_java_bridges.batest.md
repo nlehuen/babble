@@ -50,7 +50,6 @@ def fmtInt = fn (x: int): string -> ( "i:" + x )
 def fmtStr = fn (s: string): string -> ( "s:" + s )
 ```
 
-
 ## Cross-module direct $spec method call with optional mask
 
 ```babble

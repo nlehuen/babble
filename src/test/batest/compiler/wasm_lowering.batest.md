@@ -289,7 +289,6 @@ contains br 1
 !contains $range_iter
 ```
 
-
 ## Each linked module gets an init guard and its functions a generic entry (BIP025-D3)
 
 The closed-world linker gives every module a `$M<n>_state` guard (0 uninit, 1 initing, 2 done),

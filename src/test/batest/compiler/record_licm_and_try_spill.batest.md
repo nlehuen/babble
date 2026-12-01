@@ -22,7 +22,6 @@ def Holder = record (items: list of int, count: int) ()
 def Metric = interface ( def score = fn nothrow (): int -> ( 0 ) )
 ```
 
-
 ## Pure interface DCE and record/frozen field LICM
 
 ```babble

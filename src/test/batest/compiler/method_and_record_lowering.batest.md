@@ -13,7 +13,6 @@ def Vec = class (def n: int) (
 )
 ```
 
-
 ## this.method direct spec, spread with missing optional arg, and named arg
 
 ```babble

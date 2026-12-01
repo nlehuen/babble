@@ -1,13 +1,13 @@
 # BIP003: the type system
 
-| | |
-|---|---|
-| **BIP** | 003 |
-| **Date** | 2026-10-24 |
-| **Status** | Gradual rules, `dynamic`, and internal `BIP003-D9` checks replaced by [bip008_static-typing.md](bip008_static-typing.md) (`BIP008-I1`–`BIP008-I7` implemented: strict checking, call-site parameter inference, union types `A | B`, nullable types `T?`, Java and Babble generics with `(...)` syntax); runtime checks remain only at `as` casts, Java boundaries (including Java generic `TypeVariable`/`WildcardType` returns and fields), and member writes from Java (`org.babblelang.runtime.Types`, `JavaTypes`). |
-| **Depends on** | [bip001_bytecode-compiler.md](bip001_bytecode-compiler.md) §10 (where the checker sits, `BIP001-Q1`–`BIP001-Q9`), [bip002_object-model.md](bip002_object-model.md) §8 (classes and interfaces are types) |
-| **Unblocks** | Typed code generation (`bip001_bytecode-compiler.md` §10.5) |
-| **Replaced by** | [bip008_static-typing.md](bip008_static-typing.md) (`BIP008-I1`–`BIP008-I7` implemented: `any` / `any?`, unions, `T?`, generics, `as`, call-site parameter inference, strict checking, internal `BIP003-D9` checks removed). |
+|                 |                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
+|-----------------|-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| **BIP**         | 003                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
+| **Date**        | 2026-10-24                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
+| **Status**      | Gradual rules, `dynamic`, and internal `BIP003-D9` checks replaced by [bip008_static-typing.md](bip008_static-typing.md) (`BIP008-I1`–`BIP008-I7` implemented: strict checking, call-site parameter inference, union types `A | B`, nullable types `T?`, Java and Babble generics with `(...)` syntax); runtime checks remain only at `as` casts, Java boundaries (including Java generic `TypeVariable`/`WildcardType` returns and fields), and member writes from Java (`org.babblelang.runtime.Types`, `JavaTypes`). |
+| **Depends on**  | [bip001_bytecode-compiler.md](bip001_bytecode-compiler.md) §10 (where the checker sits, `BIP001-Q1`–`BIP001-Q9`), [bip002_object-model.md](bip002_object-model.md) §8 (classes and interfaces are types)                                                                                                                                                                                                                                                                                                                |
+| **Unblocks**    | Typed code generation (`bip001_bytecode-compiler.md` §10.5)                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
+| **Replaced by** | [bip008_static-typing.md](bip008_static-typing.md) (`BIP008-I1`–`BIP008-I7` implemented: `any` / `any?`, unions, `T?`, generics, `as`, call-site parameter inference, strict checking, internal `BIP003-D9` checks removed).                                                                                                                                                                                                                                                                                            |
 
 ## 1. Summary
 
@@ -31,19 +31,19 @@ gradually:
 
 ## 2. Types
 
-| Type | Values | Written |
-|---|---|---|
-| `dynamic` | anything | `dynamic`, or no annotation |
-| `int`, `double`, `bool`, `string` | `Integer`, `Double`, `Boolean`, `String` | the built-in names |
-| `null` | `null` | not written: the type of the literal |
-| function types | Babble functions | `(a : int, b = …) : int` |
-| class and interface types (nominal) | instances | the name of a class or interface literal |
-| parameterized & generic types | instances of generic classes/interfaces, type variables | `Box(int)`, `java.util.List(string)`, `T` |
-| object literal types | the single instance | not written |
-| class values | a class or interface expression's value: constructor, statics | not written |
-| packages (structural) | a package | not written |
-| Java types | instances of a Java class | `java.util.List(string)`, or through `import("…")` |
-| `nothing` | none: the type of `return` | not written |
+|                Type                 |                            Values                             |                      Written                       |
+|-------------------------------------|---------------------------------------------------------------|----------------------------------------------------|
+| `dynamic`                           | anything                                                      | `dynamic`, or no annotation                        |
+| `int`, `double`, `bool`, `string`   | `Integer`, `Double`, `Boolean`, `String`                      | the built-in names                                 |
+| `null`                              | `null`                                                        | not written: the type of the literal               |
+| function types                      | Babble functions                                              | `(a : int, b = …) : int`                           |
+| class and interface types (nominal) | instances                                                     | the name of a class or interface literal           |
+| parameterized & generic types       | instances of generic classes/interfaces, type variables       | `Box(int)`, `java.util.List(string)`, `T`          |
+| object literal types                | the single instance                                           | not written                                        |
+| class values                        | a class or interface expression's value: constructor, statics | not written                                        |
+| packages (structural)               | a package                                                     | not written                                        |
+| Java types                          | instances of a Java class                                     | `java.util.List(string)`, or through `import("…")` |
+| `nothing`                           | none: the type of `return`                                    | not written                                        |
 
 ## 3. Decisions (`BIP003-D1`–`BIP003-D8`, resolving `BIP001-Q1`–`BIP001-Q8`)
 
@@ -188,5 +188,5 @@ diagnostics expected at each line and column. It also checks that every `.ba` sc
 `src/test/babble` checks cleanly, that type errors fail the compilation with all diagnostics on
 the error writer, and that declared types are checked at runtime.
 * `DifferentialTestCase` runs a list of typed snippets in both interpreter and compiler and compares
-  results, output and errors. They cover dynamic values reaching every kind of boundary and type,
-  the widening, null, and nominal checks. It also runs every `.ba` script cleanly.
+results, output and errors. They cover dynamic values reaching every kind of boundary and type,
+the widening, null, and nominal checks. It also runs every `.ba` script cleanly.

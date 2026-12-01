@@ -1,12 +1,12 @@
 # BIP005: modules
 
-| | |
-|---|---|
-| **BIP** | 005 |
-| **Date** | 2026-11-11 |
-| **Status** | Accepted: the questions of §13 (`BIP005-Q1`–`BIP005-Q8`) were decided (`BIP005-D1`–`BIP005-D8`) as recommended. Steps `BIP005-I1` to `BIP005-I5` (§12) are implemented. |
+|                |                                                                                                                                                                                                                                                                                                        |
+|----------------|--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| **BIP**        | 005                                                                                                                                                                                                                                                                                                    |
+| **Date**       | 2026-11-11                                                                                                                                                                                                                                                                                             |
+| **Status**     | Accepted: the questions of §13 (`BIP005-Q1`–`BIP005-Q8`) were decided (`BIP005-D1`–`BIP005-D8`) as recommended. Steps `BIP005-I1` to `BIP005-I5` (§12) are implemented.                                                                                                                                |
 | **Depends on** | [bip002_object-model.md](bip002_object-model.md) (member access, `HasMembers`), [bip003_type-system.md](bip003_type-system.md) (what a module's type is), [bip001_bytecode-compiler.md](bip001_bytecode-compiler.md) §4 (the file scope keeps a namespace) and `BIP001-I4` (ahead-of-time compilation) |
-| **Unblocks** | Programs in several files, a standard library written in Babble, the AOT jar |
+| **Unblocks**   | Programs in several files, a standard library written in Babble, the AOT jar                                                                                                                                                                                                                           |
 
 ## 1. Summary
 
@@ -82,12 +82,12 @@ A script that is run rather than imported may contain `export`: it has no effect
 
 ### 3.2 Alternatives considered
 
-| Alternative | Why not |
-|---|---|
-| Everything at the top level is exported, `private def` hides | Babble already uses `private` for members with a different rule (reachable through `this` only). And "public unless hidden" makes every helper part of a file's interface by accident. |
-| An export list: `export (Circle, unit)` | A second place to maintain per name; the definition no longer says whether it is shared. Could be added later as sugar. |
+|                         Alternative                          |                                                                                                                                             Why not                                                                                                                                              |
+|--------------------------------------------------------------|--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| Everything at the top level is exported, `private def` hides | Babble already uses `private` for members with a different rule (reachable through `this` only). And "public unless hidden" makes every helper part of a file's interface by accident.                                                                                                           |
+| An export list: `export (Circle, unit)`                      | A second place to maintain per name; the definition no longer says whether it is shared. Could be added later as sugar.                                                                                                                                                                          |
 | The module is the file's last expression (an `object ( … )`) | No new syntax at all, and it works today inside one file. But class definitions would have to be members of an object, the type checker cannot name the types of an object's members, and a script's value is otherwise unused: it would silently change what the last line of every file means. |
-| Convention on names (`_hidden`) | Not checkable, and unlike the rest of the language. |
+| Convention on names (`_hidden`)                              | Not checkable, and unlike the rest of the language.                                                                                                                                                                                                                                              |
 
 ## 4. Importing
 
@@ -125,12 +125,12 @@ If a script shadows `import` with its own definition, calls to it are ordinary c
 
 ### 4.3 Alternatives considered
 
-| Alternative | Why not |
-|---|---|
-| A declaration: `import shapes from "shapes.ba"`, `import (Circle, unit) from "shapes.ba"` | Clearly static, and selective. But it is a statement in a language where everything is an expression, it needs two more keywords, and it duplicates what `def` plus the function do. The literal-argument rule gives the same static knowledge with the syntax that exists. Selective import is better solved once, for every value with members (`BIP005-D3`). |
-| A separate native, `module("shapes.ba")` | One more name for the same idea; `import` is already the word for "bring something from outside". |
-| Module names instead of paths: `import("shapes")`, found on a search path | Needs a search path, a mapping from names to files and a rule for clashes with Java packages. Paths need none of it. A search path can be added later without changing files that use relative paths (`BIP005-D5`). |
-| Importing copies the exports into the importer's scope (`import("shapes.ba")` defines `Circle`) | Names appear in a scope without a `def`: the analysis, which hoists and checks every name, could not see them for a dynamic import, and readers could not tell where a name comes from. |
+|                                           Alternative                                           |                                                                                                                                                                             Why not                                                                                                                                                                             |
+|-------------------------------------------------------------------------------------------------|-----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| A declaration: `import shapes from "shapes.ba"`, `import (Circle, unit) from "shapes.ba"`       | Clearly static, and selective. But it is a statement in a language where everything is an expression, it needs two more keywords, and it duplicates what `def` plus the function do. The literal-argument rule gives the same static knowledge with the syntax that exists. Selective import is better solved once, for every value with members (`BIP005-D3`). |
+| A separate native, `module("shapes.ba")`                                                        | One more name for the same idea; `import` is already the word for "bring something from outside".                                                                                                                                                                                                                                                               |
+| Module names instead of paths: `import("shapes")`, found on a search path                       | Needs a search path, a mapping from names to files and a rule for clashes with Java packages. Paths need none of it. A search path can be added later without changing files that use relative paths (`BIP005-D5`).                                                                                                                                             |
+| Importing copies the exports into the importer's scope (`import("shapes.ba")` defines `Circle`) | Names appear in a scope without a `def`: the analysis, which hoists and checks every name, could not see them for a dynamic import, and readers could not tell where a name comes from.                                                                                                                                                                         |
 
 ## 5. Resolving a path
 
@@ -369,13 +369,13 @@ eval.
 
 ## 12. Steps
 
-| Step | Content | State |
-|---|---|---|
-| **`BIP005-I1`** | `export`, dynamic `import("file.ba")`, the module value, own root, once per eval, cycles, errors, relative paths. Modules are `dynamic` for the checker; a type named through a module is accepted and unchecked. | Done, with tests in both modes. |
-| **`BIP005-I2`** | Static imports: the analysis reads imported files (§8.1), missing files and exports are found before running, and classes implement imported interfaces. Compilation cache (§9). | Done, with tests in both modes and in sessions. |
-| **`BIP005-I3`** | `Type.Module`: types across files, nominal types of exported classes, runtime checks (§8.2). | Done, with tests in both modes. |
-| **`BIP005-I4`** | Module sources for hosts (§11). Designed with `BIP005-I5` in [bip006_module-sources-and-aot.md](bip006_module-sources-and-aot.md). | Done (`BIP006-I2`, `BIP006-I3`). |
-| **`BIP005-I5`** | AOT: a jar closed over static imports. Designed in [bip006_module-sources-and-aot.md](bip006_module-sources-and-aot.md). | Done (`BIP006-I4` to `BIP006-I6`): `-compile`. |
+|      Step       |                                                                                                      Content                                                                                                      |                      State                      |
+|-----------------|-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|-------------------------------------------------|
+| **`BIP005-I1`** | `export`, dynamic `import("file.ba")`, the module value, own root, once per eval, cycles, errors, relative paths. Modules are `dynamic` for the checker; a type named through a module is accepted and unchecked. | Done, with tests in both modes.                 |
+| **`BIP005-I2`** | Static imports: the analysis reads imported files (§8.1), missing files and exports are found before running, and classes implement imported interfaces. Compilation cache (§9).                                  | Done, with tests in both modes and in sessions. |
+| **`BIP005-I3`** | `Type.Module`: types across files, nominal types of exported classes, runtime checks (§8.2).                                                                                                                      | Done, with tests in both modes.                 |
+| **`BIP005-I4`** | Module sources for hosts (§11). Designed with `BIP005-I5` in [bip006_module-sources-and-aot.md](bip006_module-sources-and-aot.md).                                                                                | Done (`BIP006-I2`, `BIP006-I3`).                |
+| **`BIP005-I5`** | AOT: a jar closed over static imports. Designed in [bip006_module-sources-and-aot.md](bip006_module-sources-and-aot.md).                                                                                          | Done (`BIP006-I4` to `BIP006-I6`): `-compile`.  |
 
 Each step leaves both modes passing the whole suite. Both ray tracers, `examples/raytracer-fable`
 and `examples/raytracer-argon`, were split into files after `BIP005-I1` as the acceptance test of the

@@ -19,7 +19,6 @@ def bigInt = fn nothrow (x: int): int -> (return x; x)
 def volLen = fn volatile nothrow (): int -> (def n = java.lang.System.lineSeparator().length(); return n; n)
 ```
 
-
 ## EGraph.foldUnary: boolean NOT on bool/null and float negation
 
 ```babble

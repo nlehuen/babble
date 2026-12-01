@@ -23,8 +23,6 @@ def heavy = fn (a: Vec3, b: Vec3): double -> (
 )
 ```
 
-
-
 ## FBIP record reuse with two unique same-type params, non-unique reads/assigns, and plain class
 
 ```babble

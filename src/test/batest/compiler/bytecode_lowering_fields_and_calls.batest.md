@@ -7,7 +7,6 @@ References: BIP001, BIP014; targets CodeGenerator, HirBuilder, HirEmitter
 def dynNum = fn (v: int | double): int | double -> ( v )
 ```
 
-
 ## Java int and float instance field assign and compound assign
 
 ```babble

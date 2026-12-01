@@ -21,7 +21,6 @@ def Vec3 = record (x: double, y: double, z: double) (
 def Holder = record (items: list of int, count: int) ()
 ```
 
-
 ## Loop-carried SROA with swap and method inlining
 
 ```babble

@@ -23,7 +23,6 @@ def heavy = fn (a: Vec3, b: Vec3): double -> (
 )
 ```
 
-
 ## Projection beta-reduction with numeric widening and primitive-to-any boxing
 
 ```babble

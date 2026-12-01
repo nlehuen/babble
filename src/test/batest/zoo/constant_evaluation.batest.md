@@ -5,6 +5,7 @@
 The exhibits of [BIP045](../../../../docs/design/bip045_the-optimization-zoo.md) §3 (`BIP045-I1`), which describes them and links here: each case is an exhibit's Before program, and its `babble equivalent` block (`BIP029-D12`) is the After program, which must compile to the same canonical HIR at `-O2`. Representation exhibits pin their transformation with `hir` or `wat` goldens instead, and run their After program in a case of its own. `OptimizationZooTestCase` checks that the document links every exhibit to its case, and checks what only Java can observe (AOT cross-module inlining, JVM bytecode).
 
 <a id="Z1.1"></a>
+
 ## Z1.1 — Scalar, Boolean, Comparison & String Constant Folding
 
 Exhibit [Z1.1](../../../../docs/design/bip045_the-optimization-zoo.md#Z1.1) of BIP045.
@@ -23,6 +24,7 @@ def msg = "hello, babble"
 ```
 
 <a id="Z1.2"></a>
+
 ## Z1.2 — Zero-Divisor Throw Folding
 
 Exhibit [Z1.2](../../../../docs/design/bip045_the-optimization-zoo.md#Z1.2) of BIP045.
@@ -45,6 +47,7 @@ def bad = fn (x: int): int -> (
 ```
 
 <a id="Z1.3"></a>
+
 ## Z1.3 — Foldable JDK Axiom Evaluation
 
 Exhibit [Z1.3](../../../../docs/design/bip045_the-optimization-zoo.md#Z1.3) of BIP045.
@@ -63,6 +66,7 @@ def len = 6
 ```
 
 <a id="Z1.4"></a>
+
 ## Z1.4 — Single-Assignment Constant Propagation
 
 Exhibit [Z1.4](../../../../docs/design/bip045_the-optimization-zoo.md#Z1.4) of BIP045.
@@ -83,6 +87,7 @@ def scale = fn (x: int): int -> (
 ```
 
 <a id="Z1.5"></a>
+
 ## Z1.5 — Sparse Conditional Constant Propagation (SCCP)
 
 Exhibit [Z1.5](../../../../docs/design/bip045_the-optimization-zoo.md#Z1.5) of BIP045.
@@ -105,6 +110,7 @@ def compute = fn (flag: bool): int -> (
 ```
 
 <a id="Z1.6"></a>
+
 ## Z1.6 — Short-Circuit Logic Folding
 
 Exhibit [Z1.6](../../../../docs/design/bip045_the-optimization-zoo.md#Z1.6) of BIP045.
@@ -126,6 +132,7 @@ def guard = fn (b: bool, expensive: fn (): bool): bool -> (
 ```
 
 <a id="Z1.7"></a>
+
 ## Z1.7 — Constant Branch & Dead-Loop Pruning
 
 Exhibit [Z1.7](../../../../docs/design/bip045_the-optimization-zoo.md#Z1.7) of BIP045.
@@ -146,6 +153,7 @@ def choose = fn (x: int): int -> (
 ```
 
 <a id="Z1.8"></a>
+
 ## Z1.8 — Constant `match` Folding & Guard Pruning
 
 Exhibit [Z1.8](../../../../docs/design/bip045_the-optimization-zoo.md#Z1.8) of BIP045.
@@ -173,6 +181,7 @@ def classify = fn (x: int): string -> (
 ```
 
 <a id="Z1.9"></a>
+
 ## Z1.9 — Conditional Value-Range & Hole Propagation (CVRP)
 
 Exhibit [Z1.9](../../../../docs/design/bip045_the-optimization-zoo.md#Z1.9) of BIP045.
@@ -210,6 +219,7 @@ def sumSafe = fn (n: int, x: int): int -> (
 ```
 
 <a id="Z1.10"></a>
+
 ## Z1.10 — Discrete Value-Set & Multi-Subrange `match` Pruning
 
 Exhibit [Z1.10](../../../../docs/design/bip045_the-optimization-zoo.md#Z1.10) of BIP045.

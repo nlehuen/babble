@@ -1,12 +1,12 @@
 # BIP008: removing dynamic typing
 
-| | |
-|---|---|
-| **BIP** | 008 |
-| **Date** | 2026-11-16 |
-| **Status** | `BIP008-I1`–`BIP008-I7` implemented: static typing is the only mode, redundant internal `BIP003-D9` checks are removed (§7, §8), union types (`A | B`) and nullable types (`T?`, `any` vs `any?`) are implemented (§11), Java/Babble generics with `(...)` syntax are implemented (§5.2, §12), and call-site parameter inference (`BIP008-I7`, §4.9) is implemented. |
-| **Replaces** | the gradual part of [bip003_type-system.md](bip003_type-system.md) (`BIP003-D1`–`BIP003-D9`): `BIP003-D9` checks remain only at `as` casts, Java boundaries (including Java generic `TypeVariable`/`WildcardType` returns and fields), and member writes from Java. |
-| **Scope** | the type checker, the grammar (`as`, `is` on built-in types, `|`, `?`, `null` in types, generic type parameters/arguments with `(...)`), the runtime checks, the tests, the examples and the docs. |
+|              |                                                                                                                                                                                                                                                                                                                                                                      |
+|--------------|----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| **BIP**      | 008                                                                                                                                                                                                                                                                                                                                                                  |
+| **Date**     | 2026-11-16                                                                                                                                                                                                                                                                                                                                                           |
+| **Status**   | `BIP008-I1`–`BIP008-I7` implemented: static typing is the only mode, redundant internal `BIP003-D9` checks are removed (§7, §8), union types (`A | B`) and nullable types (`T?`, `any` vs `any?`) are implemented (§11), Java/Babble generics with `(...)` syntax are implemented (§5.2, §12), and call-site parameter inference (`BIP008-I7`, §4.9) is implemented. |
+| **Replaces** | the gradual part of [bip003_type-system.md](bip003_type-system.md) (`BIP003-D1`–`BIP003-D9`): `BIP003-D9` checks remain only at `as` casts, Java boundaries (including Java generic `TypeVariable`/`WildcardType` returns and fields), and member writes from Java.                                                                                                  |
+| **Scope**    | the type checker, the grammar (`as`, `is` on built-in types, `|`, `?`, `null` in types, generic type parameters/arguments with `(...)`), the runtime checks, the tests, the examples and the docs.                                                                                                                                                                   |
 
 ## 1. Summary
 
@@ -45,21 +45,21 @@ Non-goals, for this design:
 
 From `TypeChecker` (67 uses of `Type.DYNAMIC`), the sources, grouped by what removes them:
 
-| # | Source | Example | Today | Proposed (§) |
-|---|---|---|---|---|
-| S1 | unannotated parameter, no contextual type | `(a, b) -> ( a + b )` | `dynamic` | annotation required unless a default gives the type (4.1); from `BIP008-I7`, inferred from calls (4.9) |
-| S2 | unannotated class header parameter or member | `class (def x) ( def y = null )` | `dynamic` | header parameter: as S1, from `BIP008-I7` inferred from constructor calls (4.2, 4.9); member: inferred from its initialiser and assignments (4.2, 4.3) |
-| S3 | `def` initialised with `null`, or without a value | `def m = null`, `def m` | `dynamic` | inferred from its assignments (4.3); annotation required when there are none (4.1) |
-| S4 | a reassigned unannotated `def` | `def i = 0; i = "a"` | `dynamic` | the join of its initialiser and every assignment; error where they don't join (4.3) |
-| S5 | join of `if` branches / `while` and `null` with unrelated types | `if c then ( 1 ) else ( "a" )` | `dynamic` | error where the value is used (4.4) |
-| S6 | Java `Object`, interfaces, arrays, inaccessible classes | `list.get(0)` | `dynamic` | `any`, `JavaInstance(I)`, arrays (5) |
-| S7 | Java overloads not resolved statically | `Math.abs(x)` with `x` unknown | `dynamic` | disappears with S1; else error (5.3) |
-| S8 | implicits and script bindings | `println`, `args`, `engine.put("name", …)` | `dynamic` | signatures; bindings `any` (6) |
-| S9 | `super.m()` | `super.describe()` | `dynamic` | the default method's signature (4.5) |
-| S10 | recursion and import cycles inference can't close | mutual recursion, `a.ba` ⇄ `b.ba` | `dynamic` | annotation required (4.6) |
-| S11 | non-literal `import(name)` | `import(path)` | `dynamic` | `any` (6) |
-| S12 | integer literal out of range | `2147483648` | `dynamic` (fails at runtime) | error (4.7) |
-| S13 | the annotation `dynamic` | `def x : dynamic = …` | `dynamic` | removed; `any` (4.8) |
+|  #  |                             Source                              |                  Example                   |            Today             |                                                                      Proposed (§)                                                                      |
+|-----|-----------------------------------------------------------------|--------------------------------------------|------------------------------|--------------------------------------------------------------------------------------------------------------------------------------------------------|
+| S1  | unannotated parameter, no contextual type                       | `(a, b) -> ( a + b )`                      | `dynamic`                    | annotation required unless a default gives the type (4.1); from `BIP008-I7`, inferred from calls (4.9)                                                 |
+| S2  | unannotated class header parameter or member                    | `class (def x) ( def y = null )`           | `dynamic`                    | header parameter: as S1, from `BIP008-I7` inferred from constructor calls (4.2, 4.9); member: inferred from its initialiser and assignments (4.2, 4.3) |
+| S3  | `def` initialised with `null`, or without a value               | `def m = null`, `def m`                    | `dynamic`                    | inferred from its assignments (4.3); annotation required when there are none (4.1)                                                                     |
+| S4  | a reassigned unannotated `def`                                  | `def i = 0; i = "a"`                       | `dynamic`                    | the join of its initialiser and every assignment; error where they don't join (4.3)                                                                    |
+| S5  | join of `if` branches / `while` and `null` with unrelated types | `if c then ( 1 ) else ( "a" )`             | `dynamic`                    | error where the value is used (4.4)                                                                                                                    |
+| S6  | Java `Object`, interfaces, arrays, inaccessible classes         | `list.get(0)`                              | `dynamic`                    | `any`, `JavaInstance(I)`, arrays (5)                                                                                                                   |
+| S7  | Java overloads not resolved statically                          | `Math.abs(x)` with `x` unknown             | `dynamic`                    | disappears with S1; else error (5.3)                                                                                                                   |
+| S8  | implicits and script bindings                                   | `println`, `args`, `engine.put("name", …)` | `dynamic`                    | signatures; bindings `any` (6)                                                                                                                         |
+| S9  | `super.m()`                                                     | `super.describe()`                         | `dynamic`                    | the default method's signature (4.5)                                                                                                                   |
+| S10 | recursion and import cycles inference can't close               | mutual recursion, `a.ba` ⇄ `b.ba`          | `dynamic`                    | annotation required (4.6)                                                                                                                              |
+| S11 | non-literal `import(name)`                                      | `import(path)`                             | `dynamic`                    | `any` (6)                                                                                                                                              |
+| S12 | integer literal out of range                                    | `2147483648`                               | `dynamic` (fails at runtime) | error (4.7)                                                                                                                                            |
+| S13 | the annotation `dynamic`                                        | `def x : dynamic = …`                      | `dynamic`                    | removed; `any` (4.8)                                                                                                                                   |
 
 In the repository today, 65 of the 181 function parameters of `src/test/babble` and `examples`
 are unannotated (S1), and 7 test files route values through an identity function

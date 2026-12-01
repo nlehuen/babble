@@ -2,7 +2,6 @@
 
 References: BIP011 (§7 primitive unboxing), BIP001 (RM001/RM003 lowering)
 
-
 ## Generic Babble interface bridge unboxing for byte and short
 
 ```babble

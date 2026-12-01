@@ -1,12 +1,12 @@
 # BIP045: The Optimization Zoo
 
-| | |
-|---|---|
-| **BIP** | 045 |
-| **Date** | 2026-11-28 |
-| **Status** | Active (Reference — informational optimization catalogue; no code changes; `BIP045-I1` implemented: every exhibit is a [`src/test/batest/zoo/`](../../src/test/batest/zoo/) spec) |
+|                 |                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
+|-----------------|---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| **BIP**         | 045                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
+| **Date**        | 2026-11-28                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
+| **Status**      | Active (Reference — informational optimization catalogue; no code changes; `BIP045-I1` implemented: every exhibit is a [`src/test/batest/zoo/`](../../src/test/batest/zoo/) spec)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
 | **Synthesizes** | Bytecode compiler ([bip001_bytecode-compiler.md](bip001_bytecode-compiler.md)), AOT & tree-shaking ([bip006_module-sources-and-aot.md](bip006_module-sources-and-aot.md)), effects & ownership ([bip007_effects.md](bip007_effects.md), [bip016_consolidating-effect-annotations.md](bip016_consolidating-effect-annotations.md), [bip017_higher-order-function-effects.md](bip017_higher-order-function-effects.md)), static typing & core scalars ([bip008_static-typing.md](bip008_static-typing.md), [bip011_core-types.md](bip011_core-types.md)), HIR Nanopass optimizer & SROA/FBIP ([bip014_optimization-passes.md](bip014_optimization-passes.md)), axioms ([bip019_refactoring-axioms.md](bip019_refactoring-axioms.md), [bip030_axiom-nullability-and-inferred-effects.md](bip030_axiom-nullability-and-inferred-effects.md)), arrays ([bip020_array-types.md](bip020_array-types.md)), tail calls ([bip024_tail-calls.md](bip024_tail-calls.md)), WebAssembly 3.0 ([bip025_compile-to-wasm.md](bip025_compile-to-wasm.md)), shared E-graph & algebraic verification ([bip027_tackling-complexity-in-the-compiler.md](bip027_tackling-complexity-in-the-compiler.md)), exceptions ([bip028_exception-handling.md](bip028_exception-handling.md)), `.batest.md` v2 & `babble equivalent` blocks ([bip029_batest-v2-and-ir-goldens.md](bip029_batest-v2-and-ir-goldens.md)), ranges & floored division ([bip031_ranges.md](bip031_ranges.md)), immutable `def` & mutable `var` ([bip034_immutable-def-and-mutable-var.md](bip034_immutable-def-and-mutable-var.md)), pattern matching ([bip038_pattern-matching.md](bip038_pattern-matching.md)), unified structured HIR `-O2` ([bip039_mir-deorbitation.md](bip039_mir-deorbitation.md)), `init` constructors ([bip040_constructors.md](bip040_constructors.md)), E-graph pipeline rewrites ([bip042_egraph-pipeline-rewrites.md](bip042_egraph-pipeline-rewrites.md)), static hierarchies ([bip044_babble-hierarchies.md](bip044_babble-hierarchies.md)), and scalar bounds ([bip047_scalar-bounds.md](bip047_scalar-bounds.md)) |
-| **Scope** | Complete field guide to every optimization currently implemented across Babble's HIR optimizer (`-O1`, `-O2`), lowering, JVM bytecode emitter, WebAssembly 3.0 backend, and `babblec` AOT packager — demonstrated strictly at the Babble source level (no HIR, no JVM bytecode, no WAT) |
+| **Scope**       | Complete field guide to every optimization currently implemented across Babble's HIR optimizer (`-O1`, `-O2`), lowering, JVM bytecode emitter, WebAssembly 3.0 backend, and `babblec` AOT packager — demonstrated strictly at the Babble source level (no HIR, no JVM bytecode, no WAT)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
 
 ---
 
@@ -54,65 +54,67 @@ flowchart LR
 
 All **50 implemented optimizations** across **9 enclosures**. Each ID links to the exhibit's description below, and each name to its Before / After specification in [`src/test/batest/zoo/`](../../src/test/batest/zoo/) (`BIP045-I1`); the two showcases of §12 are in [`zoo/showcases.batest.md`](../../src/test/batest/zoo/showcases.batest.md).
 
-| ID | Exhibit (spec) | Level | Targets | Pass / Component | Static Prerequisite | Source BIP |
-|---|---|---|---|---|---|---|
-| [**Z1.1**](#Z1.1) | [Scalar, Boolean, Comparison & String Constant Folding](../../src/test/batest/zoo/constant_evaluation.batest.md#Z1.1) | `-O1`+ | JVM, Wasm | `HirConstFolder` | Constant operands, primitive/string types | `BIP014` |
-| [**Z1.2**](#Z1.2) | [Zero-Divisor Throw Folding](../../src/test/batest/zoo/constant_evaluation.batest.md#Z1.2) | `-O1`+ | JVM, Wasm | `HirConstFolder` | `int`/`long` `// 0` or `mod 0` | `BIP031` |
-| [**Z1.3**](#Z1.3) | [Foldable JDK Axiom Evaluation](../../src/test/batest/zoo/constant_evaluation.batest.md#Z1.3) | `-O1`+ | JVM, Wasm | `HirConstFolder` | `foldable` curated axiom (`Math.*`, `String.*`) | `BIP014`, `BIP019` |
-| [**Z1.4**](#Z1.4) | [Single-Assignment Constant Propagation](../../src/test/batest/zoo/constant_evaluation.batest.md#Z1.4) | `-O1` | JVM, Wasm | `HirEGraphSimplifyPass` | Non-reassigned, non-captured local | `BIP014` |
-| [**Z1.5**](#Z1.5) | [Sparse Conditional Constant Propagation (SCCP)](../../src/test/batest/zoo/constant_evaluation.batest.md#Z1.5) | `-O2` | JVM, Wasm | `HirSccpPass` | Non-captured locals across branches/loops/`try` | `BIP039` |
-| [**Z1.6**](#Z1.6) | [Short-Circuit Logic Folding](../../src/test/batest/zoo/constant_evaluation.batest.md#Z1.6) | `-O1`+ | JVM, Wasm | `HirConstFolder` / `HirSccpPass` | Constant LHS of `and` / `or` | `BIP014`, `BIP039` |
-| [**Z1.7**](#Z1.7) | [Constant Branch & Dead-Loop Pruning](../../src/test/batest/zoo/constant_evaluation.batest.md#Z1.7) | `-O1`+ | JVM, Wasm | `HirConstFolder` / `HirSccpPass` | Constant `if` / `while` condition | `BIP014`, `BIP039` |
-| [**Z1.8**](#Z1.8) | [Constant `match` Folding & Guard Pruning](../../src/test/batest/zoo/constant_evaluation.batest.md#Z1.8) | `-O1`+ | JVM, Wasm | `HirConstFolder` / `HirSccpPass` | Constant scrutinee or guard; pure skipped arms | `BIP038` |
-| [**Z1.9**](#Z1.9) | [Conditional Value-Range & Hole Propagation (CVRP)](../../src/test/batest/zoo/constant_evaluation.batest.md#Z1.9) | `-O2` | JVM, Wasm | `HirSccpPass` (`IntBounds`) | Disjoint closed intervals (≤ 16), range literals, `nonneg`/`positive` axioms | `BIP047` |
-| [**Z1.10**](#Z1.10) | [Discrete Value-Set & Multi-Subrange `match` Pruning](../../src/test/batest/zoo/constant_evaluation.batest.md#Z1.10) | `-O2` | JVM, Wasm | `HirSccpPass` (`IntBounds`, `IntBoundsArithmetic`) | Multi-subrange unions `{1, 42, 1337}`, wide excluded ranges, partial wraparound | `BIP047` |
-| [**Z2.1**](#Z2.1) | [Integer Arithmetic Identities & Annihilators](../../src/test/batest/zoo/algebraic_simplification.batest.md#Z2.1) | `-O1`+ | JVM, Wasm | `AlgebraicRules` / `HirEGraphSimplifyPass` | Integral `int`/`long` (never IEEE-754 float) | `BIP014`, `BIP027` |
-| [**Z2.2**](#Z2.2) | [Floored Division & Modulo Algebraic Laws](../../src/test/batest/zoo/algebraic_simplification.batest.md#Z2.2) | `-O1`+ | JVM, Wasm | `AlgebraicRules` / `HirEGraphSimplifyPass` | Integral `//`/`mod`; overflow guard for `(x*c)//c` | `BIP031` |
-| [**Z2.3**](#Z2.3) | [Integer & String Associative / Commutative Reassociation](../../src/test/batest/zoo/algebraic_simplification.batest.md#Z2.3) | `-O1`+ | JVM, Wasm | `AlgebraicRules` (`EGraph`) | Pure `nothrow @TERMINATING` `int`/`long`/`string` | `BIP014`, `BIP027` |
-| [**Z2.4**](#Z2.4) | [Boolean Negation, Comparison Flipping & Reflexive Equality](../../src/test/batest/zoo/algebraic_simplification.batest.md#Z2.4) | `-O1`+ | JVM, Wasm | `AlgebraicRules` / `HirEGraphSimplifyPass` | `bool`, primitive, or guaranteed `string` | `BIP014`, `BIP027` |
-| [**Z2.5**](#Z2.5) | [`idempotent` Call Collapsing](../../src/test/batest/zoo/algebraic_simplification.batest.md#Z2.5) | `-O1`+ | JVM, Wasm | `AlgebraicRules` / `HirAeGraphPass` | Unary `pure nothrow idempotent` | `BIP007`, `BIP014`, `BIP039` |
-| [**Z2.6**](#Z2.6) | [`injective` & `monotone` Comparison Cancellation](../../src/test/batest/zoo/algebraic_simplification.batest.md#Z2.6) | `-O1`+ | JVM, Wasm | `AlgebraicRules` / `HirAeGraphPass` | Unary `pure nothrow injective` (+ `monotone` for `<`..`>=`) | `BIP042` |
-| [**Z2.7**](#Z2.7) | [Redundant Conversion, Widening, Cast & Box/Unbox Elimination](../../src/test/batest/zoo/algebraic_simplification.batest.md#Z2.7) | `-O1`+ | JVM, Wasm | `HirConstFolder` / `HirAeGraphPass` | Exact static primitive / boxed origins | `BIP039` |
-| [**Z3.1**](#Z3.1) | [Dominator-Scoped GVN & Lazy CSE](../../src/test/batest/zoo/value_numbering.batest.md#Z3.1) | `-O2` | JVM, Wasm | `HirAeGraphPass` | Pure/read-floatable, deeply immutable/scalar return | `BIP039` |
-| [**Z3.2**](#Z3.2) | [Commutative Operand Canonicalization in GVN](../../src/test/batest/zoo/value_numbering.batest.md#Z3.2) | `-O2` | JVM, Wasm | `HirAeGraphPass` | Commutative op or `commutative` pure call | `BIP039` |
-| [**Z3.3**](#Z3.3) | [Alias-Partitioned Store-to-Load Forwarding (RLE)](../../src/test/batest/zoo/value_numbering.batest.md#Z3.3) | `-O2` | JVM, Wasm | `HirAeGraphPass` | Dominating field store with disjoint alias classes | `BIP014`, `BIP039` |
-| [**Z4.1**](#Z4.1) | [Backward-Liveness Dead-Store & Dead-Accumulator Elimination](../../src/test/batest/zoo/dead_code.batest.md#Z4.1) | `-O1`+ | JVM, Wasm | `HirDcePass` (`HirLiveness`) | Non-captured local dead after write; pure RHS | `BIP014`, `BIP039` |
-| [**Z4.2**](#Z4.2) | [Unused Pure Expression & `discard(...)` Elimination](../../src/test/batest/zoo/dead_code.batest.md#Z4.2) | `-O1`+ | JVM, Wasm | `HirDcePass` | `pure nothrow @TERMINATING` expression | `BIP007`, `BIP014`, `BIP031` |
-| [**Z4.3**](#Z4.3) | [Unreachable Code Truncation](../../src/test/batest/zoo/dead_code.batest.md#Z4.3) | `-O1`+ | JVM, Wasm | `HirDcePass` / `HirSccpPass` | Statement following `return`/`break`/`continue`/`throw` | `BIP014`, `BIP028` |
-| [**Z4.4**](#Z4.4) | [Dead `catch` Elimination on `nothrow` `try` Blocks](../../src/test/batest/zoo/dead_code.batest.md#Z4.4) | `-O1`+ | JVM, Wasm | `HirDcePass` | Pure `nothrow @TERMINATING` `try` body | `BIP028` |
-| [**Z5.1**](#Z5.1) | [Small Free-Function & Class/Record Method Inlining](../../src/test/batest/zoo/inlining.batest.md#Z5.1) | `-O1`+ | JVM, Wasm | `InlinePass` | `<= 35` HIR nodes, non-recursive, capture-free, non-`io` | `BIP014` |
-| [**Z5.2**](#Z5.2) | [AOT Cross-Module Function & `fastRecord` Method Inlining](../../src/test/batest/zoo/inlining.batest.md#Z5.2) | `babblec -O1`+ | JVM AOT | `InlinePass` | Exported `pure nothrow @TERMINATING`, `<= 25` nodes | `BIP014` |
-| [**Z5.3**](#Z5.3) | [`borrow`-Lambda Devirtualization & Closure Elimination](../../src/test/batest/zoo/inlining.batest.md#Z5.3) | `-O1`+ | JVM, Wasm | `InlinePass` | `@BORROWED` fn param + capture-free lambda literal | `BIP014`, `BIP016` |
-| [**Z6.1**](#Z6.1) | [`record` Projection Beta-Reduction](../../src/test/batest/zoo/records_and_ownership.batest.md#Z6.1) | `-O1`+ | JVM, Wasm | `ScalarReplacePass` (`RecordBetaReducer`) | `fastRecord` constructor + direct field read | `BIP014` |
-| [**Z6.2**](#Z6.2) | [`match` Record Destructuring SROA](../../src/test/batest/zoo/records_and_ownership.batest.md#Z6.2) | `-O1`+ | JVM, Wasm | `ScalarReplacePass` (`RecordBetaReducer`) | `match` on `RecordNew` or scalarized local `record` | `BIP038` |
-| [**Z6.3**](#Z6.3) | [Non-Escaping Local `record` Scalarization (SROA)](../../src/test/batest/zoo/records_and_ownership.batest.md#Z6.3) | `-O1`+ | JVM, Wasm | `ScalarReplacePass` | Non-captured, non-escaping local `record` variable | `BIP014` |
-| [**Z6.4**](#Z6.4) | [Flattened `$unboxed` Entry Points for `borrow` `record` Params](../../src/test/batest/zoo/records_and_ownership.batest.md#Z6.4) | `-O1`+ | JVM, Wasm | `ScalarReplacePass` (`UnboxedBorrowSpecializer`) | `@BORROWED` `record` param read only via fields | `BIP014` |
-| [**Z6.5**](#Z6.5) | [FBIP Collection Reuse (`unique` + `move`)](../../src/test/batest/zoo/records_and_ownership.batest.md#Z6.5) | `-O1`+ | JVM, Wasm | `FbipReusePass` | `unique`, non-frozen `list`/`set`/`map` + `move` | `BIP007`, `BIP014` |
-| [**Z6.6**](#Z6.6) | [FBIP In-Place Mutable `record` Reuse](../../src/test/batest/zoo/records_and_ownership.batest.md#Z6.6) | `-O1`+ | JVM | `FbipReusePass` | `unique` non-deeply-immutable `record` param in tail | `BIP007`, `BIP014` |
-| [**Z7.1**](#Z7.1) | [Alias-Aware Loop-Invariant Code Motion (LICM)](../../src/test/batest/zoo/loop_motion.batest.md#Z7.1) | `-O1`+ | JVM, Wasm | `HirLicmPass` | Loop-invariant `pure` / un-clobbered `read`, no guard cross | `BIP014`, `BIP039` |
-| [**Z7.2**](#Z7.2) | [Narrowing-Safe Pure Predicate Reordering](../../src/test/batest/zoo/loop_motion.batest.md#Z7.2) | `-O1`+ | JVM, Wasm | `HirPredicateReorderPass` | `pure nothrow @TERMINATING`, zero narrowing crossing | `BIP014`, `BIP039` |
-| [**Z8.1**](#Z8.1) | [Multi-Stage Stream Fusion (`R1`)](../../src/test/batest/zoo/pipeline_rewrites.batest.md#Z8.1) | `-O2` | JVM, Wasm | `PipelineRewritePass` (`PipelineRules`) | Non-escaping local `list()`, pure producer, alias-disjoint | `BIP042` |
-| [**Z8.2**](#Z8.2) | [Guard-Safe Filter Fusion & Cost-Guided Reordering (`R2`/`R3`)](../../src/test/batest/zoo/pipeline_rewrites.batest.md#Z8.2) | `-O2` | JVM, Wasm | `PipelineRewritePass` (`PipelineRules`) | Pure non-narrowing predicates in lifted pipeline | `BIP042` |
-| [**Z8.3**](#Z8.3) | [Map–Filter Push-Down (`R4`)](../../src/test/batest/zoo/pipeline_rewrites.batest.md#Z8.3) | `-O2` | JVM, Wasm | `PipelineRewritePass` (`PipelineRules`) | Binder-independent pred, or `monotone`/`injective` map | `BIP042` |
-| [**Z8.4**](#Z8.4) | [`injective` `distinct` Push-Down (`R5`)](../../src/test/batest/zoo/pipeline_rewrites.batest.md#Z8.4) | `-O2` | JVM, Wasm | `PipelineRewritePass` (`PipelineRules`) | Local `set()` dedup after unary `injective` map | `BIP042` |
-| [**Z8.5**](#Z8.5) | [Counted-Range Bound Clamping (`R6`)](../../src/test/batest/zoo/pipeline_rewrites.batest.md#Z8.5) | `-O2` | JVM, Wasm | `PipelineRewritePass` (`PipelineRules`) | Ascending integral `lo..hi`/`lo..<hi` + bound filter | `BIP042` |
-| [**Z8.6**](#Z8.6) | [`monotone` Range Early-Exit & O(1) Whole-Range Skip (`R7`)](../../src/test/batest/zoo/pipeline_rewrites.batest.md#Z8.6) | `-O2` | JVM, Wasm | `PipelineRewritePass` (`PipelineRules`) | Integral range + unary `monotone` order filter | `BIP042` |
-| [**Z8.7**](#Z8.7) | [`associative` Pairwise Loop Tree Reduction (`R8`)](../../src/test/batest/zoo/pipeline_rewrites.batest.md#Z8.7) | `-O2` | JVM, Wasm | `PipelineRewritePass` (`PipelineRules`) | Ascending integral range + `associative` binary fold | `BIP042` |
-| [**Z9.1**](#Z9.1) | [Unboxed Primitive Lowering & `$spec` Entry Points](../../src/test/batest/zoo/representation_and_backends.batest.md#Z9.1) | `-O0`+ | JVM, Wasm | `HirBuilder` / `HirEmitter` / `WasmFuncEmitter` | Non-nullable core scalar types (`byte`..`char`) | `BIP001`, `BIP011` |
-| [**Z9.2**](#Z9.2) | [Allocation-Free Counted Range Loops & Range Deforestation](../../src/test/batest/zoo/representation_and_backends.batest.md#Z9.2) | `-O0`+ / `-O1`+ | JVM, Wasm | `HirBuilder` / `LoopEmitter` / `HirConstFolder` | Inline `lo..hi`/`lo..<hi` (with `.step`/`.reversed`) | `BIP031` |
-| [**Z9.3**](#Z9.3) | [Power-of-Two & Non-Negative `mod` / `//` Strength Reduction](../../src/test/batest/zoo/representation_and_backends.batest.md#Z9.3) | `-O0`+ | JVM, Wasm | `JvmOpEmitter` / `LoopEmitter` / `WasmCoreEmitter` | Positive power-of-two divisor or non-negative dividend | `BIP031` |
-| [**Z9.4**](#Z9.4) | [Constant-Space Self Tail-Call Elimination (TCE)](../../src/test/batest/zoo/representation_and_backends.batest.md#Z9.4) | `-O0`+ | JVM, Wasm, Interp | `TailCalls` / `CallEmitter` / `WasmCallEmitter` | Self-recursive call in strict tail position | `BIP024` |
-| [**Z9.5**](#Z9.5) | [Immutable `def` Value Capture, `ACC_FINAL` & TDZ-Free Reads](../../src/test/batest/zoo/representation_and_backends.batest.md#Z9.5) | `-O0`+ / `-O1`+ | JVM, Wasm | `HirNameInitAnalysis` / `ClassGen` / `Bootstrap` / Wasm | `def` immutability + definite initialization | `BIP034`, `BIP040` |
-| [**Z9.6**](#Z9.6) | [Static Dispatch, `fastRecord`, Jump Tables, Devirt & ICs](../../src/test/batest/zoo/representation_and_backends.batest.md#Z9.6) | `-O0`+ | JVM, Wasm | `HirEmitter` / `MatchEmitter` / `WasmMemberEmitter` / `Bootstrap` | Static target / `>= 3` const arms / closed-world Wasm | `BIP001`, `BIP025`, `BIP038` |
-| [**Z9.7**](#Z9.7) | [Live-Range Slot Coloring, Dead-Result Suppression & AOT Tree-Shaking](../../src/test/batest/zoo/representation_and_backends.batest.md#Z9.7) | `-O0`+ / `-O1`+ / `babblec` | JVM, Wasm | `HirSlotAllocator` / `ControlAndOpEmitter` / `RuntimeShaker` | Liveness, statement position, static imports | `BIP006`, `BIP025`, `BIP039` |
-| [**Z9.8**](#Z9.8) | [Bounds-Driven Array BCE, Inline `div_u`/`rem_u` & `validateStep` Elision](../../src/test/batest/zoo/representation_and_backends.batest.md#Z9.8) | `-O2` | JVM, Wasm | `HirSccpPass` / `WasmArrayOpsGen` / `WasmFuncEmitter` / `JvmOpEmitter` / `LoopEmitter` | Symbolic `0 <= i < a.size()`, non-neg dividend + positive divisor/step | `BIP047` |
+|         ID          |                                                                  Exhibit (spec)                                                                  |            Level            |      Targets      |                                    Pass / Component                                    |                               Static Prerequisite                               |          Source BIP          |
+|---------------------|--------------------------------------------------------------------------------------------------------------------------------------------------|-----------------------------|-------------------|----------------------------------------------------------------------------------------|---------------------------------------------------------------------------------|------------------------------|
+| [**Z1.1**](#Z1.1)   | [Scalar, Boolean, Comparison & String Constant Folding](../../src/test/batest/zoo/constant_evaluation.batest.md#Z1.1)                            | `-O1`+                      | JVM, Wasm         | `HirConstFolder`                                                                       | Constant operands, primitive/string types                                       | `BIP014`                     |
+| [**Z1.2**](#Z1.2)   | [Zero-Divisor Throw Folding](../../src/test/batest/zoo/constant_evaluation.batest.md#Z1.2)                                                       | `-O1`+                      | JVM, Wasm         | `HirConstFolder`                                                                       | `int`/`long` `// 0` or `mod 0`                                                  | `BIP031`                     |
+| [**Z1.3**](#Z1.3)   | [Foldable JDK Axiom Evaluation](../../src/test/batest/zoo/constant_evaluation.batest.md#Z1.3)                                                    | `-O1`+                      | JVM, Wasm         | `HirConstFolder`                                                                       | `foldable` curated axiom (`Math.*`, `String.*`)                                 | `BIP014`, `BIP019`           |
+| [**Z1.4**](#Z1.4)   | [Single-Assignment Constant Propagation](../../src/test/batest/zoo/constant_evaluation.batest.md#Z1.4)                                           | `-O1`                       | JVM, Wasm         | `HirEGraphSimplifyPass`                                                                | Non-reassigned, non-captured local                                              | `BIP014`                     |
+| [**Z1.5**](#Z1.5)   | [Sparse Conditional Constant Propagation (SCCP)](../../src/test/batest/zoo/constant_evaluation.batest.md#Z1.5)                                   | `-O2`                       | JVM, Wasm         | `HirSccpPass`                                                                          | Non-captured locals across branches/loops/`try`                                 | `BIP039`                     |
+| [**Z1.6**](#Z1.6)   | [Short-Circuit Logic Folding](../../src/test/batest/zoo/constant_evaluation.batest.md#Z1.6)                                                      | `-O1`+                      | JVM, Wasm         | `HirConstFolder` / `HirSccpPass`                                                       | Constant LHS of `and` / `or`                                                    | `BIP014`, `BIP039`           |
+| [**Z1.7**](#Z1.7)   | [Constant Branch & Dead-Loop Pruning](../../src/test/batest/zoo/constant_evaluation.batest.md#Z1.7)                                              | `-O1`+                      | JVM, Wasm         | `HirConstFolder` / `HirSccpPass`                                                       | Constant `if` / `while` condition                                               | `BIP014`, `BIP039`           |
+| [**Z1.8**](#Z1.8)   | [Constant `match` Folding & Guard Pruning](../../src/test/batest/zoo/constant_evaluation.batest.md#Z1.8)                                         | `-O1`+                      | JVM, Wasm         | `HirConstFolder` / `HirSccpPass`                                                       | Constant scrutinee or guard; pure skipped arms                                  | `BIP038`                     |
+| [**Z1.9**](#Z1.9)   | [Conditional Value-Range & Hole Propagation (CVRP)](../../src/test/batest/zoo/constant_evaluation.batest.md#Z1.9)                                | `-O2`                       | JVM, Wasm         | `HirSccpPass` (`IntBounds`)                                                            | Disjoint closed intervals (≤ 16), range literals, `nonneg`/`positive` axioms    | `BIP047`                     |
+| [**Z1.10**](#Z1.10) | [Discrete Value-Set & Multi-Subrange `match` Pruning](../../src/test/batest/zoo/constant_evaluation.batest.md#Z1.10)                             | `-O2`                       | JVM, Wasm         | `HirSccpPass` (`IntBounds`, `IntBoundsArithmetic`)                                     | Multi-subrange unions `{1, 42, 1337}`, wide excluded ranges, partial wraparound | `BIP047`                     |
+| [**Z2.1**](#Z2.1)   | [Integer Arithmetic Identities & Annihilators](../../src/test/batest/zoo/algebraic_simplification.batest.md#Z2.1)                                | `-O1`+                      | JVM, Wasm         | `AlgebraicRules` / `HirEGraphSimplifyPass`                                             | Integral `int`/`long` (never IEEE-754 float)                                    | `BIP014`, `BIP027`           |
+| [**Z2.2**](#Z2.2)   | [Floored Division & Modulo Algebraic Laws](../../src/test/batest/zoo/algebraic_simplification.batest.md#Z2.2)                                    | `-O1`+                      | JVM, Wasm         | `AlgebraicRules` / `HirEGraphSimplifyPass`                                             | Integral `//`/`mod`; overflow guard for `(x*c)//c`                              | `BIP031`                     |
+| [**Z2.3**](#Z2.3)   | [Integer & String Associative / Commutative Reassociation](../../src/test/batest/zoo/algebraic_simplification.batest.md#Z2.3)                    | `-O1`+                      | JVM, Wasm         | `AlgebraicRules` (`EGraph`)                                                            | Pure `nothrow @TERMINATING` `int`/`long`/`string`                               | `BIP014`, `BIP027`           |
+| [**Z2.4**](#Z2.4)   | [Boolean Negation, Comparison Flipping & Reflexive Equality](../../src/test/batest/zoo/algebraic_simplification.batest.md#Z2.4)                  | `-O1`+                      | JVM, Wasm         | `AlgebraicRules` / `HirEGraphSimplifyPass`                                             | `bool`, primitive, or guaranteed `string`                                       | `BIP014`, `BIP027`           |
+| [**Z2.5**](#Z2.5)   | [`idempotent` Call Collapsing](../../src/test/batest/zoo/algebraic_simplification.batest.md#Z2.5)                                                | `-O1`+                      | JVM, Wasm         | `AlgebraicRules` / `HirAeGraphPass`                                                    | Unary `pure nothrow idempotent`                                                 | `BIP007`, `BIP014`, `BIP039` |
+| [**Z2.6**](#Z2.6)   | [`injective` & `monotone` Comparison Cancellation](../../src/test/batest/zoo/algebraic_simplification.batest.md#Z2.6)                            | `-O1`+                      | JVM, Wasm         | `AlgebraicRules` / `HirAeGraphPass`                                                    | Unary `pure nothrow injective` (+ `monotone` for `<`..`>=`)                     | `BIP042`                     |
+| [**Z2.7**](#Z2.7)   | [Redundant Conversion, Widening, Cast & Box/Unbox Elimination](../../src/test/batest/zoo/algebraic_simplification.batest.md#Z2.7)                | `-O1`+                      | JVM, Wasm         | `HirConstFolder` / `HirAeGraphPass`                                                    | Exact static primitive / boxed origins                                          | `BIP039`                     |
+| [**Z3.1**](#Z3.1)   | [Dominator-Scoped GVN & Lazy CSE](../../src/test/batest/zoo/value_numbering.batest.md#Z3.1)                                                      | `-O2`                       | JVM, Wasm         | `HirAeGraphPass`                                                                       | Pure/read-floatable, deeply immutable/scalar return                             | `BIP039`                     |
+| [**Z3.2**](#Z3.2)   | [Commutative Operand Canonicalization in GVN](../../src/test/batest/zoo/value_numbering.batest.md#Z3.2)                                          | `-O2`                       | JVM, Wasm         | `HirAeGraphPass`                                                                       | Commutative op or `commutative` pure call                                       | `BIP039`                     |
+| [**Z3.3**](#Z3.3)   | [Alias-Partitioned Store-to-Load Forwarding (RLE)](../../src/test/batest/zoo/value_numbering.batest.md#Z3.3)                                     | `-O2`                       | JVM, Wasm         | `HirAeGraphPass`                                                                       | Dominating field store with disjoint alias classes                              | `BIP014`, `BIP039`           |
+| [**Z4.1**](#Z4.1)   | [Backward-Liveness Dead-Store & Dead-Accumulator Elimination](../../src/test/batest/zoo/dead_code.batest.md#Z4.1)                                | `-O1`+                      | JVM, Wasm         | `HirDcePass` (`HirLiveness`)                                                           | Non-captured local dead after write; pure RHS                                   | `BIP014`, `BIP039`           |
+| [**Z4.2**](#Z4.2)   | [Unused Pure Expression & `discard(...)` Elimination](../../src/test/batest/zoo/dead_code.batest.md#Z4.2)                                        | `-O1`+                      | JVM, Wasm         | `HirDcePass`                                                                           | `pure nothrow @TERMINATING` expression                                          | `BIP007`, `BIP014`, `BIP031` |
+| [**Z4.3**](#Z4.3)   | [Unreachable Code Truncation](../../src/test/batest/zoo/dead_code.batest.md#Z4.3)                                                                | `-O1`+                      | JVM, Wasm         | `HirDcePass` / `HirSccpPass`                                                           | Statement following `return`/`break`/`continue`/`throw`                         | `BIP014`, `BIP028`           |
+| [**Z4.4**](#Z4.4)   | [Dead `catch` Elimination on `nothrow` `try` Blocks](../../src/test/batest/zoo/dead_code.batest.md#Z4.4)                                         | `-O1`+                      | JVM, Wasm         | `HirDcePass`                                                                           | Pure `nothrow @TERMINATING` `try` body                                          | `BIP028`                     |
+| [**Z5.1**](#Z5.1)   | [Small Free-Function & Class/Record Method Inlining](../../src/test/batest/zoo/inlining.batest.md#Z5.1)                                          | `-O1`+                      | JVM, Wasm         | `InlinePass`                                                                           | `<= 35` HIR nodes, non-recursive, capture-free, non-`io`                        | `BIP014`                     |
+| [**Z5.2**](#Z5.2)   | [AOT Cross-Module Function & `fastRecord` Method Inlining](../../src/test/batest/zoo/inlining.batest.md#Z5.2)                                    | `babblec -O1`+              | JVM AOT           | `InlinePass`                                                                           | Exported `pure nothrow @TERMINATING`, `<= 25` nodes                             | `BIP014`                     |
+| [**Z5.3**](#Z5.3)   | [`borrow`-Lambda Devirtualization & Closure Elimination](../../src/test/batest/zoo/inlining.batest.md#Z5.3)                                      | `-O1`+                      | JVM, Wasm         | `InlinePass`                                                                           | `@BORROWED` fn param + capture-free lambda literal                              | `BIP014`, `BIP016`           |
+| [**Z6.1**](#Z6.1)   | [`record` Projection Beta-Reduction](../../src/test/batest/zoo/records_and_ownership.batest.md#Z6.1)                                             | `-O1`+                      | JVM, Wasm         | `ScalarReplacePass` (`RecordBetaReducer`)                                              | `fastRecord` constructor + direct field read                                    | `BIP014`                     |
+| [**Z6.2**](#Z6.2)   | [`match` Record Destructuring SROA](../../src/test/batest/zoo/records_and_ownership.batest.md#Z6.2)                                              | `-O1`+                      | JVM, Wasm         | `ScalarReplacePass` (`RecordBetaReducer`)                                              | `match` on `RecordNew` or scalarized local `record`                             | `BIP038`                     |
+| [**Z6.3**](#Z6.3)   | [Non-Escaping Local `record` Scalarization (SROA)](../../src/test/batest/zoo/records_and_ownership.batest.md#Z6.3)                               | `-O1`+                      | JVM, Wasm         | `ScalarReplacePass`                                                                    | Non-captured, non-escaping local `record` variable                              | `BIP014`                     |
+| [**Z6.4**](#Z6.4)   | [Flattened `$unboxed` Entry Points for `borrow` `record` Params](../../src/test/batest/zoo/records_and_ownership.batest.md#Z6.4)                 | `-O1`+                      | JVM, Wasm         | `ScalarReplacePass` (`UnboxedBorrowSpecializer`)                                       | `@BORROWED` `record` param read only via fields                                 | `BIP014`                     |
+| [**Z6.5**](#Z6.5)   | [FBIP Collection Reuse (`unique` + `move`)](../../src/test/batest/zoo/records_and_ownership.batest.md#Z6.5)                                      | `-O1`+                      | JVM, Wasm         | `FbipReusePass`                                                                        | `unique`, non-frozen `list`/`set`/`map` + `move`                                | `BIP007`, `BIP014`           |
+| [**Z6.6**](#Z6.6)   | [FBIP In-Place Mutable `record` Reuse](../../src/test/batest/zoo/records_and_ownership.batest.md#Z6.6)                                           | `-O1`+                      | JVM               | `FbipReusePass`                                                                        | `unique` non-deeply-immutable `record` param in tail                            | `BIP007`, `BIP014`           |
+| [**Z7.1**](#Z7.1)   | [Alias-Aware Loop-Invariant Code Motion (LICM)](../../src/test/batest/zoo/loop_motion.batest.md#Z7.1)                                            | `-O1`+                      | JVM, Wasm         | `HirLicmPass`                                                                          | Loop-invariant `pure` / un-clobbered `read`, no guard cross                     | `BIP014`, `BIP039`           |
+| [**Z7.2**](#Z7.2)   | [Narrowing-Safe Pure Predicate Reordering](../../src/test/batest/zoo/loop_motion.batest.md#Z7.2)                                                 | `-O1`+                      | JVM, Wasm         | `HirPredicateReorderPass`                                                              | `pure nothrow @TERMINATING`, zero narrowing crossing                            | `BIP014`, `BIP039`           |
+| [**Z8.1**](#Z8.1)   | [Multi-Stage Stream Fusion (`R1`)](../../src/test/batest/zoo/pipeline_rewrites.batest.md#Z8.1)                                                   | `-O2`                       | JVM, Wasm         | `PipelineRewritePass` (`PipelineRules`)                                                | Non-escaping local `list()`, pure producer, alias-disjoint                      | `BIP042`                     |
+| [**Z8.2**](#Z8.2)   | [Guard-Safe Filter Fusion & Cost-Guided Reordering (`R2`/`R3`)](../../src/test/batest/zoo/pipeline_rewrites.batest.md#Z8.2)                      | `-O2`                       | JVM, Wasm         | `PipelineRewritePass` (`PipelineRules`)                                                | Pure non-narrowing predicates in lifted pipeline                                | `BIP042`                     |
+| [**Z8.3**](#Z8.3)   | [Map–Filter Push-Down (`R4`)](../../src/test/batest/zoo/pipeline_rewrites.batest.md#Z8.3)                                                        | `-O2`                       | JVM, Wasm         | `PipelineRewritePass` (`PipelineRules`)                                                | Binder-independent pred, or `monotone`/`injective` map                          | `BIP042`                     |
+| [**Z8.4**](#Z8.4)   | [`injective` `distinct` Push-Down (`R5`)](../../src/test/batest/zoo/pipeline_rewrites.batest.md#Z8.4)                                            | `-O2`                       | JVM, Wasm         | `PipelineRewritePass` (`PipelineRules`)                                                | Local `set()` dedup after unary `injective` map                                 | `BIP042`                     |
+| [**Z8.5**](#Z8.5)   | [Counted-Range Bound Clamping (`R6`)](../../src/test/batest/zoo/pipeline_rewrites.batest.md#Z8.5)                                                | `-O2`                       | JVM, Wasm         | `PipelineRewritePass` (`PipelineRules`)                                                | Ascending integral `lo..hi`/`lo..<hi` + bound filter                            | `BIP042`                     |
+| [**Z8.6**](#Z8.6)   | [`monotone` Range Early-Exit & O(1) Whole-Range Skip (`R7`)](../../src/test/batest/zoo/pipeline_rewrites.batest.md#Z8.6)                         | `-O2`                       | JVM, Wasm         | `PipelineRewritePass` (`PipelineRules`)                                                | Integral range + unary `monotone` order filter                                  | `BIP042`                     |
+| [**Z8.7**](#Z8.7)   | [`associative` Pairwise Loop Tree Reduction (`R8`)](../../src/test/batest/zoo/pipeline_rewrites.batest.md#Z8.7)                                  | `-O2`                       | JVM, Wasm         | `PipelineRewritePass` (`PipelineRules`)                                                | Ascending integral range + `associative` binary fold                            | `BIP042`                     |
+| [**Z9.1**](#Z9.1)   | [Unboxed Primitive Lowering & `$spec` Entry Points](../../src/test/batest/zoo/representation_and_backends.batest.md#Z9.1)                        | `-O0`+                      | JVM, Wasm         | `HirBuilder` / `HirEmitter` / `WasmFuncEmitter`                                        | Non-nullable core scalar types (`byte`..`char`)                                 | `BIP001`, `BIP011`           |
+| [**Z9.2**](#Z9.2)   | [Allocation-Free Counted Range Loops & Range Deforestation](../../src/test/batest/zoo/representation_and_backends.batest.md#Z9.2)                | `-O0`+ / `-O1`+             | JVM, Wasm         | `HirBuilder` / `LoopEmitter` / `HirConstFolder`                                        | Inline `lo..hi`/`lo..<hi` (with `.step`/`.reversed`)                            | `BIP031`                     |
+| [**Z9.3**](#Z9.3)   | [Power-of-Two & Non-Negative `mod` / `//` Strength Reduction](../../src/test/batest/zoo/representation_and_backends.batest.md#Z9.3)              | `-O0`+                      | JVM, Wasm         | `JvmOpEmitter` / `LoopEmitter` / `WasmCoreEmitter`                                     | Positive power-of-two divisor or non-negative dividend                          | `BIP031`                     |
+| [**Z9.4**](#Z9.4)   | [Constant-Space Self Tail-Call Elimination (TCE)](../../src/test/batest/zoo/representation_and_backends.batest.md#Z9.4)                          | `-O0`+                      | JVM, Wasm, Interp | `TailCalls` / `CallEmitter` / `WasmCallEmitter`                                        | Self-recursive call in strict tail position                                     | `BIP024`                     |
+| [**Z9.5**](#Z9.5)   | [Immutable `def` Value Capture, `ACC_FINAL` & TDZ-Free Reads](../../src/test/batest/zoo/representation_and_backends.batest.md#Z9.5)              | `-O0`+ / `-O1`+             | JVM, Wasm         | `HirNameInitAnalysis` / `ClassGen` / `Bootstrap` / Wasm                                | `def` immutability + definite initialization                                    | `BIP034`, `BIP040`           |
+| [**Z9.6**](#Z9.6)   | [Static Dispatch, `fastRecord`, Jump Tables, Devirt & ICs](../../src/test/batest/zoo/representation_and_backends.batest.md#Z9.6)                 | `-O0`+                      | JVM, Wasm         | `HirEmitter` / `MatchEmitter` / `WasmMemberEmitter` / `Bootstrap`                      | Static target / `>= 3` const arms / closed-world Wasm                           | `BIP001`, `BIP025`, `BIP038` |
+| [**Z9.7**](#Z9.7)   | [Live-Range Slot Coloring, Dead-Result Suppression & AOT Tree-Shaking](../../src/test/batest/zoo/representation_and_backends.batest.md#Z9.7)     | `-O0`+ / `-O1`+ / `babblec` | JVM, Wasm         | `HirSlotAllocator` / `ControlAndOpEmitter` / `RuntimeShaker`                           | Liveness, statement position, static imports                                    | `BIP006`, `BIP025`, `BIP039` |
+| [**Z9.8**](#Z9.8)   | [Bounds-Driven Array BCE, Inline `div_u`/`rem_u` & `validateStep` Elision](../../src/test/batest/zoo/representation_and_backends.batest.md#Z9.8) | `-O2`                       | JVM, Wasm         | `HirSccpPass` / `WasmArrayOpsGen` / `WasmFuncEmitter` / `JvmOpEmitter` / `LoopEmitter` | Symbolic `0 <= i < a.size()`, non-neg dividend + positive divisor/step          | `BIP047`                     |
 
 ---
 
 ## 3. Enclosure 1 — Constant Evaluation & Control-Flow Pruning
 
 <a id="Z1.1"></a>
+
 ### Z1.1 — Scalar, Boolean, Comparison & String Constant Folding
+
 *Level: `-O1`, `-O2` | Targets: JVM, Wasm | Pass: [`HirConstFolder.java`](../../src/main/java/org/babblelang/opt/hir/HirConstFolder.java)*
 
 Evaluates compile-time constant unary operations (`-`, `not`), numeric binary operations (`+`, `-`, `*`, `/`, `//`, `mod`), primitive comparisons, and string concatenations (up to 4,096 characters).
@@ -124,7 +126,9 @@ Evaluates compile-time constant unary operations (`-`, `not`), numeric binary op
 ---
 
 <a id="Z1.2"></a>
+
 ### Z1.2 — Zero-Divisor Throw Folding
+
 *Level: `-O1`, `-O2` | Targets: JVM, Wasm | Pass: [`HirConstFolder.java`](../../src/main/java/org/babblelang/opt/hir/HirConstFolder.java)*
 
 Folds integer floored division or modulo by constant `0` directly into an explicit `throw`, dropping a pure dividend or preserving an impure dividend's side effects before throwing.
@@ -136,7 +140,9 @@ Folds integer floored division or modulo by constant `0` directly into an explic
 ---
 
 <a id="Z1.3"></a>
+
 ### Z1.3 — Foldable JDK Axiom Evaluation
+
 *Level: `-O1`, `-O2` | Targets: JVM, Wasm | Pass: [`HirConstFolder.java`](../../src/main/java/org/babblelang/opt/hir/HirConstFolder.java) + [`curated.ba`](../../src/main/java/org/babblelang/axioms/java/lang/curated.ba)*
 
 Evaluates whitelisted `foldable` pure deterministic JDK methods (`java.lang.Math.*` numeric functions and 0-argument `string` methods `.length()`, `.isEmpty()`, `.trim()`) at compile time when all arguments are constants.
@@ -148,7 +154,9 @@ Evaluates whitelisted `foldable` pure deterministic JDK methods (`java.lang.Math
 ---
 
 <a id="Z1.4"></a>
+
 ### Z1.4 — Single-Assignment Constant Propagation
+
 *Level: `-O1` | Targets: JVM, Wasm | Pass: [`HirEGraphSimplifyPass.java`](../../src/main/java/org/babblelang/opt/hir/HirEGraphSimplifyPass.java)*
 
 Propagates any non-reassigned, non-captured local constant into every downstream read, unlocking further folding and dead-store removal.
@@ -160,7 +168,9 @@ Propagates any non-reassigned, non-captured local constant into every downstream
 ---
 
 <a id="Z1.5"></a>
+
 ### Z1.5 — Sparse Conditional Constant Propagation (SCCP)
+
 *Level: `-O2` | Targets: JVM, Wasm | Pass: [`HirSccpPass.java`](../../src/main/java/org/babblelang/opt/hir/HirSccpPass.java)*
 
 Runs a structured 3-level lattice (`TOP` / `CONST` / `BOTTOM`) dataflow analysis across reassigned `var`s, compound assignments (`+=`, `-=`, `*=`, `//=`), `if`/`match` branches, loops (with monotonic fixed-point widening), and `try`/`catch`/`finally`. Unreachable branches never pollute the lattice, and pure `if`/`match` joins whose reachable arms produce the same constant fold to that constant.
@@ -172,7 +182,9 @@ Runs a structured 3-level lattice (`TOP` / `CONST` / `BOTTOM`) dataflow analysis
 ---
 
 <a id="Z1.6"></a>
+
 ### Z1.6 — Short-Circuit Logic Folding
+
 *Level: `-O1`, `-O2` | Targets: JVM, Wasm | Pass: [`HirConstFolder.java`](../../src/main/java/org/babblelang/opt/hir/HirConstFolder.java), [`HirSccpPass.java`](../../src/main/java/org/babblelang/opt/hir/HirSccpPass.java)*
 
 Simplifies `and` and `or` whenever the left operand evaluates to a known truth value — short-circuiting the right operand completely when decided, or dropping the tautological left operand when boolean.
@@ -184,7 +196,9 @@ Simplifies `and` and `or` whenever the left operand evaluates to a known truth v
 ---
 
 <a id="Z1.7"></a>
+
 ### Z1.7 — Constant Branch & Dead-Loop Pruning
+
 *Level: `-O1`, `-O2` | Targets: JVM, Wasm | Pass: [`HirConstFolder.java`](../../src/main/java/org/babblelang/opt/hir/HirConstFolder.java), [`HirSccpPass.java`](../../src/main/java/org/babblelang/opt/hir/HirSccpPass.java)*
 
 Eliminates dead branches of `if` with a constant condition and deletes `while` loops whose condition is statically falsy on entry.
@@ -196,7 +210,9 @@ Eliminates dead branches of `if` with a constant condition and deletes `while` l
 ---
 
 <a id="Z1.8"></a>
+
 ### Z1.8 — Constant `match` Folding & Guard Pruning
+
 *Level: `-O1`, `-O2` | Targets: JVM, Wasm | Pass: [`HirConstFolder.java`](../../src/main/java/org/babblelang/opt/hir/HirConstFolder.java), [`HirEGraphSimplifyPass.java`](../../src/main/java/org/babblelang/opt/hir/HirEGraphSimplifyPass.java), [`HirSccpPass.java`](../../src/main/java/org/babblelang/opt/hir/HirSccpPass.java)*
 
 Evaluates constant scrutinees against scalar, wildcard, `def` bind, `|`-or, relational (`< 10`), and constant range (`1..10`, `0..10.step(2)`) patterns to pick the matching arm directly (or trim earlier non-matching pure arms). Independently strips always-true guards (`if true`) and drops arms with always-false guards (`if false`).
@@ -208,7 +224,9 @@ Evaluates constant scrutinees against scalar, wildcard, `def` bind, `|`-or, rela
 ---
 
 <a id="Z1.9"></a>
+
 ### Z1.9 — Conditional Value-Range & Hole Propagation (CVRP)
+
 *Level: `-O2` | Targets: JVM, Wasm | Pass: [`HirSccpPass.java`](../../src/main/java/org/babblelang/opt/hir/HirSccpPass.java), [`IntBounds.java`](../../src/main/java/org/babblelang/analysis/IntBounds.java)*
 
 Tracks wraparound-sound canonical disjoint closed intervals (`[l0, u0] ∪ ... ∪ [lk-1, uk-1]`, up to 16 intervals) across `if`/`else`, `match` arms, discrete `BIP031` range loops, `nonneg`/`positive` curated axioms, and intra-/cross-module function return bounds. Prunes dead comparisons/branches, simplifies `Math.abs(x)` on non-negative or symmetric values, folds `0 <= x < c` `mod`/`//`, and shifts excluded holes bijectively across `x - 1` so `100 // (x - 1)` in an `else` branch of `x == 1` becomes `nothrow` and hoists via LICM!
@@ -220,7 +238,9 @@ Tracks wraparound-sound canonical disjoint closed intervals (`[l0, u0] ∪ ... �
 ---
 
 <a id="Z1.10"></a>
+
 ### Z1.10 — Discrete Value-Set & Multi-Subrange `match` Pruning
+
 *Level: `-O2` | Targets: JVM, Wasm | Pass: [`HirSccpPass.java`](../../src/main/java/org/babblelang/opt/hir/HirSccpPass.java), [`IntBounds.java`](../../src/main/java/org/babblelang/analysis/IntBounds.java), [`IntBoundsArithmetic.java`](../../src/main/java/org/babblelang/analysis/IntBoundsArithmetic.java)*
 
 Because `IntBounds` stores up to 16 canonical disjoint closed intervals (`BIP047-D18`–`D20`), unions of widely separated constants (`{1, 42, 1337}`), wide excluded ranges (`INT_FULL \ [0, 100]`), exact small stepped progressions (`(0..20).step(5)`), and partial two's-complement wraparound splits are all represented without collapsing to their convex hull. Impossible comparisons fold to `false`, exhaustive `match` `case` or-patterns eliminate unreachable `else` arms, and `Math.abs` on symmetric discrete sets (`{-5, 5}`) collapses to a compile-time constant!
@@ -234,7 +254,9 @@ Because `IntBounds` stores up to 16 canonical disjoint closed intervals (`BIP047
 ## 4. Enclosure 2 — Algebraic Simplification & E-Graph Saturation
 
 <a id="Z2.1"></a>
+
 ### Z2.1 — Integer Arithmetic Identities & Annihilators
+
 *Level: `-O1`, `-O2` | Targets: JVM, Wasm | Pass: [`AlgebraicRules.java`](../../src/main/java/org/babblelang/ir/egraph/AlgebraicRules.java), [`HirEGraphSimplifyPass.java`](../../src/main/java/org/babblelang/opt/hir/HirEGraphSimplifyPass.java)*
 
 Simplifies integral (`int` / `long`) additive identities (`x + 0`, `x - 0`), negation (`0 - x`, `--x`), self-subtraction (`x - x`), multiplicative identities (`x * 1`), and zero annihilators (`x * 0`).
@@ -246,7 +268,9 @@ Simplifies integral (`int` / `long`) additive identities (`x + 0`, `x - 0`), neg
 ---
 
 <a id="Z2.2"></a>
+
 ### Z2.2 — Floored Division (`//`) & Modulo (`mod`) Algebraic Laws
+
 *Level: `-O1`, `-O2` | Targets: JVM, Wasm | Pass: [`AlgebraicRules.java`](../../src/main/java/org/babblelang/ir/egraph/AlgebraicRules.java), [`HirEGraphSimplifyPass.java`](../../src/main/java/org/babblelang/opt/hir/HirEGraphSimplifyPass.java)*
 
 Applies exact algebraic laws for Babble's floored `//` and `mod`: unit divisors (`x // 1 -> x`, `x // -1 -> -x`, `x mod 1 -> 0`, `x mod -1 -> 0`), non-zero-guarded self/zero cases (`0 // c -> 0`, `c // c -> 1`, `0 mod c -> 0`, `c mod c -> 0`), modulo idempotence (`(x mod b) mod b -> x mod b`), and overflow-guarded factor cancellation (`(x * c) // c -> x` when `x` has a narrower origin type like `short` in `int` or `int` in `long`).
@@ -258,7 +282,9 @@ Applies exact algebraic laws for Babble's floored `//` and `mod`: unit divisors 
 ---
 
 <a id="Z2.3"></a>
+
 ### Z2.3 — Integer & String Associative / Commutative Reassociation
+
 *Level: `-O1`, `-O2` | Targets: JVM, Wasm | Pass: [`AlgebraicRules.java`](../../src/main/java/org/babblelang/ir/egraph/AlgebraicRules.java)*
 
 Uses E-graph equality saturation to reassociate and commute integer `+` and `*` (folding scattered constants), and reassociates string `+` (associative, never commutative) to merge adjacent literal segments.
@@ -270,7 +296,9 @@ Uses E-graph equality saturation to reassociate and commute integer `+` and `*` 
 ---
 
 <a id="Z2.4"></a>
+
 ### Z2.4 — Boolean Negation, Comparison Flipping & Reflexive Equality
+
 *Level: `-O1`, `-O2` | Targets: JVM, Wasm | Pass: [`AlgebraicRules.java`](../../src/main/java/org/babblelang/ir/egraph/AlgebraicRules.java), [`HirEGraphSimplifyPass.java`](../../src/main/java/org/babblelang/opt/hir/HirEGraphSimplifyPass.java)*
 
 Eliminates double boolean negation (`not (not b) -> b`), pushes `not` into all six comparisons (`not (a < b) -> a >= b`), removes comparisons against boolean literals (`b == true -> b`, `b == false -> not b`), and folds reflexive equality (`x == x -> true`, `x != x -> false`) on all 8 primitives and guaranteed `string`s.
@@ -282,7 +310,9 @@ Eliminates double boolean negation (`not (not b) -> b`), pushes `not` into all s
 ---
 
 <a id="Z2.5"></a>
+
 ### Z2.5 — `idempotent` Call Collapsing
+
 *Level: `-O1`, `-O2` | Targets: JVM, Wasm | Pass: [`AlgebraicRules.java`](../../src/main/java/org/babblelang/ir/egraph/AlgebraicRules.java), [`HirEGraphSimplifyPass.java`](../../src/main/java/org/babblelang/opt/hir/HirEGraphSimplifyPass.java), [`HirAeGraphPass.java`](../../src/main/java/org/babblelang/opt/hir/HirAeGraphPass.java)*
 
 Collapses nested applications `f(f(x)) -> f(x)` for unary `pure nothrow idempotent` Babble functions and curated Java methods (`Math.abs`, `Math.floor`, `Math.ceil`, `Math.rint`, `string.trim()`). At `-O2`, `HirAeGraphPass` collapses idempotent calls even across separate statements!
@@ -294,7 +324,9 @@ Collapses nested applications `f(f(x)) -> f(x)` for unary `pure nothrow idempote
 ---
 
 <a id="Z2.6"></a>
+
 ### Z2.6 — `injective` & `monotone` Comparison Cancellation
+
 *Level: `-O1`, `-O2` | Targets: JVM, Wasm | Pass: [`AlgebraicRules.java`](../../src/main/java/org/babblelang/ir/egraph/AlgebraicRules.java), [`HirAeGraphPass.java`](../../src/main/java/org/babblelang/opt/hir/HirAeGraphPass.java)*
 
 Cancels matching unary calls on both sides of a comparison:
@@ -309,7 +341,9 @@ At `-O2`, `HirAeGraphPass` cancels even when `f(a)` and `f(b)` were bound in ear
 ---
 
 <a id="Z2.7"></a>
+
 ### Z2.7 — Redundant Conversion, Widening, Cast & Box/Unbox Elimination
+
 *Level: `-O1`, `-O2` | Targets: JVM, Wasm | Pass: [`HirConstFolder.java`](../../src/main/java/org/babblelang/opt/hir/HirConstFolder.java), [`HirAeGraphPass.java`](../../src/main/java/org/babblelang/opt/hir/HirAeGraphPass.java)*
 
 Folds constant conversions/widenings, collapses lossless widening chains (`byte -> int -> double` in one step), and eliminates round-trip boxing (`unbox(box(x)) -> x`). At `-O2`, `HirAeGraphPass` also eliminates cross-statement `box(unbox(x)) -> x`, exact primitive casts `(boxedX as int) -> x`, and redundant primitive `Narrow` unpacks on freshly boxed values.
@@ -323,7 +357,9 @@ Folds constant conversions/widenings, collapses lossless widening chains (`byte 
 ## 5. Enclosure 3 — Value Numbering, CSE & Store Forwarding (`-O2`)
 
 <a id="Z3.1"></a>
+
 ### Z3.1 — Dominator-Scoped Global Value Numbering (GVN) & Lazy CSE
+
 *Level: `-O2` | Targets: JVM, Wasm | Pass: [`HirAeGraphPass.java`](../../src/main/java/org/babblelang/opt/hir/HirAeGraphPass.java)*
 
 Tracks value numbers down the dominator tree for pure arithmetic, pure deterministic Babble/Java calls, field reads, `arr.size()`, and module export reads. When a dominated expression computes a value already computed earlier, it reuses an existing live variable (zero cost) or lazily hoists a `def $cse0 = ...` right before the first occurrence.
@@ -335,7 +371,9 @@ Tracks value numbers down the dominator tree for pure arithmetic, pure determini
 ---
 
 <a id="Z3.2"></a>
+
 ### Z3.2 — Commutative Operand Canonicalization in GVN
+
 *Level: `-O2` | Targets: JVM, Wasm | Pass: [`HirAeGraphPass.java`](../../src/main/java/org/babblelang/opt/hir/HirAeGraphPass.java)*
 
 Canonicalizes operand order by value ID for commutative binary operators (`+`, `*`, `==`, `!=` — never string `+`) and `commutative` Babble/Java functions so swapped expressions receive the exact same value number.
@@ -347,7 +385,9 @@ Canonicalizes operand order by value ID for commutative binary operators (`+`, `
 ---
 
 <a id="Z3.3"></a>
+
 ### Z3.3 — Alias-Partitioned Store-to-Load Forwarding (RLE)
+
 *Level: `-O2` | Targets: JVM, Wasm | Pass: [`HirAeGraphPass.java`](../../src/main/java/org/babblelang/opt/hir/HirAeGraphPass.java)*
 
 Forwards a dominating store `obj.x = v` directly to subsequent dominated reads `obj.x` (on both Babble class fields and Java fields), keeping forwarded values alive across writes to **provably disjoint alias classes** (such as `frozen` objects or distinct `unique` parameters).
@@ -361,7 +401,9 @@ Forwards a dominating store `obj.x = v` directly to subsequent dominated reads `
 ## 6. Enclosure 4 — Dead-Code, Dead-Store & Exception Pruning
 
 <a id="Z4.1"></a>
+
 ### Z4.1 — Backward-Liveness Dead-Store & Dead-Accumulator Elimination
+
 *Level: `-O1`, `-O2` | Targets: JVM, Wasm | Pass: [`HirDcePass.java`](../../src/main/java/org/babblelang/opt/hir/HirDcePass.java) (`HirLiveness`)*
 
 Computes backward liveness over frame-scoped functions to delete unused local `def`s, overwritten `var` assignments, and even **dead loop-carried accumulators** whose final value is never read — while keeping side-effecting right-hand sides.
@@ -373,7 +415,9 @@ Computes backward liveness over frame-scoped functions to delete unused local `d
 ---
 
 <a id="Z4.2"></a>
+
 ### Z4.2 — Unused Pure Expression & `discard(...)` Elimination
+
 *Level: `-O1`, `-O2` | Targets: JVM, Wasm | Pass: [`HirDcePass.java`](../../src/main/java/org/babblelang/opt/hir/HirDcePass.java)*
 
 Drops non-final pure, `nothrow`, `@TERMINATING` expressions whose values are ignored (including unused pure `range` literals, pure `@TERMINATING` `for` loops, and pure `@TERMINATING` interface calls), and removes `discard(pureExpr)` wrappers.
@@ -385,7 +429,9 @@ Drops non-final pure, `nothrow`, `@TERMINATING` expressions whose values are ign
 ---
 
 <a id="Z4.3"></a>
+
 ### Z4.3 — Unreachable Code Truncation
+
 *Level: `-O1`, `-O2` | Targets: JVM, Wasm | Pass: [`HirDcePass.java`](../../src/main/java/org/babblelang/opt/hir/HirDcePass.java), [`HirSccpPass.java`](../../src/main/java/org/babblelang/opt/hir/HirSccpPass.java)*
 
 Truncates dead statements immediately following an unconditional control-flow transfer (`return`, `break`, `continue`, or `throw`).
@@ -397,7 +443,9 @@ Truncates dead statements immediately following an unconditional control-flow tr
 ---
 
 <a id="Z4.4"></a>
+
 ### Z4.4 — Dead `catch` Elimination on `nothrow` `try` Blocks
+
 *Level: `-O1`, `-O2` | Targets: JVM, Wasm | Pass: [`HirDcePass.java`](../../src/main/java/org/babblelang/opt/hir/HirDcePass.java)*
 
 When a `try` body is statically proven pure, `nothrow`, and `@TERMINATING`, no exception can ever be thrown: all `catch` clauses are deleted, and if there is no `finally`, the `try` wrapper disappears entirely.
@@ -411,7 +459,9 @@ When a `try` body is statically proven pure, `nothrow`, and `@TERMINATING`, no e
 ## 7. Enclosure 5 — Function Inlining & Higher-Order Specialization
 
 <a id="Z5.1"></a>
+
 ### Z5.1 — Small Free-Function & Class/Record Method Inlining
+
 *Level: `-O1`, `-O2` | Targets: JVM, Wasm | Pass: [`InlinePass.java`](../../src/main/java/org/babblelang/opt/hir/InlinePass.java)*
 
 Inlines small (`<= 35` HIR nodes by default, tunable via `-Dbabble.inlineNodes`), non-recursive, capture-free, non-`io` free functions and compiled `record`/class methods, substituting constant or non-reassigned local arguments directly and alpha-renaming locals.
@@ -423,7 +473,9 @@ Inlines small (`<= 35` HIR nodes by default, tunable via `-Dbabble.inlineNodes`)
 ---
 
 <a id="Z5.2"></a>
+
 ### Z5.2 — AOT Cross-Module Function & `fastRecord` Method Inlining
+
 *Level: `babblec -O1`, `-O2` | Targets: JVM AOT | Pass: [`InlinePass.java`](../../src/main/java/org/babblelang/opt/hir/InlinePass.java)*
 
 During ahead-of-time `babblec` compilation, exports self-contained small (`<= 25` HIR nodes) pure, `nothrow`, `@TERMINATING` functions and `fastRecord` methods across module boundaries so imported math libraries inline cleanly into callers.
@@ -435,7 +487,9 @@ During ahead-of-time `babblec` compilation, exports self-contained small (`<= 25
 ---
 
 <a id="Z5.3"></a>
+
 ### Z5.3 — `borrow`-Lambda Devirtualization & Closure Elimination
+
 *Level: `-O1`, `-O2` | Targets: JVM, Wasm | Pass: [`InlinePass.java`](../../src/main/java/org/babblelang/opt/hir/InlinePass.java)*
 
 When a higher-order function accepts a `@BORROWED` callback parameter (the default in `BIP016`) and is called with a capture-free lambda literal, inlining substitutes the lambda directly into the call site, turning an indirect closure call into a direct call that inlines on the next fixed-point round — eliminating both the closure allocation and the indirect call!
@@ -449,7 +503,9 @@ When a higher-order function accepts a `@BORROWED` callback parameter (the defau
 ## 8. Enclosure 6 — `record` & Ownership Optimizations (SROA & FBIP)
 
 <a id="Z6.1"></a>
+
 ### Z6.1 — `record` Projection Beta-Reduction
+
 *Level: `-O1`, `-O2` | Targets: JVM, Wasm | Pass: [`RecordBetaReducer.java`](../../src/main/java/org/babblelang/opt/hir/RecordBetaReducer.java)*
 
 Reduces immediate field projection from a freshly constructed `fastRecord` (`Pair(a, b).first -> a`) without allocating the `record` at all — often triggered right after `InlinePass` inlines a method that returns a `record`.
@@ -461,7 +517,9 @@ Reduces immediate field projection from a freshly constructed `fastRecord` (`Pai
 ---
 
 <a id="Z6.2"></a>
+
 ### Z6.2 — `match` Record Destructuring SROA
+
 *Level: `-O1`, `-O2` | Targets: JVM, Wasm | Pass: [`RecordBetaReducer.java`](../../src/main/java/org/babblelang/opt/hir/RecordBetaReducer.java), [`ScalarReplacePass.java`](../../src/main/java/org/babblelang/opt/hir/ScalarReplacePass.java)*
 
 When `match` destructures an immediate `RecordNew` or a scalarized local `record` variable, resolves the matching arm statically and binds the field values straight into locals — zero `record` allocation and zero runtime type tests!
@@ -473,7 +531,9 @@ When `match` destructures an immediate `RecordNew` or a scalarized local `record
 ---
 
 <a id="Z6.3"></a>
+
 ### Z6.3 — Non-Escaping Local `record` Scalarization (SROA)
+
 *Level: `-O1`, `-O2` | Targets: JVM, Wasm | Pass: [`ScalarReplacePass.java`](../../src/main/java/org/babblelang/opt/hir/ScalarReplacePass.java)*
 
 Replaces non-escaping local `record` variables — including loop-carried `var`s reassigned to fresh `record`s, copies, and `if` joins — with separate unboxed scalar locals for each field, eliminating all heap allocation inside hot loops!
@@ -485,7 +545,9 @@ Replaces non-escaping local `record` variables — including loop-carried `var`s
 ---
 
 <a id="Z6.4"></a>
+
 ### Z6.4 — Flattened `$unboxed` Entry Points for `borrow` `record` Parameters
+
 *Level: `-O1`, `-O2` | Targets: JVM, Wasm | Pass: [`UnboxedBorrowSpecializer.java`](../../src/main/java/org/babblelang/opt/hir/UnboxedBorrowSpecializer.java)*
 
 For non-inlined, capture-free functions taking `@BORROWED` `record` parameters accessed solely via field reads, synthesizes a companion `$unboxed` function accepting the record's fields as flat scalar parameters and rewrites qualifying call sites so callers never allocate a temporary `record` just to pass it!
@@ -497,7 +559,9 @@ For non-inlined, capture-free functions taking `@BORROWED` `record` parameters a
 ---
 
 <a id="Z6.5"></a>
+
 ### Z6.5 — FBIP Collection Reuse (`unique` + `move`)
+
 *Level: `-O1`, `-O2` | Targets: JVM, Wasm | Pass: [`FbipReusePass.java`](../../src/main/java/org/babblelang/opt/hir/FbipReusePass.java)*
 
 Rewrites `list(from: move(xs))`, `set(from: move(s))`, and `map(from: move(m))` on a statically `unique`, non-frozen collection into Functional-But-In-Place (FBIP) reuse — mutating the moved collection's backing storage directly instead of allocating and copying a new collection!
@@ -509,7 +573,9 @@ Rewrites `list(from: move(xs))`, `set(from: move(s))`, and `map(from: move(m))` 
 ---
 
 <a id="Z6.6"></a>
+
 ### Z6.6 — FBIP In-Place Mutable `record` Reuse
+
 *Level: `-O1`, `-O2` | Targets: JVM only | Pass: [`FbipReusePass.java`](../../src/main/java/org/babblelang/opt/hir/FbipReusePass.java)*
 
 Inside a function taking a `unique` parameter `p` of a non-deeply-immutable local `fastRecord` (one containing a mutable component, where `EffectChecker` enforces strict sole ownership) that does not escape, rewrites a tail-position `R(e1, e2, ...)` construction to evaluate all field arguments and overwrite `p`'s fields in place — zero allocation!
@@ -523,7 +589,9 @@ Inside a function taking a `unique` parameter `p` of a non-deeply-immutable loca
 ## 9. Enclosure 7 — Loop Motion & Predicate Reordering
 
 <a id="Z7.1"></a>
+
 ### Z7.1 — Alias-Aware Loop-Invariant Code Motion (LICM)
+
 *Level: `-O1`, `-O2` | Targets: JVM, Wasm | Pass: [`HirLicmPass.java`](../../src/main/java/org/babblelang/opt/hir/HirLicmPass.java)*
 
 Hoists loop-invariant pure calls, complex arithmetic/divisions, `arr.size()`, module exports, and alias-safe field reads (`frozen`, disjoint `unique` parameters, or un-clobbered fields) out of `while` headers, `while` bodies, and `for` bodies into a single pre-loop `def`.
@@ -535,7 +603,9 @@ Hoists loop-invariant pure calls, complex arithmetic/divisions, `arr.size()`, mo
 ---
 
 <a id="Z7.2"></a>
+
 ### Z7.2 — Narrowing-Safe Pure Predicate Reordering
+
 *Level: `-O1`, `-O2` | Targets: JVM, Wasm | Pass: [`HirPredicateReorderPass.java`](../../src/main/java/org/babblelang/opt/hir/HirPredicateReorderPass.java)*
 
 Flattens `and`/`or` chains (and inspects nested pure `if` guards with identical `else` branches) and stably moves strictly cheaper `pure nothrow @TERMINATING` checks ahead of expensive ones (heuristic cost: calls = 10, field/array loads = 4, name/export reads = 3, scalar ops = 1, locals/consts = 0).
@@ -551,7 +621,9 @@ Flattens `and`/`or` chains (and inspects nested pure `if` guards with identical 
 All exhibits in this enclosure are driven jointly by [`PipelineRewritePass.java`](../../src/main/java/org/babblelang/opt/hir/PipelineRewritePass.java) and [`PipelineRules.java`](../../src/main/java/org/babblelang/ir/egraph/PipelineRules.java) (`R1`–`R8`) over `org.babblelang.ir.egraph`, extracting the global minimum-cost plan under a monotonic selectivity-weighted cost model and lowering back to portable structured HIR (shared by JVM and WebAssembly 3.0).
 
 <a id="Z8.1"></a>
+
 ### Z8.1 — Multi-Stage Stream Fusion (`R1`)
+
 *Level: `-O2` | Targets: JVM, Wasm | Pass: [`PipelineRewritePass.java`](../../src/main/java/org/babblelang/opt/hir/PipelineRewritePass.java)*
 
 Fuses sequential producer–consumer `for` loops communicating through non-escaping local `list()` buffers (including multi-hop chains) into a single loop with zero intermediate list allocations!
@@ -563,7 +635,9 @@ Fuses sequential producer–consumer `for` loops communicating through non-escap
 ---
 
 <a id="Z8.2"></a>
+
 ### Z8.2 — Guard-Safe Filter Fusion & Cost-Guided Filter Reordering (`R2` / `R3`)
+
 *Level: `-O2` | Targets: JVM, Wasm | Pass: [`PipelineRewritePass.java`](../../src/main/java/org/babblelang/opt/hir/PipelineRewritePass.java)*
 
 Fuses adjacent `if` filters in a lifted pipeline (or splits `p and q` so parts can reorder independently) and places cheaper pure predicates ahead of expensive ones so rejected elements skip expensive tests.
@@ -575,7 +649,9 @@ Fuses adjacent `if` filters in a lifted pipeline (or splits `p and q` so parts c
 ---
 
 <a id="Z8.3"></a>
+
 ### Z8.3 — Map–Filter Push-Down (`R4`)
+
 *Level: `-O2` | Targets: JVM, Wasm | Pass: [`PipelineRewritePass.java`](../../src/main/java/org/babblelang/opt/hir/PipelineRewritePass.java)*
 
 Pushes a filter **above** a `def y = mapExpr` stage whenever either:
@@ -589,7 +665,9 @@ Pushes a filter **above** a `def y = mapExpr` stage whenever either:
 ---
 
 <a id="Z8.4"></a>
+
 ### Z8.4 — `injective` `distinct` Push-Down (`R5`)
+
 *Level: `-O2` | Targets: JVM, Wasm | Pass: [`PipelineRewritePass.java`](../../src/main/java/org/babblelang/opt/hir/PipelineRewritePass.java)*
 
 When a pipeline maps through a unary `injective` function `f` and then deduplicates via a fresh local `set()`, pushes deduplication **before** `f` so `f(x)` is never evaluated twice for duplicate inputs!
@@ -601,7 +679,9 @@ When a pipeline maps through a unary `injective` function `f` and then deduplica
 ---
 
 <a id="Z8.5"></a>
+
 ### Z8.5 — Counted-Range Bound Clamping (`R6`)
+
 *Level: `-O2` | Targets: JVM, Wasm | Pass: [`PipelineRewritePass.java`](../../src/main/java/org/babblelang/opt/hir/PipelineRewritePass.java)*
 
 Folds lower- and upper-bound filters (`x >= a`, `x > a`, `x <= b`, `x < b`, including conjunctions) straight into the bounds of an ascending integral `for x in lo..hi` or `lo..<hi` loop — eliminating both the wasted iterations and the per-iteration branch!
@@ -613,7 +693,9 @@ Folds lower- and upper-bound filters (`x >= a`, `x > a`, `x <= b`, `x < b`, incl
 ---
 
 <a id="Z8.6"></a>
+
 ### Z8.6 — `monotone` Range Early-Exit & $O(1)$ Whole-Range Skip (`R7`)
+
 *Level: `-O2` | Targets: JVM, Wasm | Pass: [`PipelineRewritePass.java`](../../src/main/java/org/babblelang/opt/hir/PipelineRewritePass.java)*
 
 Exploits monotonicity on integral counted-range loops in two complementary ways:
@@ -627,7 +709,9 @@ Exploits monotonicity on integral counted-range loops in two complementary ways:
 ---
 
 <a id="Z8.7"></a>
+
 ### Z8.7 — `associative` Pairwise Loop Tree Reduction (`R8`)
+
 *Level: `-O2` | Targets: JVM, Wasm | Pass: [`PipelineRewritePass.java`](../../src/main/java/org/babblelang/opt/hir/PipelineRewritePass.java)*
 
 Rewrites a counted-range fold `acc = op(acc, elem(i))` with a proven `associative` binary operator into a 2× unrolled pairwise tree reduction `acc = op(acc, op(elem(i), elem(i + 1)))` plus an overflow-free epilogue — halving the loop-carried dependency chain without requiring `op` to be commutative!
@@ -643,7 +727,9 @@ Rewrites a counted-range fold `acc = op(acc, elem(i))` with a proven `associativ
 Unlike Enclosures 1–8 (which rewrite HIR trees), the exhibits below happen during **lowering (`HirBuilder`)**, **code generation (`HirEmitter`, `Wasm*`)**, **runtime inline caching (`Bootstrap`)**, or **AOT packaging (`RuntimeShaker`)**. Most are active even at `-O0`! The **After** snippets show the equivalent Babble-level work that actually executes.
 
 <a id="Z9.1"></a>
+
 ### Z9.1 — Unboxed Primitive Lowering & `$spec` Specialized Entry Points
+
 *Level: `-O0`, `-O1`, `-O2` | Targets: JVM, Wasm | Component: [`HirBuilder.java`](../../src/main/java/org/babblelang/ir/hir/HirBuilder.java), [`HirEmitter.java`](../../src/main/java/org/babblelang/backend/jvm/HirEmitter.java), [`WasmFuncEmitter.java`](../../src/main/java/org/babblelang/backend/wasm/WasmFuncEmitter.java)*
 
 Every non-nullable core scalar (`byte`, `short`, `int`, `long`, `float`, `double`, `bool`, `char`) stays strictly unboxed across locals, fields, `array of T`, closure cells (`IntCell`..`CharCell`), arithmetic, comparisons, and direct calls via specialized `$spec` entry points.
@@ -655,7 +741,9 @@ Every non-nullable core scalar (`byte`, `short`, `int`, `long`, `float`, `double
 ---
 
 <a id="Z9.2"></a>
+
 ### Z9.2 — Allocation-Free Counted Range Loops & Inline Range Deforestation
+
 *Level: `-O0`+ (counted loops), `-O1`+ (`.contains`/accessors) | Targets: JVM, Wasm | Component: [`HirBuilder.java`](../../src/main/java/org/babblelang/ir/hir/HirBuilder.java), [`LoopEmitter.java`](../../src/main/java/org/babblelang/backend/jvm/LoopEmitter.java), [`HirConstFolder.java`](../../src/main/java/org/babblelang/opt/hir/HirConstFolder.java)*
 
 Two cooperative range optimizations eliminate `Range` and `Iterator` objects completely:
@@ -669,7 +757,9 @@ Two cooperative range optimizations eliminate `Range` and `Iterator` objects com
 ---
 
 <a id="Z9.3"></a>
+
 ### Z9.3 — Power-of-Two & Non-Negative Floored `mod` / `//` Strength Reduction
+
 *Level: `-O0`, `-O1`, `-O2` | Targets: JVM, Wasm | Component: [`JvmOpEmitter.java`](../../src/main/java/org/babblelang/backend/jvm/JvmOpEmitter.java), [`LoopEmitter.java`](../../src/main/java/org/babblelang/backend/jvm/LoopEmitter.java), [`WasmCoreEmitter.java`](../../src/main/java/org/babblelang/backend/wasm/WasmCoreEmitter.java)*
 
 Replaces general floored `mod` and `//` calls (`Math.floorMod` / `Math.floorDiv`) with fast single-instruction hardware ops whenever possible:
@@ -683,7 +773,9 @@ Replaces general floored `mod` and `//` calls (`Math.floorMod` / `Math.floorDiv`
 ---
 
 <a id="Z9.4"></a>
+
 ### Z9.4 — Constant-Space Self Tail-Call Elimination (TCE)
+
 *Level: `-O0`, `-O1`, `-O2` (and Interpreter) | Targets: JVM, Wasm, Interpreter | Component: [`TailCalls.java`](../../src/main/java/org/babblelang/analysis/TailCalls.java), [`CallEmitter.java`](../../src/main/java/org/babblelang/backend/jvm/CallEmitter.java), [`WasmCallEmitter.java`](../../src/main/java/org/babblelang/backend/wasm/WasmCallEmitter.java)*
 
 Rewrites self-recursive calls in strict tail position into a parameter reassignment and jump back to function entry on JVM (and `return_call` on WebAssembly 3.0), executing arbitrarily deep tail recursion in $O(1)$ stack space.
@@ -695,7 +787,9 @@ Rewrites self-recursive calls in strict tail position into a parameter reassignm
 ---
 
 <a id="Z9.5"></a>
+
 ### Z9.5 — Immutable `def` Value Capture, `ACC_FINAL` Fields & TDZ-Free Reads
+
 *Level: `-O0`+ (`def` capture, `ACC_FINAL`, TDZ-free reads), `-O1`+ (self-class & `NameCache`) | Targets: JVM, Wasm | Component: [`HirNameInitAnalysis.java`](../../src/main/java/org/babblelang/ir/hir/HirNameInitAnalysis.java), [`ClassGen.java`](../../src/main/java/org/babblelang/backend/jvm/ClassGen.java), [`Bootstrap.java`](../../src/main/java/org/babblelang/runtime/jvm/Bootstrap.java), [`WasmVarAndDefEmitter.java`](../../src/main/java/org/babblelang/backend/wasm/WasmVarAndDefEmitter.java)*
 
 Immutability of `def` (`BIP034`) and definite single assignment in `init` (`BIP040`) unlock four representation wins:
@@ -711,7 +805,9 @@ Immutability of `def` (`BIP034`) and definite single assignment in `init` (`BIP0
 ---
 
 <a id="Z9.6"></a>
+
 ### Z9.6 — Static Dispatch, `fastRecord`, Jump Tables, Devirtualization & Inline Caches
+
 *Level: `-O0`+ (`-O1`+ for `NameCache`) | Targets: JVM, Wasm | Component: [`CallEmitter.java`](../../src/main/java/org/babblelang/backend/jvm/CallEmitter.java), [`MatchEmitter.java`](../../src/main/java/org/babblelang/backend/jvm/MatchEmitter.java), [`WasmMemberEmitter.java`](../../src/main/java/org/babblelang/backend/wasm/WasmMemberEmitter.java), [`Bootstrap.java`](../../src/main/java/org/babblelang/runtime/jvm/Bootstrap.java)*
 
 Replaces dynamic lookup with the tightest dispatch mechanism the static types allow:
@@ -727,7 +823,9 @@ Replaces dynamic lookup with the tightest dispatch mechanism the static types al
 ---
 
 <a id="Z9.7"></a>
+
 ### Z9.7 — Live-Range Slot Coloring, Dead-Result Suppression & AOT Tree-Shaking
+
 *Level: `-O0`+ (dead-result suppression, null branches), `-O1`+ (slot coloring), `babblec` / `-wasm-opt` | Targets: JVM, Wasm | Component: [`HirSlotAllocator.java`](../../src/main/java/org/babblelang/backend/jvm/HirSlotAllocator.java), [`ControlAndOpEmitter.java`](../../src/main/java/org/babblelang/backend/jvm/ControlAndOpEmitter.java), [`RuntimeShaker.java`](../../src/main/java/org/babblelang/backend/jvm/RuntimeShaker.java)*
 
 Shrinks frame size, bytecode footprint, and AOT artifact size without altering observable behavior:
@@ -742,7 +840,9 @@ Shrinks frame size, bytecode footprint, and AOT artifact size without altering o
 ---
 
 <a id="Z9.8"></a>
+
 ### Z9.8 — Bounds-Driven Array BCE, Inline `div_u`/`rem_u` & `validateStep` Elision
+
 *Level: `-O2` | Targets: JVM, Wasm | Component: [`HirSccpPass.java`](../../src/main/java/org/babblelang/opt/hir/HirSccpPass.java), [`WasmArrayOpsGen.java`](../../src/main/java/org/babblelang/runtime/wasm/WasmArrayOpsGen.java), [`WasmFuncEmitter.java`](../../src/main/java/org/babblelang/backend/wasm/WasmFuncEmitter.java), [`JvmOpEmitter.java`](../../src/main/java/org/babblelang/backend/jvm/JvmOpEmitter.java), [`LoopEmitter.java`](../../src/main/java/org/babblelang/backend/jvm/LoopEmitter.java)*
 
 Turns compiler-inferred scalar bounds (`BIP047`) directly into tighter machine instructions on both backends:
@@ -761,6 +861,7 @@ Turns compiler-inferred scalar bounds (`BIP047`) directly into tighter machine i
 The real strength of Babble's fixed-point `PassManager` (up to 3 rounds) is how independent exhibits unlock each other. Two short showcases illustrate the synergy.
 
 <a id="Showcase-A"></a>
+
 ### Showcase A — Five-Step Joint Pipeline Saturation (`-O2`)
 
 Combines **Z8.1** (Stream Fusion `R1`) + **Z8.3** (Map–Filter Push-Down `R4b`) + **Z2.6** (`monotone injective` Cancellation) + **Z8.5** (Range Clamping `R6`) + **Z1.1** (Constant Folding) + **Z5.1** (Inlining):
@@ -768,6 +869,7 @@ Combines **Z8.1** (Stream Fusion `R1`) + **Z8.3** (Map–Filter Push-Down `R4b`)
 **Before / After:** [`zoo/showcases.batest.md` § Showcase A](../../src/test/batest/zoo/showcases.batest.md#Showcase-A)
 
 <a id="Showcase-B"></a>
+
 ### Showcase B — Zero-Allocation Vector Math (`-O1`)
 
 Combines **Z9.2** (Counted Range Loop) + **Z5.1** (Method Inlining) + **Z6.3** (Local `record` SROA) + **Z7.1** (LICM) + **Z1.1** (Constant Folding):
@@ -780,17 +882,17 @@ Combines **Z9.2** (Counted Range Loop) + **Z5.1** (Method Inlining) + **Z6.3** (
 
 Every Babble optimization must preserve **exact behavioral parity** with the tree-walking `Interpreter` (`-Dbabble.mode=interpret`) across `-O0`, `-O1`, `-O2`, and WebAssembly 3.0. The table below summarizes the hard fences around the Zoo:
 
-| Tempting Optimization | Why Babble Refuses | Guarded By |
-|---|---|---|
-| `x * 0.0 -> 0.0`, `x + 0.0 -> x`, `x - x -> 0.0`, `(a + b) + c -> a + (b + c)` on `float`/`double` | Violates IEEE-754 `NaN`, `Infinity`, `-0.0`, and rounding semantics (`NaN * 0.0` is `NaN`, `-0.0 + 0.0` is `+0.0`). | `AlgebraicRules` (`n.isIntegral()`), `HirEGraphCodec` |
-| CSE or LICM on `list()` / `Box()` / mutable allocations | Two calls must return distinct object identities (`not same(a, b)`) and independent mutable state. | `AeGraphExtractor.isCseReturnable`, `HirLicmPass.isLoopInvariant` |
-| Reordering predicates across `x != null` or `x is T` | Would dereference `null` or fail cast before the guard ran. | `HirExpr.Narrow`, `HirExpr.Logic.rightNarrowed`, `PipelineRules.NARROW_TAG` |
-| Dropping unused expressions that lack `@TERMINATING` or `nothrow` | Could silently erase an infinite loop or a runtime exception (`ArithmeticException`, `assert`, `throw`). | `SizeChangeTermination`, `HirPurity.isPureNothrowTerminating` |
-| Canceling `f(a) < f(b)` when `f` is `monotone` but **not** `injective` | A flat monotone function like `clamp` satisfies `clamp(-2) == clamp(-1)` even though `-2 < -1`. | `AlgebraicRules.injectiveAndMonotoneRules`, `AeGraphExtractor.tryCancelUnaryComparison` |
-| `(x * c) // c -> x` for arbitrary `int` `x` | `x * c` can silently overflow 32-bit `int` before dividing back. | `AlgebraicRules.mulCannotOverflow` |
-| Commuting string concatenation (`a + b -> b + a`) | String concatenation is associative, never commutative. | `AlgebraicRules.stringAssocRules`, `AeGraphExtractor.isCommutative` |
-| FBIP in-place `record` reuse on WebAssembly 3.0 or deeply immutable records | WasmGC keeps `record` structs strictly immutable (`BIP025-D11`), and deeply immutable records allow aliased callers. | `FbipReusePass` (`!context.target().isWasm()`, `!r.meta().deeplyImmutable()`) |
-| Losing original source line numbers during inlining or LICM | Runtime exceptions must report the exact same line number as the interpreter. | `ExprMeta.line()` preservation (`BIP014-D5`) |
+|                                       Tempting Optimization                                        |                                                  Why Babble Refuses                                                  |                                       Guarded By                                        |
+|----------------------------------------------------------------------------------------------------|----------------------------------------------------------------------------------------------------------------------|-----------------------------------------------------------------------------------------|
+| `x * 0.0 -> 0.0`, `x + 0.0 -> x`, `x - x -> 0.0`, `(a + b) + c -> a + (b + c)` on `float`/`double` | Violates IEEE-754 `NaN`, `Infinity`, `-0.0`, and rounding semantics (`NaN * 0.0` is `NaN`, `-0.0 + 0.0` is `+0.0`).  | `AlgebraicRules` (`n.isIntegral()`), `HirEGraphCodec`                                   |
+| CSE or LICM on `list()` / `Box()` / mutable allocations                                            | Two calls must return distinct object identities (`not same(a, b)`) and independent mutable state.                   | `AeGraphExtractor.isCseReturnable`, `HirLicmPass.isLoopInvariant`                       |
+| Reordering predicates across `x != null` or `x is T`                                               | Would dereference `null` or fail cast before the guard ran.                                                          | `HirExpr.Narrow`, `HirExpr.Logic.rightNarrowed`, `PipelineRules.NARROW_TAG`             |
+| Dropping unused expressions that lack `@TERMINATING` or `nothrow`                                  | Could silently erase an infinite loop or a runtime exception (`ArithmeticException`, `assert`, `throw`).             | `SizeChangeTermination`, `HirPurity.isPureNothrowTerminating`                           |
+| Canceling `f(a) < f(b)` when `f` is `monotone` but **not** `injective`                             | A flat monotone function like `clamp` satisfies `clamp(-2) == clamp(-1)` even though `-2 < -1`.                      | `AlgebraicRules.injectiveAndMonotoneRules`, `AeGraphExtractor.tryCancelUnaryComparison` |
+| `(x * c) // c -> x` for arbitrary `int` `x`                                                        | `x * c` can silently overflow 32-bit `int` before dividing back.                                                     | `AlgebraicRules.mulCannotOverflow`                                                      |
+| Commuting string concatenation (`a + b -> b + a`)                                                  | String concatenation is associative, never commutative.                                                              | `AlgebraicRules.stringAssocRules`, `AeGraphExtractor.isCommutative`                     |
+| FBIP in-place `record` reuse on WebAssembly 3.0 or deeply immutable records                        | WasmGC keeps `record` structs strictly immutable (`BIP025-D11`), and deeply immutable records allow aliased callers. | `FbipReusePass` (`!context.target().isWasm()`, `!r.meta().deeplyImmutable()`)           |
+| Losing original source line numbers during inlining or LICM                                        | Runtime exceptions must report the exact same line number as the interpreter.                                        | `ExprMeta.line()` preservation (`BIP014-D5`)                                            |
 
 ---
 

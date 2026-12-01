@@ -6,8 +6,8 @@ Every scene renders **byte-for-byte identically** across `interpret`, compiled J
 
 ## Rendered Scenes
 
-| Weekend Cover (`cover`, 800×450) | Sculpted SDF Cube (`sdf-cube`, 800×450) | Baby Triceratops (`triceratops`, 400×400) | Cornell Box (`cornell-box`, 400×400) |
-|---|---|---|---|
+|              Weekend Cover (`cover`, 800×450)              |               Sculpted SDF Cube (`sdf-cube`, 800×450)               |              Baby Triceratops (`triceratops`, 400×400)              |              Cornell Box (`cornell-box`, 400×400)              |
+|------------------------------------------------------------|---------------------------------------------------------------------|---------------------------------------------------------------------|----------------------------------------------------------------|
 | ![Weekend Cover rendered in pure Babble](assets/scene.png) | ![Sculpted SDF Cube raymarched in pure Babble](assets/sdf_cube.png) | ![Baby Triceratops rendered in pure Babble](assets/triceratops.png) | ![Cornell Box rendered in pure Babble](assets/cornell_box.png) |
 
 ## Architecture

@@ -1,12 +1,12 @@
 # BIP012: Babble grammar improvements
 
-| | |
-|---|---|
-| **BIP** | 012 |
-| **Date** | 2026-11-19 |
-| **Status** | Implemented in `RM006` (`BIP012-Q1`–`Q9` → `BIP012-D1`–`D9`, `BIP012-I1`–`I4`) |
-| **Depends on** | Object model ([bip002_object-model.md](bip002_object-model.md)), interactive mode ([bip004_repl.md](bip004_repl.md)), modules ([bip005_modules.md](bip005_modules.md)), function effects & `RM002` ([bip007_effects.md](bip007_effects.md)), mandatory static typing & generics ([bip008_static-typing.md](bip008_static-typing.md)), core types ([bip011_core-types.md](bip011_core-types.md)) |
-| **Scope** | Comprehensive audit of ambiguities, context-sensitivities, semantic predicates, custom lookahead, and precedence/lexer defects in `src/main/antlr4/org/babblelang/parser/Babble.g4` (and `BIP011` / `BIP007-I2` syntax), plus a concrete, predicate-free LL(1)/LL(2) grammar redesign under Babble's single-bracket `()` constraint, along with `Formatter`, `BabbleSession`, and migration impact |
+|                |                                                                                                                                                                                                                                                                                                                                                                                                    |
+|----------------|----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| **BIP**        | 012                                                                                                                                                                                                                                                                                                                                                                                                |
+| **Date**       | 2026-11-19                                                                                                                                                                                                                                                                                                                                                                                         |
+| **Status**     | Implemented in `RM006` (`BIP012-Q1`–`Q9` → `BIP012-D1`–`D9`, `BIP012-I1`–`I4`)                                                                                                                                                                                                                                                                                                                     |
+| **Depends on** | Object model ([bip002_object-model.md](bip002_object-model.md)), interactive mode ([bip004_repl.md](bip004_repl.md)), modules ([bip005_modules.md](bip005_modules.md)), function effects & `RM002` ([bip007_effects.md](bip007_effects.md)), mandatory static typing & generics ([bip008_static-typing.md](bip008_static-typing.md)), core types ([bip011_core-types.md](bip011_core-types.md))    |
+| **Scope**      | Comprehensive audit of ambiguities, context-sensitivities, semantic predicates, custom lookahead, and precedence/lexer defects in `src/main/antlr4/org/babblelang/parser/Babble.g4` (and `BIP011` / `BIP007-I2` syntax), plus a concrete, predicate-free LL(1)/LL(2) grammar redesign under Babble's single-bracket `()` constraint, along with `Formatter`, `BabbleSession`, and migration impact |
 
 ---
 
@@ -47,20 +47,20 @@ The resulting grammar (§5) has **0 lines of `@parser::members`**, **0 semantic 
 
 Because `()` is the only delimiter pair in Babble, `(` currently carries **11 distinct syntactic roles** in post-`RM005` `Babble.g4`, with **1 more** planned in `BIP005-D3`:
 
-| # | Syntactic Role | Current Syntax | Collides With |
-|---|---|---|---|
-| 1 | Expression grouping / block | `(a + b)`, `(def x = 1; x)`, `()` | #3 (function literal), #2 (call across `NL` suppressed) |
-| 2 | Function call arguments | `f(a, b)`, `f(x: 1)` | #1 (suppressed across `NL`), #11 (`C(T)(...)` vs `f(a)(b)`) |
-| 3 | Function literal parameters | `(x: int): int -> (x + 1)` | #1 (`(...)` block / empty `()`) |
-| 4 | Function type parameters | `(x: int): int` | #5 (`(Box)` parenthesized type — **active ambiguity**) |
-| 5 | Parenthesized type | `(int \| string)?`, `((x: int): int)?` | #4 (function type) |
-| 6 | Class constructor header | `class (def x: int) (...)` | #1 (`class (...)` body when header omitted) |
-| 7 | Generic type parameters on `def` | `def Box(T) = ...` | #12 (destructuring `def (a, b) = ...`) |
-| 8 | Generic type arguments in types | `Box(int)`, `Map(string, int)` | #2 / #11 in expression position |
-| 9 | `super` interface qualifier | `super(I).m()` | None (`super` is a keyword, never called) |
-| 10 | Constructor-only `axiom` target | `axiom pure java.util.HashMap()` | None (only at end of `effectDeclaration`) |
-| 11 | Explicit type application (`RM005`) | `Box(int?)(null)`, `list(int)(1)` | #2 (curried value calls `f(a)(b)` — **unresolvable syntactically**) |
-| 12 | *(BIP005-D3)* Destructuring `def` | `def (Circle, unit) = import(...)` | Visually adjacent to #7 (`def Box(T)`) |
+| #  |           Syntactic Role            |             Current Syntax             |                            Collides With                            |
+|----|-------------------------------------|----------------------------------------|---------------------------------------------------------------------|
+| 1  | Expression grouping / block         | `(a + b)`, `(def x = 1; x)`, `()`      | #3 (function literal), #2 (call across `NL` suppressed)             |
+| 2  | Function call arguments             | `f(a, b)`, `f(x: 1)`                   | #1 (suppressed across `NL`), #11 (`C(T)(...)` vs `f(a)(b)`)         |
+| 3  | Function literal parameters         | `(x: int): int -> (x + 1)`             | #1 (`(...)` block / empty `()`)                                     |
+| 4  | Function type parameters            | `(x: int): int`                        | #5 (`(Box)` parenthesized type — **active ambiguity**)              |
+| 5  | Parenthesized type                  | `(int \| string)?`, `((x: int): int)?` | #4 (function type)                                                  |
+| 6  | Class constructor header            | `class (def x: int) (...)`             | #1 (`class (...)` body when header omitted)                         |
+| 7  | Generic type parameters on `def`    | `def Box(T) = ...`                     | #12 (destructuring `def (a, b) = ...`)                              |
+| 8  | Generic type arguments in types     | `Box(int)`, `Map(string, int)`         | #2 / #11 in expression position                                     |
+| 9  | `super` interface qualifier         | `super(I).m()`                         | None (`super` is a keyword, never called)                           |
+| 10 | Constructor-only `axiom` target     | `axiom pure java.util.HashMap()`       | None (only at end of `effectDeclaration`)                           |
+| 11 | Explicit type application (`RM005`) | `Box(int?)(null)`, `list(int)(1)`      | #2 (curried value calls `f(a)(b)` — **unresolvable syntactically**) |
+| 12 | *(BIP005-D3)* Destructuring `def`   | `def (Circle, unit) = import(...)`     | Visually adjacent to #7 (`def Box(T)`)                              |
 
 Every major parser hack in `Babble.g4` traces back to either **this `(...)` overload** or **contextual `ID` keywords**.
 
@@ -68,25 +68,27 @@ Every major parser hack in `Babble.g4` traces back to either **this `(...)` over
 
 Lines 3–174 of post-`RM005` `Babble.g4` contain **172 lines** of hand-written Java token-stream scanning implementing **10 semantic predicates**:
 
-| # | Predicate / Helper | `Babble.g4` Lines | Lookahead Bound | Why It Exists |
-|---|---|---|---|---|
-| P1 | `{isEffectDeclarationStart()}?` | 91–99, 176–177, 270–271 | **Unbounded** (calls P3) | `axiom`/`impure` are `ID`s; must distinguish `axiom pure M.f` from `axiom pure (x) -> (...)` and from variable `axiom`. |
-| P2 | `{isDefEffectStart()}?` | 84–89, 214 | **Unbounded** (calls P3) | After `def x =`, must distinguish `axiom pure import("...")` (`targetEffectPrefix`) from `axiom pure (x) -> (...)` (`# functionLiteral`). |
-| P3 | `{isFunctionLiteralStart()}?` | 36–71, 226 | **Unbounded** (scans balanced `(...)`) | Effect words are `ID`s and functions have no leading keyword; scans arbitrarily deep `(...)`, skips `NL`, checks for `:` or `->` after `)`, and contains a fragile `Token.EOF` heuristic (lines 54–57) solely so REPL `BabbleSession.classify` detects incomplete inputs like `pure (mut `. |
-| P4 | `{isFunctionTypeStart()}?` | 73–82, 296 | **Unbounded** (scans `ID*`) | Effect words are `ID`s; scans `effectWord+` in `primaryType` to see if `(` follows, distinguishing `pure (x: int): int` from a type named `pure`. |
-| P5 | `{isEffectOrAxiomWord(_input.LT(1))}?` | 20–30, 199 | 1 token (contextual) | Lexes 13 effect words as `ID`, then filters by string comparison in the parser. |
-| P6 | `{isTargetEffectWord()}?` | 101–103, 203 | 2 tokens (contextual) | Prevents `targetEffectWord+` from consuming the final `ID` that is actually the `effectTarget` name (`axiom pure foo`). |
-| P7 | `{isParamModifier()}?` | 32–34, 277 | 2 tokens (contextual) | Distinguishes `(mut x: int)` (modifier + name) from `(mut: int)` (parameter literally named `mut`). |
-| P8 | `{_input.LA(1) == IF}?` | 212 | 1 token | Forces `elseIf=expression` in the second `# ifExpression` alternative to start with `IF` while remaining at `ifExpression`'s precedence. |
-| P9 | `{isTypeApplicationCall()}?` (`RM005`) | 105–162, 233 | **Unbounded** (scans `(...)` + `(`) | Distinguishes `Box(int?)(null)` from `f(x)(y)` (with a `COLON && depth == 1` named-arg heuristic), and still cannot resolve `f(X)(y)` without `ScopeAnalysis.typeApplyCalls` + `CallSolver`/`Interpreter`/`CodeGenerator` fallbacks. |
-| P10 | `{!isCoreTypeAfterIs()}?` (`RM005`) | 164–173, 246 | **Unbounded** (skips `NL*`) | Because `RM005` made `coreScalarKeyword` an expression (`# coreScalarRef`) while keeping `isExpression`'s fallback RHS as `expression`, `x is int` collided between lines 245 and 246. |
+|  #  |           Predicate / Helper           |    `Babble.g4` Lines    |            Lookahead Bound             |                                                                                                                                        Why It Exists                                                                                                                                        |
+|-----|----------------------------------------|-------------------------|----------------------------------------|---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| P1  | `{isEffectDeclarationStart()}?`        | 91–99, 176–177, 270–271 | **Unbounded** (calls P3)               | `axiom`/`impure` are `ID`s; must distinguish `axiom pure M.f` from `axiom pure (x) -> (...)` and from variable `axiom`.                                                                                                                                                                     |
+| P2  | `{isDefEffectStart()}?`                | 84–89, 214              | **Unbounded** (calls P3)               | After `def x =`, must distinguish `axiom pure import("...")` (`targetEffectPrefix`) from `axiom pure (x) -> (...)` (`# functionLiteral`).                                                                                                                                                   |
+| P3  | `{isFunctionLiteralStart()}?`          | 36–71, 226              | **Unbounded** (scans balanced `(...)`) | Effect words are `ID`s and functions have no leading keyword; scans arbitrarily deep `(...)`, skips `NL`, checks for `:` or `->` after `)`, and contains a fragile `Token.EOF` heuristic (lines 54–57) solely so REPL `BabbleSession.classify` detects incomplete inputs like `pure (mut `. |
+| P4  | `{isFunctionTypeStart()}?`             | 73–82, 296              | **Unbounded** (scans `ID*`)            | Effect words are `ID`s; scans `effectWord+` in `primaryType` to see if `(` follows, distinguishing `pure (x: int): int` from a type named `pure`.                                                                                                                                           |
+| P5  | `{isEffectOrAxiomWord(_input.LT(1))}?` | 20–30, 199              | 1 token (contextual)                   | Lexes 13 effect words as `ID`, then filters by string comparison in the parser.                                                                                                                                                                                                             |
+| P6  | `{isTargetEffectWord()}?`              | 101–103, 203            | 2 tokens (contextual)                  | Prevents `targetEffectWord+` from consuming the final `ID` that is actually the `effectTarget` name (`axiom pure foo`).                                                                                                                                                                     |
+| P7  | `{isParamModifier()}?`                 | 32–34, 277              | 2 tokens (contextual)                  | Distinguishes `(mut x: int)` (modifier + name) from `(mut: int)` (parameter literally named `mut`).                                                                                                                                                                                         |
+| P8  | `{_input.LA(1) == IF}?`                | 212                     | 1 token                                | Forces `elseIf=expression` in the second `# ifExpression` alternative to start with `IF` while remaining at `ifExpression`'s precedence.                                                                                                                                                    |
+| P9  | `{isTypeApplicationCall()}?` (`RM005`) | 105–162, 233            | **Unbounded** (scans `(...)` + `(`)    | Distinguishes `Box(int?)(null)` from `f(x)(y)` (with a `COLON && depth == 1` named-arg heuristic), and still cannot resolve `f(X)(y)` without `ScopeAnalysis.typeApplyCalls` + `CallSolver`/`Interpreter`/`CodeGenerator` fallbacks.                                                        |
+| P10 | `{!isCoreTypeAfterIs()}?` (`RM005`)    | 164–173, 246            | **Unbounded** (skips `NL*`)            | Because `RM005` made `coreScalarKeyword` an expression (`# coreScalarRef`) while keeping `isExpression`'s fallback RHS as `expression`, `x is int` collided between lines 245 and 246.                                                                                                      |
 
 ### 3.3 Active Syntactic Ambiguities, Precedence Traps & Lexer Defects
 
 Beyond the predicates themselves, `Babble.g4` contains **10 concrete structural and lexical defects**:
 
 #### A1. `primaryType` Ambiguity: `(Box)` Parses as a Function Type, Not a Parenthesized Type
+
 In `Babble.g4` lines 296–301:
+
 ```antlr
 primaryType: {isFunctionTypeStart()}? effectPrefix parametersDeclaration ( ':' type | )   # functionType
            | (coreTypeKeyword | ID ('.' memberName)*) typeArguments?                      # simpleType
@@ -95,9 +97,11 @@ primaryType: {isFunctionTypeStart()}? effectPrefix parametersDeclaration ( ':' t
            | '(' NL* type NL* ')'                                                         # parenType
            ;
 ```
+
 Because `parameterDeclaration` makes `: type` optional (`(x)` is valid) and `# functionType` makes `: type` optional, any parenthesized user-defined type `(Box)` matches **both** `# functionType` (a 1-parameter function whose untyped parameter is named `Box` and whose return type is omitted) **and** `# parenType` (parenthesized `Box`). Because `# functionType` appears first, `(Box)` parses as `# functionType`, whereas `(int)` (since `RM005` reserved `int`), `(Box?)`, and `(Box | string)` fail `parametersDeclaration` and fall through to `# parenType`.
 
 #### A2. Function Literal vs Block Ambiguity & Split-Precedence Bug
+
 `# blockExpression` (line 235) and `# functionLiteral` (line 249) both start with `(`. ANTLR4 must perform unbounded ALL(*) lookahead past the entire parenthesized region to see `:` or `->`. Empty `()` is valid as both an empty block (`null`) and an empty parameter list (`() -> (...)`).
 
 Worse, `# functionLiteral` is split across **two different precedence levels** in `expression`:
@@ -107,6 +111,7 @@ Worse, `# functionLiteral` is split across **two different precedence levels** i
 Consequently, `pure (x: int) -> (x)(1)` and `(x: int) -> (x)(1)` parse at **different precedences**: an effect-annotated function literal can be immediately called or selected without outer parentheses, whereas an unannotated function literal cannot!
 
 #### A3. Generics `C(T)` & `RM005` `C(T)(...)` Collide with Calls & Curried Calls
+
 Because generics use `(...)`, `f(X)(y)` is **syntactically indistinguishable** between:
 * Explicit type application of generic `f` with type argument `X` and value argument `y`, and
 * Curried value call `f(X)` returning a callable invoked with `y`.
@@ -114,49 +119,60 @@ Because generics use `(...)`, `f(X)(y)` is **syntactically indistinguishable** b
 `RM005` (`BIP011-I4`) had to implement an unbounded lookahead predicate `isTypeApplicationCall()` (58 lines in `@parser::members`), a `ScopeAnalysis.typeApplyCalls` side-table (`markTypeApplyCall` / `isTypeApplyCall`), special handling in `BlockScopes.visitTypeApplyCall`, and fallback evaluation in `CallSolver`, `Interpreter.visitTypeApplyCall`, and `CodeGenerator.visitTypeApplyCall` to re-interpret a parsed `TypeApplyCallContext` as a curried value call whenever `f` is non-generic. This leaks syntax disambiguation across the entire pipeline and makes the parse tree lie about program structure.
 
 #### A4. `class` Optional Header `(...)` vs Body `(...)` & the Newline Trap
+
 In `Babble.g4` lines 216–220:
+
 ```antlr
 | modifier=ID? CLASS parametersDeclaration? (IMPLEMENTS typeList)? classBlock=block
       (NL* STATIC NL* staticBlock=block)?           # classExpression
 ```
+
 Because `parametersDeclaration?` is optional and both header and `classBlock` start with `(`, ANTLR4 must scan past the entire first `(...)` to see whether `implements` or another `(` follows. Worse, `NL*` **cannot** be permitted before `classBlock`—so:
+
 ```babble
 def C = class (x: int)
 (
 )
 ```
+
 is a **syntax error** (`unexpected end of line`, tested in `src/test/batest/syntax/syntax_errors.batest` lines 29–33), even though `interface` and `object` allow `NL*` before their blocks and every multi-line class in `src/test/babble/` already writes `class () (...)` when it has no constructor parameters.
 
 #### A5. Contextual `modifier=ID? CLASS`
+
 Any identifier before `class` (`foo class ()`) parses as a `# classExpression` with `modifier="foo"` and is only rejected later by `BlockScopes` checking `"value".equals(modifier)`.
 
 #### A6. `else if` Predicate Hack & Duplicated Prefix
+
 Lines 206–212 duplicate `IF test=expression THEN NL* thenBlock=block` across two `# ifExpression` alternatives and rely on `{_input.LA(1) == IF}?` solely because `if` is inlined into left-recursive `expression` rather than factored into a helper rule `ifExpr`.
 
 #### A7. `assignExpression` vs `selector` / `ID` Unbounded Lookahead
+
 Lines 228–229 (`expression NL* '.' memberName` and `ID`) and lines 252–253 (`namespace=expression NL* '.' member=memberName op=... value` and `name=ID op=... value`) share arbitrarily long prefixes (`a.b.c.d.e = 1` vs `a.b.c.d.e`). ANTLR4 must look ahead past the entire selector chain to see whether an assignment operator follows.
 
 #### A8. Flat Left-Recursive `expression` & Precedence Traps
+
 Jamming all expression forms into one flat left-recursive rule introduces four subtle precedence traps:
 1. **`is` splits across two predicate-guarded alternatives and binds looser than `==`:**
-   Lines 245–246 (`left=expression IS NL* coreType=coreTypeKeyword typeArguments?` and `left=expression {!isCoreTypeAfterIs()}? IS NL* right=expression`) sit *below* `==` (line 243). Therefore:
-   * `x is Foo == true` parses as `x is (Foo == true)` instead of `(x is Foo) == true`.
-   * `x is 1 + 2` parses without a syntax error and only fails later in `TypeChecker`.
-   * `RM005` had to introduce `isCoreTypeAfterIs()` (P10) solely to stop `x is int` from matching `# coreScalarRef` in the second alternative.
+Lines 245–246 (`left=expression IS NL* coreType=coreTypeKeyword typeArguments?` and `left=expression {!isCoreTypeAfterIs()}? IS NL* right=expression`) sit *below* `==` (line 243). Therefore:
+* `x is Foo == true` parses as `x is (Foo == true)` instead of `(x is Foo) == true`.
+* `x is 1 + 2` parses without a syntax error and only fails later in `TypeChecker`.
+* `RM005` had to introduce `isCoreTypeAfterIs()` (P10) solely to stop `x is int` from matching `# coreScalarRef` in the second alternative.
 2. **`as` binds looser than `+`/`-`, creating asymmetric parsing:**
-   `left=expression AS NL* right=type` (line 242) is a postfix alternative *below* `+`/`-` (line 241). Under ANTLR4 precedence climbing:
-   * `boxed as int + 5` parses as `(boxed as int) + 5` (see `src/test/babble/AnyAndCasts.ba` line 68),
-   * `1 + 2 as double` parses as `(1 + 2) as double` (line 69), and
-   * `a + b as int + c` parses as `((a + b) as int) + c` rather than `a + (b as int) + c`!
+`left=expression AS NL* right=type` (line 242) is a postfix alternative *below* `+`/`-` (line 241). Under ANTLR4 precedence climbing:
+* `boxed as int + 5` parses as `(boxed as int) + 5` (see `src/test/babble/AnyAndCasts.ba` line 68),
+* `1 + 2 as double` parses as `(1 + 2) as double` (line 69), and
+* `a + b as int + c` parses as `((a + b) as int) + c` rather than `a + (b as int) + c`!
 3. **`not` binds tighter than comparisons and `is`:**
-   `NOT expression` (line 236) sits above `'-'`, `*`, `+`, `<`, `==`, `is`. Thus `not a == b` parses as `(not a) == b`, forcing parentheses (`not (a == b)`, `not (1 is C)`) across the test suite.
+`NOT expression` (line 236) sits above `'-'`, `*`, `+`, `<`, `==`, `is`. Thus `not a == b` parses as `(not a) == b`, forcing parentheses (`not (a == b)`, `not (1 is C)`) across the test suite.
 4. **Accidental prefix precedence on `def` vs `return`:**
-   `RETURN expression` (line 266) must remain the very last alternative because ANTLR4 parses a prefix alternative's trailing `expression` at that alternative's precedence. `# defExpression` (line 213) avoids this trap *only* because `('=' ... value=expression)?` is wrapped in `(...)?`, making it non-prefix by accident.
+`RETURN expression` (line 266) must remain the very last alternative because ANTLR4 parses a prefix alternative's trailing `expression` at that alternative's precedence. `# defExpression` (line 213) avoids this trap *only* because `('=' ... value=expression)?` is wrapped in `(...)?`, making it non-prefix by accident.
 
 #### A9. Over-Permissive Shared `parametersDeclaration`
+
 `parametersDeclaration` (lines 273–277) is shared verbatim by `classExpression`, `functionLiteral`, and `functionType`. Consequently, the grammar accepts `private def mut x: int = 1` inside function types and function literals, delegating rejection to `BlockScopes` and `TypeAnnotations`.
 
 #### A10. Lexer Defects
+
 1. **Single-line `MULTILINECOMMENT` swallowed by `COMMENT`:**
    Lines 382–383 define `MULTILINECOMMENT: ';;(' .*? ';;)'` and `COMMENT: ';;' ~[\r\n]*`. On `;;( note ;;) def x = 1`, `COMMENT` produces a longer match (22 chars vs 12 chars) and **silently comments out `def x = 1`** (noted as a known quirk in `CLAUDE.md`).
 2. **Leading-dot floats (`FLOAT_LIT` / `DOUBLE_LIT`):**
@@ -214,6 +230,7 @@ Replace `(...)` type parameter lists, type argument lists, and call-site type ap
 Introduce **`fn`** as the leading keyword for both **function literals** and **function types**, matching `class`, `record`, `interface`, and `object` (which all start with a keyword):
 
 * **Function literals:**
+
   ```babble
   def square = fn (x: int): int -> (x * x)
   def hypot = fn pure deterministic (a: double, b: double): double -> (
@@ -227,6 +244,7 @@ Introduce **`fn`** as the leading keyword for both **function literals** and **f
   def debugLog = fn impure (msg: string) -> (...)
   ```
 * **Function types:**
+
   ```babble
   def apply of (A, B) = fn (x: A, f: fn (a: A): B): B -> (f(x))
   def mapInts = fn (items: list of int, f: fn pure (x: int): int): list of int -> (...)
@@ -248,6 +266,7 @@ Introduce **`fn`** as the leading keyword for both **function literals** and **f
    * Exempt them in **`memberName`** (alongside `BIP011-D11`'s 17 core type keywords and `record`) so `.set`, `.map`, `.list`, `.pure`, `.move`, `.freeze`, `.record` remain valid member names after `.` and `?.`, in named arguments, and in `effectTarget` member segments!
    * Audit of the entire repository (`src/test/`, `examples/`): **zero** production/example scripts use any of the 13 effect words as variable names; only one dedicated test (`src/test/babble/Effects.ba` line 107) intentionally uses `pure`, `axiom`, and `borrow` as identifiers to test contextual predicates.
 2. **Introduce `on` in `effectDeclaration` (`BIP012-D7`):**
+
    ```babble
    axiom pure deterministic nothrow on java.lang.Math.sqrt
    axiom pure deterministic on java.util.HashMap()
@@ -255,6 +274,7 @@ Introduce **`fn`** as the leading keyword for both **function literals** and **f
    impure on java.net.URL.equals
    def math = axiom pure deterministic on import("math.ba")
    ```
+
    With `AXIOM`, `IMPURE`, effect modifiers, and `ON` all as real lexer tokens:
    * `effectDeclaration` is **100% LL(1)** (`EXPORT AXIOM` / `EXPORT IMPURE` vs `EXPORT DEF`; `AXIOM` / `IMPURE` at statement start).
    * `targetEffectWord+` needs no `{isTargetEffectWord()}?` lookahead because `ON` unambiguously terminates the effect modifier list—even if the target begins with a core type keyword like `list` or `string`!
@@ -263,10 +283,12 @@ Introduce **`fn`** as the leading keyword for both **function literals** and **f
 ### 4.4 Mandatory `class` Parameters (`BIP012-D5`) & `record` Replacing `value class` (`BIP012-D6`)
 
 1. **Mandatory `classParameters` (resolving A4, `BIP012-D5`):**
+
    ```antlr
    | (CLASS | RECORD) classParameters (IMPLEMENTS typeList)? NL* classBlock=block
          (NL* STATIC NL* staticBlock=block)?                                       # classExpression
    ```
+
    * The first `(...)` is **always** `classParameters`; the next `(...)` is **always** `classBlock`.
    * `NL*` is now allowed before `classBlock`, fixing `class (x: int)\n(...)`!
    * **100% LL(1)**, zero extra body keyword, and matches every existing class in `src/test/babble/` and `examples/` (which already write `class () (...)` for parameterless classes).
@@ -277,19 +299,26 @@ Introduce **`fn`** as the leading keyword for both **function literals** and **f
 ### 4.5 Factored `ifExpr`, Unified Assignment, Split Parameters & Precedence Fixes (`BIP012-D8`)
 
 1. **Factor `ifExpr` (resolving A6):**
+
    ```antlr
    ifExpr
        : IF test=expression THEN NL* thenBlock=block
          (NL* ELSE NL* (elseIf=ifExpr | elseBlock=block))?
        ;
    ```
+
    Placed as a primary expression atom in `expression`, `ifExpr` is **100% LL(1)** (after `ELSE`, `IF` enters `elseIf`, `(` enters `elseBlock`), removes `{_input.LA(1) == IF}?` and the duplicated `IF ... THEN ...` prefix, and preserves `if a then (1) else if b then (2) else (3) + 1` meaning `(if ...) + 1`.
+
 2. **Unify `assignExpression` (resolving A7):**
+
    ```antlr
    | <assoc=right> lhs=expression op=('=' | '+=' | '-=' | '*=' | '/=') NL* value=expression  # assignExpression
    ```
+
    Eliminates unbounded lookahead over `a.b.c.d = 1` vs `a.b.c.d`, supports future indexed LHS automatically, and lets `BlockScopes`/`TypeChecker` report `Cannot assign to expression` instead of `Syntax error: unexpected '='`.
+
 3. **Split `parametersDeclaration` into three targeted rules (resolving A9):**
+
    * `classParameters` / `classParam`: `PRIVATE? DEF? paramModifier* ID (':' type)? ('=' NL* expression)?`
    * `fnParameters` / `fnParam`: `paramModifier* ID (':' type)? ('=' NL* expression)?`
    * `fnTypeParameters` / `fnTypeParam`: `paramModifier* (ID ':')? type` (no `private`, no `def`, no defaults; optional parameter names!).
@@ -303,11 +332,14 @@ Introduce **`fn`** as the leading keyword for both **function literals** and **f
 ### 4.6 Lexer Fixes (Resolving A10)
 
 1. **Fix `COMMENT` vs `MULTILINECOMMENT`:**
+
    ```antlr
    MULTILINECOMMENT: ';;(' .*? ';;)' -> channel(HIDDEN);
    COMMENT:          ';;' (~[(\r\n] ~[\r\n]*)? -> channel(HIDDEN);
    ```
+
    Because `COMMENT` cannot match `;;(`, `;;( note ;;) def x = 1` always lexes `;;( note ;;)` as `MULTILINECOMMENT` followed by `def x = 1`.
+
 2. **Numeric literals (aligned with `BIP011` §7.2):**
    Support `[eE] [+-]? [0-9]+` exponents and require a leading digit `[0-9]+ '.' [0-9]+` (eliminating `.5` ambiguity with `.` member selection).
 
@@ -589,27 +621,27 @@ WS:               [ \t]+ -> skip;
 
 ## 6. Side-by-Side Before & After Syntax Showcase
 
-| Construct | Current (post-`RM005` `Babble.g4`) | Proposed (`BIP012`) |
-|---|---|---|
-| Simple function | `def square = (x: int): int -> (x * x)` | `def square = fn (x: int): int -> (x * x)` |
-| Short lambda | `xs.map((n) -> ("v=" + n))` | `xs.map(fn (n) -> ("v=" + n))` |
-| Effect-annotated function | `def dot = pure deterministic (o: Vec2): double -> (...)` | `def dot = fn pure deterministic (o: Vec2): double -> (...)` |
-| Axiomatic function | `def fib = axiom pure (n: int): int -> (...)` | `def fib = fn axiom pure (n: int): int -> (...)` |
-| Function type | `def apply(A, B) = (x: A, f: (a: A): B): B -> (f(x))` | `def apply of (A, B) = fn (x: A, f: fn (A): B): B -> (f(x))` |
-| Effect function type | `f: pure (x: int): int` | `f: fn pure (x: int): int` |
-| Nullable function type | `f: ((x: int): int)?` | `f: (fn (int): int)?` |
-| External `axiom` | `axiom pure deterministic java.lang.Math.sqrt` | `axiom pure deterministic on java.lang.Math.sqrt` |
-| Constructor `axiom` | `axiom pure java.util.HashMap()` | `axiom pure on java.util.HashMap()` |
-| `def` with `axiom` | `def m = axiom pure import("math.ba")` | `def m = axiom pure on import("math.ba")` |
-| Generic class | `def Box(T) = class (def value: T) (...)` | `def Box of T = class (def value: T) (...)` |
-| Value class / record | `def Pair(A, B) = value class (a: A, b: B) (...)` | `def Pair of (A, B) = record (a: A, b: B) (...)` |
-| Generic type (1 arg) | `xs: list(int)` / `xs: list(int?)` / `xs: list(int)?` | `xs: list of int` / `xs: list of int?` / `xs: (list of int)?` |
-| Generic type (2 args) | `m: map(string, int)` / `m: map(string, int)?` | `m: map of (string, int)` / `m: map of (string, int)?` |
-| Standalone type application | *(not supported)* | `def IntBox = Box of int` / `def idInt = id of int` |
-| Call-site type application | `Box(int?)(null)` / `list(int)(1, 2)` | `Box of int? (null)` / `list of int (1, 2)` |
-| Curried value call | `f(a)(b)` *(ambiguous with `Box(T)(x)`!)* | `f(a)(b)` *(100% unambiguous!)* |
-| Class with newline before body | `class (x: int)\n(...)` *(syntax error!)* | `class (x: int)\n(...)` *(valid!)* |
-| Single-line block comment | `;;( ok ;;) def x = 1` *(eats `def x = 1`!)* | `;;( ok ;;) def x = 1` *(valid!)* |
+|           Construct            |            Current (post-`RM005` `Babble.g4`)             |                      Proposed (`BIP012`)                      |
+|--------------------------------|-----------------------------------------------------------|---------------------------------------------------------------|
+| Simple function                | `def square = (x: int): int -> (x * x)`                   | `def square = fn (x: int): int -> (x * x)`                    |
+| Short lambda                   | `xs.map((n) -> ("v=" + n))`                               | `xs.map(fn (n) -> ("v=" + n))`                                |
+| Effect-annotated function      | `def dot = pure deterministic (o: Vec2): double -> (...)` | `def dot = fn pure deterministic (o: Vec2): double -> (...)`  |
+| Axiomatic function             | `def fib = axiom pure (n: int): int -> (...)`             | `def fib = fn axiom pure (n: int): int -> (...)`              |
+| Function type                  | `def apply(A, B) = (x: A, f: (a: A): B): B -> (f(x))`     | `def apply of (A, B) = fn (x: A, f: fn (A): B): B -> (f(x))`  |
+| Effect function type           | `f: pure (x: int): int`                                   | `f: fn pure (x: int): int`                                    |
+| Nullable function type         | `f: ((x: int): int)?`                                     | `f: (fn (int): int)?`                                         |
+| External `axiom`               | `axiom pure deterministic java.lang.Math.sqrt`            | `axiom pure deterministic on java.lang.Math.sqrt`             |
+| Constructor `axiom`            | `axiom pure java.util.HashMap()`                          | `axiom pure on java.util.HashMap()`                           |
+| `def` with `axiom`             | `def m = axiom pure import("math.ba")`                    | `def m = axiom pure on import("math.ba")`                     |
+| Generic class                  | `def Box(T) = class (def value: T) (...)`                 | `def Box of T = class (def value: T) (...)`                   |
+| Value class / record           | `def Pair(A, B) = value class (a: A, b: B) (...)`         | `def Pair of (A, B) = record (a: A, b: B) (...)`              |
+| Generic type (1 arg)           | `xs: list(int)` / `xs: list(int?)` / `xs: list(int)?`     | `xs: list of int` / `xs: list of int?` / `xs: (list of int)?` |
+| Generic type (2 args)          | `m: map(string, int)` / `m: map(string, int)?`            | `m: map of (string, int)` / `m: map of (string, int)?`        |
+| Standalone type application    | *(not supported)*                                         | `def IntBox = Box of int` / `def idInt = id of int`           |
+| Call-site type application     | `Box(int?)(null)` / `list(int)(1, 2)`                     | `Box of int? (null)` / `list of int (1, 2)`                   |
+| Curried value call             | `f(a)(b)` *(ambiguous with `Box(T)(x)`!)*                 | `f(a)(b)` *(100% unambiguous!)*                               |
+| Class with newline before body | `class (x: int)\n(...)` *(syntax error!)*                 | `class (x: int)\n(...)` *(valid!)*                            |
+| Single-line block comment      | `;;( ok ;;) def x = 1` *(eats `def x = 1`!)*              | `;;( ok ;;) def x = 1` *(valid!)*                             |
 
 ---
 
@@ -632,17 +664,17 @@ WS:               [ \t]+ -> skip;
 
 ## 8. Open Questions & Decisions (`BIP012-Q1`–`Q9` → `BIP012-D1`–`D9`)
 
-| Question | Decision | Resolution |
-|---|---|---|
-| **BIP012-Q1** Function keyword & modifier order | **BIP012-D1** | **`fn` first:** `fn pure deterministic (x: int): int -> (...)` and `fn pure (x: int): int`. Strictly LL(1) in both expression and type positions, concise, and aligned with `class`/`record`/`interface`/`object`. |
-| **BIP012-Q2** Precedence of `of` vs `?` | **BIP012-D2** | **`?` binds tighter than `of` on bare single args:** `list of int?` = `list of (int?)`, `(list of int)?` = nullable list, `map of (string, int)?` = `(map of (string, int))?`, `list of (int \| string)?` = `(list of (int \| string))?`, and `list of int??` is rejected (use `(list of int?)?`). |
-| **BIP012-Q3** Generic `def` declarations | **BIP012-D3** | **Uniform `of` everywhere:** `def Box of T = ...`, `def Pair of (A, B) = ...`, `def id of T = fn (x: T): T -> (x)`. Keeps `def (a, b) = expr` destructuring (`BIP005-D3`) visually and grammatically distinct. |
-| **BIP012-Q4** Standalone `expr of T` vs call-only | **BIP012-D4** | **First-class standalone `expr of T` right away:** `def idInt = id of int`, `def IntBox = Box of int`, `def IntList = list of int`, as well as `Box of int? (null)` and `list of int (1, 2, 3)`. Zero-cost compile-time specialization in `TypeChecker`, erased at runtime. |
-| **BIP012-Q5** `class` header vs body disambiguation | **BIP012-D5** | **Mandatory `classParameters`:** `class () (...)`, `class (def x: int) implements I (...)`, `record (x: double, y: double) (...)`. Zero extra body keyword, 100% LL(1), allows `NL*` before `classBlock`. |
-| **BIP012-Q6** `value class` keyword | **BIP012-D6** | **Replace `value class` with `record`:** `record (x: double, y: double) (...)`. Eliminates contextual `modifier=ID? CLASS`, leaves `value` an ordinary `ID` everywhere, and exempts `record` in `memberName`. |
-| **BIP012-Q7** `effectDeclaration` separator keyword | **BIP012-D7** | **Use `on`:** `axiom pure deterministic on java.lang.Math.sqrt`, `axiom pure on java.util.HashMap()`, `impure on java.net.URL.equals`, `def m = axiom pure on import("math.ba")`. Unambiguously terminates effect modifiers even when targets start with core type keywords. |
-| **BIP012-Q8** Precedence fixes for `as`, `is`, `not` | **BIP012-D8** | **Fix all three:** `as` above `*`/`+`, `is` taking `type` above `==`/`<` (eliminating `RM005`'s `isCoreTypeAfterIs()`), and `not` below `==`/`is` (above `and`), so `a + b as int`, `x is Foo == true`, and `not a == b` all parse naturally without extra parens. |
-| **BIP012-Q9** Sequencing relative to `BIP011` | **BIP012-D9** | **Land `BIP011` (`RM005`) first, then `BIP012`:** `RM005` has now landed with `C(T)(...)`, so `BIP012-I1`–`I4` executes directly on top of `RM005`, migrating core collections and deleting `isTypeApplicationCall()`, `isCoreTypeAfterIs()`, and `ScopeAnalysis.typeApplyCalls` cleanly in one pass. |
+|                       Question                       |   Decision    |                                                                                                                                              Resolution                                                                                                                                               |
+|------------------------------------------------------|---------------|-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| **BIP012-Q1** Function keyword & modifier order      | **BIP012-D1** | **`fn` first:** `fn pure deterministic (x: int): int -> (...)` and `fn pure (x: int): int`. Strictly LL(1) in both expression and type positions, concise, and aligned with `class`/`record`/`interface`/`object`.                                                                                    |
+| **BIP012-Q2** Precedence of `of` vs `?`              | **BIP012-D2** | **`?` binds tighter than `of` on bare single args:** `list of int?` = `list of (int?)`, `(list of int)?` = nullable list, `map of (string, int)?` = `(map of (string, int))?`, `list of (int \| string)?` = `(list of (int \| string))?`, and `list of int??` is rejected (use `(list of int?)?`).    |
+| **BIP012-Q3** Generic `def` declarations             | **BIP012-D3** | **Uniform `of` everywhere:** `def Box of T = ...`, `def Pair of (A, B) = ...`, `def id of T = fn (x: T): T -> (x)`. Keeps `def (a, b) = expr` destructuring (`BIP005-D3`) visually and grammatically distinct.                                                                                        |
+| **BIP012-Q4** Standalone `expr of T` vs call-only    | **BIP012-D4** | **First-class standalone `expr of T` right away:** `def idInt = id of int`, `def IntBox = Box of int`, `def IntList = list of int`, as well as `Box of int? (null)` and `list of int (1, 2, 3)`. Zero-cost compile-time specialization in `TypeChecker`, erased at runtime.                           |
+| **BIP012-Q5** `class` header vs body disambiguation  | **BIP012-D5** | **Mandatory `classParameters`:** `class () (...)`, `class (def x: int) implements I (...)`, `record (x: double, y: double) (...)`. Zero extra body keyword, 100% LL(1), allows `NL*` before `classBlock`.                                                                                             |
+| **BIP012-Q6** `value class` keyword                  | **BIP012-D6** | **Replace `value class` with `record`:** `record (x: double, y: double) (...)`. Eliminates contextual `modifier=ID? CLASS`, leaves `value` an ordinary `ID` everywhere, and exempts `record` in `memberName`.                                                                                         |
+| **BIP012-Q7** `effectDeclaration` separator keyword  | **BIP012-D7** | **Use `on`:** `axiom pure deterministic on java.lang.Math.sqrt`, `axiom pure on java.util.HashMap()`, `impure on java.net.URL.equals`, `def m = axiom pure on import("math.ba")`. Unambiguously terminates effect modifiers even when targets start with core type keywords.                          |
+| **BIP012-Q8** Precedence fixes for `as`, `is`, `not` | **BIP012-D8** | **Fix all three:** `as` above `*`/`+`, `is` taking `type` above `==`/`<` (eliminating `RM005`'s `isCoreTypeAfterIs()`), and `not` below `==`/`is` (above `and`), so `a + b as int`, `x is Foo == true`, and `not a == b` all parse naturally without extra parens.                                    |
+| **BIP012-Q9** Sequencing relative to `BIP011`        | **BIP012-D9** | **Land `BIP011` (`RM005`) first, then `BIP012`:** `RM005` has now landed with `C(T)(...)`, so `BIP012-I1`–`I4` executes directly on top of `RM005`, migrating core collections and deleting `isTypeApplicationCall()`, `isCoreTypeAfterIs()`, and `ScopeAnalysis.typeApplyCalls` cleanly in one pass. |
 
 ---
 
@@ -666,4 +698,3 @@ Building directly on landed `RM005` (`BIP012-D9`), each phase keeps `mvn -B pack
 * **`OF` in `memberName`:** In addition to `RECORD`, `coreTypeKeyword`, and the 13 `BIP007-I1` effect keywords, `OF` is exempted in `memberName` so standard Java factory methods such as `java.util.List.of(...)`, `java.util.Set.of(...)`, and `java.util.Optional.of(...)` remain valid member selectors with zero grammar ambiguity.
 * **Unified `is` runtime semantics:** Because `isExpression` now takes `right=type` (supporting built-in types, Babble classes/interfaces, Java types, unions, nullables, and `null`), `Types.matches(Object, String)` provides exact runtime `isInstance` checks without numeric widening or SAM coercion, while `CodeGenerator` retains the direct `INSTANCEOF` fast path for static top-level Babble classes/interfaces and `Values.isBuiltin` for built-in types.
 * **Verified pure-`SLL` parsing:** `ParserGrammarTestCase` enforces zero `@parser::members` blocks and zero semantic predicates (`}?`) in `Babble.g4`, and parses every `.ba` script in `src/test/babble/` and `examples/` plus every valid `.batest` snippet in `PredictionMode.SLL` alone (zero LL fallback).
-

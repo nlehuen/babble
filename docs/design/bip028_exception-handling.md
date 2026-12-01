@@ -1,12 +1,12 @@
 # BIP028: Exception handling (`try`, `catch`, `finally`)
 
-| | |
-|---|---|
-| **BIP** | 028 |
-| **Date** | 2026-11-23 |
-| **Status** | Implemented (`BIP028-D1`–`D10` settled, resolving `BIP028-Q1`–`Q10`; `BIP028-I1`–`I5` implemented) |
+|                |                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
+|----------------|--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| **BIP**        | 028                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
+| **Date**       | 2026-11-23                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
+| **Status**     | Implemented (`BIP028-D1`–`D10` settled, resolving `BIP028-Q1`–`Q10`; `BIP028-I1`–`I5` implemented)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
 | **Depends on** | Object model & plain compiled classes ([bip002_object-model.md](bip002_object-model.md), `RM003`, `BIP020-D18`), interactive mode ([bip004_repl.md](bip004_repl.md)), `java.base`-only runtime boundary ([bip006_module-sources-and-aot.md](bip006_module-sources-and-aot.md)), static typing, unions, narrowing & `Type.NOTHING` ([bip008_static-typing.md](bip008_static-typing.md), [bip010_type-checker-simplification.md](bip010_type-checker-simplification.md)), core types & Java nullability ([bip011_core-types.md](bip011_core-types.md)), predicate-free single-bracket `()` grammar ([bip012_grammar-improvements.md](bip012_grammar-improvements.md)), `for` loops & `break`/`continue` ([bip013_iterators.md](bip013_iterators.md)), typed `HIR` & Nanopass optimizer ([bip014_optimization-passes.md](bip014_optimization-passes.md), [bip027_tackling-complexity-in-the-compiler.md](bip027_tackling-complexity-in-the-compiler.md)), pure-by-default effects, ownership & HOF forwarding ([bip007_effects.md](bip007_effects.md), [bip016_consolidating-effect-annotations.md](bip016_consolidating-effect-annotations.md), [bip017_higher-order-function-effects.md](bip017_higher-order-function-effects.md), [bip019_refactoring-axioms.md](bip019_refactoring-axioms.md)), self tail calls & `forever` ([bip024_tail-calls.md](bip024_tail-calls.md)), WebAssembly 3.0 `try_table`/`exnref` alignment ([bip025_compile-to-wasm.md](bip025_compile-to-wasm.md)) |
-| **Scope** | Expression-oriented `try`, `catch`, `finally`, and `throw` plus the core `exception` type across `Babble.g4`, `Formatter`, REPL `BabbleSession.classify`, `BlockScopes`/`Resolver`/`TypeChecker`/`Narrowing`/`TailCalls`/`EffectChecker`/`LoweringAnalyzer`, direct JVM `Throwable` propagation & custom Babble exception values via `ThrownException` in `org.babblelang.runtime`, `Interpreter` (`ControlFlowSignal`), `HirExpr.Try`/`HirExpr.Throw` lowering & JVM `exception_table`/`finally` bytecode emission with automatic `addSuppressed`, and `BIP014` Nanopass optimizer soundness |
+| **Scope**      | Expression-oriented `try`, `catch`, `finally`, and `throw` plus the core `exception` type across `Babble.g4`, `Formatter`, REPL `BabbleSession.classify`, `BlockScopes`/`Resolver`/`TypeChecker`/`Narrowing`/`TailCalls`/`EffectChecker`/`LoweringAnalyzer`, direct JVM `Throwable` propagation & custom Babble exception values via `ThrownException` in `org.babblelang.runtime`, `Interpreter` (`ControlFlowSignal`), `HirExpr.Try`/`HirExpr.Throw` lowering & JVM `exception_table`/`finally` bytecode emission with automatic `addSuppressed`, and `BIP014` Nanopass optimizer soundness                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
 
 ---
 
@@ -94,14 +94,14 @@ def readFirstLine = fn io (path: java.nio.file.Path): string? -> (
 
 ## 2. State of the Art
 
-| Language / Target | `try` form | Checked exceptions? | Multi-catch | Custom exceptions | `return`/`break` in `finally` | Resource management |
-|---|---|---|---|---|---|---|
-| **Java** (JLS §14.20) | Statement | Yes (`throws`) | `catch (A \| B e)` | Subclass `Throwable` | Allowed (silently swallows exceptions) | `try (var r = ...)` (`AutoCloseable` + `addSuppressed`) |
-| **Kotlin** | Expression (`finally` discarded) | No | Not built-in | Subclass `Throwable` | Allowed | `resource.use { ... }` stdlib inline HOF |
-| **Scala 3** | Expression (`finally` discarded) | Opt-in `CanThrow` capability | Pattern `case e: A \| B =>` | Subclass `Throwable` (`NonFatal` extractor) | Allowed (warns) | `Using(resource) { ... }` |
-| **Python 3.14** | Statement (`else` + `finally`) | No | `except (A, B) as e:` | Subclass `BaseException` | Deprecated / `SyntaxWarning` (**PEP 765**) | `with open(...) as f:` |
-| **C# / Swift** | Statement / `do`-`catch` + `defer` | No / typed `throws(E)` (Swift 6) | Guard filters | Subclass `Exception` / `Error` protocol | **Forbidden** at compile time | `using var r = ...` / `defer` |
-| **WebAssembly 3.0** (`BIP025`) | `try_table` + `exnref` + `tag` | N/A (IR target) | Multiple `catch` clauses | Typed `tag` payload (`anyref`) | Structured blocks | Lowered from `finally` |
+|       Language / Target        |             `try` form             |       Checked exceptions?        |         Multi-catch         |              Custom exceptions              |       `return`/`break` in `finally`        |                   Resource management                   |
+|--------------------------------|------------------------------------|----------------------------------|-----------------------------|---------------------------------------------|--------------------------------------------|---------------------------------------------------------|
+| **Java** (JLS §14.20)          | Statement                          | Yes (`throws`)                   | `catch (A \| B e)`          | Subclass `Throwable`                        | Allowed (silently swallows exceptions)     | `try (var r = ...)` (`AutoCloseable` + `addSuppressed`) |
+| **Kotlin**                     | Expression (`finally` discarded)   | No                               | Not built-in                | Subclass `Throwable`                        | Allowed                                    | `resource.use { ... }` stdlib inline HOF                |
+| **Scala 3**                    | Expression (`finally` discarded)   | Opt-in `CanThrow` capability     | Pattern `case e: A \| B =>` | Subclass `Throwable` (`NonFatal` extractor) | Allowed (warns)                            | `Using(resource) { ... }`                               |
+| **Python 3.14**                | Statement (`else` + `finally`)     | No                               | `except (A, B) as e:`       | Subclass `BaseException`                    | Deprecated / `SyntaxWarning` (**PEP 765**) | `with open(...) as f:`                                  |
+| **C# / Swift**                 | Statement / `do`-`catch` + `defer` | No / typed `throws(E)` (Swift 6) | Guard filters               | Subclass `Exception` / `Error` protocol     | **Forbidden** at compile time              | `using var r = ...` / `defer`                           |
+| **WebAssembly 3.0** (`BIP025`) | `try_table` + `exnref` + `tag`     | N/A (IR target)                  | Multiple `catch` clauses    | Typed `tag` payload (`anyref`)              | Structured blocks                          | Lowered from `finally`                                  |
 
 Key lessons for Babble:
 1. **Expression-oriented `try` with discarded `finally` (Kotlin / Scala 3)** matches Babble's "everything is an expression" rule (`if`, `while`, `for`).
@@ -228,17 +228,17 @@ flowchart TD
 
 Key pieces of `BIP028-D3`:
 1. **`org.babblelang.runtime.Throwables`** (tiny `java.base`-only utility in `org.babblelang.runtime`):
-   * `public static RuntimeException sneakyThrow(Throwable t)`: type-erased generic rethrow (`throw (T) t;`), allowing checked exceptions (such as `IOException`) to propagate unmodified through `Interpreter`, `JavaMethod.invoke`, `Callable.call`, and `JavaLinker` with zero wrapping.
-   * `public static RuntimeException unwrapReflection(Throwable t)`: peels `InvocationTargetException` (with `Error` passing straight through) and calls `sneakyThrow(t)`.
-   * `public static void addSuppressed(Throwable primary, Throwable secondary)`: attaches `secondary` to `primary` with a `if (primary != secondary)` self-suppression guard (`BIP028-D6`).
+* `public static RuntimeException sneakyThrow(Throwable t)`: type-erased generic rethrow (`throw (T) t;`), allowing checked exceptions (such as `IOException`) to propagate unmodified through `Interpreter`, `JavaMethod.invoke`, `Callable.call`, and `JavaLinker` with zero wrapping.
+* `public static RuntimeException unwrapReflection(Throwable t)`: peels `InvocationTargetException` (with `Error` passing straight through) and calls `sneakyThrow(t)`.
+* `public static void addSuppressed(Throwable primary, Throwable secondary)`: attaches `secondary` to `primary` with a `if (primary != secondary)` self-suppression guard (`BIP028-D6`).
 2. **`CallEmitter.emitWrappedJavaInvoke` is deleted.** Direct Java `INVOKEVIRTUAL`/`INVOKESTATIC`/`INVOKEINTERFACE`/`NEW` emits the instruction directly; if Java throws `NumberFormatException` or `IOException`, the JVM propagates the exact exception object with zero wrapper allocation.
 3. **Top-level uncaught formatting stays 100% backwards-compatible:**
-   `ArraySupport.formatThrowable(Throwable t)` (called by `BabbleCompiledScript.eval`, `CompiledBabbleScript.eval`, and `Launcher.message`) formats uncaught exceptions identically to today:
-   * `BabbleException` → `org.babblelang.runtime.BabbleException: <msg>` (or `<msg>` in `Launcher`)
-   * `ThrownException` → `org.babblelang.runtime.BabbleException: <ArraySupport.format(value)>`
-   * `NullPointerException` → `java.lang.NullPointerException` (omitting JDK 14+ Helpful NPE text that leaks synthetic compiler local names, preserving `BIP009` parity)
-   * `ArrayStoreException` → existing compiled-class-name normalizer in `ArraySupport.formatThrowable`
-   * Any other non-`Error` `Throwable` → `t.getMessage() == null ? name : name + ": " + t.getMessage()` (exact match with `src/test/batest/java/exceptions_and_nulls.batest`).
+`ArraySupport.formatThrowable(Throwable t)` (called by `BabbleCompiledScript.eval`, `CompiledBabbleScript.eval`, and `Launcher.message`) formats uncaught exceptions identically to today:
+* `BabbleException` → `org.babblelang.runtime.BabbleException: <msg>` (or `<msg>` in `Launcher`)
+* `ThrownException` → `org.babblelang.runtime.BabbleException: <ArraySupport.format(value)>`
+* `NullPointerException` → `java.lang.NullPointerException` (omitting JDK 14+ Helpful NPE text that leaks synthetic compiler local names, preserving `BIP009` parity)
+* `ArrayStoreException` → existing compiled-class-name normalizer in `ArraySupport.formatThrowable`
+* Any other non-`Error` `Throwable` → `t.getMessage() == null ? name : name + ": " + t.getMessage()` (exact match with `src/test/batest/java/exceptions_and_nulls.batest`).
 4. **`PrintFunction` (`print`/`println` to a custom `Appendable`):** Rethrows `IOException` directly via `Throwables.sneakyThrow(e)` so `try (println("hi", to: brokenWriter)) catch e: java.io.IOException then (...)` catches it naturally.
 
 ### 4.2 Custom Babble exceptions, `ThrownException`, and what `throw` accepts (`BIP028-D2`)
@@ -247,6 +247,7 @@ Because Babble classes are plain JVM classes extending `java.lang.Object` (`BIP0
 
 1. **What `throw expr` accepts:** Any non-null `java.lang.Throwable` (including `exception`) OR any Babble nominal instance (`class`, `record`, `object`, `interface`, or union/intersection thereof). `throw` statically rejects `null`, nullable `T?`, `void`, primitives (`byte`..`char`), `string`, `array of T`, functions, overload sets, class values, modules, and packages (`Type error: cannot throw <type>`).
 2. **Works seamlessly with `record`, interfaces, unions, and `frozen`:**
+
    ```babble
    def AppError = interface (def code: fn (): int)
    def NotFound = record (def id: string) implements AppError (
@@ -256,8 +257,11 @@ Because Babble classes are plain JVM classes extending `java.lang.Object` (`BIP0
        def code = fn (): int -> (403)
    )
    ```
+
    A caller can catch `e: NotFound`, `e: NotFound | Denied`, `e: AppError`, or `e: AppError | java.io.IOException`, with zero new class-declaration syntax and full `BIP025` WebAssembly portability (`tag $babble_exn (param anyref)` + `br_on_cast`).
+
 3. **`org.babblelang.runtime.ThrownException extends RuntimeException` (`BIP028-D2`):**
+
    * `ThrownException` is a `public final class ThrownException extends RuntimeException` holding `private final Object value` and overriding `getMessage()` via `ArraySupport.format(value)`.
    * Extending `RuntimeException` makes thrown Babble objects friendly to Java host callers (`Runnable`, `Comparator`, `ExecutorService`, JUnit): Java's `catch (RuntimeException e)` and `catch (Exception e)` catch it cleanly without sneaky checked-`Throwable` surprises, and callers can inspect `e.value()`.
    * **Type-honest Babble `catch` isolation:** Inside Babble `try`/`catch`, handlers targeting `java.lang.Exception` or `java.lang.RuntimeException` explicitly skip `ThrownException` (a 3-instruction guard in compiled bytecode, zero cost on the happy path). Thus `catch e: java.lang.Exception` catches only Java `Exception`s (including `exception`), `catch e: ParseError` catches `ParseError` in any clause order, untyped `catch e then (...)` catches both Java `Exception`s and Babble thrown values (unwrapped, `e: any`), and `catch e: java.lang.Throwable` catches every `Throwable` (including `ThrownException` as a `Throwable` for infrastructure code).
@@ -276,11 +280,11 @@ Babble's own runtime errors — `assert(false, ...)`, `x as T`, `e!`, `Name used
 
 Three distinct categories of `Throwable` can fly past a `try` block on the JVM:
 
-| Category | Examples | Caught by `catch e: T` (explicit `T`)? | Caught by untyped `catch e then (...)` / `catch then (...)`? | Runs `finally`? |
-|---|---|---|---|---|
-| **Interpreter control-flow signals** | `ControlFlowSignal` (`ReturnException`, `BreakException`, `ContinueException`, see §7.3) | **NEVER** (even `catch e: java.lang.Throwable`) | **NEVER** | **YES** (for `finally` blocks between jump and target) |
-| **Normal exceptions** | `java.lang.Exception`, `RuntimeException`, `IOException`, `exception` (`BabbleException`), Babble `ThrownException` | Yes, if runtime value matches `T` | **YES** (binds `e: any`) | **YES** |
-| **JVM `Error`s** | `OutOfMemoryError`, `StackOverflowError`, `LinkageError`, `AssertionError` | Yes **only** if `T` explicitly accepts `Error` (e.g., `java.lang.Error`, `java.lang.StackOverflowError`, `java.lang.Throwable`) | **NO** (`BIP028-D4`) | **YES** (standard JVM `catch-all` `finally`) |
+|               Category               |                                                      Examples                                                       |                                             Caught by `catch e: T` (explicit `T`)?                                              | Caught by untyped `catch e then (...)` / `catch then (...)`? |                    Runs `finally`?                     |
+|--------------------------------------|---------------------------------------------------------------------------------------------------------------------|---------------------------------------------------------------------------------------------------------------------------------|--------------------------------------------------------------|--------------------------------------------------------|
+| **Interpreter control-flow signals** | `ControlFlowSignal` (`ReturnException`, `BreakException`, `ContinueException`, see §7.3)                            | **NEVER** (even `catch e: java.lang.Throwable`)                                                                                 | **NEVER**                                                    | **YES** (for `finally` blocks between jump and target) |
+| **Normal exceptions**                | `java.lang.Exception`, `RuntimeException`, `IOException`, `exception` (`BabbleException`), Babble `ThrownException` | Yes, if runtime value matches `T`                                                                                               | **YES** (binds `e: any`)                                     | **YES**                                                |
+| **JVM `Error`s**                     | `OutOfMemoryError`, `StackOverflowError`, `LinkageError`, `AssertionError`                                          | Yes **only** if `T` explicitly accepts `Error` (e.g., `java.lang.Error`, `java.lang.StackOverflowError`, `java.lang.Throwable`) | **NO** (`BIP028-D4`)                                         | **YES** (standard JVM `catch-all` `finally`)           |
 
 Under **`BIP028-D4`**:
 * Untyped `catch e then (...)` (and unnamed `catch then (...)`) catches **all non-`Error` exceptions** — every Java `Exception`, every `exception` (`BabbleException`), and every Babble thrown object (unwrapped) — binding `e: any`, while **never** silently swallowing `OutOfMemoryError` or `StackOverflowError`.
@@ -297,6 +301,7 @@ Under **`BIP028-D4`**:
   * Checks `expr` against the throwable constraint (§4.2): non-nullable `java.lang.Throwable` (or Babble nominal instance under Option 2B). Rejects `null`, `T?`, primitives, `void`, functions, arrays, modules, packages, and class values with a clear diagnostic (`Type error: cannot throw <type>`).
   * **Expression type is `Type.NOTHING`** (Babble's existing bottom type in [`Type.java`](../../src/main/java/org/babblelang/analysis/Type.java), already used for `return`, `break`, and `continue`).
   * Because `Type.NOTHING` is a subtype of every type `T` (`TypeAlgebra.subsumes(T, NOTHING) == true`) and `join(T, NOTHING) == T`, idioms like the following type-check with zero casts:
+
     ```babble
     def requirePos = fn (n: int): int -> (
         if n > 0 then (n) else (throw java.lang.IllegalArgumentException("must be positive"))
@@ -327,22 +332,22 @@ Consistent with `if` / `else`, `while`, and `for`:
 
 For every `catchClause` with type annotation `C`:
 1. **Valid catch types:**
-   * Each member of `C` (after flattening `Type.Union`) must be a reifiable catchable type (`BIP028-D2`): a `java.lang.Throwable` class (including `exception`), OR a Babble `class`, `record`, `object`, or `interface` (or `A & B` intersection of Babble/Java interfaces).
-   * **Rejected statically** (mirroring `resolveIsTarget` in [`TypeChecker.java`](../../src/main/java/org/babblelang/analysis/TypeChecker.java)):
-     - `null` or nullable `T?` (`Cannot catch nullable type: ...`)
-     - `void`, primitives (`int`, `double`, ...), `string`, `array of T`, function types, overload sets (`Cannot catch non-exception type: ...`)
-     - Erased generic type arguments (`catch e: Box of int` → `Cannot catch erased type arguments: use Box`)
-     - Type variables `T` (`Cannot catch type parameter: T` — erased at runtime)
-     - `frozen T` (`Cannot catch 'frozen' type: ...` — matching `Cannot test 'frozen' with 'is'`)
-     - Non-`Throwable` Java classes (e.g., `catch e: java.lang.String` or `catch e: java.util.List` — `Type error: java.lang.String is not a Throwable`).
+* Each member of `C` (after flattening `Type.Union`) must be a reifiable catchable type (`BIP028-D2`): a `java.lang.Throwable` class (including `exception`), OR a Babble `class`, `record`, `object`, or `interface` (or `A & B` intersection of Babble/Java interfaces).
+* **Rejected statically** (mirroring `resolveIsTarget` in [`TypeChecker.java`](../../src/main/java/org/babblelang/analysis/TypeChecker.java)):
+- `null` or nullable `T?` (`Cannot catch nullable type: ...`)
+- `void`, primitives (`int`, `double`, ...), `string`, `array of T`, function types, overload sets (`Cannot catch non-exception type: ...`)
+- Erased generic type arguments (`catch e: Box of int` → `Cannot catch erased type arguments: use Box`)
+- Type variables `T` (`Cannot catch type parameter: T` — erased at runtime)
+- `frozen T` (`Cannot catch 'frozen' type: ...` — matching `Cannot test 'frozen' with 'is'`)
+- Non-`Throwable` Java classes (e.g., `catch e: java.lang.String` or `catch e: java.util.List` — `Type error: java.lang.String is not a Throwable`).
 2. **Multi-catch unions (`A | B`):**
-   * `catch e: java.io.IOException | java.lang.IllegalArgumentException then (...)` requires zero new syntax.
-   * Inside `catchBlock`, `e` has static type `java.io.IOException | java.lang.IllegalArgumentException`. Common supertypes/members work through `MemberTypes`, and `if e is java.io.IOException then (...)` narrows `e` using Babble's existing `Narrowing` pass.
-   * Redundant union members within one `catch` clause (`catch e: java.lang.Exception | java.io.IOException`) are rejected: `Redundant catch type: java.io.IOException is already a subtype of java.lang.Exception`.
+* `catch e: java.io.IOException | java.lang.IllegalArgumentException then (...)` requires zero new syntax.
+* Inside `catchBlock`, `e` has static type `java.io.IOException | java.lang.IllegalArgumentException`. Common supertypes/members work through `MemberTypes`, and `if e is java.io.IOException then (...)` narrows `e` using Babble's existing `Narrowing` pass.
+* Redundant union members within one `catch` clause (`catch e: java.lang.Exception | java.io.IOException`) are rejected: `Redundant catch type: java.io.IOException is already a subtype of java.lang.Exception`.
 3. **Unreachable catch clauses (compile-time error):**
-   * Clauses are checked in source order. Maintaining the accumulated union $U_{<i}$ of types caught by clauses $1 \dots i-1$ (with untyped `catch` subsuming all non-`Error` types, and `java.lang.Throwable` subsuming everything):
-     - If every member of clause $i$'s type $C_i$ is subsumed by $U_{<i}$, report a compile-time error: `Unreachable catch clause: <C_i> is already caught by <earlier>`.
-     - If a member $M$ of a union catch $C_i = M \mid N$ is already subsumed by $U_{<i}$, report `Unreachable catch type: <M> is already caught by <earlier>`.
+* Clauses are checked in source order. Maintaining the accumulated union $U_{<i}$ of types caught by clauses $1 \dots i-1$ (with untyped `catch` subsuming all non-`Error` types, and `java.lang.Throwable` subsuming everything):
+- If every member of clause $i$'s type $C_i$ is subsumed by $U_{<i}$, report a compile-time error: `Unreachable catch clause: <C_i> is already caught by <earlier>`.
+- If a member $M$ of a union catch $C_i = M \mid N$ is already subsumed by $U_{<i}$, report `Unreachable catch type: <M> is already caught by <earlier>`.
 
 ### 5.4 Block scoping, read-only binding, narrowing & definite initialization
 
@@ -398,7 +403,7 @@ Babble's static effect & ownership system (`BIP007`, `BIP016`, `BIP017`, `BIP019
     1. The `catch` clauses include an **exhaustive catch-all** — an untyped `catch` (`catch e then (...)` / `catch then (...)`) or `java.lang.Throwable` (consistent with `BIP007`/`BIP016`'s JVM `nothrow` model, which treats asynchronous `VirtualMachineError`s as outside `nothrow`), **AND**
     2. Every `catchBlock` has `catchNothrow[i] == true`, **AND**
     3. `finallyBlock` (if present) has `finallyNothrow == true`.
-    Otherwise, `walker.nothrow = false`.
+       Otherwise, `walker.nothrow = false`.
   * *(Future refinement: full static throw-set inference per callable/Java method can strictly relax `BIP028-D7` later without breaking any existing program.)*
 
 ### 6.2 Purity, hermeticity & determinism (`BIP028-D8`)
@@ -445,9 +450,9 @@ def localOk = fn (b: Box): int -> (
 Mirroring [`EffectBodyWalker.loopBreakOrigins`](../../src/main/java/org/babblelang/analysis/EffectBodyWalker.java#L79), `EffectBodyWalker` maintains an `activeTryStack` of enclosing `TryFrame`s inside the current function (cleared upon entering a nested `fn` literal):
 * Each `TryFrame` records the catch clauses of the active `try` and an accumulated `Reachability.Origin` per catch clause.
 * When walking `throw expr`:
-  1. Walk `activeTryStack` from innermost to outermost.
-  2. If an enclosing `TryFrame` has a `catch` clause whose type statically subsumes `expr`'s type (or is an untyped catch-all for a non-`Error` `expr`), join `expr`'s `Origin` into that `catch` clause's accumulated origin and **do not** treat `expr` as escaping the function.
-  3. If no enclosing `TryFrame` in the current function is guaranteed to catch `expr`'s static type, call `recordEscape(origin, exprType)` — rejecting `@BORROWED` parameters/`this` unless annotated `shared`, moved via `unique`, or deeply immutable/`frozen`.
+1. Walk `activeTryStack` from innermost to outermost.
+2. If an enclosing `TryFrame` has a `catch` clause whose type statically subsumes `expr`'s type (or is an untyped catch-all for a non-`Error` `expr`), join `expr`'s `Origin` into that `catch` clause's accumulated origin and **do not** treat `expr` as escaping the function.
+3. If no enclosing `TryFrame` in the current function is guaranteed to catch `expr`'s static type, call `recordEscape(origin, exprType)` — rejecting `@BORROWED` parameters/`this` unless annotated `shared`, moved via `unique`, or deeply immutable/`frozen`.
 * When walking each `catch` clause `e: T`, initialize `e`'s origin to the join of `Origin.EXTERNAL` (when non-local throws can reach the handler — i.e., if `tryBlock` can throw anything besides locally-tracked `throw`s — or `Origin.IMMUTABLE` when `T` is deeply immutable via `ModalKindTable`) with all locally-caught `throw` origins routed to that clause! Thus if a `catch` block later tries to return, store, or rethrow `e` outside an enclosing handler, normal `EffectBodyWalker` provenance catches the escape right there.
 
 ---
@@ -535,9 +540,9 @@ flowchart TD
 Key bytecode details:
 * **Pure Java catches** (`catch e: java.io.IOException`, or multi-catch `IOException | IllegalArgumentException`): emit one `mv.visitTryCatchBlock(tryStart, tryEnd, catchLabel, internalName)` per union member — **zero runtime dispatch overhead**.
 * **Babble catches** (`catch e: ParseError`, `catch e: AppError`, or mixed `ParseError | java.io.IOException`):
-  * Emit `visitTryCatchBlock` for `"org/babblelang/runtime/ThrownException"` (and any Java `Throwable` members).
-  * In the `ThrownException` handler, call `ThrownException.value()`, test against each matching clause in source order using direct `INSTANCEOF` (for statically known compiled Babble classes and JVM interfaces, `RM003`/`BIP020`) or `Types.isInstance` (for intersections/dynamic types), bind `e`, and execute the clause; if none match, rethrow the original `ThrownException` (preserving its stack trace!).
-  * **Order preservation (`BIP028-D2`):** Because `ThrownException extends RuntimeException` (so Java callers catch it cleanly), any Babble `catch` clause whose JVM type is a supertype of `ThrownException` (`java/lang/RuntimeException` or `java/lang/Exception`, excluding explicit `java/lang/Throwable` and untyped catch-all) emits a 3-instruction filter (`DUP; INSTANCEOF org/babblelang/runtime/ThrownException; IFNE nextHandler`) at the start of its handler, keeping Java and Babble catch clauses type-honest and order-independent with zero happy-path cost.
+* Emit `visitTryCatchBlock` for `"org/babblelang/runtime/ThrownException"` (and any Java `Throwable` members).
+* In the `ThrownException` handler, call `ThrownException.value()`, test against each matching clause in source order using direct `INSTANCEOF` (for statically known compiled Babble classes and JVM interfaces, `RM003`/`BIP020`) or `Types.isInstance` (for intersections/dynamic types), bind `e`, and execute the clause; if none match, rethrow the original `ThrownException` (preserving its stack trace!).
+* **Order preservation (`BIP028-D2`):** Because `ThrownException extends RuntimeException` (so Java callers catch it cleanly), any Babble `catch` clause whose JVM type is a supertype of `ThrownException` (`java/lang/RuntimeException` or `java/lang/Exception`, excluding explicit `java/lang/Throwable` and untyped catch-all) emits a 3-instruction filter (`DUP; INSTANCEOF org/babblelang/runtime/ThrownException; IFNE nextHandler`) at the start of its handler, keeping Java and Babble catch clauses type-honest and order-independent with zero happy-path cost.
 * **ASM `visitTryCatchBlock` ordering:** All inner `try` blocks inside `tryBody` MUST register their `visitTryCatchBlock` entries before the enclosing `try` registers its own entries, because the JVM searches the `exception_table` linearly from first to last. Emitting child `try` blocks during `tryBody` emission and registering the enclosing `try`'s `visitTryCatchBlock` entries right after (or via a scoped list) guarantees correct innermost-first ordering automatically.
 
 #### 7.2.3 Pure inline `finally` emission, range splitting & `addSuppressed` (`BIP028-D6`, `BIP028-D9`)
@@ -545,11 +550,15 @@ Key bytecode details:
 Because JVM class files ≥ Java 6 prohibit `JSR`/`RET` (Babble targets Java 21 = class version 65 with `COMPUTE_FRAMES`), `finally` is lowered via **pure inline path duplication** (matching `javac`, `BIP028-D9`; helper-method outlining can be added later as a purely internal compiler optimization if ever needed):
 
 1. **`MethodEmitContext.activeFinallies` stack:**
+
    ```java
    record ActiveFinally(HirExpr.Try tryNode, int loopDepthAtEntry, List<Label> rangeSplits) {}
    ```
+
    When entering `tryBody` (or a `catchBody`) of a `Try` with a non-empty `finallyBody`, push an `ActiveFinally` onto `ctx.activeFinallies`.
+
 2. **Non-local exit interception (`return`, `break`, `continue`):**
+
    * `emitReturn(r)`: evaluate `r.value()` into a fresh temp local `retTmp` (typed `methodReturnKind`); then for each `ActiveFinally` in `ctx.activeFinallies` (innermost to outermost):
      - **Range splitting:** emit a `splitEnd` label closing the active `try` range before the inline `finally` copy, emit `finallyBody` (with `ctx.activeFinallies` popped to that level so inner `finally` doesn't recursively cover itself!), and emit a `splitStart` label resuming the `try` range afterwards!
      - Finally, load `retTmp` and emit `returnInsn(methodReturnKind)`.
@@ -568,67 +577,69 @@ Because JVM class files ≥ Java 6 prohibit `JSR`/`RET` (Babble targets Java 21 
 [`Interpreter.visitThrowExpression`](../../src/main/java/org/babblelang/engine/impl/Interpreter.java) and `visitTryExpression` mirror the compiled semantics directly (including `BIP028-D6` `addSuppressed`):
 * `visitThrowExpression`: evaluates `ctx.expression()`, invokes `Throwables.toThrowable(val)`, and throws via `Throwables.sneakyThrow`.
 * `visitTryExpression`:
-  ```java
-  ParserRuleContext failingAt = null;
-  Throwable primary = null;
-  Object result = null;
-  try {
-      try {
-          result = runBlock(ctx.tryBlock);
-      } catch (ControlFlowSignal control) {
-          throw control;   // bypasses all catch clauses; finally still runs!
-      } catch (Throwable t) {
-          failingAt = last;
-          Match match = matchCatch(ctx.catchClause(), t);
-          if (match != null) {
-              failingAt = null;
-              result = runCatchBlock(match.clause(), match.boundValue());
-          } else {
-              primary = t;
-              throw Throwables.sneakyThrow(t);
-          }
-      }
-  } catch (ControlFlowSignal control) {
-      throw control;
-  } catch (Throwable t) {
-      // Catch exception thrown by a catchBlock as well
-      if (primary == null) {
-          failingAt = last;
-          primary = t;
-      }
-      throw Throwables.sneakyThrow(t);
-  } finally {
-      if (ctx.finallyBlock != null) {
-          if (primary != null) {
-              try {
-                  runBlock(ctx.finallyBlock);
-              } catch (Throwable secondary) {
-                  Throwables.addSuppressed(primary, secondary);
-              }
-              last = failingAt;
-          } else {
-              runBlock(ctx.finallyBlock);
-          }
-      }
-  }
-  return result;
-  ```
+
+```java
+ParserRuleContext failingAt = null;
+Throwable primary = null;
+Object result = null;
+try {
+    try {
+        result = runBlock(ctx.tryBlock);
+    } catch (ControlFlowSignal control) {
+        throw control;   // bypasses all catch clauses; finally still runs!
+    } catch (Throwable t) {
+        failingAt = last;
+        Match match = matchCatch(ctx.catchClause(), t);
+        if (match != null) {
+            failingAt = null;
+            result = runCatchBlock(match.clause(), match.boundValue());
+        } else {
+            primary = t;
+            throw Throwables.sneakyThrow(t);
+        }
+    }
+} catch (ControlFlowSignal control) {
+    throw control;
+} catch (Throwable t) {
+    // Catch exception thrown by a catchBlock as well
+    if (primary == null) {
+        failingAt = last;
+        primary = t;
+    }
+    throw Throwables.sneakyThrow(t);
+} finally {
+    if (ctx.finallyBlock != null) {
+        if (primary != null) {
+            try {
+                runBlock(ctx.finallyBlock);
+            } catch (Throwable secondary) {
+                Throwables.addSuppressed(primary, secondary);
+            }
+            last = failingAt;
+        } else {
+            runBlock(ctx.finallyBlock);
+        }
+    }
+}
+return result;
+```
+
 * **Line-number fidelity:** Restoring `last = failingAt` when a `primary` exception was already in flight guarantees that `BabbleCompiledScript.eval` reports the exact line inside `try` (or `catch`) that threw `primary` — matching compiled mode's stack-trace line (`CompiledBabbleScript.lineOf`) 100%! When `try`/`catch` completed normally and `finally` throws, `last` stays at the throwing line inside `finally`, again matching compiled mode.
 
 ### 7.4 Nanopass optimizer (`BIP014` / `BIP027`) soundness
 
 Every pass in `org.babblelang.opt` updates cleanly via exhaustive sealed-switch matching on `HirExpr`:
 * **[`HirPurity`](../../src/main/java/org/babblelang/opt/HirPurity.java):**
-  * `HirExpr.Throw` → `isPureNothrowTerminating` returns `false`.
-  * `HirExpr.Try` → `isPureNothrowTerminating` returns `true` iff `tryBody`, every `catch.body`, and `finallyBody` are all `isPureNothrowTerminating` (and none opens a namespace scope).
+* `HirExpr.Throw` → `isPureNothrowTerminating` returns `false`.
+* `HirExpr.Try` → `isPureNothrowTerminating` returns `true` iff `tryBody`, every `catch.body`, and `finallyBody` are all `isPureNothrowTerminating` (and none opens a namespace scope).
 * **`HirEGraphSimplifyPass` (`BIP027-I2`):** Rewrites inside `tryBody`, each `catch.body`, `finallyBody`, and `Throw.value` independently; never merges or moves expressions across a `Try` boundary.
 * **`HirDcePass`:**
-  * Truncates dead statements after an unconditional `HirExpr.Throw` in a block (matching `Return`/`Break`/`Continue`).
-  * **Dead-catch elimination (at `-O1`):** When `tryBody` is proven `isPureNothrowTerminating`, no exception can ever be thrown from `tryBody` — `-O1` simplifies `try (body) catch ... finally (fin)` directly to `(body)` (if `fin` is empty) or `(def $r = body ; fin ; $r)`, eliminating the JVM `exception_table` completely.
+* Truncates dead statements after an unconditional `HirExpr.Throw` in a block (matching `Return`/`Break`/`Continue`).
+* **Dead-catch elimination (at `-O1`):** When `tryBody` is proven `isPureNothrowTerminating`, no exception can ever be thrown from `tryBody` — `-O1` simplifies `try (body) catch ... finally (fin)` directly to `(body)` (if `fin` is empty) or `(def $r = body ; fin ; $r)`, eliminating the JVM `exception_table` completely.
 * **`HirLicmPass`:** Already gates hoisting strictly on `isPureNothrowTerminating`, so throwing operations inside a `try` are **never** hoisted out of `try` (and `Try`/`Throw` themselves are never hoisted unless completely pure+nothrow+terminating).
 * **`InlinePass`:**
-  * In `BIP028-I3`, `isInlineCandidate` conservatively skips functions whose body contains `HirExpr.Try` (matching `SelfTailCall` in `BIP024`) while still allowing calls *inside* a `try` block to be inlined (preserving `ExprMeta.line` per `BIP014-D5`, and keeping inlined code inside the `try` range so exceptions thrown by the inlined body are caught identically).
-  * Functions containing `HirExpr.Throw` (without `Try`) CAN still be inlined safely because `Throw` has no handler range and preserves `ExprMeta.line`.
+* In `BIP028-I3`, `isInlineCandidate` conservatively skips functions whose body contains `HirExpr.Try` (matching `SelfTailCall` in `BIP024`) while still allowing calls *inside* a `try` block to be inlined (preserving `ExprMeta.line` per `BIP014-D5`, and keeping inlined code inside the `try` range so exceptions thrown by the inlined body are caught identically).
+* Functions containing `HirExpr.Throw` (without `Try`) CAN still be inlined safely because `Throw` has no handler range and preserves `ExprMeta.line`.
 * **3-way parity:** `interpret`, `compile -O0`, and `compile -O1` (plus `-O2` when `BIP014-I3` SSA `MIR` lands, where `Try` maps to CFG exception edges / landing pads) must produce identical results, outputs, and error messages on every test case.
 
 ### 7.5 WebAssembly 3.0 alignment (`BIP025`)
@@ -691,15 +702,15 @@ Per **`BIP028-D10`**, `BIP028` stays focused on `try`/`catch`/`finally`/`throw`/
 
 All ten open questions (`BIP028-Q1`–`Q10`) were settled into decisions **`BIP028-D1`–`D10`**:
 
-| Decision | Resolves | Choice | Summary |
-|---|---|---|---|
-| **`BIP028-D1`** | `BIP028-Q1` | Option 1A | `try (...) catch [e] [: A \| B] then (...) finally (...)` and `throw expr`; five reserved tokens (`try`, `catch`, `finally`, `throw`, `exception`) all exempted in `memberName`, strictly LL(1) / `PredictionMode.SLL`, zero corpus collisions |
-| **`BIP028-D2`** | `BIP028-Q2` | Option 2B-i + `exception` | `throw` accepts non-null `java.lang.Throwable` OR any Babble nominal instance (`class`/`record`/`object`/`interface`), carried by `ThrownException extends RuntimeException` (friendly to Java callers) while Babble `catch Exception`/`RuntimeException` skips `ThrownException` for type-honest order independence; lowercase core keyword `exception` aliases `BabbleException` (type + constructor) |
-| **`BIP028-D3`** | `BIP028-Q3` | Option 3A | Direct JVM `Throwable` propagation (`Throwables.sneakyThrow` on reflection paths), retiring `JavaTypes.wrapInvocationException` and `CallEmitter.emitWrappedJavaInvoke`; existing uncaught error formatting preserved at script boundaries (`ArraySupport.formatThrowable`) |
-| **`BIP028-D4`** | `BIP028-Q4` | Option 4A + `ControlFlowSignal` | Untyped `catch e then (...)` / `catch then (...)` catches all non-`Error` exceptions (Java `Exception`, `exception`, and Babble thrown values, binding `e: any`), excluding `java.lang.Error` (which requires explicit `Error`/`Throwable`); interpreter `ReturnException`/`BreakException`/`ContinueException` unified under package-private `ControlFlowSignal` and never caught |
-| **`BIP028-D5`** | `BIP028-Q5` | Option 5A | Expression-oriented `try` yielding `join(try, catches...)` with unboxed primitive lowering and numeric widening, `finally` checked in discarded statement position, and `throw` typed `Type.NOTHING` |
-| **`BIP028-D6`** | `BIP028-Q6` | Option 6A + `addSuppressed` | Statically forbid `return`/`break`/`continue` escaping `finally` in `BlockScopes`; allow `finally` to throw and automatically attach `secondary` via `Throwables.addSuppressed(primary, secondary)` (with self-suppression guard) whenever a `primary` exception is in flight (omitted when `finally` is statically `nothrow`) |
-| **`BIP028-D7`** | `BIP028-Q7` | Option 7A | Restore `nothrow` on exhaustive catch-all (untyped `catch` or `java.lang.Throwable`) when all `catch` and `finally` blocks are `nothrow`; emit a non-fatal warning when a `try` with `catch` clauses is statically `nothrow` (skipping `fn calling f` HOFs) |
-| **`BIP028-D8`** | `BIP028-Q8` | Option 8B + stack-trace axiom | Intra-procedural `activeTryStack` local-catch provenance in `EffectBodyWalker` (allowing `@BORROWED` values to be thrown if guaranteed caught in the same function, routing origin to `e`; escaping `throw` calls `recordEscape`); `Throwable.getStackTrace` marked `volatile` in `curated.ba` |
-| **`BIP028-D9`** | `BIP028-Q9` | Option 9B | Pure inline `finally` duplication with `try`-range splitting on `return`/`break`/`continue` (matching `javac`), plus operand-stack temp spilling before `HirExpr.Try`; helper outlining deferred as a future transparent optimization |
-| **`BIP028-D10`** | `BIP028-Q10` | Option 10A | Defer the 3-line `AutoCloseable` `using` HOF (`fn io ... calling f -> (try (f(resource)) finally (resource.close()))`) to the future `std/` library |
+|     Decision     |   Resolves   |             Choice              |                                                                                                                                                                                                 Summary                                                                                                                                                                                                 |
+|------------------|--------------|---------------------------------|---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| **`BIP028-D1`**  | `BIP028-Q1`  | Option 1A                       | `try (...) catch [e] [: A \| B] then (...) finally (...)` and `throw expr`; five reserved tokens (`try`, `catch`, `finally`, `throw`, `exception`) all exempted in `memberName`, strictly LL(1) / `PredictionMode.SLL`, zero corpus collisions                                                                                                                                                          |
+| **`BIP028-D2`**  | `BIP028-Q2`  | Option 2B-i + `exception`       | `throw` accepts non-null `java.lang.Throwable` OR any Babble nominal instance (`class`/`record`/`object`/`interface`), carried by `ThrownException extends RuntimeException` (friendly to Java callers) while Babble `catch Exception`/`RuntimeException` skips `ThrownException` for type-honest order independence; lowercase core keyword `exception` aliases `BabbleException` (type + constructor) |
+| **`BIP028-D3`**  | `BIP028-Q3`  | Option 3A                       | Direct JVM `Throwable` propagation (`Throwables.sneakyThrow` on reflection paths), retiring `JavaTypes.wrapInvocationException` and `CallEmitter.emitWrappedJavaInvoke`; existing uncaught error formatting preserved at script boundaries (`ArraySupport.formatThrowable`)                                                                                                                             |
+| **`BIP028-D4`**  | `BIP028-Q4`  | Option 4A + `ControlFlowSignal` | Untyped `catch e then (...)` / `catch then (...)` catches all non-`Error` exceptions (Java `Exception`, `exception`, and Babble thrown values, binding `e: any`), excluding `java.lang.Error` (which requires explicit `Error`/`Throwable`); interpreter `ReturnException`/`BreakException`/`ContinueException` unified under package-private `ControlFlowSignal` and never caught                      |
+| **`BIP028-D5`**  | `BIP028-Q5`  | Option 5A                       | Expression-oriented `try` yielding `join(try, catches...)` with unboxed primitive lowering and numeric widening, `finally` checked in discarded statement position, and `throw` typed `Type.NOTHING`                                                                                                                                                                                                    |
+| **`BIP028-D6`**  | `BIP028-Q6`  | Option 6A + `addSuppressed`     | Statically forbid `return`/`break`/`continue` escaping `finally` in `BlockScopes`; allow `finally` to throw and automatically attach `secondary` via `Throwables.addSuppressed(primary, secondary)` (with self-suppression guard) whenever a `primary` exception is in flight (omitted when `finally` is statically `nothrow`)                                                                          |
+| **`BIP028-D7`**  | `BIP028-Q7`  | Option 7A                       | Restore `nothrow` on exhaustive catch-all (untyped `catch` or `java.lang.Throwable`) when all `catch` and `finally` blocks are `nothrow`; emit a non-fatal warning when a `try` with `catch` clauses is statically `nothrow` (skipping `fn calling f` HOFs)                                                                                                                                             |
+| **`BIP028-D8`**  | `BIP028-Q8`  | Option 8B + stack-trace axiom   | Intra-procedural `activeTryStack` local-catch provenance in `EffectBodyWalker` (allowing `@BORROWED` values to be thrown if guaranteed caught in the same function, routing origin to `e`; escaping `throw` calls `recordEscape`); `Throwable.getStackTrace` marked `volatile` in `curated.ba`                                                                                                          |
+| **`BIP028-D9`**  | `BIP028-Q9`  | Option 9B                       | Pure inline `finally` duplication with `try`-range splitting on `return`/`break`/`continue` (matching `javac`), plus operand-stack temp spilling before `HirExpr.Try`; helper outlining deferred as a future transparent optimization                                                                                                                                                                   |
+| **`BIP028-D10`** | `BIP028-Q10` | Option 10A                      | Defer the 3-line `AutoCloseable` `using` HOF (`fn io ... calling f -> (try (f(resource)) finally (resource.close()))`) to the future `std/` library                                                                                                                                                                                                                                                     |

@@ -13,7 +13,6 @@ def Vec = class (def n: int) (
 )
 ```
 
-
 ## 2-level interface inheritance super(G2) and ancestor is/as checks
 
 ```babble

@@ -1,12 +1,12 @@
 # BIP002: the Babble object model
 
-| | |
-|---|---|
-| **BIP** | 002 |
-| **Status** | Implemented (`BIP002-I1`–`BIP002-I6`, §12, through compiler `BIP001-I1`), in both the interpreter and the compiler. §13 lists what the implementation decided where this text was silent. Constructor syntax and declarative class/record/object bodies were subsequently extended by [BIP040](bip040_constructors.md). |
-| **Date** | 2026-10-11 |
-| **Depends on** | [bip001_bytecode-compiler.md](bip001_bytecode-compiler.md): block scope (§8.1), the shared runtime (§5), type checking (§10) |
-| **Unblocks** | Compiler `BIP001-I2` (§7), object and package types `BIP001-Q5` / `BIP003-D5` (§10.4) |
+|                |                                                                                                                                                                                                                                                                                                                         |
+|----------------|-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| **BIP**        | 002                                                                                                                                                                                                                                                                                                                     |
+| **Status**     | Implemented (`BIP002-I1`–`BIP002-I6`, §12, through compiler `BIP001-I1`), in both the interpreter and the compiler. §13 lists what the implementation decided where this text was silent. Constructor syntax and declarative class/record/object bodies were subsequently extended by [BIP040](bip040_constructors.md). |
+| **Date**       | 2026-10-11                                                                                                                                                                                                                                                                                                              |
+| **Depends on** | [bip001_bytecode-compiler.md](bip001_bytecode-compiler.md): block scope (§8.1), the shared runtime (§5), type checking (§10)                                                                                                                                                                                            |
+| **Unblocks**   | Compiler `BIP001-I2` (§7), object and package types `BIP001-Q5` / `BIP003-D5` (§10.4)                                                                                                                                                                                                                                   |
 
 ## 1. Summary
 
@@ -42,23 +42,23 @@ nominal types to work with.
 
 ## 2. Decisions
 
-| # | Question | Decision |
-|---|---|---|
-| `BIP002-D1` | Unit of definition | **Class expressions** with a constructor parameter list in the header. Object literals become one-off anonymous classes. |
-| `BIP002-D2` | Member lookup | **Members only, explicit `this`.** `obj.x` sees only members, and inside a class members must be written `this.x`. This closes `BIP001-D5` in [bip001_bytecode-compiler.md](bip001_bytecode-compiler.md). |
-| `BIP002-D3` | Reuse | **Interfaces with default methods (traits).** There is no class inheritance. `super` reaches interface defaults only (`BIP002-D9`). |
-| `BIP002-D4` | Java interop | **Functions convert to Java functional interfaces.** Classes can also implement Java interfaces (`BIP002-D12`). |
-| `BIP002-D5` | Equality of instances | **Value classes.** `value class` generates `equals`/`hashCode`/`toString` from read-only members, and every other class compares by identity (`BIP002-Q3`). |
-| `BIP002-D6` | `==` on other values | **Java `equals()`** for every non-number, so lists, maps and sets compare by content. Numbers keep the cross-type rule (`1 == 1.0`) (`BIP002-Q3`). |
-| `BIP002-D7` | Identity | **A built-in `same(a, b)`** native, with no new operator (`BIP002-Q3`). |
-| `BIP002-D8` | Parameters as members | **`def` in the class header** (`class (def x, def y)`) declares a member initialised from the argument. In a **value class every parameter is a member**, record-style. Header members, like all members, are reached only as `this.x` (§4.8; resolves `BIP002-Q1`). |
-| `BIP002-D9` | Calling an overridden default | **`super.m()`**, qualified as `super(Shape).m()` when several interfaces provide `m`. Kotlin-style, compiled as Java's `Shape.super.m()` (§6.5; resolves `BIP002-Q2`). |
-| `BIP002-D10` | Private members | **A `private` modifier**, on body and header members, and **object-private**: a private member is reachable only as `this.x` (§4.9; resolves `BIP002-Q4`). |
-| `BIP002-D11` | Static members | **A `static ( … )` block** after the class body, run once when the class expression is evaluated. Its `def`s are members of the class value, and inside it `this` is the class value (§4.10; resolves `BIP002-Q5`). |
-| `BIP002-D12` | Implementing Java interfaces | **Java interfaces only,** with no extending of Java classes. **One Babble method per name** serves every overload. Before compiler `BIP001-I2`, a **cached `Proxy`** gives each instance its Java face; from `BIP001-I2` the generated JVM class implements the interfaces itself (§9.5; resolves `BIP002-Q6`). |
-| `BIP002-D13` | Structural typing | **None.** Conformance is always declared, object literals included: `object implements Shape ( … )` (§6.2; resolves `BIP002-Q7`). |
-| `BIP002-D14` | Reaching a class value | **A built-in `classof(v)`** returns any value's class: the creating class value for Babble instances, the Java class for Java objects. It is not privileged: private statics stay with the static block (§4.11; resolves `BIP002-Q8`). |
-| `BIP002-D15` | Babble interfaces extending Java interfaces | **Allowed,** and Babble defaults may implement the Java interfaces' methods, so a trait can package a Java implementation (§9.6; resolves `BIP002-Q9`). |
+|      #       |                  Question                   |                                                                                                                                                    Decision                                                                                                                                                     |
+|--------------|---------------------------------------------|-----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| `BIP002-D1`  | Unit of definition                          | **Class expressions** with a constructor parameter list in the header. Object literals become one-off anonymous classes.                                                                                                                                                                                        |
+| `BIP002-D2`  | Member lookup                               | **Members only, explicit `this`.** `obj.x` sees only members, and inside a class members must be written `this.x`. This closes `BIP001-D5` in [bip001_bytecode-compiler.md](bip001_bytecode-compiler.md).                                                                                                       |
+| `BIP002-D3`  | Reuse                                       | **Interfaces with default methods (traits).** There is no class inheritance. `super` reaches interface defaults only (`BIP002-D9`).                                                                                                                                                                             |
+| `BIP002-D4`  | Java interop                                | **Functions convert to Java functional interfaces.** Classes can also implement Java interfaces (`BIP002-D12`).                                                                                                                                                                                                 |
+| `BIP002-D5`  | Equality of instances                       | **Value classes.** `value class` generates `equals`/`hashCode`/`toString` from read-only members, and every other class compares by identity (`BIP002-Q3`).                                                                                                                                                     |
+| `BIP002-D6`  | `==` on other values                        | **Java `equals()`** for every non-number, so lists, maps and sets compare by content. Numbers keep the cross-type rule (`1 == 1.0`) (`BIP002-Q3`).                                                                                                                                                              |
+| `BIP002-D7`  | Identity                                    | **A built-in `same(a, b)`** native, with no new operator (`BIP002-Q3`).                                                                                                                                                                                                                                         |
+| `BIP002-D8`  | Parameters as members                       | **`def` in the class header** (`class (def x, def y)`) declares a member initialised from the argument. In a **value class every parameter is a member**, record-style. Header members, like all members, are reached only as `this.x` (§4.8; resolves `BIP002-Q1`).                                            |
+| `BIP002-D9`  | Calling an overridden default               | **`super.m()`**, qualified as `super(Shape).m()` when several interfaces provide `m`. Kotlin-style, compiled as Java's `Shape.super.m()` (§6.5; resolves `BIP002-Q2`).                                                                                                                                          |
+| `BIP002-D10` | Private members                             | **A `private` modifier**, on body and header members, and **object-private**: a private member is reachable only as `this.x` (§4.9; resolves `BIP002-Q4`).                                                                                                                                                      |
+| `BIP002-D11` | Static members                              | **A `static ( … )` block** after the class body, run once when the class expression is evaluated. Its `def`s are members of the class value, and inside it `this` is the class value (§4.10; resolves `BIP002-Q5`).                                                                                             |
+| `BIP002-D12` | Implementing Java interfaces                | **Java interfaces only,** with no extending of Java classes. **One Babble method per name** serves every overload. Before compiler `BIP001-I2`, a **cached `Proxy`** gives each instance its Java face; from `BIP001-I2` the generated JVM class implements the interfaces itself (§9.5; resolves `BIP002-Q6`). |
+| `BIP002-D13` | Structural typing                           | **None.** Conformance is always declared, object literals included: `object implements Shape ( … )` (§6.2; resolves `BIP002-Q7`).                                                                                                                                                                               |
+| `BIP002-D14` | Reaching a class value                      | **A built-in `classof(v)`** returns any value's class: the creating class value for Babble instances, the Java class for Java objects. It is not privileged: private statics stay with the static block (§4.11; resolves `BIP002-Q8`).                                                                          |
+| `BIP002-D15` | Babble interfaces extending Java interfaces | **Allowed,** and Babble defaults may implement the Java interfaces' methods, so a trait can package a Java implementation (§9.6; resolves `BIP002-Q9`).                                                                                                                                                         |
 
 The sections below work out what these imply. §11 records the follow-up questions (`BIP002-Q1`–`BIP002-Q9`), all of
 them resolved.
@@ -72,16 +72,16 @@ the object's own locals gets bound to the object on the fly. `Stack.ba` relies o
 it in the call namespace, and it falls back lexically when a function isn't called through an
 object.
 
-| | Today | This design |
-|---|---|---|
-| How objects are made | factory function + `object ( … )` | `class` expression (or `object ( … )` for one-offs) |
-| `obj.x` | object's locals, then the creating scope, then globals | the object's members only |
-| Unqualified `x` inside a method | the object's locals, through the closure | never a member: lexical scope only |
-| What counts as a method | any `Function` found by selection | a member whose initialiser is a function literal |
-| `this` | defined at call time, otherwise lexical fallback | valid only inside a method (and in closures nested in it), otherwise a compile-time error |
-| Adding members | impossible (`obj.w = 1` fails) | impossible: members are fixed by the class |
-| Reuse | copying functions around | interfaces with default methods |
-| Java callbacks | impossible | functions convert to functional interfaces |
+|                                 |                         Today                          |                                        This design                                        |
+|---------------------------------|--------------------------------------------------------|-------------------------------------------------------------------------------------------|
+| How objects are made            | factory function + `object ( … )`                      | `class` expression (or `object ( … )` for one-offs)                                       |
+| `obj.x`                         | object's locals, then the creating scope, then globals | the object's members only                                                                 |
+| Unqualified `x` inside a method | the object's locals, through the closure               | never a member: lexical scope only                                                        |
+| What counts as a method         | any `Function` found by selection                      | a member whose initialiser is a function literal                                          |
+| `this`                          | defined at call time, otherwise lexical fallback       | valid only inside a method (and in closures nested in it), otherwise a compile-time error |
+| Adding members                  | impossible (`obj.w = 1` fails)                         | impossible: members are fixed by the class                                                |
+| Reuse                           | copying functions around                               | interfaces with default methods                                                           |
+| Java callbacks                  | impossible                                             | functions convert to functional interfaces                                                |
 
 ## 4. Classes
 
@@ -268,13 +268,13 @@ Java types, `equals` and `compareTo` agree, so nothing changes. The ordering ope
 
 What `equals` means for each kind of value:
 
-| Value | `==` compares |
-|---|---|
-| numbers | numeric value, across types |
-| strings, booleans, Java objects | Java `equals` |
-| value class instances | the generated equality (§4.6) |
-| instances of other classes, interfaces, functions, packages, class values | identity, through the default `Object.equals` |
-| bound methods (`obj.m`) | same receiver (identity) and same method, so `obj.m == obj.m` holds even though each selection allocates a new bound method |
+|                                   Value                                   |                                                        `==` compares                                                        |
+|---------------------------------------------------------------------------|-----------------------------------------------------------------------------------------------------------------------------|
+| numbers                                                                   | numeric value, across types                                                                                                 |
+| strings, booleans, Java objects                                           | Java `equals`                                                                                                               |
+| value class instances                                                     | the generated equality (§4.6)                                                                                               |
+| instances of other classes, interfaces, functions, packages, class values | identity, through the default `Object.equals`                                                                               |
+| bound methods (`obj.m`)                                                   | same receiver (identity) and same method, so `obj.m == obj.m` holds even though each selection allocates a new bound method |
 
 **Babble's `hash`.** `Values.hash(v)` is the hash consistent with `==`. Every hash-based
 structure Babble generates uses it, starting with value classes:
@@ -523,13 +523,13 @@ classof(java.util.ArrayList()) == java.util.ArrayList    ;; true
 classof("s") == java.lang.String                         ;; true
 ```
 
-| `v` | `classof(v)` |
-|---|---|
-| an instance of a Babble class | the **class value that created it** (§4.4). For a class defined inside a function, that is the class value of that particular call, not merely one with the same name. |
-| an object literal | its anonymous class value. It is not callable (`object literals cannot be constructed again`), but it works with `==` and `is`. |
-| a Java object, including strings, numbers and booleans | its Java class, as the same kind of value `java.util.ArrayList` evaluates to. Java class values compare equal when they wrap the same `java.lang.Class`, whichever path produced them. |
-| a Babble instance seen through its Java face (§9.5) | the Babble class: faces are unwrapped first |
-| `null` | `null`, so `classof(x) == Point` is simply `false` for a null `x` |
+|                             `v`                              |                                                                                                     `classof(v)`                                                                                                      |
+|--------------------------------------------------------------|-----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| an instance of a Babble class                                | the **class value that created it** (§4.4). For a class defined inside a function, that is the class value of that particular call, not merely one with the same name.                                                |
+| an object literal                                            | its anonymous class value. It is not callable (`object literals cannot be constructed again`), but it works with `==` and `is`.                                                                                       |
+| a Java object, including strings, numbers and booleans       | its Java class, as the same kind of value `java.util.ArrayList` evaluates to. Java class values compare equal when they wrap the same `java.lang.Class`, whichever path produced them.                                |
+| a Babble instance seen through its Java face (§9.5)          | the Babble class: faces are unwrapped first                                                                                                                                                                           |
+| `null`                                                       | `null`, so `classof(x) == Point` is simply `false` for a null `x`                                                                                                                                                     |
 | functions, bound methods, class values, interfaces, packages | an error: `classof: a function has no class`. Their runtime representation differs between the interpreter and the compiled phases, and Babble has no metaclasses, so any answer would leak an implementation detail. |
 
 * **Not privileged.** `classof(this).x` is an ordinary selection, so private statics stay
@@ -553,10 +553,10 @@ classof("s") == java.lang.String                         ;; true
 
 ### 5.1 What a name can reach
 
-| Expression | Resolves to |
-|---|---|
-| `obj.x` | the member `x` of `obj`'s class. Otherwise `No such member: x`. For packages and Java scopes, the same as today. |
-| `this.x` | the same, with `this` as the receiver |
+|    Expression     |                                                     Resolves to                                                     |
+|-------------------|---------------------------------------------------------------------------------------------------------------------|
+| `obj.x`           | the member `x` of `obj`'s class. Otherwise `No such member: x`. For packages and Java scopes, the same as today.    |
+| `this.x`          | the same, with `this` as the receiver                                                                               |
 | `x` (unqualified) | a lexical variable: block, function, constructor parameter, outer scopes, script root, globals. **Never a member.** |
 
 Packages are not objects, and they keep their current rule: a package body's `def`s are
@@ -709,7 +709,6 @@ def Labelled = class () implements Shape, Named (
 
 All of this is resolved before the program runs, because `implements` is static (§6.3). The
 type checker knows the exact default being called, and therefore its signature.
-
 
 ## 7. Runtime representation and compilation
 
@@ -1085,72 +1084,72 @@ o.down(3)    ;; 6
 New tests cover the following:
 - constructor parameters and defaults, and parameters used from methods;
 - private members: access through `this` in the body, in methods and in nested literals; `obj.x`
-  rejected statically and at runtime, including `me.x` aliasing `this` and another instance of
-  the same class; private methods and bound private methods; `private` rejected outside
-  members and in interfaces; private members against interface requirements and defaults;
-  value classes' equality including, and `toString` omitting, private fields;
+rejected statically and at runtime, including `me.x` aliasing `this` and another instance of
+the same class; private methods and bound private methods; `private` rejected outside
+members and in interfaces; private members against interface requirements and defaults;
+value classes' equality including, and `toString` omitting, private fields;
 - `classof`: Babble instances (including classes defined in a function, giving the right class
-  value), object literals (not callable), Java objects, strings and numbers, unwrapped Java
-  faces, `null`, the error for functions and class values, `classof(this).x` refused for a
-  private static;
+value), object literals (not callable), Java objects, strings and numbers, unwrapped Java
+faces, `null`, the error for functions and class values, `classof(this).x` refused for a
+private static;
 - static members: the block running once per class value (and per call for a class defined
-  in a function), `this` as the class value, `this(…)` construction, static methods and
-  fields, private statics, statics and instance members kept apart, interface statics not
-  inherited, `static` on the line after the body;
+in a function), `this` as the class value, `this(…)` construction, static methods and
+fields, private statics, statics and instance members kept apart, interface statics not
+inherited, `static` on the line after the body;
 - header members: `def` parameters, their order and types, duplicates with body members, `def`
-  rejected outside class headers, value class parameters as members, and the redundant-`def`
-  warning;
+rejected outside class headers, value class parameters as members, and the redundant-`def`
+warning;
 - reading a member before its `def`, and `return` in a class body;
 - fixed member sets and read-only methods;
 - bound methods and fields holding functions;
 - `this` outside a class;
 - interface completeness, default inheritance and conflicts, and statically resolved
-  `implements`;
+`implements`;
 - `super`: unqualified with exactly one default, the ambiguous case and its message, the
-  qualified form, a default inherited through `extends`, `super` in a nested function literal
-  and in an interface default, and each rejection (no default, required member, interface not
-  implemented directly, not called directly, outside a method);
+qualified form, a default inherited through `extends`, `super` in a nested function literal
+and in an interface default, and each rejection (no default, required member, interface not
+implemented directly, not called directly, outside a method);
 - `is`;
 - `toString` in `print` and in concatenation;
 - value classes: generated equality across numeric types, `hashCode` agreeing with `==`, use as
-  `HashSet`/`HashMap` keys, read-only members (statically and at runtime), rejected
-  `equals`/`hashCode` members, `this` not escaping during construction, the generated and the
-  hand-written `toString`;
+`HashSet`/`HashMap` keys, read-only members (statically and at runtime), rejected
+`equals`/`hashCode` members, `this` not escaping during construction, the generated and the
+hand-written `toString`;
 - `==` on Java lists and maps by content, bound methods equal to themselves, and the warning for
-  `equals` in a regular class;
+`equals` in a regular class;
 - `same` on objects, on value objects, and on numbers and strings;
 - the Java conversions in §9: `sort`, `Thread`, `removeIf`, the ambiguous `submit`, a
-  wrong return type, and wrong arity;
+wrong return type, and wrong arity;
 - Java interfaces implemented by classes (§9.5):
-  - `Iterator` with `forEachRemaining`, and `Comparable` used by `Collections.sort`;
-  - `Appendable` with overloads, the arity check, and `is` to separate same-arity overloads;
-  - completeness errors, Java defaults overridden and called through `super`;
-  - `same(list.get(0), x)` after a round trip through Java, and `equals`/`hashCode` of a value
-    class seen from a `HashSet`;
-  - `print` inside a method called by Java, and a Babble error propagating to Java;
-  - `implements` naming a Java class, rejected;
+- `Iterator` with `forEachRemaining`, and `Comparable` used by `Collections.sort`;
+- `Appendable` with overloads, the arity check, and `is` to separate same-arity overloads;
+- completeness errors, Java defaults overridden and called through `super`;
+- `same(list.get(0), x)` after a round trip through Java, and `equals`/`hashCode` of a value
+class seen from a `HashSet`;
+- `print` inside a method called by Java, and a Babble error propagating to Java;
+- `implements` naming a Java class, rejected;
 - Babble interfaces extending Java interfaces (§9.6):
-  - `Ordered` sorting `Task`s through a Babble default `compareTo`;
-  - the arity check on a default, and a Java default overridden and reached through `super`;
-  - completeness through a default versus through a class method;
-  - Java/Babble default conflicts;
-  - `is java.lang.Comparable` on an implementing class.
+- `Ordered` sorting `Task`s through a Babble default `compareTo`;
+- the arity check on a default, and a Java default overridden and reached through `super`;
+- completeness through a default versus through a class method;
+- Java/Babble default conflicts;
+- `is java.lang.Comparable` on an implementing class.
 
 ## 11. Questions raised during the design
 
 All of these are resolved. They are kept as a record of what was considered.
 
-| # | Question | Leaning |
-|---|---|---|
-| `BIP002-Q1` | A shorthand for "parameter that is also a member" | **Resolved (`BIP002-D8`):** `def` in the class header, and every parameter in a value class (§4.8). |
-| `BIP002-Q2` | Calling an overridden default from the override | **Resolved (`BIP002-D9`):** `super.m()`, qualified as `super(I).m()` when ambiguous (§6.5). |
-| `BIP002-Q3` | Value equality | **Resolved (`BIP002-D5`–`BIP002-D7`):** value classes, Java `equals()` for `==`, and `same` (§4.6, §4.7). Hand-written `equals` remains excluded. Revisit only if a real case needs equality that is not field-wise. |
-| `BIP002-Q4` | Private members | **Resolved (`BIP002-D10`):** a `private` modifier, object-private, reachable only through `this` (§4.9). |
-| `BIP002-Q5` | Static members on classes | **Resolved (`BIP002-D11`):** a `static ( … )` block, with `this` as the class value (§4.10). |
-| `BIP002-Q6` | Babble classes implementing Java interfaces | **Resolved (`BIP002-D12`):** Java interfaces only, one method per name, `Proxy` until `BIP001-I2` (§9.5). |
-| `BIP002-Q7` | Structural typing for object literals passed where an interface is expected | **Resolved (`BIP002-D13`):** no. Conformance is always declared (§6.2, `BIP002-D13`). |
-| `BIP002-Q8` | A way for instance code to reach its own class value, and its private statics | **Resolved (`BIP002-D14`):** `classof(this)` for the class value and public statics. Private statics stay with the static block (§4.11). |
-| `BIP002-Q9` | Babble interfaces extending Java interfaces | **Resolved (`BIP002-D15`):** allowed, and Babble defaults may implement the Java methods (§9.6). |
+|      #      |                                   Question                                    |                                                                                                       Leaning                                                                                                        |
+|-------------|-------------------------------------------------------------------------------|----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| `BIP002-Q1` | A shorthand for "parameter that is also a member"                             | **Resolved (`BIP002-D8`):** `def` in the class header, and every parameter in a value class (§4.8).                                                                                                                  |
+| `BIP002-Q2` | Calling an overridden default from the override                               | **Resolved (`BIP002-D9`):** `super.m()`, qualified as `super(I).m()` when ambiguous (§6.5).                                                                                                                          |
+| `BIP002-Q3` | Value equality                                                                | **Resolved (`BIP002-D5`–`BIP002-D7`):** value classes, Java `equals()` for `==`, and `same` (§4.6, §4.7). Hand-written `equals` remains excluded. Revisit only if a real case needs equality that is not field-wise. |
+| `BIP002-Q4` | Private members                                                               | **Resolved (`BIP002-D10`):** a `private` modifier, object-private, reachable only through `this` (§4.9).                                                                                                             |
+| `BIP002-Q5` | Static members on classes                                                     | **Resolved (`BIP002-D11`):** a `static ( … )` block, with `this` as the class value (§4.10).                                                                                                                         |
+| `BIP002-Q6` | Babble classes implementing Java interfaces                                   | **Resolved (`BIP002-D12`):** Java interfaces only, one method per name, `Proxy` until `BIP001-I2` (§9.5).                                                                                                            |
+| `BIP002-Q7` | Structural typing for object literals passed where an interface is expected   | **Resolved (`BIP002-D13`):** no. Conformance is always declared (§6.2, `BIP002-D13`).                                                                                                                                |
+| `BIP002-Q8` | A way for instance code to reach its own class value, and its private statics | **Resolved (`BIP002-D14`):** `classof(this)` for the class value and public statics. Private statics stay with the static block (§4.11).                                                                             |
+| `BIP002-Q9` | Babble interfaces extending Java interfaces                                   | **Resolved (`BIP002-D15`):** allowed, and Babble defaults may implement the Java methods (§9.6).                                                                                                                     |
 
 ## 12. Implementation order
 
@@ -1163,8 +1162,8 @@ All of these are resolved. They are kept as a record of what was considered.
    - Equality: `Operators.eq` switches to Java `equals()` for non-numbers.
    - `Values.hash`, and the generated equality, hash and `toString` for value instances.
    - The `same` and `classof` natives, and equality of Java class values by their `Class`.
-   The `==` change can land on its own, before the rest, since it only touches
-   `Operators`.
+     The `==` change can land on its own, before the rest, since it only touches
+     `Operators`.
 3. **`BIP002-I3` — Analysis pass, in the `BlockScopes` pass that grows into the `Resolver`:**
    - member tables;
    - the `this`/`return` placement checks;

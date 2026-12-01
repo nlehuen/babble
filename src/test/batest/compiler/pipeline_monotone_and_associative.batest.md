@@ -933,6 +933,3 @@ fn descMono (n:int) -> int {nothrow unique}
             var(r)) 4:int) (box (set s += var(x))) (break))))
   var(s)
 ```
-
-
-

@@ -5,6 +5,7 @@
 The exhibits of [BIP045](../../../../docs/design/bip045_the-optimization-zoo.md) §11 (`BIP045-I1`), which describes them and links here: each case is an exhibit's Before program, and its `babble equivalent` block (`BIP029-D12`) is the After program, which must compile to the same canonical HIR at `-O2`. Representation exhibits pin their transformation with `hir` or `wat` goldens instead, and run their After program in a case of its own. `OptimizationZooTestCase` checks that the document links every exhibit to its case, and checks what only Java can observe (AOT cross-module inlining, JVM bytecode).
 
 <a id="Z9.1"></a>
+
 ## Z9.1 — Unboxed Primitive Lowering & `$spec` Specialized Entry Points
 
 Exhibit [Z9.1](../../../../docs/design/bip045_the-optimization-zoo.md#Z9.1) of BIP045.
@@ -29,6 +30,7 @@ def mid = lerp(1.0, 5.0, 0.5)
 ```
 
 <a id="Z9.2"></a>
+
 ## Z9.2 — Allocation-Free Counted Range Loops & Inline Range Deforestation
 
 Exhibit [Z9.2](../../../../docs/design/bip045_the-optimization-zoo.md#Z9.2) of BIP045.
@@ -56,6 +58,7 @@ fn countEven (n:int) -> int {nothrow unique}
 ```
 
 <a id="Z9.2-After"></a>
+
 ## Z9.2 — After
 
 The After program of exhibit [Z9.2](../../../../docs/design/bip045_the-optimization-zoo.md#Z9.2), which shows the work left at run time rather than an equivalent program, runs in every mode.
@@ -73,6 +76,7 @@ def countEven = fn (n: int): int -> (
 ```
 
 <a id="Z9.3"></a>
+
 ## Z9.3 — Power-of-Two & Non-Negative Floored `mod` / `//` Strength Reduction
 
 Exhibit [Z9.3](../../../../docs/design/bip045_the-optimization-zoo.md#Z9.3) of BIP045.
@@ -101,6 +105,7 @@ def bucket = fn (n: int): int -> (
 ```
 
 <a id="Z9.4"></a>
+
 ## Z9.4 — Constant-Space Self Tail-Call Elimination (TCE)
 
 Exhibit [Z9.4](../../../../docs/design/bip045_the-optimization-zoo.md#Z9.4) of BIP045.
@@ -118,6 +123,7 @@ fn sumTo (n:int, acc:int) -> int {nothrow}
 ```
 
 <a id="Z9.4-After"></a>
+
 ## Z9.4 — After
 
 The After program of exhibit [Z9.4](../../../../docs/design/bip045_the-optimization-zoo.md#Z9.4), which shows the work left at run time rather than an equivalent program, runs in every mode.
@@ -137,6 +143,7 @@ def sumTo = fn (n: int, acc: int): int -> (
 ```
 
 <a id="Z9.5"></a>
+
 ## Z9.5 — Immutable `def` Value Capture, `ACC_FINAL` Fields & TDZ-Free Reads
 
 Exhibit [Z9.5](../../../../docs/design/bip045_the-optimization-zoo.md#Z9.5) of BIP045.
@@ -162,6 +169,7 @@ def makeScaler = fn (scale: double): fn (double): double -> (
 ```
 
 <a id="Z9.6"></a>
+
 ## Z9.6 — Static Dispatch, `fastRecord`, Jump Tables, Devirtualization & Inline Caches
 
 Exhibit [Z9.6](../../../../docs/design/bip045_the-optimization-zoo.md#Z9.6) of BIP045.
@@ -200,6 +208,7 @@ def measure = fn (s: Shape): double -> (s.area())
 ```
 
 <a id="Z9.6-After"></a>
+
 ## Z9.6 — After
 
 The After program of exhibit [Z9.6](../../../../docs/design/bip045_the-optimization-zoo.md#Z9.6), which shows the work left at run time rather than an equivalent program, runs in every mode.
@@ -228,6 +237,7 @@ def measure = fn (s: Circle): double -> (s.area())
 ```
 
 <a id="Z9.7"></a>
+
 ## Z9.7 — Live-Range Slot Coloring, Dead-Result Suppression & AOT Tree-Shaking
 
 Exhibit [Z9.7](../../../../docs/design/bip045_the-optimization-zoo.md#Z9.7) of BIP045.
@@ -242,6 +252,7 @@ def staged = fn (x: int): int -> (
 ```
 
 <a id="Z9.7-After"></a>
+
 ## Z9.7 — After
 
 The After program of exhibit [Z9.7](../../../../docs/design/bip045_the-optimization-zoo.md#Z9.7), which shows the work left at run time rather than an equivalent program, runs in every mode.
@@ -257,6 +268,7 @@ def staged = fn (x: int): int -> (
 ```
 
 <a id="Z9.8"></a>
+
 ## Z9.8 — Bounds-Driven Array BCE, Inline `div_u`/`rem_u` & `validateStep` Elision
 
 Exhibit [Z9.8](../../../../docs/design/bip045_the-optimization-zoo.md#Z9.8) of BIP045.
@@ -281,6 +293,7 @@ contains i32.div_u
 ```
 
 <a id="Z9.8-After"></a>
+
 ## Z9.8 — After
 
 The After program of exhibit [Z9.8](../../../../docs/design/bip045_the-optimization-zoo.md#Z9.8), which shows the work left at run time rather than an equivalent program, runs in every mode.

@@ -11,6 +11,7 @@ def isExpensive = fn (x: int): bool -> (x * x + 1 > 10)
 ```
 
 <a id="Z7.1"></a>
+
 ## Z7.1 — Alias-Aware Loop-Invariant Code Motion (LICM)
 
 Exhibit [Z7.1](../../../../docs/design/bip045_the-optimization-zoo.md#Z7.1) of BIP045.
@@ -47,6 +48,7 @@ def scaleAll = fn (lim: Limit, a: int, b: int, factor: double): double -> (
 ```
 
 <a id="Z7.2"></a>
+
 ## Z7.2 — Narrowing-Safe Pure Predicate Reordering
 
 Exhibit [Z7.2](../../../../docs/design/bip045_the-optimization-zoo.md#Z7.2) of BIP045.

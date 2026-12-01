@@ -19,8 +19,6 @@ def bigInt = fn nothrow (x: int): int -> (return x; x)
 def volLen = fn volatile nothrow (): int -> (def n = java.lang.System.lineSeparator().length(); return n; n)
 ```
 
-
-
 ## HirPurity.allArgsPrimitiveOrImmutable: String.equals on immutable String vs mutable Point
 
 ```babble

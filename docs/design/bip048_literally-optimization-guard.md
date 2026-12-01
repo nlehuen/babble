@@ -1,12 +1,12 @@
 # BIP048: `literally` optimization guard
 
-| | |
-|---|---|
-| **BIP** | 048 |
-| **Date** | 2026-11-29 |
-| **Status** | Decided (`BIP048-D1`–`BIP048-D10` settled; `BIP048-P1`–`BIP048-P4` planned) |
+|                |                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
+|----------------|-----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| **BIP**        | 048                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
+| **Date**       | 2026-11-29                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
+| **Status**     | Decided (`BIP048-D1`–`BIP048-D10` settled; `BIP048-P1`–`BIP048-P4` planned)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
 | **Depends on** | Predicate-free single-bracket `()` grammar ([bip012_grammar-improvements.md](bip012_grammar-improvements.md), `RM006`), pure-by-default effects ([bip016_consolidating-effect-annotations.md](bip016_consolidating-effect-annotations.md), `RM008`), self tail calls & `forever` ([bip024_tail-calls.md](bip024_tail-calls.md)), unified structured `HIR` & `-O1`/`-O2` Nanopass optimizer ([bip014_optimization-passes.md](bip014_optimization-passes.md), [bip039_mir-deorbitation.md](bip039_mir-deorbitation.md), [bip042_egraph-pipeline-rewrites.md](bip042_egraph-pipeline-rewrites.md)), WebAssembly 3.0 backend ([bip025_compile-to-wasm.md](bip025_compile-to-wasm.md), `RM018`), `.batest.md` v2 & IR goldens ([bip029_batest-v2-and-ir-goldens.md](bip029_batest-v2-and-ir-goldens.md)) |
-| **Scope** | A `literally ( ... )` expression-level optimization barrier that preserves its body at `-O0` HIR under `-O1`/`-O2`, acts as an opaque, non-removable, non-hoistable value boundary to surrounding code, remains transparent to Babble's static type and effect systems, prints as `(literally ...)` in canonical HIR goldens, lowers cleanly to the interpreter, JVM bytecode, and WebAssembly 3.0, and aligns `forever` (`BIP024-D9`) to the same `forever ( ... )` block syntax |
+| **Scope**      | A `literally ( ... )` expression-level optimization barrier that preserves its body at `-O0` HIR under `-O1`/`-O2`, acts as an opaque, non-removable, non-hoistable value boundary to surrounding code, remains transparent to Babble's static type and effect systems, prints as `(literally ...)` in canonical HIR goldens, lowers cleanly to the interpreter, JVM bytecode, and WebAssembly 3.0, and aligns `forever` (`BIP024-D9`) to the same `forever ( ... )` block syntax                                                                                                                                                                                                                                                                                                                   |
 
 ---
 
@@ -48,19 +48,19 @@ Its core invariant is simple:
 
 Production compilers and benchmarking harnesses solve optimization-barrier and de-optimization problems across three distinct granularities: **value barriers** (library intrinsics), **function-level de-optimization attributes**, and **region/statement-level barriers**.
 
-| Ecosystem | Mechanism | Granularity | Stops DCE? | Stops folding *inside* args? | Stops CSE / LICM? | Runtime cost |
-|---|---|---|---|---|---|---|
-| **Rust** | `std::hint::black_box(x)` | Value | Yes | **No** (`black_box(3 + 4)` folds to `black_box(7)`) | Yes (opaque output) | Near-zero (inline asm / dummy fence) |
-| **C / C++ (Google Benchmark)** | `benchmark::DoNotOptimize(x)`, `ClobberMemory()` | Value / memory | Yes | **No** (arg evaluated before barrier) | Yes | Near-zero (`asm volatile("" : "+r,m"(x))`) |
-| **C / C++ (Clang / GCC)** | `[[clang::optnone]]`, `__attribute__((optimize("O0")))` | Whole function | Yes (within fn) | Yes (whole fn unoptimized) | Yes (within fn) | Full `-O0` overhead for entire function |
-| **LLVM IR** | `optnone` fn attr, `@llvm.sideeffect()`, empty `asm sideeffect` | Function / instruction | Yes | Only with `optnone` | Yes | Zero–low (blocks passes, no real instruction) |
-| **Java / JVM (JMH)** | `Blackhole.consume(x)`, `@CompilerControl(DONT_INLINE \| EXCLUDE)` | Value / method | Yes | **No** for `Blackhole`; Yes for `EXCLUDE` | Yes | Near-zero (JIT intrinsic in modern OpenJDK) |
-| **Go** | `//go:noinline`, package-level `var Sink T` | Function / store | Yes | Only via `noinline` boundary | Yes | Call overhead or global store |
-| **Zig** | `std.mem.doNotOptimizeAway(x)` | Value | Yes | **No** (arg folded before barrier) | Yes | Near-zero (`asm volatile`) |
-| **Haskell (GHC)** | `{-# NOINLINE f #-}`, `GHC.Exts.lazy` | Binding / expression | Partially (`NOINLINE` + strictness) | Only behind `NOINLINE` | Yes (`NOINLINE`) | Call / thunk overhead |
-| **C# / .NET** | `[MethodImpl(NoOptimization \| NoInlining)]` | Whole method | Yes (within method) | Yes (whole method) | Yes | Full unoptimized method |
-| **Swift** | `@_optimize(none)` | Whole function | Yes (within fn) | Yes (whole fn) | Yes | Full `-O0` function |
-| **Babble (`BIP048`)** | `literally ( ... )` | **Expression / block** | **Yes** | **Yes** (whole subtree stays `-O0` HIR) | **Yes** | **Zero extra runtime instructions** (stripped at emission) |
+|           Ecosystem            |                             Mechanism                              |      Granularity       |             Stops DCE?              |            Stops folding *inside* args?             |  Stops CSE / LICM?  |                        Runtime cost                        |
+|--------------------------------|--------------------------------------------------------------------|------------------------|-------------------------------------|-----------------------------------------------------|---------------------|------------------------------------------------------------|
+| **Rust**                       | `std::hint::black_box(x)`                                          | Value                  | Yes                                 | **No** (`black_box(3 + 4)` folds to `black_box(7)`) | Yes (opaque output) | Near-zero (inline asm / dummy fence)                       |
+| **C / C++ (Google Benchmark)** | `benchmark::DoNotOptimize(x)`, `ClobberMemory()`                   | Value / memory         | Yes                                 | **No** (arg evaluated before barrier)               | Yes                 | Near-zero (`asm volatile("" : "+r,m"(x))`)                 |
+| **C / C++ (Clang / GCC)**      | `[[clang::optnone]]`, `__attribute__((optimize("O0")))`            | Whole function         | Yes (within fn)                     | Yes (whole fn unoptimized)                          | Yes (within fn)     | Full `-O0` overhead for entire function                    |
+| **LLVM IR**                    | `optnone` fn attr, `@llvm.sideeffect()`, empty `asm sideeffect`    | Function / instruction | Yes                                 | Only with `optnone`                                 | Yes                 | Zero–low (blocks passes, no real instruction)              |
+| **Java / JVM (JMH)**           | `Blackhole.consume(x)`, `@CompilerControl(DONT_INLINE \| EXCLUDE)` | Value / method         | Yes                                 | **No** for `Blackhole`; Yes for `EXCLUDE`           | Yes                 | Near-zero (JIT intrinsic in modern OpenJDK)                |
+| **Go**                         | `//go:noinline`, package-level `var Sink T`                        | Function / store       | Yes                                 | Only via `noinline` boundary                        | Yes                 | Call overhead or global store                              |
+| **Zig**                        | `std.mem.doNotOptimizeAway(x)`                                     | Value                  | Yes                                 | **No** (arg folded before barrier)                  | Yes                 | Near-zero (`asm volatile`)                                 |
+| **Haskell (GHC)**              | `{-# NOINLINE f #-}`, `GHC.Exts.lazy`                              | Binding / expression   | Partially (`NOINLINE` + strictness) | Only behind `NOINLINE`                              | Yes (`NOINLINE`)    | Call / thunk overhead                                      |
+| **C# / .NET**                  | `[MethodImpl(NoOptimization \| NoInlining)]`                       | Whole method           | Yes (within method)                 | Yes (whole method)                                  | Yes                 | Full unoptimized method                                    |
+| **Swift**                      | `@_optimize(none)`                                                 | Whole function         | Yes (within fn)                     | Yes (whole fn)                                      | Yes                 | Full `-O0` function                                        |
+| **Babble (`BIP048`)**          | `literally ( ... )`                                                | **Expression / block** | **Yes**                             | **Yes** (whole subtree stays `-O0` HIR)             | **Yes**             | **Zero extra runtime instructions** (stripped at emission) |
 
 ### Key observations from the SOTA
 
@@ -110,6 +110,7 @@ Following Babble's convention for contextual member names (`forever`, `match`, `
 
 - Single-line block: `literally (3 + 4)` (one space between `literally` and `(`).
 - Multi-line block:
+
   ```babble
   literally (
       def a = 3
@@ -178,13 +179,17 @@ flowchart LR
    Every `-O1` and `-O2` optimization pass in `PassManager` skips the interior of `HirExpr.Literally`. Mandatory front-end / `-O0` structural lowerings (`HirBuilder`, `HirNarrowAnnotator`, `HirConvertMaterializer`, and `HirTryNormalize`) still run normally so that `literally ( body )` at `-O1`/`-O2` produces the **exact same HIR** for `body` as compiling at `-O0`.
 2. **Outside → Inside (`BIP048-D6` — strict wall with liveness preserved):**
    Outer constant values and aliases are **never** substituted into `literally ( ... )`.
+
    ```babble
    def a = 3
    def x = literally ( a + 4 )
    ```
+
    Here `a` is **not** replaced with `3` inside `literally`; `body` continues to read local `a`. Crucially, liveness and def-use collectors (`HirDcePass`, `HirSlotAllocator`, `HirNameInitAnalysis`) **do** walk into `literally` to record reads/writes of outer variables, so `def a = 3` is recognized as live and is never eliminated by DCE.
+
 3. **Inside → Outside (`BIP048-D5` — full barrier):**
    To every enclosing pass, `HirExpr.Literally` is an opaque, non-removable, non-hoistable, non-CSEable expression whose only known property is its static type `meta.type()`:
+
    - **No constant or bounds propagation out:** in `def x = literally ( 3 + 4 ); x + 1`, `x` is `OVERDEFINED` (full-range `IntBounds.TOP`) in `HirSccpPass` and opaque in `HirEGraphSimplifyPass` / `HirAeGraphPass`, so `x + 1` is not folded to `8`.
    - **Immune to DCE:** in `def x = literally ( 3 + 4 ); 0`, `literally ( 3 + 4 )` is always evaluated (never dropped, even when `valueNeeded == false`).
    - **No CSE / GVN / LICM / reordering:** `literally ( 3 + 4 ) + literally ( 3 + 4 )` evaluates both occurrences; `literally ( 3 + 4 )` inside a `while`/`for` loop is never hoisted out of the loop.
@@ -194,20 +199,20 @@ flowchart LR
 
 ### 5.2 Pass-by-pass contract in `PassManager`
 
-| Pass | Tier | Behavior on `HirExpr.Literally(body, meta)` |
-|---|---|---|
-| `HirTryNormalize` | `-O0`, `-O1`, `-O2` | **Recurses into `body`** (mandatory pre-emission normalization, part of `-O0` lowering). |
-| `HirPurity` / `IrEffect` | Analysis | Returns `IrEffect.IMPURE` (`Kind.IMPURE`, `AliasClass.SHARED`, `nothrow = false`, `terminates = false`, `deterministic = false`) so DCE, LICM, AEGraph, and predicate reordering uniformly treat it as an unmovable, unremovable side-effect barrier. |
-| `HirEGraphSimplifyPass` | `-O1` | Does **not** recurse into `body`; returns the `Literally` node unchanged. |
-| `HirSccpPass` | `-O2` | Does **not** rewrite `body`; treats the node's lattice value as `OVERDEFINED` (and full-range `IntBounds.TOP` for `BIP047` CVRP); conservatively marks any outer `var` mutated inside `body` as `OVERDEFINED`. |
-| `HirAeGraphPass` | `-O2` | Does **not** recurse into `body`; treats `Literally` as opaque and non-CSEable (and invalidates outer memory/store-to-load facts if `body` may write). |
-| `PipelineRewritePass` | `-O2` | Does **not** lift or rewrite loops/pipelines inside `body`, and treats a `Literally` inside a loop body as an unliftable barrier (aborts lifting that loop). |
-| `InlinePass` | `-O1`, `-O2` | Does **not** inline calls inside `body`. May inline a callee whose body contains `Literally`, alpha-renaming locals without substituting constants into `body`. |
-| `ScalarReplacePass` | `-O1`, `-O2` | Does **not** recurse into `body`; any outer `record` local referenced inside `body` is treated as **escaped** (cannot be scalar-replaced). |
-| `FbipReusePass` | `-O1`, `-O2` | Does **not** recurse into `body`; any `unique` binding used inside `body` is treated as escaping/consumed conservatively. |
-| `HirDcePass` | `-O1`, `-O2` | Never drops `Literally` itself (even if unused) and never drops statements inside `body`. **Walks `body`** during backward liveness to mark all outer `VarRead` / `NameRead` references as live. |
-| `HirLicmPass` | `-O1`, `-O2` | Never hoists `Literally` out of a loop and never hoists expressions from inside `body`. |
-| `HirPredicateReorderPass` | `-O1`, `-O2` | Never reorders predicates inside `body` and treats `Literally` as impure (not reorderable relative to sibling predicates). |
+|           Pass            |        Tier         |                                                                                                      Behavior on `HirExpr.Literally(body, meta)`                                                                                                      |
+|---------------------------|---------------------|-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| `HirTryNormalize`         | `-O0`, `-O1`, `-O2` | **Recurses into `body`** (mandatory pre-emission normalization, part of `-O0` lowering).                                                                                                                                                              |
+| `HirPurity` / `IrEffect`  | Analysis            | Returns `IrEffect.IMPURE` (`Kind.IMPURE`, `AliasClass.SHARED`, `nothrow = false`, `terminates = false`, `deterministic = false`) so DCE, LICM, AEGraph, and predicate reordering uniformly treat it as an unmovable, unremovable side-effect barrier. |
+| `HirEGraphSimplifyPass`   | `-O1`               | Does **not** recurse into `body`; returns the `Literally` node unchanged.                                                                                                                                                                             |
+| `HirSccpPass`             | `-O2`               | Does **not** rewrite `body`; treats the node's lattice value as `OVERDEFINED` (and full-range `IntBounds.TOP` for `BIP047` CVRP); conservatively marks any outer `var` mutated inside `body` as `OVERDEFINED`.                                        |
+| `HirAeGraphPass`          | `-O2`               | Does **not** recurse into `body`; treats `Literally` as opaque and non-CSEable (and invalidates outer memory/store-to-load facts if `body` may write).                                                                                                |
+| `PipelineRewritePass`     | `-O2`               | Does **not** lift or rewrite loops/pipelines inside `body`, and treats a `Literally` inside a loop body as an unliftable barrier (aborts lifting that loop).                                                                                          |
+| `InlinePass`              | `-O1`, `-O2`        | Does **not** inline calls inside `body`. May inline a callee whose body contains `Literally`, alpha-renaming locals without substituting constants into `body`.                                                                                       |
+| `ScalarReplacePass`       | `-O1`, `-O2`        | Does **not** recurse into `body`; any outer `record` local referenced inside `body` is treated as **escaped** (cannot be scalar-replaced).                                                                                                            |
+| `FbipReusePass`           | `-O1`, `-O2`        | Does **not** recurse into `body`; any `unique` binding used inside `body` is treated as escaping/consumed conservatively.                                                                                                                             |
+| `HirDcePass`              | `-O1`, `-O2`        | Never drops `Literally` itself (even if unused) and never drops statements inside `body`. **Walks `body`** during backward liveness to mark all outer `VarRead` / `NameRead` references as live.                                                      |
+| `HirLicmPass`             | `-O1`, `-O2`        | Never hoists `Literally` out of a loop and never hoists expressions from inside `body`.                                                                                                                                                               |
+| `HirPredicateReorderPass` | `-O1`, `-O2`        | Never reorders predicates inside `body` and treats `Literally` as impure (not reorderable relative to sibling predicates).                                                                                                                            |
 
 ---
 
@@ -247,18 +252,18 @@ Example canonical HIR golden at `-O1`/`-O2` for `def x = literally ( 3 + 4 ); x 
 
 ### 7.1 Settled decisions
 
-| ID | Decision |
-|---|---|
-| `BIP048-D1` | Syntax is `literally ( ... )` (`LITERALLY NL* block` in `Babble.g4`), requiring parentheses to keep precedence unambiguous and preserve pure `SLL` parsing. |
-| `BIP048-D2` | `literally` is added to `memberName` for interop compatibility and formatted by `Babblefmt` as `literally (...)`. |
-| `BIP048-D3` | `literally ( ... )` is transparent to Babble's static type (`BIP008`), capability (`BIP044`), effect (`BIP016`/`BIP017`), termination (`BIP024`), exhaustiveness (`BIP038`), and field-init (`BIP040`) analyses. |
-| `BIP048-D4` | `literally ( ... )` is strictly local to its own subtree and does not transitively taint the `BIP016` effect or optimizer summary of an enclosing `pure` function at its call sites. |
-| `BIP048-D5` | Inside `literally ( ... )`, all `-O1`/`-O2` optimizer passes skip the subtree (preserving exact `-O0` HIR, while `-O0` lowerings including `HirTryNormalize` still run). Outside, `literally` is an opaque value barrier immune to DCE, CSE, LICM, and reordering. |
-| `BIP048-D6` | Outer constants are never substituted into `literally ( ... )`, while liveness and def-use analyses still walk inside so outer bindings read inside `literally` are not eliminated by DCE or broken by SROA. |
-| `BIP048-D7` | Calls inside `literally ( ... )` are never inlined. Functions containing `literally ( ... )` may still be inlined into callers, preserving the `Literally` node and binding arguments to fresh locals rather than substituting constants into it. |
-| `BIP048-D8` | Represented as `HirExpr.Literally(HirExpr body, ExprMeta meta)` and printed as `(literally ...)` in canonical HIR dumps and `.batest.md` `hir` goldens. |
-| `BIP048-D9` | Lowered transparently with zero runtime overhead in `Interpreter`, JVM `HirEmitter`, and WebAssembly 3.0 `WasmWriter`. |
-| `BIP048-D10` | Align `forever` ([BIP024](bip024_tail-calls.md) `BIP024-D9`) to the same `FOREVER NL* block` syntax (`forever ( ... )`), unifying Babble's block-modifier keywords and eliminating `forever`'s low-precedence prefix ambiguity. |
+|      ID      |                                                                                                                              Decision                                                                                                                              |
+|--------------|--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| `BIP048-D1`  | Syntax is `literally ( ... )` (`LITERALLY NL* block` in `Babble.g4`), requiring parentheses to keep precedence unambiguous and preserve pure `SLL` parsing.                                                                                                        |
+| `BIP048-D2`  | `literally` is added to `memberName` for interop compatibility and formatted by `Babblefmt` as `literally (...)`.                                                                                                                                                  |
+| `BIP048-D3`  | `literally ( ... )` is transparent to Babble's static type (`BIP008`), capability (`BIP044`), effect (`BIP016`/`BIP017`), termination (`BIP024`), exhaustiveness (`BIP038`), and field-init (`BIP040`) analyses.                                                   |
+| `BIP048-D4`  | `literally ( ... )` is strictly local to its own subtree and does not transitively taint the `BIP016` effect or optimizer summary of an enclosing `pure` function at its call sites.                                                                               |
+| `BIP048-D5`  | Inside `literally ( ... )`, all `-O1`/`-O2` optimizer passes skip the subtree (preserving exact `-O0` HIR, while `-O0` lowerings including `HirTryNormalize` still run). Outside, `literally` is an opaque value barrier immune to DCE, CSE, LICM, and reordering. |
+| `BIP048-D6`  | Outer constants are never substituted into `literally ( ... )`, while liveness and def-use analyses still walk inside so outer bindings read inside `literally` are not eliminated by DCE or broken by SROA.                                                       |
+| `BIP048-D7`  | Calls inside `literally ( ... )` are never inlined. Functions containing `literally ( ... )` may still be inlined into callers, preserving the `Literally` node and binding arguments to fresh locals rather than substituting constants into it.                  |
+| `BIP048-D8`  | Represented as `HirExpr.Literally(HirExpr body, ExprMeta meta)` and printed as `(literally ...)` in canonical HIR dumps and `.batest.md` `hir` goldens.                                                                                                            |
+| `BIP048-D9`  | Lowered transparently with zero runtime overhead in `Interpreter`, JVM `HirEmitter`, and WebAssembly 3.0 `WasmWriter`.                                                                                                                                             |
+| `BIP048-D10` | Align `forever` ([BIP024](bip024_tail-calls.md) `BIP024-D9`) to the same `FOREVER NL* block` syntax (`forever ( ... )`), unifying Babble's block-modifier keywords and eliminating `forever`'s low-precedence prefix ambiguity.                                    |
 
 ### 7.2 Non-goals & limitations
 

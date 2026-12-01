@@ -1,12 +1,12 @@
 # BIP026: Multiline strings and string templates
 
-| | |
-|---|---|
-| **BIP** | 026 |
-| **Date** | 2026-11-22 |
-| **Status** | Partially implemented (`BIP026-I1` implemented under `BIP026-D1`–`D3`; Open Questions `BIP026-Q4`–`Q10` remain for `BIP026-P2`–`P5`) |
+|                |                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
+|----------------|---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| **BIP**        | 026                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
+| **Date**       | 2026-11-22                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
+| **Status**     | Partially implemented (`BIP026-I1` implemented under `BIP026-D1`–`D3`; Open Questions `BIP026-Q4`–`Q10` remain for `BIP026-P2`–`P5`)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
 | **Depends on** | object model & JVM interfaces ([bip002_object-model.md](bip002_object-model.md), `RM003`), interactive mode ([bip004_repl.md](bip004_repl.md)), `java.base`-only runtime boundary ([bip006_module-sources-and-aot.md](bip006_module-sources-and-aot.md)), static typing, unions, nullables & generics ([bip008_static-typing.md](bip008_static-typing.md)), core types & transparent `string` ([bip011_core-types.md](bip011_core-types.md)), predicate-free single-bracket `()` grammar ([bip012_grammar-improvements.md](bip012_grammar-improvements.md)), `for` loops & iterables ([bip013_iterators.md](bip013_iterators.md)), typed `HIR` & Nanopass optimizer ([bip014_optimization-passes.md](bip014_optimization-passes.md)), parser dependency analysis ([bip015_down-with-the-ants.md](bip015_down-with-the-ants.md)), pure-by-default effects & callback-effect forwarding ([bip016_consolidating-effect-annotations.md](bip016_consolidating-effect-annotations.md), [bip017_higher-order-function-effects.md](bip017_higher-order-function-effects.md)), axioms ([bip019_refactoring-axioms.md](bip019_refactoring-axioms.md)), array types ([bip020_array-types.md](bip020_array-types.md)), optional/generic/overloaded calls ([bip021_optional-variadic-overloaded-arguments.md](bip021_optional-variadic-overloaded-arguments.md)), intersection types ([bip022_intersection-types.md](bip022_intersection-types.md)), type aliases ([bip023_type-aliases.md](bip023_type-aliases.md)) |
-| **Scope** | Multiline and raw string literals with compile-time indentation handling; first-class string templates evaluating to a structured template object of static string fragments and placeholders backed by lazily memoized callbacks; a plug-in evaluation policy model (built-in string concatenation plus user/library policies such as SQL `PreparedStatement`, HTML escaping, and lazy structured logging); integration with Babble's single-bracket `()` grammar, `Formatter`, REPL `BabbleSession`, static types, `BIP016`/`BIP017` effects, `BIP019` axioms, both execution backends, and `BIP014` `-O1` deforestation |
+| **Scope**      | Multiline and raw string literals with compile-time indentation handling; first-class string templates evaluating to a structured template object of static string fragments and placeholders backed by lazily memoized callbacks; a plug-in evaluation policy model (built-in string concatenation plus user/library policies such as SQL `PreparedStatement`, HTML escaping, and lazy structured logging); integration with Babble's single-bracket `()` grammar, `Formatter`, REPL `BabbleSession`, static types, `BIP016`/`BIP017` effects, `BIP019` axioms, both execution backends, and `BIP014` `-O1` deforestation                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
 
 ---
 
@@ -88,14 +88,19 @@ This section reviews four reference languages — **C++**, **Python** (including
 
 * **Adjacent literal concatenation & standard escapes:** C++ has no dedicated multiline quote delimiter like `"""`, relying instead on implicit concatenation of adjacent literals (`"line 1\n" "line 2\n"`) or raw string literals.
 * **Raw string literals (`R"delim(...)delim"`, C++11):** Suppress *all* escape processing (backslashes, quotes, and newlines are taken verbatim) and allow an optional user-chosen delimiter up to 16 characters (`[^ ()\\\t\v\f\n]`) between `"` and `(`:
+
   ```cpp
   const char* sql = R"sql(
   SELECT * FROM "users" WHERE path LIKE 'C:\temp\%' AND note != '")'
   )sql";
   ```
+
   Because the author picks the delimiter tag, **no text content can ever collide with the closing delimiter** — solving the nested-`"""` and `)"` problem completely without escaping. However, C++ raw strings perform **no indentation stripping** at all; indenting a raw string inside a function embeds all leading spaces directly into the literal.
+
 * **`std::format` (C++20) and `std::print` (C++23):** Brought Python/Rust-style `{}` formatting with compile-time format-string validation (`std::format_string<Args...>`) and user-extensible `std::formatter<T>`. It is type-safe and zero-overhead, but separates the format string from its trailing argument list (`std::format("User {} has {}", name, n)`), which grows error-prone in large templates and still only targets text formatting (not SQL binding).
+
 * **String interpolation proposals — P1819 vs. P3412:**
+
   * **P1819 (*Interpolated Literals*, 2019, Vittorio Romeo):** An early incubator proposal where `f"Connecting on port {port}..."` did **not** eagerly construct a `std::string`; instead, it expanded into a compile-time structured object capturing static fragments and **unevaluated/callable expression pieces** completely decoupled from `<string>` or `<format>`. Conceptually, P1819 anticipated lazy structured templates, though it did not advance through WG21 due to standardization complexity and lack of integration with `<format>`.
   * **P3412 (*String Interpolation*, 2024–2026):** The modern C++26/29 direction re-anchors `f"Value is {x}"` directly onto `std::format` / `std::basic_formatted_string` (leveraging compile-time reflection), trading P1819's open-ended lazy template object for tight, eager `<format>` integration.
 
@@ -108,6 +113,7 @@ Python has the richest multi-decade evolution of string literals across all four
 * **Triple-quoted multiline & raw strings:** `"""..."""` and `'''...'''` allow unescaped quotes and embedded newlines, combined with `r`/`R` for raw backslashes (`r"""..."""`, with the notorious quirk that a raw string still cannot end on an odd number of backslashes because `\"` escapes the quote during lexing). Whitespace is **verbatim**; programmers rely on runtime `textwrap.dedent(...)`.
 * **f-strings (`PEP 498`, Python 3.6 → `PEP 701`, Python 3.12):** `f"Hello {name!r}, {val:.2f}"` evaluates expressions eagerly in lexical scope and formats them immediately into a `str`. `PEP 701` removed the old lexer hacks so f-strings can now nest arbitrarily, reuse the same quote character inside `{...}`, span multiple lines, and contain `#` comments inside expressions.
 * **Template string literals — `t""` (`PEP 750`, accepted and shipped in Python 3.14):** Generalizes f-string syntax (`t"..."`, `t"""..."""`, raw `rt"..."`/`tr"..."`, case-insensitive prefixes) so a template evaluates to an immutable `string.templatelib.Template` instead of `str`:
+
   ```python
   from string.templatelib import Template, Interpolation
 
@@ -117,11 +123,13 @@ Python has the richest multi-decade evolution of string literals across all four
   #                                       conversion="s", format_spec=".32"),)
   # tmpl.values         == (user_input,)
   ```
+
   Key design decisions in PEP 750:
   1. **Structured `Template` & `Interpolation` API:** `len(strings) == len(interpolations) + 1`; iterating over a `Template` yields alternating non-empty `str` segments and `Interpolation` instances (`value`, `expression`, `conversion`, `format_spec`); values keep their **raw runtime types** (e.g., `int` or `float`, not pre-formatted `str`) so SQL/JSON/HTML handlers see real objects.
   2. **Injection-safe composition:** `t1 + t2` produces a new `Template` (merging the boundary static strings), whereas **`t1 + "raw"` raises `TypeError`** so untrusted strings can never silently enter `tmpl.strings`.
   3. **No special processor syntax:** Processing is just an ordinary function call (`sql(t"...")`, `html(t"...")`).
   4. **Eager `.value` vs. rejected lazy `.getvalue()`:** Early drafts of PEP 750 (and its predecessor PEP 501) proposed **lazy evaluation** where each `Interpolation` exposed a `.getvalue()` thunk. The final accepted PEP 750 **rejected implicit laziness** and adopted **eager evaluation** (`.value`), requiring users who want laziness to wrap expressions manually as `t"{(lambda: expensive())}"`. Python's rationale was twofold: (a) in dynamic Python, mutable loop/local variables captured implicitly in closures cause surprising aliasing bugs compared to f-strings, and (b) implicit thunks complicated static type checkers (Mypy/Pyright).
+
 * **Dedented multiline strings — `d""` (`PEP 822`, Draft Jan 2026, targeting Python 3.16):** Because `textwrap.dedent()` runs at runtime on `str`, it **cannot compose with `t"""..."""`** (which returns a `Template`, not a `str`, and whose interpolated values may contain newlines that must not be stripped!). PEP 822 therefore proposes a `d` prefix (`d"""..."""`, `dt"""..."""`, `dr"""..."""`) performing compile-time closing-quote dedenting.
 
 *Takeaways for Babble:*
@@ -132,6 +140,7 @@ Python has the richest multi-decade evolution of string literals across all four
 ### 2.3 Java: Text Blocks (JEP 378) and the String Templates Reset (JEP 430 / 459 / 465)
 
 * **Text Blocks (`JEP 378`, permanent in Java 15):** Java abandoned raw string literals (`JEP 326`, withdrawn 2018) in favor of escaped, compile-time-dedented multiline text blocks:
+
   ```java
   String query = """
       SELECT id, name \
@@ -139,11 +148,14 @@ Python has the richest multi-decade evolution of string literals across all four
       WHERE note = "ok"\s
       """;
   ```
+
   JEP 378 defines a crisp, deterministic **3-step compile-time pipeline**:
   1. **Line-ending normalization:** `\r\n` and `\r` → `\n`.
   2. **Incidental whitespace removal (`stripIndent()`):** The opening `"""` must be followed by a line terminator (optional trailing horizontal spaces only). The minimum common leading whitespace across all non-blank lines **and the closing `"""` line** is stripped from every line, and trailing horizontal whitespace on every line is stripped. Moving the closing `"""` left of the content intentionally preserves base indentation.
   3. **Escape translation:** Standard Java escapes plus two text-block-motivated escapes: `\` immediately before a line terminator (joins wrapped source lines without inserting `\n`) and `\s` (translates to a literal space while acting as a fence preventing trailing-whitespace stripping to its left).
+
 * **String Templates (`JEP 430` Java 21 1st Preview → `JEP 459` Java 22 2nd Preview → `JEP 465` Withdrawn April 2024, removed in Java 23):**
+
   * JEP 430/459 introduced `StringTemplate` (`List<String> fragments()`, `List<Object> values()`) and mandatory **template processor** prefixes (`STR."Hello \{name}"`, `FMT."%2.2f\{x}"`, `RAW."..."`, `DB."SELECT ... \{id}"`), with a `StringTemplate.Processor<R, E>` interface and an `invokedynamic` `Processor.Linkage` SPI for zero-allocation `StringConcatFactory` lowering.
   * Notice Java's interpolation syntax `\{expr}`: because `\{` was previously an illegal escape sequence, Java avoided introducing a new sigil (`$`) and avoided breaking existing `"..."` strings.
   * **Why Java withdrew String Templates (Brian Goetz, *"Update on String Templates"*, March 8, 2024):** Real-world experience (especially in `jextract`) exposed a fundamental design flaw: **template capture** (building a `StringTemplate`) and **template processing** (calling a processor on it) were *complected*. Making `PROC."..."` a mandatory syntactic form turned processors into *"a new syntax for a method call"*, forced every library author into an awkward API dilemma (method taking `StringTemplate` vs. custom `Processor` field), over-engineered the `Processor`/`Linkage` SPI, and made everyday string formatting feel noisy (`STR."..."`).
@@ -160,6 +172,7 @@ Python has the richest multi-decade evolution of string literals across all four
 * **Library-driven indentation stripping:** Kotlin does **not** strip indentation at compile time; instead, `kotlin.text` provides `.trimIndent()` (strips minimum common indent of non-blank lines, dropping blank first/last lines) and `.trimMargin("|")` (strips leading whitespace up to an explicit margin prefix). Because these are runtime methods on `String`, they are easy to understand, but they pay runtime work and **cannot apply to structured non-`String` templates**.
 * **Built-in eager interpolation everywhere:** Both `"..."` and `"""..."""` support `$identifier` and `${expression}` directly, eagerly concatenating to `String`. Kotlin has **no built-in first-class template object or custom processor API**: safe SQL/HTML templates require third-party compiler plugins (such as *Terpal* or *custom-string-template*) that rewrite string templates at IR level into `surroundings` + `holes`, or falling back to builder DSLs (Exposed/Ktorm) and manual `?` placeholders.
 * **Multi-dollar string interpolation (`KEEP-380`; preview in Kotlin 2.1, stable in Kotlin 2.2):** Because `"""..."""` disables backslash escapes, writing literal `$` inside raw multiline strings (JSON Schema `$schema`, currency `$100`, regex anchors, shell scripts) historically required ugly `${'$'}` workarounds. KEEP-380 lets the programmer prefix a string with *k* dollar signs (`$$"""..."""`, `$$$"""..."""`): only *k* consecutive `$` signs trigger interpolation (`$${expr}` / `$$name`), while any shorter run (`$`) stays literal:
+
   ```kotlin
   val schema = $$"""
       {
@@ -176,16 +189,16 @@ Python has the richest multi-decade evolution of string literals across all four
 
 ### 2.5 Cross-Language Comparison Matrix
 
-| Dimension | C++ (11–26) | Python (3.12–3.14 + PEP 822) | Java (15–23+) | Kotlin (2.2) | **Babble Constraints (`BIP012`/`BIP016`)** |
-|---|---|---|---|---|---|
-| **Multiline delimiter** | `R"delim(...)delim"` | `"""..."""` / `'''...'''` | `"""\n...\n"""` | `"""..."""` | Single bracket `()` only; pure `SLL` |
-| **Raw strings** | `R"delim(...)delim"` (custom tag) | `r"..."`, `r"""..."""` | None (JEP 326 withdrawn) | `"""..."""` is always raw | Needed for regex, paths, SQL, codegen |
-| **Indentation stripping** | None | Runtime `textwrap.dedent`; compile-time `d"""` (PEP 822 draft) | Compile-time `stripIndent` anchored on closing `"""` | Runtime `.trimIndent()` / `.trimMargin()` | Must compose with `t"""..."""` & `babblefmt` |
-| **Interpolation syntax** | `{expr}` (`P1819`/`P3412`) | `{expr!c:fmt}` (`f""`, `t""`) | `\{expr}` (JEP 430/459, withdrawn) | `$id`, `${expr}`, `$$"""..$${expr}.."""` | **No `{}`!** Prefer `$(expr)` or `\(expr)` |
-| **First-class template object** | P1819 (no); P3412 (format-bound) | `Template` (`t""`, PEP 750) | `StringTemplate` (withdrawn; redesigning) | None (compiler plugins only) | **Required:** fragments + memoized callbacks |
-| **Placeholder evaluation** | Lazy (P1819) / eager (P3412) | **Eager** (`.value`; lazy `.getvalue()` rejected) | Eager (`values()`) | Eager | **Lazily memoized callbacks** (at-most-once) |
-| **Custom evaluation policy** | `std::formatter` (text only) | Ordinary functions `sql(t"...")` | `PROC."..."` (rejected as complected) | None built-in | **Plug-in policy** (`tmpl.eval(policy)` / `policy(tmpl)`) |
-| **Static effect / injection safety** | Format-string type check | `Template + str` → runtime `TypeError` | Static `StringTemplate` type | None (`String` everywhere) | **Static `template` type + `BIP016`/`BIP017` effects** |
+|              Dimension               |            C++ (11–26)            |                  Python (3.12–3.14 + PEP 822)                  |                    Java (15–23+)                     |               Kotlin (2.2)                |        **Babble Constraints (`BIP012`/`BIP016`)**         |
+|--------------------------------------|-----------------------------------|----------------------------------------------------------------|------------------------------------------------------|-------------------------------------------|-----------------------------------------------------------|
+| **Multiline delimiter**              | `R"delim(...)delim"`              | `"""..."""` / `'''...'''`                                      | `"""\n...\n"""`                                      | `"""..."""`                               | Single bracket `()` only; pure `SLL`                      |
+| **Raw strings**                      | `R"delim(...)delim"` (custom tag) | `r"..."`, `r"""..."""`                                         | None (JEP 326 withdrawn)                             | `"""..."""` is always raw                 | Needed for regex, paths, SQL, codegen                     |
+| **Indentation stripping**            | None                              | Runtime `textwrap.dedent`; compile-time `d"""` (PEP 822 draft) | Compile-time `stripIndent` anchored on closing `"""` | Runtime `.trimIndent()` / `.trimMargin()` | Must compose with `t"""..."""` & `babblefmt`              |
+| **Interpolation syntax**             | `{expr}` (`P1819`/`P3412`)        | `{expr!c:fmt}` (`f""`, `t""`)                                  | `\{expr}` (JEP 430/459, withdrawn)                   | `$id`, `${expr}`, `$$"""..$${expr}.."""`  | **No `{}`!** Prefer `$(expr)` or `\(expr)`                |
+| **First-class template object**      | P1819 (no); P3412 (format-bound)  | `Template` (`t""`, PEP 750)                                    | `StringTemplate` (withdrawn; redesigning)            | None (compiler plugins only)              | **Required:** fragments + memoized callbacks              |
+| **Placeholder evaluation**           | Lazy (P1819) / eager (P3412)      | **Eager** (`.value`; lazy `.getvalue()` rejected)              | Eager (`values()`)                                   | Eager                                     | **Lazily memoized callbacks** (at-most-once)              |
+| **Custom evaluation policy**         | `std::formatter` (text only)      | Ordinary functions `sql(t"...")`                               | `PROC."..."` (rejected as complected)                | None built-in                             | **Plug-in policy** (`tmpl.eval(policy)` / `policy(tmpl)`) |
+| **Static effect / injection safety** | Format-string type check          | `Template + str` → runtime `TypeError`                         | Static `StringTemplate` type                         | None (`String` everywhere)                | **Static `template` type + `BIP016`/`BIP017` effects**    |
 
 ---
 
@@ -342,10 +355,10 @@ def greeting = t"Hello, {user.name}!"
 
 Should Babble also offer a shorthand prefix `s"..."` / `s"""..."""` (or `f"..."`) that evaluates directly to `string`, defined semantically as sugar for `t"...".render()` (and compiled with zero `Template` allocation via `StringConcatFactory`)?
 
-| Sub-option | Everyday concatenation | Safe SQL / HTML / Logging | Trade-off |
-|---|---|---|---|
-| **B4a: `t"..."` only** | `t"Hello $(name)".render()` or `string(t"Hello $(name)")` | `sql(conn, t"SELECT ... $(id)")` | Minimal surface (2 prefixes: `r`, `t`, plus `rt`); zero temptation to write unsafe `s"SELECT ..."` by habit; slightly more verbose for plain logging/UI strings. |
-| **B4b: `t"..."` + `s"..."` (or `f"..."`)** | `s"Hello $(name)"` (type `string`, deforested) | `sql(conn, t"SELECT ... $(id)")` | Maximum ergonomics for everyday string building (like Python `f""` + `t""`), while keeping `t""` distinct and safe; adds a second prefix family (`s`, `rs`) and relies on API types (`fn (q: template)`) to prevent passing `s"..."` to SQL APIs. |
+|                 Sub-option                 |                  Everyday concatenation                   |    Safe SQL / HTML / Logging     |                                                                                                                     Trade-off                                                                                                                     |
+|--------------------------------------------|-----------------------------------------------------------|----------------------------------|---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| **B4a: `t"..."` only**                     | `t"Hello $(name)".render()` or `string(t"Hello $(name)")` | `sql(conn, t"SELECT ... $(id)")` | Minimal surface (2 prefixes: `r`, `t`, plus `rt`); zero temptation to write unsafe `s"SELECT ..."` by habit; slightly more verbose for plain logging/UI strings.                                                                                  |
+| **B4b: `t"..."` + `s"..."` (or `f"..."`)** | `s"Hello $(name)"` (type `string`, deforested)            | `sql(conn, t"SELECT ... $(id)")` | Maximum ergonomics for everyday string building (like Python `f""` + `t""`), while keeping `t""` distinct and safe; adds a second prefix family (`s`, `rs`) and relies on API types (`fn (q: template)`) to prevent passing `s"..."` to SQL APIs. |
 
 Note that under **both** B4a and B4b, a SQL API written as `def query = fn (conn: Connection, q: template): PreparedStatement` **statically rejects** a plain `string` (including `s"..."`) at compile time! Under B4b, `s"..."` is strictly a syntactic shorthand for `t"...".render()` with identical placeholder syntax and dedent rules. This is tracked as **`BIP026-Q5`**.
 
@@ -383,22 +396,24 @@ Represented in `org.babblelang.runtime` (`java.base` only, zero front-end or thi
 
 **Structural invariants:**
 1. **`strings().size() == placeholders().size() + 1` always.**
-   * `t""` → `strings = [""]`, `placeholders = []`.
-   * `t"hello"` → `strings = ["hello"]`, `placeholders = []`.
-   * `t"$(a)$(b)"` → `strings = ["", "", ""]`, `placeholders = [p_a, p_b]`.
-   * `t"a=$(a)"` → `strings = ["a=", ""]`, `placeholders = [p_a]`.
+* `t""` → `strings = [""]`, `placeholders = []`.
+* `t"hello"` → `strings = ["hello"]`, `placeholders = []`.
+* `t"$(a)$(b)"` → `strings = ["", "", ""]`, `placeholders = [p_a, p_b]`.
+* `t"a=$(a)"` → `strings = ["a=", ""]`, `placeholders = [p_a]`.
 2. **Static fragment sharing:** The `String[]` backing `strings()` is allocated **once per literal site** (as a `private static final String[]` in compiled bytecode, and cached in `ParseTreeProperty` in `Interpreter`), never re-allocated when a template literal executes in a loop.
-   * *Bonus for SQL/HTML policies:* Two executions of the same template literal share the **exact same `strings()` array reference**, enabling $O(1)$ identity-keyed (`IdentityHashMap` / `ClassValue`-style) or equality-keyed caching of compiled SQL strings or parsed HTML skeletons!
+* *Bonus for SQL/HTML policies:* Two executions of the same template literal share the **exact same `strings()` array reference**, enabling $O(1)$ identity-keyed (`IdentityHashMap` / `ClassValue`-style) or equality-keyed caching of compiled SQL strings or parsed HTML skeletons!
 3. **Iteration (`BIP013`):** Iterating `for part in tmpl.parts() then (...)` (or directly `for part in tmpl then (...)` if `template` implements `Iterable<Object>` typed as `Iterable of (string | placeholder)`) yields alternating non-empty `string` fragments and `placeholder` objects, letting any custom policy be written concisely with `is` narrowing:
-   ```babble
-   for part in tmpl.parts() then (
-       if part is string then (
-           out.append(part)
-       ) else (
-           out.append(escapeHtml(string(part.value())))
-       )
-   )
-   ```
+
+```babble
+for part in tmpl.parts() then (
+    if part is string then (
+        out.append(part)
+    ) else (
+        out.append(escapeHtml(string(part.value())))
+    )
+)
+```
+
 4. **Safe composition (`+`):**
    * `t1 + t2` (`Template.plus(Template)`) creates a new `template` merging `t1.strings()[last] + t2.strings()[0]` and concatenating `t1.placeholders()` + `t2.placeholders()` **without forcing any placeholder callbacks**.
    * **`template + string` and `string + template` are compile-time type errors** (mirroring Python PEP 750's `TypeError`). A dynamic string can never accidentally become a static fragment; to embed a dynamic string safely, write `t1 + t"$(dynamicStr)"` or `t"$(t1)$(dynamicStr)"` (if a policy supports nested templates!).
@@ -425,12 +440,14 @@ UNSET  ──(first value() call)──▶  EVALUATING  ──(normal return v)�
   * On `Babble 25+` (`BIP018`), `Placeholder` can transparently back its memoization with JDK `StableValue` / `LazyConstant`, allowing the JIT to constant-fold memoized values!
 * **Lazy vs. eager capture trade-off (explicitly acknowledged):**
   Because placeholders are lazy closures, mutating a captured local variable *between* template creation and first evaluation is observed by the placeholder:
+
   ```babble
   def x = 1
   def tmpl = t"x = $(x)"
   x = 2
   println(tmpl.render())    ;; prints "x = 2", NOT "x = 1"
   ```
+
   This is identical to `def f = fn () -> (x); x = 2; f()` — and it is the exact reason Python PEP 750 chose eager evaluation (§2.2). In Babble, this trade-off is much cleaner because:
   1. Unreassigned `def`s and `record` fields (the vast majority of Babble code under `BIP016` pure-by-default) produce the exact same value lazily or eagerly.
   2. Lazy memoized callbacks unlock major capabilities Python PEP 750 gave up: zero-cost skipped logging, pre-evaluation SQL structural validation & statement-template caching, and at-most-once evaluation across multi-pass policies.
@@ -521,6 +538,7 @@ def stmt = q.eval(SqlPolicy(conn).evaluate)    ;; or SqlPolicy(conn).evaluate(q)
 ```
 
 Notice what memoization adds here: if a debugging wrapper logs the bound query after `SqlPolicy` runs:
+
 ```babble
 def logQuery = fn io (q: template) -> (
     for p in q.placeholders() then (
@@ -528,6 +546,7 @@ def logQuery = fn io (q: template) -> (
     )
 )
 ```
+
 Each placeholder expression runs **at most once**, even across multiple passes or policies!
 
 *Example 2 — Guarded Lazy Logger Policy:*
@@ -695,20 +714,22 @@ Supporting arbitrary Babble expressions (including nested string literals, paren
 
 Splitting `Babble.g4` into `BabbleLexer.g4` + `BabbleParser.g4` is clean and mechanical:
 * **Parser (`BabbleParser.g4`)** stays **100% predicate-free, zero `@parser::members`, strictly LL(1) / pure `SLL`**:
-  ```antlr
-  expression: ...
-            | STRING                  # string
-            | MULTILINE_STRING        # multilineString
-            | RAW_STRING              # rawString
-            | RAW_MULTILINE_STRING    # rawMultilineString
-            | templateLiteral         # templateExpression
-            ;
 
-  templateLiteral: TEMPLATE_OPEN templatePart* TEMPLATE_CLOSE;
-  templatePart: TEMPLATE_TEXT
-              | TEMPLATE_EXPR_OPEN NL* expression NL* TEMPLATE_EXPR_CLOSE
-              ;
-  ```
+```antlr
+expression: ...
+          | STRING                  # string
+          | MULTILINE_STRING        # multilineString
+          | RAW_STRING              # rawString
+          | RAW_MULTILINE_STRING    # rawMultilineString
+          | templateLiteral         # templateExpression
+          ;
+
+templateLiteral: TEMPLATE_OPEN templatePart* TEMPLATE_CLOSE;
+templatePart: TEMPLATE_TEXT
+            | TEMPLATE_EXPR_OPEN NL* expression NL* TEMPLATE_EXPR_CLOSE
+            ;
+```
+
 * **Lexer (`BabbleLexer.g4`)** maintains a small integer stack (`ArrayDeque<Integer> parenDepths` in `@lexer::members`) to track nested `(` / `)` inside each active `$(...)` interpolation, plus mode transitions:
   * In `DEFAULT_MODE`:
     * `LPAREN`: `'('` — if `!parenDepths.isEmpty()`, increments top depth.
@@ -751,9 +772,9 @@ Applied identically to `"""..."""`, `r"""..."""`, `t"""..."""`, and `rt"""..."""
 With compile-time closing-delimiter dedenting (`BIP026-D2`) and split lexer modes (§5.1):
 1. **Multiline string literals (`"""..."""`, `r"""..."""`):** `Formatter` canonicalizes the block's `minIndent` to one indent level deeper than the opening line (`(line.indent + 1) * 4` spaces), shifting every non-blank line (content and closing `"""`) uniformly by `targetIndent - oldMinIndent` (and trimming blank lines). This preserves intentional extra leading spaces when the closing `"""` sits to the left of content, avoids clamping bugs when un-indenting, and **preserves the runtime string value 100%!**
 2. **Template literals (`t"..."`, `t"""..."""`):**
-   * `TEMPLATE_OPEN`, `TEMPLATE_TEXT`, `TEMPLATE_EXPR_OPEN`, `TEMPLATE_EXPR_CLOSE`, and `TEMPLATE_CLOSE` emit **zero injected spaces** at template boundaries (`space()` returns `false` adjacent to template delimiters/text).
-   * Inside `TEMPLATE_EXPR_OPEN`..`TEMPLATE_EXPR_CLOSE`, the embedded expression consists of ordinary Babble tokens, so `babblefmt` automatically formats `t"$(a+b)"` into `t"$(a + b)"`!
-   * For multiline `t"""..."""`, `TEMPLATE_TEXT` lines shift identically to `"""..."""`.
+* `TEMPLATE_OPEN`, `TEMPLATE_TEXT`, `TEMPLATE_EXPR_OPEN`, `TEMPLATE_EXPR_CLOSE`, and `TEMPLATE_CLOSE` emit **zero injected spaces** at template boundaries (`space()` returns `false` adjacent to template delimiters/text).
+* Inside `TEMPLATE_EXPR_OPEN`..`TEMPLATE_EXPR_CLOSE`, the embedded expression consists of ordinary Babble tokens, so `babblefmt` automatically formats `t"$(a+b)"` into `t"$(a + b)"`!
+* For multiline `t"""..."""`, `TEMPLATE_TEXT` lines shift identically to `"""..."""`.
 3. **Equivalence check (`Formatter.check()`):** `shape()` normalizes multiline string / `TEMPLATE_TEXT` tokens using their **dedented semantic text** (rather than raw indented source characters), so re-indenting a multiline block passes `babblefmt`'s invariant check while still catching any accidental change to actual string content!
 
 ### 5.4 Interactive Mode (`BabbleSession.classify`)
@@ -770,11 +791,11 @@ With compile-time closing-delimiter dedenting (`BIP026-D2`) and split lexer mode
 
 All runtime support lives in `org.babblelang.runtime`, keeping `RuntimeBoundaryTestCase` (`BIP006` §3) 100% green (`java.base` only, zero ANTLR/ASM/third-party classes):
 
-| Runtime Class | Role |
-|---|---|
-| `org.babblelang.runtime.Template` | Immutable template object holding `private final String[] fragments` (`N + 1`) and `private final Placeholder[] placeholders` (`N`). Provides `strings()`, `placeholders()`, `size()`, `parts()`, `render()`, `eval(Object policy)`, `materialize()`, `plus(Template)`, and static `Template.literal(String)`. |
-| `org.babblelang.runtime.Placeholder` | Wraps a lazy thunk (`Supplier<Object>` or `org.babblelang.runtime.Callable`), `private final String expression`, optional `private final String format`, and thread-safe memoization (`UNSET` / `EVALUATING` / cached value). Provides `value()`, `isEvaluated()`, `expression()`. |
-| `org.babblelang.runtime.TemplateSupport` | Static helpers for default concatenation (`concat(Template)` using `ArraySupport.format` for `BIP020` array parity), `Template.plus` boundary merging, and `eval` dispatch (accepting either a `TemplatePolicy` implementation or a Babble `fn`). |
+|              Runtime Class               |                                                                                                                                                      Role                                                                                                                                                      |
+|------------------------------------------|----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| `org.babblelang.runtime.Template`        | Immutable template object holding `private final String[] fragments` (`N + 1`) and `private final Placeholder[] placeholders` (`N`). Provides `strings()`, `placeholders()`, `size()`, `parts()`, `render()`, `eval(Object policy)`, `materialize()`, `plus(Template)`, and static `Template.literal(String)`. |
+| `org.babblelang.runtime.Placeholder`     | Wraps a lazy thunk (`Supplier<Object>` or `org.babblelang.runtime.Callable`), `private final String expression`, optional `private final String format`, and thread-safe memoization (`UNSET` / `EVALUATING` / cached value). Provides `value()`, `isEvaluated()`, `expression()`.                             |
+| `org.babblelang.runtime.TemplateSupport` | Static helpers for default concatenation (`concat(Template)` using `ArraySupport.format` for `BIP020` array parity), `Template.plus` boundary merging, and `eval` dispatch (accepting either a `TemplatePolicy` implementation or a Babble `fn`).                                                              |
 
 * **Axioms (`BIP019`):** All signatures, nullability, immutability, and effect contracts for `Template`, `Placeholder`, and `TemplatePolicy` live in `src/main/java/org/babblelang/axioms/` — never hardcoded in `TypeChecker`, `EffectChecker`, or `HirPurity`.
 
@@ -808,19 +829,19 @@ Because `HirExpr.TemplateLiteral` is first-class in `HIR`, the `-O1` optimizer u
 
 All messages follow Babble's `Message: detail` convention and match across interpreted and compiled modes:
 
-| Situation | Stage | Message |
-|---|---|---|
-| Unclosed `"..."` / `r"..."` hitting newline or EOF | Lexer | `Lexical error: token recognition error at: '"...'` |
-| Unclosed `"""...` or `t"...` at EOF | Lexer | `Lexical error: unterminated multiline string` / `unterminated template literal` |
-| Missing newline after opening `"""` | Lexer | `Lexical error: multiline string opening """ must be followed by a newline` |
-| Invalid escape sequence in `"..."` / `"""..."""` / `t"..."` | Lexer | `Lexical error: unknown escape sequence: \q` |
-| Mixed tabs and spaces in multiline indentation | Lexer | `Lexical error: mixed tabs and spaces in multiline string indentation` |
-| `template + string` or `string + template` | `TypeChecker` | `Type error: cannot concatenate template with string` |
-| `void`-typed placeholder expression `t"$(println(1))"` | `TypeChecker` | `Type error: template placeholder has type void` |
-| Escaping `return`/`break`/`continue` inside `$(...)` | `BlockScopes`/`Resolver` | `Return outside of a function` / `Break outside of a loop` / `Continue outside of a loop` |
-| `move(x)` inside a lazy template placeholder | `EffectChecker` | `Cannot move unique variable inside lazy template placeholder: x` |
-| Evaluating an `io`/`volatile` template in a pure function (Model E1) | `EffectChecker` | `Pure function cannot evaluate io template` / `Pure function cannot evaluate volatile template` |
-| Re-entrant self-evaluating template `def q = t"$(q.render())"` | Runtime | `Circular template evaluation` |
+|                              Situation                               |          Stage           |                                             Message                                             |
+|----------------------------------------------------------------------|--------------------------|-------------------------------------------------------------------------------------------------|
+| Unclosed `"..."` / `r"..."` hitting newline or EOF                   | Lexer                    | `Lexical error: token recognition error at: '"...'`                                             |
+| Unclosed `"""...` or `t"...` at EOF                                  | Lexer                    | `Lexical error: unterminated multiline string` / `unterminated template literal`                |
+| Missing newline after opening `"""`                                  | Lexer                    | `Lexical error: multiline string opening """ must be followed by a newline`                     |
+| Invalid escape sequence in `"..."` / `"""..."""` / `t"..."`          | Lexer                    | `Lexical error: unknown escape sequence: \q`                                                    |
+| Mixed tabs and spaces in multiline indentation                       | Lexer                    | `Lexical error: mixed tabs and spaces in multiline string indentation`                          |
+| `template + string` or `string + template`                           | `TypeChecker`            | `Type error: cannot concatenate template with string`                                           |
+| `void`-typed placeholder expression `t"$(println(1))"`               | `TypeChecker`            | `Type error: template placeholder has type void`                                                |
+| Escaping `return`/`break`/`continue` inside `$(...)`                 | `BlockScopes`/`Resolver` | `Return outside of a function` / `Break outside of a loop` / `Continue outside of a loop`       |
+| `move(x)` inside a lazy template placeholder                         | `EffectChecker`          | `Cannot move unique variable inside lazy template placeholder: x`                               |
+| Evaluating an `io`/`volatile` template in a pure function (Model E1) | `EffectChecker`          | `Pure function cannot evaluate io template` / `Pure function cannot evaluate volatile template` |
+| Re-entrant self-evaluating template `def q = t"$(q.render())"`       | Runtime                  | `Circular template evaluation`                                                                  |
 
 ---
 
@@ -830,25 +851,25 @@ All messages follow Babble's `Message: detail` convention and match across inter
 
 Decided on 2026-11-22 and implemented in `BIP026-I1`:
 
-| Decision | Resolves | Choice |
-|---|---|---|
-| **`BIP026-D1`** | `BIP026-Q1` | **Strictly single-line `"..."`** (`~[\\"\r\n]`). Any existing multiline `"..."` literals in tests/examples are migrated to `"""..."""` or `\n`. Unclosed `"..."` / `r"..."` classifies as `Input.COMPLETE` in `BabbleSession.classify` (immediate lexical error on line 1). |
+|    Decision     |  Resolves   |                                                                                                                                                                                                                                                  Choice                                                                                                                                                                                                                                                   |
+|-----------------|-------------|-----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| **`BIP026-D1`** | `BIP026-Q1` | **Strictly single-line `"..."`** (`~[\\"\r\n]`). Any existing multiline `"..."` literals in tests/examples are migrated to `"""..."""` or `\n`. Unclosed `"..."` / `r"..."` classifies as `Input.COMPLETE` in `BabbleSession.classify` (immediate lexical error on line 1).                                                                                                                                                                                                                               |
 | **`BIP026-D2`** | `BIP026-Q2` | **Strict Java JEP 378 `"""..."""` and `r"""..."""`:** mandatory `[ \t]*\r?\n` after opening `"""`, compile-time closing-`"""` dedenting, `\s` and `\<newline>` escapes in escaped `"""..."""`, reject mixed leading tabs/spaces with a lexical error, and strip trailing horizontal spaces uniformly in both `"""..."""` and `r"""..."""`. `Formatter` canonicalizes `minIndent` to `(line.indent + 1) * 4` spaces while shifting all non-blank lines uniformly and checking semantic dedented `shape()`. |
-| **`BIP026-D3`** | `BIP026-Q3` | **Minimal raw strings (`r"..."` and `r"""..."""` only):** `r"..."` is strictly raw single-line (`~["\r\n]*`, so trailing backslashes like `r"C:\dir\"` work cleanly), `r"""..."""` uses the same dedenting algorithm without escape translation, with zero `@lexer::members` in `Babble.g4` ahead of `BIP015`. |
+| **`BIP026-D3`** | `BIP026-Q3` | **Minimal raw strings (`r"..."` and `r"""..."""` only):** `r"..."` is strictly raw single-line (`~["\r\n]*`, so trailing backslashes like `r"C:\dir\"` work cleanly), `r"""..."""` uses the same dedenting algorithm without escape translation, with zero `@lexer::members` in `Babble.g4` ahead of `BIP015`.                                                                                                                                                                                            |
 
 ### 8.2 Open Questions (`BIP026-Q4`–`Q10`)
 
 Remaining open questions for `BIP026-P2`–`P5`:
 
-| ID | Question | Options | Recommendation |
-|---|---|---|---|
-| **`BIP026-Q4`** | Template placeholder delimiter | (a) `$(expr)` only + multi-dollar `t$$"""..."""` (KEEP-380); (b) `$(expr)` + bare `$id`; (c) Swift-style `\(expr)`; (d) `{expr}` | **(a) `$(expr)` only + multi-dollar `t$$"""..."""`**. Preserves Babble's `()`-only rule, avoids `$100`/`$foo.bar` ambiguity, and composes cleanly with raw `rt"..."` templates. |
-| **`BIP026-Q5`** | Template prefix only (`t"..."`) vs. also eager string shorthand (`s"..."` / `f"..."`)? | (a) `t"..."` only (`.render()` for string); (b) `t"..."` (returns `template`) + `s"..."` (sugar for `t"...".render()`, deforested to `string`) | **(a)** initially for a minimal, safe-by-default surface — or **(b)** if everyday string interpolation ergonomics are a top priority (since SQL/HTML APIs taking `template` still reject `s"..."` statically!). |
-| **`BIP026-Q6`** | Type naming & `Template.toString()` behavior | Naming: (a) lowercase core keywords `template` / `placeholder` (exempted in `memberName`, like `array`/`entry`) vs. (b) PascalCase `Template` / `Placeholder`. `toString()`: (x) non-evaluating debug summary `Template(...)` vs. (y) forces `.render()` | **(a) `template` / `placeholder`** for consistency with `string`/`list`/`entry`/`array`, and **(x) non-evaluating `toString()`** so debugger/logging/Java `String.valueOf` never silently triggers side effects or flattens a safe template! |
-| **`BIP026-Q7`** | Exception memoization in `Placeholder.value()` | (a) Strict once-only (memoize thrown exception and rethrow); (b) Reset to `UNSET` on throw (retryable, matching `LazyConstant`) | **(a) Strict once-only** for `Placeholder` so policies never accidentally re-run a failing callback twice — worth confirming if retry semantics are preferred. |
-| **`BIP026-Q8`** | Effect tracking for lazy template placeholders (`BIP016`/`BIP017`) | (a) **Model E1:** pure-by-default `template`, with `volatile template` / `io template` and `calling` forwarding; (b) **Model E2:** pure-only placeholders (impure values bound to a `def` beforehand) | **Start with E2 in `P3` or implement E1 directly in `P4`** — **E1** is the most complete long-term fit because it enables lazy `io` logging without sacrificing pure-by-default templates. |
-| **`BIP026-Q9`** | Optional per-placeholder format spec metadata | (a) None in v1 (policies inspect typed values or helper records); (b) Optional top-level `$(expr : spec)` captured as `p.format()` | **(a) None in v1** — keeps grammar and `Placeholder` minimal; `$(expr : spec)` can be added backward-compatibly later since top-level `:` cannot follow an expression. |
-| **`BIP026-Q10`** | Policy invocation API | (a) `TemplatePolicy of R` interface + `fn (template): R` + `tmpl.eval(policy)` + plain calls `policy(tmpl)` (Option D1); (b) Streaming `onText`/`onPlaceholder`/`finish` (Option D2); (c) Also add juxtaposition `policy t"..."` (Option D3) | **(a) Option D1** — avoids Java JEP 459's complected processor syntax, supports both stateless functions and configured classes (like `SqlPolicy(conn)`), and enables two-pass fragment caching. |
+|        ID        |                                        Question                                        |                                                                                                                         Options                                                                                                                          |                                                                                                                Recommendation                                                                                                                |
+|------------------|----------------------------------------------------------------------------------------|----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| **`BIP026-Q4`**  | Template placeholder delimiter                                                         | (a) `$(expr)` only + multi-dollar `t$$"""..."""` (KEEP-380); (b) `$(expr)` + bare `$id`; (c) Swift-style `\(expr)`; (d) `{expr}`                                                                                                                         | **(a) `$(expr)` only + multi-dollar `t$$"""..."""`**. Preserves Babble's `()`-only rule, avoids `$100`/`$foo.bar` ambiguity, and composes cleanly with raw `rt"..."` templates.                                                              |
+| **`BIP026-Q5`**  | Template prefix only (`t"..."`) vs. also eager string shorthand (`s"..."` / `f"..."`)? | (a) `t"..."` only (`.render()` for string); (b) `t"..."` (returns `template`) + `s"..."` (sugar for `t"...".render()`, deforested to `string`)                                                                                                           | **(a)** initially for a minimal, safe-by-default surface — or **(b)** if everyday string interpolation ergonomics are a top priority (since SQL/HTML APIs taking `template` still reject `s"..."` statically!).                              |
+| **`BIP026-Q6`**  | Type naming & `Template.toString()` behavior                                           | Naming: (a) lowercase core keywords `template` / `placeholder` (exempted in `memberName`, like `array`/`entry`) vs. (b) PascalCase `Template` / `Placeholder`. `toString()`: (x) non-evaluating debug summary `Template(...)` vs. (y) forces `.render()` | **(a) `template` / `placeholder`** for consistency with `string`/`list`/`entry`/`array`, and **(x) non-evaluating `toString()`** so debugger/logging/Java `String.valueOf` never silently triggers side effects or flattens a safe template! |
+| **`BIP026-Q7`**  | Exception memoization in `Placeholder.value()`                                         | (a) Strict once-only (memoize thrown exception and rethrow); (b) Reset to `UNSET` on throw (retryable, matching `LazyConstant`)                                                                                                                          | **(a) Strict once-only** for `Placeholder` so policies never accidentally re-run a failing callback twice — worth confirming if retry semantics are preferred.                                                                               |
+| **`BIP026-Q8`**  | Effect tracking for lazy template placeholders (`BIP016`/`BIP017`)                     | (a) **Model E1:** pure-by-default `template`, with `volatile template` / `io template` and `calling` forwarding; (b) **Model E2:** pure-only placeholders (impure values bound to a `def` beforehand)                                                    | **Start with E2 in `P3` or implement E1 directly in `P4`** — **E1** is the most complete long-term fit because it enables lazy `io` logging without sacrificing pure-by-default templates.                                                   |
+| **`BIP026-Q9`**  | Optional per-placeholder format spec metadata                                          | (a) None in v1 (policies inspect typed values or helper records); (b) Optional top-level `$(expr : spec)` captured as `p.format()`                                                                                                                       | **(a) None in v1** — keeps grammar and `Placeholder` minimal; `$(expr : spec)` can be added backward-compatibly later since top-level `:` cannot follow an expression.                                                                       |
+| **`BIP026-Q10`** | Policy invocation API                                                                  | (a) `TemplatePolicy of R` interface + `fn (template): R` + `tmpl.eval(policy)` + plain calls `policy(tmpl)` (Option D1); (b) Streaming `onText`/`onPlaceholder`/`finish` (Option D2); (c) Also add juxtaposition `policy t"..."` (Option D3)             | **(a) Option D1** — avoids Java JEP 459's complected processor syntax, supports both stateless functions and configured classes (like `SqlPolicy(conn)`), and enables two-pass fragment caching.                                             |
 
 ### 8.3 Summary of the Recommended Babble Package
 
@@ -866,13 +887,13 @@ Putting the settled decisions (`BIP026-D1`–`D3`) and recommended template defa
 
 Implementation proceeds in five incremental phases (`BIP026-I1` is implemented under `BIP026-D1`–`D3`; `BIP026-P2`–`P5` wait on `BIP026-Q4`–`Q10`), each keeping `mvn -B package` (all three Surefire modes: `interpret`, `compile -O1`, `compile -O0`), `ParserGrammarTestCase`, `RuntimeBoundaryTestCase`, `AxiomsTestCase`, `FormatterTestCase`, `-Pbatest` (`>= 75%` branch gate), and `examples/raytracer-argon/scene.ppm` green:
 
-| Phase | Scope & Deliverables | Key Verification |
-|---|---|---|
-| **`BIP026-I1` *(implemented)*: Multiline & Raw String Literals** | Audit existing `.ba`/`.batest` for multiline `"..."`; tighten `"..."` (`BIP026-D1`), add `"""..."""`, `r"..."`, `r"""..."""` (`BIP026-D2`/`D3`, zero `@lexer::members`) and shared compile-time dedenter/unescaper (`StringLiterals`, used by `BabbleScriptEngine`, `Interpreter`, `HirBuilder`, `analysis`, and `Formatter`); update `Formatter` (canonical `(line.indent + 1) * 4` block shifting + semantic dedented `shape()` check) and `BabbleSession.classify` (`INCOMPLETE` for unfinished `"""`/`r"""`, `COMPLETE` for unclosed `"..."`/`r"..."`). | `src/test/babble/MultilineStrings.ba`, `src/test/batest/primitives/multiline_and_raw_strings.batest`, `FormatterTestCase`, `ReplTestCase`, `TerminalInputTestCase`, `BabbleLexerErrorTestCase`, and `ParserGrammarTestCase`. |
-| **`BIP026-P2`: Split ANTLR4 Grammar & Template Syntax** | Split `Babble.g4` into `BabbleLexer.g4` + `BabbleParser.g4` with lexer modes and paren-depth stack (zero `@parser::members`, zero parser predicates, pure `SLL`); add `t"..."`, `t"""..."""`, `rt"..."`, `rt"""..."""`, multi-dollar escalation, and `$(expr)` (including nested templates); update `Formatter` for template token spacing and embedded expression formatting. | `ParserGrammarTestCase` (pure `SLL` across all files + nested template grammar tests), `FormatterTestCase` template round-trips, `ReplTestCase` unfinished template `INCOMPLETE` classification. |
-| **`BIP026-P3`: Runtime `Template`/`Placeholder`, Core Types & Dual-Mode Lowering** | Implement `org.babblelang.runtime.Template`, `Placeholder` (lazy `UNSET`/`EVALUATING` memoization, thread safety), and `TemplateSupport` (`java.base`-only); register `template`/`placeholder` types and `BIP019` axioms; wire `BlockScopes`, `Resolver`, `TypeChecker` (forbidding `void` placeholders and `template + string`), `Interpreter`, and `HirExpr.TemplateLiteral` (`HirBuilder`/`HirVerifier`/`HirPrinter`/`HirEmitter`). | `RuntimeBoundaryTestCase`, `AxiomsTestCase`, `DifferentialTestCase` + `.batest` specs for lazy memoization (`null`, side-effect count = 1, cycles, exceptions, nested templates, `materialize()`, `t1 + t2`, `.render()`). |
-| **`BIP026-P4`: Plug-in Evaluation Policies & Effect Integration** | Add `TemplatePolicy of R` + `tmpl.eval(policy)` (supporting both interface implementations and functions); integrate `BIP016`/`BIP017` effect tracking (`Q8`), `BIP017-D6` closure provenance (no viral `shared` for borrowed captures), and `unique`/`move` rejection inside lazy placeholders; add end-to-end policy tests (SQL `PreparedStatement` with an in-memory/mock JDBC `Connection`, HTML auto-escaping, guarded lazy logger). | `EffectsTestCase`, `src/test/babble/StringTemplates.ba`, `src/test/batest/strings/templates_and_policies.batest` (3-mode parity + JaCoCo coverage gate). |
-| **`BIP026-P5`: `-O1` Deforestation & Documentation** | Add constant template folding (`ConstFoldPass`) and direct `.render()` deforestation (`TemplateDeforestPass` → `StringConcatFactory.makeConcatWithConstants` with unboxed primitives); add `Benchmarks` entries comparing `t"...".render()` at `-O0` vs `-O1` vs `"..." + ...`; update `README.md`, `AGENTS.md`, and `docs/design/README.md`. | `OptimizerTestCase` (bytecode inspection verifying zero `Template`/`Placeholder` allocation on direct `.render()`), full 3-mode `mvn -B package`, `mvn -q verify -Pbatest`, `-format -check`, and byte-identical `examples/raytracer-argon/scene.ppm`. |
+|                                       Phase                                        |                                                                                                                                                                                                                                                                    Scope & Deliverables                                                                                                                                                                                                                                                                     |                                                                                                                    Key Verification                                                                                                                    |
+|------------------------------------------------------------------------------------|-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| **`BIP026-I1` *(implemented)*: Multiline & Raw String Literals**                   | Audit existing `.ba`/`.batest` for multiline `"..."`; tighten `"..."` (`BIP026-D1`), add `"""..."""`, `r"..."`, `r"""..."""` (`BIP026-D2`/`D3`, zero `@lexer::members`) and shared compile-time dedenter/unescaper (`StringLiterals`, used by `BabbleScriptEngine`, `Interpreter`, `HirBuilder`, `analysis`, and `Formatter`); update `Formatter` (canonical `(line.indent + 1) * 4` block shifting + semantic dedented `shape()` check) and `BabbleSession.classify` (`INCOMPLETE` for unfinished `"""`/`r"""`, `COMPLETE` for unclosed `"..."`/`r"..."`). | `src/test/babble/MultilineStrings.ba`, `src/test/batest/primitives/multiline_and_raw_strings.batest`, `FormatterTestCase`, `ReplTestCase`, `TerminalInputTestCase`, `BabbleLexerErrorTestCase`, and `ParserGrammarTestCase`.                           |
+| **`BIP026-P2`: Split ANTLR4 Grammar & Template Syntax**                            | Split `Babble.g4` into `BabbleLexer.g4` + `BabbleParser.g4` with lexer modes and paren-depth stack (zero `@parser::members`, zero parser predicates, pure `SLL`); add `t"..."`, `t"""..."""`, `rt"..."`, `rt"""..."""`, multi-dollar escalation, and `$(expr)` (including nested templates); update `Formatter` for template token spacing and embedded expression formatting.                                                                                                                                                                              | `ParserGrammarTestCase` (pure `SLL` across all files + nested template grammar tests), `FormatterTestCase` template round-trips, `ReplTestCase` unfinished template `INCOMPLETE` classification.                                                       |
+| **`BIP026-P3`: Runtime `Template`/`Placeholder`, Core Types & Dual-Mode Lowering** | Implement `org.babblelang.runtime.Template`, `Placeholder` (lazy `UNSET`/`EVALUATING` memoization, thread safety), and `TemplateSupport` (`java.base`-only); register `template`/`placeholder` types and `BIP019` axioms; wire `BlockScopes`, `Resolver`, `TypeChecker` (forbidding `void` placeholders and `template + string`), `Interpreter`, and `HirExpr.TemplateLiteral` (`HirBuilder`/`HirVerifier`/`HirPrinter`/`HirEmitter`).                                                                                                                      | `RuntimeBoundaryTestCase`, `AxiomsTestCase`, `DifferentialTestCase` + `.batest` specs for lazy memoization (`null`, side-effect count = 1, cycles, exceptions, nested templates, `materialize()`, `t1 + t2`, `.render()`).                             |
+| **`BIP026-P4`: Plug-in Evaluation Policies & Effect Integration**                  | Add `TemplatePolicy of R` + `tmpl.eval(policy)` (supporting both interface implementations and functions); integrate `BIP016`/`BIP017` effect tracking (`Q8`), `BIP017-D6` closure provenance (no viral `shared` for borrowed captures), and `unique`/`move` rejection inside lazy placeholders; add end-to-end policy tests (SQL `PreparedStatement` with an in-memory/mock JDBC `Connection`, HTML auto-escaping, guarded lazy logger).                                                                                                                   | `EffectsTestCase`, `src/test/babble/StringTemplates.ba`, `src/test/batest/strings/templates_and_policies.batest` (3-mode parity + JaCoCo coverage gate).                                                                                               |
+| **`BIP026-P5`: `-O1` Deforestation & Documentation**                               | Add constant template folding (`ConstFoldPass`) and direct `.render()` deforestation (`TemplateDeforestPass` → `StringConcatFactory.makeConcatWithConstants` with unboxed primitives); add `Benchmarks` entries comparing `t"...".render()` at `-O0` vs `-O1` vs `"..." + ...`; update `README.md`, `AGENTS.md`, and `docs/design/README.md`.                                                                                                                                                                                                               | `OptimizerTestCase` (bytecode inspection verifying zero `Template`/`Placeholder` allocation on direct `.render()`), full 3-mode `mvn -B package`, `mvn -q verify -Pbatest`, `-format -check`, and byte-identical `examples/raytracer-argon/scene.ppm`. |
 
 ---
 

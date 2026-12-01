@@ -312,6 +312,20 @@
                         <trimTrailingWhitespace/>
                         <endWithNewline/>
                     </java>
+                    <markdown>
+                        <includes>
+                            <include>**/*.md</include>
+                            <include>.agents/**/*.md</include>
+                        </includes>
+                        <excludes>
+                            <exclude>target/**</exclude>
+                        </excludes>
+                        <flexmark>
+                            <emulationProfile>GITHUB</emulationProfile>
+                            <extensions>YamlFrontMatter</extensions>
+                        </flexmark>
+                        <endWithNewline/>
+                    </markdown>
                 </configuration>
                 <executions>
                     <execution>

@@ -17,8 +17,6 @@ var tick = 0
 def bump = fn io (): int -> (tick += 1; tick)
 ```
 
-
-
 ## Idempotent Babble (inlined and non-inlined) and Math.abs calls
 
 ```babble

@@ -7,8 +7,6 @@ References: BIP001, BIP014; targets CodeGenerator, HirBuilder, HirEmitter
 def dynNum = fn (v: int | double): int | double -> ( v )
 ```
 
-
-
 ## Unary negation on int, double, and int | double union
 
 ```babble

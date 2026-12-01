@@ -972,6 +972,3 @@ fn distNest (n:int) -> double {pure unique}
                 (set tot += var(t)))))))))
   var(tot)
 ```
-
-
-

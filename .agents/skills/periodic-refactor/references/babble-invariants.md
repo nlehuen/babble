@@ -51,6 +51,7 @@ Avoid introducing unnecessary boxing, extra per-node/per-call allocations, deep 
 ## 5. Tiered Verification Ladder
 
 ### Fast inner loop (after each incremental step)
+
 ```bash
 # Boundary & architecture checks
 mvn -q test -Dtest=ArchitectureBoundaryTestCase,RuntimeBoundaryTestCase
@@ -66,6 +67,7 @@ git status -- src/test/batest
 ```
 
 ### Milestone / PR gate (end of weekly session)
+
 ```bash
 # One-command local parallel CI gate (uses cached JDK 21 + Node 22 container by default; add --argon for raytracer check)
 ./src/tools/ci_gate.sh --protect-batest

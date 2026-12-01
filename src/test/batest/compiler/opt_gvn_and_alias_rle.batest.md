@@ -458,4 +458,3 @@ fn widenAs (x:int) -> obj {injective unique}
 fn nc (x:obj) -> int {pure}
   (if (<>:bool var(x) null) (as (narrow.nonnull var(x)) int|int|) -1:int)
 ```
-

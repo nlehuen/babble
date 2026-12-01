@@ -1,12 +1,12 @@
 # BIP006: module sources and ahead-of-time compilation
 
-| | |
-|---|---|
-| **BIP** | 006 |
-| **Date** | 2026-11-14 |
-| **Status** | Accepted: the questions of §10 (`BIP006-Q1`–`BIP006-Q8`) were decided (`BIP006-D1`–`BIP006-D8`) as recommended. Covers steps `BIP005-I4` and `BIP005-I5` of [bip005_modules.md](bip005_modules.md) (§11, §12), designed together because `BIP005-I5` is the main user of `BIP005-I4`'s API. `BIP006-I1` (§3), `BIP006-I2`–`BIP006-I3` (§4), and `BIP006-I4`–`BIP006-I6` (§5) are implemented. |
-| **Depends on** | [bip005_modules.md](bip005_modules.md) (static imports, the module cache, module types), [bip001_bytecode-compiler.md](bip001_bytecode-compiler.md) (`BIP001-I4`, the class layout, `Bootstrap`) |
-| **Unblocks** | Babble programs shipped as a jar, hosts serving modules from anywhere, module tests without temporary files |
+|                |                                                                                                                                                                                                                                                                                                                                                                                               |
+|----------------|-----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| **BIP**        | 006                                                                                                                                                                                                                                                                                                                                                                                           |
+| **Date**       | 2026-11-14                                                                                                                                                                                                                                                                                                                                                                                    |
+| **Status**     | Accepted: the questions of §10 (`BIP006-Q1`–`BIP006-Q8`) were decided (`BIP006-D1`–`BIP006-D8`) as recommended. Covers steps `BIP005-I4` and `BIP005-I5` of [bip005_modules.md](bip005_modules.md) (§11, §12), designed together because `BIP005-I5` is the main user of `BIP005-I4`'s API. `BIP006-I1` (§3), `BIP006-I2`–`BIP006-I3` (§4), and `BIP006-I4`–`BIP006-I6` (§5) are implemented. |
+| **Depends on** | [bip005_modules.md](bip005_modules.md) (static imports, the module cache, module types), [bip001_bytecode-compiler.md](bip001_bytecode-compiler.md) (`BIP001-I4`, the class layout, `Bootstrap`)                                                                                                                                                                                              |
+| **Unblocks**   | Babble programs shipped as a jar, hosts serving modules from anywhere, module tests without temporary files                                                                                                                                                                                                                                                                                   |
 
 ## 1. Summary
 
@@ -70,18 +70,18 @@ not have ?
 So the Babble runtime is small, and what it adds to the JRE is the language's semantics, not
 infrastructure:
 
-| What | Classes | Why the JRE doesn't have it |
-|---|---|---|
-| Operators and truth | `Operators`, `Truth`, `Values` | Babble's arithmetic (int wrap-around, int/double mixing), `==` across number types, what is true |
-| Calls | `Arguments`, `Calls`, `Callable`, `CallSite`, `OpSite`, `Frames`, `Undefined` | named and optional parameters, the one binding algorithm both backends share, the source texts errors quote |
-| Inline caches | `Bootstrap` and its call sites | the `invokedynamic` bootstraps generated code links against |
-| Functions | `BabbleFunction`, `CompiledFunction`, `FunctionBody`, `BoundMethod`, `Cell` | function values, closures' captured cells, methods bound to receivers |
-| Object model | `BabbleClass`, `BabbleInstance`, `BabbleInterface`, `BabbleType`, `ClassShape`, `Classes`, `Supers`, `Members`, `HasMembers`, `CompiledMethod`, `ClassBody`, `MethodBody`, `InstanceFactory` | classes as values, interfaces with defaults, value classes, privacy, `super` |
-| Types | `Types` | runtime boundary type checks, from string descriptors |
-| Java interop | `JavaPackage`, `JavaClass`, `JavaMethod`, `BoundJavaMethod`, `JavaObject`, `JavaType`, `JavaValue`, `JavaDefaultCall`, `Overloads`, `JavaTypes`, `Faces` | Babble's overload resolution, functions as functional interfaces, instances as Java interfaces |
-| Scopes and errors | `Namespace`, `Scope`, `Slot`, `BabbleException` | the file scope and packages, which compiled code keeps as namespaces; the language's errors |
-| Modules | `Module`, `ScriptRuntime` | the module value, and the per-eval state |
-| Built-ins | `PrintFunction`, `AssertFunction`, `SameFunction`, `ClassofFunction`, `ImportFunction` | `print`, `assert`, `same`, `classof`, `import` |
+|        What         |                                                                                           Classes                                                                                            |                                         Why the JRE doesn't have it                                         |
+|---------------------|----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|-------------------------------------------------------------------------------------------------------------|
+| Operators and truth | `Operators`, `Truth`, `Values`                                                                                                                                                               | Babble's arithmetic (int wrap-around, int/double mixing), `==` across number types, what is true            |
+| Calls               | `Arguments`, `Calls`, `Callable`, `CallSite`, `OpSite`, `Frames`, `Undefined`                                                                                                                | named and optional parameters, the one binding algorithm both backends share, the source texts errors quote |
+| Inline caches       | `Bootstrap` and its call sites                                                                                                                                                               | the `invokedynamic` bootstraps generated code links against                                                 |
+| Functions           | `BabbleFunction`, `CompiledFunction`, `FunctionBody`, `BoundMethod`, `Cell`                                                                                                                  | function values, closures' captured cells, methods bound to receivers                                       |
+| Object model        | `BabbleClass`, `BabbleInstance`, `BabbleInterface`, `BabbleType`, `ClassShape`, `Classes`, `Supers`, `Members`, `HasMembers`, `CompiledMethod`, `ClassBody`, `MethodBody`, `InstanceFactory` | classes as values, interfaces with defaults, value classes, privacy, `super`                                |
+| Types               | `Types`                                                                                                                                                                                      | runtime boundary type checks, from string descriptors                                                       |
+| Java interop        | `JavaPackage`, `JavaClass`, `JavaMethod`, `BoundJavaMethod`, `JavaObject`, `JavaType`, `JavaValue`, `JavaDefaultCall`, `Overloads`, `JavaTypes`, `Faces`                                     | Babble's overload resolution, functions as functional interfaces, instances as Java interfaces              |
+| Scopes and errors   | `Namespace`, `Scope`, `Slot`, `BabbleException`                                                                                                                                              | the file scope and packages, which compiled code keeps as namespaces; the language's errors                 |
+| Modules             | `Module`, `ScriptRuntime`                                                                                                                                                                    | the module value, and the per-eval state                                                                    |
+| Built-ins           | `PrintFunction`, `AssertFunction`, `SameFunction`, `ClassofFunction`, `ImportFunction`                                                                                                       | `print`, `assert`, `same`, `classof`, `import`                                                              |
 
 Two runtime features matter beyond packaging. `Faces` uses `java.lang.reflect.Proxy`, and Java
 interop uses reflection; both are in `java.base`, but both need configuration for a GraalVM
@@ -109,24 +109,29 @@ Before either feature, the split of §2 is made explicit, with no change of beha
   `ImportFunction` calls it for names ending in `.ba`. The engine implements it by compiling
   (today's `importModule`, through its cache); the AOT launcher implements it from the jar's
   index (§5.4). Neither the runtime nor the jar sees how the other does it.
+
 * **`javax.script` leaves the runtime.** `ScriptRuntime` holds the writer `print` uses, not a
   `ScriptContext`, and the `Modules`, not a `ScriptEngine`. The engine adapts its context when it
   creates a runtime. The runtime then needs `java.base` alone.
+
 * **`Namespace`, `Scope`, `Slot` and `BabbleException` move to the runtime package**: their
   packages, `engine.impl` and `engine`, also hold the interpreter and the engine. Moving
   `BabbleException` changes every error message, which starts with its name
   (`org.babblelang.runtime.BabbleException: …`): a breaking change, accepted since Babble has
   no users to break. The built-ins keep their packages, `engine.impl.natives` and
   `engine.impl.natives.java`, which hold nothing else. The runtime is those packages.
+
 * **A test keeps the boundary.** `RuntimeBoundaryTestCase` reads the constant pool of every
   runtime class file and fails on a reference to the parser, the analysis, the compiler, the
   interpreter, the engine, a library, or a JDK package outside `java.base`. Run against the code
   before `BIP006-I1`, it reports exactly the edges `BIP006-I1` removes. Without it,
   the next convenience import puts the compiler back into every jar.
+
 * **A runtime jar.** The build also produces `babble-<version>-runtime.jar`, the runtime
   alone (68 classes, 100 KB), with a classifier: a second artifact of the same module, rather
   than a Maven multi-module build (`BIP006-D1`). A script compiled by the engine runs with that jar alone
   on the class path.
+
 * **Sessions keep their modules.** An interactive session keeps one `Modules` for its
   lifetime, as one long eval: a module imported by several inputs is loaded once. Before `BIP006-I1`,
   each input loaded its modules afresh.
@@ -309,12 +314,14 @@ render takes 60 s from its jar against 68 s through the engine, with the same `s
   a dynamic import of a module the jar doesn't hold is compiled from its file, as the engine
   would. The root is the system property `babble.root`, else the index's root resolved from
   the jar's directory (`-o out/app.jar` records `..`), else the working directory.
+
 * A compiled module's static imports are analysed from their files (the sources must be
   there, even of modules the jar holds), but at runtime an import the jar holds is the jar's
   module: it runs once, and its state is shared with the rest of the program. Their type ids
   are the same (§5.2), so the types agree, as long as the files are those the jar was compiled
   from. Errors read as in the engine (`Cannot import lib/x.ba: no such file: /root/lib/x.ba`,
   `Syntax error: …`), and lines in compiled modules are reported like the jar's.
+
 * **Once per eval, cycles, read-only exports**: unchanged, they are the runtime's `Module` and
   the per-eval table, which do not care where a module's class came from.
 
@@ -342,14 +349,14 @@ runtime.
 
 ## 7. Steps
 
-| Step | Content | State |
-|---|---|---|
-| **`BIP006-I1`** | The runtime boundary (§3): `Implicits`, `Modules`, `ScriptRuntime` without `javax.script`, the moves, the boundary test, the runtime jar. No change of behaviour but sessions loading a module once. | Done. |
-| **`BIP006-I2`** | `ModuleSource`, `ModuleId`, `FileModuleSource` as the default; the engine's cache keyed by `ModuleId` and versions. | Done. |
-| **`BIP006-I3`** | `MapModuleSource`, `ClassPathModuleSource`, `FileModuleSource(root)`; module tests moved to `MapModuleSource` where files are incidental. | Done: `BabbleModulesTestCase` runs in memory, `FileModulesTestCase` keeps what is particular to files and the class path. |
-| **`BIP006-I4`** | Stable class names, type ids and source names (§5.2), in the engine too. | Done. |
-| **`BIP006-I5`** | `babblec` (`-compile … -o …`), the index, the launcher, the runtime copied in. | Done, with dynamic imports of indexed modules; the index is a text resource rather than a class (§5.1). `BabblecTestCase` runs the jars in fresh JVMs. |
-| **`BIP006-I6`** | Dynamic imports in a compiled program of modules it does not index: a module compiler through `ServiceLoader`, else the error of §5.4. | Done: `runtime.ModuleCompiler`, `compiler.FileModuleCompiler`, the root in the index and `babble.root`. |
+|      Step       |                                                                                               Content                                                                                                |                                                                         State                                                                          |
+|-----------------|------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|--------------------------------------------------------------------------------------------------------------------------------------------------------|
+| **`BIP006-I1`** | The runtime boundary (§3): `Implicits`, `Modules`, `ScriptRuntime` without `javax.script`, the moves, the boundary test, the runtime jar. No change of behaviour but sessions loading a module once. | Done.                                                                                                                                                  |
+| **`BIP006-I2`** | `ModuleSource`, `ModuleId`, `FileModuleSource` as the default; the engine's cache keyed by `ModuleId` and versions.                                                                                  | Done.                                                                                                                                                  |
+| **`BIP006-I3`** | `MapModuleSource`, `ClassPathModuleSource`, `FileModuleSource(root)`; module tests moved to `MapModuleSource` where files are incidental.                                                            | Done: `BabbleModulesTestCase` runs in memory, `FileModulesTestCase` keeps what is particular to files and the class path.                              |
+| **`BIP006-I4`** | Stable class names, type ids and source names (§5.2), in the engine too.                                                                                                                             | Done.                                                                                                                                                  |
+| **`BIP006-I5`** | `babblec` (`-compile … -o …`), the index, the launcher, the runtime copied in.                                                                                                                       | Done, with dynamic imports of indexed modules; the index is a text resource rather than a class (§5.1). `BabblecTestCase` runs the jars in fresh JVMs. |
+| **`BIP006-I6`** | Dynamic imports in a compiled program of modules it does not index: a module compiler through `ServiceLoader`, else the error of §5.4.                                                               | Done: `runtime.ModuleCompiler`, `compiler.FileModuleCompiler`, the root in the index and `babble.root`.                                                |
 
 Each step leaves both modes passing the whole suite. The acceptance test of `BIP005-I5` is both ray
 tracers compiled into jars and run on a JRE without Babble on the class path: argon's
