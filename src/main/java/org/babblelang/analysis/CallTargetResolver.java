@@ -960,6 +960,26 @@ final class CallTargetResolver {
                 for (Type.Function f : ov.alternatives()) {
                     out.add(candidateForFunction(f, argOrig));
                 }
+            } else if (m instanceof Type.JavaMethod jm) {
+                EffectChecker.JavaCallProfile prof =
+                        ec.javaResolver.resolveJavaMethodProfile(jm.owner(), jm.name());
+                out.add(
+                        new CallTransfer.CallbackCandidate(
+                                false,
+                                prof.effects(),
+                                !prof.effects().isNothrow(),
+                                prof.receiverMode(),
+                                prof.paramModes(),
+                                Set.of(),
+                                Set.of(),
+                                false,
+                                jm.name(),
+                                false,
+                                argOrig != null
+                                        ? argOrig.flattenElements()
+                                        : Reachability.Origin.IMMUTABLE,
+                                false,
+                                EffectChecker.EMPTY_SUMMARY_BITS));
             } else if (m != Type.ERROR && m != Type.NULL) {
                 out.add(CallTransfer.CallbackCandidate.UNKNOWN);
             }

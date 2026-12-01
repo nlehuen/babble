@@ -163,6 +163,9 @@ final class CallbackTransfer {
             state.accum.applyEffects(EffectSet.IO_DECLARED);
             state.accum.throwsJavaError = true;
             state.accum.stmtHasSideEffect = true;
+            if (arg.effectiveOrigin().capture != null) {
+                applyArgCaptureSlots(arg, argIndex, input, state, port, participants, orderKey);
+            }
             return Reachability.Origin.IMMUTABLE;
         }
         state.accum.applyEffects(cand.effects());
@@ -207,45 +210,7 @@ final class CallbackTransfer {
                         port);
             }
         } else if (arg.effectiveOrigin().capture != null) {
-            Reachability.CaptureInfo cap = arg.effectiveOrigin().capture;
-            state.accum.applyFrameOwners(
-                    state.config, cap.frameReadOwners(), cap.frameWriteOwners(), port);
-            for (Reachability.CapturedSlot slot : cap.slots()) {
-                if (slot.mut()) {
-                    if (slot.frozen()) {
-                        port.report("Cannot call mut method on frozen value", input.callKey());
-                    } else {
-                        EffectEscapeRules.recordTargetMutation(
-                                state,
-                                slot.origin(),
-                                false,
-                                "forwarded mut callback " + arg.label(),
-                                input.callKey(),
-                                slot.shallow(),
-                                port);
-                    }
-                    participants.add(
-                            new CallTransfer.ExclusivityParticipant(
-                                    slot.origin(),
-                                    true,
-                                    slot.shallow(),
-                                    arg.siteKey(),
-                                    slot.label() != null ? slot.label() : arg.label(),
-                                    argIndex,
-                                    orderKey));
-                } else {
-                    EffectEscapeRules.recordTargetRead(state, slot.origin(), Type.ANY, port);
-                    participants.add(
-                            new CallTransfer.ExclusivityParticipant(
-                                    slot.origin(),
-                                    false,
-                                    false,
-                                    arg.siteKey(),
-                                    slot.label() != null ? slot.label() : arg.label(),
-                                    argIndex,
-                                    orderKey));
-                }
-            }
+            applyArgCaptureSlots(arg, argIndex, input, state, port, participants, orderKey);
         } else if (cand.effects().mutThis()) {
             if (cand.lexicallyEnclosed()) {
                 boolean shallow = cand.receiverMode() == null || cand.receiverMode().shallow();
@@ -293,6 +258,55 @@ final class CallbackTransfer {
                 arg,
                 state,
                 port);
+    }
+
+    private static void applyArgCaptureSlots(
+            CallTransfer.CallArg arg,
+            int argIndex,
+            CallTransfer.CallSiteInput input,
+            EffectFlowState state,
+            EffectDiagnosticPort port,
+            List<CallTransfer.ExclusivityParticipant> participants,
+            int orderKey) {
+        Reachability.CaptureInfo cap = arg.effectiveOrigin().capture;
+        state.accum.applyFrameOwners(
+                state.config, cap.frameReadOwners(), cap.frameWriteOwners(), port);
+        for (Reachability.CapturedSlot slot : cap.slots()) {
+            if (slot.mut()) {
+                if (slot.frozen()) {
+                    port.report("Cannot call mut method on frozen value", input.callKey());
+                } else {
+                    EffectEscapeRules.recordTargetMutation(
+                            state,
+                            slot.origin(),
+                            false,
+                            "forwarded mut callback " + arg.label(),
+                            input.callKey(),
+                            slot.shallow(),
+                            port);
+                }
+                participants.add(
+                        new CallTransfer.ExclusivityParticipant(
+                                slot.origin(),
+                                true,
+                                slot.shallow(),
+                                arg.siteKey(),
+                                slot.label() != null ? slot.label() : arg.label(),
+                                argIndex,
+                                orderKey));
+            } else {
+                EffectEscapeRules.recordTargetRead(state, slot.origin(), Type.ANY, port);
+                participants.add(
+                        new CallTransfer.ExclusivityParticipant(
+                                slot.origin(),
+                                false,
+                                false,
+                                arg.siteKey(),
+                                slot.label() != null ? slot.label() : arg.label(),
+                                argIndex,
+                                orderKey));
+            }
+        }
     }
 
     private static Reachability.Origin applyCallbackArgFlow(
