@@ -295,6 +295,16 @@ final class EffectEscapeRules {
             }
         }
         if (effectiveTarget.external || !hitParamOrThis) {
+            if (effectiveTarget.external) {
+                for (Object k : effectiveTarget.directKeys) {
+                    state.accum.mutatedOuterDecls.merge(k, shallow, (a, b) -> a && b);
+                }
+                for (Reachability.PathKey pk : effectiveTarget.allReachablePaths()) {
+                    if (pk.root() != null) {
+                        state.accum.mutatedOuterDecls.merge(pk.root(), shallow, (a, b) -> a && b);
+                    }
+                }
+            }
             state.accum.hermetic = false;
             if (state.config.constrainedPureOrHermetic()) {
                 port.report(

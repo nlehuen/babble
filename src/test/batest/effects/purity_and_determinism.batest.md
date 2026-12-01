@@ -392,7 +392,7 @@ monotone requires ordered parameter and return types without mut
 def C = class (var v: int) (
     def mMut = fn mut (): int -> ( this.v = 1; this.v )
     def mPure = fn (): int -> ( this.v )
-    def pick = fn shared (flag: bool) -> (
+    def pick = fn mut shared (flag: bool) -> (
         if flag then ( this.mMut ) else ( this.mPure )
     )
 )

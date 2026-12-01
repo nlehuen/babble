@@ -1,8 +1,10 @@
 package org.babblelang.analysis;
 
+import java.util.ArrayList;
 import java.util.BitSet;
 import java.util.EnumSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import org.antlr.v4.runtime.ParserRuleContext;
 import org.antlr.v4.runtime.tree.ParseTree;
@@ -468,8 +470,19 @@ final class InitEffectAnalyzer {
         }
         Reachability.Origin closure = Reachability.Origin.IMMUTABLE;
         Set<Reachability.PathKey> capturedPaths = new java.util.HashSet<>();
+        List<Reachability.CapturedSlot> capturedSlots = new ArrayList<>();
+        Map<Object, Boolean> mutatedOuter = ec.closureMutatedDecls.getOrDefault(inner, Map.of());
         if (w.innerContainsThis(inner)) {
             capturedPaths.add(new Reachability.PathKey(Reachability.THIS_KEY, List.of(), true));
+            boolean mutThis = innerSum != null && innerSum.effects().mutThis();
+            boolean shallowThis = mutThis && !innerSum.deepMutThis();
+            capturedSlots.add(
+                    new Reachability.CapturedSlot(
+                            Reachability.Origin.ofThis(Reachability.THIS_KEY, false),
+                            mutThis,
+                            shallowThis,
+                            false,
+                            "this"));
             if (!frameLocal) {
                 closure =
                         Reachability.Origin.ofThis(Reachability.THIS_KEY, false)
@@ -525,6 +538,13 @@ final class InitEffectAnalyzer {
                 } else {
                     capturedPaths.addAll(capPaths);
                 }
+                Boolean shallowFlag = mutatedOuter.get(decl);
+                boolean capMut = shallowFlag != null;
+                boolean capShallow = Boolean.TRUE.equals(shallowFlag);
+                boolean capFrozen = w.containsFrozen(ec.checker.typeOfDeclarationForEffects(decl));
+                capturedSlots.add(
+                        new Reachability.CapturedSlot(
+                                orig, capMut, capShallow, capFrozen, cap.name()));
             }
             if (w.config.paramIndex().containsKey(decl)
                     || w.config.pseudoForwarded().containsKey(decl)) {
@@ -536,9 +556,16 @@ final class InitEffectAnalyzer {
             }
         }
         collectOuterRefPaths(ec, w, inner, inner, capturedPaths);
-        return capturedPaths.isEmpty()
-                ? closure
-                : closure.withAddedPaths(Set.copyOf(capturedPaths));
+        Reachability.Origin out =
+                capturedPaths.isEmpty()
+                        ? closure
+                        : closure.withAddedPaths(Set.copyOf(capturedPaths));
+        Reachability.CaptureInfo capInfo =
+                Reachability.CaptureInfo.of(
+                        capturedSlots,
+                        innerSum != null ? innerSum.frameReadOwners() : Set.of(),
+                        innerSum != null ? innerSum.frameWriteOwners() : Set.of());
+        return capInfo != null ? out.withCapture(capInfo) : out;
     }
 
     private static void collectOuterRefPaths(

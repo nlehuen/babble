@@ -515,6 +515,13 @@ final class EffectChecker {
     final Map<ParserRuleContext, Set<ParserRuleContext>> returnedFrameLocals =
             new IdentityHashMap<>();
 
+    /**
+     * Outer declarations mutated by each closure literal, mapped to {@code shallow} ({@code
+     * BIP052-D12}).
+     */
+    final Map<ParserRuleContext, Map<Object, Boolean>> closureMutatedDecls =
+            new IdentityHashMap<>();
+
     final Set<ParserRuleContext> escapedCapturedLocals =
             Collections.newSetFromMap(new IdentityHashMap<>());
 
@@ -574,6 +581,7 @@ final class EffectChecker {
         frameLocalOwner.clear();
         callingFrameLocalOwner.clear();
         returnedFrameLocals.clear();
+        closureMutatedDecls.clear();
         escapedCapturedLocals.clear();
         summaries.clear();
         symbolicSummaries.clear();
@@ -1158,6 +1166,11 @@ final class EffectChecker {
                         false,
                         false,
                         false);
+        if (!analyzer.accum.mutatedOuterDecls.isEmpty()) {
+            closureMutatedDecls.put(fn, new IdentityHashMap<>(analyzer.accum.mutatedOuterDecls));
+        } else {
+            closureMutatedDecls.remove(fn);
+        }
         CallableSummary residual =
                 new CallableSummary(
                         nextSet,

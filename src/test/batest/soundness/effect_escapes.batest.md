@@ -785,3 +785,70 @@ println(mk())
 ```error
 Function mk violates deterministic guarantee: mark function as volatile (or io)
 ```
+
+## Bound mut method aliased through local variable enforces exclusivity (BIP052-D2)
+
+```babble
+def Box = class (var x: int) (
+    def inc = fn mut (): int -> ( this.x += 1; this.x )
+)
+def run = fn calling f (b: Box, f: fn (): int): int -> (
+    def before = b.x
+    def after = f()
+    before + after
+)
+def bad = fn (mut b: Box): int -> (
+    def f = b.inc
+    run(b, f)
+)
+```
+
+```error
+Exclusivity error: mut target b aliases argument b
+```
+
+## Bound mut method joined across branches preserves capture exclusivity (BIP052-D2)
+
+```babble
+def Box = class (var x: int) (
+    def inc = fn mut (): int -> ( this.x += 1; this.x )
+)
+def run = fn calling f (b: Box, f: fn (): int): int -> ( f(); b.x )
+def bad = fn (c: bool, mut a: Box, mut b: Box): int -> (
+    def f = if c then ( a.inc ) else ( b.inc )
+    run(a, f)
+)
+```
+
+```error
+Exclusivity error: mut target a aliases argument a
+```
+
+## Selecting bound mut method on this inside shared method requires mut (BIP052-D11)
+
+```babble
+def Box = class (var x: int) (
+    def inc = fn mut (): int -> ( this.x += 1; this.x )
+    def leak = fn shared () -> ( this.inc )
+)
+```
+
+```error
+Cannot mutate this (bound mut method inc): function is not declared mut
+```
+
+## Direct call to bound mut method aliasing an argument is rejected (BIP052-D2)
+
+```babble
+def Box = class (var x: int) (
+    def incWith = fn mut (other: Box): int -> ( this.x += other.x; this.x )
+)
+def bad = fn (mut b: Box): int -> (
+    def f = b.incWith
+    f(b)
+)
+```
+
+```error
+Exclusivity error: mut target b aliases argument b
+```

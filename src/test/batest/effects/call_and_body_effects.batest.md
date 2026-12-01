@@ -144,10 +144,27 @@ def bad = fn (mut b: Box): int -> ( runCb(b.inc, b) )
 Exclusivity error: mut target b aliases argument b
 ```
 
-## Forwarded mut callback held in local variable is rejected in pure function
+## Forwarded mut callback held in local variable stays pure when receiver is mut and disjoint
 
 ```babble
-def bad = fn (mut b: Box, other: Box): int -> ( def m = b.inc; runCb(m, other) )
+def okLocal = fn (mut b: Box, other: Box): int -> ( def m = b.inc; runCb(m, other) )
+assert(okLocal(Box(2), Box(5)) == 8)
+```
+
+## Forwarded mut callback held in local variable aliasing another argument is rejected
+
+```babble
+def badAlias = fn (mut b: Box): int -> ( def m = b.inc; runCb(m, b) )
+```
+
+```error
+Exclusivity error: mut target b aliases argument b
+```
+
+## Forwarded opaque mut callback parameter is rejected in pure function
+
+```babble
+def bad = fn (m: fn mut (): int, other: Box): int -> ( runCb(m, other) )
 ```
 
 ```error

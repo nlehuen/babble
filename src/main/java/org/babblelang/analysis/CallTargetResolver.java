@@ -859,38 +859,6 @@ final class CallTargetResolver {
             List<CallTransfer.CallbackCandidate> candidates = List.of();
             if (isForwardedSlot && !forwardedParam) {
                 candidates = buildBabbleCallbackCandidates(argType);
-                // P2 bridge for boundMethodReceivers (retired when P4 attaches CaptureInfo at
-                // evalSelector).
-                boolean anyMutThis = false;
-                for (CallTransfer.CallbackCandidate c : candidates) {
-                    if (!c.unknown() && c.effects().mutThis()) {
-                        anyMutThis = true;
-                        break;
-                    }
-                }
-                if (anyMutThis && effectiveOrig.capture == null) {
-                    BabbleParser.ExpressionContext unwrapped =
-                            EffectBodyWalker.unwrapParens(argExprs[i]);
-                    if (unwrapped instanceof BabbleParser.SelectorContext s
-                            && s.expression() != null) {
-                        Reachability.Origin boundRecv = w.boundMethodReceivers.get(s);
-                        if (boundRecv != null) {
-                            boolean frozen = w.containsFrozen(w.effectiveType(s.expression()));
-                            Reachability.CaptureInfo cap =
-                                    Reachability.CaptureInfo.of(
-                                            List.of(
-                                                    new Reachability.CapturedSlot(
-                                                            boundRecv,
-                                                            true,
-                                                            false,
-                                                            frozen,
-                                                            s.expression().getText())),
-                                            Set.of(),
-                                            Set.of());
-                            effectiveOrig = effectiveOrig.withCapture(cap);
-                        }
-                    }
-                }
             }
             out.add(
                     new CallTransfer.CallArg(

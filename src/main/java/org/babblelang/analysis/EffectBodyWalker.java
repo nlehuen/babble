@@ -43,8 +43,6 @@ final class EffectBodyWalker implements EffectDiagnosticPort {
 
     final Set<String> reportedMessages = new HashSet<>();
     final Deque<MatchEffectAnalyzer.CasePureFrame> casePureStack = new ArrayDeque<>();
-    final Map<ParserRuleContext, Reachability.Origin> boundMethodReceivers =
-            new IdentityHashMap<>();
 
     EffectBodyWalker(
             EffectChecker ec,
@@ -1130,17 +1128,19 @@ final class EffectBodyWalker implements EffectDiagnosticPort {
             accum.nothrow = false;
         }
         boolean isFunctionType = resType instanceof Type.Function;
-        if (isFunctionType) {
-            boundMethodReceivers.put(sel, recvOrig);
-        }
+        boolean isBoundMethod =
+                isFunctionType
+                        || resType instanceof Type.Overloaded
+                        || resType instanceof Type.JavaMethod;
         if (!isFunctionType && mayThrowFieldTdz(recvType, fieldName)) {
             accum.nothrow = false;
         }
-        if (isMutBoundMethodSelection(recvType, fieldName, resType)) {
+        boolean isMutBound = isMutBoundMethodSelection(recvType, fieldName, resType);
+        if (isMutBound) {
             if (containsFrozen(recvType)) {
                 reportOnce("Cannot call mut method on frozen value", sel);
             } else {
-                if (recvOrig.aliasesThis && !config.inferMut() && !config.explicitSharedThis()) {
+                if (recvOrig.aliasesThis) {
                     recordTargetMutation(
                             recvOrig, sel, "bound mut method " + fieldName, sel, false);
                 }
@@ -1151,15 +1151,19 @@ final class EffectBodyWalker implements EffectDiagnosticPort {
                         if (p < config.paramCount()
                                 && p < accum.mutParams.length
                                 && !accum.mutParams[p]) {
-                            String pName = config.paramName(p);
-                            reportOnce(
-                                    "Cannot mutate parameter "
-                                            + pName
-                                            + " (bound mut method "
-                                            + fieldName
-                                            + "): mark parameter as mut "
-                                            + pName,
-                                    sel);
+                            if (config.inferMut()) {
+                                accum.mutParams[p] = true;
+                            } else {
+                                String pName = config.paramName(p);
+                                reportOnce(
+                                        "Cannot mutate parameter "
+                                                + pName
+                                                + " (bound mut method "
+                                                + fieldName
+                                                + "): mark parameter as mut "
+                                                + pName,
+                                        sel);
+                            }
                         }
                     }
                 }
@@ -1168,7 +1172,51 @@ final class EffectBodyWalker implements EffectDiagnosticPort {
         if (readsMutableBabbleMember(recvType, fieldName, isFunctionType)) {
             recordTargetRead(recvOrig, recvType);
         }
-        return recvOrig.deriveMember(fieldName, immRes);
+        Reachability.Origin derived = recvOrig.deriveMember(fieldName, immRes);
+        if (isBoundMethod && (isMutBound || recvOrig != Reachability.Origin.IMMUTABLE)) {
+            boolean shallowMut =
+                    isMutBound && isShallowBoundMethodSelection(recvType, fieldName, resType);
+            boolean frozenRecv = containsFrozen(recvType);
+            Reachability.CaptureInfo cap =
+                    Reachability.CaptureInfo.of(
+                            List.of(
+                                    new Reachability.CapturedSlot(
+                                            recvOrig,
+                                            isMutBound,
+                                            shallowMut,
+                                            frozenRecv,
+                                            sel.expression().getText())),
+                            Set.of(),
+                            Set.of());
+            return derived.withCapture(cap);
+        }
+        return derived;
+    }
+
+    private boolean isShallowBoundMethodSelection(Type recvType, String fieldName, Type resType) {
+        if (resType instanceof Type.Function tf) {
+            BabbleParser.FunctionLiteralContext lit = typingResults.literalOf(tf);
+            if (lit != null) {
+                EffectChecker.CallableSummary sum = ec.summaries.get(lit);
+                if (sum != null) {
+                    return !sum.deepMutThis();
+                }
+            }
+            return false;
+        }
+        if (resType instanceof Type.Overloaded ov) {
+            boolean allShallow = !ov.alternatives().isEmpty();
+            for (Type.Function alt : ov.alternatives()) {
+                allShallow &= isShallowBoundMethodSelection(recvType, fieldName, alt);
+            }
+            return allShallow;
+        }
+        if (resType instanceof Type.JavaMethod jm) {
+            EffectChecker.JavaCallProfile prof =
+                    ec.javaResolver.resolveJavaMethodProfile(jm.owner(), jm.name());
+            return prof.shallow();
+        }
+        return false;
     }
 
     private boolean mayThrowFieldTdz(Type recvType, String fieldName) {
