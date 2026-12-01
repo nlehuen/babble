@@ -72,7 +72,7 @@ done
 
 ## Wasm exceptions carry a preformatted message instead of a class and a detail message
 
-A Wasm exception holds one message string (`BIP032` round 13, `opt_r5_wasm_throwable_message_and_tostring_parity`): `getMessage()` of a runtime `ArithmeticException` includes its class name, the string of a Babble `exception` omits `org.babblelang.runtime.BabbleException: `, and an empty `getFirst()` or a string bounds failure reports Wasm's own message.
+A Wasm exception holds one message string (`BIP032` round 13, `opt_r5_wasm_throwable_message_and_tostring_parity`): `getMessage()` of a runtime `ArithmeticException` includes its class name, the string of a Babble `exception` omits `org.babblelang.runtime.jvm.BabbleException: `, and an empty `getFirst()` or a string bounds failure reports Wasm's own message.
 
 ```babble
 def div = fn (n: int, z: int): int -> (n // z)
@@ -85,7 +85,7 @@ println(try ("abc".substring(2, 1)) catch t: java.lang.Throwable then ("" + t.ge
 ```stdout
 # stdout backend:jvm
 / by zero
-org.babblelang.runtime.BabbleException: boom
+org.babblelang.runtime.jvm.BabbleException: boom
 java.util.NoSuchElementException
 Range [2, 1) out of bounds for length 3
 ```

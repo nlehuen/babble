@@ -38,13 +38,13 @@ import org.babblelang.engine.FileModuleSource;
 import org.babblelang.engine.ModuleId;
 import org.babblelang.engine.ModuleSource;
 import org.babblelang.engine.ModuleText;
-import org.babblelang.engine.impl.natives.java.JavaObject;
-import org.babblelang.runtime.CallSite;
-import org.babblelang.runtime.Callable;
-import org.babblelang.runtime.JavaValue;
-import org.babblelang.runtime.LogicalPaths;
-import org.babblelang.runtime.Module;
-import org.babblelang.runtime.ScriptRuntime;
+import org.babblelang.runtime.jvm.natives.java.JavaObject;
+import org.babblelang.common.CallSite;
+import org.babblelang.runtime.jvm.Callable;
+import org.babblelang.runtime.jvm.JavaValue;
+import org.babblelang.common.LogicalPaths;
+import org.babblelang.runtime.jvm.Module;
+import org.babblelang.runtime.jvm.ScriptRuntime;
 
 /**
  * Dedicated warm-JVM HTTP render server for fast iteration on Babble raytracer scenes.

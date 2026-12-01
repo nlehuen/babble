@@ -18,6 +18,7 @@ import java.util.List;
 import java.util.Set;
 import java.util.function.Function;
 import java.util.function.Supplier;
+import org.babblelang.common.ClassShape;
 import org.babblelang.effects.Associative;
 import org.babblelang.effects.Commutative;
 import org.babblelang.effects.Effect;
@@ -31,7 +32,6 @@ import org.babblelang.effects.Pure;
 import org.babblelang.effects.Shared;
 import org.babblelang.effects.Unique;
 import org.babblelang.effects.Volatile;
-import org.babblelang.runtime.ClassShape;
 
 /**
  * ANTLR-free 7-tier Java effect resolver, reflection bridge, and built-in type effect profiles

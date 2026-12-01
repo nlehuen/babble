@@ -14,7 +14,7 @@ import java.util.Set;
 import java.util.function.ToIntFunction;
 import org.babblelang.analysis.IntBounds;
 import org.babblelang.analysis.PrimitiveKind;
-import org.babblelang.runtime.TestOnly;
+import org.babblelang.common.TestOnly;
 
 /**
  * Compact, zero-dependency pure-expression E-graph with union-find, hash-consing,

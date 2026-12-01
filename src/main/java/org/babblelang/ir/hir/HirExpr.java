@@ -3,7 +3,7 @@ package org.babblelang.ir.hir;
 import java.util.List;
 import org.babblelang.analysis.LoweringTargets;
 import org.babblelang.analysis.PrimitiveKind;
-import org.babblelang.runtime.CallSite;
+import org.babblelang.common.CallSite;
 
 /**
  * Sealed hierarchy of High-Level Typed IR ({@code HIR}) expressions (BIP014-I1).

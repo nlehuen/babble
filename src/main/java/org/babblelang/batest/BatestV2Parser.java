@@ -10,11 +10,11 @@ import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.regex.PatternSyntaxException;
+import org.babblelang.common.LogicalPaths;
+import org.babblelang.common.TestOnly;
 import org.babblelang.ir.IrSnapshot;
 import org.babblelang.ir.IrTarget;
 import org.babblelang.ir.IrTier;
-import org.babblelang.runtime.LogicalPaths;
-import org.babblelang.runtime.TestOnly;
 
 /**
  * Constrained Markdown-fenced parser for {@code .batest.md} (v2) specification files ({@code

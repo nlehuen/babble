@@ -7,7 +7,7 @@ import org.antlr.v4.runtime.ParserRuleContext;
 import org.babblelang.effects.Effect;
 import org.babblelang.parser.BabbleLexer;
 import org.babblelang.parser.BabbleParser;
-import org.babblelang.runtime.Operators;
+import org.babblelang.runtime.jvm.Operators;
 
 /**
  * Operators and implicits: the types of arithmetic, comparisons and equality on numbers, strings

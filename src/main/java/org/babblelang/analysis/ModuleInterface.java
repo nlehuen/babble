@@ -135,8 +135,8 @@ public final class ModuleInterface {
     }
 
     /**
-     * The declaration-order index of an export in {@link org.babblelang.runtime.Module#exportAt},
-     * or -1.
+     * The declaration-order index of an export in {@link
+     * org.babblelang.runtime.jvm.Module#exportAt}, or -1.
      */
     public int exportIndex(String name) {
         return exportIndices.getOrDefault(name, -1);

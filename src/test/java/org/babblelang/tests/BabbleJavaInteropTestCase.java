@@ -1,10 +1,10 @@
 package org.babblelang.tests;
 
 import javax.script.ScriptException;
-import org.babblelang.engine.impl.natives.java.ImportFunction;
-import org.babblelang.engine.impl.natives.java.JavaClass;
-import org.babblelang.engine.impl.natives.java.JavaObject;
-import org.babblelang.engine.impl.natives.java.JavaPackage;
+import org.babblelang.runtime.jvm.natives.java.ImportFunction;
+import org.babblelang.runtime.jvm.natives.java.JavaClass;
+import org.babblelang.runtime.jvm.natives.java.JavaObject;
+import org.babblelang.runtime.jvm.natives.java.JavaPackage;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
 
@@ -63,7 +63,7 @@ public class BabbleJavaInteropTestCase extends BabbleTestBase {
             Assertions.assertTrue(
                     e.getMessage()
                             .startsWith(
-                                    "org.babblelang.runtime.BabbleException: No applicable overload of "
+                                    "org.babblelang.runtime.jvm.BabbleException: No applicable overload of "
                                             + "org.babblelang.tests.JavaClassDemo.nullable for (int, int)"),
                     e.getMessage());
         }
@@ -78,7 +78,7 @@ public class BabbleJavaInteropTestCase extends BabbleTestBase {
             Assertions.assertTrue(
                     e.getMessage()
                             .startsWith(
-                                    "org.babblelang.runtime.BabbleException: No applicable overload of "
+                                    "org.babblelang.runtime.jvm.BabbleException: No applicable overload of "
                                             + "java.lang.Math.abs for (null)"),
                     e.getMessage());
         }
@@ -95,7 +95,7 @@ public class BabbleJavaInteropTestCase extends BabbleTestBase {
             Assertions.assertTrue(
                     e.getMessage()
                             .startsWith(
-                                    "org.babblelang.runtime.BabbleException: Ambiguous call to "
+                                    "org.babblelang.runtime.jvm.BabbleException: Ambiguous call to "
                                             + "org.babblelang.tests.JavaClassDemo.ambiguous for (null)"),
                     e.getMessage());
         }

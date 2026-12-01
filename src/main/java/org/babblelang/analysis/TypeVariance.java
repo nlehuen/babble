@@ -12,7 +12,7 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
-import org.babblelang.runtime.ClassShape;
+import org.babblelang.common.ClassShape;
 
 /**
  * Soundness-preserving per-parameter covariance analysis for Babble generic types ({@code record},
@@ -48,7 +48,7 @@ final class TypeVariance {
     private record Key(Object owner, int paramIndex, boolean readOnly) {}
 
     private static final Set<Class<?>> OWNED_COVARIANT_JAVA =
-            Set.of(java.util.Optional.class, org.babblelang.runtime.Range.class);
+            Set.of(java.util.Optional.class, org.babblelang.runtime.jvm.Range.class);
 
     /**
      * Core JDK collection protocols and standard concrete collections whose read-only ({@code

@@ -4,7 +4,7 @@ import javax.script.CompiledScript;
 import javax.script.ScriptContext;
 import javax.script.ScriptEngine;
 import javax.script.ScriptException;
-import org.babblelang.runtime.ScriptRuntime;
+import org.babblelang.runtime.jvm.ScriptRuntime;
 
 /**
  * A script ready to run, in either mode. An eval normally gets fresh namespaces; a {@link

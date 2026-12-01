@@ -3,7 +3,7 @@ package org.babblelang.engine;
 import java.io.IOException;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
-import org.babblelang.runtime.LogicalPaths;
+import org.babblelang.common.LogicalPaths;
 
 /**
  * Modules kept in memory, by "/"-separated path: for tests, and for hosts that generate modules or

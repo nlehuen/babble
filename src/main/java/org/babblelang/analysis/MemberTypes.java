@@ -219,7 +219,7 @@ final class MemberTypes {
             return member;
         }
         if (receiver instanceof Type.JavaInstance instance) {
-            if (instance.type() == org.babblelang.runtime.Range.class) {
+            if (instance.type() == org.babblelang.runtime.jvm.Range.class) {
                 return rangeMember(instance, name, at);
             }
             return javaMember(instance.type(), instance.typeArguments(), name, false, at);
@@ -414,7 +414,7 @@ final class MemberTypes {
             return type;
         }
         List<java.lang.reflect.Method> methods =
-                org.babblelang.runtime.JavaTypes.methods(jm.owner(), jm.name());
+                org.babblelang.runtime.jvm.JavaTypes.methods(jm.owner(), jm.name());
         if (methods.isEmpty()) {
             return type;
         }
@@ -480,7 +480,7 @@ final class MemberTypes {
                     || JavaTypeBridge.hasJavaMethod(Object.class, name);
         }
         if (operand instanceof Type.JavaInstance java) {
-            if (java.type() == org.babblelang.runtime.Range.class) {
+            if (java.type() == org.babblelang.runtime.jvm.Range.class) {
                 return RANGE_MEMBER_NAMES.contains(name)
                         || "iterator".equals(name)
                         || "equals".equals(name)
@@ -566,7 +566,7 @@ final class MemberTypes {
                         && BlockScopes.isInDirectInit(checker.scopeOf(assign))
                         && ownerNode.uninitializedFields.contains(name);
         if (ownerNode != null
-                && ownerNode.kind == org.babblelang.runtime.ClassShape.Kind.VALUE_CLASS
+                && ownerNode.kind == org.babblelang.common.ClassShape.Kind.VALUE_CLASS
                 && receiver instanceof Type.Instance
                 && !allowInitWrite) {
             checker.warn("Value members are read-only: " + name, at);
@@ -772,7 +772,7 @@ final class MemberTypes {
                             ? JavaTypeBridge.javaTypeEnv(javaIface, ji.typeArguments())
                             : Map.of();
             for (java.lang.reflect.Method jm :
-                    org.babblelang.runtime.JavaTypes.abstractMethods(javaIface)) {
+                    org.babblelang.runtime.jvm.JavaTypes.abstractMethods(javaIface)) {
                 String sigKey = jm.getName() + "#" + org.objectweb.asm.Type.getMethodDescriptor(jm);
                 if (!checked.add(sigKey)) {
                     continue;
@@ -1141,7 +1141,7 @@ final class MemberTypes {
                     null);
         }
         if (unwrapped instanceof Type.JavaInstance ji) {
-            if (ji.type() == org.babblelang.runtime.Range.class) {
+            if (ji.type() == org.babblelang.runtime.jvm.Range.class) {
                 Type elem =
                         ji.typeArguments().isEmpty()
                                 ? Type.NULLABLE_ANY

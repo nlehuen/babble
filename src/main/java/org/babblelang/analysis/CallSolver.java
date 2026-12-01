@@ -13,7 +13,7 @@ import java.util.Map;
 import java.util.Set;
 import org.antlr.v4.runtime.ParserRuleContext;
 import org.babblelang.parser.BabbleParser;
-import org.babblelang.runtime.JavaTypes;
+import org.babblelang.runtime.jvm.JavaTypes;
 
 /**
  * Unified polymorphic call, operator, and function-value instantiation solver ({@code

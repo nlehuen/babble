@@ -14,11 +14,10 @@ import org.babblelang.analysis.LoweringTargets;
 import org.babblelang.analysis.ModuleInterface;
 import org.babblelang.analysis.PrimitiveKind;
 import org.babblelang.analysis.ScopeAnalysis;
+import org.babblelang.common.ClassShape;
 import org.babblelang.parser.BabbleBaseVisitor;
 import org.babblelang.parser.BabbleParser;
-import org.babblelang.runtime.ClassShape;
-import org.babblelang.runtime.JavaTypes;
-import org.objectweb.asm.Type;
+import org.babblelang.runtime.jvm.JavaTypes;
 
 /**
  * Pass 1 discovery, Pass 2 declaration lowering (functions, classes, objects, interfaces, static
@@ -691,7 +690,7 @@ final class HirDeclLowerer {
                     } else if (parent.javaClass() != null) {
                         Class<?> jc = parent.javaClass();
                         if (jc.isInterface() && JavaTypes.isAccessible(jc)) {
-                            String javaInternal = Type.getInternalName(jc);
+                            String javaInternal = jc.getName().replace('.', '/');
                             if (!extendedJvm.contains(javaInternal)) {
                                 extendedJvm.add(javaInternal);
                             }
@@ -1002,7 +1001,7 @@ final class HirDeclLowerer {
             }
         }
         for (Class<?> jc : javaIfaces) {
-            String javaInternal = Type.getInternalName(jc);
+            String javaInternal = jc.getName().replace('.', '/');
             if (!implemented.contains(javaInternal)) {
                 implemented.add(javaInternal);
             }

@@ -11,9 +11,9 @@ import java.util.Map;
 import java.util.Set;
 import org.antlr.v4.runtime.ParserRuleContext;
 import org.antlr.v4.runtime.Token;
+import org.babblelang.common.ClassShape;
 import org.babblelang.parser.BabbleBaseVisitor;
 import org.babblelang.parser.BabbleParser;
-import org.babblelang.runtime.ClassShape;
 
 /**
  * The analysis run on every file before either mode executes it. This first pass walks the scopes;

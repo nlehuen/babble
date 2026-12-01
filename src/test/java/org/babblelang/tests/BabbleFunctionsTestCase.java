@@ -1,7 +1,7 @@
 package org.babblelang.tests;
 
 import javax.script.ScriptException;
-import org.babblelang.runtime.BabbleFunction;
+import org.babblelang.runtime.jvm.BabbleFunction;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
 
@@ -39,7 +39,7 @@ public class BabbleFunctionsTestCase extends BabbleTestBase {
             Assertions.fail("Should report missing parameter");
         } catch (ScriptException e) {
             Assertions.assertEquals(
-                    "org.babblelang.runtime.BabbleException: Missing parameter: a in <input> at line number 1 at column number 49",
+                    "org.babblelang.runtime.jvm.BabbleException: Missing parameter: a in <input> at line number 1 at column number 49",
                     e.getMessage());
         }
     }
@@ -54,7 +54,7 @@ public class BabbleFunctionsTestCase extends BabbleTestBase {
             Assertions.fail("Should report not callable expression");
         } catch (ScriptException e) {
             Assertions.assertEquals(
-                    "org.babblelang.runtime.BabbleException: add(a:\"a\",b:\"b\") is not callable in <input> at line number 1 at column number 49",
+                    "org.babblelang.runtime.jvm.BabbleException: add(a:\"a\",b:\"b\") is not callable in <input> at line number 1 at column number 49",
                     e.getMessage());
         }
     }
@@ -92,7 +92,7 @@ public class BabbleFunctionsTestCase extends BabbleTestBase {
             Assertions.fail("Should report \"Missing parameter: b\"");
         } catch (ScriptException e) {
             Assertions.assertEquals(
-                    "org.babblelang.runtime.BabbleException: Missing parameter: b in <input> at line number 1 at column number 51",
+                    "org.babblelang.runtime.jvm.BabbleException: Missing parameter: b in <input> at line number 1 at column number 51",
                     e.getMessage());
         }
     }
@@ -168,7 +168,7 @@ public class BabbleFunctionsTestCase extends BabbleTestBase {
             Assertions.fail("Should report a return with no enclosing function");
         } catch (ScriptException e) {
             Assertions.assertEquals(
-                    "org.babblelang.runtime.BabbleException: return outside of a function in <input> at line number 1",
+                    "org.babblelang.runtime.jvm.BabbleException: return outside of a function in <input> at line number 1",
                     e.getMessage());
         }
         // Rejected before running, so even when it would never run.
@@ -212,7 +212,7 @@ public class BabbleFunctionsTestCase extends BabbleTestBase {
     private void assertRejected(String script, String message, int line) {
         ScriptException e = Assertions.assertThrows(ScriptException.class, () -> interpret(script));
         Assertions.assertEquals(
-                "org.babblelang.runtime.BabbleException: "
+                "org.babblelang.runtime.jvm.BabbleException: "
                         + message
                         + " in <input> at line number "
                         + line,
@@ -226,7 +226,7 @@ public class BabbleFunctionsTestCase extends BabbleTestBase {
                         ScriptException.class,
                         () -> interpret("def f = fn (a:int) -> (\n  a\n)\n\nf()"));
         Assertions.assertEquals(
-                "org.babblelang.runtime.BabbleException: Missing parameter: a in <input> at line number 5 at column number 1",
+                "org.babblelang.runtime.jvm.BabbleException: Missing parameter: a in <input> at line number 5 at column number 1",
                 missing.getMessage());
 
         // Even after a default value on another line was evaluated.
@@ -237,7 +237,7 @@ public class BabbleFunctionsTestCase extends BabbleTestBase {
                                 interpret(
                                         "def f = fn (a:int,\n b = 1 +\n 1) -> (\n  a\n)\n\nf(1, c: 2)"));
         Assertions.assertEquals(
-                "org.babblelang.runtime.BabbleException: No such parameter: c in <input> at line number 7 at column number 1",
+                "org.babblelang.runtime.jvm.BabbleException: No such parameter: c in <input> at line number 7 at column number 1",
                 leftover.getMessage());
 
         // An error inside a default value is reported where it is (both at runtime and statically).
@@ -248,7 +248,7 @@ public class BabbleFunctionsTestCase extends BabbleTestBase {
                                 interpret(
                                         "axiom missingHost: int\ndef f = fn volatile (a:int,\n b:int = a + missingHost) -> (\n  a\n)\n\nf(1)"));
         Assertions.assertEquals(
-                "org.babblelang.runtime.BabbleException: No such name: missingHost in <input> at line number 3",
+                "org.babblelang.runtime.jvm.BabbleException: No such name: missingHost in <input> at line number 3",
                 inDefaultRuntime.getMessage());
 
         ScriptException inDefaultStatic =
@@ -258,7 +258,7 @@ public class BabbleFunctionsTestCase extends BabbleTestBase {
                                 interpret(
                                         "def f = fn volatile (a:int,\n b:int = a + (nosuchname as int)) -> (\n  a\n)\n\nf(1)"));
         Assertions.assertEquals(
-                "org.babblelang.runtime.BabbleException: No such name: nosuchname in <input> at line number 2 at column number 15",
+                "org.babblelang.runtime.jvm.BabbleException: No such name: nosuchname in <input> at line number 2 at column number 15",
                 inDefaultStatic.getMessage());
     }
 
@@ -272,7 +272,7 @@ public class BabbleFunctionsTestCase extends BabbleTestBase {
                                 interpret(
                                         "def f = fn (a:any) -> (\n  def b = 1\n  a +\n    \"x\" -\n 2\n)\nf(1)"));
         Assertions.assertEquals(
-                "org.babblelang.runtime.BabbleException: Not a number: a in <input> at line number 3 at column number 3",
+                "org.babblelang.runtime.jvm.BabbleException: Not a number: a in <input> at line number 3 at column number 3",
                 e.getMessage());
 
         ScriptException deeper =
@@ -280,7 +280,7 @@ public class BabbleFunctionsTestCase extends BabbleTestBase {
                         ScriptException.class,
                         () -> interpret("def f = fn (a:int) -> (\n  def b = 1\n  b.x\n)\n\nf(1)"));
         Assertions.assertEquals(
-                "org.babblelang.runtime.BabbleException: Not a scope: b in <input> at line number 3 at column number 3",
+                "org.babblelang.runtime.jvm.BabbleException: Not a scope: b in <input> at line number 3 at column number 3",
                 deeper.getMessage());
     }
 
@@ -291,7 +291,7 @@ public class BabbleFunctionsTestCase extends BabbleTestBase {
                         ScriptException.class,
                         () -> interpret("def f = fn (a:int, b:int) -> ( a ); f(1, a: 2)"));
         Assertions.assertEquals(
-                "org.babblelang.runtime.BabbleException: Parameter given twice: a in <input> at line number 1 at column number 37",
+                "org.babblelang.runtime.jvm.BabbleException: Parameter given twice: a in <input> at line number 1 at column number 37",
                 e.getMessage());
     }
 
@@ -358,7 +358,7 @@ public class BabbleFunctionsTestCase extends BabbleTestBase {
                         ScriptException.class,
                         () -> interpret("def f = fn (a:int) -> ( a ); f(a:1, zzz:99)"));
         Assertions.assertEquals(
-                "org.babblelang.runtime.BabbleException: No such parameter: zzz in <input> at line number 1 at column number 30",
+                "org.babblelang.runtime.jvm.BabbleException: No such parameter: zzz in <input> at line number 1 at column number 30",
                 e.getMessage());
 
         // A typo is most dangerous when the real parameter has a default: the call
@@ -370,7 +370,7 @@ public class BabbleFunctionsTestCase extends BabbleTestBase {
                                 interpret(
                                         "def f = fn (verbose = false) -> ( verbose ); f(verbsoe:true)"));
         Assertions.assertEquals(
-                "org.babblelang.runtime.BabbleException: No such parameter: verbsoe in <input> at line number 1 at column number 46",
+                "org.babblelang.runtime.jvm.BabbleException: No such parameter: verbsoe in <input> at line number 1 at column number 46",
                 typo.getMessage());
     }
 
@@ -381,7 +381,7 @@ public class BabbleFunctionsTestCase extends BabbleTestBase {
                         ScriptException.class,
                         () -> interpret("def f = fn (a:int) -> ( a ); f(a:1, yyy:2, zzz:3)"));
         Assertions.assertEquals(
-                "org.babblelang.runtime.BabbleException: No such parameter: yyy, zzz in <input> at line number 1 at column number 30",
+                "org.babblelang.runtime.jvm.BabbleException: No such parameter: yyy, zzz in <input> at line number 1 at column number 30",
                 e.getMessage());
     }
 
@@ -392,14 +392,14 @@ public class BabbleFunctionsTestCase extends BabbleTestBase {
                         ScriptException.class,
                         () -> interpret("def f = fn (a:int) -> ( a ); f(1, 2)"));
         Assertions.assertEquals(
-                "org.babblelang.runtime.BabbleException: Too many parameters: 1 declared, 2 given in <input> at line number 1 at column number 30",
+                "org.babblelang.runtime.jvm.BabbleException: Too many parameters: 1 declared, 2 given in <input> at line number 1 at column number 30",
                 e.getMessage());
 
         ScriptException none =
                 Assertions.assertThrows(
                         ScriptException.class, () -> interpret("def f = fn () -> ( 1 ); f(1)"));
         Assertions.assertEquals(
-                "org.babblelang.runtime.BabbleException: Too many parameters: 0 declared, 1 given in <input> at line number 1 at column number 25",
+                "org.babblelang.runtime.jvm.BabbleException: Too many parameters: 0 declared, 1 given in <input> at line number 1 at column number 25",
                 none.getMessage());
     }
 

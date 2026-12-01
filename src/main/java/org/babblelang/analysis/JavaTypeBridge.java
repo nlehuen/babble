@@ -24,7 +24,7 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
-import org.babblelang.runtime.JavaTypes;
+import org.babblelang.runtime.jvm.JavaTypes;
 
 /**
  * Reflection and JLS type-bridge helpers ({@code docs/design/bip010_type-checker-simplification.md}
@@ -1777,16 +1777,17 @@ final class JavaTypeBridge {
                 }
                 boolean more =
                         varArgs
-                                ? org.babblelang.runtime.Overloads.isVarArgsMoreSpecific(
+                                ? org.babblelang.runtime.jvm.Overloads.isVarArgsMoreSpecific(
                                         candidate, other)
-                                : org.babblelang.runtime.Overloads.isMoreSpecific(candidate, other);
+                                : org.babblelang.runtime.jvm.Overloads.isMoreSpecific(
+                                        candidate, other);
                 if (!more) {
                     beatsAll = false;
                     break;
                 }
                 if (varArgs) {
                     boolean reverse =
-                            org.babblelang.runtime.Overloads.isVarArgsMoreSpecific(
+                            org.babblelang.runtime.jvm.Overloads.isVarArgsMoreSpecific(
                                     other, candidate);
                     boolean sameParams =
                             Arrays.equals(candidate.getParameterTypes(), other.getParameterTypes());

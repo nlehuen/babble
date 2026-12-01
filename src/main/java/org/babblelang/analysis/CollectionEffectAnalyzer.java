@@ -991,17 +991,17 @@ final class CollectionEffectAnalyzer {
 
     private static Class<?> rangeRuntimeClass(Type elemType) {
         if (elemType == Type.BYTE || elemType == Type.SHORT || elemType == Type.INT) {
-            return org.babblelang.runtime.IntRange.class;
+            return org.babblelang.runtime.jvm.IntRange.class;
         }
         if (elemType == Type.LONG) {
-            return org.babblelang.runtime.LongRange.class;
+            return org.babblelang.runtime.jvm.LongRange.class;
         }
         if (elemType == Type.CHAR) {
-            return org.babblelang.runtime.CharRange.class;
+            return org.babblelang.runtime.jvm.CharRange.class;
         }
         if (elemType == Type.FLOAT || elemType == Type.DOUBLE) {
-            return org.babblelang.runtime.DoubleRange.class;
+            return org.babblelang.runtime.jvm.DoubleRange.class;
         }
-        return org.babblelang.runtime.Range.class;
+        return org.babblelang.runtime.jvm.Range.class;
     }
 }

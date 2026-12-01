@@ -8,15 +8,15 @@ import java.util.List;
 import java.util.Map;
 import org.antlr.v4.runtime.ParserRuleContext;
 import org.antlr.v4.runtime.tree.ParseTree;
+import org.babblelang.common.ClassShape;
 import org.babblelang.parser.BabbleParser;
-import org.babblelang.runtime.CharRange;
-import org.babblelang.runtime.ClassShape;
-import org.babblelang.runtime.DoubleRange;
-import org.babblelang.runtime.IntRange;
-import org.babblelang.runtime.JavaTypes;
-import org.babblelang.runtime.LongRange;
-import org.babblelang.runtime.Operators;
-import org.babblelang.runtime.Range;
+import org.babblelang.runtime.jvm.CharRange;
+import org.babblelang.runtime.jvm.DoubleRange;
+import org.babblelang.runtime.jvm.IntRange;
+import org.babblelang.runtime.jvm.JavaTypes;
+import org.babblelang.runtime.jvm.LongRange;
+import org.babblelang.runtime.jvm.Operators;
+import org.babblelang.runtime.jvm.Range;
 
 /**
  * Static dispatch target derivation ({@code RM001}, {@code RM003}, {@code BIP021}, {@code BIP026})

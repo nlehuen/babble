@@ -13,8 +13,8 @@ import java.util.Map;
 import java.util.Set;
 import java.util.TreeMap;
 import java.util.stream.Stream;
-import org.babblelang.runtime.Namespace;
-import org.babblelang.runtime.TestOnly;
+import org.babblelang.common.TestOnly;
+import org.babblelang.runtime.jvm.Namespace;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
 import org.objectweb.asm.ClassReader;
@@ -59,6 +59,7 @@ public class ArchitectureBoundaryTestCase {
             Set.of(
                     "org/babblelang/analysis/CompilationTarget",
                     "org/babblelang/analysis/CoreCollectionSpec",
+                    "org/babblelang/analysis/CoreRuntimeTypes",
                     "org/babblelang/analysis/PrimitiveKind",
                     "org/babblelang/analysis/IntBounds",
                     "org/babblelang/analysis/LoweringTargets",
@@ -144,15 +145,16 @@ public class ArchitectureBoundaryTestCase {
         classes.addAll(compiledClassesUnder(root, "org/babblelang/ir"));
         classes.addAll(compiledClassesUnder(root, "org/babblelang/opt"));
         classes.addAll(compiledClassesUnder(root, "org/babblelang/compiler"));
-        classes.addAll(compiledClassesUnder(root, "org/babblelang/wasm"));
+        classes.addAll(compiledClassesUnder(root, "org/babblelang/backend/jvm"));
+        classes.addAll(compiledClassesUnder(root, "org/babblelang/backend/wasm"));
+        classes.addAll(compiledClassesUnder(root, "org/babblelang/runtime/wasm"));
         Assertions.assertFalse(classes.isEmpty());
 
         List<String> violations = new ArrayList<>();
         for (String name : classes) {
             try (InputStream in = Files.newInputStream(root.resolve(name + ".class"))) {
                 for (String ref : RuntimeBoundaryTestCase.referencedClasses(in)) {
-                    if (ref.startsWith("org/babblelang/engine/impl/")
-                            && !RuntimeBoundaryTestCase.isRuntime(ref)) {
+                    if (ref.startsWith("org/babblelang/engine/impl/")) {
                         violations.add(name + " -> " + ref);
                     }
                 }
@@ -168,7 +170,9 @@ public class ArchitectureBoundaryTestCase {
         classes.addAll(compiledClassesUnder(root, "org/babblelang/ir"));
         classes.addAll(compiledClassesUnder(root, "org/babblelang/opt"));
         classes.addAll(compiledClassesUnder(root, "org/babblelang/compiler"));
-        classes.addAll(compiledClassesUnder(root, "org/babblelang/wasm"));
+        classes.addAll(compiledClassesUnder(root, "org/babblelang/backend/jvm"));
+        classes.addAll(compiledClassesUnder(root, "org/babblelang/backend/wasm"));
+        classes.addAll(compiledClassesUnder(root, "org/babblelang/runtime/wasm"));
         for (String cls : compiledClassesUnder(root, "org/babblelang/analysis")) {
             if (ANTLR_FREE_ANALYSIS_CORES.contains(topLevelClass(cls))) {
                 classes.add(cls);
@@ -200,7 +204,9 @@ public class ArchitectureBoundaryTestCase {
         classes.addAll(compiledClassesUnder(root, "org/babblelang/ir"));
         classes.addAll(compiledClassesUnder(root, "org/babblelang/opt"));
         classes.addAll(compiledClassesUnder(root, "org/babblelang/compiler"));
-        classes.addAll(compiledClassesUnder(root, "org/babblelang/wasm"));
+        classes.addAll(compiledClassesUnder(root, "org/babblelang/backend/jvm"));
+        classes.addAll(compiledClassesUnder(root, "org/babblelang/backend/wasm"));
+        classes.addAll(compiledClassesUnder(root, "org/babblelang/runtime/wasm"));
         Assertions.assertFalse(classes.isEmpty());
 
         List<String> violations = new ArrayList<>();
@@ -336,7 +342,72 @@ public class ArchitectureBoundaryTestCase {
     @Test
     public void wasmBackendFreeOfAsm() throws Exception {
         Path root = classesDirectory();
-        List<String> classes = compiledClassesUnder(root, "org/babblelang/wasm");
+        List<String> classes = new ArrayList<>();
+        classes.addAll(compiledClassesUnder(root, "org/babblelang/backend/wasm"));
+        classes.addAll(compiledClassesUnder(root, "org/babblelang/runtime/wasm"));
+        Assertions.assertFalse(classes.isEmpty());
+        List<String> violations = new ArrayList<>();
+        for (String name : classes) {
+            try (InputStream in = Files.newInputStream(root.resolve(name + ".class"))) {
+                for (String ref : RuntimeBoundaryTestCase.referencedClasses(in)) {
+                    if (ref.startsWith("org/objectweb/asm/")) {
+                        violations.add(name + " -> " + ref);
+                    }
+                }
+            }
+        }
+        Assertions.assertEquals(List.of(), violations);
+    }
+
+    @Test
+    public void wasmBackendFreeOfJvmBackend() throws Exception {
+        Path root = classesDirectory();
+        List<String> classes = new ArrayList<>();
+        classes.addAll(compiledClassesUnder(root, "org/babblelang/backend/wasm"));
+        classes.addAll(compiledClassesUnder(root, "org/babblelang/runtime/wasm"));
+        Assertions.assertFalse(classes.isEmpty());
+        List<String> violations = new ArrayList<>();
+        for (String name : classes) {
+            try (InputStream in = Files.newInputStream(root.resolve(name + ".class"))) {
+                for (String ref : RuntimeBoundaryTestCase.referencedClasses(in)) {
+                    if (ref.startsWith("org/babblelang/backend/jvm/")
+                            || ref.startsWith("org/babblelang/runtime/jvm/")) {
+                        violations.add(name + " -> " + ref);
+                    }
+                }
+            }
+        }
+        Assertions.assertEquals(List.of(), violations);
+    }
+
+    @Test
+    public void jvmBackendFreeOfWasmBackend() throws Exception {
+        Path root = classesDirectory();
+        List<String> classes = new ArrayList<>();
+        classes.addAll(compiledClassesUnder(root, "org/babblelang/backend/jvm"));
+        classes.addAll(compiledClassesUnder(root, "org/babblelang/runtime/jvm"));
+        Assertions.assertFalse(classes.isEmpty());
+        List<String> violations = new ArrayList<>();
+        for (String name : classes) {
+            try (InputStream in = Files.newInputStream(root.resolve(name + ".class"))) {
+                for (String ref : RuntimeBoundaryTestCase.referencedClasses(in)) {
+                    if (ref.startsWith("org/babblelang/backend/wasm/")
+                            || ref.startsWith("org/babblelang/runtime/wasm/")) {
+                        violations.add(name + " -> " + ref);
+                    }
+                }
+            }
+        }
+        Assertions.assertEquals(List.of(), violations);
+    }
+
+    @Test
+    public void irOptAndCompilerDriverFreeOfAsm() throws Exception {
+        Path root = classesDirectory();
+        List<String> classes = new ArrayList<>();
+        classes.addAll(compiledClassesUnder(root, "org/babblelang/ir"));
+        classes.addAll(compiledClassesUnder(root, "org/babblelang/opt"));
+        classes.addAll(compiledClassesUnder(root, "org/babblelang/compiler"));
         Assertions.assertFalse(classes.isEmpty());
         List<String> violations = new ArrayList<>();
         for (String name : classes) {

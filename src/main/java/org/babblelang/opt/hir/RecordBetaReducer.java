@@ -9,6 +9,7 @@ import org.babblelang.analysis.EffectSet;
 import org.babblelang.analysis.LoweringTargets;
 import org.babblelang.analysis.PrimitiveKind;
 import org.babblelang.analysis.Resolution;
+import org.babblelang.common.ClassShape;
 import org.babblelang.ir.hir.ExprMeta;
 import org.babblelang.ir.hir.HirExpr;
 import org.babblelang.ir.hir.HirFunction;
@@ -17,7 +18,6 @@ import org.babblelang.ir.hir.HirPattern;
 import org.babblelang.ir.hir.HirVar;
 import org.babblelang.opt.HirPurity;
 import org.babblelang.opt.HirRewriter;
-import org.babblelang.runtime.ClassShape;
 
 /**
  * Sub-pass 1 of {@link ScalarReplacePass}: projection beta-reduction ({@code

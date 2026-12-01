@@ -11,6 +11,9 @@ import java.util.List;
 import java.util.Map;
 import java.util.stream.Stream;
 import org.babblelang.analysis.CompilationTarget;
+import org.babblelang.backend.wasm.WasmCompiler;
+import org.babblelang.backend.wasm.WasmProgramLinker;
+import org.babblelang.backend.wasm.WatPrinter;
 import org.babblelang.batest.BatestFile;
 import org.babblelang.batest.BatestFilter;
 import org.babblelang.batest.BatestParser;
@@ -23,9 +26,6 @@ import org.babblelang.engine.MapModuleSource;
 import org.babblelang.ir.IrSnapshot;
 import org.babblelang.ir.IrTier;
 import org.babblelang.tests.NodeWasmRunner;
-import org.babblelang.wasm.WasmCompiler;
-import org.babblelang.wasm.WasmProgramLinker;
-import org.babblelang.wasm.WatPrinter;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.DynamicContainer;
@@ -38,7 +38,7 @@ import org.junit.jupiter.api.TestFactory;
  * BIP025-I5}, {@code BIP025-D10}).
  *
  * <p>Automatically discovers every {@code .batest.md} case, lowers it to target-neutral HIR,
- * filters by {@link org.babblelang.wasm.WasmPortabilityChecker}, compiles portable cases to
+ * filters by {@link org.babblelang.backend.wasm.WasmPortabilityChecker}, compiles portable cases to
  * verified Wasm 3.0 ({@code wasm-js}), executes them in {@link NodeWasmRunner} (V8), and checks
  * exact behavioral parity (stdout, stderr, normalized errors) plus {@code wat} IR blocks. Runs in
  * every compiled Surefire execution but {@code -O0}: {@code compiled-tests} ({@code wasm-O1}) and,

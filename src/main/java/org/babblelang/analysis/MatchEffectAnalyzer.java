@@ -406,7 +406,7 @@ final class MatchEffectAnalyzer {
             case RANGE -> {
                 Type unwrapped = TypeAlgebra.unwrapFrozen(contType);
                 if (unwrapped instanceof Type.JavaInstance ji
-                        && org.babblelang.runtime.Range.class.isAssignableFrom(ji.type())
+                        && org.babblelang.runtime.jvm.Range.class.isAssignableFrom(ji.type())
                         && !ji.typeArguments().isEmpty()) {
                     Type elem = Type.withoutNull(ji.typeArguments().get(0));
                     if (!Type.isNumericScalar(elem) && elem != Type.CHAR && elem != Type.STRING) {

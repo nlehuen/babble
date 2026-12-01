@@ -1,6 +1,6 @@
 package org.babblelang.analysis;
 
-import org.babblelang.runtime.TestOnly;
+import org.babblelang.common.TestOnly;
 
 /**
  * The purity lattice Java call profiles ({@link EffectChecker.JavaCallProfile}) and Babble callable

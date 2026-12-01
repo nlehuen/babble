@@ -1,0 +1,83 @@
+package org.babblelang.backend.wasm;
+
+import java.io.IOException;
+import java.io.Writer;
+import java.nio.file.Path;
+import java.util.List;
+import javax.script.ScriptContext;
+import javax.script.ScriptException;
+import org.babblelang.analysis.CompilationTarget;
+import org.babblelang.compiler.BabbleCompiler;
+import org.babblelang.engine.BabbleScriptEngine;
+import org.babblelang.engine.BabbleScriptEngineFactory;
+import org.babblelang.engine.FileModuleSource;
+import org.babblelang.engine.TypeCheckException;
+
+/**
+ * WebAssembly 3.0 ahead-of-time compiler ({@code babblec -target wasm-js|wasm-bare}, {@code
+ * BIP025-I1}): compiles a Babble program and its static imports to HIR, checks portability, links
+ * them into a {@code .wasm} binary (plus sibling {@code .mjs} loader on {@code wasm-js}), and
+ * writes the outputs.
+ */
+public final class WasmAotCompiler {
+    private WasmAotCompiler() {}
+
+    /**
+     * Compiles {@code main} under {@code root} to {@code outWasm}.
+     *
+     * @return the number of linked modules compiled into the output binary
+     */
+    public static int compile(
+            Path main,
+            Path root,
+            Path outWasm,
+            CompilationTarget target,
+            ScriptContext context,
+            Integer optLevel,
+            boolean wasmOpt)
+            throws ScriptException, IOException {
+        BabbleScriptEngine engine =
+                (BabbleScriptEngine) BabbleScriptEngineFactory.INSTANCE.getScriptEngine();
+        engine.setContext(context);
+        engine.put(BabbleScriptEngine.MODE, "compile");
+        if (optLevel != null) {
+            engine.put(BabbleCompiler.OPT_LEVEL, optLevel);
+        }
+        FileModuleSource source = FileModuleSource.rooted(root);
+        List<BabbleScriptEngine.HirProgramModule> hirMods =
+                engine.compileProgramToHir(
+                        source, main.toAbsolutePath().normalize().toString(), target);
+
+        List<WasmProgramLinker.ModuleInput> inputs =
+                hirMods.stream()
+                        .map(m ->
+                                new WasmProgramLinker.ModuleInput(
+                                        m.id().key(),
+                                        m.id().displayName(),
+                                        m.hir(),
+                                        m.staticImportKeys()))
+                        .toList();
+        WasmCompiler.Options defaults = WasmCompiler.Options.defaults(target);
+        WasmCompiler.Options opts =
+                new WasmCompiler.Options(
+                        target,
+                        defaults.verify(),
+                        defaults.debugNames(),
+                        defaults.dumpWat(),
+                        wasmOpt);
+        WasmCompiler.CompileResult result =
+                WasmCompiler.compile(inputs, opts, outWasm.getFileName().toString());
+        if (!result.ok()) {
+            Writer err = context.getErrorWriter();
+            for (WasmPortabilityChecker.Diagnostic d : result.portabilityErrors()) {
+                err.write(d.format() + "\n");
+            }
+            err.flush();
+            WasmPortabilityChecker.Diagnostic first = result.portabilityErrors().get(0);
+            throw new TypeCheckException(
+                    first.format(), main.getFileName().toString(), first.line(), 1);
+        }
+        WasmCompiler.writeOutputs(result, outWasm, opts);
+        return inputs.size();
+    }
+}

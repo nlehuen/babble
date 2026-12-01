@@ -5,8 +5,8 @@ import java.util.EnumSet;
 import java.util.Objects;
 import java.util.Set;
 import java.util.StringJoiner;
+import org.babblelang.common.TestOnly;
 import org.babblelang.effects.Effect;
-import org.babblelang.runtime.TestOnly;
 
 /**
  * Compile-time effect, receiver-aliasing, and algebraic property summary of a callable (BIP007,

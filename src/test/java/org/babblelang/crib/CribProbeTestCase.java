@@ -201,7 +201,7 @@ public class CribProbeTestCase {
 
     @Test
     public void creditFollowsTheModeAScopeIsMeasuredFrom() throws Exception {
-        String emit = "org.babblelang.compiler.HirEmitter::emitExpr";
+        String emit = "org.babblelang.backend.jvm.HirEmitter::emitExpr";
         String check = "org.babblelang.analysis.TypeChecker::check";
         String body = batest("println(1 + 2)");
 

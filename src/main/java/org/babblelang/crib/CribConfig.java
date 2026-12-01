@@ -1,6 +1,6 @@
 package org.babblelang.crib;
 
-import org.babblelang.runtime.TestOnly;
+import org.babblelang.common.TestOnly;
 
 /**
  * Immutable configuration for the {@code -crib} HTTP server and its warm worker JVM pool ({@code

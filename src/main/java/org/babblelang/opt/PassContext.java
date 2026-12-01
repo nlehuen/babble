@@ -2,8 +2,8 @@ package org.babblelang.opt;
 
 import java.util.Map;
 import org.babblelang.analysis.CompilationTarget;
+import org.babblelang.common.TestOnly;
 import org.babblelang.ir.hir.HirFunction;
-import org.babblelang.runtime.TestOnly;
 
 /**
  * Execution options and AOT cross-module context for {@link PassManager} (BIP014-I2, BIP014-D2,

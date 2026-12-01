@@ -233,10 +233,10 @@ public class JavaClassDemo {
     }
 
     public static void setMemberRaw(Object target, String name, Object value) {
-        if (target instanceof org.babblelang.runtime.HasMembers members) {
+        if (target instanceof org.babblelang.runtime.jvm.HasMembers members) {
             members.setMember(name, value, false);
         } else {
-            org.babblelang.runtime.BabbleObjects.setMember(target, name, value, false);
+            org.babblelang.runtime.jvm.BabbleObjects.setMember(target, name, value, false);
         }
     }
 

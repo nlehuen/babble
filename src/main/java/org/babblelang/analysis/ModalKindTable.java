@@ -7,7 +7,7 @@ import java.util.LinkedHashSet;
 import java.util.Map;
 import java.util.Set;
 import java.util.function.Predicate;
-import org.babblelang.runtime.ClassShape;
+import org.babblelang.common.ClassShape;
 
 /**
  * Modal kinds of types by mode crossing ({@code BIP027-I5},

@@ -12,10 +12,10 @@ import java.util.Map;
 import java.util.Set;
 import org.antlr.v4.runtime.ParserRuleContext;
 import org.antlr.v4.runtime.tree.ParseTree;
+import org.babblelang.common.ClassShape;
 import org.babblelang.effects.Effect;
 import org.babblelang.parser.BabbleParser;
-import org.babblelang.runtime.ClassShape;
-import org.babblelang.runtime.Operators;
+import org.babblelang.runtime.jvm.Operators;
 
 /**
  * Intra-procedural ANTLR body walker extracted from {@link EffectChecker} ({@code BIP027-I3},

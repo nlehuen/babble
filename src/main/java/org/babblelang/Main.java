@@ -19,8 +19,8 @@ import org.babblelang.engine.BabbleScriptEngine;
 import org.babblelang.engine.BabbleScriptEngineFactory;
 import org.babblelang.engine.BabbleSession;
 import org.babblelang.engine.TypeCheckException;
-import org.babblelang.engine.impl.natives.java.JavaObject;
 import org.babblelang.repl.TerminalInput;
+import org.babblelang.runtime.jvm.natives.java.JavaObject;
 
 /**
  * Babble's command line, and the main class of its jar (docs/design/bip004_repl.md):
@@ -318,7 +318,7 @@ public final class Main {
                 out.println(
                         "Wrote " + output + ": " + count + (count == 1 ? " module" : " modules"));
             } else {
-                org.babblelang.runtime.ProgramIndex index =
+                org.babblelang.runtime.jvm.ProgramIndex index =
                         org.babblelang.compiler.Babblec.compile(
                                 main, root, output, context, optLevel, debug);
                 out.println(

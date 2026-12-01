@@ -87,7 +87,7 @@ sealed interface Type {
     static Type rangeElement(Type type) {
         Type unwrapped = type instanceof Frozen f ? f.of() : type;
         if (unwrapped instanceof JavaInstance ji
-                && ji.type() == org.babblelang.runtime.Range.class) {
+                && ji.type() == org.babblelang.runtime.jvm.Range.class) {
             return ji.typeArguments().isEmpty() ? ANY : ji.typeArguments().get(0);
         }
         return null;
@@ -896,10 +896,10 @@ sealed interface Type {
             if (type == java.util.Map.Entry.class) {
                 return "entry";
             }
-            if (type == org.babblelang.runtime.Range.class) {
+            if (type == org.babblelang.runtime.jvm.Range.class) {
                 return "range";
             }
-            if (type == org.babblelang.runtime.BabbleException.class) {
+            if (type == org.babblelang.runtime.jvm.BabbleException.class) {
                 return "exception";
             }
             return type.getName();

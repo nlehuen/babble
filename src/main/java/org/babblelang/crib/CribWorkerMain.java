@@ -17,6 +17,7 @@ import java.util.Map;
 import java.util.Properties;
 import java.util.TimeZone;
 import java.util.TreeMap;
+import org.babblelang.runtime.wasm.WasmExecWorker;
 
 /**
  * Isolated warm worker JVM entrypoint managed by {@link CribWorkerPool} ({@code BIP041-D1}, {@code

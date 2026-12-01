@@ -180,27 +180,27 @@ public class BatestHarnessTestCase {
         Assertions.assertEquals(
                 "Lexical error: token recognition error at: '#'",
                 BatestRunner.normalizeMessage(
-                        "org.babblelang.runtime.BabbleException: Lexical error at line 4:2: token recognition error at: '#'"));
+                        "org.babblelang.runtime.jvm.BabbleException: Lexical error at line 4:2: token recognition error at: '#'"));
         Assertions.assertEquals(
                 "Syntax error: unexpected '='",
                 BatestRunner.normalizeMessage(
-                        "org.babblelang.runtime.BabbleException: Syntax error: unexpected '=' in <input> at line number 5 at column number 6"));
+                        "org.babblelang.runtime.jvm.BabbleException: Syntax error: unexpected '=' in <input> at line number 5 at column number 6"));
         Assertions.assertEquals(
                 "Assertion failed: 1 == 2",
                 BatestRunner.normalizeMessage(
-                        "org.babblelang.runtime.BabbleException: Assertion failed at line 5: 1 == 2 in <input> at line number 5"));
+                        "org.babblelang.runtime.jvm.BabbleException: Assertion failed at line 5: 1 == 2 in <input> at line number 5"));
         Assertions.assertEquals(
                 "Type error: expected int, got double (x is double because of the assignment)",
                 BatestRunner.normalizeMessage(
-                        "javax.script.ScriptException: org.babblelang.runtime.BabbleException: Type error: expected int, got double (x is double because of the assignment at line 4) in <input> at line number 6, column 9"));
+                        "javax.script.ScriptException: org.babblelang.runtime.jvm.BabbleException: Type error: expected int, got double (x is double because of the assignment at line 4) in <input> at line number 6, column 9"));
         Assertions.assertEquals(
                 "No such export: cube in m.ba",
                 BatestRunner.normalizeMessage(
-                        "org.babblelang.runtime.BabbleException: No such export: cube in m.ba in m.ba at line number 2 in <input> at line number 6"));
+                        "org.babblelang.runtime.jvm.BabbleException: No such export: cube in m.ba in m.ba at line number 2 in <input> at line number 6"));
         Assertions.assertEquals(
                 "java.io.FileNotFoundException: missing.txt (<OS error>)",
                 BatestRunner.normalizeMessage(
-                        "org.babblelang.runtime.BabbleException: java.io.FileNotFoundException: missing.txt (Aucun fichier ou dossier de ce nom) in <input> at line number 2"));
+                        "org.babblelang.runtime.jvm.BabbleException: java.io.FileNotFoundException: missing.txt (Aucun fichier ou dossier de ce nom) in <input> at line number 2"));
         Assertions.assertEquals(
                 "java.io.FileNotFoundException: missing.txt (<OS error>)",
                 BatestRunner.normalizeMessage(
@@ -344,7 +344,8 @@ public class BatestHarnessTestCase {
         BatestRunner.CaseOutcome bootstrapUserErr =
                 BatestRunner.classifyFailure(
                         new BootstrapMethodError(
-                                new org.babblelang.runtime.BabbleException("No such member: x")),
+                                new org.babblelang.runtime.jvm.BabbleException(
+                                        "No such member: x")),
                         List.of(),
                         "");
         Assertions.assertEquals(BatestRunner.Kind.USER_ERROR, bootstrapUserErr.kind());

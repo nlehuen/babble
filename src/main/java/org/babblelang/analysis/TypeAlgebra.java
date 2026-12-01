@@ -14,7 +14,7 @@ import java.util.function.Function;
 import java.util.function.IntPredicate;
 import java.util.function.Predicate;
 import org.babblelang.effects.Effect;
-import org.babblelang.runtime.JavaTypes;
+import org.babblelang.runtime.jvm.JavaTypes;
 
 /**
  * The algebra of {@link Type}s ({@code docs/design/bip010_type-checker-simplification.md} §4.1),
@@ -88,7 +88,7 @@ final class TypeAlgebra {
          * frozen}).
          */
         default boolean isBabbleParamCovariant(TypeNode node, int paramIndex, boolean readOnly) {
-            return readOnly || node.kind == org.babblelang.runtime.ClassShape.Kind.VALUE_CLASS;
+            return readOnly || node.kind == org.babblelang.common.ClassShape.Kind.VALUE_CLASS;
         }
 
         /**
@@ -107,7 +107,7 @@ final class TypeAlgebra {
         default boolean isJavaParamCovariant(Class<?> raw, int paramIndex, boolean readOnly) {
             return readOnly
                     || raw == java.util.Optional.class
-                    || raw == org.babblelang.runtime.Range.class;
+                    || raw == org.babblelang.runtime.jvm.Range.class;
         }
     }
 
@@ -1640,7 +1640,7 @@ final class TypeAlgebra {
             if (ji.type() == targetClass) {
                 return ji;
             }
-            if (ji.type() == org.babblelang.runtime.Range.class
+            if (ji.type() == org.babblelang.runtime.jvm.Range.class
                     && targetClass == Iterable.class
                     && !ji.typeArguments().isEmpty()
                     && Type.isDiscreteRangeElement(ji.typeArguments().get(0))) {

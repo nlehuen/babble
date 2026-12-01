@@ -26,10 +26,10 @@ import java.util.function.Supplier;
 import java.util.jar.JarEntry;
 import java.util.jar.JarFile;
 import java.util.stream.Stream;
+import org.babblelang.common.TestOnly;
 import org.babblelang.effects.Effect;
 import org.babblelang.engine.BabbleScriptEngine;
 import org.babblelang.parser.BabbleParser;
-import org.babblelang.runtime.TestOnly;
 
 /**
  * Loader and immutable query registry for Babble's curated axioms ({@code org.babblelang.axioms},

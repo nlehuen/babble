@@ -12,10 +12,10 @@ import java.util.Objects;
 import java.util.Set;
 import org.antlr.v4.runtime.ParserRuleContext;
 import org.antlr.v4.runtime.tree.ParseTree;
+import org.babblelang.common.ClassShape;
+import org.babblelang.common.TestOnly;
 import org.babblelang.effects.Effect;
 import org.babblelang.parser.BabbleParser;
-import org.babblelang.runtime.ClassShape;
-import org.babblelang.runtime.TestOnly;
 
 /**
  * Compile-time effect, parameter/receiver mutability, borrow-escape, static {@code mut}

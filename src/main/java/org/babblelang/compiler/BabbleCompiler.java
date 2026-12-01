@@ -1,58 +1,48 @@
 package org.babblelang.compiler;
 
-import java.io.IOException;
-import java.lang.invoke.MethodHandle;
-import java.lang.invoke.MethodHandles;
-import java.lang.invoke.MethodType;
-import java.nio.file.Files;
-import java.nio.file.Path;
-import java.util.ArrayList;
-import java.util.LinkedHashMap;
-import java.util.List;
+import java.io.PrintWriter;
 import java.util.Map;
-import java.util.concurrent.atomic.AtomicInteger;
+import org.babblelang.analysis.AxiomDumper;
+import org.babblelang.analysis.BuiltinAxioms;
+import org.babblelang.analysis.CompilationTarget;
 import org.babblelang.analysis.ScopeAnalysis;
 import org.babblelang.engine.BabbleScriptEngine;
+import org.babblelang.ir.CliIrDumper;
+import org.babblelang.ir.IrObserver;
+import org.babblelang.ir.hir.HirBuilder;
+import org.babblelang.ir.hir.HirFunction;
+import org.babblelang.ir.hir.HirModule;
+import org.babblelang.opt.PassContext;
+import org.babblelang.opt.PassManager;
 import org.babblelang.parser.BabbleParser;
-import org.babblelang.runtime.BabbleException;
-import org.babblelang.runtime.Namespace;
-import org.babblelang.runtime.ScriptRuntime;
 
 /**
- * Compiles a parsed and analysed Babble file to a JVM class, and loads it.
+ * Target-neutral compiler driver: resolves shared compilation switches ({@code babble.opt}, {@code
+ * babble.verify}, {@code babble.dumpIr}, {@code babble.irObserver}) and lowers an analysed Babble
+ * parse tree into an optimized target-neutral {@link HirModule}.
  *
- * <p>Debugging switches, as system properties:
- *
- * <ul>
- *   <li>{@code babble.dumpClasses=<dir>} writes each generated class file under {@code dir}, for
- *       {@code javap -c -p}.
- *   <li>{@code babble.trace=true} prints a listing of each generated class to stderr.
- *   <li>{@code babble.verify=true} checks each generated class with ASM's CheckClassAdapter, and
- *       fails the compilation if it finds a problem.
- * </ul>
- *
- * The last two need {@code asm-util} on the class path.
+ * <p>Backend-specific code generation lives in {@code org.babblelang.backend.jvm} ({@code
+ * JvmCompiler}, {@code JvmAotCompiler}) and {@code org.babblelang.backend.wasm} ({@code
+ * WasmCompiler}, {@code WasmAotCompiler}).
  */
 public final class BabbleCompiler {
-    public static final String DUMP_CLASSES = "babble.dumpClasses";
-    public static final String TRACE = "babble.trace";
     public static final String VERIFY = "babble.verify";
     public static final String OPT_LEVEL = "babble.opt";
     public static final String DUMP_IR = "babble.dumpIr";
 
     /**
-     * Per-engine {@link org.babblelang.ir.IrObserver} binding key for parallel-safe IR capture
-     * (BIP029-I1).
+     * Per-engine {@link IrObserver} binding key for parallel-safe IR capture ({@code BIP029-I1}).
      */
     public static final String IR_OBSERVER = "babble.irObserver";
 
-    /** Default optimization level in compile mode (BIP014-D1). */
+    /** Default optimization level in compile mode ({@code BIP014-D1}). */
     public static final int DEFAULT_OPT_LEVEL = 1;
 
-    private static final String PACKAGE = "org/babblelang/generated/";
-    private static final AtomicInteger COUNTER = new AtomicInteger();
-
     private BabbleCompiler() {}
+
+    /** Result of building and optimizing a module's {@link HirModule}. */
+    public record HirPipelineResult(
+            HirModule hir, PassContext passCtx, IrObserver observer, BuiltinAxioms activeAxioms) {}
 
     /** Resolves the active optimization level ({@code 0}, {@code 1}, or {@code 2}). */
     public static int resolveOptLevel(BabbleScriptEngine engine) {
@@ -87,9 +77,9 @@ public final class BabbleCompiler {
     }
 
     /**
-     * Resolves whether IR and bytecode verification ({@code HirVerifier} + ASM {@code
-     * CheckClassAdapter}) is enabled ({@code BIP041-D7}). Checks the per-engine {@link #VERIFY}
-     * binding before falling back to the {@code babble.verify} system property.
+     * Resolves whether IR and backend verification ({@code HirVerifier} + backend verifier) is
+     * enabled ({@code BIP041-D7}). Checks the per-engine {@link #VERIFY} binding before falling
+     * back to the {@code babble.verify} system property.
      */
     public static boolean resolveVerify(BabbleScriptEngine engine) {
         Object value = engine != null ? engine.get(VERIFY) : null;
@@ -118,190 +108,8 @@ public final class BabbleCompiler {
         return text.isEmpty() || "false".equalsIgnoreCase(text) ? null : text;
     }
 
-    public static CompiledBabbleScript compile(
-            BabbleScriptEngine engine,
-            BabbleParser.FileContext file,
-            ScopeAnalysis scopes,
-            String sourceName) {
-        return compile(engine, file, scopes, sourceName, null);
-    }
-
-    /**
-     * @param moduleKey the key of the module compiled, which names its classes, or null for a
-     *     script that is not a module, whose classes get a name of their own
-     */
-    public static CompiledBabbleScript compile(
-            BabbleScriptEngine engine,
-            BabbleParser.FileContext file,
-            ScopeAnalysis scopes,
-            String sourceName,
-            String moduleKey) {
-        return compile(
-                engine,
-                file,
-                scopes,
-                sourceName,
-                moduleKey,
-                List.of(),
-                Map.of(),
-                Map.of(),
-                Map.of());
-    }
-
-    public static CompiledBabbleScript compile(
-            BabbleScriptEngine engine,
-            BabbleParser.FileContext file,
-            ScopeAnalysis scopes,
-            String sourceName,
-            String moduleKey,
-            List<ClassLoader> dependencyLoaders,
-            Map<String, String> knownInterfaceJvmNames) {
-        return compile(
-                engine,
-                file,
-                scopes,
-                sourceName,
-                moduleKey,
-                dependencyLoaders,
-                knownInterfaceJvmNames,
-                Map.of(),
-                Map.of());
-    }
-
-    public static CompiledBabbleScript compile(
-            BabbleScriptEngine engine,
-            BabbleParser.FileContext file,
-            ScopeAnalysis scopes,
-            String sourceName,
-            String moduleKey,
-            List<ClassLoader> dependencyLoaders,
-            Map<String, String> knownInterfaceJvmNames,
-            Map<String, String> knownClassJvmNames) {
-        return compile(
-                engine,
-                file,
-                scopes,
-                sourceName,
-                moduleKey,
-                dependencyLoaders,
-                knownInterfaceJvmNames,
-                knownClassJvmNames,
-                Map.of());
-    }
-
-    public static CompiledBabbleScript compile(
-            BabbleScriptEngine engine,
-            BabbleParser.FileContext file,
-            ScopeAnalysis scopes,
-            String sourceName,
-            String moduleKey,
-            List<ClassLoader> dependencyLoaders,
-            Map<String, String> knownInterfaceJvmNames,
-            Map<String, String> knownClassJvmNames,
-            Map<String, org.babblelang.ir.hir.HirFunction> crossModuleInlineExports) {
-        String internalName =
-                moduleKey != null
-                        ? className(moduleKey)
-                        : PACKAGE + "Script$" + COUNTER.incrementAndGet();
-        ClassLoader runtimeLoader = BabbleCompiler.class.getClassLoader();
-        ClassLoader tccl = Thread.currentThread().getContextClassLoader();
-        List<ClassLoader> delegates = new ArrayList<>();
-        if (tccl != null && tccl != runtimeLoader) {
-            delegates.add(tccl);
-        }
-        if (dependencyLoaders != null) {
-            for (ClassLoader dependencyLoader : dependencyLoaders) {
-                if (dependencyLoader != null) {
-                    delegates.add(dependencyLoader);
-                }
-            }
-        }
-        ClassLoader parentLoader =
-                delegates.isEmpty()
-                        ? runtimeLoader
-                        : new CompositeClassLoader(runtimeLoader, delegates);
-        HirPipelineResult hirRes =
-                buildAndOptimizeHirInternal(
-                        engine,
-                        file,
-                        scopes,
-                        sourceName,
-                        internalName,
-                        moduleKey,
-                        knownInterfaceJvmNames,
-                        knownClassJvmNames,
-                        crossModuleInlineExports,
-                        org.babblelang.analysis.CompilationTarget.JVM);
-        org.babblelang.ir.hir.HirModule hir = hirRes.hir();
-        HirEmitter emitter = new HirEmitter(hir, parentLoader);
-        emitter.cacheNameReadsInBodies = hirRes.passCtx().optLevel() >= 1;
-        Map<String, byte[]> classes = emitter.generate();
-
-        String dump = System.getProperty(DUMP_CLASSES);
-        Map<String, byte[]> byBinaryName = new LinkedHashMap<>();
-        for (Map.Entry<String, byte[]> generated : classes.entrySet()) {
-            if (dump != null) {
-                dump(Path.of(dump), generated.getKey(), generated.getValue());
-            }
-            if (Boolean.getBoolean(TRACE)) {
-                Debugging.trace(generated.getValue());
-            }
-            byBinaryName.put(generated.getKey().replace('/', '.'), generated.getValue());
-        }
-
-        ScriptClassLoader loader = new ScriptClassLoader(parentLoader, byBinaryName);
-        Class<?> scriptClass;
-        try {
-            scriptClass = loader.loadClass(internalName.replace('/', '.'));
-        } catch (ClassNotFoundException e) {
-            throw new BabbleException("Cannot load the compiled script", e);
-        }
-        if (resolveVerify(engine)) {
-            // After loading: the verifier resolves the compiled classes through their loader.
-            for (byte[] bytes : classes.values()) {
-                Debugging.verify(bytes, loader);
-            }
-        }
-        MethodHandle run;
-        try {
-            run =
-                    MethodHandles.privateLookupIn(scriptClass, MethodHandles.lookup())
-                            .findStatic(
-                                    scriptClass,
-                                    "run",
-                                    MethodType.methodType(
-                                            Object.class, ScriptRuntime.class, Namespace.class));
-        } catch (ReflectiveOperationException e) {
-            throw new BabbleException("Cannot load the compiled script", e);
-        }
-        Map<String, org.babblelang.ir.hir.HirFunction> ownInlineExports =
-                moduleKey != null
-                        ? org.babblelang.opt.hir.InlinePass.collectCrossModuleExports(
-                                hir, moduleKey)
-                        : Map.of();
-        CompiledBabbleScript.AotUsage aotUsage = RuntimeShaker.analyzeAotUsage(hir);
-        return new CompiledBabbleScript(
-                engine,
-                scriptClass,
-                classes,
-                run,
-                sourceName,
-                hir.startLine(),
-                hir.exports(),
-                hir.ownInterfaceJvmNames(),
-                hir.ownClassJvmNames(),
-                hir.ownExportedFunctions(),
-                ownInlineExports,
-                aotUsage);
-    }
-
-    private record HirPipelineResult(
-            org.babblelang.ir.hir.HirModule hir,
-            org.babblelang.opt.PassContext passCtx,
-            org.babblelang.ir.IrObserver observer,
-            org.babblelang.analysis.BuiltinAxioms activeAxioms) {}
-
-    public static org.babblelang.ir.hir.HirModule buildAndOptimizeHir(
+    /** Lowers {@code file} to HIR and runs {@link PassManager} for {@code target}. */
+    public static HirModule buildAndOptimizeHir(
             BabbleScriptEngine engine,
             BabbleParser.FileContext file,
             ScopeAnalysis scopes,
@@ -310,9 +118,9 @@ public final class BabbleCompiler {
             String moduleKey,
             Map<String, String> knownInterfaceJvmNames,
             Map<String, String> knownClassJvmNames,
-            Map<String, org.babblelang.ir.hir.HirFunction> crossModuleInlineExports,
-            org.babblelang.analysis.CompilationTarget target) {
-        return buildAndOptimizeHirInternal(
+            Map<String, HirFunction> crossModuleInlineExports,
+            CompilationTarget target) {
+        return buildAndOptimizeHirWithContext(
                         engine,
                         file,
                         scopes,
@@ -326,7 +134,11 @@ public final class BabbleCompiler {
                 .hir();
     }
 
-    private static HirPipelineResult buildAndOptimizeHirInternal(
+    /**
+     * Lowers {@code file} to HIR and runs {@link PassManager} for {@code target}, returning the
+     * optimized {@link HirModule} together with its resolved {@link PassContext}.
+     */
+    public static HirPipelineResult buildAndOptimizeHirWithContext(
             BabbleScriptEngine engine,
             BabbleParser.FileContext file,
             ScopeAnalysis scopes,
@@ -335,10 +147,10 @@ public final class BabbleCompiler {
             String moduleKey,
             Map<String, String> knownInterfaceJvmNames,
             Map<String, String> knownClassJvmNames,
-            Map<String, org.babblelang.ir.hir.HirFunction> crossModuleInlineExports,
-            org.babblelang.analysis.CompilationTarget target) {
-        org.babblelang.ir.hir.HirModule hir =
-                org.babblelang.ir.hir.HirBuilder.build(
+            Map<String, HirFunction> crossModuleInlineExports,
+            CompilationTarget target) {
+        HirModule hir =
+                HirBuilder.build(
                         internalName,
                         sourceName,
                         file,
@@ -348,36 +160,31 @@ public final class BabbleCompiler {
         int optLevel = resolveOptLevel(engine);
         boolean verify = resolveVerify(engine);
         String dumpIr = resolveDumpIr(engine);
-        org.babblelang.analysis.BuiltinAxioms activeAxioms =
-                engine != null
-                        ? engine.builtinAxioms()
-                        : org.babblelang.analysis.BuiltinAxioms.standard();
+        BuiltinAxioms activeAxioms =
+                engine != null ? engine.builtinAxioms() : BuiltinAxioms.standard();
         String dumpAxioms = System.getProperty("babble.dumpAxioms");
         if (dumpAxioms != null && !dumpAxioms.isBlank()) {
-            org.babblelang.analysis.AxiomDumper.dumpTargets(
-                    dumpAxioms, activeAxioms, new java.io.PrintWriter(System.err, true));
+            AxiomDumper.dumpTargets(dumpAxioms, activeAxioms, new PrintWriter(System.err, true));
         }
-        org.babblelang.ir.IrObserver observer =
-                resolveIrObserver(engine, dumpIr, internalName, optLevel);
-        Map<String, org.babblelang.ir.hir.HirFunction> inlineMap =
+        IrObserver observer = resolveIrObserver(engine, dumpIr, internalName, optLevel);
+        Map<String, HirFunction> inlineMap =
                 (optLevel > 0 && crossModuleInlineExports != null)
                         ? crossModuleInlineExports
                         : Map.of();
-        org.babblelang.opt.PassContext passCtx =
-                new org.babblelang.opt.PassContext(
-                        optLevel, verify, dumpIr, !inlineMap.isEmpty(), inlineMap, target);
-        org.babblelang.ir.hir.HirModule unoptimized = hir;
+        PassContext passCtx =
+                new PassContext(optLevel, verify, dumpIr, !inlineMap.isEmpty(), inlineMap, target);
+        HirModule unoptimized = hir;
         hir =
-                org.babblelang.analysis.BuiltinAxioms.withCurrent(
+                BuiltinAxioms.withCurrent(
                         activeAxioms,
                         () ->
-                                org.babblelang.opt.PassManager.defaultFor(optLevel)
+                                PassManager.defaultFor(optLevel)
                                         .optimize(unoptimized, passCtx, observer, moduleKey));
         return new HirPipelineResult(hir, passCtx, observer, activeAxioms);
     }
 
     /**
-     * The internal name of a module's script class, from its key: the same every time the module is
+     * The canonical internal name of a module from its key: the same every time the module is
      * compiled (docs/design/bip006_module-sources-and-aot.md §5.2). {@code lib/vec3.ba} is {@code
      * babble/lib/vec3$ba}; a scheme ({@code file:}, {@code classpath:}) is dropped, each "."
      * becomes "$", and a character a class name can't hold, "_".
@@ -404,24 +211,13 @@ public final class BabbleCompiler {
         return name.toString();
     }
 
-    private static void dump(Path directory, String internalName, byte[] bytes) {
-        Path path = directory.resolve(internalName + ".class");
-        try {
-            Files.createDirectories(path.getParent());
-            Files.write(path, bytes);
-        } catch (IOException e) {
-            throw new BabbleException("Cannot dump " + path, e);
-        }
-    }
-
-    private static org.babblelang.ir.IrObserver resolveIrObserver(
+    private static IrObserver resolveIrObserver(
             BabbleScriptEngine engine, String dumpIr, String internalName, int optLevel) {
-        org.babblelang.ir.IrObserver engineObserver = null;
-        if (engine != null && engine.get(IR_OBSERVER) instanceof org.babblelang.ir.IrObserver obs) {
+        IrObserver engineObserver = null;
+        if (engine != null && engine.get(IR_OBSERVER) instanceof IrObserver obs) {
             engineObserver = obs;
         }
-        org.babblelang.ir.IrObserver cliObserver =
-                org.babblelang.ir.CliIrDumper.forSpec(dumpIr, internalName, optLevel);
-        return org.babblelang.ir.IrObserver.combine(engineObserver, cliObserver);
+        IrObserver cliObserver = CliIrDumper.forSpec(dumpIr, internalName, optLevel);
+        return IrObserver.combine(engineObserver, cliObserver);
     }
 }

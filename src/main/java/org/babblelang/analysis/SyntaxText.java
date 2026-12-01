@@ -2,8 +2,8 @@ package org.babblelang.analysis;
 
 import java.util.List;
 import org.antlr.v4.runtime.ParserRuleContext;
+import org.babblelang.common.CallSite;
 import org.babblelang.parser.BabbleParser;
-import org.babblelang.runtime.CallSite;
 
 /**
  * Source-text and {@link CallSite} formatting helpers shared by the analysis passes, the {@code

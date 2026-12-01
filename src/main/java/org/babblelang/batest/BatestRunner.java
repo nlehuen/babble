@@ -10,6 +10,7 @@ import java.util.regex.Pattern;
 import javax.script.ScriptContext;
 import javax.script.ScriptException;
 import javax.script.SimpleScriptContext;
+import org.babblelang.common.TestOnly;
 import org.babblelang.compiler.BabbleCompiler;
 import org.babblelang.engine.BabbleScriptEngine;
 import org.babblelang.engine.BabbleScriptEngineFactory;
@@ -19,8 +20,7 @@ import org.babblelang.engine.TypeCheckException;
 import org.babblelang.ir.IrObserver;
 import org.babblelang.ir.IrSnapshot;
 import org.babblelang.ir.IrTier;
-import org.babblelang.runtime.BabbleException;
-import org.babblelang.runtime.TestOnly;
+import org.babblelang.runtime.jvm.BabbleException;
 
 /**
  * Executes a single {@link BatestFile.BatestCase} on a fresh Babble runtime and produces a

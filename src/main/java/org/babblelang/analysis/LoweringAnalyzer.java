@@ -8,8 +8,8 @@ import java.util.Set;
 import java.util.function.BiConsumer;
 import org.antlr.v4.runtime.ParserRuleContext;
 import org.antlr.v4.runtime.tree.ParseTree;
+import org.babblelang.common.ClassShape;
 import org.babblelang.parser.BabbleParser;
-import org.babblelang.runtime.ClassShape;
 
 /**
  * Post-convergence lowering pass ({@code BIP010-D5}) that runs once when {@link
@@ -746,7 +746,7 @@ final class LoweringAnalyzer {
             if (!payload.isEmpty()) {
                 payload.append(',');
             }
-            payload.append(org.babblelang.runtime.Types.encodeComponent(sub));
+            payload.append(org.babblelang.runtime.jvm.Types.encodeComponent(sub));
         }
         return tag + "|" + composite + "|" + payload;
     }
@@ -911,9 +911,10 @@ final class LoweringAnalyzer {
                 } else {
                     jvmCatchTypes.add("java/lang/Throwable");
                 }
-                if (cls == Throwable.class || cls == org.babblelang.runtime.ThrownException.class) {
+                if (cls == Throwable.class
+                        || cls == org.babblelang.runtime.jvm.ThrownException.class) {
                     catchesJavaThrowable = true;
-                } else if (cls.isAssignableFrom(org.babblelang.runtime.ThrownException.class)) {
+                } else if (cls.isAssignableFrom(org.babblelang.runtime.jvm.ThrownException.class)) {
                     skipsThrownException = true;
                 }
             } else if (m instanceof Type.Instance inst) {

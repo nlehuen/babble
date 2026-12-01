@@ -46,14 +46,14 @@ public class BatestInteropPolicyTestCase {
                         "",
                         "```babble",
                         "def d = import(\"org.babblelang.tests\").JavaClassDemo",
-                        "def x = org.babblelang.runtime.Values",
+                        "def x = org.babblelang.runtime.jvm.Values",
                         "```",
                         "",
                         "```error",
-                        "org.babblelang.runtime.BabbleException: boom",
+                        "org.babblelang.runtime.jvm.BabbleException: boom",
                         "```");
         Assertions.assertEquals(
-                List.of("t.batest.md:5: def x = org.babblelang.runtime.Values"),
+                List.of("t.batest.md:5: def x = org.babblelang.runtime.jvm.Values"),
                 violations(Path.of("t.batest.md"), lines));
     }
 

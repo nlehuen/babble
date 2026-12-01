@@ -2,15 +2,15 @@ package org.babblelang.engine.impl;
 
 import org.babblelang.analysis.LoweringTargets;
 import org.babblelang.analysis.ScopeAnalysis;
+import org.babblelang.common.CallSite;
 import org.babblelang.parser.BabbleParser;
-import org.babblelang.runtime.Arguments;
-import org.babblelang.runtime.BabbleFunction;
-import org.babblelang.runtime.CallSite;
-import org.babblelang.runtime.Faces;
-import org.babblelang.runtime.Frames;
-import org.babblelang.runtime.Namespace;
-import org.babblelang.runtime.ScriptRuntime;
-import org.babblelang.runtime.Values;
+import org.babblelang.runtime.jvm.Arguments;
+import org.babblelang.runtime.jvm.BabbleFunction;
+import org.babblelang.runtime.jvm.Faces;
+import org.babblelang.runtime.jvm.Frames;
+import org.babblelang.runtime.jvm.Namespace;
+import org.babblelang.runtime.jvm.ScriptRuntime;
+import org.babblelang.runtime.jvm.Values;
 
 /** An interpreted function: a function literal and the namespace it closes over. */
 public class Function implements BabbleFunction {
@@ -82,7 +82,7 @@ public class Function implements BabbleFunction {
                 value = Faces.toJavaSam(value, paramSam.samInterface(), paramSam.markers(), rt);
             }
             value =
-                    org.babblelang.runtime.Types.check(
+                    org.babblelang.runtime.jvm.Types.check(
                             value, interpreter.scopes().lowering().checkedType(paramDecl));
             namespace.defineParameter(parameters[i], value, !ScopeAnalysis.isVar(paramDecl));
         }
@@ -139,7 +139,7 @@ public class Function implements BabbleFunction {
                             .scopes()
                             .lowering()
                             .checkedType(definition.fnParameters().fnParam(i));
-            if (!org.babblelang.runtime.Types.canAcceptJavaParamClass(desc, javaParams[i])) {
+            if (!org.babblelang.runtime.jvm.Types.canAcceptJavaParamClass(desc, javaParams[i])) {
                 return false;
             }
         }

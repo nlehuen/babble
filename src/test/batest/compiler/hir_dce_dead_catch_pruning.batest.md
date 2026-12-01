@@ -93,7 +93,7 @@ fn safeAdd (x:int) -> int {nothrow unique}
   (try
     (block
       (+:int var(x) 1:int))
-    (catch _:java|org.babblelang.runtime.BabbleException|org.babblelang.runtime.BabbleException
+    (catch _:java|org.babblelang.runtime.jvm.BabbleException|org.babblelang.runtime.jvm.BabbleException
       0:int))
 ```
 
@@ -129,7 +129,7 @@ fn keepFinally (x:int) -> int {io}
   (try
     (block
       (+:int var(x) 1:int))
-    (catch _:java|org.babblelang.runtime.BabbleException|org.babblelang.runtime.BabbleException
+    (catch _:java|org.babblelang.runtime.jvm.BabbleException|org.babblelang.runtime.jvm.BabbleException
       0:int)
     (finally
       (jcall StringBuilder.append name(log) "F")))
@@ -178,7 +178,7 @@ top-level:
         (block
           (def t 20:int)
           (+:int var(t) 22:int))
-        (catch _:java|org.babblelang.runtime.BabbleException|org.babblelang.runtime.BabbleException
+        (catch _:java|org.babblelang.runtime.jvm.BabbleException|org.babblelang.runtime.jvm.BabbleException
           0:int)))
     (def topTry var($try0)))
   (call name(assert) (==:bool name(topTry) 42:int))
@@ -226,7 +226,7 @@ fn twoCatches (s:obj) -> int {io}
     (catch _:java|java.lang.NumberFormatException|java.lang.NumberFormatException
       (def d1 (+:int 1:int 2:int))
       -1:int)
-    (catch _:java|org.babblelang.runtime.BabbleException|org.babblelang.runtime.BabbleException
+    (catch _:java|org.babblelang.runtime.jvm.BabbleException|org.babblelang.runtime.jvm.BabbleException
       (def d2 (+:int 3:int 4:int))
       -2:int)
     (finally
@@ -242,7 +242,7 @@ fn twoCatches (s:obj) -> int {io}
       (jcall Integer.parseInt var(s)))
     (catch _:java|java.lang.NumberFormatException|java.lang.NumberFormatException
       -1:int)
-    (catch _:java|org.babblelang.runtime.BabbleException|org.babblelang.runtime.BabbleException
+    (catch _:java|org.babblelang.runtime.jvm.BabbleException|org.babblelang.runtime.jvm.BabbleException
       -2:int)
     (finally
       (jcall StringBuilder.append name(log) "X")))
@@ -256,7 +256,7 @@ fn twoCatches (s:obj) -> int {io}
       (jcall Integer.parseInt var(s)))
     (catch _:java|java.lang.NumberFormatException|java.lang.NumberFormatException
       -1:int)
-    (catch _:java|org.babblelang.runtime.BabbleException|org.babblelang.runtime.BabbleException
+    (catch _:java|org.babblelang.runtime.jvm.BabbleException|org.babblelang.runtime.jvm.BabbleException
       -2:int)
     (finally
       (jcall StringBuilder.append name(log) "X")))

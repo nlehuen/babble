@@ -457,7 +457,7 @@ final class TypeCheckDiagnostics {
             if (ji.type() == java.util.Map.class) {
                 return "map";
             }
-            if (ji.type() == org.babblelang.runtime.Range.class) {
+            if (ji.type() == org.babblelang.runtime.jvm.Range.class) {
                 return "range";
             }
             return ji.type().getCanonicalName();

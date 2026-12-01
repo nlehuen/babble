@@ -10,7 +10,7 @@ import java.util.Map;
 import org.antlr.v4.runtime.ParserRuleContext;
 import org.babblelang.parser.BabbleLexer;
 import org.babblelang.parser.BabbleParser;
-import org.babblelang.runtime.Operators;
+import org.babblelang.runtime.jvm.Operators;
 
 /**
  * Expression-level type-checking rules for {@link TypeChecker}: control flow, loops, selectors,
@@ -78,7 +78,7 @@ final class ExpressionTyper {
             case BabbleParser.CoreCollectionContext c ->
                     new Type.CoreCollection(c.coreCollectionKeyword().getText());
             case BabbleParser.CoreExceptionRefContext c ->
-                    new Type.JavaClassValue(org.babblelang.runtime.BabbleException.class);
+                    new Type.JavaClassValue(org.babblelang.runtime.jvm.BabbleException.class);
             case BabbleParser.TypeApplyContext c ->
                     checker.callSolver.applyTypes(
                             c, checker.synth(c.expression(), TypeChecker.Role.CALLEE));
@@ -869,10 +869,11 @@ final class ExpressionTyper {
             Type elem = Type.numericOfRank(rank);
             checker.coerce(ctx.left, left, elem);
             checker.coerce(ctx.right, right, elem);
-            return new Type.JavaInstance(org.babblelang.runtime.Range.class, List.of(elem));
+            return new Type.JavaInstance(org.babblelang.runtime.jvm.Range.class, List.of(elem));
         }
         if (left == Type.CHAR && right == Type.CHAR) {
-            return new Type.JavaInstance(org.babblelang.runtime.Range.class, List.of(Type.CHAR));
+            return new Type.JavaInstance(
+                    org.babblelang.runtime.jvm.Range.class, List.of(Type.CHAR));
         }
         if (OperatorTypes.comparable(left, right)) {
             Type elem;
@@ -886,7 +887,7 @@ final class ExpressionTyper {
                 elem = checker.algebra.join(left, right);
             }
             if (elem != null && elem != Type.ERROR) {
-                return new Type.JavaInstance(org.babblelang.runtime.Range.class, List.of(elem));
+                return new Type.JavaInstance(org.babblelang.runtime.jvm.Range.class, List.of(elem));
             }
         }
         checker.warn("Not comparable: " + left + " and " + right, ctx);

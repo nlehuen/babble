@@ -11,14 +11,14 @@ import org.babblelang.analysis.CompilationTarget;
 import org.babblelang.analysis.IntBounds;
 import org.babblelang.analysis.IntBounds.CmpOp;
 import org.babblelang.analysis.PrimitiveKind;
+import org.babblelang.backend.wasm.WasmCompiler;
+import org.babblelang.backend.wasm.WasmProgramLinker;
+import org.babblelang.backend.wasm.WatPrinter;
 import org.babblelang.engine.BabbleScriptEngine;
 import org.babblelang.engine.BabbleScriptEngineFactory;
 import org.babblelang.engine.MapModuleSource;
 import org.babblelang.ir.IrTarget;
 import org.babblelang.ir.hir.HirCanonicalPrinter;
-import org.babblelang.wasm.WasmCompiler;
-import org.babblelang.wasm.WasmProgramLinker;
-import org.babblelang.wasm.WatPrinter;
 import org.junit.jupiter.api.Test;
 
 /**
@@ -642,7 +642,7 @@ public class IntBoundsTestCase {
         java.lang.reflect.Method listSize = java.util.List.class.getMethod("size");
         java.lang.reflect.Method mapSize = java.util.Map.class.getMethod("size");
         java.lang.reflect.Method intRangeStep =
-                org.babblelang.runtime.IntRange.class.getMethod("step");
+                org.babblelang.runtime.jvm.IntRange.class.getMethod("step");
 
         // Final / static JDK & runtime methods carry sound return bounds.
         assertEquals(
@@ -673,7 +673,7 @@ public class IntBoundsTestCase {
                 "Expected nonneg on String.length:\n" + strDump);
         String rangeDump =
                 AxiomDumper.dumpClass(
-                        org.babblelang.runtime.IntRange.class, BuiltinAxioms.standard());
+                        org.babblelang.runtime.jvm.IntRange.class, BuiltinAxioms.standard());
         assertTrue(
                 rangeDump.contains("def step: fn nothrow positive (): int"),
                 "Expected positive on IntRange.step:\n" + rangeDump);

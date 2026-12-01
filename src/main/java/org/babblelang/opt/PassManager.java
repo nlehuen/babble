@@ -1,6 +1,7 @@
 package org.babblelang.opt;
 
 import java.util.List;
+import org.babblelang.common.TestOnly;
 import org.babblelang.ir.IrObserver;
 import org.babblelang.ir.IrSnapshot;
 import org.babblelang.ir.IrTier;
@@ -17,7 +18,6 @@ import org.babblelang.opt.hir.HirTryNormalize;
 import org.babblelang.opt.hir.InlinePass;
 import org.babblelang.opt.hir.PipelineRewritePass;
 import org.babblelang.opt.hir.ScalarReplacePass;
-import org.babblelang.runtime.TestOnly;
 
 /**
  * Bounded fixed-point Nanopass driver over {@link HirModule} ({@code BIP014-I2}, {@code BIP039}).

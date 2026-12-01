@@ -15,7 +15,7 @@ import javax.script.ScriptContext;
 import javax.script.ScriptException;
 import javax.script.SimpleScriptContext;
 import org.babblelang.compiler.Babblec;
-import org.babblelang.runtime.ProgramIndex;
+import org.babblelang.runtime.jvm.ProgramIndex;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -55,7 +55,7 @@ public class BabblecTestCase {
     }
 
     /**
-     * {@code java [-Dproperty…] -cp <jar>:<Babble> org.babblelang.runtime.Launcher args…}: with
+     * {@code java [-Dproperty…] -cp <jar>:<Babble> org.babblelang.runtime.jvm.Launcher args…}: with
      * Babble on the class path, as this test runs with it. Properties are the arguments that start
      * with "-D".
      */
@@ -70,7 +70,7 @@ public class BabblecTestCase {
                 directory.resolve(jar)
                         + java.io.File.pathSeparator
                         + System.getProperty("java.class.path"));
-        command.add("org.babblelang.runtime.Launcher");
+        command.add("org.babblelang.runtime.jvm.Launcher");
         command.addAll(List.of(args).subList(i, args.length));
         return java(command);
     }
@@ -132,14 +132,14 @@ public class BabblecTestCase {
         compile("main.ba", "app.jar");
         try (JarFile jar = new JarFile(directory.resolve("app.jar").toFile())) {
             Assertions.assertEquals(
-                    "org.babblelang.runtime.Launcher",
+                    "org.babblelang.runtime.jvm.Launcher",
                     jar.getManifest().getMainAttributes().getValue("Main-Class"));
             List<String> names = jar.stream().map(e -> e.getName()).collect(Collectors.toList());
             Assertions.assertTrue(names.contains(ProgramIndex.RESOURCE), names.toString());
             Assertions.assertTrue(names.contains("babble/main$ba.class"), names.toString());
             Assertions.assertTrue(names.contains("babble/lib/square$ba.class"), names.toString());
             Assertions.assertTrue(
-                    names.contains("org/babblelang/runtime/Bootstrap.class"), names.toString());
+                    names.contains("org/babblelang/runtime/jvm/Bootstrap.class"), names.toString());
             for (String name : names) {
                 Assertions.assertFalse(
                         name.startsWith("org/antlr/")
@@ -148,7 +148,7 @@ public class BabblecTestCase {
                                 || name.startsWith("org/babblelang/analysis/")
                                 || name.startsWith("org/babblelang/compiler/")
                                 || name.startsWith("org/babblelang/engine/")
-                                        && !name.startsWith("org/babblelang/engine/impl/natives/"),
+                                        && !name.startsWith("org/babblelang/runtime/jvm/natives/"),
                         name);
             }
         }
@@ -389,19 +389,20 @@ public class BabblecTestCase {
             List<String> names = jar.stream().map(e -> e.getName()).collect(Collectors.toList());
             Assertions.assertTrue(names.contains("babble/$Implicits.class"), names.toString());
             Assertions.assertFalse(
-                    names.contains("org/babblelang/runtime/Implicits.class"), names.toString());
+                    names.contains("org/babblelang/runtime/jvm/Implicits.class"), names.toString());
             Assertions.assertFalse(
-                    names.contains("org/babblelang/runtime/InterpretedInstance.class"),
+                    names.contains("org/babblelang/runtime/jvm/InterpretedInstance.class"),
                     names.toString());
             Assertions.assertFalse(
-                    names.contains("org/babblelang/runtime/IntRange.class"), names.toString());
+                    names.contains("org/babblelang/runtime/jvm/IntRange.class"), names.toString());
             Assertions.assertFalse(
-                    names.contains("org/babblelang/runtime/MatchSupport.class"), names.toString());
-            Assertions.assertFalse(
-                    names.contains("org/babblelang/engine/impl/natives/AssertFunction.class"),
+                    names.contains("org/babblelang/runtime/jvm/MatchSupport.class"),
                     names.toString());
             Assertions.assertFalse(
-                    names.contains("org/babblelang/engine/impl/natives/ClassofFunction.class"),
+                    names.contains("org/babblelang/runtime/jvm/natives/AssertFunction.class"),
+                    names.toString());
+            Assertions.assertFalse(
+                    names.contains("org/babblelang/runtime/jvm/natives/ClassofFunction.class"),
                     names.toString());
         }
         Run ok = run("trimmed.jar", "ok");
@@ -439,14 +440,16 @@ public class BabblecTestCase {
                 "-dbg jar should keep LocalVariableTable attributes and be larger");
         Assertions.assertFalse(
                 hasLocalVariableTable(
-                        directory.resolve("stripped.jar"), "org/babblelang/runtime/Launcher.class"),
+                        directory.resolve("stripped.jar"),
+                        "org/babblelang/runtime/jvm/Launcher.class"),
                 "default jar should strip LocalVariableTable from runtime classes");
         Assertions.assertTrue(
                 hasLineNumberTable(
-                        directory.resolve("stripped.jar"), "org/babblelang/runtime/Launcher.class"),
+                        directory.resolve("stripped.jar"),
+                        "org/babblelang/runtime/jvm/Launcher.class"),
                 "default jar must preserve LineNumberTable on runtime classes");
         Assertions.assertTrue(
-                hasLocalVariableTable(dbgJar, "org/babblelang/runtime/Launcher.class"),
+                hasLocalVariableTable(dbgJar, "org/babblelang/runtime/jvm/Launcher.class"),
                 "-dbg jar should preserve LocalVariableTable on runtime classes");
     }
 
@@ -459,7 +462,7 @@ public class BabblecTestCase {
             List<String> names = jar.stream().map(e -> e.getName()).collect(Collectors.toList());
             Assertions.assertFalse(names.contains("babble/$Implicits.class"), names.toString());
             Assertions.assertTrue(
-                    names.contains("org/babblelang/runtime/Implicits.class"), names.toString());
+                    names.contains("org/babblelang/runtime/jvm/Implicits.class"), names.toString());
         }
     }
 

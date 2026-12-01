@@ -47,19 +47,19 @@ fn run (x:int) -> int {io}
         (try
           (block
             (+:int var(x) 1:int))
-          (catch _:java|org.babblelang.runtime.BabbleException|org.babblelang.runtime.BabbleException
+          (catch _:java|org.babblelang.runtime.jvm.BabbleException|org.babblelang.runtime.jvm.BabbleException
             (+:int var(x) 2:int)))) 0:int))
   (def b (+:int (block
         (try
           (block
             (+:int var(x) 1:int))
-          (catch _:java|org.babblelang.runtime.BabbleException|org.babblelang.runtime.BabbleException
+          (catch _:java|org.babblelang.runtime.jvm.BabbleException|org.babblelang.runtime.jvm.BabbleException
             (call-fn bump)))) 0:int))
   (def c (+:int (block
         (try
           (block
             (+:int var(x) 1:int))
-          (catch _:java|org.babblelang.runtime.BabbleException|org.babblelang.runtime.BabbleException
+          (catch _:java|org.babblelang.runtime.jvm.BabbleException|org.babblelang.runtime.jvm.BabbleException
             (+:int var(x) 2:int))
           (finally
             (def z (+:int var(x) 3:int))

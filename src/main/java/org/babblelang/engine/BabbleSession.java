@@ -7,12 +7,12 @@ import org.antlr.v4.runtime.CharStreams;
 import org.antlr.v4.runtime.Token;
 import org.babblelang.analysis.AnalysisSession;
 import org.babblelang.analysis.ScopeAnalysis;
-import org.babblelang.compiler.CompiledBabbleScript;
+import org.babblelang.backend.jvm.CompiledBabbleScript;
 import org.babblelang.parser.BabbleLexer;
 import org.babblelang.parser.BabbleParser;
-import org.babblelang.runtime.Modules;
-import org.babblelang.runtime.Namespace;
-import org.babblelang.runtime.ScriptRuntime;
+import org.babblelang.runtime.jvm.Modules;
+import org.babblelang.runtime.jvm.Namespace;
+import org.babblelang.runtime.jvm.ScriptRuntime;
 
 /**
  * An interactive session (docs/design/bip004_repl.md): successive inputs, each a small script that

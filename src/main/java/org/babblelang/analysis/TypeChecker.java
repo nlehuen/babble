@@ -235,11 +235,11 @@ final class TypeChecker {
             Map<java.lang.reflect.TypeVariable<?>, Type> ownerEnv =
                     JavaTypeBridge.javaTypeEnv(jm.owner(), jm.typeArguments());
             List<java.lang.reflect.Method> methods =
-                    org.babblelang.runtime.JavaTypes.methods(jm.owner(), jm.name());
+                    org.babblelang.runtime.jvm.JavaTypes.methods(jm.owner(), jm.name());
             List<Type.Function> sigs = new ArrayList<>(methods.size());
             for (java.lang.reflect.Method m : methods) {
-                if (!org.babblelang.runtime.JavaTypes.isAccessible(m.getDeclaringClass())
-                        && org.babblelang.runtime.JavaTypes.accessible(m) == null) {
+                if (!org.babblelang.runtime.jvm.JavaTypes.isAccessible(m.getDeclaringClass())
+                        && org.babblelang.runtime.jvm.JavaTypes.accessible(m) == null) {
                     continue;
                 }
                 java.lang.reflect.TypeVariable<?>[] mTypeParams = m.getTypeParameters();

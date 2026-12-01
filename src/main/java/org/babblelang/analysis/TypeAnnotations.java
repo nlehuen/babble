@@ -808,7 +808,7 @@ final class TypeAnnotations {
                         case "map" -> java.util.Map.class;
                         case "sortedmap" -> java.util.SortedMap.class;
                         case "entry" -> java.util.Map.Entry.class;
-                        case "range" -> org.babblelang.runtime.Range.class;
+                        case "range" -> org.babblelang.runtime.jvm.Range.class;
                         default -> null;
                     };
             if (coreCollection != null) {
@@ -826,7 +826,8 @@ final class TypeAnnotations {
                         case "char" -> Type.CHAR;
                         case "string" -> Type.STRING;
                         case "exception" ->
-                                new Type.JavaInstance(org.babblelang.runtime.BabbleException.class);
+                                new Type.JavaInstance(
+                                        org.babblelang.runtime.jvm.BabbleException.class);
                         case "any" -> Type.ANY;
                         case "void" -> Type.NULL;
                         default -> null;

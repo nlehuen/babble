@@ -42,7 +42,7 @@ public class BabbleExpressionsTestCase extends BabbleTestBase {
             Assertions.fail("Should report type error");
         } catch (ScriptException e) {
             Assertions.assertEquals(
-                    "org.babblelang.runtime.BabbleException: Not a number: \"to\" in <input> at line number 1 at column number 8",
+                    "org.babblelang.runtime.jvm.BabbleException: Not a number: \"to\" in <input> at line number 1 at column number 8",
                     e.getMessage());
         }
         try {
@@ -50,7 +50,7 @@ public class BabbleExpressionsTestCase extends BabbleTestBase {
             Assertions.fail("Should report type error");
         } catch (ScriptException e) {
             Assertions.assertEquals(
-                    "org.babblelang.runtime.BabbleException: Not a number: null in <input> at line number 1 at column number 3",
+                    "org.babblelang.runtime.jvm.BabbleException: Not a number: null in <input> at line number 1 at column number 3",
                     e.getMessage());
         }
         ScriptException staticFail =
@@ -67,7 +67,7 @@ public class BabbleExpressionsTestCase extends BabbleTestBase {
                                 interpret(
                                         "def id = fn (x: any): any -> ( x ); 12 + (id(\"to\") as int)"));
         Assertions.assertEquals(
-                "org.babblelang.runtime.BabbleException: Type error: expected int, got string in <input> at line number 1",
+                "org.babblelang.runtime.jvm.BabbleException: Type error: expected int, got string in <input> at line number 1",
                 runtime.getMessage());
     }
 
@@ -207,7 +207,7 @@ public class BabbleExpressionsTestCase extends BabbleTestBase {
             Assertions.fail("Should report type error");
         } catch (ScriptException e) {
             Assertions.assertEquals(
-                    "org.babblelang.runtime.BabbleException: Not comparable: 1 and \"x\" in <input> at line number 1 at column number 2",
+                    "org.babblelang.runtime.jvm.BabbleException: Not comparable: 1 and \"x\" in <input> at line number 1 at column number 2",
                     e.getMessage());
         }
         try {
@@ -215,7 +215,7 @@ public class BabbleExpressionsTestCase extends BabbleTestBase {
             Assertions.fail("Should report type error");
         } catch (ScriptException e) {
             Assertions.assertEquals(
-                    "org.babblelang.runtime.BabbleException: Not comparable: null and 1 in <input> at line number 1 at column number 2",
+                    "org.babblelang.runtime.jvm.BabbleException: Not comparable: null and 1 in <input> at line number 1 at column number 2",
                     e.getMessage());
         }
         ScriptException staticFail =
@@ -232,7 +232,7 @@ public class BabbleExpressionsTestCase extends BabbleTestBase {
                                 interpret(
                                         "def id = fn (x: any): any -> ( x ); 1 < (id(\"x\") as int)"));
         Assertions.assertEquals(
-                "org.babblelang.runtime.BabbleException: Type error: expected int, got string in <input> at line number 1",
+                "org.babblelang.runtime.jvm.BabbleException: Type error: expected int, got string in <input> at line number 1",
                 runtime.getMessage());
     }
 

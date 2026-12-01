@@ -20,7 +20,7 @@ public class BabbleJavaObjectsTestCase extends BabbleTestBase {
     private void assertFails(String script, String message, int line) {
         ScriptException e = Assertions.assertThrows(ScriptException.class, () -> interpret(script));
         Assertions.assertEquals(
-                "org.babblelang.runtime.BabbleException: "
+                "org.babblelang.runtime.jvm.BabbleException: "
                         + message
                         + " in <input> at line number "
                         + line,
@@ -172,7 +172,7 @@ public class BabbleJavaObjectsTestCase extends BabbleTestBase {
         Assertions.assertTrue(
                 e.getMessage()
                         .startsWith(
-                                "org.babblelang.runtime.BabbleException: No such name: nosuchname"),
+                                "org.babblelang.runtime.jvm.BabbleException: No such name: nosuchname"),
                 e.getMessage());
     }
 

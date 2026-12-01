@@ -1,7 +1,7 @@
 package org.babblelang.engine;
 
 import javax.script.ScriptException;
-import org.babblelang.runtime.BabbleException;
+import org.babblelang.runtime.jvm.BabbleException;
 
 /** A source text the lexer or the parser rejected. */
 final class ParseFailure extends RuntimeException {

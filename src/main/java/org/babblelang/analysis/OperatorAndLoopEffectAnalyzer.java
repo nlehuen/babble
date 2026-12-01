@@ -9,7 +9,7 @@ import java.util.Set;
 import org.antlr.v4.runtime.ParserRuleContext;
 import org.babblelang.effects.Effect;
 import org.babblelang.parser.BabbleParser;
-import org.babblelang.runtime.Operators;
+import org.babblelang.runtime.jvm.Operators;
 
 /**
  * Operator-method, binary/unary operator, range, and {@code for}-loop effect analysis extracted
@@ -552,7 +552,7 @@ final class OperatorAndLoopEffectAnalyzer {
                 boolean curatedNothrow = false;
                 Type unwrapped = iterType instanceof Type.Frozen f ? f.of() : iterType;
                 if (unwrapped instanceof Type.JavaInstance ji) {
-                    if (ji.type() == org.babblelang.runtime.Range.class) {
+                    if (ji.type() == org.babblelang.runtime.jvm.Range.class) {
                         curatedFinite = true;
                         curatedNothrow = true;
                     } else {

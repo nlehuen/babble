@@ -11,7 +11,7 @@ import org.babblelang.engine.BabbleSession;
 import org.babblelang.engine.TypeCheckException;
 import org.babblelang.repl.LineSource;
 import org.babblelang.repl.PlainInput;
-import org.babblelang.runtime.ArraySupport;
+import org.babblelang.runtime.jvm.ArraySupport;
 
 /**
  * Babble's interactive mode (docs/design/bip004_repl.md): reads an input, evaluates it in a {@link

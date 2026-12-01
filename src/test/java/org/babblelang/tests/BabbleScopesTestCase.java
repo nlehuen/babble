@@ -147,7 +147,7 @@ public class BabbleScopesTestCase extends BabbleTestBase {
             Assertions.fail("Should report \"" + message + "\"");
         } catch (ScriptException e) {
             Assertions.assertEquals(
-                    "org.babblelang.runtime.BabbleException: "
+                    "org.babblelang.runtime.jvm.BabbleException: "
                             + message
                             + " in <input> at line number 1",
                     e.getMessage());
@@ -160,7 +160,7 @@ public class BabbleScopesTestCase extends BabbleTestBase {
             Assertions.fail("Should report \"" + message + "\"");
         } catch (ScriptException e) {
             Assertions.assertEquals(
-                    "org.babblelang.runtime.BabbleException: "
+                    "org.babblelang.runtime.jvm.BabbleException: "
                             + message
                             + " in <input> at line number 1 at column number "
                             + column,

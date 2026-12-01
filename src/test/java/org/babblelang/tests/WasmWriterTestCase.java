@@ -1,13 +1,13 @@
 package org.babblelang.tests;
 
 import java.util.List;
-import org.babblelang.wasm.WasmInstr;
-import org.babblelang.wasm.WasmModule;
-import org.babblelang.wasm.WasmTypeDef;
-import org.babblelang.wasm.WasmValType;
-import org.babblelang.wasm.WasmVerifier;
-import org.babblelang.wasm.WasmWriter;
-import org.babblelang.wasm.WatPrinter;
+import org.babblelang.backend.wasm.WasmInstr;
+import org.babblelang.backend.wasm.WasmModule;
+import org.babblelang.backend.wasm.WasmTypeDef;
+import org.babblelang.backend.wasm.WasmValType;
+import org.babblelang.backend.wasm.WasmVerifier;
+import org.babblelang.backend.wasm.WasmWriter;
+import org.babblelang.backend.wasm.WatPrinter;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.Test;
@@ -243,7 +243,7 @@ public class WasmWriterTestCase {
                         "bad.ba",
                         org.babblelang.analysis.CompilationTarget.WASM_JS);
         var badDiags =
-                org.babblelang.wasm.WasmPortabilityChecker.check(
+                org.babblelang.backend.wasm.WasmPortabilityChecker.check(
                         badMods.stream()
                                 .map(org.babblelang.engine.BabbleScriptEngine.HirProgramModule::hir)
                                 .toList(),
@@ -260,7 +260,7 @@ public class WasmWriterTestCase {
                         "bare.ba",
                         org.babblelang.analysis.CompilationTarget.WASM_BARE);
         var bareDiags =
-                org.babblelang.wasm.WasmPortabilityChecker.check(
+                org.babblelang.backend.wasm.WasmPortabilityChecker.check(
                         bareMods.stream()
                                 .map(org.babblelang.engine.BabbleScriptEngine.HirProgramModule::hir)
                                 .toList(),
@@ -283,7 +283,7 @@ public class WasmWriterTestCase {
                 coreAndScenesMods.size() >= 20,
                 "Expected full core + scenes module graph, got " + coreAndScenesMods.size());
         var bareCoreDiags =
-                org.babblelang.wasm.WasmPortabilityChecker.check(
+                org.babblelang.backend.wasm.WasmPortabilityChecker.check(
                         coreAndScenesMods.stream()
                                 .map(org.babblelang.engine.BabbleScriptEngine.HirProgramModule::hir)
                                 .toList(),
@@ -301,7 +301,7 @@ public class WasmWriterTestCase {
                             rtRoot.resolve(entry).toAbsolutePath().normalize().toString(),
                             org.babblelang.analysis.CompilationTarget.WASM_JS);
             var diags =
-                    org.babblelang.wasm.WasmPortabilityChecker.check(
+                    org.babblelang.backend.wasm.WasmPortabilityChecker.check(
                             mods.stream()
                                     .map(
                                             org.babblelang.engine.BabbleScriptEngine
@@ -461,7 +461,7 @@ public class WasmWriterTestCase {
                         "stdin.ba",
                         org.babblelang.analysis.CompilationTarget.WASM_JS);
         var stdinDiags =
-                org.babblelang.wasm.WasmPortabilityChecker.check(
+                org.babblelang.backend.wasm.WasmPortabilityChecker.check(
                         stdinMods.stream()
                                 .map(org.babblelang.engine.BabbleScriptEngine.HirProgramModule::hir)
                                 .toList(),
@@ -475,7 +475,7 @@ public class WasmWriterTestCase {
                         "run.ba",
                         org.babblelang.analysis.CompilationTarget.WASM_JS);
         var runDiags =
-                org.babblelang.wasm.WasmPortabilityChecker.check(
+                org.babblelang.backend.wasm.WasmPortabilityChecker.check(
                         runMods.stream()
                                 .map(org.babblelang.engine.BabbleScriptEngine.HirProgramModule::hir)
                                 .toList(),
@@ -490,7 +490,7 @@ public class WasmWriterTestCase {
                         "shadow.ba",
                         org.babblelang.analysis.CompilationTarget.WASM_BARE);
         var shadowDiags =
-                org.babblelang.wasm.WasmPortabilityChecker.check(
+                org.babblelang.backend.wasm.WasmPortabilityChecker.check(
                         shadowMods.stream()
                                 .map(org.babblelang.engine.BabbleScriptEngine.HirProgramModule::hir)
                                 .toList(),
@@ -507,7 +507,7 @@ public class WasmWriterTestCase {
                         "abi.ba",
                         org.babblelang.analysis.CompilationTarget.WASM_JS);
         var abiDiags =
-                org.babblelang.wasm.WasmPortabilityChecker.check(
+                org.babblelang.backend.wasm.WasmPortabilityChecker.check(
                         abiMods.stream()
                                 .map(org.babblelang.engine.BabbleScriptEngine.HirProgramModule::hir)
                                 .toList(),

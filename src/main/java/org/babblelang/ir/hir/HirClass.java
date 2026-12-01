@@ -5,7 +5,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import org.babblelang.analysis.PrimitiveKind;
-import org.babblelang.runtime.ClassShape;
+import org.babblelang.common.ClassShape;
 
 /**
  * Compiled {@code class}, {@code record}, or {@code object} declaration in {@link HirModule}
