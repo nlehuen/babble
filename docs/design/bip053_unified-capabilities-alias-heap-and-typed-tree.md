@@ -6,7 +6,7 @@
 | **Date**       | 2026-12-01                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
 | **Status**     | Decided (`BIP053-D1`–`BIP053-D10` settled; `BIP053-P1`–`BIP053-P4` planned)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
 | **Depends on** | Function effects & ownership (`RM002`/`RM007`, [bip007_effects.md](bip007_effects.md)), static typing ([bip008_static-typing.md](bip008_static-typing.md)), pure-by-default effects (`RM008`, [bip016_consolidating-effect-annotations.md](bip016_consolidating-effect-annotations.md)), axioms & bytecode analysis ([bip019_refactoring-axioms.md](bip019_refactoring-axioms.md), [bip030_axiom-nullability-and-inferred-effects.md](bip030_axiom-nullability-and-inferred-effects.md)), compiler simplification ([bip036_compiler-simplification-and-god-class-splits.md](bip036_compiler-simplification-and-god-class-splits.md)), Babble hierarchies ([bip044_babble-hierarchies.md](bip044_babble-hierarchies.md)), and unified `CallContract` & formal effect-checker architecture (`RM032`, [bip052_unified-call-contract-and-effect-checker.md](bip052_unified-call-contract-and-effect-checker.md)) |
-| **Scope**      | Four orthogonal structural upgrades that eliminate the recurring soundness debt exposed by `BIP032` Rounds 1–22: **(1)** declarative JDK axioms (`unordered`, `aliasesElements`), bytecode-inferred `throwsJavaError`, and `AxiomParser`/`AxiomData` AST isolation (`BIP036-P9`); **(2)** a unified 2×3 reference capability matrix `{const, mut} × {unique, @BORROWED, shared}` retiring `frozen`, `Bridge 3`, and `readOnlyNarrowedKeys`; **(3)** a finite-height `AliasHeap` points-to/region graph with sound strong field updates replacing flat `Reachability.Origin` + `PathKey`; and **(4)** a canonical, ANTLR-free structured `TypedTree` (`org.babblelang.analysis.typed`) unifying all five front-end analyzers and `HirBuilder`                                                                                                                                                                 |
+| **Scope**      | Four orthogonal structural upgrades that eliminate the recurring soundness debt exposed by `BIP032` Rounds 1–22: **(1)** declarative JDK axioms (`unordered`, `aliasesElements`), bytecode-inferred `throwsJavaError`, and `AxiomAnalyzer`/`AxiomData` AST isolation (`BIP036-P9`); **(2)** a unified 2×3 reference capability matrix `{const, mut} × {unique, @BORROWED, shared}` retiring `frozen`, `Bridge 3`, and `readOnlyNarrowedKeys`; **(3)** a finite-height `AliasHeap` points-to/region graph with sound strong field updates replacing flat `Reachability.Origin` + `PathKey`; and **(4)** a canonical, ANTLR-free structured `TypedTree` (`org.babblelang.analysis.typed`) unifying all five front-end analyzers and `HirBuilder`                                                                                                                                                               |
 
 ---
 
@@ -26,7 +26,7 @@ Yet the very next adversarial campaign — **`BIP032` Round 22** (merged in PR #
 ### 1.2 Goals & Non-Goals
 
 **Goals:**
-- Retire every remaining hardcoded JDK class/method table in `JavaEffectResolver` and `JavaCallLowering` using declarative `curated.ba` axioms (`unordered`, `aliasesElements`) and bytecode-inferred `throwsJavaError`, while splitting `AxiomParser` out of `AxiomData` (`BIP053-P1`).
+- Retire every remaining hardcoded JDK class/method table in `JavaEffectResolver` and `JavaCallLowering` using declarative `curated.ba` axioms (`unordered`, `aliasesElements`) and bytecode-inferred `throwsJavaError`, while splitting `AxiomAnalyzer` out of `AxiomData` (`BIP053-P1`).
 - Replace `frozen T`, `Bridge 3`, and `readOnlyNarrowedKeys` with one completely symmetric **2×3 reference capability matrix** `{const, mut} × {unique, @BORROWED, shared}` where `const` is the unmarked default everywhere except `unique T`, and `mut shared → const shared = ❌` guarantees deep immutability by construction (`BIP053-P2`).
 - Replace flat `Reachability.Origin` + `PathKey` + `Provenance` with a finite-height **`AliasHeap`** points-to/region graph supporting sound strong field updates on non-summary singleton owned nodes (`BIP053-P3`).
 - Introduce one canonical, ANTLR-free, structured **`TypedTree`** (`org.babblelang.analysis.typed`) emitted **directly** by `TypeChecker` as the output of each `TypingPass` — **unifying and retiring `TypingResults` and `TypedProgram`** — and migrate all five front-end analyzers **and** `HirBuilder` onto it, locking them ANTLR-free in `ArchitectureBoundaryTestCase` (`BIP053-P4`).
@@ -41,8 +41,9 @@ Yet the very next adversarial campaign — **`BIP032` Round 22** (merged in PR #
 ```mermaid
 flowchart TB
     SRC["Babble Source (.ba)"] --> PARSE["ANTLR4 Parse Tree\n(Parser + Formatter + Interpreter)"]
-    AXIOM["src/main/java/org/babblelang/axioms/*.ba"] --> AP["AxiomParser\n(ANTLR only — BIP053-P1)"]
-    AP --> AD["AxiomData\n(ANTLR-free — unordered, aliasesElements)"]
+    AXIOM["src/main/java/org/babblelang/axioms/*.ba"] --> PARSE
+    PARSE --> AA["AxiomAnalyzer\n(ANTLR tree -> AxiomData — BIP053-P1)"]
+    AA --> AD["AxiomData\n(ANTLR-free — unordered, aliasesElements)"]
     BC["BytecodeEffectAnalyzer\n(+ inferred throwsJavaError — BIP053-P1)"] --> JCL["JavaEffectResolver + JavaCallLowering\n(zero hardcoded JDK tables)"]
     AD --> JCL
 
@@ -64,7 +65,7 @@ flowchart TB
 
 |        ID        |   Pillar    |                                                                                                                                                                                                                                                                                                                        Decision Summary                                                                                                                                                                                                                                                                                                                         |
 |------------------|-------------|-----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
-| **`BIP053-D1`**  | `BIP053-P1` | Add `unordered` (`CLASS_WORD_ORDER`) and `aliasesElements` (`EFFECT_WORD_ORDER`) to `AxiomData` + `curated.ba`, retiring hardcoded collection/factory tables in `JavaEffectResolver` and `JavaCallLowering`; split `AxiomParser` out of `AxiomData` (`BIP036-P9`) and register `AxiomData` in `ANTLR_FREE_ANALYSIS_CORES`.                                                                                                                                                                                                                                                                                                                                      |
+| **`BIP053-D1`**  | `BIP053-P1` | Add `unordered` (`CLASS_WORD_ORDER`) and `aliasesElements` (`EFFECT_WORD_ORDER`) to `AxiomData` + `curated.ba`, retiring hardcoded collection/factory tables in `JavaEffectResolver` and `JavaCallLowering`; split `AxiomAnalyzer` out of `AxiomData` (`BIP036-P9`) and register `AxiomData` in `ANTLR_FREE_ANALYSIS_CORES`.                                                                                                                                                                                                                                                                                                                                    |
 | **`BIP053-D2`**  | `BIP053-P1` | Infer `throwsJavaError` directly in `BytecodeEffectAnalyzer.Result` (no new axiom keyword), propagating across SCCs and defaulting unverified non-`nothrow` interface/abstract axioms to `throwsJavaError = true`.                                                                                                                                                                                                                                                                                                                                                                                                                                              |
 | **`BIP053-D3`**  | `BIP053-P2` | Adopt a unified, orthogonal **2×3 reference capability matrix** `{const, mut} × {unique, @BORROWED, shared}` (`6` cells, `36`-cell assignment table); deeply immutable value types collapse all 6 cells via `ModalKindTable` mode crossing.                                                                                                                                                                                                                                                                                                                                                                                                                     |
 | **`BIP053-D4`**  | `BIP053-P2` | Forbid **`mut shared → const shared` (`❌`)**. Because no live mutable alias can ever coexist with a `const unique` or `const shared` reference, `const shared` guarantees deep immutability and **retires `frozen` completely**.                                                                                                                                                                                                                                                                                                                                                                                                                                |
@@ -90,7 +91,7 @@ flowchart TB
 
 ---
 
-## 3. Pillar 1 (`BIP053-P1`): Declarative JDK Axioms, Bytecode `throwsJavaError`, and `AxiomParser` Split
+## 3. Pillar 1 (`BIP053-P1`): Declarative JDK Axioms, Bytecode `throwsJavaError`, and `AxiomAnalyzer` Split
 
 ### 3.1 Problem Statement
 
@@ -103,10 +104,10 @@ flowchart TB
 
 Simultaneously, [`AxiomData.java`](../../src/main/java/org/babblelang/analysis/AxiomData.java) (1,977 LOC) still embeds ANTLR4 parse-tree traversal alongside the immutable `AxiomTable` lookup model, blocking its admission to `ArchitectureBoundaryTestCase.ANTLR_FREE_ANALYSIS_CORES` (`BIP036-P9`).
 
-### 3.2 `BIP053-D1`: `unordered`, `aliasesElements`, and `AxiomParser` Split
+### 3.2 `BIP053-D1`: `unordered`, `aliasesElements`, and `AxiomAnalyzer` Split
 
-1. **Extract `AxiomParser.java` (completing `BIP036-P9`'s axiom split):**
-   - Move all ANTLR4 `BabbleParser.*Context` walking, canonical word-order validation, and `.ba` axiom loading out of `AxiomData.java` into a package-private `AxiomParser.java` in `org.babblelang.analysis`.
+1. **Extract `AxiomAnalyzer.java` (completing `BIP036-P9`'s axiom split):**
+   - Move all ANTLR4 `BabbleParser.*Context` walking, canonical word-order validation, and `.ba` axiom loading out of `AxiomData.java` into a package-private `AxiomAnalyzer.java` in `org.babblelang.analysis`.
    - `AxiomData.java` becomes **100% ANTLR-free** (~800 LOC), owning only the immutable data records (`ClassAxiom`, `MemberAxiom`, `AxiomTable`, `ReturnBound`, `CLASS_WORD_ORDER`, `EFFECT_WORD_ORDER`) and lookup queries.
    - Add `"AxiomData"` to `ArchitectureBoundaryTestCase.ANTLR_FREE_ANALYSIS_CORES`.
 2. **Add `unordered` to `AxiomData.CLASS_WORD_ORDER`:**
@@ -593,15 +594,15 @@ The four phases are strictly ordered so each phase lands cleanly on its own PR, 
 
 ```mermaid
 flowchart LR
-    P1["BIP053-P1\nDeclarative JDK Axioms,\nBytecode throwsJavaError\n& AxiomParser Split"] --> P2["BIP053-P2\nUnified 2x3 Capabilities\n(Retire frozen, Bridge 3,\nreadOnlyNarrowedKeys)"]
+    P1["BIP053-P1\nDeclarative JDK Axioms,\nBytecode throwsJavaError\n& AxiomAnalyzer Split"] --> P2["BIP053-P2\nUnified 2x3 Capabilities\n(Retire frozen, Bridge 3,\nreadOnlyNarrowedKeys)"]
     P2 --> P3["BIP053-P3\nAliasHeap Points-To Graph\n& Sound Strong Updates"]
     P3 --> P4["BIP053-P4\nCanonical TypedTree\n(5 Analyzers + HirBuilder\nANTLR-Free)"]
 ```
 
-### `BIP053-P1` — Declarative JDK Axioms, Bytecode `throwsJavaError`, and `AxiomParser` Split
+### `BIP053-P1` — Declarative JDK Axioms, Bytecode `throwsJavaError`, and `AxiomAnalyzer` Split
 
 - **Primary files:**
-  - `[NEW]` `src/main/java/org/babblelang/analysis/AxiomParser.java`
+  - `[NEW]` `src/main/java/org/babblelang/analysis/AxiomAnalyzer.java`
   - `[MODIFY]` `src/main/java/org/babblelang/analysis/AxiomData.java` (strip ANTLR, add `unordered` & `aliasesElements`)
   - `[MODIFY]` `src/main/java/org/babblelang/axioms/java/util/curated.ba` (and sibling `curated.ba` files: mark unordered hash containers + collection factory `aliasesElements`)
   - `[MODIFY]` `src/main/java/org/babblelang/analysis/BytecodeEffectAnalyzer.java` (infer `throwsJavaError` + SCC propagation)
