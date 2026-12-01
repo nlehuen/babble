@@ -16,12 +16,12 @@
 
 [`BIP052`](bip052_unified-call-contract-and-effect-checker.md) (`RM032`) eliminated an entire class of call-transfer, callback-forwarding, and closure-capture bugs by unifying Babble calls, Java calls, core collections, and SAM callbacks behind one ANTLR-free `CallContract` semilattice and a single 8-step `CallTransfer.apply(...)`.
 
-Yet the very next adversarial campaign — **`BIP032` Round 22** (55 confirmed jailbreaks across all six surfaces, all remediated into `src/test/batest/soundness/`) — exposed **four deeper structural fault lines** that sit *outside* `CallTransfer`:
+Yet the very next adversarial campaign — **`BIP032` Round 22** (merged in PR #277 at `53e9698c`: 55 confirmed jailbreaks across all six surfaces, remediated and promoted into 8 `src/test/batest/soundness/` suites with `0` open jailbreaks) — exposed **four deeper structural fault lines** that sit *outside* `CallTransfer`:
 
-1. **Hardcoded JDK knowledge leaking back into Java analysis code:** `JavaEffectResolver.unorderedHashKeyType`, `JavaEffectResolver.isCollectionFactoryMethod`, `JavaCallLowering`'s hardcoded `Collections.nCopies` check, and `JavaCallLowering`'s hardcoded `Collections`/`Arrays`/`Collection`/`Map`/`Optional` `throwsJavaError` list all violate [`BIP019`](bip019_refactoring-axioms.md)'s core invariant (*every assumption about a Java class lives in `src/main/java/org/babblelang/axioms/` or bytecode analysis, never hardcoded in compiler Java*). Meanwhile `AxiomData.java` (1,977 LOC) still mixes ANTLR4 parsing with the AST-free axiom table (`BIP036-P9`).
-2. **A split immutability model (`frozen T` in Hierarchy 1 vs. `@CONST`/`@BORROWED`/`shared`/`unique` in Hierarchy 2):** Because `frozen T` lived as a separate data-type wrapper (`Type.Frozen`) while mutable references defaulted to `mut`-capable values in fields, collections, returns, and narrowed `any` branches, the compiler needed fragile cross-hierarchy patches: `Bridge 3` return-through-borrow smuggling gates (`frozen T` → `@CONST @BORROWED` → unfrozen return), `EffectEscapeRules.containsFrozen`, and a flow-sensitive `readOnlyNarrowedKeys` side-table in `EffectFlowState` to stop `if x is array of string?` from laundering erased types into writable aliases.
-3. **A flat, 12-field `Reachability.Origin` + `PathKey` alias abstraction:** `Reachability.java` (1,253 LOC) approximates heap graphs with a flat product of 12 fields (`Provenance self`, `Provenance elements`, `boolean shallow`, `directKeys`, `elementKeys`, `CaptureInfo`, depth-$k$ `PathKey` strings, and `indexedElements`). Flat provenance cannot represent multi-hop aliasing (`a.b.c`), container-of-containers, or **strong updates** (`p.a = b; p.a = Box(4); swap(p.a, b)`), forcing brittle special cases for `RecordNew`, collection factories, and `match` destructuring.
-4. **Six separate walkers over raw ANTLR4 parse trees:** `FieldInitAnalysis` (1,473 LOC), `EffectCallGraph` (277 LOC), `EffectBodyWalker` (1,620 LOC), `EffectAstExtractors` (1,094 LOC — algebraic terms + SCP termination), and `HirBuilder` + its three lowerers (`HirBuilder` 1,211 + `HirDeclLowerer` 1,024 + `HirCallLowerer` 748 + `HirMatchLowerer` 264 = 3,247 LOC) all independently re-decode ANTLR4 `ParserRuleContext` trees, `TypingResults` side-maps, compound assignment `+=`, numeric widening, operator-method desugaring, default arguments, `for` iterable protocols, and spread arguments. Whenever one walker desugars a construct slightly differently from another, a `BIP032` parity or soundness escape appears.
+1. **Hardcoded JDK knowledge leaking back into Java analysis code:** `JavaEffectResolver.unorderedHashKeyType` (expanded in PR #277 to 7 hardcoded hash containers: `HashSet`, `HashMap`, `Hashtable`, `ConcurrentHashMap`, `ConcurrentHashMap.KeySetView`, `IdentityHashMap`, and `WeakHashMap`), `JavaEffectResolver.isCollectionFactoryMethod`, `JavaCallLowering`'s hardcoded `Collections.nCopies` check populating PR #277's `CallContract.ReturnRecipe.Fresh.aliasesElements` flag, and `JavaCallLowering`'s hardcoded `Collections`/`Arrays`/`Collection`/`Map`/`Optional` `throwsJavaError` whitelist (also expanded in PR #277) all violate [`BIP019`](bip019_refactoring-axioms.md)'s core invariant (*every assumption about a Java class lives in `src/main/java/org/babblelang/axioms/` or bytecode analysis, never hardcoded in compiler Java*). Meanwhile `AxiomData.java` (1,977 LOC) still mixes ANTLR4 parsing with the AST-free axiom table (`BIP036-P9`).
+2. **A split immutability model (`frozen T` in Hierarchy 1 vs. `@CONST`/`@BORROWED`/`shared`/`unique` in Hierarchy 2):** Because `frozen T` lived as a separate data-type wrapper (`Type.Frozen`) while mutable references defaulted to `mut`-capable values in fields, collections, returns, and narrowed `any` branches, closing PR #277's type/ownership escapes required fragile cross-hierarchy patches: `Bridge 3` return-through-borrow smuggling gates (`frozen T` → `@CONST @BORROWED` → unfrozen return), `EffectEscapeRules.containsFrozen`, `JavaMethod`/`Optional.orElse` `frozen`-preservation fixes, `TypeVariance` mutable-callback covariance rejection on borrowed generic interfaces, `MatchTyper` invariant generic record union destructuring, and a flow-sensitive `readOnlyNarrowedKeys` side-table in `EffectFlowState` (added in PR #277) to stop raw `is` / `if x is array of string?` from laundering erased types into writable aliases.
+3. **A flat, 12-field `Reachability.Origin` + `PathKey` alias abstraction:** `Reachability.java` (1,253 LOC) approximates heap graphs with a flat product of 12 fields (`Provenance self`, `Provenance elements`, `boolean shallow`, `directKeys`, `elementKeys`, `CaptureInfo`, depth-$k$ `PathKey` strings, and `fieldPaths` / `indexedElements`). Closing PR #277's ownership escapes required adding `Origin.withElementPaths`, `fieldPaths` `ANY_FIELD` propagation for multi-hop field stores, a stricter `deriveIndexed` guard, and `EffectFlowState.loopBreakEnvs`/`loopContinueEnvs` for moved `unique` variables across `continue` back-edges — yet flat provenance still cannot represent arbitrary multi-hop aliasing (`a.b.c`) or **strong updates** (`p.a = b; p.a = Box(4); swap(p.a, b)`).
+4. **Multiple parallel walkers over raw ANTLR4 parse trees:** Even after PR #277 split `ScpAstExtractor.java` (1,009 LOC) out of `EffectAstExtractors.java` (1,094 LOC, now algebraic extraction only — finishing `BIP036-P6`'s file split), **five** distinct front-end analyzers (`FieldInitAnalysis` 1,473 LOC; `EffectCallGraph` 277 LOC; `EffectBodyWalker` 1,620 LOC plus its 5 ANTLR-walking helpers `InitEffectAnalyzer` 964 LOC, `MatchEffectAnalyzer` 677 LOC, `OperatorAndLoopEffectAnalyzer` 878 LOC, `TryEffectAnalyzer` 339 LOC, `CollectionEffectAnalyzer` 1,007 LOC; `EffectAstExtractors` 1,094 LOC; and `ScpAstExtractor` 1,009 LOC) **plus** `HirBuilder` and its three lowerers (`HirBuilder` 1,211 + `HirDeclLowerer` 1,024 + `HirCallLowerer` 748 + `HirMatchLowerer` 264 = 3,247 LOC) all independently re-decode ANTLR4 `ParserRuleContext` trees, `TypingResults` side-maps, compound assignment `+=`, numeric widening, operator-method desugaring, default arguments, `for` iterable protocols, and spread arguments. Whenever one walker desugars a construct slightly differently from another, a `BIP032` parity or soundness escape appears.
 
 ### 1.2 Goals & Non-Goals
 
@@ -97,10 +97,10 @@ flowchart TB
 
 `AxiomsTestCase` enforces that `BuiltinAxioms.EMPTY` with bytecode analysis disabled knows nothing about Java classes — yet four JDK assumptions were still hardcoded in Java analysis code to close `BIP032` escapes:
 
-1. [`JavaEffectResolver.java`](../../src/main/java/org/babblelang/analysis/JavaEffectResolver.java) (`unorderedHashKeyType`, lines 468–505): hardcodes `HashMap`, `HashSet`, `LinkedHashMap`, `LinkedHashSet`, `ConcurrentHashMap`, `IdentityHashMap`, and `WeakHashMap` to detect hash-iteration-order nondeterminism (`volatile`).
+1. [`JavaEffectResolver.java`](../../src/main/java/org/babblelang/analysis/JavaEffectResolver.java) (`unorderedHashKeyType`, lines 468–510): hardcodes `HashSet`, `HashMap`, `Hashtable`, `ConcurrentHashMap`, `ConcurrentHashMap.KeySetView`, `IdentityHashMap`, and `WeakHashMap` (expanded in PR #277) to detect hash-iteration-order nondeterminism (`volatile`).
 2. [`JavaEffectResolver.java`](../../src/main/java/org/babblelang/analysis/JavaEffectResolver.java) (`isCollectionFactoryMethod`, lines 770–792): hardcodes `List.of`/`copyOf`, `Set.of`/`copyOf`, `Map.of`/`copyOf`, `Arrays.asList`, and `Collections.nCopies`/`singleton*`/`empty*` so elements stored via static factory methods taint the returned collection's element provenance.
-3. [`JavaCallLowering.java`](../../src/main/java/org/babblelang/analysis/JavaCallLowering.java) (line 558): hardcodes `owner == Collections.class && "nCopies".equals(methodName)` to account for repeated element aliasing.
-4. [`JavaCallLowering.java`](../../src/main/java/org/babblelang/analysis/JavaCallLowering.java) (lines 333–342): hardcodes `Collections`, `Arrays`, `Collection`, `Map`, and `Optional` alongside `isInterface()`/`isAbstract()` to estimate whether a Java call may throw a `java.lang.Error` (which Babble `catch (e: exception)` does not intercept).
+3. [`JavaCallLowering.java`](../../src/main/java/org/babblelang/analysis/JavaCallLowering.java) (lines 557–558): hardcodes `owner == Collections.class && "nCopies".equals(methodName)` to set the `CallContract.ReturnRecipe.Fresh.aliasesElements` flag added in PR #277.
+4. [`JavaCallLowering.java`](../../src/main/java/org/babblelang/analysis/JavaCallLowering.java) (lines 333–342): hardcodes `Collections`, `Arrays`, `Collection`, `Map`, and `Optional` (expanded in PR #277) alongside `isInterface()`/`isAbstract()` to estimate whether a Java call may throw a `java.lang.Error` (which Babble `catch (e: exception)` does not intercept).
 
 Simultaneously, [`AxiomData.java`](../../src/main/java/org/babblelang/analysis/AxiomData.java) (1,977 LOC) still embeds ANTLR4 parse-tree traversal alongside the immutable `AxiomTable` lookup model, blocking its admission to `ArchitectureBoundaryTestCase.ANTLR_FREE_ANALYSIS_CORES` (`BIP036-P9`).
 
@@ -117,18 +117,18 @@ Simultaneously, [`AxiomData.java`](../../src/main/java/org/babblelang/analysis/A
              List.of("exact", "notnull", "immutable", "unordered");
      ```
    - Meaning: iterating this collection/map yields elements/keys in an implementation-defined hash/memory-address order that becomes `volatile` (non-deterministic) unless the element/key type has a deterministic `hashCode` (e.g., scalars, deep `record`s, `immutable` classes with deterministic hash).
-   - Annotate `java.util.HashMap`, `java.util.HashSet`, `java.util.IdentityHashMap`, `java.util.WeakHashMap`, and `java.util.concurrent.ConcurrentHashMap` (and any other unordered JDK hash containers) with `unordered` in [`java/util/curated.ba`](../../src/main/java/org/babblelang/axioms/java/util/curated.ba) (and sibling package `curated.ba` files; `LinkedHashMap`/`LinkedHashSet` preserve insertion order and are *not* `unordered`).
+   - Annotate `java.util.HashMap`, `java.util.HashSet`, `java.util.Hashtable`, `java.util.IdentityHashMap`, `java.util.WeakHashMap`, `java.util.concurrent.ConcurrentHashMap`, and `java.util.concurrent.ConcurrentHashMap.KeySetView` (and any other unordered JDK hash containers) with `unordered` in [`java/util/curated.ba`](../../src/main/java/org/babblelang/axioms/java/util/curated.ba) (and sibling package `curated.ba` files; `LinkedHashMap`/`LinkedHashSet` preserve insertion order and are *not* `unordered`).
    - Retire `JavaEffectResolver.unorderedHashKeyType`: query `axioms.classAxiom(cls).isUnordered()` (plus interface/supertype fallback for `java.util.Set`/`java.util.Map` when exact concrete class is unknown and not known-ordered like `SortedSet`/`SortedMap`/`LinkedHashSet`/`LinkedHashMap`).
 3. **Add `aliasesElements` to `AxiomData.EFFECT_WORD_ORDER`:**
-   - Extend `EFFECT_WORD_ORDER` (right alongside `view`, `shallow`, `storesCallback`, `fresh`) with `"aliasesElements"`.
+   - Extend `EFFECT_WORD_ORDER` (right alongside `view`, `shallow`, `storesCallback`, `fresh`) with `"aliasesElements"`, wiring it directly into `CallContract.ReturnRecipe.Fresh.aliasesElements` (already added to `CallContract` and `CallTransfer` in PR #277).
    - Meaning: the returned collection/array/container stores references to its non-scalar argument values as elements (so those argument origins enter the returned container's element set / `AliasHeap` element edges, and for `Collections.nCopies(n, x)` with $n \ge 2$ the element is aliased across multiple slots — preventing `unique` element extraction).
-   - Annotate `List.of`/`copyOf`, `Set.of`/`copyOf`, `Map.of`/`copyOf`, `Arrays.asList`, `Collections.nCopies`, `Collections.singleton*`, and `Collections.unmodifiable*` in `curated.ba` with `aliasesElements` (and keep `emptyList`/`emptySet`/`emptyMap` as plain `fresh` with zero element arguments).
+   - Annotate `List.of`/`copyOf`, `Set.of`/`copyOf`, `Map.of`/`copyOf`, `Arrays.asList`, `Collections.nCopies`, `Collections.singleton*`, and `Collections.unmodifiable*` in `java/util/curated.ba` with `aliasesElements` (and keep `emptyList`/`emptySet`/`emptyMap` as plain `fresh` with zero element arguments).
    - Delete `JavaEffectResolver.isCollectionFactoryMethod` and the hardcoded `Collections.nCopies` check in `JavaCallLowering` completely.
    - Extend `AxiomsTestCase` to verify both `unordered` and `aliasesElements` round-trip through `-axioms` formatting and respect `BuiltinAxioms.EMPTY`.
 
 ### 3.3 `BIP053-D2`: Bytecode-Inferred `throwsJavaError` (Zero New Axiom Keyword)
 
-No new `throwsError` axiom keyword is added to `curated.ba`. Instead, `BytecodeEffectAnalyzer` infers `boolean throwsJavaError` directly on `BytecodeEffectAnalyzer.Result`:
+No new `throwsError` axiom keyword is added to `curated.ba`. Instead, `BytecodeEffectAnalyzer` infers `boolean throwsJavaError` directly on `BytecodeEffectAnalyzer.Result` (preserving PR #277's `PUTFIELD`/`AASTORE`/`ARETURN` escape fixes and `BuiltinAxioms`'s tier-7 concrete-superclass Liskov check):
 
 - **Instruction rules inside `analyzeSingleMethod`:**
   - `ATHROW` whose abstract stack value has type assignable to `java.lang.Error` or bare `java.lang.Throwable` (not strictly `java.lang.Exception`) sets `throwsJavaError = true`.
@@ -342,7 +342,7 @@ With `frozen` retired:
 
 Making stored positions default to `const shared` and retiring `frozen` is a deliberate breaking change for existing mutable-class code. An automated audit of the repository quantifies the exact migration footprint:
 
-| Codebase Area | Current Usage (`master` / `bip032/round-22`) | Migration Action in `BIP053-P2` |
+| Codebase Area | Current Usage (`master`, post-PR #277) | Migration Action in `BIP053-P2` |
 |---|---|---|
 | **`examples/raytracer/`** (29 `.ba` files) | **`32` occurrences of `frozen`** across 5 files (`sdf_ops.ba`: 20, `triceratops.ba`: 8, `sdf_cube.ba`: 2, `aabb.ba`: 1, `raymarched_sdf.ba`: 1); `0` calls to `freeze()`; `14` `class`es (`HittableList`, `BVHNode`, `Rng`, `Camera`, `Sphere`, `Quad`, `Box`, `Ellipsoid`, `RoundCone`, `SculptedLobe`, `Translate`, `RotateY`, `PpmSink`, `CanvasSink`); `38` `record`s. | **Net simplification!** All **32 `frozen` annotations are deleted** (`record (a: frozen Sdf, b: frozen Sdf)` → `record (a: Sdf, b: Sdf)` because stored fields default to `const shared`!). Only a handful of mutable collection fields (`HittableList.items: mut list of Hittable`) and mutable local annotations (`Rng.forRow`: `def rng = this(...)` instead of `def rng: Rng`) update. Byte-identical `scene.ppm` verified across JVM + Wasm 3.0. |
 | **`src/main/java/org/babblelang/axioms/`** | **`7` occurrences of `frozen`** across 1 file (`curated.ba` / `builtins.ba`). | Replace `frozen` in `builtins.ba` (`freeze`) with `fn (t: unique T): const unique T`, and update collection/Java return axioms (`shared` / `mut` where storable/mutable). |
@@ -354,11 +354,11 @@ Making stored positions default to `const shared` and retiring `frozen` is a del
 
 ### 5.1 Why Replace `Reachability.Origin` + `PathKey`?
 
-Today [`Reachability.java`](../../src/main/java/org/babblelang/analysis/Reachability.java) (1,253 LOC) represents every expression's alias state as a flat 12-field `Origin` record (`Provenance self`, `Provenance elements`, `boolean shallow`, `boolean unique`, `boolean moved`, `Set<PathKey> directKeys`, `Set<PathKey> elementKeys`, `Map<Integer, Origin> indexedElements`, `CaptureInfo captures`, ...). That flat encoding breaks down in three recurring ways:
+Today [`Reachability.java`](../../src/main/java/org/babblelang/analysis/Reachability.java) (1,253 LOC) represents every expression's alias state as a flat 12-field `Origin` record (`Provenance self`, `Provenance elements`, `boolean shallow`, `boolean unique`, `boolean moved`, `Set<PathKey> directKeys`, `Set<PathKey> elementKeys`, `Map<String, Set<PathKey>> fieldPaths`, `CaptureInfo captures`, ...). PR #277 had to layer `Origin.withElementPaths`, `fieldPaths` `ANY_FIELD` propagation, and a stricter `deriveIndexed` guard onto this flat structure. That encoding breaks down in three recurring ways:
 
-1. **No multi-hop heap structure:** Storing `b` into `a.x` and reading `a.x.y` collapses `directKeys` into bounded-depth strings (`k = 3`), losing which object owns which field when aliases merge across branches.
+1. **No multi-hop heap structure:** Storing `b` into `a.x` and reading `a.x.y` collapses `directKeys` and `fieldPaths` into bounded-depth strings (`k = 3`) or wildcard `ANY_FIELD` summaries, losing which object owns which field when aliases merge across branches.
 2. **No sound strong updates:** Writing `p.a = b; p.a = Box(4); swap(p.a, b)` cannot forget that `p.a` previously pointed to `b`, because flat provenance only unions (`|=`) into `p`'s field summary.
-3. **Ad-hoc side-tables:** `indexedElements` and `CaptureInfo` were bolted onto `Origin`, duplicating graph edges inside every value copy rather than sharing one immutable/copy-on-write heap inside `EffectFlowState.FlowEnv`.
+3. **Ad-hoc side-tables:** `fieldPaths`, `elementPaths`, and `CaptureInfo` were bolted onto `Origin`, duplicating graph edges inside every value copy rather than sharing one immutable/copy-on-write heap inside `EffectFlowState.FlowEnv` (while loop `break`/`continue` moved-`unique` tracking required adding `loopBreakEnvs`/`loopContinueEnvs` in PR #277, absorbed into `StructuredFlow<S>` in `BIP053-P4`).
 
 ### 5.2 `BIP053-D8` & `BIP053-D9`: `AliasHeap` Data Model
 
@@ -487,13 +487,13 @@ For any single Babble callable:
 
 ### 6.1 Why `TypedTree` (and Why Distinct From `HIR`)
 
-Today, **six** different consumers independently traverse raw ANTLR4 `ParserRuleContext` trees alongside `TypingResults` side-maps:
+Today, **six** separate analysis/lowering surfaces (spanning 14 classes) independently traverse raw ANTLR4 `ParserRuleContext` trees alongside `TypingResults` side-maps:
 
 1. `FieldInitAnalysis` (1,473 LOC)
 2. `EffectCallGraph` (277 LOC)
-3. `EffectBodyWalker` (1,620 LOC)
-4. `EffectAstExtractors` — algebraic term extraction (~450 LOC)
-5. `EffectAstExtractors` — SCP termination extraction (~640 LOC)
+3. `EffectBodyWalker` (1,620 LOC) + its 5 ANTLR-walking helpers (`InitEffectAnalyzer` 964 LOC, `MatchEffectAnalyzer` 677 LOC, `OperatorAndLoopEffectAnalyzer` 878 LOC, `TryEffectAnalyzer` 339 LOC, `CollectionEffectAnalyzer` 1,007 LOC)
+4. `EffectAstExtractors` (1,094 LOC — algebraic term extraction)
+5. `ScpAstExtractor` (1,009 LOC — SCP termination extraction, split out of `EffectAstExtractors` in PR #277)
 6. `HirBuilder` + `HirDeclLowerer` + `HirCallLowerer` + `HirMatchLowerer` (3,247 LOC)
 
 Every consumer must separately remember how `+=` desugars, where implicit numeric widening occurs, whether `a + b` is a primitive op or an operator method `a.plus(b)`, whether `x(y)` is a direct function call, a constructor, a `ClassValue`, an `Overloaded` call, or an `InvokeValue` on a closure, how default arguments and `...spread` expand, and how `for x in xs` lowers to `range`/`array`/`Iterable`/`Iterator`.
@@ -563,18 +563,18 @@ Every `TypedExpr` carries `int nodeId()`, `Type type()`, `Capability capability(
 
 1. **One shared structured dataflow join helper (`StructuredFlow<S>`):**
    - Both `FieldInitAnalysis` and `CoreEffectAnalyzer` perform forward abstract interpretation over structured `TypedExpr` (`If`, `While`, `For`, `Match`, `Try`/`Catch`/`Finally`, `Break(loopId)`, `Continue(loopId)`, `Return`, `Throw`).
-   - Instead of duplicating `try`/`finally` exceptional-edge joins and `break`/`continue` loop fixed-point plumbing twice, `org.babblelang.analysis.typed` provides a ~180-LOC generic `StructuredFlow<S>` helper handling branch joins, dead-after-jump propagation, `LoopId`-keyed break/continue accumulators, and `try`/`catch`/`finally` abnormal-exit merging.
+   - Instead of duplicating `try`/`finally` exceptional-edge joins and `break`/`continue` loop fixed-point plumbing twice (including PR #277's `EffectFlowState.loopBreakEnvs`/`loopContinueEnvs`), `org.babblelang.analysis.typed` provides a ~180-LOC generic `StructuredFlow<S>` helper handling branch joins, dead-after-jump propagation, `LoopId`-keyed break/continue accumulators, and `try`/`catch`/`finally` abnormal-exit merging.
 2. **Integration with `TypeChecker.convergeWithEffects`:**
    - `TypeChecker` may run multiple inference/effect convergence rounds when an unannotated lambda or helper's inferred effect refines a slot type.
    - `TypedTreeLowerer` lowers `TypedProgramTree` once at the end of a typing pass; `TypeChecker.convergeWithEffects` caches a lightweight **shape fingerprint** (resolved types + overload picks + SAM targets) and only re-lowers changed callables if a subsequent round actually alters a callable's typing shape (typically 1 lowering per compilation, 2 at most on mutually recursive unannotated helpers).
-3. **Migrating all 5 analyzers AND `HirBuilder`:**
+3. **Migrating all 5 analyzers (plus helpers) AND `HirBuilder`:**
    - `FieldInitAnalysis` → walks `TypedTypeDecl.inits` via `StructuredFlow`.
    - `EffectCallGraph` → walks `TypedCallable.body` (`CallBabble`, `NewBabble`, `Lambda`, `BoundMethod`).
-   - `CoreEffectAnalyzer` (replacing `EffectBodyWalker`) → walks `TypedCallable.body` with `StructuredFlow`, `AliasHeap` (`BIP053-P3`), and `CallTransfer` (`BIP052`).
-   - `AlgebraicTermExtractor` & `ScpTerminationExtractor` (splitting and replacing `EffectAstExtractors.java`, finishing `BIP036-P6`!) → walk `TypedCallable.body`.
+   - `CoreEffectAnalyzer` (replacing `EffectBodyWalker` and migrating its helpers `InitEffectAnalyzer`, `MatchEffectAnalyzer`, `OperatorAndLoopEffectAnalyzer`, `TryEffectAnalyzer`, and `CollectionEffectAnalyzer` onto `TypedTree`) → walks `TypedCallable.body` with `StructuredFlow`, `AliasHeap` (`BIP053-P3`), and `CallTransfer` (`BIP052`).
+   - `AlgebraicTermExtractor` & `ScpTerminationExtractor` (replacing `EffectAstExtractors.java` and `ScpAstExtractor.java`, already split in PR #277) → walk `TypedCallable.body`.
    - `HirBuilder`, `HirDeclLowerer`, `HirCallLowerer`, `HirMatchLowerer` → consume `TypedProgramTree` directly instead of ANTLR `ParserRuleContext` + `ScopeAnalysis`!
 4. **Architectural Lock-In & `BIP015` Synergy:**
-   - Add `FieldInitAnalysis`, `EffectCallGraph`, `CoreEffectAnalyzer`, `AlgebraicTermExtractor`, `ScpTerminationExtractor`, and the entire `org.babblelang.analysis.typed.*` package to `ArchitectureBoundaryTestCase.ANTLR_FREE_ANALYSIS_CORES`.
+   - Add `FieldInitAnalysis`, `EffectCallGraph`, `CoreEffectAnalyzer` (and its migrated effect helpers), `AlgebraicTermExtractor`, `ScpTerminationExtractor`, and the entire `org.babblelang.analysis.typed.*` package to `ArchitectureBoundaryTestCase.ANTLR_FREE_ANALYSIS_CORES`.
    - **Empty `HIR_BRIDGE_CLASSES`'s ANTLR exemption** (except `BabbleCompiler`'s top-level driver): `org.babblelang.ir.hir.*` becomes **100% ANTLR-free**!
    - When [`BIP015`](bip015_down-with-the-ants.md) later swaps or wraps ANTLR4, zero analyzers and zero HIR builders change — only `TypedTreeLowerer` and the front-end typing/scope passes see the parser AST.
 
@@ -601,7 +601,7 @@ flowchart LR
   - `[MODIFY]` `src/main/java/org/babblelang/analysis/JavaEffectResolver.java` (delete `unorderedHashKeyType`, `isCollectionFactoryMethod`)
   - `[MODIFY]` `src/main/java/org/babblelang/analysis/JavaCallLowering.java` (delete hardcoded `Collections.nCopies` & `throwsJavaError` class whitelist)
   - `[MODIFY]` `src/test/java/org/babblelang/tests/ArchitectureBoundaryTestCase.java` (add `AxiomData` to `ANTLR_FREE_ANALYSIS_CORES`), `AxiomsTestCase.java`
-- **Entry criteria:** Clean `origin/master` (post-`BIP032` Round 22).
+- **Entry criteria:** Clean `origin/master` (post-PR #277).
 - **Exit criteria:** Zero hardcoded JDK class/method whitelists in `JavaEffectResolver` or `JavaCallLowering`; `AxiomData` 100% ANTLR-free and `<= 1,200` LOC; `AxiomsTestCase` + `-format -check` + `-crib` coverage (`>= 90%` on modified code) + preemptive `BIP032` trials + full `./src/tools/ci_gate.sh` green.
 
 ### `BIP053-P2` — Unified 2×3 Reference Capability System
@@ -633,12 +633,12 @@ flowchart LR
   - `[NEW]` `src/main/java/org/babblelang/analysis/typed/`: `TypedProgramTree.java`, `TypedTypeDecl.java`, `TypedCallable.java`, `TypedExpr.java`, `TypedPattern.java`, `StructuredFlow.java`, `TypedTreeLowerer.java`
   - `[MODIFY]` `src/main/java/org/babblelang/analysis/TypeChecker.java` (shape-gated `TypedTreeLowerer` invocation inside `convergeWithEffects`)
   - `[MODIFY]` `FieldInitAnalysis.java`, `EffectCallGraph.java` (migrate to `TypedTree` + `StructuredFlow`)
-  - `[NEW]` `CoreEffectAnalyzer.java` (replacing `EffectBodyWalker.java`), `AlgebraicTermExtractor.java` & `ScpTerminationExtractor.java` (replacing `EffectAstExtractors.java`)
+  - `[NEW]` `CoreEffectAnalyzer.java` (replacing `EffectBodyWalker.java`), `AlgebraicTermExtractor.java` & `ScpTerminationExtractor.java` (replacing `EffectAstExtractors.java` and `ScpAstExtractor.java`), plus migrating `InitEffectAnalyzer.java`, `MatchEffectAnalyzer.java`, `OperatorAndLoopEffectAnalyzer.java`, `TryEffectAnalyzer.java`, and `CollectionEffectAnalyzer.java` onto `TypedTree`
   - `[MODIFY]` `src/main/java/org/babblelang/ir/hir/HirBuilder.java`, `HirDeclLowerer.java`, `HirCallLowerer.java`, `HirMatchLowerer.java` (consume `TypedProgramTree`; retire ANTLR imports from `org.babblelang.ir.hir.*`)
-  - `[MODIFY]` `src/test/java/org/babblelang/tests/ArchitectureBoundaryTestCase.java` (lock all 5 analyzers, `org.babblelang.analysis.typed.*`, and `org.babblelang.ir.hir.*` ANTLR-free)
+  - `[MODIFY]` `src/test/java/org/babblelang/tests/ArchitectureBoundaryTestCase.java` (lock all 5 analyzers + migrated effect helpers, `org.babblelang.analysis.typed.*`, and `org.babblelang.ir.hir.*` ANTLR-free)
   - `[MODIFY]` `docs/ARCHITECTURE.md`, `docs/design/bip036_compiler-simplification-and-god-class-splits.md`
 - **Entry criteria:** `BIP053-P3` merged.
-- **Exit criteria:** All five front-end analyzers and all of `org.babblelang.ir.hir.*` are 100% ANTLR-free and enforced by `ArchitectureBoundaryTestCase`; `EffectBodyWalker.java` and `EffectAstExtractors.java` deleted; 100% behavioral, `HIR`/`wat` golden, and Argon `scene.ppm` parity; `-crib` coverage `>= 90%` + preemptive `BIP032` trials (`0` escapes); full `./src/tools/ci_gate.sh` green.
+- **Exit criteria:** All five front-end analyzers (plus migrated effect helpers) and all of `org.babblelang.ir.hir.*` are 100% ANTLR-free and enforced by `ArchitectureBoundaryTestCase`; `EffectBodyWalker.java`, `EffectAstExtractors.java`, and `ScpAstExtractor.java` deleted; 100% behavioral, `HIR`/`wat` golden, and Argon `scene.ppm` parity; `-crib` coverage `>= 90%` + preemptive `BIP032` trials (`0` escapes); full `./src/tools/ci_gate.sh` green.
 
 ---
 
