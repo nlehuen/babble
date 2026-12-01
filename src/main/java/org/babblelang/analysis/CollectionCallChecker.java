@@ -6,8 +6,6 @@ import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
-import java.util.SortedMap;
-import java.util.SortedSet;
 import org.babblelang.parser.BabbleParser;
 
 /**
@@ -27,26 +25,14 @@ final class CollectionCallChecker {
         if ("array".equals(kind)) {
             return checkArrayCall(explicitArgs, ctx, expected);
         }
-        Class<?> javaClass =
-                switch (kind) {
-                    case "list" -> List.class;
-                    case "set" -> Set.class;
-                    case "sortedset" -> SortedSet.class;
-                    case "map" -> Map.class;
-                    case "sortedmap" -> SortedMap.class;
-                    case "entry" -> Map.Entry.class;
-                    default -> throw new IllegalStateException("Unknown core collection: " + kind);
-                };
-        boolean isMap = "map".equals(kind) || "sortedmap".equals(kind);
-        int expectedArity = (isMap || "entry".equals(kind)) ? 2 : 1;
+        CoreCollectionSpec spec = CoreCollectionSpec.of(kind);
         List<BabbleParser.CallParameterContext> args = ctx.callParameters().callParameter();
         List<Type> expectedTypeArgs =
-                extractExpectedCollectionArgs(expected, javaClass, expectedArity);
-        if ("entry".equals(kind)) {
+                extractExpectedCollectionArgs(expected, spec.backingInterface, spec.typeArity);
+        if (spec == CoreCollectionSpec.ENTRY) {
             return checkEntryCall(args, explicitArgs, expectedTypeArgs, ctx);
         }
-        return checkContainerFactoryCall(
-                kind, javaClass, isMap, args, explicitArgs, expectedTypeArgs, ctx);
+        return checkContainerFactoryCall(spec, args, explicitArgs, expectedTypeArgs, ctx);
     }
 
     Type arrayOfCall(Type.ArrayOfFactory factory, BabbleParser.CallContext ctx, Type expected) {
@@ -324,14 +310,15 @@ final class CollectionCallChecker {
      * {@code from:}, positional-element, and {@code Comparable} validation.
      */
     private Type checkContainerFactoryCall(
-            String kind,
-            Class<?> javaClass,
-            boolean isMap,
+            CoreCollectionSpec spec,
             List<BabbleParser.CallParameterContext> args,
             List<Type> explicitArgs,
             List<Type> expectedArgs,
             BabbleParser.CallContext ctx) {
-        boolean isSorted = "sortedset".equals(kind) || "sortedmap".equals(kind);
+        String kind = spec.kind;
+        Class<?> javaClass = spec.backingInterface;
+        boolean isMap = spec.isMap;
+        boolean isSorted = spec.isSorted();
         Type hint0 =
                 explicitArgs != null
                         ? explicitArgs.get(0)

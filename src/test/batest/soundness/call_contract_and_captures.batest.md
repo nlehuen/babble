@@ -569,3 +569,32 @@ def Named = interface (
 def Thing = class () implements Named ()
 assert(Thing().toString() == "named")
 ```
+
+## sortedset(from:) without comparator propagates impure compareTo via CoreCollectionSpec
+
+```babble
+def bad = fn (xs: list of java.lang.StringBuilder): int -> ( sortedset(from: xs).size() )
+```
+
+```error
+Function bad violates pure guarantee (performs I/O or external mutation): mark function as io
+```
+
+## sortedmap(from:) without comparator propagates impure key compareTo via CoreCollectionSpec
+
+```babble
+def bad = fn (m: map of (java.lang.StringBuilder, int)): int -> ( sortedmap(from: m).size() )
+```
+
+```error
+Function bad violates pure guarantee (performs I/O or external mutation): mark function as io
+```
+
+## sortedset with pure comparator after from: skips impure compareTo
+
+```babble
+def ok = fn (xs: list of java.lang.StringBuilder): int -> (
+    sortedset(from: xs, comparator: fn (a: java.lang.StringBuilder, b: java.lang.StringBuilder): int -> ( 0 )).size()
+)
+assert(ok(list of java.lang.StringBuilder(java.lang.StringBuilder("b"), java.lang.StringBuilder("a"))) == 1)
+```

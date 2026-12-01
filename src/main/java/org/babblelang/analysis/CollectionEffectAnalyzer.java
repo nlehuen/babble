@@ -49,13 +49,14 @@ final class CollectionEffectAnalyzer {
             argExprs[i] = paramsList.get(i).expression();
             argOrigins[i] = w.eval(argExprs[i]);
         }
-        if ("entry".equals(kind)) {
-            return evalEntryCall(ec, w, ccc, argExprs, argOrigins);
-        }
         if ("array".equals(kind)) {
             return evalArrayFactoryCall(ec, w, ccc, paramsList, argExprs, argOrigins);
         }
-        return evalMutableCollectionFactoryCall(ec, w, kind, ccc, paramsList, argExprs, argOrigins);
+        CoreCollectionSpec spec = CoreCollectionSpec.of(kind);
+        if (spec == CoreCollectionSpec.ENTRY) {
+            return evalEntryCall(ec, w, ccc, argExprs, argOrigins);
+        }
+        return evalMutableCollectionFactoryCall(ec, w, spec, ccc, paramsList, argExprs, argOrigins);
     }
 
     private static Reachability.Origin evalEntryCall(
@@ -206,7 +207,7 @@ final class CollectionEffectAnalyzer {
     private static Reachability.Origin evalMutableCollectionFactoryCall(
             EffectChecker ec,
             EffectBodyWalker w,
-            String kind,
+            CoreCollectionSpec spec,
             ParserRuleContext ccc,
             List<BabbleParser.CallParameterContext> paramsList,
             BabbleParser.ExpressionContext[] argExprs,
@@ -216,8 +217,17 @@ final class CollectionEffectAnalyzer {
         boolean terminating = true;
         boolean hasCapacity = false;
         boolean hasFrom = false;
-        boolean hasComparator = false;
         boolean hasElements = false;
+        boolean hasNonNullComparator = false;
+        for (int i = 0; i < paramsList.size(); i++) {
+            BabbleParser.CallParameterContext p = paramsList.get(i);
+            if (p.memberName() != null
+                    && "comparator".equals(p.memberName().getText())
+                    && w.effectiveType(argExprs[i]) != Type.NULL) {
+                hasNonNullComparator = true;
+                break;
+            }
+        }
         CallContract.SlotMode[] modes = new CallContract.SlotMode[paramsList.size()];
         List<CallTransfer.CallArg> callArgs = new ArrayList<>(paramsList.size());
         List<CallContract.CallbackClause> callbacks = new ArrayList<>();
@@ -245,7 +255,8 @@ final class CollectionEffectAnalyzer {
                         eff = CallContract.joinEffects(eff, iterProf.effects());
                         if (iterProf.mutReceiver()) {
                             if (w.containsFrozen(rawType)) {
-                                w.reportOnce("Cannot mutate frozen value via " + kind, argExprs[i]);
+                                w.reportOnce(
+                                        "Cannot mutate frozen value via " + spec.kind, argExprs[i]);
                             }
                             w.recordTargetMutation(
                                     argOrigins[i], argExprs[i], "iterator", argExprs[i], false);
@@ -279,24 +290,13 @@ final class CollectionEffectAnalyzer {
                     throwsJavaError = true;
                     terminating = false;
                 }
-                if ("set".equals(kind)) {
-                    Type elem = ec.checker.extractSequenceElement(fromType);
-                    if (elem != null) {
-                        eff =
-                                CallContract.joinEffects(
-                                        eff, ec.javaResolver.equalityProfile(elem, elem));
-                        eff = CallContract.joinEffects(eff, ec.javaResolver.hashCodeProfile(elem));
-                    }
-                } else if ("map".equals(kind)
-                        && fromType instanceof Type.JavaInstance ji
-                        && java.util.Map.class.isAssignableFrom(ji.type())
-                        && !ji.typeArguments().isEmpty()) {
-                    Type keyType = ji.typeArguments().get(0);
-                    eff =
-                            CallContract.joinEffects(
-                                    eff, ec.javaResolver.equalityProfile(keyType, keyType));
-                    eff = CallContract.joinEffects(eff, ec.javaResolver.hashCodeProfile(keyType));
-                }
+                eff =
+                        applyKeyProtocol(
+                                ec,
+                                spec,
+                                extractFromKeyType(ec, spec, fromType),
+                                hasNonNullComparator,
+                                eff);
                 boolean fromImm = true;
                 if (fromType instanceof Type.JavaInstance ji && !ji.typeArguments().isEmpty()) {
                     for (Type ta : ji.typeArguments()) {
@@ -311,20 +311,15 @@ final class CollectionEffectAnalyzer {
                     absorbed.set(i);
                 }
             } else if ("comparator".equals(name)) {
-                hasComparator = true;
                 modes[i] = new CallContract.SlotMode(false, false, false, false, false);
                 candidates =
                         JavaCallLowering.buildSamCandidates(
                                 ec, rawType, java.util.Comparator.class);
-                Class<?> keeperOwner =
-                        "sortedmap".equals(kind)
-                                ? java.util.SortedMap.class
-                                : java.util.SortedSet.class;
                 CallContract.RetainedContract rc =
                         JavaCallLowering.resolveRetainedContract(
                                 ec,
-                                keeperOwner,
-                                kind,
+                                spec.backingInterface,
+                                spec.kind,
                                 new Type.JavaInstance(
                                         java.util.Comparator.class, List.of(Type.ANY)));
                 callbacks.add(
@@ -352,45 +347,17 @@ final class CollectionEffectAnalyzer {
                 if (!imm) {
                     absorbed.set(i);
                 }
-                if ("set".equals(kind)) {
-                    eff =
-                            CallContract.joinEffects(
-                                    eff, ec.javaResolver.equalityProfile(rawType, rawType));
-                    eff = CallContract.joinEffects(eff, ec.javaResolver.hashCodeProfile(rawType));
-                } else if ("map".equals(kind)) {
-                    Type unwrappedArg = rawType instanceof Type.Frozen f ? f.of() : rawType;
-                    if (unwrappedArg instanceof Type.JavaInstance ji
-                            && java.util.Map.Entry.class.isAssignableFrom(ji.type())
-                            && !ji.typeArguments().isEmpty()) {
-                        Type keyType = ji.typeArguments().get(0);
-                        eff =
-                                CallContract.joinEffects(
-                                        eff, ec.javaResolver.equalityProfile(keyType, keyType));
-                        eff =
-                                CallContract.joinEffects(
-                                        eff, ec.javaResolver.hashCodeProfile(keyType));
-                    }
-                } else if ("sortedset".equals(kind) && !hasComparator) {
-                    eff =
-                            CallContract.joinEffects(
-                                    eff, ec.javaResolver.comparisonProfile(rawType, rawType));
-                } else if ("sortedmap".equals(kind) && !hasComparator) {
-                    Type unwrappedArg = rawType instanceof Type.Frozen f ? f.of() : rawType;
-                    if (unwrappedArg instanceof Type.JavaInstance ji
-                            && java.util.Map.Entry.class.isAssignableFrom(ji.type())
-                            && !ji.typeArguments().isEmpty()) {
-                        Type keyType = ji.typeArguments().get(0);
-                        eff =
-                                CallContract.joinEffects(
-                                        eff, ec.javaResolver.comparisonProfile(keyType, keyType));
-                    }
-                }
+                eff =
+                        applyKeyProtocol(
+                                ec,
+                                spec,
+                                extractElementKeyType(spec, rawType),
+                                hasNonNullComparator,
+                                eff);
             }
             callArgs.add(simplePreservingArg(i, argExprs[i], rawType, argOrigins[i], candidates));
         }
-        if (hasCapacity
-                || ((hasFrom || hasElements)
-                        && ("sortedset".equals(kind) || "sortedmap".equals(kind)))) {
+        if (hasCapacity || ((hasFrom || hasElements) && spec.throwsOnElements)) {
             eff = stripNothrow(eff);
         }
         if (!terminating) {
@@ -420,9 +387,58 @@ final class CollectionEffectAnalyzer {
         return CallTransfer.apply(
                 contract,
                 CallTransfer.CallSiteInput.receiverless(
-                        ccc, kind, Type.ANY, Reachability.Origin.IMMUTABLE, callArgs),
+                        ccc, spec.kind, Type.ANY, Reachability.Origin.IMMUTABLE, callArgs),
                 w.state,
                 w);
+    }
+
+    private static Type extractFromKeyType(
+            EffectChecker ec, CoreCollectionSpec spec, Type fromType) {
+        if (spec.isMap) {
+            return fromType instanceof Type.JavaInstance ji
+                            && java.util.Map.class.isAssignableFrom(ji.type())
+                            && !ji.typeArguments().isEmpty()
+                    ? ji.typeArguments().get(0)
+                    : null;
+        }
+        return ec.checker.extractSequenceElement(fromType);
+    }
+
+    private static Type extractElementKeyType(CoreCollectionSpec spec, Type rawType) {
+        if (!spec.isMap) {
+            return rawType;
+        }
+        Type unwrapped = rawType instanceof Type.Frozen f ? f.of() : rawType;
+        return unwrapped instanceof Type.JavaInstance ji
+                        && java.util.Map.Entry.class.isAssignableFrom(ji.type())
+                        && !ji.typeArguments().isEmpty()
+                ? ji.typeArguments().get(0)
+                : null;
+    }
+
+    private static EffectSet applyKeyProtocol(
+            EffectChecker ec,
+            CoreCollectionSpec spec,
+            Type keyType,
+            boolean hasComparator,
+            EffectSet eff) {
+        if (keyType == null) {
+            return eff;
+        }
+        return switch (spec.keyProtocol) {
+            case NONE -> eff;
+            case HASH_EQ -> {
+                EffectSet withEq =
+                        CallContract.joinEffects(
+                                eff, ec.javaResolver.equalityProfile(keyType, keyType));
+                yield CallContract.joinEffects(withEq, ec.javaResolver.hashCodeProfile(keyType));
+            }
+            case COMPARE ->
+                    hasComparator
+                            ? eff
+                            : CallContract.joinEffects(
+                                    eff, ec.javaResolver.comparisonProfile(keyType, keyType));
+        };
     }
 
     private static EffectSet stripNothrow(EffectSet eff) {
