@@ -1,12 +1,12 @@
 # BIP004: the interactive mode
 
-| | |
-|---|---|
-| **BIP** | 004 |
-| **Date** | 2026-11-10 |
-| **Status** | Implemented: `org.babblelang.Main` (the command line), `org.babblelang.Repl`, `org.babblelang.repl` (line editing, history, completion : §9), `org.babblelang.engine.BabbleSession`, `org.babblelang.analysis.AnalysisSession`. |
-| **Depends on** | Block scope and the analysis ([bip001_bytecode-compiler.md](bip001_bytecode-compiler.md) §8.1), the type checker ([bip003_type-system.md](bip003_type-system.md)) |
-| **Tracks** | README, *Planned features → interactive mode* |
+|                |                                                                                                                                                                                                                                 |
+|----------------|---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| **BIP**        | 004                                                                                                                                                                                                                             |
+| **Date**       | 2026-11-10                                                                                                                                                                                                                      |
+| **Status**     | Implemented: `org.babblelang.Main` (the command line), `org.babblelang.Repl`, `org.babblelang.repl` (line editing, history, completion : §9), `org.babblelang.engine.BabbleSession`, `org.babblelang.analysis.AnalysisSession`. |
+| **Depends on** | Block scope and the analysis ([bip001_bytecode-compiler.md](bip001_bytecode-compiler.md) §8.1), the type checker ([bip003_type-system.md](bip003_type-system.md))                                                               |
+| **Tracks**     | README, *Planned features → interactive mode*                                                                                                                                                                                   |
 
 ## 1. Summary
 

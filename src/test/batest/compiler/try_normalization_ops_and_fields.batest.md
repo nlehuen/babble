@@ -22,7 +22,6 @@ def SubCalc = class () implements Calc (
 )
 ```
 
-
 ## Binary LHS try vs RHS try spilling
 
 ```babble

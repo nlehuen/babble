@@ -459,4 +459,3 @@ def f = fn (s: S) -> ( for x in s then ( discard(x) ) )
 ```error
 Cannot mutate parameter s (iterator): mark parameter as mut s
 ```
-

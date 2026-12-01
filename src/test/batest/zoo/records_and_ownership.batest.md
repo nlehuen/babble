@@ -5,6 +5,7 @@
 The exhibits of [BIP045](../../../../docs/design/bip045_the-optimization-zoo.md) §8 (`BIP045-I1`), which describes them and links here: each case is an exhibit's Before program, and its `babble equivalent` block (`BIP029-D12`) is the After program, which must compile to the same canonical HIR at `-O2`. Representation exhibits pin their transformation with `hir` or `wat` goldens instead, and run their After program in a case of its own. `OptimizationZooTestCase` checks that the document links every exhibit to its case, and checks what only Java can observe (AOT cross-module inlining, JVM bytecode).
 
 <a id="Z6.1"></a>
+
 ## Z6.1 — `record` Projection Beta-Reduction
 
 Exhibit [Z6.1](../../../../docs/design/bip045_the-optimization-zoo.md#Z6.1) of BIP045.
@@ -25,6 +26,7 @@ def firstSum = fn (x: int, y: int): int -> (
 ```
 
 <a id="Z6.2"></a>
+
 ## Z6.2 — `match` Record Destructuring SROA
 
 Exhibit [Z6.2](../../../../docs/design/bip045_the-optimization-zoo.md#Z6.2) of BIP045.
@@ -55,6 +57,7 @@ fn manhattan (a:int, b:int) -> int {nothrow unique}
 ```
 
 <a id="Z6.2-After"></a>
+
 ## Z6.2 — After
 
 The After program of exhibit [Z6.2](../../../../docs/design/bip045_the-optimization-zoo.md#Z6.2), which shows the work left at run time rather than an equivalent program, runs in every mode.
@@ -68,6 +71,7 @@ def manhattan = fn (a: int, b: int): int -> (
 ```
 
 <a id="Z6.3"></a>
+
 ## Z6.3 — Non-Escaping Local `record` Scalarization (SROA)
 
 Exhibit [Z6.3](../../../../docs/design/bip045_the-optimization-zoo.md#Z6.3) of BIP045.
@@ -113,6 +117,7 @@ fn walk (n:int) -> double {nothrow unique}
 ```
 
 <a id="Z6.3-After"></a>
+
 ## Z6.3 — After
 
 The After program of exhibit [Z6.3](../../../../docs/design/bip045_the-optimization-zoo.md#Z6.3), which shows the work left at run time rather than an equivalent program, runs in every mode.
@@ -130,6 +135,7 @@ def walk = fn (n: int): double -> (
 ```
 
 <a id="Z6.4"></a>
+
 ## Z6.4 — Flattened `$unboxed` Entry Points for `borrow` `record` Parameters
 
 Exhibit [Z6.4](../../../../docs/design/bip045_the-optimization-zoo.md#Z6.4) of BIP045.
@@ -164,6 +170,7 @@ fn caller (t:double) -> double {nothrow unique}
 ```
 
 <a id="Z6.4-After"></a>
+
 ## Z6.4 — After
 
 The After program of exhibit [Z6.4](../../../../docs/design/bip045_the-optimization-zoo.md#Z6.4), which shows the work left at run time rather than an equivalent program, runs in every mode.
@@ -183,6 +190,7 @@ def caller = fn (t: double): double -> (
 ```
 
 <a id="Z6.5"></a>
+
 ## Z6.5 — FBIP Collection Reuse (`unique` + `move`)
 
 Exhibit [Z6.5](../../../../docs/design/bip045_the-optimization-zoo.md#Z6.5) of BIP045.
@@ -212,6 +220,7 @@ fn pushItem (xs:obj, v:int) -> obj {pure unique}
 ```
 
 <a id="Z6.5-After"></a>
+
 ## Z6.5 — After
 
 The After program of exhibit [Z6.5](../../../../docs/design/bip045_the-optimization-zoo.md#Z6.5), which shows the work left at run time rather than an equivalent program, runs in every mode.
@@ -226,6 +235,7 @@ def pushItem = fn (unique xs: list of int, v: int): list of int -> (
 ```
 
 <a id="Z6.6"></a>
+
 ## Z6.6 — FBIP In-Place Mutable `record` Reuse
 
 Exhibit [Z6.6](../../../../docs/design/bip045_the-optimization-zoo.md#Z6.6) of BIP045.
@@ -251,6 +261,7 @@ fn bump (b:obj) -> obj {nothrow}
 ```
 
 <a id="Z6.6-After"></a>
+
 ## Z6.6 — After
 
 The After program of exhibit [Z6.6](../../../../docs/design/bip045_the-optimization-zoo.md#Z6.6), which shows the work left at run time rather than an equivalent program, runs in every mode.

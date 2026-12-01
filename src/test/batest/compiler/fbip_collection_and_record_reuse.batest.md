@@ -22,7 +22,6 @@ def Holder = record (items: list of int, count: int) ()
 def Metric = interface ( def score = fn nothrow (): int -> ( 0 ) )
 ```
 
-
 ## FBIP collection reuse for list and set (exact mutable types)
 
 ```babble

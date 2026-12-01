@@ -1,12 +1,12 @@
 # BIP023: Type aliases
 
-| | |
-|---|---|
-| **BIP** | 023 |
-| **Date** | 2026-11-21 |
-| **Status** | Implemented (`BIP023-D1`–`D7` decided and implemented; §5 lists what landed) |
+|                |                                                                                                                                                                                                                                                                                                                                                              |
+|----------------|--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| **BIP**        | 023                                                                                                                                                                                                                                                                                                                                                          |
+| **Date**       | 2026-11-21                                                                                                                                                                                                                                                                                                                                                   |
+| **Status**     | Implemented (`BIP023-D1`–`D7` decided and implemented; §5 lists what landed)                                                                                                                                                                                                                                                                                 |
 | **Depends on** | static typing, unions, nullables and generics ([bip008_static-typing.md](bip008_static-typing.md)), modules and types across them ([bip005_modules.md](bip005_modules.md)), the predicate-free grammar ([bip012_grammar-improvements.md](bip012_grammar-improvements.md)), intersection types ([bip022_intersection-types.md](bip022_intersection-types.md)) |
-| **Scope** | `def Name = type T`: a name for a type, generic over the def's type parameters, usable wherever a type is written; across `Babble.g4`, `BlockScopes`, `TypeAnnotations`, `TypeChecker`, both backends and the formatter |
+| **Scope**      | `def Name = type T`: a name for a type, generic over the def's type parameters, usable wherever a type is written; across `Babble.g4`, `BlockScopes`, `TypeAnnotations`, `TypeChecker`, both backends and the formatter                                                                                                                                      |
 
 ---
 

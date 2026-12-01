@@ -381,4 +381,3 @@ def span = fn (start: int = 0, ..., stop: int, step: int = 1): int -> (
 )
 assert(span(stop: 10) == 10 and span(2, stop: 10, step: 2) == 4)
 ```
-

@@ -22,7 +22,6 @@ def SubCalc = class () implements Calc (
 )
 ```
 
-
 ## ArrayCreate and ArrayOp with try in args, trailing arg, and try in receiver
 
 ```babble

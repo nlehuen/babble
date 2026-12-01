@@ -36,6 +36,7 @@ Physical line count is a **signal for spotting insufficiently factored code** (c
 ## Phase 1: Audit & Diagnosis
 
 1. Run the deterministic audit script from the repository root:
+
    ```bash
    python3 .agents/skills/periodic-refactor/scripts/audit_file_sizes.py --since "14 days ago"
    ```

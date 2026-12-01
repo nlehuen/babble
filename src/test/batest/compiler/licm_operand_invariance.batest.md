@@ -9,8 +9,6 @@ def bigInt = fn nothrow (x: int): int -> (return x; x)
 def bigSink = fn nothrow (x: double): double -> (return x; x)
 ```
 
-
-
 ## HirPurity.collectModifiedVars: SelfRecurseCall and nested while inside a while loop
 
 ```babble

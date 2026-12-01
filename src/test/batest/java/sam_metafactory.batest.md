@@ -276,4 +276,3 @@ java.util.Collections.sort(names, fn io (a: string, b: string): int -> (
 ))
 assert(names.toString() == "[fig, pear, apple]")
 ```
-

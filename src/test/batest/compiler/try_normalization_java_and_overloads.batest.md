@@ -8,7 +8,6 @@ def parse = fn io (s: string): int -> (try (java.lang.Integer.parseInt(s)) catch
 def fail of T = fn io (f: bool, v: T): T -> (if f then (throw exception("e")) else (v))
 ```
 
-
 ## JavaConstructorCall: pure static callee and dynamic callee with try arg
 
 ```babble

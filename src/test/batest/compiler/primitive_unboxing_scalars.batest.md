@@ -2,8 +2,6 @@
 
 References: BIP011 (§7 primitive unboxing), BIP001 (RM001/RM003 lowering)
 
-
-
 ## 8-primitive parameter lowering including 2-slot long/double and branch selection
 
 ```babble

@@ -2,8 +2,6 @@
 
 References: BIP011 (§7 primitive unboxing), BIP001 (RM001/RM003 lowering)
 
-
-
 ## Captured mutable ByteCell, ShortCell, and CharCell
 
 ```babble

@@ -13,8 +13,6 @@ def bigImpl = fn (x: double): double -> (def s = java.lang.Math.sin(x); return s
 def nonPureThrow = fn (x: int): double -> (def q = 10 / x; return double(q); double(q))
 ```
 
-
-
 ## Class-based LICM hoisting: As widening, Block, and dead cell-bump branch
 
 ```babble

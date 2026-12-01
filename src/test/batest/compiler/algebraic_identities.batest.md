@@ -17,8 +17,6 @@ var tick = 0
 def bump = fn io (): int -> (tick += 1; tick)
 ```
 
-
-
 ## Parameterized inputs prevent -O1 ConstFoldPass from folding away the algebraic identities
 
 ```babble

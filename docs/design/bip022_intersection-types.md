@@ -1,12 +1,12 @@
 # BIP022: Intersection types
 
-| | |
-|---|---|
-| **BIP** | 022 |
-| **Date** | 2026-11-21 |
-| **Status** | Implemented (`BIP022-D1`–`D8` decided, resolving `BIP022-Q1`–`Q4` (§9); `BIP022-I1`–`I2` implemented, §12–§13 record what landed and how it departs from the design) |
+|                |                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
+|----------------|-----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| **BIP**        | 022                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
+| **Date**       | 2026-11-21                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
+| **Status**     | Implemented (`BIP022-D1`–`D8` decided, resolving `BIP022-Q1`–`Q4` (§9); `BIP022-I1`–`I2` implemented, §12–§13 record what landed and how it departs from the design)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
 | **Depends on** | the object model, interfaces and Java interface bridges ([bip002_object-model.md](bip002_object-model.md)), static typing, unions, narrowing and generics ([bip008_static-typing.md](bip008_static-typing.md)), the type checker's collaborators ([bip010_type-checker-simplification.md](bip010_type-checker-simplification.md)), Java nullability and generic invariance ([bip011_core-types.md](bip011_core-types.md)), the predicate-free grammar ([bip012_grammar-improvements.md](bip012_grammar-improvements.md)), bounds and overload sets ([bip021_optional-variadic-overloaded-arguments.md](bip021_optional-variadic-overloaded-arguments.md)) |
-| **Scope** | `A & B` for interface types: the values that are both. Covers normalization, subtyping, members, `is` narrowing, runtime checks and JVM erasure, Java type variables with several bounds and intersection casts, bounds of type parameters, and the meets of overload sets — across `Babble.g4`, `TypeAlgebra`, `MemberTypes`, `Narrowing`, `JavaTypeBridge`, `LoweringAnalyzer`, `runtime.Types`, `Faces`, both backends, the formatter and `:type` |
+| **Scope**      | `A & B` for interface types: the values that are both. Covers normalization, subtyping, members, `is` narrowing, runtime checks and JVM erasure, Java type variables with several bounds and intersection casts, bounds of type parameters, and the meets of overload sets — across `Babble.g4`, `TypeAlgebra`, `MemberTypes`, `Narrowing`, `JavaTypeBridge`, `LoweringAnalyzer`, `runtime.Types`, `Faces`, both backends, the formatter and `:type`                                                                                                                                                                                                      |
 
 ---
 
@@ -87,14 +87,14 @@ An earlier draft gave a second example, `java.util.Collections.max(xs) + 1` fail
 * **Kotlin** has only `T & Any`, "definitely non-nullable" ([Generics](https://kotlinlang.org/docs/generics.html)), and several bounds in a `where` clause; its smart casts narrow to an intersection internally, without letting one be written.
 * **Theory**: the set-theoretic reading — an intersection is the set of values in both — with decidable subtyping between unions, intersections and negations, is *semantic subtyping* ([Frisch, Castagna & Benzaken, JACM 2008](https://doi.org/10.1145/1391289.1391293)); intersections of function types are the types of overloaded functions in λ& ([Castagna, Ghelli & Longo, LFP 1992](https://doi.org/10.1145/141471.141537)).
 
-| Language | Where `&` can be written | Operands | Narrowing gives an intersection | Runtime |
-|---|---|---|---|---|
-| Java | bounds, casts | one class, then interfaces | no (inference only) | leftmost bound, casts for the others |
-| Scala 3 | anywhere | any types | yes | erased to a chosen operand |
-| TypeScript | anywhere | any types | yes | none (erased entirely) |
-| Ceylon | anywhere | any types | yes | reified |
-| Kotlin | `T & Any`, `where` | type variable and `Any` | internally | erased |
-| **Babble (this BIP)** | **anywhere** | **interfaces** | **yes** | **first operand, casts for the others** |
+|       Language        | Where `&` can be written |          Operands          | Narrowing gives an intersection |                 Runtime                 |
+|-----------------------|--------------------------|----------------------------|---------------------------------|-----------------------------------------|
+| Java                  | bounds, casts            | one class, then interfaces | no (inference only)             | leftmost bound, casts for the others    |
+| Scala 3               | anywhere                 | any types                  | yes                             | erased to a chosen operand              |
+| TypeScript            | anywhere                 | any types                  | yes                             | none (erased entirely)                  |
+| Ceylon                | anywhere                 | any types                  | yes                             | reified                                 |
+| Kotlin                | `T & Any`, `where`       | type variable and `Any`    | internally                      | erased                                  |
+| **Babble (this BIP)** | **anywhere**             | **interfaces**             | **yes**                         | **first operand, casts for the others** |
 
 **Lessons.** (1) Java's erasure to the leftmost operand, with casts for the others, is the JVM-proven lowering. (2) Narrowing should intersect, as Ceylon and Scala 3 do, so that a test only adds knowledge. (3) A member both operands declare needs a rule: Scala 3 intersects its types; Babble, whose overloads are explicit values (`BIP021`), can ask for one type to be a subtype of the other. (4) Restricting operands to interfaces keeps the feature where Babble needs it — interfaces are the only open types Babble has — and keeps the runtime check two `instanceof`.
 
@@ -150,32 +150,32 @@ LL(1), with no predicate (`ParserGrammarTestCase`): `&` is not otherwise a token
 
 ## 6. Diagnostics
 
-| Situation | Message |
-|---|---|
-| A class, primitive or function type in an intersection | `Only interfaces intersect: Circle & Shape` |
-| Two operands that declare a member with unrelated types | `Conflicting member area in Shape & Named` |
-| A nullable operand | `Nullable inside an intersection: B? (write (A & B)?)` |
-| Converting a function to an intersection with two abstract methods | `Not a functional interface: A & B` |
-| An overload set missing the meet of two interfaces (`BIP021-D10`) | `Ambiguous overloads of f: f(Shape & Named) fits fn (s: Shape) and fn (n: Named)` |
+|                             Situation                              |                                      Message                                      |
+|--------------------------------------------------------------------|-----------------------------------------------------------------------------------|
+| A class, primitive or function type in an intersection             | `Only interfaces intersect: Circle & Shape`                                       |
+| Two operands that declare a member with unrelated types            | `Conflicting member area in Shape & Named`                                        |
+| A nullable operand                                                 | `Nullable inside an intersection: B? (write (A & B)?)`                            |
+| Converting a function to an intersection with two abstract methods | `Not a functional interface: A & B`                                               |
+| An overload set missing the meet of two interfaces (`BIP021-D10`)  | `Ambiguous overloads of f: f(Shape & Named) fits fn (s: Shape) and fn (n: Named)` |
 
 ---
 
 ## 7. Implementation
 
-| Stage | Changes |
-|---|---|
-| `Babble.g4` | `AMP`, `intersectionType` (§5) |
-| `TypeAnnotations` | annotations to `Type.Intersection`, operand checks (`BIP022-D1`) |
-| `TypeAlgebra` | `Type.Intersection`, its normal form, relations, overlap, joins and meets, distribution over unions (`BIP022-D2`, `D3`) |
-| `MemberTypes` | members of an intersection and conflicts (`BIP022-D4`) |
-| `Narrowing` | `is` intersects (`BIP022-D5`) |
-| `JavaTypeBridge` | type variables with several bounds (`BIP022-D7`) |
-| `CallSolver`, `TypedModuleSummary` | inference through intersection bounds; intersections in exported types |
-| `LoweringAnalyzer`, `HirEmitter`, `Interpreter` | erasure to the first operand, `CHECKCAST` before other operands' members, two `INSTANCEOF` for `is` (`BIP022-D6`) |
-| `runtime.Types` | conjunctive descriptors for `as`, `is` and boundary checks |
-| `Faces` | `altMetafactory` with marker interfaces (`BIP022-D7`) |
-| `Formatter`, `TypeDisplay` | §5 |
-| Docs | the README's tour and checklists, `AGENTS.md`, `BIP008` (narrowing), `BIP021` (bounds and meets) |
+|                      Stage                      |                                                         Changes                                                         |
+|-------------------------------------------------|-------------------------------------------------------------------------------------------------------------------------|
+| `Babble.g4`                                     | `AMP`, `intersectionType` (§5)                                                                                          |
+| `TypeAnnotations`                               | annotations to `Type.Intersection`, operand checks (`BIP022-D1`)                                                        |
+| `TypeAlgebra`                                   | `Type.Intersection`, its normal form, relations, overlap, joins and meets, distribution over unions (`BIP022-D2`, `D3`) |
+| `MemberTypes`                                   | members of an intersection and conflicts (`BIP022-D4`)                                                                  |
+| `Narrowing`                                     | `is` intersects (`BIP022-D5`)                                                                                           |
+| `JavaTypeBridge`                                | type variables with several bounds (`BIP022-D7`)                                                                        |
+| `CallSolver`, `TypedModuleSummary`              | inference through intersection bounds; intersections in exported types                                                  |
+| `LoweringAnalyzer`, `HirEmitter`, `Interpreter` | erasure to the first operand, `CHECKCAST` before other operands' members, two `INSTANCEOF` for `is` (`BIP022-D6`)       |
+| `runtime.Types`                                 | conjunctive descriptors for `as`, `is` and boundary checks                                                              |
+| `Faces`                                         | `altMetafactory` with marker interfaces (`BIP022-D7`)                                                                   |
+| `Formatter`, `TypeDisplay`                      | §5                                                                                                                      |
+| Docs                                            | the README's tour and checklists, `AGENTS.md`, `BIP008` (narrowing), `BIP021` (bounds and meets)                        |
 
 ---
 
@@ -190,12 +190,12 @@ LL(1), with no predicate (`ParserGrammarTestCase`): `&` is not otherwise a token
 
 All decided on 2026-11-21, each as recommended. Each answer is now part of the decision it names.
 
-| Question | Decided | Answer |
-|---|---|---|
-| **`BIP022-Q1`** — a class among the operands | **`BIP022-D1`**, **`BIP022-D7`** | **interfaces only**; a Java bound's leading class other than `Object` is kept alone as the bound, to revisit if Java APIs need more |
-| **`BIP022-Q2`** — how far narrowing intersects | **`BIP022-D5`** | **unions distribute**: `(Shape \| Label) is Named` gives `(Shape & Named) \| (Label & Named)` |
-| **`BIP022-Q3`** — normalizing to a union of intersections | **`BIP022-D2`** | **distribute only when relating**; types keep the form they were written in |
-| **`BIP022-Q4`** — which operand a value is erased to | **`BIP022-D6`** | **the first operand** after normalization, Java's leftmost-bound rule |
+|                         Question                          |             Decided              |                                                               Answer                                                                |
+|-----------------------------------------------------------|----------------------------------|-------------------------------------------------------------------------------------------------------------------------------------|
+| **`BIP022-Q1`** — a class among the operands              | **`BIP022-D1`**, **`BIP022-D7`** | **interfaces only**; a Java bound's leading class other than `Object` is kept alone as the bound, to revisit if Java APIs need more |
+| **`BIP022-Q2`** — how far narrowing intersects            | **`BIP022-D5`**                  | **unions distribute**: `(Shape \| Label) is Named` gives `(Shape & Named) \| (Label & Named)`                                       |
+| **`BIP022-Q3`** — normalizing to a union of intersections | **`BIP022-D2`**                  | **distribute only when relating**; types keep the form they were written in                                                         |
+| **`BIP022-Q4`** — which operand a value is erased to      | **`BIP022-D6`**                  | **the first operand** after normalization, Java's leftmost-bound rule                                                               |
 
 ---
 

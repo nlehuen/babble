@@ -9,8 +9,6 @@ def bigInt = fn nothrow (x: int): int -> (return x; x)
 def bigSink = fn nothrow (x: double): double -> (return x; x)
 ```
 
-
-
 ## HirLicmPass: DirectThisMethodCall on mutable/frozen class and non-pure-static Math.sin
 
 ```babble

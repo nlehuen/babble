@@ -21,7 +21,6 @@ def Vec3 = record (x: double, y: double, z: double) (
 def Holder = record (items: list of int, count: int) ()
 ```
 
-
 ## Non-inlined (>35 HIR nodes) borrow record triggers $unboxed entry point
 
 ```babble

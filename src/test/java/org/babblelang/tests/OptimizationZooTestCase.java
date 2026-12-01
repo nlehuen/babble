@@ -290,7 +290,7 @@ public class OptimizationZooTestCase {
             if (filePart.endsWith(".batest.md") && link.contains("#")) {
                 String id = link.substring(link.indexOf('#') + 1);
                 Assertions.assertTrue(
-                        Pattern.compile("(?m)^<a id=\"" + Pattern.quote(id) + "\"></a>\n## ")
+                        Pattern.compile("(?m)^<a id=\"" + Pattern.quote(id) + "\"></a>\n+## ")
                                 .matcher(Files.readString(resolved))
                                 .find(),
                         "No case anchored <a id=\"" + id + "\"></a> for BIP045 link " + link);

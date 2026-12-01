@@ -79,16 +79,20 @@ Each attempt costs tens of milliseconds: iterate freely, one change at a time. T
 
 1. Move the cases into their feature file (or a new file named after the feature, per `src/test/batest/AGENTS.md`), one property per `##` case, within budgets.
 2. Run the file in every mode and the suite-wide checks:
+
    ```bash
    mvn -q test -PO2 -Dtest=BatestTestCase,WasmBatestTestCase -Dbatest.filter=<dir>/<file>.batest.md
    mvn -q test -Dtest=FormatterTestCase,ParserGrammarTestCase,BatestInteropPolicyTestCase
    ```
 3. Confirm with JaCoCo that the targeted lines are covered, on that file alone:
+
    ```bash
    mvn -q verify -Pbatest -Dbatest.filter=<dir>/<file>.batest.md -Dbatest.inspect=<Class> \
        -Dbatest.minLinePct=0 -Dbatest.minBranchPct=0 -Dbatest.minCombinedLinePct=0 -Dbatest.minCombinedBranchPct=0
    ```
+
    The targeted lines must no longer appear as `MISS` (or as `BR` for a branch you covered entirely). A probe and JaCoCo can disagree where JaCoCo filters bytecode (`finally` duplicates, string and enum `switch`es, `assert`): trust JaCoCo, and note the case.
+
 4. Commit each green file with a subject such as `BIP009: cover HirPurity folding guards in compiler/purity.batest.md`, on a branch from fresh `origin/master`. After a session's last file, raise the combined branch floors the new cases earned: `mvn -q verify -Pbatest -Dbatest.updateCoverageFloors=true`, then commit `src/test/coverage-gate.properties` (floors only go up).
 
 ## Dead code

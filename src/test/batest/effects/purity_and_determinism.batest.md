@@ -546,4 +546,3 @@ def badPure = fn (): int -> ( g += 1; g )
 ```error
 Function badPure violates pure guarantee (performs I/O or external mutation): mark function as io
 ```
-

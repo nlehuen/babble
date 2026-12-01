@@ -12,6 +12,7 @@ export def Vec2 = record (x: double, y: double) (
 ```
 
 <a id="Z5.1"></a>
+
 ## Z5.1 — Small Free-Function & Class/Record Method Inlining
 
 Exhibit [Z5.1](../../../../docs/design/bip045_the-optimization-zoo.md#Z5.1) of BIP045.
@@ -38,6 +39,7 @@ def norm2 = fn (v: Vec2): double -> (
 ```
 
 <a id="Z5.2"></a>
+
 ## Z5.2 — AOT Cross-Module Function & `fastRecord` Method Inlining
 
 Exhibit [Z5.2](../../../../docs/design/bip045_the-optimization-zoo.md#Z5.2) of BIP045.
@@ -55,6 +57,7 @@ def len2 = fn (v: vec2.Vec2): double -> (
 ```
 
 <a id="Z5.2-After"></a>
+
 ## Z5.2 — After
 
 The After program of exhibit [Z5.2](../../../../docs/design/bip045_the-optimization-zoo.md#Z5.2), which shows the work left at run time rather than an equivalent program, runs in every mode.
@@ -67,6 +70,7 @@ def len2 = fn (v: vec2.Vec2): double -> (
 ```
 
 <a id="Z5.3"></a>
+
 ## Z5.3 — `borrow`-Lambda Devirtualization & Closure Elimination
 
 Exhibit [Z5.3](../../../../docs/design/bip045_the-optimization-zoo.md#Z5.3) of BIP045.

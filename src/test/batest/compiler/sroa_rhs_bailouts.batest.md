@@ -23,8 +23,6 @@ def heavy = fn (a: Vec3, b: Vec3): double -> (
 )
 ```
 
-
-
 ## SROA candidate discovery bailouts: mismatched union assign, uninitialized def, empty block
 
 ```babble

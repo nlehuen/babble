@@ -1,12 +1,12 @@
 # BIP024: Self tail calls
 
-| | |
-|---|---|
-| **BIP** | 024 |
-| **Date** | 2026-11-22 |
-| **Status** | Implemented (`BIP024-D1`–`D9` decided and implemented, `BIP024-I1`–`I3`; §7 lists what landed) |
+|                |                                                                                                                                                                                                                                                                                                                                                  |
+|----------------|--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| **BIP**        | 024                                                                                                                                                                                                                                                                                                                                              |
+| **Date**       | 2026-11-22                                                                                                                                                                                                                                                                                                                                       |
+| **Status**     | Implemented (`BIP024-D1`–`D9` decided and implemented, `BIP024-I1`–`I3`; §7 lists what landed)                                                                                                                                                                                                                                                   |
 | **Depends on** | the analysis passes and `LoweringAnalyzer` ([bip010_type-checker-simplification.md](bip010_type-checker-simplification.md)), static argument binding ([bip021_optional-variadic-overloaded-arguments.md](bip021_optional-variadic-overloaded-arguments.md)), the `HIR` compiler ([bip014_optimization-passes.md](bip014_optimization-passes.md)) |
-| **Scope** | a call of a function to itself in tail position runs in constant stack space, in the interpreter and in compiled code at every optimization level; across `analysis.TailCalls`, `ScopeAnalysis`, the `Interpreter`'s `Function`, `HirBuilder`, the `HIR` passes and `HirEmitter` |
+| **Scope**      | a call of a function to itself in tail position runs in constant stack space, in the interpreter and in compiled code at every optimization level; across `analysis.TailCalls`, `ScopeAnalysis`, the `Interpreter`'s `Function`, `HirBuilder`, the `HIR` passes and `HirEmitter`                                                                 |
 
 ---
 
@@ -46,11 +46,17 @@ Babble already has `recurse`, a name for the running function, so it is closest 
   * `return e` in *statement position* puts `e` in tail position. A statement of the function's block is in statement position, and so is a statement of a block in tail or statement position, including the branches of an `if` and the bodies of `while` and `for` loops. Nothing else is: not a `def`'s value, an argument, an operand, a `break` value, nor the operands of `and`, `or`, `not`, `as`, `is` or `!`.
 
   Statement position guarantees that compiled code has nothing on the operand stack when it jumps, the invariant loop heads already keep.
+
 * **`BIP024-D4` — Statically bound, unchanged values.** The call binds its arguments at compile time (`BIP021-D4`), or passes as many positional arguments as there are parameters; and nothing between the call and the function's result checks its value at runtime or widens it (no `checkedType`, no numeric widening on the call, or on any block, branch or `return` in between). The widening of the function's own result still applies, to the value of the last activation. A function with a rest parameter (`xs: T...`) and a call with a spread argument (`...e`, both `BIP021-I4`) are left out.
+
 * **`BIP024-D5` — A fresh activation per call.** Each tail call starts a new activation as a call would: a new frame, the names the body defines declared again (`Name used before definition` until their `def` runs), new cells for captured variables, and the default values of omitted optional parameters evaluated again. A closure created by one activation keeps that activation's parameters. All arguments are evaluated before any parameter changes.
+
 * **`BIP024-D6` — Frames are gone.** An optimized activation leaves no frame: Java stack traces show one frame for the whole loop. Babble errors give the line of the innermost frame, so their messages do not change. A tail recursion that never ends now runs, like `while true`, where it used to fail with `Stack overflow`: a test that wants that error needs a recursion out of tail position, such as `1 + recurse(n + 1)`.
+
 * **`BIP024-D7` — Recursion without a base case.** A function whose block always ends in a self tail call (through block expressions, `return`, `forever`, and `if` branches, each `if` with an `else`), with no other `return`, and that cannot throw (`nothrow` as inferred by `BIP007`) can never end: it is an error at its tail expression, `Recursion without a base case: r. If this is intended, wrap the expression with forever`. `fn (n: int): int -> (recurse(n + 1))` is one. A function that may throw is not reported, as it may end with an error: `fn io () -> (handle(accept()); recurse())` is a server loop, and `println` may throw.
+
 * **`BIP024-D8` — Loops without an exit.** A `while true` (the literal, in parentheses or not) whose body has no `break` of that loop and no `return`, and whose test and body cannot throw (as inferred by `EffectChecker` for the loop itself), never ends either: `Loop without an exit: while true. If this is intended, wrap the expression with forever`, at the `while`. A condition other than `true` is not analysed. §8 describes how this could later cover any constant condition.
+
 * **`BIP024-D9` — `forever`.** A new keyword acknowledges an expression that never ends: `forever e` is `e`, with its type and value, and runs as `e` does in both backends (`HirBuilder` lowers it to `e`). `forever recurse(n + 1)`, `forever if … then (…) else (…)` (any expression on the tail paths of a function counts, `D7`), and `forever while true then (…)` (`D8`) are accepted. It is a prefix alternative after `return`, so `forever a + b` is `forever (a + b)`; it keeps tail and statement position (`D3`); and it stays a member name after `.` and `?.`. `forever` on an expression that does end is accepted too.
 
 ---

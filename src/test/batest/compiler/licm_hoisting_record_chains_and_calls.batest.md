@@ -13,8 +13,6 @@ def bigImpl = fn (x: double): double -> (def s = java.lang.Math.sin(x); return s
 def nonPureThrow = fn (x: int): double -> (def q = 10 / x; return double(q); double(q))
 ```
 
-
-
 ## Record-based LICM: String chain, As, and DIV
 
 ```babble

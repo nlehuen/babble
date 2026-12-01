@@ -7,8 +7,6 @@ References: BIP001, BIP014; targets CodeGenerator, HirBuilder, HirEmitter
 def dynNum = fn (v: int | double): int | double -> ( v )
 ```
 
-
-
 ## Constant folding arithmetic and algebraic identities (x passed as parameter to prevent full -O1 folding)
 
 ```babble

@@ -5,6 +5,7 @@
 The exhibits of [BIP045](../../../../docs/design/bip045_the-optimization-zoo.md) §5 (`BIP045-I1`), which describes them and links here: each case is an exhibit's Before program, and its `babble equivalent` block (`BIP029-D12`) is the After program, which must compile to the same canonical HIR at `-O2`. Representation exhibits pin their transformation with `hir` or `wat` goldens instead, and run their After program in a case of its own. `OptimizationZooTestCase` checks that the document links every exhibit to its case, and checks what only Java can observe (AOT cross-module inlining, JVM bytecode).
 
 <a id="Z3.1"></a>
+
 ## Z3.1 — Dominator-Scoped Global Value Numbering (GVN) & Lazy CSE
 
 Exhibit [Z3.1](../../../../docs/design/bip045_the-optimization-zoo.md#Z3.1) of BIP045.
@@ -28,6 +29,7 @@ def hypot2 = fn (d: double): double -> (
 ```
 
 <a id="Z3.2"></a>
+
 ## Z3.2 — Commutative Operand Canonicalization in GVN
 
 Exhibit [Z3.2](../../../../docs/design/bip045_the-optimization-zoo.md#Z3.2) of BIP045.
@@ -55,6 +57,7 @@ def sym = fn (x: int, y: int): int -> (
 ```
 
 <a id="Z3.3"></a>
+
 ## Z3.3 — Alias-Partitioned Store-to-Load Forwarding (RLE)
 
 Exhibit [Z3.3](../../../../docs/design/bip045_the-optimization-zoo.md#Z3.3) of BIP045.

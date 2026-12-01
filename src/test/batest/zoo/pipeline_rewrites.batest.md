@@ -11,6 +11,7 @@ def isExpensive = fn (x: int): bool -> (x * x + 1 > 10)
 ```
 
 <a id="Z8.1"></a>
+
 ## Z8.1 — Multi-Stage Stream Fusion (`R1`)
 
 Exhibit [Z8.1](../../../../docs/design/bip045_the-optimization-zoo.md#Z8.1) of BIP045.
@@ -38,6 +39,7 @@ def sumSquares = fn (xs: list of int): int -> (
 ```
 
 <a id="Z8.2"></a>
+
 ## Z8.2 — Guard-Safe Filter Fusion & Cost-Guided Filter Reordering (`R2` / `R3`)
 
 Exhibit [Z8.2](../../../../docs/design/bip045_the-optimization-zoo.md#Z8.2) of BIP045.
@@ -68,6 +70,7 @@ def countGood = fn (xs: list of int): int -> (
 ```
 
 <a id="Z8.3"></a>
+
 ## Z8.3 — Map–Filter Push-Down (`R4`)
 
 Exhibit [Z8.3](../../../../docs/design/bip045_the-optimization-zoo.md#Z8.3) of BIP045.
@@ -106,6 +109,7 @@ def sumHigh = fn (xs: list of int, threshold: int): double -> (
 ```
 
 <a id="Z8.4"></a>
+
 ## Z8.4 — `injective` `distinct` Push-Down (`R5`)
 
 Exhibit [Z8.4](../../../../docs/design/bip045_the-optimization-zoo.md#Z8.4) of BIP045.
@@ -146,6 +150,7 @@ def uniqueTags = fn (xs: list of string): list of string -> (
 ```
 
 <a id="Z8.5"></a>
+
 ## Z8.5 — Counted-Range Bound Clamping (`R6`)
 
 Exhibit [Z8.5](../../../../docs/design/bip045_the-optimization-zoo.md#Z8.5) of BIP045.
@@ -174,6 +179,7 @@ def sumWindow = fn (lo: int, hi: int, ub: int): int -> (
 ```
 
 <a id="Z8.6"></a>
+
 ## Z8.6 — `monotone` Range Early-Exit & $O(1)$ Whole-Range Skip (`R7`)
 
 Exhibit [Z8.6](../../../../docs/design/bip045_the-optimization-zoo.md#Z8.6) of BIP045.
@@ -228,6 +234,7 @@ def sumSuffix = fn (lo: int, hi: int, lim: int): int -> (
 ```
 
 <a id="Z8.7"></a>
+
 ## Z8.7 — `associative` Pairwise Loop Tree Reduction (`R8`)
 
 Exhibit [Z8.7](../../../../docs/design/bip045_the-optimization-zoo.md#Z8.7) of BIP045.

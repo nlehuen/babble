@@ -13,8 +13,6 @@ def bigImpl = fn (x: double): double -> (def s = java.lang.Math.sin(x); return s
 def nonPureThrow = fn (x: int): double -> (def q = 10 / x; return double(q); double(q))
 ```
 
-
-
 ## While loop hoisting: record fields, Math.hypot, unary negate, logic + array.size, if, and block
 
 ```babble

@@ -18,8 +18,6 @@ def fib = fn (n: int): int -> (if n < 2 then (n) else (recurse(n - 1) + recurse(
 def pick = fn (x: int): int -> (if x > 0 then (addMul(x, 1)) else (0))
 ```
 
-
-
 ## HirLicmPass & HirPurity.isDeterministic: loop-invariant ArrayOp.SIZE, As, TypeApply, Logic, and If
 
 ```babble

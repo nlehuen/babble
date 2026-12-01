@@ -19,8 +19,6 @@ def bigInt = fn nothrow (x: int): int -> (return x; x)
 def volLen = fn volatile nothrow (): int -> (def n = java.lang.System.lineSeparator().length(); return n; n)
 ```
 
-
-
 ## HirPurity.isTryPureNothrowTerminating: pure/impure catch and finally before DCE strips catches
 
 ```babble

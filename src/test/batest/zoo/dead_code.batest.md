@@ -5,6 +5,7 @@
 The exhibits of [BIP045](../../../../docs/design/bip045_the-optimization-zoo.md) §6 (`BIP045-I1`), which describes them and links here: each case is an exhibit's Before program, and its `babble equivalent` block (`BIP029-D12`) is the After program, which must compile to the same canonical HIR at `-O2`. Representation exhibits pin their transformation with `hir` or `wat` goldens instead, and run their After program in a case of its own. `OptimizationZooTestCase` checks that the document links every exhibit to its case, and checks what only Java can observe (AOT cross-module inlining, JVM bytecode).
 
 <a id="Z4.1"></a>
+
 ## Z4.1 — Backward-Liveness Dead-Store & Dead-Accumulator Elimination
 
 Exhibit [Z4.1](../../../../docs/design/bip045_the-optimization-zoo.md#Z4.1) of BIP045.
@@ -37,6 +38,7 @@ def sumOnly = fn (n: int): int -> (
 ```
 
 <a id="Z4.2"></a>
+
 ## Z4.2 — Unused Pure Expression & `discard(...)` Elimination
 
 Exhibit [Z4.2](../../../../docs/design/bip045_the-optimization-zoo.md#Z4.2) of BIP045.
@@ -57,6 +59,7 @@ def work = fn (x: int): int -> (
 ```
 
 <a id="Z4.3"></a>
+
 ## Z4.3 — Unreachable Code Truncation
 
 Exhibit [Z4.3](../../../../docs/design/bip045_the-optimization-zoo.md#Z4.3) of BIP045.
@@ -82,6 +85,7 @@ def early = fn io (x: int): int -> (
 ```
 
 <a id="Z4.4"></a>
+
 ## Z4.4 — Dead `catch` Elimination on `nothrow` `try` Blocks
 
 Exhibit [Z4.4](../../../../docs/design/bip045_the-optimization-zoo.md#Z4.4) of BIP045.
