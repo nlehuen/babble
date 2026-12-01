@@ -67,6 +67,9 @@ public class ArchitectureBoundaryTestCase {
                     "org/babblelang/analysis/TypeDisplay",
                     "org/babblelang/analysis/OverloadSolver",
                     "org/babblelang/analysis/Reachability",
+                    "org/babblelang/analysis/EffectDiagnosticPort",
+                    "org/babblelang/analysis/EffectFlowState",
+                    "org/babblelang/analysis/EffectEscapeRules",
                     "org/babblelang/analysis/JavaEffectResolver",
                     "org/babblelang/analysis/EffectFixpointDriver",
                     "org/babblelang/analysis/SymbolicEffectSummary",
@@ -299,9 +302,16 @@ public class ArchitectureBoundaryTestCase {
     @Test
     public void effectCheckerIsolatesReflection() throws Exception {
         Path root = classesDirectory();
+        Set<String> reflectionFreeEffectClasses =
+                Set.of(
+                        "org/babblelang/analysis/EffectChecker",
+                        "org/babblelang/analysis/EffectBodyWalker",
+                        "org/babblelang/analysis/EffectFlowState",
+                        "org/babblelang/analysis/EffectEscapeRules",
+                        "org/babblelang/analysis/EffectDiagnosticPort");
         List<String> violations = new ArrayList<>();
         for (String name : compiledClassesUnder(root, "org/babblelang/analysis")) {
-            if (!topLevelClass(name).equals("org/babblelang/analysis/EffectChecker")) {
+            if (!reflectionFreeEffectClasses.contains(topLevelClass(name))) {
                 continue;
             }
             try (InputStream in = Files.newInputStream(root.resolve(name + ".class"))) {

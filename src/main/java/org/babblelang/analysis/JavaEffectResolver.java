@@ -949,6 +949,25 @@ final class JavaEffectResolver {
         }
     }
 
+    EffectChecker.JavaCallProfile resolveJavaMethodProfile(Class<?> owner, String name) {
+        return resolveJavaMethodProfile(owner, name, null);
+    }
+
+    static boolean isStaticField(LoweringTargets.JavaFieldTarget jft) {
+        return java.lang.reflect.Modifier.isStatic(jft.field().getModifiers());
+    }
+
+    static boolean isFinalField(LoweringTargets.JavaFieldTarget jft) {
+        return java.lang.reflect.Modifier.isFinal(jft.field().getModifiers());
+    }
+
+    static boolean isMutableStaticJavaField(Class<?> cls, String fieldName) {
+        java.lang.reflect.Field f = findJavaField(cls, fieldName);
+        return f != null
+                && java.lang.reflect.Modifier.isStatic(f.getModifiers())
+                && !java.lang.reflect.Modifier.isFinal(f.getModifiers());
+    }
+
     private static boolean anyTrue(boolean[] arr) {
         for (boolean b : arr) {
             if (b) {

@@ -57,50 +57,52 @@ final class OperatorAndLoopEffectAnalyzer {
             elemOrig = elemOrig.join(element.owned() ? element.withoutUnique() : element);
         }
         Reachability.Origin[] breakAcc = new Reachability.Origin[1];
-        w.loopBreakOrigins.push(breakAcc);
-        EffectBodyWalker.ActiveForLoop activeLoop =
-                trackConcurrentMut ? new EffectBodyWalker.ActiveForLoop(iterOrig) : null;
+        w.flow.loopBreakOrigins.push(breakAcc);
+        EffectFlowState.ActiveForLoop activeLoop =
+                trackConcurrentMut ? new EffectFlowState.ActiveForLoop(iterOrig) : null;
         if (activeLoop != null) {
-            w.activeForIterables.add(activeLoop);
+            w.flow.activeForIterables.add(activeLoop);
         }
-        boolean outerHermetic = w.hermetic;
-        boolean outerNothrow = w.nothrow;
-        boolean outerTerminating = w.terminating;
-        w.hermetic = true;
-        w.nothrow = true;
-        w.terminating = true;
+        boolean outerHermetic = w.accum.hermetic;
+        boolean outerNothrow = w.accum.nothrow;
+        boolean outerTerminating = w.accum.terminating;
+        w.accum.hermetic = true;
+        w.accum.nothrow = true;
+        w.accum.terminating = true;
         Reachability.Origin bodyOrig = Reachability.Origin.IMMUTABLE;
         try {
             int iter = 0;
             while (true) {
-                Map<ParserRuleContext, Reachability.Origin> before = new IdentityHashMap<>(w.env);
-                w.env.put(ctx, elemOrig);
+                Map<Object, Reachability.Origin> before = new IdentityHashMap<>(w.flow.env);
+                w.flow.env.put(ctx, elemOrig);
                 bodyOrig = w.eval(ctx.forBlock);
-                w.env.remove(ctx);
-                Map<ParserRuleContext, Reachability.Origin> merged =
-                        iter++ < 2 ? w.mergeEnvs(before, w.env) : w.widenEnvs(before, w.env);
+                w.flow.env.remove(ctx);
+                Map<Object, Reachability.Origin> merged =
+                        iter++ < 2
+                                ? w.mergeEnvs(before, w.flow.env)
+                                : w.widenEnvs(before, w.flow.env);
                 if (EffectBodyWalker.envsEqual(merged, before)) {
-                    w.env = merged;
+                    w.flow.env = merged;
                     break;
                 }
-                w.env = merged;
+                w.flow.env = merged;
             }
         } finally {
-            boolean bodyHermetic = w.hermetic;
-            boolean bodyNothrow = w.nothrow;
-            boolean bodyTerminating = w.terminating;
-            w.hermetic = outerHermetic && bodyHermetic;
-            w.nothrow = outerNothrow && bodyNothrow;
-            w.terminating = outerTerminating && bodyTerminating;
+            boolean bodyHermetic = w.accum.hermetic;
+            boolean bodyNothrow = w.accum.nothrow;
+            boolean bodyTerminating = w.accum.terminating;
+            w.accum.hermetic = outerHermetic && bodyHermetic;
+            w.accum.nothrow = outerNothrow && bodyNothrow;
+            w.accum.terminating = outerTerminating && bodyTerminating;
             boolean loopMutated = activeLoop != null && activeLoop.mutated;
             if (activeLoop != null) {
-                w.activeForIterables.remove(w.activeForIterables.size() - 1);
+                w.flow.activeForIterables.remove(w.flow.activeForIterables.size() - 1);
                 if (curatedFinite && (loopMutated || !bodyHermetic)) {
-                    w.terminating = false;
-                    w.nothrow = false;
+                    w.accum.terminating = false;
+                    w.accum.nothrow = false;
                 }
             }
-            if (w.emitDiagnostics) {
+            if (w.config.emitDiagnostics()) {
                 boolean loopFinite = isArrayLoop || (curatedFinite && !loopMutated && bodyHermetic);
                 boolean loopNothrowOk = loopFinite && bodyNothrow && (isArrayLoop || outerNothrow);
                 EnumSet<Effect> fx = EnumSet.noneOf(Effect.class);
@@ -119,9 +121,11 @@ final class OperatorAndLoopEffectAnalyzer {
                                 EffectSet.ofInferred(
                                         fx, false, false, false, loopFinite && bodyTerminating));
             }
-            w.loopBreakOrigins.pop();
+            w.flow.loopBreakOrigins.pop();
         }
-        return breakAcc[0] != null ? BranchValueJoins.join(w, bodyOrig, breakAcc[0]) : bodyOrig;
+        return breakAcc[0] != null
+                ? EffectEscapeRules.joinBranchValues(w.state, bodyOrig, breakAcc[0])
+                : bodyOrig;
     }
 
     static Reachability.Origin evalBinaryOp(EffectBodyWalker w, BabbleParser.BinaryOpContext bin) {
@@ -205,7 +209,7 @@ final class OperatorAndLoopEffectAnalyzer {
             case "mod", "//" -> {
                 if (!(lt instanceof Type.Instance)
                         && !EffectBodyWalker.isNonZeroIntegerConstant(bin.right)) {
-                    w.nothrow = false;
+                    w.accum.nothrow = false;
                 }
             }
             default -> {
@@ -324,7 +328,7 @@ final class OperatorAndLoopEffectAnalyzer {
         } else {
             w.applyEffects(eff);
             if (!eff.isNothrow()) {
-                w.throwsJavaError = true;
+                w.accum.throwsJavaError = true;
             }
         }
         boolean recvShallow = sum == null || !sum.deepMutThis();
@@ -382,11 +386,12 @@ final class OperatorAndLoopEffectAnalyzer {
                         && argOrig.unique
                         && argOrig.uniqueOwner instanceof ParserRuleContext decl) {
                     MatchEffectAnalyzer.checkCaseConsume(w, decl, "consume", argExpr);
-                    if (w.paramIndex.containsKey(decl) && w.borrowParams[w.paramIndex.get(decl)]) {
+                    if (w.config.paramIndex().containsKey(decl)
+                            && w.accum.borrowParams[w.config.paramIndex().get(decl)]) {
                         w.reportOnce(
                                 "Cannot move borrowed parameter " + argExpr.getText(), argExpr);
                     } else {
-                        w.env.put(decl, Reachability.Origin.MOVED);
+                        w.flow.env.put(decl, Reachability.Origin.MOVED);
                     }
                 }
             }
@@ -410,7 +415,7 @@ final class OperatorAndLoopEffectAnalyzer {
                             eff.mutThis() ? recvOrig : Reachability.Origin.IMMUTABLE);
                 }
                 if (eff.mutThis()) {
-                    StoredValueEscapes.taintReachableLocals(w, argOrig, recvOrig);
+                    EffectEscapeRules.taintReachableLocals(w.state, argOrig, recvOrig);
                 }
                 w.markStoredOrigin(argOrig, "operator method " + methodName, at);
             }
@@ -436,7 +441,7 @@ final class OperatorAndLoopEffectAnalyzer {
             return Reachability.Origin.ofUnique(at, null, false);
         }
         boolean known = sum != null && sum.returnKnown();
-        boolean resultDiscarded = at != null && at == w.discardedExpr;
+        boolean resultDiscarded = at != null && at == w.flow.discardedExprKey;
         Reachability.Origin out =
                 (known ? sum.returnExternal() : !(eff.isHermetic() && eff.isDeterministic()))
                         ? Reachability.Origin.ofExternal(null, false)
@@ -483,8 +488,8 @@ final class OperatorAndLoopEffectAnalyzer {
             boolean[] flags) {
         EffectChecker ec = w.ec;
         if (info == null) {
-            w.terminating = false;
-            w.nothrow = false;
+            w.accum.terminating = false;
+            w.accum.nothrow = false;
             return;
         }
         switch (info.kind()) {
@@ -528,17 +533,17 @@ final class OperatorAndLoopEffectAnalyzer {
                 if (curatedFinite) {
                     flags[1] = true;
                 } else {
-                    w.terminating = false;
+                    w.accum.terminating = false;
                 }
                 if (!curatedNothrow) {
-                    w.nothrow = false;
-                    w.throwsJavaError = true;
+                    w.accum.nothrow = false;
+                    w.accum.throwsJavaError = true;
                 }
             }
             case JAVA_ITERATOR -> {
-                w.terminating = false;
-                w.nothrow = false;
-                w.throwsJavaError = true;
+                w.accum.terminating = false;
+                w.accum.nothrow = false;
+                w.accum.throwsJavaError = true;
                 applyJavaIteratorMethodEffects(w, iterType);
                 if (w.containsFrozen(iterType)) {
                     w.reportOnce("Cannot mutate frozen value via for loop", ctx.iterable);
@@ -546,9 +551,9 @@ final class OperatorAndLoopEffectAnalyzer {
                 w.recordTargetMutation(iterOrig, ctx.iterable, "iterator.next", ctx.iterable, true);
             }
             case BABBLE_TO_JAVA_ITERABLE -> {
-                w.terminating = false;
-                w.nothrow = false;
-                w.throwsJavaError = true;
+                w.accum.terminating = false;
+                w.accum.nothrow = false;
+                w.accum.throwsJavaError = true;
                 boolean iterReturnsAlias = true;
                 if (info.iteratorFn() != null) {
                     applyJavaIteratorMethodEffects(w, info.iteratorFn().result());
@@ -585,7 +590,7 @@ final class OperatorAndLoopEffectAnalyzer {
                 }
             }
             case BABBLE_ITERABLE -> {
-                w.terminating = false;
+                w.accum.terminating = false;
                 boolean iterReturnsAlias = true;
                 if (info.iteratorFn() != null) {
                     BabbleParser.FunctionLiteralContext iterLit =
@@ -603,7 +608,7 @@ final class OperatorAndLoopEffectAnalyzer {
                     } else {
                         w.applyEffects(iterEff);
                         if (!iterEff.isNothrow()) {
-                            w.throwsJavaError = true;
+                            w.accum.throwsJavaError = true;
                         }
                         iterReturnsAlias = !iterEff.uniqueResult();
                     }
@@ -631,7 +636,7 @@ final class OperatorAndLoopEffectAnalyzer {
                     } else {
                         w.applyEffects(hnEff);
                         if (!hnEff.isNothrow()) {
-                            w.throwsJavaError = true;
+                            w.accum.throwsJavaError = true;
                         }
                     }
                     mutIter |= hnEff.mutThis();
@@ -647,7 +652,7 @@ final class OperatorAndLoopEffectAnalyzer {
                     } else {
                         w.applyEffects(nxEff);
                         if (!nxEff.isNothrow()) {
-                            w.throwsJavaError = true;
+                            w.accum.throwsJavaError = true;
                         }
                     }
                     mutIter |= nxEff.mutThis();
@@ -665,7 +670,7 @@ final class OperatorAndLoopEffectAnalyzer {
                 }
             }
             case BABBLE_ITERATOR -> {
-                w.terminating = false;
+                w.accum.terminating = false;
                 boolean mutIter = false;
                 if (info.hasNextFn() != null) {
                     w.applyEffects(info.hasNextFn().effects());
@@ -675,7 +680,7 @@ final class OperatorAndLoopEffectAnalyzer {
                             hnLit != null ? ec.summaries.get(hnLit) : null;
                     if ((hnSum != null && hnSum.throwsJavaError())
                             || (hnSum == null && !info.hasNextFn().effects().isNothrow())) {
-                        w.throwsJavaError = true;
+                        w.accum.throwsJavaError = true;
                     }
                     if (!info.hasNextFn().effects().borrowThis()) {
                         w.markStoredOrigin(iterOrig, "hasNext", ctx.iterable);
@@ -693,7 +698,7 @@ final class OperatorAndLoopEffectAnalyzer {
                             nLit != null ? ec.summaries.get(nLit) : null;
                     if ((nSum != null && nSum.throwsJavaError())
                             || (nSum == null && !info.nextFn().effects().isNothrow())) {
-                        w.throwsJavaError = true;
+                        w.accum.throwsJavaError = true;
                     }
                     if (!info.nextFn().effects().borrowThis()) {
                         w.markStoredOrigin(iterOrig, "next", ctx.iterable);
@@ -708,8 +713,8 @@ final class OperatorAndLoopEffectAnalyzer {
                 }
             }
             case DYNAMIC_UNION -> {
-                w.terminating = false;
-                w.nothrow = false;
+                w.accum.terminating = false;
+                w.accum.nothrow = false;
                 boolean frozenOuter = iterType instanceof Type.Frozen;
                 Type unwrapped = frozenOuter ? ((Type.Frozen) iterType).of() : iterType;
                 for (Type member : Type.membersOf(Type.withoutNull(unwrapped))) {

@@ -117,7 +117,7 @@ final class InitEffectAnalyzer {
                         prefix,
                         Set.of(),
                         emitDiagnostics);
-        analyzer.constructingSelf = true;
+        analyzer.flow.constructingSelf = true;
         for (int i = 0; i < params.size(); i++) {
             BabbleParser.FnParamContext p = params.get(i);
             if (p.defaultValue != null) {
@@ -132,24 +132,30 @@ final class InitEffectAnalyzer {
         analyzer.evalBlock(init.initBlock, false, true);
 
         EnumSet<Effect> nextEffects = EnumSet.noneOf(Effect.class);
-        if (analyzer.hermetic) {
+        if (analyzer.accum.hermetic) {
             nextEffects.add(Effect.HERMETIC);
         }
-        if (analyzer.deterministic) {
+        if (analyzer.accum.deterministic) {
             nextEffects.add(Effect.DETERMINISTIC);
         }
-        if (analyzer.nothrow) {
+        if (analyzer.accum.nothrow) {
             nextEffects.add(Effect.NOTHROW);
         }
         boolean ctorUnique =
-                analyzer.hermetic && analyzer.borrowThis && analyzer.ctorStoredParams.isEmpty();
+                analyzer.accum.hermetic
+                        && analyzer.accum.borrowThis
+                        && analyzer.accum.ctorStoredParams.isEmpty();
         EffectSet nextSet =
                 EffectSet.ofInferred(
-                        nextEffects, false, analyzer.borrowThis, ctorUnique, analyzer.terminating);
+                        nextEffects,
+                        false,
+                        analyzer.accum.borrowThis,
+                        ctorUnique,
+                        analyzer.accum.terminating);
         return new EffectChecker.CallableSummary(
                 nextSet,
-                analyzer.mutParams,
-                analyzer.borrowParams,
+                analyzer.accum.mutParams,
+                analyzer.accum.borrowParams,
                 current.uniqueParams(),
                 Set.of(),
                 Set.of(),
@@ -158,10 +164,10 @@ final class InitEffectAnalyzer {
                 false,
                 false,
                 false,
-                (BitSet) analyzer.ctorStoredParams.clone(),
-                analyzer.readParams,
+                (BitSet) analyzer.accum.ctorStoredParams.clone(),
+                analyzer.accum.readParams,
                 false,
-                analyzer.throwsJavaError);
+                analyzer.accum.throwsJavaError);
     }
 
     static void verifyInit(EffectChecker ec, BabbleParser.InitExpressionContext init) {
@@ -231,10 +237,10 @@ final class InitEffectAnalyzer {
 
     static Reachability.Origin evalObjectExpression(
             EffectChecker ec, EffectBodyWalker w, BabbleParser.ObjectExpressionContext obj) {
-        boolean prevConstructing = w.constructingSelf;
-        BitSet prevCtorStored = (BitSet) w.ctorStoredParams.clone();
-        w.constructingSelf = true;
-        w.ctorStoredParams.clear();
+        boolean prevConstructing = w.flow.constructingSelf;
+        BitSet prevCtorStored = (BitSet) w.accum.ctorStoredParams.clone();
+        w.flow.constructingSelf = true;
+        w.accum.ctorStoredParams.clear();
         boolean objUnique = true;
         Reachability.Origin capturedOrigin = Reachability.Origin.IMMUTABLE;
         try {
@@ -272,28 +278,29 @@ final class InitEffectAnalyzer {
                     w.markStoredOrigin(init, "field " + def.name.getText(), def);
                 } else if (s instanceof BabbleParser.InitExpressionContext initExpr) {
                     EffectChecker.ParsedPrefix initPrefix =
-                            ec.modifiers.parseInitPrefix(initExpr, false, w.emitDiagnostics);
-                    boolean prevHerm = w.hermetic;
-                    boolean prevDet = w.deterministic;
-                    boolean prevNothrow = w.nothrow;
-                    boolean prevBorrowThis = w.borrowThis;
-                    w.hermetic = true;
-                    w.deterministic = true;
-                    w.nothrow = true;
-                    w.borrowThis = true;
+                            ec.modifiers.parseInitPrefix(
+                                    initExpr, false, w.config.emitDiagnostics());
+                    boolean prevHerm = w.accum.hermetic;
+                    boolean prevDet = w.accum.deterministic;
+                    boolean prevNothrow = w.accum.nothrow;
+                    boolean prevBorrowThis = w.accum.borrowThis;
+                    w.accum.hermetic = true;
+                    w.accum.deterministic = true;
+                    w.accum.nothrow = true;
+                    w.accum.borrowThis = true;
                     w.evalBlock(initExpr.initBlock, false, true);
-                    boolean initHerm = w.hermetic;
-                    boolean initDet = w.deterministic;
-                    boolean initNothrow = w.nothrow;
-                    boolean initBorrowThis = w.borrowThis;
-                    w.hermetic = prevHerm && initHerm;
-                    w.deterministic = prevDet && initDet;
-                    w.nothrow = prevNothrow && initNothrow;
-                    w.borrowThis = prevBorrowThis;
+                    boolean initHerm = w.accum.hermetic;
+                    boolean initDet = w.accum.deterministic;
+                    boolean initNothrow = w.accum.nothrow;
+                    boolean initBorrowThis = w.accum.borrowThis;
+                    w.accum.hermetic = prevHerm && initHerm;
+                    w.accum.deterministic = prevDet && initDet;
+                    w.accum.nothrow = prevNothrow && initNothrow;
+                    w.accum.borrowThis = prevBorrowThis;
                     if (!initHerm || !initBorrowThis) {
                         objUnique = false;
                     }
-                    if (w.emitDiagnostics && !initPrefix.io()) {
+                    if (w.config.emitDiagnostics() && !initPrefix.io()) {
                         if (!initHerm) {
                             if (initPrefix.explicitVolatile()) {
                                 w.reportOnce(
@@ -310,7 +317,7 @@ final class InitEffectAnalyzer {
                                     initExpr);
                         }
                     }
-                    if (w.emitDiagnostics
+                    if (w.config.emitDiagnostics()
                             && initPrefix.effects().contains(Effect.NOTHROW)
                             && !initNothrow) {
                         w.reportOnce(
@@ -321,16 +328,16 @@ final class InitEffectAnalyzer {
                     w.evalDiscarded(s);
                 }
             }
-            for (int p = w.ctorStoredParams.nextSetBit(0);
+            for (int p = w.accum.ctorStoredParams.nextSetBit(0);
                     p >= 0;
-                    p = w.ctorStoredParams.nextSetBit(p + 1)) {
+                    p = w.accum.ctorStoredParams.nextSetBit(p + 1)) {
                 capturedOrigin =
                         joinOrigins(capturedOrigin, Reachability.Origin.ofParam(p, obj, false));
             }
         } finally {
-            w.constructingSelf = prevConstructing;
-            w.ctorStoredParams.clear();
-            w.ctorStoredParams.or(prevCtorStored);
+            w.flow.constructingSelf = prevConstructing;
+            w.accum.ctorStoredParams.clear();
+            w.accum.ctorStoredParams.or(prevCtorStored);
         }
         boolean imm = ec.javaResolver.isDeeplyImmutable(ec.checker.rawTypeOf(obj));
         if (capturedOrigin != Reachability.Origin.IMMUTABLE) {
@@ -408,16 +415,18 @@ final class InitEffectAnalyzer {
             if (decl == null) {
                 continue;
             }
-            Reachability.Origin orig = w.env.get(decl);
-            if (orig == null && w.paramIndex.containsKey(decl)) {
+            Reachability.Origin orig = w.flow.env.get(decl);
+            if (orig == null && w.config.paramIndex().containsKey(decl)) {
                 orig =
                         Reachability.Origin.ofParam(
-                                w.paramIndex.get(decl),
+                                w.config.paramIndex().get(decl),
                                 decl,
                                 ec.javaResolver.isDeeplyImmutable(
                                         ec.checker.typeOfDeclarationForEffects(decl)));
-            } else if (orig == null && w.pseudoForwarded.containsKey(decl)) {
-                orig = Reachability.Origin.ofParam(w.pseudoForwarded.get(decl), decl, false);
+            } else if (orig == null && w.config.pseudoForwarded().containsKey(decl)) {
+                orig =
+                        Reachability.Origin.ofParam(
+                                w.config.pseudoForwarded().get(decl), decl, false);
             }
             if (orig == null) {
                 continue;
@@ -428,9 +437,10 @@ final class InitEffectAnalyzer {
             }
             if (orig.unique && orig.uniqueOwner != null) {
                 w.demoteUniqueOwner(orig.uniqueOwner, Reachability.Origin.IMMUTABLE);
-                orig = w.env.getOrDefault(decl, orig.withoutUnique());
+                orig = w.flow.env.getOrDefault(decl, orig.withoutUnique());
             }
-            if (w.paramIndex.containsKey(decl) || w.pseudoForwarded.containsKey(decl)) {
+            if (w.config.paramIndex().containsKey(decl)
+                    || w.config.pseudoForwarded().containsKey(decl)) {
                 Reachability.Origin flat = orig.flattenElements();
                 Reachability.Origin alias = flat.stripDirectIdentity(false);
                 captured = joinOrigins(captured, alias);
@@ -465,9 +475,9 @@ final class InitEffectAnalyzer {
                         Reachability.Origin.ofThis(Reachability.THIS_KEY, false)
                                 .stripDirectIdentity(false);
             }
-            if (innerSum != null && innerSum.effects().mutThis() && !w.mutThis) {
-                if (w.inferMut) {
-                    w.mutThis = true;
+            if (innerSum != null && innerSum.effects().mutThis() && !w.accum.mutThis) {
+                if (w.config.inferMut()) {
+                    w.accum.mutThis = true;
                 } else {
                     w.reportOnce(
                             "Inner closure mutates this: enclosing function is not declared mut",
@@ -480,16 +490,18 @@ final class InitEffectAnalyzer {
             if (decl == null) {
                 continue;
             }
-            Reachability.Origin orig = w.env.get(decl);
-            if (orig == null && w.paramIndex.containsKey(decl)) {
+            Reachability.Origin orig = w.flow.env.get(decl);
+            if (orig == null && w.config.paramIndex().containsKey(decl)) {
                 orig =
                         Reachability.Origin.ofParam(
-                                w.paramIndex.get(decl),
+                                w.config.paramIndex().get(decl),
                                 decl,
                                 ec.javaResolver.isDeeplyImmutable(
                                         ec.checker.typeOfDeclarationForEffects(decl)));
-            } else if (orig == null && w.pseudoForwarded.containsKey(decl)) {
-                orig = Reachability.Origin.ofParam(w.pseudoForwarded.get(decl), decl, false);
+            } else if (orig == null && w.config.pseudoForwarded().containsKey(decl)) {
+                orig =
+                        Reachability.Origin.ofParam(
+                                w.config.pseudoForwarded().get(decl), decl, false);
             }
             if (orig == null) {
                 continue;
@@ -504,7 +516,7 @@ final class InitEffectAnalyzer {
                 } else {
                     w.demoteUniqueOwner(orig.uniqueOwner, Reachability.Origin.IMMUTABLE);
                 }
-                orig = w.env.getOrDefault(decl, orig.withoutUnique());
+                orig = w.flow.env.getOrDefault(decl, orig.withoutUnique());
             }
             if (orig != Reachability.Origin.IMMUTABLE) {
                 Set<Reachability.PathKey> capPaths = orig.allReachablePaths();
@@ -514,7 +526,8 @@ final class InitEffectAnalyzer {
                     capturedPaths.addAll(capPaths);
                 }
             }
-            if (w.paramIndex.containsKey(decl) || w.pseudoForwarded.containsKey(decl)) {
+            if (w.config.paramIndex().containsKey(decl)
+                    || w.config.pseudoForwarded().containsKey(decl)) {
                 Reachability.Origin flat = orig.flattenElements();
                 Reachability.Origin alias = flat.stripDirectIdentity(false);
                 closure = closure == Reachability.Origin.IMMUTABLE ? alias : closure.join(alias);
@@ -556,7 +569,7 @@ final class InitEffectAnalyzer {
             }
         }
         if (refDecl != null && !MatchEffectAnalyzer.isInsideSubtree(refDecl, inner)) {
-            Reachability.Origin orig = w.env.get(refDecl);
+            Reachability.Origin orig = w.flow.env.get(refDecl);
             if (orig != null) {
                 if (orig != Reachability.Origin.IMMUTABLE && !orig.moved) {
                     Set<Reachability.PathKey> paths = orig.allReachablePaths();
@@ -629,7 +642,7 @@ final class InitEffectAnalyzer {
             if (cs != null) {
                 w.applyEffects(cs.effects());
                 if (!cs.effects().borrowThis()) {
-                    w.borrowThis = false;
+                    w.accum.borrowThis = false;
                 }
                 List<Type.Parameter> cParams =
                         ec.checker.constructorParamsForEffects(node, ctorIdx);
@@ -642,7 +655,7 @@ final class InitEffectAnalyzer {
                             && !uniqueP
                             && !w.isUnattachedUniqueOrImmutable(
                                     argOrigins[i], w.effectiveType(argExprs[i]))) {
-                        w.ctorStoredParams.or(argOrigins[i].flattenElements().params);
+                        w.accum.ctorStoredParams.or(argOrigins[i].flattenElements().params);
                     }
                 }
                 calls.applyBabbleArgEffects(
@@ -785,7 +798,7 @@ final class InitEffectAnalyzer {
         Reachability.Origin defOrig = w.eval(defaultExpr);
         Type pType = w.ec.checker.typeOfDeclarationForEffects(param);
         boolean imm = w.ec.javaResolver.isDeeplyImmutable(pType);
-        if (w.uniqueParams[index] && !imm) {
+        if (w.accum.uniqueParams[index] && !imm) {
             if (w.containsFrozen(w.effectiveType(defaultExpr))) {
                 w.reportOnce(
                         "Default value for unique parameter " + paramName + " cannot be frozen",
@@ -797,7 +810,7 @@ final class InitEffectAnalyzer {
                         defaultExpr);
             }
         }
-        if (w.mutParams[index] && !imm) {
+        if (w.accum.mutParams[index] && !imm) {
             if (w.containsFrozen(w.effectiveType(defaultExpr))) {
                 w.reportOnce(
                         "Default value for mut parameter " + paramName + " cannot be frozen",
@@ -817,14 +830,14 @@ final class InitEffectAnalyzer {
                         defaultExpr);
             }
         }
-        if (!w.borrowParams[index] && !imm) {
+        if (!w.accum.borrowParams[index] && !imm) {
             w.markStoredOrigin(
                     defOrig, "default value for shared parameter " + paramName, defaultExpr);
         }
-        if (!imm && defOrig != Reachability.Origin.IMMUTABLE && !w.uniqueParams[index]) {
-            Reachability.Origin cur = w.env.get(param);
+        if (!imm && defOrig != Reachability.Origin.IMMUTABLE && !w.accum.uniqueParams[index]) {
+            Reachability.Origin cur = w.flow.env.get(param);
             if (cur != null) {
-                w.env.put(param, cur.join(defOrig));
+                w.flow.env.put(param, cur.join(defOrig));
             }
         }
     }
@@ -880,9 +893,9 @@ final class InitEffectAnalyzer {
                         true);
         boolean allTopHermetic = true;
         for (BabbleParser.ExpressionContext expr : file.expression()) {
-            top.hermetic = true;
+            top.accum.hermetic = true;
             top.eval(expr);
-            if (!top.hermetic) {
+            if (!top.accum.hermetic) {
                 allTopHermetic = false;
                 if (requireHermeticInit) {
                     ec.checker.effectDiagnostic("Top-level io is disabled on this engine", expr);
@@ -978,20 +991,20 @@ final class InitEffectAnalyzer {
                         Set.of(),
                         true);
         ba.evalBlock(block, false, true);
-        if (constraints.contains(Effect.PURE) && !ba.hermetic) {
+        if (constraints.contains(Effect.PURE) && !ba.accum.hermetic) {
             ec.checker.effectDiagnostic(
                     "static block inside pure function violates pure guarantee", block);
-        } else if (constraints.contains(Effect.HERMETIC) && !ba.hermetic) {
+        } else if (constraints.contains(Effect.HERMETIC) && !ba.accum.hermetic) {
             ec.checker.effectDiagnostic(
                     "static block inside hermetic function violates hermetic guarantee", block);
-        } else if (constraints.contains(Effect.DETERMINISTIC) && !ba.deterministic) {
+        } else if (constraints.contains(Effect.DETERMINISTIC) && !ba.accum.deterministic) {
             ec.checker.effectDiagnostic(
                     "static block inside deterministic function violates deterministic guarantee",
                     block);
-        } else if (requireHermeticTop && !ba.hermetic) {
+        } else if (requireHermeticTop && !ba.accum.hermetic) {
             ec.checker.effectDiagnostic(
                     "Top-level static block io is disabled on this engine", block);
         }
-        return ba.hermetic;
+        return ba.accum.hermetic;
     }
 }
