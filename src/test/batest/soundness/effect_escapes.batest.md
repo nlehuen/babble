@@ -941,3 +941,158 @@ def bad = fn io (xs: list of Box): void -> (
 ```error
 Borrowed parameter xs escapes via callback argument: mark parameter as shared xs
 ```
+
+## Loop-widened bound mut method preserves capture exclusivity (BIP052-D12)
+
+```babble
+def Box = class (var x: int) (
+    def inc = fn mut (): int -> ( this.x += 1; this.x )
+)
+def run = fn calling f (b: Box, f: fn (): int): int -> ( f(); b.x )
+def bad = fn (mut a: Box, mut b: Box): int -> (
+    var f = a.inc
+    var i = 0
+    while i < 3 then (
+        if i == 1 then ( f = b.inc )
+        i += 1
+    )
+    run(a, f)
+)
+```
+
+```error
+Exclusivity error: mut target a aliases argument a
+```
+
+## Closure capturing mut binding enforces exclusivity in io functions (BIP052-D2)
+
+```babble
+def Box = class (var x: int) (
+    def inc = fn mut (): int -> ( this.x += 1; this.x )
+)
+def run = fn calling f (b: Box, f: fn (): int): int -> ( f(); b.x )
+def bad = fn io (mut b: Box): int -> (
+    def f = fn io (): int -> ( b.inc() )
+    run(b, f)
+)
+```
+
+```error
+Exclusivity error: mut target b aliases argument b
+```
+
+## Local-aliased Java bound mut method enforces exclusivity and stays pure when disjoint (BIP052-D2)
+
+```babble
+def run = fn calling f (xs: list of int, f: fn (int): bool): int -> ( f(1); xs.size() )
+def ok = fn (mut a: list of int, b: list of int): int -> (
+    def addFn = a.add
+    run(b, addFn)
+)
+assert(ok(list of int(), list of int(10, 20)) == 2)
+```
+
+## Local-aliased Java bound mut method aliasing another argument is rejected (BIP052-D2)
+
+```babble
+def run = fn calling f (xs: list of int, f: fn (int): bool): int -> ( f(1); xs.size() )
+def bad = fn io (mut xs: list of int): int -> (
+    def addFn = xs.add
+    run(xs, addFn)
+)
+```
+
+```error
+Exclusivity error: mut target xs aliases argument xs
+```
+
+## Abstract interface calling method defaults callback return sink to Escaped (BIP052-D13)
+
+```babble
+def Box = class (var x: int) ()
+def Runner = interface (
+    def run: fn calling f (f: fn (): Box): void
+)
+def bad = fn volatile (r: Runner, b: Box): void -> (
+    r.run(fn (): Box -> ( b ))
+)
+```
+
+```error
+Borrowed parameter b escapes via callback return: mark parameter as shared b
+```
+
+## Implicit symbolic HOF returning callback identity result demotes unique owner (BIP052-D13)
+
+```babble
+def Box = class (var x: int) ()
+def apply = fn (x, f) -> ( f(x) )
+def takeU = fn (unique b: Box): int -> ( b.x )
+def bad = fn (): int -> (
+    def b = Box(1)
+    def alias = apply(b, fn (a: Box): Box -> ( a ))
+    takeU(b) + alias.x
+)
+```
+
+```error
+Argument for unique parameter b must be unique
+```
+
+## Throwing unique-consuming call propagates MOVED to catch handler (BIP052-L8)
+
+```babble
+def Box = class (var x: int) ()
+def takeAndThrow = fn (unique b: Box): int -> ( throw java.lang.RuntimeException("boom") )
+def bad = fn (): int -> (
+    def b = Box(1)
+    try ( takeAndThrow(b) ) catch e then ( b.x )
+)
+```
+
+```error
+Use of moved variable b
+```
+
+## Map.replaceAll and Map.forEach enforce curated SAM callback flow and return sink (BIP052-D14)
+
+```babble
+def Box = class (var x: int) ()
+def bad = fn volatile (mut m: map of (string, Box), b: Box): void -> (
+    m.replaceAll(fn (k: string, v: Box): Box -> ( b ))
+)
+```
+
+```error
+Borrowed parameter b escapes via callback return: mark parameter as shared b
+```
+
+## Map.forEach rejects escaping element from borrowed map (BIP052-D14)
+
+```babble
+def Box = class (var x: int) ()
+var leaked: Box? = null
+def bad = fn io (m: map of (string, Box)): void -> (
+    m.forEach(fn io (k: string, shared v: Box): void -> ( leaked = v ))
+)
+```
+
+```error
+Borrowed parameter m escapes via callback argument: mark parameter as shared m
+```
+
+## Closure capturing mut binding cannot mutate const parameter in io function (BIP052-D2)
+
+```babble
+def Box = class (var x: int) (
+    def inc = fn mut (): int -> ( this.x += 1; this.x )
+)
+def bad = fn io (b: Box): int -> (
+    def f = fn io (): int -> ( b.inc() )
+    f()
+)
+```
+
+```error
+Cannot mutate parameter b (bound mut method f): mark parameter as mut b
+```

@@ -3,6 +3,7 @@ package org.babblelang.analysis;
 import static org.junit.jupiter.api.Assertions.*;
 
 import java.util.ArrayList;
+import java.util.BitSet;
 import java.util.EnumSet;
 import java.util.List;
 import java.util.Map;
@@ -450,5 +451,379 @@ class CallTransferPropertyTestCase {
         assertTrue(
                 port.diagnostics.stream().anyMatch(d -> d.contains("escapes")),
                 "Expected borrow escape diagnostic, got: " + port.diagnostics);
+    }
+
+    /**
+     * Law L6: CallbackReturnSink (StoredIntoReceiver / StoredIntoParams / Escaped) enforces
+     * non-escape.
+     */
+    @Test
+    void lawL6_callbackReturnSinksAndSelfContainedReceiver() {
+        // 1. Escaping borrowed p1 into receiver p0 via StoredIntoReceiver must report escape.
+        EffectFlowState s1 = freshState(2, false);
+        RecordingPort p1 = new RecordingPort();
+        Reachability.Origin recv =
+                Reachability.Origin.ofParam(0, s1.config.paramKeys().get(0), false);
+        Reachability.Origin borrowed =
+                Reachability.Origin.ofParam(1, s1.config.paramKeys().get(1), false);
+        CallTransfer.CallbackCandidate returningBorrowed =
+                new CallTransfer.CallbackCandidate(
+                        false,
+                        PURE,
+                        false,
+                        CallContract.SlotMode.CONST_BORROW,
+                        new CallContract.SlotMode[] {CallContract.SlotMode.CONST_BORROW},
+                        Set.of(),
+                        Set.of(),
+                        false,
+                        null,
+                        false,
+                        borrowed);
+        CallContract replaceAll =
+                new CallContract(
+                        MUT_PURE,
+                        false,
+                        false,
+                        false,
+                        true,
+                        Set.of(),
+                        Set.of(),
+                        CallContract.SlotMode.SHALLOW_MUT,
+                        new CallContract.SlotMode[] {CallContract.SlotMode.CONST_BORROW},
+                        false,
+                        List.of(
+                                new CallContract.CallbackClause(
+                                        0,
+                                        CallContract.CallbackInvocation.SYNCHRONOUS,
+                                        false,
+                                        CallContract.CallbackArgFlow.recvElements(1),
+                                        CallContract.CallbackReturnSink.STORED_INTO_RECEIVER,
+                                        null)),
+                        CallContract.ReturnRecipe.IMMUTABLE,
+                        false);
+        CallTransfer.CallArg cbArg =
+                new CallTransfer.CallArg(
+                        0,
+                        "op",
+                        "op",
+                        new Object(),
+                        MUTABLE_BOX,
+                        Reachability.Origin.IMMUTABLE,
+                        Reachability.Origin.IMMUTABLE,
+                        false,
+                        false,
+                        false,
+                        false,
+                        false,
+                        -1,
+                        List.of(returningBorrowed));
+        CallTransfer.apply(
+                replaceAll,
+                CallTransfer.CallSiteInput.methodCall(
+                        new Object(),
+                        "xs.replaceAll",
+                        "replaceAll",
+                        Type.NULL,
+                        new Object(),
+                        "xs",
+                        MUTABLE_BOX,
+                        recv,
+                        List.of(cbArg)),
+                s1,
+                p1);
+        assertFalse(s1.accum.borrowParams[1]);
+        assertTrue(
+                p1.diagnostics.stream().anyMatch(d -> d.contains("escapes via callback return")),
+                "Expected callback return escape, got: " + p1.diagnostics);
+
+        // 2. Identity callback returning its own receiver element stays borrowed (no false escape).
+        EffectFlowState s2 = freshState(1, false);
+        RecordingPort p2 = new RecordingPort();
+        Reachability.Origin recv2 =
+                Reachability.Origin.ofParam(0, s2.config.paramKeys().get(0), false);
+        BitSet retParam0 = new BitSet();
+        retParam0.set(0);
+        CallTransfer.CallbackCandidate identity =
+                new CallTransfer.CallbackCandidate(
+                        false,
+                        PURE,
+                        false,
+                        CallContract.SlotMode.CONST_BORROW,
+                        new CallContract.SlotMode[] {CallContract.SlotMode.CONST_BORROW},
+                        Set.of(),
+                        Set.of(),
+                        false,
+                        null,
+                        false,
+                        Reachability.Origin.IMMUTABLE,
+                        true,
+                        retParam0);
+        CallTransfer.CallArg idArg =
+                new CallTransfer.CallArg(
+                        0,
+                        "op",
+                        "op",
+                        new Object(),
+                        MUTABLE_BOX,
+                        Reachability.Origin.IMMUTABLE,
+                        Reachability.Origin.IMMUTABLE,
+                        false,
+                        false,
+                        false,
+                        false,
+                        false,
+                        -1,
+                        List.of(identity));
+        CallTransfer.apply(
+                replaceAll,
+                CallTransfer.CallSiteInput.methodCall(
+                        new Object(),
+                        "xs.replaceAll",
+                        "replaceAll",
+                        Type.NULL,
+                        new Object(),
+                        "xs",
+                        MUTABLE_BOX,
+                        recv2,
+                        List.of(idArg)),
+                s2,
+                p2);
+        assertTrue(s2.accum.borrowParams[0], "Self-contained element return must stay borrowed");
+        assertTrue(
+                p2.diagnostics.stream().noneMatch(d -> d.contains("escapes")),
+                "Unexpected escape diagnostic: " + p2.diagnostics);
+    }
+
+    /**
+     * Law L7: Callback soundness — union members join effects, unknown widens to Top, retained
+     * checks reject violations.
+     */
+    @Test
+    void lawL7_callbackSoundnessAndRetainedContract() {
+        // 1. Multi-member callback with an UNKNOWN member widens to IO + throwsJavaError.
+        EffectFlowState s1 = freshState(0, true);
+        RecordingPort p1 = new RecordingPort();
+        CallContract hof =
+                new CallContract(
+                        PURE,
+                        false,
+                        false,
+                        false,
+                        false,
+                        Set.of(),
+                        Set.of(),
+                        null,
+                        new CallContract.SlotMode[] {CallContract.SlotMode.CONST_BORROW},
+                        false,
+                        List.of(
+                                new CallContract.CallbackClause(
+                                        0,
+                                        CallContract.CallbackInvocation.SYNCHRONOUS,
+                                        true,
+                                        null,
+                                        CallContract.CallbackReturnSink.DISCARDED,
+                                        null)),
+                        CallContract.ReturnRecipe.IMMUTABLE,
+                        false);
+        CallTransfer.CallbackCandidate pureCand =
+                new CallTransfer.CallbackCandidate(
+                        false,
+                        PURE,
+                        false,
+                        CallContract.SlotMode.CONST_BORROW,
+                        new CallContract.SlotMode[0],
+                        Set.of(),
+                        Set.of(),
+                        false,
+                        null,
+                        false,
+                        Reachability.Origin.IMMUTABLE);
+        CallTransfer.CallArg unionArg =
+                new CallTransfer.CallArg(
+                        0,
+                        "f",
+                        "f",
+                        new Object(),
+                        MUTABLE_BOX,
+                        Reachability.Origin.IMMUTABLE,
+                        Reachability.Origin.IMMUTABLE,
+                        false,
+                        false,
+                        false,
+                        false,
+                        false,
+                        -1,
+                        List.of(pureCand, CallTransfer.CallbackCandidate.UNKNOWN));
+        CallTransfer.apply(
+                hof,
+                CallTransfer.CallSiteInput.receiverless(
+                        new Object(),
+                        "run",
+                        Type.INT,
+                        Reachability.Origin.IMMUTABLE,
+                        List.of(unionArg)),
+                s1,
+                p1);
+        assertFalse(s1.accum.hermetic, "UNKNOWN callback member must clear hermetic");
+        assertFalse(s1.accum.deterministic, "UNKNOWN callback member must clear deterministic");
+        assertTrue(s1.accum.throwsJavaError, "UNKNOWN callback member must set throwsJavaError");
+
+        // 2. Retained callback contract rejects non-borrow or mut-param or impure candidates.
+        CallContract.RetainedContract cmpContract =
+                new CallContract.RetainedContract(
+                        "java.util.Comparator.comparing",
+                        "java.util.Comparator",
+                        "compare",
+                        PURE,
+                        false);
+        CallContract keeper =
+                new CallContract(
+                        PURE,
+                        false,
+                        false,
+                        false,
+                        true,
+                        Set.of(),
+                        Set.of(),
+                        null,
+                        new CallContract.SlotMode[] {CallContract.SlotMode.SHARED_READ},
+                        false,
+                        List.of(
+                                new CallContract.CallbackClause(
+                                        0,
+                                        CallContract.CallbackInvocation.RETAINED,
+                                        false,
+                                        null,
+                                        CallContract.CallbackReturnSink.DISCARDED,
+                                        cmpContract)),
+                        CallContract.ReturnRecipe.IMMUTABLE,
+                        false);
+        CallTransfer.CallbackCandidate sharedParamCand =
+                new CallTransfer.CallbackCandidate(
+                        false,
+                        PURE,
+                        false,
+                        CallContract.SlotMode.CONST_BORROW,
+                        new CallContract.SlotMode[] {CallContract.SlotMode.SHARED_READ},
+                        Set.of(),
+                        Set.of(),
+                        false,
+                        null,
+                        false,
+                        Reachability.Origin.IMMUTABLE);
+        EffectFlowState s2 = freshState(0, true);
+        RecordingPort p2 = new RecordingPort();
+        CallTransfer.CallArg keptArg =
+                new CallTransfer.CallArg(
+                        0,
+                        "key",
+                        "key",
+                        new Object(),
+                        MUTABLE_BOX,
+                        Reachability.Origin.IMMUTABLE,
+                        Reachability.Origin.IMMUTABLE,
+                        false,
+                        false,
+                        false,
+                        false,
+                        false,
+                        -1,
+                        List.of(sharedParamCand));
+        CallTransfer.apply(
+                keeper,
+                CallTransfer.CallSiteInput.receiverless(
+                        new Object(),
+                        "comparing",
+                        MUTABLE_BOX,
+                        Reachability.Origin.IMMUTABLE,
+                        List.of(keptArg)),
+                s2,
+                p2);
+        assertTrue(
+                p2.diagnostics.stream()
+                        .anyMatch(d -> d.contains("violates pure guarantee of axiom")),
+                "Retained callback with non-borrow param must be rejected: " + p2.diagnostics);
+    }
+
+    /**
+     * Law L4: Same-slot capture does not self-conflict (run(box.inc) OK; run(box, box.inc) ERR).
+     */
+    @Test
+    void lawL4_sameSlotCaptureDoesNotSelfConflict() {
+        EffectFlowState s = freshState(1, true);
+        RecordingPort port = new RecordingPort();
+        Object k = s.config.paramKeys().get(0);
+        Reachability.Origin box = Reachability.Origin.ofParam(0, k, false);
+        Reachability.CaptureInfo cap =
+                Reachability.CaptureInfo.of(
+                        List.of(new Reachability.CapturedSlot(box, true, false, false, "box")),
+                        Set.of(),
+                        Set.of());
+        Reachability.Origin boundMethod = box.deriveMember("inc", false).withCapture(cap);
+        CallContract runOne =
+                new CallContract(
+                        PURE,
+                        false,
+                        false,
+                        false,
+                        false,
+                        Set.of(),
+                        Set.of(),
+                        null,
+                        new CallContract.SlotMode[] {CallContract.SlotMode.CONST_BORROW},
+                        false,
+                        List.of(
+                                new CallContract.CallbackClause(
+                                        0,
+                                        CallContract.CallbackInvocation.SYNCHRONOUS,
+                                        true,
+                                        null,
+                                        CallContract.CallbackReturnSink.DISCARDED,
+                                        null)),
+                        CallContract.ReturnRecipe.IMMUTABLE,
+                        false);
+        CallTransfer.CallbackCandidate mutCand =
+                new CallTransfer.CallbackCandidate(
+                        false,
+                        MUT_PURE,
+                        false,
+                        CallContract.SlotMode.MUT_BORROW,
+                        new CallContract.SlotMode[0],
+                        Set.of(),
+                        Set.of(),
+                        false,
+                        null,
+                        false,
+                        Reachability.Origin.IMMUTABLE);
+        CallTransfer.CallArg cbArg =
+                new CallTransfer.CallArg(
+                        0,
+                        "f",
+                        "box.inc",
+                        new Object(),
+                        MUTABLE_BOX,
+                        boundMethod,
+                        boundMethod,
+                        false,
+                        false,
+                        false,
+                        false,
+                        false,
+                        -1,
+                        List.of(mutCand));
+        CallTransfer.apply(
+                runOne,
+                CallTransfer.CallSiteInput.receiverless(
+                        new Object(),
+                        "run",
+                        Type.INT,
+                        Reachability.Origin.IMMUTABLE,
+                        List.of(cbArg)),
+                s,
+                port);
+        assertTrue(
+                port.diagnostics.isEmpty(),
+                "run(box.inc) alone must not self-conflict: " + port.diagnostics);
+        assertTrue(s.accum.mutParams[0], "run(box.inc) must still infer mut on box");
     }
 }
