@@ -425,7 +425,7 @@ var bad = false; try (nc("oops")) catch e: exception then (bad = true); assert(b
 
 ```hir
 ;; hir -O0 fn=lossy
-fn lossy (x:int) -> double {nothrow monotone injective unique}
+fn lossy (x:int) -> double {nothrow monotone unique}
   (def f (widen[float] var(x)))
   (def d (widen[double] var(f)))
   var(d)
@@ -433,7 +433,7 @@ fn lossy (x:int) -> double {nothrow monotone injective unique}
 
 ```hir
 ;; hir -O1 fn=lossy
-fn lossy (x:int) -> double {nothrow monotone injective unique}
+fn lossy (x:int) -> double {nothrow monotone unique}
   (def f (widen[float] var(x)))
   (def d (widen[double] var(f)))
   var(d)
@@ -441,7 +441,7 @@ fn lossy (x:int) -> double {nothrow monotone injective unique}
 
 ```hir
 ;; hir -O2 fn=lossy
-fn lossy (x:int) -> double {nothrow monotone injective unique}
+fn lossy (x:int) -> double {nothrow monotone unique}
   (def f (widen[float] var(x)))
   (def d (widen[double] var(f)))
   var(d)

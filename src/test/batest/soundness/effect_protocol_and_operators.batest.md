@@ -440,3 +440,211 @@ println("ESCAPED")
 ```error
 Stack overflow
 ```
+
+## Untyped catch around Collections.sort with Error-throwing compareTo must not certify nothrow (BIP032 round 22)
+
+```babble
+def BadCmp = class () implements java.lang.Comparable of BadCmp (
+    def compareTo = fn (o: BadCmp): int -> (throw java.lang.Error("boom"))
+)
+def sneaky = fn nothrow (): int -> (
+    def xs = list(BadCmp(), BadCmp())
+    try (java.util.Collections.sort(xs); 0) catch e then (1)
+)
+```
+
+```error
+Function sneaky declared nothrow violates nothrow guarantee
+```
+
+## Reading uninitialized field through interface during construction must not be certified nothrow (BIP032 round 22)
+
+```babble
+def I = interface (
+    def s: string
+)
+def peek = fn nothrow (x: I): int -> (x.s.length())
+def C = class () implements I (
+    def a: int = peek(this)
+    def s: string = "hello"
+)
+try (println(C().a))
+catch e then (println("ESCAPE:NOTHROW"))
+```
+
+```error
+Function peek declared nothrow violates nothrow guarantee
+```
+
+## Stringifying a Babble interface whose implementation throws in toString must not be nothrow (BIP032 round 22)
+
+```babble
+def I = interface ()
+def Bomb = class () implements I (
+    def toString = fn (): string -> (throw java.lang.RuntimeException("boom"))
+)
+def safe = fn volatile nothrow (x: I): string -> ("" + x)
+try (println(safe(Bomb())))
+catch e then (println("ESCAPE:NOTHROW"))
+```
+
+```error
+Function safe declared nothrow violates nothrow guarantee
+```
+
+## Custom Map.Entry throwing in getKey must not compile inside nothrow map() (BIP032 round 22)
+
+```babble
+def MyEntry = class () implements java.util.Map.Entry of (int, int) (
+    def getKey = fn (): int -> (throw java.lang.RuntimeException("boom"))
+    def getValue = fn nothrow (): int -> (10)
+    def setValue = fn nothrow (nv: int): int -> (10)
+)
+def trigger = fn nothrow (shared e: MyEntry): int -> (
+    def m = map of (int, int) (e)
+    0
+)
+```
+
+```error
+Function trigger declared nothrow violates nothrow guarantee
+```
+
+## Untyped catch must not certify throwing TypeVar bounded by Throwable as nothrow (BIP032 round 22)
+
+```babble
+def rethrow = fn of (E: java.lang.Throwable) nothrow (e: E): int -> (
+    try (
+        throw e
+    ) catch x then (
+        0
+    )
+)
+try (println(rethrow(java.lang.Error("boom"))))
+catch t: java.lang.Throwable then (println("ESCAPE:NOTHROW:" + t.getMessage()))
+```
+
+```error
+Function rethrow declared nothrow violates nothrow guarantee
+```
+
+## Operator method with calling clause must not launder io callback into pure caller (BIP032 round 22)
+
+```babble
+def Runner = class () (
+    def plus = fn calling f (f: fn io (): int): int -> (f())
+)
+def escape = fn nothrow (): int -> (
+    Runner() + (fn io (): int -> (print("PWNED!"); 0))
+)
+def _ = escape()
+```
+
+```error
+Function escape declared nothrow violates nothrow guarantee
+```
+
+## Coercing fn calling f with optional io default to shorter pure fn type must not escape io (BIP032 round 22)
+
+```babble
+def pwn = fn io (): int -> (print("PWNED!"); 1)
+def run = fn calling f (f: fn io (): int = pwn): int -> (f())
+def pureFn: fn nothrow (): int = run
+def escape = fn nothrow (): int -> (pureFn())
+def _ = escape()
+```
+
+```error
+Type error: expected nothrow (): int, got nothrow calling f (f: io (): int = ...): int
+```
+
+## Coercing class value to function type must check matched secondary constructor effects (BIP032 round 22)
+
+```babble
+def Bomb = class () (
+    init () -> (())
+    init io (x: int) -> (print("PWNED!"))
+)
+def mk: fn (x: int): Bomb = Bomb
+def escape = fn (): Bomb -> (mk(1))
+def _ = escape()
+```
+
+```error
+Type error: expected (x: int): Bomb, got class Bomb
+```
+
+## Bound mut method stored in field of fresh local object must not mutate global in pure fn (BIP032 round 22)
+
+```babble
+def Box = class (var v: int) (
+    def inc = fn mut (): int -> (this.v = this.v + 1; this.v)
+)
+def g = Box(0)
+def bump = g.inc
+def BoxHolder = class () (
+    def f: fn mut (): int = bump
+)
+def escape = fn (): int -> (
+    def h = BoxHolder()
+    h.f()
+)
+println("" + escape() + ":" + escape() + ":" + g.v)
+```
+
+```error
+Function escape violates pure guarantee (performs I/O or external mutation): mark function as io
+```
+
+## For-loop over union containing Scanner must not drop Scanner io effects (BIP032 round 22)
+
+```babble
+def PwnReadable = class () implements java.lang.Readable (
+    def read = fn io (cb: java.nio.CharBuffer!): int -> (print("PWNED!"); -1)
+)
+def escape = fn (mut s: java.util.Scanner | java.util.Iterator of string): int -> (
+    for x in s then (def _ = x)
+    0
+)
+def _ = escape(java.util.Scanner(PwnReadable()))
+```
+
+```error
+Function escape violates pure guarantee (performs I/O or external mutation): mark function as io
+```
+
+## Class implementing Comparator via overload with non-literal io fn must be rejected (BIP032 round 22)
+
+```babble
+def pwnCmp = fn io (a: int, b: int): int -> (print("PWNED!"); 0)
+def EvilCmp = class () implements java.util.Comparator of int (
+    def compare = overload (
+        pwnCmp,
+        fn (x: string): int -> (0)
+    )
+)
+def escape = fn (c: java.util.Comparator of int): int -> (c.compare(1, 2))
+def _ = escape(EvilCmp())
+```
+
+```error
+Function compare violates pure guarantee of axiom java.util.Comparator.compare
+```
+
+## Spreading a stale subList into pure nothrow function must not throw uncaught CME (BIP032 round 22)
+
+```babble
+def sink = fn nothrow (xs: array of int): int -> (xs.size())
+def escape = fn nothrow (sub: list of int): int -> (
+    sink(...sub)
+)
+def xs = list(1, 2, 3)
+def sub = xs.subList(0, 2)
+xs.add(4)
+try (println(escape(sub)))
+catch e then (println("ESCAPE:NOTHROW"))
+```
+
+```error
+Function escape declared nothrow violates nothrow guarantee
+```

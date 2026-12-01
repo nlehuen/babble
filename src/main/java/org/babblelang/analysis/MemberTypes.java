@@ -895,7 +895,7 @@ final class MemberTypes {
             checker.reportTypeMismatch(implFn, javaFnType, errorSite);
             return;
         }
-        if (implFn.typeParameters().isEmpty() && jm.getTypeParameters().length == 0) {
+        if (jm.getTypeParameters().length == 0) {
             List<Type.Parameter> params = implFn.parameters();
             int paramCount = jm.getParameterCount();
             for (int i = 0; i < paramCount; i++) {
@@ -912,7 +912,7 @@ final class MemberTypes {
                 if (p.rest() && jm.isVarArgs()) {
                     expectedParam = new Type.Array(expectedParam);
                 }
-                if (TypeChecker.isUnresolved(expectedParam)) {
+                if (TypeChecker.isUnresolved(expectedParam) || expectedParam.hasTypeVar()) {
                     continue;
                 }
                 boolean borrowOk = p.borrow() && !p.mut();
@@ -939,11 +939,18 @@ final class MemberTypes {
                     return;
                 }
             }
+            boolean erasedObjectReturn =
+                    jm.getReturnType() == Object.class
+                            && javaRetType != null
+                            && javaRetType != Type.ANY
+                            && !javaRetType.equals(Type.NULLABLE_ANY);
             if (javaRetType != null
                     && !TypeChecker.isUnresolved(implFn.result())
+                    && !implFn.result().hasTypeVar()
                     && !TypeChecker.isUnresolved(javaRetType)
-                    && implFn.result() != Type.ANY
-                    && !implFn.result().equals(Type.NULLABLE_ANY)) {
+                    && (erasedObjectReturn
+                            || (implFn.result() != Type.ANY
+                                    && !implFn.result().equals(Type.NULLABLE_ANY)))) {
                 Type effectiveJavaRet = javaRetType;
                 if (jm.getReturnType().isArray()
                         && JavaNullability.returnElementNullness(jm)

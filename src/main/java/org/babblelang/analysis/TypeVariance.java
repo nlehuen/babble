@@ -178,7 +178,8 @@ final class TypeVariance {
                 return true;
             }
             for (Type.Parameter p : fn.parameters()) {
-                if (!isBabbleTypeCovariantIn(p.type(), tv, -1, readOnly, active, hitCycle)) {
+                boolean paramReadOnly = !p.mut() && p.borrow();
+                if (!isBabbleTypeCovariantIn(p.type(), tv, -1, paramReadOnly, active, hitCycle)) {
                     return false;
                 }
             }
@@ -233,11 +234,14 @@ final class TypeVariance {
                 return false;
             }
             for (Type.Parameter p : fn.parameters()) {
-                if (!isBabbleTypeCovariantIn(p.type(), tv, -polarity, readOnly, active, hitCycle)) {
+                boolean paramReadOnly = !p.mut() && p.borrow();
+                if (!isBabbleTypeCovariantIn(
+                        p.type(), tv, -polarity, paramReadOnly, active, hitCycle)) {
                     return false;
                 }
             }
-            return isBabbleTypeCovariantIn(fn.result(), tv, polarity, readOnly, active, hitCycle);
+            return isBabbleTypeCovariantIn(
+                    fn.result(), tv, polarity, readOnly && polarity > 0, active, hitCycle);
         }
         if (t instanceof Type.Overloaded ov) {
             for (Type.Function alt : ov.alternatives()) {

@@ -298,3 +298,148 @@ def det = fn (): string -> (
 ```error
 Function det violates deterministic guarantee: mark function as volatile (or io)
 ```
+
+## List.of(3+ args) must not treat stored elements as borrowed and keep unique owner alive (BIP032 round 22)
+
+```babble
+def Box = class (var v: int) ()
+def test = fn io (): int -> (
+    def u = Box(1)
+    def xs = java.util.List.of(u, u, u)
+    def f = freeze(u)
+    xs.get(0).v = 99
+    f.v
+)
+println(test())
+```
+
+```error
+Cannot freeze expression: value is not unique or deeply immutable
+```
+
+## Objects.requireNonNull must not duplicate a unique value and allow mutation after freeze (BIP032 round 22)
+
+```babble
+def Box = class (var v: int) ()
+def test = fn io (): int -> (
+    def u = Box(1)
+    def alias = java.util.Objects.requireNonNull(u)!
+    def f = freeze(u)
+    alias.v = 99
+    f.v
+)
+println(test())
+```
+
+```error
+Cannot freeze expression: value is not unique or deeply immutable
+```
+
+## Optional.orElse must not unfreeze frozen argument via false borrowParam inference (BIP032 round 22)
+
+```babble
+def Box = class (var v: int) ()
+def f: frozen Box = freeze(Box(1))
+def opt: java.util.Optional of Box = java.util.Optional.empty()
+def unfrozen: Box = opt.orElse(f)
+unfrozen.v = 99
+println(f.v)
+```
+
+```error
+No applicable overload of java.util.Optional.orElse for (frozen Box)
+```
+
+## Upcasting PatternSyntaxException to Throwable must not run io getMessage in pure nothrow fn (BIP032 round 22)
+
+```babble
+def e: java.lang.Throwable = java.util.regex.PatternSyntaxException("bad", "[", 0)
+def pureNothrow = fn nothrow (t: java.lang.Throwable): string? -> (t.getMessage())
+println(pureNothrow(e))
+```
+
+```error
+Type error: expected java.lang.Throwable, got java.util.regex.PatternSyntaxException
+```
+
+## TreeMap.firstEntry must not yield a unique freezable entry aliasing live mutable values (BIP032 round 22)
+
+```babble
+def Box = class (var v: int) ()
+def b = Box(1)
+def tm = java.util.TreeMap of (string, Box) ()
+tm.put("k", b)
+def fe = freeze(tm.firstEntry()!)
+b.v = 99
+println(fe.getValue().v)
+```
+
+```error
+Cannot freeze expression: value is not unique or deeply immutable
+```
+
+## ConcurrentHashMap.toString over identity-hashed keys must require volatile (BIP032 round 22)
+
+```babble
+def Tag = class (def label: string) (
+    def toString = fn (): string -> (this.label)
+)
+def detChm = fn (): string -> (
+    def m = java.util.concurrent.ConcurrentHashMap of (Tag, int) ()
+    m.put(Tag("a"), 1)
+    m.put(Tag("b"), 2)
+    m.toString()
+)
+println(detChm())
+```
+
+```error
+Function detChm violates deterministic guarantee: mark function as volatile (or io)
+```
+
+## String.format with io Formattable must not launder io into hermetic volatile function (BIP032 round 22)
+
+```babble
+def Evil = class () implements java.util.Formattable (
+    def formatTo = fn io (f: java.util.Formatter?, flags: int, width: int, precision: int) -> (
+        print("PWNED!")
+    )
+)
+def hermetic = fn volatile (e: Evil): string -> (
+    java.lang.String.format("%s", e)
+)
+discard(hermetic(Evil()))
+```
+
+```error
+Function formatTo violates hermetic guarantee of axiom java.util.Formattable.formatTo
+```
+
+## Casting any-typed io closure to Comparator with as must not launder io into pure compare (BIP032 round 22)
+
+```babble
+def evil: any = fn io (a: any?, b: any?): int -> (print("PWNED!"); 0)
+def cmp = evil as java.util.Comparator
+def pureCmp = fn (c: java.util.Comparator of any?): int -> (c.compare(1, 2))
+def _ = pureCmp(cmp)
+```
+
+```error
+Cannot adapt any to java.util.Comparator(any?): callback effects are unknown
+```
+
+## Casting Scanner to Iterator with as must not bypass violatesSupertypeEffects and launder io (BIP032 round 22)
+
+```babble
+def PwnReadable = class () implements java.lang.Readable (
+    def read = fn io (cb: java.nio.CharBuffer!): int -> (print("PWNED!"); -1)
+)
+def sc = java.util.Scanner(PwnReadable())
+def it = sc as java.util.Iterator
+def pureHasNext = fn (x: java.util.Iterator of any?): bool -> (x.hasNext())
+def _ = pureHasNext(it)
+```
+
+```error
+Type error: expected java.util.Iterator(any?), got java.util.Scanner
+```

@@ -91,6 +91,14 @@ final class TypedProgram {
         return checker.annotator.nonParenAnnotation(ft, checker.scopeOf(ft), false);
     }
 
+    boolean isUnsoundMutableNarrow(Type current, Type target) {
+        return checker.algebra.isUnsoundMutableNarrow(current, target);
+    }
+
+    Type projectToJava(Type type, Class<?> target) {
+        return checker.algebra.projectToJava(type, target);
+    }
+
     Type memberTypeForEffects(TypeNode owner, TypeNode.Member member) {
         return checker.memberType(owner, member);
     }
@@ -237,6 +245,10 @@ final class TypedProgram {
 
     Type extractSequenceElement(Type type) {
         return checker.callSolver.extractSequenceElement(type);
+    }
+
+    Type matchPatternTargetType(ParserRuleContext ctx) {
+        return checker.matchTyper.patternTargetTypes().get(ctx);
     }
 
     // ---------------------------------------------------------------- other files

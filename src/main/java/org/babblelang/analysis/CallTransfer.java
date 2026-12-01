@@ -565,6 +565,58 @@ final class CallTransfer {
                 && !EffectEscapeRules.isUnattachedUniqueOrImmutable(effOrig, arg.type(), port)) {
             EffectEscapeRules.absorbElementIntoLocalContainer(state, recvOrig.uniqueOwner, effOrig);
         }
+        if (!port.isDeeplyImmutable(arg.type())) {
+            Reachability.Origin elemTaint = effOrig;
+            if (elemTaint.allReachablePaths().isEmpty()) {
+                elemTaint =
+                        elemTaint.withAddedPaths(
+                                Set.of(
+                                        new Reachability.PathKey(
+                                                input.callKey(), List.of("*"), true)));
+            }
+            for (CallArg other : input.args()) {
+                if (other == arg || other.type() == Type.STRING) {
+                    continue;
+                }
+                CallContract.SlotMode otherMode =
+                        other.formalIndex() >= 0
+                                ? contract.paramModeFor(other.formalIndex())
+                                : CallContract.SlotMode.SHARED_READ;
+                if (!otherMode.mut()) {
+                    continue;
+                }
+                Reachability.Origin otherOrig = other.effectiveOrigin();
+                Reachability.Origin liveOwner =
+                        otherOrig.owned() && otherOrig.uniqueOwner != null
+                                ? state.flow.env.get(otherOrig.uniqueOwner)
+                                : null;
+                if (liveOwner != null
+                        && liveOwner.owned()
+                        && !liveOwner.external
+                        && !liveOwner.aliasesThis
+                        && liveOwner.params.isEmpty()) {
+                    EffectEscapeRules.absorbElementIntoLocalContainer(
+                            state, otherOrig.uniqueOwner, elemTaint);
+                } else if (!otherOrig.directKeys.isEmpty()) {
+                    for (Object k : otherOrig.directKeys) {
+                        Reachability.Origin cur = state.flow.env.get(k);
+                        if (cur != null) {
+                            state.flow.env.put(k, cur.withElementPaths(elemTaint));
+                        }
+                    }
+                } else {
+                    for (Reachability.PathKey pk : otherOrig.paths) {
+                        Reachability.Origin cur = state.flow.env.get(pk.root());
+                        if (cur != null) {
+                            state.flow.env.put(
+                                    pk.root(),
+                                    cur.withElementPaths(elemTaint)
+                                            .withFieldPaths(Reachability.ANY_FIELD, elemTaint));
+                        }
+                    }
+                }
+            }
+        }
         if (!uniqueP && effOrig.owned() && effOrig.uniqueOwner != null) {
             EffectEscapeRules.demoteUniqueOwner(
                     state,
@@ -659,7 +711,7 @@ final class CallTransfer {
                     case CallContract.ReturnRecipe.CursorView ignored ->
                             evaluateCursorView(input, recvOrig, state);
                     case CallContract.ReturnRecipe.Projection p ->
-                            evaluateProjection(input, recvOrig, p, port);
+                            evaluateProjection(input, recvOrig, p, resultDiscarded, state, port);
                     case CallContract.ReturnRecipe.SummaryFlow sf ->
                             evaluateSummaryFlow(
                                     contract, input, recvOrig, sf, resultDiscarded, state);
@@ -712,12 +764,21 @@ final class CallTransfer {
                             : CallContract.SlotMode.SHARED_READ;
             boolean borrowed = pm.borrow();
             if (!port.isDeeplyImmutable(arg.type())
-                    && !EffectEscapeRules.isUnattachedUniqueOrImmutable(
-                            arg.effectiveOrigin(), arg.type(), port)
-                    && !(f.skipBorrowedImmutableElemContainers()
-                            && borrowed
-                            && holdsOnlyImmutable(arg.type(), port))) {
-                fresh = fresh.absorbElement(arg.effectiveOrigin());
+                    && (f.aliasesElements()
+                            || (!EffectEscapeRules.isUnattachedUniqueOrImmutable(
+                                            arg.effectiveOrigin(), arg.type(), port)
+                                    && !(f.skipBorrowedImmutableElemContainers()
+                                            && borrowed
+                                            && holdsOnlyImmutable(arg.type(), port))))) {
+                Reachability.Origin elem = arg.effectiveOrigin();
+                if (f.aliasesElements() && elem.allReachablePaths().isEmpty()) {
+                    elem =
+                            elem.withAddedPaths(
+                                    Set.of(
+                                            new Reachability.PathKey(
+                                                    input.callKey(), List.of("*"), true)));
+                }
+                fresh = fresh.absorbElement(elem);
             }
         }
         return fresh;
@@ -753,6 +814,8 @@ final class CallTransfer {
             CallSiteInput input,
             Reachability.Origin recvOrig,
             CallContract.ReturnRecipe.Projection p,
+            boolean resultDiscarded,
+            EffectFlowState state,
             EffectDiagnosticPort port) {
         Reachability.Origin out = Reachability.Origin.IMMUTABLE;
         if (p.fromRecv() && input.hasReceiver() && recvOrig != Reachability.Origin.IMMUTABLE) {
@@ -770,6 +833,14 @@ final class CallTransfer {
             CallArg arg = args.get(i);
             if (arg.effectiveOrigin() != Reachability.Origin.IMMUTABLE
                     && !port.isDeeplyImmutable(arg.type())) {
+                if (!resultDiscarded
+                        && arg.effectiveOrigin().owned()
+                        && arg.effectiveOrigin().uniqueOwner != null) {
+                    EffectEscapeRules.demoteUniqueOwner(
+                            state,
+                            arg.effectiveOrigin().uniqueOwner,
+                            Reachability.Origin.IMMUTABLE);
+                }
                 Reachability.Origin contrib =
                         p.preserveUniqueWhenNoArgs()
                                 ? arg.effectiveOrigin()
@@ -850,7 +921,9 @@ final class CallTransfer {
             }
         }
         if (out == Reachability.Origin.IMMUTABLE) {
-            return Reachability.Origin.ofUnique(input.callKey(), null, false);
+            return (sf.known() || contract.effects().uniqueResult())
+                    ? Reachability.Origin.ofUnique(input.callKey(), null, false)
+                    : Reachability.Origin.ofExternal(input.callKey(), false);
         }
         if (sf.purePreserveFresh()
                 && out.localFresh()

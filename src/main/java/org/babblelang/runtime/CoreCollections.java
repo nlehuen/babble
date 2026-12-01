@@ -76,7 +76,9 @@ public final class CoreCollections {
 
     public static List<Object> listOf(Object... elements) {
         ArrayList<Object> list = new ArrayList<>(elements.length);
-        Collections.addAll(list, elements);
+        for (Object e : elements) {
+            list.add(toJavaElement(e));
+        }
         return list;
     }
 
@@ -118,7 +120,9 @@ public final class CoreCollections {
 
     public static Set<Object> setOf(Object... elements) {
         Set<Object> set = LinkedHashSet.newLinkedHashSet(elements.length);
-        Collections.addAll(set, elements);
+        for (Object e : elements) {
+            set.add(toJavaElement(e));
+        }
         return set;
     }
 
@@ -190,8 +194,8 @@ public final class CoreCollections {
     public static Map<Object, Object> mapOf(Object... entries) {
         Map<Object, Object> map = LinkedHashMap.newLinkedHashMap(entries.length);
         for (Object item : entries) {
-            Map.Entry<?, ?> entry = (Map.Entry<?, ?>) item;
-            map.put(entry.getKey(), entry.getValue());
+            Map.Entry<?, ?> entry = toMapEntry(item);
+            map.put(toJavaElement(entry.getKey()), toJavaElement(entry.getValue()));
         }
         return map;
     }
@@ -252,18 +256,19 @@ public final class CoreCollections {
     }
 
     public static SortedMap<Object, Object> sortedMapOf(Object... entries) {
+        Map.Entry<?, ?>[] adapted = new Map.Entry<?, ?>[entries.length];
         boolean needsAdapter = false;
-        for (Object item : entries) {
-            if (needsBabbleComparable(((Map.Entry<?, ?>) item).getKey())) {
+        for (int i = 0; i < entries.length; i++) {
+            Map.Entry<?, ?> entry = toMapEntry(entries[i]);
+            adapted[i] = entry;
+            if (needsBabbleComparable(toJavaElement(entry.getKey()))) {
                 needsAdapter = true;
-                break;
             }
         }
         TreeMap<Object, Object> map =
                 needsAdapter ? new TreeMap<>(CoreCollections::compareBabble) : new TreeMap<>();
-        for (Object item : entries) {
-            Map.Entry<?, ?> entry = (Map.Entry<?, ?>) item;
-            map.put(entry.getKey(), entry.getValue());
+        for (Map.Entry<?, ?> entry : adapted) {
+            map.put(toJavaElement(entry.getKey()), toJavaElement(entry.getValue()));
         }
         return map;
     }
@@ -302,7 +307,7 @@ public final class CoreCollections {
     }
 
     public static Map.Entry<Object, Object> entry(Object key, Object value) {
-        return new AbstractMap.SimpleImmutableEntry<>(key, value);
+        return new AbstractMap.SimpleImmutableEntry<>(toJavaElement(key), toJavaElement(value));
     }
 
     public static Object construct(String kind, Object[] args, String[] names, ScriptRuntime rt) {
@@ -423,6 +428,18 @@ public final class CoreCollections {
                 return fn.call(rt, Arguments.NONE, null, site);
             }
         };
+    }
+
+    private static Object toJavaElement(Object value) {
+        return value instanceof DynamicInstance di ? di.face() : value;
+    }
+
+    private static Map.Entry<?, ?> toMapEntry(Object obj) {
+        Object u = Values.unwrap(obj);
+        if (BabbleObjects.isInstance(u)) {
+            u = Faces.face(u);
+        }
+        return (Map.Entry<?, ?>) u;
     }
 
     private static Iterable<?> toIterable(Object obj) {

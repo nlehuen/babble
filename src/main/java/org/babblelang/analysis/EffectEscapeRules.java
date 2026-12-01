@@ -159,6 +159,9 @@ final class EffectEscapeRules {
         if (port.isDeeplyImmutable(localType) && rhs.capture == null) {
             return Reachability.Origin.IMMUTABLE;
         }
+        if (touchesReadOnlyNarrowed(state, rhs)) {
+            state.flow.readOnlyNarrowedKeys.add(declKey);
+        }
         if (rhs.unique && rhs.uniqueOwner == null) {
             return Reachability.Origin.ofUnique(declKey, declKey, false).withCapture(rhs.capture);
         }
@@ -185,6 +188,23 @@ final class EffectEscapeRules {
                     rhs.demoteAlias(Reachability.Origin.IMMUTABLE), declKey, localType, port);
         }
         return withLocalAliasKey(rhs, declKey, localType, port);
+    }
+
+    static boolean touchesReadOnlyNarrowed(EffectFlowState state, Reachability.Origin origin) {
+        if (origin == null || state.flow.readOnlyNarrowedKeys.isEmpty()) {
+            return false;
+        }
+        for (Object k : origin.directKeys) {
+            if (state.flow.readOnlyNarrowedKeys.contains(k)) {
+                return true;
+            }
+        }
+        for (Reachability.PathKey pk : origin.paths) {
+            if (state.flow.readOnlyNarrowedKeys.contains(pk.root())) {
+                return true;
+            }
+        }
+        return false;
     }
 
     static boolean mayOverlapIteratedCollection(
@@ -220,7 +240,11 @@ final class EffectEscapeRules {
             boolean shallow,
             EffectDiagnosticPort port) {
         state.accum.stmtHasSideEffect = true;
-        if (targetIsErrorType) {
+        if (targetIsErrorType || target.moved) {
+            return;
+        }
+        if (touchesReadOnlyNarrowed(state, target)) {
+            port.report("Type error: cannot mutate erased narrowed value (" + reason + ")", atKey);
             return;
         }
         port.checkCaseTargetMutation(target, reason, atKey, shallow);
@@ -353,9 +377,16 @@ final class EffectEscapeRules {
         if (value == Reachability.Origin.IMMUTABLE) {
             return;
         }
+        if (touchesReadOnlyNarrowed(state, value)) {
+            port.report(
+                    "Type error: cannot escape erased narrowed value via field ." + fieldName,
+                    atKey);
+        }
         if (target.owned() && !target.external && target.params.isEmpty() && !target.aliasesThis) {
             if (!isUnattachedUniqueOrImmutable(value, valueType, port)) {
-                absorbFieldIntoLocalContainer(state, target.uniqueOwner, fieldName, value);
+                String absorbField =
+                        target.directKeys.isEmpty() ? Reachability.ANY_FIELD : fieldName;
+                absorbFieldIntoLocalContainer(state, target.uniqueOwner, absorbField, value);
                 if (value.owned() && value.uniqueOwner != null) {
                     demoteUniqueOwner(state, value.uniqueOwner, Reachability.Origin.IMMUTABLE);
                 }
@@ -364,10 +395,20 @@ final class EffectEscapeRules {
         }
         recordCallbackReturnStoreSink(state, target, value);
         if (fieldName != null && !isUnattachedUniqueOrImmutable(value, valueType, port)) {
-            for (Object key : target.directKeys) {
-                Reachability.Origin cur = state.flow.env.get(key);
-                if (cur != null) {
-                    state.flow.env.put(key, cur.withFieldPaths(fieldName, value));
+            if (!target.directKeys.isEmpty()) {
+                for (Object key : target.directKeys) {
+                    Reachability.Origin cur = state.flow.env.get(key);
+                    if (cur != null) {
+                        state.flow.env.put(key, cur.withFieldPaths(fieldName, value));
+                    }
+                }
+            } else {
+                for (Reachability.PathKey pk : target.paths) {
+                    Reachability.Origin cur = state.flow.env.get(pk.root());
+                    if (cur != null) {
+                        state.flow.env.put(
+                                pk.root(), cur.withFieldPaths(Reachability.ANY_FIELD, value));
+                    }
                 }
             }
         }
@@ -452,6 +493,10 @@ final class EffectEscapeRules {
             EffectDiagnosticPort port) {
         if (value == Reachability.Origin.IMMUTABLE) {
             return;
+        }
+        if (touchesReadOnlyNarrowed(state, value)) {
+            port.report(
+                    "Type error: cannot escape erased narrowed value via " + destination, atKey);
         }
         if (recordCallbackEscape) {
             state.symbolic.recordOriginSink(value, CallContract.CallbackReturnSink.ESCAPED);
@@ -606,6 +651,9 @@ final class EffectEscapeRules {
         Reachability.Origin retOrigin = atReturn(state, value);
         if (retOrigin == Reachability.Origin.IMMUTABLE) {
             return;
+        }
+        if (touchesReadOnlyNarrowed(state, retOrigin)) {
+            port.report("Type error: cannot escape erased narrowed value via return", atKey);
         }
         state.symbolic.recordOriginSink(retOrigin, CallContract.CallbackReturnSink.RETURNED);
         Reachability.Origin flat = retOrigin.flattenElements();

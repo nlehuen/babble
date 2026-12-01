@@ -922,9 +922,7 @@ final class MatchTyper {
                 rawFieldType = Type.NULLABLE_ANY;
             }
             Type fieldType =
-                    genericSubst.isEmpty()
-                            ? rawFieldType
-                            : checker.algebra.substitute(rawFieldType, genericSubst);
+                    substituteBabbleRecordField(node, inst, matched, rawFieldType, genericSubst);
             if (isFrozen) {
                 fieldType = Type.frozen(fieldType);
             }
@@ -973,6 +971,41 @@ final class MatchTyper {
                         ? checker.algebra.subtractType(remaining, target)
                         : remaining;
         return new PatternTyping(matched, subtracted);
+    }
+
+    private Type substituteBabbleRecordField(
+            TypeNode node,
+            Type.Instance explicitInst,
+            Type matched,
+            Type rawFieldType,
+            Map<Type.TypeVar, Type> fallbackSubst) {
+        List<Type.TypeVar> tVars = checker.annotator.typeVarsOf(node);
+        if (tVars.isEmpty()) {
+            return rawFieldType;
+        }
+        List<Type.Instance> matchingInsts = new ArrayList<>();
+        for (Type m : Type.membersOf(TypeAlgebra.unwrapFrozen(matched))) {
+            Type um = TypeAlgebra.unwrapFrozen(m);
+            if (um instanceof Type.Instance mi
+                    && mi.node() == node
+                    && mi.typeArguments().size() == tVars.size()) {
+                matchingInsts.add(mi);
+            }
+        }
+        if (matchingInsts.size() <= 1) {
+            return fallbackSubst.isEmpty()
+                    ? rawFieldType
+                    : checker.algebra.substitute(rawFieldType, fallbackSubst);
+        }
+        List<Type> perBranch = new ArrayList<>(matchingInsts.size());
+        for (Type.Instance mi : matchingInsts) {
+            Map<Type.TypeVar, Type> branchSubst = new HashMap<>(tVars.size());
+            for (int i = 0; i < tVars.size(); i++) {
+                branchSubst.put(tVars.get(i), mi.typeArguments().get(i));
+            }
+            perBranch.add(checker.algebra.substitute(rawFieldType, branchSubst));
+        }
+        return Type.union(perBranch);
     }
 
     private Map<Type.TypeVar, Type> inferBabbleRecordSubst(

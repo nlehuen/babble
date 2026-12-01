@@ -257,10 +257,14 @@ final class TypeChecker {
                     }
                 }
                 Type.Function raw = JavaTypeBridge.javaMethodFunctionType(m, mEnv);
+                Type resultType =
+                        jm.frozenReceiver() && !isDeeplyImmutable(raw.result())
+                                ? Type.frozen(raw.result())
+                                : raw.result();
                 sigs.add(
-                        tvList.isEmpty()
+                        tvList.isEmpty() && resultType.equals(raw.result())
                                 ? raw
-                                : new Type.Function(tvList, raw.parameters(), raw.result()));
+                                : new Type.Function(tvList, raw.parameters(), resultType));
                 if (m.isVarArgs() && !raw.parameters().isEmpty()) {
                     int last = raw.parameters().size() - 1;
                     List<Type.Parameter> vaParams = new ArrayList<>(raw.parameters());

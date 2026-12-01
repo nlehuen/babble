@@ -45,6 +45,25 @@ final class InheritedAxiomChecker {
             if (JavaEffectResolver.collectJavaSupertypes(node).isEmpty()) {
                 continue;
             }
+            for (TypeNode.Member m : node.members.values()) {
+                if (m.isPrivate()
+                        || !(m.declaration instanceof BabbleParser.DefExpressionContext def)
+                        || def.value == null) {
+                    continue;
+                }
+                BabbleParser.ExpressionContext v = EffectBodyWalker.unwrapParens(def.value);
+                if (v instanceof BabbleParser.OverloadExpressionContext ov) {
+                    for (BabbleParser.ExpressionContext alt : ov.expression()) {
+                        BabbleParser.ExpressionContext ua = EffectBodyWalker.unwrapParens(alt);
+                        if (ua instanceof BabbleParser.FunctionLiteralContext) {
+                            continue; // already verified by verifyMethod
+                        }
+                        verifyNonLiteralMemberArm(ec, node, m.name, ua, alt);
+                    }
+                } else if (m.isMethod() && !(v instanceof BabbleParser.FunctionLiteralContext)) {
+                    verifyNonLiteralMemberArm(ec, node, m.name, v, def.value);
+                }
+            }
             Set<TypeNode> visited = Collections.newSetFromMap(new IdentityHashMap<>());
             ArrayDeque<TypeNode> queue = new ArrayDeque<>();
             for (Object parent : node.parents) {
@@ -66,6 +85,30 @@ final class InheritedAxiomChecker {
                     verifyInheritedMember(ec, node, iface, m);
                 }
             }
+        }
+    }
+
+    private static void verifyNonLiteralMemberArm(
+            EffectChecker ec,
+            TypeNode node,
+            String methodName,
+            BabbleParser.ExpressionContext arm,
+            ParserRuleContext reportAt) {
+        Type armType = ec.checker.rawTypeOf(arm);
+        List<Type.Function> fns = new ArrayList<>();
+        if (armType instanceof Type.Function tf) {
+            fns.add(tf);
+        } else if (armType instanceof Type.Overloaded ov) {
+            fns.addAll(ov.alternatives());
+        }
+        for (Type.Function tf : fns) {
+            BabbleParser.FunctionLiteralContext lit = ec.checker.literalOf(tf);
+            EffectChecker.CallableSummary sum = lit != null ? ec.summaries.get(lit) : null;
+            if (sum == null) {
+                sum = summaryFromFunctionType(tf);
+            }
+            int[] range = functionTypeArityRange(tf);
+            verifyFor(ec, node, methodName, range[0], range[1], sum, reportAt);
         }
     }
 

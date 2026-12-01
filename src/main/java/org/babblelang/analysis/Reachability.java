@@ -566,7 +566,10 @@ final class Reachability {
             if (anyStored != null) {
                 nextPaths = unionPaths(nextPaths, anyStored);
             }
-            return derived(Set.of(), nextPaths, Set.of());
+            java.util.Map<String, Set<PathKey>> nextFieldPaths =
+                    anyStored != null ? java.util.Map.of(ANY_FIELD, anyStored) : java.util.Map.of();
+            return derived(
+                    Set.of(), nextPaths, anyStored != null ? anyStored : Set.of(), nextFieldPaths);
         }
 
         Origin deriveProjection(boolean immutable) {
@@ -592,7 +595,7 @@ final class Reachability {
             if (immutable) {
                 return IMMUTABLE;
             }
-            if (indexSeg == null) {
+            if (indexSeg == null || external || aliasesThis || (!unique && !params.isEmpty())) {
                 return deriveProjection(false);
             }
             Set<PathKey> base = paths.isEmpty() ? rootPathsFromKeys(directKeys, false) : paths;
@@ -609,6 +612,14 @@ final class Reachability {
 
         private Origin derived(
                 Set<Object> keys, Set<PathKey> nextPaths, Set<PathKey> nextElemPaths) {
+            return derived(keys, nextPaths, nextElemPaths, java.util.Map.of());
+        }
+
+        private Origin derived(
+                Set<Object> keys,
+                Set<PathKey> nextPaths,
+                Set<PathKey> nextElemPaths,
+                java.util.Map<String, Set<PathKey>> nextFieldPaths) {
             if (hasElementTaint()) {
                 Provenance flat = deep(null);
                 return new Origin(
@@ -622,7 +633,7 @@ final class Reachability {
                         keys,
                         nextPaths,
                         nextElemPaths,
-                        java.util.Map.of());
+                        nextFieldPaths);
             }
             return new Origin(
                     (BitSet) params.clone(),
@@ -635,7 +646,7 @@ final class Reachability {
                     keys,
                     nextPaths,
                     nextElemPaths,
-                    java.util.Map.of());
+                    nextFieldPaths);
         }
 
         /**
@@ -720,6 +731,34 @@ final class Reachability {
                     absorbed.paths,
                     absorbed.elementPaths,
                     nextFields);
+        }
+
+        /** Records element alias paths without altering ownership/freshness flags. */
+        Origin withElementPaths(Origin taint) {
+            if (this == IMMUTABLE || this == MOVED || taint == null || taint == IMMUTABLE) {
+                return this;
+            }
+            Set<PathKey> taintPaths =
+                    unionPaths(
+                            truncatePaths(taint.paths, taint.directKeys),
+                            unionPaths(taint.elementPaths, taint.allFieldPaths()));
+            if (taintPaths.isEmpty()) {
+                return this;
+            }
+            Set<PathKey> nextElemPaths = unionPaths(elementPaths, taintPaths);
+            return new Origin(
+                    (BitSet) params.clone(),
+                    aliasesThis,
+                    external,
+                    unique,
+                    cloned(shallow),
+                    moved,
+                    uniqueOwner,
+                    directKeys,
+                    paths,
+                    nextElemPaths,
+                    fieldPaths,
+                    capture);
         }
 
         /** Records per-field stored alias paths without altering ownership/freshness flags. */

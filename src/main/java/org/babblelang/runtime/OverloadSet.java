@@ -204,7 +204,22 @@ public final class OverloadSet implements Callable {
                 best = i;
             }
         }
-        return best >= 0 ? alternatives[best] : null;
+        if (best >= 0) {
+            return alternatives[best];
+        }
+        // Erased generic Java interface methods (e.g. `Function.apply(Object)`) present `"any?"`
+        // descriptors that are wider than a Babble overload arm's declared parameter type. If a
+        // unique alternative matches the arity, select it so its inbound parameter checks run.
+        int arityMatch = -1;
+        int arityMatches = 0;
+        for (int i = 0; i < metas.length; i++) {
+            AltMeta m = metas[i];
+            if (params.length >= m.minArity && (m.restIndex >= 0 || params.length <= m.maxArity)) {
+                arityMatch = i;
+                arityMatches++;
+            }
+        }
+        return arityMatches == 1 ? alternatives[arityMatch] : null;
     }
 
     private static String javaClassToDescriptor(Class<?> cls) {

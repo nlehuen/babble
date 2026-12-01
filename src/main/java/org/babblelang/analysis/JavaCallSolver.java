@@ -206,9 +206,6 @@ final class JavaCallSolver {
         if (paramCount < min || (!hasRest && paramCount > total)) {
             return false;
         }
-        if (!implFn.typeParameters().isEmpty()) {
-            return true;
-        }
         List<Type.Parameter> params = implFn.parameters();
         for (int i = 0; i < paramCount; i++) {
             Type.Parameter p =
@@ -227,7 +224,7 @@ final class JavaCallSolver {
             if (p.rest() && sam.isVarArgs()) {
                 expectedParam = new Type.Array(expectedParam);
             }
-            if (TypeChecker.isUnresolved(expectedParam)) {
+            if (TypeChecker.isUnresolved(expectedParam) || expectedParam.hasTypeVar()) {
                 continue;
             }
             boolean borrowOk = p.borrow() && !p.mut();
@@ -255,10 +252,16 @@ final class JavaCallSolver {
         }
         if (javaRetType != null
                 && !TypeChecker.isUnresolved(implFn.result())
+                && !implFn.result().hasTypeVar()
                 && !TypeChecker.isUnresolved(javaRetType)) {
             Type res = implFn.result();
-            // `any` / `any?` returns are validated at runtime by `JavaTypes.convertResult`.
-            if (res == Type.ANY || res.equals(Type.NULLABLE_ANY)) {
+            // `any` / `any?` returns are only checked at runtime by `JavaTypes.convertResult`
+            // when the erased JVM return type is concrete (not `Object.class`).
+            boolean erasedObjectReturn =
+                    sam.getReturnType() == Object.class
+                            && javaRetType != Type.ANY
+                            && !javaRetType.equals(Type.NULLABLE_ANY);
+            if (!erasedObjectReturn && (res == Type.ANY || res.equals(Type.NULLABLE_ANY))) {
                 return true;
             }
             return checker.algebra.assignable(res, javaRetType);
@@ -603,7 +606,7 @@ final class JavaCallSolver {
                     continue;
                 }
                 Type argType = argumentTypes.get(i);
-                if (TypeChecker.isUnresolved(argType) || TypeAlgebra.isCallable(argType)) {
+                if (TypeChecker.isUnresolved(argType)) {
                     continue;
                 }
                 Type solvedParam =
@@ -612,6 +615,14 @@ final class JavaCallSolver {
                                 : JavaTypeBridge.javaExecutableParamType(executable, i, solved);
                 if (TypeChecker.isUnresolved(solvedParam)) {
                     continue;
+                }
+                if (TypeAlgebra.isCallable(argType)) {
+                    Type unwrappedParam = TypeAlgebra.unwrapFrozen(Type.withoutNull(solvedParam));
+                    if (unwrappedParam instanceof Type.JavaInstance ji
+                            && org.babblelang.runtime.JavaTypes.isFunctionalInterface(ji.type())) {
+                        checkJavaSamCallable(argCtx.expression(), argType, ji);
+                        continue;
+                    }
                 }
                 if (!checker.algebra.relate(
                         argType,
@@ -940,6 +951,21 @@ final class JavaCallSolver {
                     null,
                     false,
                     false)) {
+                return null;
+            }
+            // Spreading an array into a mut or non-borrowed Java array parameter (e.g.
+            // `Arrays.fill`, `Arrays.asList`) requires invariant element types and matching
+            // nullability so the callee cannot pollute the caller's backing array (BIP032 T2).
+            if ((mut || !borrow)
+                    && sourceType instanceof Type.Array
+                    && (Type.containsNull(sourceElem) != Type.containsNull(targetElem)
+                            || !checker.algebra.relate(
+                                    targetElem,
+                                    sourceElem,
+                                    TypeAlgebra.RelateMode.ASSIGNABLE,
+                                    null,
+                                    false,
+                                    false))) {
                 return null;
             }
             LoweringTargets.JavaSamTarget elemSam = CallSolver.samTargetForElement(targetElem);

@@ -124,7 +124,15 @@ final class CallTargetResolver {
         }
         if (rangeMethodName != null) {
             return CollectionEffectAnalyzer.evalRangeMethodCall(
-                    ec, w, call, rangeElemType, rangeMethodName, argExprs, resType);
+                    ec,
+                    w,
+                    call,
+                    receiverExpr,
+                    recvOrig,
+                    rangeElemType,
+                    rangeMethodName,
+                    argExprs,
+                    resType);
         }
         Type calleeType = ec.checker.rawTypeOf(calleeExpr);
 
@@ -553,10 +561,18 @@ final class CallTargetResolver {
         boolean isSuperSel =
                 calleeExpr instanceof BabbleParser.SelectorContext s
                         && s.expression() instanceof BabbleParser.SuperExpressionContext;
-        boolean isMethodCall =
+        boolean isFieldFunctionCall =
                 receiverExpr != null
+                        && calleeExpr instanceof BabbleParser.SelectorContext sel
+                        && isFunctionFieldAccess(
+                                w.effectiveType(receiverExpr), ScopeAnalysis.selectorName(sel));
+        boolean isMethodCall =
+                (receiverExpr != null && !isFieldFunctionCall)
                         || calleeExpr instanceof BabbleParser.SuperExpressionContext
                         || isSuperSel;
+        if (isFieldFunctionCall) {
+            w.recordTargetRead(recvOrig, w.effectiveType(receiverExpr));
+        }
         CallContract joinedContract = null;
         List<CallTransfer.CallArg> joinedArgs = null;
         Map<Integer, List<CallTransfer.CallbackCandidate>> joinedOmitted = new HashMap<>();
@@ -675,6 +691,25 @@ final class CallTargetResolver {
             SymbolicEffectSummary symbolic,
             int invokedCbParamIdx) {}
 
+    private boolean isFunctionFieldAccess(Type recvType, String memberName) {
+        if (recvType == null || memberName == null) {
+            return false;
+        }
+        boolean foundField = false;
+        for (Type m : Type.membersOf(TypeAlgebra.unwrapFrozen(Type.withoutNull(recvType)))) {
+            if (m instanceof Type.Instance inst) {
+                TypeNode.Member mem = ec.checker.findMemberOnNode(inst.node(), memberName);
+                if (mem != null) {
+                    if (mem.isMethod() || (inst.node().isInterface() && !mem.isMutable())) {
+                        return false;
+                    }
+                    foundField = true;
+                }
+            }
+        }
+        return foundField;
+    }
+
     Reachability.Origin evalBabbleCallableMember(
             ParserRuleContext call,
             BabbleParser.ExpressionContext calleeExpr,
@@ -694,10 +729,18 @@ final class CallTargetResolver {
         boolean isSuperSel =
                 calleeExpr instanceof BabbleParser.SelectorContext s
                         && s.expression() instanceof BabbleParser.SuperExpressionContext;
-        boolean isMethodCall =
+        boolean isFieldFunctionCall =
                 receiverExpr != null
+                        && calleeExpr instanceof BabbleParser.SelectorContext sel
+                        && isFunctionFieldAccess(
+                                w.effectiveType(receiverExpr), ScopeAnalysis.selectorName(sel));
+        boolean isMethodCall =
+                (receiverExpr != null && !isFieldFunctionCall)
                         || calleeExpr instanceof BabbleParser.SuperExpressionContext
                         || isSuperSel;
+        if (isFieldFunctionCall) {
+            w.recordTargetRead(recvOrig, w.effectiveType(receiverExpr));
+        }
         Reachability.Origin effectiveRecvOrig =
                 isSuperSel ? Reachability.Origin.ofThis(Reachability.THIS_KEY, false) : recvOrig;
         BabbleParser.FunctionLiteralContext lit = ec.checker.literalOf(fn);
@@ -1078,6 +1121,24 @@ final class CallTargetResolver {
                         && (adapt.kind() == LoweringTargets.SpreadKind.TO_LIST_COPY
                                 || adapt.kind() == LoweringTargets.SpreadKind.TO_ARRAY)) {
                     copiedSpread = true;
+                    Type unwrappedArg = TypeAlgebra.unwrapFrozen(Type.withoutNull(argType));
+                    if (!(unwrappedArg instanceof Type.Array)) {
+                        // Spreading a non-array Iterable eagerly iterates it via
+                        // iterator()/hasNext()/next() (which may throw CME or perform io/volatile).
+                        TypeChecker.ForIterableInfo iterInfo =
+                                ec.checker.resolveForIterableInfoForEffects(argType);
+                        if (iterInfo != null) {
+                            OperatorAndLoopEffectAnalyzer.applyForIterableEffects(
+                                    w,
+                                    argType,
+                                    iterInfo,
+                                    argOrigins[i],
+                                    argExprs[i],
+                                    new boolean[3]);
+                        } else {
+                            w.accum.nothrow = false;
+                        }
+                    }
                     Type elemType = ec.checker.extractSequenceElement(argType);
                     if ((elemType != null && ec.javaResolver.isDeeplyImmutable(elemType))
                             || w.isUnattachedUniqueOrImmutable(argOrigins[i], argType)) {

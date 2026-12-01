@@ -430,19 +430,10 @@ public final class WasmRuntimeOpsGen {
                 .i32Const(4)
                 .op(WasmInstr.SimpleOp.I32_LE_S)
                 .op(WasmInstr.SimpleOp.I32_AND)
-                .if_()
-                .localGet(0)
-                .refAsNonNull()
-                .call(rt.fnNumAsDouble)
-                .op(WasmInstr.SimpleOp.F32_DEMOTE_F64)
-                .localGet(1)
-                .refAsNonNull()
-                .call(rt.fnNumAsDouble)
-                .op(WasmInstr.SimpleOp.F32_DEMOTE_F64)
-                .op(f32Op)
-                .call(rt.fnBoxFloat)
-                .return_()
-                .end();
+                .if_();
+        emitNumAsFloat(c, 0);
+        emitNumAsFloat(c, 1);
+        c.op(f32Op).call(rt.fnBoxFloat).return_().end();
         // Double
         c.localGet(0)
                 .refAsNonNull()
@@ -1099,20 +1090,29 @@ public final class WasmRuntimeOpsGen {
         rt.emitStringLit(c, "\"");
         c.call(rt.fnStrConcat).localGet(2).call(rt.fnThrowMsg).unreachable().end();
 
-        c.localGet(0)
-                .call(rt.fnNumRank)
-                .i32Const(0)
-                .op(WasmInstr.SimpleOp.I32_GE_S)
-                .if_()
-                .localGet(0)
-                .refAsNonNull()
-                .call(rt.fnNumAsDouble)
-                .op(WasmInstr.SimpleOp.F32_DEMOTE_F64)
-                .return_()
-                .end();
+        c.localGet(0).call(rt.fnNumRank).i32Const(0).op(WasmInstr.SimpleOp.I32_GE_S).if_();
+        emitNumAsFloat(c, 0);
+        c.return_().end();
 
         rt.emitStringLit(c, "Not a number: ");
         c.localGet(1).call(rt.fnStrConcat).localGet(2).call(rt.fnThrowMsg).unreachable();
+    }
+
+    /** Converts a boxed number in {@code localIdx} to {@code f32} without double-rounding longs. */
+    private void emitNumAsFloat(WasmCodeBuilder c, int localIdx) {
+        c.localGet(localIdx)
+                .refTest(ts.boxLongType)
+                .if_(WasmValType.F32)
+                .localGet(localIdx)
+                .refCast(ts.boxLongType)
+                .structGet(ts.boxLongType, 0)
+                .op(WasmInstr.SimpleOp.F32_CONVERT_I64_S)
+                .else_()
+                .localGet(localIdx)
+                .refAsNonNull()
+                .call(rt.fnNumAsDouble)
+                .op(WasmInstr.SimpleOp.F32_DEMOTE_F64)
+                .end();
     }
 
     private void emitConvDouble(WasmModule.FuncDef fn) {

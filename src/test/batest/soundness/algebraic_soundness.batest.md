@@ -218,3 +218,90 @@ def Loop = record (n: int) (
 ```error
 this cannot escape a value class under construction
 ```
+
+## Sum of overflowing monotone float expressions must not be certified monotone (BIP032 round 22)
+
+```babble
+def badAdd = fn monotone (x: double): double -> (
+    (x * 1.0e308) + ((x + 10.0) * 1.0e308)
+)
+println(badAdd(-5.0) > badAdd(0.0))
+```
+
+```error
+Function badAdd declared monotone violates monotone guarantee
+```
+
+## Forwarding to mut commutative method with throwing argument must not be certified commutative (BIP032 round 22)
+
+```babble
+def Box = class (var v: int) (
+    def addVal = fn mut commutative (x: int) -> (this.v += x)
+)
+def evil = fn commutative (mut b: Box, x: int) -> (b.addVal(10 // x))
+def b1 = Box(0)
+def b2 = Box(0)
+try (evil(b1, 0); evil(b1, 2)) catch e: java.lang.Exception then (())
+try (evil(b2, 2); evil(b2, 0)) catch e: java.lang.Exception then (())
+println("" + b1.v + "," + b2.v)
+```
+
+```error
+Function evil declared commutative violates commutative guarantee
+```
+
+## Implicit lossy numeric widening must not be inferred injective or monotone (BIP032 round 22)
+
+```babble
+def f = fn (x: int): float -> (x)
+def eqF = fn (a: int, b: int): bool -> (f(a) == f(b))
+def ltF = fn (a: int, b: int): bool -> (f(a) < f(b))
+assert(eqF(16777216, 16777217) and not ltF(16777216, 16777217))
+```
+
+## Recursive toString via compound string assignment must not be certified terminating and deleted by DCE (BIP032 round 22)
+
+```babble
+def Bomb = class () (
+    def toString = fn nothrow (): string -> (
+        var s = ""
+        s += this
+        s
+    )
+)
+def run = fn (): int -> (
+    def b = Bomb()
+    def unused = b.toString()
+    42
+)
+println(run())
+```
+
+```error
+Stack overflow
+```
+
+## Implicit long-to-double lossy widening must not be inferred injective or strictly monotone (BIP032 round 22)
+
+```babble
+def d = fn (x: long): double -> (x)
+def eqD = fn (a: long, b: long): bool -> (d(a) == d(b))
+def ltD = fn (a: long, b: long): bool -> (d(a) < d(b))
+assert(eqD(9007199254740992L, 9007199254740993L) and not ltD(9007199254740992L, 9007199254740993L))
+```
+
+## Sign-aligned float zero-shift sums remain monotone while large-offset or two-var sums do not (BIP032 round 22)
+
+```babble
+def okF = fn monotone (x: float): float -> ((x + 0.0f) + (0.0f + x))
+def big = fn (x: double): double -> ((x + 1.0e308) + (1.0e308 + x))
+def two = fn (x: double, y: double): double -> ((x + y) + (y + x) + (y - x))
+assert(okF(2.0f) == 4.0f and big(0.0) > 1.0e308 and two(1.0, 2.0) == 7.0)
+```
+
+## Non-NaN-preserving widened int operands negated by mul/div/sub stay conservatively non-monotone (BIP032 round 22)
+
+```babble
+def neg = fn (x: int): double -> ((1.0 - double(x)) + (double(x) * (-1.0)) + ((-1.0) * double(x)) + (double(x) / (-2.0)))
+assert(neg(2) == -6.0)
+```

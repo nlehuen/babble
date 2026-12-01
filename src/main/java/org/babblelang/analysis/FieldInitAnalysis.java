@@ -181,17 +181,23 @@ final class FieldInitAnalysis {
                         for (BabbleParser.FnParamContext param :
                                 ctor.initBlock.fnParameters().fnParam()) {
                             if (param.defaultValue != null) {
-                                state =
+                                // Default parameter expressions only execute when the caller omits
+                                // the argument, so assignments inside them cannot satisfy DA (and
+                                // they do revoke DU to prevent double-init of def fields).
+                                InitState afterDefault =
                                         walkExpr(
                                                 node,
                                                 ctor,
                                                 fm,
                                                 param.defaultValue,
-                                                state,
+                                                state.copy(),
                                                 0,
                                                 false,
                                                 thisUsedBeforeAll,
                                                 defFinalSafe);
+                                BitSet mergedDu = (BitSet) state.du.clone();
+                                mergedDu.and(afterDefault.du);
+                                state = new InitState((BitSet) state.da.clone(), mergedDu, false);
                             }
                         }
                     }
@@ -264,7 +270,7 @@ final class FieldInitAnalysis {
             if (stmt instanceof BabbleParser.DefExpressionContext def) {
                 if (def.value == null
                         || def.value instanceof BabbleParser.FunctionLiteralContext
-                        || def.value instanceof BabbleParser.OverloadExpressionContext) {
+                        || isAllLiteralOverload(def.value)) {
                     continue;
                 }
                 if (exprUsesUnsafeThisStatic(def.value, fm, initialized)) {
@@ -383,7 +389,7 @@ final class FieldInitAnalysis {
             if (stmt instanceof BabbleParser.DefExpressionContext def) {
                 if (def.value == null
                         || def.value instanceof BabbleParser.FunctionLiteralContext
-                        || def.value instanceof BabbleParser.OverloadExpressionContext) {
+                        || isAllLiteralOverload(def.value)) {
                     continue;
                 }
                 checkValueClassInlineExpr(def.value, fm);
@@ -428,7 +434,7 @@ final class FieldInitAnalysis {
             if (!(stmt instanceof BabbleParser.DefExpressionContext def)
                     || def.value == null
                     || def.value instanceof BabbleParser.FunctionLiteralContext
-                    || def.value instanceof BabbleParser.OverloadExpressionContext) {
+                    || isAllLiteralOverload(def.value)) {
                 continue;
             }
             if (exprUsesUnsafeThis(def.value, fm, initialized)) {
@@ -437,6 +443,19 @@ final class FieldInitAnalysis {
             Integer slot = fm.fieldBit.get(def.name.getText());
             if (slot != null) {
                 initialized.set(slot);
+            }
+        }
+        return true;
+    }
+
+    private static boolean isAllLiteralOverload(BabbleParser.ExpressionContext expr) {
+        if (!(expr instanceof BabbleParser.OverloadExpressionContext ov)) {
+            return false;
+        }
+        for (BabbleParser.ExpressionContext arm : ov.expression()) {
+            BabbleParser.ExpressionContext u = EffectBodyWalker.unwrapParens(arm);
+            if (!(u instanceof BabbleParser.FunctionLiteralContext)) {
+                return false;
             }
         }
         return true;

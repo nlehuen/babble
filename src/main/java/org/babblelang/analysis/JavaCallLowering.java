@@ -333,7 +333,13 @@ final class JavaCallLowering {
         boolean throwsJavaError =
                 !profile.effects().isNothrow()
                         && owner != null
-                        && (owner.isInterface() || Modifier.isAbstract(owner.getModifiers()));
+                        && (owner.isInterface()
+                                || Modifier.isAbstract(owner.getModifiers())
+                                || owner == java.util.Collections.class
+                                || owner == java.util.Arrays.class
+                                || java.util.Collection.class.isAssignableFrom(owner)
+                                || java.util.Map.class.isAssignableFrom(owner)
+                                || owner == java.util.Optional.class);
 
         boolean frozenBorrowRecv = profile.borrowReceiver() || profile.effects().isPure();
         boolean recvCanEscape =
@@ -548,8 +554,11 @@ final class JavaCallLowering {
         if (argExprs.length > 0) {
             allArgs.set(0, argExprs.length);
         }
+        boolean aliasesElements =
+                owner == java.util.Collections.class && "nCopies".equals(methodName);
         if (profile.fresh() || profile.effects().uniqueResult()) {
-            return new CallContract.ReturnRecipe.Fresh(allArgs, false, true);
+            return new CallContract.ReturnRecipe.Fresh(
+                    allArgs, hasReceiver, !aliasesElements, aliasesElements);
         }
         if (hasReceiver && profile.view()) {
             if ("iterator".equals(methodName) || "listIterator".equals(methodName)) {
@@ -575,7 +584,8 @@ final class JavaCallLowering {
         if ("<init>".equals(methodName)
                 || JavaEffectResolver.isCollectionFactoryMethod(owner, methodName)) {
             if (deterministicCall) {
-                return new CallContract.ReturnRecipe.Fresh(allArgs, false, true);
+                return new CallContract.ReturnRecipe.Fresh(
+                        allArgs, false, !aliasesElements, aliasesElements);
             }
             return new CallContract.ReturnRecipe.External(false, new BitSet(0));
         }
@@ -724,7 +734,7 @@ final class JavaCallLowering {
             if (impl != null && impl.function != null && ec.summaries.containsKey(impl.function)) {
                 EffectChecker.CallableSummary sum = ec.summaries.get(impl.function);
                 Reachability.Origin retOrig =
-                        sum.returnThis() && argOrig != null
+                        (sum.returnThis() || sum.returnExternal()) && argOrig != null
                                 ? argOrig.flattenElements()
                                 : Reachability.Origin.IMMUTABLE;
                 return new CallTransfer.CallbackCandidate(

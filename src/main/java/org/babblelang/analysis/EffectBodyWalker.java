@@ -734,6 +734,50 @@ final class EffectBodyWalker implements EffectDiagnosticPort {
             if (!isRedundantCast(src, dst)) {
                 accum.nothrow = false;
             }
+            if (typingResults.asSamTargets.containsKey(asCtx)) {
+                CallContract.RetainedContract rc =
+                        JavaCallLowering.resolveRetainedContract(ec, null, "as", dst);
+                if (rc != null) {
+                    Type unwrappedSrc = TypeAlgebra.unwrapFrozen(Type.withoutNull(src));
+                    if (unwrappedSrc == Type.ANY
+                            || unwrappedSrc == Type.ERROR
+                            || !TypeAlgebra.isCallable(unwrappedSrc)) {
+                        reportOnce(
+                                "Cannot adapt "
+                                        + src
+                                        + " to "
+                                        + dst
+                                        + ": callback effects are unknown",
+                                asCtx);
+                    } else {
+                        Class<?> samCls =
+                                JavaTypeBridge.javaClassOf(
+                                        TypeAlgebra.unwrapFrozen(Type.withoutNull(dst)));
+                        List<CallTransfer.CallbackCandidate> cands =
+                                samCls != null
+                                        ? JavaCallLowering.buildSamCandidates(
+                                                ec, unwrappedSrc, samCls)
+                                        : List.of();
+                        CallTransfer.CallArg syntheticArg =
+                                new CallTransfer.CallArg(
+                                        0,
+                                        "as",
+                                        asCtx.left.getText(),
+                                        asCtx,
+                                        unwrappedSrc,
+                                        leftOrig,
+                                        leftOrig,
+                                        false,
+                                        false,
+                                        false,
+                                        false,
+                                        false,
+                                        -1,
+                                        cands);
+                        CallbackTransfer.checkRetainedCallbackCandidates(syntheticArg, rc, this);
+                    }
+                }
+            }
             return ec.javaResolver.isDeeplyImmutable(dst)
                     ? Reachability.Origin.IMMUTABLE
                     : leftOrig;
@@ -762,11 +806,19 @@ final class EffectBodyWalker implements EffectDiagnosticPort {
                                 ? val
                                 : EffectEscapeRules.joinBranchValues(state, acc[0], val);
             }
+            List<Map<Object, Reachability.Origin>> brkEnvs = flow.loopBreakEnvs.peek();
+            if (brkEnvs != null) {
+                brkEnvs.add(flow.snapshot());
+            }
             return Reachability.Origin.IMMUTABLE;
         }
         if (ctx instanceof BabbleParser.ContinueExpressionContext) {
             accum.stmtHasSideEffect = true;
             MatchEffectAnalyzer.checkCaseControlFlow(this, ctx, "continue");
+            List<Map<Object, Reachability.Origin>> contEnvs = flow.loopContinueEnvs.peek();
+            if (contEnvs != null) {
+                contEnvs.add(flow.snapshot());
+            }
             return Reachability.Origin.IMMUTABLE;
         }
         if (ctx instanceof BabbleParser.ThrowExpressionContext throwCtx) {
@@ -1229,16 +1281,23 @@ final class EffectBodyWalker implements EffectDiagnosticPort {
             return false;
         }
         for (Type m : Type.membersOf(TypeAlgebra.unwrapFrozen(Type.withoutNull(recvType)))) {
-            if (m instanceof Type.Instance inst
-                    && inst.node().ctx instanceof BabbleParser.ClassExpressionContext clsCtx
-                    && ec.checker.inFile(clsCtx)
-                    && FieldInitAnalysis.classMayThrowFieldTdz(inst.node(), clsCtx)) {
-                TypeNode.Member member = inst.node().members.get(fieldName);
-                if (member != null
-                        && !member.isMethod()
-                        && !member.hasFunction
-                        && !inst.node().parameterMembers.contains(member.index)) {
-                    return true;
+            if (m instanceof Type.Instance inst) {
+                if (inst.node().ctx instanceof BabbleParser.ClassExpressionContext clsCtx
+                        && ec.checker.inFile(clsCtx)
+                        && FieldInitAnalysis.classMayThrowFieldTdz(inst.node(), clsCtx)) {
+                    TypeNode.Member member = inst.node().members.get(fieldName);
+                    if (member != null
+                            && !member.isMethod()
+                            && !member.hasFunction
+                            && !inst.node().parameterMembers.contains(member.index)) {
+                        return true;
+                    }
+                } else if (inst.node().ctx instanceof BabbleParser.ObjectExpressionContext
+                        || inst.node().isInterface()) {
+                    TypeNode.Member member = ec.checker.findMemberOnNode(inst.node(), fieldName);
+                    if (member != null && !member.isMethod() && !member.hasFunction) {
+                        return true;
+                    }
                 }
             }
         }
@@ -1348,8 +1407,25 @@ final class EffectBodyWalker implements EffectDiagnosticPort {
     Reachability.Origin evalIf(BabbleParser.IfExprContext ctx) {
         eval(ctx.test);
         Map<Object, Reachability.Origin> snapshot = flow.snapshot();
-
-        Reachability.Origin thenOrig = eval(ctx.thenBlock);
+        List<Object> addedReadOnly = collectUnsoundMutableNarrowedKeys(ctx.test);
+        for (Object k : addedReadOnly) {
+            flow.readOnlyNarrowedKeys.add(k);
+        }
+        Reachability.Origin thenOrig;
+        try {
+            thenOrig = eval(ctx.thenBlock);
+            if (!addedReadOnly.isEmpty()
+                    && EffectEscapeRules.touchesReadOnlyNarrowed(state, thenOrig)
+                    && flow.discardedExprKey != ctx
+                    && flow.discardedExprKey != ctx.getParent()) {
+                reportOnce(
+                        "Type error: cannot escape erased narrowed value from if expression", ctx);
+            }
+        } finally {
+            for (Object k : addedReadOnly) {
+                flow.readOnlyNarrowedKeys.remove(k);
+            }
+        }
         Map<Object, Reachability.Origin> afterThen = flow.env;
 
         flow.restore(snapshot);
@@ -1362,23 +1438,73 @@ final class EffectBodyWalker implements EffectDiagnosticPort {
         return EffectEscapeRules.joinBranchValues(state, thenOrig, elseOrig);
     }
 
+    private List<Object> collectUnsoundMutableNarrowedKeys(BabbleParser.ExpressionContext expr) {
+        List<Object> keys = new ArrayList<>();
+        collectUnsoundMutableNarrowedKeysInto(expr, keys);
+        return keys;
+    }
+
+    private void collectUnsoundMutableNarrowedKeysInto(
+            BabbleParser.ExpressionContext raw, List<Object> out) {
+        if (raw == null) {
+            return;
+        }
+        BabbleParser.ExpressionContext u = unwrapParens(raw);
+        if (u instanceof BabbleParser.BooleanOpContext bo && "and".equals(bo.op.getText())) {
+            collectUnsoundMutableNarrowedKeysInto(bo.left, out);
+            collectUnsoundMutableNarrowedKeysInto(bo.right, out);
+            return;
+        }
+        if (u instanceof BabbleParser.IsExpressionContext isCtx) {
+            Type target = typingResults.isTargetTypes.get(isCtx);
+            Type before = effectiveType(isCtx.left);
+            if (target != null
+                    && before != null
+                    && ec.checker.isUnsoundMutableNarrow(before, target)) {
+                BabbleParser.ExpressionContext lhs = unwrapParens(isCtx.left);
+                if (lhs instanceof BabbleParser.SelectorContext sel && sel.expression() == null) {
+                    Object decl =
+                            ec.checker.resolveNameForEffects(
+                                    ScopeAnalysis.selectorName(sel),
+                                    ec.checker.occurrenceScopeOf(sel));
+                    if (decl != null && !flow.readOnlyNarrowedKeys.contains(decl)) {
+                        out.add(decl);
+                    }
+                }
+            }
+        }
+    }
+
     Reachability.Origin evalWhile(BabbleParser.WhileExpressionContext ctx) {
         accum.terminating = false;
         accum.stmtHasSideEffect = true;
         Reachability.Origin[] breakAcc = new Reachability.Origin[1];
+        List<Map<Object, Reachability.Origin>> breakEnvs = new ArrayList<>();
+        List<Map<Object, Reachability.Origin>> continueEnvs = new ArrayList<>();
         flow.loopBreakOrigins.push(breakAcc);
+        flow.loopBreakEnvs.push(breakEnvs);
+        flow.loopContinueEnvs.push(continueEnvs);
         Reachability.Origin bodyOrig = Reachability.Origin.IMMUTABLE;
         boolean outerNothrow = accum.nothrow;
         accum.nothrow = true;
         try {
             int iter = 0;
             while (true) {
+                breakEnvs.clear();
+                continueEnvs.clear();
                 Map<Object, Reachability.Origin> before = flow.snapshot();
                 eval(ctx.test);
                 bodyOrig = eval(ctx.whileBlock);
+                Map<Object, Reachability.Origin> backEdge = flow.env;
+                for (Map<Object, Reachability.Origin> ce : continueEnvs) {
+                    backEdge = mergeEnvs(backEdge, ce);
+                }
                 Map<Object, Reachability.Origin> merged =
-                        iter++ < 2 ? mergeEnvs(before, flow.env) : widenEnvs(before, flow.env);
+                        iter++ < 2 ? mergeEnvs(before, backEdge) : widenEnvs(before, backEdge);
                 if (envsEqual(merged, before)) {
+                    for (Map<Object, Reachability.Origin> be : breakEnvs) {
+                        merged = mergeEnvs(merged, be);
+                    }
                     flow.env = merged;
                     break;
                 }
@@ -1386,6 +1512,8 @@ final class EffectBodyWalker implements EffectDiagnosticPort {
             }
         } finally {
             flow.loopBreakOrigins.pop();
+            flow.loopBreakEnvs.pop();
+            flow.loopContinueEnvs.pop();
             ec.loopNothrow.put(ctx, accum.nothrow);
             accum.nothrow = outerNothrow && accum.nothrow;
         }

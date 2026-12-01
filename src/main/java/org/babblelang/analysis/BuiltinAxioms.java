@@ -470,24 +470,77 @@ public final class BuiltinAxioms {
                 }
             }
         }
+        // Also check tier-7 bytecode-inferred Liskov violations when upcasting to a concrete
+        // non-Object superclass whose non-final instance methods BytecodeEffectAnalyzer analyzes
+        // as closed (e.g. PatternSyntaxException/NullPointerException -> Throwable, BIP032 J1).
+        if (sup != Object.class
+                && !sup.isInterface()
+                && !java.lang.reflect.Modifier.isAbstract(sup.getModifiers())) {
+            for (Class<?> c = sub;
+                    c != null && c != sup && sup.isAssignableFrom(c);
+                    c = c.getSuperclass()) {
+                for (java.lang.reflect.Method subM : c.getDeclaredMethods()) {
+                    int mods = subM.getModifiers();
+                    if (!java.lang.reflect.Modifier.isPublic(mods)
+                            || java.lang.reflect.Modifier.isStatic(mods)
+                            || subM.isBridge()
+                            || subM.isSynthetic()) {
+                        continue;
+                    }
+                    java.lang.reflect.Method supM;
+                    try {
+                        supM = sup.getMethod(subM.getName(), subM.getParameterTypes());
+                    } catch (NoSuchMethodException ignored) {
+                        continue;
+                    }
+                    if (supM.getDeclaringClass() == Object.class) {
+                        continue;
+                    }
+                    AxiomData.MemberAxiom supCurated = methodAxiom(sup, supM.getName(), supM);
+                    if (supCurated != null && !supCurated.inferredEffects()) {
+                        continue;
+                    }
+                    BytecodeEffectAnalyzer.Result supRes =
+                            BytecodeEffectAnalyzer.analyze(supM, this);
+                    if (supRes == BytecodeEffectAnalyzer.Result.UNCONSTRAINED) {
+                        continue;
+                    }
+                    BytecodeEffectAnalyzer.Result subRes =
+                            BytecodeEffectAnalyzer.analyze(subM, this);
+                    if (isStrictlyWeaker(
+                            subRes.effects(),
+                            subRes.mutReceiver(),
+                            supRes.effects(),
+                            supRes.mutReceiver())) {
+                        return true;
+                    }
+                }
+            }
+        }
         return false;
     }
 
     private static boolean isStrictlyWeaker(
             AxiomData.MemberAxiom subAx, AxiomData.MemberAxiom supAx) {
-        if (supAx.effects().isHermetic() && !subAx.effects().isHermetic()) {
+        return isStrictlyWeaker(
+                subAx.effects(), subAx.mutReceiver(), supAx.effects(), supAx.mutReceiver());
+    }
+
+    private static boolean isStrictlyWeaker(
+            EffectSet subEff, boolean subMutRecv, EffectSet supEff, boolean supMutRecv) {
+        if (supEff.isHermetic() && !subEff.isHermetic()) {
             return true;
         }
-        if (supAx.effects().isDeterministic() && !subAx.effects().isDeterministic()) {
+        if (supEff.isDeterministic() && !subEff.isDeterministic()) {
             return true;
         }
-        if (supAx.effects().isPure() && !subAx.effects().isPure()) {
+        if (supEff.isPure() && !subEff.isPure()) {
             return true;
         }
-        if (supAx.effects().isNothrow() && !subAx.effects().isNothrow()) {
+        if (supEff.isNothrow() && !subEff.isNothrow()) {
             return true;
         }
-        return !supAx.mutReceiver() && subAx.mutReceiver();
+        return !supMutRecv && subMutRecv;
     }
 
     /** Built-in Babble function signatures from {@code builtins.ba} (empty when {@link #EMPTY}). */

@@ -49,13 +49,22 @@ final class MatchEffectAnalyzer {
         Reachability.Origin resultOrig = null;
         List<Reachability.Origin> armOrigins = new ArrayList<>();
 
+        Object scrutKey = resolveSimpleScrutineeKey(w, ctx.scrutinee);
         for (BabbleParser.CaseClauseContext cc : ctx.caseClause()) {
             w.flow.env = new IdentityHashMap<>(fallthroughEnv);
+            List<Object> addedReadOnly = new ArrayList<>();
             runCasePure(
                     w,
                     cc.pattern(),
                     () -> {
-                        evalPatternEffects(w, cc.pattern(), activeScrutOrig, scrutType, true);
+                        evalPatternEffects(
+                                w,
+                                cc.pattern(),
+                                activeScrutOrig,
+                                scrutType,
+                                true,
+                                scrutKey,
+                                addedReadOnly);
                         return null;
                     });
             if (cc.guard != null) {
@@ -71,7 +80,21 @@ final class MatchEffectAnalyzer {
                 // confined guard-local aliases do not spuriously demote outer unique bindings.
                 w.flow.env = postPatternEnv;
             }
-            Reachability.Origin armOrig = w.eval(cc.armBlock);
+            Reachability.Origin armOrig;
+            try {
+                armOrig = w.eval(cc.armBlock);
+                if (!addedReadOnly.isEmpty()
+                        && EffectEscapeRules.touchesReadOnlyNarrowed(w.state, armOrig)
+                        && w.flow.discardedExprKey != EffectBodyWalker.unwrapParens(ctx)
+                        && w.flow.discardedExprKey != ctx.getParent()) {
+                    w.reportOnce(
+                            "Type error: cannot escape erased narrowed value from match arm", cc);
+                }
+            } finally {
+                for (Object k : addedReadOnly) {
+                    w.flow.readOnlyNarrowedKeys.remove(k);
+                }
+            }
             armEnvs.add(w.flow.env);
             armOrigins.add(armOrig);
             resultOrig = resultOrig == null ? armOrig : resultOrig.join(armOrig);
@@ -207,12 +230,47 @@ final class MatchEffectAnalyzer {
         return false;
     }
 
+    private static Object resolveSimpleScrutineeKey(
+            EffectBodyWalker w, BabbleParser.ExpressionContext scrutinee) {
+        BabbleParser.ExpressionContext u = EffectBodyWalker.unwrapParens(scrutinee);
+        if (u instanceof BabbleParser.SelectorContext sel && sel.expression() == null) {
+            return w.ec.checker.resolveNameForEffects(
+                    ScopeAnalysis.selectorName(sel), w.ec.checker.occurrenceScopeOf(sel));
+        }
+        return null;
+    }
+
+    private static void markReadOnlyNarrowedIfUnsound(
+            EffectBodyWalker w, Type before, Type target, Object key, List<Object> addedReadOnly) {
+        if (key != null
+                && before != null
+                && target != null
+                && w.ec.checker.isUnsoundMutableNarrow(before, target)
+                && !w.flow.readOnlyNarrowedKeys.contains(key)) {
+            w.flow.readOnlyNarrowedKeys.add(key);
+            if (addedReadOnly != null) {
+                addedReadOnly.add(key);
+            }
+        }
+    }
+
     private static void evalPatternEffects(
             EffectBodyWalker w,
             BabbleParser.PatternContext pat,
             Reachability.Origin scrutOrig,
             Type scrutType,
             boolean isTopLevel) {
+        evalPatternEffects(w, pat, scrutOrig, scrutType, isTopLevel, null, null);
+    }
+
+    private static void evalPatternEffects(
+            EffectBodyWalker w,
+            BabbleParser.PatternContext pat,
+            Reachability.Origin scrutOrig,
+            Type scrutType,
+            boolean isTopLevel,
+            Object scrutKey,
+            List<Object> addedReadOnly) {
         for (BabbleParser.AtomicPatternContext atom : pat.atomicPattern()) {
             switch (atom) {
                 case BabbleParser.ValuePatternContext vp -> {
@@ -260,6 +318,14 @@ final class MatchEffectAnalyzer {
                     Reachability.Origin bound =
                             bindPatternOrigin(w, bp, scrutOrig, isTopLevel, !subBindings);
                     w.flow.env.put(bp, bound);
+                    Type target = w.ec.checker.matchPatternTargetType(bp);
+                    if (target != null) {
+                        markReadOnlyNarrowedIfUnsound(w, scrutType, target, bp, addedReadOnly);
+                        if (isTopLevel) {
+                            markReadOnlyNarrowedIfUnsound(
+                                    w, scrutType, target, scrutKey, addedReadOnly);
+                        }
+                    }
                     if (bp.patternArgs() != null) {
                         Reachability.Origin subScrut =
                                 bound != Reachability.Origin.IMMUTABLE ? bound : scrutOrig;
@@ -267,6 +333,11 @@ final class MatchEffectAnalyzer {
                     }
                 }
                 case BabbleParser.TypeOrDestructurePatternContext tp -> {
+                    Type target = w.ec.checker.matchPatternTargetType(tp);
+                    if (target != null && isTopLevel) {
+                        markReadOnlyNarrowedIfUnsound(
+                                w, scrutType, target, scrutKey, addedReadOnly);
+                    }
                     if (tp.patternArgs() != null) {
                         evalPatternArgsEffects(w, tp, tp.patternArgs(), scrutOrig, scrutType);
                     }

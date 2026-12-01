@@ -968,6 +968,10 @@ final class ExpressionTyper {
         if (target == Type.ERROR) {
             return Type.ERROR;
         }
+        if (TypeCheckDiagnostics.findErasedGenericName(target) != null) {
+            checker.warn("Cannot cast to parameterized type: " + target, ctx.right);
+            return Type.ERROR;
+        }
         if (target != null && target.hasTypeVar()) {
             checker.warn("Cannot cast to type parameter: " + target, ctx.right);
             return Type.ERROR;
@@ -1019,18 +1023,19 @@ final class ExpressionTyper {
         if (checker.inFile(ctx)) {
             checker.walk.functions.add(ctx);
         }
-        Type.Function sig = checker.signature(ctx, expected);
-        checker.walk.output.types.put(ctx, sig);
-        if (ctx.functionBlock != null
-                && !checker.walk.output.types.containsKey(ctx.functionBlock)
-                && (ctx.type() == null || checker.results.isEmpty())) {
-            TypeEnv saved = checker.walk.env;
-            checker.walk.env = saved.enterCallable();
-            try {
+        TypeEnv saved = checker.walk.env;
+        checker.walk.env = saved.enterCallable();
+        Type.Function sig;
+        try {
+            sig = checker.signature(ctx, expected);
+            checker.walk.output.types.put(ctx, sig);
+            if (ctx.functionBlock != null
+                    && !checker.walk.output.types.containsKey(ctx.functionBlock)
+                    && (ctx.type() == null || checker.results.isEmpty())) {
                 checker.check(ctx.functionBlock, checker.callableTyper.expectedReturnType(ctx));
-            } finally {
-                checker.walk.env = saved;
             }
+        } finally {
+            checker.walk.env = saved;
         }
         return sig;
     }

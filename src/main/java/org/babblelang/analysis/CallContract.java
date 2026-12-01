@@ -289,8 +289,16 @@ record CallContract(
         record Fresh(
                 BitSet absorbedArgs,
                 boolean absorbRecv,
-                boolean skipBorrowedImmutableElemContainers)
-                implements ReturnRecipe {}
+                boolean skipBorrowedImmutableElemContainers,
+                boolean aliasesElements)
+                implements ReturnRecipe {
+            Fresh(
+                    BitSet absorbedArgs,
+                    boolean absorbRecv,
+                    boolean skipBorrowedImmutableElemContainers) {
+                this(absorbedArgs, absorbRecv, skipBorrowedImmutableElemContainers, false);
+            }
+        }
 
         record CursorView() implements ReturnRecipe {}
 
@@ -330,7 +338,8 @@ record CallContract(
                         merged,
                         fa.absorbRecv() || fb.absorbRecv(),
                         fa.skipBorrowedImmutableElemContainers()
-                                && fb.skipBorrowedImmutableElemContainers());
+                                && fb.skipBorrowedImmutableElemContainers(),
+                        fa.aliasesElements() || fb.aliasesElements());
             }
             if (a instanceof Projection pa && b instanceof Projection pb) {
                 BitSet merged = (BitSet) pa.fromArgs().clone();

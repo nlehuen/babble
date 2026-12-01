@@ -107,6 +107,9 @@ final class EffectFlowState {
         Map<Object, Reachability.Origin> env = new IdentityHashMap<>();
         final List<ActiveForLoop> activeForIterables = new ArrayList<>();
         final Deque<Reachability.Origin[]> loopBreakOrigins = new ArrayDeque<>();
+        final Deque<List<Map<Object, Reachability.Origin>>> loopBreakEnvs = new ArrayDeque<>();
+        final Deque<List<Map<Object, Reachability.Origin>>> loopContinueEnvs = new ArrayDeque<>();
+        final Set<Object> readOnlyNarrowedKeys = Collections.newSetFromMap(new IdentityHashMap<>());
         final Map<Reachability.Origin, Reachability.Origin> uniqueBranchJoins =
                 new IdentityHashMap<>();
         final Deque<TryFrame> activeTryStack = new ArrayDeque<>();

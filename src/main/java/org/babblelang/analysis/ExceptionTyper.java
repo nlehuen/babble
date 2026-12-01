@@ -414,12 +414,25 @@ final class ExceptionTyper {
     }
 
     static boolean mayBeJavaError(Type type) {
+        if (type instanceof Type.Frozen f) {
+            return mayBeJavaError(f.of());
+        }
+        if (type instanceof Type.TypeVar tv) {
+            return mayBeJavaError(tv.effectiveBound());
+        }
         if (type instanceof Type.JavaInstance ji) {
             return Error.class.isAssignableFrom(ji.type())
                     || ji.type().isAssignableFrom(Error.class);
         }
         if (type instanceof Type.Union u) {
             for (Type m : u.members()) {
+                if (mayBeJavaError(m)) {
+                    return true;
+                }
+            }
+        }
+        if (type instanceof Type.Intersection inter) {
+            for (Type m : inter.members()) {
                 if (mayBeJavaError(m)) {
                     return true;
                 }

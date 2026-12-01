@@ -340,3 +340,71 @@ def f1: float = fns.get(0)(x)
 def direct: float = x
 assert(f1 == direct)
 ```
+
+## E-graph Java overload symbol collision must not truncate long Math.abs to int (BIP032 round 22)
+
+```babble
+def test = fn (a: int, b: long): bool -> (
+    ((java.lang.Math.abs(a) == 1) == (java.lang.Math.abs(b) == 1L)) == true
+)
+assert(not test(1, 4294967297L))
+```
+
+## Untyped catch must not swallow java.lang.Error thrown through Java Comparable proxy in interpret (BIP032 round 22)
+
+```babble
+def C = class () implements java.lang.Comparable of C (
+    def compareTo = fn (o: C): int -> (throw java.lang.Error("boom"))
+)
+def run = fn (): string -> (
+    try (java.util.Collections.sort(list(C(), C())); "OK")
+    catch e then ("CAUGHT")
+)
+def res = try (run()) catch t: java.lang.Throwable then ("ERR:" + t.getMessage())
+assert(res == "ERR:boom")
+```
+
+## map() must accept Babble class implementing java.util.Map.Entry identically across modes (BIP032 round 22)
+
+```babble
+def MyEntry = class (def k: int, def v: int) implements java.util.Map.Entry of (int, int) (
+    def getKey = fn nothrow (): int -> (this.k)
+    def getValue = fn nothrow (): int -> (this.v)
+    def setValue = fn nothrow (nv: int): int -> (this.v)
+)
+def m = map of (int, int) (MyEntry(1, 10))
+assert(m.get(1) == 10)
+```
+
+## Core collection factories unwrap Babble interface instances consistently across backends (BIP032 round 22)
+
+```babble
+def MyEntry = class (def k: int, def v: int) implements java.util.Map.Entry of (int, int) (
+    def getKey = fn nothrow (): int -> (this.k)
+    def getValue = fn nothrow (): int -> (this.v)
+    def setValue = fn nothrow (nv: int): int -> (this.v)
+)
+def e = MyEntry(1, 10)
+assert(list(e).size() == 1 and set(e).size() == 1 and sortedmap of (int, int) (e).get(1) == 10 and entry(e, 2).getValue() == 2)
+```
+
+## SCCP match pattern refinement must not truncate double or long constant patterns to int (BIP032 round 22)
+
+```babble
+def d = fn (x: int): string -> (
+    if x >= 1 and x <= 2 then (match x case 1.5 then ("f") case 1 then ("one") else ("o")) else ("x")
+)
+def l = fn (x: int): string -> (
+    if x >= 1 and x <= 2 then (match x case 4294967297L then ("b") case 2 then ("two") else ("one")) else ("x")
+)
+assert(d(1) == "one" and l(1) == "one")
+```
+
+## Wasm boxed long-to-float conversion and arithmetic must not double-round (BIP032 round 22)
+
+```babble
+def f = fn (a: long | float, b: long | float): string -> (
+    "" + float(a) + "|" + (a + b)
+)
+assert(f(18014401730707455L, float(0.0)) == "1.80144E16|1.80144E16")
+```
