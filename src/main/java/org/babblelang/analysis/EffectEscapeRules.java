@@ -126,7 +126,7 @@ final class EffectEscapeRules {
 
     static Reachability.Origin withLocalAliasKey(
             Reachability.Origin base, Object localKey, Type type, EffectDiagnosticPort port) {
-        if (port.isDeeplyImmutable(type)) {
+        if (port.isDeeplyImmutable(type) && base.capture == null) {
             return Reachability.Origin.IMMUTABLE;
         }
         Set<Object> keys = new HashSet<>(base.directKeys);
@@ -146,7 +146,8 @@ final class EffectEscapeRules {
                 Set.copyOf(keys),
                 nextPaths,
                 base.elementPaths,
-                base.fieldPaths);
+                base.fieldPaths,
+                base.capture);
     }
 
     static Reachability.Origin bindLocalOrigin(
@@ -155,11 +156,11 @@ final class EffectEscapeRules {
             Reachability.Origin rhs,
             Type localType,
             EffectDiagnosticPort port) {
-        if (port.isDeeplyImmutable(localType)) {
+        if (port.isDeeplyImmutable(localType) && rhs.capture == null) {
             return Reachability.Origin.IMMUTABLE;
         }
         if (rhs.unique && rhs.uniqueOwner == null) {
-            return Reachability.Origin.ofUnique(declKey, declKey, false);
+            return Reachability.Origin.ofUnique(declKey, declKey, false).withCapture(rhs.capture);
         }
         if (rhs.localFresh() && rhs.uniqueOwner == null) {
             return new Reachability.Origin(
@@ -173,7 +174,8 @@ final class EffectEscapeRules {
                     Set.of(declKey),
                     Set.of(new Reachability.PathKey(declKey, List.of())),
                     rhs.elementPaths,
-                    rhs.fieldPaths);
+                    rhs.fieldPaths,
+                    rhs.capture);
         }
         if (rhs.owned() && rhs.uniqueOwner != null) {
             // Aliasing a live unique/localFresh local without move(...) drops uniqueness while

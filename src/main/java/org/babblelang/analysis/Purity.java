@@ -62,6 +62,20 @@ enum Purity {
         return of(effects, EffectChecker.anyTrue(mutParams));
     }
 
+    /** {@link #of(EffectSet, boolean)} for a callee using {@link CallContract.SlotMode} slots. */
+    static Purity of(EffectSet effects, CallContract.SlotMode[] paramModes) {
+        boolean anyMut = false;
+        if (paramModes != null) {
+            for (CallContract.SlotMode m : paramModes) {
+                if (m.mut()) {
+                    anyMut = true;
+                    break;
+                }
+            }
+        }
+        return of(effects, anyMut);
+    }
+
     private static Purity of(boolean mutatesArguments, boolean volatileReads, boolean impure) {
         if (impure) {
             return IMPURE;
