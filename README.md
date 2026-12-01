@@ -10,6 +10,9 @@ The Babble Language
 >
 > Initially [nlehuen](https://github.com/nlehuen) mainly used [Claude Code](https://claude.ai/code) but lately largely transitioned to using [Antigravity](https://antigravity.google/) and the Google Gemini family of models. [nlehuen](https://github.com/nlehuen) works at Google, but the entirety of this project has been done on personal time, using personal resources (i.e. personal funding of Claude + Antigravity access).
 
+> [!CAUTION]
+> This language is in development and subject to breaking changes at any point in time. Also, **the optimizer likely has bugs** which may cause undefined behavior in obscure cases (look for commits and pull requests referring to BIP032 for examples).
+
 Babble is a toy language running on top of the Java Virtual Machine. Its objectives are:
 
 * to teach myself ([nlehuen](https://github.com/nlehuen)) about parsing, interpreting and compiling a simple programming language.
