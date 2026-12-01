@@ -213,7 +213,7 @@ final class CallTransfer {
                     && !rm.allowsFrozen()) {
                 if (effectiveMutRecv) {
                     String msg =
-                            contract.isJavaCall() && input.methodName() != null
+                            input.methodName() != null
                                     ? "Cannot call mut method "
                                             + input.methodName()
                                             + " on frozen value"
@@ -421,7 +421,7 @@ final class CallTransfer {
                                     true,
                                     slot.shallow(),
                                     input.callKey(),
-                                    input.callLabel(),
+                                    slot.label() != null ? slot.label() : input.callLabel(),
                                     -2,
                                     nextOrder++));
                 } else {
@@ -432,7 +432,7 @@ final class CallTransfer {
                                     false,
                                     false,
                                     input.callKey(),
-                                    input.callLabel(),
+                                    slot.label() != null ? slot.label() : input.callLabel(),
                                     -2,
                                     nextOrder++));
                 }
@@ -541,6 +541,16 @@ final class CallTransfer {
                     state, arg.rawOrigin().uniqueOwner, Reachability.Origin.IMMUTABLE);
         }
         if (!localFreshRecvOnly) {
+            if (!contract.isJavaCall()
+                    && state.flow.constructingSelf
+                    && effectiveMutRecv
+                    && recvOrig.aliasesThis
+                    && recvOrig.params.isEmpty()
+                    && !recvOrig.external
+                    && "set".equals(input.methodName())) {
+                state.accum.ctorStoredParams.or(effOrig.flattenElements().params);
+                return;
+            }
             String dest =
                     contract.isJavaCall() ? "Java call argument" : "call to " + input.callLabel();
             EffectEscapeRules.markStoredOrigin(state, effOrig, dest, arg.siteKey(), false, port);

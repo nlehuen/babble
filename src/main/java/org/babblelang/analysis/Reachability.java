@@ -52,12 +52,16 @@ final class Reachability {
      * shallowMut (1) < deepMut (2)}; {@code shallow} is normalized to {@code false} whenever {@code
      * !mut}.
      */
-    record CapturedSlot(Origin origin, boolean mut, boolean shallow, boolean frozen) {
+    record CapturedSlot(Origin origin, boolean mut, boolean shallow, boolean frozen, String label) {
         CapturedSlot {
             Objects.requireNonNull(origin, "origin");
             if (!mut) {
                 shallow = false;
             }
+        }
+
+        CapturedSlot(Origin origin, boolean mut, boolean shallow, boolean frozen) {
+            this(origin, mut, shallow, frozen, null);
         }
 
         int modeRank() {
@@ -66,7 +70,30 @@ final class Reachability {
 
         CapturedSlot mergeSameOrigin(CapturedSlot other) {
             int rank = Math.max(this.modeRank(), other.modeRank());
-            return new CapturedSlot(this.origin, rank > 0, rank == 1, this.frozen || other.frozen);
+            String mergedLabel =
+                    this.label == null
+                            ? other.label
+                            : (other.label == null
+                                    ? this.label
+                                    : (this.label.compareTo(other.label) <= 0
+                                            ? this.label
+                                            : other.label));
+            return new CapturedSlot(
+                    this.origin, rank > 0, rank == 1, this.frozen || other.frozen, mergedLabel);
+        }
+
+        @Override
+        public boolean equals(Object o) {
+            return o instanceof CapturedSlot that
+                    && mut == that.mut
+                    && shallow == that.shallow
+                    && frozen == that.frozen
+                    && origin.equals(that.origin);
+        }
+
+        @Override
+        public int hashCode() {
+            return Objects.hash(origin, mut, shallow, frozen);
         }
     }
 

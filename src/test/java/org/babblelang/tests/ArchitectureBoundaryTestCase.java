@@ -314,7 +314,8 @@ public class ArchitectureBoundaryTestCase {
                         "org/babblelang/analysis/EffectDiagnosticPort",
                         "org/babblelang/analysis/CallContract",
                         "org/babblelang/analysis/CallTransfer",
-                        "org/babblelang/analysis/CallbackTransfer");
+                        "org/babblelang/analysis/CallbackTransfer",
+                        "org/babblelang/analysis/CallTargetResolver");
         List<String> violations = new ArrayList<>();
         for (String name : compiledClassesUnder(root, "org/babblelang/analysis")) {
             if (!reflectionFreeEffectClasses.contains(topLevelClass(name))) {
