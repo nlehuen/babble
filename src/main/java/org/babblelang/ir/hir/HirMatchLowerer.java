@@ -176,13 +176,15 @@ final class HirMatchLowerer {
             case TypedPattern.TypeTest tp ->
                     lowerTypeTest(builder.lowering.patternTypeTarget(tp.patternId()), line);
             case TypedPattern.Bind bp -> {
-                HirVar var = bp.binding() != null ? builder.hirVar(bp.binding()) : null;
                 HirPattern inner =
                         bp.hasExplicitTypeTest()
                                 ? lowerTypeTest(
                                         builder.lowering.patternTypeTarget(bp.patternId()), line)
                                 : null;
-                yield new HirPattern.Bind(var, inner, line);
+                if (bp.binding() == null) {
+                    yield inner != null ? inner : new HirPattern.Wildcard(line);
+                }
+                yield new HirPattern.Bind(builder.hirVar(bp.binding()), inner, line);
             }
             case TypedPattern.RecordDestructure rd -> {
                 HirPattern inner = lowerRecordDestructure(rd, line);
