@@ -530,27 +530,9 @@ final class EffectChecker {
     final BlockScopes pass;
     final TypedProgram checker;
     final EffectModifiers modifiers;
+    final EffectHost host;
     final JavaEffectResolver javaResolver;
     final AlgebraicTermExtractor algebraic;
-
-    /** BIP019 structured axioms from imports, session, and this file (tier 1). */
-    AxiomData.AxiomTable localAxioms = AxiomData.AxiomTable.EMPTY;
-
-    /** Top-level BIP019 axioms committed when this input belongs to a REPL session. */
-    AxiomData.AxiomTable committedAxioms = AxiomData.AxiomTable.EMPTY;
-
-    /** Exported BIP019 axioms published on {@link ModuleInterface}. */
-    AxiomData.AxiomTable exportedAxioms = AxiomData.AxiomTable.EMPTY;
-
-    /** Diagnostics recorded while pre-parsing {@code axiomExpressions} before inference. */
-    final List<PendingAxiomDiag> pendingAxiomDiags = new ArrayList<>();
-
-    final Map<BabbleParser.FunctionLiteralContext, ParsedPrefix> fnPrefixes =
-            new IdentityHashMap<>();
-    final Map<BabbleParser.InitExpressionContext, ParsedPrefix> initPrefixes =
-            new IdentityHashMap<>();
-    final Map<ParserRuleContext, ParamMods> paramModsMap = new IdentityHashMap<>();
-    final Set<ParseTree> validatedTypeTrees = Collections.newSetFromMap(new IdentityHashMap<>());
 
     /**
      * Closures proven not to escape their enclosing function {@code F} (only called or passed to
@@ -611,25 +593,22 @@ final class EffectChecker {
     final Set<ParserRuleContext> scpTerminatingCallables =
             Collections.newSetFromMap(new IdentityHashMap<>());
 
-    EffectChecker(BlockScopes pass, TypedProgram checker) {
+    EffectChecker(
+            BlockScopes pass, TypedProgram checker, EffectModifiers modifiers, EffectHost host) {
         this.pass = pass;
         this.checker = checker;
-        this.modifiers = new EffectModifiers(this);
+        this.modifiers = modifiers;
+        this.host = host;
         this.javaResolver =
                 new JavaEffectResolver(
-                        pass.hostEffects,
-                        checker,
-                        () -> this.localAxioms,
+                        host.hostEffects(),
+                        host,
+                        host::localAxioms,
                         m -> m.function != null ? summaries.get(m.function) : null);
         this.algebraic = new AlgebraicTermExtractor(typedEffectContext());
-        for (ModuleInterface module : pass.modules.values()) {
-            localAxioms = localAxioms.mergeOver(module.exportedAxioms());
-        }
         if (pass.session != null) {
-            localAxioms = localAxioms.mergeOver(pass.session.axioms);
             visibleSummaries.putAll(pass.session.callableSummaries);
         }
-        modifiers.collectAxiomExpressions();
     }
 
     /**
@@ -660,15 +639,15 @@ final class EffectChecker {
     }
 
     AxiomData.AxiomTable localAxioms() {
-        return localAxioms;
+        return host.localAxioms();
     }
 
     AxiomData.AxiomTable exportedAxioms() {
-        return exportedAxioms;
+        return host.exportedAxioms();
     }
 
     AxiomData.AxiomTable committedAxioms() {
-        return committedAxioms;
+        return host.committedAxioms();
     }
 
     boolean isJavaClassDeeplyImmutable(Class<?> cls) {
@@ -1710,7 +1689,7 @@ final class EffectChecker {
     void verify(BabbleParser.FileContext file) {
         // 1. Validate algebraic modifier applicability across all FunctionTypeContext nodes in
         // file.
-        modifiers.validateAllFunctionTypes(file);
+        modifiers.validateAllFunctionTypes(file, algebraic);
 
         // 2. Verify all callables (annotated functions, value class constructors,
         // mut/borrow/exclusivity).

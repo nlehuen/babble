@@ -42,18 +42,18 @@ import org.babblelang.effects.Volatile;
  */
 final class JavaEffectResolver {
     private final HostEffects hostEffects;
-    private final TypedProgram checker;
+    private final EffectHost host;
     private final Supplier<AxiomData.AxiomTable> localAxioms;
     private final Function<TypeNode.Member, EffectChecker.CallableSummary> memberSummaryLookup;
     private final Set<String> reportedRedundantAxioms = new HashSet<>();
 
     JavaEffectResolver(
             HostEffects hostEffects,
-            TypedProgram checker,
+            EffectHost host,
             Supplier<AxiomData.AxiomTable> localAxioms,
             Function<TypeNode.Member, EffectChecker.CallableSummary> memberSummaryLookup) {
         this.hostEffects = hostEffects;
-        this.checker = checker;
+        this.host = host;
         this.localAxioms = localAxioms;
         this.memberSummaryLookup = memberSummaryLookup;
     }
@@ -231,7 +231,7 @@ final class JavaEffectResolver {
             Type.JavaMethod jm, List<Type.Parameter> targetParams) {
         Method exact =
                 JavaTypeBridge.resolveMethodForTarget(
-                        jm.owner(), jm.name(), targetParams, checker::assignable);
+                        jm.owner(), jm.name(), targetParams, host::assignable);
         return resolveJavaMethodProfile(jm.owner(), jm.name(), exact);
     }
 
@@ -249,7 +249,7 @@ final class JavaEffectResolver {
     }
 
     boolean isDeeplyImmutable(Type type) {
-        return checker.isDeeplyImmutable(type);
+        return host.isDeeplyImmutable(type);
     }
 
     boolean isImmutableConstantValue(Type type) {
@@ -352,13 +352,13 @@ final class JavaEffectResolver {
         }
         if (type instanceof Type.Instance inst) {
             TypeNode node = inst.node();
-            TypeNode.Member custom = checker.findMemberOnNode(node, "toString");
+            TypeNode.Member custom = host.findMember(node, "toString");
             if (custom != null && custom.hasFunction) {
                 EffectChecker.CallableSummary cs = memberSummaryLookup.apply(custom);
                 if (cs != null) {
                     return cs.effects();
                 }
-                Type mt = checker.memberTypeForEffects(node, custom);
+                Type mt = host.memberType(node, custom);
                 if (mt instanceof Type.Function tf) {
                     return tf.effects();
                 }
@@ -381,7 +381,7 @@ final class JavaEffectResolver {
                 try {
                     for (TypeNode.Member m : node.members.values()) {
                         if (!m.hasFunction) {
-                            Type mt = checker.instanceMemberTypeForEffects(inst, m);
+                            Type mt = host.instanceMemberType(inst, m);
                             if (mt == null) {
                                 return EffectSet.EMPTY;
                             }
@@ -517,13 +517,13 @@ final class JavaEffectResolver {
         }
         if (type instanceof Type.Instance inst) {
             TypeNode node = inst.node();
-            TypeNode.Member custom = checker.findMemberOnNode(node, "hashCode");
+            TypeNode.Member custom = host.findMember(node, "hashCode");
             if (custom != null && custom.hasFunction) {
                 EffectChecker.CallableSummary cs = memberSummaryLookup.apply(custom);
                 if (cs != null) {
                     return cs.effects();
                 }
-                Type mt = checker.memberTypeForEffects(node, custom);
+                Type mt = host.memberType(node, custom);
                 if (mt instanceof Type.Function tf) {
                     return tf.effects();
                 }
@@ -538,7 +538,7 @@ final class JavaEffectResolver {
                 EffectSet acc = PURE_DETERMINISTIC_NOTHROW;
                 for (TypeNode.Member m : node.members.values()) {
                     if (!m.hasFunction) {
-                        Type mt = checker.instanceMemberTypeForEffects(inst, m);
+                        Type mt = host.instanceMemberType(inst, m);
                         if (mt == null) {
                             return EffectSet.EMPTY;
                         }
@@ -624,7 +624,7 @@ final class JavaEffectResolver {
                 try {
                     for (TypeNode.Member m : inst.node().members.values()) {
                         if (!m.hasFunction) {
-                            Type mt = checker.instanceMemberTypeForEffects(inst, m);
+                            Type mt = host.instanceMemberType(inst, m);
                             if (mt != null) {
                                 acc = acc.intersect(singleEqualityProfile(mt, visiting));
                             }

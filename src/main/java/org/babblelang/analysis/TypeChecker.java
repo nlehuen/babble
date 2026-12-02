@@ -141,6 +141,7 @@ final class TypeChecker {
     final CallableTyper callableTyper = new CallableTyper(this);
     ImportedSummaries imported;
 
+    EffectModifiers effectModifiers;
     EffectChecker effectChecker;
     boolean checkingEffects;
     BabbleParser.FileContext file;
@@ -424,9 +425,12 @@ final class TypeChecker {
         this.diagSink.demoteDiagnostics.clear();
         this.needsReResolve = false;
         this.checkingEffects = false;
-        this.effectChecker = new EffectChecker(pass, new TypedProgram(this));
+        this.effectModifiers = new EffectModifiers(pass, this);
+        EffectHost effectHost = new TypeCheckerEffectHost(pass, this);
+        this.effectChecker =
+                new EffectChecker(pass, new TypedProgram(this), effectModifiers, effectHost);
         JavaNullability.runWithContext(
-                effectChecker.localAxioms(),
+                effectModifiers.localAxioms(),
                 pass.hostEffects.bytecodeEffectAnalysis(),
                 () -> {
                     if (callableTyper.demoteSamMemberFields()) {

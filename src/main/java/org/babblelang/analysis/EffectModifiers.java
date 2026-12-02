@@ -1,9 +1,12 @@
 package org.babblelang.analysis;
 
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.EnumSet;
 import java.util.HashSet;
+import java.util.IdentityHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import org.antlr.v4.runtime.ParserRuleContext;
 import org.antlr.v4.runtime.Token;
@@ -13,7 +16,8 @@ import org.babblelang.parser.BabbleParser;
 
 /**
  * ANTLR syntax adapter for effect prefixes, parameter modifiers, {@code calling(...)} clauses, and
- * {@code axiom} function words extracted from {@link EffectChecker} ({@code BIP027-I3}).
+ * {@code axiom} declarations owned by {@link TypeChecker} ({@code BIP027-I3}, decoupled from {@link
+ * EffectChecker} in {@code BIP053-I1}).
  */
 final class EffectModifiers {
     enum ParseContext {
@@ -23,10 +27,52 @@ final class EffectModifiers {
         INIT
     }
 
-    private final EffectChecker ec;
+    private final BlockScopes pass;
+    private final TypeChecker checker;
 
-    EffectModifiers(EffectChecker ec) {
-        this.ec = ec;
+    /** BIP019 structured axioms from imports, session, and this file (tier 1). */
+    private AxiomData.AxiomTable localAxioms = AxiomData.AxiomTable.EMPTY;
+
+    /** Top-level BIP019 axioms committed when this input belongs to a REPL session. */
+    private AxiomData.AxiomTable committedAxioms = AxiomData.AxiomTable.EMPTY;
+
+    /** Exported BIP019 axioms published on {@link ModuleInterface}. */
+    private AxiomData.AxiomTable exportedAxioms = AxiomData.AxiomTable.EMPTY;
+
+    /** Diagnostics recorded while pre-parsing {@code axiomExpressions} before inference. */
+    private final List<EffectChecker.PendingAxiomDiag> pendingAxiomDiags = new ArrayList<>();
+
+    private final Map<BabbleParser.FunctionLiteralContext, EffectChecker.ParsedPrefix> fnPrefixes =
+            new IdentityHashMap<>();
+    private final Map<BabbleParser.InitExpressionContext, EffectChecker.ParsedPrefix> initPrefixes =
+            new IdentityHashMap<>();
+    private final Map<ParserRuleContext, EffectChecker.ParamMods> paramModsMap =
+            new IdentityHashMap<>();
+    private final Set<ParseTree> validatedTypeTrees =
+            Collections.newSetFromMap(new IdentityHashMap<>());
+
+    EffectModifiers(BlockScopes pass, TypeChecker checker) {
+        this.pass = pass;
+        this.checker = checker;
+        for (ModuleInterface module : pass.modules.values()) {
+            localAxioms = localAxioms.mergeOver(module.exportedAxioms());
+        }
+        if (pass.session != null) {
+            localAxioms = localAxioms.mergeOver(pass.session.axioms);
+        }
+        collectAxiomExpressions();
+    }
+
+    AxiomData.AxiomTable localAxioms() {
+        return localAxioms;
+    }
+
+    AxiomData.AxiomTable exportedAxioms() {
+        return exportedAxioms;
+    }
+
+    AxiomData.AxiomTable committedAxioms() {
+        return committedAxioms;
     }
 
     // ================================================================ 1. Parsing Modifiers
@@ -73,7 +119,7 @@ final class EffectModifiers {
             cur = cur.getParent();
         }
         if (cur.getParent() instanceof BabbleParser.DefExpressionContext def && def.value == cur) {
-            LoweringTargets.DefTarget target = ec.pass.analysis.lowering().defTarget(def);
+            LoweringTargets.DefTarget target = pass.analysis.lowering().defTarget(def);
             return target != null && target.kind() == LoweringTargets.DefKind.DEFAULT;
         }
         return false;
@@ -91,19 +137,19 @@ final class EffectModifiers {
         }
         return cur.getParent() instanceof BabbleParser.DefExpressionContext def
                 && def.value == cur
-                && ec.checker.isExportedDef(def);
+                && checker.callableTyper.isExported(def);
     }
 
     EffectChecker.ParsedPrefix parseFunctionPrefix(
             BabbleParser.FunctionLiteralContext ctx, boolean reportErrors) {
         if (!reportErrors) {
-            EffectChecker.ParsedPrefix cached = ec.fnPrefixes.get(ctx);
+            EffectChecker.ParsedPrefix cached = fnPrefixes.get(ctx);
             if (cached != null) {
                 return cached;
             }
         }
         boolean untyped = isCompletelyUntyped(ctx);
-        boolean hasThis = canReferenceThis(ec.checker.scopeOf(ctx));
+        boolean hasThis = canReferenceThis(checker.scopeOf(ctx));
         boolean hasMutParam = false;
         boolean hasAnyParamMod = false;
         for (BabbleParser.FnParamContext param : ctx.fnParameters().fnParam()) {
@@ -112,8 +158,8 @@ final class EffectModifiers {
             hasAnyParamMod |= pm.mut() || pm.shared() || pm.unique();
         }
         if (untyped) {
-            if (ec.checker.inFile(ctx)) {
-                ec.fnPrefixes.put(ctx, EffectChecker.ParsedPrefix.EMPTY);
+            if (checker.inFile(ctx)) {
+                fnPrefixes.put(ctx, EffectChecker.ParsedPrefix.EMPTY);
             }
             return EffectChecker.ParsedPrefix.EMPTY;
         }
@@ -130,12 +176,12 @@ final class EffectModifiers {
                         ctx,
                         reportErrors);
         if (reportErrors) {
-            if (parsed.axiom() && !ec.pass.hostEffects.allowAxioms()) {
-                ec.checker.effectDiagnostic("axiom declarations are disabled on this engine", ctx);
+            if (parsed.axiom() && !pass.hostEffects.allowAxioms()) {
+                checker.effectDiagnostic("axiom declarations are disabled on this engine", ctx);
             }
         }
-        if (ec.checker.inFile(ctx)) {
-            ec.fnPrefixes.put(ctx, parsed);
+        if (checker.inFile(ctx)) {
+            fnPrefixes.put(ctx, parsed);
         }
         return parsed;
     }
@@ -143,7 +189,7 @@ final class EffectModifiers {
     EffectChecker.ParsedPrefix parseInitPrefix(
             BabbleParser.InitExpressionContext ctx, boolean isValue, boolean reportErrors) {
         if (!reportErrors) {
-            EffectChecker.ParsedPrefix cached = ec.initPrefixes.get(ctx);
+            EffectChecker.ParsedPrefix cached = initPrefixes.get(ctx);
             if (cached != null) {
                 return cached;
             }
@@ -171,18 +217,18 @@ final class EffectModifiers {
                         reportErrors);
         if (reportErrors) {
             if (parsed.mutThis()) {
-                ec.checker.effectDiagnostic(
+                checker.effectDiagnostic(
                         "mut is not allowed on init: constructing this is always allowed", ctx);
             }
             if (isValue && parsed.io()) {
-                ec.checker.effectDiagnostic("Record init cannot be io", ctx);
+                checker.effectDiagnostic("Record init cannot be io", ctx);
             }
             if (isValue && parsed.explicitVolatile()) {
-                ec.checker.effectDiagnostic("Record init cannot be volatile", ctx);
+                checker.effectDiagnostic("Record init cannot be volatile", ctx);
             }
         }
-        if (ec.checker.inFile(ctx)) {
-            ec.initPrefixes.put(ctx, parsed);
+        if (checker.inFile(ctx)) {
+            initPrefixes.put(ctx, parsed);
         }
         return parsed;
     }
@@ -193,7 +239,7 @@ final class EffectModifiers {
 
     EffectChecker.ParsedPrefix parseFunctionTypePrefix(
             BabbleParser.FunctionTypeContext ctx, boolean interfaceMethod, boolean reportErrors) {
-        boolean report = reportErrors && ec.validatedTypeTrees.add(ctx);
+        boolean report = reportErrors && validatedTypeTrees.add(ctx);
         List<Token> words =
                 ctx.effectPrefix() != null ? effectPrefixTokens(ctx.effectPrefix()) : List.of();
         boolean hasMutParam = false;
@@ -216,7 +262,7 @@ final class EffectModifiers {
 
     EffectChecker.ParamMods parseParamMods(ParserRuleContext param, boolean reportErrors) {
         if (!reportErrors) {
-            EffectChecker.ParamMods cached = ec.paramModsMap.get(param);
+            EffectChecker.ParamMods cached = paramModsMap.get(param);
             if (cached != null) {
                 return cached;
             }
@@ -229,25 +275,25 @@ final class EffectModifiers {
             switch (tok.getText()) {
                 case "mut" -> {
                     if (mut && reportErrors) {
-                        ec.checker.effectDiagnostic("Duplicate parameter modifier: mut", modCtx);
+                        checker.effectDiagnostic("Duplicate parameter modifier: mut", modCtx);
                     }
                     mut = true;
                 }
                 case "shared" -> {
                     if (shared && reportErrors) {
-                        ec.checker.effectDiagnostic("Duplicate parameter modifier: shared", modCtx);
+                        checker.effectDiagnostic("Duplicate parameter modifier: shared", modCtx);
                     }
                     shared = true;
                 }
                 case "unique" -> {
                     if (unique && reportErrors) {
-                        ec.checker.effectDiagnostic("Duplicate parameter modifier: unique", modCtx);
+                        checker.effectDiagnostic("Duplicate parameter modifier: unique", modCtx);
                     }
                     unique = true;
                 }
                 default -> {
                     if (reportErrors) {
-                        ec.checker.effectDiagnostic(
+                        checker.effectDiagnostic(
                                 "Unknown parameter modifier: " + tok.getText(), modCtx);
                     }
                 }
@@ -255,10 +301,10 @@ final class EffectModifiers {
         }
         if (reportErrors) {
             if (unique && shared) {
-                ec.checker.effectDiagnostic("unique and shared are mutually exclusive", param);
+                checker.effectDiagnostic("unique and shared are mutually exclusive", param);
             }
             if (unique && mut) {
-                ec.checker.effectDiagnostic(
+                checker.effectDiagnostic(
                         "unique and mut are mutually exclusive: consuming unique parameters already allow private mutation",
                         param);
             }
@@ -271,8 +317,8 @@ final class EffectModifiers {
                 (mut || shared || unique)
                         ? new EffectChecker.ParamMods(mut, shared, unique)
                         : EffectChecker.ParamMods.NONE;
-        if (ec.checker.inFile(param)) {
-            ec.paramModsMap.put(param, mods);
+        if (checker.inFile(param)) {
+            paramModsMap.put(param, mods);
         }
         return mods;
     }
@@ -301,17 +347,17 @@ final class EffectModifiers {
             Token tok = tokens.get(i);
             String word = tok.getText();
             if (!seen.add(word) && reportErrors) {
-                ec.checker.effectDiagnostic("Duplicate effect modifier: " + word, owner);
+                checker.effectDiagnostic("Duplicate effect modifier: " + word, owner);
             }
             switch (word) {
                 case "axiom" -> {
                     if (inFunctionType) {
                         if (reportErrors) {
-                            ec.checker.effectDiagnostic(
+                            checker.effectDiagnostic(
                                     "axiom is not allowed in a function type", owner);
                         }
                     } else if (i > 0 && reportErrors) {
-                        ec.checker.effectDiagnostic(
+                        checker.effectDiagnostic(
                                 "axiom must appear first before effect modifiers", owner);
                     }
                     axiom = true;
@@ -328,7 +374,7 @@ final class EffectModifiers {
                 case "unique" -> uniqueReturn = true;
                 case "mut" -> {
                     if (!hasThis && kind == ParseContext.FUNCTION_LITERAL && reportErrors) {
-                        ec.checker.effectDiagnostic(
+                        checker.effectDiagnostic(
                                 "mut on a function requires a receiver (this): mark mutated parameters with mut",
                                 owner);
                     }
@@ -336,7 +382,7 @@ final class EffectModifiers {
                 }
                 case "shared" -> {
                     if (!hasThis && kind == ParseContext.FUNCTION_LITERAL && reportErrors) {
-                        ec.checker.effectDiagnostic(
+                        checker.effectDiagnostic(
                                 "shared on a function requires a receiver (this): mark escaping parameters with shared",
                                 owner);
                     }
@@ -344,30 +390,30 @@ final class EffectModifiers {
                 }
                 default -> {
                     if (reportErrors) {
-                        ec.checker.effectDiagnostic("Unknown effect modifier: " + word, owner);
+                        checker.effectDiagnostic("Unknown effect modifier: " + word, owner);
                     }
                 }
             }
         }
         if (reportErrors) {
             if (explicitPure && !axiom) {
-                ec.checker.effectDiagnostic(
+                checker.effectDiagnostic(
                         "pure is the default on functions: only use pure with axiom", owner);
             }
             if (axiom && io) {
-                ec.checker.effectDiagnostic("axiom and io cannot be combined", owner);
+                checker.effectDiagnostic("axiom and io cannot be combined", owner);
             }
             if (io && explicitVolatile) {
-                ec.checker.effectDiagnostic("io already implies volatile: use io alone", owner);
+                checker.effectDiagnostic("io already implies volatile: use io alone", owner);
             }
             if (io && explicitPure) {
-                ec.checker.effectDiagnostic("io and pure cannot be combined", owner);
+                checker.effectDiagnostic("io and pure cannot be combined", owner);
             }
             if (explicitPure && explicitVolatile) {
-                ec.checker.effectDiagnostic("pure and volatile cannot be combined", owner);
+                checker.effectDiagnostic("pure and volatile cannot be combined", owner);
             }
             if (explicitPure && (mutThis || hasMutParam)) {
-                ec.checker.effectDiagnostic(
+                checker.effectDiagnostic(
                         "pure and mut are mutually exclusive: use mut (or volatile mut)", owner);
             }
             if (axiom
@@ -378,7 +424,7 @@ final class EffectModifiers {
                     && !explicitSharedThis
                     && !uniqueReturn
                     && !hasAnyParamMod) {
-                ec.checker.effectDiagnostic("axiom requires at least one effect modifier", owner);
+                checker.effectDiagnostic("axiom requires at least one effect modifier", owner);
             }
         }
 
@@ -466,19 +512,19 @@ final class EffectModifiers {
     // Collection
 
     void collectAxiomExpressions() {
-        if (ec.pass.axiomExpressions.isEmpty()) {
+        if (pass.axiomExpressions.isEmpty()) {
             return;
         }
         AxiomData.Builder localBuilder = new AxiomData.Builder();
         AxiomData.Builder committedBuilder = new AxiomData.Builder();
         AxiomData.Builder exportedBuilder = new AxiomData.Builder();
         AxiomData.ErrorSink sink =
-                (msg, at) -> ec.pendingAxiomDiags.add(new EffectChecker.PendingAxiomDiag(msg, at));
+                (msg, at) -> pendingAxiomDiags.add(new EffectChecker.PendingAxiomDiag(msg, at));
 
-        for (BlockScopes.PendingAxiomExpr pending : ec.pass.axiomExpressions) {
+        for (BlockScopes.PendingAxiomExpr pending : pass.axiomExpressions) {
             BabbleParser.AxiomExpressionContext ctx = pending.ctx();
             ScopeNode scope = pending.scope();
-            if (!ec.pass.hostEffects.allowAxioms()) {
+            if (!pass.hostEffects.allowAxioms()) {
                 sink.report("axiom declarations are disabled on this engine", ctx);
                 continue;
             }
@@ -545,10 +591,10 @@ final class EffectModifiers {
         }
         AxiomData.AxiomTable fileTable = localBuilder.build();
         if (!fileTable.isEmpty()) {
-            ec.localAxioms = ec.localAxioms.mergeOver(fileTable);
+            localAxioms = localAxioms.mergeOver(fileTable);
         }
-        ec.committedAxioms = committedBuilder.build();
-        ec.exportedAxioms = exportedBuilder.build();
+        committedAxioms = committedBuilder.build();
+        exportedAxioms = exportedBuilder.build();
     }
 
     private static Class<?> resolveAxiomClassPath(List<String> path, ScopeNode scope) {
@@ -608,13 +654,13 @@ final class EffectModifiers {
 
     void collectDeclarations(BabbleParser.FileContext file) {
         // 0. Report any diagnostics discovered while parsing BIP019 axiomExpressions.
-        for (EffectChecker.PendingAxiomDiag diag : ec.pendingAxiomDiags) {
-            ec.checker.effectDiagnostic(diag.message(), diag.at());
+        for (EffectChecker.PendingAxiomDiag diag : pendingAxiomDiags) {
+            checker.effectDiagnostic(diag.message(), diag.at());
         }
         // 1. An axiom about Java cannot vouch for what a verified function it is nested in calls
         // (an axiom typing a host binding by name may: BIP019 §3.2).
-        if (ec.pass.hostEffects.allowAxioms()) {
-            for (BlockScopes.PendingAxiomExpr pending : ec.pass.axiomExpressions) {
+        if (pass.hostEffects.allowAxioms()) {
+            for (BlockScopes.PendingAxiomExpr pending : pass.axiomExpressions) {
                 if (!AxiomData.isBabbleNameAxiom(pending.ctx())) {
                     checkDeclarationPlacement(pending.scope(), pending.ctx());
                 }
@@ -632,7 +678,7 @@ final class EffectModifiers {
                         && (p.effects().contains(Effect.PURE)
                                 || p.effects().contains(Effect.HERMETIC)
                                 || p.effects().contains(Effect.DETERMINISTIC))) {
-                    ec.checker.effectDiagnostic(
+                    checker.effectDiagnostic(
                             "axiom declaration is not allowed inside a verified constrained function",
                             ctx);
                     return;
@@ -641,19 +687,19 @@ final class EffectModifiers {
         }
     }
 
-    void validateAllFunctionTypes(ParseTree tree) {
+    void validateAllFunctionTypes(ParseTree tree, AlgebraicTermExtractor algebraic) {
         if (tree instanceof BabbleParser.AxiomExpressionContext) {
             return;
         }
         if (tree instanceof BabbleParser.FunctionTypeContext ft) {
-            Type t = ec.checker.annotationTypeOf(ft);
+            Type t = checker.annotator.nonParenAnnotation(ft, checker.scopeOf(ft), false);
             if (t instanceof Type.Function fn) {
                 EffectChecker.ParsedPrefix prefix =
                         parseFunctionTypePrefix(
                                 ft,
                                 fn.effects().borrowThis() || fn.effects().explicitSharedThis(),
                                 false);
-                ec.algebraic.validateAlgebraicSignature(
+                algebraic.validateAlgebraicSignature(
                         prefix.effects(),
                         fn.parameters(),
                         fn.result(),
@@ -664,7 +710,7 @@ final class EffectModifiers {
             }
         }
         for (int i = 0; i < tree.getChildCount(); i++) {
-            validateAllFunctionTypes(tree.getChild(i));
+            validateAllFunctionTypes(tree.getChild(i), algebraic);
         }
     }
 
@@ -677,7 +723,7 @@ final class EffectModifiers {
         for (org.antlr.v4.runtime.tree.TerminalNode id : effectPrefix.callingClause().ID()) {
             String name = id.getText();
             if (!seen.add(name)) {
-                ec.checker.effectDiagnostic(
+                checker.effectDiagnostic(
                         "Duplicate parameter in calling clause: " + name,
                         effectPrefix.callingClause());
                 continue;
@@ -694,7 +740,7 @@ final class EffectModifiers {
                 // requirement, since capturing it is what the clause is for.
                 ParserRuleContext captured = TypeAnnotations.enclosingParameter(effectPrefix, name);
                 if (captured == null) {
-                    ec.checker.effectDiagnostic(
+                    checker.effectDiagnostic(
                             "Unknown parameter in calling clause: " + name,
                             effectPrefix.callingClause());
                 } else {
@@ -702,7 +748,7 @@ final class EffectModifiers {
                     if (capturedType != null
                             && capturedType != Type.ERROR
                             && !(capturedType instanceof Type.Function)) {
-                        ec.checker.effectDiagnostic(
+                        checker.effectDiagnostic(
                                 "Parameter in calling clause must be a function: " + name,
                                 effectPrefix.callingClause());
                     }
@@ -710,13 +756,13 @@ final class EffectModifiers {
                 continue;
             }
             if (matched.type() != Type.ERROR && !(matched.type() instanceof Type.Function)) {
-                ec.checker.effectDiagnostic(
+                checker.effectDiagnostic(
                         "Parameter in calling clause must be a function: " + name,
                         effectPrefix.callingClause());
                 continue;
             }
             if (!matched.borrow()) {
-                ec.checker.effectDiagnostic(
+                checker.effectDiagnostic(
                         "Parameter in calling clause must be borrowed: " + name,
                         effectPrefix.callingClause());
             }
@@ -749,13 +795,14 @@ final class EffectModifiers {
         if (param instanceof BabbleParser.FnTypeParamContext typeParam
                 && typeParam.getParent() instanceof BabbleParser.FnTypeParametersContext list
                 && list.getParent() instanceof BabbleParser.FunctionTypeContext ft
-                && ec.checker.annotationTypeOf(ft) instanceof Type.Function fn) {
+                && checker.annotator.nonParenAnnotation(ft, checker.scopeOf(ft), false)
+                        instanceof Type.Function fn) {
             int index = list.fnTypeParam().indexOf(typeParam);
             return index >= 0 && index < fn.parameters().size()
                     ? fn.parameters().get(index).type()
                     : Type.ERROR;
         }
-        return ec.checker.typeOfDeclarationForEffects(param);
+        return checker.typeOfDeclaration(param);
     }
 
     /**
@@ -930,6 +977,35 @@ final class EffectModifiers {
         return result;
     }
 
+    private Type rawTypeOf(ParserRuleContext ctx) {
+        if (ctx == null) {
+            return Type.ERROR;
+        }
+        Type t = checker.typingResults().typeOf(ctx);
+        return t != null ? t : checker.synth(ctx);
+    }
+
+    private static int parameterIndexForArg(
+            List<Type.Parameter> parameters,
+            List<BabbleParser.CallParameterContext> arguments,
+            BabbleParser.CallParameterContext targetArg) {
+        String argName = ScopeAnalysis.callParamName(targetArg);
+        if (argName != null) {
+            for (int i = 0; i < parameters.size(); i++) {
+                if (parameters.get(i).name().equals(argName)) {
+                    return i;
+                }
+            }
+            return -1;
+        }
+        Type.Parameter[] mapped = CallSolver.mapArgumentsToParameters(parameters, arguments);
+        int argPos = arguments.indexOf(targetArg);
+        if (argPos < 0 || argPos >= mapped.length || mapped[argPos] == null) {
+            return -1;
+        }
+        return parameters.indexOf(mapped[argPos]);
+    }
+
     boolean isDirectCalleeOrBorrowArg(ParserRuleContext expr) {
         ParserRuleContext p = unwrapSingleExprBlock(expr);
         if (p.getParent() instanceof BabbleParser.CallContext call && call.expression() == p) {
@@ -954,9 +1030,9 @@ final class EffectModifiers {
         if (p.getParent() instanceof BabbleParser.CallParameterContext cp
                 && cp.getParent() instanceof BabbleParser.CallParametersContext cps
                 && cps.getParent() instanceof BabbleParser.CallContext call
-                && ec.checker.rawTypeOf(call.expression()) instanceof Type.Function fn) {
+                && rawTypeOf(call.expression()) instanceof Type.Function fn) {
             int paramIdx =
-                    ec.checker.parameterIndexForArg(
+                    parameterIndexForArg(
                             fn.parameters(), call.callParameters().callParameter(), cp);
             return paramIdx >= 0 && fn.forwardedEffectParams().contains(paramIdx);
         }
@@ -976,17 +1052,18 @@ final class EffectModifiers {
             BabbleParser.CallContext call,
             BabbleParser.CallParameterContext cp,
             Set<ParserRuleContext> visited) {
-        Type callee = ec.checker.rawTypeOf(call.expression());
+        Type callee = rawTypeOf(call.expression());
         if (callee instanceof Type.Function fn) {
             int paramIdx =
-                    ec.checker.parameterIndexForArg(
+                    parameterIndexForArg(
                             fn.parameters(), call.callParameters().callParameter(), cp);
             if (paramIdx >= 0 && paramIdx < fn.parameters().size()) {
                 if (fn.forwardedEffectParams().contains(paramIdx)) {
                     return true;
                 }
-                BabbleParser.FunctionLiteralContext targetLit = ec.checker.literalOf(fn);
-                if (targetLit != null && ec.checker.inFile(targetLit)) {
+                BabbleParser.FunctionLiteralContext targetLit =
+                        checker.typingResults().literalOf(fn);
+                if (targetLit != null && checker.inFile(targetLit)) {
                     return parameterNeverEscapesSyntactically(targetLit, paramIdx, visited);
                 }
                 if (fn.parameters().get(paramIdx).borrow()) {
@@ -1008,8 +1085,8 @@ final class EffectModifiers {
         if (!visited.add(targetParam)) {
             return false;
         }
-        for (BlockScopes.Occurrence occ : ec.pass.occurrences) {
-            if (ec.checker.resolveNameForEffects(occ.name(), occ.scope()) == targetParam) {
+        for (BlockScopes.Occurrence occ : pass.occurrences) {
+            if (TypeChecker.resolveName(null, occ.name(), occ.scope()) == targetParam) {
                 ParserRuleContext parent = occ.ctx().getParent();
                 if (parent instanceof BabbleParser.CallContext c && c.expression() == occ.ctx()) {
                     continue;

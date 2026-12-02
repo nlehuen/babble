@@ -283,7 +283,7 @@ final class TypedDeclBuilder {
             Type declaredPt = b.declaredAnnotationType(p);
             EffectChecker.ParamMods pm =
                     b.checker.effectChecker != null
-                            ? b.checker.effectChecker.modifiers.parseParamMods(p, false)
+                            ? b.checker.effectModifiers.parseParamMods(p, false)
                             : new EffectChecker.ParamMods(false, false, false);
             TypedExpr defVal = p.defaultValue != null ? b.buildExpr(p.defaultValue) : null;
             params.add(
@@ -323,11 +323,10 @@ final class TypedDeclBuilder {
                 (ownerTypeDeclId >= 0 && !isStatic)
                         || EffectModifiers.canReferenceThis(b.checker.scopeOf(fn));
         boolean isIfaceDefault =
-                b.checker.effectChecker != null
-                        && b.checker.effectChecker.modifiers.isInterfaceDefault(fn);
+                b.checker.effectChecker != null && b.checker.effectModifiers.isInterfaceDefault(fn);
         boolean isExported =
                 b.checker.effectChecker != null
-                        && b.checker.effectChecker.modifiers.isExportOrInterfaceMethod(fn);
+                        && b.checker.effectModifiers.isExportOrInterfaceMethod(fn);
         String[] declNames = b.pass.analysis.declared(fn);
         boolean[] declFinals = b.pass.analysis.declaredFinals(fn);
 
@@ -340,7 +339,7 @@ final class TypedDeclBuilder {
         }
         boolean isCompletelyUntyped =
                 b.checker.effectChecker != null
-                        && b.checker.effectChecker.modifiers.isCompletelyUntyped(fn);
+                        && b.checker.effectModifiers.isCompletelyUntyped(fn);
         Set<Integer> forwardedParams = EffectModifiers.resolveForwardedParamIndices(fn);
         java.util.Map<BindingId, Integer> pseudoForwarded = new java.util.LinkedHashMap<>();
         java.util.Map<Integer, String> pseudoForwardedNames = new java.util.LinkedHashMap<>();
@@ -432,7 +431,7 @@ final class TypedDeclBuilder {
             Type declaredPt = b.declaredAnnotationType(p);
             EffectChecker.ParamMods pm =
                     b.checker.effectChecker != null
-                            ? b.checker.effectChecker.modifiers.parseParamMods(p, false)
+                            ? b.checker.effectModifiers.parseParamMods(p, false)
                             : new EffectChecker.ParamMods(false, false, false);
             BabbleParser.ExpressionContext defCtx = ScopeAnalysis.paramDefault(p);
             TypedExpr defVal = defCtx != null ? b.buildExpr(defCtx) : null;
@@ -610,8 +609,7 @@ final class TypedDeclBuilder {
         if (b.checker.effectChecker == null) {
             return ParsedEffectPrefix.EMPTY;
         }
-        EffectChecker.ParsedPrefix p =
-                b.checker.effectChecker.modifiers.parseFunctionPrefix(fn, false);
+        EffectChecker.ParsedPrefix p = b.checker.effectModifiers.parseFunctionPrefix(fn, false);
         Set<Integer> fwd = EffectModifiers.resolveForwardedParamIndices(fn);
         return new ParsedEffectPrefix(
                 p.effects(),
@@ -633,7 +631,7 @@ final class TypedDeclBuilder {
             return ParsedEffectPrefix.EMPTY;
         }
         EffectChecker.ParsedPrefix p =
-                b.checker.effectChecker.modifiers.parseInitPrefix(init, isValue, false);
+                b.checker.effectModifiers.parseInitPrefix(init, isValue, false);
         Set<Integer> fwd = EffectModifiers.resolveForwardedParamIndices(init);
         return new ParsedEffectPrefix(
                 p.effects(),
