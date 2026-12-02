@@ -145,6 +145,10 @@ public interface LoweringSink {
 
     default void onCallableEffects(Object astOrigin, EffectSet effects) {}
 
+    default void onCallableType(Object astOrigin, org.babblelang.analysis.Type type) {}
+
+    default void onExpressionUnique(Object astOrigin) {}
+
     default void onCallEffects(Object astOrigin, EffectSet effects) {}
 
     default void onForEffects(Object astOrigin, EffectSet effects) {}

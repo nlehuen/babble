@@ -95,6 +95,9 @@ final class TypedTreeBuilder {
     final Map<Type.Function, Integer> functionLiteralIds = new IdentityHashMap<>();
     final java.util.Set<Integer> moduleImportNodeIds = new java.util.HashSet<>();
     final java.util.Set<Integer> nonCyclicStaticImportNodeIds = new java.util.HashSet<>();
+    final Map<Integer, ModuleInterface> staticImportedModules = new java.util.HashMap<>();
+    final Map<Integer, LoweringTargets.JavaFieldTarget> exprJavaFieldTargets =
+            new java.util.HashMap<>();
     final Map<Integer, TypedExpr> exprByNodeId = new java.util.HashMap<>();
     final Map<BabbleParser.InitExpressionContext, Integer> initBlockCallableIds =
             new IdentityHashMap<>();
@@ -191,6 +194,8 @@ final class TypedTreeBuilder {
                         functionLiteralIds,
                         moduleImportNodeIds,
                         nonCyclicStaticImportNodeIds,
+                        staticImportedModules,
+                        exprJavaFieldTargets,
                         exprByNodeId);
         int fileStartLine = file.getStart() != null ? file.getStart().getLine() : 1;
         AnalysisSession session = pass.analysis.session();
@@ -306,11 +311,21 @@ final class TypedTreeBuilder {
             if (sa != null) {
                 resolvedSpreadAdapts.put(nid, sa);
             }
-            if (pass.modules.containsKey(call)) {
+            ModuleInterface importedMod = pass.modules.get(call);
+            if (importedMod != null) {
                 moduleImportNodeIds.add(nid);
+                staticImportedModules.put(nid, importedMod);
             }
             if (pass.analysis.isNonCyclicStaticImport(call)) {
                 nonCyclicStaticImportNodeIds.add(nid);
+            }
+        } else if (ctx instanceof BabbleParser.SelectorContext sel && sel.expression() != null) {
+            Type recvType = typeOf(sel.expression());
+            LoweringTargets.JavaFieldTarget jft =
+                    LoweringAnalyzer.fieldReadTarget(
+                            recvType, ScopeAnalysis.selectorName(sel), checker.algebra);
+            if (jft != null) {
+                exprJavaFieldTargets.put(nid, jft);
             }
         }
     }
@@ -760,183 +775,7 @@ final class TypedTreeBuilder {
     }
 
     private TypedPattern buildPattern(BabbleParser.PatternContext ctx) {
-        List<BabbleParser.AtomicPatternContext> atoms = ctx.atomicPattern();
-        if (atoms.size() == 1) {
-            return buildAtomicPattern(atoms.get(0));
-        }
-        List<TypedPattern> alts = new ArrayList<>(atoms.size());
-        for (BabbleParser.AtomicPatternContext a : atoms) {
-            alts.add(buildAtomicPattern(a));
-        }
-        return new TypedPattern.Or(nextPatternId++, alts, spanOf(ctx), origin(ctx));
-    }
-
-    private TypedPattern buildAtomicPattern(BabbleParser.AtomicPatternContext ctx) {
-        return switch (ctx) {
-            case BabbleParser.BindingPatternContext bp -> {
-                String name = bp.name.getText();
-                BindingId binding =
-                        "_".equals(name)
-                                ? null
-                                : registerBinding(bp, name, BindingId.BindingKind.PATTERN_VAR);
-                TypedPattern nested = buildDestructureIfPresent(bp, bp.patternArgs(), binding);
-                if (nested != null) {
-                    yield nested;
-                }
-                Type explicitTarget = checker.matchTyper.patternTargetTypes().get(bp);
-                Type target = explicitTarget != null ? explicitTarget : declTypeOf(bp);
-                yield new TypedPattern.Bind(
-                        nextPatternId++,
-                        binding,
-                        name,
-                        target,
-                        explicitTarget != null && explicitTarget != Type.ERROR,
-                        checker.matchTyper.patternBuiltins().get(bp),
-                        Capability.ofType(target),
-                        false,
-                        null,
-                        spanOf(bp),
-                        origin(bp));
-            }
-            case BabbleParser.TypeOrDestructurePatternContext tp -> {
-                TypedPattern destruct = buildDestructureIfPresent(tp, tp.patternArgs(), null);
-                if (destruct != null) {
-                    yield destruct;
-                }
-                Type target = checker.matchTyper.patternTargetTypes().get(tp);
-                yield new TypedPattern.TypeTest(
-                        nextPatternId++,
-                        target,
-                        checker.matchTyper.patternBuiltins().get(tp),
-                        Capability.ofType(target),
-                        false,
-                        null,
-                        spanOf(tp),
-                        origin(tp));
-            }
-            case BabbleParser.RelationalPatternContext rp ->
-                    new TypedPattern.Relational(
-                            nextPatternId++,
-                            rp.op.getText(),
-                            buildExpr(rp.rhs),
-                            null,
-                            checker.matchTyper.relationalKinds().get(rp),
-                            spanOf(rp),
-                            origin(rp));
-            case BabbleParser.MembershipPatternContext mp ->
-                    new TypedPattern.InCollection(
-                            nextPatternId++,
-                            buildExpr(mp.container),
-                            checker.matchTyper.membershipTargets().get(mp),
-                            spanOf(mp),
-                            origin(mp));
-            case BabbleParser.ValuePatternContext vp -> {
-                LoweringMetadata.RangePatternSource rps =
-                        checker.matchTyper.rangePatterns().get(vp);
-                if (rps != null) {
-                    yield new TypedPattern.Range(
-                            nextPatternId++,
-                            buildExpr(rps.lo()),
-                            buildExpr(rps.hi()),
-                            rps.step() != null ? buildExpr(rps.step()) : null,
-                            rps.inclusive(),
-                            rps.elemKind(),
-                            rps.stringElement(),
-                            spanOf(vp),
-                            origin(vp));
-                }
-                yield new TypedPattern.Value(
-                        nextPatternId++,
-                        buildExpr(vp.expr),
-                        checker.matchTyper.patternConsts().get(vp),
-                        spanOf(vp),
-                        origin(vp));
-            }
-            default ->
-                    new TypedPattern.Bind(
-                            nextPatternId++,
-                            null,
-                            "_",
-                            Type.ANY,
-                            false,
-                            null,
-                            Capability.DEFAULT,
-                            false,
-                            null,
-                            spanOf(ctx),
-                            origin(ctx));
-        };
-    }
-
-    private TypedPattern buildDestructureIfPresent(
-            ParserRuleContext owner,
-            BabbleParser.PatternArgsContext argsCtx,
-            BindingId wholeBinding) {
-        if (argsCtx == null) {
-            return null;
-        }
-        String builtin = checker.matchTyper.patternBuiltins().get(owner);
-        MatchTyper.RecordDestructureInfo rec = checker.matchTyper.recordDestructures().get(owner);
-        if (rec != null) {
-            List<BabbleParser.PatternArgContext> argList = argsCtx.patternArg();
-            List<TypedPattern.FieldSubPattern> fields = new ArrayList<>(argList.size());
-            for (int i = 0; i < argList.size(); i++) {
-                String fname = i < rec.fieldNames().size() ? rec.fieldNames().get(i) : "";
-                int fidx =
-                        rec.babbleMemberIndices() != null && i < rec.babbleMemberIndices().length
-                                ? rec.babbleMemberIndices()[i]
-                                : i;
-                Type ftype = i < rec.fieldTypes().size() ? rec.fieldTypes().get(i) : Type.ANY;
-                fields.add(
-                        new TypedPattern.FieldSubPattern(
-                                fname, fidx, ftype, buildPattern(argList.get(i).pattern())));
-            }
-            return new TypedPattern.RecordDestructure(
-                    nextPatternId++,
-                    rec.babbleNode(),
-                    rec.isJavaRecord(),
-                    rec.javaRecordClass(),
-                    rec.javaAccessors(),
-                    rec.targetType(),
-                    builtin,
-                    Capability.ofType(rec.targetType()),
-                    false,
-                    wholeBinding,
-                    fields,
-                    spanOf(owner),
-                    origin(owner));
-        }
-        MatchTyper.SequenceDestructureInfo seq =
-                checker.matchTyper.sequenceDestructures().get(owner);
-        if (seq != null) {
-            List<TypedPattern> prefix = new ArrayList<>(argsCtx.patternArg().size());
-            for (BabbleParser.PatternArgContext arg : argsCtx.patternArg()) {
-                prefix.add(buildPattern(arg.pattern()));
-            }
-            BindingId restBinding =
-                    argsCtx.restPattern() != null && argsCtx.restPattern().name != null
-                            ? registerBinding(
-                                    argsCtx.restPattern(),
-                                    argsCtx.restPattern().name.getText(),
-                                    BindingId.BindingKind.PATTERN_VAR)
-                            : null;
-            return new TypedPattern.SeqDestructure(
-                    nextPatternId++,
-                    seq.isArray(),
-                    seq.arrayClass(),
-                    seq.targetType(),
-                    builtin,
-                    seq.elemType(),
-                    Capability.ofType(seq.targetType()),
-                    false,
-                    wholeBinding,
-                    prefix,
-                    seq.hasRest(),
-                    restBinding,
-                    spanOf(owner),
-                    origin(owner));
-        }
-        return null;
+        return decls.buildPattern(ctx);
     }
 
     private TypedExpr buildDef(BabbleParser.DefExpressionContext ctx) {
@@ -1264,7 +1103,8 @@ final class TypedTreeBuilder {
             String recvText = null;
             if (javaMethod != null
                     && ctx.expression() instanceof BabbleParser.SelectorContext sel
-                    && sel.expression() != null) {
+                    && sel.expression() != null
+                    && isDirectJavaMethodSelector(sel, javaMethod)) {
                 recv = buildExpr(sel.expression());
                 hasRecvSel = true;
                 safe = sel.safe != null;
@@ -1479,6 +1319,26 @@ final class TypedTreeBuilder {
                 origin(ctx));
     }
 
+    private boolean isDirectJavaMethodSelector(
+            BabbleParser.SelectorContext sel, Method javaMethod) {
+        String selName = ScopeAnalysis.selectorName(sel);
+        if (!selName.equals(javaMethod.getName())) {
+            return false;
+        }
+        Type recvType = TypeAlgebra.unwrapFrozen(Type.withoutNull(typeOf(sel.expression())));
+        if (recvType instanceof Type.Module) {
+            return false;
+        }
+        if (recvType instanceof Type.Instance inst
+                && MemberTypes.findMember(inst.node(), selName) != null) {
+            return false;
+        }
+        if (recvType instanceof Type.ClassValue cv && cv.node().statics.containsKey(selName)) {
+            return false;
+        }
+        return true;
+    }
+
     private List<TypedExpr.CallArg> buildCallArgs(BabbleParser.CallContext ctx) {
         List<BabbleParser.CallParameterContext> rawArgs = ctx.callParameters().callParameter();
         LoweringTargets.SpreadAdapt[] adapts = checker.callSolver.resolvedSpreadAdapts(ctx);
@@ -1639,6 +1499,27 @@ final class TypedTreeBuilder {
                             : (v != null && v.method() != null
                                     ? callableIds.getOrDefault(v.method(), 0)
                                     : currentCallableId());
+            ScopeNode defScope = pass.definitionScopes.get(declCtx);
+            int enclosingFnCid = 0;
+            for (ScopeNode s = defScope; s != null; s = s.parent) {
+                if (s.kind == ScopeNode.Kind.FUNCTION
+                        && s.owner instanceof BabbleParser.FunctionLiteralContext fn) {
+                    enclosingFnCid = callableIds.getOrDefault(fn, 0);
+                    break;
+                }
+            }
+            boolean isMemberOrStatic =
+                    declCtx instanceof BabbleParser.DefExpressionContext def
+                            && (pass.analysis.lowering().defTarget(def).kind()
+                                            == LoweringTargets.DefKind.MEMBER
+                                    || pass.analysis.lowering().defTarget(def).kind()
+                                            == LoweringTargets.DefKind.STATIC);
+            boolean isFileScope = defScope != null && defScope.kind == ScopeNode.Kind.FILE;
+            boolean isStaticBody = defScope != null && defScope.kind == ScopeNode.Kind.STATIC_BODY;
+            boolean isClassOrIfaceBody =
+                    defScope != null
+                            && (defScope.kind == ScopeNode.Kind.CLASS_BODY
+                                    || defScope.kind == ScopeNode.Kind.INTERFACE_BODY);
             bindingInfos.put(
                     id,
                     new BindingInfo(
@@ -1655,6 +1536,11 @@ final class TypedTreeBuilder {
                             false,
                             ownerCid,
                             ownerTid,
+                            enclosingFnCid,
+                            isMemberOrStatic,
+                            isFileScope,
+                            isStaticBody,
+                            isClassOrIfaceBody,
                             v != null,
                             v != null ? v.kind() : Resolution.Variable.Kind.DEFINITION,
                             v != null && v.isCell(),
@@ -1727,6 +1613,11 @@ final class TypedTreeBuilder {
                         false,
                         ownerCid,
                         ownerTid,
+                        ownerCid,
+                        false,
+                        false,
+                        false,
+                        false,
                         true,
                         v.kind(),
                         v.isCell(),

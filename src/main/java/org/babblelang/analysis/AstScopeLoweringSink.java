@@ -518,6 +518,20 @@ final class AstScopeLoweringSink implements LoweringSink {
     }
 
     @Override
+    public void onCallableType(Object astOrigin, Type type) {
+        if (astOrigin instanceof ParserRuleContext ctx && type != null) {
+            analysis.effects().setCallableType(ctx, type);
+        }
+    }
+
+    @Override
+    public void onExpressionUnique(Object astOrigin) {
+        if (astOrigin instanceof BabbleParser.ExpressionContext ctx) {
+            analysis.lowering().markExpressionUnique(ctx);
+        }
+    }
+
+    @Override
     public void onCallEffects(Object astOrigin, EffectSet effects) {
         if (astOrigin instanceof BabbleParser.CallContext ctx && effects != null) {
             analysis.effects().setCallEffects(ctx, effects);
