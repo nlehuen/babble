@@ -1,0 +1,487 @@
+# Analysis coverage specs for `BIP053-I1` canonical `TypedTree`
+
+Covers `MatchExhaustiveness` range subsumption, `MatchEffectAnalyzer` nested pattern bindings, `ScpTerminationExtractor` pattern/expression walks, `OperatorAndLoopEffectAnalyzer` operator & iterable flows, `InitEffectAnalyzer` default-param ownership, `CallTargetResolver` union calls, and `DispatchTargetDeriver` range ops.
+
+## Match range subsumption across double ranges
+
+```babble
+def f = fn (x: double): int -> (
+    match x
+    case 0.0..10.0 then (1)
+    case 2.0..<10.0 then (2)
+    else (0)
+)
+println(f(3.0))
+```
+
+```error
+Unreachable case: already matched by earlier case
+```
+
+## Match stepped range subsumption and scalar containment
+
+```babble
+def f = fn (x: int): int -> (
+    match x
+    case (0..10).step(2) then (1)
+    case (0..10).step(4) then (2)
+    else (0)
+)
+println(f(4))
+```
+
+```error
+Unreachable case: already matched by earlier case
+```
+
+## Match integer range with double scalar and empty range
+
+```babble
+def f = fn (x: int | double): int -> (
+    match x
+    case 0..10 then (1)
+    case 5.5 then (2)
+    case 10..0 then (3)
+    else (0)
+)
+println(f(4) + f(5.5))
+```
+
+```stdout
+2
+```
+
+## Match double range with half-open endpoint and empty double range
+
+```babble
+def f = fn (x: double): int -> (
+    match x
+    case 0.0..<10.0 then (1)
+    case 10.0..20.0 then (2)
+    case 0.0..<0.0 then (3)
+    else (0)
+)
+println(f(5.0) + f(10.0))
+```
+
+```stdout
+3
+```
+
+## Match char range on char and int range on int
+
+```babble
+def fc = fn (c: char): int -> (match c case 'a'..'z' then (1) case 'a'..'m' then (2) else (0))
+println(fc('b'))
+```
+
+```error
+Unreachable case: already matched by earlier case
+```
+
+## Match whole binding with nested record, sequence, and type-test sub-patterns
+
+```babble
+def P = record (a: int, b: int) ()
+def f = fn (v: P | list of int | int): int -> (
+    match v
+    case def w: P(1, _) then (w.a)
+    case def w: P(def x, _) then (w.b + x)
+    case def w: list(1, _) then (w.size())
+    case def w: list(def h, ...def t) then (h + t.size())
+    case def w: int then (w)
+    else (0)
+)
+println(f(P(1, 9)) + f(P(2, 3)) + f(list(1, 8)) + f(list(4, 5)) + f(10))
+```
+
+```stdout
+23
+```
+
+## SCP recursion with whole-binding record and widening return
+
+```babble
+def Node = record (v: int, next: Node?) ()
+def sumNodes = fn (n: Node?): double -> (
+    match n
+    case null then (0)
+    case def w: Node(def v, def rest) then (v + sumNodes(rest))
+)
+println(sumNodes(Node(1, Node(2, null))))
+```
+
+```stdout
+3.0
+```
+
+## SCP recursion with sequence destructuring whole binding
+
+```babble
+def dropSeq = fn (xs: list of int, k: int): int -> (
+    match xs
+    case def w: list(def h, ...def t) then (if h < k then (h) else (0))
+    else (0)
+)
+println(dropSeq(list(1, 2), 5))
+```
+
+```stdout
+1
+```
+
+## SCP recursion with `|` pattern, non-constant relational/range/value, and `super`
+
+```babble
+def I = interface (
+    def step = fn (n: int): int -> (n - 1)
+)
+def C = class () implements I (
+    def go = fn (n: int, k: int): int -> (
+        match n
+        case 0 | 1 then (1)
+        case < k then (0)
+        case k then (2)
+        else (this.go(super.step(n), k))
+    )
+)
+println(C().go(4, -5))
+```
+
+```stdout
+1
+```
+
+## Operator method arity mismatch error
+
+```babble
+def Box = class (var v: int) (
+    def plus = fn (other: Box): Box -> (other)
+    def minus = fn (): int -> (-this.v)
+)
+def f = fn (): int -> (
+    def a = Box(10)
+    def b = Box(20)
+    def c = a + b
+    c.v + (a - b)
+)
+```
+
+```error
+Too many parameters: 0 declared, 1 given
+```
+
+## Operator method returning borrowed arg vs discarded result and unary neg
+
+```babble
+def Box = class (var v: int) (
+    def plus = fn (other: Box): Box -> (other)
+    def neg = fn (): int -> (-this.v)
+)
+def a = Box(10)
+def b = Box(20)
+def c = a + b
+a + Box(3)
+println(c.v + (-a))
+```
+
+```stdout
+10
+```
+
+## Operator method through interface signature
+
+```babble
+def Adder = interface (def plus: fn (int): int)
+def useAdd = fn (a: Adder): int -> (a + 5)
+def A = class () implements Adder (def plus = fn (k: int): int -> (k + 1))
+println(useAdd(A()))
+```
+
+```stdout
+6
+```
+
+## Operator method through interface with `calling` callback param
+
+```babble
+def Runner = interface (def plus: fn calling f (f: fn (): int): int)
+def useRun = fn calling cb (r: Runner, cb: fn (): int): int -> (r + cb)
+def R = class () implements Runner (def plus = fn calling f (f: fn (): int): int -> (f() + 2))
+println(useRun(R(), fn (): int -> (10)))
+```
+
+```stdout
+12
+```
+
+## Default parameters with `mut`, `unique`, and `shared` ownership modifiers
+
+```babble
+def Box = class (var v: int) ()
+def bump = fn (mut b: Box = Box(1)): int -> (b.v += 1; b.v)
+def take = fn (unique b: Box = Box(5)): int -> (b.v)
+def hold = fn (shared b: Box = Box(9)): int -> (b.v)
+println(bump() + take() + hold())
+```
+
+```stdout
+16
+```
+
+## Default parameter with frozen value for `mut` param is rejected
+
+```babble
+def Box = class (var v: int) ()
+def bad = fn io (mut b: Box = freeze(Box(1))): int -> (b.v += 1; b.v)
+println(bad())
+```
+
+```error
+Default value for mut parameter b cannot be frozen
+```
+
+## Default parameter with frozen value for `unique` param is rejected
+
+```babble
+def Box = class (var v: int) ()
+def bad = fn io (unique b: Box = freeze(Box(1))): int -> (b.v)
+println(bad())
+```
+
+```error
+Default value for unique parameter b cannot be frozen
+```
+
+## Default parameter with non-unique outer variable for `unique` param is rejected
+
+```babble
+def Box = class (var v: int) ()
+def g = Box(1)
+def bad = fn io (unique b: Box = g): int -> (b.v)
+println(bad())
+```
+
+```error
+Default value for unique parameter b must be unique
+```
+
+## Union of Babble functions called with omitted defaults
+
+```babble
+def f1 = fn (a: int, b: int = 10): int -> (a + b)
+def f2 = fn (a: int, b: int = 20): int -> (a * b)
+def callUnion = fn (flag: bool): int -> (
+    def fnVal = if flag then (f1) else (f2)
+    fnVal(3)
+)
+println(callUnion(true) + callUnion(false))
+```
+
+```stdout
+73
+```
+
+## Union of Babble functions called with spread arguments
+
+```babble
+def g1 = fn (xs: int...): int -> (var n = 0; for x in xs then (n += x); n)
+def g2 = fn (xs: int...): int -> (var n = 10; for x in xs then (n += x); n)
+def callSpread = fn (flag: bool, ys: list of int): int -> (
+    def fnVal = if flag then (g1) else (g2)
+    fnVal(...ys)
+)
+println(callSpread(true, list(1, 2)) + callSpread(false, list(1, 2)))
+```
+
+```stdout
+16
+```
+
+## Union of class instances calling function-typed fields
+
+```babble
+def A = class (def op: fn (int): int) ()
+def B = class (def op: fn (int): int) ()
+def callField = fn (x: A | B, n: int): int -> (x.op(n))
+def inc = fn (n: int): int -> (n + 1)
+def dbl = fn (n: int): int -> (n * 2)
+println(callField(A(inc), 5) + callField(B(dbl), 5))
+```
+
+```stdout
+16
+```
+
+## Range `equals`, `hashCode`, `toString`, and `for` over union of iterables
+
+```babble
+def r1 = 1..5
+def r2 = 1..5
+def sumAny = fn (xs: list of int | set of int): int -> (
+    var s = 0
+    for x in xs then (s += x)
+    s
+)
+println(r1.equals(r2))
+println(r1.toString().length() > 0)
+println(r1.hashCode() == r2.hashCode())
+println(sumAny(list(1, 2, 3)) + sumAny(set(4, 5)))
+```
+
+```stdout
+true
+true
+true
+15
+```
+
+## Object expression with local captures and mutating method
+
+```babble
+def makeObj = fn io (base: int): int -> (
+    var acc = base
+    def o = object (
+        var extra: int = 2
+        def run = fn io mut (): int -> (this.extra += 1; acc += this.extra; acc)
+    )
+    o.run()
+)
+println(makeObj(10))
+```
+
+```stdout
+13
+```
+
+## Range pattern rejects nullable low bound
+
+```babble
+def lo: int? = 1
+def f = fn (x: int): int -> (match x case lo..5 then (1) else (0))
+println(f(2))
+```
+
+```error
+Range bound cannot be null: int?
+```
+
+## Range pattern rejects nullable high bound
+
+```babble
+def hi: int? = 5
+def f = fn (x: int): int -> (match x case 1..hi then (1) else (0))
+println(f(2))
+```
+
+```error
+Range bound cannot be null: int?
+```
+
+## Range pattern rejects incompatible scrutinee type
+
+```babble
+def f = fn (s: string): int -> (match s case 1..5 then (1) else (0))
+println(f("a"))
+```
+
+```error
+Impossible pattern: string cannot match 1..5
+```
+
+## Range equality pattern with mismatched range element type
+
+```babble
+def f = fn (r: range of int): int -> (match r case "a".."z" then (1) else (0))
+println(f(1..5))
+```
+
+```stdout
+0
+```
+
+## Typed array destructure impossible pattern with whole binding
+
+```babble
+def f = fn (s: string): int -> (match s case def w: array of int(def x) then (x) else (0))
+println(f("a"))
+```
+
+```error
+Impossible pattern: string cannot match is array of int
+```
+
+## Untyped array destructure impossible pattern with whole binding
+
+```babble
+def f = fn (s: string): int -> (match s case def w: array(def x) then (1) else (0))
+println(f("a"))
+```
+
+```error
+Impossible pattern: string cannot match is array
+```
+
+## Untyped array destructure on generic type variable and frozen array
+
+```babble
+def f of T = fn (x: T): int -> (match x case is array(def a, ...def r) then (2) else (0))
+def g = fn (a: frozen array of int): int -> (match a case is array(def x, _) then (x) else (0))
+println(f(array.of(1, 2, 3)) + g(freeze(array.of(10, 20))))
+```
+
+```stdout
+12
+```
+
+## For loop over custom Babble iterator interface
+
+```babble
+def I = interface (def hasNext: fn (): bool; def next: fn mut (): int)
+def S = interface (def iterator: fn (): I)
+def go = fn (mut s: S): int -> (var t = 0; for x in s then (t += x); t)
+def c = object implements S (
+def iterator = fn (): I -> (object implements I (
+var i = 0; def hasNext = fn (): bool -> (this.i < 3); def next = fn mut (): int -> (this.i += 1; this.i)
+))
+)
+println(go(c))
+```
+
+```stdout
+6
+```
+
+## For loop rejects mutating frozen custom iterator
+
+```babble
+def It = class () (
+    var i: int = 0
+    def hasNext = fn (): bool -> (this.i < 2)
+    def next = fn mut (): int -> (this.i += 1; this.i)
+)
+def bad = fn io (it: frozen It): int -> (var t = 0; for x in it then (t += x); t)
+println(bad(freeze(It())))
+```
+
+```error
+Cannot mutate frozen value via for loop
+```
+
+## For loop over unordered set and map entries exercises hashCode effect path
+
+```babble
+def f = fn (s: set of string, m: map of (string, int)): int -> (
+    var n = 0
+    for k in s then (n += k.length())
+    for k in m.keySet() then (n += k.length())
+    n
+)
+def m = map of (string, int)()
+m.put("xyz", 10)
+println(f(set("ab", "cde"), m))
+```
+
+```stdout
+8
+```

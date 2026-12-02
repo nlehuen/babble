@@ -640,26 +640,7 @@ final class LoweringAnalyzer {
         TypedExpr cur = expr;
         while (true) {
             cur = DispatchTargetDeriver.unwrapSingleExprBlock(cur);
-            if (cur instanceof TypedExpr.CallJava cj
-                    && cj.hasReceiverSelector()
-                    && !cj.safeNull()
-                    && cj.receiver() != null) {
-                String name = cj.member().name();
-                List<TypedExpr.CallArg> args = cj.args();
-                if ("reversed".equals(name) && args.isEmpty()) {
-                    descending = !descending;
-                    cur = cj.receiver();
-                    continue;
-                }
-                if ("step".equals(name)
-                        && stepExpr == null
-                        && args.size() == 1
-                        && !args.get(0).isSpread()) {
-                    stepExpr = args.get(0).expr();
-                    cur = cj.receiver();
-                    continue;
-                }
-            } else if (cur instanceof TypedExpr.InvokeValue iv
+            if (cur instanceof TypedExpr.InvokeValue iv
                     && DispatchTargetDeriver.unwrapWiden(iv.calleeExpr())
                             instanceof TypedExpr.FieldRead fr
                     && !fr.safeNull()

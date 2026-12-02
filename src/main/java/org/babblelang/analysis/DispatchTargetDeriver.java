@@ -1308,20 +1308,22 @@ final class DispatchTargetDeriver {
 
     private static Method resolveRangeJavaMethod(Type elem, String name, int argCount) {
         RangeOps ops = RangeOps.of(elem);
-        return switch (name) {
-            case "start" -> argCount == 0 ? ops.start : null;
-            case "end" -> argCount == 0 ? ops.end : null;
-            case "inclusive" -> argCount == 0 ? RANGE_INCLUSIVE : null;
-            case "isEmpty" -> argCount == 0 ? RANGE_IS_EMPTY : null;
-            case "contains" -> argCount == 1 ? ops.contains : null;
-            case "step" -> argCount == 1 ? ops.step : null;
-            case "reversed" -> argCount == 0 ? ops.reversed : null;
-            case "iterator" -> argCount == 0 ? ops.iterator : null;
-            case "equals" -> argCount == 1 ? OBJECT_EQUALS : null;
-            case "hashCode" -> argCount == 0 ? OBJECT_HASH_CODE : null;
-            case "toString" -> argCount == 0 ? OBJECT_TO_STRING : null;
-            default -> null;
-        };
+        Method m =
+                switch (name) {
+                    case "start" -> ops.start;
+                    case "end" -> ops.end;
+                    case "inclusive" -> RANGE_INCLUSIVE;
+                    case "isEmpty" -> RANGE_IS_EMPTY;
+                    case "contains" -> ops.contains;
+                    case "step" -> ops.step;
+                    case "reversed" -> ops.reversed;
+                    case "iterator" -> ops.iterator;
+                    case "equals" -> OBJECT_EQUALS;
+                    case "hashCode" -> OBJECT_HASH_CODE;
+                    case "toString" -> OBJECT_TO_STRING;
+                    default -> null;
+                };
+        return m != null && m.getParameterCount() == argCount ? m : null;
     }
 
     LoweringTargets.InterfaceCallTarget deriveZeroArgInterfaceTarget(

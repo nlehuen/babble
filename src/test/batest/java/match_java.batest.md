@@ -135,3 +135,108 @@ println(try (f(an.Lazy(1))) catch e: java.lang.IllegalStateException then (e.get
 ```stdout
 not ready: 1
 ```
+
+## Java record destructuring with whole binding `def w: T(...)`
+
+```babble
+def an = import("org.babblelang.tests").JavaClassDemo
+def T = type an.RangeTarget
+def RT = an.RangeTarget
+def PK = an.Kind
+def f = fn (r: T): bool -> (
+    match r
+    case def w: T(PK.INT, def s) then (w.stringElement() == s)
+    else (false)
+)
+println(f(RT(PK.INT, false)))
+```
+
+```stdout
+true
+```
+
+## Java record destructuring impossible pattern on unrelated scrutinee
+
+```babble
+def an = import("org.babblelang.tests").JavaClassDemo
+def T = type an.RangeTarget
+def f = fn (x: int): int -> (
+    match x
+    case def w: T(_, _) then (1)
+    else (0)
+)
+println(f(1))
+```
+
+```error
+# error regex
+.*Impossible pattern.*
+```
+
+## Java record destructuring rejects named rest pattern
+
+```babble
+def an = import("org.babblelang.tests").JavaClassDemo
+def T = type an.RangeTarget
+def f = fn (r: T): int -> (
+    match r
+    case is T(def k, ...def rest) then (1)
+    else (0)
+)
+println(f(an.RangeTarget(an.Kind.INT, false)))
+```
+
+```error
+Rest binding is not allowed in record pattern: use ... without def
+```
+
+## Java record destructuring rejects unknown field name
+
+```babble
+def an = import("org.babblelang.tests").JavaClassDemo
+def T = type an.RangeTarget
+def f = fn (r: T): int -> (
+    match r
+    case is T(nope: false) then (1)
+    else (0)
+)
+println(f(an.RangeTarget(an.Kind.INT, false)))
+```
+
+```error
+Unknown record field: nope on RangeTarget
+```
+
+## Java record destructuring rejects duplicate field name
+
+```babble
+def an = import("org.babblelang.tests").JavaClassDemo
+def T = type an.RangeTarget
+def f = fn (r: T): int -> (
+    match r
+    case is T(stringElement: false, stringElement: true) then (1)
+    else (0)
+)
+println(f(an.RangeTarget(an.Kind.INT, false)))
+```
+
+```error
+Duplicate record field: stringElement
+```
+
+## Java record destructuring rejects positional argument after named argument
+
+```babble
+def an = import("org.babblelang.tests").JavaClassDemo
+def T = type an.RangeTarget
+def f = fn (r: T): int -> (
+    match r
+    case is T(stringElement: false, an.Kind.INT) then (1)
+    else (0)
+)
+println(f(an.RangeTarget(an.Kind.INT, false)))
+```
+
+```error
+Positional argument after named argument
+```
