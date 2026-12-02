@@ -19,4 +19,11 @@ public record SourceSpan(
     public boolean hasOffsets() {
         return startIndex >= 0 && stopIndex >= 0;
     }
+
+    public boolean contains(SourceSpan inner) {
+        if (inner == null || !hasOffsets() || !inner.hasOffsets()) {
+            return false;
+        }
+        return startIndex <= inner.startIndex && inner.stopIndex <= stopIndex;
+    }
 }

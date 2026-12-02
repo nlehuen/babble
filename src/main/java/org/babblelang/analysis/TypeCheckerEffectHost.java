@@ -121,7 +121,23 @@ final class TypeCheckerEffectHost implements EffectHost {
 
     @Override
     public boolean hasTypeDiagnosticIn(SourceSpan span) {
-        return checker.diagSink.hasDiagnosticIn(span);
+        if (span == null || !span.hasLocation()) {
+            return false;
+        }
+        if (checker.diagSink.hasDiagnosticIn(span)) {
+            return true;
+        }
+        int startLine = span.line();
+        int startCol = span.column();
+        int endLine = span.endLine();
+        int endCol = span.endColumn();
+        for (ScopeAnalysis.Warning w : pass.analysis.typeDiagnostics()) {
+            if ((w.line() > startLine || (w.line() == startLine && w.column() >= startCol))
+                    && (w.line() < endLine || (w.line() == endLine && w.column() <= endCol))) {
+                return true;
+            }
+        }
+        return false;
     }
 
     @Override

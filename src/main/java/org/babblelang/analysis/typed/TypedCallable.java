@@ -31,6 +31,7 @@ public record TypedCallable(
         boolean isCompletelyUntyped,
         int ctorIndex,
         int initLine,
+        SourceSpan initSpan,
         List<BindingId> initDeclaredBindings,
         ParsedEffectPrefix declaredEffects,
         java.util.Set<Integer> forwardedParams,

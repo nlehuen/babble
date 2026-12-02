@@ -200,4 +200,40 @@ final class ArgumentBinder {
         }
         return res.toArgumentBinding(arguments.size(), spreads, rk, argAdapts);
     }
+
+    /** Returns the formal parameter index that {@code arguments.get(argPos)} binds to, or -1. */
+    static int parameterIndexForArg(
+            List<Type.Parameter> parameters, List<TypedExpr.CallArg> arguments, int argPos) {
+        if (parameters == null || arguments == null || argPos < 0 || argPos >= arguments.size()) {
+            return -1;
+        }
+        String argName = arguments.get(argPos).namedParam();
+        if (argName != null) {
+            for (int i = 0; i < parameters.size(); i++) {
+                if (argName.equals(parameters.get(i).name())) {
+                    return i;
+                }
+            }
+            return -1;
+        }
+        String[] names = new String[arguments.size()];
+        for (int i = 0; i < arguments.size(); i++) {
+            names[i] = arguments.get(i).namedParam();
+        }
+        BindResult res = bind(parameters, names);
+        int[] matched = res.paramToArg();
+        for (int pIdx = 0; pIdx < matched.length; pIdx++) {
+            if (matched[pIdx] == argPos) {
+                return pIdx;
+            }
+        }
+        if (res.restParam() >= 0 && res.restArgs() != null) {
+            for (int restArg : res.restArgs()) {
+                if (restArg == argPos) {
+                    return res.restParam();
+                }
+            }
+        }
+        return -1;
+    }
 }

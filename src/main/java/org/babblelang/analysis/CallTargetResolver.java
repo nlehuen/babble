@@ -1,82 +1,365 @@
 package org.babblelang.analysis;
 
 import java.util.ArrayList;
-import java.util.Collections;
-import java.util.EnumSet;
 import java.util.HashMap;
-import java.util.HashSet;
-import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
-import org.antlr.v4.runtime.ParserRuleContext;
-import org.babblelang.effects.Effect;
-import org.babblelang.parser.BabbleParser;
+import org.babblelang.analysis.typed.BindingId;
+import org.babblelang.analysis.typed.TypedCallable;
+import org.babblelang.analysis.typed.TypedExpr;
+import org.babblelang.analysis.typed.TypedOverloadResolution;
+import org.babblelang.analysis.typed.TypedTypeDecl;
 
 /**
- * AST adapter that lowers Babble call targets (functions, methods, overloads, split overloads,
- * {@code recurse}, builtins, and {@code init}/{@code this(...)} constructors) into ANTLR-free
+ * ANTLR-free resolver that lowers Babble call targets (functions, methods, overloads, split
+ * overloads, {@code recurse}, builtins, and {@code init}/{@code this(...)} constructors) into
  * {@link CallContract} + {@link CallTransfer.CallSiteInput} bundles and executes {@link
- * CallTransfer#apply} ({@code BIP052-D1}, {@code BIP052-D15}, {@code BIP052-I2}).
+ * CallTransfer#apply} ({@code BIP052-D1}, {@code BIP052-D15}, {@code BIP052-I2}, {@code
+ * BIP053-I1}).
  */
 final class CallTargetResolver {
     private final EffectChecker ec;
-    private final EffectBodyWalker w;
-    private final TypingResults typing;
+    private final CoreEffectAnalyzer w;
+    private final BabbleCallContracts contracts;
 
-    CallTargetResolver(EffectChecker ec, EffectBodyWalker w) {
+    CallTargetResolver(EffectChecker ec, CoreEffectAnalyzer w) {
         this.ec = ec;
         this.w = w;
-        this.typing = ec.checker.results();
+        this.contracts = new BabbleCallContracts(ec, w);
     }
 
-    Reachability.Origin evalCall(BabbleParser.CallContext call) {
-        return evalCallLike(call, call.expression(), call.callParameters().callParameter());
+    Reachability.Origin evalCall(TypedExpr call) {
+        return switch (call) {
+            case TypedExpr.CollectionNew cn ->
+                    CollectionEffectAnalyzer.evalCoreCollectionCall(
+                            ec, w, cn.spec().kind, cn, cn.args());
+            case TypedExpr.ArrayNew an ->
+                    an.isArrayOfFactory()
+                            ? CollectionEffectAnalyzer.evalArrayOfCall(ec, w, an, an.args())
+                            : CollectionEffectAnalyzer.evalCoreCollectionCall(
+                                    ec, w, "array", an, an.args());
+            case TypedExpr.CallCollection cc -> evalCallCollection(cc);
+            case TypedExpr.CallJava cj -> evalCallJava(cj);
+            case TypedExpr.CallSuper cs -> evalCallSuper(cs);
+            case TypedExpr.CallMethod cm -> evalCallMethod(cm);
+            case TypedExpr.NewBabble nb -> evalNewBabble(nb);
+            case TypedExpr.CallBabble cb -> evalCallBabble(cb);
+            case TypedExpr.InvokeValue iv -> evalInvokeValue(iv);
+            default -> Reachability.Origin.IMMUTABLE;
+        };
     }
 
-    private Reachability.Origin evalCallLike(
-            ParserRuleContext call,
-            BabbleParser.ExpressionContext calleeExpr,
-            List<BabbleParser.CallParameterContext> args) {
-        if (w.effectiveType(calleeExpr) instanceof Type.CoreCollection cc) {
-            return CollectionEffectAnalyzer.evalCoreCollectionCall(ec, w, cc.kind(), call, args);
+    private Reachability.Origin evalCallCollection(TypedExpr.CallCollection cc) {
+        Reachability.Origin recvOrig = Reachability.Origin.IMMUTABLE;
+        if (cc.receiver() != null) {
+            Type recvType = w.effectiveType(cc.receiver());
+            if (!(recvType instanceof Type.JavaPackage || recvType instanceof Type.Module)) {
+                boolean preserveSizeDet =
+                        "size".equals(cc.methodName())
+                                && CollectionEffectAnalyzer.isNonReassignedBareBinding(
+                                        w, cc.receiver());
+                boolean detBefore = w.accum.deterministic;
+                recvOrig = w.eval(cc.receiver());
+                if (preserveSizeDet) {
+                    w.accum.deterministic = detBefore;
+                }
+            }
         }
-        if (w.effectiveType(calleeExpr) instanceof Type.ArrayOfFactory) {
-            return CollectionEffectAnalyzer.evalArrayOfCall(ec, w, call, args);
+        EvalArgs ev = evalArgs(cc.args());
+        Type recvType = cc.receiver() != null ? w.effectiveType(cc.receiver()) : null;
+        Type unwrappedRecv = recvType != null ? TypeAlgebra.unwrapFrozen(recvType) : null;
+        if (unwrappedRecv instanceof Type.Array arr
+                && CollectionEffectAnalyzer.isArrayProtocolMethod(cc.methodName())) {
+            return CollectionEffectAnalyzer.evalArrayMethodCall(
+                    ec,
+                    w,
+                    cc,
+                    cc.receiver(),
+                    recvOrig,
+                    recvType,
+                    arr,
+                    cc.methodName(),
+                    cc.args(),
+                    ev.exprs,
+                    ev.origins,
+                    cc.type());
         }
-        BabbleParser.ExpressionContext unwrappedCallee = EffectBodyWalker.unwrapParens(calleeExpr);
-        if (unwrappedCallee instanceof BabbleParser.TypeApplyContext ta) {
-            unwrappedCallee = EffectBodyWalker.unwrapParens(ta.expression());
+        if (unwrappedRecv != null && Type.rangeElement(unwrappedRecv) != null) {
+            return CollectionEffectAnalyzer.evalRangeMethodCall(
+                    ec,
+                    w,
+                    cc,
+                    cc.receiver(),
+                    recvOrig,
+                    Type.rangeElement(unwrappedRecv),
+                    cc.methodName(),
+                    ev.exprs,
+                    cc.type());
         }
+        return Reachability.Origin.IMMUTABLE;
+    }
+
+    private Reachability.Origin evalCallJava(TypedExpr.CallJava cj) {
         Reachability.Origin recvOrig = Reachability.Origin.IMMUTABLE;
         Reachability.Origin calleeOrig = Reachability.Origin.IMMUTABLE;
-        BabbleParser.ExpressionContext receiverExpr = null;
+        TypedExpr receiverExpr = null;
+        if (cj.hasReceiverSelector() && cj.receiver() != null) {
+            receiverExpr = cj.receiver();
+            Type recvType = w.effectiveType(receiverExpr);
+            if (!(recvType instanceof Type.JavaPackage || recvType instanceof Type.Module)) {
+                recvOrig = w.eval(receiverExpr);
+            }
+        } else if (cj.receiver() != null) {
+            TypedExpr unwrapped = unwrapParensAndTypeApply(cj.receiver());
+            TypedExpr splitRecv = selectorReceiver(unwrapped);
+            if (splitRecv != null && JavaCallLowering.hasResolvedMethod(cj)) {
+                receiverExpr = splitRecv;
+                Type recvType = w.effectiveType(receiverExpr);
+                if (!(recvType instanceof Type.JavaPackage || recvType instanceof Type.Module)) {
+                    recvOrig = w.eval(receiverExpr);
+                }
+            } else {
+                calleeOrig = w.eval(cj.receiver());
+            }
+        }
+        EvalArgs ev = evalArgs(cj.args());
+        Reachability.Origin out =
+                JavaCallLowering.tryEvalJavaCall(
+                        ec,
+                        w,
+                        this,
+                        cj,
+                        cj.calleeText() != null ? cj.calleeText() : "",
+                        cj.calleeType(),
+                        receiverExpr,
+                        recvOrig,
+                        calleeOrig,
+                        ev.exprs,
+                        ev.labels,
+                        ev.origins,
+                        cj.type());
+        return out != null ? out : Reachability.Origin.IMMUTABLE;
+    }
+
+    private Reachability.Origin evalCallSuper(TypedExpr.CallSuper cs) {
+        EvalArgs ev = evalArgs(cs.args());
+        Type calleeType = cs.calleeType();
+        String calleeLabel =
+                cs.calleeText() != null ? cs.calleeText() : ("super." + cs.methodName());
+        Reachability.Origin recvOrig = Reachability.Origin.ofThis(Reachability.THIS_KEY, false);
+        Reachability.Origin javaOut =
+                JavaCallLowering.tryEvalJavaCall(
+                        ec,
+                        w,
+                        this,
+                        cs,
+                        calleeLabel,
+                        calleeType,
+                        cs.superRef(),
+                        recvOrig,
+                        Reachability.Origin.IMMUTABLE,
+                        ev.exprs,
+                        ev.labels,
+                        ev.origins,
+                        cs.type());
+        if (javaOut != null) {
+            return javaOut;
+        }
+        if (calleeType instanceof Type.Overloaded) {
+            TypedOverloadResolution resolved =
+                    w.tree.typingFacts().resolvedOverloadCall(cs.nodeId());
+            if (resolved != null) {
+                return evalBabbleOverload(
+                        cs,
+                        null,
+                        calleeLabel,
+                        Reachability.Origin.IMMUTABLE,
+                        resolved,
+                        cs.superRef(),
+                        recvOrig,
+                        true,
+                        false,
+                        cs.args(),
+                        ev.exprs,
+                        ev.labels,
+                        ev.origins,
+                        cs.type());
+            }
+        }
+        if (calleeType instanceof Type.Function || calleeType instanceof Type.Union) {
+            return evalBabbleCallableType(
+                    cs,
+                    null,
+                    calleeLabel,
+                    Reachability.Origin.IMMUTABLE,
+                    calleeType,
+                    cs.superRef(),
+                    recvOrig,
+                    true,
+                    false,
+                    cs.args(),
+                    ev.exprs,
+                    ev.labels,
+                    ev.origins,
+                    cs.type());
+        }
+        return Reachability.Origin.IMMUTABLE;
+    }
+
+    private Reachability.Origin evalCallMethod(TypedExpr.CallMethod cm) {
+        TypedExpr receiverExpr = cm.receiver();
+        Reachability.Origin recvOrig = Reachability.Origin.IMMUTABLE;
+        Type recvType = receiverExpr != null ? w.effectiveType(receiverExpr) : null;
+        if (receiverExpr != null
+                && !(recvType instanceof Type.JavaPackage || recvType instanceof Type.Module)) {
+            recvOrig = w.eval(receiverExpr);
+        }
+        EvalArgs ev = evalArgs(cm.args());
+        Type calleeType = cm.calleeType();
+        String calleeLabel = cm.calleeText() != null ? cm.calleeText() : cm.methodName();
+        boolean isFieldFn =
+                receiverExpr != null && isFunctionFieldAccess(recvType, cm.methodName());
+        if (calleeType instanceof Type.Overloaded) {
+            TypedOverloadResolution resolved =
+                    w.tree.typingFacts().resolvedOverloadCall(cm.nodeId());
+            if (resolved != null) {
+                return evalBabbleOverload(
+                        cm,
+                        null,
+                        calleeLabel,
+                        Reachability.Origin.IMMUTABLE,
+                        resolved,
+                        receiverExpr,
+                        recvOrig,
+                        false,
+                        isFieldFn,
+                        cm.args(),
+                        ev.exprs,
+                        ev.labels,
+                        ev.origins,
+                        cm.type());
+            }
+        }
+        if (calleeType instanceof Type.Function || calleeType instanceof Type.Union) {
+            return evalBabbleCallableType(
+                    cm,
+                    null,
+                    calleeLabel,
+                    Reachability.Origin.IMMUTABLE,
+                    calleeType,
+                    receiverExpr,
+                    recvOrig,
+                    false,
+                    isFieldFn,
+                    cm.args(),
+                    ev.exprs,
+                    ev.labels,
+                    ev.origins,
+                    cm.type());
+        }
+        return Reachability.Origin.IMMUTABLE;
+    }
+
+    private Reachability.Origin evalNewBabble(TypedExpr.NewBabble nb) {
+        if (nb.classExpr() != null) {
+            TypedExpr unwrapped = unwrapParensAndTypeApply(nb.classExpr());
+            TypedExpr splitRecv = selectorReceiver(unwrapped);
+            if (splitRecv != null) {
+                Type rt = w.effectiveType(splitRecv);
+                if (!(rt instanceof Type.JavaPackage || rt instanceof Type.Module)) {
+                    w.eval(splitRecv);
+                }
+            } else {
+                w.eval(nb.classExpr());
+            }
+        }
+        EvalArgs ev = evalArgs(nb.args());
+        if (nb.typeNode() != null && !nb.typeNode().isInterface()) {
+            return evalClassConstructorCall(
+                    nb.typeNode(),
+                    nb.ctorIndex(),
+                    nb,
+                    nb.calleeText() != null ? nb.calleeText() : nb.typeNode().name,
+                    nb.args(),
+                    ev.exprs,
+                    ev.labels,
+                    ev.origins,
+                    nb.type());
+        }
+        return Reachability.Origin.IMMUTABLE;
+    }
+
+    private Reachability.Origin evalCallBabble(TypedExpr.CallBabble cb) {
+        if (cb.isDelegatingThis()) {
+            w.eval(cb.calleeExpr());
+            EvalArgs ev = evalArgs(cb.args());
+            return evalDelegatingThisCall(
+                    cb,
+                    cb.delegatedCtorIndex(),
+                    cb.calleeText() != null ? cb.calleeText() : "this",
+                    cb.args(),
+                    ev.exprs,
+                    ev.labels,
+                    ev.origins);
+        }
+        return evalGenericCall(
+                cb,
+                cb.calleeExpr(),
+                cb.calleeText() != null ? cb.calleeText() : w.tree.exprLabel(cb.calleeExpr()),
+                cb.args(),
+                cb.type());
+    }
+
+    private Reachability.Origin evalInvokeValue(TypedExpr.InvokeValue iv) {
+        return evalGenericCall(
+                iv,
+                iv.calleeExpr(),
+                iv.calleeText() != null ? iv.calleeText() : w.tree.exprLabel(iv.calleeExpr()),
+                iv.args(),
+                iv.type());
+    }
+
+    private Reachability.Origin evalGenericCall(
+            TypedExpr call,
+            TypedExpr calleeExpr,
+            String calleeLabel,
+            List<TypedExpr.CallArg> args,
+            Type resType) {
+        Type effCalleeType = w.effectiveType(calleeExpr);
+        if (effCalleeType instanceof Type.CoreCollection cc) {
+            return CollectionEffectAnalyzer.evalCoreCollectionCall(ec, w, cc.kind(), call, args);
+        }
+        if (effCalleeType instanceof Type.ArrayOfFactory) {
+            return CollectionEffectAnalyzer.evalArrayOfCall(ec, w, call, args);
+        }
+        TypedExpr unwrappedCallee = unwrapParensAndTypeApply(calleeExpr);
+        Reachability.Origin recvOrig = Reachability.Origin.IMMUTABLE;
+        Reachability.Origin calleeOrig = Reachability.Origin.IMMUTABLE;
+        TypedExpr receiverExpr = selectorReceiver(unwrappedCallee);
+        String memberName = selectorMemberName(unwrappedCallee);
         Type arrayRecvType = null;
         Type.Array arrayRecv = null;
         String arrayMethodName = null;
         Type rangeElemType = null;
         String rangeMethodName = null;
-        if (unwrappedCallee instanceof BabbleParser.SelectorContext sel
-                && sel.expression() != null) {
-            receiverExpr = sel.expression();
+        if (receiverExpr != null) {
             Type recvType = w.effectiveType(receiverExpr);
             Type unwrappedRecv = TypeAlgebra.unwrapFrozen(recvType);
-            if (unwrappedRecv instanceof Type.Array arr) {
-                String mName = ScopeAnalysis.selectorName(sel);
-                if (CollectionEffectAnalyzer.isArrayProtocolMethod(mName)) {
-                    arrayRecvType = recvType;
-                    arrayRecv = arr;
-                    arrayMethodName = mName;
-                }
+            if (unwrappedRecv instanceof Type.Array arr
+                    && CollectionEffectAnalyzer.isArrayProtocolMethod(memberName)) {
+                arrayRecvType = recvType;
+                arrayRecv = arr;
+                arrayMethodName = memberName;
             } else if (Type.rangeElement(unwrappedRecv) != null) {
                 rangeElemType = Type.rangeElement(unwrappedRecv);
-                rangeMethodName = ScopeAnalysis.selectorName(sel);
+                rangeMethodName = memberName;
             }
             if (!(recvType instanceof Type.JavaPackage || recvType instanceof Type.Module)) {
                 boolean preserveSizeDet =
                         "size".equals(arrayMethodName)
                                 && CollectionEffectAnalyzer.isNonReassignedBareBinding(
-                                        ec, receiverExpr);
+                                        w, receiverExpr);
                 boolean detBefore = w.accum.deterministic;
                 recvOrig = w.eval(receiverExpr);
                 if (preserveSizeDet) {
@@ -87,26 +370,7 @@ final class CallTargetResolver {
             calleeOrig = w.eval(calleeExpr);
         }
 
-        Reachability.Origin[] argOrigins = new Reachability.Origin[args.size()];
-        BabbleParser.ExpressionContext[] argExprs = new BabbleParser.ExpressionContext[args.size()];
-        for (int i = 0; i < args.size(); i++) {
-            argExprs[i] = args.get(i).expression();
-            argOrigins[i] = w.eval(argExprs[i]);
-            Type argType = w.effectiveType(argExprs[i]);
-            for (Type m : Type.membersOf(argType)) {
-                if (m instanceof Type.Function fn) {
-                    BabbleParser.FunctionLiteralContext lit = ec.checker.literalOf(fn);
-                    EffectChecker.CallableSummary innerSum =
-                            lit != null ? ec.summaries.get(lit) : null;
-                    if (innerSum != null && !innerSum.frameWriteOwners().isEmpty()) {
-                        w.accum.stmtHasSideEffect = true;
-                        MatchEffectAnalyzer.checkCaseFrameWrite(w, argExprs[i]);
-                    }
-                }
-            }
-        }
-
-        Type resType = ec.checker.rawTypeOf(call);
+        EvalArgs ev = evalArgs(args);
         if (arrayMethodName != null) {
             return CollectionEffectAnalyzer.evalArrayMethodCall(
                     ec,
@@ -118,8 +382,8 @@ final class CallTargetResolver {
                     arrayRecv,
                     arrayMethodName,
                     args,
-                    argExprs,
-                    argOrigins,
+                    ev.exprs,
+                    ev.origins,
                     resType);
         }
         if (rangeMethodName != null) {
@@ -131,32 +395,33 @@ final class CallTargetResolver {
                     recvOrig,
                     rangeElemType,
                     rangeMethodName,
-                    argExprs,
+                    ev.exprs,
                     resType);
         }
-        Type calleeType = ec.checker.rawTypeOf(calleeExpr);
 
+        Type calleeType = calleeExpr.type();
         // 1. Non-call linguistic special forms (`import`, `discard`, `move`, `freeze`, scalar cast)
-        if (calleeExpr instanceof BabbleParser.CoreScalarRefContext) {
-            return evalCoreConversionCall(resType, argExprs);
+        if (unwrappedCallee instanceof TypedExpr.CoreTypeRef ctr
+                && ctr.refKind() == TypedExpr.CoreRefKind.SCALAR) {
+            return evalCoreConversionCall(resType, ev.exprs);
         }
-        if (isImportCall(calleeExpr)) {
+        if (isImportCall(call, unwrappedCallee)) {
             return evalImportCall(call, resType);
         }
         if (calleeType == OperatorTypes.DISCARD_FUNCTION) {
             if (w.flow.constructingSelf
-                    && argExprs.length == 1
-                    && InitEffectAnalyzer.isDirectThisExpr(argExprs[0])) {
-                w.reportOnce("Cannot move or consume this inside init", argExprs[0]);
+                    && ev.exprs.length == 1
+                    && InitEffectAnalyzer.isDirectThisExpr(ev.exprs[0])) {
+                w.reportOnce("Cannot move or consume this inside init", ev.exprs[0]);
             }
             w.accum.stmtHasSideEffect = true;
             return Reachability.Origin.IMMUTABLE;
         }
         if (calleeType == OperatorTypes.MOVE_FUNCTION) {
-            return evalMoveCall(call, argExprs, argOrigins, resType);
+            return evalMoveCall(call, ev.exprs, ev.labels, ev.origins, resType);
         }
         if (calleeType == OperatorTypes.FREEZE_FUNCTION) {
-            return evalFreezeCall(argExprs, argOrigins);
+            return evalFreezeCall(ev.exprs, ev.labels, ev.origins);
         }
 
         // 2 & 3. Java methods, constructors, and functional-interface SAM wrappers
@@ -166,53 +431,72 @@ final class CallTargetResolver {
                         w,
                         this,
                         call,
-                        calleeExpr,
+                        calleeLabel,
                         calleeType,
                         receiverExpr,
                         recvOrig,
                         calleeOrig,
-                        argExprs,
-                        argOrigins,
+                        ev.exprs,
+                        ev.labels,
+                        ev.origins,
                         resType);
         if (javaOut != null) {
             return javaOut;
         }
 
-        // 4a. Delegating constructor call `this(...)` inside `init` (BIP040-D5)
-        if (call instanceof BabbleParser.CallContext cc
-                && ec.pass.analysis.calls().isDelegatingThisCall(cc)) {
-            return evalDelegatingThisCall(cc, calleeExpr, args, argExprs, argOrigins);
-        }
-
-        // 4. Babble class constructor call `Point(1, 2)`
+        // 4. Babble class constructor call via dynamic ClassValue
         if (calleeType instanceof Type.ClassValue cv && !cv.node().isInterface()) {
             return evalClassConstructorCall(
-                    cv, call, calleeExpr, args, argExprs, argOrigins, resType);
+                    cv.node(),
+                    0,
+                    call,
+                    calleeLabel,
+                    args,
+                    ev.exprs,
+                    ev.labels,
+                    ev.origins,
+                    resType);
         }
 
         // 5. Babble `recurse(...)`
-        if (calleeExpr instanceof BabbleParser.RecurseContext
-                && w.owner instanceof BabbleParser.FunctionLiteralContext selfFn) {
-            return evalBabbleRecurse(call, calleeExpr, selfFn, args, argExprs, argOrigins, resType);
+        if (unwrappedCallee instanceof TypedExpr.RecurseRef
+                && w.ownerKind == CoreEffectAnalyzer.OwnerKind.FUNCTION
+                && w.ownerCallable != null) {
+            return evalBabbleRecurse(
+                    call,
+                    calleeLabel,
+                    w.ownerCallable,
+                    args,
+                    ev.exprs,
+                    ev.labels,
+                    ev.origins,
+                    resType);
         }
 
         // 6. Babble function / method / overload set / union of functions
+        boolean isSuperSel = receiverExpr instanceof TypedExpr.SuperRef;
+        boolean isFieldFn =
+                receiverExpr != null
+                        && memberName != null
+                        && isFunctionFieldAccess(w.effectiveType(receiverExpr), memberName);
         if (calleeType instanceof Type.Overloaded) {
-            TypeChecker.ResolvedOverloadCall resolved =
-                    call instanceof BabbleParser.CallContext cc
-                            ? typing.resolvedOverloadCall(cc)
-                            : null;
+            TypedOverloadResolution resolved =
+                    w.tree.typingFacts().resolvedOverloadCall(call.nodeId());
             if (resolved != null) {
                 return evalBabbleOverload(
                         call,
                         calleeExpr,
+                        calleeLabel,
                         calleeOrig,
                         resolved,
                         receiverExpr,
                         recvOrig,
+                        isSuperSel,
+                        isFieldFn,
                         args,
-                        argExprs,
-                        argOrigins,
+                        ev.exprs,
+                        ev.labels,
+                        ev.origins,
                         resType);
             }
         }
@@ -220,20 +504,84 @@ final class CallTargetResolver {
             return evalBabbleCallableType(
                     call,
                     calleeExpr,
+                    calleeLabel,
                     calleeOrig,
                     calleeType,
                     receiverExpr,
                     recvOrig,
+                    isSuperSel,
+                    isFieldFn,
                     args,
-                    argExprs,
-                    argOrigins,
+                    ev.exprs,
+                    ev.labels,
+                    ev.origins,
                     resType);
         }
         return Reachability.Origin.IMMUTABLE;
     }
 
-    private Reachability.Origin evalCoreConversionCall(
-            Type target, BabbleParser.ExpressionContext[] argExprs) {
+    private record EvalArgs(TypedExpr[] exprs, String[] labels, Reachability.Origin[] origins) {}
+
+    private EvalArgs evalArgs(List<TypedExpr.CallArg> args) {
+        int n = args.size();
+        TypedExpr[] argExprs = new TypedExpr[n];
+        String[] argLabels = new String[n];
+        Reachability.Origin[] argOrigins = new Reachability.Origin[n];
+        for (int i = 0; i < n; i++) {
+            TypedExpr.CallArg arg = args.get(i);
+            argExprs[i] = arg.expr();
+            argLabels[i] = arg.argText() != null ? arg.argText() : w.tree.exprLabel(arg.expr());
+            argOrigins[i] = w.eval(argExprs[i]);
+            Type argType = w.effectiveType(argExprs[i]);
+            for (Type m : Type.membersOf(argType)) {
+                if (m instanceof Type.Function fn) {
+                    int cid = w.tree.typingFacts().functionLiteralId(fn);
+                    EffectChecker.CallableSummary innerSum = cid > 0 ? ec.summaries.get(cid) : null;
+                    if (innerSum != null && !innerSum.frameWriteOwners().isEmpty()) {
+                        w.accum.stmtHasSideEffect = true;
+                        MatchEffectAnalyzer.checkCaseFrameWrite(w, argExprs[i].span());
+                    }
+                }
+            }
+        }
+        return new EvalArgs(argExprs, argLabels, argOrigins);
+    }
+
+    private static TypedExpr unwrapParensAndTypeApply(TypedExpr expr) {
+        TypedExpr cur = CoreEffectAnalyzer.unwrapParens(expr);
+        while (cur instanceof TypedExpr.TypeApplyExpr ta) {
+            cur = CoreEffectAnalyzer.unwrapParens(ta.target());
+        }
+        return cur;
+    }
+
+    private static TypedExpr selectorReceiver(TypedExpr expr) {
+        if (expr instanceof TypedExpr.FieldRead fr) {
+            return fr.receiver();
+        }
+        if (expr instanceof TypedExpr.JavaFieldRead jfr) {
+            return jfr.receiver();
+        }
+        if (expr instanceof TypedExpr.BoundMethod bm) {
+            return bm.receiver();
+        }
+        return null;
+    }
+
+    private static String selectorMemberName(TypedExpr expr) {
+        if (expr instanceof TypedExpr.FieldRead fr) {
+            return fr.fieldName();
+        }
+        if (expr instanceof TypedExpr.JavaFieldRead jfr) {
+            return jfr.fieldName();
+        }
+        if (expr instanceof TypedExpr.BoundMethod bm) {
+            return bm.methodName();
+        }
+        return null;
+    }
+
+    private Reachability.Origin evalCoreConversionCall(Type target, TypedExpr[] argExprs) {
         if (argExprs.length != 1) {
             return Reachability.Origin.IMMUTABLE;
         }
@@ -258,26 +606,20 @@ final class CallTargetResolver {
         return Reachability.Origin.IMMUTABLE;
     }
 
-    private boolean isImportCall(BabbleParser.ExpressionContext calleeExpr) {
-        if (calleeExpr.getParent() instanceof BabbleParser.CallContext cc
-                && BlockScopes.staticImport(cc) != null) {
+    private boolean isImportCall(TypedExpr call, TypedExpr unwrappedCallee) {
+        if (w.tree.typingFacts().isModuleImportCall(call.nodeId())) {
             return true;
         }
-        if (calleeExpr instanceof BabbleParser.SelectorContext sel && sel.expression() == null) {
-            String name = sel.ID().getText();
-            if (("import".equals(name) || "importe".equals(name))
-                    && ec.checker.resolveNameForEffects(name, ec.checker.occurrenceScopeOf(sel))
-                            == null) {
-                return true;
-            }
+        if (unwrappedCallee instanceof TypedExpr.VarRef ref && ref.binding() == null) {
+            return "import".equals(ref.name()) || "importe".equals(ref.name());
         }
         return false;
     }
 
-    private Reachability.Origin evalImportCall(ParserRuleContext call, Type resType) {
+    private Reachability.Origin evalImportCall(TypedExpr call, Type resType) {
         boolean staticTopLevelHermeticImport = false;
-        if (w.owner instanceof BabbleParser.FileContext) {
-            ModuleInterface imported = ec.pass.modules.get(call);
+        if (w.ownerKind == CoreEffectAnalyzer.OwnerKind.TOP_LEVEL) {
+            ModuleInterface imported = w.tree.typingFacts().staticImportedModule(call.nodeId());
             if (imported != null && imported.isInitHermetic()) {
                 staticTopLevelHermeticImport = true;
             }
@@ -292,8 +634,9 @@ final class CallTargetResolver {
     }
 
     private Reachability.Origin evalMoveCall(
-            ParserRuleContext call,
-            BabbleParser.ExpressionContext[] argExprs,
+            TypedExpr call,
+            TypedExpr[] argExprs,
+            String[] argLabels,
             Reachability.Origin[] argOrigins,
             Type resType) {
         if (argExprs.length != 1) {
@@ -303,27 +646,25 @@ final class CallTargetResolver {
             w.reportOnce("Cannot move or consume this inside init", argExprs[0]);
             return Reachability.Origin.IMMUTABLE;
         }
-        ParserRuleContext decl = w.resolveOwnedLocalDecl(argExprs[0]);
+        BindingId decl = w.resolveOwnedLocalDecl(argExprs[0]);
         Reachability.Origin orig = argOrigins[0];
         if (decl == null) {
             w.reportOnce(
                     "Cannot move expression: target must be a unique local variable", argExprs[0]);
             return Reachability.Origin.ofExternal(call, ec.javaResolver.isDeeplyImmutable(resType));
         }
-        MatchEffectAnalyzer.checkCaseConsume(w, decl, "move", argExprs[0]);
+        MatchEffectAnalyzer.checkCaseConsume(w, decl, "move", argLabels[0], argExprs[0].span());
         if (orig.moved) {
             return Reachability.Origin.ofUnique(
                     call, null, ec.javaResolver.isDeeplyImmutable(resType));
         }
         if (w.config.paramIndex().containsKey(decl)
                 && w.accum.borrowParams[w.config.paramIndex().get(decl)]) {
-            w.reportOnce("Cannot move borrowed parameter " + argExprs[0].getText(), argExprs[0]);
+            w.reportOnce("Cannot move borrowed parameter " + argLabels[0], argExprs[0]);
             return Reachability.Origin.ofExternal(call, ec.javaResolver.isDeeplyImmutable(resType));
         }
         if (!orig.unique) {
-            w.reportOnce(
-                    "Cannot move " + argExprs[0].getText() + ": variable is not unique",
-                    argExprs[0]);
+            w.reportOnce("Cannot move " + argLabels[0] + ": variable is not unique", argExprs[0]);
             return Reachability.Origin.ofExternal(call, ec.javaResolver.isDeeplyImmutable(resType));
         }
         w.flow.env.put(decl, Reachability.Origin.MOVED);
@@ -331,7 +672,7 @@ final class CallTargetResolver {
     }
 
     private Reachability.Origin evalFreezeCall(
-            BabbleParser.ExpressionContext[] argExprs, Reachability.Origin[] argOrigins) {
+            TypedExpr[] argExprs, String[] argLabels, Reachability.Origin[] argOrigins) {
         if (argExprs.length != 1) {
             return Reachability.Origin.IMMUTABLE;
         }
@@ -343,13 +684,13 @@ final class CallTargetResolver {
         Type argType = w.effectiveType(argExprs[0]);
         if (!orig.moved) {
             if (orig.unique) {
-                if (orig.uniqueOwner instanceof ParserRuleContext decl) {
-                    MatchEffectAnalyzer.checkCaseConsume(w, decl, "freeze", argExprs[0]);
+                if (orig.uniqueOwner instanceof BindingId decl) {
+                    MatchEffectAnalyzer.checkCaseConsume(
+                            w, decl, "freeze", argLabels[0], argExprs[0].span());
                     if (w.config.paramIndex().containsKey(decl)
                             && w.accum.borrowParams[w.config.paramIndex().get(decl)]) {
                         w.reportOnce(
-                                "Cannot freeze borrowed parameter " + argExprs[0].getText(),
-                                argExprs[0]);
+                                "Cannot freeze borrowed parameter " + argLabels[0], argExprs[0]);
                     } else {
                         w.flow.env.put(decl, Reachability.Origin.MOVED);
                     }
@@ -365,34 +706,42 @@ final class CallTargetResolver {
         return Reachability.Origin.IMMUTABLE;
     }
 
-    Reachability.Origin evalBabbleRecurse(
-            ParserRuleContext call,
-            BabbleParser.ExpressionContext calleeExpr,
-            BabbleParser.FunctionLiteralContext selfFn,
-            List<BabbleParser.CallParameterContext> args,
-            BabbleParser.ExpressionContext[] argExprs,
+    private Reachability.Origin evalBabbleRecurse(
+            TypedExpr call,
+            String calleeLabel,
+            TypedCallable selfFn,
+            List<TypedExpr.CallArg> args,
+            TypedExpr[] argExprs,
+            String[] argLabels,
             Reachability.Origin[] argOrigins,
             Type resType) {
         EffectChecker.CallableSummary selfSum =
-                ec.summaries.getOrDefault(selfFn, ec.initialSummary(selfFn));
-        Type selfRaw = typing.typeOf(selfFn);
-        List<Type.Parameter> fParams =
-                selfRaw instanceof Type.Function tf ? tf.parameters() : List.of();
-        boolean hasRecv = EffectModifiers.canReferenceThis(w.ownerScope);
+                ec.summaries.getOrDefault(selfFn.id(), ec.initialSummary(w.tree, selfFn));
+        Type.Function tf = selfFn.signature();
+        List<Type.Parameter> fParams = tf != null ? tf.parameters() : List.of();
+        boolean hasRecv = w.ownerHasThis;
         Reachability.Origin selfRecv =
                 hasRecv
                         ? Reachability.Origin.ofThis(Reachability.THIS_KEY, false)
                         : Reachability.Origin.IMMUTABLE;
-        Set<Integer> forwarded =
-                selfRaw instanceof Type.Function tf ? tf.forwardedEffectParams() : Set.of();
+        Set<Integer> forwarded = tf != null ? tf.forwardedEffectParams() : Set.of();
         CallContract contract =
-                buildBabbleContract(selfSum, hasRecv, resType, forwarded, null, null);
+                contracts.buildBabbleContract(selfSum, hasRecv, resType, forwarded, null, -1);
         List<CallTransfer.CallArg> callArgs =
-                buildBabbleArgs(call, fParams, forwarded, null, args, argExprs, argOrigins, null);
+                contracts.buildBabbleArgs(
+                        call,
+                        fParams,
+                        forwarded,
+                        null,
+                        args,
+                        argExprs,
+                        argLabels,
+                        argOrigins,
+                        null);
         CallTransfer.CallSiteInput input =
                 new CallTransfer.CallSiteInput(
                         call,
-                        calleeExpr.getText(),
+                        calleeLabel,
                         null,
                         resType,
                         hasRecv,
@@ -404,50 +753,62 @@ final class CallTargetResolver {
                         Reachability.Origin.IMMUTABLE,
                         false,
                         callArgs,
-                        buildOmittedCallbackDefaults(fParams, forwarded, callArgs));
+                        contracts.buildOmittedCallbackDefaults(fParams, forwarded, callArgs));
         return CallTransfer.apply(contract, input, w.state, w);
     }
 
-    Reachability.Origin evalBabbleOverload(
-            ParserRuleContext call,
-            BabbleParser.ExpressionContext calleeExpr,
+    private Reachability.Origin evalBabbleOverload(
+            TypedExpr call,
+            TypedExpr calleeExpr,
+            String calleeLabel,
             Reachability.Origin calleeOrig,
-            TypeChecker.ResolvedOverloadCall resolved,
-            BabbleParser.ExpressionContext receiverExpr,
+            TypedOverloadResolution resolved,
+            TypedExpr receiverExpr,
             Reachability.Origin recvOrig,
-            List<BabbleParser.CallParameterContext> args,
-            BabbleParser.ExpressionContext[] argExprs,
+            boolean isSuperSel,
+            boolean isFieldFn,
+            List<TypedExpr.CallArg> args,
+            TypedExpr[] argExprs,
+            String[] argLabels,
             Reachability.Origin[] argOrigins,
             Type resType) {
         if (!resolved.isSplit() && resolved.altType() != null) {
             return evalBabbleCallableType(
                     call,
                     calleeExpr,
+                    calleeLabel,
                     calleeOrig,
                     resolved.altType(),
                     receiverExpr,
                     recvOrig,
+                    isSuperSel,
+                    isFieldFn,
                     args,
                     argExprs,
+                    argLabels,
                     argOrigins,
                     resType);
         }
         Reachability.Origin combinedOut = Reachability.Origin.IMMUTABLE;
         Map<Object, Reachability.Origin> initialEnv = w.flow.snapshot();
         Map<Object, Reachability.Origin> mergedEnv = null;
-        for (TypeChecker.ResolvedSplitBranch b : resolved.splitBranches()) {
+        for (TypedOverloadResolution.SplitBranch b : resolved.splitBranches()) {
             w.flow.restore(initialEnv);
             Reachability.Origin branchOut =
                     evalBabbleCallableMember(
                             call,
                             calleeExpr,
+                            calleeLabel,
                             calleeOrig,
                             b.altType(),
                             b.spreadAdapts(),
                             receiverExpr,
                             recvOrig,
+                            isSuperSel,
+                            isFieldFn,
                             args,
                             argExprs,
+                            argLabels,
                             argOrigins,
                             resType);
             combinedOut =
@@ -465,15 +826,19 @@ final class CallTargetResolver {
         return combinedOut;
     }
 
-    Reachability.Origin evalBabbleCallableType(
-            ParserRuleContext call,
-            BabbleParser.ExpressionContext calleeExpr,
+    private Reachability.Origin evalBabbleCallableType(
+            TypedExpr call,
+            TypedExpr calleeExpr,
+            String calleeLabel,
             Reachability.Origin calleeOrig,
             Type calleeType,
-            BabbleParser.ExpressionContext receiverExpr,
+            TypedExpr receiverExpr,
             Reachability.Origin recvOrig,
-            List<BabbleParser.CallParameterContext> args,
-            BabbleParser.ExpressionContext[] argExprs,
+            boolean isSuperSel,
+            boolean isFieldFn,
+            List<TypedExpr.CallArg> args,
+            TypedExpr[] argExprs,
+            String[] argLabels,
             Reachability.Origin[] argOrigins,
             Type resType) {
         List<Type.Function> fns = new ArrayList<>();
@@ -489,13 +854,17 @@ final class CallTargetResolver {
             return evalBabbleCallableMember(
                     call,
                     calleeExpr,
+                    calleeLabel,
                     calleeOrig,
                     fns.get(0),
                     null,
                     receiverExpr,
                     recvOrig,
+                    isSuperSel,
+                    isFieldFn,
                     args,
                     argExprs,
+                    argLabels,
                     argOrigins,
                     resType);
         }
@@ -503,12 +872,16 @@ final class CallTargetResolver {
                 tryEvalJoinedBabbleUnion(
                         call,
                         calleeExpr,
+                        calleeLabel,
                         calleeOrig,
                         fns,
                         receiverExpr,
                         recvOrig,
+                        isSuperSel,
+                        isFieldFn,
                         args,
                         argExprs,
+                        argLabels,
                         argOrigins,
                         resType);
         if (joinedOut != null) {
@@ -523,13 +896,17 @@ final class CallTargetResolver {
                     evalBabbleCallableMember(
                             call,
                             calleeExpr,
+                            calleeLabel,
                             calleeOrig,
                             fn,
                             null,
                             receiverExpr,
                             recvOrig,
+                            isSuperSel,
+                            isFieldFn,
                             args,
                             argExprs,
+                            argLabels,
                             argOrigins,
                             resType);
             combinedOut =
@@ -548,29 +925,25 @@ final class CallTargetResolver {
     }
 
     private Reachability.Origin tryEvalJoinedBabbleUnion(
-            ParserRuleContext call,
-            BabbleParser.ExpressionContext calleeExpr,
+            TypedExpr call,
+            TypedExpr calleeExpr,
+            String calleeLabel,
             Reachability.Origin calleeOrig,
             List<Type.Function> fns,
-            BabbleParser.ExpressionContext receiverExpr,
+            TypedExpr receiverExpr,
             Reachability.Origin recvOrig,
-            List<BabbleParser.CallParameterContext> args,
-            BabbleParser.ExpressionContext[] argExprs,
+            boolean isSuperSel,
+            boolean isFieldFunctionCall,
+            List<TypedExpr.CallArg> args,
+            TypedExpr[] argExprs,
+            String[] argLabels,
             Reachability.Origin[] argOrigins,
             Type resType) {
-        boolean isSuperSel =
-                calleeExpr instanceof BabbleParser.SelectorContext s
-                        && s.expression() instanceof BabbleParser.SuperExpressionContext;
-        boolean isFieldFunctionCall =
-                receiverExpr != null
-                        && calleeExpr instanceof BabbleParser.SelectorContext sel
-                        && isFunctionFieldAccess(
-                                w.effectiveType(receiverExpr), ScopeAnalysis.selectorName(sel));
         boolean isMethodCall =
                 (receiverExpr != null && !isFieldFunctionCall)
-                        || calleeExpr instanceof BabbleParser.SuperExpressionContext
+                        || calleeExpr instanceof TypedExpr.SuperRef
                         || isSuperSel;
-        if (isFieldFunctionCall) {
+        if (isFieldFunctionCall && receiverExpr != null) {
             w.recordTargetRead(recvOrig, w.effectiveType(receiverExpr));
         }
         CallContract joinedContract = null;
@@ -578,33 +951,35 @@ final class CallTargetResolver {
         Map<Integer, List<CallTransfer.CallbackCandidate>> joinedOmitted = new HashMap<>();
         boolean lexicallyEnclosed = true;
         for (Type.Function fn : fns) {
-            ResolvedBabbleTarget target =
-                    resolveBabbleCallTarget(fn, calleeExpr, receiverExpr, args, argOrigins);
+            BabbleCallContracts.ResolvedBabbleTarget target =
+                    contracts.resolveBabbleCallTarget(
+                            fn, calleeExpr, receiverExpr, args, argOrigins);
             if (target.invokedCbParamIdx() >= 0) {
                 return null;
             }
             SymbolicEffectSummary symbolic = target.symbolic();
-            BabbleParser.FunctionLiteralContext lit = ec.checker.literalOf(fn);
+            int targetCid = w.tree.typingFacts().functionLiteralId(fn);
             boolean parametricSymbolic =
                     symbolic != null
                             && symbolic.isParametric()
                             && fn.forwardedEffectParams().isEmpty();
             CallContract contract =
-                    buildBabbleContract(
+                    contracts.buildBabbleContract(
                             target.summary(),
                             isMethodCall,
                             resType,
                             fn.forwardedEffectParams(),
                             symbolic,
-                            lit);
+                            targetCid);
             List<CallTransfer.CallArg> memberArgs =
-                    buildBabbleArgs(
+                    contracts.buildBabbleArgs(
                             call,
                             fn.parameters(),
                             fn.forwardedEffectParams(),
                             parametricSymbolic ? symbolic : null,
                             args,
                             argExprs,
+                            argLabels,
                             argOrigins,
                             null);
             if (joinedArgs == null) {
@@ -650,8 +1025,8 @@ final class CallTargetResolver {
             }
             Map<Integer, List<CallTransfer.CallbackCandidate>> memberOmitted =
                     parametricSymbolic
-                            ? buildOmittedSymbolicDefaults(symbolic, memberArgs)
-                            : buildOmittedCallbackDefaults(fn, memberArgs);
+                            ? contracts.buildOmittedSymbolicDefaults(symbolic, memberArgs)
+                            : contracts.buildOmittedCallbackDefaults(fn, memberArgs);
             for (Map.Entry<Integer, List<CallTransfer.CallbackCandidate>> e :
                     memberOmitted.entrySet()) {
                 joinedOmitted
@@ -659,7 +1034,10 @@ final class CallTargetResolver {
                         .addAll(e.getValue());
             }
             joinedContract = joinedContract == null ? contract : joinedContract.join(contract);
-            lexicallyEnclosed &= (!isMethodCall && lit != null && isLexicallyEnclosedInWalker(lit));
+            lexicallyEnclosed &=
+                    (!isMethodCall
+                            && targetCid > 0
+                            && contracts.isLexicallyEnclosedInWalker(targetCid));
         }
         Reachability.Origin effectiveRecvOrig =
                 isSuperSel ? Reachability.Origin.ofThis(Reachability.THIS_KEY, false) : recvOrig;
@@ -670,13 +1048,13 @@ final class CallTargetResolver {
         CallTransfer.CallSiteInput input =
                 new CallTransfer.CallSiteInput(
                         call,
-                        calleeExpr.getText(),
+                        calleeLabel,
                         null,
                         resType,
                         isMethodCall,
                         isMethodCall && receiverExpr == null,
                         receiverExpr != null ? receiverExpr : call,
-                        receiverExpr != null ? receiverExpr.getText() : "this",
+                        receiverExpr != null ? w.tree.exprLabel(receiverExpr) : "this",
                         recvType,
                         effectiveRecvOrig,
                         calleeOrig != null ? calleeOrig : Reachability.Origin.IMMUTABLE,
@@ -686,11 +1064,6 @@ final class CallTargetResolver {
         return CallTransfer.apply(joinedContract, input, w.state, w);
     }
 
-    private record ResolvedBabbleTarget(
-            EffectChecker.CallableSummary summary,
-            SymbolicEffectSummary symbolic,
-            int invokedCbParamIdx) {}
-
     private boolean isFunctionFieldAccess(Type recvType, String memberName) {
         if (recvType == null || memberName == null) {
             return false;
@@ -698,7 +1071,7 @@ final class CallTargetResolver {
         boolean foundField = false;
         for (Type m : Type.membersOf(TypeAlgebra.unwrapFrozen(Type.withoutNull(recvType)))) {
             if (m instanceof Type.Instance inst) {
-                TypeNode.Member mem = ec.checker.findMemberOnNode(inst.node(), memberName);
+                TypeNode.Member mem = ec.host.findMember(inst.node(), memberName);
                 if (mem != null) {
                     if (mem.isMethod() || (inst.node().isInterface() && !mem.isMutable())) {
                         return false;
@@ -710,61 +1083,63 @@ final class CallTargetResolver {
         return foundField;
     }
 
-    Reachability.Origin evalBabbleCallableMember(
-            ParserRuleContext call,
-            BabbleParser.ExpressionContext calleeExpr,
+    private Reachability.Origin evalBabbleCallableMember(
+            TypedExpr call,
+            TypedExpr calleeExpr,
+            String calleeLabel,
             Reachability.Origin calleeOrig,
             Type.Function fn,
             LoweringTargets.SpreadAdapt[] explicitAdapts,
-            BabbleParser.ExpressionContext receiverExpr,
+            TypedExpr receiverExpr,
             Reachability.Origin recvOrig,
-            List<BabbleParser.CallParameterContext> args,
-            BabbleParser.ExpressionContext[] argExprs,
+            boolean isSuperSel,
+            boolean isFieldFunctionCall,
+            List<TypedExpr.CallArg> args,
+            TypedExpr[] argExprs,
+            String[] argLabels,
             Reachability.Origin[] argOrigins,
             Type resType) {
-        ResolvedBabbleTarget target =
-                resolveBabbleCallTarget(fn, calleeExpr, receiverExpr, args, argOrigins);
+        BabbleCallContracts.ResolvedBabbleTarget target =
+                contracts.resolveBabbleCallTarget(fn, calleeExpr, receiverExpr, args, argOrigins);
         EffectChecker.CallableSummary summary = target.summary();
         SymbolicEffectSummary symbolic = target.symbolic();
-        boolean isSuperSel =
-                calleeExpr instanceof BabbleParser.SelectorContext s
-                        && s.expression() instanceof BabbleParser.SuperExpressionContext;
-        boolean isFieldFunctionCall =
-                receiverExpr != null
-                        && calleeExpr instanceof BabbleParser.SelectorContext sel
-                        && isFunctionFieldAccess(
-                                w.effectiveType(receiverExpr), ScopeAnalysis.selectorName(sel));
         boolean isMethodCall =
                 (receiverExpr != null && !isFieldFunctionCall)
-                        || calleeExpr instanceof BabbleParser.SuperExpressionContext
+                        || calleeExpr instanceof TypedExpr.SuperRef
                         || isSuperSel;
-        if (isFieldFunctionCall) {
+        if (isFieldFunctionCall && receiverExpr != null) {
             w.recordTargetRead(recvOrig, w.effectiveType(receiverExpr));
         }
         Reachability.Origin effectiveRecvOrig =
                 isSuperSel ? Reachability.Origin.ofThis(Reachability.THIS_KEY, false) : recvOrig;
-        BabbleParser.FunctionLiteralContext lit = ec.checker.literalOf(fn);
+        int targetCid = w.tree.typingFacts().functionLiteralId(fn);
         boolean parametricSymbolic =
                 symbolic != null && symbolic.isParametric() && fn.forwardedEffectParams().isEmpty();
         CallContract contract =
-                buildBabbleContract(
-                        summary, isMethodCall, resType, fn.forwardedEffectParams(), symbolic, lit);
+                contracts.buildBabbleContract(
+                        summary,
+                        isMethodCall,
+                        resType,
+                        fn.forwardedEffectParams(),
+                        symbolic,
+                        targetCid);
         List<CallTransfer.CallArg> callArgs =
-                buildBabbleArgs(
+                contracts.buildBabbleArgs(
                         call,
                         fn.parameters(),
                         fn.forwardedEffectParams(),
                         parametricSymbolic ? symbolic : null,
                         args,
                         argExprs,
+                        argLabels,
                         argOrigins,
                         explicitAdapts);
         Map<Integer, List<CallTransfer.CallbackCandidate>> omittedDefaults =
                 parametricSymbolic
-                        ? buildOmittedSymbolicDefaults(symbolic, callArgs)
-                        : buildOmittedCallbackDefaults(fn, callArgs);
+                        ? contracts.buildOmittedSymbolicDefaults(symbolic, callArgs)
+                        : contracts.buildOmittedCallbackDefaults(fn, callArgs);
         boolean lexicallyEnclosed =
-                !isMethodCall && lit != null && isLexicallyEnclosedInWalker(lit);
+                !isMethodCall && targetCid > 0 && contracts.isLexicallyEnclosedInWalker(targetCid);
         Type recvType =
                 isMethodCall
                         ? (receiverExpr != null ? w.effectiveType(receiverExpr) : Type.ANY)
@@ -772,13 +1147,13 @@ final class CallTargetResolver {
         CallTransfer.CallSiteInput input =
                 new CallTransfer.CallSiteInput(
                         call,
-                        calleeExpr.getText(),
+                        calleeLabel,
                         null,
                         resType,
                         isMethodCall,
                         isMethodCall && receiverExpr == null,
                         receiverExpr != null ? receiverExpr : call,
-                        receiverExpr != null ? receiverExpr.getText() : "this",
+                        receiverExpr != null ? w.tree.exprLabel(receiverExpr) : "this",
                         recvType,
                         effectiveRecvOrig,
                         calleeOrig != null ? calleeOrig : Reachability.Origin.IMMUTABLE,
@@ -795,25 +1170,28 @@ final class CallTargetResolver {
         return out;
     }
 
-    Reachability.Origin evalDelegatingThisCall(
-            BabbleParser.CallContext cc,
-            BabbleParser.ExpressionContext calleeExpr,
-            List<BabbleParser.CallParameterContext> args,
-            BabbleParser.ExpressionContext[] argExprs,
+    private Reachability.Origin evalDelegatingThisCall(
+            TypedExpr.CallBabble cc,
+            int ctorIdx,
+            String calleeLabel,
+            List<TypedExpr.CallArg> args,
+            TypedExpr[] argExprs,
+            String[] argLabels,
             Reachability.Origin[] argOrigins) {
-        ScopeNode ts = BlockScopes.thisScope(w.ownerScope);
-        TypeNode node = ts != null ? ts.type : null;
+        TypedTypeDecl td = w.ownerTypeDecl;
+        if (td == null && cc.ownerTypeDeclId() > 0) {
+            td = w.tree.typeDecl(cc.ownerTypeDeclId());
+        }
+        TypeNode node = td != null ? td.typeNode() : null;
         if (node != null) {
-            int ctorIdx = ec.checker.resolvedConstructorIndexForEffects(cc);
             EffectChecker.CallableSummary cs = ec.constructorSummary(node, ctorIdx);
             if (cs != null) {
                 if (!cs.effects().borrowThis()) {
                     w.accum.borrowThis = false;
                 }
-                List<Type.Parameter> cParams =
-                        ec.checker.constructorParamsForEffects(node, ctorIdx);
+                List<Type.Parameter> cParams = ec.host.constructorParameters(node, ctorIdx);
                 for (int i = 0; i < args.size(); i++) {
-                    int pIdx = ec.checker.parameterIndexForArg(cParams, args, args.get(i));
+                    int pIdx = ArgumentBinder.parameterIndexForArg(cParams, args, i);
                     boolean storedInSelf = pIdx >= 0 && cs.ctorStoredParams().get(pIdx);
                     boolean uniqueP =
                             pIdx >= 0
@@ -826,17 +1204,25 @@ final class CallTargetResolver {
                         w.accum.ctorStoredParams.or(argOrigins[i].flattenElements().params);
                     }
                 }
-                Set<Integer> forwarded = constructorForwardedParams(node, ctorIdx, cParams);
+                Set<Integer> forwarded = contracts.constructorForwardedParams(td, ctorIdx);
                 CallContract contract =
-                        buildConstructorContract(
+                        contracts.buildConstructorContract(
                                 cs, forwarded, CallContract.ReturnRecipe.IMMUTABLE);
                 List<CallTransfer.CallArg> callArgs =
-                        buildBabbleArgs(
-                                cc, cParams, forwarded, null, args, argExprs, argOrigins, null);
+                        contracts.buildBabbleArgs(
+                                cc,
+                                cParams,
+                                forwarded,
+                                null,
+                                args,
+                                argExprs,
+                                argLabels,
+                                argOrigins,
+                                null);
                 CallTransfer.CallSiteInput input =
                         new CallTransfer.CallSiteInput(
                                 cc,
-                                calleeExpr.getText(),
+                                calleeLabel,
                                 null,
                                 Type.NULL,
                                 false,
@@ -848,26 +1234,25 @@ final class CallTargetResolver {
                                 Reachability.Origin.IMMUTABLE,
                                 false,
                                 callArgs,
-                                buildOmittedCallbackDefaults(cParams, forwarded, callArgs));
+                                contracts.buildOmittedCallbackDefaults(
+                                        cParams, forwarded, callArgs));
                 CallTransfer.apply(contract, input, w.state, w);
             }
         }
         return Reachability.Origin.IMMUTABLE;
     }
 
-    Reachability.Origin evalClassConstructorCall(
-            Type.ClassValue cv,
-            ParserRuleContext call,
-            BabbleParser.ExpressionContext calleeExpr,
-            List<BabbleParser.CallParameterContext> args,
-            BabbleParser.ExpressionContext[] argExprs,
+    private Reachability.Origin evalClassConstructorCall(
+            TypeNode node,
+            int ctorIdx,
+            TypedExpr call,
+            String calleeLabel,
+            List<TypedExpr.CallArg> args,
+            TypedExpr[] argExprs,
+            String[] argLabels,
             Reachability.Origin[] argOrigins,
             Type resType) {
-        int ctorIdx =
-                call instanceof BabbleParser.CallContext cc
-                        ? ec.checker.resolvedConstructorIndexForEffects(cc)
-                        : 0;
-        EffectChecker.CallableSummary cs = ec.constructorSummary(cv.node(), ctorIdx);
+        EffectChecker.CallableSummary cs = ec.constructorSummary(node, ctorIdx);
         boolean imm = ec.javaResolver.isDeeplyImmutable(resType);
         boolean ctorHermetic = cs != null && cs.effects().isHermetic();
         boolean ctorFresh = ctorHermetic && cs.effects().borrowThis();
@@ -875,9 +1260,11 @@ final class CallTargetResolver {
                 ctorFresh
                         ? Reachability.Origin.ofUnique(call, null, imm)
                         : Reachability.Origin.ofExternal(call, imm);
-        if (cv.node().ctx instanceof BabbleParser.ClassExpressionContext clsCtx) {
+        TypedTypeDecl clsDecl = w.tree.typeDeclByNodeId(node.id);
+        if (clsDecl != null && !clsDecl.capturedBindings().isEmpty()) {
             Reachability.Origin clsCaptured =
-                    InitEffectAnalyzer.collectCapturedOrigin(ec, w, clsCtx, "captured class", call);
+                    InitEffectAnalyzer.collectCapturedOrigin(
+                            ec, w, clsDecl.capturedBindings(), 0, clsDecl, "captured class", call);
             if (clsCaptured != Reachability.Origin.IMMUTABLE) {
                 ctorOrigin =
                         ctorOrigin == Reachability.Origin.IMMUTABLE
@@ -887,12 +1274,11 @@ final class CallTargetResolver {
             }
         }
         if (cs != null) {
-            List<Type.Parameter> cParams =
-                    ec.checker.constructorParamsForEffects(cv.node(), ctorIdx);
+            List<Type.Parameter> cParams = ec.host.constructorParameters(node, ctorIdx);
             boolean directPrimaryFields =
-                    InitEffectAnalyzer.isDirectPrimaryFieldConstructor(cv.node(), ctorIdx);
+                    InitEffectAnalyzer.isDirectPrimaryFieldConstructor(w.tree, node, ctorIdx);
             for (int i = 0; i < args.size(); i++) {
-                int pIdx = ec.checker.parameterIndexForArg(cParams, args, args.get(i));
+                int pIdx = ArgumentBinder.parameterIndexForArg(cParams, args, i);
                 boolean storedInSelf = pIdx >= 0 && cs.ctorStoredParams().get(pIdx);
                 CallContract.SlotMode pm =
                         pIdx >= 0 && pIdx < cs.paramModes().length
@@ -920,16 +1306,25 @@ final class CallTargetResolver {
                     }
                 }
             }
-            Set<Integer> forwarded = constructorForwardedParams(cv.node(), ctorIdx, cParams);
+            Set<Integer> forwarded = contracts.constructorForwardedParams(clsDecl, ctorIdx);
             CallContract contract =
-                    buildConstructorContract(cs, forwarded, CallContract.ReturnRecipe.IMMUTABLE);
+                    contracts.buildConstructorContract(
+                            cs, forwarded, CallContract.ReturnRecipe.IMMUTABLE);
             List<CallTransfer.CallArg> callArgs =
-                    buildBabbleArgs(
-                            call, cParams, forwarded, null, args, argExprs, argOrigins, null);
+                    contracts.buildBabbleArgs(
+                            call,
+                            cParams,
+                            forwarded,
+                            null,
+                            args,
+                            argExprs,
+                            argLabels,
+                            argOrigins,
+                            null);
             CallTransfer.CallSiteInput input =
                     new CallTransfer.CallSiteInput(
                             call,
-                            calleeExpr.getText(),
+                            calleeLabel,
                             null,
                             Type.NULL,
                             false,
@@ -941,792 +1336,13 @@ final class CallTargetResolver {
                             Reachability.Origin.IMMUTABLE,
                             false,
                             callArgs,
-                            buildOmittedCallbackDefaults(cParams, forwarded, callArgs));
+                            contracts.buildOmittedCallbackDefaults(cParams, forwarded, callArgs));
             CallTransfer.apply(contract, input, w.state, w);
         }
         return ctorOrigin;
     }
 
-    private CallContract buildBabbleContract(
-            EffectChecker.CallableSummary summary,
-            boolean isMethodCall,
-            Type resType,
-            Set<Integer> forwardedEffectParams,
-            SymbolicEffectSummary symbolic,
-            BabbleParser.FunctionLiteralContext calleeLit) {
-        boolean effectiveBorrowRecv =
-                !isMethodCall
-                        || summary.effects().borrowThis()
-                        || (summary.purity().mutatesNothing()
-                                && !summary.effects().mutThis()
-                                && summary.effects().isNothrow()
-                                && ec.javaResolver.isDeeplyImmutable(resType));
-        CallContract.SlotMode recvMode =
-                isMethodCall
-                        ? new CallContract.SlotMode(
-                                summary.effects().mutThis(),
-                                summary.effects().mutThis() && !summary.deepMutThis(),
-                                effectiveBorrowRecv,
-                                false,
-                                summary.readsThis())
-                        : summary.receiverMode();
-        List<CallContract.CallbackClause> cbs;
-        if (!forwardedEffectParams.isEmpty()) {
-            cbs = buildForwardedCallbackClauses(forwardedEffectParams, symbolic);
-        } else if (symbolic != null && symbolic.isParametric()) {
-            cbs = buildSymbolicCallbackClauses(symbolic);
-        } else {
-            cbs = List.of();
-        }
-        Set<Object> retLocals = Set.of();
-        if (calleeLit != null) {
-            Set<ParserRuleContext> raw = ec.returnedFrameLocals.get(calleeLit);
-            if (raw != null && !raw.isEmpty()) {
-                Set<Object> copy = Collections.newSetFromMap(new IdentityHashMap<>());
-                copy.addAll(raw);
-                retLocals = copy;
-            }
-        }
-        boolean purePreserveFresh =
-                summary.returnKnown()
-                        && summary.purity() == Purity.PURE
-                        && !(isMethodCall && summary.effects().mutThis())
-                        && summary.frameWriteOwners().isEmpty();
-        CallContract.ReturnRecipe recipe =
-                new CallContract.ReturnRecipe.SummaryFlow(
-                        summary.returnKnown(),
-                        summary.returnThis(),
-                        summary.returnParams(),
-                        summary.returnExternal(),
-                        retLocals,
-                        purePreserveFresh);
-        boolean localFreshRecvConfined =
-                summary.effects().isHermetic()
-                        && effectiveBorrowRecv
-                        && summary.purity().mutatesNothing();
-        return new CallContract(
-                summary.effects(),
-                summary.throwsJavaError(),
-                false,
-                false,
-                false,
-                summary.frameReadOwners(),
-                summary.frameWriteOwners(),
-                recvMode,
-                summary.paramModes(),
-                false,
-                cbs,
-                recipe,
-                localFreshRecvConfined);
-    }
-
-    private CallContract buildConstructorContract(
-            EffectChecker.CallableSummary cs,
-            Set<Integer> forwarded,
-            CallContract.ReturnRecipe recipe) {
-        return new CallContract(
-                cs.effects(),
-                cs.throwsJavaError(),
-                false,
-                false,
-                false,
-                cs.frameReadOwners(),
-                cs.frameWriteOwners(),
-                null,
-                cs.paramModes(),
-                false,
-                buildForwardedCallbackClauses(forwarded, null),
-                recipe,
-                false);
-    }
-
-    private List<CallContract.CallbackClause> buildForwardedCallbackClauses(
-            Set<Integer> forwarded, SymbolicEffectSummary concreteSym) {
-        if (forwarded.isEmpty()) {
-            return List.of();
-        }
-        List<CallContract.CallbackClause> cbs = new ArrayList<>(forwarded.size());
-        for (int pIdx : forwarded) {
-            CallContract.CallbackReturnSink sink =
-                    concreteSym != null
-                            ? concreteSym.returnSinkFor(pIdx)
-                            : CallContract.CallbackReturnSink.ESCAPED;
-            cbs.add(
-                    new CallContract.CallbackClause(
-                            pIdx,
-                            CallContract.CallbackInvocation.SYNCHRONOUS,
-                            true,
-                            null,
-                            sink,
-                            null));
-        }
-        return List.copyOf(cbs);
-    }
-
-    private List<CallContract.CallbackClause> buildSymbolicCallbackClauses(
-            SymbolicEffectSummary sym) {
-        List<CallContract.CallbackClause> cbs = new ArrayList<>();
-        for (int cbIdx = sym.calledCallbacks.nextSetBit(0);
-                cbIdx >= 0;
-                cbIdx = sym.calledCallbacks.nextSetBit(cbIdx + 1)) {
-            long[] pm =
-                    (cbIdx < sym.paramFlow.length && sym.paramFlow[cbIdx] != null)
-                            ? sym.paramFlow[cbIdx]
-                            : new long[0];
-            boolean[] tf =
-                    (cbIdx < sym.thisFlow.length && sym.thisFlow[cbIdx] != null)
-                            ? sym.thisFlow[cbIdx]
-                            : new boolean[0];
-            boolean[] ef =
-                    (cbIdx < sym.extFlow.length && sym.extFlow[cbIdx] != null)
-                            ? sym.extFlow[cbIdx]
-                            : new boolean[0];
-            CallContract.CallbackArgFlow flow =
-                    new CallContract.CallbackArgFlow(pm, tf, ef, new boolean[0]);
-            cbs.add(
-                    new CallContract.CallbackClause(
-                            cbIdx,
-                            CallContract.CallbackInvocation.SYNCHRONOUS,
-                            false,
-                            flow,
-                            sym.returnSinkFor(cbIdx),
-                            null));
-        }
-        return List.copyOf(cbs);
-    }
-
-    private List<CallTransfer.CallArg> buildBabbleArgs(
-            ParserRuleContext call,
-            List<Type.Parameter> calleeParams,
-            Set<Integer> forwardedEffectParams,
-            SymbolicEffectSummary parametricSym,
-            List<BabbleParser.CallParameterContext> args,
-            BabbleParser.ExpressionContext[] argExprs,
-            Reachability.Origin[] argOrigins,
-            LoweringTargets.SpreadAdapt[] explicitAdapts) {
-        List<CallTransfer.CallArg> out = new ArrayList<>(args.size());
-        for (int i = 0; i < args.size(); i++) {
-            int pIdx = ec.checker.parameterIndexForArg(calleeParams, args, args.get(i));
-            Type argType = w.effectiveType(argExprs[i]);
-            Reachability.Origin effectiveOrig = argOrigins[i];
-            boolean copiedSpread = false;
-            boolean mutCopiedSpread = false;
-            if (ScopeAnalysis.isSpread(args.get(i))) {
-                w.recordTargetRead(argOrigins[i], argType);
-                LoweringTargets.SpreadAdapt adapt =
-                        explicitAdapts != null
-                                ? (i < explicitAdapts.length ? explicitAdapts[i] : null)
-                                : ec.checker.spreadAdapt(call, i);
-                if (adapt != null
-                        && (adapt.kind() == LoweringTargets.SpreadKind.TO_LIST_COPY
-                                || adapt.kind() == LoweringTargets.SpreadKind.TO_ARRAY)) {
-                    copiedSpread = true;
-                    Type unwrappedArg = TypeAlgebra.unwrapFrozen(Type.withoutNull(argType));
-                    if (!(unwrappedArg instanceof Type.Array)) {
-                        // Spreading a non-array Iterable eagerly iterates it via
-                        // iterator()/hasNext()/next() (which may throw CME or perform io/volatile).
-                        TypeChecker.ForIterableInfo iterInfo =
-                                ec.checker.resolveForIterableInfoForEffects(argType);
-                        if (iterInfo != null) {
-                            OperatorAndLoopEffectAnalyzer.applyForIterableEffects(
-                                    w,
-                                    argType,
-                                    iterInfo,
-                                    argOrigins[i],
-                                    argExprs[i],
-                                    new boolean[3]);
-                        } else {
-                            w.accum.nothrow = false;
-                        }
-                    }
-                    Type elemType = ec.checker.extractSequenceElement(argType);
-                    if ((elemType != null && ec.javaResolver.isDeeplyImmutable(elemType))
-                            || w.isUnattachedUniqueOrImmutable(argOrigins[i], argType)) {
-                        effectiveOrig = Reachability.Origin.ofUnique(argExprs[i], null, false);
-                    } else {
-                        mutCopiedSpread = true;
-                        effectiveOrig =
-                                Reachability.Origin.ofUnique(argExprs[i], null, false)
-                                        .absorbElement(argOrigins[i]);
-                    }
-                }
-            }
-            String pName =
-                    pIdx >= 0 && pIdx < calleeParams.size()
-                            ? calleeParams.get(pIdx).name()
-                            : ("#" + i);
-            boolean isForwardedSlot = forwardedEffectParams.contains(pIdx);
-            boolean isSymbolicCbSlot =
-                    parametricSym != null && pIdx >= 0 && parametricSym.calledCallbacks.get(pIdx);
-            boolean forwardedParam =
-                    (isForwardedSlot || isSymbolicCbSlot) && isForwardedParamExpr(argExprs[i]);
-            int ownerSymIdx =
-                    isSymbolicCbSlot && !forwardedParam
-                            ? w.resolveParamCallbackIndex(argExprs[i])
-                            : -1;
-            List<CallTransfer.CallbackCandidate> candidates = List.of();
-            if ((isForwardedSlot || isSymbolicCbSlot) && !forwardedParam && ownerSymIdx < 0) {
-                candidates = buildBabbleCallbackCandidates(argType, effectiveOrig);
-            }
-            out.add(
-                    new CallTransfer.CallArg(
-                            pIdx,
-                            pName,
-                            argExprs[i].getText(),
-                            argExprs[i],
-                            argType,
-                            argOrigins[i],
-                            effectiveOrig,
-                            copiedSpread,
-                            mutCopiedSpread,
-                            InitEffectAnalyzer.isDirectThisExpr(argExprs[i]),
-                            true,
-                            forwardedParam,
-                            ownerSymIdx,
-                            candidates));
-        }
-        return out;
-    }
-
-    private List<CallTransfer.CallbackCandidate> buildBabbleCallbackCandidates(
-            Type argType, Reachability.Origin argOrig) {
-        List<CallTransfer.CallbackCandidate> out = new ArrayList<>();
-        for (Type m : Type.membersOf(argType)) {
-            if (m instanceof Type.Function f) {
-                out.add(candidateForFunction(f, argOrig));
-            } else if (m instanceof Type.Overloaded ov) {
-                for (Type.Function f : ov.alternatives()) {
-                    out.add(candidateForFunction(f, argOrig));
-                }
-            } else if (m instanceof Type.JavaMethod jm) {
-                EffectChecker.JavaCallProfile prof =
-                        ec.javaResolver.resolveJavaMethodProfile(jm.owner(), jm.name());
-                out.add(
-                        new CallTransfer.CallbackCandidate(
-                                false,
-                                prof.effects(),
-                                !prof.effects().isNothrow(),
-                                prof.receiverMode(),
-                                prof.paramModes(),
-                                Set.of(),
-                                Set.of(),
-                                false,
-                                jm.name(),
-                                false,
-                                argOrig != null
-                                        ? argOrig.flattenElements()
-                                        : Reachability.Origin.IMMUTABLE,
-                                false,
-                                EffectChecker.EMPTY_SUMMARY_BITS));
-            } else if (m instanceof Type.ClassValue cv && !cv.node().isInterface()) {
-                int ctorCount = Math.max(1, cv.node().constructors.size());
-                boolean added = false;
-                for (int ci = 0; ci < ctorCount; ci++) {
-                    EffectChecker.CallableSummary cs = ec.constructorSummary(cv.node(), ci);
-                    if (cs == null) {
-                        continue;
-                    }
-                    added = true;
-                    out.add(
-                            new CallTransfer.CallbackCandidate(
-                                    false,
-                                    cs.effects(),
-                                    cs.throwsJavaError(),
-                                    CallContract.SlotMode.CONST_BORROW,
-                                    cs.paramModes(),
-                                    cs.frameReadOwners(),
-                                    cs.frameWriteOwners(),
-                                    false,
-                                    null,
-                                    false,
-                                    argOrig != null
-                                            ? argOrig.flattenElements()
-                                            : Reachability.Origin.IMMUTABLE,
-                                    false,
-                                    cs.ctorStoredParams()));
-                }
-                if (!added) {
-                    out.add(CallTransfer.CallbackCandidate.UNKNOWN);
-                }
-            } else if (m != Type.ERROR && m != Type.NULL) {
-                out.add(CallTransfer.CallbackCandidate.UNKNOWN);
-            }
-        }
-        return out;
-    }
-
-    private CallTransfer.CallbackCandidate candidateForFunction(
-            Type.Function fn, Reachability.Origin argOrig) {
-        BabbleParser.FunctionLiteralContext lit = ec.checker.literalOf(fn);
-        boolean immRet = ec.javaResolver.isDeeplyImmutable(fn.result());
-        if (lit != null && ec.summaries.containsKey(lit)) {
-            EffectChecker.CallableSummary sum = ec.summaries.get(lit);
-            Reachability.Origin retOrig =
-                    immRet
-                            ? Reachability.Origin.IMMUTABLE
-                            : JavaCallLowering.computeCandidateReturnOrigin(
-                                    ec, w, lit, sum, argOrig);
-            return new CallTransfer.CallbackCandidate(
-                    false,
-                    sum.effects(),
-                    sum.throwsJavaError(),
-                    sum.receiverMode(),
-                    sum.paramModes(),
-                    sum.frameReadOwners(),
-                    sum.frameWriteOwners(),
-                    false,
-                    null,
-                    isLexicallyEnclosedInWalker(lit),
-                    retOrig,
-                    sum.returnKnown(),
-                    sum.returnParams());
-        }
-        CallContract.SlotMode[] pModes = slotModesFromParameters(fn.parameters());
-        return new CallTransfer.CallbackCandidate(
-                false,
-                fn.effects(),
-                !fn.effects().isNothrow(),
-                new CallContract.SlotMode(
-                        fn.effects().mutThis(), false, fn.effects().borrowThis(), false, true),
-                pModes,
-                Set.of(),
-                Set.of(),
-                false,
-                null,
-                false,
-                immRet || argOrig == null
-                        ? Reachability.Origin.IMMUTABLE
-                        : argOrig.flattenElements(),
-                immRet,
-                EffectChecker.EMPTY_SUMMARY_BITS);
-    }
-
-    private Map<Integer, List<CallTransfer.CallbackCandidate>> buildOmittedSymbolicDefaults(
-            SymbolicEffectSummary sym, List<CallTransfer.CallArg> callArgs) {
-        Set<Integer> supplied = new HashSet<>();
-        for (CallTransfer.CallArg a : callArgs) {
-            if (a.formalIndex() >= 0) {
-                supplied.add(a.formalIndex());
-            }
-        }
-        Map<Integer, List<CallTransfer.CallbackCandidate>> out = new HashMap<>();
-        for (int cbIdx = sym.calledCallbacks.nextSetBit(0);
-                cbIdx >= 0;
-                cbIdx = sym.calledCallbacks.nextSetBit(cbIdx + 1)) {
-            if (supplied.contains(cbIdx)) {
-                continue;
-            }
-            EffectSet defEff =
-                    cbIdx < sym.defaultCallbackEffects.length
-                                    && sym.defaultCallbackEffects[cbIdx] != null
-                            ? sym.defaultCallbackEffects[cbIdx]
-                            : EffectSet.EMPTY;
-            out.put(
-                    cbIdx,
-                    List.of(
-                            new CallTransfer.CallbackCandidate(
-                                    false,
-                                    defEff,
-                                    !defEff.isNothrow(),
-                                    CallContract.SlotMode.CONST_BORROW,
-                                    new CallContract.SlotMode[0],
-                                    Set.of(),
-                                    Set.of(),
-                                    false,
-                                    null,
-                                    false,
-                                    Reachability.Origin.IMMUTABLE)));
-        }
-        return out;
-    }
-
-    private Map<Integer, List<CallTransfer.CallbackCandidate>> buildOmittedCallbackDefaults(
-            Type.Function fn, List<CallTransfer.CallArg> callArgs) {
-        return buildOmittedCallbackDefaults(fn.parameters(), fn.forwardedEffectParams(), callArgs);
-    }
-
-    private Map<Integer, List<CallTransfer.CallbackCandidate>> buildOmittedCallbackDefaults(
-            List<Type.Parameter> params,
-            Set<Integer> forwarded,
-            List<CallTransfer.CallArg> callArgs) {
-        if (forwarded.isEmpty()) {
-            return Map.of();
-        }
-        Set<Integer> supplied = new HashSet<>();
-        for (CallTransfer.CallArg a : callArgs) {
-            if (a.formalIndex() >= 0) {
-                supplied.add(a.formalIndex());
-            }
-        }
-        Map<Integer, List<CallTransfer.CallbackCandidate>> out = new HashMap<>();
-        for (int pIdx : forwarded) {
-            if (supplied.contains(pIdx) || pIdx < 0 || pIdx >= params.size()) {
-                continue;
-            }
-            Type paramType = params.get(pIdx).type();
-            List<CallTransfer.CallbackCandidate> defs = new ArrayList<>();
-            for (Type m : Type.membersOf(paramType)) {
-                if (m instanceof Type.Function f) {
-                    defs.add(candidateForStaticFunctionType(f));
-                } else if (m instanceof Type.Overloaded ov) {
-                    for (Type.Function f : ov.alternatives()) {
-                        defs.add(candidateForStaticFunctionType(f));
-                    }
-                }
-            }
-            if (!defs.isEmpty()) {
-                out.put(pIdx, defs);
-            }
-        }
-        return out;
-    }
-
-    private CallTransfer.CallbackCandidate candidateForStaticFunctionType(Type.Function fn) {
-        return new CallTransfer.CallbackCandidate(
-                false,
-                fn.effects(),
-                !fn.effects().isNothrow(),
-                new CallContract.SlotMode(
-                        fn.effects().mutThis(), false, fn.effects().borrowThis(), false, true),
-                slotModesFromParameters(fn.parameters()),
-                Set.of(),
-                Set.of(),
-                false,
-                null,
-                false,
-                Reachability.Origin.IMMUTABLE);
-    }
-
-    private CallContract.SlotMode[] slotModesFromParameters(List<Type.Parameter> params) {
-        CallContract.SlotMode[] out = new CallContract.SlotMode[params.size()];
-        for (int i = 0; i < params.size(); i++) {
-            Type.Parameter p = params.get(i);
-            out[i] =
-                    new CallContract.SlotMode(
-                            p.mut(),
-                            false,
-                            p.borrow(),
-                            p.unique(),
-                            !ec.javaResolver.isDeeplyImmutable(p.type()));
-        }
-        return out;
-    }
-
-    private Set<Integer> constructorForwardedParams(
-            TypeNode node, int ctorIdx, List<Type.Parameter> cParams) {
-        if (node == null || ctorIdx < 0 || ctorIdx >= node.constructors.size()) {
-            return Set.of();
-        }
-        TypeNode.Constructor ctor = node.constructors.get(ctorIdx);
-        if (ctor.initBlock == null || ctor.initBlock.effectPrefix() == null) {
-            return Set.of();
-        }
-        return TypeAnnotations.resolveForwardedParams(ctor.initBlock.effectPrefix(), cParams);
-    }
-
-    boolean isForwardedParamExpr(BabbleParser.ExpressionContext expr) {
-        BabbleParser.ExpressionContext unwrapped = EffectBodyWalker.unwrapParens(expr);
-        if (!(unwrapped instanceof BabbleParser.SelectorContext s) || s.expression() != null) {
-            return false;
-        }
-        Object resolved =
-                ec.checker.resolveNameForEffects(s.ID().getText(), ec.checker.occurrenceScopeOf(s));
-        if (!(resolved instanceof ParserRuleContext decl)) {
-            return false;
-        }
-        Integer idx = w.config.paramIndex().get(decl);
-        if (idx != null && w.config.forwardedParams().contains(idx)) {
-            return true;
-        }
-        if (decl instanceof BabbleParser.FnParamContext param) {
-            if (w.owner instanceof BabbleParser.FunctionLiteralContext ownerFn
-                    && EffectModifiers.capturesCallback(ownerFn, param)) {
-                return true;
-            }
-            for (BabbleParser.FunctionLiteralContext encFn : w.callingFrameChain) {
-                List<BabbleParser.FnParamContext> encParams = encFn.fnParameters().fnParam();
-                int encIdx = encParams.indexOf(decl);
-                if (encIdx >= 0
-                                && EffectModifiers.resolveForwardedParamIndices(encFn)
-                                        .contains(encIdx)
-                        || EffectModifiers.capturesCallback(encFn, param)) {
-                    w.accum.nothrow = false;
-                    w.accum.terminating = false;
-                    return true;
-                }
-            }
-        }
-        return false;
-    }
-
-    private EffectSet withCapturedCallbackEffects(
-            Type.Function fn, BabbleParser.ExpressionContext calleeExpr) {
-        EffectSet effects = fn.effects();
-        for (String name : fn.capturedCallings()) {
-            Object resolved =
-                    ec.checker.resolveNameForEffects(
-                            name, ec.checker.occurrenceScopeOf(calleeExpr));
-            if (resolved instanceof BabbleParser.FnParamContext param) {
-                if (forwardsParameter(param)) {
-                    w.accum.stmtHasSideEffect = true;
-                    continue;
-                }
-                if (ec.checker.typeOfDeclarationForEffects(param) instanceof Type.Function cb) {
-                    effects = effects.combineForwarded(cb.effects());
-                    continue;
-                }
-            }
-            effects = effects.combineForwarded(EffectSet.IO_DECLARED);
-        }
-        return effects;
-    }
-
-    private boolean forwardsParameter(BabbleParser.FnParamContext param) {
-        Integer idx = w.config.paramIndex().get(param);
-        if (idx != null && w.config.forwardedParams().contains(idx)) {
-            return true;
-        }
-        if (w.owner instanceof BabbleParser.FunctionLiteralContext ownerFn
-                && EffectModifiers.capturesCallback(ownerFn, param)) {
-            return true;
-        }
-        for (BabbleParser.FunctionLiteralContext encFn : w.callingFrameChain) {
-            int encIdx = encFn.fnParameters().fnParam().indexOf(param);
-            if (encIdx >= 0 && EffectModifiers.resolveForwardedParamIndices(encFn).contains(encIdx)
-                    || EffectModifiers.capturesCallback(encFn, param)) {
-                w.accum.nothrow = false;
-                w.accum.terminating = false;
-                return true;
-            }
-        }
-        return false;
-    }
-
-    private int resolveDirectForwardedParamIndex(BabbleParser.ExpressionContext expr) {
-        BabbleParser.ExpressionContext unwrapped = EffectBodyWalker.unwrapParens(expr);
-        if (!(unwrapped instanceof BabbleParser.SelectorContext s) || s.expression() != null) {
-            return -1;
-        }
-        Object resolved =
-                ec.checker.resolveNameForEffects(s.ID().getText(), ec.checker.occurrenceScopeOf(s));
-        if (!(resolved instanceof ParserRuleContext decl)) {
-            return -1;
-        }
-        Integer idx = w.config.paramIndex().get(decl);
-        return (idx != null && w.config.forwardedParams().contains(idx)) ? idx : -1;
-    }
-
-    private ResolvedBabbleTarget resolveBabbleCallTarget(
-            Type.Function fn,
-            BabbleParser.ExpressionContext calleeExpr,
-            BabbleParser.ExpressionContext receiverExpr,
-            List<BabbleParser.CallParameterContext> args,
-            Reachability.Origin[] argOrigins) {
-        if (isForwardedParamExpr(calleeExpr)) {
-            w.accum.stmtHasSideEffect = true;
-            MatchEffectAnalyzer.checkCaseForwardedCallback(w, calleeExpr);
-            int n = fn.parameters().size();
-            boolean[] mp = new boolean[n];
-            boolean[] bp = new boolean[n];
-            boolean[] up = new boolean[n];
-            for (int i = 0; i < n; i++) {
-                mp[i] = fn.parameters().get(i).mut();
-                bp[i] = fn.parameters().get(i).borrow();
-                up[i] = fn.parameters().get(i).unique();
-            }
-            EffectSet pureModForward =
-                    EffectSet.ofInferred(
-                            EnumSet.of(
-                                    Effect.PURE,
-                                    Effect.HERMETIC,
-                                    Effect.DETERMINISTIC,
-                                    Effect.NOTHROW),
-                            false,
-                            true,
-                            fn.effects().uniqueResult(),
-                            true);
-            return new ResolvedBabbleTarget(
-                    new EffectChecker.CallableSummary(pureModForward, mp, bp, up),
-                    null,
-                    resolveDirectForwardedParamIndex(calleeExpr));
-        }
-
-        EffectChecker.CallableSummary unforwarded =
-                EffectModifiers.unforwardedEnclosingCallingSummary(ec, w, fn, calleeExpr);
-        if (unforwarded != null) {
-            return new ResolvedBabbleTarget(unforwarded, null, -1);
-        }
-
-        int cbParamIdx = w.resolveParamCallbackIndex(calleeExpr);
-        if (cbParamIdx >= 0) {
-            w.accum.stmtHasSideEffect = true;
-            w.symbolic.calledCallbacks.set(cbParamIdx);
-            for (int i = 0; i < args.size(); i++) {
-                int slotIdx = ec.checker.parameterIndexForArg(fn.parameters(), args, args.get(i));
-                if (slotIdx >= 0) {
-                    w.recordCallbackArgFlow(cbParamIdx, slotIdx, argOrigins[i]);
-                }
-            }
-            int n = fn.parameters().size();
-            boolean[] mp = new boolean[n];
-            boolean[] bp = EffectChecker.allTrue(n);
-            boolean[] up = new boolean[n];
-            for (int i = 0; i < n; i++) {
-                up[i] = fn.parameters().get(i).unique();
-                if (up[i]) {
-                    bp[i] = false;
-                }
-            }
-            EffectSet pureResidual =
-                    EffectSet.ofInferred(
-                            EnumSet.of(
-                                    Effect.PURE,
-                                    Effect.HERMETIC,
-                                    Effect.DETERMINISTIC,
-                                    Effect.NOTHROW),
-                            false,
-                            true,
-                            fn.effects().uniqueResult(),
-                            true);
-            return new ResolvedBabbleTarget(
-                    new EffectChecker.CallableSummary(pureResidual, mp, bp, up), null, cbParamIdx);
-        }
-
-        if (ec.checker.isBuiltinFunction(fn)) {
-            int n = fn.parameters().size();
-            boolean[] mp = new boolean[n];
-            boolean[] bp = new boolean[n];
-            boolean[] up = new boolean[n];
-            for (int i = 0; i < n; i++) {
-                mp[i] = fn.parameters().get(i).mut();
-                bp[i] = fn.parameters().get(i).borrow();
-                up[i] = fn.parameters().get(i).unique();
-            }
-            return new ResolvedBabbleTarget(
-                    new EffectChecker.CallableSummary(fn.effects(), mp, bp, up), null, -1);
-        }
-
-        BabbleParser.FunctionLiteralContext targetLit =
-                resolveConcreteBabbleTarget(fn, receiverExpr);
-        if (targetLit != null && EffectModifiers.capturesCallbacks(targetLit)) {
-            targetLit = null;
-        } else if (targetLit != null) {
-            EffectChecker.ParsedPrefix targetPrefix =
-                    ec.modifiers.parseFunctionPrefix(targetLit, false);
-            SymbolicEffectSummary sym = ec.symbolicSummaries.get(targetLit);
-            if (!targetPrefix.axiom()
-                    && !targetPrefix.explicitVolatile()
-                    && !targetPrefix.io()
-                    && fn.forwardedEffectParams().isEmpty()
-                    && sym != null
-                    && sym.isParametric()) {
-                return new ResolvedBabbleTarget(residualSummaryOf(sym), sym, -1);
-            }
-            EffectChecker.CallableSummary base = ec.summaries.get(targetLit);
-            if (base != null) {
-                EffectChecker.CallableSummary resolved;
-                if (targetLit != w.owner
-                        && (targetPrefix.io() || targetPrefix.explicitVolatile())) {
-                    EffectChecker.CallableSummary vis = ec.visibleSummaries.get(targetLit);
-                    resolved = vis != null ? vis : ec.buildVisibleSummary(targetLit, base);
-                } else {
-                    resolved = ec.visibleSummaries.getOrDefault(targetLit, base);
-                }
-                return new ResolvedBabbleTarget(resolved, sym, -1);
-            }
-        } else if (!(receiverExpr != null
-                && w.effectiveType(receiverExpr) instanceof Type.Instance inst
-                && inst.node().isInterface())) {
-            TypedModuleSummary.CallableEffectTemplate template =
-                    ec.checker.remoteCallableTemplate(fn);
-            if (template != null) {
-                SymbolicEffectSummary sym = template.summary();
-                if (sym.isParametric() && fn.forwardedEffectParams().isEmpty()) {
-                    return new ResolvedBabbleTarget(residualSummaryOf(sym), sym, -1);
-                }
-                return new ResolvedBabbleTarget(template.base(), sym, -1);
-            }
-        }
-
-        int n = fn.parameters().size();
-        boolean[] mp = new boolean[n];
-        boolean[] bp = new boolean[n];
-        boolean[] up = new boolean[n];
-        boolean[] rp = new boolean[n];
-        for (int i = 0; i < n; i++) {
-            Type.Parameter p = fn.parameters().get(i);
-            mp[i] = p.mut();
-            bp[i] = p.borrow();
-            up[i] = p.unique();
-            rp[i] = !ec.javaResolver.isDeeplyImmutable(p.type());
-        }
-        EffectSet effects =
-                fn.capturedCallings().isEmpty()
-                        ? fn.effects()
-                        : withCapturedCallbackEffects(fn, calleeExpr);
-        EffectChecker.CallableSummary sigSum =
-                new EffectChecker.CallableSummary(
-                        effects,
-                        mp,
-                        bp,
-                        up,
-                        Set.of(),
-                        Set.of(),
-                        effects.mutThis(),
-                        EffectChecker.EMPTY_SUMMARY_BITS,
-                        false,
-                        false,
-                        false,
-                        EffectChecker.EMPTY_SUMMARY_BITS,
-                        rp,
-                        true,
-                        !effects.isNothrow());
-        return new ResolvedBabbleTarget(sigSum, null, -1);
-    }
-
-    private static EffectChecker.CallableSummary residualSummaryOf(SymbolicEffectSummary sym) {
-        return new EffectChecker.CallableSummary(
-                sym.residualEffects,
-                sym.residualMutParams,
-                sym.residualBorrowParams,
-                sym.base.uniqueParams(),
-                sym.base.frameReadOwners(),
-                sym.base.frameWriteOwners(),
-                sym.base.deepMutThis(),
-                sym.base.returnParams(),
-                sym.base.returnThis(),
-                sym.base.returnExternal(),
-                sym.base.returnKnown(),
-                sym.base.ctorStoredParams(),
-                sym.residualReadParams,
-                sym.residualReadsThis,
-                sym.base.throwsJavaError());
-    }
-
-    private BabbleParser.FunctionLiteralContext resolveConcreteBabbleTarget(
-            Type.Function fn, BabbleParser.ExpressionContext receiverExpr) {
-        if (receiverExpr != null) {
-            Type recvType = w.effectiveType(receiverExpr);
-            if (recvType instanceof Type.Instance inst && inst.node().isInterface()) {
-                return null;
-            }
-        }
-        return ec.checker.literalOf(fn);
-    }
-
-    private boolean isLexicallyEnclosedInWalker(BabbleParser.FunctionLiteralContext lit) {
-        ParserRuleContext cur = lit.getParent();
-        while (cur != null) {
-            if (cur == w.owner || w.frameChain.contains(cur)) {
-                return true;
-            }
-            if (cur instanceof BabbleParser.ClassExpressionContext
-                    || cur instanceof BabbleParser.ObjectExpressionContext
-                    || cur instanceof BabbleParser.InterfaceExpressionContext) {
-                return false;
-            }
-            cur = cur.getParent();
-        }
-        return false;
+    boolean isForwardedParamExpr(TypedExpr expr) {
+        return contracts.isForwardedParamExpr(expr);
     }
 }

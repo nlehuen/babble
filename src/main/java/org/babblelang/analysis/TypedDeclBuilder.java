@@ -8,6 +8,7 @@ import java.util.Set;
 import org.antlr.v4.runtime.ParserRuleContext;
 import org.babblelang.analysis.typed.BindingId;
 import org.babblelang.analysis.typed.ParsedEffectPrefix;
+import org.babblelang.analysis.typed.SourceSpan;
 import org.babblelang.analysis.typed.TypedCallable;
 import org.babblelang.analysis.typed.TypedExpr;
 import org.babblelang.analysis.typed.TypedFieldDecl;
@@ -127,6 +128,9 @@ final class TypedDeclBuilder {
                         bodyStmts,
                         staticStmts,
                         hasStaticBlock,
+                        staticBlock != null
+                                ? TypedTreeBuilder.spanOf(staticBlock)
+                                : SourceSpan.UNKNOWN,
                         staticNs,
                         staticDeclared,
                         declaredFrame,
@@ -388,6 +392,7 @@ final class TypedDeclBuilder {
                         isCompletelyUntyped,
                         -1,
                         TypedTreeBuilder.spanOf(fn).line(),
+                        TypedTreeBuilder.spanOf(fn),
                         List.of(),
                         prefix,
                         forwardedParams,
@@ -484,6 +489,10 @@ final class TypedDeclBuilder {
                 ctor.initBlock != null
                         ? ctor.initBlock.getStart().getLine()
                         : TypedTreeBuilder.spanOf(key).line();
+        SourceSpan initSpan =
+                ctor.initBlock != null
+                        ? TypedTreeBuilder.spanOf(ctor.initBlock)
+                        : TypedTreeBuilder.spanOf(key);
         List<BindingId> initDeclared = collectInitDeclaredBindings(ctor.initBlock);
 
         Set<Integer> forwarded =
@@ -518,6 +527,7 @@ final class TypedDeclBuilder {
                         false,
                         ctor.index,
                         initLine,
+                        initSpan,
                         initDeclared,
                         prefix,
                         forwarded,
@@ -574,6 +584,7 @@ final class TypedDeclBuilder {
                         false,
                         0,
                         initCtx.getStart().getLine(),
+                        TypedTreeBuilder.spanOf(initCtx),
                         collectInitDeclaredBindings(initCtx),
                         buildInitParsedPrefix(initCtx, false),
                         Set.of(),

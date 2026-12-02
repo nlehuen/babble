@@ -2,11 +2,12 @@ package org.babblelang.analysis;
 
 import java.util.ArrayDeque;
 import java.util.ArrayList;
-import java.util.Collections;
 import java.util.Deque;
-import java.util.IdentityHashMap;
+import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.function.BiFunction;
 import java.util.function.Predicate;
@@ -36,7 +37,7 @@ final class EffectFixpointDriver {
      * outer head.
      */
     static <N> List<WtoElement<N>> buildWto(List<N> nodes, Map<N, Set<N>> edges) {
-        Map<N, Integer> dfn = new IdentityHashMap<>();
+        Map<N, Integer> dfn = new HashMap<>();
         Deque<N> stack = new ArrayDeque<>();
         List<WtoElement<N>> partition = new ArrayList<>();
         int[] num = {0};
@@ -60,7 +61,7 @@ final class EffectFixpointDriver {
                     dfn.put(vertex, Integer.MAX_VALUE);
                     N element = stack.pop();
                     if (loop) {
-                        while (element != vertex) {
+                        while (!Objects.equals(element, vertex)) {
                             dfn.put(element, 0);
                             element = stack.pop();
                         }
@@ -90,7 +91,7 @@ final class EffectFixpointDriver {
 
     /** Collects all nodes that belong to any cycle (any {@link Component}) in {@code wto}. */
     static <N> Set<N> cyclicNodes(List<WtoElement<N>> wto) {
-        Set<N> cyclic = Collections.newSetFromMap(new IdentityHashMap<>());
+        Set<N> cyclic = new HashSet<>();
         for (WtoElement<N> el : wto) {
             if (el instanceof Component<N> comp) {
                 collectComponentNodes(comp, cyclic);

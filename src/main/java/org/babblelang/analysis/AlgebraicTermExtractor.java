@@ -978,6 +978,10 @@ final class AlgebraicTermExtractor {
                     + argCount;
         }
         if (call instanceof TypedExpr.CallBabble cb && cb.targetCallableId() > 0) {
+            TypedCallable target = ctx.tree().callable(cb.targetCallableId());
+            if (target != null && (!target.capturedBindings().isEmpty() || target.hasThis())) {
+                return null;
+            }
             return "babble:fn@" + cb.targetCallableId();
         }
         if (call instanceof TypedExpr.CallMethod cm && cm.targetCallableId() > 0) {
@@ -991,6 +995,11 @@ final class AlgebraicTermExtractor {
             if (calleeType instanceof Type.Function fn) {
                 int cid = ctx.callableIdOf(fn);
                 if (cid > 0) {
+                    TypedCallable target = ctx.tree().callable(cid);
+                    if (target != null
+                            && (!target.capturedBindings().isEmpty() || target.hasThis())) {
+                        return null;
+                    }
                     return "babble:fn@" + cid;
                 }
             }

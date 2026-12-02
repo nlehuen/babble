@@ -427,8 +427,8 @@ final class TypeChecker {
         this.checkingEffects = false;
         this.effectModifiers = new EffectModifiers(pass, this);
         EffectHost effectHost = new TypeCheckerEffectHost(pass, this);
-        this.effectChecker =
-                new EffectChecker(pass, new TypedProgram(this), effectModifiers, effectHost);
+        this.effectChecker = new EffectChecker(effectHost);
+        boolean captureAstOrigins = pass.loweringSink.wantsAstOrigin();
         JavaNullability.runWithContext(
                 effectModifiers.localAxioms(),
                 pass.hostEffects.bytecodeEffectAnalysis(),
@@ -438,13 +438,15 @@ final class TypeChecker {
                     }
                     slots.rank(file);
                     slots.converge(file);
-                    // Build Stage-1 TypedProgramTree before inferAll so ANTLR-free analyzers can
-                    // read it during effect inference as well as verification.
-                    this.builtTypedTree = TypedTreeBuilder.build(pass, this, file, true);
+                    effectModifiers.collectDeclarations(file);
+                    // Build Stage-1 TypedProgramTree before inferAll so ANTLR-free analyzers read
+                    // it directly during both effect inference and verification.
+                    this.builtTypedTree =
+                            TypedTreeBuilder.build(pass, this, file, captureAstOrigins);
                     pass.analysis.setTypedTree(this.builtTypedTree.tree());
                     // Fields have settled: record kinds can be cached while effects are inferred.
                     modalKinds.setCaching(true);
-                    effectChecker.inferAll(file);
+                    effectChecker.inferAll(this.builtTypedTree.tree());
                     modalKinds.setCaching(false);
                     // The function types the slots hold now carry their inferred effects.
                     convergeWithEffects(file);
@@ -464,7 +466,7 @@ final class TypeChecker {
                     diag.checkMissingTypes(file);
                     reportSilentRecursiveResults();
                     TypedTreeBuilder.BuildResult builtTree =
-                            TypedTreeBuilder.build(pass, this, file, true);
+                            TypedTreeBuilder.build(pass, this, file, captureAstOrigins);
                     this.builtTypedTree = builtTree;
                     pass.analysis.setTypedTree(builtTree.tree());
                     FieldInitAnalysis.run(
@@ -488,9 +490,9 @@ final class TypeChecker {
                                 }
                             });
                     modalKinds.setCaching(true);
-                    effectChecker.verify(file);
+                    effectModifiers.validateForVerify(file, effectChecker.algebraic());
+                    effectChecker.verify(builtTree.tree());
                     modalKinds.setCaching(false);
-                    bridgeEffectsToTypedTree(builtTree);
                     diagSink.mergeEffectDiagnostics();
                     diagSink.publishTo(pass.analysis);
                     if (verify) {
@@ -503,54 +505,6 @@ final class TypeChecker {
                     this.builtSummary =
                             TypedModuleSummary.build(pass, this, new StaticRefs(pass, this));
                 });
-    }
-
-    /**
-     * Temporary pre-M3 bridge copying {@link EffectChecker} results from {@link ScopeAnalysis} into
-     * {@link org.babblelang.analysis.typed.TypedLoweringData}; removed when M3 migrates {@link
-     * EffectChecker} directly onto {@link org.babblelang.analysis.typed.TypedProgramTree}.
-     */
-    private void bridgeEffectsToTypedTree(TypedTreeBuilder.BuildResult builtTree) {
-        var lowering = builtTree.tree().lowering();
-        var effects = pass.analysis.effects();
-        var astLowering = pass.analysis.lowering();
-        for (Map.Entry<ParserRuleContext, Integer> e : builtTree.callableIds().entrySet()) {
-            if (e.getKey() instanceof BabbleParser.FunctionLiteralContext fn) {
-                EffectSet fx = effects.callableEffects(fn);
-                if (fx != null && !fx.equals(EffectSet.EMPTY)) {
-                    lowering.setCallableEffects(e.getValue(), fx);
-                }
-            }
-        }
-        for (Map.Entry<ParserRuleContext, org.babblelang.analysis.typed.TypedExpr> e :
-                builtTree.exprByCtx().entrySet()) {
-            ParserRuleContext ctx = e.getKey();
-            org.babblelang.analysis.typed.TypedExpr expr = e.getValue();
-            int nid =
-                    expr instanceof org.babblelang.analysis.typed.TypedExpr.Widen w
-                            ? w.expr().nodeId()
-                            : expr.nodeId();
-            if (ctx instanceof BabbleParser.CallContext call) {
-                EffectSet fx = effects.callEffects(call);
-                if (fx != null && !fx.equals(EffectSet.EMPTY)) {
-                    lowering.setCallEffects(nid, fx);
-                }
-            } else if (ctx instanceof BabbleParser.ForExpressionContext f) {
-                EffectSet fx = effects.forEffects(f);
-                if (fx != null && !fx.equals(EffectSet.EMPTY)) {
-                    lowering.setForEffects(nid, fx);
-                }
-            } else if (ctx instanceof BabbleParser.TryExpressionContext t
-                    && effects.isTryFinallyNothrow(t)) {
-                lowering.markTryFinallyNothrow(nid);
-            } else if (ctx instanceof BabbleParser.BooleanOpContext bo
-                    && astLowering.isLogicRightNarrowed(bo)) {
-                lowering.markLogicRightNarrowed(nid);
-            }
-            if (astLowering.isExpressionUnique(ctx)) {
-                lowering.markExprUnique(nid);
-            }
-        }
     }
 
     private LoweringContext createLoweringContext(
@@ -619,29 +573,11 @@ final class TypeChecker {
     }
 
     private void publishTailCalls(TypedTreeBuilder.BuildResult builtTree) {
-        org.babblelang.analysis.typed.TypedProgramTree tree = builtTree.tree();
-        Map<Integer, ParserRuleContext> idToCallableCtx = new java.util.HashMap<>();
-        for (Map.Entry<ParserRuleContext, Integer> e : builtTree.callableIds().entrySet()) {
-            idToCallableCtx.put(e.getValue(), e.getKey());
-        }
-        Map<Integer, BabbleParser.WhileExpressionContext> idToWhileCtx = new java.util.HashMap<>();
-        for (Map.Entry<ParserRuleContext, org.babblelang.analysis.typed.TypedExpr> e :
-                builtTree.exprByCtx().entrySet()) {
-            if (e.getKey() instanceof BabbleParser.WhileExpressionContext wh) {
-                idToWhileCtx.put(e.getValue().nodeId(), wh);
-            }
-        }
         TailCalls.publish(
-                tree,
+                builtTree.tree(),
                 pass.loweringSink,
-                cid -> {
-                    ParserRuleContext c = idToCallableCtx.get(cid);
-                    return c != null && effectChecker.inferredNothrow(c);
-                },
-                nid -> {
-                    BabbleParser.WhileExpressionContext wh = idToWhileCtx.get(nid);
-                    return wh != null && effectChecker.loopNothrow(wh);
-                },
+                effectChecker::inferredNothrow,
+                effectChecker::loopNothrow,
                 (msg, span) -> pass.analysis.typeDiagnostic(msg, span.line(), span.column()));
     }
 
@@ -687,10 +623,11 @@ final class TypeChecker {
                 return;
             }
             inferredFrom = shapes;
-            this.builtTypedTree = TypedTreeBuilder.build(pass, this, file, true);
+            this.builtTypedTree =
+                    TypedTreeBuilder.build(pass, this, file, pass.loweringSink.wantsAstOrigin());
             pass.analysis.setTypedTree(this.builtTypedTree.tree());
             modalKinds.setCaching(true);
-            effectChecker.inferAll(file);
+            effectChecker.inferAll(this.builtTypedTree.tree());
             modalKinds.setCaching(false);
             if (round == MAX_EFFECT_ROUNDS) {
                 // Effects are inferred from the last shapes, whatever happens next: the final
@@ -1324,22 +1261,61 @@ final class TypeChecker {
                 new Type.Function(tparams, params, Type.ERROR, effs, forwarded, captured), literal);
     }
 
+    EffectChecker.CallableSummary visibleSummaryOf(BabbleParser.FunctionLiteralContext literal) {
+        if (literal == null) {
+            return null;
+        }
+        if (effectChecker != null && builtTypedTree != null) {
+            Integer cid = builtTypedTree.callableIds().get(literal);
+            if (cid != null) {
+                EffectChecker.CallableSummary s = effectChecker.visibleSummary(cid);
+                if (s != null) {
+                    return s;
+                }
+            }
+        }
+        if (!inFile(literal) && pass.session != null) {
+            return pass.session.callableSummaries.get(literal);
+        }
+        return null;
+    }
+
+    TypedModuleSummary.CallableEffectTemplate buildCallableTemplate(
+            BabbleParser.FunctionLiteralContext literal, Type.Function fnType) {
+        if (effectChecker == null || builtTypedTree == null || literal == null) {
+            return null;
+        }
+        Integer cid = builtTypedTree.callableIds().get(literal);
+        return cid != null ? effectChecker.buildCallableTemplate(cid, fnType) : null;
+    }
+
+    Map<ParserRuleContext, EffectChecker.CallableSummary> committedCallableSummaries() {
+        Map<ParserRuleContext, EffectChecker.CallableSummary> out =
+                new java.util.IdentityHashMap<>();
+        if (pass.session != null) {
+            out.putAll(pass.session.callableSummaries);
+        }
+        if (effectChecker != null && builtTypedTree != null) {
+            for (Map.Entry<ParserRuleContext, Integer> e :
+                    builtTypedTree.callableIds().entrySet()) {
+                EffectChecker.CallableSummary s = effectChecker.visibleSummary(e.getValue());
+                if (s != null) {
+                    out.put(e.getKey(), s);
+                }
+            }
+        }
+        return out;
+    }
+
     private EffectSet literalEffectSet(BabbleParser.FunctionLiteralContext literal) {
-        if (effectChecker == null) {
+        if (effectModifiers == null) {
             return EffectSet.EMPTY;
         }
-        EffectChecker.CallableSummary summary = effectChecker.visibleSummary(literal);
+        EffectChecker.CallableSummary summary = visibleSummaryOf(literal);
         if (summary != null) {
             return summary.effects();
         }
-        if (!inFile(literal) && pass.session != null) {
-            EffectChecker.CallableSummary remoteSummary =
-                    pass.session.callableSummaries.get(literal);
-            if (remoteSummary != null) {
-                return remoteSummary.effects();
-            }
-        }
-        return effectChecker.parseFunctionPrefix(literal, checkingEffects).toEffectSet();
+        return effectModifiers.parseFunctionPrefix(literal, checkingEffects).toEffectSet();
     }
 
     static BabbleParser.DefExpressionContext owningDef(
@@ -1532,8 +1508,8 @@ final class TypeChecker {
                 Type type = parameterType(parameter, scope);
                 checkConstructorDefault(parameter.defaultValue, type);
                 EffectChecker.ParamMods pm =
-                        effectChecker != null
-                                ? effectChecker.parseParamMods(parameter, checkingEffects)
+                        effectModifiers != null
+                                ? effectModifiers.parseParamMods(parameter, checkingEffects)
                                 : EffectChecker.ParamMods.NONE;
                 // A primary-constructor parameter is stored as a field: not borrowed.
                 result.add(
@@ -1567,8 +1543,8 @@ final class TypeChecker {
                             : parameterType(parameter, scope);
             checkConstructorDefault(parameter.defaultValue, type);
             EffectChecker.ParamMods pm =
-                    effectChecker != null
-                            ? effectChecker.parseParamMods(
+                    effectModifiers != null
+                            ? effectModifiers.parseParamMods(
                                     parameter, checkingEffects && inFile(initCtx))
                             : EffectChecker.ParamMods.NONE;
             // An init parameter is borrowed unless declared shared or unique.
@@ -1746,6 +1722,8 @@ final class TypeChecker {
     }
 
     AxiomData.AxiomTable exportedAxioms() {
-        return effectChecker != null ? effectChecker.exportedAxioms() : AxiomData.AxiomTable.EMPTY;
+        return effectModifiers != null
+                ? effectModifiers.exportedAxioms()
+                : AxiomData.AxiomTable.EMPTY;
     }
 }

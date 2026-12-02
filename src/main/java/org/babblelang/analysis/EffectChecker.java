@@ -3,31 +3,34 @@ package org.babblelang.analysis;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.BitSet;
-import java.util.Collections;
 import java.util.EnumSet;
 import java.util.HashMap;
 import java.util.HashSet;
-import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
-import org.antlr.v4.runtime.ParserRuleContext;
-import org.antlr.v4.runtime.tree.ParseTree;
-import org.babblelang.common.ClassShape;
+import org.babblelang.analysis.typed.BindingId;
+import org.babblelang.analysis.typed.ParsedEffectPrefix;
+import org.babblelang.analysis.typed.SourceSpan;
+import org.babblelang.analysis.typed.TypedCallable;
+import org.babblelang.analysis.typed.TypedExpr;
+import org.babblelang.analysis.typed.TypedParam;
+import org.babblelang.analysis.typed.TypedProgramTree;
+import org.babblelang.analysis.typed.TypedTreeWalk;
+import org.babblelang.analysis.typed.TypedTypeDecl;
 import org.babblelang.common.TestOnly;
 import org.babblelang.effects.Effect;
-import org.babblelang.parser.BabbleParser;
 
 /**
- * Compile-time effect, parameter/receiver mutability, borrow-escape, static {@code mut}
- * exclusivity, flow-sensitive {@code nothrow}, and compositional algebraic checker (BIP007-I1;
- * structurally split in BIP027-I3).
+ * ANTLR-free, reflection-free compile-time effect, parameter/receiver mutability, borrow-escape,
+ * static {@code mut} exclusivity, flow-sensitive {@code nothrow}, and compositional algebraic
+ * checker on {@link TypedProgramTree} ({@code BIP007-I1}, {@code BIP027-I3}, {@code BIP053-I1}).
  *
- * <p>Delegates syntax/modifier extraction to {@link EffectModifiers}, reflection and 7-tier Java
- * effect resolution to {@link JavaEffectResolver}, algebraic property verification to {@link
- * AlgebraicVerifier}, intra-procedural body walking to {@link EffectBodyWalker}, and call-site
- * effect propagation/specialization to {@link CallTargetResolver} and {@link CallTransfer}.
+ * <p>Delegates 7-tier Java effect resolution to {@link JavaEffectResolver}, algebraic property
+ * verification to {@link AlgebraicTermExtractor}/{@link AlgebraicVerifier}, intra-procedural body
+ * walking to {@link CoreEffectAnalyzer}, and call-site lowering/specialization to {@link
+ * CallTargetResolver} and {@link CallTransfer}.
  */
 final class EffectChecker {
 
@@ -209,10 +212,6 @@ final class EffectChecker {
             return receiverMode.read();
         }
 
-        /**
-         * Where this callable sits on the purity lattice it shares with Java call profiles
-         * (BIP027-I5).
-         */
         Purity purity() {
             return Purity.of(effects, paramModes);
         }
@@ -478,10 +477,6 @@ final class EffectChecker {
             return CallContract.SlotMode.readFlags(paramModes);
         }
 
-        /**
-         * Where this Java callee sits on the purity lattice it shares with Babble callable
-         * summaries (BIP027-I5).
-         */
         Purity purity() {
             return Purity.of(effects, paramModes);
         }
@@ -525,97 +520,59 @@ final class EffectChecker {
         }
     }
 
-    record PendingAxiomDiag(String message, ParserRuleContext at) {}
-
-    final BlockScopes pass;
-    final TypedProgram checker;
-    final EffectModifiers modifiers;
     final EffectHost host;
     final JavaEffectResolver javaResolver;
     final AlgebraicTermExtractor algebraic;
 
-    /**
-     * Closures proven not to escape their enclosing function {@code F} (only called or passed to
-     * borrow slots).
-     */
-    final Map<BabbleParser.FunctionLiteralContext, BabbleParser.FunctionLiteralContext>
-            frameLocalOwner = new IdentityHashMap<>();
+    TypedProgramTree currentTree;
 
-    final Map<BabbleParser.FunctionLiteralContext, BabbleParser.FunctionLiteralContext>
-            callingFrameLocalOwner = new IdentityHashMap<>();
+    /** Frame-local closures keyed by callableId -> enclosing function callableId. */
+    final Map<Integer, Integer> frameLocalOwner = new HashMap<>();
 
-    /**
-     * Local defs of {@code F} captured by an *escaping* closure (cannot be treated as private frame
-     * state).
-     */
-    /**
-     * The frame locals of enclosing functions that each local closure (by literal) may return: a
-     * call to it aliases them in the caller's frame ({@code fn () -> (b)}).
-     */
-    final Map<ParserRuleContext, Set<ParserRuleContext>> returnedFrameLocals =
-            new IdentityHashMap<>();
+    final Map<Integer, Integer> callingFrameLocalOwner = new HashMap<>();
 
-    /**
-     * Outer declarations mutated by each closure literal, mapped to {@code shallow} ({@code
-     * BIP052-D12}).
-     */
-    final Map<ParserRuleContext, Map<Object, Boolean>> closureMutatedDecls =
-            new IdentityHashMap<>();
+    /** Frame locals of enclosing functions that each closure callableId may return. */
+    final Map<Integer, Set<BindingId>> returnedFrameLocals = new HashMap<>();
 
-    final Map<ParserRuleContext, Set<Object>> closureEscapedDecls = new IdentityHashMap<>();
+    /** Outer declarations mutated by each closure callableId, mapped to {@code shallow}. */
+    final Map<Integer, Map<Object, Boolean>> closureMutatedDecls = new HashMap<>();
 
-    final Set<ParserRuleContext> escapedCapturedLocals =
-            Collections.newSetFromMap(new IdentityHashMap<>());
+    final Map<Integer, Set<Object>> closureEscapedDecls = new HashMap<>();
 
-    /**
-     * Converged internal summaries for all callables (FunctionLiteralContext and
-     * ClassExpressionContext).
-     */
-    final Map<ParserRuleContext, CallableSummary> summaries = new IdentityHashMap<>();
+    final Set<BindingId> escapedCapturedLocals = new HashSet<>();
 
-    /**
-     * Single-pass symbolic HOF summaries computed alongside {@link #summaries} ({@code BIP027-I4}).
-     */
-    final Map<ParserRuleContext, SymbolicEffectSummary> symbolicSummaries = new IdentityHashMap<>();
+    /** Converged internal summaries keyed by callableId. */
+    final Map<Integer, CallableSummary> summaries = new HashMap<>();
 
-    final Map<BabbleParser.WhileExpressionContext, Boolean> loopNothrow = new IdentityHashMap<>();
+    /** Single-pass symbolic HOF summaries keyed by callableId ({@code BIP027-I4}). */
+    final Map<Integer, SymbolicEffectSummary> symbolicSummaries = new HashMap<>();
 
-    /**
-     * Caller-visible summaries (locked to declared contract for annotated callables per BIP007-D2).
-     */
-    final Map<ParserRuleContext, CallableSummary> visibleSummaries = new IdentityHashMap<>();
+    /** Whether each {@code while} loop (by {@code TypedExpr.While.nodeId()}) cannot throw. */
+    final Map<Integer, Boolean> loopNothrow = new HashMap<>();
 
-    /** Callables belonging to a cyclic WTO component (self-recursive or mutually recursive). */
-    final Set<ParserRuleContext> cyclicCallables =
-            Collections.newSetFromMap(new IdentityHashMap<>());
+    /** Caller-visible summaries keyed by callableId. */
+    final Map<Integer, CallableSummary> visibleSummaries = new HashMap<>();
 
-    /** Cyclic callables certified terminating by polynomial SCP ({@code BIP027-I6}). */
-    final Set<ParserRuleContext> scpTerminatingCallables =
-            Collections.newSetFromMap(new IdentityHashMap<>());
+    /** Callables (by callableId) belonging to a cyclic WTO component. */
+    final Set<Integer> cyclicCallables = new HashSet<>();
 
-    EffectChecker(
-            BlockScopes pass, TypedProgram checker, EffectModifiers modifiers, EffectHost host) {
-        this.pass = pass;
-        this.checker = checker;
-        this.modifiers = modifiers;
+    /** Cyclic callables (by callableId) certified terminating by polynomial SCP. */
+    final Set<Integer> scpTerminatingCallables = new HashSet<>();
+
+    EffectChecker(EffectHost host) {
         this.host = host;
         this.javaResolver =
                 new JavaEffectResolver(
                         host.hostEffects(),
                         host,
                         host::localAxioms,
-                        m -> m.function != null ? summaries.get(m.function) : null);
+                        m -> {
+                            int cid = host.memberCallableId(m);
+                            return cid > 0 ? summaries.get(cid) : null;
+                        });
         this.algebraic = new AlgebraicTermExtractor(typedEffectContext());
-        if (pass.session != null) {
-            visibleSummaries.putAll(pass.session.callableSummaries);
-        }
     }
 
-    /**
-     * What one {@link #inferAll} computes, emptied before the next: TypeChecker infers effects
-     * again while the slots keep changing shape, and nothing of an earlier round may survive into a
-     * later one (the session's summaries are the only starting point).
-     */
     private void resetInference() {
         frameLocalOwner.clear();
         callingFrameLocalOwner.clear();
@@ -629,25 +586,18 @@ final class EffectChecker {
         cyclicCallables.clear();
         scpTerminatingCallables.clear();
         visibleSummaries.clear();
-        if (pass.session != null) {
-            visibleSummaries.putAll(pass.session.callableSummaries);
-        }
     }
 
     JavaEffectResolver javaResolver() {
         return javaResolver;
     }
 
+    AlgebraicTermExtractor algebraic() {
+        return algebraic;
+    }
+
     AxiomData.AxiomTable localAxioms() {
         return host.localAxioms();
-    }
-
-    AxiomData.AxiomTable exportedAxioms() {
-        return host.exportedAxioms();
-    }
-
-    AxiomData.AxiomTable committedAxioms() {
-        return host.committedAxioms();
     }
 
     boolean isJavaClassDeeplyImmutable(Class<?> cls) {
@@ -658,37 +608,33 @@ final class EffectChecker {
         return javaResolver.isImmutableConstantValue(type);
     }
 
-    boolean isCompletelyUntyped(BabbleParser.FunctionLiteralContext fn) {
-        return modifiers.isCompletelyUntyped(fn);
+    int callableIdOf(Type.Function fn) {
+        return currentTree != null ? currentTree.typingFacts().functionLiteralId(fn) : -1;
     }
 
-    Map<ParserRuleContext, CallableSummary> committedCallableSummaries() {
-        return visibleSummaries.isEmpty()
-                ? Map.of()
-                : Collections.unmodifiableMap(visibleSummaries);
+    CallableSummary visibleSummary(int callableId) {
+        return visibleSummaries.get(callableId);
     }
 
-    ParsedPrefix parseFunctionPrefix(
-            BabbleParser.FunctionLiteralContext ctx, boolean reportErrors) {
-        return modifiers.parseFunctionPrefix(ctx, reportErrors);
+    boolean loopNothrow(int whileNodeId) {
+        return loopNothrow.getOrDefault(whileNodeId, false);
     }
 
-    ParsedPrefix parseFunctionTypePrefix(
-            BabbleParser.FunctionTypeContext ctx, boolean interfaceMethod, boolean reportErrors) {
-        return modifiers.parseFunctionTypePrefix(ctx, interfaceMethod, reportErrors);
-    }
-
-    ParamMods parseParamMods(ParserRuleContext param, boolean reportErrors) {
-        return modifiers.parseParamMods(param, reportErrors);
+    boolean inferredNothrow(int callableId) {
+        CallableSummary summary = summaries.get(callableId);
+        return summary != null && summary.effects().isNothrow();
     }
 
     TypedModuleSummary.CallableEffectTemplate buildCallableTemplate(
-            BabbleParser.FunctionLiteralContext lit, Type.Function fn) {
-        SymbolicEffectSummary sym = symbolicSummaries.get(lit);
+            int callableId, Type.Function fn) {
+        if (callableId <= 0) {
+            return null;
+        }
+        SymbolicEffectSummary sym = symbolicSummaries.get(callableId);
         if (sym != null) {
             return new TypedModuleSummary.CallableEffectTemplate(sym);
         }
-        CallableSummary base = visibleSummaries.getOrDefault(lit, summaries.get(lit));
+        CallableSummary base = visibleSummaries.getOrDefault(callableId, summaries.get(callableId));
         if (base == null || fn == null) {
             return null;
         }
@@ -696,34 +642,30 @@ final class EffectChecker {
                 SymbolicEffectSummary.fixed(base, true));
     }
 
-    // ================================================================ 2. Pre-Pass & Inference
-    // Driver
+    // ================================================================ 2. Inference Driver
 
-    void inferAll(BabbleParser.FileContext file) {
+    void inferAll(TypedProgramTree tree) {
+        this.currentTree = tree;
         resetInference();
-        modifiers.collectDeclarations(file);
-        classifyClosures(file);
+        classifyClosures(tree);
 
-        // Collect all callables in file: FunctionLiteralContext and ClassExpressionContext
-        // constructors.
-        List<ParserRuleContext> callables = new ArrayList<>();
-        collectCallables(file, callables);
-
-        // Initialize summaries.
-        for (ParserRuleContext callable : callables) {
-            summaries.put(callable, initialSummary(callable));
+        List<TypedCallable> callables = collectAnalyzedCallables(tree);
+        List<Integer> cids = new ArrayList<>(callables.size());
+        for (TypedCallable c : callables) {
+            cids.add(c.id());
+            summaries.put(c.id(), initialSummary(tree, c));
         }
 
-        // Build call graph among intra-file callables and decompose via Bourdoncle WTO (BIP027-I4).
-        Map<ParserRuleContext, Set<ParserRuleContext>> edges = buildCallGraph(callables);
-        List<EffectFixpointDriver.WtoElement<ParserRuleContext>> wto =
-                EffectFixpointDriver.buildWto(callables, edges);
+        TypedEffectContext teCtx = typedEffectContext();
+        Map<Integer, Set<Integer>> edges = EffectCallGraph.build(teCtx, cids);
+        List<EffectFixpointDriver.WtoElement<Integer>> wto =
+                EffectFixpointDriver.buildWto(cids, edges);
         cyclicCallables.addAll(EffectFixpointDriver.cyclicNodes(wto));
-        for (EffectFixpointDriver.WtoElement<ParserRuleContext> el : wto) {
-            if (el instanceof EffectFixpointDriver.Component<ParserRuleContext> comp) {
-                List<ParserRuleContext> compNodes = EffectFixpointDriver.componentNodes(comp);
-                List<Integer> compIds = mapCallableIds(compNodes);
-                if (compIds != null && algebraic.certifyComponentTermination(compIds)) {
+
+        for (EffectFixpointDriver.WtoElement<Integer> el : wto) {
+            if (el instanceof EffectFixpointDriver.Component<Integer> comp) {
+                List<Integer> compNodes = EffectFixpointDriver.componentNodes(comp);
+                if (ScpTerminationExtractor.certifyComponentTermination(teCtx, compNodes)) {
                     scpTerminatingCallables.addAll(compNodes);
                 }
             }
@@ -732,59 +674,68 @@ final class EffectChecker {
         EffectFixpointDriver.solve(
                 wto,
                 summaries,
-                this::isFixedSummary,
-                (callable, prev) -> recomputeSummary(callable, prev, false));
+                cid -> {
+                    TypedCallable c = tree.callable(cid);
+                    return c == null || isFixedSummary(c);
+                },
+                (cid, current) -> recomputeSummary(tree, tree.callable(cid), current, false));
 
-        // Finalize PURE (= HERMETIC && no mutThis && no mutParams) & algebraic composition,
-        // and build caller-visible contracts (BIP007-D2) + finalized symbolic HOF summaries
-        // (BIP027-I4).
-        for (ParserRuleContext callable : callables) {
-            CallableSummary internal = finalizeSummary(callable, summaries.get(callable));
-            summaries.put(callable, internal);
-            CallableSummary visible = buildVisibleSummary(callable, internal);
-            visibleSummaries.put(callable, visible);
-            if (callable instanceof BabbleParser.FunctionLiteralContext fn) {
-                ParsedPrefix prefix = parseFunctionPrefix(fn, false);
-                SymbolicEffectSummary rawSym = symbolicSummaries.get(fn);
+        for (TypedCallable c : callables) {
+            int cid = c.id();
+            CallableSummary internal = finalizeSummary(tree, c, summaries.get(cid));
+            summaries.put(cid, internal);
+            CallableSummary visible = buildVisibleSummary(c, internal);
+            visibleSummaries.put(cid, visible);
+            if (c.isFunction()) {
+                ParsedEffectPrefix prefix = c.declaredEffects();
+                SymbolicEffectSummary rawSym = symbolicSummaries.get(cid);
                 boolean locked =
                         prefix.axiom()
                                 || prefix.explicitVolatile()
                                 || (prefix.io()
                                         && (rawSym == null || rawSym.calledCallbacks.isEmpty()));
                 symbolicSummaries.put(
-                        fn,
+                        cid,
                         rawSym != null
                                 ? rawSym.withFinalizedBase(visible, locked)
                                 : SymbolicEffectSummary.fixed(visible, locked));
             }
-            pass.analysis.effects().setCallableEffects(callable, visible.effects());
-            pass.analysis.effects().setCallableType(callable, checker.rawTypeOf(callable));
+            tree.lowering().setCallableEffects(cid, visible.effects());
+            host.loweringSink().onCallableEffects(c.astOrigin(), visible.effects());
+            Type callableType =
+                    c.signature() != null
+                            ? c.signature()
+                            : (c.isPrimaryConstructor() && c.ownerTypeDeclId() > 0
+                                    ? typeOfTypeDecl(tree.typeDecl(c.ownerTypeDeclId()))
+                                    : null);
+            if (callableType != null) {
+                host.loweringSink().onCallableType(c.astOrigin(), callableType);
+            }
         }
     }
 
-    /**
-     * Whether a {@code while} loop (its test and body) cannot throw, as last walked; false if never
-     * walked.
-     */
-    boolean loopNothrow(BabbleParser.WhileExpressionContext loop) {
-        return loopNothrow.getOrDefault(loop, false);
+    private static Type typeOfTypeDecl(TypedTypeDecl td) {
+        if (td == null || td.typeNode() == null) {
+            return null;
+        }
+        return new Type.ClassValue(td.typeNode());
     }
 
-    /** Whether a callable cannot throw, as inferred from its body (not its declared contract). */
-    boolean inferredNothrow(ParserRuleContext callable) {
-        CallableSummary summary = summaries.get(callable);
-        return summary != null && summary.effects().isNothrow();
+    private static List<TypedCallable> collectAnalyzedCallables(TypedProgramTree tree) {
+        List<TypedCallable> out = new ArrayList<>();
+        for (TypedCallable c : tree.callables()) {
+            if (!c.inFile()) {
+                continue;
+            }
+            if (c.isFunction()
+                    || c.kind() == TypedCallable.CallableKind.PRIMARY_CTOR
+                    || c.kind() == TypedCallable.CallableKind.SECONDARY_CTOR) {
+                out.add(c);
+            }
+        }
+        return out;
     }
 
-    CallableSummary visibleSummary(BabbleParser.FunctionLiteralContext fn) {
-        return visibleSummaries.get(fn);
-    }
-
-    /**
-     * Whether a callable that is not a Babble function — print, a Java method, or a class
-     * constructor — satisfies the effects of {@code target}: its effects, and per parameter no
-     * mutation the target doesn't allow and no retention of a parameter the target only borrows.
-     */
     boolean callableSatisfies(Type from, Type.Function target) {
         EffectSet effects;
         boolean[] mutParams;
@@ -797,11 +748,6 @@ final class EffectChecker {
             mutParams = profile.mutParams();
             borrowParams = profile.borrowParams();
             borrowRest = profile.borrowReceiver();
-            // A Java method value (`Math.abs`, `sb.length`, `xs.add`) is static or already bound to
-            // its receiver:
-            // it has no `this` parameter at the call site, so it trivially satisfies `borrowThis`,
-            // and when assigned
-            // to an `io` (or unconstrained) target its bound receiver mutation is covered by `io`.
             boolean keepMutThis =
                     effects.mutThis()
                             && target.effects().hasExplicitAnnotations()
@@ -828,7 +774,7 @@ final class EffectChecker {
             EffectSet joinedEffects = null;
             boolean[] joinedMut = new boolean[targetArity];
             boolean[] joinedBorrow = new boolean[targetArity];
-            java.util.Arrays.fill(joinedBorrow, true);
+            Arrays.fill(joinedBorrow, true);
             for (int ci = 0; ci < ctors.size(); ci++) {
                 TypeNode.Constructor ctor = ctors.get(ci);
                 int minA = ctor.requiredParameters;
@@ -889,127 +835,48 @@ final class EffectChecker {
     }
 
     CallableSummary constructorSummary(TypeNode node, int ctorIndex) {
-        if (node != null && ctorIndex >= 0 && ctorIndex < node.constructors.size()) {
-            TypeNode.Constructor ctor = node.constructors.get(ctorIndex);
-            ParserRuleContext key = ctor.isPrimary ? node.ctx : ctor.initBlock;
-            if (key != null) {
-                CallableSummary local = visibleSummaries.get(key);
-                if (local != null) {
-                    return local;
-                }
-                CallableSummary internal = summaries.get(key);
-                if (internal != null) {
-                    return internal;
-                }
-            }
-        }
-        return checker.remoteConstructorSummary(node, ctorIndex);
-    }
-
-    // ================================================================ 5. Frame-Local Closure
-    // Classification
-
-    private void classifyClosures(BabbleParser.FileContext file) {
-        List<BabbleParser.FunctionLiteralContext> allFns = new ArrayList<>();
-        collectFunctionLiterals(file, allFns);
-
-        // First identify named local closures `def h = (...) -> (...)` inside an enclosing function
-        // F.
-        Map<BabbleParser.DefExpressionContext, BabbleParser.FunctionLiteralContext> localFnDefs =
-                new IdentityHashMap<>();
-        for (BabbleParser.FunctionLiteralContext fn : allFns) {
-            BabbleParser.FunctionLiteralContext enclosing = checker.enclosingFunctionOf(fn);
-            if (enclosing == null) {
-                continue;
-            }
-            if (fn.getParent() instanceof BabbleParser.DefExpressionContext def
-                    && def.value == fn) {
-                ScopeNode defScope = pass.definitionScopes.get(def);
-                if (defScope != null
-                        && defScope.kind != ScopeNode.Kind.FILE
-                        && defScope.kind != ScopeNode.Kind.CLASS_BODY
-                        && defScope.kind != ScopeNode.Kind.INTERFACE_BODY
-                        && defScope.kind != ScopeNode.Kind.STATIC_BODY
-                        && !checker.isReassigned(def)) {
-                    localFnDefs.put(def, fn);
-                }
-            } else if (modifiers.isDirectCalleeOrBorrowArg(fn)) {
-                frameLocalOwner.put(fn, enclosing);
-                if (modifiers.isDirectCalleeOrCallingArg(fn)) {
-                    callingFrameLocalOwner.put(fn, enclosing);
-                }
-            }
-        }
-
-        // Check if every reference to `def h` stays a direct call or borrow-slot argument inside
-        // `enclosing`.
-        Set<BabbleParser.DefExpressionContext> escapingDefs =
-                Collections.newSetFromMap(new IdentityHashMap<>());
-        Set<BabbleParser.DefExpressionContext> nonCallingDefs =
-                Collections.newSetFromMap(new IdentityHashMap<>());
-        for (BlockScopes.Occurrence occ : pass.occurrences) {
-            Object resolved = checker.resolveNameForEffects(occ.name(), occ.scope());
-            if (resolved instanceof BabbleParser.DefExpressionContext def
-                    && localFnDefs.containsKey(def)) {
-                if (occ.ctx() == def) {
-                    continue;
-                }
-                if (!modifiers.isDirectCalleeOrBorrowArg(occ.ctx())) {
-                    escapingDefs.add(def);
-                }
-                if (!modifiers.isDirectCalleeOrCallingArg(occ.ctx())) {
-                    nonCallingDefs.add(def);
-                }
-            }
-        }
-        for (Map.Entry<BabbleParser.DefExpressionContext, BabbleParser.FunctionLiteralContext>
-                entry : localFnDefs.entrySet()) {
-            if (!escapingDefs.contains(entry.getKey())) {
-                BabbleParser.FunctionLiteralContext enclosing =
-                        checker.enclosingFunctionOf(entry.getValue());
-                if (enclosing != null) {
-                    frameLocalOwner.put(entry.getValue(), enclosing);
-                    if (!nonCallingDefs.contains(entry.getKey())) {
-                        callingFrameLocalOwner.put(entry.getValue(), enclosing);
-                    }
-                }
-            }
-        }
-
-        // Mark local defs captured by any *escaping* closure so they are not treated as private
-        // frame locals.
-        Resolution resolution = pass.analysis.resolution();
-        if (resolution != null) {
-            for (BabbleParser.FunctionLiteralContext fn : allFns) {
-                if (!frameLocalOwner.containsKey(fn)) {
-                    for (Resolution.Variable cap : resolution.captured(fn)) {
-                        if (cap.declaration() != null) {
-                            escapedCapturedLocals.add(cap.declaration());
+        if (currentTree != null && node != null) {
+            TypedTypeDecl td = currentTree.typeDeclByNodeId(node.id);
+            if (td != null) {
+                for (TypedCallable init : td.inits()) {
+                    if (init.isConstructor() && init.ctorIndex() == ctorIndex) {
+                        CallableSummary local = visibleSummaries.get(init.id());
+                        if (local != null) {
+                            return local;
+                        }
+                        CallableSummary internal = summaries.get(init.id());
+                        if (internal != null) {
+                            return internal;
                         }
                     }
                 }
             }
         }
+        return host.remoteConstructorSummary(node, ctorIndex);
     }
 
-    Set<BabbleParser.FunctionLiteralContext> activeCallingFrameChain(
-            BabbleParser.FunctionLiteralContext start) {
-        Set<BabbleParser.FunctionLiteralContext> chain =
-                Collections.newSetFromMap(new IdentityHashMap<>());
-        for (BabbleParser.FunctionLiteralContext cur = callingFrameLocalOwner.get(start);
-                cur != null;
+    // ================================================================ 3. Frame-Local Closure
+    private void classifyClosures(TypedProgramTree tree) {
+        ClosureEscapeClassifier.classify(
+                tree, frameLocalOwner, callingFrameLocalOwner, escapedCapturedLocals);
+    }
+
+    Set<Integer> activeCallingFrameChain(int startCid) {
+        Set<Integer> chain = new HashSet<>();
+        for (Integer cur = callingFrameLocalOwner.get(startCid);
+                cur != null && cur > 0;
                 cur = callingFrameLocalOwner.get(cur)) {
-            if (!chain.add(cur)) break;
+            if (!chain.add(cur)) {
+                break;
+            }
         }
         return chain;
     }
 
-    private Set<BabbleParser.FunctionLiteralContext> activeFrameChain(
-            BabbleParser.FunctionLiteralContext start) {
-        Set<BabbleParser.FunctionLiteralContext> chain =
-                Collections.newSetFromMap(new IdentityHashMap<>());
-        for (BabbleParser.FunctionLiteralContext cur = frameLocalOwner.get(start);
-                cur != null;
+    private Set<Integer> activeFrameChain(int startCid) {
+        Set<Integer> chain = new HashSet<>();
+        for (Integer cur = frameLocalOwner.get(startCid);
+                cur != null && cur > 0;
                 cur = frameLocalOwner.get(cur)) {
             if (!chain.add(cur)) {
                 break;
@@ -1018,61 +885,31 @@ final class EffectChecker {
         return chain;
     }
 
-    // ================================================================ 6. Call Graph & SCC Fixed
-    // Point
+    // ================================================================ 4. Initial Summary &
+    // TypedEffectContext
 
-    private static void collectFunctionLiterals(
-            ParseTree tree, List<BabbleParser.FunctionLiteralContext> out) {
-        if (tree instanceof BabbleParser.FunctionLiteralContext fn) {
-            out.add(fn);
-        }
-        for (int i = 0; i < tree.getChildCount(); i++) {
-            collectFunctionLiterals(tree.getChild(i), out);
-        }
+    private static boolean isFixedSummary(TypedCallable callable) {
+        return callable.isFunction() && callable.declaredEffects().axiom();
     }
 
-    private static void collectCallables(ParseTree tree, List<ParserRuleContext> out) {
-        if (tree instanceof BabbleParser.FunctionLiteralContext fn) {
-            out.add(fn);
-        } else if (tree instanceof BabbleParser.ClassExpressionContext cls) {
-            out.add(cls);
-        } else if (tree instanceof BabbleParser.InitExpressionContext init
-                && init.fnParameters() != null) {
-            out.add(init);
-        }
-        for (int i = 0; i < tree.getChildCount(); i++) {
-            collectCallables(tree.getChild(i), out);
-        }
-    }
-
-    private boolean isFixedSummary(ParserRuleContext callable) {
-        if (callable instanceof BabbleParser.FunctionLiteralContext fn) {
-            ParsedPrefix prefix = parseFunctionPrefix(fn, false);
-            return prefix.axiom();
-        }
-        return false;
-    }
-
-    CallableSummary initialSummary(ParserRuleContext callable) {
-        if (callable instanceof BabbleParser.FunctionLiteralContext fn) {
-            ParsedPrefix prefix = parseFunctionPrefix(fn, true);
-            List<BabbleParser.FnParamContext> params = fn.fnParameters().fnParam();
+    CallableSummary initialSummary(TypedProgramTree tree, TypedCallable callable) {
+        if (callable.isFunction()) {
+            ParsedEffectPrefix prefix = callable.declaredEffects();
+            List<TypedParam> params = callable.params();
             int n = params.size();
             boolean[] mutParams = new boolean[n];
             boolean[] borrowParams = new boolean[n];
             boolean[] uniqueParams = new boolean[n];
             for (int i = 0; i < n; i++) {
-                ParamMods pm = parseParamMods(params.get(i), true);
-                mutParams[i] = pm.mut();
-                uniqueParams[i] = pm.unique();
-                borrowParams[i] = !pm.shared() && !pm.unique();
+                TypedParam p = params.get(i);
+                mutParams[i] = p.isMut();
+                uniqueParams[i] = p.isUnique();
+                borrowParams[i] = !p.isShared() && !p.isUnique();
             }
             if (prefix.axiom()) {
-                EffectSet set = prefix.toEffectSet();
-                return new CallableSummary(set, mutParams, borrowParams, uniqueParams);
+                return new CallableSummary(
+                        prefix.toEffectSet(), mutParams, borrowParams, uniqueParams);
             }
-            // Optimistic start for inference/verification: {HERMETIC, DETERMINISTIC, NOTHROW},
-            // borrow all non-shared/non-unique, uniqueResult, @TERMINATING!
             EnumSet<Effect> opt = EnumSet.of(Effect.HERMETIC, Effect.DETERMINISTIC, Effect.NOTHROW);
             boolean borrowThis = !prefix.explicitSharedThis();
             EffectSet set =
@@ -1090,44 +927,31 @@ final class EffectChecker {
                             false);
             return new CallableSummary(set, mutParams, borrowParams, uniqueParams);
         }
-        if (callable instanceof BabbleParser.InitExpressionContext init) {
-            return InitEffectAnalyzer.initialInitSummary(this, init);
+        if (callable.kind() == TypedCallable.CallableKind.SECONDARY_CTOR) {
+            return InitEffectAnalyzer.initialInitSummary(this, tree, callable);
         }
-        // ClassExpressionContext constructor:
-        BabbleParser.ClassExpressionContext cls = (BabbleParser.ClassExpressionContext) callable;
-        TypeNode clsNode = pass.typeNodes.get(cls);
-        boolean clsIsValue = clsNode != null && clsNode.kind == ClassShape.Kind.VALUE_CLASS;
-        if (clsNode != null
-                && !clsNode.constructors.isEmpty()
-                && clsNode.constructors.get(0).isPrimary
-                && clsNode.constructors.get(0).initBlock != null) {
-            modifiers.parseInitPrefix(clsNode.constructors.get(0).initBlock, clsIsValue, true);
-        }
-        List<BabbleParser.ClassParamContext> params =
-                cls.classParameters() != null ? cls.classParameters().classParam() : List.of();
+        // PRIMARY_CTOR:
+        TypedTypeDecl ownerTd = tree.typeDecl(callable.ownerTypeDeclId());
+        boolean isValue = ownerTd != null && ownerTd.isValueClass();
+        List<TypedParam> params = callable.params();
         int n = params.size();
         boolean[] mutParams = new boolean[n];
         boolean[] borrowParams = new boolean[n];
         boolean[] uniqueParams = new boolean[n];
-        TypeNode node = pass.typeNodes.get(cls);
-        boolean isValue = node != null && node.kind == ClassShape.Kind.VALUE_CLASS;
         BitSet ctorStored = new BitSet();
         for (int i = 0; i < n; i++) {
-            ParamMods pm = parseParamMods(params.get(i), true);
-            if (isValue && pm.mut()) {
-                checker.effectDiagnostic(
-                        "value class constructor parameter cannot be mut: "
-                                + params.get(i).ID().getText(),
-                        params.get(i));
+            TypedParam p = params.get(i);
+            if (isValue && p.isMut()) {
+                host.effectDiagnostic(
+                        "value class constructor parameter cannot be mut: " + p.name(), p.span());
             }
-            mutParams[i] = !isValue && pm.mut();
-            uniqueParams[i] = pm.unique();
-            boolean storedAsField = isValue || ScopeAnalysis.paramIsMember(params.get(i));
-            Type pType = checker.typeOfDeclarationForEffects(params.get(i));
-            if (storedAsField && !uniqueParams[i] && !javaResolver.isDeeplyImmutable(pType)) {
+            mutParams[i] = !isValue && p.isMut();
+            uniqueParams[i] = p.isUnique();
+            boolean storedAsField = isValue || p.isFieldParam();
+            if (storedAsField && !uniqueParams[i] && !javaResolver.isDeeplyImmutable(p.type())) {
                 ctorStored.set(i);
             }
-            borrowParams[i] = !pm.shared() && !uniqueParams[i];
+            borrowParams[i] = !p.isShared() && !uniqueParams[i];
         }
         EnumSet<Effect> opt = EnumSet.of(Effect.HERMETIC, Effect.DETERMINISTIC, Effect.NOTHROW);
         return new CallableSummary(
@@ -1148,49 +972,33 @@ final class EffectChecker {
     private TypedEffectContext typedEffectContext() {
         return new TypedEffectContext() {
             @Override
-            public org.babblelang.analysis.typed.TypedProgramTree tree() {
-                return pass.analysis.typedTree();
+            public TypedProgramTree tree() {
+                return currentTree;
             }
 
             @Override
             public int callableIdOf(Type.Function fn) {
-                BabbleParser.FunctionLiteralContext lit = checker.literalOf(fn);
-                TypedTreeBuilder.BuildResult built = checker.builtTypedTree();
-                if (lit == null || built == null) {
-                    return -1;
-                }
-                return built.callableIds().getOrDefault(lit, -1);
+                return EffectChecker.this.callableIdOf(fn);
             }
 
             @Override
             public Set<Integer> frameLocalCallableIds() {
-                TypedTreeBuilder.BuildResult built = checker.builtTypedTree();
-                if (built == null || frameLocalOwner.isEmpty()) {
-                    return Set.of();
-                }
-                Set<Integer> ids = new HashSet<>();
-                for (BabbleParser.FunctionLiteralContext fn : frameLocalOwner.keySet()) {
-                    Integer cid = built.callableIds().get(fn);
-                    if (cid != null) {
-                        ids.add(cid);
-                    }
-                }
-                return ids;
+                return frameLocalOwner.isEmpty() ? Set.of() : Set.copyOf(frameLocalOwner.keySet());
             }
 
             @Override
             public Type memberType(TypeNode owner, TypeNode.Member member) {
-                return checker.memberTypeForEffects(owner, member);
+                return host.memberType(owner, member);
             }
 
             @Override
             public TypeNode.Member findMember(TypeNode owner, String name) {
-                return checker.findMemberOnNode(owner, name);
+                return host.findMember(owner, name);
             }
 
             @Override
             public boolean assignable(Type from, Type to) {
-                return checker.assignable(from, to);
+                return host.assignable(from, to);
             }
 
             @Override
@@ -1200,12 +1008,7 @@ final class EffectChecker {
 
             @Override
             public CallableSummary summaryOf(int callableId) {
-                org.babblelang.analysis.typed.TypedCallable c =
-                        tree() != null ? tree().callable(callableId) : null;
-                if (c != null && c.astOrigin() instanceof ParserRuleContext prc) {
-                    return summaries.get(prc);
-                }
-                return null;
+                return summaries.get(callableId);
             }
 
             @Override
@@ -1219,100 +1022,55 @@ final class EffectChecker {
             }
 
             @Override
-            public void effectDiagnostic(
-                    String message, org.babblelang.analysis.typed.SourceSpan at) {
-                checker.effectDiagnostic(message, at);
+            public void effectDiagnostic(String message, SourceSpan at) {
+                host.effectDiagnostic(message, at);
             }
         };
     }
 
-    private List<Integer> mapCallableIds(List<ParserRuleContext> callables) {
-        TypedTreeBuilder.BuildResult built = checker.builtTypedTree();
-        if (built == null) {
-            return null;
-        }
-        List<Integer> ids = new ArrayList<>(callables.size());
-        for (ParserRuleContext c : callables) {
-            Integer id = built.callableIds().get(c);
-            if (id == null) {
-                return null;
-            }
-            ids.add(id);
-        }
-        return ids;
-    }
-
-    private Map<ParserRuleContext, Set<ParserRuleContext>> buildCallGraph(
-            List<ParserRuleContext> callables) {
-        TypedTreeBuilder.BuildResult built = checker.builtTypedTree();
-        Map<Integer, ParserRuleContext> idToCtx = new HashMap<>();
-        List<Integer> cids = new ArrayList<>(callables.size());
-        for (ParserRuleContext c : callables) {
-            Integer id = built != null ? built.callableIds().get(c) : null;
-            if (id != null) {
-                cids.add(id);
-                idToCtx.put(id, c);
-            }
-        }
-        Map<Integer, Set<Integer>> idEdges = EffectCallGraph.build(typedEffectContext(), cids);
-        Map<ParserRuleContext, Set<ParserRuleContext>> edges = new IdentityHashMap<>();
-        for (ParserRuleContext c : callables) {
-            Set<ParserRuleContext> targets = Collections.newSetFromMap(new IdentityHashMap<>());
-            Integer cid = built != null ? built.callableIds().get(c) : null;
-            if (cid != null) {
-                for (int targetId : idEdges.getOrDefault(cid, Set.of())) {
-                    ParserRuleContext targetCtx = idToCtx.get(targetId);
-                    if (targetCtx != null) {
-                        targets.add(targetCtx);
-                    }
-                }
-            }
-            edges.put(c, targets);
-        }
-        return edges;
-    }
-
-    // ================================================================ 7. Body Transfer & Alias
-    // Analyzer
+    // ================================================================ 5. Body Transfer
 
     CallableSummary recomputeSummary(
-            ParserRuleContext callable, CallableSummary current, boolean emitDiagnostics) {
-        if (callable instanceof BabbleParser.FunctionLiteralContext fn) {
-            return analyzeFunctionBody(fn, current, emitDiagnostics);
-        }
-        if (callable instanceof BabbleParser.InitExpressionContext init) {
-            return InitEffectAnalyzer.analyzeInitBody(this, init, current, emitDiagnostics);
-        }
-        return analyzeConstructorBody(
-                (BabbleParser.ClassExpressionContext) callable, current, emitDiagnostics);
-    }
-
-    private CallableSummary analyzeFunctionBody(
-            BabbleParser.FunctionLiteralContext fn,
+            TypedProgramTree tree,
+            TypedCallable callable,
             CallableSummary current,
             boolean emitDiagnostics) {
-        return analyzeFunctionBody(fn, current, emitDiagnostics, emitDiagnostics);
+        if (callable.isFunction()) {
+            return analyzeFunctionBody(tree, callable, current, emitDiagnostics, emitDiagnostics);
+        }
+        if (callable.kind() == TypedCallable.CallableKind.SECONDARY_CTOR) {
+            return InitEffectAnalyzer.analyzeInitBody(
+                    this, tree, callable, current, emitDiagnostics);
+        }
+        return analyzePrimaryConstructorBody(tree, callable, current, emitDiagnostics);
     }
 
     private CallableSummary analyzeFunctionBody(
-            BabbleParser.FunctionLiteralContext fn,
+            TypedProgramTree tree,
+            TypedCallable fn,
             CallableSummary current,
             boolean emitDiagnostics,
             boolean verifyCasePurity) {
-        ParsedPrefix prefix = parseFunctionPrefix(fn, false);
-        List<BabbleParser.FnParamContext> params = fn.fnParameters().fnParam();
-        boolean untyped = modifiers.isCompletelyUntyped(fn);
+        ParsedEffectPrefix prefix = fn.declaredEffects();
+        List<TypedParam> params = fn.params();
+        boolean untyped = fn.isCompletelyUntyped();
 
         boolean[] mutParams = current.mutParams().clone();
         boolean[] borrowParams = current.borrowParams().clone();
         boolean mutThis = current.effects().mutThis();
         boolean borrowThis = current.effects().borrowThis();
+        TypedTypeDecl ownerTd =
+                fn.ownerTypeDeclId() > 0 ? tree.typeDecl(fn.ownerTypeDeclId()) : null;
 
-        EffectBodyWalker analyzer =
-                new EffectBodyWalker(
+        CoreEffectAnalyzer analyzer =
+                new CoreEffectAnalyzer(
                         this,
+                        tree,
+                        CoreEffectAnalyzer.OwnerKind.FUNCTION,
                         fn,
-                        checker.scopeOf(fn),
+                        ownerTd,
+                        fn.span(),
+                        fn.hasThis(),
                         params,
                         untyped,
                         mutParams,
@@ -1321,20 +1079,18 @@ final class EffectChecker {
                         mutThis,
                         borrowThis,
                         prefix,
-                        activeFrameChain(fn),
+                        activeFrameChain(fn.id()),
                         emitDiagnostics,
                         verifyCasePurity);
 
-        // Parameter defaults execute when omitted at call sites.
         for (int i = 0; i < params.size(); i++) {
-            BabbleParser.FnParamContext p = params.get(i);
-            if (p.defaultValue != null) {
-                InitEffectAnalyzer.bindDefaultParam(
-                        analyzer, p, i, p.defaultValue, p.ID().getText());
+            TypedParam p = params.get(i);
+            if (p.defaultValue() != null) {
+                InitEffectAnalyzer.bindDefaultParam(analyzer, p, i, p.defaultValue(), p.name());
             }
         }
-        Reachability.Origin bodyResult = analyzer.evalBlock(fn.functionBlock, true);
-        analyzer.recordReturnOrigin(bodyResult, fn.functionBlock);
+        Reachability.Origin bodyResult = analyzer.evalBlockExpr(fn.body(), false);
+        analyzer.recordReturnOrigin(bodyResult, false, fn.body() != null ? fn.body() : fn.span());
 
         EnumSet<Effect> nextEffects = EnumSet.noneOf(Effect.class);
         if (analyzer.accum.hermetic) {
@@ -1360,16 +1116,14 @@ final class EffectChecker {
                         false,
                         false);
         if (!analyzer.accum.mutatedOuterDecls.isEmpty()) {
-            closureMutatedDecls.put(fn, new IdentityHashMap<>(analyzer.accum.mutatedOuterDecls));
+            closureMutatedDecls.put(fn.id(), new HashMap<>(analyzer.accum.mutatedOuterDecls));
         } else {
-            closureMutatedDecls.remove(fn);
+            closureMutatedDecls.remove(fn.id());
         }
         if (!analyzer.accum.escapedOuterDecls.isEmpty()) {
-            Set<Object> escapedCopy = Collections.newSetFromMap(new IdentityHashMap<>());
-            escapedCopy.addAll(analyzer.accum.escapedOuterDecls);
-            closureEscapedDecls.put(fn, escapedCopy);
+            closureEscapedDecls.put(fn.id(), new HashSet<>(analyzer.accum.escapedOuterDecls));
         } else {
-            closureEscapedDecls.remove(fn);
+            closureEscapedDecls.remove(fn.id());
         }
         CallableSummary residual =
                 new CallableSummary(
@@ -1396,7 +1150,7 @@ final class EffectChecker {
             for (int i = analyzer.symbolic.calledCallbacks.nextSetBit(0);
                     i >= 0 && i < n;
                     i = analyzer.symbolic.calledCallbacks.nextSetBit(i + 1)) {
-                Type pt = checker.typeOfDeclarationForEffects(params.get(i));
+                Type pt = params.get(i).type();
                 if (pt instanceof Type.Function tf) {
                     defaultCbs[i] = tf;
                     defaultCbEffects[i] = tf.effects();
@@ -1406,12 +1160,12 @@ final class EffectChecker {
             }
             SymbolicEffectSummary sym = analyzer.buildSymbolicSummary(residual, defaultCbEffects);
             CallableSummary defaultInst = sym.instantiate(defaultCbs);
-            symbolicSummaries.put(fn, sym.withFinalizedBase(defaultInst, false));
+            symbolicSummaries.put(fn.id(), sym.withFinalizedBase(defaultInst, false));
             return defaultInst;
         }
         if (!emitDiagnostics) {
             symbolicSummaries.put(
-                    fn,
+                    fn.id(),
                     SymbolicEffectSummary.fixed(
                             residual,
                             prefix.axiom() || prefix.explicitVolatile() || prefix.io(),
@@ -1422,27 +1176,22 @@ final class EffectChecker {
         return residual;
     }
 
-    private CallableSummary analyzeConstructorBody(
-            BabbleParser.ClassExpressionContext cls,
+    private CallableSummary analyzePrimaryConstructorBody(
+            TypedProgramTree tree,
+            TypedCallable ctor,
             CallableSummary current,
             boolean emitDiagnostics) {
-        TypeNode node = pass.typeNodes.get(cls);
-        boolean isValue = node != null && node.kind == ClassShape.Kind.VALUE_CLASS;
-        List<BabbleParser.ClassParamContext> params =
-                cls.classParameters() != null ? cls.classParameters().classParam() : List.of();
+        TypedTypeDecl ownerTd = tree.typeDecl(ctor.ownerTypeDeclId());
+        boolean isValue = ownerTd != null && ownerTd.isValueClass();
+        List<TypedParam> params = ctor.params();
         boolean[] mutParams = current.mutParams().clone();
         boolean[] borrowParams = current.borrowParams().clone();
-        TypeNode.Constructor primaryCtor =
-                node != null && !node.constructors.isEmpty() && node.constructors.get(0).isPrimary
-                        ? node.constructors.get(0)
-                        : null;
-        BabbleParser.InitExpressionContext primaryInit =
-                primaryCtor != null ? primaryCtor.initBlock : null;
-        ParsedPrefix pseudoPrefix =
-                primaryInit != null
-                        ? modifiers.parseInitPrefix(primaryInit, isValue, false)
+        boolean hasPrimaryInit = ctor.body() != null;
+        ParsedEffectPrefix pseudoPrefix =
+                hasPrimaryInit
+                        ? ctor.declaredEffects()
                         : isValue
-                                ? new ParsedPrefix(
+                                ? new ParsedEffectPrefix(
                                         EnumSet.of(
                                                 Effect.PURE, Effect.HERMETIC, Effect.DETERMINISTIC),
                                         false,
@@ -1452,20 +1201,26 @@ final class EffectChecker {
                                         false,
                                         false,
                                         false,
-                                        true)
-                                : ParsedPrefix.EMPTY;
+                                        true,
+                                        Set.of(),
+                                        Set.of())
+                                : ParsedEffectPrefix.EMPTY;
 
-        EffectBodyWalker analyzer =
-                new EffectBodyWalker(
+        CoreEffectAnalyzer analyzer =
+                new CoreEffectAnalyzer(
                         this,
-                        cls,
-                        checker.scopeOf(cls),
+                        tree,
+                        CoreEffectAnalyzer.OwnerKind.PRIMARY_CTOR,
+                        ctor,
+                        ownerTd,
+                        ctor.span(),
+                        true,
                         params,
                         false,
                         mutParams,
                         borrowParams,
                         current.uniqueParams(),
-                        true, // constructor initializes its own fresh `this` fields!
+                        true,
                         true,
                         pseudoPrefix,
                         Set.of(),
@@ -1473,24 +1228,21 @@ final class EffectChecker {
         analyzer.flow.constructingSelf = true;
 
         for (int i = 0; i < params.size(); i++) {
-            BabbleParser.ClassParamContext p = params.get(i);
-            if (p.defaultValue != null) {
-                InitEffectAnalyzer.bindDefaultParam(
-                        analyzer, p, i, p.defaultValue, p.ID().getText());
+            TypedParam p = params.get(i);
+            if (p.defaultValue() != null) {
+                InitEffectAnalyzer.bindDefaultParam(analyzer, p, i, p.defaultValue(), p.name());
             }
-            if ((isValue || ScopeAnalysis.paramIsMember(p))
+            if ((isValue || p.isFieldParam())
                     && !current.uniqueParams()[i]
-                    && !javaResolver.isDeeplyImmutable(checker.typeOfDeclarationForEffects(p))) {
+                    && !javaResolver.isDeeplyImmutable(p.type())) {
                 analyzer.accum.ctorStoredParams.set(i);
             }
         }
-        analyzer.evalClassBody(cls.classBlock);
-        if (primaryInit != null) {
-            analyzer.evalBlock(primaryInit.initBlock, false, true);
+        if (ownerTd != null) {
+            analyzer.evalClassBody(ownerTd.bodyStatements());
         }
-        if (cls.staticBlock != null) {
-            // Static block runs once at class definition time; checked separately in verify(), not
-            // per construction.
+        if (hasPrimaryInit) {
+            analyzer.evalBlockExpr(ctor.body(), true);
         }
 
         EnumSet<Effect> nextEffects = EnumSet.noneOf(Effect.class);
@@ -1532,7 +1284,8 @@ final class EffectChecker {
                 analyzer.accum.throwsJavaError);
     }
 
-    CallableSummary finalizeSummary(ParserRuleContext callable, CallableSummary raw) {
+    CallableSummary finalizeSummary(
+            TypedProgramTree tree, TypedCallable callable, CallableSummary raw) {
         if (isFixedSummary(callable)) {
             return raw;
         }
@@ -1544,23 +1297,16 @@ final class EffectChecker {
             effs.remove(Effect.PURE);
         }
 
-        // Compositional algebraic property inference:
-        if (callable instanceof BabbleParser.FunctionLiteralContext fn) {
-            TypedTreeBuilder.BuildResult built = checker.builtTypedTree();
-            if (built != null) {
-                algebraic.inferAlgebraicProperties(
-                        built.callableOf(fn), effs, raw.mutParams(), mutThis);
-            }
-        } else if (callable instanceof BabbleParser.ClassExpressionContext cls) {
-            TypeNode node = pass.typeNodes.get(cls);
-            if (node != null
-                    && node.kind == ClassShape.Kind.VALUE_CLASS
+        if (callable.isFunction()) {
+            algebraic.inferAlgebraicProperties(callable, effs, raw.mutParams(), mutThis);
+        } else if (callable.isPrimaryConstructor()) {
+            TypedTypeDecl ownerTd = tree.typeDecl(callable.ownerTypeDeclId());
+            if (ownerTd != null
+                    && ownerTd.isValueClass()
                     && effs.contains(Effect.PURE)
                     && effs.contains(Effect.DETERMINISTIC)
-                    && cls.classParameters() != null
-                    && !cls.classParameters().classParam().isEmpty()
-                    && cls.classParameters().classParam().get(0).defaultValue == null) {
-                // Value class constructor stores parameter 0 losslessly into field 0 -> injective!
+                    && !callable.params().isEmpty()
+                    && !callable.params().get(0).hasDefault()) {
                 effs.add(Effect.INJECTIVE);
             }
         }
@@ -1596,32 +1342,25 @@ final class EffectChecker {
                 raw.throwsJavaError());
     }
 
-    CallableSummary buildVisibleSummary(ParserRuleContext callable, CallableSummary internal) {
-        if (!(callable instanceof BabbleParser.FunctionLiteralContext fn)) {
+    CallableSummary buildVisibleSummary(TypedCallable callable, CallableSummary internal) {
+        if (!callable.isFunction() || callable.isCompletelyUntyped()) {
             return internal;
         }
-        if (modifiers.isCompletelyUntyped(fn)) {
-            return internal;
-        }
-        ParsedPrefix prefix = parseFunctionPrefix(fn, false);
+        ParsedEffectPrefix prefix = callable.declaredEffects();
         if (prefix.axiom()) {
             return internal;
         }
-        // Typed function (BIP016-D2/D3/D4): lock explicit opt-outs (io, volatile, mut, shared,
-        // unique),
-        // while preserving inferred @NOTHROW, @TERMINATING, algebraic traits, reads, and
-        // frame-closure provenance.
-        List<BabbleParser.FnParamContext> params = fn.fnParameters().fnParam();
+        List<TypedParam> params = callable.params();
         boolean[] visMut = new boolean[params.size()];
         boolean[] visBorrow = new boolean[params.size()];
         boolean[] visUnique = new boolean[params.size()];
         for (int i = 0; i < params.size(); i++) {
-            ParamMods pm = parseParamMods(params.get(i), false);
-            visMut[i] = pm.mut();
-            visUnique[i] = pm.unique();
-            visBorrow[i] = !pm.shared() && !pm.unique() && internal.borrowParams()[i];
+            TypedParam p = params.get(i);
+            visMut[i] = p.isMut();
+            visUnique[i] = p.isUnique();
+            visBorrow[i] = !p.isShared() && !p.isUnique() && internal.borrowParams()[i];
         }
-        boolean ifaceDefault = modifiers.isInterfaceDefault(fn);
+        boolean ifaceDefault = callable.isInterfaceDefault();
         EnumSet<Effect> effs =
                 ifaceDefault
                         ? EffectSet.copySet(prefix.effects())
@@ -1684,83 +1423,78 @@ final class EffectChecker {
                 internal.throwsJavaError());
     }
 
-    // ================================================================ 8. Verification Pass
+    // ================================================================ 6. Verification Pass
 
-    void verify(BabbleParser.FileContext file) {
-        // 1. Validate algebraic modifier applicability across all FunctionTypeContext nodes in
-        // file.
-        modifiers.validateAllFunctionTypes(file, algebraic);
-
-        // 2. Verify all callables (annotated functions, value class constructors,
-        // mut/borrow/exclusivity).
-        List<ParserRuleContext> callables = new ArrayList<>();
-        collectCallables(file, callables);
-        for (ParserRuleContext callable : callables) {
-            verifyCallable(callable);
-        }
-        InheritedAxiomChecker.verifyInheritedInterfaceDefaults(this);
-
-        // 3. Verify top-level / package / class static blocks for static mut exclusivity,
-        // parameter rules, and (when disabled on the engine) hermetic top-level initialization.
-        InitEffectAnalyzer.verifyTopLevelAndStatics(this, file);
-
-        // 4. Populate call-site EffectSet map on ScopeAnalysis.
-        recordAllCallEffects(file);
-    }
-
-    private void verifyCallable(ParserRuleContext callable) {
-        if (callable instanceof BabbleParser.FunctionLiteralContext fn) {
-            ParsedPrefix prefix = parseFunctionPrefix(fn, false);
-            Type rawType = checker.rawTypeOf(fn);
-            if (rawType instanceof Type.Function tf) {
-                modifiers.validateCallingClause(
-                        fn.effectPrefix(), modifiers.declaredBorrows(fn, tf.parameters()));
-                if (!prefix.io()) {
-                    algebraic.validateAlgebraicSignature(
-                            prefix.effects(),
-                            tf.parameters(),
-                            tf.result(),
-                            prefix.mutThis(),
-                            prefix.axiom(),
-                            TypedTreeBuilder.spanOf(fn));
+    void verify(TypedProgramTree tree) {
+        this.currentTree = tree;
+        for (TypedCallable callable : collectAnalyzedCallables(tree)) {
+            CallableSummary visible = visibleSummaries.get(callable.id());
+            if (visible != null) {
+                tree.lowering().setCallableEffects(callable.id(), visible.effects());
+                host.loweringSink().onCallableEffects(callable.astOrigin(), visible.effects());
+                Type callableType =
+                        callable.signature() != null
+                                ? callable.signature()
+                                : (callable.isPrimaryConstructor() && callable.ownerTypeDeclId() > 0
+                                        ? typeOfTypeDecl(tree.typeDecl(callable.ownerTypeDeclId()))
+                                        : null);
+                if (callableType != null) {
+                    host.loweringSink().onCallableType(callable.astOrigin(), callableType);
                 }
             }
+            verifyCallable(tree, callable);
+        }
+        InheritedAxiomChecker.verifyInheritedInterfaceDefaults(this, tree);
+        InitEffectAnalyzer.verifyTopLevelAndStatics(this, tree);
+        recordAllCallEffects(tree);
+    }
+
+    private void verifyCallable(TypedProgramTree tree, TypedCallable callable) {
+        if (callable.isFunction()) {
+            ParsedEffectPrefix prefix = callable.declaredEffects();
+            Type.Function tf = callable.signature();
+            if (tf != null && !prefix.io()) {
+                algebraic.validateAlgebraicSignature(
+                        prefix.effects(),
+                        tf.parameters(),
+                        tf.result(),
+                        prefix.mutThis(),
+                        prefix.axiom(),
+                        callable.span());
+            }
             if (prefix.axiom()) {
-                // Axiom body is trusted for effect guarantees, but still enforce case-expression
-                // purity.
-                analyzeFunctionBody(fn, summaries.get(fn), false, true);
+                analyzeFunctionBody(tree, callable, summaries.get(callable.id()), false, true);
                 return;
             }
-            // Re-run body analysis with emitDiagnostics = true to report undeclared mut, borrow
-            // escape, exclusivity, etc.
-            CallableSummary converged = summaries.get(fn);
-            CallableSummary verified = finalizeSummary(fn, recomputeSummary(fn, converged, true));
+            CallableSummary converged = summaries.get(callable.id());
+            CallableSummary verified =
+                    finalizeSummary(
+                            tree, callable, recomputeSummary(tree, callable, converged, true));
 
-            if (!modifiers.isCompletelyUntyped(fn)) {
+            if (!callable.isCompletelyUntyped()) {
                 EffectSet actual = verified.effects();
-                String fnLabel = ScopeAnalysis.functionName(fn);
+                String fnLabel = callable.displayName();
                 String prefixMsg = fnLabel != null ? "Function " + fnLabel : "Function";
                 if (!prefix.io()) {
                     if (!actual.isHermetic()) {
                         if (prefix.explicitVolatile()) {
-                            checker.effectDiagnostic(
+                            host.effectDiagnostic(
                                     prefixMsg
                                             + " declared volatile violates hermetic guarantee: mark function as io",
-                                    fn);
+                                    callable.span());
                         } else {
-                            checker.effectDiagnostic(
+                            host.effectDiagnostic(
                                     prefixMsg
                                             + " violates pure guarantee (performs I/O or external mutation): mark function as io",
-                                    fn);
+                                    callable.span());
                         }
                     } else if (!prefix.explicitVolatile() && !actual.isDeterministic()) {
-                        checker.effectDiagnostic(
+                        host.effectDiagnostic(
                                 prefixMsg
                                         + " violates deterministic guarantee: mark function as volatile (or io)",
-                                fn);
+                                callable.span());
                     }
                 }
-                // Check explicit additive guarantees (nothrow, algebraic traits):
                 for (Effect req : prefix.effects()) {
                     if (req == Effect.PURE
                             || req == Effect.HERMETIC
@@ -1768,62 +1502,108 @@ final class EffectChecker {
                         continue;
                     }
                     if (!actual.has(req)) {
-                        checker.effectDiagnostic(
+                        host.effectDiagnostic(
                                 prefixMsg
                                         + " declared "
                                         + EffectSet.keywordOf(req)
                                         + " violates "
                                         + EffectSet.keywordOf(req)
                                         + " guarantee",
-                                fn);
+                                callable.span());
                     }
                 }
                 if (prefix.uniqueReturn() && !actual.uniqueResult()) {
-                    checker.effectDiagnostic(
-                            prefixMsg + " declared unique return violates unique guarantee", fn);
+                    host.effectDiagnostic(
+                            prefixMsg + " declared unique return violates unique guarantee",
+                            callable.span());
                 }
             }
-            InheritedAxiomChecker.verifyMethod(this, fn, verified);
+            InheritedAxiomChecker.verifyMethod(this, tree, callable, verified);
             return;
         }
 
-        if (callable instanceof BabbleParser.InitExpressionContext init) {
-            InitEffectAnalyzer.verifyInit(this, init);
+        if (callable.kind() == TypedCallable.CallableKind.SECONDARY_CTOR) {
+            InitEffectAnalyzer.verifyInit(this, tree, callable);
             return;
         }
 
-        // ClassExpressionContext:
-        BabbleParser.ClassExpressionContext cls = (BabbleParser.ClassExpressionContext) callable;
-        CallableSummary converged = summaries.get(cls);
-        CallableSummary verified = finalizeSummary(cls, recomputeSummary(cls, converged, true));
-        TypeNode node = pass.typeNodes.get(cls);
-        boolean isValue = node != null && node.kind == ClassShape.Kind.VALUE_CLASS;
-        BabbleParser.InitExpressionContext primaryInit =
-                node != null && !node.constructors.isEmpty() && node.constructors.get(0).isPrimary
-                        ? node.constructors.get(0).initBlock
-                        : null;
-        if (primaryInit != null) {
-            ParsedPrefix prefix = modifiers.parseInitPrefix(primaryInit, isValue, false);
+        // PRIMARY_CTOR:
+        CallableSummary converged = summaries.get(callable.id());
+        CallableSummary verified =
+                finalizeSummary(tree, callable, recomputeSummary(tree, callable, converged, true));
+        TypedTypeDecl ownerTd = tree.typeDecl(callable.ownerTypeDeclId());
+        TypeNode node = ownerTd != null ? ownerTd.typeNode() : null;
+        boolean isValue = ownerTd != null && ownerTd.isValueClass();
+        if (callable.body() != null) {
             InitEffectAnalyzer.verifyInitContract(
-                    this, primaryInit, node, isValue, prefix, verified);
-        } else if (isValue) {
+                    this, callable.initSpan(), node, isValue, callable.declaredEffects(), verified);
+        } else if (isValue && node != null) {
             if (!converged.effects().isPure()) {
-                checker.effectDiagnostic(
-                        "value class " + node.name + " constructor must be pure", cls);
+                host.effectDiagnostic(
+                        "value class " + node.name + " constructor must be pure", callable.span());
             } else if (!converged.effects().isDeterministic()) {
-                checker.effectDiagnostic(
-                        "value class " + node.name + " constructor must be deterministic", cls);
+                host.effectDiagnostic(
+                        "value class " + node.name + " constructor must be deterministic",
+                        callable.span());
             }
         }
     }
 
-    private void recordAllCallEffects(ParseTree tree) {
-        if (tree instanceof BabbleParser.CallContext call) {
-            EffectBodyWalker probe =
-                    new EffectBodyWalker(
+    private void recordAllCallEffects(TypedProgramTree tree) {
+        Set<Integer> visitedCalls = new HashSet<>();
+        for (TypedExpr stmt : tree.topLevelStatements()) {
+            recordCallEffectsInExpr(tree, stmt, visitedCalls);
+        }
+        for (TypedTypeDecl td : tree.types()) {
+            for (TypedExpr stmt : td.bodyStatements()) {
+                recordCallEffectsInExpr(tree, stmt, visitedCalls);
+            }
+            for (TypedExpr stmt : td.staticStatements()) {
+                recordCallEffectsInExpr(tree, stmt, visitedCalls);
+            }
+        }
+        for (TypedCallable c : tree.callables()) {
+            if (!c.inFile()) {
+                continue;
+            }
+            for (TypedParam p : c.params()) {
+                if (p.defaultValue() != null) {
+                    recordCallEffectsInExpr(tree, p.defaultValue(), visitedCalls);
+                }
+            }
+            if (c.body() != null) {
+                recordCallEffectsInExpr(tree, c.body(), visitedCalls);
+            }
+        }
+    }
+
+    private static boolean isCallExpr(TypedExpr expr) {
+        return expr instanceof TypedExpr.CallBabble
+                || expr instanceof TypedExpr.CallMethod
+                || expr instanceof TypedExpr.CallJava
+                || expr instanceof TypedExpr.CallCollection
+                || expr instanceof TypedExpr.CallSuper
+                || expr instanceof TypedExpr.InvokeValue
+                || expr instanceof TypedExpr.NewBabble
+                || expr instanceof TypedExpr.ArrayNew
+                || expr instanceof TypedExpr.CollectionNew;
+    }
+
+    private void recordCallEffectsInExpr(
+            TypedProgramTree tree, TypedExpr expr, Set<Integer> visitedCalls) {
+        if (expr == null) {
+            return;
+        }
+        if (isCallExpr(expr) && visitedCalls.add(expr.nodeId())) {
+            CoreEffectAnalyzer probe =
+                    new CoreEffectAnalyzer(
                             this,
-                            call,
-                            checker.occurrenceScopeOf(call),
+                            tree,
+                            CoreEffectAnalyzer.OwnerKind.PROBE,
+                            null,
+                            null,
+                            expr.span(),
+                            false,
                             List.of(),
                             false,
                             new boolean[0],
@@ -1831,10 +1611,10 @@ final class EffectChecker {
                             new boolean[0],
                             false,
                             false,
-                            ParsedPrefix.EMPTY,
+                            ParsedEffectPrefix.EMPTY,
                             Set.of(),
                             false);
-            probe.eval(call);
+            probe.eval(expr);
             EnumSet<Effect> effs = EnumSet.noneOf(Effect.class);
             if (probe.accum.hermetic) {
                 effs.add(Effect.PURE);
@@ -1847,12 +1627,7 @@ final class EffectChecker {
                 effs.add(Effect.NOTHROW);
             }
             if (probe.accum.hermetic) {
-                TypedTreeBuilder.BuildResult built = checker.builtTypedTree();
-                EffectSet calleeFx =
-                        built != null
-                                ? algebraic.calleeIntrinsicOrResolvedEffects(
-                                        built.exprByCtx().get(call))
-                                : null;
+                EffectSet calleeFx = algebraic.calleeIntrinsicOrResolvedEffects(expr);
                 if (calleeFx != null && calleeFx.isPure() && calleeFx.isDeterministic()) {
                     for (Effect alg : EffectSet.ALGEBRAIC_ORDER) {
                         if (calleeFx.has(alg)) {
@@ -1861,20 +1636,14 @@ final class EffectChecker {
                     }
                 }
             }
-            pass.analysis
-                    .effects()
-                    .setCallEffects(
-                            call,
-                            EffectSet.ofInferred(
-                                    effs,
-                                    false,
-                                    false,
-                                    probe.accum.uniqueResult,
-                                    probe.accum.terminating));
+            EffectSet callFx =
+                    EffectSet.ofInferred(
+                            effs, false, false, probe.accum.uniqueResult, probe.accum.terminating);
+            tree.lowering().setCallEffects(expr.nodeId(), callFx);
+            host.loweringSink().onCallEffects(expr.astOrigin(), callFx);
         }
-        for (int i = 0; i < tree.getChildCount(); i++) {
-            recordAllCallEffects(tree.getChild(i));
-        }
+        TypedTreeWalk.forEachChild(
+                expr, child -> recordCallEffectsInExpr(tree, child, visitedCalls));
     }
 
     static boolean[] allTrue(int n) {
