@@ -450,17 +450,22 @@ final class FieldInitAnalysis {
     private boolean isInlineDefFinalSafe(TypedTypeDecl decl, FieldMap fm) {
         BitSet initialized = initialParamFields(decl, fm);
         for (TypedExpr stmt : decl.bodyStatements()) {
-            if (!(stmt instanceof TypedExpr.LocalDecl def)
-                    || def.init() == null
-                    || isMethodInitializer(def.init())) {
+            if (stmt instanceof TypedExpr.NoOp) {
                 continue;
             }
-            if (exprUsesUnsafeThisStatic(tree, def.init(), fm, initialized)) {
+            if (stmt instanceof TypedExpr.LocalDecl def) {
+                if (def.init() == null || isMethodInitializer(def.init())) {
+                    continue;
+                }
+                if (exprUsesUnsafeThisStatic(tree, def.init(), fm, initialized)) {
+                    return false;
+                }
+                Integer slot = fm.fieldBit.get(def.name());
+                if (slot != null) {
+                    initialized.set(slot);
+                }
+            } else if (exprUsesUnsafeThisStatic(tree, stmt, fm, initialized)) {
                 return false;
-            }
-            Integer slot = fm.fieldBit.get(def.name());
-            if (slot != null) {
-                initialized.set(slot);
             }
         }
         return true;

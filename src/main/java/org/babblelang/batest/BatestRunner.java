@@ -10,12 +10,16 @@ import java.util.regex.Pattern;
 import javax.script.ScriptContext;
 import javax.script.ScriptException;
 import javax.script.SimpleScriptContext;
+import org.babblelang.analysis.CompilationTarget;
 import org.babblelang.common.TestOnly;
 import org.babblelang.compiler.BabbleCompiler;
 import org.babblelang.engine.BabbleScriptEngine;
 import org.babblelang.engine.BabbleScriptEngineFactory;
 import org.babblelang.engine.BabbleSession;
+import org.babblelang.engine.ClassPathModuleSource;
 import org.babblelang.engine.MapModuleSource;
+import org.babblelang.engine.ModuleSource;
+import org.babblelang.engine.StdModuleSource;
 import org.babblelang.engine.TypeCheckException;
 import org.babblelang.ir.IrObserver;
 import org.babblelang.ir.IrSnapshot;
@@ -98,6 +102,10 @@ public final class BatestRunner {
         }
     }
 
+    private static final ClassPathModuleSource EMBEDDED_STD =
+            new ClassPathModuleSource(
+                    StdModuleSource.class.getClassLoader(), StdModuleSource.STD_RESOURCE_PREFIX);
+
     private BatestRunner() {}
 
     public static CaseOutcome run(BatestFile file, BatestFile.BatestCase testCase) {
@@ -111,7 +119,13 @@ public final class BatestRunner {
 
     @TestOnly
     public static RunResult runWithIr(BatestFile file, BatestFile.BatestCase testCase) {
-        return runWithIr(file, testCase, null, null);
+        return runWithIr(file, testCase, null, null, null, false);
+    }
+
+    @TestOnly
+    public static RunResult runWithIr(
+            BatestFile file, BatestFile.BatestCase testCase, boolean forcePortable) {
+        return runWithIr(file, testCase, null, null, null, forcePortable);
     }
 
     public static RunResult runWithIr(
@@ -119,7 +133,7 @@ public final class BatestRunner {
             BatestFile.BatestCase testCase,
             BabbleScriptEngine.Mode mode,
             Integer optLevelOverride) {
-        return runWithIr(file, testCase, mode, optLevelOverride, null);
+        return runWithIr(file, testCase, mode, optLevelOverride, null, false);
     }
 
     public static RunResult runWithIr(
@@ -128,7 +142,25 @@ public final class BatestRunner {
             BabbleScriptEngine.Mode mode,
             Integer optLevelOverride,
             Boolean verifyOverride) {
-        RunResult main = execute(file, testCase, mode, optLevelOverride, verifyOverride, false);
+        return runWithIr(file, testCase, mode, optLevelOverride, verifyOverride, false);
+    }
+
+    public static RunResult runWithIr(
+            BatestFile file,
+            BatestFile.BatestCase testCase,
+            BabbleScriptEngine.Mode mode,
+            Integer optLevelOverride,
+            Boolean verifyOverride,
+            boolean forcePortable) {
+        RunResult main =
+                execute(
+                        file,
+                        testCase,
+                        mode,
+                        optLevelOverride,
+                        verifyOverride,
+                        forcePortable,
+                        false);
         if (testCase.equivalences().isEmpty()) {
             return main;
         }
@@ -141,6 +173,7 @@ public final class BatestRunner {
                             mode,
                             optLevelOverride,
                             verifyOverride,
+                            forcePortable,
                             main.compiledMode() && eq.appliesTo(main.activeOptLevel()));
             equivalentRuns.add(new EquivalentRun(eq, run.outcome(), run.capturedIr()));
         }
@@ -162,6 +195,7 @@ public final class BatestRunner {
             BabbleScriptEngine.Mode mode,
             Integer optLevelOverride,
             Boolean verifyOverride,
+            boolean forcePortable,
             boolean captureFinalHir) {
         BabbleScriptEngine engine =
                 (BabbleScriptEngine) BabbleScriptEngineFactory.INSTANCE.getScriptEngine();
@@ -181,7 +215,13 @@ public final class BatestRunner {
             merged.putAll(testCase.caseModules());
             effectiveModules = merged;
         }
-        engine.put(BabbleScriptEngine.MODULE_SOURCE, new MapModuleSource(effectiveModules));
+        ModuleSource primary = new MapModuleSource(effectiveModules);
+        ModuleSource moduleSource =
+                forcePortable
+                        ? new StdModuleSource(
+                                primary, List.of(), EMBEDDED_STD, CompilationTarget.JVM, true, true)
+                        : primary;
+        engine.put(BabbleScriptEngine.MODULE_SOURCE, moduleSource);
 
         boolean isCompile = engine.getMode() == BabbleScriptEngine.Mode.COMPILE;
         int activeOpt = isCompile ? BabbleCompiler.resolveOptLevel(engine) : -1;

@@ -455,6 +455,9 @@ public final class CribWorkerPool implements Closeable {
             try {
                 List<String> preload = new ArrayList<>();
                 for (CribProbeResolver.ResolvedProbe probe : probes) {
+                    if (probe.dynamic()) {
+                        continue;
+                    }
                     for (String cls : probe.classes()) {
                         if (!preload.contains(cls)) {
                             preload.add(cls);

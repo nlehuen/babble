@@ -37,14 +37,25 @@ import org.objectweb.asm.tree.MethodNode;
  */
 public final class CribProbeResolver {
 
-    /** A probe validated against the class path. */
+    /** A probe validated against the class path or the compiled stdlib catalog. */
     public record ResolvedProbe(
             int index,
             CribProbeSpec spec,
             String hostClass,
             List<String> classes,
             CoverageScopes.Scope scope,
-            boolean onceOnly) {
+            boolean onceOnly,
+            boolean dynamic) {
+
+        public ResolvedProbe(
+                int index,
+                CribProbeSpec spec,
+                String hostClass,
+                List<String> classes,
+                CoverageScopes.Scope scope,
+                boolean onceOnly) {
+            this(index, spec, hostClass, classes, scope, onceOnly, false);
+        }
 
         public String location() {
             return spec.text();
@@ -82,6 +93,10 @@ public final class CribProbeResolver {
     }
 
     ResolvedProbe resolve(int index, CribProbeSpec spec) {
+        if ((spec.sourceFile() != null && spec.sourceFile().endsWith(".ba"))
+                || (spec.className() != null && spec.className().startsWith("babble.std."))) {
+            return resolveStdlib(index, spec);
+        }
         String className = spec.className();
         if (className == null) {
             className = classOfSourceFile(spec);
@@ -157,6 +172,94 @@ public final class CribProbeResolver {
                     "No branch at line " + spec.line() + " of " + hostClass + ": " + spec.text());
         }
         return new ResolvedProbe(index, spec, hostClass, List.copyOf(classes), scope, onceOnly);
+    }
+
+    private ResolvedProbe resolveStdlib(int index, CribProbeSpec spec) {
+        CribStdlibCatalog catalog = CribStdlibCatalog.get();
+        CribStdlibCatalog.Entry entry =
+                spec.sourceFile() != null
+                        ? catalog.findBySourceFile(spec.sourceFile(), spec.text())
+                        : catalog.findByClassOrDisplay(spec.className());
+        if (entry == null) {
+            throw new IllegalArgumentException(
+                    "Unknown stdlib class " + spec.className() + " in probe: " + spec.text());
+        }
+        String hostClass = entry.displayName();
+        CoverageScopes.Scope scope = CoverageScopes.Scope.STDLIB;
+
+        if (spec.kind() == CribProbeSpec.Kind.METHOD) {
+            List<String> matchingClasses = new ArrayList<>();
+            boolean onceOnly = true;
+            for (ClassNode node : entry.classes()) {
+                boolean classHasMatch = false;
+                for (MethodNode m : node.methods) {
+                    if (m.name.equals(spec.method())
+                            && (spec.descriptor() == null || m.desc.equals(spec.descriptor()))) {
+                        if (m.instructions.size() == 0) {
+                            throw new IllegalArgumentException(
+                                    "Method without code in probe: " + spec.text());
+                        }
+                        classHasMatch = true;
+                        onceOnly &= m.name.equals("<clinit>");
+                    }
+                }
+                if (classHasMatch) {
+                    matchingClasses.add(node.name.replace('/', '.'));
+                }
+            }
+            if (matchingClasses.isEmpty()) {
+                throw new IllegalArgumentException(
+                        "No method "
+                                + spec.method()
+                                + (spec.descriptor() != null ? spec.descriptor() : "")
+                                + " in "
+                                + hostClass
+                                + ": "
+                                + spec.text());
+            }
+            return new ResolvedProbe(
+                    index, spec, hostClass, List.copyOf(matchingClasses), scope, onceOnly, true);
+        }
+
+        List<String> lineClasses = new ArrayList<>();
+        List<String> branchClasses = new ArrayList<>();
+        boolean onceOnly = true;
+        for (ClassNode node : entry.classes()) {
+            boolean classHasCode = false;
+            boolean classHasBranch = false;
+            for (MethodNode m : node.methods) {
+                LineScan scan = scanLine(m, spec.line());
+                if (scan.hasCode) {
+                    classHasCode = true;
+                    classHasBranch |= scan.hasBranch;
+                    onceOnly &= m.name.equals("<clinit>");
+                }
+            }
+            String binary = node.name.replace('/', '.');
+            if (classHasCode) {
+                lineClasses.add(binary);
+            }
+            if (classHasBranch) {
+                branchClasses.add(binary);
+            }
+        }
+        if (lineClasses.isEmpty()) {
+            throw new IllegalArgumentException(
+                    "No executable code at line "
+                            + spec.line()
+                            + " of "
+                            + hostClass
+                            + ": "
+                            + spec.text());
+        }
+        if (spec.kind() == CribProbeSpec.Kind.BRANCH && branchClasses.isEmpty()) {
+            throw new IllegalArgumentException(
+                    "No branch at line " + spec.line() + " of " + hostClass + ": " + spec.text());
+        }
+        List<String> targetClasses =
+                spec.kind() == CribProbeSpec.Kind.BRANCH ? branchClasses : lineClasses;
+        return new ResolvedProbe(
+                index, spec, hostClass, List.copyOf(targetClasses), scope, onceOnly, true);
     }
 
     private record LineScan(boolean hasCode, boolean hasBranch) {}

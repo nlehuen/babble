@@ -98,12 +98,14 @@ final class ClassGen {
         } else {
             this.finalHeaderMemberIndices = new int[0];
         }
+        boolean primVarDefSafe =
+                !cls.isObject() && cls.allDefFieldsFinalSafe() && canUseFinalHeaderInit(cls);
         int[] rawPrimBits = cls.primDefBits();
         int[] adjPrimBits = new int[rawPrimBits.length];
         java.util.Arrays.fill(adjPrimBits, -1);
         int bitCursor = 0;
         for (int i = 0; i < rawPrimBits.length; i++) {
-            if (rawPrimBits[i] >= 0 && !isFinalField(i)) {
+            if (rawPrimBits[i] >= 0 && !isFinalField(i) && !primVarDefSafe) {
                 adjPrimBits[i] = bitCursor++;
             }
         }

@@ -12,11 +12,13 @@ import com.sun.jdi.connect.Connector;
 import com.sun.jdi.connect.IllegalConnectorArgumentsException;
 import com.sun.jdi.connect.ListeningConnector;
 import com.sun.jdi.event.BreakpointEvent;
+import com.sun.jdi.event.ClassPrepareEvent;
 import com.sun.jdi.event.Event;
 import com.sun.jdi.event.EventSet;
 import com.sun.jdi.event.VMDeathEvent;
 import com.sun.jdi.event.VMDisconnectEvent;
 import com.sun.jdi.request.BreakpointRequest;
+import com.sun.jdi.request.ClassPrepareRequest;
 import com.sun.jdi.request.EventRequest;
 import com.sun.jdi.request.EventRequestManager;
 import java.io.Closeable;
@@ -297,6 +299,13 @@ final class CribDebugSession implements Closeable {
             int units = 0;
             for (int p = 0; p < probes.size(); p++) {
                 CribProbeResolver.ResolvedProbe probe = probes.get(p);
+                if (probe.dynamic()) {
+                    state.arms.add(new ArrayList<>());
+                    for (String cls : probe.classes()) {
+                        state.dynamicWatchers.computeIfAbsent(cls, k -> new ArrayList<>()).add(p);
+                    }
+                    continue;
+                }
                 Resolution r =
                         resolutions.computeIfAbsent(probe.location(), k -> resolveProbe(probe));
                 List<Arm> arms = new ArrayList<>();
@@ -341,6 +350,14 @@ final class CribDebugSession implements Closeable {
                                 + units
                                 + " breakpoints, more than "
                                 + MAX_REQUESTS_PER_WINDOW);
+            } else if (!state.dynamicWatchers.isEmpty() && state.failure == null) {
+                for (String cls : state.dynamicWatchers.keySet()) {
+                    ClassPrepareRequest cpr = erm.createClassPrepareRequest();
+                    cpr.addClassFilter(cls);
+                    cpr.setSuspendPolicy(EventRequest.SUSPEND_EVENT_THREAD);
+                    cpr.enable();
+                    state.classPrepareRequests.add(cpr);
+                }
             }
         } catch (InterruptedException ie) {
             Thread.currentThread().interrupt();
@@ -424,6 +441,7 @@ final class CribDebugSession implements Closeable {
             closed = false;
         }
         state.current = -1;
+        deleteWindowDynamic(state);
         if (!closed) {
             state.fail(
                     isConnected()
@@ -450,6 +468,8 @@ final class CribDebugSession implements Closeable {
         if (state == null) {
             return new ProbeRun(List.of(), List.of(), "no trial");
         }
+        deleteWindowDynamic(state);
+        deleteDynamicWatchers(state);
         deleteSites(state);
         if (state.failure != null) {
             deleteRemaining(state);
@@ -462,6 +482,8 @@ final class CribDebugSession implements Closeable {
      * already expired in the worker.
      */
     private void deleteRemaining(TrialState state) {
+        deleteWindowDynamic(state);
+        deleteDynamicWatchers(state);
         List<EventRequest> live = new ArrayList<>();
         for (LineUnit unit : state.lines) {
             if (unit.request != null && !unit.fired) {
@@ -472,6 +494,36 @@ final class CribDebugSession implements Closeable {
         cachedLines.clear();
         deleteAll(live);
         deleteSites(state);
+    }
+
+    private void deleteWindowDynamic(TrialState state) {
+        List<EventRequest> live = new ArrayList<>();
+        synchronized (state) {
+            for (LineUnit unit : state.windowDynamicLines) {
+                if (unit.request != null && !unit.fired) {
+                    live.add(unit.request);
+                }
+                unit.request = null;
+            }
+            state.windowDynamicLines.clear();
+            for (SiteState site : state.windowDynamicSites) {
+                if (!site.deleted) {
+                    site.deleted = true;
+                    live.addAll(site.requests);
+                }
+            }
+            state.windowDynamicSites.clear();
+        }
+        deleteAll(live);
+    }
+
+    private void deleteDynamicWatchers(TrialState state) {
+        List<EventRequest> live;
+        synchronized (state) {
+            live = new ArrayList<>(state.classPrepareRequests);
+            state.classPrepareRequests.clear();
+        }
+        deleteAll(live);
     }
 
     private void deleteSites(TrialState state) {
@@ -511,13 +563,22 @@ final class CribDebugSession implements Closeable {
                 EventSet set = vm.eventQueue().remove();
                 boolean last = false;
                 List<BreakpointEvent> breakpoints = new ArrayList<>();
+                List<ClassPrepareEvent> classPrepares = null;
                 for (Event event : set) {
                     if (event instanceof BreakpointEvent be) {
                         breakpoints.add(be);
+                    } else if (event instanceof ClassPrepareEvent cpe) {
+                        if (classPrepares == null) {
+                            classPrepares = new ArrayList<>(2);
+                        }
+                        classPrepares.add(cpe);
                     } else if (event instanceof VMDisconnectEvent
                             || event instanceof VMDeathEvent) {
                         last = event instanceof VMDisconnectEvent;
                     }
+                }
+                if (classPrepares != null) {
+                    handleClassPrepares(classPrepares);
                 }
                 if (!breakpoints.isEmpty()) {
                     handle(breakpoints);
@@ -597,6 +658,150 @@ final class CribDebugSession implements Closeable {
         }
         if (close) {
             state.closeLatch(state.current).countDown();
+        }
+    }
+
+    /**
+     * Arms breakpoints on dynamically prepared runtime classes (such as {@code babble.std.*}
+     * compiled into per-window {@code ScriptClassLoader}s) while the preparing thread is suspended.
+     */
+    private void handleClassPrepares(List<ClassPrepareEvent> events) {
+        TrialState state = trial;
+        if (state == null || state.current < 0 || state.failure != null) {
+            return;
+        }
+        int w = state.current;
+        String mode = state.windows.get(w).mode();
+        for (ClassPrepareEvent cpe : events) {
+            ReferenceType type = cpe.referenceType();
+            List<Integer> watchers = state.dynamicWatchers.get(type.name());
+            if (watchers == null || watchers.isEmpty()) {
+                continue;
+            }
+            for (int p : watchers) {
+                CribProbeResolver.ResolvedProbe probe = state.probes.get(p);
+                CribProbeSpec spec = probe.spec();
+                try {
+                    if (spec.kind() == CribProbeSpec.Kind.BRANCH) {
+                        if (!shouldArmDynamicBranch(state, probe, mode)) {
+                            continue;
+                        }
+                        armDynamicBranch(state, p, type, spec.line());
+                    } else {
+                        armDynamicLineOrMethod(state, p, type, spec);
+                    }
+                } catch (RuntimeException e) {
+                    state.fail(
+                            "Debugger error while arming dynamic probe "
+                                    + probe.location()
+                                    + ": "
+                                    + e);
+                }
+            }
+        }
+    }
+
+    private boolean shouldArmDynamicBranch(
+            TrialState state, CribProbeResolver.ResolvedProbe probe, String mode) {
+        if (probe.scope().credits(mode)) {
+            return true;
+        }
+        if ("interpret".equals(mode)) {
+            return false;
+        }
+        for (WindowKey wk : state.windows) {
+            if (probe.scope().credits(wk.mode())) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    private void armDynamicLineOrMethod(
+            TrialState state, int probeIndex, ReferenceType type, CribProbeSpec spec) {
+        List<Location> locations = new ArrayList<>();
+        if (spec.kind() == CribProbeSpec.Kind.METHOD) {
+            for (Method m : type.methodsByName(spec.method())) {
+                if ((spec.descriptor() == null || m.signature().equals(spec.descriptor()))
+                        && !m.isAbstract()
+                        && !m.isNative()
+                        && m.location() != null) {
+                    locations.add(m.location());
+                }
+            }
+        } else {
+            for (Method m : type.methods()) {
+                locations.addAll(lineLocations(m, spec.line()));
+            }
+        }
+        synchronized (state) {
+            if (state.current < 0) {
+                return;
+            }
+            for (Location loc : locations) {
+                LineUnit unit = new LineUnit(loc);
+                unit.probe = probeIndex;
+                BreakpointRequest req = erm.createBreakpointRequest(loc);
+                req.setSuspendPolicy(EventRequest.SUSPEND_NONE);
+                req.addCountFilter(1);
+                req.putProperty(HANDLER, unit);
+                unit.request = req;
+                state.windowDynamicLines.add(unit);
+                req.enable();
+            }
+        }
+    }
+
+    private void armDynamicBranch(TrialState state, int probeIndex, ReferenceType type, int line) {
+        synchronized (state) {
+            if (state.current < 0) {
+                return;
+            }
+            List<Arm> probeArms = state.arms.get(probeIndex);
+            for (Method m : type.methods()) {
+                List<Site> sites = branchSites(m, line);
+                for (Site site : sites) {
+                    String key =
+                            probeIndex
+                                    + "|"
+                                    + type.name()
+                                    + "|"
+                                    + m.name()
+                                    + m.signature()
+                                    + "|"
+                                    + site.bci;
+                    Integer armBase = state.dynamicSiteArmBase.get(key);
+                    if (armBase == null) {
+                        armBase = probeArms.size();
+                        state.dynamicSiteArmBase.put(key, armBase);
+                        for (int a = 0; a < site.armNames.size(); a++) {
+                            probeArms.add(
+                                    new Arm(
+                                            site.armNames.get(a),
+                                            site.bci,
+                                            site.armTargets.get(a),
+                                            newReach(),
+                                            newReach()));
+                        }
+                    }
+                    SiteState ss = new SiteState(probeIndex, armBase, site);
+                    BreakpointRequest at = erm.createBreakpointRequest(site.location);
+                    at.setSuspendPolicy(EventRequest.SUSPEND_NONE);
+                    at.putProperty(HANDLER, new SiteHit(ss));
+                    ss.requests.add(at);
+                    for (int a = 0; a < site.armLocations.size(); a++) {
+                        BreakpointRequest entry =
+                                erm.createBreakpointRequest(site.armLocations.get(a));
+                        entry.setSuspendPolicy(EventRequest.SUSPEND_NONE);
+                        entry.putProperty(HANDLER, new ArmHit(ss, a));
+                        ss.requests.add(entry);
+                    }
+                    state.windowDynamicSites.add(ss);
+                    for (BreakpointRequest req : ss.requests) {
+                        req.enable();
+                    }
+                }
+            }
         }
     }
 
@@ -859,6 +1064,11 @@ final class CribDebugSession implements Closeable {
         final int eventBudget;
         final List<LineUnit> lines = new ArrayList<>();
         final List<SiteState> sites = new ArrayList<>();
+        final Map<String, List<Integer>> dynamicWatchers = new LinkedHashMap<>();
+        final List<ClassPrepareRequest> classPrepareRequests = new ArrayList<>();
+        final List<LineUnit> windowDynamicLines = new ArrayList<>();
+        final List<SiteState> windowDynamicSites = new ArrayList<>();
+        final Map<String, Integer> dynamicSiteArmBase = new HashMap<>();
         final List<Map<Integer, Set<String>>> reachedIn = new ArrayList<>();
         final List<List<Arm>> arms = new ArrayList<>();
         final Map<ThreadReference, List<SiteState>> pending =
