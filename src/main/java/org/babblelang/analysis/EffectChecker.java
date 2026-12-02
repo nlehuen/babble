@@ -1653,14 +1653,6 @@ final class EffectChecker {
         return b;
     }
 
-    static List<Type.Parameter> allBorrowParams(List<Type.Parameter> params) {
-        List<Type.Parameter> out = new ArrayList<>(params.size());
-        for (Type.Parameter p : params) {
-            out.add(p.withModifiers(false, true));
-        }
-        return out;
-    }
-
     static boolean anyTrue(boolean[] arr) {
         for (boolean b : arr) {
             if (b) {

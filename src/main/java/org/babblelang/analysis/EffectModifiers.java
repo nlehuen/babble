@@ -895,44 +895,6 @@ final class EffectModifiers {
     }
 
     /**
-     * Whether {@code param} is a callback parameter declared in (or captured into) the {@code
-     * calling} clause of a callable strictly enclosing {@code currentOwner}. Such a parameter may
-     * carry arbitrary caller effects (including {@code io} or throws) despite its pure-looking
-     * parameter type, so an inner callable that does not forward it must treat invoking it as
-     * worst-case {@code io}.
-     */
-    static boolean isEnclosingCallingParam(
-            ParserRuleContext currentOwner, BabbleParser.FnParamContext param) {
-        if (currentOwner == null || param == null || param.ID() == null) {
-            return false;
-        }
-        String name = param.ID().getText();
-        ParserRuleContext declOwner =
-                param.getParent() != null ? param.getParent().getParent() : null;
-        if (declOwner == currentOwner) {
-            return false;
-        }
-        if (declOwner instanceof BabbleParser.FunctionLiteralContext fnDecl
-                && inCallingClause(fnDecl, name)) {
-            return true;
-        }
-        if (declOwner instanceof BabbleParser.InitExpressionContext initDecl
-                && inCallingClause(initDecl, name)) {
-            return true;
-        }
-        for (ParserRuleContext p = currentOwner.getParent(); p != null; p = p.getParent()) {
-            if (p instanceof BabbleParser.FunctionLiteralContext fnEnc
-                    && capturesCallback(fnEnc, param)) {
-                return true;
-            }
-            if (p == declOwner) {
-                break;
-            }
-        }
-        return false;
-    }
-
-    /**
      * Whether {@code fn}'s calling clause names a callback of an enclosing function (BIP017-D5).
      */
     static boolean capturesCallbacks(BabbleParser.FunctionLiteralContext fn) {
