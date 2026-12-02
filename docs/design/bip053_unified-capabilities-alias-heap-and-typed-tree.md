@@ -755,6 +755,18 @@ Every `TypedExpr` carries `int nodeId()`, `Type type()`, `Capability capability(
    - **Empty `HIR_BRIDGE_CLASSES`'s ANTLR exemption** (except `BabbleCompiler`'s top-level driver): `org.babblelang.ir.hir.*` becomes **100% ANTLR-free**!
    - When [`BIP015`](bip015_down-with-the-ants.md) later swaps or wraps ANTLR4, zero analyzers and zero HIR builders change — only the front-end typing/scope passes (`BlockScopes`, `TypeChecks`, `Resolver`, `TypeChecker`) see the parser AST.
 
+### 6.4 Tightening the `TypedTree` Contract After the First Migration
+
+The first implementation of `BIP053-P1` (PR #281) migrated every consumer onto `TypedTree` with identical behavior, but the three rewritten walkers came out the same size as the ones they replace (`CoreEffectAnalyzer`, `AlgebraicTermExtractor`, and `ScpTerminationExtractor`: 3,772 lines against 3,723). The point of the tree is that each surface fact is decided once; where a walker still works one out for itself, the tree's contract is weaker than §6.2 promises. Review of that implementation found four such places, and one to check:
+
+1. **Numeric widening has three encodings.** An implicit `int → long` or `double` conversion appears as a `Widen` node, as `CallArg.widenRank`, or in the emitter's `exprWidenRanks` side map. `AlgebraicTermExtractor` therefore handles no `Widen` node: its `widenIfNeeded` (about 8 calls) compares each term's type with the expected one and inserts casts, and `extractLiteral` re-coerces numeric literals to the surrounding kind. **Contract:** every implicit conversion is an explicit `Widen` node and every literal already has its final type; `widenRank` and `exprWidenRanks` go.
+2. **Control-flow facts are recomputed per walker.** `ScpTerminationExtractor` has its own `alwaysExitsBlock` and `unwrapSingleBlock`; `CoreEffectAnalyzer` has `unwrapParens`, its own `break`/`continue` environment stacks (`loopBreakEnvs`, `loopContinueEnvs`) despite explicit `LoopId`s, and its own `try`/`finally` joins. `StructuredFlow` is still a 35-line join helper used only by `FieldInitAnalysis`. **Contract:** `StructuredFlow` provides what §6.3 describes — branch joins, code after a jump, `LoopId`-keyed `break`/`continue`, `try`/`catch`/`finally`, and the may-throw hook of §5.3 rule 8 — and every forward analysis uses it; the tree carries no parenthesis or single-expression wrappers that consumers must strip.
+3. **Some method calls arrive as an invoked field read.** Range methods reach consumers as `InvokeValue(FieldRead(receiver, "step"))`, recognized by name in `LoweringAnalyzer.matchCountedRange` and `AlgebraicTermExtractor`. **Contract:** the emitter resolves them to `CallMethod` or `CallJava` with a target, so no consumer dispatches on a member name (§6.2's "zero dispatch ambiguity downstream").
+4. **Type and member facts are re-classified per walker.** `ScpTerminationExtractor.isRecordType` and `isRecordFieldAccess` walk `Type.membersOf`, unwrap `frozen`, and look fields up by name. **Contract:** `FieldRead` carries its resolved field (owner and index) and what consumers need about it, and record-ness is one shared query.
+5. **To check:** whether `AlgebraicTermExtractor.calleeIntrinsicOrResolvedEffects` duplicates `BabbleCallContracts`, which `BIP052` made the single source of callee effects, or only adapts it.
+
+Expected payoff: a few hundred lines across the three walkers — their bulk is effect transfer, algebraic terms, and termination proofs, which no tree removes — and, more importantly, one place each for widening, control flow, and dispatch. This tightening is the first step of `BIP053-P2` (§7), which needs the full `StructuredFlow` for its exceptional edges and `Liveness` anyway.
+
 ---
 
 ## 7. Sequenced Implementation Plan (`BIP053-P1`–`BIP053-P3`)
@@ -789,6 +801,7 @@ flowchart LR
 
 ### `BIP053-P2` — `AliasHeap` Points-To / Region Graph with Strong Updates
 
+- **First step — tighten the `TypedTree` contract (§6.4):** `Widen` nodes as the only widening encoding, a full `StructuredFlow` used by every forward analysis, resolved method calls instead of invoked field reads, and resolved field facts on `FieldRead`; then simplify `CoreEffectAnalyzer`, `AlgebraicTermExtractor`, and `ScpTerminationExtractor` accordingly. Behavior-preserving, on its own pull request, before `AliasHeap` is introduced.
 - **Primary files:**
   - `[NEW]` `src/main/java/org/babblelang/analysis/AliasHeap.java` (`NodeId` including `FieldProj`, `Ownership`, `HeapNode`, `ValueRef`, transfer ops, `join`/`widen`, `reachable`, `staticallyAliases`, `isDeeplyUnique`, `provenance`)
   - `[MODIFY]` `src/main/java/org/babblelang/analysis/EffectFlowState.java`, `CallTransfer.java`, `CallbackTransfer.java`, `EffectEscapeRules.java`, `CoreEffectAnalyzer.java`
