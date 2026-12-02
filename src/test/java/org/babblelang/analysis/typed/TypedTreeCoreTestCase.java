@@ -43,15 +43,15 @@ class TypedTreeCoreTestCase {
     }
 
     @Test
-    void compactSourceTextStripsWhitespaceAndBabbleCommentsPreservingFloorDivAndStrings() {
-        String src =
-                "a // b ;; line comment\n"
-                        + "+ \"a // ;; \\\"x\\\"\" + 'c' ;;( block\n"
-                        + "comment ;;) + d";
+    void textOfRebuildsSpansFromKeptTokensAndExprLabelFallsBackWithoutOffsets() {
+        // a // b NL : tokens a, //, b, NL
+        String src = "a // b ;; c\n";
+        SourceTokens tokens =
+                new SourceTokens(src, new int[] {0, 2, 5, 11}, new int[] {0, 3, 5, 11});
         TypedProgramTree tree =
                 new TypedProgramTree(
                         1,
-                        src,
+                        tokens,
                         null,
                         List.of(),
                         null,
@@ -66,12 +66,24 @@ class TypedTreeCoreTestCase {
                         Map.of(),
                         TypedTypingFacts.EMPTY);
 
-        assertNull(tree.compactSourceText(null));
-        assertNull(tree.compactSourceText(SourceSpan.UNKNOWN));
+        assertEquals(tokens, tree.sourceTokens());
+        assertNull(tree.textOf(null));
+        assertNull(tree.textOf(SourceSpan.UNKNOWN));
+        assertEquals("a//b\n", tree.textOf(new SourceSpan(1, 1, 2, 1, 0, 11)));
         assertEquals(
-                "a//b+\"a // ;; \\\"x\\\"\"+'c'+d",
-                tree.compactSourceText(new SourceSpan(1, 1, 3, 15, 0, src.length() - 1)));
-        assertNull(tree.compactSourceText(new SourceSpan(1, 1, 1, 1, 10, 5)));
+                "a//b",
+                tree.exprLabel(
+                        new TypedExpr.VarRef(
+                                0,
+                                null,
+                                "ignored",
+                                TypedExpr.VarRefKind.LOCAL,
+                                false,
+                                false,
+                                false,
+                                Type.INT,
+                                new SourceSpan(1, 1, 1, 6, 0, 5),
+                                null)));
 
         TypedExpr varRef =
                 new TypedExpr.VarRef(

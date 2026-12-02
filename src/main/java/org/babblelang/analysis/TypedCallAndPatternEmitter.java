@@ -7,6 +7,7 @@ import java.util.ArrayList;
 import java.util.List;
 import org.antlr.v4.runtime.ParserRuleContext;
 import org.babblelang.analysis.typed.BindingId;
+import org.babblelang.analysis.typed.SourceSpan;
 import org.babblelang.analysis.typed.TypedExpr;
 import org.babblelang.analysis.typed.TypedPattern;
 import org.babblelang.common.ClassShape;
@@ -28,7 +29,7 @@ final class TypedCallAndPatternEmitter {
         LoweringTargets.ArgumentBinding argBinding = b.pass.analysis.calls().argumentBinding(ctx);
         String checkedType = b.results.callChecks.get(ctx);
         Type callType = b.typeOf(ctx);
-        String calleeText = ctx.expression().getText();
+        SourceSpan calleeSpan = TypedTreeEmitter.spanOf(ctx.expression());
         int calleeLine = ctx.expression().getStart().getLine();
         String calleeCheckedType = b.results.callChecks.get(ctx.expression());
 
@@ -44,7 +45,7 @@ final class TypedCallAndPatternEmitter {
                     (TypedExpr.SuperRef) b.buildExpr(sup),
                     ScopeAnalysis.selectorName(sel),
                     selBinding,
-                    calleeText,
+                    calleeSpan,
                     calleeType,
                     b.origin(sel),
                     args,
@@ -59,7 +60,7 @@ final class TypedCallAndPatternEmitter {
             TypedExpr recv = null;
             boolean hasRecvSel = false;
             boolean safe = false;
-            String recvText = null;
+            SourceSpan recvSpan = null;
             if (javaMethod != null
                     && ctx.expression() instanceof BabbleParser.SelectorContext sel
                     && sel.expression() != null
@@ -67,10 +68,10 @@ final class TypedCallAndPatternEmitter {
                 recv = b.buildExpr(sel.expression());
                 hasRecvSel = true;
                 safe = sel.safe != null;
-                recvText = sel.expression().getText();
+                recvSpan = TypedTreeEmitter.spanOf(sel.expression());
             } else {
                 recv = b.buildExpr(ctx.expression());
-                recvText = calleeText;
+                recvSpan = calleeSpan;
             }
             TypedExpr.JavaMemberRef ref =
                     javaMethod != null
@@ -91,12 +92,12 @@ final class TypedCallAndPatternEmitter {
                     b.checker.callSolver.isResolvedVarArgs(ctx),
                     calleeType,
                     b.origin(ctx.expression()),
-                    calleeText,
+                    calleeSpan,
                     calleeLine,
                     calleeCheckedType,
                     args,
                     checkedType,
-                    recvText,
+                    recvSpan,
                     callType,
                     TypedTreeEmitter.spanOf(ctx),
                     b.origin(ctx));
@@ -110,7 +111,7 @@ final class TypedCallAndPatternEmitter {
                     b.buildExpr(ctx.expression()),
                     calleeType,
                     b.origin(ctx.expression()),
-                    calleeText,
+                    calleeSpan,
                     b.pass.analysis.lowering().arrayCreationTarget(ctx),
                     args,
                     callType,
@@ -127,7 +128,7 @@ final class TypedCallAndPatternEmitter {
                         b.buildExpr(ctx.expression()),
                         calleeType,
                         b.origin(ctx.expression()),
-                        calleeText,
+                        calleeSpan,
                         b.pass.analysis.lowering().arrayCreationTarget(ctx),
                         args,
                         callType,
@@ -145,7 +146,7 @@ final class TypedCallAndPatternEmitter {
                             b.nextNodeId++,
                             spec,
                             cc.typeArguments(),
-                            calleeText,
+                            calleeSpan,
                             args,
                             callType,
                             TypedTreeEmitter.spanOf(ctx),
@@ -160,7 +161,7 @@ final class TypedCallAndPatternEmitter {
                     b.nextNodeId++,
                     -1,
                     b.buildExpr(ctx.expression()),
-                    calleeText,
+                    calleeSpan,
                     false,
                     true,
                     ctorIdx,
@@ -181,7 +182,7 @@ final class TypedCallAndPatternEmitter {
                     ctorIdx,
                     cv.node().kind == ClassShape.Kind.VALUE_CLASS,
                     b.buildExpr(ctx.expression()),
-                    calleeText,
+                    calleeSpan,
                     args,
                     argBinding,
                     cv.typeArguments(),
@@ -219,13 +220,13 @@ final class TypedCallAndPatternEmitter {
                         false,
                         calleeType,
                         b.origin(sel),
-                        calleeText,
+                        calleeSpan,
                         calleeLine,
                         calleeCheckedType,
                         args,
                         argBinding,
                         List.of(),
-                        sel.expression().getText(),
+                        TypedTreeEmitter.spanOf(sel.expression()),
                         callType,
                         TypedTreeEmitter.spanOf(ctx),
                         b.origin(ctx));
@@ -244,7 +245,7 @@ final class TypedCallAndPatternEmitter {
                     b.nextNodeId++,
                     targetCid,
                     callee,
-                    calleeText,
+                    calleeSpan,
                     targetCid == b.currentCallableId(),
                     false,
                     -1,
@@ -259,7 +260,7 @@ final class TypedCallAndPatternEmitter {
         return new TypedExpr.InvokeValue(
                 b.nextNodeId++,
                 callee,
-                calleeText,
+                calleeSpan,
                 calleeLine,
                 calleeCheckedType,
                 args,
@@ -301,7 +302,7 @@ final class TypedCallAndPatternEmitter {
                             ScopeAnalysis.callParamName(cp),
                             cp.spread != null,
                             b.buildExpr(cp.expression()),
-                            cp.expression().getText(),
+                            TypedTreeEmitter.spanOf(cp.expression()),
                             adapts != null && i < adapts.length ? adapts[i] : null,
                             b.results.widened.getOrDefault(cp.expression(), 0),
                             b.results.samTargets.get(cp.expression()),

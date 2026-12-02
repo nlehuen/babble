@@ -499,7 +499,7 @@ final class HirCallLowerer {
         if (call instanceof TypedExpr.CallMethod cm) {
             return new SelectorView(
                     cm.receiver(),
-                    cm.receiverText(),
+                    builder.tree.textOf(cm.receiverSpan()),
                     cm.methodName(),
                     cm.calleeLine(),
                     cm.safeNull(),
@@ -509,7 +509,7 @@ final class HirCallLowerer {
         if (call instanceof TypedExpr.CallJava cj && cj.hasReceiverSelector()) {
             return new SelectorView(
                     cj.receiver(),
-                    cj.receiverText(),
+                    builder.tree.textOf(cj.receiverSpan()),
                     cj.member().name(),
                     cj.calleeLine(),
                     cj.safeNull(),
@@ -520,7 +520,7 @@ final class HirCallLowerer {
         if (callee instanceof TypedExpr.FieldRead fr) {
             return new SelectorView(
                     fr.receiver(),
-                    fr.receiverText(),
+                    builder.tree.textOf(fr.receiverSpan()),
                     fr.fieldName(),
                     fr.span().line(),
                     fr.safeNull(),
@@ -530,7 +530,7 @@ final class HirCallLowerer {
         if (callee instanceof TypedExpr.BoundMethod bm) {
             return new SelectorView(
                     bm.receiver(),
-                    bm.receiverText(),
+                    builder.tree.textOf(bm.receiverSpan()),
                     bm.methodName(),
                     bm.span().line(),
                     bm.safeNull(),
@@ -540,7 +540,7 @@ final class HirCallLowerer {
         if (callee instanceof TypedExpr.JavaFieldRead jfr) {
             return new SelectorView(
                     jfr.receiver(),
-                    jfr.receiverText(),
+                    builder.tree.textOf(jfr.receiverSpan()),
                     jfr.fieldName(),
                     jfr.span().line(),
                     jfr.safeNull(),
@@ -570,7 +570,7 @@ final class HirCallLowerer {
             HirExpr.DynamicSelect ds =
                     new HirExpr.DynamicSelect(
                             builder.lowerExpr(cm.receiver()),
-                            cm.receiverText(),
+                            builder.tree.textOf(cm.receiverSpan()),
                             cm.methodName(),
                             cm.safeNull(),
                             ExprMeta.of(cm.calleeLine(), PrimitiveKind.NONE));
@@ -582,7 +582,7 @@ final class HirCallLowerer {
         if (call instanceof TypedExpr.CallJava cj && cj.hasReceiverSelector()) {
             return new HirExpr.DynamicSelect(
                     builder.lowerExpr(cj.receiver()),
-                    cj.receiverText(),
+                    builder.tree.textOf(cj.receiverSpan()),
                     cj.member().name(),
                     cj.safeNull(),
                     ExprMeta.of(cj.calleeLine(), PrimitiveKind.NONE));
@@ -781,7 +781,7 @@ final class HirCallLowerer {
     private CallSite callSite(int line, String calleeText, List<TypedExpr.CallArg> args) {
         String[] argTexts = new String[args.size()];
         for (int i = 0; i < args.size(); i++) {
-            argTexts[i] = args.get(i).argText();
+            argTexts[i] = builder.tree.textOf(args.get(i).argSpan());
         }
         return new CallSite(builder.sourceName, line, calleeText, argTexts);
     }
