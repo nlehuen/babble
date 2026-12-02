@@ -49,6 +49,10 @@ public enum CoreCollectionSpec {
         this.throwsOnElements = throwsOnElements;
     }
 
+    public String kind() {
+        return kind;
+    }
+
     boolean isSorted() {
         return keyProtocol == KeyProtocol.COMPARE;
     }

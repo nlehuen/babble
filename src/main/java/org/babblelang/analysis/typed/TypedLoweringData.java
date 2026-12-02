@@ -50,6 +50,9 @@ public final class TypedLoweringData {
     private final Set<Integer> exprDeeplyImmutable = new HashSet<>();
     private final Set<Integer> exprStrings = new HashSet<>();
     private final Set<Integer> exprFrozen = new HashSet<>();
+    private final Set<Integer> exprUnique = new HashSet<>();
+    private final Set<Integer> logicRightNarrowed = new HashSet<>();
+    private List<LoweringTargets.WasmImportSpec> wasmImports = List.of();
     private final Map<Integer, Integer> numericWidenings = new HashMap<>();
     private final Map<Integer, Object> resolvedLiterals = new HashMap<>();
     private final Map<Integer, String> checkedTypes = new HashMap<>();
@@ -172,6 +175,30 @@ public final class TypedLoweringData {
 
     public boolean isExprFrozen(int nodeId) {
         return exprFrozen.contains(nodeId);
+    }
+
+    public void markExprUnique(int nodeId) {
+        exprUnique.add(nodeId);
+    }
+
+    public boolean isExprUnique(int nodeId) {
+        return exprUnique.contains(nodeId);
+    }
+
+    public void markLogicRightNarrowed(int nodeId) {
+        logicRightNarrowed.add(nodeId);
+    }
+
+    public boolean isLogicRightNarrowed(int nodeId) {
+        return logicRightNarrowed.contains(nodeId);
+    }
+
+    public void setWasmImports(List<LoweringTargets.WasmImportSpec> imports) {
+        this.wasmImports = imports != null ? List.copyOf(imports) : List.of();
+    }
+
+    public List<LoweringTargets.WasmImportSpec> wasmImports() {
+        return wasmImports;
     }
 
     public void setNumericWidening(int nodeId, int rank) {

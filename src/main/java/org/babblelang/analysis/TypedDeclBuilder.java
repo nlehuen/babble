@@ -2,6 +2,7 @@ package org.babblelang.analysis;
 
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
 import org.antlr.v4.runtime.ParserRuleContext;
@@ -10,13 +11,17 @@ import org.babblelang.analysis.typed.ParsedEffectPrefix;
 import org.babblelang.analysis.typed.TypedCallable;
 import org.babblelang.analysis.typed.TypedExpr;
 import org.babblelang.analysis.typed.TypedFieldDecl;
+import org.babblelang.analysis.typed.TypedOverloadResolution;
 import org.babblelang.analysis.typed.TypedParam;
 import org.babblelang.analysis.typed.TypedTypeDecl;
+import org.babblelang.analysis.typed.TypedTypeRef;
 import org.babblelang.common.ClassShape;
 import org.babblelang.parser.BabbleParser;
+import org.babblelang.parser.StringLiterals;
 
 /**
- * Declaration and callable builder helper for Stage-1 {@link TypedTreeBuilder} ({@code BIP053-I1}).
+ * Declaration, callable, and helper builder for Stage-1 {@link TypedTreeBuilder} ({@code
+ * BIP053-I1}).
  */
 final class TypedDeclBuilder {
     private final TypedTreeBuilder b;
@@ -32,7 +37,8 @@ final class TypedDeclBuilder {
                 return tid;
             }
         }
-        b.typeDeclStack.push(tid);
+        boolean isClassOrObj = !node.isInterface();
+        b.typeDeclStack.push(isClassOrObj ? tid : -1);
 
         List<TypedFieldDecl> fields = new ArrayList<>();
         List<TypedFieldDecl> staticFields = new ArrayList<>();
@@ -43,7 +49,6 @@ final class TypedDeclBuilder {
         List<TypedExpr> staticStmts = new ArrayList<>();
 
         buildMembers(node, tid, node.members.values(), false, fields, methods);
-        buildMembers(node, tid, node.statics.values(), true, staticFields, staticMethods);
 
         for (TypeNode.Constructor ctor : node.constructors) {
             inits.add(buildConstructorCallable(node, tid, ctor));
@@ -54,33 +59,53 @@ final class TypedDeclBuilder {
 
         BabbleParser.BlockContext bodyBlock = null;
         BabbleParser.BlockContext staticBlock = null;
+        BabbleParser.TypeListContext typeList = null;
         boolean hasPrimaryHeader = false;
         if (node.ctx instanceof BabbleParser.ClassExpressionContext cls) {
             bodyBlock = cls.classBlock;
             staticBlock = cls.staticBlock;
+            typeList = cls.typeList();
             hasPrimaryHeader =
                     cls.classParameters() != null && !cls.classParameters().classParam().isEmpty();
         } else if (node.ctx instanceof BabbleParser.ObjectExpressionContext obj) {
             bodyBlock = obj.createBlock;
+            typeList = obj.typeList();
         } else if (node.ctx instanceof BabbleParser.InterfaceExpressionContext iface) {
             bodyBlock = iface.interfaceBlock;
             staticBlock = iface.staticBlock;
+            typeList = iface.typeList();
         }
         if (bodyBlock != null) {
             for (BabbleParser.ExpressionContext e : bodyBlock.expression()) {
                 bodyStmts.add(b.buildExpr(e));
             }
         }
+
+        // Static block has no instance `this`; push -1 while building static members/statements.
+        b.typeDeclStack.push(-1);
+        buildMembers(node, tid, node.statics.values(), true, staticFields, staticMethods);
         if (staticBlock != null) {
             for (BabbleParser.ExpressionContext e : staticBlock.expression()) {
                 staticStmts.add(b.buildExpr(e));
             }
         }
+        b.typeDeclStack.pop();
 
+        List<BindingId> declaredFrame = b.resolveFrameBindings(node.ctx);
         List<BindingId> captures = b.resolveCapturedBindings(node.ctx);
         b.typeDeclStack.pop();
 
+        List<TypedTypeRef> parentTypeRefs = buildTypeList(typeList);
+        boolean hasStaticBlock = staticBlock != null;
+        boolean staticNs =
+                staticBlock != null
+                        && b.resolution != null
+                        && b.resolution.isNamespaceScope(staticBlock);
+        List<BindingId> staticDeclared =
+                staticBlock != null ? b.resolveFrameBindings(staticBlock) : List.of();
         boolean inFile = node.ctx != null && b.checker.inFile(node.ctx);
+        boolean isStaticTopLevel = isStaticTopLevelTypeExpr(node.ctx);
+
         TypedTypeDecl decl =
                 new TypedTypeDecl(
                         tid,
@@ -89,8 +114,10 @@ final class TypedDeclBuilder {
                         node.name,
                         node,
                         inFile,
+                        isStaticTopLevel,
                         node.typeParameters,
                         node.parents,
+                        parentTypeRefs,
                         fields,
                         staticFields,
                         inits,
@@ -98,6 +125,10 @@ final class TypedDeclBuilder {
                         staticMethods,
                         bodyStmts,
                         staticStmts,
+                        hasStaticBlock,
+                        staticNs,
+                        staticDeclared,
+                        declaredFrame,
                         captures,
                         hasPrimaryHeader,
                         node.uninitializedFields,
@@ -105,6 +136,54 @@ final class TypedDeclBuilder {
                         b.origin(node.ctx));
         b.builtTypes.add(decl);
         return tid;
+    }
+
+    boolean isStaticTopLevelTypeExpr(ParserRuleContext typeExpr) {
+        ParserRuleContext cur = typeExpr;
+        while (cur != null) {
+            ParserRuleContext parent = cur.getParent();
+            if (parent instanceof BabbleParser.FileContext) {
+                return true;
+            }
+            if (parent instanceof BabbleParser.DefExpressionContext def && def.value == cur) {
+                cur = def;
+            } else if (parent instanceof BabbleParser.BlockContext block
+                    && block.getParent() instanceof BabbleParser.BlockExpressionContext blockExpr
+                    && blockExpr.block() == block
+                    && block.expression().size() == 1
+                    && !b.pass.analysis.opensScope(block)) {
+                cur = blockExpr;
+            } else {
+                return false;
+            }
+        }
+        return false;
+    }
+
+    List<TypedTypeRef> buildTypeList(BabbleParser.TypeListContext typeList) {
+        if (typeList == null || typeList.type().isEmpty()) {
+            return List.of();
+        }
+        List<TypedTypeRef> out = new ArrayList<>(typeList.type().size());
+        for (BabbleParser.TypeContext t : typeList.type()) {
+            out.add(buildTypeRef(t, t));
+        }
+        return out;
+    }
+
+    TypedTypeRef buildTypeRef(BabbleParser.TypeContext type, ParserRuleContext occurrence) {
+        if (type == null) {
+            return null;
+        }
+        List<String> path = ScopeAnalysis.simpleTypePath(ScopeAnalysis.simpleType(type));
+        BindingId root = null;
+        if (b.resolution != null && occurrence != null) {
+            Resolution.Variable v = b.resolution.variable(occurrence);
+            if (v != null) {
+                root = b.resolveResolutionVar(v, occurrence);
+            }
+        }
+        return new TypedTypeRef(type.getStart().getLine(), type.getText(), path, root);
     }
 
     private void buildMembers(
@@ -177,6 +256,7 @@ final class TypedDeclBuilder {
             return existing;
         }
         b.callableStack.push(cid);
+        b.insideFunctionDepth++;
 
         Type rawType = b.typeOf(fn);
         Type.Function sig = rawType instanceof Type.Function f ? f : null;
@@ -234,6 +314,7 @@ final class TypedDeclBuilder {
 
         TypedExpr body = b.buildBlock(fn.functionBlock, null);
         int bodyWiden = b.results.widened.getOrDefault(fn.functionBlock, 0);
+        b.insideFunctionDepth--;
         b.callableStack.pop();
 
         ParsedEffectPrefix prefix = buildParsedPrefix(fn);
@@ -271,6 +352,8 @@ final class TypedDeclBuilder {
                         isExported,
                         false,
                         -1,
+                        TypedTreeBuilder.spanOf(fn).line(),
+                        List.of(),
                         prefix,
                         b.resolveFrameBindings(fn),
                         b.resolveCapturedBindings(fn),
@@ -290,6 +373,11 @@ final class TypedDeclBuilder {
             TypeNode node, int ownerTid, TypeNode.Constructor ctor) {
         ParserRuleContext key = ctor.isPrimary ? node.ctx : ctor.initBlock;
         int cid = b.callableIds.computeIfAbsent(key, k -> b.nextCallableId++);
+        if (ctor.isPrimary && ctor.initBlock != null) {
+            b.initBlockCallableIds.put(ctor.initBlock, cid);
+        } else if (ctor.initBlock != null) {
+            b.initBlockCallableIds.put(ctor.initBlock, cid);
+        }
         TypedCallable existing = b.callablesById.get(cid);
         if (existing != null) {
             return existing;
@@ -354,6 +442,11 @@ final class TypedDeclBuilder {
         String[] declNames = key != null ? b.pass.analysis.declared(key) : new String[0];
         boolean[] declFinals = key != null ? b.pass.analysis.declaredFinals(key) : new boolean[0];
         boolean inFile = key != null && b.checker.inFile(key);
+        int initLine =
+                ctor.initBlock != null
+                        ? ctor.initBlock.getStart().getLine()
+                        : TypedTreeBuilder.spanOf(key).line();
+        List<BindingId> initDeclared = collectInitDeclaredBindings(ctor.initBlock);
 
         TypedCallable callable =
                 new TypedCallable(
@@ -379,6 +472,8 @@ final class TypedDeclBuilder {
                         false,
                         ctor.isPrivate,
                         ctor.index,
+                        initLine,
+                        initDeclared,
                         prefix,
                         b.resolveFrameBindings(key),
                         b.resolveCapturedBindings(key),
@@ -397,6 +492,7 @@ final class TypedDeclBuilder {
     private TypedCallable buildObjectInitCallable(
             TypeNode node, int ownerTid, BabbleParser.InitExpressionContext initCtx) {
         int cid = b.callableIds.computeIfAbsent(initCtx, k -> b.nextCallableId++);
+        b.initBlockCallableIds.put(initCtx, cid);
         TypedCallable existing = b.callablesById.get(cid);
         if (existing != null) {
             return existing;
@@ -427,6 +523,8 @@ final class TypedDeclBuilder {
                         false,
                         false,
                         0,
+                        initCtx.getStart().getLine(),
+                        collectInitDeclaredBindings(initCtx),
                         buildInitParsedPrefix(initCtx, false),
                         b.resolveFrameBindings(initCtx),
                         b.resolveCapturedBindings(initCtx),
@@ -440,6 +538,18 @@ final class TypedDeclBuilder {
         b.callablesById.put(cid, callable);
         b.builtCallables.add(callable);
         return callable;
+    }
+
+    private List<BindingId> collectInitDeclaredBindings(
+            BabbleParser.InitExpressionContext initCtx) {
+        if (initCtx == null) {
+            return List.of();
+        }
+        Set<BindingId> seen = new LinkedHashSet<>(b.resolveFrameBindings(initCtx));
+        if (initCtx.initBlock != null) {
+            seen.addAll(b.resolveFrameBindings(initCtx.initBlock));
+        }
+        return List.copyOf(seen);
     }
 
     private ParsedEffectPrefix buildParsedPrefix(BabbleParser.FunctionLiteralContext fn) {
@@ -483,5 +593,128 @@ final class TypedDeclBuilder {
                 p.hasAnyModifier(),
                 Set.of(),
                 fwd);
+    }
+
+    // ---------------------------------------------------------------- shared literal & overload
+    // helpers
+
+    TypedOverloadResolution toTypedOverloadResolution(TypeChecker.ResolvedOverloadCall ov) {
+        int directCid =
+                ov.directTarget() != null ? b.callableIds.getOrDefault(ov.directTarget(), -1) : -1;
+        boolean directInFile = ov.directTarget() != null && b.checker.inFile(ov.directTarget());
+        List<TypedOverloadResolution.SplitBranch> branches = List.of();
+        if (ov.isSplit()) {
+            branches = new ArrayList<>(ov.splitBranches().size());
+            for (TypeChecker.ResolvedSplitBranch rb : ov.splitBranches()) {
+                int bCid =
+                        rb.directTarget() != null
+                                ? b.callableIds.getOrDefault(rb.directTarget(), -1)
+                                : -1;
+                boolean bInFile = rb.directTarget() != null && b.checker.inFile(rb.directTarget());
+                branches.add(
+                        new TypedOverloadResolution.SplitBranch(
+                                rb.checks(),
+                                rb.altIndex(),
+                                rb.altType(),
+                                rb.exactSet(),
+                                bCid,
+                                bInFile,
+                                rb.resultType(),
+                                rb.spreadAdapts(),
+                                rb.restKind()));
+            }
+        }
+        return new TypedOverloadResolution(
+                ov.altIndex(),
+                ov.altType(),
+                ov.exactSet(),
+                directCid,
+                directInFile,
+                ov.resultType(),
+                branches);
+    }
+
+    Object parseIntLit(BabbleParser.IntegerContext ctx) {
+        Object v = b.results.resolvedLiterals.get(ctx);
+        if (v != null) {
+            return v;
+        }
+        try {
+            return Integer.parseInt(ctx.getText());
+        } catch (NumberFormatException ignored) {
+            return null;
+        }
+    }
+
+    Object parseLongLit(BabbleParser.LongLiteralContext ctx) {
+        Object v = b.results.resolvedLiterals.get(ctx);
+        if (v != null) {
+            return v;
+        }
+        String s = ctx.getText();
+        try {
+            return Long.parseLong(s.substring(0, s.length() - 1));
+        } catch (NumberFormatException ignored) {
+            return null;
+        }
+    }
+
+    Object parseFloatLit(BabbleParser.FloatLiteralContext ctx) {
+        Object v = b.results.resolvedLiterals.get(ctx);
+        if (v != null) {
+            return v;
+        }
+        String s = ctx.getText();
+        try {
+            return Float.parseFloat(s.substring(0, s.length() - 1));
+        } catch (NumberFormatException ignored) {
+            return null;
+        }
+    }
+
+    Object parseDoubleLit(BabbleParser.DoubleContext ctx) {
+        Object v = b.results.resolvedLiterals.get(ctx);
+        if (v != null) {
+            return v;
+        }
+        try {
+            return Double.parseDouble(ctx.getText());
+        } catch (NumberFormatException ignored) {
+            return null;
+        }
+    }
+
+    Object parseCharLit(BabbleParser.CharLiteralContext ctx) {
+        Object v = b.results.resolvedLiterals.get(ctx);
+        if (v != null) {
+            return v;
+        }
+        try {
+            return StringLiterals.decodeChar(ctx.getText());
+        } catch (IllegalArgumentException ignored) {
+            return null;
+        }
+    }
+
+    static TypedExpr.LiteralKind literalKindForValue(Object val) {
+        if (val instanceof Byte) {
+            return TypedExpr.LiteralKind.BYTE;
+        }
+        if (val instanceof Short) {
+            return TypedExpr.LiteralKind.SHORT;
+        }
+        if (val instanceof Long) {
+            return TypedExpr.LiteralKind.LONG;
+        }
+        if (val instanceof Float) {
+            return TypedExpr.LiteralKind.FLOAT;
+        }
+        if (val instanceof Double) {
+            return TypedExpr.LiteralKind.DOUBLE;
+        }
+        if (val instanceof Character) {
+            return TypedExpr.LiteralKind.CHAR;
+        }
+        return TypedExpr.LiteralKind.INT;
     }
 }

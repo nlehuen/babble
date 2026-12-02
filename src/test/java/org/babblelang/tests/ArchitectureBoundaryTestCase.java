@@ -99,12 +99,7 @@ public class ArchitectureBoundaryTestCase {
                     "org/babblelang/analysis/MatchExhaustiveness");
 
     private static final Set<String> HIR_BRIDGE_CLASSES =
-            Set.of(
-                    "org/babblelang/ir/hir/HirBuilder",
-                    "org/babblelang/ir/hir/HirDeclLowerer",
-                    "org/babblelang/ir/hir/HirCallLowerer",
-                    "org/babblelang/ir/hir/HirMatchLowerer",
-                    "org/babblelang/compiler/BabbleCompiler");
+            Set.of("org/babblelang/compiler/BabbleCompiler");
 
     /**
      * Temporary high-water-mark ceilings for pre-existing {@code src/main} files above {@value

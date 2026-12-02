@@ -22,6 +22,7 @@ public record BindingInfo(
         boolean inFile,
         boolean isValueAxiom,
         int ownerCallableId,
+        int ownerTypeDeclId,
         boolean isFrameVar,
         Resolution.Variable.Kind resolutionKind,
         boolean isCell,

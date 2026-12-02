@@ -486,6 +486,7 @@ final class TypeChecker {
                     modalKinds.setCaching(true);
                     effectChecker.verify(file);
                     modalKinds.setCaching(false);
+                    bridgeEffectsToTypedTree(builtTree);
                     diagSink.mergeEffectDiagnostics();
                     diagSink.publishTo(pass.analysis);
                     if (verify) {
@@ -498,6 +499,54 @@ final class TypeChecker {
                     this.builtSummary =
                             TypedModuleSummary.build(pass, this, new StaticRefs(pass, this));
                 });
+    }
+
+    /**
+     * Temporary pre-M3 bridge copying {@link EffectChecker} results from {@link ScopeAnalysis} into
+     * {@link org.babblelang.analysis.typed.TypedLoweringData}; removed when M3 migrates {@link
+     * EffectChecker} directly onto {@link org.babblelang.analysis.typed.TypedProgramTree}.
+     */
+    private void bridgeEffectsToTypedTree(TypedTreeBuilder.BuildResult builtTree) {
+        var lowering = builtTree.tree().lowering();
+        var effects = pass.analysis.effects();
+        var astLowering = pass.analysis.lowering();
+        for (Map.Entry<ParserRuleContext, Integer> e : builtTree.callableIds().entrySet()) {
+            if (e.getKey() instanceof BabbleParser.FunctionLiteralContext fn) {
+                EffectSet fx = effects.callableEffects(fn);
+                if (fx != null && !fx.equals(EffectSet.EMPTY)) {
+                    lowering.setCallableEffects(e.getValue(), fx);
+                }
+            }
+        }
+        for (Map.Entry<ParserRuleContext, org.babblelang.analysis.typed.TypedExpr> e :
+                builtTree.exprByCtx().entrySet()) {
+            ParserRuleContext ctx = e.getKey();
+            org.babblelang.analysis.typed.TypedExpr expr = e.getValue();
+            int nid =
+                    expr instanceof org.babblelang.analysis.typed.TypedExpr.Widen w
+                            ? w.expr().nodeId()
+                            : expr.nodeId();
+            if (ctx instanceof BabbleParser.CallContext call) {
+                EffectSet fx = effects.callEffects(call);
+                if (fx != null && !fx.equals(EffectSet.EMPTY)) {
+                    lowering.setCallEffects(nid, fx);
+                }
+            } else if (ctx instanceof BabbleParser.ForExpressionContext f) {
+                EffectSet fx = effects.forEffects(f);
+                if (fx != null && !fx.equals(EffectSet.EMPTY)) {
+                    lowering.setForEffects(nid, fx);
+                }
+            } else if (ctx instanceof BabbleParser.TryExpressionContext t
+                    && effects.isTryFinallyNothrow(t)) {
+                lowering.markTryFinallyNothrow(nid);
+            } else if (ctx instanceof BabbleParser.BooleanOpContext bo
+                    && astLowering.isLogicRightNarrowed(bo)) {
+                lowering.markLogicRightNarrowed(nid);
+            }
+            if (astLowering.isExpressionUnique(ctx)) {
+                lowering.markExprUnique(nid);
+            }
+        }
     }
 
     private LoweringContext createLoweringContext(

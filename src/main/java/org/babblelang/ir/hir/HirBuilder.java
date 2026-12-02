@@ -1,38 +1,41 @@
 package org.babblelang.ir.hir;
 
 import java.util.ArrayList;
+import java.util.Collections;
+import java.util.HashMap;
 import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
-import org.antlr.v4.runtime.ParserRuleContext;
-import org.babblelang.analysis.CallMetadata;
 import org.babblelang.analysis.EffectSet;
 import org.babblelang.analysis.LoweringTargets;
 import org.babblelang.analysis.PrimitiveKind;
-import org.babblelang.analysis.Resolution;
-import org.babblelang.analysis.ScopeAnalysis;
-import org.babblelang.analysis.SyntaxText;
+import org.babblelang.analysis.typed.BindingId;
+import org.babblelang.analysis.typed.BindingInfo;
+import org.babblelang.analysis.typed.TypedExpr;
+import org.babblelang.analysis.typed.TypedLoweringData;
+import org.babblelang.analysis.typed.TypedProgramTree;
+import org.babblelang.analysis.typed.TypedTypeDecl;
+import org.babblelang.analysis.typed.TypedTypeRef;
+import org.babblelang.analysis.typed.TypedTypingFacts;
 import org.babblelang.common.ClassShape;
-import org.babblelang.parser.BabbleLexer;
-import org.babblelang.parser.BabbleParser;
-import org.babblelang.parser.StringLiterals;
 import org.babblelang.runtime.jvm.Operators;
 
 /**
- * Translates an ANTLR4 {@link BabbleParser.FileContext} plus its {@link ScopeAnalysis} and {@link
- * Resolution} side tables into a completely ANTLR-free {@link HirModule} (BIP014-I1, BIP014-D8).
+ * Translates an ANTLR-free {@link TypedProgramTree} and its {@link TypedLoweringData} into an
+ * {@link HirModule} ({@code BIP014-I1}, {@code BIP053-I1}).
  *
- * <p>Coordinates {@link HirDeclLowerer}, {@link HirCallLowerer}, and {@link HirMatchLowerer} as the
- * sole AST-to-HIR bridge; all downstream optimization passes and bytecode emitters consume {@link
- * HirModule} only.
+ * <p>Coordinates {@link HirDeclLowerer}, {@link HirCallLowerer}, and {@link HirMatchLowerer}; all
+ * HIR lowering, optimization passes, and bytecode/Wasm emitters are completely ANTLR-free and
+ * {@code ScopeAnalysis}-free.
  */
 public final class HirBuilder {
     final String className;
     final String sourceName;
-    final ScopeAnalysis scopes;
-    final Resolution resolution;
+    final TypedProgramTree tree;
+    final TypedLoweringData lowering;
+    final TypedTypingFacts facts;
     final HirDeclLowerer declLowerer;
     final HirCallLowerer callLowerer;
     final HirMatchLowerer matchLowerer;
@@ -44,32 +47,25 @@ public final class HirBuilder {
     final Map<String, String> localClassJvmNamesById = new LinkedHashMap<>();
     final Map<String, Integer> localClassIdsByShapeId = new LinkedHashMap<>();
 
-    final Map<BabbleParser.InterfaceExpressionContext, Integer> interfaceIds =
-            new IdentityHashMap<>();
-    final Map<ParserRuleContext, Integer> classIds = new IdentityHashMap<>();
-    final Map<BabbleParser.FunctionLiteralContext, Integer> functionIds = new IdentityHashMap<>();
-    final Map<ParserRuleContext, String> preassignedClassNames = new IdentityHashMap<>();
-    final Map<ParserRuleContext, String> compiledClassJvmNames = new IdentityHashMap<>();
-    final Map<ParserRuleContext, List<Class<?>>> classJavaInterfaces = new IdentityHashMap<>();
-    final Map<ParserRuleContext, List<String>> classImplementedJvm = new IdentityHashMap<>();
-    final Map<BabbleParser.FunctionLiteralContext, Integer> methodOwnerClassIds =
-            new IdentityHashMap<>();
-    final Map<BabbleParser.InitExpressionContext, Integer> initIds = new IdentityHashMap<>();
-    final Map<BabbleParser.FunctionLiteralContext, String> methodMemberNames =
-            new IdentityHashMap<>();
-    final Map<BabbleParser.FunctionLiteralContext, String> functionJvmNames =
-            new IdentityHashMap<>();
-    private final Map<Resolution.Variable, HirVar> vars = new IdentityHashMap<>();
+    final Map<Integer, Integer> interfaceIds = new HashMap<>();
+    final Map<Integer, Integer> classIds = new HashMap<>();
+    final Map<Integer, Integer> functionIds = new HashMap<>();
+    final Map<Integer, String> preassignedClassNames = new HashMap<>();
+    final Map<Integer, String> compiledClassJvmNames = new HashMap<>();
+    final Map<Integer, List<Class<?>>> classJavaInterfaces = new HashMap<>();
+    final Map<Integer, List<String>> classImplementedJvm = new HashMap<>();
+    final Map<Integer, Integer> methodOwnerClassIds = new HashMap<>();
+    final Map<Integer, Integer> initIds = new HashMap<>();
+    final Map<Integer, String> methodMemberNames = new HashMap<>();
+    final Map<Integer, String> functionJvmNames = new HashMap<>();
+    private final Map<BindingId, HirVar> vars = new HashMap<>();
 
-    final List<BabbleParser.InterfaceExpressionContext> orderedInterfaces = new ArrayList<>();
-    final List<ParserRuleContext> orderedClasses = new ArrayList<>();
-    final List<BabbleParser.FunctionLiteralContext> orderedFunctions = new ArrayList<>();
-    final Set<HirExpr> fileScopeNameReads =
-            java.util.Collections.newSetFromMap(new IdentityHashMap<>());
-    final Set<HirExpr> nonCyclicImports =
-            java.util.Collections.newSetFromMap(new IdentityHashMap<>());
-    final Set<HirExpr> publicStaticDefSelects =
-            java.util.Collections.newSetFromMap(new IdentityHashMap<>());
+    final List<Integer> orderedInterfaces = new ArrayList<>();
+    final List<Integer> orderedClasses = new ArrayList<>();
+    final List<Integer> orderedFunctions = new ArrayList<>();
+    final Set<HirExpr> fileScopeNameReads = Collections.newSetFromMap(new IdentityHashMap<>());
+    final Set<HirExpr> nonCyclicImports = Collections.newSetFromMap(new IdentityHashMap<>());
+    final Set<HirExpr> publicStaticDefSelects = Collections.newSetFromMap(new IdentityHashMap<>());
 
     int nextOwnerId = 1;
     int nextVarId = 1;
@@ -77,18 +73,19 @@ public final class HirBuilder {
     int classCount = 0;
     int functionCount = 0;
 
-    BabbleParser.FunctionLiteralContext currentFunction;
+    int currentCallableId = -1;
 
     private HirBuilder(
             String className,
             String sourceName,
-            ScopeAnalysis scopes,
+            TypedProgramTree tree,
             Map<String, String> knownInterfaceJvmNames,
             Map<String, String> knownClassJvmNames) {
         this.className = className;
         this.sourceName = sourceName;
-        this.scopes = scopes;
-        this.resolution = scopes.resolution();
+        this.tree = tree;
+        this.lowering = tree.lowering();
+        this.facts = tree.typingFacts();
         this.declLowerer = new HirDeclLowerer(this);
         this.callLowerer = new HirCallLowerer(this);
         this.matchLowerer = new HirMatchLowerer(this);
@@ -103,41 +100,40 @@ public final class HirBuilder {
     public static HirModule build(
             String className,
             String sourceName,
-            BabbleParser.FileContext file,
-            ScopeAnalysis scopes,
+            TypedProgramTree tree,
             Map<String, String> knownInterfaceJvmNames,
             Map<String, String> knownClassJvmNames) {
         return new HirBuilder(
-                        className, sourceName, scopes, knownInterfaceJvmNames, knownClassJvmNames)
-                .run(file);
+                        className, sourceName, tree, knownInterfaceJvmNames, knownClassJvmNames)
+                .run();
     }
 
-    private HirModule run(BabbleParser.FileContext file) {
+    private HirModule run() {
         // Pass 1: discover all interfaces, classes/objects, and function literals and assign stable
         // IDs & JVM names.
-        declLowerer.discoverAll(file);
+        declLowerer.discoverAll();
 
-        // Pass 2: lower top-level statements, functions, classes, and interfaces to ANTLR-free HIR.
-        List<HirExpr> topLevel = new ArrayList<>(file.expression().size());
-        for (BabbleParser.ExpressionContext expr : file.expression()) {
+        // Pass 2: lower top-level statements, functions, classes, and interfaces to HIR.
+        List<HirExpr> topLevel = new ArrayList<>(tree.topLevelStatements().size());
+        for (TypedExpr expr : tree.topLevelStatements()) {
             topLevel.add(lowerExpr(expr));
         }
 
         Map<Integer, HirFunction> hirFunctions = new LinkedHashMap<>();
-        for (BabbleParser.FunctionLiteralContext fnCtx : orderedFunctions) {
-            HirFunction fn = declLowerer.lowerFunction(fnCtx);
+        for (int cid : orderedFunctions) {
+            HirFunction fn = declLowerer.lowerFunction(cid);
             hirFunctions.put(fn.id(), fn);
         }
 
         Map<Integer, HirClass> hirClasses = new LinkedHashMap<>();
-        for (ParserRuleContext clsCtx : orderedClasses) {
-            HirClass cls = declLowerer.lowerClass(clsCtx);
+        for (int tid : orderedClasses) {
+            HirClass cls = declLowerer.lowerClass(tid);
             hirClasses.put(cls.id(), cls);
         }
 
         Map<Integer, HirInterface> hirInterfaces = new LinkedHashMap<>();
-        for (BabbleParser.InterfaceExpressionContext ifaceCtx : orderedInterfaces) {
-            HirInterface iface = declLowerer.lowerInterface(ifaceCtx);
+        for (int tid : orderedInterfaces) {
+            HirInterface iface = declLowerer.lowerInterface(tid);
             hirInterfaces.put(iface.id(), iface);
         }
 
@@ -157,9 +153,9 @@ public final class HirBuilder {
         // Pass 5: BIP039-D4 explicit Widen and Convert materialization.
         HirConvertMaterializer.materialize(topLevel, hirFunctions, hirClasses, hirInterfaces);
 
-        String[] exports = scopes.exports();
-        String[] topDeclared = scopes.declared(file);
-        boolean[] topFinals = scopes.declaredFinals(file);
+        String[] exports = tree.exports().toArray(new String[0]);
+        String[] topDeclared = tree.topLevelDeclaredNames().toArray(new String[0]);
+        boolean[] topFinals = tree.topLevelDeclaredFinals();
         Map<String, LoweringTargets.ExportedFunctionTarget> ownExportedFunctions =
                 declLowerer.collectOwnExportedFunctions(
                         topLevel, hirFunctions, exports, topDeclared, topFinals);
@@ -167,7 +163,7 @@ public final class HirBuilder {
         return new HirModule(
                 className,
                 sourceName,
-                file.getStart().getLine(),
+                tree.fileStartLine(),
                 exports,
                 topDeclared,
                 topFinals,
@@ -183,104 +179,121 @@ public final class HirBuilder {
                 ownExportedFunctions,
                 nextVarId,
                 nextOwnerId,
-                scopes.lowering().wasmImports());
+                lowering.wasmImports());
     }
 
-    int ownerIdOf(ParserRuleContext owner) {
-        if (owner == null || owner instanceof BabbleParser.FileContext) {
+    int ownerIdOf(BindingInfo bi) {
+        if (bi == null) {
             return 0;
         }
-        Integer fnId = functionIds.get(owner);
-        if (fnId != null) {
-            return fnId;
+        int tid = bi.ownerTypeDeclId();
+        if (tid > 0) {
+            Integer clsId = classIds.get(tid);
+            if (clsId != null) {
+                return clsId;
+            }
+            Integer ifaceId = interfaceIds.get(tid);
+            if (ifaceId != null) {
+                return ifaceId;
+            }
+            return 0;
         }
-        Integer clsId = classIds.get(owner);
-        if (clsId != null) {
-            return clsId;
-        }
-        Integer initId = initIds.get(owner);
-        if (initId != null) {
-            return initId;
-        }
-        Integer ifaceId = interfaceIds.get(owner);
-        if (ifaceId != null) {
-            return ifaceId;
+        int cid = bi.ownerCallableId();
+        if (cid > 0) {
+            Integer fnId = functionIds.get(cid);
+            if (fnId != null) {
+                return fnId;
+            }
+            Integer initId = initIds.get(cid);
+            if (initId != null) {
+                return initId;
+            }
         }
         return 0;
     }
 
-    /** The local variables at the root of the type references of an implements or extends list. */
-    private List<HirVar> typeRefVars(BabbleParser.TypeListContext typeList) {
-        if (typeList == null || typeList.type().isEmpty()) {
+    private List<HirVar> typeRefVars(List<TypedTypeRef> typeRefs) {
+        if (typeRefs == null || typeRefs.isEmpty()) {
             return List.of();
         }
-        List<HirVar> vars = new ArrayList<>();
-        for (BabbleParser.TypeContext t : typeList.type()) {
-            HirVar v = hirVar(resolution.variable(t));
-            if (v != null && !vars.contains(v)) {
-                vars.add(v);
+        List<HirVar> out = new ArrayList<>();
+        for (TypedTypeRef ref : typeRefs) {
+            HirVar v = hirVar(ref.rootBinding());
+            if (v != null && !out.contains(v)) {
+                out.add(v);
             }
         }
-        return vars;
+        return out;
     }
 
-    HirVar hirVar(Resolution.Variable v) {
-        if (v == null) {
+    HirVar hirVar(BindingId id) {
+        if (id == null) {
+            return null;
+        }
+        BindingInfo bi = tree.bindingInfo(id);
+        if (bi == null || !bi.isFrameVar()) {
             return null;
         }
         return vars.computeIfAbsent(
-                v,
-                rv -> {
-                    ParserRuleContext decl = rv.declaration();
-                    PrimitiveKind pk =
-                            decl != null
-                                    ? scopes.lowering().declarationKind(decl)
-                                    : PrimitiveKind.NONE;
-                    boolean defDef = decl != null && scopes.lowering().isDefinitelyDefined(decl);
-                    boolean mutable = decl != null && ScopeAnalysis.isVar(decl);
+                id,
+                bid -> {
+                    PrimitiveKind pk = lowering.bindingKind(bid);
+                    boolean defDef = lowering.isDefinitelyDefinedBinding(bid);
                     return new HirVar(
                             nextVarId++,
-                            rv.name(),
-                            rv.kind(),
-                            ownerIdOf(rv.method()),
+                            bid.name(),
+                            bi.resolutionKind(),
+                            ownerIdOf(bi),
                             pk,
-                            rv.isCell(),
-                            rv.isUsed(),
-                            rv.mayBeUndefined(),
+                            bi.isCell(),
+                            bi.isUsed(),
+                            bi.mayBeUndefined(),
                             defDef,
-                            mutable,
-                            rv.isCapturedByValue());
+                            bi.isVar(),
+                            bi.isCapturedByValue());
                 });
     }
 
-    List<HirVar> hirVars(List<Resolution.Variable> list) {
-        if (list.isEmpty()) {
+    List<HirVar> hirVars(List<BindingId> list) {
+        if (list == null || list.isEmpty()) {
             return List.of();
         }
         List<HirVar> result = new ArrayList<>(list.size());
-        for (Resolution.Variable v : list) {
-            result.add(hirVar(v));
+        for (BindingId id : list) {
+            HirVar v = hirVar(id);
+            if (v != null) {
+                result.add(v);
+            }
         }
         return result;
     }
 
-    // ---------------------------------------------------------------- Pass 2: expressions
-
-    ExprMeta metaOf(ParserRuleContext ctx) {
-        return metaOf(ctx, EffectSet.EMPTY);
+    int widenRank(int nodeId) {
+        return normalizeWidenRank(lowering.numericWidening(nodeId));
     }
 
-    ExprMeta metaOf(ParserRuleContext ctx, EffectSet effects) {
-        PrimitiveKind kind = scopes.lowering().expressionKind(ctx);
-        boolean imm = kind.isPrimitive() || scopes.lowering().isExpressionDeeplyImmutable(ctx);
-        boolean str = scopes.lowering().isExpressionString(ctx);
-        boolean frozen = scopes.lowering().isExpressionFrozen(ctx);
-        boolean unique = scopes.lowering().isExpressionUnique(ctx);
+    int normalizeWidenRank(int rank) {
+        return rank > 0 ? rank : -1;
+    }
+
+    // ---------------------------------------------------------------- Pass 2: expressions
+
+    ExprMeta metaOf(TypedExpr expr) {
+        return metaOf(expr, EffectSet.EMPTY);
+    }
+
+    ExprMeta metaOf(TypedExpr expr, EffectSet effects) {
+        int nodeId = expr.nodeId();
+        PrimitiveKind kind = lowering.exprKind(nodeId);
+        boolean imm = kind.isPrimitive() || lowering.isExprDeeplyImmutable(nodeId);
+        boolean str = lowering.isExprString(nodeId);
+        boolean frozen = lowering.isExprFrozen(nodeId);
+        boolean unique = lowering.isExprUnique(nodeId);
         return new ExprMeta(
-                ctx.getStart().getLine(),
+                expr.span().line(),
                 kind,
-                scopes.lowering().numericWideningRank(ctx),
-                scopes.lowering().checkedType(ctx),
+                widenRank(nodeId),
+                lowering.checkedType(nodeId),
                 effects,
                 imm,
                 str,
@@ -288,560 +301,519 @@ public final class HirBuilder {
                 unique);
     }
 
-    HirExpr lowerExpr(BabbleParser.ExpressionContext ctx) {
-        HirExpr expr = lowerExprCore(ctx);
-        LoweringTargets.OverloadSelection sel = scopes.calls().overloadSelection(ctx);
+    HirExpr lowerExpr(TypedExpr expr) {
+        if (expr instanceof TypedExpr.Widen w) {
+            return lowerExpr(w.expr());
+        }
+        if (expr instanceof TypedExpr.Narrow n) {
+            return lowerExpr(n.expr());
+        }
+        if (expr instanceof TypedExpr.SamWrap sw) {
+            return lowerExpr(sw.expr());
+        }
+        HirExpr lowered = lowerExprCore(expr);
+        LoweringTargets.OverloadSelection sel = lowering.overloadSelection(expr.nodeId());
         if (sel != null) {
-            expr =
+            lowered =
                     new HirExpr.OverloadSelect(
-                            expr,
+                            lowered,
                             sel.index(),
                             sel.signatureKey(),
                             sel.exactSet(),
-                            ExprMeta.of(ctx.getStart().getLine(), PrimitiveKind.NONE));
+                            ExprMeta.of(expr.span().line(), PrimitiveKind.NONE));
         }
-        if (ctx instanceof BabbleParser.DefExpressionContext
-                || ctx instanceof BabbleParser.AssignExpressionContext
-                || ctx instanceof BabbleParser.ReturnExpressionContext) {
-            return expr;
+        if (expr instanceof TypedExpr.LocalDecl
+                || expr instanceof TypedExpr.Assign
+                || expr instanceof TypedExpr.FieldWrite
+                || expr instanceof TypedExpr.JavaFieldWrite
+                || expr instanceof TypedExpr.Return) {
+            return lowered;
         }
-        return wrapJavaSam(expr, ctx);
+        return wrapJavaSam(lowered, expr.nodeId());
     }
 
-    HirExpr wrapJavaSam(HirExpr expr, ParserRuleContext ctx) {
+    HirExpr wrapJavaSam(HirExpr expr, int nodeId) {
         if (expr == null) {
             return null;
         }
-        LoweringTargets.JavaSamTarget sam = scopes.lowering().javaSamTarget(ctx);
+        LoweringTargets.JavaSamTarget sam = lowering.samTarget(nodeId);
         if (sam == null) {
             return expr;
         }
-        int ln = expr.meta().line() > 0 ? expr.meta().line() : ctx.getStart().getLine();
+        int ln = expr.meta().line() > 0 ? expr.meta().line() : 1;
         return new HirExpr.JavaSamAdapt(expr, sam, ExprMeta.of(ln, PrimitiveKind.NONE));
     }
 
-    private HirExpr lowerExprCore(BabbleParser.ExpressionContext ctx) {
-        if (ctx instanceof BabbleParser.NullContext) {
-            return new HirExpr.Const(null, metaOf(ctx).withKind(PrimitiveKind.NONE));
+    private HirExpr lowerExprCore(TypedExpr expr) {
+        return switch (expr) {
+            case TypedExpr.Literal lit -> lowerLiteral(lit);
+            case TypedExpr.VarRef vr -> {
+                HirVar v = hirVar(vr.binding());
+                if (v != null) {
+                    yield new HirExpr.VarRead(v, metaOf(vr));
+                }
+                yield makeNameRead(
+                        vr,
+                        vr.name(),
+                        vr.isFinalName(),
+                        vr.isDefinitelyDefinedExternal(),
+                        vr.resolvesToFileScope());
+            }
+            case TypedExpr.ThisRef tr ->
+                    new HirExpr.ThisRef(
+                            hirVar(tr.binding()), thisCompiledClassIdAt(tr), metaOf(tr));
+            case TypedExpr.RecurseRef rec ->
+                    new HirExpr.RecurseRef(hirVar(rec.binding()), metaOf(rec));
+            case TypedExpr.CoreTypeRef ctr ->
+                    switch (ctr.refKind()) {
+                        case SCALAR ->
+                                makeNameRead(
+                                        ctr,
+                                        ctr.name(),
+                                        ctr.isFinalName(),
+                                        ctr.isDefinitelyDefinedExternal(),
+                                        ctr.resolvesToFileScope());
+                        case COLLECTION -> new HirExpr.CoreCollectionRef(ctr.name(), metaOf(ctr));
+                        case EXCEPTION -> new HirExpr.CoreExceptionRef(metaOf(ctr));
+                    };
+            case TypedExpr.NoOp noOp ->
+                    new HirExpr.Const(null, metaOf(noOp).withKind(PrimitiveKind.NONE));
+            case TypedExpr.SuperRef sup ->
+                    throw new IllegalStateException("super must be called directly");
+            case TypedExpr.TypeApplyExpr ta ->
+                    new HirExpr.TypeApply(lowerExpr(ta.target()), metaOf(ta));
+            case TypedExpr.NonNullAssert nna ->
+                    new HirExpr.NonNull(
+                            lowerExpr(nna.expr()), nna.expectedDescriptor(), metaOf(nna));
+            case TypedExpr.In in -> matchLowerer.lowerIn(in);
+            case TypedExpr.TypeTest tt ->
+                    new HirExpr.Is(
+                            lowerExpr(tt.expr()),
+                            tt.isBuiltin(),
+                            lowering.isTarget(tt.nodeId()),
+                            lowering.isIntersectionTargets(tt.nodeId()),
+                            lowering.checkedType(tt.nodeId()),
+                            metaOf(tt));
+            case TypedExpr.TypeCast tc ->
+                    new HirExpr.As(
+                            lowerExpr(tc.expr()),
+                            lowering.asTarget(tc.nodeId()),
+                            lowering.asSamTarget(tc.nodeId()),
+                            lowering.checkedType(tc.nodeId()),
+                            metaOf(tc));
+            case TypedExpr.Block blk -> lowerBlock(blk);
+            case TypedExpr.If ifExpr -> lowerIfExpr(ifExpr);
+            case TypedExpr.Match m -> matchLowerer.lowerMatch(m);
+            case TypedExpr.While w ->
+                    new HirExpr.While(
+                            lowerExpr(w.condition()),
+                            lowerBlock((TypedExpr.Block) w.body()),
+                            metaOf(w));
+            case TypedExpr.For f -> lowerFor(f);
+            case TypedExpr.Try t -> lowerTryExpr(t);
+            case TypedExpr.Break b ->
+                    new HirExpr.Break(b.value() != null ? lowerExpr(b.value()) : null, metaOf(b));
+            case TypedExpr.Continue c -> new HirExpr.Continue(metaOf(c));
+            case TypedExpr.Return r ->
+                    new HirExpr.Return(wrapJavaSam(lowerExpr(r.value()), r.nodeId()), metaOf(r));
+            case TypedExpr.Throw th -> {
+                LoweringTargets.ThrowTarget target = lowering.throwTarget(th.nodeId());
+                yield new HirExpr.Throw(
+                        lowerExpr(th.value()),
+                        target != null && target.isJavaThrowable(),
+                        metaOf(th));
+            }
+            case TypedExpr.Forever f -> lowerExpr(f.body());
+            case TypedExpr.LocalDecl def ->
+                    new HirExpr.Def(
+                            def.name(),
+                            new LoweringTargets.DefTarget(def.defKind(), def.memberIndex()),
+                            hirVar(def.binding()),
+                            def.init() != null
+                                    ? wrapJavaSam(lowerExpr(def.init()), def.nodeId())
+                                    : null,
+                            metaOf(def));
+            case TypedExpr.FieldRead fr -> lowerFieldRead(fr);
+            case TypedExpr.JavaFieldRead jfr -> lowerJavaFieldRead(jfr);
+            case TypedExpr.BoundMethod bm -> lowerBoundMethod(bm);
+            case TypedExpr.Assign a -> lowerVarAssign(a);
+            case TypedExpr.FieldWrite fw -> lowerFieldWrite(fw);
+            case TypedExpr.JavaFieldWrite jfw -> lowerJavaFieldWrite(jfw);
+            case TypedExpr.UnaryOp u -> lowerUnary(u);
+            case TypedExpr.BinaryOp b -> lowerBinary(b);
+            case TypedExpr.BooleanOp bo ->
+                    new HirExpr.Logic(
+                            bo.isAnd() ? HirExpr.LogicOp.AND : HirExpr.LogicOp.OR,
+                            lowerExpr(bo.left()),
+                            lowerExpr(bo.right()),
+                            lowering.isLogicRightNarrowed(bo.nodeId()),
+                            new ExprMeta(
+                                    bo.span().line(),
+                                    PrimitiveKind.BOOL,
+                                    widenRank(bo.nodeId()),
+                                    lowering.checkedType(bo.nodeId()),
+                                    EffectSet.EMPTY,
+                                    true,
+                                    false));
+            case TypedExpr.RangeExpr range -> {
+                LoweringTargets.RangeTarget rt = lowering.rangeTarget(range.nodeId());
+                PrimitiveKind elemKind = rt != null ? rt.elemKind() : PrimitiveKind.NONE;
+                boolean stringElem = rt != null && rt.stringElement();
+                yield new HirExpr.Range(
+                        lowerExpr(range.start()),
+                        lowerExpr(range.end()),
+                        !range.exclusive(),
+                        elemKind,
+                        stringElem,
+                        metaOf(range));
+            }
+            case TypedExpr.CallBabble cb ->
+                    callLowerer.lowerCall(cb, cb.args(), cb.calleeText(), cb.delegatedCtorIndex());
+            case TypedExpr.CallMethod cm ->
+                    callLowerer.lowerCall(cm, cm.args(), cm.calleeText(), -1);
+            case TypedExpr.CallJava cj -> callLowerer.lowerCall(cj, cj.args(), cj.calleeText(), -1);
+            case TypedExpr.CallCollection cc ->
+                    callLowerer.lowerCall(cc, cc.args(), cc.calleeText(), -1);
+            case TypedExpr.CallSuper cs ->
+                    callLowerer.lowerCall(cs, cs.args(), cs.calleeText(), -1);
+            case TypedExpr.InvokeValue iv ->
+                    callLowerer.lowerCall(iv, iv.args(), iv.calleeText(), -1);
+            case TypedExpr.NewBabble nb ->
+                    callLowerer.lowerCall(nb, nb.args(), nb.calleeText(), nb.ctorIndex());
+            case TypedExpr.ArrayNew an -> callLowerer.lowerCall(an, an.args(), an.calleeText(), -1);
+            case TypedExpr.CollectionNew cn ->
+                    callLowerer.lowerCall(cn, cn.args(), cn.calleeText(), -1);
+            case TypedExpr.Lambda lam ->
+                    new HirExpr.FunctionRef(
+                            functionIds.get(lam.callableId()),
+                            metaOf(lam, lowering.callableEffects(lam.callableId())));
+            case TypedExpr.OverloadLiteral ov -> {
+                List<HirExpr> operands = new ArrayList<>(ov.alternatives().size());
+                for (TypedExpr op : ov.alternatives()) {
+                    operands.add(lowerExpr(op));
+                }
+                List<LoweringTargets.OverloadAltMetaInfo> metas =
+                        lowering.overloadMetas(ov.nodeId());
+                yield new HirExpr.MakeOverloadSet(
+                        operands, metas != null ? metas : List.of(), metaOf(ov));
+            }
+            case TypedExpr.TypeDeclExpr tde -> {
+                TypedTypeDecl decl = tree.typeDecl(tde.typeDeclId());
+                List<HirVar> refs = typeRefVars(decl.parentTypeRefs());
+                if (decl.isInterface()) {
+                    yield new HirExpr.InterfaceExpr(
+                            interfaceIds.get(tde.typeDeclId()), refs, metaOf(tde));
+                }
+                yield new HirExpr.ClassExpr(classIds.get(tde.typeDeclId()), refs, metaOf(tde));
+            }
+            case TypedExpr.Widen w -> lowerExprCore(w.expr());
+            case TypedExpr.Narrow n -> lowerExprCore(n.expr());
+            case TypedExpr.SamWrap sw -> lowerExprCore(sw.expr());
+        };
+    }
+
+    private HirExpr lowerLiteral(TypedExpr.Literal lit) {
+        int nodeId = lit.nodeId();
+        int line = lit.span().line();
+        if (lit.kind() == TypedExpr.LiteralKind.NULL) {
+            return new HirExpr.Const(null, metaOf(lit).withKind(PrimitiveKind.NONE));
         }
-        if (ctx instanceof BabbleParser.BooleanContext b) {
+        if (lit.kind() == TypedExpr.LiteralKind.BOOL) {
             return new HirExpr.Const(
-                    Boolean.parseBoolean(b.getText()),
+                    lit.value(),
                     new ExprMeta(
-                            b.getStart().getLine(),
+                            line,
                             PrimitiveKind.BOOL,
-                            scopes.lowering().numericWideningRank(b),
-                            scopes.lowering().checkedType(b),
+                            widenRank(nodeId),
+                            lowering.checkedType(nodeId),
                             EffectSet.EMPTY,
                             true,
                             false));
         }
-        if (ctx instanceof BabbleParser.IntegerContext i) {
-            HirExpr resolved = lowerResolvedLiteral(i);
-            if (resolved != null) return resolved;
-            return lowerIntLiteral(i, i.getText());
-        }
-        if (ctx instanceof BabbleParser.LongLiteralContext l) {
-            HirExpr resolved = lowerResolvedLiteral(l);
-            if (resolved != null) return resolved;
-            String text = l.getText();
+        if (lit.kind() == TypedExpr.LiteralKind.CHAR) {
             return new HirExpr.Const(
-                    Long.parseLong(text.substring(0, text.length() - 1)),
+                    lit.value(),
                     new ExprMeta(
-                            l.getStart().getLine(),
-                            PrimitiveKind.LONG,
-                            scopes.lowering().numericWideningRank(l),
-                            scopes.lowering().checkedType(l),
-                            EffectSet.EMPTY,
-                            true,
-                            false));
-        }
-        if (ctx instanceof BabbleParser.FloatLiteralContext f) {
-            HirExpr resolved = lowerResolvedLiteral(f);
-            if (resolved != null) return resolved;
-            String text = f.getText();
-            return new HirExpr.Const(
-                    Float.parseFloat(text.substring(0, text.length() - 1)),
-                    new ExprMeta(
-                            f.getStart().getLine(),
-                            PrimitiveKind.FLOAT,
-                            scopes.lowering().numericWideningRank(f),
-                            scopes.lowering().checkedType(f),
-                            EffectSet.EMPTY,
-                            true,
-                            false));
-        }
-        if (ctx instanceof BabbleParser.DoubleContext d) {
-            HirExpr resolved = lowerResolvedLiteral(d);
-            if (resolved != null) return resolved;
-            return new HirExpr.Const(
-                    Double.parseDouble(d.getText()),
-                    new ExprMeta(
-                            d.getStart().getLine(),
-                            PrimitiveKind.DOUBLE,
-                            scopes.lowering().numericWideningRank(d),
-                            scopes.lowering().checkedType(d),
-                            EffectSet.EMPTY,
-                            true,
-                            false));
-        }
-        if (ctx instanceof BabbleParser.CharLiteralContext c) {
-            return new HirExpr.Const(
-                    StringLiterals.decodeChar(c.CHAR_LIT().getText()),
-                    new ExprMeta(
-                            c.getStart().getLine(),
+                            line,
                             PrimitiveKind.CHAR,
-                            scopes.lowering().numericWideningRank(c),
-                            scopes.lowering().checkedType(c),
+                            widenRank(nodeId),
+                            lowering.checkedType(nodeId),
                             EffectSet.EMPTY,
                             true,
                             false));
         }
-        if (ctx instanceof BabbleParser.StringContext s) {
+        if (lit.kind() == TypedExpr.LiteralKind.STRING) {
             return new HirExpr.Const(
-                    org.babblelang.parser.StringLiterals.decode(s),
+                    lit.value(),
                     new ExprMeta(
-                            s.getStart().getLine(),
+                            line,
                             PrimitiveKind.NONE,
-                            scopes.lowering().numericWideningRank(s),
-                            scopes.lowering().checkedType(s),
+                            widenRank(nodeId),
+                            lowering.checkedType(nodeId),
                             EffectSet.EMPTY,
                             true,
                             true));
         }
-        if (ctx instanceof BabbleParser.NegateContext neg) {
-            HirExpr resolved = lowerResolvedLiteral(neg);
-            if (resolved != null) return resolved;
-            if (neg.operand instanceof BabbleParser.IntegerContext lit) {
-                return lowerIntLiteral(neg, "-" + lit.getText());
+        Object resolved = lowering.resolvedLiteral(nodeId);
+        if (resolved != null) {
+            PrimitiveKind pk = primitiveKindOfNumber(resolved);
+            if (pk != null) {
+                return new HirExpr.Const(
+                        resolved,
+                        new ExprMeta(
+                                line,
+                                pk,
+                                widenRank(nodeId),
+                                lowering.checkedType(nodeId),
+                                EffectSet.EMPTY,
+                                true,
+                                false));
             }
-            CallMetadata.OverloadDispatchTarget ovDispatch = scopes.calls().overloadDispatch(neg);
-            if (ovDispatch != null) {
-                return callLowerer.lowerOperatorOverload(
-                        neg,
-                        neg.operand,
-                        neg.operand.getText(),
-                        Operators.NEGATE,
-                        null,
-                        null,
-                        ovDispatch);
-            }
-            if (scopes.lowering().directMethodTarget(neg) != null) {
-                HirExpr directOp =
-                        callLowerer.tryLowerDirectMethod(
-                                neg,
-                                neg.operand,
-                                neg.operand.getText(),
-                                List.of(),
-                                null,
-                                SyntaxText.operatorSite(
-                                        neg,
-                                        neg.operand.getText(),
-                                        Operators.NEGATE,
-                                        null,
-                                        sourceName),
-                                metaOf(neg));
-                if (directOp != null) {
-                    return directOp;
-                }
-            }
-            return new HirExpr.Unary(
-                    HirExpr.UnaryOp.NEGATE,
-                    lowerExpr(neg.operand),
-                    neg.operand.getText(),
-                    metaOf(neg));
         }
-        if (ctx instanceof BabbleParser.BooleanNotContext not) {
-            return new HirExpr.Unary(
-                    HirExpr.UnaryOp.NOT,
-                    lowerExpr(not.expression()),
-                    not.expression().getText(),
+        if (lit.value() == null && lit.rawText() != null) {
+            ExprMeta meta =
                     new ExprMeta(
-                            not.getStart().getLine(),
-                            PrimitiveKind.BOOL,
-                            scopes.lowering().numericWideningRank(not),
-                            scopes.lowering().checkedType(not),
+                            line,
+                            PrimitiveKind.INT,
+                            widenRank(nodeId),
+                            lowering.checkedType(nodeId),
                             EffectSet.EMPTY,
                             true,
-                            false));
+                            false);
+            return new HirExpr.IntParseFallback(lit.rawText(), meta);
         }
-        if (ctx instanceof BabbleParser.BinaryOpContext bin) {
-            CallMetadata.OverloadDispatchTarget ovDispatch = scopes.calls().overloadDispatch(bin);
-            if (ovDispatch != null) {
-                return callLowerer.lowerOperatorOverload(
-                        bin,
-                        bin.left,
-                        bin.left.getText(),
-                        Operators.method(bin.op.getText()),
-                        bin.right,
-                        bin.right.getText(),
-                        ovDispatch);
-            }
-            if (scopes.lowering().directMethodTarget(bin) != null) {
-                String opMethod = Operators.method(bin.op.getText());
-                if (opMethod != null) {
-                    HirExpr directOp =
-                            callLowerer.tryLowerDirectMethod(
-                                    bin,
-                                    bin.left,
-                                    bin.left.getText(),
-                                    List.of(new HirCallArg(null, lowerExpr(bin.right))),
-                                    null,
-                                    SyntaxText.operatorSite(
-                                            bin,
-                                            bin.left.getText(),
-                                            opMethod,
-                                            bin.right.getText(),
-                                            sourceName),
-                                    metaOf(bin));
-                    if (directOp != null) {
-                        return directOp;
-                    }
-                }
-            }
-            HirExpr.BinaryOp op =
-                    switch (bin.op.getType()) {
-                        case BabbleLexer.PLUS -> HirExpr.BinaryOp.ADD;
-                        case BabbleLexer.MINUS -> HirExpr.BinaryOp.SUB;
-                        case BabbleLexer.MUL -> HirExpr.BinaryOp.MUL;
-                        case BabbleLexer.DIV -> HirExpr.BinaryOp.DIV;
-                        case BabbleLexer.FLOOR_DIV -> HirExpr.BinaryOp.FLOOR_DIV;
-                        case BabbleLexer.MOD -> HirExpr.BinaryOp.MOD;
-                        case BabbleLexer.LT -> HirExpr.BinaryOp.LT;
-                        case BabbleLexer.LTE -> HirExpr.BinaryOp.LTE;
-                        case BabbleLexer.EQ -> HirExpr.BinaryOp.EQ;
-                        case BabbleLexer.NEQ -> HirExpr.BinaryOp.NEQ;
-                        case BabbleLexer.GTE -> HirExpr.BinaryOp.GTE;
-                        case BabbleLexer.GT -> HirExpr.BinaryOp.GT;
-                        default -> throw new IllegalStateException("Bad op: " + bin.op.getText());
-                    };
-            return new HirExpr.Binary(
-                    op,
-                    lowerExpr(bin.left),
-                    lowerExpr(bin.right),
-                    bin.left.getText(),
-                    bin.right.getText(),
-                    metaOf(bin));
-        }
-        if (ctx instanceof BabbleParser.RangeExpressionContext range) {
-            boolean inclusive = range.op.getType() == BabbleLexer.RANGE;
-            LoweringTargets.RangeTarget rt = scopes.lowering().rangeTarget(range);
-            PrimitiveKind elemKind = rt != null ? rt.elemKind() : PrimitiveKind.NONE;
-            boolean stringElem = rt != null && rt.stringElement();
-            return new HirExpr.Range(
-                    lowerExpr(range.left),
-                    lowerExpr(range.right),
-                    inclusive,
-                    elemKind,
-                    stringElem,
-                    metaOf(range));
-        }
-        if (ctx instanceof BabbleParser.BooleanOpContext boolOp) {
-            HirExpr.LogicOp op =
-                    boolOp.op.getType() == BabbleLexer.OR
-                            ? HirExpr.LogicOp.OR
-                            : HirExpr.LogicOp.AND;
-            return new HirExpr.Logic(
-                    op,
-                    lowerExpr(boolOp.left),
-                    lowerExpr(boolOp.right),
-                    scopes.lowering().isLogicRightNarrowed(boolOp),
-                    new ExprMeta(
-                            boolOp.getStart().getLine(),
-                            PrimitiveKind.BOOL,
-                            scopes.lowering().numericWideningRank(boolOp),
-                            scopes.lowering().checkedType(boolOp),
-                            EffectSet.EMPTY,
-                            true,
-                            false));
-        }
-        if (ctx instanceof BabbleParser.ThisExpressionContext thisCtx) {
-            return new HirExpr.ThisRef(
-                    hirVar(resolution.variable(thisCtx)),
-                    thisCompiledClassIdAt(thisCtx),
-                    metaOf(thisCtx));
-        }
-        if (ctx instanceof BabbleParser.RecurseContext rec) {
-            return new HirExpr.RecurseRef(hirVar(resolution.variable(rec)), metaOf(rec));
-        }
-        if (ctx instanceof BabbleParser.CoreScalarRefContext ref) {
-            Resolution.Variable v = resolution.variable(ref);
-            if (v != null) {
-                return new HirExpr.VarRead(hirVar(v), metaOf(ref));
-            }
-            return makeNameRead(ref, ref.coreScalarKeyword().getText());
-        }
-        if (ctx instanceof BabbleParser.CoreCollectionContext col) {
-            return new HirExpr.CoreCollectionRef(
-                    col.coreCollectionKeyword().getText(), metaOf(col));
-        }
-        if (ctx instanceof BabbleParser.CoreExceptionRefContext exc) {
-            return new HirExpr.CoreExceptionRef(metaOf(exc));
-        }
-        if (ctx instanceof BabbleParser.TypeApplyContext ta) {
-            return new HirExpr.TypeApply(lowerExpr(ta.expression()), metaOf(ta));
-        }
-        if (ctx instanceof BabbleParser.NonNullAssertionContext nn) {
-            return new HirExpr.NonNull(
-                    lowerExpr(nn.expression()),
-                    scopes.lowering().nonNullAssertionTarget(nn),
-                    metaOf(nn));
-        }
-        if (ctx instanceof BabbleParser.InExpressionContext in) {
-            return matchLowerer.lowerIn(in);
-        }
-        if (ctx instanceof BabbleParser.IsExpressionContext isCtx) {
-            return new HirExpr.Is(
-                    lowerExpr(isCtx.left),
-                    scopes.lowering().isBuiltin(isCtx),
-                    scopes.lowering().isTarget(isCtx),
-                    scopes.lowering().isIntersectionTargets(isCtx),
-                    scopes.lowering().checkedType(isCtx),
-                    metaOf(isCtx));
-        }
-        if (ctx instanceof BabbleParser.TypeAliasExpressionContext alias) {
-            // A type alias (BIP023) only stands for a type: its def's value, which nothing can
-            // read, is null.
-            return new HirExpr.Const(null, metaOf(alias).withKind(PrimitiveKind.NONE));
-        }
-        if (ctx instanceof BabbleParser.AxiomExpressionContext axiom) {
-            // An axiom (BIP019) is a compile-time assumption: it declares nothing at runtime and
-            // evaluates to null.
-            return new HirExpr.Const(null, metaOf(axiom).withKind(PrimitiveKind.NONE));
-        }
-        if (ctx instanceof BabbleParser.AsExpressionContext asCtx) {
-            return new HirExpr.As(
-                    lowerExpr(asCtx.left),
-                    scopes.lowering().asTarget(asCtx),
-                    scopes.lowering().asSamTarget(asCtx),
-                    scopes.lowering().checkedType(asCtx),
-                    metaOf(asCtx));
-        }
-        if (ctx instanceof BabbleParser.BlockExpressionContext blkExpr) {
-            return lowerBlock(blkExpr.block(), blkExpr);
-        }
-        if (ctx instanceof BabbleParser.IfExpressionContext ifWrap) {
-            return lowerIfExpr(ifWrap.ifExpr(), ifWrap);
-        }
-        if (ctx instanceof BabbleParser.MatchExpressionContext m) {
-            return matchLowerer.lowerMatch(m);
-        }
-        if (ctx instanceof BabbleParser.WhileExpressionContext w) {
-            return new HirExpr.While(lowerExpr(w.test), lowerBlock(w.whileBlock, null), metaOf(w));
-        }
-        if (ctx instanceof BabbleParser.ForExpressionContext f) {
-            List<HirExpr> body = new ArrayList<>(f.forBlock.expression().size());
-            for (BabbleParser.ExpressionContext e : f.forBlock.expression()) {
-                body.add(lowerExpr(e));
-            }
-            if (!body.isEmpty()) {
-                int last = body.size() - 1;
-                body.set(last, wrapJavaSam(body.get(last), f.forBlock));
-            }
-            LoweringTargets.ForLoopTarget target = scopes.lowering().forLoopTarget(f);
-            org.babblelang.analysis.LoweringMetadata.CountedRangeSource crs =
-                    scopes.lowering().countedRangeSource(f);
-            if (target != null
-                    && target.kind() == LoweringTargets.ForKind.COUNTED_RANGE
-                    && crs != null) {
-                HirExpr.CountedRangeLoop cr =
-                        new HirExpr.CountedRangeLoop(
-                                lowerExpr(crs.start()),
-                                lowerExpr(crs.end()),
-                                crs.step() != null ? lowerExpr(crs.step()) : null,
-                                crs.inclusive(),
-                                crs.descending(),
-                                crs.elemKind());
-                return new HirExpr.For(
-                        null,
-                        target,
-                        hirVar(resolution.variable(f)),
-                        hirVars(resolution.declared(f.forBlock)),
-                        body,
-                        scopes.lowering().numericWideningRank(f.forBlock),
-                        scopes.lowering().forElemSamTarget(f),
-                        cr,
-                        metaOf(f, scopes.effects().forEffects(f)));
-            }
-            return new HirExpr.For(
-                    lowerExpr(f.iterable),
-                    target,
-                    hirVar(resolution.variable(f)),
-                    hirVars(resolution.declared(f.forBlock)),
-                    body,
-                    scopes.lowering().numericWideningRank(f.forBlock),
-                    scopes.lowering().forElemSamTarget(f),
-                    metaOf(f, scopes.effects().forEffects(f)));
-        }
-        if (ctx instanceof BabbleParser.TryExpressionContext t) {
-            return lowerTryExpr(t);
-        }
-        if (ctx instanceof BabbleParser.BreakExpressionContext b) {
-            return new HirExpr.Break(
-                    b.expression() != null ? lowerExpr(b.expression()) : null, metaOf(b));
-        }
-        if (ctx instanceof BabbleParser.ContinueExpressionContext c) {
-            return new HirExpr.Continue(metaOf(c));
-        }
-        if (ctx instanceof BabbleParser.ReturnExpressionContext r) {
-            return new HirExpr.Return(wrapJavaSam(lowerExpr(r.expression()), r), metaOf(r));
-        }
-        if (ctx instanceof BabbleParser.ThrowExpressionContext th) {
-            LoweringTargets.ThrowTarget target = scopes.lowering().throwTarget(th);
-            return new HirExpr.Throw(
-                    lowerExpr(th.expression()),
-                    target != null && target.isJavaThrowable(),
-                    metaOf(th));
-        }
-        if (ctx instanceof BabbleParser.ForeverExpressionContext f) {
-            // An acknowledgement for the analysis only (BIP024): the expression itself.
-            return lowerExpr(f.expression());
-        }
-        if (ctx instanceof BabbleParser.DefExpressionContext def) {
-            return new HirExpr.Def(
-                    def.name.getText(),
-                    scopes.lowering().defTarget(def),
-                    hirVar(resolution.variable(def)),
-                    def.value != null ? wrapJavaSam(lowerExpr(def.value), def) : null,
-                    metaOf(def));
-        }
-        if (ctx instanceof BabbleParser.SelectorContext sel) {
-            return lowerSelector(sel);
-        }
-        if (ctx instanceof BabbleParser.AssignExpressionContext assign) {
-            return lowerAssign(assign);
-        }
-        if (ctx instanceof BabbleParser.CallContext call) {
-            return callLowerer.lowerCall(call);
-        }
-        if (ctx instanceof BabbleParser.FunctionLiteralContext fn) {
-            return new HirExpr.FunctionRef(
-                    functionIds.get(fn), metaOf(fn, scopes.effects().callableEffects(fn)));
-        }
-        if (ctx instanceof BabbleParser.OverloadExpressionContext ov) {
-            List<HirExpr> operands = new ArrayList<>(ov.expression().size());
-            for (BabbleParser.ExpressionContext op : ov.expression()) {
-                operands.add(lowerExpr(op));
-            }
-            List<LoweringTargets.OverloadAltMetaInfo> metas = scopes.calls().overloadMetas(ov);
-            return new HirExpr.MakeOverloadSet(
-                    operands, metas != null ? metas : List.of(), metaOf(ov));
-        }
-        if (ctx instanceof BabbleParser.ClassExpressionContext cls) {
-            return new HirExpr.ClassExpr(
-                    classIds.get(cls), typeRefVars(cls.typeList()), metaOf(cls));
-        }
-        if (ctx instanceof BabbleParser.ObjectExpressionContext obj) {
-            return new HirExpr.ClassExpr(
-                    classIds.get(obj), typeRefVars(obj.typeList()), metaOf(obj));
-        }
-        if (ctx instanceof BabbleParser.InterfaceExpressionContext iface) {
-            return new HirExpr.InterfaceExpr(
-                    interfaceIds.get(iface), typeRefVars(iface.typeList()), metaOf(iface));
-        }
-        if (ctx instanceof BabbleParser.InitExpressionContext initCtx) {
-            return new HirExpr.Const(null, metaOf(initCtx).withKind(PrimitiveKind.NONE));
-        }
-        if (ctx instanceof BabbleParser.SuperExpressionContext) {
-            throw new IllegalStateException("super must be called directly");
-        }
-        throw new IllegalStateException(
-                "Unsupported expression in HirBuilder: " + ctx.getClass().getSimpleName());
-    }
-
-    private HirExpr lowerResolvedLiteral(ParserRuleContext ctx) {
-        Object resolved = scopes.lowering().resolvedLiteral(ctx);
-        if (resolved == null) {
-            return null;
-        }
-        PrimitiveKind pk;
-        if (resolved instanceof Byte) pk = PrimitiveKind.BYTE;
-        else if (resolved instanceof Short) pk = PrimitiveKind.SHORT;
-        else if (resolved instanceof Integer) pk = PrimitiveKind.INT;
-        else if (resolved instanceof Long) pk = PrimitiveKind.LONG;
-        else if (resolved instanceof Float) pk = PrimitiveKind.FLOAT;
-        else if (resolved instanceof Double) pk = PrimitiveKind.DOUBLE;
-        else return null;
+        PrimitiveKind pk =
+                switch (lit.kind()) {
+                    case BYTE -> PrimitiveKind.BYTE;
+                    case SHORT -> PrimitiveKind.SHORT;
+                    case INT -> PrimitiveKind.INT;
+                    case LONG -> PrimitiveKind.LONG;
+                    case FLOAT -> PrimitiveKind.FLOAT;
+                    case DOUBLE -> PrimitiveKind.DOUBLE;
+                    default -> PrimitiveKind.NONE;
+                };
         return new HirExpr.Const(
-                resolved,
+                lit.value(),
                 new ExprMeta(
-                        ctx.getStart().getLine(),
+                        line,
                         pk,
-                        scopes.lowering().numericWideningRank(ctx),
-                        scopes.lowering().checkedType(ctx),
+                        widenRank(nodeId),
+                        lowering.checkedType(nodeId),
                         EffectSet.EMPTY,
                         true,
                         false));
     }
 
-    private HirExpr lowerIntLiteral(ParserRuleContext ctx, String text) {
-        ExprMeta meta =
-                new ExprMeta(
-                        ctx.getStart().getLine(),
-                        PrimitiveKind.INT,
-                        scopes.lowering().numericWideningRank(ctx),
-                        scopes.lowering().checkedType(ctx),
-                        EffectSet.EMPTY,
-                        true,
-                        false);
-        try {
-            return new HirExpr.Const(Integer.parseInt(text), meta);
-        } catch (NumberFormatException e) {
-            return new HirExpr.IntParseFallback(text, meta);
-        }
+    private static PrimitiveKind primitiveKindOfNumber(Object v) {
+        if (v instanceof Byte) return PrimitiveKind.BYTE;
+        if (v instanceof Short) return PrimitiveKind.SHORT;
+        if (v instanceof Integer) return PrimitiveKind.INT;
+        if (v instanceof Long) return PrimitiveKind.LONG;
+        if (v instanceof Float) return PrimitiveKind.FLOAT;
+        if (v instanceof Double) return PrimitiveKind.DOUBLE;
+        return null;
     }
 
-    HirExpr lowerBlock(BabbleParser.BlockContext block, BabbleParser.BlockExpressionContext outer) {
-        List<HirExpr> stmts = new ArrayList<>(block.expression().size());
-        for (BabbleParser.ExpressionContext e : block.expression()) {
+    private HirExpr lowerUnary(TypedExpr.UnaryOp u) {
+        if (u.op() == TypedExpr.UnaryKind.NOT) {
+            return new HirExpr.Unary(
+                    HirExpr.UnaryOp.NOT,
+                    lowerExpr(u.operand()),
+                    u.operandText(),
+                    new ExprMeta(
+                            u.span().line(),
+                            PrimitiveKind.BOOL,
+                            widenRank(u.nodeId()),
+                            lowering.checkedType(u.nodeId()),
+                            EffectSet.EMPTY,
+                            true,
+                            false));
+        }
+        TypedLoweringData.OverloadDispatchTarget ovDispatch = lowering.overloadDispatch(u.nodeId());
+        if (ovDispatch != null) {
+            return callLowerer.lowerOperatorOverload(
+                    u, u.operand(), u.operandText(), Operators.NEGATE, null, null, ovDispatch);
+        }
+        if (lowering.directMethodTarget(u.nodeId()) != null) {
+            HirExpr directOp =
+                    callLowerer.tryLowerDirectMethod(
+                            u.nodeId(),
+                            u.operand(),
+                            u.operandText(),
+                            List.of(),
+                            null,
+                            callLowerer.operatorSite(
+                                    u.span().line(), u.operandText(), Operators.NEGATE, null),
+                            metaOf(u));
+            if (directOp != null) {
+                return directOp;
+            }
+        }
+        return new HirExpr.Unary(
+                HirExpr.UnaryOp.NEGATE, lowerExpr(u.operand()), u.operandText(), metaOf(u));
+    }
+
+    private HirExpr lowerBinary(TypedExpr.BinaryOp bin) {
+        TypedLoweringData.OverloadDispatchTarget ovDispatch =
+                lowering.overloadDispatch(bin.nodeId());
+        if (ovDispatch != null) {
+            return callLowerer.lowerOperatorOverload(
+                    bin,
+                    bin.left(),
+                    bin.leftText(),
+                    Operators.method(bin.op()),
+                    bin.right(),
+                    bin.rightText(),
+                    ovDispatch);
+        }
+        if (lowering.directMethodTarget(bin.nodeId()) != null) {
+            String opMethod = Operators.method(bin.op());
+            if (opMethod != null) {
+                HirExpr directOp =
+                        callLowerer.tryLowerDirectMethod(
+                                bin.nodeId(),
+                                bin.left(),
+                                bin.leftText(),
+                                List.of(new HirCallArg(null, lowerExpr(bin.right()))),
+                                null,
+                                callLowerer.operatorSite(
+                                        bin.span().line(),
+                                        bin.leftText(),
+                                        opMethod,
+                                        bin.rightText()),
+                                metaOf(bin));
+                if (directOp != null) {
+                    return directOp;
+                }
+            }
+        }
+        HirExpr.BinaryOp op =
+                switch (bin.op()) {
+                    case "+" -> HirExpr.BinaryOp.ADD;
+                    case "-" -> HirExpr.BinaryOp.SUB;
+                    case "*" -> HirExpr.BinaryOp.MUL;
+                    case "/" -> HirExpr.BinaryOp.DIV;
+                    case "//" -> HirExpr.BinaryOp.FLOOR_DIV;
+                    case "mod" -> HirExpr.BinaryOp.MOD;
+                    case "<" -> HirExpr.BinaryOp.LT;
+                    case "<=" -> HirExpr.BinaryOp.LTE;
+                    case "==" -> HirExpr.BinaryOp.EQ;
+                    case "!=", "<>" -> HirExpr.BinaryOp.NEQ;
+                    case ">=" -> HirExpr.BinaryOp.GTE;
+                    case ">" -> HirExpr.BinaryOp.GT;
+                    default -> throw new IllegalStateException("Bad op: " + bin.op());
+                };
+        return new HirExpr.Binary(
+                op,
+                lowerExpr(bin.left()),
+                lowerExpr(bin.right()),
+                bin.leftText(),
+                bin.rightText(),
+                metaOf(bin));
+    }
+
+    HirExpr lowerBlock(TypedExpr.Block block) {
+        List<HirExpr> stmts = new ArrayList<>(block.statements().size());
+        for (TypedExpr e : block.statements()) {
             stmts.add(lowerExpr(e));
         }
-        List<HirVar> declVars = hirVars(resolution.declared(block));
-        boolean opensNs = declVars.isEmpty() && scopes.opensScope(block);
-        String[] declNames = opensNs ? scopes.declared(block) : new String[0];
-        if (outer != null) {
+        List<HirVar> declVars = hirVars(block.declaredFrameBindings());
+        boolean opensNs = declVars.isEmpty() && block.opensScope();
+        String[] declNames = opensNs ? block.declaredNames().toArray(new String[0]) : new String[0];
+        if (block.isExprBlock()) {
             return new HirExpr.Block(
                     stmts,
                     opensNs,
                     declNames,
                     declVars,
-                    scopes.lowering().numericWideningRank(block),
-                    metaOf(outer));
+                    normalizeWidenRank(block.innerBlockWidenRank()),
+                    metaOf(block));
         }
         return wrapJavaSam(
-                new HirExpr.Block(stmts, opensNs, declNames, declVars, -1, metaOf(block)), block);
+                new HirExpr.Block(stmts, opensNs, declNames, declVars, -1, metaOf(block)),
+                block.nodeId());
     }
 
-    private HirExpr lowerTryExpr(BabbleParser.TryExpressionContext t) {
-        List<HirExpr> tryBody = new ArrayList<>(t.tryBlock.expression().size());
-        for (BabbleParser.ExpressionContext e : t.tryBlock.expression()) {
+    private HirExpr lowerFor(TypedExpr.For f) {
+        TypedExpr.Block bodyBlock = (TypedExpr.Block) f.body();
+        List<HirExpr> body = new ArrayList<>(bodyBlock.statements().size());
+        for (TypedExpr e : bodyBlock.statements()) {
+            body.add(lowerExpr(e));
+        }
+        if (!body.isEmpty()) {
+            int last = body.size() - 1;
+            body.set(last, wrapJavaSam(body.get(last), bodyBlock.nodeId()));
+        }
+        LoweringTargets.ForLoopTarget target = lowering.forLoopTarget(f.nodeId());
+        TypedExpr.TypedCountedRange crs = lowering.countedRangeSource(f.nodeId());
+        int bodyWiden = normalizeWidenRank(bodyBlock.innerBlockWidenRank());
+        if (target != null
+                && target.kind() == LoweringTargets.ForKind.COUNTED_RANGE
+                && crs != null) {
+            HirExpr.CountedRangeLoop cr =
+                    new HirExpr.CountedRangeLoop(
+                            lowerExpr(crs.start()),
+                            lowerExpr(crs.end()),
+                            crs.step() != null ? lowerExpr(crs.step()) : null,
+                            crs.inclusive(),
+                            crs.descending(),
+                            crs.elemKind());
+            return new HirExpr.For(
+                    null,
+                    target,
+                    hirVar(f.binding()),
+                    hirVars(bodyBlock.declaredFrameBindings()),
+                    body,
+                    bodyWiden,
+                    lowering.forElemSamTarget(f.nodeId()),
+                    cr,
+                    metaOf(f, lowering.forEffects(f.nodeId())));
+        }
+        return new HirExpr.For(
+                lowerExpr(f.iterable()),
+                target,
+                hirVar(f.binding()),
+                hirVars(bodyBlock.declaredFrameBindings()),
+                body,
+                bodyWiden,
+                lowering.forElemSamTarget(f.nodeId()),
+                metaOf(f, lowering.forEffects(f.nodeId())));
+    }
+
+    private HirExpr lowerTryExpr(TypedExpr.Try t) {
+        TypedExpr.Block tryBlk = (TypedExpr.Block) t.tryBody();
+        List<HirExpr> tryBody = new ArrayList<>(tryBlk.statements().size());
+        for (TypedExpr e : tryBlk.statements()) {
             tryBody.add(lowerExpr(e));
         }
         if (!tryBody.isEmpty()) {
             int last = tryBody.size() - 1;
-            tryBody.set(last, wrapJavaSam(tryBody.get(last), t.tryBlock));
+            tryBody.set(last, wrapJavaSam(tryBody.get(last), tryBlk.nodeId()));
         }
-        List<HirVar> tryDeclVars = hirVars(resolution.declared(t.tryBlock));
-        boolean tryOpensNs = tryDeclVars.isEmpty() && scopes.opensScope(t.tryBlock);
-        String[] tryDeclNames = tryOpensNs ? scopes.declared(t.tryBlock) : new String[0];
-        int tryWiden = scopes.lowering().numericWideningRank(t.tryBlock);
+        List<HirVar> tryDeclVars = hirVars(tryBlk.declaredFrameBindings());
+        boolean tryOpensNs = tryDeclVars.isEmpty() && tryBlk.opensScope();
+        String[] tryDeclNames =
+                tryOpensNs ? tryBlk.declaredNames().toArray(new String[0]) : new String[0];
+        int tryWiden = normalizeWidenRank(tryBlk.innerBlockWidenRank());
 
-        List<HirExpr.HirCatch> catches = new ArrayList<>(t.catchClause().size());
-        for (BabbleParser.CatchClauseContext cc : t.catchClause()) {
-            List<HirExpr> catchBody = new ArrayList<>(cc.catchBlock.expression().size());
-            for (BabbleParser.ExpressionContext e : cc.catchBlock.expression()) {
+        List<HirExpr.HirCatch> catches = new ArrayList<>(t.catches().size());
+        for (TypedExpr.TypedCatch cc : t.catches()) {
+            TypedExpr.Block catchBlk = (TypedExpr.Block) cc.body();
+            List<HirExpr> catchBody = new ArrayList<>(catchBlk.statements().size());
+            for (TypedExpr e : catchBlk.statements()) {
                 catchBody.add(lowerExpr(e));
             }
             if (!catchBody.isEmpty()) {
                 int last = catchBody.size() - 1;
-                catchBody.set(last, wrapJavaSam(catchBody.get(last), cc.catchBlock));
+                catchBody.set(last, wrapJavaSam(catchBody.get(last), catchBlk.nodeId()));
             }
-            List<HirVar> catchDeclVars = hirVars(resolution.declared(cc.catchBlock));
-            boolean catchOpensNs = catchDeclVars.isEmpty() && scopes.opensScope(cc.catchBlock);
-            String[] catchDeclNames = catchOpensNs ? scopes.declared(cc.catchBlock) : new String[0];
-            HirVar catchVar = cc.name != null ? hirVar(resolution.variable(cc)) : null;
-            LoweringTargets.CatchTarget target = scopes.lowering().catchTarget(cc);
-            int catchWiden = scopes.lowering().numericWideningRank(cc.catchBlock);
+            List<HirVar> catchDeclVars = hirVars(catchBlk.declaredFrameBindings());
+            boolean catchOpensNs = catchDeclVars.isEmpty() && catchBlk.opensScope();
+            String[] catchDeclNames =
+                    catchOpensNs ? catchBlk.declaredNames().toArray(new String[0]) : new String[0];
+            HirVar catchVar = cc.binding() != null ? hirVar(cc.binding()) : null;
+            LoweringTargets.CatchTarget target = lowering.catchTarget(cc.catchId());
+            int catchWiden = normalizeWidenRank(catchBlk.innerBlockWidenRank());
             catches.add(
                     new HirExpr.HirCatch(
                             catchVar,
@@ -851,24 +823,26 @@ public final class HirBuilder {
                             catchOpensNs,
                             catchDeclNames,
                             catchWiden,
-                            cc.getStart().getLine()));
+                            cc.span().line()));
         }
 
-        boolean hasFinally = t.finallyBlock != null;
+        boolean hasFinally = t.finallyBody() != null;
         List<HirExpr> finallyBody = List.of();
         List<HirVar> finallyDeclVars = List.of();
         boolean finallyOpensNs = false;
         String[] finallyDeclNames = new String[0];
         boolean finallyNothrow = true;
         if (hasFinally) {
-            finallyBody = new ArrayList<>(t.finallyBlock.expression().size());
-            for (BabbleParser.ExpressionContext e : t.finallyBlock.expression()) {
+            TypedExpr.Block finBlk = (TypedExpr.Block) t.finallyBody();
+            finallyBody = new ArrayList<>(finBlk.statements().size());
+            for (TypedExpr e : finBlk.statements()) {
                 finallyBody.add(lowerExpr(e));
             }
-            finallyDeclVars = hirVars(resolution.declared(t.finallyBlock));
-            finallyOpensNs = finallyDeclVars.isEmpty() && scopes.opensScope(t.finallyBlock);
-            finallyDeclNames = finallyOpensNs ? scopes.declared(t.finallyBlock) : new String[0];
-            finallyNothrow = scopes.effects().isTryFinallyNothrow(t);
+            finallyDeclVars = hirVars(finBlk.declaredFrameBindings());
+            finallyOpensNs = finallyDeclVars.isEmpty() && finBlk.opensScope();
+            finallyDeclNames =
+                    finallyOpensNs ? finBlk.declaredNames().toArray(new String[0]) : new String[0];
+            finallyNothrow = lowering.isTryFinallyNothrow(t.nodeId());
         }
 
         return new HirExpr.Try(
@@ -887,110 +861,110 @@ public final class HirBuilder {
                 metaOf(t));
     }
 
-    private HirExpr lowerIfExpr(
-            BabbleParser.IfExprContext ctx, BabbleParser.IfExpressionContext outer) {
-        HirExpr cond = lowerExpr(ctx.test);
-        HirExpr thenBr = lowerBlock(ctx.thenBlock, null);
+    private HirExpr lowerIfExpr(TypedExpr.If ifExpr) {
+        HirExpr cond = lowerExpr(ifExpr.condition());
+        HirExpr thenBr = lowerBlock((TypedExpr.Block) ifExpr.thenBranch());
         HirExpr elseBr = null;
-        if (ctx.elseBlock != null) {
-            elseBr = lowerBlock(ctx.elseBlock, null);
-        } else if (ctx.elseIf != null) {
-            elseBr = lowerIfExpr(ctx.elseIf, null);
+        if (ifExpr.elseBranch() instanceof TypedExpr.Block elseBlk) {
+            elseBr = lowerBlock(elseBlk);
+        } else if (ifExpr.elseBranch() instanceof TypedExpr.If elseIf) {
+            elseBr = wrapJavaSam(lowerIfExpr(elseIf), elseIf.nodeId());
+        } else if (ifExpr.elseBranch() != null) {
+            elseBr = lowerExpr(ifExpr.elseBranch());
         }
-        // Notice: CodeGenerator.visitIfExpr uses scopes.lowering().expressionKind(ctx) and caller
-        // widens outer (ifWrap) or ctx.
-        ParserRuleContext metaCtx = outer != null ? outer : ctx;
-        int widening = scopes.lowering().numericWideningRank(metaCtx);
-        if (widening < 0 && outer != null) {
-            widening = scopes.lowering().numericWideningRank(ctx);
-        }
+        int nodeId = ifExpr.nodeId();
+        PrimitiveKind kind = lowering.exprKind(nodeId);
         ExprMeta meta =
                 new ExprMeta(
-                        ctx.getStart().getLine(),
-                        scopes.lowering().expressionKind(ctx),
-                        widening,
-                        scopes.lowering().checkedType(metaCtx),
+                        ifExpr.span().line(),
+                        kind,
+                        widenRank(nodeId),
+                        lowering.checkedType(nodeId),
                         EffectSet.EMPTY,
-                        scopes.lowering().expressionKind(ctx).isPrimitive()
-                                || scopes.lowering().isExpressionDeeplyImmutable(metaCtx),
-                        scopes.lowering().isExpressionString(metaCtx));
-        HirExpr.If ifNode = new HirExpr.If(cond, thenBr, elseBr, meta);
-        return outer == null ? wrapJavaSam(ifNode, ctx) : ifNode;
+                        kind.isPrimitive() || lowering.isExprDeeplyImmutable(nodeId),
+                        lowering.isExprString(nodeId));
+        return new HirExpr.If(cond, thenBr, elseBr, meta);
     }
 
-    private HirExpr.NameRead makeNameRead(ParserRuleContext ctx, String name) {
-        boolean isFinal = scopes.isFinalName(ctx, name);
-        boolean defDefined = scopes.isDefinitelyDefinedFromSessionOrPrelude(ctx, name);
-        HirExpr.NameRead nr = new HirExpr.NameRead(name, isFinal, defDefined, metaOf(ctx));
-        if (!defDefined && scopes.resolvesToFileScope(ctx, name)) {
+    private HirExpr.NameRead makeNameRead(
+            TypedExpr expr,
+            String name,
+            boolean isFinal,
+            boolean defDefined,
+            boolean resolvesToFileScope) {
+        HirExpr.NameRead nr = new HirExpr.NameRead(name, isFinal, defDefined, metaOf(expr));
+        if (!defDefined && resolvesToFileScope) {
             fileScopeNameReads.add(nr);
         }
         return nr;
     }
 
-    private HirExpr lowerSelector(BabbleParser.SelectorContext ctx) {
-        String name = ScopeAnalysis.selectorName(ctx);
-        BabbleParser.ExpressionContext receiver = ctx.expression();
-        if (receiver == null) {
-            Resolution.Variable v = resolution.variable(ctx);
-            if (v != null) {
-                return new HirExpr.VarRead(hirVar(v), metaOf(ctx));
-            }
-            return makeNameRead(ctx, name);
-        }
-        if (ctx.safe != null) {
+    private HirExpr lowerJavaFieldRead(TypedExpr.JavaFieldRead jfr) {
+        if (jfr.safeNull()) {
             return new HirExpr.DynamicSelect(
-                    lowerExpr(receiver), receiver.getText(), name, true, metaOf(ctx));
+                    lowerExpr(jfr.receiver()),
+                    jfr.receiverText(),
+                    jfr.fieldName(),
+                    true,
+                    metaOf(jfr));
         }
-        LoweringTargets.JavaFieldTarget javaField = scopes.lowering().javaFieldTarget(ctx);
+        LoweringTargets.JavaFieldTarget javaField = lowering.javaFieldTarget(jfr.nodeId());
         if (javaField != null) {
             return new HirExpr.JavaFieldGet(
-                    lowerExpr(receiver),
-                    receiver.getText(),
-                    javaField.isStatic() && isPureStaticJavaChain(receiver),
+                    lowerExpr(jfr.receiver()),
+                    jfr.receiverText(),
+                    javaField.isStatic() && isPureStaticJavaChain(jfr.receiver()),
                     javaField,
-                    metaOf(ctx));
+                    metaOf(jfr));
         }
-        LoweringTargets.ModuleExportTarget exportTarget = scopes.lowering().moduleExportTarget(ctx);
+        return new HirExpr.DynamicSelect(
+                lowerExpr(jfr.receiver()), jfr.receiverText(), jfr.fieldName(), false, metaOf(jfr));
+    }
+
+    private HirExpr lowerBoundMethod(TypedExpr.BoundMethod bm) {
+        if (bm.safeNull()) {
+            return new HirExpr.DynamicSelect(
+                    lowerExpr(bm.receiver()), bm.receiverText(), bm.methodName(), true, metaOf(bm));
+        }
+        LoweringTargets.ModuleExportTarget exportTarget = lowering.moduleExportTarget(bm.nodeId());
         if (exportTarget != null) {
-            return new HirExpr.ModuleExportGet(lowerExpr(receiver), exportTarget, metaOf(ctx));
+            return new HirExpr.ModuleExportGet(lowerExpr(bm.receiver()), exportTarget, metaOf(bm));
         }
-        if (receiver instanceof BabbleParser.ThisExpressionContext thisExpr) {
-            int clsId = thisCompiledClassIdAt(thisExpr);
-            int fieldIdx = compiledFieldIndex(thisExpr, name);
-            boolean immutableField = false;
-            boolean defDefined = false;
-            if (clsId >= 0 && fieldIdx >= 0) {
-                ParserRuleContext clsCtx = findThisCompiledClassCtx(thisExpr);
-                ClassShape shape = clsCtx != null ? scopes.hierarchy().shape(clsCtx) : null;
-                if (shape != null) {
-                    immutableField = shape.isValue() || !shape.isMutable(fieldIdx);
-                    defDefined =
-                            shape.isHeaderParameterMember(fieldIdx)
-                                    || (immutableField
-                                            && isInsideMethodOfClass(thisExpr, clsCtx)
-                                            && scopes.lowering().isAllDefFieldsFinalSafe(clsCtx));
-                }
-            }
-            return new HirExpr.ThisFieldGet(
-                    lowerExpr(receiver),
-                    null,
-                    clsId,
-                    null,
-                    fieldIdx,
-                    name,
-                    PrimitiveKind.NONE,
-                    immutableField,
-                    defDefined,
-                    metaOf(ctx));
+        if (bm.receiver() instanceof TypedExpr.ThisRef thisRef) {
+            return lowerThisFieldGet(bm, thisRef, bm.methodName());
         }
-        LoweringTargets.ClassFieldTarget classField = scopes.lowering().classFieldTarget(ctx);
+        return new HirExpr.DynamicSelect(
+                lowerExpr(bm.receiver()), bm.receiverText(), bm.methodName(), false, metaOf(bm));
+    }
+
+    private HirExpr lowerFieldRead(TypedExpr.FieldRead fr) {
+        if (fr.safeNull()) {
+            return new HirExpr.DynamicSelect(
+                    lowerExpr(fr.receiver()), fr.receiverText(), fr.fieldName(), true, metaOf(fr));
+        }
+        LoweringTargets.JavaFieldTarget javaField = lowering.javaFieldTarget(fr.nodeId());
+        if (javaField != null) {
+            return new HirExpr.JavaFieldGet(
+                    lowerExpr(fr.receiver()),
+                    fr.receiverText(),
+                    javaField.isStatic() && isPureStaticJavaChain(fr.receiver()),
+                    javaField,
+                    metaOf(fr));
+        }
+        LoweringTargets.ModuleExportTarget exportTarget = lowering.moduleExportTarget(fr.nodeId());
+        if (exportTarget != null) {
+            return new HirExpr.ModuleExportGet(lowerExpr(fr.receiver()), exportTarget, metaOf(fr));
+        }
+        if (fr.receiver() instanceof TypedExpr.ThisRef thisRef) {
+            return lowerThisFieldGet(fr, thisRef, fr.fieldName());
+        }
+        LoweringTargets.ClassFieldTarget classField = lowering.classFieldTarget(fr.nodeId());
         if (classField != null) {
             Integer localClsId = localClassIdsByShapeId.get(classField.classTypeId());
             if (localClsId != null) {
                 return new HirExpr.ThisFieldGet(
-                        lowerExpr(receiver),
-                        receiver.getText(),
+                        lowerExpr(fr.receiver()),
+                        fr.receiverText(),
                         localClsId,
                         null,
                         classField.memberIndex(),
@@ -998,13 +972,13 @@ public final class HirBuilder {
                         classField.fieldKind(),
                         classField.immutableField(),
                         classField.definitelyDefined(),
-                        metaOf(ctx));
+                        metaOf(fr));
             }
             String extJvm = allClassJvmNames.get(classField.classTypeId());
             if (extJvm != null && classField.definitelyDefined()) {
                 return new HirExpr.ThisFieldGet(
-                        lowerExpr(receiver),
-                        receiver.getText(),
+                        lowerExpr(fr.receiver()),
+                        fr.receiverText(),
                         -1,
                         extJvm,
                         classField.memberIndex(),
@@ -1012,183 +986,218 @@ public final class HirBuilder {
                         classField.fieldKind(),
                         classField.immutableField(),
                         true,
-                        metaOf(ctx));
+                        metaOf(fr));
             }
         }
         HirExpr.DynamicSelect ds =
                 new HirExpr.DynamicSelect(
-                        lowerExpr(receiver), receiver.getText(), name, false, metaOf(ctx));
-        if (scopes.isPublicStaticDefSelect(ctx)) {
+                        lowerExpr(fr.receiver()),
+                        fr.receiverText(),
+                        fr.fieldName(),
+                        false,
+                        metaOf(fr));
+        if (fr.isPublicStaticDef()) {
             publicStaticDefSelects.add(ds);
         }
         return ds;
     }
 
-    private HirExpr lowerAssign(BabbleParser.AssignExpressionContext ctx) {
-        String operator = Operators.compound(ctx.op.getText());
-        String name = ScopeAnalysis.assignName(ctx);
-        BabbleParser.ExpressionContext recv = ScopeAnalysis.assignReceiver(ctx);
-        String targetText = SyntaxText.targetText(ctx);
-        String valueText = ctx.value.getText();
-        HirExpr value = wrapJavaSam(lowerExpr(ctx.value), ctx);
-        ExprMeta meta = metaOf(ctx);
-
-        if (recv == null) {
-            Resolution.Variable v = resolution.variable(ctx);
-            if (v != null) {
-                return new HirExpr.VarAssign(
-                        hirVar(v), operator, value, targetText, valueText, meta);
+    private HirExpr lowerThisFieldGet(TypedExpr expr, TypedExpr.ThisRef thisRef, String name) {
+        int clsId = thisCompiledClassIdAt(thisRef);
+        int fieldIdx = compiledFieldIndex(thisRef, name);
+        boolean immutableField = false;
+        boolean defDefined = false;
+        if (clsId >= 0 && fieldIdx >= 0) {
+            TypedTypeDecl clsDecl = compiledClassDeclAt(thisRef);
+            ClassShape shape = clsDecl != null ? lowering.shape(clsDecl.id()) : null;
+            if (shape != null) {
+                immutableField = shape.isValue() || !shape.isMutable(fieldIdx);
+                defDefined =
+                        shape.isHeaderParameterMember(fieldIdx)
+                                || (immutableField
+                                        && thisRef.insideMethod()
+                                        && lowering.isAllDefFieldsFinalSafe(clsDecl.id()));
             }
-            return new HirExpr.NameAssign(name, operator, value, targetText, valueText, meta);
         }
-        if (recv instanceof BabbleParser.ThisExpressionContext thisExpr) {
-            int clsId = thisCompiledClassIdAt(thisExpr);
-            int initMember = scopes.lowering().thisFieldInitMember(ctx);
-            if (initMember >= 0 && operator == null && clsId >= 0) {
-                return new HirExpr.ThisFieldInit(clsId, initMember, name, value, meta);
+        return new HirExpr.ThisFieldGet(
+                lowerExpr(thisRef),
+                null,
+                clsId,
+                null,
+                fieldIdx,
+                name,
+                PrimitiveKind.NONE,
+                immutableField,
+                defDefined,
+                metaOf(expr));
+    }
+
+    private HirExpr lowerVarAssign(TypedExpr.Assign assign) {
+        HirExpr value = wrapJavaSam(lowerExpr(assign.rhs()), assign.nodeId());
+        ExprMeta meta = metaOf(assign);
+        HirVar v = hirVar(assign.binding());
+        if (v != null) {
+            return new HirExpr.VarAssign(
+                    v, assign.compoundOp(), value, assign.targetText(), assign.valueText(), meta);
+        }
+        return new HirExpr.NameAssign(
+                assign.name(),
+                assign.compoundOp(),
+                value,
+                assign.targetText(),
+                assign.valueText(),
+                meta);
+    }
+
+    private HirExpr lowerFieldWrite(TypedExpr.FieldWrite fw) {
+        HirExpr value = wrapJavaSam(lowerExpr(fw.rhs()), fw.nodeId());
+        ExprMeta meta = metaOf(fw);
+        if (fw.receiver() instanceof TypedExpr.ThisRef thisRef) {
+            int clsId = thisCompiledClassIdAt(thisRef);
+            int initMember = lowering.thisFieldInitMember(fw.nodeId());
+            if (initMember >= 0 && fw.compoundOp() == null && clsId >= 0) {
+                return new HirExpr.ThisFieldInit(clsId, initMember, fw.fieldName(), value, meta);
             }
-            int fieldIdx = compiledFieldIndex(thisExpr, name);
-            // Value classes / records are read-only; keep fallback to Members.assignOwn just like
-            // CodeGenerator.
+            int fieldIdx = compiledFieldIndex(thisRef, fw.fieldName());
             if (clsId >= 0) {
-                ParserRuleContext clsCtx = findThisCompiledClassCtx(thisExpr);
-                if (clsCtx != null && scopes.hierarchy().shape(clsCtx).isValue()) {
+                TypedTypeDecl clsDecl = compiledClassDeclAt(thisRef);
+                ClassShape shape = clsDecl != null ? lowering.shape(clsDecl.id()) : null;
+                if (shape != null && shape.isValue()) {
                     fieldIdx = -1;
                 }
             }
             return new HirExpr.ThisFieldAssign(
-                    lowerExpr(recv),
+                    lowerExpr(fw.receiver()),
                     clsId,
                     fieldIdx,
-                    name,
-                    operator,
+                    fw.fieldName(),
+                    fw.compoundOp(),
                     value,
-                    targetText,
-                    valueText,
+                    fw.targetText(),
+                    fw.valueText(),
                     meta);
         }
-        LoweringTargets.JavaFieldTarget javaField = scopes.lowering().javaFieldTarget(ctx);
+        LoweringTargets.JavaFieldTarget javaField = lowering.javaFieldTarget(fw.nodeId());
+        if (javaField != null) {
+            String recvText = receiverTextOfTarget(fw.targetText(), fw.fieldName());
+            return new HirExpr.JavaFieldAssign(
+                    lowerExpr(fw.receiver()),
+                    recvText,
+                    javaField.isStatic() && isPureStaticJavaChain(fw.receiver()),
+                    javaField,
+                    fw.compoundOp(),
+                    value,
+                    fw.targetText(),
+                    fw.valueText(),
+                    meta);
+        }
+        String recvText = receiverTextOfTarget(fw.targetText(), fw.fieldName());
+        return new HirExpr.DynamicFieldAssign(
+                lowerExpr(fw.receiver()),
+                recvText,
+                fw.fieldName(),
+                fw.compoundOp(),
+                value,
+                fw.targetText(),
+                fw.valueText(),
+                meta);
+    }
+
+    private HirExpr lowerJavaFieldWrite(TypedExpr.JavaFieldWrite jfw) {
+        HirExpr value = wrapJavaSam(lowerExpr(jfw.rhs()), jfw.nodeId());
+        ExprMeta meta = metaOf(jfw);
+        String recvText = receiverTextOfTarget(jfw.targetText(), jfw.fieldName());
+        LoweringTargets.JavaFieldTarget javaField = lowering.javaFieldTarget(jfw.nodeId());
         if (javaField != null) {
             return new HirExpr.JavaFieldAssign(
-                    lowerExpr(recv),
-                    recv.getText(),
-                    javaField.isStatic() && isPureStaticJavaChain(recv),
+                    lowerExpr(jfw.receiver()),
+                    recvText,
+                    javaField.isStatic() && isPureStaticJavaChain(jfw.receiver()),
                     javaField,
-                    operator,
+                    jfw.compoundOp(),
                     value,
-                    targetText,
-                    valueText,
+                    jfw.targetText(),
+                    jfw.valueText(),
                     meta);
         }
         return new HirExpr.DynamicFieldAssign(
-                lowerExpr(recv),
-                recv.getText(),
-                name,
-                operator,
+                lowerExpr(jfw.receiver()),
+                recvText,
+                jfw.fieldName(),
+                jfw.compoundOp(),
                 value,
-                targetText,
-                valueText,
+                jfw.targetText(),
+                jfw.valueText(),
                 meta);
+    }
+
+    private static String receiverTextOfTarget(String targetText, String fieldName) {
+        String suffix = "." + fieldName;
+        if (targetText != null && targetText.endsWith(suffix)) {
+            return targetText.substring(0, targetText.length() - suffix.length());
+        }
+        return targetText != null ? targetText : "";
     }
 
     // ---------------------------------------------------------------- helpers
 
-    ParserRuleContext findEnclosingClassCtx(ParserRuleContext at) {
-        for (ParserRuleContext p = at.getParent(); p != null; p = p.getParent()) {
-            if (p instanceof BabbleParser.ClassExpressionContext
-                    || p instanceof BabbleParser.ObjectExpressionContext) {
-                return p;
-            }
+    TypedTypeDecl compiledClassDeclAt(TypedExpr.ThisRef thisRef) {
+        int tid = thisRef.ownerTypeDeclId();
+        if (tid > 0 && compiledClassJvmNames.containsKey(tid)) {
+            return tree.typeDecl(tid);
         }
         return null;
     }
 
-    ParserRuleContext findEnclosingOwnerClassCtx(ParserRuleContext at, String ownerTypeId) {
-        for (ParserRuleContext p = at.getParent(); p != null; p = p.getParent()) {
-            if (p instanceof BabbleParser.ClassExpressionContext
-                    || p instanceof BabbleParser.ObjectExpressionContext) {
-                ClassShape shape = scopes.hierarchy().shape(p);
-                if (shape != null && shape.id().equals(ownerTypeId)) {
-                    return p;
-                }
-            }
-        }
-        return null;
+    private int thisCompiledClassIdAt(TypedExpr.ThisRef thisRef) {
+        int tid = thisRef.ownerTypeDeclId();
+        return tid > 0 && compiledClassJvmNames.containsKey(tid) ? classIds.get(tid) : -1;
     }
 
-    ParserRuleContext findThisCompiledClassCtx(ParserRuleContext thisExpression) {
-        ParserRuleContext child = thisExpression;
-        for (ParserRuleContext p = thisExpression.getParent();
-                p != null;
-                child = p, p = p.getParent()) {
-            if (p instanceof BabbleParser.ClassExpressionContext c) {
-                if (child == c.classBlock || child == c.classParameters()) {
-                    return compiledClassJvmNames.containsKey(c) ? c : null;
-                }
-                return null;
-            }
-            if (p instanceof BabbleParser.ObjectExpressionContext o) {
-                if (child == o.createBlock) {
-                    return compiledClassJvmNames.containsKey(o) ? o : null;
-                }
-                return null;
-            }
-            if (p instanceof BabbleParser.InterfaceExpressionContext) {
-                return null;
-            }
-        }
-        return null;
-    }
-
-    private int thisCompiledClassIdAt(ParserRuleContext thisExpression) {
-        ParserRuleContext cls = findThisCompiledClassCtx(thisExpression);
-        return cls != null ? classIds.get(cls) : -1;
-    }
-
-    private static boolean isInsideMethodOfClass(ParserRuleContext expr, ParserRuleContext clsCtx) {
-        for (ParserRuleContext p = expr.getParent(); p != null && p != clsCtx; p = p.getParent()) {
-            if (p instanceof BabbleParser.FunctionLiteralContext) {
-                return true;
-            }
-        }
-        return false;
-    }
-
-    private int compiledFieldIndex(ParserRuleContext thisExpression, String member) {
-        ParserRuleContext cls = findThisCompiledClassCtx(thisExpression);
-        if (cls == null) {
+    private int compiledFieldIndex(TypedExpr.ThisRef thisRef, String member) {
+        TypedTypeDecl clsDecl = compiledClassDeclAt(thisRef);
+        if (clsDecl == null) {
             return -1;
         }
-        ClassShape shape = scopes.hierarchy().shape(cls);
+        ClassShape shape = lowering.shape(clsDecl.id());
+        if (shape == null) {
+            return -1;
+        }
         int index = shape.memberIndex(member);
         return index >= 0 && !shape.isMethod(index) ? index : -1;
     }
 
-    boolean isPureStaticJavaChain(BabbleParser.ExpressionContext expr) {
-        while (expr instanceof BabbleParser.BlockExpressionContext b
-                && b.block().expression().size() == 1
-                && resolution.declared(b.block()).isEmpty()
-                && !scopes.opensScope(b.block())) {
-            expr = b.block().expression(0);
+    boolean isPureStaticJavaChain(TypedExpr expr) {
+        while (expr instanceof TypedExpr.Widen w) {
+            expr = w.expr();
         }
-        if (expr instanceof BabbleParser.CoreExceptionRefContext) {
+        while (expr instanceof TypedExpr.Block b
+                && b.isExprBlock()
+                && b.statements().size() == 1
+                && b.declaredFrameBindings().isEmpty()
+                && !b.opensScope()) {
+            expr = b.statements().get(0);
+        }
+        if (expr instanceof TypedExpr.CoreTypeRef ctr
+                && ctr.refKind() == TypedExpr.CoreRefKind.EXCEPTION) {
             return true;
         }
-        if (expr instanceof BabbleParser.SelectorContext sel) {
-            if (sel.safe != null) {
-                return false;
-            }
-            if (sel.expression() != null) {
-                return isPureStaticJavaChain(sel.expression());
-            }
-            String name = sel.ID().getText();
-            if (("java".equals(name) || "javax".equals(name)) && resolution.variable(sel) == null) {
+        if (expr instanceof TypedExpr.FieldRead fr) {
+            return !fr.safeNull() && isPureStaticJavaChain(fr.receiver());
+        }
+        if (expr instanceof TypedExpr.JavaFieldRead jfr) {
+            return !jfr.safeNull() && isPureStaticJavaChain(jfr.receiver());
+        }
+        if (expr instanceof TypedExpr.BoundMethod bm) {
+            return !bm.safeNull() && isPureStaticJavaChain(bm.receiver());
+        }
+        if (expr instanceof TypedExpr.VarRef vr) {
+            BindingInfo bi = vr.binding() != null ? tree.bindingInfo(vr.binding()) : null;
+            boolean isFrame = bi != null && bi.isFrameVar();
+            if (("java".equals(vr.name()) || "javax".equals(vr.name())) && !isFrame) {
                 return true;
             }
-            Resolution.Variable v = resolution.variable(sel);
-            return v != null
-                    && v.declaration() != null
-                    && scopes.lowering().isDefinitelyDefined(v.declaration());
+            return isFrame && lowering.isDefinitelyDefinedBinding(vr.binding());
         }
         return false;
     }
