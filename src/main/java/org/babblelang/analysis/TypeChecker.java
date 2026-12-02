@@ -55,10 +55,6 @@ final class TypeChecker {
     final DiagnosticSink diagSink = new DiagnosticSink();
     final ExpressionTyper typer = new ExpressionTyper(this);
 
-    TypingResults typingResults() {
-        return walk.output;
-    }
-
     record ForIterableInfo(
             LoweringTargets.ForKind kind,
             Class<?> arrayClass,
@@ -81,13 +77,13 @@ final class TypeChecker {
     }
 
     ForIterableInfo forIterableInfo(BabbleParser.ForExpressionContext ctx) {
-        return walk.output.forInfos.get(ctx);
+        return walk.forInfos.get(ctx);
     }
 
     final ResultInference results = new ResultInference();
 
     Type catchTargetType(BabbleParser.CatchClauseContext ctx) {
-        return walk.output.catchTargetTypes.get(ctx);
+        return walk.catchTargetTypes.get(ctx);
     }
 
     /** One branch of a statically verified union-split overload call (BIP021-D11 #4). */
@@ -117,16 +113,16 @@ final class TypeChecker {
     boolean needsReResolve;
 
     void recordResolvedOverloadCall(ParserRuleContext ctx, ResolvedOverloadCall call) {
-        walk.output.resolvedOverloadCalls.put(ctx, call);
+        walk.resolvedOverloadCalls.put(ctx, call);
     }
 
     void recordConstructorCall(BabbleParser.CallContext ctx, int ctorIndex, boolean delegating) {
-        walk.output.resolvedConstructorIndices.put(ctx, ctorIndex);
+        walk.resolvedConstructorIndices.put(ctx, ctorIndex);
         pass.analysis.calls().setConstructorIndex(ctx, ctorIndex, delegating);
     }
 
     Integer resolvedConstructorIndex(BabbleParser.CallContext ctx) {
-        return walk.output.resolvedConstructorIndices.get(ctx);
+        return walk.resolvedConstructorIndices.get(ctx);
     }
 
     final CallSolver callSolver = new CallSolver(this);
@@ -146,7 +142,7 @@ final class TypeChecker {
     boolean checkingEffects;
     BabbleParser.FileContext file;
     private TypedModuleSummary builtSummary;
-    TypedTreeBuilder.BuildResult builtTypedTree;
+    private Map<ParserRuleContext, Integer> emittedCallableIds = Map.of();
     final TypeVariance variance =
             new TypeVariance(
                     new TypeVariance.Lookup() {
@@ -213,9 +209,9 @@ final class TypeChecker {
                         @Override
                         public void derived(Type.Function from, Type.Function to) {
                             BabbleParser.FunctionLiteralContext literal =
-                                    walk.output.functionLiterals.get(from);
+                                    walk.functionLiterals.get(from);
                             if (literal != null) {
-                                walk.output.functionLiterals.put(to, literal);
+                                walk.functionLiterals.put(to, literal);
                             }
                         }
 
@@ -439,14 +435,11 @@ final class TypeChecker {
                     slots.rank(file);
                     slots.converge(file);
                     effectModifiers.collectDeclarations(file);
-                    // Build Stage-1 TypedProgramTree before inferAll so ANTLR-free analyzers read
-                    // it directly during both effect inference and verification.
-                    this.builtTypedTree =
-                            TypedTreeBuilder.build(pass, this, file, captureAstOrigins);
-                    pass.analysis.setTypedTree(this.builtTypedTree.tree());
+                    org.babblelang.analysis.typed.TypedProgramTree inferredTree =
+                            emitTypedTree(file, captureAstOrigins);
                     // Fields have settled: record kinds can be cached while effects are inferred.
                     modalKinds.setCaching(true);
-                    effectChecker.inferAll(this.builtTypedTree.tree());
+                    effectChecker.inferAll(inferredTree);
                     modalKinds.setCaching(false);
                     // The function types the slots hold now carry their inferred effects.
                     convergeWithEffects(file);
@@ -465,12 +458,10 @@ final class TypeChecker {
                     members.checkInterfaces();
                     diag.checkMissingTypes(file);
                     reportSilentRecursiveResults();
-                    TypedTreeBuilder.BuildResult builtTree =
-                            TypedTreeBuilder.build(pass, this, file, captureAstOrigins);
-                    this.builtTypedTree = builtTree;
-                    pass.analysis.setTypedTree(builtTree.tree());
+                    org.babblelang.analysis.typed.TypedProgramTree finalTree =
+                            emitTypedTree(file, captureAstOrigins);
                     FieldInitAnalysis.run(
-                            builtTree.tree(),
+                            finalTree,
                             diag::warn,
                             new FieldInitAnalysis.InitSink() {
                                 @Override
@@ -491,7 +482,7 @@ final class TypeChecker {
                             });
                     modalKinds.setCaching(true);
                     effectModifiers.validateForVerify(file, effectChecker.algebraic());
-                    effectChecker.verify(builtTree.tree());
+                    effectChecker.verify(finalTree);
                     modalKinds.setCaching(false);
                     diagSink.mergeEffectDiagnostics();
                     diagSink.publishTo(pass.analysis);
@@ -499,12 +490,21 @@ final class TypeChecker {
                         verifyNoSilentErrors();
                     }
                     if (pass.analysis.typeDiagnostics().isEmpty()) {
-                        LoweringAnalyzer.publish(createLoweringContext(builtTree.tree()));
+                        LoweringAnalyzer.publish(createLoweringContext(finalTree));
                     }
-                    publishTailCalls(builtTree);
+                    publishTailCalls(finalTree);
                     this.builtSummary =
                             TypedModuleSummary.build(pass, this, new StaticRefs(pass, this));
                 });
+    }
+
+    private org.babblelang.analysis.typed.TypedProgramTree emitTypedTree(
+            BabbleParser.FileContext file, boolean captureAstOrigins) {
+        org.babblelang.analysis.typed.TypedProgramTree tree =
+                walk.emitTree(pass, this, file, captureAstOrigins);
+        this.emittedCallableIds = walk.callableIds;
+        pass.analysis.setTypedTree(tree);
+        return tree;
     }
 
     private LoweringContext createLoweringContext(
@@ -572,9 +572,9 @@ final class TypeChecker {
         };
     }
 
-    private void publishTailCalls(TypedTreeBuilder.BuildResult builtTree) {
+    private void publishTailCalls(org.babblelang.analysis.typed.TypedProgramTree tree) {
         TailCalls.publish(
-                builtTree.tree(),
+                tree,
                 pass.loweringSink,
                 effectChecker::inferredNothrow,
                 effectChecker::loopNothrow,
@@ -623,11 +623,10 @@ final class TypeChecker {
                 return;
             }
             inferredFrom = shapes;
-            this.builtTypedTree =
-                    TypedTreeBuilder.build(pass, this, file, pass.loweringSink.wantsAstOrigin());
-            pass.analysis.setTypedTree(this.builtTypedTree.tree());
+            org.babblelang.analysis.typed.TypedProgramTree roundTree =
+                    emitTypedTree(file, pass.loweringSink.wantsAstOrigin());
             modalKinds.setCaching(true);
-            effectChecker.inferAll(this.builtTypedTree.tree());
+            effectChecker.inferAll(roundTree);
             modalKinds.setCaching(false);
             if (round == MAX_EFFECT_ROUNDS) {
                 // Effects are inferred from the last shapes, whatever happens next: the final
@@ -687,7 +686,7 @@ final class TypeChecker {
                     "Internal error: a cached type used where it does not fit, unreported: "
                             + walk.contextMismatches.getFirst());
         }
-        for (Map.Entry<ParserRuleContext, Type> e : walk.output.types.entrySet()) {
+        for (Map.Entry<ParserRuleContext, Type> e : walk.types.entrySet()) {
             ParserRuleContext ctx = e.getKey();
             if (e.getValue().anyMatch(t -> t == Type.ERROR)
                     && inFile(ctx)
@@ -710,7 +709,7 @@ final class TypeChecker {
     private void publishResultType(BabbleParser.FileContext file) {
         List<BabbleParser.ExpressionContext> statements = file.expression();
         if (!statements.isEmpty()) {
-            Type last = walk.output.types.get(statements.getLast());
+            Type last = walk.types.get(statements.getLast());
             if (last != null && last != Type.ERROR) {
                 pass.analysis.setResultType(TypeDisplay.display(last));
             }
@@ -968,7 +967,7 @@ final class TypeChecker {
         }
         if (declaration instanceof BabbleParser.DefExpressionContext def && def.type() != null) {
             Type declared = annotator.declaredType(def);
-            walk.output.declarationTypes.put(declaration, declared);
+            walk.declarationTypes.put(declaration, declared);
             return declared;
         }
         if (ScopeAnalysis.isParamDecl(declaration)
@@ -982,7 +981,7 @@ final class TypeChecker {
                 }
                 declared = new Type.JavaInstance(Iterable.class, List.of(declared));
             }
-            walk.output.declarationTypes.put(declaration, declared);
+            walk.declarationTypes.put(declaration, declared);
             return declared;
         }
         if (declaration instanceof BabbleParser.DefExpressionContext def) {
@@ -992,7 +991,7 @@ final class TypeChecker {
                 return recursiveSignature(literal);
             }
         }
-        Type cached = walk.output.declarationTypes.get(declaration);
+        Type cached = walk.declarationTypes.get(declaration);
         if (cached != null) {
             return cached;
         }
@@ -1001,7 +1000,7 @@ final class TypeChecker {
             Type inferredParam = slots.inferredType(SlotInference.PARAMS, declaration);
             if (inferredParam != null
                     && callableTyper.isInferrableCallable(ownerOfParam(declaration))) {
-                walk.output.declarationTypes.put(declaration, inferredParam);
+                walk.declarationTypes.put(declaration, inferredParam);
                 return inferredParam;
             }
         }
@@ -1023,13 +1022,13 @@ final class TypeChecker {
                     if (results.isInferring(literal)) {
                         return recursiveSignature(literal);
                     }
-                    Type litCached = walk.output.types.get(literal);
+                    Type litCached = walk.types.get(literal);
                     if (litCached != null) {
                         return litCached;
                     }
                 }
                 if (def.value instanceof BabbleParser.OverloadExpressionContext ov) {
-                    Type ovCached = walk.output.types.get(ov);
+                    Type ovCached = walk.types.get(ov);
                     if (ovCached != null) {
                         return ovCached;
                     }
@@ -1064,7 +1063,7 @@ final class TypeChecker {
                 }
             }
             if (type != Type.ERROR) {
-                walk.output.declarationTypes.put(declaration, type);
+                walk.declarationTypes.put(declaration, type);
             }
             return type;
         } finally {
@@ -1099,7 +1098,7 @@ final class TypeChecker {
         if (ctx == null || !isLocal(ctx)) {
             return Type.ERROR;
         }
-        Type cached = walk.output.types.get(ctx);
+        Type cached = walk.types.get(ctx);
         if (cached != null) {
             if (verify
                     && checkingEffects
@@ -1153,7 +1152,7 @@ final class TypeChecker {
             if (type == null) {
                 type = Type.ERROR;
             }
-            walk.output.types.put(ctx, type);
+            walk.types.put(ctx, type);
             return type;
         } finally {
             walk.inProgress.remove(ctx);
@@ -1163,7 +1162,7 @@ final class TypeChecker {
     private Type.Function recordFunctionLiteral(
             Type.Function fn, BabbleParser.FunctionLiteralContext literal) {
         if (inFile(literal)) {
-            walk.output.functionLiterals.put(fn, literal);
+            walk.functionLiterals.put(fn, literal);
         }
         return fn;
     }
@@ -1265,8 +1264,8 @@ final class TypeChecker {
         if (literal == null) {
             return null;
         }
-        if (effectChecker != null && builtTypedTree != null) {
-            Integer cid = builtTypedTree.callableIds().get(literal);
+        if (effectChecker != null) {
+            Integer cid = emittedCallableIds.get(literal);
             if (cid != null) {
                 EffectChecker.CallableSummary s = effectChecker.visibleSummary(cid);
                 if (s != null) {
@@ -1280,12 +1279,19 @@ final class TypeChecker {
         return null;
     }
 
+    int emittedCallableIdOf(ParserRuleContext ctx) {
+        if (ctx == null) {
+            return -1;
+        }
+        return emittedCallableIds.getOrDefault(ctx, -1);
+    }
+
     TypedModuleSummary.CallableEffectTemplate buildCallableTemplate(
             BabbleParser.FunctionLiteralContext literal, Type.Function fnType) {
-        if (effectChecker == null || builtTypedTree == null || literal == null) {
+        if (effectChecker == null || literal == null) {
             return null;
         }
-        Integer cid = builtTypedTree.callableIds().get(literal);
+        Integer cid = emittedCallableIds.get(literal);
         return cid != null ? effectChecker.buildCallableTemplate(cid, fnType) : null;
     }
 
@@ -1295,9 +1301,8 @@ final class TypeChecker {
         if (pass.session != null) {
             out.putAll(pass.session.callableSummaries);
         }
-        if (effectChecker != null && builtTypedTree != null) {
-            for (Map.Entry<ParserRuleContext, Integer> e :
-                    builtTypedTree.callableIds().entrySet()) {
+        if (effectChecker != null) {
+            for (Map.Entry<ParserRuleContext, Integer> e : emittedCallableIds.entrySet()) {
                 EffectChecker.CallableSummary s = effectChecker.visibleSummary(e.getValue());
                 if (s != null) {
                     out.put(e.getKey(), s);
@@ -1388,7 +1393,7 @@ final class TypeChecker {
             return typeOfDeclaration(member.declaration);
         }
         if (member.function != null) {
-            Type ready = walk.output.types.get(member.function);
+            Type ready = walk.types.get(member.function);
             if (ready != null) {
                 return ready;
             }
@@ -1400,7 +1405,7 @@ final class TypeChecker {
         if (member.isOverload
                 && member.declaration instanceof BabbleParser.DefExpressionContext def
                 && def.value instanceof BabbleParser.OverloadExpressionContext ov) {
-            Type ready = walk.output.types.get(ov);
+            Type ready = walk.types.get(ov);
             if (ready != null) {
                 return ready;
             }
@@ -1438,7 +1443,7 @@ final class TypeChecker {
     // ---------------------------------------------------------------- calls
 
     List<? extends ParserRuleContext> parameterDecls(Type.Function fn) {
-        BabbleParser.FunctionLiteralContext lit = walk.output.functionLiterals.get(fn);
+        BabbleParser.FunctionLiteralContext lit = walk.functionLiterals.get(fn);
         return lit != null ? lit.fnParameters().fnParam() : null;
     }
 
@@ -1565,7 +1570,7 @@ final class TypeChecker {
 
     /** Types a constructor parameter's default against the parameter, once. */
     private void checkConstructorDefault(BabbleParser.ExpressionContext defaultValue, Type type) {
-        if (defaultValue != null && !walk.output.types.containsKey(defaultValue)) {
+        if (defaultValue != null && !walk.types.containsKey(defaultValue)) {
             Type actual = check(defaultValue, type != Type.ERROR ? type : null);
             if (type != Type.ERROR) {
                 subsumes(defaultValue, null, actual, type);
@@ -1665,15 +1670,15 @@ final class TypeChecker {
                 return frozen;
             }
         }
-        if (walk.output.declarationTypes.containsKey(parameter)) {
-            return walk.output.declarationTypes.get(parameter);
+        if (walk.declarationTypes.containsKey(parameter)) {
+            return walk.declarationTypes.get(parameter);
         }
         Type defType = null;
         BabbleParser.ExpressionContext defVal = ScopeAnalysis.paramDefault(parameter);
         if (defVal != null) {
             defType = synth(defVal);
             if (defType != Type.NULL && !isUnresolved(defType)) {
-                walk.output.declarationTypes.put(parameter, defType);
+                walk.declarationTypes.put(parameter, defType);
                 return defType;
             }
         }
@@ -1685,7 +1690,7 @@ final class TypeChecker {
                 }
                 Type inferred = slots.inferredType(SlotInference.PARAMS, parameter);
                 if (inferred != null) {
-                    walk.output.declarationTypes.put(parameter, inferred);
+                    walk.declarationTypes.put(parameter, inferred);
                     return inferred;
                 }
             }

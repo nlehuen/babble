@@ -170,7 +170,7 @@ final class ExpressionTyper {
             }
             if (!TypeChecker.isUnresolved(thenType) && !TypeChecker.isUnresolved(elseType)) {
                 checker.warn(
-                        "Type error: the branches of if have different checker.walk.output.types: "
+                        "Type error: the branches of if have different checker.walk.types: "
                                 + thenType
                                 + " and "
                                 + elseType,
@@ -209,12 +209,12 @@ final class ExpressionTyper {
                 } else {
                     checker.subsumes(errorSite, ctx, value, declared);
                 }
-                checker.walk.output.samTargets.remove(ctx);
+                checker.walk.samTargets.remove(ctx);
                 return Type.ERROR;
             }
             checker.subsumes(errorSite, ctx, value, declared);
             if ((kind == LoweringTargets.DefKind.MEMBER || kind == LoweringTargets.DefKind.STATIC)
-                    && checker.walk.output.samTargets.containsKey(ctx)) {
+                    && checker.walk.samTargets.containsKey(ctx)) {
                 ScopeNode bodyScope = checker.scopeOf(ctx);
                 if (bodyScope != null && bodyScope.type != null) {
                     boolean isStatic = kind == LoweringTargets.DefKind.STATIC;
@@ -276,7 +276,7 @@ final class ExpressionTyper {
         Type iterType = checker.synth(ctx.iterable);
         TypeChecker.ForIterableInfo info = resolveIterableInfo(iterType, ctx);
         if (info != null) {
-            checker.walk.output.forInfos.put(ctx, info);
+            checker.walk.forInfos.put(ctx, info);
         }
         Type elemType = info != null ? info.elemType() : Type.ERROR;
         Type loopVarType = elemType;
@@ -288,13 +288,13 @@ final class ExpressionTyper {
                 }
                 int targetRank = checker.algebra.wideningRank(elemType, declared);
                 if (targetRank >= 0) {
-                    checker.walk.output.widened.merge(ctx, targetRank, Math::max);
+                    checker.walk.widened.merge(ctx, targetRank, Math::max);
                 }
                 if (TypeAlgebra.mayContainBabbleCallable(elemType)) {
                     JavaTypeBridge.JavaSamResolution.Valid valid =
                             checker.callableTyper.resolveSamTargetForFlow(elemType, declared);
                     if (valid != null) {
-                        checker.walk.output.forElemSamTargets.put(ctx, valid.toTarget());
+                        checker.walk.forElemSamTargets.put(ctx, valid.toTarget());
                     }
                 }
                 loopVarType = declared;
@@ -302,7 +302,7 @@ final class ExpressionTyper {
                 loopVarType = Type.ERROR;
             }
         }
-        checker.walk.output.declarationTypes.put(ctx, loopVarType);
+        checker.walk.declarationTypes.put(ctx, loopVarType);
         checker.walk.env = checker.walk.env.evictAll(checker.narrowing.assignedLocals(ctx));
         TypeEnv beforeLoop = checker.walk.env;
         Type blockExpected =
@@ -365,7 +365,7 @@ final class ExpressionTyper {
                 checker.warn(
                         "Type error: the branches of "
                                 + loopName
-                                + " have different checker.walk.output.types: "
+                                + " have different checker.walk.types: "
                                 + bodyType
                                 + " and null",
                         loopCtx);
@@ -520,7 +520,7 @@ final class ExpressionTyper {
                 if (babbleAx != null && babbleAx != Type.ERROR) {
                     String desc = LoweringAnalyzer.descriptor(babbleAx);
                     if (desc != null) {
-                        checker.walk.output.callChecks.put(ctx, desc);
+                        checker.walk.callChecks.put(ctx, desc);
                     }
                     return babbleAx;
                 }
@@ -603,7 +603,7 @@ final class ExpressionTyper {
                 && safeSelector.safe != null) {
             Type callee = this.selectUninstantiated(safeSelector);
             // A receiver that never yields a value: nothing, not nothing? (which is null).
-            checker.walk.output.types.put(
+            checker.walk.types.put(
                     safeSelector,
                     TypeChecker.isUnresolved(callee) ? callee : Type.nullable(callee));
             Type result = checker.callSolver.call(callee, ctx, expected, true);
@@ -622,7 +622,7 @@ final class ExpressionTyper {
                         vars.isEmpty()
                                 ? new Type.ClassValue(node)
                                 : new Type.ClassValue(node, List.copyOf(vars));
-                checker.walk.output.types.put(thisExpr, classVal);
+                checker.walk.types.put(thisExpr, classVal);
                 Type result =
                         checker.callSolver.callDelegatingConstructor(node, vars, ctx, expected);
                 for (BabbleParser.CallParameterContext argument :
@@ -697,13 +697,12 @@ final class ExpressionTyper {
                 if (i < statements.size() - 1
                         && statement instanceof BabbleParser.IfExpressionContext ifExprCtx) {
                     BabbleParser.IfExprContext ifCtx = ifExprCtx.ifExpr();
-                    Type thenType =
-                            checker.walk.output.types.getOrDefault(ifCtx.thenBlock, Type.ERROR);
+                    Type thenType = checker.walk.types.getOrDefault(ifCtx.thenBlock, Type.ERROR);
                     ParserRuleContext otherwise =
                             ifCtx.elseBlock != null ? ifCtx.elseBlock : ifCtx.elseIf;
                     Type elseType =
                             otherwise != null
-                                    ? checker.walk.output.types.getOrDefault(otherwise, Type.ERROR)
+                                    ? checker.walk.types.getOrDefault(otherwise, Type.ERROR)
                                     : Type.NULL;
                     if (thenType == Type.NOTHING && elseType != Type.NOTHING) {
                         TypeEnv.Refinement ref = checker.narrowing.extractRefinement(ifCtx.test);
@@ -735,22 +734,22 @@ final class ExpressionTyper {
     private Type visitNegate(BabbleParser.NegateContext ctx, Type expected, TypeChecker.Role role) {
         if (ctx.operand instanceof BabbleParser.IntegerContext literal) {
             Type resolved = checkIntLiteral(ctx, literal.getText(), true, expected);
-            checker.walk.output.types.put(literal, resolved);
+            checker.walk.types.put(literal, resolved);
             return resolved;
         }
         if (ctx.operand instanceof BabbleParser.LongLiteralContext literal) {
             Type resolved = checkLongLiteral(ctx, literal.getText(), true);
-            checker.walk.output.types.put(literal, resolved);
+            checker.walk.types.put(literal, resolved);
             return resolved;
         }
         if (ctx.operand instanceof BabbleParser.DoubleContext literal) {
             Type resolved = checkDoubleLiteral(ctx, literal.getText(), true, expected);
-            checker.walk.output.types.put(literal, resolved);
+            checker.walk.types.put(literal, resolved);
             return resolved;
         }
         if (ctx.operand instanceof BabbleParser.FloatLiteralContext literal) {
             Type resolved = checkFloatLiteral(ctx, literal.getText(), true);
-            checker.walk.output.types.put(literal, resolved);
+            checker.walk.types.put(literal, resolved);
             return resolved;
         }
         Type operand = checker.synth(ctx.operand);
@@ -835,7 +834,7 @@ final class ExpressionTyper {
                             ctx.right);
                     BabbleParser.ExpressionContext mark = ctx.right;
                     while (mark != null) {
-                        checker.walk.output.types.put(mark, Type.ERROR);
+                        checker.walk.types.put(mark, Type.ERROR);
                         if (mark == unparenSel) break;
                         if (mark instanceof BabbleParser.CallContext c) mark = c.expression();
                         else if (mark instanceof BabbleParser.SelectorContext s)
@@ -992,7 +991,7 @@ final class ExpressionTyper {
             JavaTypeBridge.JavaSamResolution.Valid valid =
                     checker.callableTyper.resolveSamTargetForAs(source, target);
             if (valid != null) {
-                checker.walk.output.asSamTargets.put(ctx, valid.toTarget());
+                checker.walk.asSamTargets.put(ctx, valid.toTarget());
             }
         }
         checker.pass.analysis.lowering().setCheckedType(ctx, LoweringAnalyzer.descriptor(target));
@@ -1029,9 +1028,9 @@ final class ExpressionTyper {
         Type.Function sig;
         try {
             sig = checker.signature(ctx, expected);
-            checker.walk.output.types.put(ctx, sig);
+            checker.walk.types.put(ctx, sig);
             if (ctx.functionBlock != null
-                    && !checker.walk.output.types.containsKey(ctx.functionBlock)
+                    && !checker.walk.types.containsKey(ctx.functionBlock)
                     && (ctx.type() == null || checker.results.isEmpty())) {
                 checker.check(ctx.functionBlock, checker.callableTyper.expectedReturnType(ctx));
             }
@@ -1069,7 +1068,7 @@ final class ExpressionTyper {
                     continue;
                 }
                 Type.Function sig = checker.signature(lit, null);
-                checker.walk.output.types.put(lit, sig);
+                checker.walk.types.put(lit, sig);
                 alts.add(sig);
                 flatLiterals.add(checker.inFile(lit) ? lit : null);
                 pendingBodies.add(lit);
@@ -1079,8 +1078,7 @@ final class ExpressionTyper {
                     failed = true;
                 } else if (t instanceof Type.Function fn) {
                     alts.add(fn);
-                    BabbleParser.FunctionLiteralContext lit =
-                            checker.walk.output.functionLiterals.get(fn);
+                    BabbleParser.FunctionLiteralContext lit = checker.walk.functionLiterals.get(fn);
                     flatLiterals.add(lit != null && checker.inFile(lit) ? lit : null);
                 } else if (t instanceof Type.Overloaded nested) {
                     alts.addAll(nested.alternatives());
@@ -1106,8 +1104,8 @@ final class ExpressionTyper {
                 checker.warn(ambig, ctx);
             } else {
                 Type.Overloaded ovType = new Type.Overloaded(alts);
-                checker.walk.output.types.put(ctx, ovType);
-                checker.walk.output.overloadAltLiterals.put(
+                checker.walk.types.put(ctx, ovType);
+                checker.walk.overloadAltLiterals.put(
                         ctx, Collections.unmodifiableList(flatLiterals));
                 result = ovType;
             }
@@ -1115,8 +1113,7 @@ final class ExpressionTyper {
         // Type literal bodies after registering the overload set type so recursive calls to the
         // set resolve.
         for (BabbleParser.FunctionLiteralContext lit : pendingBodies) {
-            if (lit.functionBlock != null
-                    && !checker.walk.output.types.containsKey(lit.functionBlock)) {
+            if (lit.functionBlock != null && !checker.walk.types.containsKey(lit.functionBlock)) {
                 TypeEnv saved = checker.walk.env;
                 checker.walk.env = saved.enterCallable();
                 try {
@@ -1329,7 +1326,7 @@ final class ExpressionTyper {
         Type target = contextualNumericTarget(expected);
         if (target == Type.BYTE) {
             try {
-                checker.walk.output.resolvedLiterals.put(ctx, Byte.parseByte(full));
+                checker.walk.resolvedLiterals.put(ctx, Byte.parseByte(full));
             } catch (NumberFormatException e) {
                 checker.warn("Out of byte range: " + full, ctx);
             }
@@ -1337,7 +1334,7 @@ final class ExpressionTyper {
         }
         if (target == Type.SHORT) {
             try {
-                checker.walk.output.resolvedLiterals.put(ctx, Short.parseShort(full));
+                checker.walk.resolvedLiterals.put(ctx, Short.parseShort(full));
             } catch (NumberFormatException e) {
                 checker.warn("Out of short range: " + full, ctx);
             }
@@ -1345,7 +1342,7 @@ final class ExpressionTyper {
         }
         if (target == Type.LONG) {
             try {
-                checker.walk.output.resolvedLiterals.put(ctx, Long.parseLong(full));
+                checker.walk.resolvedLiterals.put(ctx, Long.parseLong(full));
             } catch (NumberFormatException e) {
                 checker.warn("Out of long range: " + full, ctx);
             }
@@ -1354,7 +1351,7 @@ final class ExpressionTyper {
         try {
             int val = Integer.parseInt(full);
             if (negated) {
-                checker.walk.output.resolvedLiterals.put(ctx, val);
+                checker.walk.resolvedLiterals.put(ctx, val);
             }
         } catch (NumberFormatException e) {
             checker.warn("Integer out of range: " + full, ctx);
@@ -1368,7 +1365,7 @@ final class ExpressionTyper {
         try {
             long val = Long.parseLong(full);
             if (negated) {
-                checker.walk.output.resolvedLiterals.put(ctx, val);
+                checker.walk.resolvedLiterals.put(ctx, val);
             }
         } catch (NumberFormatException e) {
             checker.warn("Out of long range: " + (negated ? "-" : "") + raw, ctx);
@@ -1383,7 +1380,7 @@ final class ExpressionTyper {
         if (Float.isInfinite(val)) {
             checker.warn("Out of float range: " + (negated ? "-" : "") + raw, ctx);
         } else if (negated) {
-            checker.walk.output.resolvedLiterals.put(ctx, val);
+            checker.walk.resolvedLiterals.put(ctx, val);
         }
         return Type.FLOAT;
     }
@@ -1398,7 +1395,7 @@ final class ExpressionTyper {
             if (Float.isInfinite(fv)) {
                 checker.warn("Out of float range: " + (negated ? "-" : "") + raw, ctx);
             } else {
-                checker.walk.output.resolvedLiterals.put(ctx, fv);
+                checker.walk.resolvedLiterals.put(ctx, fv);
             }
             return Type.FLOAT;
         }
@@ -1406,7 +1403,7 @@ final class ExpressionTyper {
         if (Double.isInfinite(dv)) {
             checker.warn("Out of double range: " + (negated ? "-" : "") + raw, ctx);
         } else if (negated) {
-            checker.walk.output.resolvedLiterals.put(ctx, dv);
+            checker.walk.resolvedLiterals.put(ctx, dv);
         }
         return Type.DOUBLE;
     }

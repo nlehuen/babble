@@ -714,7 +714,7 @@ final class MemberTypes {
         if (found.checked()) {
             String desc = LoweringAnalyzer.descriptor(found.type());
             if (desc != null) {
-                checker.walk.output.callChecks.put(at, desc);
+                checker.walk.callChecks.put(at, desc);
             }
         }
         return found.type();

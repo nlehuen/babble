@@ -176,15 +176,15 @@ final class CallableTyper {
                 Type expected =
                         parameter.type() != null
                                 ? checker.annotator.annotation(parameter.type(), scope)
-                                : checker.walk.output.declarationTypes.get(parameter);
-                if (!checker.walk.output.types.containsKey(parameter.defaultValue)) {
+                                : checker.walk.declarationTypes.get(parameter);
+                if (!checker.walk.types.containsKey(parameter.defaultValue)) {
                     Type actual = checker.check(parameter.defaultValue, expected);
                     if (expected != null && expected != Type.ERROR) {
                         subsumes(parameter.defaultValue, null, actual, expected);
                         coerceSam(parameter.defaultValue, actual, expected);
                     }
                 } else if (expected != null && expected != Type.ERROR) {
-                    Type actual = checker.walk.output.types.get(parameter.defaultValue);
+                    Type actual = checker.walk.types.get(parameter.defaultValue);
                     subsumes(parameter.defaultValue, null, actual, expected);
                     coerceSam(parameter.defaultValue, actual, expected);
                 }
@@ -239,13 +239,12 @@ final class CallableTyper {
                 if (param.rest != null) {
                     break;
                 }
-                if (param.type() == null
-                        && !checker.walk.output.declarationTypes.containsKey(param)) {
+                if (param.type() == null && !checker.walk.declarationTypes.containsKey(param)) {
                     Type paramType = expectedParamTypes.get(i);
                     if (paramType != null
                             && paramType != Type.ERROR
                             && !paramType.hasSyntheticTypeVar()) {
-                        checker.walk.output.declarationTypes.put(param, paramType);
+                        checker.walk.declarationTypes.put(param, paramType);
                         appliedAny = true;
                     }
                 }
@@ -279,8 +278,8 @@ final class CallableTyper {
      * The inferred result of an unannotated function. A self-recursive function reads its own
      * result from its result cell, NOTHING at first: while the checker.slots converge, each
      * evaluation records the result it finds, waking the unit until the result is stable, and the
-     * final walk checker.walk.output.types the body once against the converged result. A function
-     * whose result comes only from its recursive calls has none.
+     * final walk checker.walk.types the body once against the converged result. A function whose
+     * result comes only from its recursive calls has none.
      */
     Type inferFunctionResult(BabbleParser.FunctionLiteralContext literal) {
         if (literal.functionBlock == null) {
@@ -341,8 +340,7 @@ final class CallableTyper {
     /** Whether {@code type} contains a function type {@code literal}'s own signature built. */
     private boolean mentionsOwnSignature(Type type, BabbleParser.FunctionLiteralContext literal) {
         return type.anyMatch(t ->
-                t instanceof Type.Function fn
-                        && checker.walk.output.functionLiterals.get(fn) == literal);
+                t instanceof Type.Function fn && checker.walk.functionLiterals.get(fn) == literal);
     }
 
     private Type computeBodyResult(
@@ -362,7 +360,7 @@ final class CallableTyper {
             if (next == null) {
                 if (!TypeChecker.isUnresolved(result) && !TypeChecker.isUnresolved(retType)) {
                     checker.warn(
-                            "Type error: incompatible return checker.walk.output.types: "
+                            "Type error: incompatible return checker.walk.types: "
                                     + result
                                     + " and "
                                     + retType,
@@ -414,31 +412,31 @@ final class CallableTyper {
 
     void clearSubtreeTypes(ParseTree tree) {
         if (tree instanceof ParserRuleContext ctx) {
-            checker.walk.output.types.remove(ctx);
+            checker.walk.types.remove(ctx);
             checker.walk.contextualReturnTypes.remove(ctx);
             checker.walk.contextualTypeParams.remove(ctx);
-            checker.walk.output.widened.remove(ctx);
-            checker.walk.output.samTargets.remove(ctx);
+            checker.walk.widened.remove(ctx);
+            checker.walk.samTargets.remove(ctx);
             if (ctx instanceof BabbleParser.ForExpressionContext forCtx) {
-                checker.walk.output.forElemSamTargets.remove(forCtx);
+                checker.walk.forElemSamTargets.remove(forCtx);
             }
             if (ctx instanceof BabbleParser.AsExpressionContext asCtx) {
-                checker.walk.output.asSamTargets.remove(asCtx);
+                checker.walk.asSamTargets.remove(asCtx);
             }
-            checker.walk.output.resolvedLiterals.remove(ctx);
+            checker.walk.resolvedLiterals.remove(ctx);
             if (ctx instanceof BabbleParser.CatchClauseContext cc) {
-                checker.walk.output.catchTargetTypes.remove(cc);
-                checker.walk.output.declarationTypes.remove(cc);
+                checker.walk.catchTargetTypes.remove(cc);
+                checker.walk.declarationTypes.remove(cc);
             }
             if (ctx instanceof BabbleParser.BindingPatternContext
                     || ctx instanceof BabbleParser.RestPatternContext
                     || ctx instanceof BabbleParser.ElseClauseContext) {
-                checker.walk.output.declarationTypes.remove(ctx);
+                checker.walk.declarationTypes.remove(ctx);
             }
             checker.matchTyper.clearSubtree(ctx);
             if (ctx instanceof BabbleParser.DefExpressionContext
                     || ScopeAnalysis.isParamDecl(ctx)) {
-                checker.walk.output.declarationTypes.remove(ctx);
+                checker.walk.declarationTypes.remove(ctx);
             }
         }
         for (int i = 0; i < tree.getChildCount(); i++) {
@@ -523,14 +521,14 @@ final class CallableTyper {
     }
 
     /**
-     * The one coercion point: records that the value {@code site} produces is
-     * checker.walk.output.widened numerically along {@code byte < short < int < long < float <
-     * double} where {@code target} is expected.
+     * The one coercion point: records that the value {@code site} produces is checker.walk.widened
+     * numerically along {@code byte < short < int < long < float < double} where {@code target} is
+     * expected.
      */
     void coerce(ParserRuleContext site, Type actual, Type target) {
         int targetRank = checker.algebra.wideningRank(actual, target);
         if (site != null && targetRank >= 0) {
-            checker.walk.output.widened.merge(site, targetRank, Math::max);
+            checker.walk.widened.merge(site, targetRank, Math::max);
         }
         if (site != null && actual instanceof Type.Overloaded ov && target != null) {
             Type targetBase = Type.withoutNull(target);
@@ -556,7 +554,7 @@ final class CallableTyper {
                                                 ? ret.expression()
                                                 : site;
                 boolean exactSet = isExactOverloadSetExpr(exprSite);
-                checker.walk.output.overloadSelections.put(
+                checker.walk.overloadSelections.put(
                         exprSite,
                         new LoweringTargets.OverloadSelection(
                                 idx, OverloadSolver.signatureKey(chosen), exactSet));
@@ -571,7 +569,7 @@ final class CallableTyper {
         }
         JavaTypeBridge.JavaSamResolution.Valid valid = resolveSamTargetForFlow(actual, target);
         if (valid != null) {
-            checker.walk.output.samTargets.put(site, valid.toTarget());
+            checker.walk.samTargets.put(site, valid.toTarget());
         }
     }
 
@@ -880,7 +878,7 @@ final class CallableTyper {
                 }
                 return false;
             }
-            Type recv = checker.walk.output.types.get(sel.expression());
+            Type recv = checker.walk.types.get(sel.expression());
             if (recv instanceof Type.Module) {
                 return true;
             }
@@ -911,7 +909,7 @@ final class CallableTyper {
             expr = b.block().expression(0);
         }
         if (expr instanceof BabbleParser.OverloadExpressionContext ov) {
-            return checker.walk.output.overloadAltLiterals.get(ov);
+            return checker.walk.overloadAltLiterals.get(ov);
         }
         if (expr instanceof BabbleParser.SelectorContext sel) {
             if (sel.expression() == null) {
@@ -922,11 +920,11 @@ final class CallableTyper {
                         && !ScopeAnalysis.isVar(def)
                         && def.value instanceof BabbleParser.OverloadExpressionContext ov
                         && checker.inFile(ov)) {
-                    return checker.walk.output.overloadAltLiterals.get(ov);
+                    return checker.walk.overloadAltLiterals.get(ov);
                 }
                 return null;
             }
-            Type recv = checker.walk.output.types.get(sel.expression());
+            Type recv = checker.walk.types.get(sel.expression());
             String memberName = ScopeAnalysis.selectorName(sel);
             TypeNode.Member member = null;
             if (recv instanceof Type.Instance inst && !inst.node().isInterface()) {
@@ -938,7 +936,7 @@ final class CallableTyper {
                     && member.declaration instanceof BabbleParser.DefExpressionContext def
                     && def.value instanceof BabbleParser.OverloadExpressionContext ov
                     && checker.inFile(ov)) {
-                return checker.walk.output.overloadAltLiterals.get(ov);
+                return checker.walk.overloadAltLiterals.get(ov);
             }
         }
         return null;
@@ -1078,8 +1076,7 @@ final class CallableTyper {
         if (!callee || !classSafe) {
             for (Type member : Type.membersOf(result)) {
                 if (member instanceof Type.Function fn) {
-                    BabbleParser.FunctionLiteralContext lit =
-                            checker.walk.output.functionLiterals.get(fn);
+                    BabbleParser.FunctionLiteralContext lit = checker.walk.functionLiterals.get(fn);
                     if (lit != null && checker.inFile(lit) && !callee) {
                         checker.walk.nextEscapingTargets.add(lit);
                     }

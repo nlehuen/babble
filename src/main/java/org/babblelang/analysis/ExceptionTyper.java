@@ -65,11 +65,11 @@ final class ExceptionTyper {
                             clause);
                 }
                 caughtAllNonError = true;
-                checker.walk.output.catchTargetTypes.put(clause, null);
+                checker.walk.catchTargetTypes.put(clause, null);
                 boundType = Type.ANY;
             } else {
                 Type target = resolveCatchTarget(clause);
-                checker.walk.output.catchTargetTypes.put(clause, target);
+                checker.walk.catchTargetTypes.put(clause, target);
                 boundType = target;
                 if (target != Type.ERROR) {
                     List<Type> members = flattenCatchUnion(target);
@@ -121,7 +121,7 @@ final class ExceptionTyper {
                     }
                 }
             }
-            checker.walk.output.declarationTypes.put(clause, boundType);
+            checker.walk.declarationTypes.put(clause, boundType);
             checker.walk.env = catchEntryEnv;
             Type catchType = checker.type(clause.catchBlock, expected, role);
             branchTypes.add(catchType);

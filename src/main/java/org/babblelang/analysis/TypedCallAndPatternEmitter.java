@@ -1,0 +1,522 @@
+package org.babblelang.analysis;
+
+import java.lang.reflect.Constructor;
+import java.lang.reflect.Method;
+import java.lang.reflect.Modifier;
+import java.util.ArrayList;
+import java.util.List;
+import org.antlr.v4.runtime.ParserRuleContext;
+import org.babblelang.analysis.typed.BindingId;
+import org.babblelang.analysis.typed.TypedExpr;
+import org.babblelang.analysis.typed.TypedPattern;
+import org.babblelang.common.ClassShape;
+import org.babblelang.parser.BabbleParser;
+
+/**
+ * Call-dispatch and match-pattern emitter for {@link TypingPass} / {@link TypedTreeEmitter} ({@code
+ * BIP053-I1}).
+ */
+final class TypedCallAndPatternEmitter {
+    private final TypedTreeEmitter b;
+
+    TypedCallAndPatternEmitter(TypedTreeEmitter b) {
+        this.b = b;
+    }
+
+    TypedExpr buildCall(BabbleParser.CallContext ctx) {
+        List<TypedExpr.CallArg> args = buildCallArgs(ctx);
+        LoweringTargets.ArgumentBinding argBinding = b.pass.analysis.calls().argumentBinding(ctx);
+        String checkedType = b.results.callChecks.get(ctx);
+        Type callType = b.typeOf(ctx);
+        Capability callCap = b.capOf(ctx);
+        String calleeText = ctx.expression().getText();
+        int calleeLine = ctx.expression().getStart().getLine();
+        String calleeCheckedType = b.results.callChecks.get(ctx.expression());
+
+        Type calleeType = b.typeOf(ctx.expression());
+        if (ctx.expression() instanceof BabbleParser.SelectorContext sel
+                && sel.expression() instanceof BabbleParser.SuperExpressionContext sup) {
+            BindingId selBinding =
+                    b.resolution != null && b.resolution.variable(sel) != null
+                            ? b.bindings.resolveResolutionVar(b.resolution.variable(sel), sel)
+                            : null;
+            return new TypedExpr.CallSuper(
+                    b.nextNodeId++,
+                    (TypedExpr.SuperRef) b.buildExpr(sup),
+                    ScopeAnalysis.selectorName(sel),
+                    selBinding,
+                    calleeText,
+                    calleeType,
+                    b.origin(sel),
+                    args,
+                    callType,
+                    callCap,
+                    TypedTreeEmitter.spanOf(ctx),
+                    b.origin(ctx));
+        }
+
+        Method javaMethod = b.checker.callSolver.resolvedMethod(ctx);
+        Constructor<?> javaCtor = b.checker.callSolver.resolvedConstructor(ctx);
+        if (javaMethod != null || javaCtor != null) {
+            TypedExpr recv = null;
+            boolean hasRecvSel = false;
+            boolean safe = false;
+            String recvText = null;
+            if (javaMethod != null
+                    && ctx.expression() instanceof BabbleParser.SelectorContext sel
+                    && sel.expression() != null
+                    && isDirectJavaMethodSelector(sel, javaMethod)) {
+                recv = b.buildExpr(sel.expression());
+                hasRecvSel = true;
+                safe = sel.safe != null;
+                recvText = sel.expression().getText();
+            } else {
+                recv = b.buildExpr(ctx.expression());
+                recvText = calleeText;
+            }
+            TypedExpr.JavaMemberRef ref =
+                    javaMethod != null
+                            ? new TypedExpr.JavaMemberRef(
+                                    javaMethod.getDeclaringClass(),
+                                    javaMethod.getName(),
+                                    javaMethod,
+                                    null,
+                                    Modifier.isStatic(javaMethod.getModifiers()))
+                            : new TypedExpr.JavaMemberRef(
+                                    javaCtor.getDeclaringClass(), "<init>", null, javaCtor, false);
+            return new TypedExpr.CallJava(
+                    b.nextNodeId++,
+                    recv,
+                    hasRecvSel,
+                    safe,
+                    ref,
+                    b.checker.callSolver.isResolvedVarArgs(ctx),
+                    calleeType,
+                    b.origin(ctx.expression()),
+                    calleeText,
+                    calleeLine,
+                    calleeCheckedType,
+                    args,
+                    checkedType,
+                    recvText,
+                    callType,
+                    callCap,
+                    TypedTreeEmitter.spanOf(ctx),
+                    b.origin(ctx));
+        }
+
+        if (calleeType instanceof Type.ArrayOfFactory aof) {
+            return new TypedExpr.ArrayNew(
+                    b.nextNodeId++,
+                    aof.element(),
+                    true,
+                    b.buildExpr(ctx.expression()),
+                    calleeType,
+                    b.origin(ctx.expression()),
+                    calleeText,
+                    b.pass.analysis.lowering().arrayCreationTarget(ctx),
+                    args,
+                    callType,
+                    callCap,
+                    TypedTreeEmitter.spanOf(ctx),
+                    b.origin(ctx));
+        }
+        if (calleeType instanceof Type.CoreCollection cc) {
+            if ("array".equals(cc.kind())) {
+                Type elem = cc.typeArguments().isEmpty() ? Type.ANY : cc.typeArguments().get(0);
+                return new TypedExpr.ArrayNew(
+                        b.nextNodeId++,
+                        elem,
+                        false,
+                        b.buildExpr(ctx.expression()),
+                        calleeType,
+                        b.origin(ctx.expression()),
+                        calleeText,
+                        b.pass.analysis.lowering().arrayCreationTarget(ctx),
+                        args,
+                        callType,
+                        callCap,
+                        TypedTreeEmitter.spanOf(ctx),
+                        b.origin(ctx));
+            }
+            BabbleParser.ExpressionContext directCallee =
+                    ctx.expression() instanceof BabbleParser.TypeApplyContext ta
+                            ? ta.expression()
+                            : ctx.expression();
+            if (directCallee instanceof BabbleParser.CoreCollectionContext) {
+                CoreCollectionSpec spec = CoreCollectionSpec.of(cc.kind());
+                if (spec != null) {
+                    return new TypedExpr.CollectionNew(
+                            b.nextNodeId++,
+                            spec,
+                            cc.typeArguments(),
+                            calleeText,
+                            args,
+                            callType,
+                            callCap,
+                            TypedTreeEmitter.spanOf(ctx),
+                            b.origin(ctx));
+                }
+            }
+        }
+        if (b.pass.analysis.calls().isDelegatingThisCall(ctx)) {
+            int ctorIdx = b.results.resolvedConstructorIndices.getOrDefault(ctx, 0);
+            int ownerTid = b.typeDeclStack.isEmpty() ? -1 : b.typeDeclStack.peek();
+            return new TypedExpr.CallBabble(
+                    b.nextNodeId++,
+                    -1,
+                    b.buildExpr(ctx.expression()),
+                    calleeText,
+                    false,
+                    true,
+                    ctorIdx,
+                    ownerTid,
+                    args,
+                    argBinding,
+                    List.of(),
+                    callType,
+                    callCap,
+                    TypedTreeEmitter.spanOf(ctx),
+                    b.origin(ctx));
+        }
+        if (calleeType instanceof Type.ClassValue cv) {
+            int ctorIdx = b.results.resolvedConstructorIndices.getOrDefault(ctx, 0);
+            return new TypedExpr.NewBabble(
+                    b.nextNodeId++,
+                    cv.node(),
+                    b.typeNodeIds.getOrDefault(cv.node(), -1),
+                    ctorIdx,
+                    cv.node().kind == ClassShape.Kind.VALUE_CLASS,
+                    b.buildExpr(ctx.expression()),
+                    calleeText,
+                    args,
+                    argBinding,
+                    cv.typeArguments(),
+                    callType,
+                    callCap,
+                    TypedTreeEmitter.spanOf(ctx),
+                    b.origin(ctx));
+        }
+        if (ctx.expression() instanceof BabbleParser.SelectorContext sel
+                && sel.expression() != null) {
+            TypedExpr recv = b.buildExpr(sel.expression());
+            String mName = ScopeAnalysis.selectorName(sel);
+            Type recvNonNull = TypeAlgebra.unwrapFrozen(Type.withoutNull(recv.type()));
+            TypeNode ownerNode = null;
+            TypeNode.Member m = null;
+            boolean isStatic = false;
+            if (recvNonNull instanceof Type.Instance inst) {
+                ownerNode = inst.node();
+                m = MemberTypes.findMember(ownerNode, mName);
+            } else if (recvNonNull instanceof Type.ClassValue cv) {
+                ownerNode = cv.node();
+                isStatic = true;
+                m = ownerNode.statics.get(mName);
+            }
+            if (m != null && m.isMethod()) {
+                int targetCid =
+                        m.function != null ? b.callableIds.getOrDefault(m.function, -1) : -1;
+                return new TypedExpr.CallMethod(
+                        b.nextNodeId++,
+                        recv,
+                        sel.safe != null,
+                        mName,
+                        ownerNode,
+                        targetCid,
+                        isStatic,
+                        b.pass.analysis.isPublicStaticDefSelect(sel),
+                        calleeType,
+                        b.origin(sel),
+                        calleeText,
+                        calleeLine,
+                        calleeCheckedType,
+                        args,
+                        argBinding,
+                        List.of(),
+                        sel.expression().getText(),
+                        callType,
+                        callCap,
+                        TypedTreeEmitter.spanOf(ctx),
+                        b.origin(ctx));
+            }
+        }
+        TypedExpr callee = b.buildExpr(ctx.expression());
+        int targetCid = -1;
+        if (calleeType instanceof Type.Function fn) {
+            BabbleParser.FunctionLiteralContext lit = b.results.literalOf(fn);
+            if (lit != null) {
+                targetCid = b.callableIds.getOrDefault(lit, -1);
+            }
+        }
+        if (targetCid > 0) {
+            return new TypedExpr.CallBabble(
+                    b.nextNodeId++,
+                    targetCid,
+                    callee,
+                    calleeText,
+                    targetCid == b.currentCallableId(),
+                    false,
+                    -1,
+                    -1,
+                    args,
+                    argBinding,
+                    List.of(),
+                    callType,
+                    callCap,
+                    TypedTreeEmitter.spanOf(ctx),
+                    b.origin(ctx));
+        }
+        return new TypedExpr.InvokeValue(
+                b.nextNodeId++,
+                callee,
+                calleeText,
+                calleeLine,
+                calleeCheckedType,
+                args,
+                argBinding,
+                checkedType,
+                callType,
+                callCap,
+                TypedTreeEmitter.spanOf(ctx),
+                b.origin(ctx));
+    }
+
+    private boolean isDirectJavaMethodSelector(
+            BabbleParser.SelectorContext sel, Method javaMethod) {
+        String selName = ScopeAnalysis.selectorName(sel);
+        if (!selName.equals(javaMethod.getName())) {
+            return false;
+        }
+        Type recvType = TypeAlgebra.unwrapFrozen(Type.withoutNull(b.typeOf(sel.expression())));
+        if (recvType instanceof Type.Module) {
+            return false;
+        }
+        if (recvType instanceof Type.Instance inst
+                && MemberTypes.findMember(inst.node(), selName) != null) {
+            return false;
+        }
+        if (recvType instanceof Type.ClassValue cv && cv.node().statics.containsKey(selName)) {
+            return false;
+        }
+        return true;
+    }
+
+    private List<TypedExpr.CallArg> buildCallArgs(BabbleParser.CallContext ctx) {
+        List<BabbleParser.CallParameterContext> rawArgs = ctx.callParameters().callParameter();
+        LoweringTargets.SpreadAdapt[] adapts = b.checker.callSolver.resolvedSpreadAdapts(ctx);
+        List<TypedExpr.CallArg> out = new ArrayList<>(rawArgs.size());
+        for (int i = 0; i < rawArgs.size(); i++) {
+            BabbleParser.CallParameterContext cp = rawArgs.get(i);
+            out.add(
+                    new TypedExpr.CallArg(
+                            ScopeAnalysis.callParamName(cp),
+                            cp.spread != null,
+                            b.buildExpr(cp.expression()),
+                            cp.expression().getText(),
+                            adapts != null && i < adapts.length ? adapts[i] : null,
+                            b.results.widened.getOrDefault(cp.expression(), 0),
+                            b.results.samTargets.get(cp.expression()),
+                            b.results.callChecks.get(cp.expression()),
+                            b.origin(cp)));
+        }
+        return out;
+    }
+
+    // ---------------------------------------------------------------- pattern building
+
+    TypedPattern buildPattern(BabbleParser.PatternContext ctx) {
+        List<BabbleParser.AtomicPatternContext> atoms = ctx.atomicPattern();
+        if (atoms.size() == 1) {
+            return buildAtomicPattern(atoms.get(0));
+        }
+        List<TypedPattern> alts = new ArrayList<>(atoms.size());
+        for (BabbleParser.AtomicPatternContext a : atoms) {
+            alts.add(buildAtomicPattern(a));
+        }
+        return new TypedPattern.Or(
+                b.nextPatternId++, alts, TypedTreeEmitter.spanOf(ctx), b.origin(ctx));
+    }
+
+    private TypedPattern buildAtomicPattern(BabbleParser.AtomicPatternContext ctx) {
+        return switch (ctx) {
+            case BabbleParser.BindingPatternContext bp -> {
+                String name = bp.name.getText();
+                BindingId binding =
+                        "_".equals(name)
+                                ? null
+                                : b.bindings.registerBinding(
+                                        bp, name, BindingId.BindingKind.PATTERN_VAR);
+                TypedPattern nested = buildDestructureIfPresent(bp, bp.patternArgs(), binding);
+                if (nested != null) {
+                    yield nested;
+                }
+                Type explicitTarget = b.checker.matchTyper.patternTargetTypes().get(bp);
+                Type target = explicitTarget != null ? explicitTarget : b.declTypeOf(bp);
+                yield new TypedPattern.Bind(
+                        b.nextPatternId++,
+                        binding,
+                        name,
+                        target,
+                        explicitTarget != null && explicitTarget != Type.ERROR,
+                        b.checker.matchTyper.patternBuiltins().get(bp),
+                        Capability.ofType(target),
+                        false,
+                        null,
+                        TypedTreeEmitter.spanOf(bp),
+                        b.origin(bp));
+            }
+            case BabbleParser.TypeOrDestructurePatternContext tp -> {
+                TypedPattern destruct = buildDestructureIfPresent(tp, tp.patternArgs(), null);
+                if (destruct != null) {
+                    yield destruct;
+                }
+                Type target = b.checker.matchTyper.patternTargetTypes().get(tp);
+                yield new TypedPattern.TypeTest(
+                        b.nextPatternId++,
+                        target,
+                        b.checker.matchTyper.patternBuiltins().get(tp),
+                        Capability.ofType(target),
+                        false,
+                        null,
+                        TypedTreeEmitter.spanOf(tp),
+                        b.origin(tp));
+            }
+            case BabbleParser.RelationalPatternContext rp ->
+                    new TypedPattern.Relational(
+                            b.nextPatternId++,
+                            rp.op.getText(),
+                            b.buildExpr(rp.rhs),
+                            null,
+                            b.checker.matchTyper.relationalKinds().get(rp),
+                            TypedTreeEmitter.spanOf(rp),
+                            b.origin(rp));
+            case BabbleParser.MembershipPatternContext mp ->
+                    new TypedPattern.InCollection(
+                            b.nextPatternId++,
+                            b.buildExpr(mp.container),
+                            b.checker.matchTyper.membershipTargets().get(mp),
+                            TypedTreeEmitter.spanOf(mp),
+                            b.origin(mp));
+            case BabbleParser.ValuePatternContext vp -> {
+                if (BlockScopes.isWildcardExpr(vp.expr)) {
+                    yield new TypedPattern.Bind(
+                            b.nextPatternId++,
+                            null,
+                            "_",
+                            Type.ANY,
+                            false,
+                            null,
+                            Capability.DEFAULT,
+                            false,
+                            null,
+                            TypedTreeEmitter.spanOf(vp),
+                            b.origin(vp));
+                }
+                LoweringMetadata.RangePatternSource rps =
+                        b.checker.matchTyper.rangePatterns().get(vp);
+                if (rps != null) {
+                    yield new TypedPattern.Range(
+                            b.nextPatternId++,
+                            b.buildExpr(rps.lo()),
+                            b.buildExpr(rps.hi()),
+                            rps.step() != null ? b.buildExpr(rps.step()) : null,
+                            rps.inclusive(),
+                            rps.elemKind(),
+                            rps.stringElement(),
+                            TypedTreeEmitter.spanOf(vp),
+                            b.origin(vp));
+                }
+                yield new TypedPattern.Value(
+                        b.nextPatternId++,
+                        b.buildExpr(vp.expr),
+                        b.checker.matchTyper.patternConsts().get(vp),
+                        TypedTreeEmitter.spanOf(vp),
+                        b.origin(vp));
+            }
+            default ->
+                    new TypedPattern.Bind(
+                            b.nextPatternId++,
+                            null,
+                            "_",
+                            Type.ANY,
+                            false,
+                            null,
+                            Capability.DEFAULT,
+                            false,
+                            null,
+                            TypedTreeEmitter.spanOf(ctx),
+                            b.origin(ctx));
+        };
+    }
+
+    private TypedPattern buildDestructureIfPresent(
+            ParserRuleContext owner,
+            BabbleParser.PatternArgsContext argsCtx,
+            BindingId wholeBinding) {
+        if (argsCtx == null) {
+            return null;
+        }
+        String builtin = b.checker.matchTyper.patternBuiltins().get(owner);
+        MatchTyper.RecordDestructureInfo rec = b.checker.matchTyper.recordDestructures().get(owner);
+        if (rec != null) {
+            List<BabbleParser.PatternArgContext> argList = argsCtx.patternArg();
+            List<TypedPattern.FieldSubPattern> fields = new ArrayList<>(argList.size());
+            for (int i = 0; i < argList.size(); i++) {
+                String fname = i < rec.fieldNames().size() ? rec.fieldNames().get(i) : "";
+                int fidx =
+                        rec.babbleMemberIndices() != null && i < rec.babbleMemberIndices().length
+                                ? rec.babbleMemberIndices()[i]
+                                : i;
+                Type ftype = i < rec.fieldTypes().size() ? rec.fieldTypes().get(i) : Type.ANY;
+                fields.add(
+                        new TypedPattern.FieldSubPattern(
+                                fname, fidx, ftype, buildPattern(argList.get(i).pattern())));
+            }
+            return new TypedPattern.RecordDestructure(
+                    b.nextPatternId++,
+                    rec.babbleNode(),
+                    rec.isJavaRecord(),
+                    rec.javaRecordClass(),
+                    rec.javaAccessors(),
+                    rec.targetType(),
+                    builtin,
+                    Capability.ofType(rec.targetType()),
+                    false,
+                    wholeBinding,
+                    fields,
+                    TypedTreeEmitter.spanOf(owner),
+                    b.origin(owner));
+        }
+        MatchTyper.SequenceDestructureInfo seq =
+                b.checker.matchTyper.sequenceDestructures().get(owner);
+        if (seq != null) {
+            List<TypedPattern> prefix = new ArrayList<>(argsCtx.patternArg().size());
+            for (BabbleParser.PatternArgContext arg : argsCtx.patternArg()) {
+                prefix.add(buildPattern(arg.pattern()));
+            }
+            BindingId restBinding =
+                    argsCtx.restPattern() != null && argsCtx.restPattern().name != null
+                            ? b.bindings.registerBinding(
+                                    argsCtx.restPattern(),
+                                    argsCtx.restPattern().name.getText(),
+                                    BindingId.BindingKind.PATTERN_VAR)
+                            : null;
+            return new TypedPattern.SeqDestructure(
+                    b.nextPatternId++,
+                    seq.isArray(),
+                    seq.arrayClass(),
+                    seq.targetType(),
+                    builtin,
+                    seq.elemType(),
+                    Capability.ofType(seq.targetType()),
+                    false,
+                    wholeBinding,
+                    prefix,
+                    seq.hasRest(),
+                    restBinding,
+                    TypedTreeEmitter.spanOf(owner),
+                    b.origin(owner));
+        }
+        return null;
+    }
+}

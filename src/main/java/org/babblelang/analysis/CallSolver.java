@@ -122,7 +122,7 @@ final class CallSolver {
                 unwrapped = b.block().expression(0);
             }
             if (unwrapped instanceof BabbleParser.SelectorContext sel && sel.expression() != null) {
-                Type recv = checker.walk.output.types.get(sel.expression());
+                Type recv = checker.walk.types.get(sel.expression());
                 if (recv != null && Type.withoutNull(recv) instanceof Type.Frozen) {
                     return Type.frozen(result);
                 }
@@ -133,7 +133,7 @@ final class CallSolver {
 
     private boolean hasNothingArgument(BabbleParser.CallContext ctx) {
         for (BabbleParser.CallParameterContext argument : ctx.callParameters().callParameter()) {
-            if (checker.walk.output.types.get(argument.expression()) == Type.NOTHING) {
+            if (checker.walk.types.get(argument.expression()) == Type.NOTHING) {
                 return true;
             }
         }
@@ -418,9 +418,9 @@ final class CallSolver {
                         fn.effects(),
                         fn.forwardedEffectParams(),
                         fn.capturedCallings());
-        BabbleParser.FunctionLiteralContext lit = checker.walk.output.functionLiterals.get(fn);
+        BabbleParser.FunctionLiteralContext lit = checker.walk.functionLiterals.get(fn);
         if (lit != null) {
-            checker.walk.output.functionLiterals.put(unparameterized, lit);
+            checker.walk.functionLiterals.put(unparameterized, lit);
         }
         ConstraintStore store = checker.algebra.store(solving, false);
         if (!checker.algebra.relate(
@@ -1676,9 +1676,9 @@ final class CallSolver {
                             fn.effects(),
                             fn.forwardedEffectParams(),
                             fn.capturedCallings());
-            BabbleParser.FunctionLiteralContext lit = checker.walk.output.functionLiterals.get(fn);
+            BabbleParser.FunctionLiteralContext lit = checker.walk.functionLiterals.get(fn);
             if (lit != null) {
-                checker.walk.output.functionLiterals.put(specialized, lit);
+                checker.walk.functionLiterals.put(specialized, lit);
             }
             return specialized;
         }
