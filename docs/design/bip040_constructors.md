@@ -280,7 +280,7 @@ Additional rules:
 
 ### 5.4 Definite & single assignment (`FieldInitAnalysis`, `BIP040-D7`)
 
-`FieldInitAnalysis` is a dedicated, ANTLR-free (or cleanly factored) intraprocedural forward dataflow pass run per constructor after `TypeChecker` / `Resolver`. For every program point inside a root `init` body, it tracks two bitsets over the class's field indices `0 .. F-1`:
+`FieldInitAnalysis` is a dedicated, AST-free (or cleanly factored) intraprocedural forward dataflow pass run per constructor after `TypeChecker` / `Resolver`. For every program point inside a root `init` body, it tracks two bitsets over the class's field indices `0 .. F-1`:
 
 - **`DA` (Definitely Assigned):** fields guaranteed to have been initialized on *all* paths reaching this point.
 - **`DU` (Definitely Unassigned):** fields guaranteed *not* to have been assigned on *any* path reaching this point (used to enforce single-assignment of immutable `def` fields).

@@ -18,7 +18,7 @@ import org.babblelang.analysis.typed.TypedTreeWalk;
 import org.babblelang.analysis.typed.TypedTypeDecl;
 
 /**
- * ANTLR-free static definite-initialization, single-assignment ({@code def} fields), and acyclic
+ * AST-free static definite-initialization, single-assignment ({@code def} fields), and acyclic
  * {@code this(...)} delegation analysis for {@code BIP040} constructors over {@link
  * TypedProgramTree} and {@link StructuredFlow} ({@code BIP053-I1}).
  */
@@ -255,7 +255,7 @@ final class FieldInitAnalysis {
     }
 
     /**
-     * Conservative ANTLR-free check runnable during {@code EffectChecker#inferAll}: returns {@code
+     * Conservative AST-free check runnable during {@code EffectChecker#inferAll}: returns {@code
      * true} iff any inline class-body statement or {@code init} block can observe {@code this}
      * before all body fields are initialized (potentially triggering field TDZ).
      */

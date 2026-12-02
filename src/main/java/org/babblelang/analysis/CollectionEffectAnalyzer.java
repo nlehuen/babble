@@ -10,8 +10,8 @@ import org.babblelang.analysis.typed.TypedExpr;
 import org.babblelang.effects.Effect;
 
 /**
- * ANTLR-free core collection, array, and range call-site lowering onto {@link CallContract} +
- * {@link CallTransfer#apply} ({@code BIP052-D1}, {@code BIP052-I3}, {@code BIP053-I1}).
+ * AST-free core collection, array, and range call-site lowering onto {@link CallContract} + {@link
+ * CallTransfer#apply} ({@code BIP052-D1}, {@code BIP052-I3}, {@code BIP053-I1}).
  */
 final class CollectionEffectAnalyzer {
     private CollectionEffectAnalyzer() {}

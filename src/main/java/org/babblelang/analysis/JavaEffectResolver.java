@@ -34,7 +34,7 @@ import org.babblelang.effects.Unique;
 import org.babblelang.effects.Volatile;
 
 /**
- * ANTLR-free 7-tier Java effect resolver, reflection bridge, and built-in type effect profiles
+ * AST-free 7-tier Java effect resolver, reflection bridge, and built-in type effect profiles
  * extracted from {@link EffectChecker} ({@code BIP027-I3}).
  *
  * <p>All {@code java.lang.reflect.*} access for effect checking lives here, and redundant-axiom

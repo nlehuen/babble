@@ -10,8 +10,8 @@ import org.babblelang.ir.IrTarget;
 import org.babblelang.ir.IrTier;
 
 /**
- * Self-contained, ANTLR-free High-Level Typed IR ({@code HIR}) of a compiled Babble module or
- * script (BIP014-I1, BIP014-D8).
+ * Self-contained, AST-free High-Level Typed IR ({@code HIR}) of a compiled Babble module or script
+ * (BIP014-I1, BIP014-D8).
  */
 public record HirModule(
         String className,

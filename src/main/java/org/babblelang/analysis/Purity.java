@@ -24,7 +24,7 @@ import org.babblelang.common.TestOnly;
  * not own, so its result is not deterministic. {@code IMPURE} is anything not hermetic: I/O, or
  * mutation of state outside the frame.
  *
- * <p>ANTLR-free.
+ * <p>AST-free.
  */
 enum Purity {
     PURE(false, false, false),

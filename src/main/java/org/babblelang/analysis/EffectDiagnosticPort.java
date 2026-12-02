@@ -1,7 +1,7 @@
 package org.babblelang.analysis;
 
 /**
- * ANTLR-free diagnostic, case-purity, and immutability callback port used by {@link
+ * AST-free diagnostic, case-purity, and immutability callback port used by {@link
  * EffectEscapeRules} and {@link CallTransfer} ({@code BIP052-I1}).
  */
 interface EffectDiagnosticPort {

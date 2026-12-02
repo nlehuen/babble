@@ -14,7 +14,7 @@ import org.babblelang.ir.egraph.EGraph;
 import org.babblelang.ir.egraph.ENode;
 
 /**
- * ANTLR-free algebraic signature validation, bounded E-graph equational law verification ({@code
+ * AST-free algebraic signature validation, bounded E-graph equational law verification ({@code
  * idempotent}, {@code commutative}, {@code associative}), and partial-derivative sign &amp;
  * bijectivity analysis ({@code monotone}, {@code injective}) ({@code BIP027-I6}, {@code
  * BIP027-D1}).
@@ -30,9 +30,9 @@ final class AlgebraicVerifier {
     private AlgebraicVerifier() {}
 
     // ---------------------------------------------------------------- pure & mut algebraic terms
-    // (ANTLR-free)
+    // (AST-free)
 
-    /** Normalized ANTLR-free pure expression term over a function's parameters. */
+    /** Normalized AST-free pure expression term over a function's parameters. */
     sealed interface Term permits Param, Const, Opaque, Unary, Binary, Call, Ite, Cast, Ctor {
         Type type();
 
@@ -113,7 +113,7 @@ final class AlgebraicVerifier {
         }
     }
 
-    /** Normalized ANTLR-free representation of a mutating method/function body. */
+    /** Normalized AST-free representation of a mutating method/function body. */
     sealed interface MutBody permits ForwardMutCall, FieldTransition {}
 
     record ForwardMutCall(EffectSet calleeEffects) implements MutBody {}

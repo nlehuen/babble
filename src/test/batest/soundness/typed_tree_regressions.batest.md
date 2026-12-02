@@ -1,6 +1,6 @@
 # Soundness & parity regressions: `BIP053-I1` canonical `TypedTree`
 
-Covers regressions discovered and verified during the `BIP053-I1` migration of `FieldInitAnalysis`, `TailCalls`, `EffectChecker`/`CoreEffectAnalyzer`, `AlgebraicTermExtractor`, `ScpTerminationExtractor`, `LoweringAnalyzer`, and `HirBuilder` onto ANTLR-free `TypedProgramTree`.
+Covers regressions discovered and verified during the `BIP053-I1` migration of `FieldInitAnalysis`, `TailCalls`, `EffectChecker`/`CoreEffectAnalyzer`, `AlgebraicTermExtractor`, `ScpTerminationExtractor`, `LoweringAnalyzer`, and `HirBuilder` onto AST-free `TypedProgramTree`.
 
 ## Capturing closure inside unary function must not infer idempotent
 

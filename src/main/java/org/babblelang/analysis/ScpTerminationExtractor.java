@@ -21,7 +21,7 @@ import org.babblelang.common.ClassShape;
 import org.babblelang.runtime.jvm.Operators;
 
 /**
- * ANTLR-free Size-Change Termination extractor feeding {@link SizeChangeTermination} over {@link
+ * AST-free Size-Change Termination extractor feeding {@link SizeChangeTermination} over {@link
  * TypedProgramTree} ({@code BIP027-I6}, {@code BIP053-I1}).
  */
 final class ScpTerminationExtractor {

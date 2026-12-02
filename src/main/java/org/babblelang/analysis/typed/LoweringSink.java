@@ -11,7 +11,7 @@ import org.babblelang.analysis.PrimitiveKind;
  *
  * <p>In {@code COMPILE} mode, {@link #NOOP} is used (zero AST decoration). In {@code INTERPRET}
  * mode, the interpreter plugs in a sink that directly decorates its AST metadata while keeping the
- * entire post-{@code TypeChecker} pipeline 100% ANTLR-free.
+ * entire post-{@code TypeChecker} pipeline 100% AST-free.
  */
 public interface LoweringSink {
     LoweringSink NOOP = new LoweringSink() {};

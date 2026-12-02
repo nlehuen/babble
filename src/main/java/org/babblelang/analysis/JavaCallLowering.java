@@ -15,9 +15,9 @@ import org.babblelang.effects.Effect;
 import org.babblelang.runtime.jvm.JavaTypes;
 
 /**
- * ANTLR-free, reflection-aware adapter lowering Java methods, constructors, and functional
- * interface SAM wrappers into {@link CallContract} + {@link CallTransfer.CallSiteInput} bundles for
- * {@link CallTransfer#apply} ({@code BIP052-D1}, {@code BIP052-I3}, {@code BIP053-I1}).
+ * AST-free, reflection-aware adapter lowering Java methods, constructors, and functional interface
+ * SAM wrappers into {@link CallContract} + {@link CallTransfer.CallSiteInput} bundles for {@link
+ * CallTransfer#apply} ({@code BIP052-D1}, {@code BIP052-I3}, {@code BIP053-I1}).
  */
 final class JavaCallLowering {
     private JavaCallLowering() {}

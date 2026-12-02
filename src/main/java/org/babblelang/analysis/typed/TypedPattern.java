@@ -8,7 +8,7 @@ import org.babblelang.analysis.Type;
 import org.babblelang.analysis.TypeNode;
 
 /**
- * Sealed, ANTLR-free pattern hierarchy for {@code match}/{@code case} ({@code BIP038}, {@code
+ * Sealed, AST-free pattern hierarchy for {@code match}/{@code case} ({@code BIP038}, {@code
  * BIP053-I1}).
  */
 public sealed interface TypedPattern {

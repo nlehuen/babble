@@ -5,7 +5,7 @@ import org.babblelang.analysis.typed.LoweringSink;
 import org.babblelang.analysis.typed.TypedProgramTree;
 
 /**
- * ANTLR-free context port supplying {@link LoweringAnalyzer} and {@link DispatchTargetDeriver} with
+ * AST-free context port supplying {@link LoweringAnalyzer} and {@link DispatchTargetDeriver} with
  * converged type-algebra, member-signature, constructor, and module-cycle queries ({@code
  * BIP053-I1}).
  */

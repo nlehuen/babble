@@ -5,7 +5,7 @@ import java.util.Locale;
 /**
  * Compilation backend target profile ({@code BIP025-D3}, {@code BIP025-D8}).
  *
- * <p>Kept strictly ANTLR-free inside {@code org.babblelang.analysis} so front-end analysis, HIR
+ * <p>Kept strictly AST-free inside {@code org.babblelang.analysis} so front-end analysis, HIR
  * construction, Nanopass optimization ({@code FbipReusePass}), and backend emitters share one
  * target abstraction.
  */

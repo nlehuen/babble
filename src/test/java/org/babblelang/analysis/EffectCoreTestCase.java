@@ -12,7 +12,7 @@ import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
 
 /**
- * Direct unit tests for the ANTLR-free {@code BIP027-I4} algorithmic cores: {@link
+ * Direct unit tests for the AST-free {@code BIP027-I4} algorithmic cores: {@link
  * EffectFixpointDriver} (Bourdoncle WTO), {@link Reachability} (depth-bounded {@code PathKey}
  * widening &amp; {@code BIP027-D5} prefix overlap), and {@link SymbolicEffectSummary} (single-pass
  * {@code O(k)} HOF instantiation).

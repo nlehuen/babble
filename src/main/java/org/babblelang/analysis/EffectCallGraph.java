@@ -19,7 +19,7 @@ import org.babblelang.common.ClassShape;
 import org.babblelang.runtime.jvm.Operators;
 
 /**
- * ANTLR-free intra-file call graph builder over {@link TypedCallable}s (functions, constructors,
+ * AST-free intra-file call graph builder over {@link TypedCallable}s (functions, constructors,
  * operators, and implicit {@code toString} targets) for {@link EffectChecker}'s SCC fixpoint driver
  * ({@code BIP053-I1}).
  */

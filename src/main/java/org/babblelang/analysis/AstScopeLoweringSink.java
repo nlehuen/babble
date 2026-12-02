@@ -13,8 +13,8 @@ import org.babblelang.analysis.typed.TypedProgramTree;
 import org.babblelang.parser.BabbleParser;
 
 /**
- * ANTLR-aware {@link LoweringSink} decorating {@link ScopeAnalysis} when running the AST-based
- * {@code Interpreter} oracle ({@code BIP053-I1}).
+ * AST-aware {@link LoweringSink} decorating {@link ScopeAnalysis} when running the AST-based {@code
+ * Interpreter} oracle ({@code BIP053-I1}).
  *
  * <p>Mirrors only the lowering, call, and effect facts actually read by {@code Interpreter}, {@code
  * Function}, and AST-level unit tests; in {@code COMPILE} mode {@link LoweringSink#NOOP} is plugged

@@ -14,7 +14,7 @@ import org.babblelang.effects.Effect;
 import org.babblelang.runtime.jvm.Operators;
 
 /**
- * ANTLR-free operator-method, binary/unary operator, range, and {@code for}-loop effect analysis
+ * AST-free operator-method, binary/unary operator, range, and {@code for}-loop effect analysis
  * ({@code BIP053-I1}).
  */
 final class OperatorAndLoopEffectAnalyzer {

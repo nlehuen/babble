@@ -1,7 +1,7 @@
 package org.babblelang.analysis.typed;
 
 /**
- * Stable, ANTLR-free identity of a lexical, parameter, field, global, or implicit binding within a
+ * Stable, AST-free identity of a lexical, parameter, field, global, or implicit binding within a
  * {@link TypedProgramTree}.
  */
 public record BindingId(int id, String name, BindingKind kind) {

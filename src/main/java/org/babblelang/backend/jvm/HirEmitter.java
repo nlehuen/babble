@@ -27,7 +27,7 @@ import org.objectweb.asm.MethodVisitor;
 import org.objectweb.asm.Type;
 
 /**
- * ANTLR-free JVM bytecode emitter consuming a {@link HirModule} (BIP014-I1, BIP014-D8).
+ * AST-free JVM bytecode emitter consuming a {@link HirModule} (BIP014-I1, BIP014-D8).
  *
  * <p>Coordinates module-level code generation and expression dispatch, delegating entry points to
  * {@link MethodEntryEmitter}, frame variables and cells to {@link FrameVarEmitter}, and expression

@@ -19,9 +19,9 @@ import org.babblelang.analysis.typed.TypedTypeDecl;
 import org.babblelang.effects.Effect;
 
 /**
- * ANTLR-free verifier checking that Babble class/object methods (both directly declared and
- * inherited from Babble interface defaults) obey every inherited Java supertype axiom contract
- * ({@code BIP019} §3.2, {@code BIP032}, {@code BIP053-I1}).
+ * AST-free verifier checking that Babble class/object methods (both directly declared and inherited
+ * from Babble interface defaults) obey every inherited Java supertype axiom contract ({@code
+ * BIP019} §3.2, {@code BIP032}, {@code BIP053-I1}).
  */
 final class InheritedAxiomChecker {
     private InheritedAxiomChecker() {}

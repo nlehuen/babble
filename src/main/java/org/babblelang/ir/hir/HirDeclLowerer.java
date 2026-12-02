@@ -25,7 +25,7 @@ import org.babblelang.runtime.jvm.JavaTypes;
 /**
  * Pass 1 discovery, Pass 2 declaration lowering (functions, classes, objects, interfaces, static
  * blocks, type references), and module export/hierarchy collection for {@link HirBuilder} ({@code
- * BIP053-I1}, ANTLR-free).
+ * BIP053-I1}, AST-free).
  */
 final class HirDeclLowerer {
     private final HirBuilder builder;

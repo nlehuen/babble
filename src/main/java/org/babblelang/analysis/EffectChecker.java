@@ -23,7 +23,7 @@ import org.babblelang.common.TestOnly;
 import org.babblelang.effects.Effect;
 
 /**
- * ANTLR-free, reflection-free compile-time effect, parameter/receiver mutability, borrow-escape,
+ * AST-free, reflection-free compile-time effect, parameter/receiver mutability, borrow-escape,
  * static {@code mut} exclusivity, flow-sensitive {@code nothrow}, and compositional algebraic
  * checker on {@link TypedProgramTree} ({@code BIP007-I1}, {@code BIP027-I3}, {@code BIP053-I1}).
  *

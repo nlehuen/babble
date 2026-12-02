@@ -275,7 +275,7 @@ def alias = x
 
 > **Compiler realization:**
 > - [`Type.java`](../../src/main/java/org/babblelang/analysis/Type.java) (`Type.Parameter`) — stores `(mut, borrow, explicitShared, unique)` on every parameter slot; [`EffectSet.java`](../../src/main/java/org/babblelang/analysis/EffectSet.java) stores `(mutThis, borrowThis, explicitSharedThis, uniqueResult)` for the receiver and return slot.
-> - [`Reachability.java`](../../src/main/java/org/babblelang/analysis/Reachability.java) — ANTLR-free `Origin`, `Provenance(params, aliasesThis, external)`, `Origin.shallow`, `Origin.MOVED`, `directKeys`, and depth-bounded ($k = 3$) `PathKey` prefix-overlap exclusivity.
+> - [`Reachability.java`](../../src/main/java/org/babblelang/analysis/Reachability.java) — AST-free `Origin`, `Provenance(params, aliasesThis, external)`, `Origin.shallow`, `Origin.MOVED`, `directKeys`, and depth-bounded ($k = 3$) `PathKey` prefix-overlap exclusivity.
 
 ---
 

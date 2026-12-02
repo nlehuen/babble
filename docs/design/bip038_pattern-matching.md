@@ -390,7 +390,7 @@ Extending `SizeChangeTermination` to record every binding `def f` extracted by `
 
 ### 7.2 Decoupled `HIR` representation (`org.babblelang.ir.hir`)
 
-A new `HirExpr.Match` variant plus a sealed `HirPattern` hierarchy (all immutable Java 21 `record`s, zero ANTLR imports):
+A new `HirExpr.Match` variant plus a sealed `HirPattern` hierarchy (all immutable Java 21 `record`s, zero AST imports):
 
 ```java
 // In HirExpr:

@@ -25,10 +25,10 @@ import org.babblelang.analysis.typed.TypedTypingFacts;
 import org.babblelang.common.ClassShape;
 
 /**
- * ANTLR-free post-convergence lowering pass ({@code BIP010-D5}, {@code BIP053-I1}) publishing
- * {@code RM001} primitive kinds, definite-initialization flags, and static dispatch targets, {@code
- * RM003} JVM interface hierarchies, interface call targets, and {@code is} singleton targets, and
- * {@code T9} runtime check descriptors into {@link TypedLoweringData} and {@link LoweringSink}.
+ * AST-free post-convergence lowering pass ({@code BIP010-D5}, {@code BIP053-I1}) publishing {@code
+ * RM001} primitive kinds, definite-initialization flags, and static dispatch targets, {@code RM003}
+ * JVM interface hierarchies, interface call targets, and {@code is} singleton targets, and {@code
+ * T9} runtime check descriptors into {@link TypedLoweringData} and {@link LoweringSink}.
  */
 final class LoweringAnalyzer {
     private final LoweringContext ctx;

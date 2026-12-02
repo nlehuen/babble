@@ -563,7 +563,7 @@ Every new and modified production file stays strictly within Babble's architectu
 | `BatestCoverageReporter.java` / `pom.xml` | test harness / build       | Modified | (+5 entries / `-O2` JaCoCo scope) | test harness              |
 
 - **Runtime boundary (`BIP006` §3):** Zero references to `org.babblelang.ir` or `org.babblelang.opt` in `org.babblelang.runtime` or `org.babblelang.engine.impl.natives`.
-- **ANTLR isolation (`BIP027-D9`):** Zero `org.antlr`, `org.babblelang.parser`, or `ScopeAnalysis` references in any new or modified `ir.egraph` / `opt.hir` file.
+- **AST isolation (`BIP027-D9`):** Zero `org.antlr`, `org.babblelang.parser`, or `ScopeAnalysis` references in any new or modified `ir.egraph` / `opt.hir` file.
 
 ---
 

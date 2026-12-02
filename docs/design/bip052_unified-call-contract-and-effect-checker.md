@@ -7,7 +7,7 @@
 | **Status**             | Implemented (`BIP052-D1`–`BIP052-D16` settled; `BIP052-I1`–`BIP052-I6` landed)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
 | **Depends on**         | `BIP036-I1` (`TypingResults`, [bip036_compiler-simplification-and-god-class-splits.md](bip036_compiler-simplification-and-god-class-splits.md), per `BIP052-D15`), function effects & ownership ([bip007_effects.md](bip007_effects.md)), pure-by-default effects & return-through-borrow ([bip016_consolidating-effect-annotations.md](bip016_consolidating-effect-annotations.md)), higher-order effect forwarding ([bip017_higher-order-function-effects.md](bip017_higher-order-function-effects.md)), curated & bytecode-inferred axioms ([bip019_refactoring-axioms.md](bip019_refactoring-axioms.md), [bip030_axiom-nullability-and-inferred-effects.md](bip030_axiom-nullability-and-inferred-effects.md)), modular analysis & `SymbolicEffectSummary` ([bip027_tackling-complexity-in-the-compiler.md](bip027_tackling-complexity-in-the-compiler.md)), exception handling ([bip028_exception-handling.md](bip028_exception-handling.md)), adversarial soundness (*The Great Escape*, [bip032_the-great-escape.md](bip032_the-great-escape.md)), immutable `def` / mutable `var` ([bip034_immutable-def-and-mutable-var.md](bip034_immutable-def-and-mutable-var.md)), pattern matching ([bip038_pattern-matching.md](bip038_pattern-matching.md)), `init` constructors ([bip040_constructors.md](bip040_constructors.md)), and Babble static hierarchies ([bip044_babble-hierarchies.md](bip044_babble-hierarchies.md)) |
 | **Refines / Unblocks** | Upgrades `BIP036-P6`'s `EffectBodyWalker`/`CallEffectAnalyzer` split from mechanical slicing into a unified formal transfer model (leaving `EffectAstExtractors` in `BIP036-P6`); directly enables `BIP032` Tier 3 white-box property suites (`EffectLatticePropertyTestCase`, `CallTransferPropertyTestCase`), `BIP046` formal verification ("Featherweight Babble" + VGD oracle), `BIP015` Option 2 AST isolation, and `BIP043` future parallelism (`Send`/`Sync`/`threadsafe` slots)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
-| **Scope**              | A formal algebraic redesign and modular decomposition of Babble's intra-procedural effect and ownership checker (`CallEffectAnalyzer` and `EffectBodyWalker`, plus their helpers `JavaCallResultOrigins`, `StoredValueEscapes`, `BranchValueJoins`, and `SymbolicEffectSummary`): one ANTLR-free, reflection-free `CallContract` semilattice and single `CallTransfer.apply(...)` transfer function across every call kind; first-class capture provenance (`CaptureInfo`) on `Reachability.Origin` retiring syntactic `boundMethodReceivers` matching; one unified `CallbackClause` model subsuming `fn calling f`, `SymbolicEffectSummary`, and Java SAM callbacks (including callback-return sinks and capture-vs-argument exclusivity); explicit lifetime separation in `EffectFlowState` and `EffectEscapeRules`; strict $\top$-default on unknown/union callables; and exhaustive Tier 3 property testing of all 8 core soundness laws. Zero surface-syntax, `HIR`, JVM/Wasm ABI, or `babble-runtime` changes.                                                                                                                                                                                                                                                                                                                                                                                                              |
+| **Scope**              | A formal algebraic redesign and modular decomposition of Babble's intra-procedural effect and ownership checker (`CallEffectAnalyzer` and `EffectBodyWalker`, plus their helpers `JavaCallResultOrigins`, `StoredValueEscapes`, `BranchValueJoins`, and `SymbolicEffectSummary`): one AST-free, reflection-free `CallContract` semilattice and single `CallTransfer.apply(...)` transfer function across every call kind; first-class capture provenance (`CaptureInfo`) on `Reachability.Origin` retiring syntactic `boundMethodReceivers` matching; one unified `CallbackClause` model subsuming `fn calling f`, `SymbolicEffectSummary`, and Java SAM callbacks (including callback-return sinks and capture-vs-argument exclusivity); explicit lifetime separation in `EffectFlowState` and `EffectEscapeRules`; strict $\top$-default on unknown/union callables; and exhaustive Tier 3 property testing of all 8 core soundness laws. Zero surface-syntax, `HIR`, JVM/Wasm ABI, or `babble-runtime` changes.                                                                                                                                                                                                                                                                                                                                                                                                                |
 
 ---
 
@@ -78,7 +78,7 @@ The recurring jailbreaks do **not** stem from a broken lattice — they stem fro
 
 [`BIP036`](bip036_compiler-simplification-and-god-class-splits.md) (`BIP036-P6`) originally planned a pure mechanical split extracting `JavaCallEffectAnalyzer` from `CallEffectAnalyzer`. While that reduces file sizes, it **cements Fault Line 1 into two separate files** (Java call transfer vs. Babble call transfer) without fixing the underlying duplication or callback asymmetries.
 
-`BIP052` achieves both goals at once: it delivers the `<= 1,200`-LOC modular decomposition and reflection isolation of `BIP036-P6` **by unifying the underlying theory** around one ANTLR-free `CallContract` + `CallTransfer` core and one lifetime-separated `EffectFlowState` + `EffectEscapeRules` engine.
+`BIP052` achieves both goals at once: it delivers the `<= 1,200`-LOC modular decomposition and reflection isolation of `BIP036-P6` **by unifying the underlying theory** around one AST-free `CallContract` + `CallTransfer` core and one lifetime-separated `EffectFlowState` + `EffectEscapeRules` engine.
 
 ### 1.4 Goals and Non-Goals
 
@@ -87,7 +87,7 @@ The recurring jailbreaks do **not** stem from a broken lattice — they stem fro
 2. **First-class capture provenance (`CaptureInfo`) on `Reachability.Origin`**, eliminating `boundMethodReceivers` and all `SelectorContext` AST matching at call sites (`BIP052-D2`).
 3. **One unified `CallbackClause` transfer** subsuming `fn calling f`, `SymbolicEffectSummary`, and Java SAM callbacks — adding callback-return sinks and capture-vs-argument exclusivity (`BIP052-D3`).
 4. **Strict $\top$-default on unknown/union callables and callbacks** (`BIP052-D4`).
-5. **ANTLR-free, reflection-free effect transfer core** registered in `ArchitectureBoundaryTestCase.ANTLR_FREE_ANALYSIS_CORES`, bringing every effect-subsystem file below `1,000` LOC (`BIP052-D5`, `BIP052-D6`).
+5. **AST-free, reflection-free effect transfer core** registered in `ArchitectureBoundaryTestCase.AST_FREE_ANALYSIS_CORES`, bringing every effect-subsystem file below `1,000` LOC (`BIP052-D5`, `BIP052-D6`).
 6. **Direct algebraic property testing** (`CallTransferPropertyTestCase`, `EffectLatticePropertyTestCase`) verifying 8 formal soundness laws directly on Java values, giving [BIP046](bip046_formal-verification-strategies.md) a 1-to-1 executable reference target (`BIP052-D10`).
 
 **Non-Goals:**
@@ -102,12 +102,12 @@ The recurring jailbreaks do **not** stem from a broken lattice — they stem fro
 
 Modern effect- and capability-checked compilers converge on four architectural principles that directly guide `BIP052`:
 
-|               System / Language               |                                                                                                                      Core Mechanism                                                                                                                      |                                                                              Key Lesson for Babble (`BIP052`)                                                                              |
-|-----------------------------------------------|----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
-| **Rust MIR Borrow Checker (NLL / Polonius)**  | Lowers functions, methods, closures, `Fn`/`FnMut`/`FnOnce` traits, and operator calls into **one** MIR `Terminator::Call` over uniform place capabilities (`&`, `&mut`, move), with closures represented explicitly as structs carrying captured places. | Never duplicate borrow/exclusivity/move transfer logic per syntactic call kind; treat closures and bound methods uniformly as values carrying captured provenance.                         |
-| **Scala 3 Capture Checking (`CC`)**           | Attaches capture sets directly to function values (`A ->{c} B`), unifying closures, bound methods, and capability polymorphism without syntactic inspection at call sites.                                                                               | Capture provenance belongs on the **abstract value** (`Reachability.Origin.capture`), not in a side map keyed by `SelectorContext` AST nodes.                                              |
-| **Koka / Eff / OxCaml Modes**                 | Orthogonal per-slot modal capabilities (`local`/`global`, `unique`/`aliased`, `contended`/`uncontended`) with algebraic effect rows and strict $\top$-default for opaque/polymorphic callees.                                                            | Keep `SlotMode` orthogonal and extensible (ready for `BIP043`'s `Send`/`Sync`/`threadsafe`) and widen any unrecognized union/interface member to $\top$.                                   |
-| **OPAL / Checker Framework Summary Analysis** | Decouples host/bytecode/axiom summary extraction from the abstract transfer function over a finite-height lattice, enabling standalone monotonicity and soundness proofs.                                                                                | Separating `CallTargetResolver` (AST + reflection) from `CallTransfer` (ANTLR-free algebra) unlocks exhaustive Java unit tests of the soundness laws and 1-to-1 mechanization in `BIP046`. |
+|               System / Language               |                                                                                                                      Core Mechanism                                                                                                                      |                                                                             Key Lesson for Babble (`BIP052`)                                                                             |
+|-----------------------------------------------|----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| **Rust MIR Borrow Checker (NLL / Polonius)**  | Lowers functions, methods, closures, `Fn`/`FnMut`/`FnOnce` traits, and operator calls into **one** MIR `Terminator::Call` over uniform place capabilities (`&`, `&mut`, move), with closures represented explicitly as structs carrying captured places. | Never duplicate borrow/exclusivity/move transfer logic per syntactic call kind; treat closures and bound methods uniformly as values carrying captured provenance.                       |
+| **Scala 3 Capture Checking (`CC`)**           | Attaches capture sets directly to function values (`A ->{c} B`), unifying closures, bound methods, and capability polymorphism without syntactic inspection at call sites.                                                                               | Capture provenance belongs on the **abstract value** (`Reachability.Origin.capture`), not in a side map keyed by `SelectorContext` AST nodes.                                            |
+| **Koka / Eff / OxCaml Modes**                 | Orthogonal per-slot modal capabilities (`local`/`global`, `unique`/`aliased`, `contended`/`uncontended`) with algebraic effect rows and strict $\top$-default for opaque/polymorphic callees.                                                            | Keep `SlotMode` orthogonal and extensible (ready for `BIP043`'s `Send`/`Sync`/`threadsafe`) and widen any unrecognized union/interface member to $\top$.                                 |
+| **OPAL / Checker Framework Summary Analysis** | Decouples host/bytecode/axiom summary extraction from the abstract transfer function over a finite-height lattice, enabling standalone monotonicity and soundness proofs.                                                                                | Separating `CallTargetResolver` (AST + reflection) from `CallTransfer` (AST-free algebra) unlocks exhaustive Java unit tests of the soundness laws and 1-to-1 mechanization in `BIP046`. |
 
 ---
 
@@ -126,14 +126,14 @@ flowchart TB
         SUB["Domain Walkers\nInitEffectAnalyzer, MatchEffectAnalyzer,\nTryEffectAnalyzer, OperatorAndLoopEffectAnalyzer"]
     end
 
-    subgraph L2["Layer 2 — ANTLR-Free, Reflection-Free Formal Transfer Core"]
+    subgraph L2["Layer 2 — AST-Free, Reflection-Free Formal Transfer Core"]
         CC["CallContract (~280 LOC)\nSlotMode, ReturnRecipe, CallbackClause,\njoin-semilattice & UNKNOWN (Top)"]
         CT["CallTransfer (~450 LOC)\nSingle 8-step apply(...) transfer:\ncaptures, slots, callbacks, exclusivity, returns"]
         EER["EffectEscapeRules (~320 LOC)\nrecordTargetRead/Mutation, markStored,\nrecordReturn, demote, absorb, joins"]
         EFS["EffectFlowState (~420 LOC)\nCallableConfig + FlowEnv +\nEffectAccum + SymbolicFlowBuilder"]
     end
 
-    subgraph L1["Layer 1 — Existing ANTLR-Free Abstract Domains"]
+    subgraph L1["Layer 1 — Existing AST-Free Abstract Domains"]
         RCH["Reachability (~1,035 LOC)\nOrigin + Provenance + PathKey +\nfirst-class CaptureInfo"]
         EFF["Purity, EffectSet,\nSymbolicEffectSummary (+ ReturnSink)"]
     end
@@ -156,7 +156,7 @@ flowchart TB
     CC --> EFF
 ```
 
-Every class in **Layer 1** and **Layer 2** is **100% ANTLR-free and `java.lang.reflect`-free**, enforced by `ArchitectureBoundaryTestCase.ANTLR_FREE_ANALYSIS_CORES`.
+Every class in **Layer 1** and **Layer 2** is **100% AST-free and `java.lang.reflect`-free**, enforced by `ArchitectureBoundaryTestCase.AST_FREE_ANALYSIS_CORES`.
 
 ---
 
@@ -420,7 +420,7 @@ record CallContract(
 
 ### 3.7 The Single 8-Step `CallTransfer.apply(...)` Algorithm
 
-Every call in Babble executes **one** ANTLR-free, reflection-free transfer function:
+Every call in Babble executes **one** AST-free, reflection-free transfer function:
 
 $$\text{CallTransfer.apply}\bigl(\,\text{contract},\;\text{callee},\;\text{receiver},\;\text{args},\;\text{state},\;\text{sink}\,\bigr) \;\longrightarrow\; \text{Origin}$$
 
@@ -449,7 +449,7 @@ Notice the structural guarantees this immediately establishes:
 
 ### 3.8 Clean Lifetime Separation in `EffectFlowState` & `EffectEscapeRules`
 
-Mirroring `BIP036-I1`'s lifetime separation of `TypeChecker`, `EffectBodyWalker`'s ~35 tangled fields split cleanly into four lifetime-scoped components inside **`EffectFlowState`** (zero ANTLR types, zero `java.lang.reflect.*`):
+Mirroring `BIP036-I1`'s lifetime separation of `TypeChecker`, `EffectBodyWalker`'s ~35 tangled fields split cleanly into four lifetime-scoped components inside **`EffectFlowState`** (zero AST types, zero `java.lang.reflect.*`):
 
 |                                Sub-object                                |                             Lifetime                             |                                                                                                                                                                      Owns                                                                                                                                                                      |
 |--------------------------------------------------------------------------|------------------------------------------------------------------|------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
@@ -458,20 +458,20 @@ Mirroring `BIP036-I1`'s lifetime separation of `TypeChecker`, `EffectBodyWalker`
 | **`EffectAccum`** *(monotone summary accumulator)*                       | Monotonically widens across the body                             | `hermetic`, `deterministic`, `nothrow`, `throwsJavaError`, `terminating`, `uniqueResult`, `mutThis`, `deepMutThis`, `borrowThis`, `readsThis`, `mutParams[]`, `borrowParams[]`, `readParams[]`, `returnParams`, `returnThis`, `returnExternal`, `ctorStoredParams`, `frameReadOwners`, `frameWriteOwners`, `stmtHasSideEffect`, `stmtHasError` |
 | **`SymbolicFlowBuilder`** *(only active when `trackSymbolic`)*           | Accumulates parametric HOF flows for `SymbolicEffectSummary`     | `calledCallbacks`, `symParamFlow`, `symThisFlow`, `symExtFlow`, `symReturnSinks`, `recordCallbackArgFlow`, `recordCallbackReturnSink`, `build(...)`                                                                                                                                                                                            |
 
-And **`EffectEscapeRules`** (~320 LOC, ANTLR-free) owns every abstract ownership/escape transition over `(EffectFlowState, EffectDiagnosticPort)`:
+And **`EffectEscapeRules`** (~320 LOC, AST-free) owns every abstract ownership/escape transition over `(EffectFlowState, EffectDiagnosticPort)`:
 - `recordTargetRead`, `recordTargetMutation`, `markStoredIntoTarget`, `markStoredOrigin`, `markParamEscaped`, `recordReturnOrigin`
 - `bindLocalOrigin`, `demoteUniqueOwner`, `dropUniqueKeepFresh`, `absorbElementIntoLocalContainer`, `absorbFieldIntoLocalContainer`
 - `taintReachableLocals` (absorbing `StoredValueEscapes`)
 - `joinBranchValues` / `atReturn` (absorbing `BranchValueJoins`)
 - `moveOwnedLocal` / `freezeValue` (shared by `move(...)`, `freeze(...)`, and `unique` call consumption!)
 
-Every diagnostic emitted by `CallTransfer` and `EffectEscapeRules` goes through a tiny ANTLR-free callback interface **`EffectDiagnosticPort`** (`void report(String message, Object siteKey)`), implemented by `EffectBodyWalker` to map `siteKey` (`ParserRuleContext`) into `ec.checker.effectDiagnostic(...)` with deduplication (`reportedMessages`). In unit tests, `EffectDiagnosticPort` is simply a `List<String>`!
+Every diagnostic emitted by `CallTransfer` and `EffectEscapeRules` goes through a tiny AST-free callback interface **`EffectDiagnosticPort`** (`void report(String message, Object siteKey)`), implemented by `EffectBodyWalker` to map `siteKey` (`ParserRuleContext`) into `ec.checker.effectDiagnostic(...)` with deduplication (`reportedMessages`). In unit tests, `EffectDiagnosticPort` is simply a `List<String>`!
 
 ---
 
 ## 4. Formal Soundness Laws & Direct Verification (`BIP032` + `BIP046`)
 
-Because `CallContract`, `CallTransfer`, `EffectFlowState`, and `EffectEscapeRules` require **zero ANTLR parse trees and zero Java reflection**, Babble can verify its effect and ownership soundness **algebraically** in milliseconds via package-private JUnit 5 property suites (`CallTransferPropertyTestCase` and `EffectLatticePropertyTestCase`, fulfilling `BIP032` Tier 3 and `src/test/AGENTS.md`):
+Because `CallContract`, `CallTransfer`, `EffectFlowState`, and `EffectEscapeRules` require **no AST and no Java reflection**, Babble can verify its effect and ownership soundness **algebraically** in milliseconds via package-private JUnit 5 property suites (`CallTransferPropertyTestCase` and `EffectLatticePropertyTestCase`, fulfilling `BIP032` Tier 3 and `src/test/AGENTS.md`):
 
 |      # |       Formal Soundness Law        |                                                                                                                                  Statement Verified Directly on Java Lattice Values                                                                                                                                  |
 |-------:|-----------------------------------|----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
@@ -486,7 +486,7 @@ Because `CallContract`, `CallTransfer`, `EffectFlowState`, and `EffectEscapeRule
 
 ### Direct Bridge to `BIP046` (Formal Verification)
 
-In [BIP046](bip046_formal-verification-strategies.md), Track 1 (`BIP046-P1` / `BIP046-P3`) formalizes `BIP044`'s Hierarchies 2 & 3 and builds an executable "Featherweight Babble" Verification-Guided Development (VGD) oracle. Today, comparing a formal specification against `CallEffectAnalyzer.java` requires translating 1,932 lines of AST/reflection-interleaved code. After `BIP052`, the four ANTLR-free classes (`Reachability`, `CallContract`, `CallTransfer`, `EffectEscapeRules`) correspond **1-to-1** to the formal judgment rules of Featherweight Babble — dramatically shrinking the spec-to-Java gap.
+In [BIP046](bip046_formal-verification-strategies.md), Track 1 (`BIP046-P1` / `BIP046-P3`) formalizes `BIP044`'s Hierarchies 2 & 3 and builds an executable "Featherweight Babble" Verification-Guided Development (VGD) oracle. Today, comparing a formal specification against `CallEffectAnalyzer.java` requires translating 1,932 lines of AST/reflection-interleaved code. After `BIP052`, the four AST-free classes (`Reachability`, `CallContract`, `CallTransfer`, `EffectEscapeRules`) correspond **1-to-1** to the formal judgment rules of Featherweight Babble — dramatically shrinking the spec-to-Java gap.
 
 ---
 
@@ -498,7 +498,7 @@ All open questions (`BIP052-Q1`–`Q7`) have been settled (`BIP052-D11`–`D16`)
 - **`BIP052-D2` — First-class `CaptureInfo` on `Reachability.Origin`, retiring `boundMethodReceivers`:** Bound methods and closures carry their captured provenance and frame owners inside `Origin.capture`; `calleeExpr` is evaluated strictly once; all `SelectorContext` AST matching at call sites is removed.
 - **`BIP052-D3` — Unified `CallbackClause` subsuming `calling f`, `SymbolicEffectSummary`, and Java SAMs:** Synchronous invocation, retained-callback contract checks, argument flow, callback-return sinks (`CallbackReturnSink`), capture mutation, and capture-vs-argument exclusivity execute through one callback transfer engine.
 - **`BIP052-D4` — Strict $\top$-default on unknown/unresolved callees, callbacks, and union members:** Unhandled union/interface members widen to `CallContract.UNKNOWN` / `EffectSet.IO_DECLARED` rather than silently passing.
-- **`BIP052-D5` — ANTLR-free, reflection-free core enforced by `ArchitectureBoundaryTestCase`:** `CallContract`, `CallTransfer`, `EffectFlowState`, and `EffectEscapeRules` are added to `ANTLR_FREE_ANALYSIS_CORES`; `EffectBodyWalker` has zero `java.lang.reflect.*` imports (`effectCheckerIsolatesReflection`).
+- **`BIP052-D5` — AST-free, reflection-free core enforced by `ArchitectureBoundaryTestCase`:** `CallContract`, `CallTransfer`, `EffectFlowState`, and `EffectEscapeRules` are added to `AST_FREE_ANALYSIS_CORES`; `EffectBodyWalker` has zero `java.lang.reflect.*` imports (`effectCheckerIsolatesReflection`).
 - **`BIP052-D6` — Explicit lifetime separation in `EffectFlowState`:** Splits `CallableConfig`, `FlowEnv`, `EffectAccum`, and `SymbolicFlowBuilder` (matching `BIP036-I1`'s lifetime model in `TypeChecker`).
 - **`BIP052-D7` — Subsumes `BIP036-P6`'s `EffectBodyWalker`/`CallEffectAnalyzer` split:** Replaces `BIP036-P6`'s mechanical `JavaCallEffectAnalyzer` split with the unified `CallContract`/`CallTransfer`/`CallTargetResolver` architecture, while leaving `EffectAstExtractors` (`AlgebraicAstExtractor` / `ScpAstExtractor`) in `BIP036-P6`.
 - **`BIP052-D8` — Soundness-preserving diagnostic compatibility:** All valid Babble programs keep identical inferred effects and behavior (except `BIP052-D11`'s strict `mut` requirement when minting a bound `mut` method from `this` inside a `shared` method); existing diagnostic messages keep their wording (`AGENTS.md` conventions); newly closed soundness holes emit standard existing exclusivity/borrow/purity errors and are regressed in `src/test/batest/soundness/`.
@@ -529,14 +529,14 @@ flowchart LR
 
 ### `BIP052-I1` — `EffectFlowState` & `EffectEscapeRules` Extraction *(Pure Refactoring)*
 
-1. Extract **`EffectFlowState.java`** (`CallableConfig`, `FlowEnv`, `EffectAccum`, `SymbolicFlowBuilder`) and **`EffectEscapeRules.java`** (consolidating `StoredValueEscapes`, `BranchValueJoins`, and `EffectBodyWalker`'s read/mutation/store/escape/move/freeze/demote transitions) as 100% ANTLR-free, reflection-free classes.
+1. Extract **`EffectFlowState.java`** (`CallableConfig`, `FlowEnv`, `EffectAccum`, `SymbolicFlowBuilder`) and **`EffectEscapeRules.java`** (consolidating `StoredValueEscapes`, `BranchValueJoins`, and `EffectBodyWalker`'s read/mutation/store/escape/move/freeze/demote transitions) as 100% AST-free, reflection-free classes.
 2. Wire `EffectBodyWalker` to consume `TypingResults` (`BIP052-D15`) and move its two `java.lang.reflect.Field`/`Modifier` queries into `JavaEffectResolver`.
-3. Register `EffectFlowState` and `EffectEscapeRules` in `ArchitectureBoundaryTestCase.ANTLR_FREE_ANALYSIS_CORES` and extend `effectCheckerIsolatesReflection` to cover `EffectBodyWalker`.
+3. Register `EffectFlowState` and `EffectEscapeRules` in `ArchitectureBoundaryTestCase.AST_FREE_ANALYSIS_CORES` and extend `effectCheckerIsolatesReflection` to cover `EffectBodyWalker`.
 4. **Exit check:** `EffectBodyWalker` drops from `1,984` → `~750` LOC; zero behavioral or diagnostic change.
 
 ### `BIP052-I2` — `SlotMode` Summaries, `CallContract` & `CallTransfer` Core + Babble / `recurse` / `init` Lowering
 
-1. Introduce ANTLR-free **`CallContract.java`** (`SlotMode`, sealed `ReturnRecipe`, `CallbackClause`, `join`, `UNKNOWN`) and **`CallTransfer.java`** (Steps 1–8).
+1. Introduce AST-free **`CallContract.java`** (`SlotMode`, sealed `ReturnRecipe`, `CallbackClause`, `join`, `UNKNOWN`) and **`CallTransfer.java`** (Steps 1–8).
 2. Migrate `EffectChecker.CallableSummary` and `EffectChecker.JavaCallProfile` from the 4 parallel `boolean[]` arrays to `SlotMode receiverMode` + `SlotMode[] paramModes` (`BIP052-D16`).
 3. Introduce **`CallTargetResolver.java`** (consuming `TypingResults`) and migrate Babble function/method/overload/split-branch calls, `recurse(...)`, builtins, and `init`/`this(...)` constructors onto `CallTargetResolver` → `CallTransfer`.
 4. Add initial **`CallTransferPropertyTestCase.java`** testing Laws L1–L6 directly on Java lattice values.
@@ -575,7 +575,7 @@ flowchart LR
 
 ### 7.1 Delivered File-Size Impact (`org.babblelang.analysis` Effect Core)
 
-|                      Component                      | Before (`master`) |                                                  After `BIP052` |          ANTLR-Free?           |              Reflection-Free?               |
+|                      Component                      | Before (`master`) |                                                  After `BIP052` |           AST-Free?            |              Reflection-Free?               |
 |-----------------------------------------------------|------------------:|----------------------------------------------------------------:|:------------------------------:|:-------------------------------------------:|
 | `EffectBodyWalker.java`                             |     **1,984 LOC** |                                                       1,487 LOC |       No *(AST walker)*        |                   **Yes**                   |
 | `CallEffectAnalyzer.java`                           |     **1,932 LOC** |                                                       *Deleted* |               —                |                      —                      |
@@ -595,12 +595,12 @@ flowchart LR
 | `SymbolicEffectSummary.java`                        |           318 LOC |                         331 LOC *(with `CallbackReturnSink[]`)* |            **Yes**             |                   **Yes**                   |
 | `EffectChecker.java`                                |         1,913 LOC |                         1,888 LOC *(with `SlotMode` summaries)* |       No *(pass driver)*       |                   **Yes**                   |
 
-Every core transfer and lattice class (`CallContract`, `CallTransfer`, `CallbackTransfer`, `EffectFlowState`, `EffectEscapeRules`, `EffectDiagnosticPort`, `Reachability`, `SymbolicEffectSummary`) is registered in `ArchitectureBoundaryTestCase.ANTLR_FREE_ANALYSIS_CORES`, and `EffectBodyWalker`, `CallTargetResolver`, `EffectCallGraph`, and all ANTLR-free cores are enforced reflection-free by `effectCheckerIsolatesReflection`.
+Every core transfer and lattice class (`CallContract`, `CallTransfer`, `CallbackTransfer`, `EffectFlowState`, `EffectEscapeRules`, `EffectDiagnosticPort`, `Reachability`, `SymbolicEffectSummary`) is registered in `ArchitectureBoundaryTestCase.AST_FREE_ANALYSIS_CORES`, and `EffectBodyWalker`, `CallTargetResolver`, `EffectCallGraph`, and all AST-free cores are enforced reflection-free by `effectCheckerIsolatesReflection`.
 
 ### 7.2 Coverage & Exit Criteria
 
 Per `AGENTS.md` and `src/test/AGENTS.md`:
 1. **`.batest.md` coverage (`>= 80%`) + combined unit-test coverage (`>= 90%`):** New and modified classes live in the `Shared Front-End (analysis)` `-Pbatest` scope; positive `.batest.md` specs cover all Babble-reachable paths (`>= 90%` on new/modified code verified via `-crib` JDWP probes), while `CallTransferPropertyTestCase` and `EffectLatticePropertyTestCase` cover lattice-boundary combinations unreachable from Babble syntax.
-2. **Architectural gates:** `ArchitectureBoundaryTestCase` passes with `CallContract`, `CallTransfer`, `EffectFlowState`, and `EffectEscapeRules` in `ANTLR_FREE_ANALYSIS_CORES` and `EffectBodyWalker` reflection-free; `RuntimeBoundaryTestCase` passes untouched.
+2. **Architectural gates:** `ArchitectureBoundaryTestCase` passes with `CallContract`, `CallTransfer`, `EffectFlowState`, and `EffectEscapeRules` in `AST_FREE_ANALYSIS_CORES` and `EffectBodyWalker` reflection-free; `RuntimeBoundaryTestCase` passes untouched.
 3. **Adversarial & parity verification:** Preemptive `-crib` red-team trials (`interpret`, `-O0`, `-O1`, `-O2`, `wasm-O1`, `wasm-O2`) confirm zero regressions and lock every newly closed escape into `src/test/batest/soundness/`.
 4. **Full CI gate:** `./src/tools/ci_gate.sh --argon`, `mvn -q verify -Pbatest`, `-format -check examples src/main/java/org/babblelang/axioms`, and byte-identical `examples/raytracer/assets/scene.ppm` across `-O0`/`-O1`/`-O2` and WebAssembly 3.0.

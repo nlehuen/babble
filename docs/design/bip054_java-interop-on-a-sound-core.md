@@ -122,14 +122,14 @@ A trusted fact never overrides a verified one. Each remains reviewable as one ax
 3. [`JavaCallLowering.java`](../../src/main/java/org/babblelang/analysis/JavaCallLowering.java) (lines 557–558): hardcodes `owner == Collections.class && "nCopies".equals(methodName)` to set the `CallContract.ReturnRecipe.Fresh.aliasesElements` flag added in PR #277.
 4. [`JavaCallLowering.java`](../../src/main/java/org/babblelang/analysis/JavaCallLowering.java) (lines 333–342): hardcodes `Collections`, `Arrays`, `Collection`, `Map`, and `Optional` (expanded in PR #277) alongside `isInterface()`/`isAbstract()` to estimate whether a Java call may throw a `java.lang.Error` (which Babble `catch (e: exception)` does not intercept).
 
-Simultaneously, [`AxiomData.java`](../../src/main/java/org/babblelang/analysis/AxiomData.java) (1,977 LOC) still embeds ANTLR4 parse-tree traversal alongside the immutable `AxiomTable` lookup model, blocking its admission to `ArchitectureBoundaryTestCase.ANTLR_FREE_ANALYSIS_CORES` (`BIP036-P9`).
+Simultaneously, [`AxiomData.java`](../../src/main/java/org/babblelang/analysis/AxiomData.java) (1,977 LOC) still embeds ANTLR4 parse-tree traversal alongside the immutable `AxiomTable` lookup model, blocking its admission to `ArchitectureBoundaryTestCase.AST_FREE_ANALYSIS_CORES` (`BIP036-P9`).
 
 ### 6.2 `BIP054-D1`: `unordered`, `aliasesElements`, and `AxiomParser` Split
 
 1. **Extract `AxiomParser.java` (completing `BIP036-P9`'s axiom split):**
    - Move all ANTLR4 `BabbleParser.*Context` walking, canonical word-order validation, and `.ba` axiom loading out of `AxiomData.java` into a package-private `AxiomParser.java` in `org.babblelang.analysis`.
-   - `AxiomData.java` becomes **100% ANTLR-free** (~800 LOC), owning only the immutable data records (`ClassAxiom`, `MemberAxiom`, `AxiomTable`, `ReturnBound`, `CLASS_WORD_ORDER`, `EFFECT_WORD_ORDER`) and lookup queries.
-   - Add `"AxiomData"` to `ArchitectureBoundaryTestCase.ANTLR_FREE_ANALYSIS_CORES`.
+   - `AxiomData.java` becomes **100% AST-free** (~800 LOC), owning only the immutable data records (`ClassAxiom`, `MemberAxiom`, `AxiomTable`, `ReturnBound`, `CLASS_WORD_ORDER`, `EFFECT_WORD_ORDER`) and lookup queries.
+   - Add `"AxiomData"` to `ArchitectureBoundaryTestCase.AST_FREE_ANALYSIS_CORES`.
 2. **Add `unordered` to `AxiomData.CLASS_WORD_ORDER`:**
    - Extend `CLASS_WORD_ORDER` to:
 
@@ -185,9 +185,9 @@ flowchart LR
   - `[MODIFY]` `src/main/java/org/babblelang/analysis/BytecodeEffectAnalyzer.java` (infer `throwsJavaError` + SCC propagation)
   - `[MODIFY]` `src/main/java/org/babblelang/analysis/JavaEffectResolver.java` (delete `unorderedHashKeyType`, `isCollectionFactoryMethod`)
   - `[MODIFY]` `src/main/java/org/babblelang/analysis/JavaCallLowering.java` (delete hardcoded `Collections.nCopies` & `throwsJavaError` class whitelist)
-  - `[MODIFY]` `src/test/java/org/babblelang/tests/ArchitectureBoundaryTestCase.java` (add `AxiomData` to `ANTLR_FREE_ANALYSIS_CORES`), `AxiomsTestCase.java`
+  - `[MODIFY]` `src/test/java/org/babblelang/tests/ArchitectureBoundaryTestCase.java` (add `AxiomData` to `AST_FREE_ANALYSIS_CORES`), `AxiomsTestCase.java`
 - **Entry criteria:** Clean `origin/master` (post-PR #277); independent of `BIP053`.
-- **Exit criteria:** Zero hardcoded JDK class/method whitelists in `JavaEffectResolver` or `JavaCallLowering`; `AxiomData` 100% ANTLR-free and `<= 1,200` LOC; `AxiomsTestCase` + `-format -check` + `-crib` coverage (`>= 90%` on modified code) + preemptive `BIP032` trials + full `./src/tools/ci_gate.sh` green.
+- **Exit criteria:** Zero hardcoded JDK class/method whitelists in `JavaEffectResolver` or `JavaCallLowering`; `AxiomData` 100% AST-free and `<= 1,200` LOC; `AxiomsTestCase` + `-format -check` + `-crib` coverage (`>= 90%` on modified code) + preemptive `BIP032` trials + full `./src/tools/ci_gate.sh` green.
 
 ### `BIP054-P2` (tentative) — Tiered Contracts
 

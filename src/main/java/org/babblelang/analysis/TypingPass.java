@@ -66,7 +66,7 @@ final class TypingPass {
     final Map<BabbleParser.AxiomExpressionContext, Type> babbleAxiomTypes = new IdentityHashMap<>();
     TypeEnv env = TypeEnv.EMPTY;
 
-    /** Canonical ANTLR-free {@link TypedProgramTree} emitted at the end of this pass. */
+    /** Canonical AST-free {@link TypedProgramTree} emitted at the end of this pass. */
     TypedProgramTree typedTree;
 
     /** AST-to-callableId mapping for this pass's emitted {@link #typedTree}. */
