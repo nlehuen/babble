@@ -187,7 +187,8 @@ flowchart BT
     BIP050["BIP050\nCompiling to native"]
     BIP051["BIP051\nStandard library (std/...)"]
     BIP052["BIP052\nUnified CallContract"]
-    BIP053["BIP053\n2x3 capabilities & TypedTree"]
+    BIP053["BIP053\nSound core: capabilities & TypedTree"]
+    BIP054["BIP054\nJava interop on a sound core"]
 
     %% Supersedes
     BIP008 ==>|supersedes| BIP003
@@ -223,7 +224,9 @@ flowchart BT
     BIP052 -.->|amends| BIP016
     BIP052 -.->|amends| BIP036
     BIP053 -.->|amends| BIP016
-    BIP053 -.->|amends| BIP030
+    BIP054 -.->|amends| BIP019
+    BIP054 -.->|amends| BIP030
+    BIP054 -.->|amends| BIP036
     BIP053 -.->|amends| BIP036
     BIP053 -.->|amends| BIP044
     BIP053 -.->|amends| BIP052
@@ -297,6 +300,8 @@ flowchart BT
     BIP050 --> BIP047
     BIP050 --> BIP051
     BIP050 --> BIP053
+    BIP054 --> BIP052
+    BIP054 --> BIP053
     BIP051 --> BIP047
     BIP052 --> BIP032
     BIP052 --> BIP044
@@ -310,8 +315,8 @@ flowchart BT
     classDef reference fill:#d6e9f8,stroke:#1565c0,stroke-width:1.5px,color:#0d3c61
     class BIP001,BIP002,BIP004,BIP005,BIP006,BIP007,BIP008,BIP009,BIP010,BIP011,BIP012,BIP013,BIP014,BIP016,BIP017,BIP019,BIP020,BIP021,BIP022,BIP023,BIP024,BIP025,BIP027,BIP028,BIP029,BIP030,BIP031,BIP034,BIP037,BIP038,BIP039,BIP040,BIP042,BIP052 implemented
     class BIP026,BIP032,BIP036,BIP041,BIP047 partial
-    class BIP018,BIP033,BIP048,BIP051,BIP053 decided
-    class BIP015,BIP035,BIP043,BIP046,BIP049,BIP050 draft
+    class BIP018,BIP033,BIP048,BIP051 decided
+    class BIP015,BIP035,BIP043,BIP046,BIP049,BIP050,BIP053,BIP054 draft
     class BIP003 obsolete
     class BIP044,BIP045 reference
 
@@ -369,6 +374,7 @@ flowchart BT
     click BIP051 "bip051_standard-library.md"
     click BIP052 "bip052_unified-call-contract-and-effect-checker.md"
     click BIP053 "bip053_unified-capabilities-alias-heap-and-typed-tree.md"
+    click BIP054 "bip054_java-interop-on-a-sound-core.md"
 ```
 
 ## Milestones done
