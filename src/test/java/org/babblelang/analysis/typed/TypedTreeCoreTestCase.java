@@ -9,7 +9,6 @@ import java.util.EnumSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
-import org.babblelang.analysis.Capability;
 import org.babblelang.analysis.EffectSet;
 import org.babblelang.analysis.Type;
 import org.babblelang.effects.Effect;
@@ -84,7 +83,6 @@ class TypedTreeCoreTestCase {
                         false,
                         false,
                         Type.INT,
-                        Capability.DEFAULT,
                         SourceSpan.UNKNOWN,
                         null);
         assertEquals("foo", tree.exprLabel(varRef));
@@ -93,14 +91,7 @@ class TypedTreeCoreTestCase {
                 "this",
                 tree.exprLabel(
                         new TypedExpr.ThisRef(
-                                2,
-                                1,
-                                null,
-                                false,
-                                Type.ANY,
-                                Capability.DEFAULT,
-                                SourceSpan.UNKNOWN,
-                                null)));
+                                2, 1, null, false, Type.ANY, SourceSpan.UNKNOWN, null)));
         assertEquals(
                 "super",
                 tree.exprLabel(
@@ -113,20 +104,12 @@ class TypedTreeCoreTestCase {
                                 null,
                                 null,
                                 Type.ANY,
-                                Capability.DEFAULT,
                                 SourceSpan.UNKNOWN,
                                 null)));
         assertEquals(
                 "recurse",
                 tree.exprLabel(
-                        new TypedExpr.RecurseRef(
-                                4,
-                                1,
-                                null,
-                                Type.ANY,
-                                Capability.DEFAULT,
-                                SourceSpan.UNKNOWN,
-                                null)));
+                        new TypedExpr.RecurseRef(4, 1, null, Type.ANY, SourceSpan.UNKNOWN, null)));
         assertEquals(
                 "42",
                 tree.exprLabel(
@@ -136,7 +119,6 @@ class TypedTreeCoreTestCase {
                                 42,
                                 "42",
                                 Type.INT,
-                                Capability.DEFAULT,
                                 SourceSpan.UNKNOWN,
                                 null)));
     }
@@ -238,16 +220,5 @@ class TypedTreeCoreTestCase {
         assertEquals(1, TypedTreeWalk.copyBools(new boolean[] {true}).length);
         TypedTreeWalk.forEachChild(null, e -> {});
         TypedTreeWalk.forEachPatternExpr(null, e -> {});
-
-        assertTrue(Capability.CONST_UNIQUE.isConst());
-        assertTrue(Capability.CONST_UNIQUE.isUnique());
-        assertTrue(Capability.MUT_BORROWED.isMut());
-        assertTrue(Capability.MUT_BORROWED.isBorrowed());
-        assertTrue(Capability.CONST_SHARED.isShared());
-        assertEquals(Capability.MUT_UNIQUE, Capability.ofParamModifiers(false, false, true));
-        assertEquals(Capability.MUT_SHARED, Capability.ofParamModifiers(true, true, false));
-        assertEquals(Capability.CONST_SHARED, Capability.ofParamModifiers(false, true, false));
-        assertEquals(Capability.MUT_BORROWED, Capability.ofParamModifiers(true, false, false));
-        assertEquals(Capability.CONST_BORROWED, Capability.ofParamModifiers(false, false, false));
     }
 }

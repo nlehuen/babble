@@ -57,7 +57,6 @@ public class ArchitectureBoundaryTestCase {
 
     private static final Set<String> ANTLR_FREE_ANALYSIS_CORES =
             Set.of(
-                    "org/babblelang/analysis/Capability",
                     "org/babblelang/analysis/Type",
                     "org/babblelang/analysis/FieldInitAnalysis",
                     "org/babblelang/analysis/TailCalls",

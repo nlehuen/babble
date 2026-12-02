@@ -1,6 +1,5 @@
 package org.babblelang.analysis.typed;
 
-import org.babblelang.analysis.Capability;
 import org.babblelang.analysis.LoweringTargets;
 import org.babblelang.analysis.Type;
 
@@ -11,7 +10,6 @@ public record TypedParam(
         String name,
         Type type,
         Type declaredType,
-        Capability capability,
         boolean isVar,
         boolean isPrivate,
         boolean isFieldParam,

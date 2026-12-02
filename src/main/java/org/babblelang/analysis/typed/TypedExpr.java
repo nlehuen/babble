@@ -3,7 +3,6 @@ package org.babblelang.analysis.typed;
 import java.lang.reflect.Constructor;
 import java.lang.reflect.Method;
 import java.util.List;
-import org.babblelang.analysis.Capability;
 import org.babblelang.analysis.CoreCollectionSpec;
 import org.babblelang.analysis.LoweringTargets;
 import org.babblelang.analysis.PrimitiveKind;
@@ -12,19 +11,16 @@ import org.babblelang.analysis.TypeNode;
 
 /**
  * Canonical, ANTLR-free structured typed expression hierarchy ({@code BIP053-I1}, {@code
- * BIP053-D10}).
+ * BIP053-D8}).
  *
- * <p>Every node carries its unique {@link #nodeId()}, resolved static {@link #type()}, passive
- * {@link #capability()} (for {@code BIP053-P3}), {@link #span()}, and an opaque {@link
- * #astOrigin()} handle (populated only when an AST-based {@link LoweringSink} such as the
- * interpreter oracle is attached; {@code null} in compile mode).
+ * <p>Every node carries its unique {@link #nodeId()}, resolved static {@link #type()}, {@link
+ * #span()}, and an opaque {@link #astOrigin()} handle (populated only when an AST-based {@link
+ * LoweringSink} such as the interpreter oracle is attached; {@code null} in compile mode).
  */
 public sealed interface TypedExpr {
     int nodeId();
 
     Type type();
-
-    Capability capability();
 
     SourceSpan span();
 
@@ -176,7 +172,6 @@ public sealed interface TypedExpr {
             Object value,
             String rawText,
             Type type,
-            Capability capability,
             SourceSpan span,
             Object astOrigin)
             implements TypedExpr {
@@ -185,10 +180,9 @@ public sealed interface TypedExpr {
                 LiteralKind kind,
                 Object value,
                 Type type,
-                Capability capability,
                 SourceSpan span,
                 Object astOrigin) {
-            this(nodeId, kind, value, null, type, capability, span, astOrigin);
+            this(nodeId, kind, value, null, type, span, astOrigin);
         }
     }
 
@@ -201,7 +195,6 @@ public sealed interface TypedExpr {
             boolean isDefinitelyDefinedExternal,
             boolean resolvesToFileScope,
             Type type,
-            Capability capability,
             SourceSpan span,
             Object astOrigin)
             implements TypedExpr {}
@@ -212,7 +205,6 @@ public sealed interface TypedExpr {
             BindingId binding,
             boolean insideMethod,
             Type type,
-            Capability capability,
             SourceSpan span,
             Object astOrigin)
             implements TypedExpr {}
@@ -226,7 +218,6 @@ public sealed interface TypedExpr {
             LoweringTargets.SuperTargetInfo superTargetInfo,
             TypedTypeRef superTargetRef,
             Type type,
-            Capability capability,
             SourceSpan span,
             Object astOrigin)
             implements TypedExpr {}
@@ -236,7 +227,6 @@ public sealed interface TypedExpr {
             int ownerCallableId,
             BindingId binding,
             Type type,
-            Capability capability,
             SourceSpan span,
             Object astOrigin)
             implements TypedExpr {}
@@ -249,7 +239,6 @@ public sealed interface TypedExpr {
             boolean isDefinitelyDefinedExternal,
             boolean resolvesToFileScope,
             Type type,
-            Capability capability,
             SourceSpan span,
             Object astOrigin)
             implements TypedExpr {}
@@ -259,7 +248,6 @@ public sealed interface TypedExpr {
             NoOpKind kind,
             int initCallableId,
             Type type,
-            Capability capability,
             SourceSpan span,
             Object astOrigin)
             implements TypedExpr {}
@@ -280,7 +268,6 @@ public sealed interface TypedExpr {
             TypedExpr init,
             String sourceText,
             Type type,
-            Capability capability,
             SourceSpan span,
             Object astOrigin)
             implements TypedExpr {}
@@ -295,7 +282,6 @@ public sealed interface TypedExpr {
             String targetText,
             String valueText,
             Type type,
-            Capability capability,
             SourceSpan span,
             Object astOrigin)
             implements TypedExpr {}
@@ -313,7 +299,6 @@ public sealed interface TypedExpr {
             String targetText,
             String valueText,
             Type type,
-            Capability capability,
             SourceSpan span,
             Object astOrigin)
             implements TypedExpr {}
@@ -329,7 +314,6 @@ public sealed interface TypedExpr {
             String targetText,
             String valueText,
             Type type,
-            Capability capability,
             SourceSpan span,
             Object astOrigin)
             implements TypedExpr {}
@@ -347,7 +331,6 @@ public sealed interface TypedExpr {
             boolean[] declaredFinals,
             boolean isNamespaceScope,
             Type type,
-            Capability capability,
             SourceSpan span,
             Object astOrigin)
             implements TypedExpr {
@@ -367,7 +350,6 @@ public sealed interface TypedExpr {
                 boolean[] declaredFinals,
                 boolean isNamespaceScope,
                 Type type,
-                Capability capability,
                 SourceSpan span,
                 Object astOrigin) {
             this(
@@ -381,7 +363,6 @@ public sealed interface TypedExpr {
                     declaredFinals,
                     isNamespaceScope,
                     type,
-                    capability,
                     span,
                     astOrigin);
         }
@@ -393,7 +374,6 @@ public sealed interface TypedExpr {
             TypedExpr thenBranch,
             TypedExpr elseBranch,
             Type type,
-            Capability capability,
             SourceSpan span,
             Object astOrigin)
             implements TypedExpr {}
@@ -405,7 +385,6 @@ public sealed interface TypedExpr {
             TypedExpr body,
             boolean foreverAcknowledged,
             Type type,
-            Capability capability,
             SourceSpan span,
             Object astOrigin)
             implements TypedExpr {}
@@ -425,7 +404,6 @@ public sealed interface TypedExpr {
             TypedCountedRange countedRange,
             TypedExpr body,
             Type type,
-            Capability capability,
             SourceSpan span,
             Object astOrigin)
             implements TypedExpr {}
@@ -435,18 +413,11 @@ public sealed interface TypedExpr {
             LoopId targetLoop,
             TypedExpr value,
             Type type,
-            Capability capability,
             SourceSpan span,
             Object astOrigin)
             implements TypedExpr {}
 
-    record Continue(
-            int nodeId,
-            LoopId targetLoop,
-            Type type,
-            Capability capability,
-            SourceSpan span,
-            Object astOrigin)
+    record Continue(int nodeId, LoopId targetLoop, Type type, SourceSpan span, Object astOrigin)
             implements TypedExpr {}
 
     record Return(
@@ -454,18 +425,11 @@ public sealed interface TypedExpr {
             int ownerCallableId,
             TypedExpr value,
             Type type,
-            Capability capability,
             SourceSpan span,
             Object astOrigin)
             implements TypedExpr {}
 
-    record Forever(
-            int nodeId,
-            TypedExpr body,
-            Type type,
-            Capability capability,
-            SourceSpan span,
-            Object astOrigin)
+    record Forever(int nodeId, TypedExpr body, Type type, SourceSpan span, Object astOrigin)
             implements TypedExpr {}
 
     // ---------------------------------------------------------------- exceptions
@@ -476,7 +440,6 @@ public sealed interface TypedExpr {
             List<TypedCatch> catches,
             TypedExpr finallyBody,
             Type type,
-            Capability capability,
             SourceSpan span,
             Object astOrigin)
             implements TypedExpr {
@@ -485,13 +448,7 @@ public sealed interface TypedExpr {
         }
     }
 
-    record Throw(
-            int nodeId,
-            TypedExpr value,
-            Type type,
-            Capability capability,
-            SourceSpan span,
-            Object astOrigin)
+    record Throw(int nodeId, TypedExpr value, Type type, SourceSpan span, Object astOrigin)
             implements TypedExpr {}
 
     // ---------------------------------------------------------------- pattern matching
@@ -503,7 +460,6 @@ public sealed interface TypedExpr {
             TypedMatchElse elseArm,
             boolean exhaustive,
             Type type,
-            Capability capability,
             SourceSpan span,
             Object astOrigin)
             implements TypedExpr {
@@ -519,7 +475,6 @@ public sealed interface TypedExpr {
             boolean negated,
             LoweringTargets.MembershipTarget membershipTarget,
             Type type,
-            Capability capability,
             SourceSpan span,
             Object astOrigin)
             implements TypedExpr {}
@@ -539,7 +494,6 @@ public sealed interface TypedExpr {
             LoweringTargets.ArgumentBinding argBinding,
             List<Type> typeArgs,
             Type type,
-            Capability capability,
             SourceSpan span,
             Object astOrigin)
             implements TypedExpr {
@@ -568,7 +522,6 @@ public sealed interface TypedExpr {
             List<Type> typeArgs,
             String receiverText,
             Type type,
-            Capability capability,
             SourceSpan span,
             Object astOrigin)
             implements TypedExpr {
@@ -594,7 +547,6 @@ public sealed interface TypedExpr {
             String checkedType,
             String receiverText,
             Type type,
-            Capability capability,
             SourceSpan span,
             Object astOrigin)
             implements TypedExpr {
@@ -613,7 +565,6 @@ public sealed interface TypedExpr {
             Object calleeAstOrigin,
             List<CallArg> args,
             Type type,
-            Capability capability,
             SourceSpan span,
             Object astOrigin)
             implements TypedExpr {
@@ -632,7 +583,6 @@ public sealed interface TypedExpr {
             LoweringTargets.ArgumentBinding argBinding,
             String checkedType,
             Type type,
-            Capability capability,
             SourceSpan span,
             Object astOrigin)
             implements TypedExpr {
@@ -653,7 +603,6 @@ public sealed interface TypedExpr {
             LoweringTargets.ArgumentBinding argBinding,
             List<Type> typeArgs,
             Type type,
-            Capability capability,
             SourceSpan span,
             Object astOrigin)
             implements TypedExpr {
@@ -674,7 +623,6 @@ public sealed interface TypedExpr {
             LoweringTargets.ArrayCreationTarget arrayTarget,
             List<CallArg> args,
             Type type,
-            Capability capability,
             SourceSpan span,
             Object astOrigin)
             implements TypedExpr {
@@ -690,7 +638,6 @@ public sealed interface TypedExpr {
             String calleeText,
             List<CallArg> args,
             Type type,
-            Capability capability,
             SourceSpan span,
             Object astOrigin)
             implements TypedExpr {
@@ -707,7 +654,6 @@ public sealed interface TypedExpr {
             ResolvedOperator methodDispatch,
             String operandText,
             Type type,
-            Capability capability,
             SourceSpan span,
             Object astOrigin)
             implements TypedExpr {}
@@ -721,7 +667,6 @@ public sealed interface TypedExpr {
             String leftText,
             String rightText,
             Type type,
-            Capability capability,
             SourceSpan span,
             Object astOrigin)
             implements TypedExpr {}
@@ -732,7 +677,6 @@ public sealed interface TypedExpr {
             TypedExpr left,
             TypedExpr right,
             Type type,
-            Capability capability,
             SourceSpan span,
             Object astOrigin)
             implements TypedExpr {}
@@ -744,7 +688,6 @@ public sealed interface TypedExpr {
             boolean exclusive,
             Type elemType,
             Type type,
-            Capability capability,
             SourceSpan span,
             Object astOrigin)
             implements TypedExpr {}
@@ -762,7 +705,6 @@ public sealed interface TypedExpr {
             boolean isPublicStaticDef,
             String receiverText,
             Type type,
-            Capability capability,
             SourceSpan span,
             Object astOrigin)
             implements TypedExpr {}
@@ -776,7 +718,6 @@ public sealed interface TypedExpr {
             boolean isStatic,
             String receiverText,
             Type type,
-            Capability capability,
             SourceSpan span,
             Object astOrigin)
             implements TypedExpr {}
@@ -791,18 +732,11 @@ public sealed interface TypedExpr {
             boolean isStatic,
             String receiverText,
             Type type,
-            Capability capability,
             SourceSpan span,
             Object astOrigin)
             implements TypedExpr {}
 
-    record Lambda(
-            int nodeId,
-            int callableId,
-            Type type,
-            Capability capability,
-            SourceSpan span,
-            Object astOrigin)
+    record Lambda(int nodeId, int callableId, Type type, SourceSpan span, Object astOrigin)
             implements TypedExpr {}
 
     record OverloadLiteral(
@@ -810,7 +744,6 @@ public sealed interface TypedExpr {
             List<TypedExpr> alternatives,
             List<Integer> altCallableIds,
             Type type,
-            Capability capability,
             SourceSpan span,
             Object astOrigin)
             implements TypedExpr {
@@ -820,13 +753,7 @@ public sealed interface TypedExpr {
         }
     }
 
-    record TypeDeclExpr(
-            int nodeId,
-            int typeDeclId,
-            Type type,
-            Capability capability,
-            SourceSpan span,
-            Object astOrigin)
+    record TypeDeclExpr(int nodeId, int typeDeclId, Type type, SourceSpan span, Object astOrigin)
             implements TypedExpr {}
 
     record TypeApplyExpr(
@@ -835,7 +762,6 @@ public sealed interface TypedExpr {
             List<Type> typeArgs,
             LoweringTargets.OverloadSelection overloadSelection,
             Type type,
-            Capability capability,
             SourceSpan span,
             Object astOrigin)
             implements TypedExpr {
@@ -851,7 +777,6 @@ public sealed interface TypedExpr {
             TypedExpr expr,
             int targetRank,
             Type type,
-            Capability capability,
             SourceSpan span,
             Object astOrigin)
             implements TypedExpr {}
@@ -861,7 +786,6 @@ public sealed interface TypedExpr {
             TypedExpr expr,
             String expectedDescriptor,
             Type type,
-            Capability capability,
             SourceSpan span,
             Object astOrigin)
             implements TypedExpr {}
@@ -872,7 +796,6 @@ public sealed interface TypedExpr {
             Type targetType,
             String isBuiltin,
             Type type,
-            Capability capability,
             SourceSpan span,
             Object astOrigin)
             implements TypedExpr {}
@@ -883,7 +806,6 @@ public sealed interface TypedExpr {
             Type targetType,
             LoweringTargets.JavaSamTarget samTarget,
             Type type,
-            Capability capability,
             SourceSpan span,
             Object astOrigin)
             implements TypedExpr {}
