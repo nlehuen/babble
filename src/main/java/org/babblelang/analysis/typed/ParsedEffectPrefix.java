@@ -5,7 +5,7 @@ import java.util.Set;
 import org.babblelang.effects.Effect;
 
 /**
- * ANTLR-free declared effect prefix of a {@link TypedCallable}, parsed once in the front end from
+ * AST-free declared effect prefix of a {@link TypedCallable}, parsed once in the front end from
  * {@code fn effectPrefix? (...): unique? T} or {@code init effectPrefix? (...)}.
  */
 public record ParsedEffectPrefix(

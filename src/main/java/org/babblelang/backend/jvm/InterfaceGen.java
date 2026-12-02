@@ -18,7 +18,7 @@ import org.objectweb.asm.ClassWriter;
 import org.objectweb.asm.MethodVisitor;
 
 /**
- * ANTLR-free JVM interface generator for a {@link HirInterface} (RM003-P2, detached in BIP014-I1).
+ * AST-free JVM interface generator for a {@link HirInterface} (RM003-P2, detached in BIP014-I1).
  */
 final class InterfaceGen {
     private final HirEmitter emitter;

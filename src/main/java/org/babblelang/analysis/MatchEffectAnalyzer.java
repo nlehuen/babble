@@ -18,7 +18,7 @@ import org.babblelang.analysis.typed.TypedTreeWalk;
 import org.babblelang.analysis.typed.TypedTypeDecl;
 
 /**
- * ANTLR-free effect, ownership, and case-expression purity analysis for {@code match} expressions
+ * AST-free effect, ownership, and case-expression purity analysis for {@code match} expressions
  * ({@code BIP038}, {@code BIP053-I1}).
  *
  * <p>Every {@code case} pattern expression and {@code if} guard must be side-effect-free (pure): no

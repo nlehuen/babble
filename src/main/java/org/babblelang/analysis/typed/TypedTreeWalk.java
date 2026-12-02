@@ -8,7 +8,7 @@ import java.util.Set;
 import java.util.function.Consumer;
 
 /**
- * Exhaustive, ANTLR-free child traversal helpers for {@link TypedExpr} and {@link TypedPattern}
+ * Exhaustive, AST-free child traversal helpers for {@link TypedExpr} and {@link TypedPattern}
  * ({@code BIP053-I1}).
  */
 public final class TypedTreeWalk {

@@ -8,8 +8,8 @@ import java.util.Set;
 import org.babblelang.common.ClassShape;
 
 /**
- * ANTLR-free lowering, signature, binding, and hierarchy value types produced by static analysis
- * and consumed by {@code ir.hir}, {@code opt}, and {@code compiler} without importing {@link
+ * AST-free lowering, signature, binding, and hierarchy value types produced by static analysis and
+ * consumed by {@code ir.hir}, {@code opt}, and {@code compiler} without importing {@link
  * ScopeAnalysis} (BIP027-D3).
  */
 public final class LoweringTargets {

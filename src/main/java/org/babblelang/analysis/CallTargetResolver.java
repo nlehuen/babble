@@ -12,7 +12,7 @@ import org.babblelang.analysis.typed.TypedOverloadResolution;
 import org.babblelang.analysis.typed.TypedTypeDecl;
 
 /**
- * ANTLR-free resolver that lowers Babble call targets (functions, methods, overloads, split
+ * AST-free resolver that lowers Babble call targets (functions, methods, overloads, split
  * overloads, {@code recurse}, builtins, and {@code init}/{@code this(...)} constructors) into
  * {@link CallContract} + {@link CallTransfer.CallSiteInput} bundles and executes {@link
  * CallTransfer#apply} ({@code BIP052-D1}, {@code BIP052-D15}, {@code BIP052-I2}, {@code

@@ -8,8 +8,8 @@ import java.util.Objects;
 import java.util.Set;
 
 /**
- * ANTLR-free reachability, alias provenance, and path-identity domain for static {@code mut} /
- * {@code borrow} / {@code unique} / exclusivity checking ({@code BIP027-I3}).
+ * AST-free reachability, alias provenance, and path-identity domain for static {@code mut} / {@code
+ * borrow} / {@code unique} / exclusivity checking ({@code BIP027-I3}).
  */
 final class Reachability {
     private Reachability() {}

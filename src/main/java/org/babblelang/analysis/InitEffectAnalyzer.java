@@ -22,7 +22,7 @@ import org.babblelang.common.ClassShape;
 import org.babblelang.effects.Effect;
 
 /**
- * ANTLR-free effect analysis and verification for class/record/object {@code init} blocks,
+ * AST-free effect analysis and verification for class/record/object {@code init} blocks,
  * parameterized constructors, closures, and delegating {@code this(...)} calls ({@code BIP040-D9},
  * {@code BIP053-I1}).
  */

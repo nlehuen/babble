@@ -8,7 +8,7 @@ import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
 
 /**
- * Direct unit tests for the ANTLR-free {@link AlgebraicVerifier} and {@link SizeChangeTermination}
+ * Direct unit tests for the AST-free {@link AlgebraicVerifier} and {@link SizeChangeTermination}
  * cores ({@code BIP027-I6}).
  */
 public class AlgebraicAndTerminationTestCase {

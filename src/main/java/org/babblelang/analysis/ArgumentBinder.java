@@ -8,7 +8,7 @@ import java.util.Set;
 import org.babblelang.analysis.typed.TypedExpr;
 
 /**
- * ANTLR-free call argument binder implementing {@code BIP021-D23} (positional + keyword binding),
+ * AST-free call argument binder implementing {@code BIP021-D23} (positional + keyword binding),
  * variadic rest parameters ({@code BIP021-D5}), and keyword-only parameters ({@code BIP053-I1}).
  */
 final class ArgumentBinder {

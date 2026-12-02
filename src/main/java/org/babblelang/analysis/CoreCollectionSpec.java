@@ -11,7 +11,7 @@ import java.util.SortedSet;
  * {@code sortedset}, {@code map}, {@code sortedmap}, {@code entry}), shared between {@link
  * CollectionCallChecker} and {@link CollectionEffectAnalyzer}.
  *
- * <p>ANTLR-free.
+ * <p>AST-free.
  */
 public enum CoreCollectionSpec {
     LIST("list", List.class, 1, false, KeyProtocol.NONE, false),

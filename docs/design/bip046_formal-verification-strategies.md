@@ -39,7 +39,7 @@ flowchart LR
 
 ## 2. Babble's Verification Surface & Trusted Computing Base (TCB)
 
-Before choosing tools or writing proofs, a verification strategy must draw an honest line between **what is verified** and **what remains in the Trusted Computing Base (TCB)**. Because Babble already factored its analysis and IR into ANTLR-free, compact Layer 1 modules (`BIP010`, `BIP027`, `BIP039`), its highest-leverage verification targets are unusually clean:
+Before choosing tools or writing proofs, a verification strategy must draw an honest line between **what is verified** and **what remains in the Trusted Computing Base (TCB)**. Because Babble already factored its analysis and IR into AST-free, compact Layer 1 modules (`BIP010`, `BIP027`, `BIP039`), its highest-leverage verification targets are unusually clean:
 
 ```mermaid
 flowchart TB
@@ -437,7 +437,7 @@ Synthesizing the ten case studies above yields **ten concrete lessons** directly
 7. **Coinductive DFS cycle caches are high-value early targets.** Both [`ModalKindTable.java`](../../src/main/java/org/babblelang/analysis/ModalKindTable.java#L245-L273) (`assumed` flag) and [`TypeVariance.java`](../../src/main/java/org/babblelang/analysis/TypeVariance.java#L115-L148) (`hitCycle` flag) implement DFS greatest-fixpoint queries with memoization. History in type-checker verification shows mutually recursive generic graphs frequently trigger premature caching bugs — an ideal early proof and Alloy check.
 8. **Falsify fast before proving.** Spending one afternoon encoding a tricky interaction (`TypeAlgebra` multi-mode transitivity, or `BIP043` scoped borrows) in Alloy or property-based Quickcheck/Plausible often finds two or three counterexamples immediately, preventing wasted days trying to prove a false lemma.
 9. **Prioritize by blast radius, not total-compiler completeness.** Formalizing ANTLR4 (`Babble.g4`), full `HirEmitter` ASM generation, or Java reflection has enormous cost and minimal soundness ROI compared to `BIP044`'s 7 bridges, `BIP043` DRF, and `AlgebraicRules`/`PipelineRules`.
-10. **Decouple formal artifacts from AST churn (`BIP015`, `BIP036`).** Because Babble's front end may still evolve (`BIP015` parser decision, `BIP036` front-end simplification), formal models should target Babble's **ANTLR-free Layer 1 abstractions** (`Type`, `ModalKind`, `Purity`, `EffectSet`, `Reachability`, `EGraph` rules) rather than ANTLR parse trees.
+10. **Decouple formal artifacts from AST churn (`BIP015`, `BIP036`).** Because Babble's front end may still evolve (`BIP015` parser decision, `BIP036` front-end simplification), formal models should target Babble's **AST-free Layer 1 abstractions** (`Type`, `ModalKind`, `Purity`, `EffectSet`, `Reachability`, `EGraph` rules) rather than ANTLR parse trees.
 
 ---
 

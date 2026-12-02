@@ -24,7 +24,7 @@ import org.babblelang.analysis.typed.TypedTypeDecl;
 import org.babblelang.runtime.jvm.JavaTypes;
 
 /**
- * ANTLR-free memoized interface-DAG closure index and class/interface hierarchy lowerer over {@link
+ * AST-free memoized interface-DAG closure index and class/interface hierarchy lowerer over {@link
  * TypedProgramTree} ({@code BIP053-I1}).
  */
 final class TypeHierarchyIndex {

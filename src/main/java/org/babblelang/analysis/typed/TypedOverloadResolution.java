@@ -6,7 +6,7 @@ import org.babblelang.analysis.PrimitiveKind;
 import org.babblelang.analysis.Type;
 
 /**
- * ANTLR-free resolution result for a call or operator targeting an overload set ({@code BIP021},
+ * AST-free resolution result for a call or operator targeting an overload set ({@code BIP021},
  * {@code BIP053-I1}).
  */
 public record TypedOverloadResolution(

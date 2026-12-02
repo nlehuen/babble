@@ -25,7 +25,7 @@ import org.objectweb.asm.MethodVisitor;
 import org.objectweb.asm.Type;
 
 /**
- * ANTLR-free JVM class generator for a compiled {@link HirClass} (compiler phase 2, detached in
+ * AST-free JVM class generator for a compiled {@link HirClass} (compiler phase 2, detached in
  * BIP014-I1).
  */
 final class ClassGen {

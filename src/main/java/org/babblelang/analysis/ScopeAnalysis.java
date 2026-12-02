@@ -47,7 +47,7 @@ public final class ScopeAnalysis {
         this.typedTree = typedTree;
     }
 
-    /** Canonical ANTLR-free typed program tree ({@code BIP053-I1}). */
+    /** Canonical AST-free typed program tree ({@code BIP053-I1}). */
     public org.babblelang.analysis.typed.TypedProgramTree typedTree() {
         return typedTree;
     }

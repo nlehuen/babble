@@ -5,8 +5,8 @@ import org.babblelang.analysis.typed.LoweringSink;
 import org.babblelang.analysis.typed.SourceSpan;
 
 /**
- * ANTLR-free host callback interface supplying typing, member-lookup, session/remote summary, and
- * diagnostic services from {@link TypeChecker} to the ANTLR-free {@link EffectChecker} pipeline
+ * AST-free host callback interface supplying typing, member-lookup, session/remote summary, and
+ * diagnostic services from {@link TypeChecker} to the AST-free {@link EffectChecker} pipeline
  * ({@code BIP053-I1}).
  */
 interface EffectHost {

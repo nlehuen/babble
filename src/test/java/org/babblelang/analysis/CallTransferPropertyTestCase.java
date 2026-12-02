@@ -13,8 +13,8 @@ import org.junit.jupiter.api.Test;
 
 /**
  * Direct algebraic Tier-3 property tests verifying Soundness Laws L1–L6 over {@link CallContract},
- * {@link CallTransfer}, {@link EffectFlowState}, and {@link EffectEscapeRules} without ANTLR parse
- * trees or Java reflection ({@code BIP052-D10}, {@code BIP052-I2}).
+ * {@link CallTransfer}, {@link EffectFlowState}, and {@link EffectEscapeRules} without an AST or
+ * Java reflection ({@code BIP052-D10}, {@code BIP052-I2}).
  */
 class CallTransferPropertyTestCase {
 

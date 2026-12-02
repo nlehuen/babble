@@ -11,7 +11,7 @@ import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
 
 /**
- * Direct unit tests for the ANTLR-free {@code BIP027-I5} cores: {@link ModalKindTable} (mode
+ * Direct unit tests for the AST-free {@code BIP027-I5} cores: {@link ModalKindTable} (mode
  * crossing), the shallow modality of {@link Reachability.Origin}, the {@link Purity} lattice, and
  * the lowering of host registrations into axioms ({@link HostEffects.Registry}).
  */

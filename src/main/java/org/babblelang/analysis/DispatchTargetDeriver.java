@@ -29,8 +29,8 @@ import org.babblelang.runtime.jvm.Operators;
 import org.babblelang.runtime.jvm.Range;
 
 /**
- * ANTLR-free static dispatch target derivation ({@code RM001}, {@code RM003}, {@code BIP021},
- * {@code BIP026}, {@code BIP053-I1}) for {@link LoweringAnalyzer}.
+ * AST-free static dispatch target derivation ({@code RM001}, {@code RM003}, {@code BIP021}, {@code
+ * BIP026}, {@code BIP053-I1}) for {@link LoweringAnalyzer}.
  *
  * <p>Uses {@link TypeHierarchyIndex} for O(1) cached interface hierarchy queries and a pre-resolved
  * static {@link RangeOps} table to avoid per-call reflection on range methods.

@@ -25,8 +25,8 @@ import org.babblelang.parser.StringLiterals;
 import org.babblelang.runtime.jvm.Operators;
 
 /**
- * Canonical ANTLR-to-{@link TypedProgramTree} emitter invoked directly by {@link TypingPass}
- * ({@code BIP053-I1}).
+ * Canonical AST-to-{@link TypedProgramTree} emitter invoked directly by {@link TypingPass} ({@code
+ * BIP053-I1}).
  */
 final class TypedTreeEmitter {
 

@@ -12,7 +12,7 @@ import org.babblelang.analysis.PrimitiveKind;
 import org.babblelang.analysis.Type;
 
 /**
- * ANTLR-free side facts computed during typing and consumed by {@code EffectChecker}, {@code
+ * AST-free side facts computed during typing and consumed by {@code EffectChecker}, {@code
  * LoweringAnalyzer}, {@code DispatchTargetDeriver}, and {@code HirBuilder} ({@code BIP053-I1}).
  */
 public final class TypedTypingFacts {

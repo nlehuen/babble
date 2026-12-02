@@ -16,8 +16,8 @@ import org.babblelang.analysis.typed.TypedTreeWalk;
 import org.babblelang.analysis.typed.TypedTypeDecl;
 
 /**
- * ANTLR-free self-tail-call and non-terminating loop/recursion detector over {@link
- * TypedProgramTree} ({@code BIP024-D1}–{@code D8}, {@code BIP053-I1}).
+ * AST-free self-tail-call and non-terminating loop/recursion detector over {@link TypedProgramTree}
+ * ({@code BIP024-D1}–{@code D8}, {@code BIP053-I1}).
  */
 final class TailCalls {
     static final String FOREVER_HINT = ". If this is intended, wrap the expression with forever";

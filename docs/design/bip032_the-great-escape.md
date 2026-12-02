@@ -59,7 +59,7 @@ Adversarial soundness testing for type checkers, effect/ownership analyzers, and
 * **Static-algebra & bytecode-analyzer property testing (QuickCheck / jqwik style + OPAL purity validation):** Checking algebraic laws directly on `TypeAlgebra` (reflexivity, transitivity, join/assignability coherence, `Frozen` preservation, narrowing soundness) and comparing `BytecodeEffectAnalyzer` + curated axioms against live JDK execution (extending Babble's existing `AxiomChecker`, `BIP007-I3`) catches inconsistencies even before a full Babble exploit program is crafted.
 * **Hierarchical delta minimization (`ddmin` / Perses):** Automatically shrinks any randomly generated failing program along parse-tree boundaries down to a minimal reproducer ready to drop directly into a `.batest.md` file, preventing fuzzer findings from becoming unmaintainable noise.
 
-Babble is unusually well positioned to combine all four: it already has a reference `Interpreter`, unified `HIR` `-O0`/`-O1`/`-O2` JVM and WebAssembly 3.0 (`wasm-O1`/`wasm-O2`) compilers with `HirVerifier`, ASM `CheckClassAdapter`, and `WasmVerifier`, `AxiomChecker`, `.batest.md` v2 multi-mode specs (`BIP029`), a fast isolated warm-JVM HTTP `.batest.md` runner (`-crib`, `BIP041-I1`–`I4`), and a modular, ANTLR-free analysis core (`BIP010`, `BIP027`).
+Babble is unusually well positioned to combine all four: it already has a reference `Interpreter`, unified `HIR` `-O0`/`-O1`/`-O2` JVM and WebAssembly 3.0 (`wasm-O1`/`wasm-O2`) compilers with `HirVerifier`, ASM `CheckClassAdapter`, and `WasmVerifier`, `AxiomChecker`, `.batest.md` v2 multi-mode specs (`BIP029`), a fast isolated warm-JVM HTTP `.batest.md` runner (`-crib`, `BIP041-I1`–`I4`), and a modular, AST-free analysis core (`BIP010`, `BIP027`).
 
 ---
 

@@ -11,7 +11,7 @@ import org.babblelang.analysis.PrimitiveKind;
 import org.babblelang.common.ClassShape;
 
 /**
- * ANTLR-free lowering, dispatch, hierarchy, effect, and tail-call facts attached to a {@link
+ * AST-free lowering, dispatch, hierarchy, effect, and tail-call facts attached to a {@link
  * TypedProgramTree} and consumed directly by {@code HirBuilder} ({@code BIP053-I1}).
  *
  * <p>Keyed exclusively by {@code typedNodeId}, {@code patternId}, {@code catchId}, {@code
@@ -20,8 +20,7 @@ import org.babblelang.common.ClassShape;
  */
 public final class TypedLoweringData {
     /**
-     * ANTLR-free overload call alternative target (mirrors {@code
-     * CallMetadata.OverloadCallTarget}).
+     * AST-free overload call alternative target (mirrors {@code CallMetadata.OverloadCallTarget}).
      */
     public record OverloadCallTarget(
             int altIndex,

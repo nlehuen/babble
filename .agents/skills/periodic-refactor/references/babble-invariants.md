@@ -7,14 +7,14 @@ Read this reference before designing decompositions in Phase 2 or executing edit
 `src/test/java/org/babblelang/tests/ArchitectureBoundaryTestCase.java` enforces bytecode-level architectural boundaries on every test run:
 
 - **No reverse dependencies into interpreter**: `analysis`, `ir`, `opt`, `compiler`, `backend.jvm`, `backend.wasm`, and `runtime.wasm` must never reference `org.babblelang.engine.impl.*`.
-- **ANTLR isolation**: Zero `org.antlr.*` or `org.babblelang.parser.*` references in:
+- **AST isolation**: Zero `org.antlr.*` or `org.babblelang.parser.*` references in:
   - `org.babblelang.ir.*` (except `HirBuilder`, `HirDeclLowerer`, `HirCallLowerer`, `HirMatchLowerer`),
   - `org.babblelang.opt.*`,
   - `org.babblelang.compiler.*` (except `BabbleCompiler`),
   - `org.babblelang.backend.jvm.*`,
   - `org.babblelang.backend.wasm.*` and `org.babblelang.runtime.wasm.*`,
-  - any class listed in `ANTLR_FREE_ANALYSIS_CORES`.
-  - *Implication for refactoring `HirBuilder`*: any extracted helper that touches ANTLR parse-tree nodes must stay out of ANTLR-free packages or be explicitly accounted for without weakening ANTLR isolation for the rest of `ir`.
+  - any class listed in `AST_FREE_ANALYSIS_CORES`.
+  - *Implication for refactoring `HirBuilder`*: any extracted helper that touches parse-tree (AST) nodes must stay out of AST-free packages or be explicitly accounted for without weakening AST isolation for the rest of `ir`.
 - **`ScopeAnalysis` isolation**: Zero `ScopeAnalysis` references in `ir` (except HIR bridge), `opt`, `compiler` (except `BabbleCompiler`), `backend.jvm`, `backend.wasm`, or `runtime.wasm`.
 - **`EffectChecker` reflection isolation**: `EffectChecker` must not reference `java.lang.reflect.*` directly (keep reflection in `JavaEffectResolver` / `BytecodeEffectAnalyzer`).
 - **Backend & ASM isolation**:

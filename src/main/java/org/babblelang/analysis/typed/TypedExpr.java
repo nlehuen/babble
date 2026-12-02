@@ -10,8 +10,7 @@ import org.babblelang.analysis.Type;
 import org.babblelang.analysis.TypeNode;
 
 /**
- * Canonical, ANTLR-free structured typed expression hierarchy ({@code BIP053-I1}, {@code
- * BIP053-D8}).
+ * Canonical, AST-free structured typed expression hierarchy ({@code BIP053-I1}, {@code BIP053-D8}).
  *
  * <p>Every node carries its unique {@link #nodeId()}, resolved static {@link #type()}, {@link
  * #span()}, and an opaque {@link #astOrigin()} handle (populated only when an AST-based {@link
@@ -120,7 +119,7 @@ public sealed interface TypedExpr {
             boolean descending,
             PrimitiveKind elemKind) {}
 
-    /** ANTLR-free iterable resolution metadata for a {@code for} loop. */
+    /** AST-free iterable resolution metadata for a {@code for} loop. */
     record ForInfo(
             LoweringTargets.ForKind kind,
             Class<?> arrayClass,

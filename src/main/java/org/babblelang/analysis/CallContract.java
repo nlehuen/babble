@@ -14,7 +14,7 @@ import java.util.Set;
 import org.babblelang.effects.Effect;
 
 /**
- * ANTLR-free, reflection-free formal call contract and semilattice ({@code BIP052-D1}, {@code
+ * AST-free, reflection-free formal call contract and semilattice ({@code BIP052-D1}, {@code
  * BIP052-D3}, {@code BIP052-D4}, {@code BIP052-D16}).
  *
  * <p>Every call target in Babble (Babble function, method, overload, {@code recurse}, constructor,
@@ -236,7 +236,7 @@ record CallContract(
         }
     }
 
-    /** ANTLR-free summary of a curated axiom contract that a retained callback must satisfy. */
+    /** AST-free summary of a curated axiom contract that a retained callback must satisfy. */
     record RetainedContract(
             String keeperLabel,
             String contractOwnerName,

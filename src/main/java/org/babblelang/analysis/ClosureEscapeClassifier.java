@@ -16,7 +16,7 @@ import org.babblelang.analysis.typed.TypedTreeWalk;
 import org.babblelang.analysis.typed.TypedTypeDecl;
 
 /**
- * ANTLR-free syntactic escape classifier for local closures over {@link TypedProgramTree} ({@code
+ * AST-free syntactic escape classifier for local closures over {@link TypedProgramTree} ({@code
  * BIP053-I1}). Identifies frame-local closures (which never outlive their enclosing frame),
  * calling-frame-local closures (which are invoked only synchronously or via {@code calling}
  * parameters), and local bindings captured by escaping closures.

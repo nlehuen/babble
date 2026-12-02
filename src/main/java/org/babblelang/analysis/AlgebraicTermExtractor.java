@@ -19,7 +19,7 @@ import org.babblelang.ir.egraph.EGraph;
 import org.babblelang.ir.egraph.ENode;
 
 /**
- * ANTLR-free algebraic term extractor feeding {@link AlgebraicVerifier} over {@link
+ * AST-free algebraic term extractor feeding {@link AlgebraicVerifier} over {@link
  * org.babblelang.analysis.typed.TypedProgramTree} ({@code BIP027-I6}, {@code BIP053-I1}).
  */
 final class AlgebraicTermExtractor {

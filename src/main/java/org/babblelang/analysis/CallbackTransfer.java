@@ -3,7 +3,7 @@ package org.babblelang.analysis;
 import java.util.List;
 
 /**
- * ANTLR-free, reflection-free unified callback transfer engine executed during Step 5 of {@link
+ * AST-free, reflection-free unified callback transfer engine executed during Step 5 of {@link
  * CallTransfer#apply} ({@code BIP052-D3}, {@code BIP052-D13}, {@code BIP052-D14}).
  *
  * <p>Handles explicit {@code fn calling f} forwarding, implicit parametric {@link

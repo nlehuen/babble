@@ -15,7 +15,7 @@ import java.util.Arrays;
  * ({@code k == 1}).
  *
  * <p>Covers all five Babble discrete integral kinds ({@code byte}, {@code short}, {@code char},
- * {@code int}, {@code long}) with zero ANTLR or HIR dependency. An empty (unreachable) set is
+ * {@code int}, {@code long}) with zero AST or HIR dependency. An empty (unreachable) set is
  * represented by {@code null}.
  */
 public final class IntBounds {

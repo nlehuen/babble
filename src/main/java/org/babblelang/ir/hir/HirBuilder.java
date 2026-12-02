@@ -23,12 +23,12 @@ import org.babblelang.common.ClassShape;
 import org.babblelang.runtime.jvm.Operators;
 
 /**
- * Translates an ANTLR-free {@link TypedProgramTree} and its {@link TypedLoweringData} into an
- * {@link HirModule} ({@code BIP014-I1}, {@code BIP053-I1}).
+ * Translates an AST-free {@link TypedProgramTree} and its {@link TypedLoweringData} into an {@link
+ * HirModule} ({@code BIP014-I1}, {@code BIP053-I1}).
  *
  * <p>Coordinates {@link HirDeclLowerer}, {@link HirCallLowerer}, and {@link HirMatchLowerer}; all
- * HIR lowering, optimization passes, and bytecode/Wasm emitters are completely ANTLR-free and
- * {@code ScopeAnalysis}-free.
+ * HIR lowering, optimization passes, and bytecode/Wasm emitters are completely AST-free and {@code
+ * ScopeAnalysis}-free.
  */
 public final class HirBuilder {
     final String className;

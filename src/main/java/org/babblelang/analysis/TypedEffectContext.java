@@ -5,7 +5,7 @@ import org.babblelang.analysis.typed.SourceSpan;
 import org.babblelang.analysis.typed.TypedProgramTree;
 
 /**
- * ANTLR-free effect-query interface consumed by {@link EffectCallGraph}, {@link
+ * AST-free effect-query interface consumed by {@link EffectCallGraph}, {@link
  * AlgebraicTermExtractor}, and {@link ScpTerminationExtractor} ({@code BIP053-I1}).
  */
 interface TypedEffectContext {

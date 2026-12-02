@@ -17,7 +17,7 @@ import org.babblelang.common.ClassShape;
 
 /**
  * Call, overload dispatch, operator-method, and direct-method lowering for {@link HirBuilder}
- * ({@code BIP053-I1}, ANTLR-free).
+ * ({@code BIP053-I1}, AST-free).
  */
 final class HirCallLowerer {
     private final HirBuilder builder;

@@ -16,7 +16,7 @@ import org.babblelang.analysis.typed.TypedTypeDecl;
 import org.babblelang.effects.Effect;
 
 /**
- * ANTLR-free Babble call-contract builder and symbolic target resolver ({@code BIP052-D1}, {@code
+ * AST-free Babble call-contract builder and symbolic target resolver ({@code BIP052-D1}, {@code
  * BIP053-I1}), extracted from {@link CallTargetResolver}.
  */
 final class BabbleCallContracts {

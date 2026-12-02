@@ -11,7 +11,7 @@ import org.babblelang.analysis.typed.SourceSpan;
 import org.babblelang.analysis.typed.TypedExpr;
 
 /**
- * ANTLR-free exception-handling ({@code throw} / {@code try} / {@code catch} / {@code finally})
+ * AST-free exception-handling ({@code throw} / {@code try} / {@code catch} / {@code finally})
  * effect, {@code nothrow}-restoration, and local-catch provenance analysis ({@code BIP028-D7}–
  * {@code D8}, {@code BIP032}, {@code BIP053-I1}).
  */

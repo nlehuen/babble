@@ -28,7 +28,7 @@ import org.babblelang.common.ClassShape;
  * converged: {@link #setCaching} turns it on for the phases that run on settled types (effect
  * inference and verification), and every change of phase drops what it holds.
  *
- * <p>ANTLR-free.
+ * <p>AST-free.
  */
 final class ModalKindTable {
 

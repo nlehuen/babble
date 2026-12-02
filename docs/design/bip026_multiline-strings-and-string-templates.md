@@ -741,7 +741,7 @@ templatePart: TEMPLATE_TEXT
     * Literal text (and escapes in non-raw modes) emits `TEMPLATE_TEXT`.
 * **No reserved keywords needed for prefixes (`r`, `t`, `rt`):** Under ANTLR4 longest-match lexing, `t"` matches `TEMPLATE_OPEN` (2 chars) whereas `t`, `t(1)`, `t.x`, `def t = 1` match `ID` (1 char). Existing variables named `r`, `t`, or `rt` remain 100% valid!
 * **New type keywords (`template`, `placeholder`):** If exposed as lowercase core type keywords (`BIP026-Q6`), they join `coreTypeKeyword` and `memberName` (just like `array` in `BIP020` and `type` in `BIP023`), keeping `.template` and `.placeholder` valid after `.` / `?.`.
-* **Synergy with `BIP015` (*Down with the ants*):** If Babble later adopts a hand-written lexer/parser (`BIP015` Option 6), this exact 5-token protocol (`TEMPLATE_OPEN`, `TEMPLATE_TEXT`, `TEMPLATE_EXPR_OPEN`, `TEMPLATE_EXPR_CLOSE`, `TEMPLATE_CLOSE`) translates directly to ~40 lines of pure Java with zero parser changes.
+* **Synergy with `BIP015` (*Keeping the AST in the front end*):** If Babble later adopts a hand-written lexer/parser (`BIP015` Option 6), this exact 5-token protocol (`TEMPLATE_OPEN`, `TEMPLATE_TEXT`, `TEMPLATE_EXPR_OPEN`, `TEMPLATE_EXPR_CLOSE`, `TEMPLATE_CLOSE`) translates directly to ~40 lines of pure Java with zero parser changes.
 * *(Note on `ParserGrammarTestCase`: update the file path assertion to verify zero `@parser::members` and zero `}?` in `BabbleParser.g4`.)*
 
 ### 5.2 Exact Compile-Time Dedenting Rules

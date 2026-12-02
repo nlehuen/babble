@@ -36,9 +36,9 @@ import org.objectweb.asm.tree.MethodNode;
  * <ol>
  *   <li>Zero reverse dependencies from {@code analysis}, {@code ir}, {@code opt}, or {@code
  *       compiler} into {@code org.babblelang.engine.impl} (e.g. {@code Interpreter}).
- *   <li>ANTLR isolation: zero {@code org.antlr} or {@code org.babblelang.parser} references in
- *       {@code ir} (outside {@code HirBuilder}), {@code opt}, {@code compiler} (outside the {@code
- *       BabbleCompiler} entry point), and ANTLR-free {@code analysis} core classes.
+ *   <li>AST isolation: zero {@code org.antlr} or {@code org.babblelang.parser} references in {@code
+ *       ir} (outside {@code HirBuilder}), {@code opt}, {@code compiler} (outside the {@code
+ *       BabbleCompiler} entry point), and AST-free {@code analysis} core classes.
  *   <li>{@code ScopeAnalysis} isolation: zero {@code ScopeAnalysis} references in {@code ir}
  *       (outside {@code HirBuilder}), {@code opt}, or {@code compiler} (outside {@code
  *       BabbleCompiler}).
@@ -55,7 +55,7 @@ public class ArchitectureBoundaryTestCase {
 
     private static final Set<String> SOURCE_EXTENSIONS = Set.of(".java", ".g4", ".ba");
 
-    private static final Set<String> ANTLR_FREE_ANALYSIS_CORES =
+    private static final Set<String> AST_FREE_ANALYSIS_CORES =
             Set.of(
                     "org/babblelang/analysis/Type",
                     "org/babblelang/analysis/FieldInitAnalysis",
@@ -152,7 +152,7 @@ public class ArchitectureBoundaryTestCase {
         return dollar >= 0 ? internalName.substring(0, dollar) : internalName;
     }
 
-    private static boolean isAntlrReference(String internalName) {
+    private static boolean isAstReference(String internalName) {
         return internalName.startsWith("org/antlr/")
                 || internalName.startsWith("org/babblelang/parser/");
     }
@@ -184,7 +184,7 @@ public class ArchitectureBoundaryTestCase {
     }
 
     @Test
-    public void antlrIsolatedFromIrOptCompilerAndAnalysisCores() throws Exception {
+    public void astIsolatedFromIrOptCompilerAndAnalysisCores() throws Exception {
         Path root = classesDirectory();
         List<String> classes = new ArrayList<>();
         classes.addAll(compiledClassesUnder(root, "org/babblelang/ir"));
@@ -195,7 +195,7 @@ public class ArchitectureBoundaryTestCase {
         classes.addAll(compiledClassesUnder(root, "org/babblelang/runtime/wasm"));
         for (String cls : compiledClassesUnder(root, "org/babblelang/analysis")) {
             if (cls.startsWith("org/babblelang/analysis/typed/")
-                    || ANTLR_FREE_ANALYSIS_CORES.contains(topLevelClass(cls))) {
+                    || AST_FREE_ANALYSIS_CORES.contains(topLevelClass(cls))) {
                 classes.add(cls);
             }
         }
@@ -209,7 +209,7 @@ public class ArchitectureBoundaryTestCase {
             }
             try (InputStream in = Files.newInputStream(root.resolve(name + ".class"))) {
                 for (String ref : RuntimeBoundaryTestCase.referencedClasses(in)) {
-                    if (isAntlrReference(ref)) {
+                    if (isAstReference(ref)) {
                         violations.add(name + " -> " + ref);
                     }
                 }

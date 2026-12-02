@@ -24,7 +24,7 @@ import org.babblelang.effects.Effect;
 import org.babblelang.runtime.jvm.Operators;
 
 /**
- * ANTLR-free, reflection-free intra-procedural effect body analyzer on {@link TypedProgramTree}
+ * AST-free, reflection-free intra-procedural effect body analyzer on {@link TypedProgramTree}
  * ({@code BIP053-I1}, replacing {@code EffectBodyWalker}).
  *
  * <p>Isolates flow state in {@link EffectFlowState} and ownership/escape transitions in {@link

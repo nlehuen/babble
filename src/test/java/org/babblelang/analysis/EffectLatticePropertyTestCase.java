@@ -13,8 +13,8 @@ import org.junit.jupiter.api.Test;
 /**
  * Exhaustive Tier-3 algebraic lattice property tests for {@link CallContract}, {@link
  * Reachability}, and {@link EffectFlowState} verifying Soundness Law L1 (commutativity,
- * associativity, idempotence, top-bounding, and finite-height loop widening) without ANTLR parse
- * trees ({@code BIP052-D10}, {@code BIP052-I6}).
+ * associativity, idempotence, top-bounding, and finite-height loop widening) without an AST ({@code
+ * BIP052-D10}, {@code BIP052-I6}).
  */
 class EffectLatticePropertyTestCase {
 
