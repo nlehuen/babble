@@ -1,5 +1,6 @@
 package org.babblelang.analysis;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.function.BiConsumer;
 import java.util.function.IntPredicate;
@@ -42,13 +43,22 @@ final class TailCalls {
         this.error = error;
     }
 
+    private record PendingError(String message, SourceSpan span) {}
+
     static void publish(
             TypedProgramTree tree,
             LoweringSink sink,
             IntPredicate callableNothrow,
             IntPredicate loopNothrow,
             BiConsumer<String, SourceSpan> error) {
-        TailCalls tc = new TailCalls(tree, sink, callableNothrow, loopNothrow, error);
+        List<PendingError> pending = new ArrayList<>();
+        TailCalls tc =
+                new TailCalls(
+                        tree,
+                        sink,
+                        callableNothrow,
+                        loopNothrow,
+                        (msg, span) -> pending.add(new PendingError(msg, span)));
         for (TypedCallable callable : tree.callables()) {
             if (callable.isFunction()) {
                 tc.function(callable);
@@ -68,6 +78,13 @@ final class TailCalls {
             for (TypedExpr stmt : decl.staticStatements()) {
                 tc.scanLoops(stmt);
             }
+        }
+        pending.sort(
+                java.util.Comparator.comparingInt((PendingError e) -> e.span().line())
+                        .thenComparingInt(e -> e.span().column())
+                        .thenComparing(PendingError::message));
+        for (PendingError e : pending) {
+            error.accept(e.message(), e.span());
         }
     }
 

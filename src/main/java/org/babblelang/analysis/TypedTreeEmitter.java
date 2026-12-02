@@ -1,8 +1,5 @@
 package org.babblelang.analysis;
 
-import java.lang.reflect.Constructor;
-import java.lang.reflect.Method;
-import java.lang.reflect.Modifier;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -23,46 +20,24 @@ import org.babblelang.analysis.typed.TypedExpr;
 import org.babblelang.analysis.typed.TypedPattern;
 import org.babblelang.analysis.typed.TypedProgramTree;
 import org.babblelang.analysis.typed.TypedTypeDecl;
-import org.babblelang.common.ClassShape;
 import org.babblelang.parser.BabbleParser;
 import org.babblelang.parser.StringLiterals;
 import org.babblelang.runtime.jvm.Operators;
 
 /**
- * Stage-1 builder translating a type-checked ANTLR4 {@link BabbleParser.FileContext} and its {@link
- * TypingResults} into a canonical, ANTLR-free {@link TypedProgramTree} ({@code BIP053-I1}).
- *
- * <p>Transitional for Stage 1: in Stage 2, emission folds directly into {@link TypeChecker} and
- * this builder alongside {@link TypedDeclBuilder}, {@link TypingResults}, and {@link TypedProgram}
- * are deleted.
+ * Canonical ANTLR-to-{@link TypedProgramTree} emitter invoked directly by {@link TypingPass}
+ * ({@code BIP053-I1}).
  */
-final class TypedTreeBuilder {
-    /**
-     * Stage-1 build output with transitional AST-to-Typed lookup maps for incremental migration.
-     */
-    record BuildResult(
-            TypedProgramTree tree,
-            Map<ParserRuleContext, Integer> callableIds,
-            Map<ParserRuleContext, Integer> typeDeclIds,
-            Map<ParserRuleContext, BindingId> declBindings,
-            Map<ParserRuleContext, TypedExpr> exprByCtx) {
-        TypedCallable callableOf(ParserRuleContext ctx) {
-            Integer id = callableIds.get(ctx);
-            return id != null ? tree.callable(id) : null;
-        }
-
-        TypedTypeDecl typeDeclOf(ParserRuleContext ctx) {
-            Integer id = typeDeclIds.get(ctx);
-            return id != null ? tree.typeDecl(id) : null;
-        }
-    }
+final class TypedTreeEmitter {
 
     final BlockScopes pass;
     final TypeChecker checker;
-    final TypingResults results;
+    final TypingPass results;
     final Resolution resolution;
     final boolean captureAstOrigins;
-    final TypedDeclBuilder decls;
+    final TypedDeclEmitter decls;
+    final TypedCallAndPatternEmitter callsAndPatterns;
+    final TypedBindingEmitter bindings;
 
     int nextNodeId = 1;
     int nextBindingId = 1;
@@ -115,27 +90,29 @@ final class TypedTreeBuilder {
     final Deque<Integer> typeDeclStack = new ArrayDeque<>();
     int insideFunctionDepth = 0;
 
-    private TypedTreeBuilder(BlockScopes pass, TypeChecker checker, boolean captureAstOrigins) {
+    private TypedTreeEmitter(BlockScopes pass, TypeChecker checker, boolean captureAstOrigins) {
         this.pass = pass;
         this.checker = checker;
-        this.results = checker.typingResults();
+        this.results = checker.walk;
         this.resolution = pass.analysis.resolution();
         this.captureAstOrigins = captureAstOrigins;
         this.inferredDefsSnapshot = checker.slots.inferredSnapshot(SlotInference.DEFS);
         this.inferredMembersSnapshot = checker.slots.inferredSnapshot(SlotInference.MEMBERS);
         this.inferredParamsSnapshot = checker.slots.inferredSnapshot(SlotInference.PARAMS);
-        this.decls = new TypedDeclBuilder(this);
+        this.decls = new TypedDeclEmitter(this);
+        this.callsAndPatterns = new TypedCallAndPatternEmitter(this);
+        this.bindings = new TypedBindingEmitter(this);
     }
 
-    static BuildResult build(
+    static TypedProgramTree emit(
             BlockScopes pass,
             TypeChecker checker,
             BabbleParser.FileContext file,
             boolean captureAstOrigins) {
-        return new TypedTreeBuilder(pass, checker, captureAstOrigins).run(file);
+        return new TypedTreeEmitter(pass, checker, captureAstOrigins).run(file);
     }
 
-    private BuildResult run(BabbleParser.FileContext file) {
+    private TypedProgramTree run(BabbleParser.FileContext file) {
         for (TypeNode node : pass.types) {
             int tid = nextTypeDeclId++;
             typeNodeIds.put(node, tid);
@@ -216,7 +193,7 @@ final class TypedTreeBuilder {
                         builtTypes,
                         builtCallables,
                         topLevelStmts,
-                        resolveFrameBindings(file),
+                        bindings.resolveFrameBindings(file),
                         Arrays.asList(pass.analysis.declared(file)),
                         pass.analysis.declaredFinals(file),
                         List.of(pass.analysis.exports()),
@@ -233,7 +210,9 @@ final class TypedTreeBuilder {
                 tree.lowering().markLogicRightNarrowed(nid);
             }
         }
-        return new BuildResult(tree, callableIds, typeDeclIds, declBindings, exprByCtx);
+        results.typedTree = tree;
+        results.callableIds = callableIds;
+        return tree;
     }
 
     private void discoverFunctions(ParseTree tree) {
@@ -405,7 +384,7 @@ final class TypedTreeBuilder {
                             capOf(c),
                             spanOf(c),
                             origin(c));
-            case BabbleParser.CallContext c -> buildCall(c);
+            case BabbleParser.CallContext c -> callsAndPatterns.buildCall(c);
             case BabbleParser.BlockExpressionContext c -> buildBlock(c.block(), c);
             case BabbleParser.NegateContext c -> buildUnary(c, TypedExpr.UnaryKind.NEGATE);
             case BabbleParser.BooleanNotContext c -> buildUnary(c, TypedExpr.UnaryKind.NOT);
@@ -533,7 +512,7 @@ final class TypedTreeBuilder {
         if (resolution != null) {
             Resolution.Variable v = resolution.variable(ctx);
             if (v != null) {
-                BindingId binding = resolveResolutionVar(v, ctx);
+                BindingId binding = bindings.resolveResolutionVar(v, ctx);
                 return new TypedExpr.VarRef(
                         nextNodeId++,
                         binding,
@@ -595,7 +574,7 @@ final class TypedTreeBuilder {
                         wrapperCtx != null,
                         innerWiden,
                         pass.analysis.opensScope(block),
-                        resolveFrameBindings(block),
+                        bindings.resolveFrameBindings(block),
                         Arrays.asList(pass.analysis.declared(block)),
                         pass.analysis.declaredFinals(block),
                         resolution != null && resolution.isNamespaceScope(block),
@@ -679,7 +658,8 @@ final class TypedTreeBuilder {
     private TypedExpr buildFor(BabbleParser.ForExpressionContext ctx) {
         LoopId lid = new LoopId(nextLoopId++);
         TypedExpr iterable = buildExpr(ctx.iterable);
-        BindingId binding = registerBinding(ctx, ctx.name.getText(), BindingId.BindingKind.FOR_VAR);
+        BindingId binding =
+                bindings.registerBinding(ctx, ctx.name.getText(), BindingId.BindingKind.FOR_VAR);
         TypeChecker.ForIterableInfo info = results.forInfos.get(ctx);
         TypedExpr.ForInfo forInfo =
                 info != null
@@ -722,7 +702,7 @@ final class TypedTreeBuilder {
         for (BabbleParser.CatchClauseContext cc : ctx.catchClause()) {
             BindingId b =
                     cc.name != null
-                            ? registerBinding(
+                            ? bindings.registerBinding(
                                     cc, cc.name.getText(), BindingId.BindingKind.CATCH_VAR)
                             : null;
             catches.add(
@@ -755,7 +735,7 @@ final class TypedTreeBuilder {
             arms.add(
                     new TypedExpr.TypedMatchArm(
                             buildPattern(cc.pattern()),
-                            resolveFrameBindings(cc),
+                            bindings.resolveFrameBindings(cc),
                             cc.guard != null ? buildExpr(cc.guard) : null,
                             buildBlock(cc.armBlock, null),
                             results.widened.getOrDefault(cc.armBlock, 0),
@@ -767,7 +747,7 @@ final class TypedTreeBuilder {
             BabbleParser.ElseClauseContext ec = ctx.elseClause();
             BindingId eb =
                     ec.name != null
-                            ? registerBinding(
+                            ? bindings.registerBinding(
                                     ec, ec.name.getText(), BindingId.BindingKind.PATTERN_VAR)
                             : null;
             elseArm =
@@ -792,7 +772,7 @@ final class TypedTreeBuilder {
     }
 
     private TypedPattern buildPattern(BabbleParser.PatternContext ctx) {
-        return decls.buildPattern(ctx);
+        return callsAndPatterns.buildPattern(ctx);
     }
 
     private TypedExpr buildDef(BabbleParser.DefExpressionContext ctx) {
@@ -815,7 +795,7 @@ final class TypedTreeBuilder {
                         : (isVar
                                 ? BindingId.BindingKind.LOCAL_VAR
                                 : BindingId.BindingKind.LOCAL_DEF);
-        BindingId binding = registerBinding(ctx, name, kind);
+        BindingId binding = bindings.registerBinding(ctx, name, kind);
         TypedExpr init = ctx.value != null ? buildExpr(ctx.value) : null;
         TypedExpr unwrappedInit = unwrapSingleExprBlock(init);
         if (binding != null
@@ -857,12 +837,12 @@ final class TypedTreeBuilder {
         String targetText = SyntaxText.targetText(ctx);
         String valueText = ctx.value.getText();
         TypedExpr rhs = buildExpr(ctx.value);
-        TypedExpr.ResolvedOperator resolvedOp = resolveOperatorDispatch(ctx, compoundOp);
+        TypedExpr.ResolvedOperator resolvedOp = bindings.resolveOperatorDispatch(ctx, compoundOp);
 
         if (recvCtx == null) {
             return new TypedExpr.Assign(
                     nextNodeId++,
-                    resolveRefBinding(ctx, name),
+                    bindings.resolveRefBinding(ctx, name),
                     name,
                     compoundOp,
                     resolvedOp,
@@ -920,7 +900,9 @@ final class TypedTreeBuilder {
 
     private TypedExpr buildThis(BabbleParser.ThisExpressionContext ctx) {
         BindingId binding =
-                resolution != null ? resolveResolutionVar(resolution.variable(ctx), ctx) : null;
+                resolution != null
+                        ? bindings.resolveResolutionVar(resolution.variable(ctx), ctx)
+                        : null;
         return new TypedExpr.ThisRef(
                 nextNodeId++,
                 typeDeclStack.isEmpty() ? -1 : typeDeclStack.peek(),
@@ -966,7 +948,7 @@ final class TypedTreeBuilder {
         return new TypedExpr.RecurseRef(
                 nextNodeId++,
                 currentCallableId(),
-                resolveRefBinding(ctx, "recurse"),
+                bindings.resolveRefBinding(ctx, "recurse"),
                 typeOf(ctx),
                 capOf(ctx),
                 spanOf(ctx),
@@ -976,13 +958,13 @@ final class TypedTreeBuilder {
     private TypedExpr buildSelector(BabbleParser.SelectorContext ctx) {
         String name = ScopeAnalysis.selectorName(ctx);
         if (ctx.expression() == null) {
-            BindingId binding = resolveRefBinding(ctx, name);
-            boolean isFrame = binding != null && isFrameBinding(binding);
+            BindingId binding = bindings.resolveRefBinding(ctx, name);
+            boolean isFrame = binding != null && bindings.isFrameBinding(binding);
             return new TypedExpr.VarRef(
                     nextNodeId++,
                     binding,
                     name,
-                    classifyVarRef(ctx, name, binding),
+                    bindings.classifyVarRef(ctx, name, binding),
                     !isFrame && pass.analysis.isFinalName(ctx, name),
                     !isFrame && pass.analysis.isDefinitelyDefinedFromSessionOrPrelude(ctx, name),
                     !isFrame && pass.analysis.resolvesToFileScope(ctx, name),
@@ -1079,309 +1061,11 @@ final class TypedTreeBuilder {
                 origin(ctx));
     }
 
-    private TypedExpr buildCall(BabbleParser.CallContext ctx) {
-        List<TypedExpr.CallArg> args = buildCallArgs(ctx);
-        LoweringTargets.ArgumentBinding argBinding = pass.analysis.calls().argumentBinding(ctx);
-        String checkedType = results.callChecks.get(ctx);
-        Type callType = typeOf(ctx);
-        Capability callCap = capOf(ctx);
-        String calleeText = ctx.expression().getText();
-        int calleeLine = ctx.expression().getStart().getLine();
-        String calleeCheckedType = results.callChecks.get(ctx.expression());
-
-        Type calleeType = typeOf(ctx.expression());
-        if (ctx.expression() instanceof BabbleParser.SelectorContext sel
-                && sel.expression() instanceof BabbleParser.SuperExpressionContext sup) {
-            BindingId selBinding =
-                    resolution != null && resolution.variable(sel) != null
-                            ? resolveResolutionVar(resolution.variable(sel), sel)
-                            : null;
-            return new TypedExpr.CallSuper(
-                    nextNodeId++,
-                    (TypedExpr.SuperRef) buildExpr(sup),
-                    ScopeAnalysis.selectorName(sel),
-                    selBinding,
-                    calleeText,
-                    calleeType,
-                    origin(sel),
-                    args,
-                    callType,
-                    callCap,
-                    spanOf(ctx),
-                    origin(ctx));
-        }
-
-        Method javaMethod = checker.callSolver.resolvedMethod(ctx);
-        Constructor<?> javaCtor = checker.callSolver.resolvedConstructor(ctx);
-        if (javaMethod != null || javaCtor != null) {
-            TypedExpr recv = null;
-            boolean hasRecvSel = false;
-            boolean safe = false;
-            String recvText = null;
-            if (javaMethod != null
-                    && ctx.expression() instanceof BabbleParser.SelectorContext sel
-                    && sel.expression() != null
-                    && isDirectJavaMethodSelector(sel, javaMethod)) {
-                recv = buildExpr(sel.expression());
-                hasRecvSel = true;
-                safe = sel.safe != null;
-                recvText = sel.expression().getText();
-            } else {
-                recv = buildExpr(ctx.expression());
-                recvText = calleeText;
-            }
-            TypedExpr.JavaMemberRef ref =
-                    javaMethod != null
-                            ? new TypedExpr.JavaMemberRef(
-                                    javaMethod.getDeclaringClass(),
-                                    javaMethod.getName(),
-                                    javaMethod,
-                                    null,
-                                    Modifier.isStatic(javaMethod.getModifiers()))
-                            : new TypedExpr.JavaMemberRef(
-                                    javaCtor.getDeclaringClass(), "<init>", null, javaCtor, false);
-            return new TypedExpr.CallJava(
-                    nextNodeId++,
-                    recv,
-                    hasRecvSel,
-                    safe,
-                    ref,
-                    checker.callSolver.isResolvedVarArgs(ctx),
-                    calleeType,
-                    origin(ctx.expression()),
-                    calleeText,
-                    calleeLine,
-                    calleeCheckedType,
-                    args,
-                    checkedType,
-                    recvText,
-                    callType,
-                    callCap,
-                    spanOf(ctx),
-                    origin(ctx));
-        }
-
-        if (calleeType instanceof Type.ArrayOfFactory aof) {
-            return new TypedExpr.ArrayNew(
-                    nextNodeId++,
-                    aof.element(),
-                    true,
-                    buildExpr(ctx.expression()),
-                    calleeType,
-                    origin(ctx.expression()),
-                    calleeText,
-                    pass.analysis.lowering().arrayCreationTarget(ctx),
-                    args,
-                    callType,
-                    callCap,
-                    spanOf(ctx),
-                    origin(ctx));
-        }
-        if (calleeType instanceof Type.CoreCollection cc) {
-            if ("array".equals(cc.kind())) {
-                Type elem = cc.typeArguments().isEmpty() ? Type.ANY : cc.typeArguments().get(0);
-                return new TypedExpr.ArrayNew(
-                        nextNodeId++,
-                        elem,
-                        false,
-                        buildExpr(ctx.expression()),
-                        calleeType,
-                        origin(ctx.expression()),
-                        calleeText,
-                        pass.analysis.lowering().arrayCreationTarget(ctx),
-                        args,
-                        callType,
-                        callCap,
-                        spanOf(ctx),
-                        origin(ctx));
-            }
-            BabbleParser.ExpressionContext directCallee =
-                    ctx.expression() instanceof BabbleParser.TypeApplyContext ta
-                            ? ta.expression()
-                            : ctx.expression();
-            if (directCallee instanceof BabbleParser.CoreCollectionContext) {
-                CoreCollectionSpec spec = CoreCollectionSpec.of(cc.kind());
-                if (spec != null) {
-                    return new TypedExpr.CollectionNew(
-                            nextNodeId++,
-                            spec,
-                            cc.typeArguments(),
-                            calleeText,
-                            args,
-                            callType,
-                            callCap,
-                            spanOf(ctx),
-                            origin(ctx));
-                }
-            }
-        }
-        if (pass.analysis.calls().isDelegatingThisCall(ctx)) {
-            int ctorIdx = results.resolvedConstructorIndices.getOrDefault(ctx, 0);
-            int ownerTid = typeDeclStack.isEmpty() ? -1 : typeDeclStack.peek();
-            return new TypedExpr.CallBabble(
-                    nextNodeId++,
-                    -1,
-                    buildExpr(ctx.expression()),
-                    calleeText,
-                    false,
-                    true,
-                    ctorIdx,
-                    ownerTid,
-                    args,
-                    argBinding,
-                    List.of(),
-                    callType,
-                    callCap,
-                    spanOf(ctx),
-                    origin(ctx));
-        }
-        if (calleeType instanceof Type.ClassValue cv) {
-            int ctorIdx = results.resolvedConstructorIndices.getOrDefault(ctx, 0);
-            return new TypedExpr.NewBabble(
-                    nextNodeId++,
-                    cv.node(),
-                    typeNodeIds.getOrDefault(cv.node(), -1),
-                    ctorIdx,
-                    cv.node().kind == ClassShape.Kind.VALUE_CLASS,
-                    buildExpr(ctx.expression()),
-                    calleeText,
-                    args,
-                    argBinding,
-                    cv.typeArguments(),
-                    callType,
-                    callCap,
-                    spanOf(ctx),
-                    origin(ctx));
-        }
-        if (ctx.expression() instanceof BabbleParser.SelectorContext sel
-                && sel.expression() != null) {
-            TypedExpr recv = buildExpr(sel.expression());
-            String mName = ScopeAnalysis.selectorName(sel);
-            Type recvNonNull = TypeAlgebra.unwrapFrozen(Type.withoutNull(recv.type()));
-            TypeNode ownerNode = null;
-            TypeNode.Member m = null;
-            boolean isStatic = false;
-            if (recvNonNull instanceof Type.Instance inst) {
-                ownerNode = inst.node();
-                m = MemberTypes.findMember(ownerNode, mName);
-            } else if (recvNonNull instanceof Type.ClassValue cv) {
-                ownerNode = cv.node();
-                isStatic = true;
-                m = ownerNode.statics.get(mName);
-            }
-            if (m != null && m.isMethod()) {
-                int targetCid = m.function != null ? callableIds.getOrDefault(m.function, -1) : -1;
-                return new TypedExpr.CallMethod(
-                        nextNodeId++,
-                        recv,
-                        sel.safe != null,
-                        mName,
-                        ownerNode,
-                        targetCid,
-                        isStatic,
-                        pass.analysis.isPublicStaticDefSelect(sel),
-                        calleeType,
-                        origin(sel),
-                        calleeText,
-                        calleeLine,
-                        calleeCheckedType,
-                        args,
-                        argBinding,
-                        List.of(),
-                        sel.expression().getText(),
-                        callType,
-                        callCap,
-                        spanOf(ctx),
-                        origin(ctx));
-            }
-        }
-        TypedExpr callee = buildExpr(ctx.expression());
-        int targetCid = -1;
-        if (calleeType instanceof Type.Function fn) {
-            BabbleParser.FunctionLiteralContext lit = results.literalOf(fn);
-            if (lit != null) {
-                targetCid = callableIds.getOrDefault(lit, -1);
-            }
-        }
-        if (targetCid > 0) {
-            return new TypedExpr.CallBabble(
-                    nextNodeId++,
-                    targetCid,
-                    callee,
-                    calleeText,
-                    targetCid == currentCallableId(),
-                    false,
-                    -1,
-                    -1,
-                    args,
-                    argBinding,
-                    List.of(),
-                    callType,
-                    callCap,
-                    spanOf(ctx),
-                    origin(ctx));
-        }
-        return new TypedExpr.InvokeValue(
-                nextNodeId++,
-                callee,
-                calleeText,
-                calleeLine,
-                calleeCheckedType,
-                args,
-                argBinding,
-                checkedType,
-                callType,
-                callCap,
-                spanOf(ctx),
-                origin(ctx));
-    }
-
-    private boolean isDirectJavaMethodSelector(
-            BabbleParser.SelectorContext sel, Method javaMethod) {
-        String selName = ScopeAnalysis.selectorName(sel);
-        if (!selName.equals(javaMethod.getName())) {
-            return false;
-        }
-        Type recvType = TypeAlgebra.unwrapFrozen(Type.withoutNull(typeOf(sel.expression())));
-        if (recvType instanceof Type.Module) {
-            return false;
-        }
-        if (recvType instanceof Type.Instance inst
-                && MemberTypes.findMember(inst.node(), selName) != null) {
-            return false;
-        }
-        if (recvType instanceof Type.ClassValue cv && cv.node().statics.containsKey(selName)) {
-            return false;
-        }
-        return true;
-    }
-
-    private List<TypedExpr.CallArg> buildCallArgs(BabbleParser.CallContext ctx) {
-        List<BabbleParser.CallParameterContext> rawArgs = ctx.callParameters().callParameter();
-        LoweringTargets.SpreadAdapt[] adapts = checker.callSolver.resolvedSpreadAdapts(ctx);
-        List<TypedExpr.CallArg> out = new ArrayList<>(rawArgs.size());
-        for (int i = 0; i < rawArgs.size(); i++) {
-            BabbleParser.CallParameterContext cp = rawArgs.get(i);
-            out.add(
-                    new TypedExpr.CallArg(
-                            ScopeAnalysis.callParamName(cp),
-                            cp.spread != null,
-                            buildExpr(cp.expression()),
-                            cp.expression().getText(),
-                            adapts != null && i < adapts.length ? adapts[i] : null,
-                            results.widened.getOrDefault(cp.expression(), 0),
-                            results.samTargets.get(cp.expression()),
-                            results.callChecks.get(cp.expression()),
-                            origin(cp)));
-        }
-        return out;
-    }
-
     private TypedExpr buildUnary(ParserRuleContext ctx, TypedExpr.UnaryKind kind) {
         if (kind == TypedExpr.UnaryKind.NEGATE) {
             Object folded = resolvedLit(ctx);
             if (folded != null) {
-                return literal(ctx, TypedDeclBuilder.literalKindForValue(folded), folded);
+                return literal(ctx, TypedDeclEmitter.literalKindForValue(folded), folded);
             }
             if (ctx instanceof BabbleParser.NegateContext neg
                     && neg.operand instanceof BabbleParser.IntegerContext lit) {
@@ -1412,7 +1096,7 @@ final class TypedTreeBuilder {
                 nextNodeId++,
                 kind,
                 buildExpr(operandCtx),
-                resolveOperatorDispatch(ctx, opStr),
+                bindings.resolveOperatorDispatch(ctx, opStr),
                 operandCtx.getText(),
                 typeOf(ctx),
                 capOf(ctx),
@@ -1427,7 +1111,7 @@ final class TypedTreeBuilder {
                 op,
                 buildExpr(ctx.left),
                 buildExpr(ctx.right),
-                resolveOperatorDispatch(ctx, op),
+                bindings.resolveOperatorDispatch(ctx, op),
                 ctx.left.getText(),
                 ctx.right.getText(),
                 typeOf(ctx),
@@ -1477,270 +1161,6 @@ final class TypedTreeBuilder {
         int tid = node != null ? decls.ensureTypeDeclBuilt(node) : -1;
         return new TypedExpr.TypeDeclExpr(
                 nextNodeId++, tid, typeOf(ctx), capOf(ctx), spanOf(ctx), origin(ctx));
-    }
-
-    // ---------------------------------------------------------------- bindings & helpers
-
-    BindingId registerBinding(ParserRuleContext declCtx, String name, BindingId.BindingKind kind) {
-        if (declCtx == null) {
-            return null;
-        }
-        BindingId existing = declBindings.get(declCtx);
-        if (existing != null) {
-            return existing;
-        }
-        Resolution.Variable v = resolution != null ? resolution.variable(declCtx) : null;
-        Object key = v != null ? v : declCtx;
-        BindingId id = bindingIds.get(key);
-        if (id == null) {
-            id = new BindingId(nextBindingId++, name, kind);
-            bindingIds.put(key, id);
-        }
-        declBindings.put(declCtx, id);
-        if (!bindingInfos.containsKey(id)) {
-            Type dt = declTypeOf(declCtx);
-            Type declared = declaredAnnotationType(declCtx);
-            boolean isExport =
-                    declCtx instanceof BabbleParser.DefExpressionContext def
-                            && checker.callableTyper.isExported(def);
-            boolean isPrivate =
-                    (declCtx instanceof BabbleParser.DefExpressionContext def
-                                    && def.PRIVATE() != null)
-                            || (declCtx instanceof BabbleParser.ClassParamContext cp
-                                    && cp.PRIVATE() != null);
-            int ownerTid =
-                    v != null && v.method() != null ? typeDeclIds.getOrDefault(v.method(), -1) : -1;
-            int ownerCid =
-                    ownerTid > 0
-                            ? 0
-                            : (v != null && v.method() != null
-                                    ? callableIds.getOrDefault(v.method(), 0)
-                                    : currentCallableId());
-            ScopeNode defScope = pass.definitionScopes.get(declCtx);
-            int enclosingFnCid = 0;
-            for (ScopeNode s = defScope; s != null; s = s.parent) {
-                if (s.kind == ScopeNode.Kind.FUNCTION
-                        && s.owner instanceof BabbleParser.FunctionLiteralContext fn) {
-                    enclosingFnCid = callableIds.getOrDefault(fn, 0);
-                    break;
-                }
-                if (s.kind == ScopeNode.Kind.CLASS_BODY
-                        || s.kind == ScopeNode.Kind.STATIC_BODY
-                        || s.kind == ScopeNode.Kind.INTERFACE_BODY) {
-                    break;
-                }
-            }
-            boolean isMemberOrStatic =
-                    declCtx instanceof BabbleParser.DefExpressionContext def
-                            && (pass.analysis.lowering().defTarget(def).kind()
-                                            == LoweringTargets.DefKind.MEMBER
-                                    || pass.analysis.lowering().defTarget(def).kind()
-                                            == LoweringTargets.DefKind.STATIC);
-            boolean isFileScope = defScope != null && defScope.kind == ScopeNode.Kind.FILE;
-            boolean isStaticBody = defScope != null && defScope.kind == ScopeNode.Kind.STATIC_BODY;
-            boolean isClassOrIfaceBody =
-                    defScope != null
-                            && (defScope.kind == ScopeNode.Kind.CLASS_BODY
-                                    || defScope.kind == ScopeNode.Kind.INTERFACE_BODY);
-            bindingInfos.put(
-                    id,
-                    new BindingInfo(
-                            id,
-                            dt,
-                            declared,
-                            Capability.ofType(dt),
-                            PrimitiveKind.of(dt),
-                            ScopeAnalysis.isVar(declCtx),
-                            checker.isReassigned(declCtx),
-                            isExport,
-                            isPrivate,
-                            checker.inFile(declCtx),
-                            false,
-                            ownerCid,
-                            ownerTid,
-                            enclosingFnCid,
-                            isMemberOrStatic,
-                            isFileScope,
-                            isStaticBody,
-                            isClassOrIfaceBody,
-                            v != null,
-                            v != null ? v.kind() : Resolution.Variable.Kind.DEFINITION,
-                            v != null && v.isCell(),
-                            v != null && v.isCapturedByValue(),
-                            v != null && v.isUsed(),
-                            spanOf(declCtx),
-                            origin(declCtx)));
-        }
-        return id;
-    }
-
-    BindingId resolveRefBinding(ParserRuleContext occurrence, String name) {
-        if (resolution != null) {
-            Resolution.Variable v = resolution.variable(occurrence);
-            if (v != null) {
-                return resolveResolutionVar(v, occurrence);
-            }
-        }
-        ScopeNode scope = checker.occurrenceScopeOf(occurrence);
-        Object resolved = scope != null ? TypeChecker.resolveName(null, name, scope) : null;
-        if (resolved instanceof ParserRuleContext declCtx) {
-            return registerBinding(declCtx, name, BindingId.BindingKind.GLOBAL_DEF);
-        }
-        return null;
-    }
-
-    BindingId resolveResolutionVar(Resolution.Variable v, ParserRuleContext occurrence) {
-        if (v == null) {
-            return null;
-        }
-        BindingId existing = bindingIds.get(v);
-        if (existing != null) {
-            return existing;
-        }
-        if (v.declaration() != null) {
-            return registerBinding(
-                    v.declaration(),
-                    v.name(),
-                    v.kind() == Resolution.Variable.Kind.PARAMETER
-                            ? BindingId.BindingKind.PARAM
-                            : BindingId.BindingKind.LOCAL_DEF);
-        }
-        BindingId.BindingKind kind =
-                v.kind() == Resolution.Variable.Kind.THIS
-                        ? BindingId.BindingKind.THIS
-                        : v.kind() == Resolution.Variable.Kind.RECURSE
-                                ? BindingId.BindingKind.RECURSE
-                                : BindingId.BindingKind.LOCAL_DEF;
-        BindingId synthetic = new BindingId(nextBindingId++, v.name(), kind);
-        bindingIds.put(v, synthetic);
-        Type t = typeOf(occurrence);
-        int ownerTid = v.method() != null ? typeDeclIds.getOrDefault(v.method(), -1) : -1;
-        int ownerCid =
-                ownerTid > 0
-                        ? 0
-                        : (v.method() != null ? callableIds.getOrDefault(v.method(), 0) : 0);
-        bindingInfos.put(
-                synthetic,
-                new BindingInfo(
-                        synthetic,
-                        t,
-                        null,
-                        Capability.ofType(t),
-                        PrimitiveKind.of(t),
-                        false,
-                        false,
-                        false,
-                        false,
-                        true,
-                        false,
-                        ownerCid,
-                        ownerTid,
-                        ownerCid,
-                        false,
-                        false,
-                        false,
-                        false,
-                        true,
-                        v.kind(),
-                        v.isCell(),
-                        v.isCapturedByValue(),
-                        v.isUsed(),
-                        spanOf(occurrence),
-                        null));
-        return synthetic;
-    }
-
-    boolean isFrameBinding(BindingId id) {
-        BindingInfo bi = bindingInfos.get(id);
-        return bi != null && bi.isFrameVar();
-    }
-
-    private TypedExpr.VarRefKind classifyVarRef(
-            BabbleParser.SelectorContext ctx, String name, BindingId binding) {
-        if (binding != null) {
-            return switch (binding.kind()) {
-                case PARAM -> TypedExpr.VarRefKind.PARAM;
-                case GLOBAL_DEF, GLOBAL_VAR -> TypedExpr.VarRefKind.GLOBAL;
-                default -> TypedExpr.VarRefKind.LOCAL;
-            };
-        }
-        Type t = typeOf(ctx);
-        if (t instanceof Type.ClassValue) {
-            return TypedExpr.VarRefKind.CLASS_REF;
-        }
-        if (t instanceof Type.JavaClassValue || t instanceof Type.JavaPackage) {
-            return TypedExpr.VarRefKind.JAVA_CLASS;
-        }
-        ScopeNode scope = checker.occurrenceScopeOf(ctx);
-        if (scope != null
-                && AxiomData.isBabbleValueAxiom(checker.resolveBabbleAxiomNode(name, scope))) {
-            return TypedExpr.VarRefKind.BABBLE_AXIOM;
-        }
-        return TypedExpr.VarRefKind.IMPLICIT;
-    }
-
-    List<BindingId> resolveFrameBindings(ParserRuleContext owner) {
-        return resolution == null || owner == null
-                ? List.of()
-                : mapResolutionVars(resolution.declared(owner));
-    }
-
-    List<BindingId> resolveCapturedBindings(ParserRuleContext owner) {
-        return resolution == null || owner == null
-                ? List.of()
-                : mapResolutionVars(resolution.captured(owner));
-    }
-
-    private List<BindingId> mapResolutionVars(List<Resolution.Variable> vars) {
-        if (vars.isEmpty()) {
-            return List.of();
-        }
-        List<BindingId> out = new ArrayList<>(vars.size());
-        for (Resolution.Variable v : vars) {
-            BindingId id = bindingIds.get(v);
-            if (id == null && v.declaration() != null) {
-                id =
-                        registerBinding(
-                                v.declaration(),
-                                v.name(),
-                                v.kind() == Resolution.Variable.Kind.PARAMETER
-                                        ? BindingId.BindingKind.PARAM
-                                        : BindingId.BindingKind.LOCAL_DEF);
-            }
-            if (id != null) {
-                out.add(id);
-            }
-        }
-        return out;
-    }
-
-    private TypedExpr.ResolvedOperator resolveOperatorDispatch(ParserRuleContext ctx, String op) {
-        if (op == null) {
-            return null;
-        }
-        TypeChecker.ResolvedOverloadCall ov = results.resolvedOverloadCalls.get(ctx);
-        if (ov != null) {
-            int cid =
-                    ov.directTarget() != null
-                            ? callableIds.getOrDefault(ov.directTarget(), -1)
-                            : -1;
-            return new TypedExpr.ResolvedOperator(
-                    Operators.method(op), cid, true, ov.altIndex(), null, null);
-        }
-        Method jm = checker.callSolver.resolvedMethod(ctx);
-        if (jm != null) {
-            return new TypedExpr.ResolvedOperator(jm.getName(), -1, false, -1, null, jm);
-        }
-        return null;
-    }
-
-    boolean isInterfaceOwner(int typeDeclId) {
-        for (Map.Entry<TypeNode, Integer> e : typeNodeIds.entrySet()) {
-            if (e.getValue() == typeDeclId) {
-                return e.getKey().isInterface();
-            }
-        }
-        return false;
     }
 
     int currentCallableId() {

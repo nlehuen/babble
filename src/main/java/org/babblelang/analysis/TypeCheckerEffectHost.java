@@ -145,7 +145,7 @@ final class TypeCheckerEffectHost implements EffectHost {
         if (pass.session == null || fn == null) {
             return null;
         }
-        BabbleParser.FunctionLiteralContext lit = checker.typingResults().literalOf(fn);
+        BabbleParser.FunctionLiteralContext lit = checker.walk.literalOf(fn);
         return lit != null ? pass.session.callableSummaries.get(lit) : null;
     }
 
@@ -166,10 +166,11 @@ final class TypeCheckerEffectHost implements EffectHost {
 
     @Override
     public int memberCallableId(TypeNode.Member member) {
-        if (member == null || member.function == null || checker.builtTypedTree == null) {
+        if (member == null || member.function == null) {
             return 0;
         }
-        return checker.builtTypedTree.callableIds().getOrDefault(member.function, 0);
+        int cid = checker.emittedCallableIdOf(member.function);
+        return Math.max(0, cid);
     }
 
     @Override

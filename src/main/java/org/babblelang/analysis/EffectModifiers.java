@@ -777,7 +777,7 @@ final class EffectModifiers {
                         fn.result(),
                         prefix.mutThis(),
                         false,
-                        TypedTreeBuilder.spanOf(ft));
+                        TypedTreeEmitter.spanOf(ft));
                 validateCallingClause(ft.effectPrefix(), fn.parameters());
             }
         }
@@ -1025,7 +1025,7 @@ final class EffectModifiers {
         if (ctx == null) {
             return Type.ERROR;
         }
-        Type t = checker.typingResults().typeOf(ctx);
+        Type t = checker.walk.typeOf(ctx);
         return t != null ? t : checker.synth(ctx);
     }
 }
