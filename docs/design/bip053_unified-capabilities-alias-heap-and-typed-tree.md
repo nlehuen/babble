@@ -39,7 +39,7 @@ Yet the very next adversarial campaign — **`BIP032` Round 22** (merged in PR #
 - Implementing multi-threaded parallelism (`BIP043`) or native Perceus RC (`BIP050`) — though `BIP053-P2` directly simplifies both (`const shared` subsumes `frozen` for `Sync`, and `const unique` preserves refcount-1 ownership for FBIP/Perceus reuse).
 - Adding lifetime parameters (`'a`) to Babble's surface syntax — `@BORROWED` remains zero-annotation; returned borrows are checked by intra-procedural borrow liveness on `AliasHeap` (§4.6).
 - Backward compatibility: deprecation periods, dual old/new syntax, compatibility flags, or migration tooling for code outside the repository.
-- Owned (`unique`) fields and destructive field reads: stored positions stay non-`unique`, as today (`BIP044` §6.2).
+- Owned (`unique`) fields and destructive field reads: stored positions stay non-`unique`, as today (`BIP044` §6.2). A later BIP can add them on top of the grid. The hard part is an owned field inside an aliased object: while one path borrows `h.f`, another path to `h` (a global, another parameter, a callee) could take `h.f` out and mutate it as its sole owner under the borrow. Preventing that takes either Pony-style rules (values leave an owned field only by an atomic swap, and an owned field read through a `shared` or `@BORROWED` base yields no usable reference) or a borrow checker that works across calls. Neither fits `BIP053`'s annotation-free, frame-local `@BORROWED`.
 
 ### 1.3 Target Front-End Architecture
 
