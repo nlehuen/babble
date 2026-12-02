@@ -434,6 +434,10 @@ final class TypeChecker {
                     }
                     slots.rank(file);
                     slots.converge(file);
+                    // Build Stage-1 TypedProgramTree before inferAll so ANTLR-free analyzers can
+                    // read it during effect inference as well as verification.
+                    this.builtTypedTree = TypedTreeBuilder.build(pass, this, file, true);
+                    pass.analysis.setTypedTree(this.builtTypedTree.tree());
                     // Fields have settled: record kinds can be cached while effects are inferred.
                     modalKinds.setCaching(true);
                     effectChecker.inferAll(file);
@@ -459,7 +463,26 @@ final class TypeChecker {
                             TypedTreeBuilder.build(pass, this, file, true);
                     this.builtTypedTree = builtTree;
                     pass.analysis.setTypedTree(builtTree.tree());
-                    FieldInitAnalysis.run(pass, file, this);
+                    FieldInitAnalysis.run(
+                            builtTree.tree(),
+                            diag::warn,
+                            new FieldInitAnalysis.InitSink() {
+                                @Override
+                                public void onThisFieldInit(Object astOrigin, int memberIndex) {
+                                    if (astOrigin
+                                            instanceof BabbleParser.AssignExpressionContext a) {
+                                        pass.analysis.lowering().markThisFieldInit(a, memberIndex);
+                                    }
+                                }
+
+                                @Override
+                                public void onAllDefFieldsFinalSafe(Object astOrigin) {
+                                    if (astOrigin instanceof BabbleParser.ClassExpressionContext c
+                                            && inFile(c)) {
+                                        pass.analysis.lowering().markAllDefFieldsFinalSafe(c);
+                                    }
+                                }
+                            });
                     modalKinds.setCaching(true);
                     effectChecker.verify(file);
                     modalKinds.setCaching(false);
@@ -521,6 +544,8 @@ final class TypeChecker {
                 return;
             }
             inferredFrom = shapes;
+            this.builtTypedTree = TypedTreeBuilder.build(pass, this, file, true);
+            pass.analysis.setTypedTree(this.builtTypedTree.tree());
             modalKinds.setCaching(true);
             effectChecker.inferAll(file);
             modalKinds.setCaching(false);

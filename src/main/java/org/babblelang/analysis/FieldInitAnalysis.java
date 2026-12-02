@@ -1,169 +1,196 @@
 package org.babblelang.analysis;
 
+import java.util.ArrayList;
 import java.util.BitSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import org.antlr.v4.runtime.ParserRuleContext;
-import org.babblelang.common.ClassShape;
-import org.babblelang.parser.BabbleParser;
+import java.util.function.BiConsumer;
+import java.util.function.Consumer;
+import org.babblelang.analysis.typed.SourceSpan;
+import org.babblelang.analysis.typed.StructuredFlow;
+import org.babblelang.analysis.typed.TypedCallable;
+import org.babblelang.analysis.typed.TypedExpr;
+import org.babblelang.analysis.typed.TypedFieldDecl;
+import org.babblelang.analysis.typed.TypedParam;
+import org.babblelang.analysis.typed.TypedProgramTree;
+import org.babblelang.analysis.typed.TypedTreeWalk;
+import org.babblelang.analysis.typed.TypedTypeDecl;
 
 /**
- * Static definite-initialization, single-assignment ({@code def} fields), and acyclic {@code
- * this(...)} delegation analysis for {@code BIP040} constructors.
- *
- * <p>Runs right after {@link TypeChecker} (when {@code Type.NOTHING} reachability and resolved
- * {@code this(...)} constructor targets are known) and before {@link EffectChecker} and {@link
- * LoweringAnalyzer}.
+ * ANTLR-free static definite-initialization, single-assignment ({@code def} fields), and acyclic
+ * {@code this(...)} delegation analysis for {@code BIP040} constructors over {@link
+ * TypedProgramTree} and {@link StructuredFlow} ({@code BIP053-I1}).
  */
 final class FieldInitAnalysis {
-    private final BlockScopes pass;
-    private final TypeChecker checker;
+    /** Optional callback mirroring {@code this}-field-init facts onto legacy AST metadata. */
+    interface InitSink {
+        InitSink NOOP = new InitSink() {};
+
+        default void onThisFieldInit(Object astOrigin, int memberIndex) {}
+
+        default void onAllDefFieldsFinalSafe(Object astOrigin) {}
+    }
+
+    private static final StructuredFlow.Domain<InitState> INIT_DOMAIN =
+            new StructuredFlow.Domain<>() {
+                @Override
+                public InitState join(InitState a, InitState b) {
+                    return InitState.join(a, b);
+                }
+
+                @Override
+                public InitState copy(InitState s) {
+                    return s.copy();
+                }
+
+                @Override
+                public boolean equivalent(InitState a, InitState b) {
+                    return a.unreachable == b.unreachable && a.da.equals(b.da) && a.du.equals(b.du);
+                }
+            };
+
+    private final TypedProgramTree tree;
+    private final BiConsumer<String, SourceSpan> warn;
+    private final InitSink sink;
+    private final StructuredFlow<InitState> flow = new StructuredFlow<>(INIT_DOMAIN);
     private BitSet suppressedMissing;
 
-    private FieldInitAnalysis(BlockScopes pass, TypeChecker checker) {
-        this.pass = pass;
-        this.checker = checker;
+    private FieldInitAnalysis(
+            TypedProgramTree tree, BiConsumer<String, SourceSpan> warn, InitSink sink) {
+        this.tree = tree;
+        this.warn = warn;
+        this.sink = sink != null ? sink : InitSink.NOOP;
     }
 
-    static void run(BlockScopes pass, BabbleParser.FileContext file, TypeChecker checker) {
-        FieldInitAnalysis analysis = new FieldInitAnalysis(pass, checker);
-        for (TypeNode node : pass.types) {
-            if (node.kind == ClassShape.Kind.INTERFACE) {
+    static void run(TypedProgramTree tree, BiConsumer<String, SourceSpan> warn, InitSink sink) {
+        FieldInitAnalysis analysis = new FieldInitAnalysis(tree, warn, sink);
+        for (TypedTypeDecl decl : tree.types()) {
+            if (decl.isInterface()) {
                 continue;
             }
-            if (node.kind == ClassShape.Kind.OBJECT) {
-                analysis.checkObject(node);
-            } else if (node.ctx instanceof BabbleParser.ClassExpressionContext) {
-                analysis.checkClass(node);
+            if (decl.isObject()) {
+                analysis.checkObject(decl);
+            } else {
+                analysis.checkClass(decl);
             }
         }
     }
 
-    private void checkObject(TypeNode node) {
-        if (node.objectInit == null) {
-            // Inline-only object: check whether inline field initializers escape `this`.
+    private void checkObject(TypedTypeDecl decl) {
+        TypedCallable objInit = findObjectInit(decl);
+        if (objInit == null || objInit.body() == null) {
             return;
         }
-        FieldMap fm = FieldMap.of(node);
-        BitSet da = fm.initialDa();
-        BitSet du = fm.initialDu();
+        FieldMap fm = FieldMap.of(decl);
         boolean[] thisUsedBeforeAll = {false};
         boolean[] defFinalSafe = {true};
         InitState end =
-                walkBlock(
-                        node,
-                        null,
+                walkExpr(
+                        decl,
                         fm,
-                        node.objectInit.initBlock,
-                        new InitState(da, du, false),
+                        objInit.body(),
+                        new InitState(fm.initialDa(), fm.initialDu(), false),
                         0,
                         false,
                         thisUsedBeforeAll,
                         defFinalSafe);
         if (!end.unreachable) {
-            checkAllAssigned(node, fm, end.da, node.objectInit);
+            checkAllAssigned(fm, end.da, objInit.span());
         }
     }
 
-    private void checkClass(TypeNode node) {
-        FieldMap fm = FieldMap.of(node);
-        boolean isValue = node.kind == ClassShape.Kind.VALUE_CLASS;
-        boolean hasPrimaryHeader =
-                node.ctx instanceof BabbleParser.ClassExpressionContext cls
-                        && cls.classParameters() != null
-                        && !cls.classParameters().classParam().isEmpty();
+    private void checkClass(TypedTypeDecl decl) {
+        TypeNode node = decl.typeNode();
+        FieldMap fm = FieldMap.of(decl);
+        boolean isValue = decl.isValueClass();
+        boolean hasPrimaryHeader = decl.hasPrimaryHeader();
+        Map<Integer, SourceSpan> delegateSpans = new LinkedHashMap<>();
 
         // Phase 1: classify delegation (`this(...)`) on every parameterized `init` constructor.
-        for (TypeNode.Constructor ctor : node.constructors) {
+        for (TypedCallable init : decl.inits()) {
+            int ctorIdx = init.ctorIndex();
+            if (ctorIdx < 0 || ctorIdx >= node.constructors.size()) {
+                continue;
+            }
+            TypeNode.Constructor ctor = node.constructors.get(ctorIdx);
             if (ctor.isPrimary) {
-                if (ctor.initBlock != null) {
-                    rejectDelegatingCallInPrimaryInit(ctor.initBlock.initBlock);
+                if (init.body() != null) {
+                    rejectDelegatingCallInPrimaryInit(init.body());
                 }
                 continue;
             }
-            BabbleParser.InitExpressionContext initCtx = ctor.initBlock;
-            if (initCtx == null) {
+            if (init.body() == null) {
                 continue;
             }
-            DelegationScan scan = scanDelegation(node, ctor, initCtx.initBlock);
+            DelegationScan scan = scanDelegation(init.body());
             if (scan.hasInvalid) {
                 ctor.delegateIndex = -2;
                 continue;
             }
             if (scan.hasMixedPaths) {
-                checker.warn(
+                warn.accept(
                         "Constructor must either delegate on all paths or initialize fields directly",
-                        initCtx);
+                        init.span());
                 ctor.delegateIndex = -2;
                 continue;
             }
             if (scan.delegates) {
-                ctor.delegateCall = scan.delegateCall;
                 ctor.delegateStmtIndex = scan.delegateStmtIndex;
-                Integer target = checker.resolvedConstructorIndex(scan.delegateCall);
-                ctor.delegateIndex = target != null ? target : -1;
+                ctor.delegateIndex = scan.delegateTargetIndex;
+                delegateSpans.put(ctorIdx, scan.delegateSpan);
                 if (isValue && scan.hasPostDelegateStatements) {
-                    checker.warn(
+                    warn.accept(
                             "Record delegating init cannot have statements after this(...)",
-                            scan.firstPostDelegateStmt);
+                            scan.firstPostDelegateSpan);
                 }
             } else if (hasPrimaryHeader || isValue) {
-                checker.warn("Secondary init constructor must delegate to this(...)", initCtx);
+                warn.accept("Secondary init constructor must delegate to this(...)", init.span());
             }
         }
 
         // Phase 2: detect cycles in `this(...)` delegation graph.
         int n = node.constructors.size();
-        int[] color = new int[n]; // 0=unvisited, 1=visiting, 2=done
+        int[] color = new int[n];
         for (int i = 0; i < n; i++) {
             if (color[i] == 0) {
-                checkDelegationCycle(node, i, color);
+                checkDelegationCycle(decl, i, color, delegateSpans);
             }
         }
 
         // Phase 3: definite-assignment & single-assignment check for each constructor.
-        BabbleParser.ClassExpressionContext clsCtx =
-                node.ctx instanceof BabbleParser.ClassExpressionContext c ? c : null;
-        for (TypeNode.Constructor ctor : node.constructors) {
+        for (TypedCallable init : decl.inits()) {
+            int ctorIdx = init.ctorIndex();
+            if (ctorIdx < 0 || ctorIdx >= node.constructors.size()) {
+                continue;
+            }
+            TypeNode.Constructor ctor = node.constructors.get(ctorIdx);
             if (ctor.delegateIndex == -2) {
                 continue;
             }
             if (ctor.delegateIndex >= 0) {
-                // Delegating constructor: default parameter values and pre-delegation statements
-                // cannot reference `this`; post-delegation statements see all fields already
-                // initialized (`DA = ALL`, `DU = 0`).
-                if (ctor.initBlock != null && ctor.initBlock.fnParameters() != null) {
-                    for (BabbleParser.FnParamContext param :
-                            ctor.initBlock.fnParameters().fnParam()) {
-                        if (param.defaultValue != null) {
-                            checkNoThisRef(
-                                    param.defaultValue,
-                                    "Cannot use this before delegating constructor call");
-                        }
+                for (TypedParam param : init.params()) {
+                    if (param.defaultValue() != null) {
+                        checkNoThisRef(
+                                param.defaultValue(),
+                                "Cannot use this before delegating constructor call");
                     }
                 }
-                if (ctor.initBlock != null) {
-                    checkDelegatingBody(node, ctor, fm, ctor.initBlock.initBlock);
+                if (init.body() != null) {
+                    checkDelegatingBody(decl, ctor, fm, init.body());
                 }
             } else {
-                // Root constructor (primary with optional `init (...)`, or non-delegating explicit
-                // `init`).
                 boolean[] thisUsedBeforeAll = {false};
                 boolean[] defFinalSafe = {true};
-                if (ctor.isPrimary && clsCtx != null && clsCtx.classParameters() != null) {
-                    // Primary class/record header parameter defaults run before any field is
-                    // stored onto `this`.
+                if (ctor.isPrimary) {
                     InitState headerState =
                             new InitState(new BitSet(fm.count), fm.initialDu(), false);
-                    for (BabbleParser.ClassParamContext cp :
-                            clsCtx.classParameters().classParam()) {
-                        if (cp.defaultValue != null) {
+                    for (TypedParam param : init.params()) {
+                        if (param.defaultValue() != null) {
                             walkExpr(
-                                    node,
-                                    ctor,
+                                    decl,
                                     fm,
-                                    cp.defaultValue,
+                                    param.defaultValue(),
                                     headerState,
                                     0,
                                     false,
@@ -172,24 +199,17 @@ final class FieldInitAnalysis {
                         }
                     }
                 }
-                if (ctor.initBlock != null) {
-                    BitSet da = fm.initialDa();
-                    BitSet du = fm.initialDu();
+                if (init.body() != null) {
                     this.suppressedMissing = new BitSet(fm.count);
-                    InitState state = new InitState(da, du, false);
-                    if (ctor.initBlock.fnParameters() != null) {
-                        for (BabbleParser.FnParamContext param :
-                                ctor.initBlock.fnParameters().fnParam()) {
-                            if (param.defaultValue != null) {
-                                // Default parameter expressions only execute when the caller omits
-                                // the argument, so assignments inside them cannot satisfy DA (and
-                                // they do revoke DU to prevent double-init of def fields).
+                    InitState state = new InitState(fm.initialDa(), fm.initialDu(), false);
+                    if (!ctor.isPrimary) {
+                        for (TypedParam param : init.params()) {
+                            if (param.defaultValue() != null) {
                                 InitState afterDefault =
                                         walkExpr(
-                                                node,
-                                                ctor,
+                                                decl,
                                                 fm,
-                                                param.defaultValue,
+                                                param.defaultValue(),
                                                 state.copy(),
                                                 0,
                                                 false,
@@ -202,11 +222,10 @@ final class FieldInitAnalysis {
                         }
                     }
                     InitState end =
-                            walkBlock(
-                                    node,
-                                    ctor,
+                            walkExpr(
+                                    decl,
                                     fm,
-                                    ctor.initBlock.initBlock,
+                                    init.body(),
                                     state,
                                     0,
                                     false,
@@ -215,232 +234,236 @@ final class FieldInitAnalysis {
                     if (!end.unreachable) {
                         BitSet effectiveDa = (BitSet) end.da.clone();
                         effectiveDa.or(this.suppressedMissing);
-                        checkAllAssigned(node, fm, effectiveDa, ctor.initBlock);
+                        checkAllAssigned(fm, effectiveDa, init.span());
                     }
                     this.suppressedMissing = null;
                     ctor.allDefFieldsFinalSafe = defFinalSafe[0] && !thisUsedBeforeAll[0];
                 } else {
-                    // Header/inline-only constructor (no `init` block): safe unless header
-                    // defaults or inline initializers touch `this` before all fields are
-                    // initialized.
                     ctor.allDefFieldsFinalSafe = defFinalSafe[0] && !thisUsedBeforeAll[0];
                 }
             }
         }
-        if (clsCtx != null && node.kind == ClassShape.Kind.VALUE_CLASS && checker.inFile(clsCtx)) {
-            checkValueClassInlineThisEscape(fm, clsCtx.classBlock);
+        if (isValue) {
+            checkValueClassInlineThisEscape(decl, fm);
         }
-        boolean inlineSafe = clsCtx == null || isInlineDefFinalSafe(node, fm, clsCtx.classBlock);
-        boolean allSafe = inlineSafe;
+        boolean allSafe = isInlineDefFinalSafe(decl, fm);
         for (TypeNode.Constructor ctor : node.constructors) {
             if (!ctor.allDefFieldsFinalSafe) {
                 allSafe = false;
                 break;
             }
         }
-        if (allSafe && clsCtx != null && checker.inFile(clsCtx)) {
-            pass.analysis.lowering().markAllDefFieldsFinalSafe(clsCtx);
+        if (allSafe) {
+            tree.lowering().markAllDefFieldsFinalSafe(decl.id());
+            sink.onAllDefFieldsFinalSafe(decl.astOrigin());
         }
     }
 
     /**
-     * Conservative check runnable before {@link #run} (during {@link EffectChecker#inferAll}):
-     * returns {@code true} iff any inline class-body statement or {@code init} block can observe
-     * {@code this} before all body fields are initialized (potentially triggering field TDZ).
+     * Conservative ANTLR-free check runnable during {@code EffectChecker#inferAll}: returns {@code
+     * true} iff any inline class-body statement or {@code init} block can observe {@code this}
+     * before all body fields are initialized (potentially triggering field TDZ).
      */
-    static boolean classMayThrowFieldTdz(
-            TypeNode node, BabbleParser.ClassExpressionContext clsCtx) {
-        if (clsCtx == null || clsCtx.classBlock == null) {
+    static boolean classMayThrowFieldTdz(TypedProgramTree tree, TypedTypeDecl decl) {
+        if (tree == null || decl == null || decl.isInterface() || decl.isObject()) {
             return false;
         }
-        FieldMap fm = FieldMap.of(node);
+        FieldMap fm = FieldMap.of(decl);
         if (fm.count == 0) {
             return false;
         }
-        BitSet initialized = new BitSet(fm.count);
-        for (int i = 0; i < fm.count; i++) {
-            if (node.parameterMembers.contains(fm.memberIndex[i])) {
-                initialized.set(i);
-            }
-        }
-        for (BabbleParser.ExpressionContext stmt : clsCtx.classBlock.expression()) {
-            if (stmt instanceof BabbleParser.InitExpressionContext) {
+        BitSet initialized = initialParamFields(decl, fm);
+        for (TypedExpr stmt : decl.bodyStatements()) {
+            if (stmt instanceof TypedExpr.NoOp) {
                 continue;
             }
-            if (stmt instanceof BabbleParser.DefExpressionContext def) {
-                if (def.value == null
-                        || def.value instanceof BabbleParser.FunctionLiteralContext
-                        || isAllLiteralOverload(def.value)) {
+            if (stmt instanceof TypedExpr.LocalDecl def) {
+                if (def.init() == null || isMethodInitializer(def.init())) {
                     continue;
                 }
-                if (exprUsesUnsafeThisStatic(def.value, fm, initialized)) {
+                if (exprUsesUnsafeThisStatic(tree, def.init(), fm, initialized)) {
                     return true;
                 }
-                Integer slot = fm.fieldBit.get(def.name.getText());
+                Integer slot = fm.fieldBit.get(def.name());
                 if (slot != null) {
                     initialized.set(slot);
                 }
-            } else if (exprUsesUnsafeThisStatic(stmt, fm, initialized)) {
+            } else if (exprUsesUnsafeThisStatic(tree, stmt, fm, initialized)) {
                 return true;
             }
         }
-        if (clsCtx.classParameters() != null) {
-            BitSet none = new BitSet(fm.count);
-            for (BabbleParser.ClassParamContext cp : clsCtx.classParameters().classParam()) {
-                if (cp.defaultValue != null
-                        && exprUsesUnsafeThisStatic(cp.defaultValue, fm, none)) {
-                    return true;
-                }
-            }
-        }
-        for (TypeNode.Constructor ctor : node.constructors) {
-            if (ctor.initBlock != null) {
-                if (ctor.initBlock.fnParameters() != null) {
-                    for (BabbleParser.FnParamContext param :
-                            ctor.initBlock.fnParameters().fnParam()) {
-                        if (param.defaultValue != null
-                                && initTreeUsesUnsafeThis(param.defaultValue, fm, initialized)) {
-                            return true;
-                        }
+        BitSet none = new BitSet(fm.count);
+        for (TypedCallable init : decl.inits()) {
+            if (init.isPrimaryConstructor()) {
+                for (TypedParam p : init.params()) {
+                    if (p.defaultValue() != null
+                            && exprUsesUnsafeThisStatic(tree, p.defaultValue(), fm, none)) {
+                        return true;
                     }
                 }
-                if (initTreeUsesUnsafeThis(ctor.initBlock.initBlock, fm, initialized)) {
-                    return true;
+            } else {
+                for (TypedParam p : init.params()) {
+                    if (p.defaultValue() != null
+                            && initTreeUsesUnsafeThis(p.defaultValue(), fm, initialized)) {
+                        return true;
+                    }
                 }
+            }
+            if (init.body() != null && initTreeUsesUnsafeThis(init.body(), fm, initialized)) {
+                return true;
             }
         }
         return false;
     }
 
-    private static boolean initTreeUsesUnsafeThis(
-            org.antlr.v4.runtime.tree.ParseTree tree, FieldMap fm, BitSet initialized) {
-        if (tree == null
-                || tree instanceof BabbleParser.FunctionLiteralContext
-                || tree instanceof BabbleParser.ClassExpressionContext
-                || tree instanceof BabbleParser.ObjectExpressionContext
-                || tree instanceof BabbleParser.InterfaceExpressionContext) {
-            return false;
-        }
-        if (tree instanceof BabbleParser.CallContext call
-                && call.expression() instanceof BabbleParser.ThisExpressionContext) {
-            return initTreeUsesUnsafeThis(call.callParameters(), fm, initialized);
-        }
-        if (tree instanceof BabbleParser.AssignExpressionContext assign
-                && ScopeAnalysis.assignReceiver(assign)
-                        instanceof BabbleParser.ThisExpressionContext) {
-            return initTreeUsesUnsafeThis(assign.value, fm, initialized);
-        }
-        if (tree instanceof BabbleParser.SelectorContext sel
-                && sel.expression() instanceof BabbleParser.ThisExpressionContext) {
-            Integer slot = fm.fieldBit.get(ScopeAnalysis.selectorName(sel));
-            return slot == null || !initialized.get(slot);
-        }
-        if (tree instanceof BabbleParser.ThisExpressionContext) {
-            return true;
-        }
-        for (int i = 0; i < tree.getChildCount(); i++) {
-            if (initTreeUsesUnsafeThis(tree.getChild(i), fm, initialized)) {
-                return true;
+    private static BitSet initialParamFields(TypedTypeDecl decl, FieldMap fm) {
+        BitSet initialized = new BitSet(fm.count);
+        for (int i = 0; i < fm.count; i++) {
+            if (decl.typeNode().parameterMembers.contains(fm.memberIndex[i])) {
+                initialized.set(i);
             }
         }
-        return false;
+        return initialized;
+    }
+
+    private static boolean initTreeUsesUnsafeThis(TypedExpr expr, FieldMap fm, BitSet initialized) {
+        if (expr == null
+                || expr instanceof TypedExpr.Lambda
+                || expr instanceof TypedExpr.TypeDeclExpr) {
+            return false;
+        }
+        if (isDirectThisCall(expr)) {
+            for (TypedExpr.CallArg arg : callArgsOf(expr)) {
+                if (initTreeUsesUnsafeThis(arg.expr(), fm, initialized)) {
+                    return true;
+                }
+            }
+            return false;
+        }
+        if (expr instanceof TypedExpr.FieldWrite fw && fw.isThisReceiver()) {
+            return initTreeUsesUnsafeThis(fw.rhs(), fm, initialized);
+        }
+        if (expr instanceof TypedExpr.FieldRead fr && fr.receiver() instanceof TypedExpr.ThisRef) {
+            Integer slot = fm.fieldBit.get(fr.fieldName());
+            return slot == null || !initialized.get(slot);
+        }
+        if (expr instanceof TypedExpr.BoundMethod bm
+                && bm.receiver() instanceof TypedExpr.ThisRef) {
+            return true;
+        }
+        if (expr instanceof TypedExpr.CallMethod cm && cm.receiver() instanceof TypedExpr.ThisRef) {
+            return true;
+        }
+        if (expr instanceof TypedExpr.ThisRef) {
+            return true;
+        }
+        boolean[] found = {false};
+        TypedTreeWalk.forEachChild(
+                expr,
+                child -> {
+                    if (!found[0] && initTreeUsesUnsafeThis(child, fm, initialized)) {
+                        found[0] = true;
+                    }
+                });
+        return found[0];
     }
 
     private static boolean exprUsesUnsafeThisStatic(
-            org.antlr.v4.runtime.tree.ParseTree tree, FieldMap fm, BitSet initialized) {
-        if (tree instanceof BabbleParser.FunctionLiteralContext fn) {
-            // A closure created by an inline initializer can be called before the later fields
-            // are initialized (immediately, or by a helper it is passed to): one mentioning `this`
-            // anywhere in its body or default parameter expressions keeps the field TDZ checks
-            // (BIP032 T6).
-            return !fm.allAssigned(initialized) && containsThisReference(fn);
-        }
-        if (tree == null
-                || tree instanceof BabbleParser.ClassExpressionContext
-                || tree instanceof BabbleParser.ObjectExpressionContext
-                || tree instanceof BabbleParser.InterfaceExpressionContext) {
+            TypedProgramTree tree, TypedExpr expr, FieldMap fm, BitSet initialized) {
+        if (expr == null || expr instanceof TypedExpr.TypeDeclExpr) {
             return false;
         }
-        if (tree instanceof BabbleParser.SelectorContext sel
-                && sel.expression() instanceof BabbleParser.ThisExpressionContext) {
-            Integer slot = fm.fieldBit.get(ScopeAnalysis.selectorName(sel));
+        if (expr instanceof TypedExpr.Lambda lam) {
+            return !fm.allAssigned(initialized) && lambdaContainsThis(tree, lam.callableId());
+        }
+        if (expr instanceof TypedExpr.FieldRead fr && fr.receiver() instanceof TypedExpr.ThisRef) {
+            Integer slot = fm.fieldBit.get(fr.fieldName());
             return slot == null || !initialized.get(slot);
         }
-        if (tree instanceof BabbleParser.ThisExpressionContext) {
+        if (expr instanceof TypedExpr.BoundMethod bm
+                && bm.receiver() instanceof TypedExpr.ThisRef) {
             return true;
         }
-        for (int i = 0; i < tree.getChildCount(); i++) {
-            if (exprUsesUnsafeThisStatic(tree.getChild(i), fm, initialized)) {
-                return true;
-            }
+        if (expr instanceof TypedExpr.CallMethod cm && cm.receiver() instanceof TypedExpr.ThisRef) {
+            return true;
         }
-        return false;
+        if (expr instanceof TypedExpr.ThisRef) {
+            return true;
+        }
+        boolean[] found = {false};
+        TypedTreeWalk.forEachChild(
+                expr,
+                child -> {
+                    if (!found[0] && exprUsesUnsafeThisStatic(tree, child, fm, initialized)) {
+                        found[0] = true;
+                    }
+                });
+        return found[0];
     }
 
-    private void checkValueClassInlineThisEscape(
-            FieldMap fm, BabbleParser.BlockContext classBlock) {
-        if (classBlock == null) {
-            return;
-        }
-        for (BabbleParser.ExpressionContext stmt : classBlock.expression()) {
-            if (stmt instanceof BabbleParser.InitExpressionContext) {
+    private void checkValueClassInlineThisEscape(TypedTypeDecl decl, FieldMap fm) {
+        for (TypedExpr stmt : decl.bodyStatements()) {
+            if (stmt instanceof TypedExpr.NoOp) {
                 continue;
             }
-            if (stmt instanceof BabbleParser.DefExpressionContext def) {
-                if (def.value == null
-                        || def.value instanceof BabbleParser.FunctionLiteralContext
-                        || isAllLiteralOverload(def.value)) {
+            if (stmt instanceof TypedExpr.LocalDecl def) {
+                if (def.init() == null || isMethodInitializer(def.init())) {
                     continue;
                 }
-                checkValueClassInlineExpr(def.value, fm);
+                checkValueClassInlineExpr(def.init(), fm);
             } else {
                 checkValueClassInlineExpr(stmt, fm);
             }
         }
     }
 
-    private void checkValueClassInlineExpr(org.antlr.v4.runtime.tree.ParseTree tree, FieldMap fm) {
-        if (tree == null
-                || tree instanceof BabbleParser.ClassExpressionContext
-                || tree instanceof BabbleParser.ObjectExpressionContext
-                || tree instanceof BabbleParser.InterfaceExpressionContext) {
+    private void checkValueClassInlineExpr(TypedExpr expr, FieldMap fm) {
+        if (expr == null || expr instanceof TypedExpr.TypeDeclExpr) {
             return;
         }
-        if (tree instanceof BabbleParser.SelectorContext sel
-                && sel.expression() instanceof BabbleParser.ThisExpressionContext) {
-            String name = ScopeAnalysis.selectorName(sel);
-            if (!fm.fieldBit.containsKey(name)) {
-                checker.warn("this cannot escape a value class under construction", sel);
+        if (expr instanceof TypedExpr.Lambda lam) {
+            TypedCallable c = tree.callable(lam.callableId());
+            if (c != null) {
+                for (TypedParam p : c.params()) {
+                    checkValueClassInlineExpr(p.defaultValue(), fm);
+                }
+                checkValueClassInlineExpr(c.body(), fm);
             }
             return;
         }
-        for (int i = 0; i < tree.getChildCount(); i++) {
-            checkValueClassInlineExpr(tree.getChild(i), fm);
+        if (expr instanceof TypedExpr.FieldRead fr && fr.receiver() instanceof TypedExpr.ThisRef) {
+            if (!fm.fieldBit.containsKey(fr.fieldName())) {
+                warn.accept("this cannot escape a value class under construction", fr.span());
+            }
+            return;
         }
+        if (expr instanceof TypedExpr.BoundMethod bm
+                && bm.receiver() instanceof TypedExpr.ThisRef) {
+            warn.accept("this cannot escape a value class under construction", bm.span());
+            return;
+        }
+        if (expr instanceof TypedExpr.CallMethod cm && cm.receiver() instanceof TypedExpr.ThisRef) {
+            warn.accept("this cannot escape a value class under construction", cm.span());
+            for (TypedExpr.CallArg arg : cm.args()) {
+                checkValueClassInlineExpr(arg.expr(), fm);
+            }
+            return;
+        }
+        TypedTreeWalk.forEachChild(expr, child -> checkValueClassInlineExpr(child, fm));
     }
 
-    private boolean isInlineDefFinalSafe(
-            TypeNode node, FieldMap fm, BabbleParser.BlockContext classBlock) {
-        if (classBlock == null) {
-            return true;
-        }
-        BitSet initialized = new BitSet(fm.count);
-        for (int i = 0; i < fm.count; i++) {
-            if (node.parameterMembers.contains(fm.memberIndex[i])) {
-                initialized.set(i);
-            }
-        }
-        for (BabbleParser.ExpressionContext stmt : classBlock.expression()) {
-            if (!(stmt instanceof BabbleParser.DefExpressionContext def)
-                    || def.value == null
-                    || def.value instanceof BabbleParser.FunctionLiteralContext
-                    || isAllLiteralOverload(def.value)) {
+    private boolean isInlineDefFinalSafe(TypedTypeDecl decl, FieldMap fm) {
+        BitSet initialized = initialParamFields(decl, fm);
+        for (TypedExpr stmt : decl.bodyStatements()) {
+            if (!(stmt instanceof TypedExpr.LocalDecl def)
+                    || def.init() == null
+                    || isMethodInitializer(def.init())) {
                 continue;
             }
-            if (exprUsesUnsafeThis(def.value, fm, initialized)) {
+            if (exprUsesUnsafeThisStatic(tree, def.init(), fm, initialized)) {
                 return false;
             }
-            Integer slot = fm.fieldBit.get(def.name.getText());
+            Integer slot = fm.fieldBit.get(def.name());
             if (slot != null) {
                 initialized.set(slot);
             }
@@ -448,110 +471,98 @@ final class FieldInitAnalysis {
         return true;
     }
 
-    private static boolean isAllLiteralOverload(BabbleParser.ExpressionContext expr) {
-        if (!(expr instanceof BabbleParser.OverloadExpressionContext ov)) {
-            return false;
-        }
-        for (BabbleParser.ExpressionContext arm : ov.expression()) {
-            BabbleParser.ExpressionContext u = EffectBodyWalker.unwrapParens(arm);
-            if (!(u instanceof BabbleParser.FunctionLiteralContext)) {
-                return false;
-            }
-        }
-        return true;
-    }
-
-    private boolean exprUsesUnsafeThis(
-            org.antlr.v4.runtime.tree.ParseTree tree, FieldMap fm, BitSet initialized) {
-        if (tree instanceof BabbleParser.FunctionLiteralContext fn) {
-            // A closure created by an inline initializer can be called before the later fields
-            // are initialized (immediately, or by a helper it is passed to): one mentioning `this`
-            // anywhere in its body or default parameter expressions keeps the field TDZ checks
-            // (BIP032 T6).
-            return !fm.allAssigned(initialized) && containsThisReference(fn);
-        }
-        if (tree == null
-                || tree instanceof BabbleParser.ClassExpressionContext
-                || tree instanceof BabbleParser.ObjectExpressionContext
-                || tree instanceof BabbleParser.InterfaceExpressionContext) {
-            return false;
-        }
-        if (tree instanceof BabbleParser.SelectorContext sel
-                && sel.expression() instanceof BabbleParser.ThisExpressionContext) {
-            Integer slot = fm.fieldBit.get(ScopeAnalysis.selectorName(sel));
-            return slot == null || !initialized.get(slot);
-        }
-        if (tree instanceof BabbleParser.ThisExpressionContext) {
+    private static boolean isMethodInitializer(TypedExpr init) {
+        if (init instanceof TypedExpr.Lambda) {
             return true;
         }
-        for (int i = 0; i < tree.getChildCount(); i++) {
-            if (exprUsesUnsafeThis(tree.getChild(i), fm, initialized)) {
-                return true;
+        if (init instanceof TypedExpr.OverloadLiteral ov) {
+            for (TypedExpr alt : ov.alternatives()) {
+                if (!(unwrapSingleBlock(alt) instanceof TypedExpr.Lambda)) {
+                    return false;
+                }
             }
+            return !ov.alternatives().isEmpty();
         }
         return false;
     }
 
-    private void checkDelegationCycle(TypeNode node, int idx, int[] color) {
+    private static TypedExpr unwrapSingleBlock(TypedExpr expr) {
+        TypedExpr cur = expr;
+        while (cur instanceof TypedExpr.Block blk && blk.statements().size() == 1) {
+            cur = blk.statements().get(0);
+        }
+        return cur;
+    }
+
+    private void checkDelegationCycle(
+            TypedTypeDecl decl, int idx, int[] color, Map<Integer, SourceSpan> delegateSpans) {
         color[idx] = 1;
+        TypeNode node = decl.typeNode();
         TypeNode.Constructor ctor = node.constructors.get(idx);
         int next = ctor.delegateIndex;
         if (next >= 0 && next < node.constructors.size()) {
             if (color[next] == 1) {
-                ParserRuleContext at = ctor.delegateCall != null ? ctor.delegateCall : ctor.ctx;
-                checker.warn("Cyclic constructor delegation", at);
+                SourceSpan at = delegateSpans.getOrDefault(idx, ctorSpan(decl, idx));
+                warn.accept("Cyclic constructor delegation", at);
             } else if (color[next] == 0) {
-                checkDelegationCycle(node, next, color);
+                checkDelegationCycle(decl, next, color, delegateSpans);
             }
         }
         color[idx] = 2;
     }
 
-    private void rejectDelegatingCallInPrimaryInit(BabbleParser.BlockContext block) {
+    private SourceSpan ctorSpan(TypedTypeDecl decl, int idx) {
+        for (TypedCallable init : decl.inits()) {
+            if (init.ctorIndex() == idx) {
+                return init.span();
+            }
+        }
+        return decl.span();
+    }
+
+    private void rejectDelegatingCallInPrimaryInit(TypedExpr body) {
         findCallsToThis(
-                block,
+                body,
                 call ->
-                        checker.warn(
-                                "Cannot call this(...) inside a parameterless init block", call));
+                        warn.accept(
+                                "Cannot call this(...) inside a parameterless init block",
+                                call.span()));
     }
 
     private record DelegationScan(
             boolean delegates,
             boolean hasMixedPaths,
             boolean hasInvalid,
-            BabbleParser.CallContext delegateCall,
+            int delegateTargetIndex,
+            SourceSpan delegateSpan,
             int delegateStmtIndex,
             boolean hasPostDelegateStatements,
-            ParserRuleContext firstPostDelegateStmt) {}
+            SourceSpan firstPostDelegateSpan) {}
 
-    private DelegationScan scanDelegation(
-            TypeNode node, TypeNode.Constructor ctor, BabbleParser.BlockContext block) {
-        List<BabbleParser.ExpressionContext> stmts = block.expression();
-        BabbleParser.CallContext topDelegate = null;
+    private DelegationScan scanDelegation(TypedExpr body) {
+        List<TypedExpr> stmts =
+                body instanceof TypedExpr.Block blk ? blk.statements() : List.of(body);
+        TypedExpr topDelegate = null;
         int topIndex = -1;
         boolean foundInvalid = false;
 
         for (int i = 0; i < stmts.size(); i++) {
-            BabbleParser.ExpressionContext stmt = stmts.get(i);
+            TypedExpr stmt = stmts.get(i);
             if (isDirectThisCall(stmt)) {
-                BabbleParser.CallContext call = (BabbleParser.CallContext) stmt;
                 if (topDelegate != null) {
-                    checker.warn(
+                    warn.accept(
                             "Constructor must either delegate on all paths or initialize fields directly",
-                            call);
+                            stmt.span());
                     foundInvalid = true;
                 } else {
-                    topDelegate = call;
+                    topDelegate = stmt;
                     topIndex = i;
                 }
-                // Check delegation arguments don't reference `this`.
-                for (BabbleParser.CallParameterContext arg :
-                        call.callParameters().callParameter()) {
+                for (TypedExpr.CallArg arg : callArgsOf(stmt)) {
                     checkNoThisRef(
-                            arg.expression(), "Cannot use this before delegating constructor call");
+                            arg.expr(), "Cannot use this before delegating constructor call");
                 }
             } else {
-                // Check for nested `this(...)` inside loops, closures, or sub-expressions.
                 boolean[] nestedFound = {false};
                 findNestedThisCalls(
                         stmt,
@@ -559,139 +570,146 @@ final class FieldInitAnalysis {
                         (call, inLoopOrClosure) -> {
                             nestedFound[0] = true;
                             if (inLoopOrClosure) {
-                                checker.warn(
+                                warn.accept(
                                         "Delegating constructor call cannot appear inside a loop or closure",
-                                        call);
+                                        call.span());
                             } else {
-                                checker.warn(
+                                warn.accept(
                                         "Constructor must either delegate on all paths or initialize fields directly",
-                                        call);
+                                        call.span());
                             }
                         });
                 if (nestedFound[0]) {
                     foundInvalid = true;
                 }
-                if (topDelegate == null) {
-                    // Pre-delegation statement: if a later statement delegates, we'll verify no
-                    // `this` ref.
-                }
             }
         }
         if (foundInvalid) {
-            return new DelegationScan(false, false, true, null, -1, false, null);
+            return new DelegationScan(false, false, true, -1, null, -1, false, null);
         }
         if (topDelegate != null) {
             for (int i = 0; i < topIndex; i++) {
                 checkNoThisRef(stmts.get(i), "Cannot use this before delegating constructor call");
             }
+            int targetIdx =
+                    topDelegate instanceof TypedExpr.CallBabble cb ? cb.delegatedCtorIndex() : -1;
             boolean hasPost = topIndex + 1 < stmts.size();
             return new DelegationScan(
                     true,
                     false,
                     false,
-                    topDelegate,
+                    targetIdx,
+                    topDelegate.span(),
                     topIndex,
                     hasPost,
-                    hasPost ? stmts.get(topIndex + 1) : null);
+                    hasPost ? stmts.get(topIndex + 1).span() : null);
         }
-        return new DelegationScan(false, false, false, null, -1, false, null);
+        return new DelegationScan(false, false, false, -1, null, -1, false, null);
     }
 
     private void checkDelegatingBody(
-            TypeNode node,
-            TypeNode.Constructor ctor,
-            FieldMap fm,
-            BabbleParser.BlockContext block) {
-        List<BabbleParser.ExpressionContext> stmts = block.expression();
+            TypedTypeDecl decl, TypeNode.Constructor ctor, FieldMap fm, TypedExpr body) {
+        List<TypedExpr> stmts =
+                body instanceof TypedExpr.Block blk ? blk.statements() : List.of(body);
         int delIdx = ctor.delegateStmtIndex;
         if (delIdx < 0 || delIdx + 1 >= stmts.size()) {
             return;
         }
-        // After delegation, all fields are definitely assigned (`DA = all`, `DU = empty`).
-        BitSet all = fm.allFields();
-        BitSet empty = new BitSet(fm.count);
-        InitState state = new InitState(all, empty, false);
+        InitState state = new InitState(fm.allFields(), new BitSet(fm.count), false);
         boolean[] dummy1 = {false};
         boolean[] dummy2 = {true};
         for (int i = delIdx + 1; i < stmts.size(); i++) {
-            state = walkExpr(node, ctor, fm, stmts.get(i), state, 0, false, dummy1, dummy2);
+            state = walkExpr(decl, fm, stmts.get(i), state, 0, false, dummy1, dummy2);
         }
     }
 
-    private void checkNoThisRef(ParserRuleContext tree, String message) {
-        if (tree == null) {
+    private void checkNoThisRef(TypedExpr expr, String message) {
+        if (expr == null || expr instanceof TypedExpr.TypeDeclExpr) {
             return;
         }
-        if (tree instanceof BabbleParser.ClassExpressionContext
-                || tree instanceof BabbleParser.ObjectExpressionContext
-                || tree instanceof BabbleParser.InterfaceExpressionContext) {
-            return;
-        }
-        if (tree instanceof BabbleParser.ThisExpressionContext) {
-            checker.warn(message, tree);
-            return;
-        }
-        for (int i = 0; i < tree.getChildCount(); i++) {
-            if (tree.getChild(i) instanceof ParserRuleContext child) {
-                checkNoThisRef(child, message);
+        if (expr instanceof TypedExpr.Lambda lam) {
+            TypedCallable c = tree.callable(lam.callableId());
+            if (c != null) {
+                for (TypedParam p : c.params()) {
+                    checkNoThisRef(p.defaultValue(), message);
+                }
+                checkNoThisRef(c.body(), message);
             }
+            return;
         }
+        if (expr instanceof TypedExpr.ThisRef) {
+            warn.accept(message, expr.span());
+            return;
+        }
+        TypedTreeWalk.forEachChild(expr, child -> checkNoThisRef(child, message));
     }
 
-    private static boolean isDirectThisCall(BabbleParser.ExpressionContext expr) {
-        return expr instanceof BabbleParser.CallContext call
-                && call.expression() instanceof BabbleParser.ThisExpressionContext;
+    private static boolean isDirectThisCall(TypedExpr expr) {
+        return (expr instanceof TypedExpr.CallBabble cb
+                        && (cb.isDelegatingThis() || cb.calleeExpr() instanceof TypedExpr.ThisRef))
+                || (expr instanceof TypedExpr.InvokeValue iv
+                        && iv.calleeExpr() instanceof TypedExpr.ThisRef);
+    }
+
+    private static List<TypedExpr.CallArg> callArgsOf(TypedExpr expr) {
+        if (expr instanceof TypedExpr.CallBabble cb) {
+            return cb.args();
+        }
+        if (expr instanceof TypedExpr.InvokeValue iv) {
+            return iv.args();
+        }
+        return List.of();
     }
 
     private interface NestedThisCallVisitor {
-        void onCall(BabbleParser.CallContext call, boolean inLoopOrClosure);
+        void onCall(TypedExpr call, boolean inLoopOrClosure);
     }
 
-    private static void findNestedThisCalls(
-            ParserRuleContext tree, boolean inLoopOrClosure, NestedThisCallVisitor visitor) {
-        if (tree == null
-                || tree instanceof BabbleParser.ClassExpressionContext
-                || tree instanceof BabbleParser.ObjectExpressionContext
-                || tree instanceof BabbleParser.InterfaceExpressionContext) {
+    private void findNestedThisCalls(
+            TypedExpr expr, boolean inLoopOrClosure, NestedThisCallVisitor visitor) {
+        if (expr == null || expr instanceof TypedExpr.TypeDeclExpr) {
             return;
         }
-        if (tree instanceof BabbleParser.CallContext call
-                && call.expression() instanceof BabbleParser.ThisExpressionContext) {
-            visitor.onCall(call, inLoopOrClosure);
+        if (isDirectThisCall(expr)) {
+            visitor.onCall(expr, inLoopOrClosure);
+            return;
+        }
+        if (expr instanceof TypedExpr.Lambda lam) {
+            TypedCallable c = tree.callable(lam.callableId());
+            if (c != null) {
+                for (TypedParam p : c.params()) {
+                    findNestedThisCalls(p.defaultValue(), true, visitor);
+                }
+                findNestedThisCalls(c.body(), true, visitor);
+            }
             return;
         }
         boolean nextInLoopOrClosure =
-                inLoopOrClosure
-                        || tree instanceof BabbleParser.WhileExpressionContext
-                        || tree instanceof BabbleParser.ForExpressionContext
-                        || tree instanceof BabbleParser.FunctionLiteralContext;
-        for (int i = 0; i < tree.getChildCount(); i++) {
-            if (tree.getChild(i) instanceof ParserRuleContext child) {
-                findNestedThisCalls(child, nextInLoopOrClosure, visitor);
-            }
-        }
+                inLoopOrClosure || expr instanceof TypedExpr.While || expr instanceof TypedExpr.For;
+        TypedTreeWalk.forEachChild(
+                expr, child -> findNestedThisCalls(child, nextInLoopOrClosure, visitor));
     }
 
-    private static void findCallsToThis(
-            ParserRuleContext tree,
-            java.util.function.Consumer<BabbleParser.CallContext> consumer) {
-        if (tree == null
-                || tree instanceof BabbleParser.ClassExpressionContext
-                || tree instanceof BabbleParser.ObjectExpressionContext
-                || tree instanceof BabbleParser.InterfaceExpressionContext
-                || tree instanceof BabbleParser.FunctionLiteralContext) {
+    private static void findCallsToThis(TypedExpr expr, Consumer<TypedExpr> consumer) {
+        if (expr == null
+                || expr instanceof TypedExpr.TypeDeclExpr
+                || expr instanceof TypedExpr.Lambda) {
             return;
         }
-        if (tree instanceof BabbleParser.CallContext call
-                && call.expression() instanceof BabbleParser.ThisExpressionContext) {
-            consumer.accept(call);
+        if (isDirectThisCall(expr)) {
+            consumer.accept(expr);
             return;
         }
-        for (int i = 0; i < tree.getChildCount(); i++) {
-            if (tree.getChild(i) instanceof ParserRuleContext child) {
-                findCallsToThis(child, consumer);
+        TypedTreeWalk.forEachChild(expr, child -> findCallsToThis(child, consumer));
+    }
+
+    private static TypedCallable findObjectInit(TypedTypeDecl decl) {
+        for (TypedCallable init : decl.inits()) {
+            if (init.kind() == TypedCallable.CallableKind.OBJECT_INIT) {
+                return init;
             }
         }
+        return null;
     }
 
     // ---------------------------------------------------------------- DA/DU dataflow
@@ -720,11 +738,11 @@ final class FieldInitAnalysis {
             }
         }
 
-        static FieldMap of(TypeNode node) {
-            List<TypeNode.Member> fields = new java.util.ArrayList<>();
-            for (TypeNode.Member m : node.members.values()) {
-                if (!m.isMethod()) {
-                    fields.add(m);
+        static FieldMap of(TypedTypeDecl decl) {
+            List<TypedFieldDecl> fields = new ArrayList<>();
+            for (TypedFieldDecl f : decl.fields()) {
+                if (!f.isMethod()) {
+                    fields.add(f);
                 }
             }
             int n = fields.size();
@@ -733,11 +751,11 @@ final class FieldInitAnalysis {
             boolean[] isDef = new boolean[n];
             boolean[] initAssigned = new boolean[n];
             for (int i = 0; i < n; i++) {
-                TypeNode.Member m = fields.get(i);
-                names[i] = m.name;
-                memIdx[i] = m.index;
-                isDef[i] = !m.isMutable();
-                initAssigned[i] = !node.uninitializedFields.contains(m.name);
+                TypedFieldDecl f = fields.get(i);
+                names[i] = f.name();
+                memIdx[i] = f.index();
+                isDef[i] = !f.isVar();
+                initAssigned[i] = !decl.uninitializedFields().contains(f.name());
             }
             return new FieldMap(n, names, memIdx, isDef, initAssigned);
         }
@@ -793,32 +811,460 @@ final class FieldInitAnalysis {
         }
     }
 
-    private void checkAllAssigned(TypeNode node, FieldMap fm, BitSet da, ParserRuleContext at) {
+    private void checkAllAssigned(FieldMap fm, BitSet da, SourceSpan at) {
         for (int i = 0; i < fm.count; i++) {
             if (!da.get(i)) {
-                checker.warn("Field may not be initialized by init: " + fm.fieldName[i], at);
+                warn.accept("Field may not be initialized by init: " + fm.fieldName[i], at);
             }
         }
     }
 
-    private InitState walkBlock(
-            TypeNode node,
-            TypeNode.Constructor ctor,
+    private InitState walkExpr(
+            TypedTypeDecl decl,
             FieldMap fm,
-            BabbleParser.BlockContext block,
+            TypedExpr expr,
             InitState state,
             int loopDepth,
             boolean inClosure,
             boolean[] thisUsedBeforeAll,
             boolean[] defFinalSafe) {
-        InitState cur = state.copy();
-        for (BabbleParser.ExpressionContext stmt : block.expression()) {
+        if (expr == null) {
+            return state;
+        }
+        return switch (expr) {
+            case TypedExpr.TypeDeclExpr ignored -> state;
+            case TypedExpr.Lambda lam -> {
+                if (lambdaContainsThis(tree, lam.callableId())) {
+                    if (decl.isValueClass()) {
+                        warn.accept(
+                                "this cannot escape a value class under construction", lam.span());
+                    } else if (!fm.allAssigned(state.da)) {
+                        thisUsedBeforeAll[0] = true;
+                        warn.accept(
+                                "Cannot use this before all fields are initialized", lam.span());
+                    }
+                }
+                TypedCallable c = tree.callable(lam.callableId());
+                if (c != null) {
+                    for (TypedParam p : c.params()) {
+                        if (p.defaultValue() != null) {
+                            walkExpr(
+                                    decl,
+                                    fm,
+                                    p.defaultValue(),
+                                    state.copy(),
+                                    loopDepth,
+                                    true,
+                                    thisUsedBeforeAll,
+                                    defFinalSafe);
+                        }
+                    }
+                    walkExpr(
+                            decl,
+                            fm,
+                            c.body(),
+                            state.copy(),
+                            loopDepth,
+                            true,
+                            thisUsedBeforeAll,
+                            defFinalSafe);
+                }
+                yield state;
+            }
+            case TypedExpr.Block blk -> {
+                InitState cur = state.copy();
+                for (TypedExpr stmt : blk.statements()) {
+                    cur =
+                            walkExpr(
+                                    decl,
+                                    fm,
+                                    stmt,
+                                    cur,
+                                    loopDepth,
+                                    inClosure,
+                                    thisUsedBeforeAll,
+                                    defFinalSafe);
+                }
+                yield cur;
+            }
+            case TypedExpr.FieldWrite fw ->
+                    walkFieldWrite(
+                            decl,
+                            fm,
+                            fw,
+                            state,
+                            loopDepth,
+                            inClosure,
+                            thisUsedBeforeAll,
+                            defFinalSafe);
+            case TypedExpr.FieldRead fr -> {
+                if (fr.receiver() instanceof TypedExpr.ThisRef) {
+                    Integer bit = fm.fieldBit.get(fr.fieldName());
+                    if (bit != null) {
+                        if (!state.da.get(bit)) {
+                            warn.accept(
+                                    "Field used before initialization: " + fr.fieldName(),
+                                    fr.span());
+                        }
+                        yield state;
+                    }
+                    checkThisEscapeOrUninit(decl, fm, state, fr.span(), thisUsedBeforeAll);
+                    yield state;
+                }
+                yield walkExpr(
+                        decl,
+                        fm,
+                        fr.receiver(),
+                        state,
+                        loopDepth,
+                        inClosure,
+                        thisUsedBeforeAll,
+                        defFinalSafe);
+            }
+            case TypedExpr.BoundMethod bm -> {
+                if (bm.receiver() instanceof TypedExpr.ThisRef) {
+                    checkThisEscapeOrUninit(decl, fm, state, bm.span(), thisUsedBeforeAll);
+                    yield state;
+                }
+                yield walkExpr(
+                        decl,
+                        fm,
+                        bm.receiver(),
+                        state,
+                        loopDepth,
+                        inClosure,
+                        thisUsedBeforeAll,
+                        defFinalSafe);
+            }
+            case TypedExpr.ThisRef tr -> {
+                checkThisEscapeOrUninit(decl, fm, state, tr.span(), thisUsedBeforeAll);
+                yield state;
+            }
+            case TypedExpr.CallMethod cm ->
+                    walkCallWithReceiver(
+                            decl,
+                            fm,
+                            cm.receiver(),
+                            cm.safeNull(),
+                            cm.args(),
+                            cm.span(),
+                            state,
+                            loopDepth,
+                            inClosure,
+                            thisUsedBeforeAll,
+                            defFinalSafe);
+            case TypedExpr.CallJava cj ->
+                    walkCallWithReceiver(
+                            decl,
+                            fm,
+                            cj.receiver(),
+                            cj.safeNull(),
+                            cj.args(),
+                            cj.span(),
+                            state,
+                            loopDepth,
+                            inClosure,
+                            thisUsedBeforeAll,
+                            defFinalSafe);
+            case TypedExpr.CallCollection cc ->
+                    walkCallWithReceiver(
+                            decl,
+                            fm,
+                            cc.receiver(),
+                            cc.safeNull(),
+                            cc.args(),
+                            cc.span(),
+                            state,
+                            loopDepth,
+                            inClosure,
+                            thisUsedBeforeAll,
+                            defFinalSafe);
+            case TypedExpr.If ifExpr ->
+                    walkIf(
+                            decl,
+                            fm,
+                            ifExpr,
+                            state,
+                            loopDepth,
+                            inClosure,
+                            thisUsedBeforeAll,
+                            defFinalSafe);
+            case TypedExpr.Match matchExpr ->
+                    walkMatch(
+                            decl,
+                            fm,
+                            matchExpr,
+                            state,
+                            loopDepth,
+                            inClosure,
+                            thisUsedBeforeAll,
+                            defFinalSafe);
+            case TypedExpr.Try tryExpr ->
+                    walkTry(
+                            decl,
+                            fm,
+                            tryExpr,
+                            state,
+                            loopDepth,
+                            inClosure,
+                            thisUsedBeforeAll,
+                            defFinalSafe);
+            case TypedExpr.While wh -> {
+                InitState afterTest =
+                        walkExpr(
+                                decl,
+                                fm,
+                                wh.condition(),
+                                state,
+                                loopDepth + 1,
+                                inClosure,
+                                thisUsedBeforeAll,
+                                defFinalSafe);
+                InitState bodyOut =
+                        walkExpr(
+                                decl,
+                                fm,
+                                wh.body(),
+                                afterTest.copy(),
+                                loopDepth + 1,
+                                inClosure,
+                                thisUsedBeforeAll,
+                                defFinalSafe);
+                BitSet du = (BitSet) afterTest.du.clone();
+                du.and(bodyOut.du);
+                yield new InitState((BitSet) afterTest.da.clone(), du, false);
+            }
+            case TypedExpr.For fr -> {
+                InitState afterIter =
+                        walkExpr(
+                                decl,
+                                fm,
+                                fr.iterable(),
+                                state,
+                                loopDepth,
+                                inClosure,
+                                thisUsedBeforeAll,
+                                defFinalSafe);
+                InitState bodyOut =
+                        walkExpr(
+                                decl,
+                                fm,
+                                fr.body(),
+                                afterIter.copy(),
+                                loopDepth + 1,
+                                inClosure,
+                                thisUsedBeforeAll,
+                                defFinalSafe);
+                BitSet du = (BitSet) afterIter.du.clone();
+                du.and(bodyOut.du);
+                yield new InitState((BitSet) afterIter.da.clone(), du, false);
+            }
+            case TypedExpr.BooleanOp boolOp -> {
+                InitState afterLeft =
+                        walkExpr(
+                                decl,
+                                fm,
+                                boolOp.left(),
+                                state,
+                                loopDepth,
+                                inClosure,
+                                thisUsedBeforeAll,
+                                defFinalSafe);
+                InitState afterRight =
+                        walkExpr(
+                                decl,
+                                fm,
+                                boolOp.right(),
+                                afterLeft.copy(),
+                                loopDepth,
+                                inClosure,
+                                thisUsedBeforeAll,
+                                defFinalSafe);
+                BitSet da = (BitSet) afterLeft.da.clone();
+                BitSet du = (BitSet) afterLeft.du.clone();
+                du.and(afterRight.du);
+                yield new InitState(da, du, afterLeft.unreachable);
+            }
+            case TypedExpr.Throw thr -> {
+                InitState after =
+                        walkExpr(
+                                decl,
+                                fm,
+                                thr.value(),
+                                state,
+                                loopDepth,
+                                inClosure,
+                                thisUsedBeforeAll,
+                                defFinalSafe);
+                yield new InitState(after.da, after.du, true);
+            }
+            default -> {
+                InitState[] cur = {state};
+                TypedTreeWalk.forEachChild(
+                        expr,
+                        child ->
+                                cur[0] =
+                                        walkExpr(
+                                                decl,
+                                                fm,
+                                                child,
+                                                cur[0],
+                                                loopDepth,
+                                                inClosure,
+                                                thisUsedBeforeAll,
+                                                defFinalSafe));
+                yield cur[0];
+            }
+        };
+    }
+
+    private void checkThisEscapeOrUninit(
+            TypedTypeDecl decl,
+            FieldMap fm,
+            InitState state,
+            SourceSpan span,
+            boolean[] thisUsedBeforeAll) {
+        if (decl.isValueClass()) {
+            warn.accept("this cannot escape a value class under construction", span);
+        } else if (!fm.allAssigned(state.da)) {
+            thisUsedBeforeAll[0] = true;
+            warn.accept("Cannot use this before all fields are initialized", span);
+        }
+    }
+
+    private InitState walkFieldWrite(
+            TypedTypeDecl decl,
+            FieldMap fm,
+            TypedExpr.FieldWrite fw,
+            InitState state,
+            int loopDepth,
+            boolean inClosure,
+            boolean[] thisUsedBeforeAll,
+            boolean[] defFinalSafe) {
+        if (fw.isThisReceiver()) {
+            String name = fw.fieldName();
+            Integer bit = fm.fieldBit.get(name);
+            boolean compound = fw.compoundOp() != null;
+            if (bit != null) {
+                if (compound) {
+                    if (!state.da.get(bit)) {
+                        warn.accept("Field used before initialization: " + name, fw.span());
+                    }
+                    if (fm.isDef[bit]) {
+                        warn.accept("Cannot assign to def field: " + name, fw.span());
+                    }
+                }
+                InitState afterRhs =
+                        walkExpr(
+                                decl,
+                                fm,
+                                fw.rhs(),
+                                state,
+                                loopDepth,
+                                inClosure,
+                                thisUsedBeforeAll,
+                                defFinalSafe);
+                if (!compound) {
+                    if (fm.isDef[bit]) {
+                        if (inClosure) {
+                            warn.accept("Cannot assign to def: " + name, fw.span());
+                        } else if (loopDepth > 0) {
+                            defFinalSafe[0] = false;
+                            warn.accept("Cannot assign to def field in a loop: " + name, fw.span());
+                            if (suppressedMissing != null) {
+                                suppressedMissing.set(bit);
+                            }
+                        } else if (!afterRhs.du.get(bit)) {
+                            defFinalSafe[0] = false;
+                            if (decl.isValueClass() && fm.isInitiallyAssigned[bit]) {
+                                warn.accept("Value members are read-only: " + name, fw.span());
+                            } else {
+                                warn.accept("Cannot assign to def field: " + name, fw.span());
+                            }
+                        } else {
+                            tree.lowering()
+                                    .setThisFieldInitMember(fw.nodeId(), fm.memberIndex[bit]);
+                            sink.onThisFieldInit(fw.astOrigin(), fm.memberIndex[bit]);
+                        }
+                    } else if (!afterRhs.da.get(bit) && !inClosure) {
+                        tree.lowering().setThisFieldInitMember(fw.nodeId(), fm.memberIndex[bit]);
+                        sink.onThisFieldInit(fw.astOrigin(), fm.memberIndex[bit]);
+                    }
+                    InitState next = afterRhs.copy();
+                    next.da.set(bit);
+                    next.du.clear(bit);
+                    return next;
+                }
+                return afterRhs;
+            }
+        }
+        InitState cur =
+                walkExpr(
+                        decl,
+                        fm,
+                        fw.receiver(),
+                        state,
+                        loopDepth,
+                        inClosure,
+                        thisUsedBeforeAll,
+                        defFinalSafe);
+        return walkExpr(
+                decl, fm, fw.rhs(), cur, loopDepth, inClosure, thisUsedBeforeAll, defFinalSafe);
+    }
+
+    private InitState walkCallWithReceiver(
+            TypedTypeDecl decl,
+            FieldMap fm,
+            TypedExpr receiver,
+            boolean safeNull,
+            List<TypedExpr.CallArg> args,
+            SourceSpan callSpan,
+            InitState state,
+            int loopDepth,
+            boolean inClosure,
+            boolean[] thisUsedBeforeAll,
+            boolean[] defFinalSafe) {
+        InitState afterRecv = state;
+        if (receiver instanceof TypedExpr.ThisRef) {
+            checkThisEscapeOrUninit(decl, fm, state, callSpan, thisUsedBeforeAll);
+        } else if (receiver != null) {
+            afterRecv =
+                    walkExpr(
+                            decl,
+                            fm,
+                            receiver,
+                            state,
+                            loopDepth,
+                            inClosure,
+                            thisUsedBeforeAll,
+                            defFinalSafe);
+        }
+        if (safeNull) {
+            InitState afterArgs = afterRecv.copy();
+            for (TypedExpr.CallArg arg : args) {
+                afterArgs =
+                        walkExpr(
+                                decl,
+                                fm,
+                                arg.expr(),
+                                afterArgs,
+                                loopDepth,
+                                inClosure,
+                                thisUsedBeforeAll,
+                                defFinalSafe);
+            }
+            BitSet da = (BitSet) afterRecv.da.clone();
+            BitSet du = (BitSet) afterRecv.du.clone();
+            du.and(afterArgs.du);
+            return new InitState(da, du, afterRecv.unreachable);
+        }
+        InitState cur = afterRecv;
+        for (TypedExpr.CallArg arg : args) {
             cur =
                     walkExpr(
-                            node,
-                            ctor,
+                            decl,
                             fm,
-                            stmt,
+                            arg.expr(),
                             cur,
                             loopDepth,
                             inClosure,
@@ -828,646 +1274,248 @@ final class FieldInitAnalysis {
         return cur;
     }
 
-    private InitState walkExpr(
-            TypeNode node,
-            TypeNode.Constructor ctor,
+    private InitState walkIf(
+            TypedTypeDecl decl,
             FieldMap fm,
-            ParserRuleContext expr,
+            TypedExpr.If ifExpr,
             InitState state,
             int loopDepth,
             boolean inClosure,
             boolean[] thisUsedBeforeAll,
             boolean[] defFinalSafe) {
-        if (expr == null) {
-            return state;
+        InitState afterTest =
+                walkExpr(
+                        decl,
+                        fm,
+                        ifExpr.condition(),
+                        state,
+                        loopDepth,
+                        inClosure,
+                        thisUsedBeforeAll,
+                        defFinalSafe);
+        InitState thenOut =
+                walkExpr(
+                        decl,
+                        fm,
+                        ifExpr.thenBranch(),
+                        afterTest.copy(),
+                        loopDepth,
+                        inClosure,
+                        thisUsedBeforeAll,
+                        defFinalSafe);
+        if (ifExpr.thenBranch().type() == Type.NOTHING) {
+            thenOut = new InitState(thenOut.da, thenOut.du, true);
         }
-        switch (expr) {
-            case BabbleParser.ClassExpressionContext ignored -> {
-                return state;
-            }
-            case BabbleParser.InterfaceExpressionContext ignored -> {
-                return state;
-            }
-            case BabbleParser.ObjectExpressionContext ignored -> {
-                return state;
-            }
-            case BabbleParser.FunctionLiteralContext fn -> {
-                // Closure inside `init`: if it mentions `this` (in body or default params), all
-                // fields must already be initialized; and assigning any `def` field inside a
-                // closure is always forbidden.
-                if (containsThisReference(fn)) {
-                    if (node.kind == ClassShape.Kind.VALUE_CLASS) {
-                        checker.warn("this cannot escape a value class under construction", fn);
-                    } else if (!fm.allAssigned(state.da)) {
-                        thisUsedBeforeAll[0] = true;
-                        checker.warn("Cannot use this before all fields are initialized", fn);
-                    }
-                }
-                if (fn.fnParameters() != null) {
-                    for (BabbleParser.FnParamContext param : fn.fnParameters().fnParam()) {
-                        if (param.defaultValue != null) {
-                            walkExpr(
-                                    node,
-                                    ctor,
-                                    fm,
-                                    param.defaultValue,
-                                    state.copy(),
-                                    loopDepth,
-                                    true,
-                                    thisUsedBeforeAll,
-                                    defFinalSafe);
-                        }
-                    }
-                }
-                walkBlock(
-                        node,
-                        ctor,
-                        fm,
-                        fn.functionBlock,
-                        state.copy(),
-                        loopDepth,
-                        true,
-                        thisUsedBeforeAll,
-                        defFinalSafe);
-                return state;
-            }
-            case BabbleParser.BlockExpressionContext blk -> {
-                return walkBlock(
-                        node,
-                        ctor,
-                        fm,
-                        blk.block(),
-                        state,
-                        loopDepth,
-                        inClosure,
-                        thisUsedBeforeAll,
-                        defFinalSafe);
-            }
-            case BabbleParser.BlockContext blk -> {
-                return walkBlock(
-                        node,
-                        ctor,
-                        fm,
-                        blk,
-                        state,
-                        loopDepth,
-                        inClosure,
-                        thisUsedBeforeAll,
-                        defFinalSafe);
-            }
-            case BabbleParser.AssignExpressionContext assign -> {
-                BabbleParser.ExpressionContext recv = ScopeAnalysis.assignReceiver(assign);
-                String name = ScopeAnalysis.assignName(assign);
-                if (recv instanceof BabbleParser.ThisExpressionContext) {
-                    Integer bit = fm.fieldBit.get(name);
-                    boolean compound = !assign.op.getText().equals("=");
-                    if (bit != null) {
-                        if (compound) {
-                            if (!state.da.get(bit)) {
-                                checker.warn(
-                                        "Field used before initialization: " + name, assign.lhs);
-                            }
-                            if (fm.isDef[bit]) {
-                                checker.warn("Cannot assign to def field: " + name, assign.lhs);
-                            }
-                        }
-                        InitState afterRhs =
-                                walkExpr(
-                                        node,
-                                        ctor,
-                                        fm,
-                                        assign.value,
-                                        state,
-                                        loopDepth,
-                                        inClosure,
-                                        thisUsedBeforeAll,
-                                        defFinalSafe);
-                        if (!compound) {
-                            if (fm.isDef[bit]) {
-                                if (inClosure) {
-                                    checker.warn("Cannot assign to def: " + name, assign.lhs);
-                                } else if (loopDepth > 0) {
-                                    defFinalSafe[0] = false;
-                                    checker.warn(
-                                            "Cannot assign to def field in a loop: " + name,
-                                            assign.lhs);
-                                    if (suppressedMissing != null) {
-                                        suppressedMissing.set(bit);
-                                    }
-                                } else if (!afterRhs.du.get(bit)) {
-                                    defFinalSafe[0] = false;
-                                    if (node.kind == ClassShape.Kind.VALUE_CLASS
-                                            && fm.isInitiallyAssigned[bit]) {
-                                        checker.warn(
-                                                "Value members are read-only: " + name, assign.lhs);
-                                    } else {
-                                        checker.warn(
-                                                "Cannot assign to def field: " + name, assign.lhs);
-                                    }
-                                } else {
-                                    pass.analysis
-                                            .lowering()
-                                            .markThisFieldInit(assign, fm.memberIndex[bit]);
-                                }
-                            } else if (!afterRhs.da.get(bit) && !inClosure) {
-                                pass.analysis
-                                        .lowering()
-                                        .markThisFieldInit(assign, fm.memberIndex[bit]);
-                            }
-                            InitState next = afterRhs.copy();
-                            next.da.set(bit);
-                            next.du.clear(bit);
-                            return next;
-                        }
-                        return afterRhs;
-                    }
-                }
-                InitState cur = state;
-                if (recv != null) {
-                    cur =
-                            walkExpr(
-                                    node,
-                                    ctor,
-                                    fm,
-                                    recv,
-                                    cur,
-                                    loopDepth,
-                                    inClosure,
-                                    thisUsedBeforeAll,
-                                    defFinalSafe);
-                }
-                return walkExpr(
-                        node,
-                        ctor,
-                        fm,
-                        assign.value,
-                        cur,
-                        loopDepth,
-                        inClosure,
-                        thisUsedBeforeAll,
-                        defFinalSafe);
-            }
-            case BabbleParser.SelectorContext sel -> {
-                if (sel.expression() instanceof BabbleParser.ThisExpressionContext) {
-                    String name = ScopeAnalysis.selectorName(sel);
-                    Integer bit = fm.fieldBit.get(name);
-                    if (bit != null) {
-                        if (!state.da.get(bit)) {
-                            checker.warn("Field used before initialization: " + name, sel);
-                        }
-                        return state;
-                    }
-                    // Method selection on `this` (e.g. `this.foo()` or `def f = this.foo`):
-                    if (node.kind == ClassShape.Kind.VALUE_CLASS) {
-                        checker.warn("this cannot escape a value class under construction", sel);
-                    } else if (!fm.allAssigned(state.da)) {
-                        thisUsedBeforeAll[0] = true;
-                        checker.warn("Cannot use this before all fields are initialized", sel);
-                    }
-                    return state;
-                }
-                if (sel.expression() != null) {
-                    return walkExpr(
-                            node,
-                            ctor,
+        InitState elseOut;
+        if (ifExpr.elseBranch() != null) {
+            elseOut =
+                    walkExpr(
+                            decl,
                             fm,
-                            sel.expression(),
-                            state,
+                            ifExpr.elseBranch(),
+                            afterTest.copy(),
                             loopDepth,
                             inClosure,
                             thisUsedBeforeAll,
                             defFinalSafe);
-                }
-                return state;
+            if (ifExpr.elseBranch().type() == Type.NOTHING) {
+                elseOut = new InitState(elseOut.da, elseOut.du, true);
             }
-            case BabbleParser.ThisExpressionContext thisExpr -> {
-                if (node.kind == ClassShape.Kind.VALUE_CLASS) {
-                    checker.warn("this cannot escape a value class under construction", thisExpr);
-                } else if (!fm.allAssigned(state.da)) {
-                    thisUsedBeforeAll[0] = true;
-                    checker.warn("Cannot use this before all fields are initialized", thisExpr);
-                }
-                return state;
-            }
-            case BabbleParser.IfExpressionContext ifWrap -> {
-                return walkExpr(
-                        node,
-                        ctor,
-                        fm,
-                        ifWrap.ifExpr(),
-                        state,
-                        loopDepth,
-                        inClosure,
-                        thisUsedBeforeAll,
-                        defFinalSafe);
-            }
-            case BabbleParser.IfExprContext ifCtx -> {
-                InitState afterTest =
-                        walkExpr(
-                                node,
-                                ctor,
-                                fm,
-                                ifCtx.test,
-                                state,
-                                loopDepth,
-                                inClosure,
-                                thisUsedBeforeAll,
-                                defFinalSafe);
-                InitState thenOut =
-                        walkBlock(
-                                node,
-                                ctor,
-                                fm,
-                                ifCtx.thenBlock,
-                                afterTest.copy(),
-                                loopDepth,
-                                inClosure,
-                                thisUsedBeforeAll,
-                                defFinalSafe);
-                if (checker.walk.output.types.get(ifCtx.thenBlock) == Type.NOTHING) {
-                    thenOut = new InitState(thenOut.da, thenOut.du, true);
-                }
-                InitState elseOut;
-                if (ifCtx.elseBlock != null) {
-                    elseOut =
-                            walkBlock(
-                                    node,
-                                    ctor,
-                                    fm,
-                                    ifCtx.elseBlock,
-                                    afterTest.copy(),
-                                    loopDepth,
-                                    inClosure,
-                                    thisUsedBeforeAll,
-                                    defFinalSafe);
-                    if (checker.walk.output.types.get(ifCtx.elseBlock) == Type.NOTHING) {
-                        elseOut = new InitState(elseOut.da, elseOut.du, true);
-                    }
-                } else if (ifCtx.elseIf != null) {
-                    elseOut =
-                            walkExpr(
-                                    node,
-                                    ctor,
-                                    fm,
-                                    ifCtx.elseIf,
-                                    afterTest.copy(),
-                                    loopDepth,
-                                    inClosure,
-                                    thisUsedBeforeAll,
-                                    defFinalSafe);
-                    if (checker.walk.output.types.get(ifCtx.elseIf) == Type.NOTHING) {
-                        elseOut = new InitState(elseOut.da, elseOut.du, true);
-                    }
-                } else {
-                    elseOut = afterTest.copy();
-                }
-                return InitState.join(thenOut, elseOut);
-            }
-            case BabbleParser.MatchExpressionContext match -> {
-                InitState cur =
-                        walkExpr(
-                                node,
-                                ctor,
-                                fm,
-                                match.scrutinee,
-                                state,
-                                loopDepth,
-                                inClosure,
-                                thisUsedBeforeAll,
-                                defFinalSafe);
-                InitState merged = null;
-                for (BabbleParser.CaseClauseContext cc : match.caseClause()) {
-                    InitState patOut =
-                            walkExpr(
-                                    node,
-                                    ctor,
-                                    fm,
-                                    cc.pattern(),
-                                    cur.copy(),
-                                    loopDepth,
-                                    inClosure,
-                                    thisUsedBeforeAll,
-                                    defFinalSafe);
-                    cur.du.and(patOut.du);
-                    InitState armIn = patOut;
-                    if (cc.guard != null) {
-                        armIn =
-                                walkExpr(
-                                        node,
-                                        ctor,
-                                        fm,
-                                        cc.guard,
-                                        armIn,
-                                        loopDepth,
-                                        inClosure,
-                                        thisUsedBeforeAll,
-                                        defFinalSafe);
-                        cur.du.and(armIn.du);
-                    }
-                    InitState armOut =
-                            walkBlock(
-                                    node,
-                                    ctor,
-                                    fm,
-                                    cc.armBlock,
-                                    armIn,
-                                    loopDepth,
-                                    inClosure,
-                                    thisUsedBeforeAll,
-                                    defFinalSafe);
-                    if (checker.walk.output.types.get(cc.armBlock) == Type.NOTHING) {
-                        armOut = new InitState(armOut.da, armOut.du, true);
-                    }
-                    merged = merged == null ? armOut : InitState.join(merged, armOut);
-                }
-                if (match.elseClause() != null) {
-                    InitState elseOut =
-                            walkBlock(
-                                    node,
-                                    ctor,
-                                    fm,
-                                    match.elseClause().elseBlock,
-                                    cur.copy(),
-                                    loopDepth,
-                                    inClosure,
-                                    thisUsedBeforeAll,
-                                    defFinalSafe);
-                    if (checker.walk.output.types.get(match.elseClause().elseBlock)
-                            == Type.NOTHING) {
-                        elseOut = new InitState(elseOut.da, elseOut.du, true);
-                    }
-                    merged = merged == null ? elseOut : InitState.join(merged, elseOut);
-                } else if (!pass.analysis.lowering().isMatchExhaustive(match)) {
-                    merged = merged == null ? cur.copy() : InitState.join(merged, cur.copy());
-                }
-                return merged != null ? merged : cur;
-            }
-            case BabbleParser.TryExpressionContext tryCtx -> {
-                InitState tryOut =
-                        walkBlock(
-                                node,
-                                ctor,
-                                fm,
-                                tryCtx.tryBlock,
-                                state.copy(),
-                                loopDepth,
-                                inClosure,
-                                thisUsedBeforeAll,
-                                defFinalSafe);
-                if (checker.walk.output.types.get(tryCtx.tryBlock) == Type.NOTHING) {
-                    tryOut = new InitState(tryOut.da, tryOut.du, true);
-                }
-                BitSet assignedInTry = (BitSet) state.du.clone();
-                assignedInTry.andNot(tryOut.du);
-                BitSet catchDu = (BitSet) state.du.clone();
-                catchDu.andNot(assignedInTry);
-                BitSet allDu = (BitSet) catchDu.clone();
-                InitState merged = tryOut;
-                for (BabbleParser.CatchClauseContext cc : tryCtx.catchClause()) {
-                    InitState catchIn =
-                            new InitState(
-                                    (BitSet) state.da.clone(), (BitSet) catchDu.clone(), false);
-                    InitState catchOut =
-                            walkBlock(
-                                    node,
-                                    ctor,
-                                    fm,
-                                    cc.catchBlock,
-                                    catchIn,
-                                    loopDepth,
-                                    inClosure,
-                                    thisUsedBeforeAll,
-                                    defFinalSafe);
-                    allDu.and(catchOut.du);
-                    if (checker.walk.output.types.get(cc.catchBlock) == Type.NOTHING) {
-                        catchOut = new InitState(catchOut.da, catchOut.du, true);
-                    }
-                    merged = InitState.join(merged, catchOut);
-                }
-                if (tryCtx.finallyBlock != null) {
-                    InitState finallyIn =
-                            new InitState((BitSet) state.da.clone(), (BitSet) allDu.clone(), false);
-                    InitState finallyOut =
-                            walkBlock(
-                                    node,
-                                    ctor,
-                                    fm,
-                                    tryCtx.finallyBlock,
-                                    finallyIn,
-                                    loopDepth,
-                                    inClosure,
-                                    thisUsedBeforeAll,
-                                    defFinalSafe);
-                    if (checker.walk.output.types.get(tryCtx.finallyBlock) == Type.NOTHING) {
-                        return new InitState(finallyOut.da, finallyOut.du, true);
-                    }
-                    BitSet postDa = (BitSet) merged.da.clone();
-                    postDa.or(finallyOut.da);
-                    BitSet postDu = (BitSet) merged.du.clone();
-                    postDu.and(finallyOut.du);
-                    merged =
-                            new InitState(
-                                    postDa, postDu, merged.unreachable || finallyOut.unreachable);
-                }
-                return merged;
-            }
-            case BabbleParser.WhileExpressionContext wh -> {
-                InitState afterTest =
-                        walkExpr(
-                                node,
-                                ctor,
-                                fm,
-                                wh.test,
-                                state,
-                                loopDepth + 1,
-                                inClosure,
-                                thisUsedBeforeAll,
-                                defFinalSafe);
-                InitState bodyOut =
-                        walkBlock(
-                                node,
-                                ctor,
-                                fm,
-                                wh.whileBlock,
-                                afterTest.copy(),
-                                loopDepth + 1,
-                                inClosure,
-                                thisUsedBeforeAll,
-                                defFinalSafe);
-                // Loop may run 0 times: DA stays at afterTest, DU shrinks by anything assigned in
-                // body.
-                BitSet du = (BitSet) afterTest.du.clone();
-                du.and(bodyOut.du);
-                return new InitState((BitSet) afterTest.da.clone(), du, false);
-            }
-            case BabbleParser.ForExpressionContext fr -> {
-                InitState afterIter =
-                        walkExpr(
-                                node,
-                                ctor,
-                                fm,
-                                fr.iterable,
-                                state,
-                                loopDepth,
-                                inClosure,
-                                thisUsedBeforeAll,
-                                defFinalSafe);
-                InitState bodyOut =
-                        walkBlock(
-                                node,
-                                ctor,
-                                fm,
-                                fr.forBlock,
-                                afterIter.copy(),
-                                loopDepth + 1,
-                                inClosure,
-                                thisUsedBeforeAll,
-                                defFinalSafe);
-                BitSet du = (BitSet) afterIter.du.clone();
-                du.and(bodyOut.du);
-                return new InitState((BitSet) afterIter.da.clone(), du, false);
-            }
-            case BabbleParser.BooleanOpContext boolOp -> {
-                InitState afterLeft =
-                        walkExpr(
-                                node,
-                                ctor,
-                                fm,
-                                boolOp.left,
-                                state,
-                                loopDepth,
-                                inClosure,
-                                thisUsedBeforeAll,
-                                defFinalSafe);
-                InitState afterRight =
-                        walkExpr(
-                                node,
-                                ctor,
-                                fm,
-                                boolOp.right,
-                                afterLeft.copy(),
-                                loopDepth,
-                                inClosure,
-                                thisUsedBeforeAll,
-                                defFinalSafe);
-                // Short-circuit: `right` may or may not execute, so only `left`'s DA holds
-                // unconditionally, while DU must hold on both paths.
-                BitSet da = (BitSet) afterLeft.da.clone();
-                BitSet du = (BitSet) afterLeft.du.clone();
-                du.and(afterRight.du);
-                return new InitState(da, du, afterLeft.unreachable);
-            }
-            case BabbleParser.ThrowExpressionContext thr -> {
-                InitState after =
-                        walkExpr(
-                                node,
-                                ctor,
-                                fm,
-                                thr.expression(),
-                                state,
-                                loopDepth,
-                                inClosure,
-                                thisUsedBeforeAll,
-                                defFinalSafe);
-                return new InitState(after.da, after.du, true);
-            }
-            case BabbleParser.CallContext call -> {
-                InitState afterCallee =
-                        walkExpr(
-                                node,
-                                ctor,
-                                fm,
-                                call.expression(),
-                                state,
-                                loopDepth,
-                                inClosure,
-                                thisUsedBeforeAll,
-                                defFinalSafe);
-                if (call.expression() instanceof BabbleParser.SelectorContext sel
-                        && sel.safe != null) {
-                    // Safe call `x?.m(args)`: arguments execute only when receiver is non-null,
-                    // so they cannot establish definite assignment (DA) but do clear definite
-                    // unassignment (DU) (BIP032 round 20).
-                    InitState afterArgs =
-                            walkExpr(
-                                    node,
-                                    ctor,
-                                    fm,
-                                    call.callParameters(),
-                                    afterCallee.copy(),
-                                    loopDepth,
-                                    inClosure,
-                                    thisUsedBeforeAll,
-                                    defFinalSafe);
-                    BitSet da = (BitSet) afterCallee.da.clone();
-                    BitSet du = (BitSet) afterCallee.du.clone();
-                    du.and(afterArgs.du);
-                    return new InitState(da, du, afterCallee.unreachable);
-                }
-                return walkExpr(
-                        node,
-                        ctor,
-                        fm,
-                        call.callParameters(),
-                        afterCallee,
-                        loopDepth,
-                        inClosure,
-                        thisUsedBeforeAll,
-                        defFinalSafe);
-            }
-            case BabbleParser.DefExpressionContext def -> {
-                if (def.value != null) {
-                    return walkExpr(
-                            node,
-                            ctor,
-                            fm,
-                            def.value,
-                            state,
-                            loopDepth,
-                            inClosure,
-                            thisUsedBeforeAll,
-                            defFinalSafe);
-                }
-                return state;
-            }
-            default -> {
-                InitState cur = state;
-                for (int i = 0; i < expr.getChildCount(); i++) {
-                    if (expr.getChild(i) instanceof ParserRuleContext child) {
-                        cur =
-                                walkExpr(
-                                        node,
-                                        ctor,
-                                        fm,
-                                        child,
-                                        cur,
-                                        loopDepth,
-                                        inClosure,
-                                        thisUsedBeforeAll,
-                                        defFinalSafe);
-                    }
-                }
-                return cur;
-            }
+        } else {
+            elseOut = afterTest.copy();
         }
+        return flow.joinNullable(thenOut, elseOut);
     }
 
-    private static boolean containsThisReference(ParserRuleContext tree) {
-        if (tree == null
-                || tree instanceof BabbleParser.ClassExpressionContext
-                || tree instanceof BabbleParser.ObjectExpressionContext
-                || tree instanceof BabbleParser.InterfaceExpressionContext) {
+    private InitState walkMatch(
+            TypedTypeDecl decl,
+            FieldMap fm,
+            TypedExpr.Match match,
+            InitState state,
+            int loopDepth,
+            boolean inClosure,
+            boolean[] thisUsedBeforeAll,
+            boolean[] defFinalSafe) {
+        InitState cur =
+                walkExpr(
+                        decl,
+                        fm,
+                        match.scrutinee(),
+                        state,
+                        loopDepth,
+                        inClosure,
+                        thisUsedBeforeAll,
+                        defFinalSafe);
+        InitState merged = null;
+        for (TypedExpr.TypedMatchArm arm : match.arms()) {
+            InitState[] patOut = {cur.copy()};
+            TypedTreeWalk.forEachPatternExpr(
+                    arm.pattern(),
+                    pe ->
+                            patOut[0] =
+                                    walkExpr(
+                                            decl,
+                                            fm,
+                                            pe,
+                                            patOut[0],
+                                            loopDepth,
+                                            inClosure,
+                                            thisUsedBeforeAll,
+                                            defFinalSafe));
+            cur.du.and(patOut[0].du);
+            InitState armIn = patOut[0];
+            if (arm.guard() != null) {
+                armIn =
+                        walkExpr(
+                                decl,
+                                fm,
+                                arm.guard(),
+                                armIn,
+                                loopDepth,
+                                inClosure,
+                                thisUsedBeforeAll,
+                                defFinalSafe);
+                cur.du.and(armIn.du);
+            }
+            InitState armOut =
+                    walkExpr(
+                            decl,
+                            fm,
+                            arm.body(),
+                            armIn,
+                            loopDepth,
+                            inClosure,
+                            thisUsedBeforeAll,
+                            defFinalSafe);
+            if (arm.body().type() == Type.NOTHING) {
+                armOut = new InitState(armOut.da, armOut.du, true);
+            }
+            merged = flow.joinNullable(merged, armOut);
+        }
+        if (match.elseArm() != null) {
+            InitState elseOut =
+                    walkExpr(
+                            decl,
+                            fm,
+                            match.elseArm().body(),
+                            cur.copy(),
+                            loopDepth,
+                            inClosure,
+                            thisUsedBeforeAll,
+                            defFinalSafe);
+            if (match.elseArm().body().type() == Type.NOTHING) {
+                elseOut = new InitState(elseOut.da, elseOut.du, true);
+            }
+            merged = flow.joinNullable(merged, elseOut);
+        } else if (!match.exhaustive()) {
+            merged = flow.joinNullable(merged, cur.copy());
+        }
+        return merged != null ? merged : cur;
+    }
+
+    private InitState walkTry(
+            TypedTypeDecl decl,
+            FieldMap fm,
+            TypedExpr.Try tryExpr,
+            InitState state,
+            int loopDepth,
+            boolean inClosure,
+            boolean[] thisUsedBeforeAll,
+            boolean[] defFinalSafe) {
+        InitState tryOut =
+                walkExpr(
+                        decl,
+                        fm,
+                        tryExpr.tryBody(),
+                        state.copy(),
+                        loopDepth,
+                        inClosure,
+                        thisUsedBeforeAll,
+                        defFinalSafe);
+        if (tryExpr.tryBody().type() == Type.NOTHING) {
+            tryOut = new InitState(tryOut.da, tryOut.du, true);
+        }
+        BitSet assignedInTry = (BitSet) state.du.clone();
+        assignedInTry.andNot(tryOut.du);
+        BitSet catchDu = (BitSet) state.du.clone();
+        catchDu.andNot(assignedInTry);
+        BitSet allDu = (BitSet) catchDu.clone();
+        InitState merged = tryOut;
+        for (TypedExpr.TypedCatch cc : tryExpr.catches()) {
+            InitState catchIn =
+                    new InitState((BitSet) state.da.clone(), (BitSet) catchDu.clone(), false);
+            InitState catchOut =
+                    walkExpr(
+                            decl,
+                            fm,
+                            cc.body(),
+                            catchIn,
+                            loopDepth,
+                            inClosure,
+                            thisUsedBeforeAll,
+                            defFinalSafe);
+            allDu.and(catchOut.du);
+            if (cc.body().type() == Type.NOTHING) {
+                catchOut = new InitState(catchOut.da, catchOut.du, true);
+            }
+            merged = flow.joinNullable(merged, catchOut);
+        }
+        if (tryExpr.finallyBody() != null) {
+            InitState finallyIn =
+                    new InitState((BitSet) state.da.clone(), (BitSet) allDu.clone(), false);
+            InitState finallyOut =
+                    walkExpr(
+                            decl,
+                            fm,
+                            tryExpr.finallyBody(),
+                            finallyIn,
+                            loopDepth,
+                            inClosure,
+                            thisUsedBeforeAll,
+                            defFinalSafe);
+            if (tryExpr.finallyBody().type() == Type.NOTHING) {
+                return new InitState(finallyOut.da, finallyOut.du, true);
+            }
+            BitSet postDa = (BitSet) merged.da.clone();
+            postDa.or(finallyOut.da);
+            BitSet postDu = (BitSet) merged.du.clone();
+            postDu.and(finallyOut.du);
+            merged = new InitState(postDa, postDu, merged.unreachable || finallyOut.unreachable);
+        }
+        return merged;
+    }
+
+    private static boolean lambdaContainsThis(TypedProgramTree tree, int callableId) {
+        TypedCallable c = tree.callable(callableId);
+        if (c == null) {
             return false;
         }
-        if (tree instanceof BabbleParser.ThisExpressionContext) {
-            return true;
-        }
-        for (int i = 0; i < tree.getChildCount(); i++) {
-            if (tree.getChild(i) instanceof ParserRuleContext child
-                    && containsThisReference(child)) {
+        for (TypedParam p : c.params()) {
+            if (containsThisReference(tree, p.defaultValue())) {
                 return true;
             }
         }
-        return false;
+        return containsThisReference(tree, c.body());
+    }
+
+    private static boolean containsThisReference(TypedProgramTree tree, TypedExpr expr) {
+        if (expr == null || expr instanceof TypedExpr.TypeDeclExpr) {
+            return false;
+        }
+        if (expr instanceof TypedExpr.ThisRef) {
+            return true;
+        }
+        if (expr instanceof TypedExpr.Lambda lam) {
+            return lambdaContainsThis(tree, lam.callableId());
+        }
+        boolean[] found = {false};
+        TypedTreeWalk.forEachChild(
+                expr,
+                child -> {
+                    if (!found[0] && containsThisReference(tree, child)) {
+                        found[0] = true;
+                    }
+                });
+        return found[0];
     }
 }

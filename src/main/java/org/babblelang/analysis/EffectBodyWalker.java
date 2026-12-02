@@ -1284,7 +1284,14 @@ final class EffectBodyWalker implements EffectDiagnosticPort {
             if (m instanceof Type.Instance inst) {
                 if (inst.node().ctx instanceof BabbleParser.ClassExpressionContext clsCtx
                         && ec.checker.inFile(clsCtx)
-                        && FieldInitAnalysis.classMayThrowFieldTdz(inst.node(), clsCtx)) {
+                        && FieldInitAnalysis.classMayThrowFieldTdz(
+                                ec.pass.analysis.typedTree(),
+                                ec.pass.analysis.typedTree() != null
+                                        ? ec.pass
+                                                .analysis
+                                                .typedTree()
+                                                .typeDeclByNodeId(inst.node().id())
+                                        : null)) {
                     TypeNode.Member member = inst.node().members.get(fieldName);
                     if (member != null
                             && !member.isMethod()
