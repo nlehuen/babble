@@ -67,6 +67,7 @@ public class ArchitectureBoundaryTestCase {
                     "org/babblelang/analysis/LoweringAnalyzer",
                     "org/babblelang/analysis/DispatchTargetDeriver",
                     "org/babblelang/analysis/TypedEffectContext",
+                    "org/babblelang/analysis/EffectHost",
                     "org/babblelang/analysis/EffectCallGraph",
                     "org/babblelang/analysis/AlgebraicTermExtractor",
                     "org/babblelang/analysis/ScpTerminationExtractor",

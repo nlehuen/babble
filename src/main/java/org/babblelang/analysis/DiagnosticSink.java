@@ -74,6 +74,17 @@ final class DiagnosticSink {
         int endCol =
                 stmt.getStop().getCharPositionInLine()
                         + Math.max(1, stmt.getStop().getText().length());
+        return hasDiagnosticInRange(startLine, startCol, endLine, endCol);
+    }
+
+    boolean hasDiagnosticIn(org.babblelang.analysis.typed.SourceSpan span) {
+        if (span == null || !span.hasLocation()) {
+            return false;
+        }
+        return hasDiagnosticInRange(span.line(), span.column(), span.endLine(), span.endColumn());
+    }
+
+    private boolean hasDiagnosticInRange(int startLine, int startCol, int endLine, int endCol) {
         TypeChecker.Diagnostic first =
                 diagnostics.ceiling(new TypeChecker.Diagnostic(startLine, startCol, ""));
         return first != null

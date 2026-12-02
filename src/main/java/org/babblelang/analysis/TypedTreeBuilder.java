@@ -1507,6 +1507,11 @@ final class TypedTreeBuilder {
                     enclosingFnCid = callableIds.getOrDefault(fn, 0);
                     break;
                 }
+                if (s.kind == ScopeNode.Kind.CLASS_BODY
+                        || s.kind == ScopeNode.Kind.STATIC_BODY
+                        || s.kind == ScopeNode.Kind.INTERFACE_BODY) {
+                    break;
+                }
             }
             boolean isMemberOrStatic =
                     declCtx instanceof BabbleParser.DefExpressionContext def
@@ -1865,11 +1870,14 @@ final class TypedTreeBuilder {
         }
         Token s = ctx.getStart();
         Token e = ctx.getStop() != null ? ctx.getStop() : s;
+        String stopText = e.getText();
+        int endCol =
+                e.getCharPositionInLine() + Math.max(1, stopText != null ? stopText.length() : 1);
         return new SourceSpan(
                 s.getLine(),
                 s.getCharPositionInLine() + 1,
                 e.getLine(),
-                e.getCharPositionInLine() + 1,
+                endCol,
                 s.getStartIndex(),
                 e.getStopIndex());
     }

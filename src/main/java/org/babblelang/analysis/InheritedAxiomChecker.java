@@ -233,15 +233,16 @@ final class InheritedAxiomChecker {
                 }
             }
             for (int arity : candidateArities) {
+                AxiomData.AxiomTable axioms = ec.localAxioms();
                 java.util.function.Function<Class<?>, List<AxiomData.MemberAxiom>> only =
-                        cls -> cls == owner ? ec.localAxioms.directMembers(cls) : List.of();
+                        cls -> cls == owner ? axioms.directMembers(cls) : List.of();
                 AxiomData.MemberAxiom c =
-                        ec.localAxioms.isEmpty()
+                        axioms.isEmpty()
                                 ? null
                                 : AxiomData.lookupInheritedContract(
                                         Set.of(owner), methodName, arity, only);
                 if (c == null) {
-                    c = ec.pass.hostEffects.builtinAxioms().ownContract(owner, methodName, arity);
+                    c = ec.host.hostEffects().builtinAxioms().ownContract(owner, methodName, arity);
                 }
                 if (c != null
                         && JavaEffectResolver.hasJavaMethodWithArity(
