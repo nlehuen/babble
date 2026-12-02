@@ -10,7 +10,7 @@ import org.babblelang.common.ClassShape;
 import org.babblelang.parser.BabbleParser;
 
 /** A class, object or interface expression, as the analysis sees it. */
-final class TypeNode {
+public final class TypeNode {
     static final class Member {
         final String name;
         int flags;
@@ -222,7 +222,23 @@ final class TypeNode {
         }
     }
 
-    boolean isInterface() {
+    public String id() {
+        return id;
+    }
+
+    public ClassShape.Kind kind() {
+        return kind;
+    }
+
+    public String name() {
+        return name;
+    }
+
+    public List<String> typeParameters() {
+        return typeParameters;
+    }
+
+    public boolean isInterface() {
         return kind == ClassShape.Kind.INTERFACE;
     }
 

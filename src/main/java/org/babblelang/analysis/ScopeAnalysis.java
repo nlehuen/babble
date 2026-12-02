@@ -36,11 +36,21 @@ public final class ScopeAnalysis {
     private Resolution resolution;
     private ModuleInterface moduleInterface;
     private BlockScopes pass;
+    private org.babblelang.analysis.typed.TypedProgramTree typedTree;
 
     private final LoweringMetadata lowering = new LoweringMetadata();
     private final CallMetadata calls = new CallMetadata();
     private final HierarchyMetadata hierarchy = new HierarchyMetadata(this);
     private final EffectMetadata effects = new EffectMetadata();
+
+    void setTypedTree(org.babblelang.analysis.typed.TypedProgramTree typedTree) {
+        this.typedTree = typedTree;
+    }
+
+    /** Canonical ANTLR-free typed program tree ({@code BIP053-I1}). */
+    public org.babblelang.analysis.typed.TypedProgramTree typedTree() {
+        return typedTree;
+    }
 
     public LoweringMetadata lowering() {
         return lowering;

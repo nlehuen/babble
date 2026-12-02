@@ -11,7 +11,7 @@ import java.util.function.UnaryOperator;
 import java.util.stream.Collectors;
 
 /** A static type, as the type checker computes it (see docs/design/bip008_static-typing.md). */
-sealed interface Type {
+public sealed interface Type {
     /** The built-in types, and the special ones. */
     record Simple(String name, Class<?> javaClass) implements Type {
         @Override
