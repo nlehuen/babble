@@ -29,7 +29,13 @@ final class LoweringAnalyzer {
         this.pass = pass;
         this.checker = checker;
         this.types = checker.walk.output.types;
-        this.hierarchy = new TypeHierarchyIndex(pass, checker);
+        this.hierarchy =
+                new TypeHierarchyIndex(
+                        pass.analysis.typedTree(),
+                        checker.algebra,
+                        checker::memberType,
+                        checker.annotator::typeVarsOf,
+                        pass.analysis.hierarchy()::setTypeHierarchy);
         this.dispatch = new DispatchTargetDeriver(pass, checker, hierarchy);
     }
 

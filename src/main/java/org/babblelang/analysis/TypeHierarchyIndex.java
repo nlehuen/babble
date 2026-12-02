@@ -10,19 +10,22 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
-import org.antlr.v4.runtime.ParserRuleContext;
-import org.babblelang.common.ClassShape;
-import org.babblelang.parser.BabbleParser;
+import java.util.function.BiConsumer;
+import java.util.function.BiFunction;
+import java.util.function.Function;
+import org.babblelang.analysis.typed.BindingId;
+import org.babblelang.analysis.typed.BindingInfo;
+import org.babblelang.analysis.typed.TypedCallable;
+import org.babblelang.analysis.typed.TypedExpr;
+import org.babblelang.analysis.typed.TypedFieldDecl;
+import org.babblelang.analysis.typed.TypedParam;
+import org.babblelang.analysis.typed.TypedProgramTree;
+import org.babblelang.analysis.typed.TypedTypeDecl;
 import org.babblelang.runtime.jvm.JavaTypes;
 
 /**
- * Memoized interface-DAG closure index and class/interface hierarchy lowerer for {@link
- * LoweringAnalyzer}.
- *
- * <p>Because {@link TypeNode#parents} forms a finite DAG (acyclic after {@link TypeChecks}),
- * bottom-up memoized closure merging in {@link LinkedHashSet}/{@link LinkedHashMap} yields the
- * exact same ancestor order and first-declaring interface member map as repeated pre-order DFS, in
- * O(1) amortized lookup time per query.
+ * ANTLR-free memoized interface-DAG closure index and class/interface hierarchy lowerer over {@link
+ * TypedProgramTree} ({@code BIP053-I1}).
  */
 final class TypeHierarchyIndex {
     record OwnerMember(TypeNode owner, TypeNode.Member member) {}
@@ -35,16 +38,25 @@ final class TypeHierarchyIndex {
         static final Closure EMPTY = new Closure(Set.of(), Set.of(), Map.of(), Map.of());
     }
 
-    private final BlockScopes pass;
-    private final TypeChecker checker;
-    private final Map<ParserRuleContext, Type> types;
+    private final TypedProgramTree tree;
+    private final TypeAlgebra algebra;
+    private final BiFunction<TypeNode, TypeNode.Member, Type> memberTypeFn;
+    private final Function<TypeNode, List<Type.TypeVar>> typeVarsFn;
+    private final BiConsumer<String, LoweringTargets.TypeHierarchyInfo> hierarchySink;
     private final Map<TypeNode, Closure> closures = new IdentityHashMap<>();
     private final Map<TypeNode, Set<String>> conformIdsCache = new IdentityHashMap<>();
 
-    TypeHierarchyIndex(BlockScopes pass, TypeChecker checker) {
-        this.pass = pass;
-        this.checker = checker;
-        this.types = checker.walk.output.types;
+    TypeHierarchyIndex(
+            TypedProgramTree tree,
+            TypeAlgebra algebra,
+            BiFunction<TypeNode, TypeNode.Member, Type> memberTypeFn,
+            Function<TypeNode, List<Type.TypeVar>> typeVarsFn,
+            BiConsumer<String, LoweringTargets.TypeHierarchyInfo> hierarchySink) {
+        this.tree = tree;
+        this.algebra = algebra;
+        this.memberTypeFn = memberTypeFn;
+        this.typeVarsFn = typeVarsFn;
+        this.hierarchySink = hierarchySink;
     }
 
     Closure closureOf(TypeNode node) {
@@ -139,12 +151,10 @@ final class TypeHierarchyIndex {
 
     /** Projects {@code receiver} to {@code owner} and substitutes {@code member}'s type. */
     Type substitutedMemberType(Type.Instance receiver, TypeNode owner, TypeNode.Member member) {
-        Type projected = checker.algebra.projectToBabble(receiver, owner);
+        Type projected = algebra.projectToBabble(receiver, owner);
         Map<Type.TypeVar, Type> env =
-                projected instanceof Type.Instance proj
-                        ? checker.algebra.instanceEnv(proj)
-                        : Map.of();
-        return checker.algebra.substitute(checker.memberType(owner, member), env);
+                projected instanceof Type.Instance proj ? algebra.instanceEnv(proj) : Map.of();
+        return algebra.substitute(memberTypeFn.apply(owner, member), env);
     }
 
     /**
@@ -152,128 +162,138 @@ final class TypeHierarchyIndex {
      * dispatch ({@code BIP014-I4}).
      */
     void publishClassLoweringFacts() {
-        Resolution resolution = pass.analysis.resolution();
-        for (TypeNode node : pass.types) {
-            if (node.isInterface() || node.ctx == null || !checker.inFile(node.ctx)) {
+        for (TypedTypeDecl decl : tree.types()) {
+            if (decl.isInterface()) {
                 continue;
             }
-            for (TypeNode.Member member : node.members.values()) {
-                if (!member.isMethod()) {
+            TypeNode node = decl.typeNode();
+            boolean allDefFinalSafe = tree.lowering().isAllDefFieldsFinalSafe(decl.id());
+            for (TypedFieldDecl field : decl.fields()) {
+                if (!field.isMethod()) {
                     PrimitiveKind fk =
-                            member.declaration != null
-                                    ? pass.analysis.lowering().declarationKind(member.declaration)
+                            field.binding() != null
+                                    ? tree.lowering().bindingKind(field.binding())
                                     : PrimitiveKind.NONE;
-                    node.memberKinds.put(member.name, fk);
-                    if (node.parameterMembers.contains(member.index)
-                            || (!member.isMutable()
-                                    && pass.analysis
-                                            .lowering()
-                                            .isAllDefFieldsFinalSafe(node.ctx))) {
-                        node.definiteFields.add(member.name);
+                    if (fk == PrimitiveKind.NONE && field.type() != null) {
+                        fk = PrimitiveKind.of(field.type());
                     }
-                } else if (!member.isOverload
-                        && member.function != null
-                        && types.get(member.function) instanceof Type.Function tf
-                        && tf.typeParameters().isEmpty()) {
-                    LoweringTargets.FunctionSignature sig = uninstantiatedSignature(tf);
-                    if (sig != null) {
-                        node.methodSignatures.put(member.name, sig);
+                    node.memberKinds.put(field.name(), fk);
+                    if (field.isParamField() || (!field.isVar() && allDefFinalSafe)) {
+                        node.definiteFields.add(field.name());
                     }
-                } else if (member.isOverload
-                        && member.overloadFunctions != null
-                        && !member.overloadFunctions.isEmpty()) {
-                    for (int ai = 0; ai < member.overloadFunctions.size(); ai++) {
-                        BabbleParser.FunctionLiteralContext altFn =
-                                member.overloadFunctions.get(ai);
-                        if (altFn != null
-                                && types.get(altFn) instanceof Type.Function tf
-                                && tf.typeParameters().isEmpty()) {
+                } else if (!field.isOverload() && field.methodCallableId() > 0) {
+                    TypedCallable mc = tree.callable(field.methodCallableId());
+                    Type.Function tf = mc != null ? mc.signature() : null;
+                    if (tf != null && tf.typeParameters().isEmpty()) {
+                        LoweringTargets.FunctionSignature sig = uninstantiatedSignature(tf);
+                        if (sig != null) {
+                            node.methodSignatures.put(field.name(), sig);
+                        }
+                    }
+                } else if (field.isOverload() && !field.overloadCallableIds().isEmpty()) {
+                    List<Integer> ovIds = field.overloadCallableIds();
+                    for (int ai = 0; ai < ovIds.size(); ai++) {
+                        TypedCallable mc = tree.callable(ovIds.get(ai));
+                        Type.Function tf = mc != null ? mc.signature() : null;
+                        if (tf != null && tf.typeParameters().isEmpty()) {
                             LoweringTargets.FunctionSignature sig = uninstantiatedSignature(tf);
                             if (sig != null) {
-                                node.overloadMethodSignatures.put(member.name + "$" + ai, sig);
+                                node.overloadMethodSignatures.put(field.name() + "$" + ai, sig);
                             }
                         }
                     }
                 }
             }
-            detectFastRecord(node, resolution);
+            detectFastRecord(decl);
         }
     }
 
-    private void detectFastRecord(TypeNode node, Resolution resolution) {
-        if (node.kind != ClassShape.Kind.VALUE_CLASS
-                || !(node.ctx instanceof BabbleParser.ClassExpressionContext clsCtx)
-                || resolution == null
-                || !resolution.captured(clsCtx).isEmpty()
-                || clsCtx.classParameters() == null) {
+    private void detectFastRecord(TypedTypeDecl decl) {
+        TypeNode node = decl.typeNode();
+        if (!decl.isValueClass() || !decl.capturedBindings().isEmpty()) {
             return;
         }
-        List<BabbleParser.ClassParamContext> paramCtxs = clsCtx.classParameters().classParam();
-        for (Resolution.Variable v : resolution.declared(clsCtx)) {
-            if (v.isCaptured()) {
+        TypedCallable primary = null;
+        for (TypedCallable init : decl.inits()) {
+            if (init.isPrimaryConstructor()) {
+                primary = init;
+                break;
+            }
+        }
+        if (primary == null) {
+            return;
+        }
+        for (BindingId b : primary.declaredFrameBindings()) {
+            BindingInfo bi = tree.bindingInfo(b);
+            if (bi != null && bi.isCaptured()) {
                 return;
             }
         }
-        if (paramCtxs.size() > 8 || paramCtxs.size() != node.parameters.size()) {
+        List<TypedParam> params = primary.params();
+        if (params.size() > 8 || params.size() != node.parameters.size()) {
             return;
         }
-        PrimitiveKind[] paramKinds = new PrimitiveKind[paramCtxs.size()];
+        PrimitiveKind[] paramKinds = new PrimitiveKind[params.size()];
         int slots = 3; // this, BabbleClass, ScriptRuntime
-        for (int i = 0; i < paramCtxs.size(); i++) {
-            BabbleParser.ClassParamContext pc = paramCtxs.get(i);
-            if (pass.analysis.lowering().javaSamTarget(pc) != null) {
+        for (int i = 0; i < params.size(); i++) {
+            TypedParam p = params.get(i);
+            if (p.samTarget() != null) {
                 return;
             }
-            PrimitiveKind pk = pass.analysis.lowering().declarationKind(pc);
+            PrimitiveKind pk =
+                    p.binding() != null
+                            ? tree.lowering().bindingKind(p.binding())
+                            : PrimitiveKind.NONE;
+            if (pk == PrimitiveKind.NONE && p.type() != null) {
+                pk = PrimitiveKind.of(p.type());
+            }
             paramKinds[i] = pk;
             slots += pk.slots();
         }
         if (slots > 200) {
             return;
         }
-        if (clsCtx.classBlock != null) {
-            for (BabbleParser.ExpressionContext expr : clsCtx.classBlock.expression()) {
-                if (!(expr instanceof BabbleParser.DefExpressionContext def)) {
-                    return;
-                }
-                LoweringTargets.DefTarget dt = pass.analysis.lowering().defTarget(def);
-                TypeNode.Member m = node.members.get(def.name.getText());
-                if (dt.kind() != LoweringTargets.DefKind.MEMBER
-                        || m == null
-                        || !m.isMethod()
-                        || !isPureMethodDefValue(def.value)) {
-                    return;
-                }
+        for (TypedExpr stmt : decl.bodyStatements()) {
+            if (!(stmt instanceof TypedExpr.LocalDecl def)) {
+                return;
+            }
+            TypeNode.Member m = node.members.get(def.name());
+            if (m == null || !m.isMethod() || !isPureMethodDefValue(def.init())) {
+                return;
             }
         }
         node.fastRecord = true;
         node.fastRecordParamKinds = paramKinds;
     }
 
-    private static boolean isPureMethodDefValue(BabbleParser.ExpressionContext expr) {
-        if (expr instanceof BabbleParser.FunctionLiteralContext) {
+    private static boolean isPureMethodDefValue(TypedExpr expr) {
+        if (expr instanceof TypedExpr.Lambda) {
             return true;
         }
-        if (expr instanceof BabbleParser.OverloadExpressionContext ov) {
-            for (BabbleParser.ExpressionContext op : ov.expression()) {
-                if (!(op instanceof BabbleParser.FunctionLiteralContext)) {
+        if (expr instanceof TypedExpr.OverloadLiteral ov) {
+            for (TypedExpr alt : ov.alternatives()) {
+                if (!(alt instanceof TypedExpr.Lambda)) {
                     return false;
                 }
             }
-            return !ov.expression().isEmpty();
+            return !ov.alternatives().isEmpty();
         }
         return false;
     }
 
     void publishTypeHierarchies() {
-        for (TypeNode node : pass.types) {
-            if (checker.inFile(node.ctx) && node.isInterface()) {
-                pass.analysis.hierarchy().setTypeHierarchy(node.id, buildTypeHierarchyInfo(node));
+        for (TypedTypeDecl decl : tree.types()) {
+            if (decl.isInterface()) {
+                LoweringTargets.TypeHierarchyInfo info = buildTypeHierarchyInfo(decl.typeNode());
+                tree.lowering().setTypeHierarchy(decl.typeNodeId(), info);
+                hierarchySink.accept(decl.typeNodeId(), info);
             }
         }
-        for (TypeNode node : pass.types) {
-            if (checker.inFile(node.ctx) && !node.isInterface()) {
-                pass.analysis.hierarchy().setTypeHierarchy(node.id, buildTypeHierarchyInfo(node));
+        for (TypedTypeDecl decl : tree.types()) {
+            if (!decl.isInterface()) {
+                LoweringTargets.TypeHierarchyInfo info = buildTypeHierarchyInfo(decl.typeNode());
+                tree.lowering().setTypeHierarchy(decl.typeNodeId(), info);
+                hierarchySink.accept(decl.typeNodeId(), info);
             }
         }
     }
@@ -296,13 +316,13 @@ final class TypeHierarchyIndex {
         if (node.isInterface()) {
             for (TypeNode.Member member : node.members.values()) {
                 boolean hasDefault = member.hasFunction;
-                Type mt = checker.memberType(node, member);
+                Type mt = memberTypeFn.apply(node, member);
                 interfaceMembers.put(
                         member.name, buildMemberSpec(member.name, hasDefault, !hasDefault, mt));
             }
         } else {
             Map<String, TypeChecks.Provider> allInterfaceDefaults = collectInterfaceDefaults(node);
-            List<Type.TypeVar> vars = checker.annotator.typeVarsOf(node);
+            List<Type.TypeVar> vars = typeVarsFn.apply(node);
             Type.Instance selfInst =
                     vars.isEmpty()
                             ? new Type.Instance(node)
@@ -313,7 +333,7 @@ final class TypeHierarchyIndex {
                 boolean hasDefault =
                         member.hasFunction
                                 || (provider != null && provider.owner() instanceof TypeNode);
-                Type mt = checker.memberType(om.owner(), member);
+                Type mt = memberTypeFn.apply(om.owner(), member);
                 interfaceMembers.put(
                         member.name, buildMemberSpec(member.name, hasDefault, !hasDefault, mt));
                 recordBabbleBridgeOverloads(
@@ -359,14 +379,12 @@ final class TypeHierarchyIndex {
         TypeNode.Member ownImpl = node.members.get(member.name);
         if (ownImpl == null
                 || ownImpl.isPrivate()
-                || !(checker.memberType(node, ownImpl) instanceof Type.Overloaded implOv)) {
+                || !(memberTypeFn.apply(node, ownImpl) instanceof Type.Overloaded implOv)) {
             return;
         }
         Type reqType = substitutedMemberType(selfInst, owner, member);
         if (reqType instanceof Type.Function reqFn) {
-            int chosen =
-                    OverloadSolver.selectAlternativeForFunction(
-                            checker.algebra, implOv, reqFn, false);
+            int chosen = OverloadSolver.selectAlternativeForFunction(algebra, implOv, reqFn, false);
             if (chosen >= 0) {
                 babbleBridgeOverloads.put(member.name, chosen);
             }
@@ -375,7 +393,7 @@ final class TypeHierarchyIndex {
             for (int k = 0; k < reqAlts.size(); k++) {
                 int chosen =
                         OverloadSolver.selectAlternativeForFunction(
-                                checker.algebra, implOv, reqAlts.get(k), false);
+                                algebra, implOv, reqAlts.get(k), false);
                 if (chosen >= 0) {
                     babbleBridgeOverloads.put(member.name + "$" + k, chosen);
                 }
@@ -390,7 +408,7 @@ final class TypeHierarchyIndex {
             Map<String, TypeChecks.Provider> allInterfaceDefaults,
             Map<String, Integer> javaBridgeOverloads) {
         for (Class<?> jc : allJavaInterfaces) {
-            Type projected = checker.algebra.projectToJava(selfInst, jc);
+            Type projected = algebra.projectToJava(selfInst, jc);
             Map<java.lang.reflect.TypeVariable<?>, Type> javaEnv =
                     projected instanceof Type.JavaInstance ji
                             ? JavaTypeBridge.javaTypeEnv(jc, ji.typeArguments())
@@ -425,7 +443,7 @@ final class TypeHierarchyIndex {
                 }
                 int chosen =
                         OverloadSolver.selectAlternativeForJavaMethod(
-                                checker.algebra,
+                                algebra,
                                 ov,
                                 jm,
                                 javaParamTypes,
@@ -444,7 +462,7 @@ final class TypeHierarchyIndex {
             Map<String, TypeChecks.Provider> allInterfaceDefaults) {
         TypeNode.Member ownImpl = node.members.get(memberName);
         if (ownImpl != null && !ownImpl.isPrivate()) {
-            return checker.memberType(node, ownImpl);
+            return memberTypeFn.apply(node, ownImpl);
         }
         TypeChecks.Provider provider = allInterfaceDefaults.get(memberName);
         if (provider != null && provider.owner() instanceof TypeNode owner) {

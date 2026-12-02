@@ -1041,23 +1041,6 @@ final class TypedTreeBuilder {
                         origin(ctx));
             }
         }
-        if (calleeType instanceof Type.ClassValue cv) {
-            int ctorIdx = results.resolvedConstructorIndices.getOrDefault(ctx, 0);
-            return new TypedExpr.NewBabble(
-                    nextNodeId++,
-                    cv.node(),
-                    typeNodeIds.getOrDefault(cv.node(), -1),
-                    ctorIdx,
-                    cv.node().kind == ClassShape.Kind.VALUE_CLASS,
-                    buildExpr(ctx.expression()),
-                    args,
-                    argBinding,
-                    cv.typeArguments(),
-                    callType,
-                    callCap,
-                    spanOf(ctx),
-                    origin(ctx));
-        }
         if (pass.analysis.calls().isDelegatingThisCall(ctx)) {
             int ctorIdx = results.resolvedConstructorIndices.getOrDefault(ctx, 0);
             return new TypedExpr.CallBabble(
@@ -1070,6 +1053,23 @@ final class TypedTreeBuilder {
                     args,
                     argBinding,
                     List.of(),
+                    callType,
+                    callCap,
+                    spanOf(ctx),
+                    origin(ctx));
+        }
+        if (calleeType instanceof Type.ClassValue cv) {
+            int ctorIdx = results.resolvedConstructorIndices.getOrDefault(ctx, 0);
+            return new TypedExpr.NewBabble(
+                    nextNodeId++,
+                    cv.node(),
+                    typeNodeIds.getOrDefault(cv.node(), -1),
+                    ctorIdx,
+                    cv.node().kind == ClassShape.Kind.VALUE_CLASS,
+                    buildExpr(ctx.expression()),
+                    args,
+                    argBinding,
+                    cv.typeArguments(),
                     callType,
                     callCap,
                     spanOf(ctx),
