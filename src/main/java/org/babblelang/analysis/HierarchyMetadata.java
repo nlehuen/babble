@@ -1,13 +1,7 @@
 package org.babblelang.analysis;
 
-import java.util.ArrayDeque;
-import java.util.Collections;
-import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
-import java.util.List;
 import java.util.Map;
-import java.util.Queue;
-import java.util.Set;
 import org.antlr.v4.runtime.ParserRuleContext;
 import org.antlr.v4.runtime.tree.ParseTreeProperty;
 import org.babblelang.common.ClassShape;
@@ -76,42 +70,7 @@ public final class HierarchyMetadata {
     }
 
     public LoweringTargets.TypeHierarchyInfo typeHierarchy(String id) {
-        if (id == null) {
-            return null;
-        }
-        LoweringTargets.TypeHierarchyInfo local = typeHierarchies.get(id);
-        if (local != null) {
-            return local;
-        }
-        AnalysisSession session = owner.session();
-        if (session != null) {
-            LoweringTargets.TypeHierarchyInfo fromSession = session.typeHierarchy(id);
-            if (fromSession != null) {
-                return fromSession;
-            }
-        }
-        List<ModuleInterface> importedModules = owner.importedModules();
-        if (!importedModules.isEmpty()) {
-            Queue<ModuleInterface> queue = new ArrayDeque<>();
-            Set<ModuleInterface> visited = Collections.newSetFromMap(new IdentityHashMap<>());
-            for (ModuleInterface mod : importedModules) {
-                if (mod != null && visited.add(mod)) {
-                    queue.add(mod);
-                }
-            }
-            while (!queue.isEmpty()) {
-                ModuleInterface mod = queue.poll();
-                LoweringTargets.TypeHierarchyInfo fromModule = mod.typeHierarchy(id);
-                if (fromModule != null) {
-                    return fromModule;
-                }
-                for (ModuleInterface dep : mod.dependencies()) {
-                    if (dep != null && visited.add(dep)) {
-                        queue.add(dep);
-                    }
-                }
-            }
-        }
-        return null;
+        org.babblelang.analysis.typed.TypedProgramTree tree = owner.typedTree();
+        return tree != null ? tree.resolveTypeHierarchy(id) : typeHierarchies.get(id);
     }
 }

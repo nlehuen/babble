@@ -193,3 +193,193 @@ println(f(freeze(Box())))
 ```error
 Cannot call mut method on frozen value
 ```
+
+## Operator method `mut` receiver on frozen union value is rejected
+
+```babble
+def Acc = class () (
+    var n: int = 1
+    def plus = fn mut (k: int): int -> (this.n += k; this.n)
+)
+def f = fn (flag: bool): int -> (
+    def a: Acc | frozen Acc = if flag then (Acc()) else (freeze(Acc()))
+    a + 2
+)
+println(f(false))
+```
+
+```error
+Not a number: a
+```
+
+## Operator method `mut` receiver and `mut` parameter reject same-alias argument
+
+```babble
+def Acc = class () (
+    var n: int = 1
+    def plus = fn mut (mut other: Acc): int -> (this.n += other.n; other.n += 1; this.n)
+)
+def a = Acc()
+println(a + a)
+```
+
+```error
+Exclusivity error: mut target a aliases argument a
+```
+
+## Operator method `unique` parameter rejects shared non-unique argument
+
+```babble
+def Box = class (var v: int) ()
+def Sink = class () (
+    var saved: Box? = null
+    def plus = fn mut (unique b: Box): int -> (this.saved = b; b.v)
+)
+def s = Sink()
+def b = Box(5)
+def alias = b
+println(s + b)
+```
+
+```error
+Argument for unique parameter of operator method plus must be unique
+```
+
+## Operator method `unique` parameter consumes unique local
+
+```babble
+def Box = class (var v: int) ()
+def Sink = class () (
+    var saved: Box? = null
+    def plus = fn mut (unique b: Box): int -> (this.saved = b; b.v)
+)
+def ok = fn (): int -> (
+    def s = Sink()
+    def b = Box(7)
+    s + b
+)
+println(ok())
+```
+
+```stdout
+7
+```
+
+## Operator method with `shared` parameter demotes unique argument and runs cleanly
+
+```babble
+def Box = class (var v: int) ()
+def Holder = class () (
+    var saved: Box? = null
+    def plus = fn mut (shared b: Box): int -> (this.saved = b; b.v)
+)
+def h = Holder()
+def b = Box(11)
+println(h + b)
+println(b.v)
+```
+
+```stdout
+11
+11
+```
+
+## Operator method with `calling` callback forwards callback effects cleanly
+
+```babble
+def Runner = record (base: int) (
+    def plus = fn calling f (f: fn (): int): int -> (this.base + f())
+)
+def r = Runner(10)
+def pureAdd = fn (x: int): int -> (r + (fn (): int -> (x * 2)))
+println(pureAdd(6))
+```
+
+```stdout
+22
+```
+
+## Operator method `unique` parameter rejects moving borrowed parameter
+
+```babble
+def Box = class (var v: int) ()
+def Sink = class () (
+    var saved: Box? = null
+    def plus = fn mut (unique b: Box): int -> (this.saved = b; b.v)
+)
+def bad = fn (b: Box): int -> (Sink() + b)
+println(bad(Box(1)))
+```
+
+```error
+Borrowed parameter b escapes via operator method plus: mark parameter as shared b
+```
+
+## Terminating recursion with match record destructuring pattern
+
+```babble
+def Node = record (v: int, next: Node?) ()
+def depth = fn (n: Node?): int -> (
+    match n
+    case null then (0)
+    case is Node(_, def rest) then (1 + depth(rest))
+)
+println(depth(Node(1, Node(2, Node(3, null)))))
+```
+
+```stdout
+3
+```
+
+## Terminating recursion with relational, range, and value match patterns
+
+```babble
+def f = fn (n: int): int -> (
+    match n
+    case <= 0 then (0)
+    case 1 then (1)
+    case 2..3 then (f(n - 1) + 1)
+    else (f(n - 2) + 2)
+)
+println(f(5))
+```
+
+```stdout
+5
+```
+
+## Match patterns with `case in`, stepped range, and relational ops
+
+```babble
+def f = fn (x: int, xs: list of int): int -> (
+    match x
+    case in xs then (100)
+    case (0..10).step(2) then (50)
+    case < 0 then (-1)
+    case == 15 then (15)
+    else (0)
+)
+def xs = list(7, 9)
+println(f(7, xs) + f(4, xs) + f(-3, xs) + f(15, xs))
+```
+
+```stdout
+164
+```
+
+## Match nested record destructuring and `|` patterns
+
+```babble
+def P = record (a: int, b: int) ()
+def f = fn (p: P): int -> (
+    match p
+    case is P(1, def y) then (y)
+    case is P(2, _) | is P(3, _) then (99)
+    else (p.a + p.b)
+)
+println(f(P(1, 42)) + f(P(2, 0)) + f(P(5, 6)))
+```
+
+```stdout
+152
+```

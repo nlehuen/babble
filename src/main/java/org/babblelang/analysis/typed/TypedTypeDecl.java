@@ -36,25 +36,20 @@ public record TypedTypeDecl(
         Object astOrigin) {
 
     public TypedTypeDecl {
-        typeParameters = typeParameters != null ? List.copyOf(typeParameters) : List.of();
-        parents = parents != null ? List.copyOf(parents) : List.of();
-        parentTypeRefs = parentTypeRefs != null ? List.copyOf(parentTypeRefs) : List.of();
-        fields = fields != null ? List.copyOf(fields) : List.of();
-        staticFields = staticFields != null ? List.copyOf(staticFields) : List.of();
-        inits = inits != null ? List.copyOf(inits) : List.of();
-        methods = methods != null ? List.copyOf(methods) : List.of();
-        staticMethods = staticMethods != null ? List.copyOf(staticMethods) : List.of();
-        bodyStatements = bodyStatements != null ? List.copyOf(bodyStatements) : List.of();
-        staticStatements = staticStatements != null ? List.copyOf(staticStatements) : List.of();
-        staticBlockDeclaredBindings =
-                staticBlockDeclaredBindings != null
-                        ? List.copyOf(staticBlockDeclaredBindings)
-                        : List.of();
-        declaredFrameBindings =
-                declaredFrameBindings != null ? List.copyOf(declaredFrameBindings) : List.of();
-        capturedBindings = capturedBindings != null ? List.copyOf(capturedBindings) : List.of();
-        uninitializedFields =
-                uninitializedFields != null ? Set.copyOf(uninitializedFields) : Set.of();
+        typeParameters = TypedTreeWalk.copyList(typeParameters);
+        parents = TypedTreeWalk.copyList(parents);
+        parentTypeRefs = TypedTreeWalk.copyList(parentTypeRefs);
+        fields = TypedTreeWalk.copyList(fields);
+        staticFields = TypedTreeWalk.copyList(staticFields);
+        inits = TypedTreeWalk.copyList(inits);
+        methods = TypedTreeWalk.copyList(methods);
+        staticMethods = TypedTreeWalk.copyList(staticMethods);
+        bodyStatements = TypedTreeWalk.copyList(bodyStatements);
+        staticStatements = TypedTreeWalk.copyList(staticStatements);
+        staticBlockDeclaredBindings = TypedTreeWalk.copyList(staticBlockDeclaredBindings);
+        declaredFrameBindings = TypedTreeWalk.copyList(declaredFrameBindings);
+        capturedBindings = TypedTreeWalk.copyList(capturedBindings);
+        uninitializedFields = TypedTreeWalk.copySet(uninitializedFields);
     }
 
     public boolean isInterface() {

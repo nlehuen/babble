@@ -1042,7 +1042,7 @@ final class TypedTreeEmitter {
                 ownerNode,
                 fieldIdx,
                 isStatic,
-                pass.analysis.isPublicStaticDefSelect(ctx),
+                false,
                 recvText,
                 typeOf(ctx),
                 capOf(ctx),

@@ -516,16 +516,6 @@ final class HirCallLowerer {
                     cj.calleeCheckedType(),
                     false);
         }
-        if (call instanceof TypedExpr.CallCollection cc) {
-            return new SelectorView(
-                    cc.receiver(),
-                    cc.receiverText(),
-                    cc.methodName(),
-                    cc.span().line(),
-                    cc.safeNull(),
-                    null,
-                    false);
-        }
         TypedExpr callee = rawCalleeExpr(call);
         if (callee instanceof TypedExpr.FieldRead fr) {
             return new SelectorView(
@@ -596,14 +586,6 @@ final class HirCallLowerer {
                     cj.member().name(),
                     cj.safeNull(),
                     ExprMeta.of(cj.calleeLine(), PrimitiveKind.NONE));
-        }
-        if (call instanceof TypedExpr.CallCollection cc) {
-            return new HirExpr.DynamicSelect(
-                    builder.lowerExpr(cc.receiver()),
-                    cc.receiverText(),
-                    cc.methodName(),
-                    cc.safeNull(),
-                    ExprMeta.of(cc.span().line(), PrimitiveKind.NONE));
         }
         throw new IllegalStateException(
                 "No callee expression for " + call.getClass().getSimpleName());

@@ -129,8 +129,6 @@ final class EffectCallGraph {
                 addArgFunctionTargets(ctx, iv.args(), callableSet, out);
             }
             case TypedExpr.CallJava cj -> addArgFunctionTargets(ctx, cj.args(), callableSet, out);
-            case TypedExpr.CallCollection cc ->
-                    addArgFunctionTargets(ctx, cc.args(), callableSet, out);
             case TypedExpr.CallSuper cs -> addArgFunctionTargets(ctx, cs.args(), callableSet, out);
             case TypedExpr.FieldRead fr -> {
                 if (fr.receiver() != null) {

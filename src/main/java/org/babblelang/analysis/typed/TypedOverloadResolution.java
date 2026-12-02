@@ -29,12 +29,12 @@ public record TypedOverloadResolution(
             LoweringTargets.SpreadAdapt[] spreadAdapts,
             PrimitiveKind restKind) {
         public SplitBranch {
-            checks = checks != null ? List.copyOf(checks) : List.of();
+            checks = TypedTreeWalk.copyList(checks);
         }
     }
 
     public TypedOverloadResolution {
-        splitBranches = splitBranches != null ? List.copyOf(splitBranches) : List.of();
+        splitBranches = TypedTreeWalk.copyList(splitBranches);
     }
 
     public boolean isSplit() {

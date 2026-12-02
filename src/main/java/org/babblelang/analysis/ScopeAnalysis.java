@@ -621,14 +621,6 @@ public final class ScopeAnalysis {
         return false;
     }
 
-    /**
-     * Whether {@code sel} selects a public static {@code def} member on an imported (non-cyclic) or
-     * same-file Babble type (e.g. {@code Interval.empty}, {@code BIP034-D6}).
-     */
-    public boolean isPublicStaticDefSelect(BabbleParser.SelectorContext sel) {
-        return sel != null && lowering.isPublicStaticDefSelect(sel);
-    }
-
     private ParserRuleContext resolveLexicalDecl(ParserRuleContext occurrence, String name) {
         for (ScopeNode s = enclosingScopeOf(occurrence); s != null; s = s.parent) {
             ParserRuleContext decl = s.names.get(name);

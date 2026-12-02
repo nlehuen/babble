@@ -24,8 +24,7 @@ public record TypedFieldDecl(
         Object astOrigin) {
 
     public TypedFieldDecl {
-        overloadCallableIds =
-                overloadCallableIds != null ? List.copyOf(overloadCallableIds) : List.of();
+        overloadCallableIds = TypedTreeWalk.copyList(overloadCallableIds);
     }
 
     public boolean hasInitializer() {

@@ -87,29 +87,17 @@ public final class TypedProgramTree {
         this.fileStartLine = fileStartLine;
         this.sourceText = sourceText != null ? sourceText : "";
         this.moduleInterface = moduleInterface;
-        this.importedModules = importedModules != null ? List.copyOf(importedModules) : List.of();
+        this.importedModules = TypedTreeWalk.copyList(importedModules);
         this.sessionHierarchyLookup = sessionHierarchyLookup;
-        this.types = types != null ? List.copyOf(types) : List.of();
-        this.callables = callables != null ? List.copyOf(callables) : List.of();
-        this.topLevelStatements =
-                topLevelStatements != null ? List.copyOf(topLevelStatements) : List.of();
-        this.topLevelDeclaredBindings =
-                topLevelDeclaredBindings != null
-                        ? List.copyOf(topLevelDeclaredBindings)
-                        : List.of();
-        this.topLevelDeclaredNames =
-                topLevelDeclaredNames != null ? List.copyOf(topLevelDeclaredNames) : List.of();
-        this.topLevelDeclaredFinals =
-                topLevelDeclaredFinals != null ? topLevelDeclaredFinals.clone() : new boolean[0];
-        this.exports = exports != null ? List.copyOf(exports) : List.of();
-        this.bindings =
-                bindings != null
-                        ? Collections.unmodifiableMap(new LinkedHashMap<>(bindings))
-                        : Map.of();
-        this.boundCallableIds =
-                boundCallableIds != null
-                        ? Collections.unmodifiableMap(new LinkedHashMap<>(boundCallableIds))
-                        : Map.of();
+        this.types = TypedTreeWalk.copyList(types);
+        this.callables = TypedTreeWalk.copyList(callables);
+        this.topLevelStatements = TypedTreeWalk.copyList(topLevelStatements);
+        this.topLevelDeclaredBindings = TypedTreeWalk.copyList(topLevelDeclaredBindings);
+        this.topLevelDeclaredNames = TypedTreeWalk.copyList(topLevelDeclaredNames);
+        this.topLevelDeclaredFinals = TypedTreeWalk.copyBools(topLevelDeclaredFinals);
+        this.exports = TypedTreeWalk.copyList(exports);
+        this.bindings = TypedTreeWalk.copyMap(bindings);
+        this.boundCallableIds = TypedTreeWalk.copyMap(boundCallableIds);
         this.typingFacts = typingFacts != null ? typingFacts : TypedTypingFacts.EMPTY;
 
         Map<Integer, TypedCallable> cById = new LinkedHashMap<>();
@@ -153,45 +141,29 @@ public final class TypedProgramTree {
             return null;
         }
         StringBuilder sb = new StringBuilder(stop - start + 1);
-        boolean inDouble = false;
-        boolean inSingle = false;
+        char quote = 0;
         for (int i = start; i <= stop; i++) {
             char c = sourceText.charAt(i);
-            if (inDouble) {
+            if (quote != 0) {
                 sb.append(c);
                 if (c == '\\' && i + 1 <= stop) {
                     sb.append(sourceText.charAt(++i));
-                } else if (c == '"') {
-                    inDouble = false;
+                } else if (c == quote) {
+                    quote = 0;
                 }
-            } else if (inSingle) {
-                sb.append(c);
-                if (c == '\\' && i + 1 <= stop) {
-                    sb.append(sourceText.charAt(++i));
-                } else if (c == '\'') {
-                    inSingle = false;
-                }
-            } else if (c == '"') {
-                inDouble = true;
-                sb.append(c);
-            } else if (c == '\'') {
-                inSingle = true;
+            } else if (c == '"' || c == '\'') {
+                quote = c;
                 sb.append(c);
             } else if (c == ';' && i + 1 <= stop && sourceText.charAt(i + 1) == ';') {
-                if (i + 2 <= stop && sourceText.charAt(i + 2) == '(') {
-                    i += 3;
-                    while (i + 2 <= stop
-                            && !(sourceText.charAt(i) == ';'
-                                    && sourceText.charAt(i + 1) == ';'
-                                    && sourceText.charAt(i + 2) == ')')) {
-                        i++;
-                    }
-                    i += 2;
+                int blockEnd =
+                        i + 2 <= stop && sourceText.charAt(i + 2) == '('
+                                ? sourceText.indexOf(";;)", i + 3)
+                                : -1;
+                if (blockEnd >= 0 && blockEnd <= stop) {
+                    i = blockEnd + 2;
                 } else {
-                    i += 2;
-                    while (i <= stop && sourceText.charAt(i) != '\n') {
-                        i++;
-                    }
+                    int nl = sourceText.indexOf('\n', i + 2);
+                    i = nl >= 0 && nl <= stop ? nl : stop;
                 }
             } else if (!Character.isWhitespace(c)) {
                 sb.append(c);
@@ -208,22 +180,15 @@ public final class TypedProgramTree {
         if (compact != null) {
             return compact;
         }
-        if (expr instanceof TypedExpr.VarRef v) {
-            return v.name();
-        }
-        if (expr instanceof TypedExpr.ThisRef) {
-            return "this";
-        }
-        if (expr instanceof TypedExpr.SuperRef) {
-            return "super";
-        }
-        if (expr instanceof TypedExpr.RecurseRef) {
-            return "recurse";
-        }
-        if (expr instanceof TypedExpr.Literal lit) {
-            return lit.rawText() != null ? lit.rawText() : String.valueOf(lit.value());
-        }
-        return "";
+        return switch (expr) {
+            case TypedExpr.VarRef v -> v.name();
+            case TypedExpr.ThisRef ignored -> "this";
+            case TypedExpr.SuperRef ignored -> "super";
+            case TypedExpr.RecurseRef ignored -> "recurse";
+            case TypedExpr.Literal lit ->
+                    lit.rawText() != null ? lit.rawText() : String.valueOf(lit.value());
+            default -> "";
+        };
     }
 
     public ModuleInterface moduleInterface() {

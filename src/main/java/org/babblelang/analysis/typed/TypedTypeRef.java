@@ -8,6 +8,6 @@ import java.util.List;
  */
 public record TypedTypeRef(int line, String text, List<String> path, BindingId rootBinding) {
     public TypedTypeRef {
-        path = path != null ? List.copyOf(path) : List.of();
+        path = TypedTreeWalk.copyList(path);
     }
 }

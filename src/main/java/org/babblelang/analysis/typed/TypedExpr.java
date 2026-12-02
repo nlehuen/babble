@@ -156,7 +156,7 @@ public sealed interface TypedExpr {
             SourceSpan span,
             Object astOrigin) {
         public TypedMatchArm {
-            boundVars = boundVars != null ? List.copyOf(boundVars) : List.of();
+            boundVars = TypedTreeWalk.copyList(boundVars);
         }
     }
 
@@ -352,11 +352,10 @@ public sealed interface TypedExpr {
             Object astOrigin)
             implements TypedExpr {
         public Block {
-            statements = statements != null ? List.copyOf(statements) : List.of();
-            declaredFrameBindings =
-                    declaredFrameBindings != null ? List.copyOf(declaredFrameBindings) : List.of();
-            declaredNames = declaredNames != null ? List.copyOf(declaredNames) : List.of();
-            declaredFinals = declaredFinals != null ? declaredFinals.clone() : new boolean[0];
+            statements = TypedTreeWalk.copyList(statements);
+            declaredFrameBindings = TypedTreeWalk.copyList(declaredFrameBindings);
+            declaredNames = TypedTreeWalk.copyList(declaredNames);
+            declaredFinals = TypedTreeWalk.copyBools(declaredFinals);
         }
 
         public Block(
@@ -482,7 +481,7 @@ public sealed interface TypedExpr {
             Object astOrigin)
             implements TypedExpr {
         public Try {
-            catches = catches != null ? List.copyOf(catches) : List.of();
+            catches = TypedTreeWalk.copyList(catches);
         }
     }
 
@@ -509,7 +508,7 @@ public sealed interface TypedExpr {
             Object astOrigin)
             implements TypedExpr {
         public Match {
-            arms = arms != null ? List.copyOf(arms) : List.of();
+            arms = TypedTreeWalk.copyList(arms);
         }
     }
 
@@ -545,8 +544,8 @@ public sealed interface TypedExpr {
             Object astOrigin)
             implements TypedExpr {
         public CallBabble {
-            args = args != null ? List.copyOf(args) : List.of();
-            typeArgs = typeArgs != null ? List.copyOf(typeArgs) : List.of();
+            args = TypedTreeWalk.copyList(args);
+            typeArgs = TypedTreeWalk.copyList(typeArgs);
         }
     }
 
@@ -574,8 +573,8 @@ public sealed interface TypedExpr {
             Object astOrigin)
             implements TypedExpr {
         public CallMethod {
-            args = args != null ? List.copyOf(args) : List.of();
-            typeArgs = typeArgs != null ? List.copyOf(typeArgs) : List.of();
+            args = TypedTreeWalk.copyList(args);
+            typeArgs = TypedTreeWalk.copyList(typeArgs);
         }
     }
 
@@ -600,26 +599,7 @@ public sealed interface TypedExpr {
             Object astOrigin)
             implements TypedExpr {
         public CallJava {
-            args = args != null ? List.copyOf(args) : List.of();
-        }
-    }
-
-    record CallCollection(
-            int nodeId,
-            CoreCollectionSpec spec,
-            TypedExpr receiver,
-            boolean safeNull,
-            String methodName,
-            String calleeText,
-            List<CallArg> args,
-            String receiverText,
-            Type type,
-            Capability capability,
-            SourceSpan span,
-            Object astOrigin)
-            implements TypedExpr {
-        public CallCollection {
-            args = args != null ? List.copyOf(args) : List.of();
+            args = TypedTreeWalk.copyList(args);
         }
     }
 
@@ -638,7 +618,7 @@ public sealed interface TypedExpr {
             Object astOrigin)
             implements TypedExpr {
         public CallSuper {
-            args = args != null ? List.copyOf(args) : List.of();
+            args = TypedTreeWalk.copyList(args);
         }
     }
 
@@ -657,7 +637,7 @@ public sealed interface TypedExpr {
             Object astOrigin)
             implements TypedExpr {
         public InvokeValue {
-            args = args != null ? List.copyOf(args) : List.of();
+            args = TypedTreeWalk.copyList(args);
         }
     }
 
@@ -678,8 +658,8 @@ public sealed interface TypedExpr {
             Object astOrigin)
             implements TypedExpr {
         public NewBabble {
-            args = args != null ? List.copyOf(args) : List.of();
-            typeArgs = typeArgs != null ? List.copyOf(typeArgs) : List.of();
+            args = TypedTreeWalk.copyList(args);
+            typeArgs = TypedTreeWalk.copyList(typeArgs);
         }
     }
 
@@ -699,7 +679,7 @@ public sealed interface TypedExpr {
             Object astOrigin)
             implements TypedExpr {
         public ArrayNew {
-            args = args != null ? List.copyOf(args) : List.of();
+            args = TypedTreeWalk.copyList(args);
         }
     }
 
@@ -715,8 +695,8 @@ public sealed interface TypedExpr {
             Object astOrigin)
             implements TypedExpr {
         public CollectionNew {
-            typeArgs = typeArgs != null ? List.copyOf(typeArgs) : List.of();
-            args = args != null ? List.copyOf(args) : List.of();
+            typeArgs = TypedTreeWalk.copyList(typeArgs);
+            args = TypedTreeWalk.copyList(args);
         }
     }
 
@@ -835,8 +815,8 @@ public sealed interface TypedExpr {
             Object astOrigin)
             implements TypedExpr {
         public OverloadLiteral {
-            alternatives = alternatives != null ? List.copyOf(alternatives) : List.of();
-            altCallableIds = altCallableIds != null ? List.copyOf(altCallableIds) : List.of();
+            alternatives = TypedTreeWalk.copyList(alternatives);
+            altCallableIds = TypedTreeWalk.copyList(altCallableIds);
         }
     }
 
@@ -860,7 +840,7 @@ public sealed interface TypedExpr {
             Object astOrigin)
             implements TypedExpr {
         public TypeApplyExpr {
-            typeArgs = typeArgs != null ? List.copyOf(typeArgs) : List.of();
+            typeArgs = TypedTreeWalk.copyList(typeArgs);
         }
     }
 
@@ -870,15 +850,6 @@ public sealed interface TypedExpr {
             int nodeId,
             TypedExpr expr,
             int targetRank,
-            Type type,
-            Capability capability,
-            SourceSpan span,
-            Object astOrigin)
-            implements TypedExpr {}
-
-    record Narrow(
-            int nodeId,
-            TypedExpr expr,
             Type type,
             Capability capability,
             SourceSpan span,
@@ -910,16 +881,6 @@ public sealed interface TypedExpr {
             int nodeId,
             TypedExpr expr,
             Type targetType,
-            LoweringTargets.JavaSamTarget samTarget,
-            Type type,
-            Capability capability,
-            SourceSpan span,
-            Object astOrigin)
-            implements TypedExpr {}
-
-    record SamWrap(
-            int nodeId,
-            TypedExpr expr,
             LoweringTargets.JavaSamTarget samTarget,
             Type type,
             Capability capability,

@@ -112,8 +112,8 @@ public sealed interface TypedPattern {
             Object astOrigin)
             implements TypedPattern {
         public RecordDestructure {
-            javaAccessors = javaAccessors != null ? List.copyOf(javaAccessors) : List.of();
-            fields = fields != null ? List.copyOf(fields) : List.of();
+            javaAccessors = TypedTreeWalk.copyList(javaAccessors);
+            fields = TypedTreeWalk.copyList(fields);
         }
     }
 
@@ -135,7 +135,7 @@ public sealed interface TypedPattern {
             Object astOrigin)
             implements TypedPattern {
         public SeqDestructure {
-            prefix = prefix != null ? List.copyOf(prefix) : List.of();
+            prefix = TypedTreeWalk.copyList(prefix);
         }
     }
 
@@ -143,7 +143,7 @@ public sealed interface TypedPattern {
     record Or(int patternId, List<TypedPattern> alternatives, SourceSpan span, Object astOrigin)
             implements TypedPattern {
         public Or {
-            alternatives = alternatives != null ? List.copyOf(alternatives) : List.of();
+            alternatives = TypedTreeWalk.copyList(alternatives);
         }
     }
 }

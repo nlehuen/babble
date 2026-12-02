@@ -43,11 +43,6 @@ final class FieldInitAnalysis {
                 public InitState copy(InitState s) {
                     return s.copy();
                 }
-
-                @Override
-                public boolean equivalent(InitState a, InitState b) {
-                    return a.unreachable == b.unreachable && a.da.equals(b.da) && a.du.equals(b.du);
-                }
             };
 
     private final TypedProgramTree tree;
@@ -961,19 +956,6 @@ final class FieldInitAnalysis {
                             cj.safeNull(),
                             cj.args(),
                             cj.span(),
-                            state,
-                            loopDepth,
-                            inClosure,
-                            thisUsedBeforeAll,
-                            defFinalSafe);
-            case TypedExpr.CallCollection cc ->
-                    walkCallWithReceiver(
-                            decl,
-                            fm,
-                            cc.receiver(),
-                            cc.safeNull(),
-                            cc.args(),
-                            cc.span(),
                             state,
                             loopDepth,
                             inClosure,

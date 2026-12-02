@@ -353,7 +353,6 @@ final class TailCalls {
             case TypedExpr.Return r -> walkStatement(fn, r.value(), !inHandler, inHandler);
             case TypedExpr.Forever f -> walkStatement(fn, f.body(), clean, inHandler);
             case TypedExpr.Widen ignored -> {} // widened value cannot be a self tail call
-            case TypedExpr.SamWrap ignored -> {} // SAM-wrapped value cannot be a self tail call
             case TypedExpr.CallBabble cb -> {
                 if (clean && isSelfTailBabble(fn, cb)) {
                     markTail(cb);
@@ -379,7 +378,7 @@ final class TailCalls {
     }
 
     private boolean isCleanNode(TypedExpr expr) {
-        if (expr instanceof TypedExpr.Widen || expr instanceof TypedExpr.SamWrap) {
+        if (expr instanceof TypedExpr.Widen) {
             return false;
         }
         int nid = expr.nodeId();
