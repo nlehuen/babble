@@ -153,8 +153,7 @@ public final class BabbleCompiler {
                 HirBuilder.build(
                         internalName,
                         sourceName,
-                        file,
-                        scopes,
+                        scopes.typedTree(),
                         knownInterfaceJvmNames,
                         knownClassJvmNames);
         int optLevel = resolveOptLevel(engine);

@@ -217,6 +217,14 @@ public final class BlockScopes extends BabbleBaseVisitor<Void> {
                 type.detachAst();
             }
         }
+        if (pass.analysis.typedTree() != null) {
+            var typedLowering = pass.analysis.typedTree().lowering();
+            for (var decl : pass.analysis.typedTree().types()) {
+                if (decl.typeNode() != null) {
+                    typedLowering.setShape(decl.id(), decl.typeNode().shape());
+                }
+            }
+        }
         return pass.analysis;
     }
 

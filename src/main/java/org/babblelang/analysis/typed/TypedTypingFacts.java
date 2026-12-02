@@ -11,14 +11,14 @@ import org.babblelang.analysis.PrimitiveKind;
 import org.babblelang.analysis.Type;
 
 /**
- * ANTLR-free side facts computed during typing and consumed by {@code LoweringAnalyzer} and {@code
- * DispatchTargetDeriver} ({@code BIP053-I1}).
+ * ANTLR-free side facts computed during typing and consumed by {@code LoweringAnalyzer}, {@code
+ * DispatchTargetDeriver}, and {@code HirBuilder} ({@code BIP053-I1}).
  */
 public final class TypedTypingFacts {
     public static final TypedTypingFacts EMPTY =
             new TypedTypingFacts(
                     Map.of(), Map.of(), Map.of(), Map.of(), Map.of(), Map.of(), Map.of(), Map.of(),
-                    Map.of(), Set.of(), Map.of());
+                    Map.of(), Set.of(), Set.of(), Map.of());
 
     private final Map<Integer, Integer> exprWidenRanks;
     private final Map<Integer, Object> resolvedLiterals;
@@ -30,6 +30,7 @@ public final class TypedTypingFacts {
     private final Map<Integer, LoweringTargets.SpreadAdapt[]> resolvedSpreadAdapts;
     private final Map<Type.Function, Integer> functionLiteralIds;
     private final Set<Integer> moduleImportNodeIds;
+    private final Set<Integer> nonCyclicStaticImportNodeIds;
     private final Map<Integer, TypedExpr> exprByNodeId;
 
     public TypedTypingFacts(
@@ -43,6 +44,7 @@ public final class TypedTypingFacts {
             Map<Integer, LoweringTargets.SpreadAdapt[]> resolvedSpreadAdapts,
             Map<Type.Function, Integer> functionLiteralIds,
             Set<Integer> moduleImportNodeIds,
+            Set<Integer> nonCyclicStaticImportNodeIds,
             Map<Integer, TypedExpr> exprByNodeId) {
         this.exprWidenRanks = copyMap(exprWidenRanks);
         this.resolvedLiterals = copyMap(resolvedLiterals);
@@ -63,6 +65,10 @@ public final class TypedTypingFacts {
                 moduleImportNodeIds == null || moduleImportNodeIds.isEmpty()
                         ? Set.of()
                         : Collections.unmodifiableSet(new HashSet<>(moduleImportNodeIds));
+        this.nonCyclicStaticImportNodeIds =
+                nonCyclicStaticImportNodeIds == null || nonCyclicStaticImportNodeIds.isEmpty()
+                        ? Set.of()
+                        : Collections.unmodifiableSet(new HashSet<>(nonCyclicStaticImportNodeIds));
         this.exprByNodeId = copyMap(exprByNodeId);
     }
 
@@ -114,6 +120,10 @@ public final class TypedTypingFacts {
 
     public boolean isModuleImportCall(int nodeId) {
         return moduleImportNodeIds.contains(nodeId);
+    }
+
+    public boolean isNonCyclicStaticImportCall(int nodeId) {
+        return nonCyclicStaticImportNodeIds.contains(nodeId);
     }
 
     public TypedExpr exprByNodeId(int nodeId) {

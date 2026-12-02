@@ -108,6 +108,7 @@ public sealed interface TypedExpr {
             String namedParam,
             boolean isSpread,
             TypedExpr expr,
+            String argText,
             LoweringTargets.SpreadAdapt spreadAdapt,
             int widenRank,
             LoweringTargets.JavaSamTarget samTarget,
@@ -173,17 +174,32 @@ public sealed interface TypedExpr {
             int nodeId,
             LiteralKind kind,
             Object value,
+            String rawText,
             Type type,
             Capability capability,
             SourceSpan span,
             Object astOrigin)
-            implements TypedExpr {}
+            implements TypedExpr {
+        public Literal(
+                int nodeId,
+                LiteralKind kind,
+                Object value,
+                Type type,
+                Capability capability,
+                SourceSpan span,
+                Object astOrigin) {
+            this(nodeId, kind, value, null, type, capability, span, astOrigin);
+        }
+    }
 
     record VarRef(
             int nodeId,
             BindingId binding,
             String name,
             VarRefKind refKind,
+            boolean isFinalName,
+            boolean isDefinitelyDefinedExternal,
+            boolean resolvesToFileScope,
             Type type,
             Capability capability,
             SourceSpan span,
@@ -193,6 +209,8 @@ public sealed interface TypedExpr {
     record ThisRef(
             int nodeId,
             int ownerTypeDeclId,
+            BindingId binding,
+            boolean insideMethod,
             Type type,
             Capability capability,
             SourceSpan span,
@@ -204,6 +222,9 @@ public sealed interface TypedExpr {
             Type qualifierType,
             TypeNode targetInterface,
             Class<?> targetJavaInterface,
+            int enclosingTypeDeclId,
+            LoweringTargets.SuperTargetInfo superTargetInfo,
+            TypedTypeRef superTargetRef,
             Type type,
             Capability capability,
             SourceSpan span,
@@ -224,6 +245,9 @@ public sealed interface TypedExpr {
             int nodeId,
             CoreRefKind refKind,
             String name,
+            boolean isFinalName,
+            boolean isDefinitelyDefinedExternal,
+            boolean resolvesToFileScope,
             Type type,
             Capability capability,
             SourceSpan span,
@@ -233,6 +257,7 @@ public sealed interface TypedExpr {
     record NoOp(
             int nodeId,
             NoOpKind kind,
+            int initCallableId,
             Type type,
             Capability capability,
             SourceSpan span,
@@ -314,6 +339,8 @@ public sealed interface TypedExpr {
     record Block(
             int nodeId,
             List<TypedExpr> statements,
+            boolean isExprBlock,
+            int innerBlockWidenRank,
             boolean opensScope,
             List<BindingId> declaredFrameBindings,
             List<String> declaredNames,
@@ -330,6 +357,34 @@ public sealed interface TypedExpr {
                     declaredFrameBindings != null ? List.copyOf(declaredFrameBindings) : List.of();
             declaredNames = declaredNames != null ? List.copyOf(declaredNames) : List.of();
             declaredFinals = declaredFinals != null ? declaredFinals.clone() : new boolean[0];
+        }
+
+        public Block(
+                int nodeId,
+                List<TypedExpr> statements,
+                boolean opensScope,
+                List<BindingId> declaredFrameBindings,
+                List<String> declaredNames,
+                boolean[] declaredFinals,
+                boolean isNamespaceScope,
+                Type type,
+                Capability capability,
+                SourceSpan span,
+                Object astOrigin) {
+            this(
+                    nodeId,
+                    statements,
+                    false,
+                    0,
+                    opensScope,
+                    declaredFrameBindings,
+                    declaredNames,
+                    declaredFinals,
+                    isNamespaceScope,
+                    type,
+                    capability,
+                    span,
+                    astOrigin);
         }
     }
 
@@ -476,6 +531,7 @@ public sealed interface TypedExpr {
             int nodeId,
             int targetCallableId,
             TypedExpr calleeExpr,
+            String calleeText,
             boolean isSelfTailCandidate,
             boolean isDelegatingThis,
             int delegatedCtorIndex,
@@ -502,8 +558,12 @@ public sealed interface TypedExpr {
             TypeNode ownerType,
             int targetCallableId,
             boolean isStatic,
+            boolean isPublicStaticDef,
             Type calleeType,
             Object calleeAstOrigin,
+            String calleeText,
+            int calleeLine,
+            String calleeCheckedType,
             List<CallArg> args,
             LoweringTargets.ArgumentBinding argBinding,
             List<Type> typeArgs,
@@ -528,6 +588,9 @@ public sealed interface TypedExpr {
             boolean isVarArgs,
             Type calleeType,
             Object calleeAstOrigin,
+            String calleeText,
+            int calleeLine,
+            String calleeCheckedType,
             List<CallArg> args,
             String checkedType,
             String receiverText,
@@ -547,6 +610,7 @@ public sealed interface TypedExpr {
             TypedExpr receiver,
             boolean safeNull,
             String methodName,
+            String calleeText,
             List<CallArg> args,
             String receiverText,
             Type type,
@@ -563,6 +627,8 @@ public sealed interface TypedExpr {
             int nodeId,
             SuperRef superRef,
             String methodName,
+            BindingId selectorBinding,
+            String calleeText,
             Type calleeType,
             Object calleeAstOrigin,
             List<CallArg> args,
@@ -579,6 +645,9 @@ public sealed interface TypedExpr {
     record InvokeValue(
             int nodeId,
             TypedExpr calleeExpr,
+            String calleeText,
+            int calleeLine,
+            String calleeCheckedType,
             List<CallArg> args,
             LoweringTargets.ArgumentBinding argBinding,
             String checkedType,
@@ -599,6 +668,7 @@ public sealed interface TypedExpr {
             int ctorIndex,
             boolean isRecord,
             TypedExpr classExpr,
+            String calleeText,
             List<CallArg> args,
             LoweringTargets.ArgumentBinding argBinding,
             List<Type> typeArgs,
@@ -617,8 +687,10 @@ public sealed interface TypedExpr {
             int nodeId,
             Type elementType,
             boolean isArrayOfFactory,
+            TypedExpr calleeExpr,
             Type calleeType,
             Object calleeAstOrigin,
+            String calleeText,
             LoweringTargets.ArrayCreationTarget arrayTarget,
             List<CallArg> args,
             Type type,
@@ -635,6 +707,7 @@ public sealed interface TypedExpr {
             int nodeId,
             CoreCollectionSpec spec,
             List<Type> typeArgs,
+            String calleeText,
             List<CallArg> args,
             Type type,
             Capability capability,
@@ -826,6 +899,7 @@ public sealed interface TypedExpr {
             int nodeId,
             TypedExpr expr,
             Type targetType,
+            String isBuiltin,
             Type type,
             Capability capability,
             SourceSpan span,

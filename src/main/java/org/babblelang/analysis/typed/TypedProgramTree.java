@@ -1,9 +1,16 @@
 package org.babblelang.analysis.typed;
 
+import java.util.ArrayDeque;
 import java.util.Collections;
+import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Queue;
+import java.util.Set;
+import java.util.function.Function;
+import org.babblelang.analysis.LoweringTargets;
+import org.babblelang.analysis.ModuleInterface;
 
 /**
  * Root canonical, ANTLR-free typed program representation ({@code BIP053-I1}, {@code BIP053-D10}).
@@ -14,6 +21,10 @@ import java.util.Map;
  * TailCalls}) and {@code HirBuilder} on one structured typed tree.
  */
 public final class TypedProgramTree {
+    private final int fileStartLine;
+    private final ModuleInterface moduleInterface;
+    private final List<ModuleInterface> importedModules;
+    private final Function<String, LoweringTargets.TypeHierarchyInfo> sessionHierarchyLookup;
     private final List<TypedTypeDecl> types;
     private final List<TypedCallable> callables;
     private final List<TypedExpr> topLevelStatements;
@@ -39,6 +50,10 @@ public final class TypedProgramTree {
             List<String> exports,
             Map<BindingId, BindingInfo> bindings) {
         this(
+                1,
+                null,
+                List.of(),
+                null,
                 types,
                 callables,
                 topLevelStatements,
@@ -52,6 +67,10 @@ public final class TypedProgramTree {
     }
 
     public TypedProgramTree(
+            int fileStartLine,
+            ModuleInterface moduleInterface,
+            List<ModuleInterface> importedModules,
+            Function<String, LoweringTargets.TypeHierarchyInfo> sessionHierarchyLookup,
             List<TypedTypeDecl> types,
             List<TypedCallable> callables,
             List<TypedExpr> topLevelStatements,
@@ -62,6 +81,10 @@ public final class TypedProgramTree {
             Map<BindingId, BindingInfo> bindings,
             Map<BindingId, Integer> boundCallableIds,
             TypedTypingFacts typingFacts) {
+        this.fileStartLine = fileStartLine;
+        this.moduleInterface = moduleInterface;
+        this.importedModules = importedModules != null ? List.copyOf(importedModules) : List.of();
+        this.sessionHierarchyLookup = sessionHierarchyLookup;
         this.types = types != null ? List.copyOf(types) : List.of();
         this.callables = callables != null ? List.copyOf(callables) : List.of();
         this.topLevelStatements =
@@ -102,6 +125,18 @@ public final class TypedProgramTree {
         this.typesById = Collections.unmodifiableMap(tById);
         this.typesByTypeNodeId = Collections.unmodifiableMap(tByNodeId);
         this.lowering = new TypedLoweringData();
+    }
+
+    public int fileStartLine() {
+        return fileStartLine;
+    }
+
+    public ModuleInterface moduleInterface() {
+        return moduleInterface;
+    }
+
+    public List<ModuleInterface> importedModules() {
+        return importedModules;
     }
 
     public List<TypedTypeDecl> types() {
@@ -155,6 +190,48 @@ public final class TypedProgramTree {
     /** Callable id directly bound to a non-reassigned {@code def f = fn ...}, or {@code -1}. */
     public int boundCallableId(BindingId binding) {
         return binding != null ? boundCallableIds.getOrDefault(binding, -1) : -1;
+    }
+
+    /**
+     * Resolves a nominal type hierarchy by type id across this tree, the session (if any), and
+     * transitively imported modules.
+     */
+    public LoweringTargets.TypeHierarchyInfo resolveTypeHierarchy(String id) {
+        if (id == null) {
+            return null;
+        }
+        LoweringTargets.TypeHierarchyInfo local = lowering.typeHierarchy(id);
+        if (local != null) {
+            return local;
+        }
+        if (sessionHierarchyLookup != null) {
+            LoweringTargets.TypeHierarchyInfo fromSession = sessionHierarchyLookup.apply(id);
+            if (fromSession != null) {
+                return fromSession;
+            }
+        }
+        if (!importedModules.isEmpty()) {
+            Queue<ModuleInterface> queue = new ArrayDeque<>();
+            Set<ModuleInterface> visited = Collections.newSetFromMap(new IdentityHashMap<>());
+            for (ModuleInterface mod : importedModules) {
+                if (mod != null && visited.add(mod)) {
+                    queue.add(mod);
+                }
+            }
+            while (!queue.isEmpty()) {
+                ModuleInterface mod = queue.poll();
+                LoweringTargets.TypeHierarchyInfo fromModule = mod.typeHierarchy(id);
+                if (fromModule != null) {
+                    return fromModule;
+                }
+                for (ModuleInterface dep : mod.dependencies()) {
+                    if (dep != null && visited.add(dep)) {
+                        queue.add(dep);
+                    }
+                }
+            }
+        }
+        return null;
     }
 
     public TypedTypingFacts typingFacts() {

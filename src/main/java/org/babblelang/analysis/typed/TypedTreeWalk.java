@@ -122,6 +122,7 @@ public final class TypedTreeWalk {
                 }
             }
             case TypedExpr.ArrayNew an -> {
+                acceptIfNonNull(an.calleeExpr(), visitor);
                 for (TypedExpr.CallArg arg : an.args()) {
                     acceptIfNonNull(arg.expr(), visitor);
                 }

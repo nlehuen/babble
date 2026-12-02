@@ -1154,7 +1154,10 @@ public class BabbleScriptEngine extends AbstractScriptEngine implements Compilab
                             loader != null
                                     ? loader
                                     : new Loader(sourceName, context, source, null, null),
-                            effectiveHostEffects);
+                            effectiveHostEffects,
+                            getMode() == Mode.INTERPRET
+                                    ? null
+                                    : org.babblelang.analysis.typed.LoweringSink.NOOP);
         } catch (AnalysisException e) {
             // Reported exactly like the same error found at runtime.
             throw new ScriptException(

@@ -9,19 +9,23 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
-import org.antlr.v4.runtime.ParserRuleContext;
 import org.babblelang.analysis.LoweringTargets;
 import org.babblelang.analysis.ModuleInterface;
 import org.babblelang.analysis.PrimitiveKind;
-import org.babblelang.analysis.ScopeAnalysis;
+import org.babblelang.analysis.typed.BindingId;
+import org.babblelang.analysis.typed.TypedCallable;
+import org.babblelang.analysis.typed.TypedExpr;
+import org.babblelang.analysis.typed.TypedParam;
+import org.babblelang.analysis.typed.TypedTreeWalk;
+import org.babblelang.analysis.typed.TypedTypeDecl;
+import org.babblelang.analysis.typed.TypedTypeRef;
 import org.babblelang.common.ClassShape;
-import org.babblelang.parser.BabbleBaseVisitor;
-import org.babblelang.parser.BabbleParser;
 import org.babblelang.runtime.jvm.JavaTypes;
 
 /**
  * Pass 1 discovery, Pass 2 declaration lowering (functions, classes, objects, interfaces, static
- * blocks, type references), and module export/hierarchy collection for {@link HirBuilder}.
+ * blocks, type references), and module export/hierarchy collection for {@link HirBuilder} ({@code
+ * BIP053-I1}, ANTLR-free).
  */
 final class HirDeclLowerer {
     private final HirBuilder builder;
@@ -32,14 +36,80 @@ final class HirDeclLowerer {
 
     // ---------------------------------------------------------------- Pass 1: discovery
 
-    void discoverAll(BabbleParser.FileContext file) {
-        new BabbleBaseVisitor<Void>() {
-            @Override
-            public Void visitInterfaceExpression(BabbleParser.InterfaceExpressionContext ctx) {
+    void discoverAll() {
+        Set<Integer> seenTypes = new HashSet<>();
+        Set<Integer> seenCallables = new HashSet<>();
+        for (TypedExpr stmt : builder.tree.topLevelStatements()) {
+            discoverExpr(stmt, seenTypes, seenCallables);
+        }
+
+        // Compute compiled JVM names and implemented interfaces for every class/object.
+        for (int tid : builder.orderedClasses) {
+            TypedTypeDecl decl = builder.tree.typeDecl(tid);
+            ClassShape shape = builder.lowering.shape(tid);
+            List<Class<?>> javaIfaces = implementableJavaInterfaces(shape);
+            List<String> implemented = implementedInterfaces(shape, javaIfaces);
+            builder.classJavaInterfaces.put(tid, javaIfaces);
+            builder.classImplementedJvm.put(tid, implemented);
+            String preassigned = builder.preassignedClassNames.get(tid);
+            String name =
+                    preassigned != null
+                            ? preassigned
+                            : builder.className
+                                    + "$C"
+                                    + (builder.classCount++)
+                                    + "$"
+                                    + shape.name();
+            builder.compiledClassJvmNames.put(tid, name);
+            if (shape != null) {
+                builder.localClassJvmNamesById.put(shape.id(), name);
+                builder.localClassIdsByShapeId.put(shape.id(), builder.classIds.get(tid));
+            }
+        }
+
+        // Assign JVM method names & owning compiled class for every function literal.
+        Map<String, Integer> overloadMemberCounters = new LinkedHashMap<>();
+        for (int cid : builder.orderedFunctions) {
+            TypedCallable fn = builder.tree.callable(cid);
+            int ownerCls = findCompiledMethodOwnerClassId(fn);
+            builder.methodOwnerClassIds.put(cid, ownerCls);
+            if (ownerCls >= 0) {
+                String member = fn.memberName();
+                builder.methodMemberNames.put(cid, member);
+                if (fn.isOverloadAlt()) {
+                    int idx =
+                            overloadMemberCounters.merge(ownerCls + ":" + member, 1, Integer::sum)
+                                    - 1;
+                    builder.functionJvmNames.put(cid, "m$" + member + "$" + idx);
+                } else {
+                    builder.functionJvmNames.put(cid, "m$" + member);
+                }
+            } else {
+                String name = fn.displayName();
+                builder.functionJvmNames.put(
+                        cid, "fn$" + (builder.functionCount++) + (name != null ? "$" + name : ""));
+            }
+        }
+    }
+
+    private void discoverExpr(TypedExpr expr, Set<Integer> seenTypes, Set<Integer> seenCallables) {
+        if (expr == null) {
+            return;
+        }
+        if (expr instanceof TypedExpr.TypeDeclExpr tde) {
+            int tid = tde.typeDeclId();
+            if (!seenTypes.add(tid)) {
+                return;
+            }
+            TypedTypeDecl decl = builder.tree.typeDecl(tid);
+            if (decl == null) {
+                return;
+            }
+            ClassShape shape = builder.lowering.shape(tid);
+            if (decl.isInterface()) {
                 int id = builder.nextOwnerId++;
-                builder.interfaceIds.put(ctx, id);
-                builder.orderedInterfaces.add(ctx);
-                ClassShape shape = builder.scopes.hierarchy().shape(ctx);
+                builder.interfaceIds.put(tid, id);
+                builder.orderedInterfaces.add(tid);
                 if (shape != null) {
                     String jvmName =
                             builder.className
@@ -50,116 +120,78 @@ final class HirDeclLowerer {
                     builder.ownInterfaceJvmNames.put(shape.id(), jvmName);
                     builder.allInterfaceJvmNames.put(shape.id(), jvmName);
                 }
-                return super.visitInterfaceExpression(ctx);
-            }
-
-            @Override
-            public Void visitClassExpression(BabbleParser.ClassExpressionContext ctx) {
+                for (TypedExpr stmt : decl.bodyStatements()) {
+                    discoverExpr(stmt, seenTypes, seenCallables);
+                }
+                for (TypedExpr stmt : decl.staticStatements()) {
+                    discoverExpr(stmt, seenTypes, seenCallables);
+                }
+            } else {
                 int id = builder.nextOwnerId++;
-                builder.classIds.put(ctx, id);
-                builder.orderedClasses.add(ctx);
-                ClassShape shape = builder.scopes.hierarchy().shape(ctx);
-                if (shape != null && isStaticTopLevelTypeExpr(ctx)) {
+                builder.classIds.put(tid, id);
+                builder.orderedClasses.add(tid);
+                if (!decl.isObject() && shape != null && decl.isStaticTopLevel()) {
                     String jvmName =
                             builder.className + "$C" + (builder.classCount++) + "$" + shape.name();
                     builder.ownClassJvmNames.put(shape.id(), jvmName);
                     builder.allClassJvmNames.put(shape.id(), jvmName);
-                    builder.preassignedClassNames.put(ctx, jvmName);
+                    builder.preassignedClassNames.put(tid, jvmName);
                 }
-                return super.visitClassExpression(ctx);
-            }
-
-            @Override
-            public Void visitObjectExpression(BabbleParser.ObjectExpressionContext ctx) {
-                int id = builder.nextOwnerId++;
-                builder.classIds.put(ctx, id);
-                builder.orderedClasses.add(ctx);
-                return super.visitObjectExpression(ctx);
-            }
-
-            @Override
-            public Void visitFunctionLiteral(BabbleParser.FunctionLiteralContext ctx) {
-                int id = builder.nextOwnerId++;
-                builder.functionIds.put(ctx, id);
-                builder.orderedFunctions.add(ctx);
-                return super.visitFunctionLiteral(ctx);
-            }
-
-            @Override
-            public Void visitInitExpression(BabbleParser.InitExpressionContext ctx) {
-                if (ctx.fnParameters() != null) {
-                    builder.initIds.put(ctx, builder.nextOwnerId++);
+                for (TypedCallable init : decl.inits()) {
+                    if (init.kind() == TypedCallable.CallableKind.PRIMARY_CTOR) {
+                        for (TypedParam p : init.params()) {
+                            discoverExpr(p.defaultValue(), seenTypes, seenCallables);
+                        }
+                    }
                 }
-                return super.visitInitExpression(ctx);
+                for (TypedExpr stmt : decl.bodyStatements()) {
+                    discoverExpr(stmt, seenTypes, seenCallables);
+                }
+                for (TypedExpr stmt : decl.staticStatements()) {
+                    discoverExpr(stmt, seenTypes, seenCallables);
+                }
             }
-        }.visit(file);
-
-        // Compute compiled JVM names and implemented interfaces for every class/object.
-        for (ParserRuleContext clsCtx : builder.orderedClasses) {
-            ClassShape shape = builder.scopes.hierarchy().shape(clsCtx);
-            List<Class<?>> javaIfaces = implementableJavaInterfaces(shape);
-            List<String> implemented = implementedInterfaces(shape, javaIfaces);
-            builder.classJavaInterfaces.put(clsCtx, javaIfaces);
-            builder.classImplementedJvm.put(clsCtx, implemented);
-            String preassigned = builder.preassignedClassNames.get(clsCtx);
-            String name =
-                    preassigned != null
-                            ? preassigned
-                            : builder.className
-                                    + "$C"
-                                    + (builder.classCount++)
-                                    + "$"
-                                    + shape.name();
-            builder.compiledClassJvmNames.put(clsCtx, name);
-            if (shape != null) {
-                builder.localClassJvmNamesById.put(shape.id(), name);
-                builder.localClassIdsByShapeId.put(shape.id(), builder.classIds.get(clsCtx));
-            }
+            return;
         }
-
-        // Assign JVM method names & owning compiled class for every function literal.
-        Map<String, Integer> overloadMemberCounters = new LinkedHashMap<>();
-        for (BabbleParser.FunctionLiteralContext fnCtx : builder.orderedFunctions) {
-            int ownerCls = findCompiledMethodOwnerClassId(fnCtx);
-            builder.methodOwnerClassIds.put(fnCtx, ownerCls);
-            if (ownerCls >= 0) {
-                BabbleParser.DefExpressionContext def = owningMemberDef(fnCtx);
-                String member = def.name.getText();
-                builder.methodMemberNames.put(fnCtx, member);
-                if (def.value instanceof BabbleParser.OverloadExpressionContext) {
-                    int idx =
-                            overloadMemberCounters.merge(ownerCls + ":" + member, 1, Integer::sum)
-                                    - 1;
-                    builder.functionJvmNames.put(fnCtx, "m$" + member + "$" + idx);
-                } else {
-                    builder.functionJvmNames.put(fnCtx, "m$" + member);
+        if (expr instanceof TypedExpr.NoOp noOp && noOp.initCallableId() > 0) {
+            int initCid = noOp.initCallableId();
+            TypedCallable initC = builder.tree.callable(initCid);
+            if (initC != null) {
+                if (initC.kind() == TypedCallable.CallableKind.SECONDARY_CTOR) {
+                    builder.initIds.put(initCid, builder.nextOwnerId++);
+                    for (TypedParam p : initC.params()) {
+                        discoverExpr(p.defaultValue(), seenTypes, seenCallables);
+                    }
                 }
-            } else {
-                String name = ScopeAnalysis.functionName(fnCtx);
-                builder.functionJvmNames.put(
-                        fnCtx,
-                        "fn$" + (builder.functionCount++) + (name != null ? "$" + name : ""));
+                discoverExpr(initC.body(), seenTypes, seenCallables);
             }
+            return;
         }
+        if (expr instanceof TypedExpr.Lambda lam) {
+            int cid = lam.callableId();
+            if (!seenCallables.add(cid)) {
+                return;
+            }
+            int id = builder.nextOwnerId++;
+            builder.functionIds.put(cid, id);
+            builder.orderedFunctions.add(cid);
+            TypedCallable fn = builder.tree.callable(cid);
+            if (fn != null) {
+                for (TypedParam p : fn.params()) {
+                    discoverExpr(p.defaultValue(), seenTypes, seenCallables);
+                }
+                discoverExpr(fn.body(), seenTypes, seenCallables);
+            }
+            return;
+        }
+        TypedTreeWalk.forEachChild(expr, child -> discoverExpr(child, seenTypes, seenCallables));
     }
 
-    private static BabbleParser.DefExpressionContext owningMemberDef(
-            BabbleParser.FunctionLiteralContext literal) {
-        ParserRuleContext cur = literal;
-        while (cur.getParent() instanceof BabbleParser.OverloadExpressionContext ov) {
-            cur = ov;
-        }
-        return cur.getParent() instanceof BabbleParser.DefExpressionContext def && def.value == cur
-                ? def
-                : null;
-    }
-
-    private void collectOverloadFunctionIds(
-            BabbleParser.OverloadExpressionContext ov, List<Integer> out) {
-        for (BabbleParser.ExpressionContext op : ov.expression()) {
-            if (op instanceof BabbleParser.FunctionLiteralContext lit) {
-                out.add(builder.functionIds.get(lit));
-            } else if (op instanceof BabbleParser.OverloadExpressionContext nested) {
+    private void collectOverloadFunctionIds(TypedExpr.OverloadLiteral ov, List<Integer> out) {
+        for (TypedExpr op : ov.alternatives()) {
+            if (op instanceof TypedExpr.Lambda lam) {
+                out.add(builder.functionIds.get(lam.callableId()));
+            } else if (op instanceof TypedExpr.OverloadLiteral nested) {
                 collectOverloadFunctionIds(nested, out);
             } else {
                 out.add(-1);
@@ -167,179 +199,151 @@ final class HirDeclLowerer {
         }
     }
 
-    private boolean isStaticTopLevelTypeExpr(ParserRuleContext typeExpr) {
-        ParserRuleContext cur = typeExpr;
-        while (cur != null) {
-            ParserRuleContext parent = cur.getParent();
-            if (parent instanceof BabbleParser.FileContext) {
-                return true;
-            }
-            if (parent instanceof BabbleParser.DefExpressionContext def && def.value == cur) {
-                cur = def;
-            } else if (parent instanceof BabbleParser.BlockContext block
-                    && block.getParent() instanceof BabbleParser.BlockExpressionContext blockExpr
-                    && blockExpr.block() == block
-                    && block.expression().size() == 1
-                    && !builder.scopes.opensScope(block)) {
-                cur = blockExpr;
-            } else {
-                return false;
-            }
-        }
-        return false;
-    }
-
-    private int findCompiledMethodOwnerClassId(BabbleParser.FunctionLiteralContext literal) {
-        BabbleParser.DefExpressionContext def = owningMemberDef(literal);
-        if (def == null) {
+    private int findCompiledMethodOwnerClassId(TypedCallable fn) {
+        int ownerTid = fn.ownerTypeDeclId();
+        if (ownerTid <= 0 || fn.isStaticMethod() || fn.memberName() == null) {
             return -1;
         }
-        LoweringTargets.DefTarget dt = builder.scopes.lowering().defTarget(def);
-        if (dt.kind() != LoweringTargets.DefKind.MEMBER) {
+        TypedTypeDecl ownerDecl = builder.tree.typeDecl(ownerTid);
+        if (ownerDecl == null || ownerDecl.isInterface()) {
             return -1;
         }
-        for (ParserRuleContext p = def.getParent(); p != null; p = p.getParent()) {
-            if (p instanceof BabbleParser.ClassExpressionContext
-                    || p instanceof BabbleParser.ObjectExpressionContext) {
-                ClassShape shape = builder.scopes.hierarchy().shape(p);
-                if (shape != null && !shape.isMethod(dt.index())) {
-                    return -1;
-                }
-                if (builder.compiledClassJvmNames.containsKey(p)) {
-                    return builder.classIds.get(p);
-                }
-                return -1;
-            }
+        ClassShape shape = builder.lowering.shape(ownerTid);
+        if (shape == null) {
+            return -1;
+        }
+        int idx = shape.memberIndex(fn.memberName());
+        if (idx < 0 || !shape.isMethod(idx)) {
+            return -1;
+        }
+        if (builder.compiledClassJvmNames.containsKey(ownerTid)) {
+            return builder.classIds.get(ownerTid);
         }
         return -1;
     }
 
     // ---------------------------------------------------------------- Pass 2: declarations
 
-    HirFunction lowerFunction(BabbleParser.FunctionLiteralContext literal) {
-        BabbleParser.FunctionLiteralContext savedFn = builder.currentFunction;
-        builder.currentFunction = literal;
+    HirFunction lowerFunction(int cid) {
+        TypedCallable fn = builder.tree.callable(cid);
+        int savedFn = builder.currentCallableId;
+        builder.currentCallableId = cid;
         try {
-            int id = builder.functionIds.get(literal);
-            int ownerCls = builder.methodOwnerClassIds.get(literal);
-            String memberName = builder.methodMemberNames.get(literal);
-            String[] paramNames = builder.scopes.calls().parameters(literal);
-            List<BabbleParser.FnParamContext> paramCtxs = literal.fnParameters().fnParam();
-            List<HirParam> params = new ArrayList<>(paramNames.length);
-            for (int i = 0; i < paramNames.length; i++) {
-                BabbleParser.FnParamContext p = paramCtxs.get(i);
-                BabbleParser.ExpressionContext defVal = ScopeAnalysis.paramDefault(p);
+            int id = builder.functionIds.get(cid);
+            int ownerCls = builder.methodOwnerClassIds.get(cid);
+            String memberName = builder.methodMemberNames.get(cid);
+            List<TypedParam> rawParams = fn.params();
+            List<HirParam> params = new ArrayList<>(rawParams.size());
+            for (TypedParam p : rawParams) {
                 params.add(
                         new HirParam(
-                                paramNames[i],
-                                builder.hirVar(builder.resolution.variable(p)),
-                                builder.scopes.lowering().declarationKind(p),
-                                builder.scopes.lowering().numericWideningRank(p),
-                                builder.scopes.lowering().checkedType(p),
+                                p.name(),
+                                builder.hirVar(p.binding()),
+                                builder.lowering.bindingKind(p.binding()),
+                                builder.normalizeWidenRank(
+                                        builder.lowering.bindingWidenRank(p.binding())),
+                                builder.lowering.bindingCheckedType(p.binding()),
                                 -1,
-                                defVal != null ? builder.lowerExpr(defVal) : null,
-                                builder.scopes.lowering().javaSamTarget(p),
-                                builder.scopes.lowering().paramOwnership(p),
-                                ScopeAnalysis.isVar(p),
-                                p.getStart().getLine()));
+                                p.defaultValue() != null
+                                        ? builder.lowerExpr(p.defaultValue())
+                                        : null,
+                                builder.lowering.bindingSamTarget(p.binding()),
+                                builder.lowering.paramOwnership(p.binding()),
+                                p.isVar(),
+                                p.span().line()));
             }
-            List<HirExpr> body = new ArrayList<>(literal.functionBlock.expression().size());
-            for (BabbleParser.ExpressionContext e : literal.functionBlock.expression()) {
+            TypedExpr.Block fnBlock = (TypedExpr.Block) fn.body();
+            List<HirExpr> body = new ArrayList<>(fnBlock.statements().size());
+            for (TypedExpr e : fnBlock.statements()) {
                 body.add(builder.lowerExpr(e));
             }
             if (!body.isEmpty()) {
                 int last = body.size() - 1;
-                body.set(last, builder.wrapJavaSam(body.get(last), literal.functionBlock));
+                body.set(last, builder.wrapJavaSam(body.get(last), fnBlock.nodeId()));
             }
             // Note: for a compiled class method, capturedVars are the enclosing class's captured
             // vars!
             List<HirVar> captured;
             if (ownerCls >= 0) {
-                ParserRuleContext ownerClsCtx = builder.findEnclosingClassCtx(literal);
-                captured = builder.hirVars(builder.resolution.captured(ownerClsCtx));
+                TypedTypeDecl ownerDecl = builder.tree.typeDecl(fn.ownerTypeDeclId());
+                captured = builder.hirVars(ownerDecl.capturedBindings());
             } else {
-                captured = builder.hirVars(builder.resolution.captured(literal));
+                captured = builder.hirVars(fn.capturedBindings());
             }
             return new HirFunction(
                     id,
-                    ScopeAnalysis.functionName(literal),
-                    builder.functionJvmNames.get(literal),
+                    fn.displayName(),
+                    builder.functionJvmNames.get(cid),
                     ownerCls,
                     memberName,
-                    builder.resolution.isNamespaceScope(literal),
-                    builder.scopes.declared(literal),
-                    builder.hirVars(builder.resolution.declared(literal)),
+                    fn.isNamespaceScope(),
+                    fn.declaredScopeNames().toArray(new String[0]),
+                    builder.hirVars(fn.declaredFrameBindings()),
                     captured,
                     params,
-                    builder.scopes.calls().requiredParameters(literal),
-                    builder.scopes.calls().keywordOnlyStart(literal),
-                    builder.scopes.calls().restIndex(literal),
-                    builder.scopes.lowering().functionReturnKind(literal),
-                    builder.scopes.lowering().numericWideningRank(literal.functionBlock),
-                    builder.scopes.effects().callableEffects(literal),
+                    fn.requiredParams(),
+                    fn.keywordOnlyStart(),
+                    fn.restIndex(),
+                    builder.lowering.callableReturnKind(cid),
+                    builder.normalizeWidenRank(fn.bodyWidenRank()),
+                    builder.lowering.callableEffects(cid),
                     body,
-                    literal.getStart().getLine());
+                    fn.span().line());
         } finally {
-            builder.currentFunction = savedFn;
+            builder.currentCallableId = savedFn;
         }
     }
 
-    HirClass lowerClass(ParserRuleContext ctx) {
-        BabbleParser.FunctionLiteralContext savedFn = builder.currentFunction;
-        builder.currentFunction = null;
+    HirClass lowerClass(int tid) {
+        TypedTypeDecl decl = builder.tree.typeDecl(tid);
+        int savedFn = builder.currentCallableId;
+        builder.currentCallableId = -1;
         try {
-            int id = builder.classIds.get(ctx);
-            boolean isObject = ctx instanceof BabbleParser.ObjectExpressionContext;
-            ClassShape shape = builder.scopes.hierarchy().shape(ctx);
-            String jvmName = builder.compiledClassJvmNames.get(ctx);
-            List<String> implementedJvm = builder.classImplementedJvm.get(ctx);
-            List<Class<?>> javaIfaces = builder.classJavaInterfaces.get(ctx);
+            int id = builder.classIds.get(tid);
+            boolean isObject = decl.isObject();
+            ClassShape shape = builder.lowering.shape(tid);
+            String jvmName = builder.compiledClassJvmNames.get(tid);
+            List<String> implementedJvm = builder.classImplementedJvm.get(tid);
+            List<Class<?>> javaIfaces = builder.classJavaInterfaces.get(tid);
 
-            List<? extends ParserRuleContext> paramDecls =
-                    ctx instanceof BabbleParser.ClassExpressionContext c
-                                    && c.classParameters() != null
-                            ? c.classParameters().classParam()
-                            : List.of();
-            BabbleParser.BlockContext bodyBlock =
-                    ctx instanceof BabbleParser.ClassExpressionContext c
-                            ? c.classBlock
-                            : ((BabbleParser.ObjectExpressionContext) ctx).createBlock;
-            BabbleParser.TypeListContext typeList =
-                    ctx instanceof BabbleParser.ClassExpressionContext c
-                            ? c.typeList()
-                            : ((BabbleParser.ObjectExpressionContext) ctx).typeList();
-            BabbleParser.BlockContext staticBlk =
-                    ctx instanceof BabbleParser.ClassExpressionContext c ? c.staticBlock : null;
+            TypedCallable primaryCtor = null;
+            TypedCallable objectInit = null;
+            List<TypedCallable> explicitInits = new ArrayList<>();
+            for (TypedCallable init : decl.inits()) {
+                switch (init.kind()) {
+                    case PRIMARY_CTOR -> primaryCtor = init;
+                    case SECONDARY_CTOR -> explicitInits.add(init);
+                    case OBJECT_INIT -> objectInit = init;
+                    default -> {}
+                }
+            }
+            List<TypedParam> rawPrimaryParams =
+                    primaryCtor != null ? primaryCtor.params() : List.of();
 
             int count = shape.memberCount();
             PrimitiveKind[] memberKinds = new PrimitiveKind[count];
             int[] primDefBits = new int[count];
             Arrays.fill(memberKinds, PrimitiveKind.NONE);
             Arrays.fill(primDefBits, -1);
-            if (ctx instanceof BabbleParser.ClassExpressionContext c
-                    && c.classParameters() != null) {
-                for (int p = 0; p < shape.parameters().length; p++) {
+            if (!isObject && !rawPrimaryParams.isEmpty()) {
+                for (int p = 0; p < shape.parameters().length && p < rawPrimaryParams.size(); p++) {
                     int idx = shape.parameterMember(p);
                     if (idx >= 0 && !shape.isMethod(idx)) {
                         memberKinds[idx] =
-                                builder.scopes
-                                        .lowering()
-                                        .declarationKind(c.classParameters().classParam(p));
+                                builder.lowering.bindingKind(rawPrimaryParams.get(p).binding());
                     }
                 }
             }
             int bits = 0;
-            for (BabbleParser.ExpressionContext expr : bodyBlock.expression()) {
-                if (expr instanceof BabbleParser.DefExpressionContext def) {
-                    LoweringTargets.DefTarget dt = builder.scopes.lowering().defTarget(def);
-                    if (dt.kind() == LoweringTargets.DefKind.MEMBER) {
-                        int idx = dt.index();
-                        if (!shape.isMethod(idx)) {
-                            PrimitiveKind pk = builder.scopes.lowering().declarationKind(def);
-                            memberKinds[idx] = pk;
-                            if (pk.isPrimitive()) {
-                                primDefBits[idx] = bits++;
-                            }
+            for (TypedExpr expr : decl.bodyStatements()) {
+                if (expr instanceof TypedExpr.LocalDecl def
+                        && def.defKind() == LoweringTargets.DefKind.MEMBER) {
+                    int idx = def.memberIndex();
+                    if (idx >= 0 && !shape.isMethod(idx)) {
+                        PrimitiveKind pk = builder.lowering.bindingKind(def.binding());
+                        memberKinds[idx] = pk;
+                        if (pk.isPrimitive()) {
+                            primDefBits[idx] = bits++;
                         }
                     }
                 }
@@ -348,79 +352,73 @@ final class HirDeclLowerer {
 
             Map<String, Integer> methodFnIds = new LinkedHashMap<>();
             Map<String, List<Integer>> overloadMethodFnIds = new LinkedHashMap<>();
-            for (BabbleParser.ExpressionContext expr : bodyBlock.expression()) {
-                if (expr instanceof BabbleParser.DefExpressionContext def) {
-                    LoweringTargets.DefTarget dt = builder.scopes.lowering().defTarget(def);
-                    if (dt.kind() != LoweringTargets.DefKind.MEMBER
-                            || !shape.isMethod(dt.index())) {
-                        continue;
-                    }
-                    if (def.value instanceof BabbleParser.FunctionLiteralContext lit) {
-                        methodFnIds.put(def.name.getText(), builder.functionIds.get(lit));
-                    } else if (def.value instanceof BabbleParser.OverloadExpressionContext ov) {
+            for (TypedExpr expr : decl.bodyStatements()) {
+                if (expr instanceof TypedExpr.LocalDecl def
+                        && def.defKind() == LoweringTargets.DefKind.MEMBER
+                        && def.memberIndex() >= 0
+                        && shape.isMethod(def.memberIndex())) {
+                    if (def.init() instanceof TypedExpr.Lambda lam) {
+                        methodFnIds.put(def.name(), builder.functionIds.get(lam.callableId()));
+                    } else if (def.init() instanceof TypedExpr.OverloadLiteral ov) {
                         List<Integer> ids = new ArrayList<>();
                         collectOverloadFunctionIds(ov, ids);
-                        overloadMethodFnIds.put(def.name.getText(), ids);
+                        overloadMethodFnIds.put(def.name(), ids);
                     }
                 }
             }
 
-            List<HirParam> params = new ArrayList<>(paramDecls.size());
+            List<HirParam> params = new ArrayList<>(rawPrimaryParams.size());
             String[] paramNames = shape.parameters();
-            for (int i = 0; i < paramDecls.size(); i++) {
-                ParserRuleContext p = paramDecls.get(i);
-                BabbleParser.ExpressionContext defVal = ScopeAnalysis.paramDefault(p);
+            for (int i = 0; i < rawPrimaryParams.size(); i++) {
+                TypedParam p = rawPrimaryParams.get(i);
                 params.add(
                         new HirParam(
                                 paramNames[i],
-                                builder.hirVar(builder.resolution.variable(p)),
-                                builder.scopes.lowering().declarationKind(p),
-                                builder.scopes.lowering().numericWideningRank(p),
-                                builder.scopes.lowering().checkedType(p),
+                                builder.hirVar(p.binding()),
+                                builder.lowering.bindingKind(p.binding()),
+                                builder.normalizeWidenRank(
+                                        builder.lowering.bindingWidenRank(p.binding())),
+                                builder.lowering.bindingCheckedType(p.binding()),
                                 shape.parameterMember(i),
-                                defVal != null ? builder.lowerExpr(defVal) : null,
-                                builder.scopes.lowering().javaSamTarget(p),
-                                p.getStart().getLine()));
+                                p.defaultValue() != null
+                                        ? builder.lowerExpr(p.defaultValue())
+                                        : null,
+                                builder.lowering.bindingSamTarget(p.binding()),
+                                p.span().line()));
             }
 
-            List<HirExpr> body = new ArrayList<>(bodyBlock.expression().size());
-            BabbleParser.InitExpressionContext primaryInit = null;
-            List<BabbleParser.InitExpressionContext> explicitInits = new ArrayList<>();
-            for (BabbleParser.ExpressionContext e : bodyBlock.expression()) {
-                if (e instanceof BabbleParser.InitExpressionContext initCtx) {
-                    if (initCtx.fnParameters() == null) {
-                        primaryInit = initCtx;
-                    } else {
-                        explicitInits.add(initCtx);
-                    }
+            List<HirExpr> body = new ArrayList<>(decl.bodyStatements().size());
+            for (TypedExpr e : decl.bodyStatements()) {
+                if (e instanceof TypedExpr.NoOp noOp && noOp.initCallableId() > 0) {
                     continue;
                 }
-                if (e instanceof BabbleParser.DefExpressionContext def
-                        && def.value == null
-                        && builder.scopes.lowering().defTarget(def).kind()
-                                == LoweringTargets.DefKind.MEMBER) {
+                if (e instanceof TypedExpr.LocalDecl def
+                        && def.init() == null
+                        && def.defKind() == LoweringTargets.DefKind.MEMBER) {
                     continue;
                 }
                 body.add(builder.lowerExpr(e));
             }
 
-            boolean allDefFinalSafe =
-                    !isObject && builder.scopes.lowering().isAllDefFieldsFinalSafe(ctx);
+            boolean allDefFinalSafe = !isObject && builder.lowering.isAllDefFieldsFinalSafe(tid);
             List<HirConstructor> constructors =
                     lowerConstructors(
-                            ctx,
+                            decl,
                             id,
                             isObject,
                             shape,
                             params,
-                            primaryInit,
+                            primaryCtor,
+                            objectInit,
                             explicitInits,
                             allDefFinalSafe);
 
-            List<HirVar> declared = builder.hirVars(builder.resolution.declared(ctx));
-            List<HirVar> captured = builder.hirVars(builder.resolution.captured(ctx));
+            List<HirVar> declared = builder.hirVars(decl.declaredFrameBindings());
+            List<HirVar> captured = builder.hirVars(decl.capturedBindings());
+            boolean hasPrimaryInit =
+                    (primaryCtor != null && primaryCtor.body() != null) || objectInit != null;
             boolean fastRecord =
-                    primaryInit == null
+                    !hasPrimaryInit
                             && explicitInits.isEmpty()
                             && isFastRecordClass(shape, declared, captured, params, body);
 
@@ -439,32 +437,33 @@ final class HirDeclLowerer {
                     primDefCount,
                     methodFnIds,
                     overloadMethodFnIds,
-                    lowerTypeList(typeList),
+                    lowerTypeList(decl.parentTypeRefs()),
                     body,
                     constructors,
                     allDefFinalSafe,
-                    lowerStaticBlock(staticBlk),
+                    lowerStaticBlock(decl),
                     fastRecord,
-                    ctx.getStart().getLine());
+                    decl.span().line());
         } finally {
-            builder.currentFunction = savedFn;
+            builder.currentCallableId = savedFn;
         }
     }
 
     private List<HirConstructor> lowerConstructors(
-            ParserRuleContext ctx,
+            TypedTypeDecl decl,
             int classId,
             boolean isObject,
             ClassShape shape,
             List<HirParam> primaryParams,
-            BabbleParser.InitExpressionContext primaryInit,
-            List<BabbleParser.InitExpressionContext> explicitInits,
+            TypedCallable primaryCtor,
+            TypedCallable objectInit,
+            List<TypedCallable> explicitInits,
             boolean allDefFinalSafe) {
         if (isObject) {
-            List<HirVar> initVars = initDeclaredVars(primaryInit);
+            List<HirVar> initVars = initDeclaredVars(objectInit);
             List<HirExpr> initBody =
-                    primaryInit != null
-                            ? lowerExprList(primaryInit.initBlock.expression())
+                    objectInit != null && objectInit.body() instanceof TypedExpr.Block blk
+                            ? lowerExprList(blk.statements())
                             : List.of();
             return List.of(
                     new HirConstructor(
@@ -483,9 +482,7 @@ final class HirDeclLowerer {
                             null,
                             initBody,
                             false,
-                            primaryInit != null
-                                    ? primaryInit.getStart().getLine()
-                                    : ctx.getStart().getLine()));
+                            objectInit != null ? objectInit.initLine() : decl.span().line()));
         }
         int ctorCount = shape.constructorCount();
         List<HirConstructor> result = new ArrayList<>(ctorCount);
@@ -493,10 +490,10 @@ final class HirDeclLowerer {
         for (int k = 0; k < ctorCount; k++) {
             ClassShape.ConstructorShape cs = shape.constructor(k);
             if (cs.isPrimary()) {
-                List<HirVar> initVars = initDeclaredVars(primaryInit);
+                List<HirVar> initVars = initDeclaredVars(primaryCtor);
                 List<HirExpr> initBody =
-                        primaryInit != null
-                                ? lowerExprList(primaryInit.initBlock.expression())
+                        primaryCtor != null && primaryCtor.body() instanceof TypedExpr.Block blk
+                                ? lowerExprList(blk.statements())
                                 : List.of();
                 result.add(
                         new HirConstructor(
@@ -515,40 +512,42 @@ final class HirDeclLowerer {
                                 null,
                                 initBody,
                                 allDefFinalSafe,
-                                primaryInit != null
-                                        ? primaryInit.getStart().getLine()
-                                        : ctx.getStart().getLine()));
+                                primaryCtor != null && primaryCtor.body() != null
+                                        ? primaryCtor.initLine()
+                                        : decl.span().line()));
             } else {
-                BabbleParser.InitExpressionContext initCtx = explicitInits.get(explicitCursor++);
-                int initOwnerId = builder.initIds.getOrDefault(initCtx, classId);
-                List<BabbleParser.FnParamContext> fnParams = initCtx.fnParameters().fnParam();
-                List<HirParam> ctorParams = new ArrayList<>(fnParams.size());
+                TypedCallable initC = explicitInits.get(explicitCursor++);
+                int initOwnerId = builder.initIds.getOrDefault(initC.id(), classId);
+                List<TypedParam> rawParams = initC.params();
+                List<HirParam> ctorParams = new ArrayList<>(rawParams.size());
                 String[] paramNames = cs.parameters();
-                for (int i = 0; i < fnParams.size(); i++) {
-                    BabbleParser.FnParamContext p = fnParams.get(i);
-                    BabbleParser.ExpressionContext defVal = ScopeAnalysis.paramDefault(p);
+                for (int i = 0; i < rawParams.size(); i++) {
+                    TypedParam p = rawParams.get(i);
                     ctorParams.add(
                             new HirParam(
                                     paramNames[i],
-                                    builder.hirVar(builder.resolution.variable(p)),
-                                    builder.scopes.lowering().declarationKind(p),
-                                    builder.scopes.lowering().numericWideningRank(p),
-                                    builder.scopes.lowering().checkedType(p),
+                                    builder.hirVar(p.binding()),
+                                    builder.lowering.bindingKind(p.binding()),
+                                    builder.normalizeWidenRank(
+                                            builder.lowering.bindingWidenRank(p.binding())),
+                                    builder.lowering.bindingCheckedType(p.binding()),
                                     -1,
-                                    defVal != null ? builder.lowerExpr(defVal) : null,
-                                    builder.scopes.lowering().javaSamTarget(p),
-                                    builder.scopes.lowering().paramOwnership(p),
-                                    ScopeAnalysis.isVar(p),
-                                    p.getStart().getLine()));
+                                    p.defaultValue() != null
+                                            ? builder.lowerExpr(p.defaultValue())
+                                            : null,
+                                    builder.lowering.bindingSamTarget(p.binding()),
+                                    builder.lowering.paramOwnership(p.binding()),
+                                    p.isVar(),
+                                    p.span().line()));
                 }
-                List<BabbleParser.ExpressionContext> exprs = initCtx.initBlock.expression();
+                List<TypedExpr> exprs =
+                        initC.body() instanceof TypedExpr.Block blk ? blk.statements() : List.of();
                 int delPos = -1;
-                BabbleParser.CallContext delCall = null;
+                TypedExpr.CallBabble delCall = null;
                 for (int i = 0; i < exprs.size(); i++) {
-                    if (exprs.get(i) instanceof BabbleParser.CallContext cc
-                            && builder.scopes.calls().isDelegatingThisCall(cc)) {
+                    if (exprs.get(i) instanceof TypedExpr.CallBabble cb && cb.isDelegatingThis()) {
                         delPos = i;
-                        delCall = cc;
+                        delCall = cb;
                         break;
                     }
                 }
@@ -558,13 +557,13 @@ final class HirDeclLowerer {
                 LoweringTargets.ArgumentBinding delegateBinding = null;
                 List<HirExpr> initBody;
                 if (delCall != null) {
-                    delegateIndex = builder.scopes.calls().constructorIndex(delCall);
+                    delegateIndex = delCall.delegatedCtorIndex();
                     preDelegate = lowerExprList(exprs.subList(0, delPos));
                     delegateArgs =
                             builder.callLowerer.lowerCallArgs(
-                                    delCall.callParameters().callParameter(),
-                                    builder.scopes.calls().callSpreadAdapts(delCall));
-                    delegateBinding = builder.scopes.calls().argumentBinding(delCall);
+                                    delCall.args(),
+                                    builder.lowering.spreadAdapts(delCall.nodeId()));
+                    delegateBinding = builder.lowering.argumentBinding(delCall.nodeId());
                     initBody = lowerExprList(exprs.subList(delPos + 1, exprs.size()));
                 } else {
                     initBody = lowerExprList(exprs);
@@ -575,7 +574,7 @@ final class HirDeclLowerer {
                                 initOwnerId,
                                 false,
                                 cs.isPrivate(),
-                                initDeclaredVars(initCtx),
+                                initDeclaredVars(initC),
                                 ctorParams,
                                 cs.requiredParameters(),
                                 cs.keywordOnlyStart(),
@@ -586,39 +585,33 @@ final class HirDeclLowerer {
                                 delegateBinding,
                                 initBody,
                                 allDefFinalSafe,
-                                initCtx.getStart().getLine()));
+                                initC.initLine()));
             }
         }
         return result;
     }
 
-    private List<HirVar> initDeclaredVars(BabbleParser.InitExpressionContext initCtx) {
-        if (initCtx == null) {
+    private List<HirVar> initDeclaredVars(TypedCallable initC) {
+        if (initC == null || initC.initDeclaredBindings().isEmpty()) {
             return List.of();
         }
         List<HirVar> out = new ArrayList<>();
         Set<Integer> seen = new HashSet<>();
-        for (HirVar v : builder.hirVars(builder.resolution.declared(initCtx))) {
-            if (seen.add(v.id())) {
+        for (BindingId bid : initC.initDeclaredBindings()) {
+            HirVar v = builder.hirVar(bid);
+            if (v != null && seen.add(v.id())) {
                 out.add(v);
-            }
-        }
-        if (initCtx.initBlock != null) {
-            for (HirVar v : builder.hirVars(builder.resolution.declared(initCtx.initBlock))) {
-                if (seen.add(v.id())) {
-                    out.add(v);
-                }
             }
         }
         return out;
     }
 
-    private List<HirExpr> lowerExprList(List<BabbleParser.ExpressionContext> exprs) {
+    private List<HirExpr> lowerExprList(List<TypedExpr> exprs) {
         if (exprs.isEmpty()) {
             return List.of();
         }
         List<HirExpr> out = new ArrayList<>(exprs.size());
-        for (BabbleParser.ExpressionContext e : exprs) {
+        for (TypedExpr e : exprs) {
             out.add(builder.lowerExpr(e));
         }
         return out;
@@ -670,16 +663,16 @@ final class HirDeclLowerer {
         return true;
     }
 
-    HirInterface lowerInterface(BabbleParser.InterfaceExpressionContext ctx) {
-        BabbleParser.FunctionLiteralContext savedFn = builder.currentFunction;
-        builder.currentFunction = null;
+    HirInterface lowerInterface(int tid) {
+        TypedTypeDecl decl = builder.tree.typeDecl(tid);
+        int savedFn = builder.currentCallableId;
+        builder.currentCallableId = -1;
         try {
-            int id = builder.interfaceIds.get(ctx);
-            ClassShape shape = builder.scopes.hierarchy().shape(ctx);
+            int id = builder.interfaceIds.get(tid);
+            ClassShape shape = builder.lowering.shape(tid);
             String jvmName = builder.ownInterfaceJvmNames.get(shape.id());
             List<String> extendedJvm = new ArrayList<>();
-            LoweringTargets.TypeHierarchyInfo info =
-                    builder.scopes.hierarchy().typeHierarchy(shape.id());
+            LoweringTargets.TypeHierarchyInfo info = builder.tree.resolveTypeHierarchy(shape.id());
             if (info != null) {
                 for (LoweringTargets.ParentRef parent : info.directParents()) {
                     if (parent.babbleTypeId() != null) {
@@ -700,19 +693,19 @@ final class HirDeclLowerer {
             }
             Map<String, Integer> defaultFnIds = new LinkedHashMap<>();
             Map<String, List<Integer>> defaultOverloadFnIds = new LinkedHashMap<>();
-            for (BabbleParser.ExpressionContext expr : ctx.interfaceBlock.expression()) {
-                if (expr instanceof BabbleParser.DefExpressionContext def) {
-                    if (def.value instanceof BabbleParser.FunctionLiteralContext lit) {
-                        defaultFnIds.put(def.name.getText(), builder.functionIds.get(lit));
-                    } else if (def.value instanceof BabbleParser.OverloadExpressionContext ov) {
+            for (TypedExpr expr : decl.bodyStatements()) {
+                if (expr instanceof TypedExpr.LocalDecl def) {
+                    if (def.init() instanceof TypedExpr.Lambda lam) {
+                        defaultFnIds.put(def.name(), builder.functionIds.get(lam.callableId()));
+                    } else if (def.init() instanceof TypedExpr.OverloadLiteral ov) {
                         List<Integer> ids = new ArrayList<>();
                         collectOverloadFunctionIds(ov, ids);
-                        defaultOverloadFnIds.put(def.name.getText(), ids);
+                        defaultOverloadFnIds.put(def.name(), ids);
                     }
                 }
             }
-            List<HirExpr> body = new ArrayList<>(ctx.interfaceBlock.expression().size());
-            for (BabbleParser.ExpressionContext e : ctx.interfaceBlock.expression()) {
+            List<HirExpr> body = new ArrayList<>(decl.bodyStatements().size());
+            for (TypedExpr e : decl.bodyStatements()) {
                 body.add(builder.lowerExpr(e));
             }
             return new HirInterface(
@@ -722,47 +715,46 @@ final class HirDeclLowerer {
                     extendedJvm,
                     defaultFnIds,
                     defaultOverloadFnIds,
-                    lowerTypeList(ctx.typeList()),
+                    lowerTypeList(decl.parentTypeRefs()),
                     body,
-                    lowerStaticBlock(ctx.staticBlock),
-                    ctx.getStart().getLine());
+                    lowerStaticBlock(decl),
+                    decl.span().line());
         } finally {
-            builder.currentFunction = savedFn;
+            builder.currentCallableId = savedFn;
         }
     }
 
-    private HirStaticBlock lowerStaticBlock(BabbleParser.BlockContext block) {
-        if (block == null) {
+    private HirStaticBlock lowerStaticBlock(TypedTypeDecl decl) {
+        if (!decl.hasStaticBlock()) {
             return null;
         }
-        List<HirExpr> stmts = new ArrayList<>(block.expression().size());
-        for (BabbleParser.ExpressionContext e : block.expression()) {
+        List<HirExpr> stmts = new ArrayList<>(decl.staticStatements().size());
+        for (TypedExpr e : decl.staticStatements()) {
             stmts.add(builder.lowerExpr(e));
         }
         return new HirStaticBlock(
-                builder.resolution.isNamespaceScope(block),
-                builder.hirVars(builder.resolution.declared(block)),
+                decl.staticBlockIsNamespaceScope(),
+                builder.hirVars(decl.staticBlockDeclaredBindings()),
                 stmts);
     }
 
-    private List<HirTypeRef> lowerTypeList(BabbleParser.TypeListContext typeList) {
-        if (typeList == null || typeList.type().isEmpty()) {
+    private List<HirTypeRef> lowerTypeList(List<TypedTypeRef> typeRefs) {
+        if (typeRefs == null || typeRefs.isEmpty()) {
             return List.of();
         }
-        List<HirTypeRef> result = new ArrayList<>(typeList.type().size());
-        for (BabbleParser.TypeContext t : typeList.type()) {
-            result.add(lowerTypeRef(t, t));
+        List<HirTypeRef> result = new ArrayList<>(typeRefs.size());
+        for (TypedTypeRef t : typeRefs) {
+            result.add(lowerTypeRef(t));
         }
         return result;
     }
 
-    HirTypeRef lowerTypeRef(BabbleParser.TypeContext type, ParserRuleContext occurrence) {
-        List<String> path = ScopeAnalysis.simpleTypePath(ScopeAnalysis.simpleType(type));
+    HirTypeRef lowerTypeRef(TypedTypeRef ref) {
+        if (ref == null) {
+            return null;
+        }
         return new HirTypeRef(
-                type.getStart().getLine(),
-                type.getText(),
-                path,
-                builder.hirVar(builder.resolution.variable(occurrence)));
+                ref.line(), ref.text(), ref.path(), builder.hirVar(ref.rootBinding()));
     }
 
     // ---------------------------------------------------------------- exports & type hierarchies
@@ -785,7 +777,7 @@ final class HirDeclLowerer {
         }
         Map<String, ModuleInterface> importedByKey = new LinkedHashMap<>();
         ArrayDeque<ModuleInterface> queue = new ArrayDeque<>();
-        for (ModuleInterface mod : builder.scopes.importedModules()) {
+        for (ModuleInterface mod : builder.tree.importedModules()) {
             if (mod != null) {
                 queue.add(mod);
             }
@@ -802,10 +794,10 @@ final class HirDeclLowerer {
                 }
             }
         }
+        ModuleInterface selfMod = builder.tree.moduleInterface();
         String selfKey =
-                builder.scopes.moduleInterface() != null
-                                && builder.scopes.moduleInterface().moduleKey() != null
-                        ? builder.scopes.moduleInterface().moduleKey()
+                selfMod != null && selfMod.moduleKey() != null
+                        ? selfMod.moduleKey()
                         : builder.sourceName;
 
         // Pass 1: direct FunctionRef defs and cross-module ModuleExportGet re-exports.
@@ -858,8 +850,6 @@ final class HirDeclLowerer {
             if (target != null) {
                 if (selfKey.equals(target.moduleKey())
                         && builder.className.equals(target.ownerJvmName())) {
-                    // Local alias to an unexported local helper: publish under this export's own
-                    // name.
                     defTargets.put(
                             name,
                             new LoweringTargets.ExportedFunctionTarget(
@@ -922,14 +912,13 @@ final class HirDeclLowerer {
         Map<String, LoweringTargets.TypeHierarchyInfo> result = new LinkedHashMap<>();
         ArrayDeque<String> queue = new ArrayDeque<>();
         for (Map.Entry<String, LoweringTargets.TypeHierarchyInfo> e :
-                builder.scopes.hierarchy().typeHierarchies().entrySet()) {
+                builder.lowering.allTypeHierarchies().entrySet()) {
             result.put(e.getKey(), e.getValue());
             queue.add(e.getKey());
         }
         for (String id : builder.allInterfaceJvmNames.keySet()) {
             if (!result.containsKey(id)) {
-                LoweringTargets.TypeHierarchyInfo info =
-                        builder.scopes.hierarchy().typeHierarchy(id);
+                LoweringTargets.TypeHierarchyInfo info = builder.tree.resolveTypeHierarchy(id);
                 if (info != null) {
                     result.put(id, info);
                     queue.add(id);
@@ -943,7 +932,7 @@ final class HirDeclLowerer {
                 String pid = p.babbleTypeId();
                 if (pid != null && !result.containsKey(pid)) {
                     LoweringTargets.TypeHierarchyInfo pinfo =
-                            builder.scopes.hierarchy().typeHierarchy(pid);
+                            builder.tree.resolveTypeHierarchy(pid);
                     if (pinfo != null) {
                         result.put(pid, pinfo);
                         queue.add(pid);
@@ -953,7 +942,7 @@ final class HirDeclLowerer {
             for (String ancId : info.allBabbleInterfaceIds()) {
                 if (ancId != null && !result.containsKey(ancId)) {
                     LoweringTargets.TypeHierarchyInfo ainfo =
-                            builder.scopes.hierarchy().typeHierarchy(ancId);
+                            builder.tree.resolveTypeHierarchy(ancId);
                     if (ainfo != null) {
                         result.put(ancId, ainfo);
                         queue.add(ancId);
@@ -970,8 +959,7 @@ final class HirDeclLowerer {
         if (shape == null) {
             return List.of();
         }
-        LoweringTargets.TypeHierarchyInfo info =
-                builder.scopes.hierarchy().typeHierarchy(shape.id());
+        LoweringTargets.TypeHierarchyInfo info = builder.tree.resolveTypeHierarchy(shape.id());
         if (info == null) {
             return List.of();
         }
@@ -986,8 +974,7 @@ final class HirDeclLowerer {
         if (shape == null) {
             return List.of();
         }
-        LoweringTargets.TypeHierarchyInfo info =
-                builder.scopes.hierarchy().typeHierarchy(shape.id());
+        LoweringTargets.TypeHierarchyInfo info = builder.tree.resolveTypeHierarchy(shape.id());
         if (info == null) {
             return List.of();
         }

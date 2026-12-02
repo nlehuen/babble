@@ -61,6 +61,11 @@ final class LoweringAnalyzer {
     }
 
     private void run() {
+        for (TypedTypeDecl decl : tree.types()) {
+            if (decl.typeNode() != null) {
+                lowering.setShape(decl.id(), decl.typeNode().shape());
+            }
+        }
         publishDeclarationKinds();
         recordChecksAndExpressions();
         publishOperatorOverloads();
@@ -267,6 +272,11 @@ final class LoweringAnalyzer {
             case TypedExpr.Assign assign -> recordAssignCheck(assign);
             case TypedExpr.TypeTest tt -> {
                 Type isTarget = tt.targetType();
+                String desc = descriptor(isTarget);
+                if (desc != null) {
+                    lowering.setCheckedType(nid, desc);
+                    sink.onCheckedType(origin, desc);
+                }
                 LoweringTargets.IsTarget single = staticIsTarget(isTarget, false);
                 if (single != null) {
                     lowering.setIsTarget(nid, single);
@@ -280,6 +290,11 @@ final class LoweringAnalyzer {
                 }
             }
             case TypedExpr.TypeCast tc -> {
+                String desc = descriptor(tc.targetType());
+                if (desc != null) {
+                    lowering.setCheckedType(nid, desc);
+                    sink.onCheckedType(origin, desc);
+                }
                 LoweringTargets.IsTarget asTarget = staticIsTarget(type, false);
                 if (asTarget != null) {
                     lowering.setAsTarget(nid, asTarget);
@@ -323,6 +338,12 @@ final class LoweringAnalyzer {
                     LoweringTargets.CatchTarget ct = buildCatchTarget(cc);
                     lowering.setCatchTarget(cc.catchId(), ct);
                     sink.onCatchTarget(cc.astOrigin(), ct);
+                }
+            }
+            case TypedExpr.Lambda lam -> {
+                String desc = lowering.callableCheckedType(lam.callableId());
+                if (desc != null) {
+                    lowering.setCheckedType(nid, desc);
                 }
             }
             case TypedExpr.OverloadLiteral ov -> {

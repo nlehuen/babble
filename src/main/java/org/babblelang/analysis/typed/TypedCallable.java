@@ -28,6 +28,8 @@ public record TypedCallable(
         boolean isExported,
         boolean isPrivate,
         int ctorIndex,
+        int initLine,
+        List<BindingId> initDeclaredBindings,
         ParsedEffectPrefix declaredEffects,
         List<BindingId> declaredFrameBindings,
         List<BindingId> capturedBindings,
@@ -48,6 +50,8 @@ public record TypedCallable(
 
     public TypedCallable {
         params = params != null ? List.copyOf(params) : List.of();
+        initDeclaredBindings =
+                initDeclaredBindings != null ? List.copyOf(initDeclaredBindings) : List.of();
         declaredEffects = declaredEffects != null ? declaredEffects : ParsedEffectPrefix.EMPTY;
         declaredFrameBindings =
                 declaredFrameBindings != null ? List.copyOf(declaredFrameBindings) : List.of();

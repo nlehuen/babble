@@ -2,21 +2,23 @@ package org.babblelang.ir.hir;
 
 import java.util.ArrayList;
 import java.util.List;
-import org.antlr.v4.runtime.ParserRuleContext;
 import org.babblelang.analysis.BuiltinAxioms;
-import org.babblelang.analysis.CallMetadata;
 import org.babblelang.analysis.EffectSet;
 import org.babblelang.analysis.IntBounds;
 import org.babblelang.analysis.LoweringTargets;
 import org.babblelang.analysis.PrimitiveKind;
-import org.babblelang.analysis.Resolution;
-import org.babblelang.analysis.ScopeAnalysis;
-import org.babblelang.analysis.SyntaxText;
+import org.babblelang.analysis.typed.TypedCallable;
+import org.babblelang.analysis.typed.TypedExpr;
+import org.babblelang.analysis.typed.TypedLoweringData;
+import org.babblelang.analysis.typed.TypedParam;
+import org.babblelang.analysis.typed.TypedTypeDecl;
 import org.babblelang.common.CallSite;
 import org.babblelang.common.ClassShape;
-import org.babblelang.parser.BabbleParser;
 
-/** Call, overload dispatch, operator-method, and direct-method lowering for {@link HirBuilder}. */
+/**
+ * Call, overload dispatch, operator-method, and direct-method lowering for {@link HirBuilder}
+ * ({@code BIP053-I1}, ANTLR-free).
+ */
 final class HirCallLowerer {
     private final HirBuilder builder;
 
@@ -24,32 +26,43 @@ final class HirCallLowerer {
         this.builder = builder;
     }
 
-    HirExpr lowerCall(BabbleParser.CallContext ctx) {
-        EffectSet callFx = builder.scopes.effects().callEffects(ctx);
-        ExprMeta meta = builder.metaOf(ctx, callFx);
-        List<BabbleParser.CallParameterContext> params = ctx.callParameters().callParameter();
-        String[] names = SyntaxText.callNames(ctx);
-        LoweringTargets.ArgumentBinding binding = builder.scopes.calls().argumentBinding(ctx);
-        LoweringTargets.SpreadAdapt[] spreadAdapts = builder.scopes.calls().callSpreadAdapts(ctx);
+    private record SelectorView(
+            TypedExpr receiver,
+            String receiverText,
+            String methodName,
+            int line,
+            boolean safeNull,
+            String checkedType,
+            boolean isPublicStaticDef) {}
+
+    HirExpr lowerCall(
+            TypedExpr call, List<TypedExpr.CallArg> args, String calleeText, int ctorIndex) {
+        int nodeId = call.nodeId();
+        int line = call.span().line();
+        EffectSet callFx = builder.lowering.callEffects(nodeId);
+        ExprMeta meta = builder.metaOf(call, callFx);
+        boolean hasNamedArgs = hasNamedArgs(args);
+        LoweringTargets.ArgumentBinding binding = builder.lowering.argumentBinding(nodeId);
+        LoweringTargets.SpreadAdapt[] spreadAdapts = builder.lowering.spreadAdapts(nodeId);
 
         // 0. Self tail call: a jump back to the start of the function (BIP024)
-        if (builder.scopes.calls().isSelfTailCall(ctx)) {
-            if (builder.currentFunction == null) {
+        if (builder.lowering.isSelfTailCall(nodeId)) {
+            if (builder.currentCallableId <= 0) {
                 throw new IllegalStateException(
-                        "Self tail call outside of a function at line " + ctx.getStart().getLine());
+                        "Self tail call outside of a function at line " + line);
             }
             // The analysis never marks a call with spread arguments (BIP024-D4).
             return new HirExpr.SelfTailCall(
-                    builder.functionIds.get(builder.currentFunction),
-                    lowerCallArgs(params, null),
+                    builder.functionIds.get(builder.currentCallableId),
+                    lowerCallArgs(args, null),
                     binding,
                     meta);
         }
 
         // 0b. Unshadowed built-in move(x) / freeze(expr) ownership markers (BIP014-I4)
-        String ownershipCall = builder.scopes.lowering().builtinOwnershipCall(ctx);
-        if (ownershipCall != null && params.size() == 1) {
-            HirExpr arg = builder.lowerExpr(params.get(0).expression());
+        String ownershipCall = builder.lowering.builtinOwnershipCall(nodeId);
+        if (ownershipCall != null && args.size() == 1) {
+            HirExpr arg = builder.lowerExpr(args.get(0).expr());
             if ("move".equals(ownershipCall)) {
                 HirVar movedVar = arg instanceof HirExpr.VarRead vr ? vr.var() : null;
                 return new HirExpr.Move(movedVar, arg, meta.withUnique(true));
@@ -58,7 +71,7 @@ final class HirCallLowerer {
         }
 
         // 0c. Direct fast compiled record constructor call (BIP014-I4)
-        LoweringTargets.RecordNewTarget recordNew = builder.scopes.lowering().recordNewTarget(ctx);
+        LoweringTargets.RecordNewTarget recordNew = builder.lowering.recordNewTarget(nodeId);
         if (recordNew != null && binding != null) {
             Integer localClsId = builder.localClassIdsByShapeId.get(recordNew.classTypeId());
             String jvmName =
@@ -70,35 +83,36 @@ final class HirCallLowerer {
                         localClsId != null ? localClsId : -1,
                         recordNew.classTypeId(),
                         jvmName,
-                        builder.lowerExpr(ctx.expression()),
+                        lowerCalleeExpr(call),
                         recordNew.paramKinds(),
-                        lowerPositionalArgs(params, spreadAdapts),
+                        lowerPositionalArgs(args, spreadAdapts),
                         binding,
                         meta.withUnique(true));
             }
         }
 
+        SelectorView sel = selectorView(call);
+
         // 1. Safe call recv?.m(args)
-        if (ctx.expression() instanceof BabbleParser.SelectorContext selector
-                && selector.safe != null) {
+        if (sel != null && sel.safeNull()) {
             return new HirExpr.SafeCall(
-                    builder.lowerExpr(selector.expression()),
-                    selector.expression().getText(),
-                    ScopeAnalysis.selectorName(selector),
-                    selector.getStart().getLine(),
-                    builder.scopes.lowering().checkedType(selector),
-                    lowerCallArgs(params, spreadAdapts),
+                    builder.lowerExpr(sel.receiver()),
+                    sel.receiverText(),
+                    sel.methodName(),
+                    sel.line(),
+                    sel.checkedType(),
+                    lowerCallArgs(args, spreadAdapts),
                     binding,
-                    (binding != null || names == null)
-                            ? builder.scopes.calls().babbleCallSignature(ctx)
+                    (binding != null || !hasNamedArgs)
+                            ? builder.lowering.babbleCallSignature(nodeId)
                             : null,
-                    SyntaxText.callSite(ctx, builder.sourceName),
+                    callSite(line, calleeText, args),
                     meta);
         }
 
         // 2. Array creation or array protocol operation (BIP020-I3)
         LoweringTargets.ArrayCreationTarget arrCreate =
-                builder.scopes.lowering().arrayCreationTarget(ctx);
+                builder.lowering.arrayCreationTarget(nodeId);
         if (arrCreate != null) {
             String compInternalName;
             boolean compIsJavaIface;
@@ -137,83 +151,74 @@ final class HirCallLowerer {
                     compInternalName,
                     compIsJavaIface,
                     arrCreate.componentClass(),
-                    lowerPositionalArgs(params, spreadAdapts),
+                    lowerPositionalArgs(args, spreadAdapts),
                     meta);
         }
-        LoweringTargets.ArrayOpTarget arrOp = builder.scopes.lowering().arrayOpTarget(ctx);
-        if (arrOp != null) {
-            BabbleParser.SelectorContext selector = (BabbleParser.SelectorContext) ctx.expression();
+        LoweringTargets.ArrayOpTarget arrOp = builder.lowering.arrayOpTarget(nodeId);
+        if (arrOp != null && sel != null) {
             return new HirExpr.ArrayOp(
                     arrOp.kind(),
-                    builder.lowerExpr(selector.expression()),
-                    selector.expression().getText(),
+                    builder.lowerExpr(sel.receiver()),
+                    sel.receiverText(),
                     arrOp.elemKind(),
                     HirArrayElementType.from(
                             arrOp.elemKind(), null, false, 0, arrOp.componentClass()),
                     arrOp.arrayClass(),
                     arrOp.componentClass(),
-                    lowerPositionalArgs(params, spreadAdapts),
+                    lowerPositionalArgs(args, spreadAdapts),
                     meta);
         }
 
         // 3. Core collection constructor
-        BabbleParser.ExpressionContext directCallee =
-                ctx.expression() instanceof BabbleParser.TypeApplyContext ta
-                        ? ta.expression()
-                        : ctx.expression();
-        if (directCallee instanceof BabbleParser.CoreCollectionContext cc) {
+        if (call instanceof TypedExpr.CollectionNew cn) {
             return new HirExpr.CoreCollectionCall(
-                    cc.coreCollectionKeyword().getText(),
-                    lowerCallArgs(params, spreadAdapts),
-                    meta);
+                    cn.spec().kind(), lowerCallArgs(args, spreadAdapts), meta);
         }
 
         // 3b. Super call super.m(args)
-        if (ctx.expression() instanceof BabbleParser.SelectorContext selector
-                && selector.expression() instanceof BabbleParser.SuperExpressionContext superExpr) {
+        if (call instanceof TypedExpr.CallSuper cs) {
+            TypedExpr.SuperRef sup = cs.superRef();
             LoweringTargets.SuperTargetInfo info =
-                    (binding != null || names == null)
-                            ? builder.scopes.hierarchy().superTargetInfo(superExpr)
-                            : null;
+                    (binding != null || !hasNamedArgs) ? sup.superTargetInfo() : null;
             int ownerClsId = -1;
-            if (info != null && !info.ownerIsInterface()) {
-                ParserRuleContext ownerClsCtx =
-                        builder.findEnclosingOwnerClassCtx(superExpr, info.ownerTypeId());
-                if (ownerClsCtx != null && builder.compiledClassJvmNames.containsKey(ownerClsCtx)) {
-                    ownerClsId = builder.classIds.get(ownerClsCtx);
-                }
+            if (info != null
+                    && !info.ownerIsInterface()
+                    && sup.enclosingTypeDeclId() > 0
+                    && builder.compiledClassJvmNames.containsKey(sup.enclosingTypeDeclId())) {
+                ownerClsId = builder.classIds.get(sup.enclosingTypeDeclId());
             }
             return new HirExpr.SuperCall(
-                    builder.hirVar(builder.resolution.variable(selector)),
+                    builder.hirVar(cs.selectorBinding()),
                     ownerClsId,
-                    ScopeAnalysis.selectorName(selector),
+                    cs.methodName(),
                     info,
-                    builder.declLowerer.lowerTypeRef(
-                            builder.scopes.hierarchy().superTarget(superExpr), superExpr),
-                    lowerCallArgs(params, spreadAdapts),
+                    builder.declLowerer.lowerTypeRef(sup.superTargetRef()),
+                    lowerCallArgs(args, spreadAdapts),
                     binding,
-                    SyntaxText.callSite(ctx, builder.sourceName),
+                    callSite(line, calleeText, args),
                     meta);
         }
 
         // 4. Direct self-recursion via recurse(...)
-        if (ctx.expression() instanceof BabbleParser.RecurseContext recurseCtx
-                && (binding != null || names == null)
-                && builder.currentFunction != null) {
-            Resolution.Variable v = builder.resolution.variable(recurseCtx);
-            if (v != null && v.method() == builder.currentFunction) {
-                int count = builder.scopes.calls().parameters(builder.currentFunction).length;
-                boolean spec = hasSpec(builder.currentFunction);
-                boolean spread = isSpread(builder.currentFunction);
+        TypedExpr directCalleeExpr = rawCalleeExpr(call);
+        if (directCalleeExpr instanceof TypedExpr.RecurseRef rec
+                && (binding != null || !hasNamedArgs)
+                && builder.currentCallableId > 0) {
+            var bi = rec.binding() != null ? builder.tree.bindingInfo(rec.binding()) : null;
+            if (bi != null && bi.ownerCallableId() == builder.currentCallableId) {
+                TypedCallable curFn = builder.tree.callable(builder.currentCallableId);
+                int count = curFn.params().size();
+                boolean spec = hasSpec(curFn);
+                boolean spread = isSpread(curFn);
                 boolean arityOk =
                         binding != null
                                 ? binding.paramCount() == count
-                                : ((spec && params.size() == count)
-                                        || (spread && params.size() <= count));
+                                : ((spec && args.size() == count)
+                                        || (spread && args.size() <= count));
                 if (arityOk && (spec || spread)) {
                     return new HirExpr.SelfRecurseCall(
-                            builder.functionIds.get(builder.currentFunction),
-                            lowerPositionalArgs(params, spreadAdapts),
+                            builder.functionIds.get(builder.currentCallableId),
+                            lowerPositionalArgs(args, spreadAdapts),
                             binding,
                             meta);
                 }
@@ -221,17 +226,17 @@ final class HirCallLowerer {
         }
 
         // 4b. Overload set call (resolved directly or via union split, BIP021-I5/I6)
-        CallMetadata.OverloadDispatchTarget ovDispatch =
-                builder.scopes.calls().overloadDispatch(ctx);
+        TypedLoweringData.OverloadDispatchTarget ovDispatch =
+                builder.lowering.overloadDispatch(nodeId);
         if (ovDispatch != null) {
             if (!ovDispatch.isSplit()) {
                 // Overloaded Babble interface method call -> INVOKEINTERFACE bm$<member>$<k>
                 // (BIP021-D13).
                 LoweringTargets.InterfaceCallTarget ovIfaceCall =
-                        (binding != null || names == null)
-                                ? builder.scopes.lowering().interfaceCallTarget(ctx)
+                        (binding != null || !hasNamedArgs)
+                                ? builder.lowering.interfaceCallTarget(nodeId)
                                 : null;
-                if (ovIfaceCall != null) {
+                if (ovIfaceCall != null && sel != null) {
                     String ifaceJvm =
                             builder.allInterfaceJvmNames.get(ovIfaceCall.interfaceTypeId());
                     LoweringTargets.FunctionSignature ifaceSig = ovIfaceCall.signature();
@@ -239,86 +244,83 @@ final class HirCallLowerer {
                             && ifaceSig != null
                             && (binding != null
                                     ? binding.paramCount() == ifaceSig.parameterKinds().length
-                                    : params.size() == ifaceSig.parameterKinds().length)) {
-                        BabbleParser.SelectorContext selector =
-                                (BabbleParser.SelectorContext) ctx.expression();
+                                    : args.size() == ifaceSig.parameterKinds().length)) {
                         return new HirExpr.InterfaceCall(
-                                builder.lowerExpr(selector.expression()),
-                                selector.expression().getText(),
-                                selector.getStart().getLine(),
+                                builder.lowerExpr(sel.receiver()),
+                                sel.receiverText(),
+                                sel.line(),
                                 ovIfaceCall.interfaceTypeId(),
                                 ovIfaceCall.memberName(),
                                 ifaceSig,
-                                lowerPositionalArgs(params, spreadAdapts),
+                                lowerPositionalArgs(args, spreadAdapts),
                                 binding,
                                 meta);
                     }
                 }
-                CallMetadata.OverloadCallTarget target = ovDispatch.direct();
-                BabbleParser.FunctionLiteralContext directFn = target.directTarget();
+                TypedLoweringData.OverloadCallTarget target = ovDispatch.direct();
+                int directCid = target.directCallableId();
                 int directOwnerCls =
-                        directFn != null
-                                ? builder.methodOwnerClassIds.getOrDefault(directFn, -1)
+                        directCid > 0
+                                ? builder.methodOwnerClassIds.getOrDefault(directCid, -1)
                                 : -1;
-                if (directOwnerCls >= 0
-                        && ctx.expression() instanceof BabbleParser.SelectorContext sel
-                        && sel.expression() != null) {
+                if (directOwnerCls >= 0 && sel != null) {
                     String recvText =
-                            sel.expression() instanceof BabbleParser.ThisExpressionContext
-                                    ? null
-                                    : sel.expression().getText();
+                            sel.receiver() instanceof TypedExpr.ThisRef ? null : sel.receiverText();
                     return new HirExpr.DirectThisMethodCall(
-                            builder.lowerExpr(sel.expression()),
+                            builder.lowerExpr(sel.receiver()),
                             recvText,
                             directOwnerCls,
-                            ScopeAnalysis.selectorName(sel),
+                            sel.methodName(),
                             target.altIndex(),
-                            builder.functionIds.get(directFn),
-                            lowerCallArgs(params, spreadAdapts),
+                            builder.functionIds.get(directCid),
+                            lowerCallArgs(args, spreadAdapts),
                             target.binding(),
-                            SyntaxText.callSite(ctx, builder.sourceName),
+                            callSite(line, calleeText, args),
                             meta);
                 }
                 HirExpr selectedCallee =
                         new HirExpr.OverloadSelect(
-                                builder.lowerExpr(ctx.expression()),
+                                lowerCalleeExpr(call),
                                 target.altIndex(),
                                 target.signatureKey(),
                                 target.exactSet(),
-                                ExprMeta.of(ctx.getStart().getLine(), PrimitiveKind.NONE));
+                                ExprMeta.of(line, PrimitiveKind.NONE));
+                TypedCallable directFn = directCid > 0 ? builder.tree.callable(directCid) : null;
                 if (directFn != null
                         && !isMemberMethod(directFn)
                         && target.binding() != null
-                        && target.binding().paramCount()
-                                == builder.scopes.calls().parameters(directFn).length
+                        && target.binding().paramCount() == directFn.params().size()
                         && (hasSpec(directFn) || isSpread(directFn))) {
                     return new HirExpr.DirectBabbleCall(
                             selectedCallee,
-                            builder.functionIds.get(directFn),
-                            lowerPositionalArgs(params, spreadAdapts),
+                            builder.functionIds.get(directCid),
+                            lowerPositionalArgs(args, spreadAdapts),
                             target.binding(),
                             meta);
                 }
                 return new HirExpr.DynamicCall(
                         selectedCallee,
-                        lowerCallArgs(params, spreadAdapts),
+                        lowerCallArgs(args, spreadAdapts),
                         target.binding(),
                         target.signature(),
-                        SyntaxText.callSite(ctx, builder.sourceName),
+                        callSite(line, calleeText, args),
                         meta);
             }
             List<HirExpr.OverloadBranch> hirBranches =
                     new ArrayList<>(ovDispatch.splitBranches().size());
-            for (CallMetadata.OverloadSplitBranch b : ovDispatch.splitBranches()) {
-                CallMetadata.OverloadCallTarget bt = b.target();
+            for (TypedLoweringData.OverloadSplitBranch b : ovDispatch.splitBranches()) {
+                TypedLoweringData.OverloadCallTarget bt = b.target();
                 int directFnId = -1;
-                if (bt.directTarget() != null
-                        && !isMemberMethod(bt.directTarget())
+                TypedCallable btFn =
+                        bt.directCallableId() > 0
+                                ? builder.tree.callable(bt.directCallableId())
+                                : null;
+                if (btFn != null
+                        && !isMemberMethod(btFn)
                         && bt.binding() != null
-                        && bt.binding().paramCount()
-                                == builder.scopes.calls().parameters(bt.directTarget()).length
-                        && (hasSpec(bt.directTarget()) || isSpread(bt.directTarget()))) {
-                    directFnId = builder.functionIds.get(bt.directTarget());
+                        && bt.binding().paramCount() == btFn.params().size()
+                        && (hasSpec(btFn) || isSpread(btFn))) {
+                    directFnId = builder.functionIds.get(bt.directCallableId());
                 }
                 hirBranches.add(
                         new HirExpr.OverloadBranch(
@@ -332,25 +334,25 @@ final class HirCallLowerer {
                                 b.resultKind()));
             }
             return new HirExpr.OverloadDispatch(
-                    builder.lowerExpr(ctx.expression()),
-                    ctx.expression().getText(),
-                    SyntaxText.callSite(ctx, builder.sourceName),
-                    lowerPositionalArgs(params, null),
+                    lowerCalleeExpr(call),
+                    calleeText,
+                    callSite(line, calleeText, args),
+                    lowerPositionalArgs(args, null),
                     hirBranches,
                     meta);
         }
 
         // 5. Direct free Babble function call
-        BabbleParser.FunctionLiteralContext targetFn =
-                builder.scopes.calls().babbleCallFunction(ctx);
-        if (targetFn != null
-                && binding != null
-                && binding.paramCount() == builder.scopes.calls().parameters(targetFn).length) {
-            if (hasSpec(targetFn) || isSpread(targetFn)) {
+        int targetCid = builder.lowering.babbleCallTarget(nodeId);
+        if (targetCid > 0 && binding != null) {
+            TypedCallable targetFn = builder.tree.callable(targetCid);
+            if (targetFn != null
+                    && binding.paramCount() == targetFn.params().size()
+                    && (hasSpec(targetFn) || isSpread(targetFn))) {
                 return new HirExpr.DirectBabbleCall(
-                        builder.lowerExpr(ctx.expression()),
-                        builder.functionIds.get(targetFn),
-                        lowerPositionalArgs(params, spreadAdapts),
+                        lowerCalleeExpr(call),
+                        builder.functionIds.get(targetCid),
+                        lowerPositionalArgs(args, spreadAdapts),
                         binding,
                         meta);
             }
@@ -358,7 +360,7 @@ final class HirCallLowerer {
 
         // 5b. Direct cross-module exported Babble function call
         LoweringTargets.ExportedFunctionTarget extFn =
-                builder.scopes.lowering().externalFunctionTarget(ctx);
+                builder.lowering.externalFunctionTarget(nodeId);
         if (extFn != null
                 && binding != null
                 && binding.paramCount() == extFn.signature().parameterKinds().length
@@ -370,33 +372,31 @@ final class HirCallLowerer {
                             ? meta.withBounds(extFn.returnBounds())
                             : meta;
             return new HirExpr.DirectBabbleCall(
-                    builder.lowerExpr(ctx.expression()),
+                    lowerCalleeExpr(call),
                     -1,
                     extFn,
-                    lowerPositionalArgs(params, spreadAdapts),
+                    lowerPositionalArgs(args, spreadAdapts),
                     binding,
                     extMeta);
         }
 
         // 6. Direct this.m(...) on compiled class
-        if (ctx.expression() instanceof BabbleParser.SelectorContext selector
-                && selector.expression() instanceof BabbleParser.ThisExpressionContext thisExpr) {
-            ParserRuleContext clsCtx = builder.findThisCompiledClassCtx(thisExpr);
-            if (clsCtx != null) {
-                ClassShape shape = builder.scopes.hierarchy().shape(clsCtx);
-                String member = ScopeAnalysis.selectorName(selector);
-                int index = shape.memberIndex(member);
+        if (sel != null && sel.receiver() instanceof TypedExpr.ThisRef thisRef) {
+            TypedTypeDecl clsDecl = builder.compiledClassDeclAt(thisRef);
+            if (clsDecl != null) {
+                ClassShape shape = builder.lowering.shape(clsDecl.id());
+                int index = shape != null ? shape.memberIndex(sel.methodName()) : -1;
                 if (index >= 0 && shape.isMethod(index)) {
-                    BabbleParser.FunctionLiteralContext methodLit = methodLiteralOf(clsCtx, member);
-                    if (methodLit != null) {
+                    int methodCid = methodCallableIdOf(clsDecl, sel.methodName());
+                    if (methodCid > 0) {
                         return new HirExpr.DirectThisMethodCall(
-                                builder.lowerExpr(thisExpr),
-                                builder.classIds.get(clsCtx),
-                                member,
-                                builder.functionIds.get(methodLit),
-                                lowerCallArgs(params, spreadAdapts),
+                                builder.lowerExpr(thisRef),
+                                builder.classIds.get(clsDecl.id()),
+                                sel.methodName(),
+                                builder.functionIds.get(methodCid),
+                                lowerCallArgs(args, spreadAdapts),
                                 binding,
-                                SyntaxText.callSite(ctx, builder.sourceName),
+                                callSite(line, calleeText, args),
                                 meta);
                     }
                 }
@@ -404,18 +404,15 @@ final class HirCallLowerer {
         }
 
         // 6b. Direct non-this method call recv.m(args) on compiled Babble class/record (BIP014-I4)
-        if (ctx.expression() instanceof BabbleParser.SelectorContext selector
-                && selector.expression() != null
-                && selector.safe == null
-                && builder.scopes.lowering().directMethodTarget(ctx) != null) {
+        if (sel != null && !sel.safeNull() && builder.lowering.directMethodTarget(nodeId) != null) {
             HirExpr direct =
                     tryLowerDirectMethod(
-                            ctx,
-                            selector.expression(),
-                            selector.expression().getText(),
-                            lowerCallArgs(params, spreadAdapts),
+                            nodeId,
+                            sel.receiver(),
+                            sel.receiverText(),
+                            lowerCallArgs(args, spreadAdapts),
                             binding,
-                            SyntaxText.callSite(ctx, builder.sourceName),
+                            callSite(line, calleeText, args),
                             meta);
             if (direct != null) {
                 return direct;
@@ -424,27 +421,25 @@ final class HirCallLowerer {
 
         // 7. Static Babble JVM interface method call
         LoweringTargets.InterfaceCallTarget ifaceCall =
-                (binding != null || names == null)
-                        ? builder.scopes.lowering().interfaceCallTarget(ctx)
+                (binding != null || !hasNamedArgs)
+                        ? builder.lowering.interfaceCallTarget(nodeId)
                         : null;
-        if (ifaceCall != null) {
+        if (ifaceCall != null && sel != null) {
             String ifaceJvm = builder.allInterfaceJvmNames.get(ifaceCall.interfaceTypeId());
             LoweringTargets.FunctionSignature sig = ifaceCall.signature();
             if (ifaceJvm != null
                     && sig != null
                     && (binding != null
                             ? binding.paramCount() == sig.parameterKinds().length
-                            : params.size() == sig.parameterKinds().length)) {
-                BabbleParser.SelectorContext selector =
-                        (BabbleParser.SelectorContext) ctx.expression();
+                            : args.size() == sig.parameterKinds().length)) {
                 return new HirExpr.InterfaceCall(
-                        builder.lowerExpr(selector.expression()),
-                        selector.expression().getText(),
-                        selector.getStart().getLine(),
+                        builder.lowerExpr(sel.receiver()),
+                        sel.receiverText(),
+                        sel.line(),
                         ifaceCall.interfaceTypeId(),
                         ifaceCall.memberName(),
                         sig,
-                        lowerPositionalArgs(params, spreadAdapts),
+                        lowerPositionalArgs(args, spreadAdapts),
                         binding,
                         meta);
             }
@@ -452,53 +447,166 @@ final class HirCallLowerer {
 
         // 8. Direct Java constructor call
         LoweringTargets.JavaConstructorTarget javaCtor =
-                builder.scopes.lowering().javaConstructorTarget(ctx);
+                builder.lowering.javaConstructorTarget(nodeId);
         if (javaCtor != null) {
+            TypedExpr calleeExpr = rawCalleeExpr(call);
             return new HirExpr.JavaConstructorCall(
-                    builder.lowerExpr(ctx.expression()),
-                    ctx.expression().getText(),
-                    builder.isPureStaticJavaChain(ctx.expression()),
+                    lowerCalleeExpr(call),
+                    calleeText,
+                    builder.isPureStaticJavaChain(calleeExpr),
                     javaCtor,
-                    lowerPositionalArgs(params, spreadAdapts),
+                    lowerPositionalArgs(args, spreadAdapts),
                     meta);
         }
 
         // 9. Direct Java method call
-        LoweringTargets.JavaCallTarget javaCall = builder.scopes.lowering().javaCallTarget(ctx);
-        if (javaCall != null) {
-            BabbleParser.SelectorContext selector = (BabbleParser.SelectorContext) ctx.expression();
-            BabbleParser.ExpressionContext recvExpr = selector.expression();
+        LoweringTargets.JavaCallTarget javaCall = builder.lowering.javaCallTarget(nodeId);
+        if (javaCall != null && sel != null) {
             IntBounds axBounds =
                     meta.wideningRank() < 0
                             ? BuiltinAxioms.current().returnBounds(javaCall.method(), meta.kind())
                             : null;
             ExprMeta callMeta = axBounds != null ? meta.withBounds(axBounds) : meta;
             return new HirExpr.JavaMethodCall(
-                    builder.lowerExpr(recvExpr),
-                    recvExpr.getText(),
-                    selector.getStart().getLine(),
-                    javaCall.isStatic() && builder.isPureStaticJavaChain(recvExpr),
+                    builder.lowerExpr(sel.receiver()),
+                    sel.receiverText(),
+                    sel.line(),
+                    javaCall.isStatic() && builder.isPureStaticJavaChain(sel.receiver()),
                     javaCall,
-                    lowerPositionalArgs(params, spreadAdapts),
+                    lowerPositionalArgs(args, spreadAdapts),
                     callMeta);
         }
 
         // 10. General dynamic call (including typedCall/typedCallOpt indy when babbleSig != null)
         HirExpr.DynamicCall dc =
                 new HirExpr.DynamicCall(
-                        builder.lowerExpr(ctx.expression()),
-                        lowerCallArgs(params, spreadAdapts),
+                        lowerCalleeExpr(call),
+                        lowerCallArgs(args, spreadAdapts),
                         binding,
-                        (binding != null || names == null)
-                                ? builder.scopes.calls().babbleCallSignature(ctx)
+                        (binding != null || !hasNamedArgs)
+                                ? builder.lowering.babbleCallSignature(nodeId)
                                 : null,
-                        SyntaxText.callSite(ctx, builder.sourceName),
-                        builder.scopes.calls().constructorIndex(ctx),
+                        callSite(line, calleeText, args),
+                        ctorIndex,
                         meta);
-        if (builder.scopes.isNonCyclicStaticImport(ctx)) {
+        if (builder.facts.isNonCyclicStaticImportCall(nodeId)) {
             builder.nonCyclicImports.add(dc);
         }
         return dc;
+    }
+
+    private SelectorView selectorView(TypedExpr call) {
+        if (call instanceof TypedExpr.CallMethod cm) {
+            return new SelectorView(
+                    cm.receiver(),
+                    cm.receiverText(),
+                    cm.methodName(),
+                    cm.calleeLine(),
+                    cm.safeNull(),
+                    cm.calleeCheckedType(),
+                    cm.isPublicStaticDef());
+        }
+        if (call instanceof TypedExpr.CallJava cj && cj.hasReceiverSelector()) {
+            return new SelectorView(
+                    cj.receiver(),
+                    cj.receiverText(),
+                    cj.member().name(),
+                    cj.calleeLine(),
+                    cj.safeNull(),
+                    cj.calleeCheckedType(),
+                    false);
+        }
+        if (call instanceof TypedExpr.CallCollection cc) {
+            return new SelectorView(
+                    cc.receiver(),
+                    cc.receiverText(),
+                    cc.methodName(),
+                    cc.span().line(),
+                    cc.safeNull(),
+                    null,
+                    false);
+        }
+        TypedExpr callee = rawCalleeExpr(call);
+        if (callee instanceof TypedExpr.FieldRead fr) {
+            return new SelectorView(
+                    fr.receiver(),
+                    fr.receiverText(),
+                    fr.fieldName(),
+                    fr.span().line(),
+                    fr.safeNull(),
+                    builder.lowering.checkedType(fr.nodeId()),
+                    fr.isPublicStaticDef());
+        }
+        if (callee instanceof TypedExpr.BoundMethod bm) {
+            return new SelectorView(
+                    bm.receiver(),
+                    bm.receiverText(),
+                    bm.methodName(),
+                    bm.span().line(),
+                    bm.safeNull(),
+                    builder.lowering.checkedType(bm.nodeId()),
+                    false);
+        }
+        if (callee instanceof TypedExpr.JavaFieldRead jfr) {
+            return new SelectorView(
+                    jfr.receiver(),
+                    jfr.receiverText(),
+                    jfr.fieldName(),
+                    jfr.span().line(),
+                    jfr.safeNull(),
+                    builder.lowering.checkedType(jfr.nodeId()),
+                    false);
+        }
+        return null;
+    }
+
+    private TypedExpr rawCalleeExpr(TypedExpr call) {
+        return switch (call) {
+            case TypedExpr.CallBabble cb -> cb.calleeExpr();
+            case TypedExpr.InvokeValue iv -> iv.calleeExpr();
+            case TypedExpr.NewBabble nb -> nb.classExpr();
+            case TypedExpr.ArrayNew an -> an.calleeExpr();
+            case TypedExpr.CallJava cj -> cj.hasReceiverSelector() ? null : cj.receiver();
+            default -> null;
+        };
+    }
+
+    private HirExpr lowerCalleeExpr(TypedExpr call) {
+        TypedExpr raw = rawCalleeExpr(call);
+        if (raw != null) {
+            return builder.lowerExpr(raw);
+        }
+        if (call instanceof TypedExpr.CallMethod cm) {
+            HirExpr.DynamicSelect ds =
+                    new HirExpr.DynamicSelect(
+                            builder.lowerExpr(cm.receiver()),
+                            cm.receiverText(),
+                            cm.methodName(),
+                            cm.safeNull(),
+                            ExprMeta.of(cm.calleeLine(), PrimitiveKind.NONE));
+            if (cm.isPublicStaticDef()) {
+                builder.publicStaticDefSelects.add(ds);
+            }
+            return ds;
+        }
+        if (call instanceof TypedExpr.CallJava cj && cj.hasReceiverSelector()) {
+            return new HirExpr.DynamicSelect(
+                    builder.lowerExpr(cj.receiver()),
+                    cj.receiverText(),
+                    cj.member().name(),
+                    cj.safeNull(),
+                    ExprMeta.of(cj.calleeLine(), PrimitiveKind.NONE));
+        }
+        if (call instanceof TypedExpr.CallCollection cc) {
+            return new HirExpr.DynamicSelect(
+                    builder.lowerExpr(cc.receiver()),
+                    cc.receiverText(),
+                    cc.methodName(),
+                    cc.safeNull(),
+                    ExprMeta.of(cc.span().line(), PrimitiveKind.NONE));
+        }
+        throw new IllegalStateException(
+                "No callee expression for " + call.getClass().getSimpleName());
     }
 
     private HirExpr wrapSpreadAdapt(
@@ -514,74 +622,74 @@ final class HirCallLowerer {
     }
 
     List<HirCallArg> lowerCallArgs(
-            List<BabbleParser.CallParameterContext> params, LoweringTargets.SpreadAdapt[] adapts) {
-        if (params.isEmpty()) {
+            List<TypedExpr.CallArg> args, LoweringTargets.SpreadAdapt[] adapts) {
+        if (args.isEmpty()) {
             return List.of();
         }
-        List<HirCallArg> result = new ArrayList<>(params.size());
-        for (int i = 0; i < params.size(); i++) {
-            BabbleParser.CallParameterContext p = params.get(i);
-            HirExpr arg =
+        List<HirCallArg> result = new ArrayList<>(args.size());
+        for (int i = 0; i < args.size(); i++) {
+            TypedExpr.CallArg arg = args.get(i);
+            HirExpr lowered =
                     wrapSpreadAdapt(
-                            builder.lowerExpr(p.expression()), adapts, i, p.getStart().getLine());
-            result.add(new HirCallArg(ScopeAnalysis.callParamName(p), arg));
+                            builder.lowerExpr(arg.expr()), adapts, i, arg.expr().span().line());
+            result.add(new HirCallArg(arg.namedParam(), lowered));
         }
         return result;
     }
 
     private List<HirExpr> lowerPositionalArgs(
-            List<BabbleParser.CallParameterContext> params, LoweringTargets.SpreadAdapt[] adapts) {
-        if (params.isEmpty()) {
+            List<TypedExpr.CallArg> args, LoweringTargets.SpreadAdapt[] adapts) {
+        if (args.isEmpty()) {
             return List.of();
         }
-        List<HirExpr> result = new ArrayList<>(params.size());
-        for (int i = 0; i < params.size(); i++) {
-            BabbleParser.CallParameterContext p = params.get(i);
+        List<HirExpr> result = new ArrayList<>(args.size());
+        for (int i = 0; i < args.size(); i++) {
+            TypedExpr.CallArg arg = args.get(i);
             result.add(
                     wrapSpreadAdapt(
-                            builder.lowerExpr(p.expression()), adapts, i, p.getStart().getLine()));
+                            builder.lowerExpr(arg.expr()), adapts, i, arg.expr().span().line()));
         }
         return result;
     }
 
     HirExpr lowerOperatorOverload(
-            ParserRuleContext ctx,
-            BabbleParser.ExpressionContext recvExpr,
+            TypedExpr expr,
+            TypedExpr recvExpr,
             String recvText,
             String method,
-            BabbleParser.ExpressionContext argExpr,
+            TypedExpr argExpr,
             String argText,
-            CallMetadata.OverloadDispatchTarget ovDispatch) {
-        int ln = ctx.getStart().getLine();
-        CallSite site = SyntaxText.operatorSite(ctx, recvText, method, argText, builder.sourceName);
-        ExprMeta meta = builder.metaOf(ctx);
+            TypedLoweringData.OverloadDispatchTarget ovDispatch) {
+        int ln = expr.span().line();
+        CallSite site = operatorSite(ln, recvText, method, argText);
+        ExprMeta meta = builder.metaOf(expr);
         if (!ovDispatch.isSplit()) {
-            CallMetadata.OverloadCallTarget target = ovDispatch.direct();
-            BabbleParser.FunctionLiteralContext directFn = target.directTarget();
+            TypedLoweringData.OverloadCallTarget target = ovDispatch.direct();
+            int directCid = target.directCallableId();
             int directOwnerCls =
-                    directFn != null ? builder.methodOwnerClassIds.getOrDefault(directFn, -1) : -1;
+                    directCid > 0 ? builder.methodOwnerClassIds.getOrDefault(directCid, -1) : -1;
             List<HirCallArg> callArgs =
                     argExpr != null
                             ? List.of(new HirCallArg(null, builder.lowerExpr(argExpr)))
                             : List.of();
             if (directOwnerCls >= 0) {
-                String rt =
-                        recvExpr instanceof BabbleParser.ThisExpressionContext ? null : recvText;
+                String rt = recvExpr instanceof TypedExpr.ThisRef ? null : recvText;
                 return new HirExpr.DirectThisMethodCall(
                         builder.lowerExpr(recvExpr),
                         rt,
                         directOwnerCls,
                         method,
                         target.altIndex(),
-                        builder.functionIds.get(directFn),
+                        builder.functionIds.get(directCid),
                         callArgs,
                         null,
                         site,
                         meta);
             }
-            if (builder.scopes.lowering().directMethodTarget(ctx) != null) {
+            if (builder.lowering.directMethodTarget(expr.nodeId()) != null) {
                 HirExpr directOp =
-                        tryLowerDirectMethod(ctx, recvExpr, recvText, callArgs, null, site, meta);
+                        tryLowerDirectMethod(
+                                expr.nodeId(), recvExpr, recvText, callArgs, null, site, meta);
                 if (directOp != null) {
                     return directOp;
                 }
@@ -605,8 +713,8 @@ final class HirCallLowerer {
         }
         List<HirExpr.OverloadBranch> hirBranches =
                 new ArrayList<>(ovDispatch.splitBranches().size());
-        for (CallMetadata.OverloadSplitBranch b : ovDispatch.splitBranches()) {
-            CallMetadata.OverloadCallTarget bt = b.target();
+        for (TypedLoweringData.OverloadSplitBranch b : ovDispatch.splitBranches()) {
+            TypedLoweringData.OverloadCallTarget bt = b.target();
             hirBranches.add(
                     new HirExpr.OverloadBranch(
                             b.checks(),
@@ -631,23 +739,21 @@ final class HirCallLowerer {
     }
 
     HirExpr tryLowerDirectMethod(
-            ParserRuleContext site,
-            BabbleParser.ExpressionContext recvExpr,
+            int siteNodeId,
+            TypedExpr recvExpr,
             String recvText,
             List<HirCallArg> callArgs,
             LoweringTargets.ArgumentBinding binding,
             CallSite callSite,
             ExprMeta meta) {
-        LoweringTargets.DirectMethodTarget target =
-                builder.scopes.lowering().directMethodTarget(site);
+        LoweringTargets.DirectMethodTarget target = builder.lowering.directMethodTarget(siteNodeId);
         if (target == null) {
             return null;
         }
-        String rt = recvExpr instanceof BabbleParser.ThisExpressionContext ? null : recvText;
-        BabbleParser.FunctionLiteralContext directFn =
-                builder.scopes.lowering().directMethodFunction(site);
+        String rt = recvExpr instanceof TypedExpr.ThisRef ? null : recvText;
+        int directCid = builder.lowering.directMethodCallableId(siteNodeId);
         Integer localClsId = builder.localClassIdsByShapeId.get(target.classTypeId());
-        if (localClsId != null && directFn != null && builder.functionIds.containsKey(directFn)) {
+        if (localClsId != null && directCid > 0 && builder.functionIds.containsKey(directCid)) {
             return new HirExpr.DirectThisMethodCall(
                     builder.lowerExpr(recvExpr),
                     rt,
@@ -656,7 +762,7 @@ final class HirCallLowerer {
                     target.classTypeId(),
                     target.memberName(),
                     target.overloadAltIndex(),
-                    builder.functionIds.get(directFn),
+                    builder.functionIds.get(directCid),
                     null,
                     callArgs,
                     binding,
@@ -685,28 +791,50 @@ final class HirCallLowerer {
 
     // ---------------------------------------------------------------- call helpers
 
-    private boolean isSpread(BabbleParser.FunctionLiteralContext literal) {
-        return builder.scopes.calls().parameters(literal).length <= HirFunction.MAX_SPREAD;
+    CallSite operatorSite(int line, String receiver, String method, String argument) {
+        String[] argTexts = argument == null ? new String[0] : new String[] {argument};
+        return new CallSite(builder.sourceName, line, receiver + "." + method, argTexts);
     }
 
-    private boolean hasSpec(BabbleParser.FunctionLiteralContext literal) {
-        if (!isSpread(literal)) {
+    private CallSite callSite(int line, String calleeText, List<TypedExpr.CallArg> args) {
+        String[] argTexts = new String[args.size()];
+        for (int i = 0; i < args.size(); i++) {
+            argTexts[i] = args.get(i).argText();
+        }
+        return new CallSite(builder.sourceName, line, calleeText, argTexts);
+    }
+
+    private static boolean hasNamedArgs(List<TypedExpr.CallArg> args) {
+        for (TypedExpr.CallArg a : args) {
+            if (a.namedParam() != null) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private boolean isSpread(TypedCallable fn) {
+        return fn.params().size() <= HirFunction.MAX_SPREAD;
+    }
+
+    private boolean hasSpec(TypedCallable fn) {
+        if (!isSpread(fn)) {
             return false;
         }
-        List<BabbleParser.FnParamContext> fnParams = literal.fnParameters().fnParam();
+        List<TypedParam> fnParams = fn.params();
         int opt = 0;
-        for (BabbleParser.FnParamContext decl : fnParams) {
-            if (decl.defaultValue != null) {
+        for (TypedParam p : fnParams) {
+            if (p.defaultValue() != null) {
                 opt++;
             }
         }
         if (opt > 32 || (opt > 0 && fnParams.size() > 32)) {
             return false;
         }
-        boolean hasPrimitive = builder.scopes.lowering().functionReturnKind(literal).isPrimitive();
+        boolean hasPrimitive = builder.lowering.callableReturnKind(fn.id()).isPrimitive();
         int slots = 3 + (opt > 0 ? 1 : 0);
-        for (BabbleParser.FnParamContext decl : fnParams) {
-            PrimitiveKind kind = builder.scopes.lowering().declarationKind(decl);
+        for (TypedParam p : fnParams) {
+            PrimitiveKind kind = builder.lowering.bindingKind(p.binding());
             if (kind.isPrimitive()) {
                 hasPrimitive = true;
             }
@@ -715,33 +843,18 @@ final class HirCallLowerer {
         return hasPrimitive && slots <= 250;
     }
 
-    private BabbleParser.FunctionLiteralContext methodLiteralOf(
-            ParserRuleContext clsCtx, String member) {
-        BabbleParser.BlockContext body =
-                clsCtx instanceof BabbleParser.ClassExpressionContext c
-                        ? c.classBlock
-                        : ((BabbleParser.ObjectExpressionContext) clsCtx).createBlock;
-        for (BabbleParser.ExpressionContext expression : body.expression()) {
-            if (expression instanceof BabbleParser.DefExpressionContext def
-                    && def.name.getText().equals(member)
-                    && def.value instanceof BabbleParser.FunctionLiteralContext literal) {
-                return literal;
+    private static int methodCallableIdOf(TypedTypeDecl clsDecl, String member) {
+        for (TypedExpr stmt : clsDecl.bodyStatements()) {
+            if (stmt instanceof TypedExpr.LocalDecl d
+                    && d.name().equals(member)
+                    && d.init() instanceof TypedExpr.Lambda lam) {
+                return lam.callableId();
             }
         }
-        throw new IllegalStateException("No method " + member);
+        return -1;
     }
 
-    private boolean isMemberMethod(BabbleParser.FunctionLiteralContext fn) {
-        ParserRuleContext cur = fn;
-        while ((cur.getParent() instanceof BabbleParser.BlockExpressionContext blk
-                        && blk.block().expression().size() == 1)
-                || cur.getParent() instanceof BabbleParser.OverloadExpressionContext) {
-            cur = cur.getParent();
-        }
-        if (cur.getParent() instanceof BabbleParser.DefExpressionContext def && def.value == cur) {
-            LoweringTargets.DefTarget target = builder.scopes.lowering().defTarget(def);
-            return target != null && target.kind() != LoweringTargets.DefKind.LEXICAL;
-        }
-        return false;
+    private static boolean isMemberMethod(TypedCallable fn) {
+        return fn.ownerTypeDeclId() > 0;
     }
 }

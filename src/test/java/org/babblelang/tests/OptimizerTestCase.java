@@ -68,8 +68,7 @@ public class OptimizerTestCase {
                 HirBuilder.build(
                         "org/babblelang/generated/OptTest",
                         "<test>",
-                        file,
-                        scopes,
+                        scopes.typedTree(),
                         Map.of(),
                         Map.of());
         HirVerifier.verify(hir);

@@ -3,16 +3,16 @@ package org.babblelang.ir.hir;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
-import org.antlr.v4.runtime.ParserRuleContext;
 import org.babblelang.analysis.EffectSet;
 import org.babblelang.analysis.LoweringTargets;
 import org.babblelang.analysis.PrimitiveKind;
 import org.babblelang.analysis.Resolution;
-import org.babblelang.parser.BabbleLexer;
-import org.babblelang.parser.BabbleParser;
+import org.babblelang.analysis.typed.TypedExpr;
+import org.babblelang.analysis.typed.TypedPattern;
 
 /**
- * Pattern-matching ({@code match}/{@code case}) lowering for {@link HirBuilder} ({@code BIP038}).
+ * Pattern-matching ({@code match}/{@code case}) lowering for {@link HirBuilder} ({@code BIP038},
+ * {@code BIP053-I1}).
  */
 final class HirMatchLowerer {
     private final HirBuilder builder;
@@ -21,46 +21,48 @@ final class HirMatchLowerer {
         this.builder = builder;
     }
 
-    HirExpr lowerMatch(BabbleParser.MatchExpressionContext ctx) {
-        HirExpr scrutinee = builder.lowerExpr(ctx.scrutinee);
+    HirExpr lowerMatch(TypedExpr.Match m) {
+        HirExpr scrutinee = builder.lowerExpr(m.scrutinee());
         HirVar scrutineeVar = scrutineeVar(scrutinee);
-        List<HirExpr.MatchArm> arms = new ArrayList<>(ctx.caseClause().size());
-        for (BabbleParser.CaseClauseContext cc : ctx.caseClause()) {
-            HirPattern pattern = lowerPattern(cc.pattern());
-            List<HirVar> boundVars = builder.hirVars(builder.resolution.declared(cc));
-            HirExpr guard = cc.guard != null ? builder.lowerExpr(cc.guard) : null;
-            HirExpr body = builder.lowerBlock(cc.armBlock, null);
-            int bodyWiden = builder.scopes.lowering().numericWideningRank(cc.armBlock);
+        List<HirExpr.MatchArm> arms = new ArrayList<>(m.arms().size());
+        for (TypedExpr.TypedMatchArm arm : m.arms()) {
+            HirPattern pattern = lowerPattern(arm.pattern());
+            List<HirVar> boundVars = builder.hirVars(arm.boundVars());
+            HirExpr guard = arm.guard() != null ? builder.lowerExpr(arm.guard()) : null;
+            HirExpr body = builder.lowerBlock((TypedExpr.Block) arm.body());
+            int bodyWiden = builder.normalizeWidenRank(arm.bodyWidenRank());
             arms.add(
                     new HirExpr.MatchArm(
-                            pattern, boundVars, guard, body, bodyWiden, cc.getStart().getLine()));
+                            pattern, boundVars, guard, body, bodyWiden, arm.span().line()));
         }
         HirExpr.MatchElse elseArm = null;
-        if (ctx.elseClause() != null) {
-            BabbleParser.ElseClauseContext ec = ctx.elseClause();
-            HirVar elseVar =
-                    ec.name != null ? builder.hirVar(builder.resolution.variable(ec)) : null;
-            HirExpr elseBody = builder.lowerBlock(ec.elseBlock, null);
-            int elseWiden = builder.scopes.lowering().numericWideningRank(ec.elseBlock);
-            elseArm = new HirExpr.MatchElse(elseVar, elseBody, elseWiden, ec.getStart().getLine());
+        if (m.elseArm() != null) {
+            TypedExpr.TypedMatchElse ec = m.elseArm();
+            HirVar elseVar = ec.binding() != null ? builder.hirVar(ec.binding()) : null;
+            HirExpr elseBody = builder.lowerBlock((TypedExpr.Block) ec.body());
+            int elseWiden = builder.normalizeWidenRank(ec.bodyWidenRank());
+            elseArm = new HirExpr.MatchElse(elseVar, elseBody, elseWiden, ec.span().line());
         }
-        boolean exhaustive = builder.scopes.lowering().isMatchExhaustive(ctx);
+        boolean exhaustive = m.exhaustive() || builder.lowering.isMatchExhaustive(m.nodeId());
         return new HirExpr.Match(
-                scrutinee, scrutineeVar, arms, elseArm, exhaustive, builder.metaOf(ctx));
+                scrutinee, scrutineeVar, arms, elseArm, exhaustive, builder.metaOf(m));
     }
 
     /**
      * Lowers {@code x in c} to {@code match x case in c then (true) else (false)} ({@code x not in
      * c} swaps the arms), so every backend reuses its membership-pattern code.
      */
-    HirExpr lowerIn(BabbleParser.InExpressionContext ctx) {
-        HirExpr value = builder.lowerExpr(ctx.left);
+    HirExpr lowerIn(TypedExpr.In in) {
+        HirExpr value = builder.lowerExpr(in.left());
         HirVar valueVar = scrutineeVar(value);
-        LoweringTargets.MembershipTarget mt = builder.scopes.lowering().membershipTarget(ctx);
-        int line = ctx.getStart().getLine();
+        LoweringTargets.MembershipTarget mt = builder.lowering.exprMembershipTarget(in.nodeId());
+        if (mt == null) {
+            mt = in.membershipTarget();
+        }
+        int line = in.span().line();
         HirPattern pattern =
                 new HirPattern.Membership(
-                        builder.lowerExpr(ctx.right),
+                        builder.lowerExpr(in.right()),
                         mt != null ? mt.kind() : LoweringTargets.MembershipKind.DYNAMIC,
                         mt != null ? mt.elemKind() : PrimitiveKind.NONE,
                         line);
@@ -69,11 +71,11 @@ final class HirMatchLowerer {
                         line,
                         PrimitiveKind.BOOL,
                         0,
-                        builder.scopes.lowering().checkedType(ctx),
+                        builder.lowering.checkedType(in.nodeId()),
                         EffectSet.EMPTY,
                         true,
                         false);
-        boolean negated = ctx.negated != null;
+        boolean negated = in.negated();
         HirExpr.MatchArm arm =
                 new HirExpr.MatchArm(
                         pattern, List.of(), null, new HirExpr.Const(!negated, constMeta), 0, line);
@@ -85,12 +87,14 @@ final class HirMatchLowerer {
                 List.of(arm),
                 elseArm,
                 false,
-                builder.metaOf(ctx).withKind(PrimitiveKind.BOOL));
+                builder.metaOf(in).withKind(PrimitiveKind.BOOL));
     }
 
     private HirVar scrutineeVar(HirExpr scrutinee) {
         int ownerId =
-                builder.currentFunction != null ? builder.ownerIdOf(builder.currentFunction) : 0;
+                builder.currentCallableId > 0
+                        ? builder.functionIds.getOrDefault(builder.currentCallableId, 0)
+                        : 0;
         return new HirVar(
                 builder.nextVarId++,
                 "$match",
@@ -105,94 +109,95 @@ final class HirMatchLowerer {
                 false);
     }
 
-    private HirPattern lowerPattern(BabbleParser.PatternContext pat) {
-        List<BabbleParser.AtomicPatternContext> atoms = pat.atomicPattern();
-        if (atoms.size() == 1) {
-            return lowerAtomicPattern(atoms.get(0));
-        }
-        List<HirPattern> alts = new ArrayList<>(atoms.size());
-        for (BabbleParser.AtomicPatternContext atom : atoms) {
-            alts.add(lowerAtomicPattern(atom));
-        }
-        return new HirPattern.Or(alts, pat.getStart().getLine());
-    }
-
-    private HirPattern lowerAtomicPattern(BabbleParser.AtomicPatternContext atom) {
-        int line = atom.getStart().getLine();
-        return switch (atom) {
-            case BabbleParser.ValuePatternContext vp -> {
-                if (vp.expr instanceof BabbleParser.SelectorContext sel
-                        && sel.expression() == null
-                        && "_".equals(sel.ID().getText())) {
+    private HirPattern lowerPattern(TypedPattern pat) {
+        int line = pat.span().line();
+        return switch (pat) {
+            case TypedPattern.Or or -> {
+                List<HirPattern> alts = new ArrayList<>(or.alternatives().size());
+                for (TypedPattern alt : or.alternatives()) {
+                    alts.add(lowerPattern(alt));
+                }
+                yield new HirPattern.Or(alts, line);
+            }
+            case TypedPattern.Value vp -> {
+                if (vp.expr() instanceof TypedExpr.VarRef vr && "_".equals(vr.name())) {
                     yield new HirPattern.Wildcard(line);
                 }
-                var rangeSrc = builder.scopes.lowering().rangePatternSource(vp);
-                if (rangeSrc != null) {
-                    HirExpr lo = builder.lowerExpr(rangeSrc.lo());
-                    HirExpr hi = builder.lowerExpr(rangeSrc.hi());
-                    HirExpr step =
-                            rangeSrc.step() != null ? builder.lowerExpr(rangeSrc.step()) : null;
-                    yield new HirPattern.RangeTest(
-                            lo,
-                            hi,
-                            step,
-                            rangeSrc.inclusive(),
-                            rangeSrc.elemKind(),
-                            rangeSrc.stringElement(),
-                            line);
+                LoweringTargets.PatternConst pc = builder.lowering.patternConst(vp.patternId());
+                if (pc == null) {
+                    pc = vp.patternConst();
                 }
-                LoweringTargets.PatternConst pc = builder.scopes.lowering().patternConst(vp);
                 if (pc != null) {
                     yield new HirPattern.Const(
                             pc.value(), pc.enumClass(), pc.enumConstantName(), pc.kind(), line);
                 }
-                yield new HirPattern.ValueExpr(builder.lowerExpr(vp.expr), line);
+                yield new HirPattern.ValueExpr(builder.lowerExpr(vp.expr()), line);
             }
-            case BabbleParser.RelationalPatternContext rp -> {
+            case TypedPattern.Range rp ->
+                    new HirPattern.RangeTest(
+                            builder.lowerExpr(rp.low()),
+                            builder.lowerExpr(rp.high()),
+                            rp.step() != null ? builder.lowerExpr(rp.step()) : null,
+                            rp.inclusive(),
+                            rp.elemKind(),
+                            rp.stringElement(),
+                            line);
+            case TypedPattern.Relational rp -> {
                 HirExpr.BinaryOp op =
-                        switch (rp.op.getType()) {
-                            case BabbleLexer.LT -> HirExpr.BinaryOp.LT;
-                            case BabbleLexer.LTE -> HirExpr.BinaryOp.LTE;
-                            case BabbleLexer.GT -> HirExpr.BinaryOp.GT;
-                            case BabbleLexer.GTE -> HirExpr.BinaryOp.GTE;
-                            case BabbleLexer.EQ -> HirExpr.BinaryOp.EQ;
-                            case BabbleLexer.NEQ -> HirExpr.BinaryOp.NEQ;
+                        switch (rp.op()) {
+                            case "<" -> HirExpr.BinaryOp.LT;
+                            case "<=" -> HirExpr.BinaryOp.LTE;
+                            case ">" -> HirExpr.BinaryOp.GT;
+                            case ">=" -> HirExpr.BinaryOp.GTE;
+                            case "==" -> HirExpr.BinaryOp.EQ;
+                            case "!=", "<>" -> HirExpr.BinaryOp.NEQ;
                             default ->
                                     throw new IllegalStateException(
-                                            "Unexpected relational op: " + rp.op.getText());
+                                            "Unexpected relational op: " + rp.op());
                         };
-                yield new HirPattern.Relational(
-                        op,
-                        builder.lowerExpr(rp.rhs),
-                        builder.scopes.lowering().relationalScrutineeKind(rp),
-                        line);
+                PrimitiveKind sk = builder.lowering.relationalScrutineeKind(rp.patternId());
+                if (sk == PrimitiveKind.NONE && rp.scrutineeKind() != null) {
+                    sk = rp.scrutineeKind();
+                }
+                yield new HirPattern.Relational(op, builder.lowerExpr(rp.rhs()), sk, line);
             }
-            case BabbleParser.MembershipPatternContext mp -> {
+            case TypedPattern.InCollection mp -> {
                 LoweringTargets.MembershipTarget mt =
-                        builder.scopes.lowering().membershipTarget(mp);
+                        builder.lowering.patternMembershipTarget(mp.patternId());
+                if (mt == null) {
+                    mt = mp.membershipTarget();
+                }
                 LoweringTargets.MembershipKind kind =
                         mt != null ? mt.kind() : LoweringTargets.MembershipKind.DYNAMIC;
                 PrimitiveKind elemKind = mt != null ? mt.elemKind() : PrimitiveKind.NONE;
                 yield new HirPattern.Membership(
-                        builder.lowerExpr(mp.container), kind, elemKind, line);
+                        builder.lowerExpr(mp.container()), kind, elemKind, line);
             }
-            case BabbleParser.TypeOrDestructurePatternContext tp -> {
-                if (tp.patternArgs() != null) {
-                    yield lowerDestructurePattern(tp, tp.patternArgs(), line);
-                }
-                yield lowerTypeTest(builder.scopes.lowering().patternTypeTarget(tp), line);
-            }
-            case BabbleParser.BindingPatternContext bp -> {
-                HirVar var = builder.hirVar(builder.resolution.variable(bp));
-                HirPattern inner = null;
-                if (bp.patternArgs() != null) {
-                    inner = lowerDestructurePattern(bp, bp.patternArgs(), line);
-                } else if (bp.patternBindingType() != null) {
-                    inner = lowerTypeTest(builder.scopes.lowering().patternTypeTarget(bp), line);
-                }
+            case TypedPattern.TypeTest tp ->
+                    lowerTypeTest(builder.lowering.patternTypeTarget(tp.patternId()), line);
+            case TypedPattern.Bind bp -> {
+                HirVar var = bp.binding() != null ? builder.hirVar(bp.binding()) : null;
+                HirPattern inner =
+                        bp.hasExplicitTypeTest()
+                                ? lowerTypeTest(
+                                        builder.lowering.patternTypeTarget(bp.patternId()), line)
+                                : null;
                 yield new HirPattern.Bind(var, inner, line);
             }
-            default -> new HirPattern.Wildcard(line);
+            case TypedPattern.RecordDestructure rd -> {
+                HirPattern inner = lowerRecordDestructure(rd, line);
+                if (rd.wholeBinding() != null) {
+                    yield new HirPattern.Bind(builder.hirVar(rd.wholeBinding()), inner, line);
+                }
+                yield inner;
+            }
+            case TypedPattern.SeqDestructure sd -> {
+                HirPattern inner = lowerSeqDestructure(sd, line);
+                if (sd.wholeBinding() != null) {
+                    yield new HirPattern.Bind(builder.hirVar(sd.wholeBinding()), inner, line);
+                }
+                yield inner;
+            }
         };
     }
 
@@ -205,14 +210,13 @@ final class HirMatchLowerer {
                 line);
     }
 
-    private HirPattern lowerDestructurePattern(
-            ParserRuleContext owner, BabbleParser.PatternArgsContext args, int line) {
+    private HirPattern lowerRecordDestructure(TypedPattern.RecordDestructure pat, int line) {
         LoweringTargets.RecordDestructureTarget rd =
-                builder.scopes.lowering().recordDestructureTarget(owner);
+                builder.lowering.recordDestructure(pat.patternId());
         if (rd != null) {
-            List<HirPattern> subPats = new ArrayList<>(args.patternArg().size());
-            for (BabbleParser.PatternArgContext arg : args.patternArg()) {
-                subPats.add(lowerPattern(arg.pattern()));
+            List<HirPattern> subPats = new ArrayList<>(pat.fields().size());
+            for (TypedPattern.FieldSubPattern f : pat.fields()) {
+                subPats.add(lowerPattern(f.pattern()));
             }
             int classId = -1;
             String jvmName = null;
@@ -236,17 +240,18 @@ final class HirMatchLowerer {
                     subPats,
                     line);
         }
+        return lowerTypeTest(builder.lowering.patternTypeTarget(pat.patternId()), line);
+    }
+
+    private HirPattern lowerSeqDestructure(TypedPattern.SeqDestructure pat, int line) {
         LoweringTargets.SequenceDestructureTarget sd =
-                builder.scopes.lowering().sequenceDestructureTarget(owner);
+                builder.lowering.seqDestructure(pat.patternId());
         if (sd != null) {
-            List<HirPattern> elemPats = new ArrayList<>(args.patternArg().size());
-            for (BabbleParser.PatternArgContext arg : args.patternArg()) {
-                elemPats.add(lowerPattern(arg.pattern()));
+            List<HirPattern> elemPats = new ArrayList<>(pat.prefix().size());
+            for (TypedPattern ep : pat.prefix()) {
+                elemPats.add(lowerPattern(ep));
             }
-            HirVar restVar =
-                    (args.restPattern() != null && args.restPattern().name != null)
-                            ? builder.hirVar(builder.resolution.variable(args.restPattern()))
-                            : null;
+            HirVar restVar = pat.restBinding() != null ? builder.hirVar(pat.restBinding()) : null;
             HirPattern.TypeTest tt =
                     sd.typeTest() != null ? lowerTypeTest(sd.typeTest(), line) : null;
             return new HirPattern.SequenceDestructure(
@@ -259,6 +264,6 @@ final class HirMatchLowerer {
                     restVar,
                     line);
         }
-        return lowerTypeTest(builder.scopes.lowering().patternTypeTarget(owner), line);
+        return lowerTypeTest(builder.lowering.patternTypeTarget(pat.patternId()), line);
     }
 }
