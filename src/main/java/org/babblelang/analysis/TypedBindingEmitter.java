@@ -127,7 +127,7 @@ final class TypedBindingEmitter {
             }
         }
         ScopeNode scope = b.checker.occurrenceScopeOf(occurrence);
-        Object resolved = scope != null ? TypeChecker.resolveName(null, name, scope) : null;
+        Object resolved = scope != null ? TypeChecker.resolveName(occurrence, name, scope) : null;
         if (resolved instanceof ParserRuleContext declCtx) {
             return registerBinding(
                     declCtx,
@@ -248,16 +248,7 @@ final class TypedBindingEmitter {
         }
         List<BindingId> out = new ArrayList<>(vars.size());
         for (Resolution.Variable v : vars) {
-            BindingId id = b.bindingIds.get(v);
-            if (id == null && v.declaration() != null) {
-                id =
-                        registerBinding(
-                                v.declaration(),
-                                v.name(),
-                                v.kind() == Resolution.Variable.Kind.PARAMETER
-                                        ? BindingId.BindingKind.PARAM
-                                        : BindingId.BindingKind.LOCAL_DEF);
-            }
+            BindingId id = resolveResolutionVar(v, null);
             if (id != null) {
                 out.add(id);
             }
