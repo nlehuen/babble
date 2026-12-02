@@ -35,7 +35,7 @@ Yet the very next adversarial campaign — **`BIP032` Round 22** (merged in PR #
 
 **Non-Goals:**
 - Java interop: what to verify or trust about Java callees, the top contract for unknown ones, and the declarative JDK axioms are [`BIP054`](bip054_java-interop-on-a-sound-core.md).
-- Choosing the front end's parser (remains [`BIP015`](bip015_down-with-the-ants.md)); `BIP053-I1` confines the AST to the front end (`BlockScopes`, `TypeChecks`, `Resolver`, `TypeChecker`, `Formatter`, and `Interpreter`), so that choice touches nothing else.
+- Choosing the front end's parser (remains [`BIP015`](bip015_ast-in-the-front-end.md)); `BIP053-I1` confines the AST to the front end (`BlockScopes`, `TypeChecks`, `Resolver`, `TypeChecker`, `Formatter`, and `Interpreter`), so that choice touches nothing else.
 - Implementing multi-threaded parallelism (`BIP043`) or native Perceus RC (`BIP050`) — though `BIP053-P3` directly simplifies both (`const shared` subsumes `frozen` for `Sync`, and `const unique` preserves refcount-1 ownership for FBIP/Perceus reuse).
 - Adding lifetime parameters (`'a`) to Babble's surface syntax — `@BORROWED` remains zero-annotation; returned borrows are checked by intra-procedural borrow liveness on `AliasHeap` (§4.6). Why Babble has no Rust-style borrow checker is §1.6.
 - Backward compatibility: deprecation periods, dual old/new syntax, compatibility flags, or migration tooling for code outside the repository.
@@ -755,7 +755,7 @@ Every `TypedExpr` carries `int nodeId()`, `Type type()`, `Capability capability(
 4. **Architectural Lock-In & `BIP015` Synergy:**
    - Add `FieldInitAnalysis`, `EffectCallGraph`, `CoreEffectAnalyzer` (and its migrated effect helpers), `AlgebraicTermExtractor`, `ScpTerminationExtractor`, and the entire `org.babblelang.analysis.typed.*` package to `ArchitectureBoundaryTestCase.AST_FREE_ANALYSIS_CORES`.
    - **Empty `HIR_BRIDGE_CLASSES`'s AST exemption** (except `BabbleCompiler`'s top-level driver): `org.babblelang.ir.hir.*` becomes **100% AST-free**!
-   - Whatever parser [`BIP015`](bip015_down-with-the-ants.md) settles on, zero analyzers and zero HIR builders change — only the front-end typing/scope passes (`BlockScopes`, `TypeChecks`, `Resolver`, `TypeChecker`) see the parser AST.
+   - Whatever parser [`BIP015`](bip015_ast-in-the-front-end.md) settles on, zero analyzers and zero HIR builders change — only the front-end typing/scope passes (`BlockScopes`, `TypeChecks`, `Resolver`, `TypeChecker`) see the parser AST.
 
 ### 6.4 Tightening the `TypedTree` Contract After the First Migration
 
