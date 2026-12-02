@@ -12,6 +12,7 @@ public record TypedTypeDecl(
         ClassShape.Kind kind,
         String name,
         TypeNode typeNode,
+        boolean inFile,
         List<String> typeParameters,
         List<Object> parents,
         List<TypedFieldDecl> fields,

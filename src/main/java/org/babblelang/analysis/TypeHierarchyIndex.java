@@ -237,7 +237,7 @@ final class TypeHierarchyIndex {
         int slots = 3; // this, BabbleClass, ScriptRuntime
         for (int i = 0; i < params.size(); i++) {
             TypedParam p = params.get(i);
-            if (p.samTarget() != null) {
+            if (p.samTarget() != null || tree.lowering().bindingSamTarget(p.binding()) != null) {
                 return;
             }
             PrimitiveKind pk =
