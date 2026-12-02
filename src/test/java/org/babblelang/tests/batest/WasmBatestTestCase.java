@@ -84,7 +84,7 @@ public class WasmBatestTestCase {
         List<DynamicNode> containers = new ArrayList<>();
         for (Path path : files) {
             String rel = root.relativize(path).toString().replace('\\', '/');
-            if (!filter.matchesFile(rel)) {
+            if (!filter.matchesFile(rel) || rel.startsWith("std/jvm/")) {
                 continue;
             }
             BatestFile batestFile = BatestParser.parse(path, rel);
