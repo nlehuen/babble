@@ -28,7 +28,6 @@ final class AeGraphExtractor {
     static final class StmtScope {
         final int ownerMethodId;
         final List<List<HoistEntry>> hoistsByStmt;
-        final IdentityHashMap<HirExpr, HirVar> firstOccReplacements = new IdentityHashMap<>();
         final List<HirVar> allHoistedVars = new ArrayList<>();
 
         StmtScope(int ownerMethodId, int stmtCount) {
@@ -47,7 +46,6 @@ final class AeGraphExtractor {
             }
             list.add(new HoistEntry(var, origExpr));
             allHoistedVars.add(var);
-            firstOccReplacements.put(origExpr, var);
         }
 
         boolean hasHoists() {
@@ -157,10 +155,12 @@ final class AeGraphExtractor {
         }
 
         List<HirExpr> spliced = new ArrayList<>(stmts.size() + scope.allHoistedVars.size());
+        IdentityHashMap<HirExpr, HirVar> activeReplacements = new IdentityHashMap<>();
         if (!wrapInBlockIfHoisted) {
             outExtraDeclaredVars.addAll(scope.allHoistedVars);
             for (int i = 0; i < stmts.size(); i++) {
-                appendHoistsAndStmt(spliced, stmts.get(i), scope.hoistsByStmt.get(i), scope);
+                appendHoistsAndStmt(
+                        spliced, stmts.get(i), scope.hoistsByStmt.get(i), activeReplacements);
             }
             return spliced;
         }
@@ -173,8 +173,12 @@ final class AeGraphExtractor {
             spliced.add(stmts.get(i));
         }
         List<HirExpr> rewritten = new ArrayList<>(stmts.size() - firstHoistIdx);
+        List<List<HirExpr>> hoistedDefsByRelIdx = new ArrayList<>(stmts.size() - firstHoistIdx);
         for (int i = firstHoistIdx; i < stmts.size(); i++) {
-            rewritten.add(replaceFirstOccurrences(stmts.get(i), scope.firstOccReplacements, null));
+            List<HirExpr> defs = new ArrayList<>();
+            appendHoists(defs, scope.hoistsByStmt.get(i), activeReplacements);
+            hoistedDefsByRelIdx.add(defs);
+            rewritten.add(replaceFirstOccurrences(stmts.get(i), activeReplacements, null));
         }
         Set<Integer> hoistedIds = new HashSet<>();
         for (HirVar v : scope.allHoistedVars) {
@@ -182,7 +186,7 @@ final class AeGraphExtractor {
         }
         int lastUse = 0;
         for (int i = rewritten.size() - 1; i > 0; i--) {
-            if (scope.hoistsByStmt.get(firstHoistIdx + i) != null
+            if (!hoistedDefsByRelIdx.get(i).isEmpty()
                     || readsAnyVar(rewritten.get(i), hoistedIds)) {
                 lastUse = i;
                 break;
@@ -190,7 +194,7 @@ final class AeGraphExtractor {
         }
         List<HirExpr> tail = new ArrayList<>(lastUse + 1 + scope.allHoistedVars.size());
         for (int i = 0; i <= lastUse; i++) {
-            appendHoists(tail, scope.hoistsByStmt.get(firstHoistIdx + i), scope);
+            tail.addAll(hoistedDefsByRelIdx.get(i));
             tail.add(rewritten.get(i));
         }
         HirExpr last = rewritten.get(lastUse);
@@ -228,18 +232,23 @@ final class AeGraphExtractor {
     }
 
     private static void appendHoistsAndStmt(
-            List<HirExpr> out, HirExpr stmt, List<HoistEntry> hoists, StmtScope scope) {
-        appendHoists(out, hoists, scope);
-        out.add(replaceFirstOccurrences(stmt, scope.firstOccReplacements, null));
+            List<HirExpr> out,
+            HirExpr stmt,
+            List<HoistEntry> hoists,
+            IdentityHashMap<HirExpr, HirVar> activeReplacements) {
+        appendHoists(out, hoists, activeReplacements);
+        out.add(replaceFirstOccurrences(stmt, activeReplacements, null));
     }
 
-    private static void appendHoists(List<HirExpr> out, List<HoistEntry> hoists, StmtScope scope) {
+    private static void appendHoists(
+            List<HirExpr> out,
+            List<HoistEntry> hoists,
+            IdentityHashMap<HirExpr, HirVar> activeReplacements) {
         if (hoists != null) {
             for (HoistEntry h : hoists) {
-                // Rewrite nested earlier hoists inside h.origExpr() if any!
+                // Rewrite nested earlier hoists inside h.origExpr() if any, then activate h.
                 HirExpr rhs =
-                        replaceFirstOccurrences(
-                                h.origExpr(), scope.firstOccReplacements, h.origExpr());
+                        replaceFirstOccurrences(h.origExpr(), activeReplacements, h.origExpr());
                 out.add(
                         new HirExpr.Def(
                                 h.var().name(),
@@ -247,6 +256,7 @@ final class AeGraphExtractor {
                                 h.var(),
                                 rhs,
                                 rhs.meta().withWideningRank(-1)));
+                activeReplacements.put(h.origExpr(), h.var());
             }
         }
     }

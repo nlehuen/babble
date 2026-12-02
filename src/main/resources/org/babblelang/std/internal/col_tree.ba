@@ -438,6 +438,10 @@ export def TreeMap of (K, V) = class (
     def iterator = fn shared (): Iterator of (colList.MapEntry of (K, V)) -> (
         TreeMapIterator(this.keys, this.vals, this.left, this.right, this.root, this.modCnt, this.modCnt.value)
     )
+
+    def keyIterator = fn shared (): Iterator of K -> (
+        TreeSetIterator(this.keys, this.left, this.right, this.root, this.modCnt, this.modCnt.value)
+    )
 )
 
 export def TreeSet of T = class (
@@ -466,6 +470,6 @@ export def TreeSet of T = class (
     def toList = fn shared (): list of T -> (this.backing.keyList())
 
     def iterator = fn shared (): Iterator of T -> (
-        this.backing.keyList().iterator()
+        this.backing.keyIterator()
     )
 )
