@@ -71,6 +71,8 @@ public final class BlockScopes extends BabbleBaseVisitor<Void> {
     record PendingAxiomExpr(BabbleParser.AxiomExpressionContext ctx, ScopeNode scope) {}
 
     final ScopeAnalysis analysis = new ScopeAnalysis();
+    org.babblelang.analysis.typed.LoweringSink loweringSink =
+            org.babblelang.analysis.typed.LoweringSink.NOOP;
     final List<TypeNode> types = new ArrayList<>();
     final List<PendingSuper> supers = new ArrayList<>();
     final List<PendingAccess> accesses = new ArrayList<>();
@@ -153,7 +155,18 @@ public final class BlockScopes extends BabbleBaseVisitor<Void> {
             AnalysisSession session,
             ModuleLoader loader,
             HostEffects hostEffects) {
+        return analyze(file, session, loader, hostEffects, null);
+    }
+
+    public static ScopeAnalysis analyze(
+            BabbleParser.FileContext file,
+            AnalysisSession session,
+            ModuleLoader loader,
+            HostEffects hostEffects,
+            org.babblelang.analysis.typed.LoweringSink loweringSink) {
         BlockScopes pass = new BlockScopes(session, hostEffects);
+        pass.loweringSink =
+                loweringSink != null ? loweringSink : new AstScopeLoweringSink(pass.analysis);
         pass.moduleKey = loader != null ? loader.moduleKey() : null;
         pass.analysis.setPass(pass);
         if (session != null) {

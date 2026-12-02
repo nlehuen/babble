@@ -435,11 +435,28 @@ final class TypedTreeBuilder {
                 lid,
                 cond,
                 body,
-                ctx.getParent() instanceof BabbleParser.ForeverExpressionContext,
+                isAcknowledgedByForever(ctx),
                 typeOf(ctx),
                 capOf(ctx),
                 spanOf(ctx),
                 origin(ctx));
+    }
+
+    private static boolean isAcknowledgedByForever(ParserRuleContext loop) {
+        ParserRuleContext node = loop;
+        while (true) {
+            ParserRuleContext parent = node.getParent();
+            if (parent instanceof BabbleParser.ForeverExpressionContext) {
+                return true;
+            }
+            if (parent instanceof BabbleParser.BlockContext b
+                    && b.expression().size() == 1
+                    && b.getParent() instanceof BabbleParser.BlockExpressionContext be) {
+                node = be;
+                continue;
+            }
+            return false;
+        }
     }
 
     private TypedExpr buildFor(BabbleParser.ForExpressionContext ctx) {

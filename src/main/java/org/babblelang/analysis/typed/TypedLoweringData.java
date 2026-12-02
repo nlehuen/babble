@@ -69,6 +69,8 @@ public final class TypedLoweringData {
     private final Map<Integer, LoweringTargets.FunctionSignature> babbleCallSignatures =
             new HashMap<>();
     private final Map<Integer, Integer> babbleCallTargets = new HashMap<>();
+    private final Map<Integer, LoweringTargets.ArgumentBinding> argumentBindings = new HashMap<>();
+    private final Map<Integer, LoweringTargets.SpreadAdapt[]> spreadAdapts = new HashMap<>();
     private final Map<Integer, OverloadDispatchTarget> overloadDispatches = new HashMap<>();
     private final Map<Integer, List<LoweringTargets.OverloadAltMetaInfo>> overloadMetas =
             new HashMap<>();
@@ -294,6 +296,26 @@ public final class TypedLoweringData {
 
     public LoweringTargets.FunctionSignature babbleCallSignature(int nodeId) {
         return babbleCallSignatures.get(nodeId);
+    }
+
+    public void setArgumentBinding(int nodeId, LoweringTargets.ArgumentBinding binding) {
+        if (binding != null) {
+            argumentBindings.put(nodeId, binding);
+        }
+    }
+
+    public LoweringTargets.ArgumentBinding argumentBinding(int nodeId) {
+        return argumentBindings.get(nodeId);
+    }
+
+    public void setSpreadAdapts(int nodeId, LoweringTargets.SpreadAdapt[] adapts) {
+        if (adapts != null) {
+            spreadAdapts.put(nodeId, adapts);
+        }
+    }
+
+    public LoweringTargets.SpreadAdapt[] spreadAdapts(int nodeId) {
+        return spreadAdapts.get(nodeId);
     }
 
     public void setOverloadDispatch(int nodeId, OverloadDispatchTarget target) {

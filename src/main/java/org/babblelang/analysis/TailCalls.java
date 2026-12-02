@@ -1,469 +1,434 @@
 package org.babblelang.analysis;
 
-import java.util.function.Predicate;
-import org.antlr.v4.runtime.ParserRuleContext;
-import org.antlr.v4.runtime.tree.ParseTree;
-import org.babblelang.parser.BabbleBaseVisitor;
-import org.babblelang.parser.BabbleParser;
+import java.util.List;
+import java.util.function.BiConsumer;
+import java.util.function.IntPredicate;
+import org.babblelang.analysis.typed.LoopId;
+import org.babblelang.analysis.typed.LoweringSink;
+import org.babblelang.analysis.typed.SourceSpan;
+import org.babblelang.analysis.typed.TypedCallable;
+import org.babblelang.analysis.typed.TypedExpr;
+import org.babblelang.analysis.typed.TypedLoweringData;
+import org.babblelang.analysis.typed.TypedParam;
+import org.babblelang.analysis.typed.TypedProgramTree;
+import org.babblelang.analysis.typed.TypedTreeWalk;
+import org.babblelang.analysis.typed.TypedTypeDecl;
 
 /**
- * Finds the self tail calls of a file (docs/design/bip024_tail-calls.md, {@code BIP024-D1}–{@code
- * D4}): calls of a function to itself whose value is the function's result, which both backends run
- * as a jump back to the start of the function instead of a nested call.
- *
- * <p>A call is a self tail call when it is in tail position (the last expression of the function's
- * block, through block expressions, {@code if} branches and {@code forever}, or the value of a
- * {@code return} in statement position), calls the function itself ({@code recurse(...)}, the
- * function's own non-reassigned {@code def} by name, or {@code this.m(...)} in method {@code m} of
- * a class or object), binds its arguments statically, and nothing between it and the function's
- * result checks or widens its value. Runs after {@link LoweringAnalyzer}, whose call targets,
- * bindings, checks and widenings it reads, and after {@link EffectChecker}, whose inferred {@code
- * nothrow} it reads.
- *
- * <p>It also rejects code that can never end and cannot throw, unless {@code forever} acknowledges
- * it: a function that can only end in a self tail call ({@code BIP024-D7}), and a {@code while
- * true} loop with no {@code break} or {@code return} ({@code BIP024-D8}).
+ * ANTLR-free self-tail-call and non-terminating loop/recursion detector over {@link
+ * TypedProgramTree} ({@code BIP024-D1}–{@code D8}, {@code BIP053-I1}).
  */
 final class TailCalls {
     static final String FOREVER_HINT = ". If this is intended, wrap the expression with forever";
 
-    private final ScopeAnalysis analysis;
-    private final Predicate<ParserRuleContext> nothrow;
-    private final Predicate<BabbleParser.WhileExpressionContext> loopNothrow;
+    private final TypedProgramTree tree;
+    private final TypedLoweringData lowering;
+    private final LoweringSink sink;
+    private final IntPredicate callableNothrow;
+    private final IntPredicate loopNothrow;
+    private final BiConsumer<String, SourceSpan> error;
 
     private TailCalls(
-            ScopeAnalysis analysis,
-            Predicate<ParserRuleContext> nothrow,
-            Predicate<BabbleParser.WhileExpressionContext> loopNothrow) {
-        this.analysis = analysis;
-        this.nothrow = nothrow;
+            TypedProgramTree tree,
+            LoweringSink sink,
+            IntPredicate callableNothrow,
+            IntPredicate loopNothrow,
+            BiConsumer<String, SourceSpan> error) {
+        this.tree = tree;
+        this.lowering = tree.lowering();
+        this.sink = sink != null ? sink : LoweringSink.NOOP;
+        this.callableNothrow = callableNothrow;
         this.loopNothrow = loopNothrow;
+        this.error = error;
     }
 
     static void publish(
-            ScopeAnalysis analysis,
-            BabbleParser.FileContext file,
-            Predicate<ParserRuleContext> nothrow,
-            Predicate<BabbleParser.WhileExpressionContext> loopNothrow) {
-        TailCalls tailCalls = new TailCalls(analysis, nothrow, loopNothrow);
-        new BabbleBaseVisitor<Void>() {
-            @Override
-            public Void visitFunctionLiteral(BabbleParser.FunctionLiteralContext ctx) {
-                tailCalls.function(ctx);
-                return super.visitFunctionLiteral(ctx);
+            TypedProgramTree tree,
+            LoweringSink sink,
+            IntPredicate callableNothrow,
+            IntPredicate loopNothrow,
+            BiConsumer<String, SourceSpan> error) {
+        TailCalls tc = new TailCalls(tree, sink, callableNothrow, loopNothrow, error);
+        for (TypedCallable callable : tree.callables()) {
+            if (callable.isFunction()) {
+                tc.function(callable);
             }
-
-            @Override
-            public Void visitWhileExpression(BabbleParser.WhileExpressionContext ctx) {
-                tailCalls.loop(ctx);
-                return super.visitWhileExpression(ctx);
+            for (TypedParam p : callable.params()) {
+                tc.scanLoops(p.defaultValue());
             }
-        }.visit(file);
+            tc.scanLoops(callable.body());
+        }
+        for (TypedExpr stmt : tree.topLevelStatements()) {
+            tc.scanLoops(stmt);
+        }
+        for (TypedTypeDecl decl : tree.types()) {
+            for (TypedExpr stmt : decl.bodyStatements()) {
+                tc.scanLoops(stmt);
+            }
+            for (TypedExpr stmt : decl.staticStatements()) {
+                tc.scanLoops(stmt);
+            }
+        }
     }
 
-    private void function(BabbleParser.FunctionLiteralContext function) {
-        if (isInterfaceMember(function) || analysis.calls().parameters(function) == null) {
+    private void function(TypedCallable fn) {
+        if (fn.isInterfaceMember() || fn.body() == null) {
             return;
         }
-        block(function, function.functionBlock, true);
-        BabbleParser.ExpressionContext tail = lastExpression(function.functionBlock);
+        boolean bodyClean =
+                fn.bodyWidenRank() == 0
+                        && lowering.samTarget(fn.body().nodeId()) == null
+                        && lowering.checkedType(fn.body().nodeId()) == null;
+        walkBlock(fn, fn.body(), bodyClean, false);
+        TypedExpr tail = lastExpression(fn.body());
         if (tail != null
                 && alwaysRecurses(tail)
-                && !returnsOtherwise(function.functionBlock)
+                && !returnsOtherwise(fn.body())
                 && !acknowledged(tail)
-                && !acknowledgedReturn(function.functionBlock)
-                && nothrow.test(function)) {
-            String name = ScopeAnalysis.functionName(function);
-            error(
+                && !acknowledgedReturn(fn.body())
+                && callableNothrow.test(fn.id())) {
+            String name = fn.displayName();
+            error.accept(
                     "Recursion without a base case: "
                             + (name != null ? name : "function")
                             + FOREVER_HINT,
-                    tail);
+                    tail.span());
         }
     }
 
-    /** {@code while true} with no way out and nothing that can throw never ends (BIP024-D8). */
-    private void loop(BabbleParser.WhileExpressionContext loop) {
-        if (isTrue(loop.test)
-                && !exits(loop.whileBlock)
-                && loopNothrow.test(loop)
-                && !acknowledgedLoop(loop)) {
-            error("Loop without an exit: while true" + FOREVER_HINT, loop);
+    private void scanLoops(TypedExpr expr) {
+        if (expr == null
+                || expr instanceof TypedExpr.Lambda
+                || expr instanceof TypedExpr.TypeDeclExpr) {
+            return;
         }
-    }
-
-    private void error(String message, ParserRuleContext at) {
-        analysis.typeDiagnostic(
-                message, at.getStart().getLine(), at.getStart().getCharPositionInLine() + 1);
-    }
-
-    private static BabbleParser.ExpressionContext lastExpression(BabbleParser.BlockContext block) {
-        ParseTree last = null;
-        for (ParseTree child : block.children) {
-            if (child instanceof BabbleParser.ExpressionContext) {
-                last = child;
+        if (expr instanceof TypedExpr.While wh) {
+            if (isTrue(wh.condition())
+                    && !exits(wh.body(), wh.loopId())
+                    && loopNothrow.test(wh.nodeId())
+                    && !wh.foreverAcknowledged()) {
+                error.accept("Loop without an exit: while true" + FOREVER_HINT, wh.span());
             }
         }
-        return last instanceof BabbleParser.ExpressionContext expression ? expression : null;
+        TypedTreeWalk.forEachChild(expr, this::scanLoops);
     }
 
-    /** Whether an expression in tail position always ends in a self tail call (BIP024-D7). */
-    private boolean alwaysRecurses(BabbleParser.ExpressionContext expression) {
-        return switch (expression) {
-            case BabbleParser.CallContext call -> analysis.calls().isSelfTailCall(call);
-            case BabbleParser.BlockExpressionContext b -> {
-                BabbleParser.ExpressionContext last = lastExpression(b.block());
+    private static TypedExpr lastExpression(TypedExpr expr) {
+        if (expr instanceof TypedExpr.Block blk) {
+            List<TypedExpr> stmts = blk.statements();
+            return stmts.isEmpty() ? null : stmts.get(stmts.size() - 1);
+        }
+        return expr;
+    }
+
+    private boolean alwaysRecurses(TypedExpr expr) {
+        if (expr == null) {
+            return false;
+        }
+        return switch (expr) {
+            case TypedExpr.CallBabble cb -> lowering.isSelfTailCall(cb.nodeId());
+            case TypedExpr.CallMethod cm -> lowering.isSelfTailCall(cm.nodeId());
+            case TypedExpr.InvokeValue iv -> lowering.isSelfTailCall(iv.nodeId());
+            case TypedExpr.Block b -> {
+                TypedExpr last = lastExpression(b);
                 yield last != null && alwaysRecurses(last);
             }
-            case BabbleParser.IfExpressionContext i -> alwaysRecurses(i.ifExpr());
-            case BabbleParser.MatchExpressionContext m -> alwaysRecurses(m);
-            case BabbleParser.ReturnExpressionContext r -> alwaysRecurses(r.expression());
-            case BabbleParser.ForeverExpressionContext f -> alwaysRecurses(f.expression());
+            case TypedExpr.If i -> {
+                TypedExpr thenE = lastExpression(i.thenBranch());
+                if (thenE == null || !alwaysRecurses(thenE)) {
+                    yield false;
+                }
+                TypedExpr elseE =
+                        i.elseBranch() instanceof TypedExpr.If nested
+                                ? nested
+                                : lastExpression(i.elseBranch());
+                yield elseE != null && alwaysRecurses(elseE);
+            }
+            case TypedExpr.Match m -> {
+                for (TypedExpr.TypedMatchArm arm : m.arms()) {
+                    TypedExpr armLast = lastExpression(arm.body());
+                    if (armLast == null || !alwaysRecurses(armLast)) {
+                        yield false;
+                    }
+                }
+                if (m.elseArm() != null) {
+                    TypedExpr elseLast = lastExpression(m.elseArm().body());
+                    yield elseLast != null && alwaysRecurses(elseLast);
+                }
+                yield !m.arms().isEmpty();
+            }
+            case TypedExpr.Return r -> alwaysRecurses(r.value());
+            case TypedExpr.Forever f -> alwaysRecurses(f.body());
             default -> false;
         };
     }
 
-    private boolean alwaysRecurses(BabbleParser.IfExprContext ifExpr) {
-        BabbleParser.ExpressionContext then = lastExpression(ifExpr.thenBlock);
-        if (then == null || !alwaysRecurses(then)) {
+    private static boolean acknowledged(TypedExpr expr) {
+        if (expr == null) {
             return false;
         }
-        if (ifExpr.elseIf != null) {
-            return alwaysRecurses(ifExpr.elseIf);
-        }
-        BabbleParser.ExpressionContext otherwise =
-                ifExpr.elseBlock != null ? lastExpression(ifExpr.elseBlock) : null;
-        return otherwise != null && alwaysRecurses(otherwise);
-    }
-
-    private boolean alwaysRecurses(BabbleParser.MatchExpressionContext match) {
-        for (BabbleParser.CaseClauseContext cc : match.caseClause()) {
-            BabbleParser.ExpressionContext arm = lastExpression(cc.armBlock);
-            if (arm == null || !alwaysRecurses(arm)) {
-                return false;
-            }
-        }
-        if (match.elseClause() != null) {
-            BabbleParser.ExpressionContext otherwise = lastExpression(match.elseClause().elseBlock);
-            return otherwise != null && alwaysRecurses(otherwise);
-        }
-        return !match.caseClause().isEmpty();
-    }
-
-    /** Whether {@code forever} wraps an expression on the tail paths of an expression. */
-    private static boolean acknowledged(BabbleParser.ExpressionContext expression) {
-        return switch (expression) {
-            case BabbleParser.ForeverExpressionContext f -> true;
-            case BabbleParser.BlockExpressionContext b -> {
-                BabbleParser.ExpressionContext last = lastExpression(b.block());
+        return switch (expr) {
+            case TypedExpr.Forever ignored -> true;
+            case TypedExpr.Block b -> {
+                TypedExpr last = lastExpression(b);
                 yield last != null && acknowledged(last);
             }
-            case BabbleParser.IfExpressionContext i -> acknowledged(i.ifExpr());
-            case BabbleParser.MatchExpressionContext m -> acknowledged(m);
-            case BabbleParser.ReturnExpressionContext r -> acknowledged(r.expression());
+            case TypedExpr.If i -> {
+                TypedExpr thenE = lastExpression(i.thenBranch());
+                if (thenE != null && acknowledged(thenE)) {
+                    yield true;
+                }
+                TypedExpr elseE =
+                        i.elseBranch() instanceof TypedExpr.If nested
+                                ? nested
+                                : lastExpression(i.elseBranch());
+                yield elseE != null && acknowledged(elseE);
+            }
+            case TypedExpr.Match m -> {
+                for (TypedExpr.TypedMatchArm arm : m.arms()) {
+                    TypedExpr armLast = lastExpression(arm.body());
+                    if (armLast != null && acknowledged(armLast)) {
+                        yield true;
+                    }
+                }
+                if (m.elseArm() != null) {
+                    TypedExpr elseLast = lastExpression(m.elseArm().body());
+                    yield elseLast != null && acknowledged(elseLast);
+                }
+                yield false;
+            }
+            case TypedExpr.Return r -> acknowledged(r.value());
             default -> false;
         };
     }
 
-    private static boolean acknowledged(BabbleParser.IfExprContext ifExpr) {
-        BabbleParser.ExpressionContext then = lastExpression(ifExpr.thenBlock);
-        if (then != null && acknowledged(then)) {
-            return true;
-        }
-        if (ifExpr.elseIf != null) {
-            return acknowledged(ifExpr.elseIf);
-        }
-        BabbleParser.ExpressionContext otherwise =
-                ifExpr.elseBlock != null ? lastExpression(ifExpr.elseBlock) : null;
-        return otherwise != null && acknowledged(otherwise);
-    }
-
-    private static boolean acknowledged(BabbleParser.MatchExpressionContext match) {
-        for (BabbleParser.CaseClauseContext cc : match.caseClause()) {
-            BabbleParser.ExpressionContext arm = lastExpression(cc.armBlock);
-            if (arm != null && acknowledged(arm)) {
-                return true;
-            }
-        }
-        if (match.elseClause() != null) {
-            BabbleParser.ExpressionContext otherwise = lastExpression(match.elseClause().elseBlock);
-            return otherwise != null && acknowledged(otherwise);
-        }
-        return false;
-    }
-
-    /**
-     * Whether a {@code return} of the function's own body acknowledges its value with {@code
-     * forever}.
-     */
-    private static boolean acknowledgedReturn(ParseTree tree) {
-        if (isNested(tree)) {
+    private static boolean acknowledgedReturn(TypedExpr expr) {
+        if (expr == null
+                || expr instanceof TypedExpr.Lambda
+                || expr instanceof TypedExpr.TypeDeclExpr) {
             return false;
         }
-        if (tree instanceof BabbleParser.ReturnExpressionContext r
-                && acknowledged(r.expression())) {
+        if (expr instanceof TypedExpr.Return r && acknowledged(r.value())) {
             return true;
         }
-        for (int i = 0; i < tree.getChildCount(); i++) {
-            if (acknowledgedReturn(tree.getChild(i))) {
-                return true;
-            }
-        }
-        return false;
+        boolean[] found = {false};
+        TypedTreeWalk.forEachChild(
+                expr,
+                child -> {
+                    if (!found[0] && acknowledgedReturn(child)) {
+                        found[0] = true;
+                    }
+                });
+        return found[0];
     }
 
-    /** Whether the function's own body holds a {@code return} that may end it with a value. */
-    private boolean returnsOtherwise(ParseTree tree) {
-        if (isNested(tree)) {
+    private boolean returnsOtherwise(TypedExpr expr) {
+        if (expr == null
+                || expr instanceof TypedExpr.Lambda
+                || expr instanceof TypedExpr.TypeDeclExpr) {
             return false;
         }
-        if (tree instanceof BabbleParser.ReturnExpressionContext r
-                && !alwaysRecurses(r.expression())) {
+        if (expr instanceof TypedExpr.Return r && !alwaysRecurses(r.value())) {
             return true;
         }
-        for (int i = 0; i < tree.getChildCount(); i++) {
-            if (returnsOtherwise(tree.getChild(i))) {
-                return true;
-            }
+        boolean[] found = {false};
+        TypedTreeWalk.forEachChild(
+                expr,
+                child -> {
+                    if (!found[0] && returnsOtherwise(child)) {
+                        found[0] = true;
+                    }
+                });
+        return found[0];
+    }
+
+    private static boolean isTrue(TypedExpr expr) {
+        TypedExpr cur = expr;
+        while (cur instanceof TypedExpr.Block b && b.statements().size() == 1) {
+            cur = b.statements().get(0);
         }
-        return false;
+        return cur instanceof TypedExpr.Literal lit
+                && lit.kind() == TypedExpr.LiteralKind.BOOL
+                && Boolean.TRUE.equals(lit.value());
     }
 
-    /** A function, class, object or interface inside the code being looked at: its own code. */
-    private static boolean isNested(ParseTree tree) {
-        return tree instanceof BabbleParser.FunctionLiteralContext
-                || tree instanceof BabbleParser.ClassExpressionContext
-                || tree instanceof BabbleParser.ObjectExpressionContext
-                || tree instanceof BabbleParser.InterfaceExpressionContext;
-    }
-
-    private static boolean isTrue(BabbleParser.ExpressionContext test) {
-        while (test instanceof BabbleParser.BlockExpressionContext b
-                && b.block().expression().size() == 1) {
-            test = b.block().expression(0);
-        }
-        return test instanceof BabbleParser.BooleanContext && "true".equals(test.getText());
-    }
-
-    /**
-     * Whether a loop body may leave the loop: a {@code break} of this loop, or a {@code return}.
-     */
-    private static boolean exits(ParseTree tree) {
-        return exits(tree, false);
-    }
-
-    private static boolean exits(ParseTree tree, boolean innerLoop) {
-        if (isNested(tree)) {
+    private static boolean exits(TypedExpr expr, LoopId targetLoop) {
+        if (expr == null
+                || expr instanceof TypedExpr.Lambda
+                || expr instanceof TypedExpr.TypeDeclExpr) {
             return false;
         }
-        if (tree instanceof BabbleParser.ReturnExpressionContext
-                || !innerLoop && tree instanceof BabbleParser.BreakExpressionContext) {
+        if (expr instanceof TypedExpr.Return) {
             return true;
         }
-        boolean inner =
-                innerLoop
-                        || tree instanceof BabbleParser.WhileExpressionContext
-                        || tree instanceof BabbleParser.ForExpressionContext;
-        for (int i = 0; i < tree.getChildCount(); i++) {
-            if (exits(tree.getChild(i), inner)) {
-                return true;
-            }
+        if (expr instanceof TypedExpr.Break brk
+                && (targetLoop == null
+                        || brk.targetLoop() == null
+                        || targetLoop.equals(brk.targetLoop()))) {
+            return true;
         }
-        return false;
+        boolean[] found = {false};
+        TypedTreeWalk.forEachChild(
+                expr,
+                child -> {
+                    if (!found[0] && exits(child, targetLoop)) {
+                        found[0] = true;
+                    }
+                });
+        return found[0];
     }
 
-    /** {@code forever while true then (...)}, possibly in parentheses. */
-    private static boolean acknowledgedLoop(BabbleParser.WhileExpressionContext loop) {
-        ParserRuleContext node = loop;
-        while (true) {
-            ParserRuleContext parent = node.getParent();
-            if (parent instanceof BabbleParser.ForeverExpressionContext) {
-                return true;
-            }
-            if (parent instanceof BabbleParser.BlockContext b
-                    && b.expression().size() == 1
-                    && b.getParent() instanceof BabbleParser.BlockExpressionContext be) {
-                node = be;
-                continue;
-            }
-            return false;
+    private void walkBlock(TypedCallable fn, TypedExpr expr, boolean tail, boolean inHandler) {
+        if (expr == null) {
+            return;
         }
+        boolean clean = tail && isCleanNode(expr);
+        if (expr instanceof TypedExpr.Block blk) {
+            List<TypedExpr> stmts = blk.statements();
+            int lastIdx = stmts.size() - 1;
+            for (int i = 0; i < stmts.size(); i++) {
+                walkStatement(fn, stmts.get(i), clean && i == lastIdx, inHandler);
+            }
+            return;
+        }
+        walkStatement(fn, expr, clean, inHandler);
     }
 
-    /**
-     * The statements of a block in statement position, the last one in tail position when the block
-     * is.
-     */
-    private void block(
-            BabbleParser.FunctionLiteralContext function,
-            BabbleParser.BlockContext block,
-            boolean tail) {
-        block(function, block, tail, false);
-    }
-
-    private void block(
-            BabbleParser.FunctionLiteralContext function,
-            BabbleParser.BlockContext block,
-            boolean tail,
-            boolean inHandler) {
-        ParseTree last = null;
-        for (ParseTree child : block.children) {
-            if (child instanceof BabbleParser.ExpressionContext) {
-                last = child;
-            }
+    private void walkStatement(TypedCallable fn, TypedExpr expr, boolean tail, boolean inHandler) {
+        if (expr == null) {
+            return;
         }
-        for (BabbleParser.ExpressionContext statement : block.expression()) {
-            statement(function, statement, tail && statement == last, inHandler);
-        }
-    }
-
-    /** An expression in statement position: nothing waits on the operand stack below its value. */
-    private void statement(
-            BabbleParser.FunctionLiteralContext function,
-            BabbleParser.ExpressionContext expression,
-            boolean tail,
-            boolean inHandler) {
-        switch (expression) {
-            case BabbleParser.BlockExpressionContext b ->
-                    block(function, b.block(), tail, inHandler);
-            case BabbleParser.IfExpressionContext i ->
-                    ifExpr(function, i.ifExpr(), tail, inHandler);
-            case BabbleParser.MatchExpressionContext m -> {
-                for (BabbleParser.CaseClauseContext cc : m.caseClause()) {
-                    block(function, cc.armBlock, tail, inHandler);
-                }
-                if (m.elseClause() != null) {
-                    block(function, m.elseClause().elseBlock, tail, inHandler);
+        boolean clean = tail && isCleanNode(expr);
+        switch (expr) {
+            case TypedExpr.Block b -> walkBlock(fn, b, clean, inHandler);
+            case TypedExpr.If i -> {
+                walkBlock(fn, i.thenBranch(), clean, inHandler);
+                if (i.elseBranch() instanceof TypedExpr.If nested) {
+                    walkStatement(fn, nested, clean, inHandler);
+                } else if (i.elseBranch() != null) {
+                    walkBlock(fn, i.elseBranch(), clean, inHandler);
                 }
             }
-            case BabbleParser.WhileExpressionContext w ->
-                    block(function, w.whileBlock, false, inHandler);
-            case BabbleParser.ForExpressionContext f ->
-                    block(function, f.forBlock, false, inHandler);
-            case BabbleParser.TryExpressionContext t -> {
-                // tryBlock runs under catch/finally handlers -> never tail, and return inside it is
-                // not tail.
-                block(function, t.tryBlock, false, true);
-                boolean hasFinally = t.finallyBlock != null;
-                for (BabbleParser.CatchClauseContext cc : t.catchClause()) {
-                    block(function, cc.catchBlock, tail && !hasFinally, inHandler || hasFinally);
+            case TypedExpr.Match m -> {
+                for (TypedExpr.TypedMatchArm arm : m.arms()) {
+                    walkBlock(fn, arm.body(), clean && arm.bodyWidenRank() == 0, inHandler);
+                }
+                if (m.elseArm() != null) {
+                    walkBlock(
+                            fn,
+                            m.elseArm().body(),
+                            clean && m.elseArm().bodyWidenRank() == 0,
+                            inHandler);
+                }
+            }
+            case TypedExpr.While w -> walkBlock(fn, w.body(), false, inHandler);
+            case TypedExpr.For f -> walkBlock(fn, f.body(), false, inHandler);
+            case TypedExpr.Try t -> {
+                walkBlock(fn, t.tryBody(), false, true);
+                boolean hasFinally = t.finallyBody() != null;
+                for (TypedExpr.TypedCatch cc : t.catches()) {
+                    walkBlock(fn, cc.body(), clean && !hasFinally, inHandler || hasFinally);
                 }
                 if (hasFinally) {
-                    block(function, t.finallyBlock, false, true);
+                    walkBlock(fn, t.finallyBody(), false, true);
                 }
             }
-            case BabbleParser.ReturnExpressionContext r ->
-                    statement(function, r.expression(), !inHandler, inHandler);
-            case BabbleParser.ForeverExpressionContext f ->
-                    statement(function, f.expression(), tail, inHandler);
-            case BabbleParser.CallContext call -> {
-                if (tail && isSelfTailCall(function, call)) {
-                    analysis.calls().setSelfTailCall(call);
+            case TypedExpr.Return r -> walkStatement(fn, r.value(), !inHandler, inHandler);
+            case TypedExpr.Forever f -> walkStatement(fn, f.body(), clean, inHandler);
+            case TypedExpr.Widen ignored -> {} // widened value cannot be a self tail call
+            case TypedExpr.SamWrap ignored -> {} // SAM-wrapped value cannot be a self tail call
+            case TypedExpr.CallBabble cb -> {
+                if (clean && isSelfTailBabble(fn, cb)) {
+                    markTail(cb);
+                }
+            }
+            case TypedExpr.CallMethod cm -> {
+                if (clean && isSelfTailMethod(fn, cm)) {
+                    markTail(cm);
+                }
+            }
+            case TypedExpr.InvokeValue iv -> {
+                if (clean && isSelfTailInvoke(fn, iv)) {
+                    markTail(iv);
                 }
             }
             default -> {}
         }
     }
 
-    private void ifExpr(
-            BabbleParser.FunctionLiteralContext function,
-            BabbleParser.IfExprContext ifExpr,
-            boolean tail,
-            boolean inHandler) {
-        block(function, ifExpr.thenBlock, tail, inHandler);
-        if (ifExpr.elseIf != null) {
-            ifExpr(function, ifExpr.elseIf, tail, inHandler);
-        } else if (ifExpr.elseBlock != null) {
-            block(function, ifExpr.elseBlock, tail, inHandler);
-        }
+    private void markTail(TypedExpr call) {
+        lowering.markSelfTailCall(call.nodeId());
+        sink.onSelfTailCall(call.astOrigin());
     }
 
-    private boolean isSelfTailCall(
-            BabbleParser.FunctionLiteralContext function, BabbleParser.CallContext call) {
-        if (!callsItself(function, call) || !bindsStatically(function, call)) {
+    private boolean isCleanNode(TypedExpr expr) {
+        if (expr instanceof TypedExpr.Widen || expr instanceof TypedExpr.SamWrap) {
             return false;
         }
-        // Nothing between the call and the function's result may check, widen, or adapt the value
-        // (BIP024-D4).
-        for (ParserRuleContext node = call;
-                node != null && node != function.functionBlock;
-                node = node.getParent()) {
-            if (analysis.lowering().numericWideningRank(node) >= 0
-                    || analysis.lowering().checkedType(node) != null
-                    || analysis.lowering().javaSamTarget(node) != null) {
-                return false;
-            }
-        }
-        return analysis.lowering().javaSamTarget(function.functionBlock) == null;
+        int nid = expr.nodeId();
+        return lowering.numericWidening(nid) == 0
+                && lowering.checkedType(nid) == null
+                && lowering.samTarget(nid) == null;
     }
 
-    private boolean callsItself(
-            BabbleParser.FunctionLiteralContext function, BabbleParser.CallContext call) {
-        BabbleParser.ExpressionContext callee = call.expression();
-        if (callee instanceof BabbleParser.RecurseContext) {
-            return true;
+    private boolean isSelfTailBabble(TypedCallable fn, TypedExpr.CallBabble cb) {
+        if (cb.isDelegatingThis()) {
+            return false;
         }
-        if (analysis.calls().babbleCallFunction(call) == function) {
-            return true;
-        }
-        if (callee instanceof BabbleParser.SelectorContext selector
-                && selector.safe == null
-                && selector.expression() instanceof BabbleParser.ThisExpressionContext) {
-            BabbleParser.DefExpressionContext def = methodDef(function);
-            return def != null && def.name.getText().equals(ScopeAnalysis.selectorName(selector));
-        }
-        return false;
+        boolean callsSelf =
+                cb.targetCallableId() == fn.id()
+                        || cb.calleeExpr() instanceof TypedExpr.RecurseRef
+                        || lowering.babbleCallTarget(cb.nodeId()) == fn.id();
+        return callsSelf && bindsStatically(fn, cb.nodeId(), cb.args(), cb.argBinding());
     }
 
-    /**
-     * The arguments are bound at compile time, or positional and as many as the parameters; neither
-     * a rest parameter nor a spread argument ({@code BIP021}) is involved.
-     */
+    private boolean isSelfTailMethod(TypedCallable fn, TypedExpr.CallMethod cm) {
+        if (cm.safeNull() || cm.isStatic()) {
+            return false;
+        }
+        boolean callsSelf =
+                cm.receiver() instanceof TypedExpr.ThisRef
+                        && fn.ownerTypeDeclId() >= 0
+                        && !fn.isStaticMethod()
+                        && fn.memberName() != null
+                        && fn.memberName().equals(cm.methodName())
+                        && (cm.targetCallableId() == fn.id() || cm.targetCallableId() < 0);
+        return callsSelf && bindsStatically(fn, cm.nodeId(), cm.args(), cm.argBinding());
+    }
+
+    private boolean isSelfTailInvoke(TypedCallable fn, TypedExpr.InvokeValue iv) {
+        if (iv.checkedType() != null) {
+            return false;
+        }
+        boolean callsSelf =
+                iv.calleeExpr() instanceof TypedExpr.RecurseRef
+                        || lowering.babbleCallTarget(iv.nodeId()) == fn.id()
+                        || (iv.calleeExpr() instanceof TypedExpr.VarRef vr
+                                && tree.boundCallableId(vr.binding()) == fn.id());
+        return callsSelf && bindsStatically(fn, iv.nodeId(), iv.args(), iv.argBinding());
+    }
+
     private boolean bindsStatically(
-            BabbleParser.FunctionLiteralContext function, BabbleParser.CallContext call) {
-        var arguments = call.callParameters().callParameter();
-        if (analysis.calls().restIndex(function) >= 0
-                || arguments.stream().anyMatch(a -> a.spread != null)) {
+            TypedCallable fn,
+            int callNodeId,
+            List<TypedExpr.CallArg> args,
+            LoweringTargets.ArgumentBinding binding) {
+        if (fn.restIndex() >= 0) {
             return false;
         }
-        if (analysis.calls().argumentBinding(call) != null) {
-            return true;
-        }
-        for (BabbleParser.CallParameterContext argument : arguments) {
-            if (argument.memberName() != null) {
+        for (TypedExpr.CallArg a : args) {
+            if (a.isSpread()) {
                 return false;
             }
         }
-        return arguments.size() == analysis.calls().parameters(function).length;
-    }
-
-    /** The {@code def} of a method of a class or object whose value is this function, or null. */
-    private static BabbleParser.DefExpressionContext methodDef(
-            BabbleParser.FunctionLiteralContext function) {
-        if (!(function.getParent() instanceof BabbleParser.DefExpressionContext def)
-                || ScopeAnalysis.isVar(def)
-                || def.value != function
-                || !(def.getParent() instanceof BabbleParser.BlockContext body)) {
-            return null;
+        if (binding != null || lowering.argumentBinding(callNodeId) != null) {
+            return true;
         }
-        ParserRuleContext owner = body.getParent();
-        if (owner instanceof BabbleParser.ClassExpressionContext c && c.classBlock == body
-                || owner instanceof BabbleParser.ObjectExpressionContext o
-                        && o.createBlock == body) {
-            return def;
+        for (TypedExpr.CallArg a : args) {
+            if (a.namedParam() != null) {
+                return false;
+            }
         }
-        return null;
-    }
-
-    /**
-     * Interface methods dispatch virtually, so a call to themselves may run an override
-     * (BIP024-D1).
-     */
-    private static boolean isInterfaceMember(BabbleParser.FunctionLiteralContext function) {
-        return function.getParent() instanceof BabbleParser.DefExpressionContext def
-                && def.value == function
-                && def.getParent() instanceof BabbleParser.BlockContext body
-                && body.getParent() instanceof BabbleParser.InterfaceExpressionContext i
-                && i.interfaceBlock == body;
+        return args.size() == fn.params().size();
     }
 }
