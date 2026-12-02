@@ -1136,8 +1136,10 @@ public class BabbleScriptEngine extends AbstractScriptEngine implements Compilab
             throws ScriptException {
         ScopeAnalysis scopes;
         ModuleSource source;
+        Mode mode;
         try {
             source = getModuleSource();
+            mode = getMode();
         } catch (BabbleException e) {
             throw new ScriptException(e);
         }
@@ -1155,7 +1157,7 @@ public class BabbleScriptEngine extends AbstractScriptEngine implements Compilab
                                     ? loader
                                     : new Loader(sourceName, context, source, null, null),
                             effectiveHostEffects,
-                            getMode() == Mode.INTERPRET
+                            mode == Mode.INTERPRET
                                     ? null
                                     : org.babblelang.analysis.typed.LoweringSink.NOOP);
         } catch (AnalysisException e) {

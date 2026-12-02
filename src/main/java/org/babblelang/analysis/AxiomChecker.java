@@ -101,23 +101,53 @@ public final class AxiomChecker {
         List<Failure> failures = new ArrayList<>();
         List<Skipped> skipped = new ArrayList<>();
 
-        for (BabbleParser.ExpressionContext expr : file.expression()) {
-            if (!(expr instanceof BabbleParser.DefExpressionContext def)
-                    || !(def.value instanceof BabbleParser.FunctionLiteralContext fn)) {
-                continue;
+        record Candidate(String name, EffectSet effects, Type rawType) {}
+        List<Candidate> candidates = new ArrayList<>();
+        org.babblelang.analysis.typed.TypedProgramTree tree = analysis.typedTree();
+        if (tree != null) {
+            for (org.babblelang.analysis.typed.TypedExpr expr : tree.topLevelStatements()) {
+                if (!(expr instanceof org.babblelang.analysis.typed.TypedExpr.LocalDecl def)
+                        || !(def.init()
+                                instanceof org.babblelang.analysis.typed.TypedExpr.Lambda fnLit)) {
+                    continue;
+                }
+                int cid = fnLit.callableId();
+                EffectSet effects = tree.lowering().callableEffects(cid);
+                if (!effects.axiomatic()) {
+                    continue;
+                }
+                org.babblelang.analysis.typed.TypedCallable callable = tree.callable(cid);
+                Type rawType =
+                        callable != null && callable.signature() != null
+                                ? callable.signature()
+                                : fnLit.type();
+                candidates.add(new Candidate(def.name(), effects, rawType));
             }
-            EffectSet effects = analysis.effects().callableEffects(fn);
-            if (!effects.axiomatic()) {
-                continue;
+        } else if (file != null) {
+            for (BabbleParser.ExpressionContext expr : file.expression()) {
+                if (!(expr instanceof BabbleParser.DefExpressionContext def)
+                        || !(def.value instanceof BabbleParser.FunctionLiteralContext fn)) {
+                    continue;
+                }
+                EffectSet effects = analysis.effects().callableEffects(fn);
+                if (!effects.axiomatic()) {
+                    continue;
+                }
+                candidates.add(
+                        new Candidate(
+                                def.name.getText(), effects, analysis.effects().callableType(fn)));
             }
-            String name = def.name.getText();
+        }
+
+        for (Candidate cand : candidates) {
+            String name = cand.name();
+            EffectSet effects = cand.effects();
             Object val = lookupTopLevel(runtime, name);
             if (!(val instanceof Callable callable)) {
                 skipped.add(new Skipped(name, "binding not callable"));
                 continue;
             }
-            Type rawType = analysis.effects().callableType(fn);
-            if (!(rawType instanceof Type.Function fnType)) {
+            if (!(cand.rawType() instanceof Type.Function fnType)) {
                 skipped.add(new Skipped(name, "unknown function type"));
                 continue;
             }
