@@ -1,8 +1,8 @@
 ;; Positionable thin-lens Camera with antialiasing, depth of field, pluggable Background,
 ;; and pure effect-polymorphic scanline rendering (BIP017 `fn calling emit`).
 
-def math = import("math.ba")
-def Rng = import("rng.ba").Rng
+def math = import("std/math")
+def Rng = import("std/sys").Lcg32
 def Vec3 = import("vec3.ba").Vec3
 def Ray = import("ray.ba").Ray
 def HitRecord = import("interfaces.ba").HitRecord
@@ -46,12 +46,12 @@ export def Camera = class (
     private def defocusDiskV: Vec3
 
     init (
-        this.imageHeight = math.maxInt(1, math.toInt(this.imageWidth / this.aspectRatio))
+        this.imageHeight = math.max(1, int(this.imageWidth / this.aspectRatio))
         this.pixelSamplesScale = 1.0 / this.samplesPerPixel
         this.center = this.lookFrom
 
         ;; Viewport dimensions
-        def theta: double = math.degreesToRadians(this.vfov)
+        def theta: double = math.toRadians(this.vfov)
         def h: double = math.tan(theta / 2.0)
         def viewportHeight: double = 2.0 * h * this.focusDist
         def viewportWidth: double = viewportHeight * (1.0 * this.imageWidth / this.imageHeight)
@@ -73,7 +73,7 @@ export def Camera = class (
         this.pixel00Loc = viewportUpperLeft + (this.pixelDeltaU + this.pixelDeltaV) * 0.5
 
         ;; Defocus disk basis vectors
-        def defocusRadius: double = this.focusDist * math.tan(math.degreesToRadians(this.defocusAngle / 2.0))
+        def defocusRadius: double = this.focusDist * math.tan(math.toRadians(this.defocusAngle / 2.0))
         this.defocusDiskU = this.u * defocusRadius
         this.defocusDiskV = this.v * defocusRadius
     )
@@ -112,7 +112,7 @@ export def Camera = class (
         if depth <= 0 then (
             return Vec3.zero
         )
-        def rec: HitRecord? = world.hit(r, 0.001, math.infinity)
+        def rec: HitRecord? = world.hit(r, 0.001, math.INFINITY)
         if rec == null then (
             return this.background.sample(r)
         )
@@ -146,7 +146,7 @@ export def Camera = class (
                     def shadowRay: Ray = Ray(rec.p, lightDir)
                     def blocker: HitRecord? = world.hit(shadowRay, 0.001, dist - 0.001)
                     if blocker == null then (
-                        def weight: double = (cosSurf * cosLight * light.area) / (math.pi * distSq)
+                        def weight: double = (cosSurf * cosLight * light.area) / (math.PI * distSq)
                         direct += scatter.attenuation * light.emission * weight
                     )
                 )

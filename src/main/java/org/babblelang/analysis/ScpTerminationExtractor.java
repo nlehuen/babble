@@ -369,9 +369,14 @@ final class ScpTerminationExtractor {
                     if (!walkExpr(un.operand(), env)) {
                         yield false;
                     }
-                    yield un.op() != TypedExpr.UnaryKind.NEGATE
-                            || !typeOperatorMethodInComponent(
-                                    un.operand().type(), Operators.NEGATE);
+                    if (un.op() == TypedExpr.UnaryKind.NEGATE) {
+                        yield !typeOperatorMethodInComponent(un.operand().type(), Operators.NEGATE);
+                    }
+                    if (un.op() == TypedExpr.UnaryKind.BIT_NOT) {
+                        yield !typeOperatorMethodInComponent(
+                                un.operand().type(), Operators.BIT_NOT);
+                    }
+                    yield true;
                 }
                 case TypedExpr.Assign assign -> {
                     if (!checkCompoundAssign(
@@ -1007,6 +1012,10 @@ final class ScpTerminationExtractor {
         if (e instanceof TypedExpr.UnaryOp un && un.op() == TypedExpr.UnaryKind.NEGATE) {
             Long sub = evalIntConst(un.operand());
             return sub != null && sub != Long.MIN_VALUE ? -sub : null;
+        }
+        if (e instanceof TypedExpr.UnaryOp un && un.op() == TypedExpr.UnaryKind.BIT_NOT) {
+            Long sub = evalIntConst(un.operand());
+            return sub != null ? ~sub : null;
         }
         if (e instanceof TypedExpr.Literal lit
                 && (lit.kind() == TypedExpr.LiteralKind.INT

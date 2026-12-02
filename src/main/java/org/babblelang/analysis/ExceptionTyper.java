@@ -216,14 +216,15 @@ final class ExceptionTyper {
     // ---------------------------------------------------------------- throw / catch type
     // validation (BIP028)
 
-    private boolean isUntypedCatchVar(BabbleParser.ExpressionContext expr) {
+    private boolean isUntypedCatchVar(ParserRuleContext expr) {
+        expr = ScopeAnalysis.unwrap(expr);
         while (expr instanceof BabbleParser.BlockExpressionContext b
                 && b.block().expression().size() == 1) {
-            expr = b.block().expression(0);
+            expr = ScopeAnalysis.unwrap(b.block().expression(0));
         }
-        if (expr instanceof BabbleParser.SelectorContext sel && sel.expression() == null) {
+        if (expr instanceof BabbleParser.SelectorContext sel && sel.nonOrExpr() == null) {
             Object resolved =
-                    checker.resolveName(sel, sel.ID().getText(), checker.occurrenceScope(sel));
+                    checker.resolveName(sel, sel.ident().getText(), checker.occurrenceScope(sel));
             return resolved instanceof BabbleParser.CatchClauseContext cc && cc.type() == null;
         }
         return false;

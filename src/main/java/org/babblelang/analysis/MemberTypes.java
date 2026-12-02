@@ -59,7 +59,7 @@ final class MemberTypes {
             String name,
             boolean own,
             ParserRuleContext at,
-            BabbleParser.ExpressionContext receiverExpression) {
+            ParserRuleContext receiverExpression) {
         return member(receiver, name, own, at, receiverExpression.getText());
     }
 

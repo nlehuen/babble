@@ -106,3 +106,122 @@ def bad = fn idempotent (x: int): int -> ( x // 2 )
 ```error
 Function bad declared idempotent violates idempotent guarantee
 ```
+
+## Recursive seeding for floor division
+
+```babble
+def fl = fn (n: int) -> (if n <= 0 then (8) else (fl(n - 1) // 2))
+def fr = fn (n: int) -> (if n <= 0 then (2) else (16 // fr(n - 1)))
+assert(fl(2) == 2 and fr(1) == 8)
+```
+
+## Error propagation on left operand of //
+
+```babble
+def a = missing // 2
+```
+
+```error
+No such name: missing
+```
+
+## Range arithmetic hint: number + range
+
+```babble
+def bad = 1 + 2..5
+```
+
+```error
+Operator +: int and range of int. Parenthesize arithmetic range bounds: (1 + 2)..5
+```
+
+## Range arithmetic hint: range + number
+
+```babble
+def bad = 1..5 + 2
+```
+
+```error
+Operator +: range of int and int. Parenthesize arithmetic range bounds: 1..(5 + 2)
+```
+
+## Range arithmetic hint: range variable + number
+
+```babble
+def r = 1..5
+def bad = r + 2
+```
+
+```error
+Operator +: range of int and int. Parenthesize arithmetic range bounds
+```
+
+## Range arithmetic hint: parent +
+
+```babble
+def bad = 1 + 2..5 + 3
+```
+
+```error
+Operator +: int and range of int. Parenthesize arithmetic range bounds: (1 + 2)..(5 + 3)
+```
+
+## Range arithmetic hint: parent -
+
+```babble
+def bad = 1 + 2..5 - 3
+```
+
+```error
+Operator +: int and range of int. Parenthesize arithmetic range bounds: (1 + 2)..(5 - 3)
+```
+
+## Range arithmetic hint: parent *
+
+```babble
+def bad = 1 * 2..5 * 3
+```
+
+```error
+Operator *: int and range of int. Parenthesize arithmetic range bounds: (1 * 2)..(5 * 3)
+```
+
+## Range arithmetic hint: parent /
+
+```babble
+def bad = 1 * 2..5 / 3
+```
+
+```error
+Operator *: int and range of int. Parenthesize arithmetic range bounds: (1 * 2)..(5 / 3)
+```
+
+## Range arithmetic hint: parent //
+
+```babble
+def bad = 1 * 2..5 // 3
+```
+
+```error
+Operator *: int and range of int. Parenthesize arithmetic range bounds: (1 * 2)..(5 // 3)
+```
+
+## Range arithmetic hint: parent mod
+
+```babble
+def bad = 1 * 2..5 mod 3
+```
+
+```error
+Operator *: int and range of int. Parenthesize arithmetic range bounds: (1 * 2)..(5 mod 3)
+```
+
+## Range floor division hint
+
+```babble
+def bad = 1..5 // 2
+```
+
+```error
+Operator //: range of int and int. Parenthesize arithmetic range bounds: 1..(5 // 2)
+```

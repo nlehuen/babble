@@ -23,13 +23,13 @@ Every assumption the analysis, compiler, interpreter, and optimizer make about s
 
 ### Curated Java Package Axioms
 
-- `java/io/curated.ba` — `StringWriter`
+- `java/io/curated.ba` — `FileInputStream`, `FileOutputStream`, `InputStream`, `OutputStream`, `StringWriter`
 - `java/lang/curated.ba` — protocol contracts (`Comparable`, `Iterable`, `Object`), `Class`, `String`, `StringBuilder`/`StringBuffer`, `CharSequence`, boxed wrappers, `Math`/`StrictMath`, `System`, `Runtime`, `ProcessBuilder`, `Thread`, `Throwable` and `Error` constructors (JFR's `jfrTracing` read, JDK 22+)
 - `java/lang/reflect/curated.ba` — `Proxy`
 - `java/math/curated.ba` — `BigInteger`
-- `java/net/curated.ba` — `URL` (`equals`, `hashCode` perform DNS I/O)
+- `java/net/curated.ba` — `DatagramPacket`, `DatagramSocket`, `HttpURLConnection`, `InetAddress`, `InetSocketAddress`, `ServerSocket`, `Socket`, `URI`, `URL` (`equals`, `hashCode` perform DNS I/O), `URLConnection`
 - `java/nio/curated.ba` — `CharBuffer`
-- `java/nio/file/curated.ba` — `DirectoryStream` (`iterator` performs OS directory I/O)
+- `java/nio/file/curated.ba` — `DirectoryStream` (`iterator` performs OS directory I/O), `Files`, `Path`
 - `java/time/curated.ba` — `LocalDate`
 - `java/util/curated.ba` — core collections, maps, entries, iterators, `Comparator`, `Optional`, `Arrays`, `Collections`, `IdentityHashMap`, `Scanner`, `ServiceLoader`, `StringTokenizer`, `WeakHashMap`, and collection/entry constructors
 - `java/util/function/curated.ba` — null-marked `java.util.function` functional interfaces, whose generic abstract methods declare their type variables parametric (`fn ... (t: T): R`, as JSpecify bounds them `T extends @Nullable Object`)

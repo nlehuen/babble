@@ -18,5 +18,11 @@ interface EffectDiagnosticPort {
 
     default void recordReturnedFrameLocals(Reachability.Origin retOrigin) {}
 
+    default boolean isEncapsulatedPrivateField(String fieldName) {
+        return false;
+    }
+
+    default void recordPrivateFieldEscape(Reachability.Origin orig) {}
+
     boolean isDeeplyImmutable(Type type);
 }

@@ -260,8 +260,8 @@ final class SlotInference {
                 continue;
             }
             String refName = null;
-            if (occ instanceof BabbleParser.SelectorContext sel && sel.expression() == null) {
-                refName = sel.ID().getText();
+            if (occ instanceof BabbleParser.SelectorContext sel && sel.nonOrExpr() == null) {
+                refName = sel.ident().getText();
             } else if (occ instanceof BabbleParser.AssignExpressionContext assign
                     && ScopeAnalysis.assignReceiver(assign) == null) {
                 refName = ScopeAnalysis.assignName(assign);
@@ -427,7 +427,7 @@ final class SlotInference {
         int widenLine = -1;
         if (isParam) {
             ParserRuleContext site =
-                    at.getParent() instanceof BabbleParser.CallParameterContext cp
+                    ScopeAnalysis.parent(at) instanceof BabbleParser.CallParameterContext cp
                                     && cp.getParent()
                                             instanceof BabbleParser.CallParametersContext cps
                                     && cps.getParent() instanceof BabbleParser.CallContext call
@@ -438,7 +438,8 @@ final class SlotInference {
             ParserRuleContext site =
                     at instanceof BabbleParser.AssignExpressionContext
                             ? at
-                            : at.getParent() instanceof BabbleParser.AssignExpressionContext assign
+                            : ScopeAnalysis.parent(at)
+                                            instanceof BabbleParser.AssignExpressionContext assign
                                     ? assign
                                     : null;
             if (site != null) {

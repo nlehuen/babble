@@ -1,0 +1,502 @@
+;; Layer 1: Pure Portable Text, StringBuilder, UTF-8, Parsing, and Codecs (BIP051-D1).
+;; Zero host imports; 100% portable across JVM, wasm-js, wasm-bare, and native.
+
+def fromChars = fn (buf: array of char, offset: int, count: int): string -> (
+    java.lang.String.copyValueOf(buf, offset, count)
+)
+
+def u8 = fn axiom pure nothrow (v: int): byte -> (byte((v << 24) >> 24))
+
+;; Mutable O(n) char-buffer StringBuilder
+export def StringBuilder = class (initialCapacity: int = 16) (
+    var buf: array of char = array of char (if initialCapacity > 0 then (initialCapacity) else (16))
+    var len: int = 0
+
+    private def ensure = fn mut (extra: int): null -> (
+        def needed = this.len + extra
+        if needed <= this.buf.size() then (return null)
+        var nextCap: int = this.buf.size() * 2
+        if nextCap < needed then (nextCap = needed)
+        def next = array of char (nextCap)
+        var i: int = 0
+        while i < this.len then (
+            next.set(i, this.buf.get(i))
+            i += 1
+        )
+        this.buf = next
+        null
+    )
+
+    def length = fn nothrow (): int -> (this.len)
+    def isEmpty = fn nothrow (): bool -> (this.len == 0)
+
+    def clear = fn mut nothrow (): null -> (
+        this.len = 0
+        null
+    )
+
+    def appendChar = fn mut (c: char): null -> (
+        this.ensure(1)
+        this.buf.set(this.len, c)
+        this.len += 1
+        null
+    )
+
+    def append = fn mut (s: string): null -> (
+        def n = s.length()
+        if n > 0 then (
+            this.ensure(n)
+            var i: int = 0
+            while i < n then (
+                this.buf.set(this.len + i, s.charAt(i))
+                i += 1
+            )
+            this.len += n
+        )
+        null
+    )
+
+    def appendLine = fn mut (s: string = ""): null -> (
+        this.append(s)
+        this.appendChar('\n')
+    )
+
+    def toString = fn (): string -> (fromChars(this.buf, 0, this.len))
+)
+
+export def stringBuilder = fn (initialCapacity: int = 16): unique StringBuilder -> (
+    StringBuilder(initialCapacity)
+)
+
+;; ASCII and whitespace character predicates (zero Unicode table overhead)
+export def isAsciiDigit = fn nothrow (c: char): bool -> (c >= '0' and c <= '9')
+export def isAsciiLower = fn nothrow (c: char): bool -> (c >= 'a' and c <= 'z')
+export def isAsciiUpper = fn nothrow (c: char): bool -> (c >= 'A' and c <= 'Z')
+export def isAsciiAlpha = fn nothrow (c: char): bool -> (isAsciiLower(c) or isAsciiUpper(c))
+export def isAsciiAlnum = fn nothrow (c: char): bool -> (isAsciiAlpha(c) or isAsciiDigit(c))
+export def isAsciiHexDigit = fn nothrow (c: char): bool -> (
+    isAsciiDigit(c) or (c >= 'a' and c <= 'f') or (c >= 'A' and c <= 'F')
+)
+export def isWhitespace = fn nothrow (c: char): bool -> (
+    c == ' ' or c == '\t' or c == '\n' or c == '\r' or c == '\f'
+)
+
+def digitValue = fn nothrow (c: char): int -> (
+    if c >= '0' and c <= '9' then (int(c) - 48) else if c >= 'a' and c <= 'z' then (int(c) - 87) else if c >= 'A' and c <= 'Z' then (int(c) - 55) else (-1)
+)
+
+;; UTF-8 encoding and decoding
+export def utf8Length = fn axiom pure nothrow (s: string): int -> (
+    def n = s.length()
+    var bytes: int = 0
+    var i: int = 0
+    while i < n then (
+        def c = int(s.charAt(i))
+        if c < 128 then (
+            bytes += 1
+        ) else if c < 2048 then (
+            bytes += 2
+        ) else if c >= 55296 and c <= 56319 and i + 1 < n then (
+            def c2 = int(s.charAt(i + 1))
+            if c2 >= 56320 and c2 <= 57343 then (
+                bytes += 4
+                i += 1
+            ) else (
+                bytes += 3
+            )
+        ) else (
+            bytes += 3
+        )
+        i += 1
+    )
+    bytes
+)
+
+export def encodeUtf8Into = fn (s: string, mut dst: array of byte, offset: int = 0): int -> (
+    def n = s.length()
+    var pos: int = offset
+    var i: int = 0
+    while i < n then (
+        def c = int(s.charAt(i))
+        if c < 128 then (
+            dst.set(pos, u8(c))
+            pos += 1
+        ) else if c < 2048 then (
+            dst.set(pos, u8(192 | (c >>> 6)))
+            dst.set(pos + 1, u8(128 | (c & 63)))
+            pos += 2
+        ) else if c >= 55296 and c <= 56319 and i + 1 < n then (
+            def c2 = int(s.charAt(i + 1))
+            if c2 >= 56320 and c2 <= 57343 then (
+                def cp = 65536 + (((c - 55296) << 10) | (c2 - 56320))
+                dst.set(pos, u8(240 | (cp >>> 18)))
+                dst.set(pos + 1, u8(128 | ((cp >>> 12) & 63)))
+                dst.set(pos + 2, u8(128 | ((cp >>> 6) & 63)))
+                dst.set(pos + 3, u8(128 | (cp & 63)))
+                pos += 4
+                i += 1
+            ) else (
+                dst.set(pos, u8(239))
+                dst.set(pos + 1, u8(191))
+                dst.set(pos + 2, u8(189))
+                pos += 3
+            )
+        ) else if c >= 55296 and c <= 57343 then (
+            dst.set(pos, u8(239))
+            dst.set(pos + 1, u8(191))
+            dst.set(pos + 2, u8(189))
+            pos += 3
+        ) else (
+            dst.set(pos, u8(224 | (c >>> 12)))
+            dst.set(pos + 1, u8(128 | ((c >>> 6) & 63)))
+            dst.set(pos + 2, u8(128 | (c & 63)))
+            pos += 3
+        )
+        i += 1
+    )
+    pos - offset
+)
+
+export def encodeUtf8 = fn (s: string): unique array of byte -> (
+    def len = utf8Length(s)
+    def out = array of byte (len)
+    encodeUtf8Into(s, out, 0)
+    out
+)
+
+def decodeUtf8Core = fn (bytes: array of byte, offset: int, len: int, lossy: bool): string? -> (
+    if offset < 0 or len < 0 or offset + len > bytes.size() then (
+        if lossy then (return "") else (return null)
+    )
+    def chars = array of char (len)
+    var outLen: int = 0
+    var i: int = offset
+    def end = offset + len
+    while i < end then (
+        def b0 = int(bytes.get(i)) & 255
+        if b0 < 128 then (
+            chars.set(outLen, char(b0))
+            outLen += 1
+            i += 1
+        ) else if (b0 & 224) == 192 then (
+            if i + 1 >= end then (
+                if not lossy then (return null)
+                chars.set(outLen, '\ufffd')
+                outLen += 1
+                i += 1
+            ) else (
+                def b1 = int(bytes.get(i + 1)) & 255
+                def cp = ((b0 & 31) << 6) | (b1 & 63)
+                if (b1 & 192) != 128 or cp < 128 then (
+                    if not lossy then (return null)
+                    chars.set(outLen, '\ufffd')
+                    outLen += 1
+                    i += 1
+                ) else (
+                    chars.set(outLen, char(cp))
+                    outLen += 1
+                    i += 2
+                )
+            )
+        ) else if (b0 & 240) == 224 then (
+            if i + 2 >= end then (
+                if not lossy then (return null)
+                chars.set(outLen, '\ufffd')
+                outLen += 1
+                i += 1
+            ) else (
+                def b1 = int(bytes.get(i + 1)) & 255
+                def b2 = int(bytes.get(i + 2)) & 255
+                def cp = ((b0 & 15) << 12) | ((b1 & 63) << 6) | (b2 & 63)
+                if (b1 & 192) != 128 or (b2 & 192) != 128 or cp < 2048 or (cp >= 55296 and cp <= 57343) then (
+                    if not lossy then (return null)
+                    chars.set(outLen, '\ufffd')
+                    outLen += 1
+                    i += 1
+                ) else (
+                    chars.set(outLen, char(cp))
+                    outLen += 1
+                    i += 3
+                )
+            )
+        ) else if (b0 & 248) == 240 then (
+            if i + 3 >= end then (
+                if not lossy then (return null)
+                chars.set(outLen, '\ufffd')
+                outLen += 1
+                i += 1
+            ) else (
+                def b1 = int(bytes.get(i + 1)) & 255
+                def b2 = int(bytes.get(i + 2)) & 255
+                def b3 = int(bytes.get(i + 3)) & 255
+                def cp = ((b0 & 7) << 18) | ((b1 & 63) << 12) | ((b2 & 63) << 6) | (b3 & 63)
+                if (b1 & 192) != 128 or (b2 & 192) != 128 or (b3 & 192) != 128 or cp < 65536 or cp > 1114111 then (
+                    if not lossy then (return null)
+                    chars.set(outLen, '\ufffd')
+                    outLen += 1
+                    i += 1
+                ) else (
+                    def u = cp - 65536
+                    chars.set(outLen, char(55296 + (u >>> 10)))
+                    chars.set(outLen + 1, char(56320 + (u & 1023)))
+                    outLen += 2
+                    i += 4
+                )
+            )
+        ) else (
+            if not lossy then (return null)
+            chars.set(outLen, '\ufffd')
+            outLen += 1
+            i += 1
+        )
+    )
+    fromChars(chars, 0, outLen)
+)
+
+export def decodeUtf8 = fn (bytes: array of byte, offset: int = 0, len: int = -1): string? -> (
+    def n = if len < 0 then (bytes.size() - offset) else (len)
+    decodeUtf8Core(bytes, offset, n, false)
+)
+
+export def decodeUtf8Lossy = fn (bytes: array of byte, offset: int = 0, len: int = -1): string -> (
+    def n = if len < 0 then (bytes.size() - offset) else (len)
+    def r = decodeUtf8Core(bytes, offset, n, true)
+    if r == null then ("") else (r)
+)
+
+;; Safe nothrow scalar parsers (T?)
+export def parseLong = fn axiom pure nothrow (s: string, radix: int = 10): long? -> (
+    if radix < 2 or radix > 36 then (return null)
+    def n = s.length()
+    if n == 0 then (return null)
+    var i: int = 0
+    var neg: bool = false
+    def first = s.charAt(0)
+    if first == '-' then (
+        neg = true
+        i = 1
+    ) else if first == '+' then (
+        i = 1
+    )
+    if i >= n then (return null)
+    def limit: long = if neg then (-9223372036854775807L - 1L) else (-9223372036854775807L)
+    def rLong = long(radix)
+    def multmin: long = limit // rLong
+    var acc: long = 0L
+    while i < n then (
+        def d = digitValue(s.charAt(i))
+        if d < 0 or d >= radix then (return null)
+        if acc < multmin then (return null)
+        acc *= rLong
+        if acc < limit + long(d) then (return null)
+        acc -= long(d)
+        i += 1
+    )
+    if neg then (acc) else (-acc)
+)
+
+export def parseInt = fn axiom pure nothrow (s: string, radix: int = 10): int? -> (
+    def v = parseLong(s, radix)
+    if v == null then (return null)
+    if v < -2147483648L or v > 2147483647L then (return null)
+    int(v)
+)
+
+export def parseDouble = fn axiom pure nothrow (s: string): double? -> (
+    def trimmed = s.trim()
+    if trimmed.isEmpty() then (return null)
+    try (double(trimmed)) catch e: exception then (null)
+)
+
+export def parseFloat = fn axiom pure nothrow (s: string): float? -> (
+    def trimmed = s.trim()
+    if trimmed.isEmpty() then (return null)
+    try (float(trimmed)) catch e: exception then (null)
+)
+
+export def parseBool = fn nothrow (s: string): bool? -> (
+    if s == "true" then (true) else if s == "false" then (false) else (null)
+)
+
+;; Formatting and string utilities
+export def join = fn (items: Iterable of string, sep: string): string -> (
+    def sb = StringBuilder()
+    var first: bool = true
+    for item in items then (
+        if not first then (sb.append(sep))
+        sb.append(item)
+        first = false
+    )
+    sb.toString()
+)
+
+export def repeat = fn (s: string, n: int): string -> (
+    if n <= 0 or s.isEmpty() then (return "")
+    s.repeat(n)
+)
+
+export def padLeft = fn (s: string, width: int, pad: char = ' '): string -> (
+    def rem = width - s.length()
+    if rem <= 0 then (return s)
+    def sb = StringBuilder(width)
+    var i: int = 0
+    while i < rem then (
+        sb.appendChar(pad)
+        i += 1
+    )
+    sb.append(s)
+    sb.toString()
+)
+
+export def padRight = fn (s: string, width: int, pad: char = ' '): string -> (
+    def rem = width - s.length()
+    if rem <= 0 then (return s)
+    def sb = StringBuilder(width)
+    sb.append(s)
+    var i: int = 0
+    while i < rem then (
+        sb.appendChar(pad)
+        i += 1
+    )
+    sb.toString()
+)
+
+export def formatIntInto = fn (n: int, mut dst: array of byte, offset: int = 0, radix: int = 10): int -> (
+    if radix < 2 or radix > 36 then (throw exception("Invalid radix: " + radix))
+    def digits = "0123456789abcdefghijklmnopqrstuvwxyz"
+    var tmp: array of byte = array of byte (33)
+    var count: int = 0
+    var v: long = long(n)
+    def neg = v < 0L
+    if neg then (v = -v)
+    if v == 0L then (
+        tmp.set(0, u8(48))
+        count = 1
+    ) else (
+        def rLong = long(radix)
+        while v > 0L then (
+            def rem = int(v mod rLong)
+            tmp.set(count, u8(int(digits.charAt(rem))))
+            count += 1
+            v = v // rLong
+        )
+    )
+    var pos: int = offset
+    if neg then (
+        dst.set(pos, u8(45))
+        pos += 1
+    )
+    var i: int = count - 1
+    while i >= 0 then (
+        dst.set(pos, tmp.get(i))
+        pos += 1
+        i -= 1
+    )
+    pos - offset
+)
+
+;; Hexadecimal codec
+export def encodeHex = fn (bytes: array of byte): string -> (
+    def hex = "0123456789abcdef"
+    def n = bytes.size()
+    def chars = array of char (n * 2)
+    var i: int = 0
+    while i < n then (
+        def b = int(bytes.get(i)) & 255
+        chars.set(i * 2, hex.charAt(b >>> 4))
+        chars.set(i * 2 + 1, hex.charAt(b & 15))
+        i += 1
+    )
+    fromChars(chars, 0, n * 2)
+)
+
+export def decodeHex = fn (s: string): unique (array of byte)? -> (
+    def n = s.length()
+    if (n & 1) != 0 then (return null)
+    def out = array of byte (n >>> 1)
+    var i: int = 0
+    while i < n then (
+        def hi = digitValue(s.charAt(i))
+        def lo = digitValue(s.charAt(i + 1))
+        if hi < 0 or hi >= 16 or lo < 0 or lo >= 16 then (return null)
+        out.set(i >>> 1, u8((hi << 4) | lo))
+        i += 2
+    )
+    out
+)
+
+;; Standard RFC 4648 Base64 codec
+export def encodeBase64 = fn (bytes: array of byte): string -> (
+    def alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
+    def n = bytes.size()
+    if n == 0 then (return "")
+    def outLen = ((n + 2) // 3) * 4
+    def chars = array of char (outLen)
+    var i: int = 0
+    var o: int = 0
+    while i < n then (
+        def b0 = int(bytes.get(i)) & 255
+        def has1 = i + 1 < n
+        def has2 = i + 2 < n
+        def b1 = if has1 then (int(bytes.get(i + 1)) & 255) else (0)
+        def b2 = if has2 then (int(bytes.get(i + 2)) & 255) else (0)
+        def triple = (b0 << 16) | (b1 << 8) | b2
+        chars.set(o, alphabet.charAt((triple >>> 18) & 63))
+        chars.set(o + 1, alphabet.charAt((triple >>> 12) & 63))
+        chars.set(o + 2, if has1 then (alphabet.charAt((triple >>> 6) & 63)) else ('='))
+        chars.set(o + 3, if has2 then (alphabet.charAt(triple & 63)) else ('='))
+        i += 3
+        o += 4
+    )
+    fromChars(chars, 0, outLen)
+)
+
+def base64Val = fn nothrow (c: char): int -> (
+    if c >= 'A' and c <= 'Z' then (int(c) - 65) else if c >= 'a' and c <= 'z' then (int(c) - 71) else if c >= '0' and c <= '9' then (int(c) + 4) else if c == '+' then (62) else if c == '/' then (63) else (-1)
+)
+
+export def decodeBase64 = fn (s: string): unique (array of byte)? -> (
+    def n = s.length()
+    if n == 0 then (return array of byte (0))
+    if (n & 3) != 0 then (return null)
+    var pad: int = 0
+    if s.charAt(n - 1) == '=' then (pad += 1)
+    if s.charAt(n - 2) == '=' then (pad += 1)
+    def outLen = (n >>> 2) * 3 - pad
+    def out = array of byte (outLen)
+    var i: int = 0
+    var o: int = 0
+    while i < n then (
+        def c0 = s.charAt(i)
+        def c1 = s.charAt(i + 1)
+        def c2 = s.charAt(i + 2)
+        def c3 = s.charAt(i + 3)
+        def v0 = base64Val(c0)
+        def v1 = base64Val(c1)
+        if v0 < 0 or v1 < 0 then (return null)
+        def isLast = i + 4 == n
+        if c2 == '=' then (
+            if not isLast or c3 != '=' then (return null)
+            out.set(o, u8((v0 << 2) | (v1 >>> 4)))
+            o += 1
+        ) else (
+            def v2 = base64Val(c2)
+            if v2 < 0 then (return null)
+            if c3 == '=' then (
+                if not isLast then (return null)
+                out.set(o, u8((v0 << 2) | (v1 >>> 4)))
+                out.set(o + 1, u8(((v1 & 15) << 4) | (v2 >>> 2)))
+                o += 2
+            ) else (
+                def v3 = base64Val(c3)
+                if v3 < 0 then (return null)
+                out.set(o, u8((v0 << 2) | (v1 >>> 4)))
+                out.set(o + 1, u8(((v1 & 15) << 4) | (v2 >>> 2)))
+                out.set(o + 2, u8(((v2 & 3) << 6) | v3))
+                o += 3
+            )
+        )
+        i += 4
+    )
+    out
+)

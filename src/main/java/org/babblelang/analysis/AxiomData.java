@@ -1153,9 +1153,10 @@ final class AxiomData {
         if (prefix != null && prefix.callingClause() != null && hasSignature) {
             List<BabbleParser.FnTypeParamContext> ps = fnParams.fnTypeParam();
             Set<Integer> idxs = new HashSet<>();
-            for (TerminalNode id : prefix.callingClause().ID()) {
+            for (BabbleParser.IdentContext id : prefix.callingClause().ident()) {
                 for (int i = 0; i < ps.size(); i++) {
-                    if (ps.get(i).ID() != null && ps.get(i).ID().getText().equals(id.getText())) {
+                    if (ps.get(i).ident() != null
+                            && ps.get(i).ident().getText().equals(id.getText())) {
                         idxs.add(i);
                     }
                 }
@@ -1226,8 +1227,8 @@ final class AxiomData {
 
     static List<String> targetPathOf(BabbleParser.AxiomTargetContext target) {
         List<String> path = new ArrayList<>();
-        if (target.ID() != null) {
-            path.add(target.ID().getText());
+        if (target.ident() != null) {
+            path.add(target.ident().getText());
         } else if (target.coreScalarKeyword() != null) {
             path.add(target.coreScalarKeyword().getText());
         }
@@ -1651,8 +1652,8 @@ final class AxiomData {
                 && ctx.axiomType() != null
                 && ctx.axiomType().FN() != null
                 && ctx.target != null
-                && ctx.target.ID() != null
-                && "wasm".equals(ctx.target.ID().getText())
+                && ctx.target.ident() != null
+                && "wasm".equals(ctx.target.ident().getText())
                 && ctx.target.memberName().size() == 2;
     }
 
@@ -1671,8 +1672,8 @@ final class AxiomData {
         if (!isBabbleNameAxiom(ctx)) {
             return null;
         }
-        return ctx.target.ID() != null
-                ? ctx.target.ID().getText()
+        return ctx.target.ident() != null
+                ? ctx.target.ident().getText()
                 : ctx.target.coreScalarKeyword().getText();
     }
 
@@ -1771,7 +1772,7 @@ final class AxiomData {
             }
             anyMutParam |= pMut;
             boolean pBorrow = !pShared && !pUnique;
-            String pName = p.ID() != null ? p.ID().getText() : "p" + index;
+            String pName = p.ident() != null ? p.ident().getText() : "p" + index;
             boolean optional = p.optional != null;
             boolean keywordOnly = index >= kwStart;
             params.add(

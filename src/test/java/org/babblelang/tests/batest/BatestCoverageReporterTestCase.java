@@ -74,6 +74,16 @@ public class BatestCoverageReporterTestCase {
                         "org.babblelang.runtime.jvm.natives.java.JavaMethod"));
 
         Assertions.assertEquals(
+                BatestCoverageReporter.Scope.STDLIB,
+                BatestCoverageReporter.scopeOf("babble.std.math.jvm.ba"));
+        Assertions.assertEquals(
+                BatestCoverageReporter.Scope.STDLIB,
+                BatestCoverageReporter.scopeOf("babble.std.internal.col_list.ba"));
+        Assertions.assertEquals(
+                BatestCoverageReporter.Scope.STDLIB,
+                BatestCoverageReporter.scopeOf("babble.std.ffi.jvm.jvm.ba"));
+
+        Assertions.assertEquals(
                 BatestCoverageReporter.Scope.EXCLUDED,
                 BatestCoverageReporter.scopeOf("org.babblelang.Main"));
         Assertions.assertEquals(
@@ -2021,5 +2031,170 @@ public class BatestCoverageReporterTestCase {
         Assertions.assertTrue(console.contains("4.20s"), console);
         Assertions.assertFalse(console.contains("dir/file_02.batest.md"), console);
         Assertions.assertFalse(console.contains("dir/file_01.batest.md"), console);
+    }
+
+    @Test
+    public void testStdlibScopeReportingSourceLinesAndGateEnforcement(@TempDir Path tmp)
+            throws Exception {
+        Path reportDir = tmp.resolve("report-stdlib");
+        Files.createDirectories(reportDir);
+        Path stdlibRoot = tmp.resolve("stdlib-src");
+        Files.createDirectories(stdlibRoot.resolve("std/internal"));
+        Files.writeString(
+                stdlibRoot.resolve("std/internal/sample.ba"),
+                "def keep = fn (x: int): int -> (\n    if x > 0 then x else -x\n)\n",
+                StandardCharsets.UTF_8);
+
+        Files.writeString(
+                reportDir.resolve("outcomes-interpret.jsonl"),
+                "{\"file\":\"std.batest.md\",\"index\":1,\"line\":1,\"expected\":\"1\",\"kind\":\"OK\",\"text\":\"1\",\"passed\":true}\n",
+                StandardCharsets.UTF_8);
+        Files.writeString(
+                reportDir.resolve("outcomes-compile.jsonl"),
+                "{\"file\":\"std.batest.md\",\"index\":1,\"line\":1,\"expected\":\"1\",\"kind\":\"OK\",\"text\":\"1\",\"passed\":true}\n",
+                StandardCharsets.UTF_8);
+
+        Path interpXml = tmp.resolve("interp.xml");
+        Path compXml = tmp.resolve("comp.xml");
+        Path stdlibXml = tmp.resolve("stdlib.xml");
+        Path unitXml = tmp.resolve("unit.xml");
+        Path unitStdlibXml = tmp.resolve("unit-stdlib.xml");
+        Path combinedStdlibXml = tmp.resolve("combined-stdlib.xml");
+
+        Files.writeString(
+                interpXml,
+                xmlWithSingleClass(
+                        "interpret", "org/babblelang/engine/impl", "Interpreter", 0, 10, 0, 4),
+                StandardCharsets.UTF_8);
+        Files.writeString(
+                compXml,
+                xmlWithSingleClass(
+                        "compile", "org/babblelang/compiler", "CodeGenerator", 0, 10, 0, 4),
+                StandardCharsets.UTF_8);
+        String stdlibBatestXml =
+                """
+                <?xml version="1.0" encoding="UTF-8"?>
+                <report name="babble-stdlib">
+                  <package name="babble/std/internal">
+                    <class name="babble/std/internal/sample$ba" sourcefilename="sample.ba">
+                      <method name="keep" desc="(I)I" line="2">
+                        <counter type="LINE" missed="1" covered="1"/>
+                        <counter type="BRANCH" missed="1" covered="1"/>
+                      </method>
+                    </class>
+                    <sourcefile name="sample.ba">
+                      <line nr="1" mi="0" ci="2" mb="0" cb="0"/>
+                      <line nr="2" mi="2" ci="0" mb="1" cb="1"/>
+                      <counter type="LINE" missed="1" covered="1"/>
+                      <counter type="BRANCH" missed="1" covered="1"/>
+                    </sourcefile>
+                  </package>
+                </report>
+                """;
+        String stdlibCombinedXml =
+                """
+                <?xml version="1.0" encoding="UTF-8"?>
+                <report name="babble-stdlib-combined">
+                  <package name="babble/std/internal">
+                    <class name="babble/std/internal/sample$ba" sourcefilename="sample.ba"/>
+                    <sourcefile name="sample.ba">
+                      <line nr="1" mi="0" ci="2" mb="0" cb="0"/>
+                      <line nr="2" mi="0" ci="2" mb="0" cb="2"/>
+                      <counter type="LINE" missed="0" covered="2"/>
+                      <counter type="BRANCH" missed="0" covered="2"/>
+                    </sourcefile>
+                  </package>
+                </report>
+                """;
+        Files.writeString(stdlibXml, stdlibBatestXml, StandardCharsets.UTF_8);
+        Files.writeString(unitXml, Files.readString(compXml), StandardCharsets.UTF_8);
+        Files.writeString(unitStdlibXml, stdlibCombinedXml, StandardCharsets.UTF_8);
+        Files.writeString(combinedStdlibXml, stdlibCombinedXml, StandardCharsets.UTF_8);
+
+        BatestCoverageReporter.UnitCoverageInputs unitInputs =
+                new BatestCoverageReporter.UnitCoverageInputs(
+                        unitXml,
+                        interpXml,
+                        compXml,
+                        null,
+                        null,
+                        null,
+                        unitStdlibXml,
+                        combinedStdlibXml,
+                        0.0,
+                        0.0,
+                        null,
+                        false);
+
+        ByteArrayOutputStream baos = new ByteArrayOutputStream();
+        BatestCoverageReporter.run(
+                reportDir,
+                interpXml,
+                compXml,
+                null,
+                null,
+                null,
+                stdlibXml,
+                tmp.resolve("src"),
+                stdlibRoot,
+                "",
+                "sample.ba",
+                0.0,
+                0.0,
+                10,
+                BatestCoverageReporter.SortMode.SCORE,
+                new PrintStream(baos, true, StandardCharsets.UTF_8),
+                unitInputs);
+        String console = baos.toString(StandardCharsets.UTF_8);
+        Assertions.assertTrue(console.contains("Stdlib (std/**/*.ba)"), console);
+        Assertions.assertTrue(console.contains("std.internal.sample.ba"), console);
+        Assertions.assertTrue(console.contains("if x > 0 then x else -x"), console);
+
+        String summary =
+                Files.readString(reportDir.resolve("summary.json"), StandardCharsets.UTF_8);
+        Assertions.assertTrue(
+                summary.contains("\"stdlib\": {\"linesCovered\": 1, \"linesTotal\": 2"), summary);
+        String uncovered =
+                Files.readString(reportDir.resolve("uncovered.txt"), StandardCharsets.UTF_8);
+        Assertions.assertTrue(uncovered.contains("SCOPE: Stdlib (std/**/*.ba)"), uncovered);
+        Assertions.assertTrue(uncovered.contains("if x > 0 then x else -x"), uncovered);
+
+        // Stdlib is report-only for now: even with 80% .batest and 90% combined gates enabled,
+        // 50% stdlib coverage must not fail the gate and is labeled "(not gated)".
+        BatestCoverageReporter.UnitCoverageInputs gatedUnitInputs =
+                new BatestCoverageReporter.UnitCoverageInputs(
+                        unitXml,
+                        interpXml,
+                        compXml,
+                        null,
+                        null,
+                        null,
+                        unitStdlibXml,
+                        stdlibXml,
+                        90.0,
+                        90.0,
+                        null,
+                        false);
+        ByteArrayOutputStream gatedOut = new ByteArrayOutputStream();
+        BatestCoverageReporter.run(
+                reportDir,
+                interpXml,
+                compXml,
+                null,
+                null,
+                null,
+                stdlibXml,
+                tmp.resolve("src"),
+                stdlibRoot,
+                "",
+                "",
+                80.0,
+                80.0,
+                10,
+                BatestCoverageReporter.SortMode.SCORE,
+                new PrintStream(gatedOut, true, StandardCharsets.UTF_8),
+                gatedUnitInputs);
+        String gatedConsole = gatedOut.toString(StandardCharsets.UTF_8);
+        Assertions.assertTrue(gatedConsole.contains("(not gated)"), gatedConsole);
     }
 }

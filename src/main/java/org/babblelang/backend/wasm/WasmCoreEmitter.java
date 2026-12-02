@@ -230,6 +230,15 @@ public final class WasmCoreEmitter {
             collections.emitCollectionFactoryCall(colKind, name, cargs, line);
             return;
         }
+        if ("java.lang.String".equals(owner)
+                && "copyValueOf".equals(name)
+                && call.args().size() == 3) {
+            if (!call.pureStaticReceiver() && call.receiver() != null) {
+                fe.emitVoid(call.receiver());
+            }
+            emitStringCopyValueOf(call.args(), line);
+            return;
+        }
         String coreKind = mapJavaOwnerToCoreKind(owner);
         if (coreKind != null
                 && dispatchCoreMethod(coreKind, name, call.receiver(), call.args(), line)) {
@@ -240,6 +249,17 @@ public final class WasmCoreEmitter {
                 fe.emitVoid(call.receiver());
             }
             if (emitMathMethod(name, call.target().method(), call.args(), call.meta().kind())) {
+                return;
+            }
+        }
+        if ("java.lang.Integer".equals(owner)
+                || "java.lang.Long".equals(owner)
+                || "java.lang.Float".equals(owner)
+                || "java.lang.Double".equals(owner)) {
+            if (!call.pureStaticReceiver() && call.receiver() != null) {
+                fe.emitVoid(call.receiver());
+            }
+            if (emitPrimitiveBitIntrinsic(owner, name, call.args())) {
                 return;
             }
         }
@@ -280,6 +300,8 @@ public final class WasmCoreEmitter {
                     "map";
             case "java.util.Map$Entry", "java.util.AbstractMap$SimpleImmutableEntry" -> "entry";
             case "java.util.Iterator" -> "iterator";
+            case "java.lang.Comparable" -> "comparable";
+            case "java.util.Comparator" -> "comparator";
             case "java.lang.Appendable", "java.io.Writer", "java.io.PrintWriter" -> "appendable";
             default -> null;
         };
@@ -296,6 +318,8 @@ public final class WasmCoreEmitter {
             case "map", "sortedmap" -> collections.emitMapMethod(name, recv, args, line);
             case "entry" -> collections.emitEntryMethod(name, recv, args, line);
             case "iterator" -> emitIteratorMethod(name, recv, line);
+            case "comparable" -> emitComparableMethod(name, recv, args, line);
+            case "comparator" -> emitComparatorMethod(name, recv, args, line);
             case "appendable" -> emitAppendableMethod(name, recv, args, line);
             case "range" -> emitRangeMethod(name, recv, args, line);
             default -> false;
@@ -714,6 +738,87 @@ public final class WasmCoreEmitter {
         return false;
     }
 
+    private boolean emitComparableMethod(String name, HirExpr recv, List<HirExpr> args, int line) {
+        if (!"compareTo".equals(name) || args.size() != 1) {
+            return false;
+        }
+        WasmFuncEmitter.EmitCtx ctx = fe.ctx();
+        WasmCodeBuilder c = ctx.code;
+        fe.emitBoxed(recv);
+        int recvLocal = ctx.newLocal("$cmpSelf", ts.anyRef());
+        c.localSet(recvLocal);
+        fe.emitBoxed(args.get(0));
+        int argLocal = ctx.newLocal("$cmpArg", ts.anyRef());
+        c.localSet(argLocal);
+
+        c.localGet(recvLocal).refTest(ts.objectType).if_(WasmValType.I32);
+        // Babble class/record implementing Comparable: dispatch its compareTo(other) method.
+        int fnTmp = ctx.newLocal("$cmpToFn", WasmValType.refNull(ts.fnBaseType));
+        c.localGet(recvLocal).refCast(ts.objectType);
+        rt.emitStringLit(c, "compareTo");
+        c.localGet(recvLocal)
+                .refCast(ts.objectType)
+                .structGet(ts.objectType, 0)
+                .structGet(ts.vtableType, 9)
+                .refAsNonNull()
+                .callRef(ts.getMemFnSigType)
+                .refCast(ts.fnBaseType)
+                .localTee(fnTmp)
+                .refAsNonNull();
+        c.localGet(argLocal)
+                .arrayNewFixed(ts.anyArrType, 1)
+                .refNull(ts.anyArrType)
+                .localGet(fnTmp)
+                .refAsNonNull()
+                .structGet(ts.fnBaseType, 0)
+                .callRef(ts.genericCallSigType)
+                .i32Const(line)
+                .call(rt.fnUnboxInt);
+        c.else_();
+        c.localGet(recvLocal).localGet(argLocal);
+        rt.emitStringLit(c, "a");
+        rt.emitStringLit(c, "b");
+        c.i32Const(line).call(rt.fnCompare);
+        c.end();
+        ctx.stackKind = PrimitiveKind.INT;
+        return true;
+    }
+
+    private boolean emitComparatorMethod(String name, HirExpr recv, List<HirExpr> args, int line) {
+        if (!"compare".equals(name) || args.size() != 2) {
+            return false;
+        }
+        WasmFuncEmitter.EmitCtx ctx = fe.ctx();
+        WasmCodeBuilder c = ctx.code;
+        fe.emitBoxed(recv);
+        int cmpLocal = ctx.newLocal("$cmpR", ts.anyRef());
+        c.localSet(cmpLocal);
+        int fnTmp = ctx.newLocal("$cmpFn", WasmValType.refNull(ts.fnBaseType));
+        c.localGet(cmpLocal).refCast(ts.objectType);
+        rt.emitStringLit(c, "compare");
+        c.localGet(cmpLocal)
+                .refCast(ts.objectType)
+                .structGet(ts.objectType, 0)
+                .structGet(ts.vtableType, 9)
+                .refAsNonNull()
+                .callRef(ts.getMemFnSigType)
+                .refCast(ts.fnBaseType)
+                .localTee(fnTmp)
+                .refAsNonNull();
+        fe.emitBoxed(args.get(0));
+        fe.emitBoxed(args.get(1));
+        c.arrayNewFixed(ts.anyArrType, 2)
+                .refNull(ts.anyArrType)
+                .localGet(fnTmp)
+                .refAsNonNull()
+                .structGet(ts.fnBaseType, 0)
+                .callRef(ts.genericCallSigType)
+                .i32Const(line)
+                .call(rt.fnUnboxInt);
+        ctx.stackKind = PrimitiveKind.INT;
+        return true;
+    }
+
     private boolean emitAppendableMethod(String name, HirExpr recv, List<HirExpr> args, int line) {
         if (!"append".equals(name) || args.size() != 1) {
             return false;
@@ -773,6 +878,226 @@ public final class WasmCoreEmitter {
         if (cls == float.class) return PrimitiveKind.FLOAT;
         if (cls == double.class) return PrimitiveKind.DOUBLE;
         return fallback;
+    }
+
+    private void emitStringCopyValueOf(List<HirExpr> args, int line) {
+        WasmFuncEmitter.EmitCtx ctx = fe.ctx();
+        WasmCodeBuilder c = ctx.code;
+        int src = ctx.newLocal("$cvSrc", WasmValType.refNull(ts.charArrType));
+        int off = ctx.newLocal("$cvOff", WasmValType.I32);
+        int cnt = ctx.newLocal("$cvCnt", WasmValType.I32);
+        int dst = ctx.newLocal("$cvDst", WasmValType.refNull(ts.charArrType));
+        fe.emitBoxed(args.get(0));
+        c.refCast(ts.charArrayType).structGet(ts.charArrayType, 1).localSet(src);
+        fe.emitAs(args.get(1), PrimitiveKind.INT);
+        c.localSet(off);
+        fe.emitAs(args.get(2), PrimitiveKind.INT);
+        c.localSet(cnt);
+        // Bounds check: off < 0 || cnt < 0 || off + cnt > src.length
+        c.localGet(off)
+                .i32Const(0)
+                .op(WasmInstr.SimpleOp.I32_LT_S)
+                .localGet(cnt)
+                .i32Const(0)
+                .op(WasmInstr.SimpleOp.I32_LT_S)
+                .op(WasmInstr.SimpleOp.I32_OR)
+                .localGet(off)
+                .localGet(cnt)
+                .op(WasmInstr.SimpleOp.I32_ADD)
+                .localGet(src)
+                .arrayLen()
+                .op(WasmInstr.SimpleOp.I32_GT_S)
+                .op(WasmInstr.SimpleOp.I32_OR)
+                .if_();
+        rt.emitStringLit(c, "Index out of bounds");
+        c.i32Const(line).call(rt.fnThrowMsg).unreachable().end();
+        c.localGet(cnt)
+                .arrayNewDefault(ts.charArrType)
+                .localTee(dst)
+                .i32Const(0)
+                .localGet(src)
+                .localGet(off)
+                .localGet(cnt)
+                .arrayCopy(ts.charArrType, ts.charArrType);
+        c.localGet(dst).refAsNonNull().i32Const(0).i32Const(0).structNew(ts.stringType);
+        ctx.stackKind = PrimitiveKind.NONE;
+    }
+
+    private boolean emitPrimitiveBitIntrinsic(String owner, String name, List<HirExpr> args) {
+        WasmFuncEmitter.EmitCtx ctx = fe.ctx();
+        WasmCodeBuilder c = ctx.code;
+        if ("java.lang.Integer".equals(owner)) {
+            if (args.size() == 1) {
+                WasmInstr.SimpleOp op =
+                        switch (name) {
+                            case "numberOfLeadingZeros" -> WasmInstr.SimpleOp.I32_CLZ;
+                            case "numberOfTrailingZeros" -> WasmInstr.SimpleOp.I32_CTZ;
+                            case "bitCount" -> WasmInstr.SimpleOp.I32_POPCNT;
+                            default -> null;
+                        };
+                if (op != null) {
+                    fe.emitAs(args.get(0), PrimitiveKind.INT);
+                    c.op(op);
+                    ctx.stackKind = PrimitiveKind.INT;
+                    return true;
+                }
+            } else if (args.size() == 2
+                    && ("rotateLeft".equals(name) || "rotateRight".equals(name))) {
+                fe.emitAs(args.get(0), PrimitiveKind.INT);
+                fe.emitAs(args.get(1), PrimitiveKind.INT);
+                c.op(
+                        "rotateLeft".equals(name)
+                                ? WasmInstr.SimpleOp.I32_ROTL
+                                : WasmInstr.SimpleOp.I32_ROTR);
+                ctx.stackKind = PrimitiveKind.INT;
+                return true;
+            }
+            return false;
+        }
+        if ("java.lang.Long".equals(owner)) {
+            if (args.size() == 1) {
+                WasmInstr.SimpleOp op =
+                        switch (name) {
+                            case "numberOfLeadingZeros" -> WasmInstr.SimpleOp.I64_CLZ;
+                            case "numberOfTrailingZeros" -> WasmInstr.SimpleOp.I64_CTZ;
+                            case "bitCount" -> WasmInstr.SimpleOp.I64_POPCNT;
+                            default -> null;
+                        };
+                if (op != null) {
+                    fe.emitAs(args.get(0), PrimitiveKind.LONG);
+                    c.op(op).op(WasmInstr.SimpleOp.I32_WRAP_I64);
+                    ctx.stackKind = PrimitiveKind.INT;
+                    return true;
+                }
+            } else if (args.size() == 2
+                    && ("rotateLeft".equals(name) || "rotateRight".equals(name))) {
+                fe.emitAs(args.get(0), PrimitiveKind.LONG);
+                fe.emitAs(args.get(1), PrimitiveKind.INT);
+                c.op(WasmInstr.SimpleOp.I64_EXTEND_I32_S);
+                c.op(
+                        "rotateLeft".equals(name)
+                                ? WasmInstr.SimpleOp.I64_ROTL
+                                : WasmInstr.SimpleOp.I64_ROTR);
+                ctx.stackKind = PrimitiveKind.LONG;
+                return true;
+            }
+            return false;
+        }
+        if ("java.lang.Float".equals(owner) && args.size() == 1) {
+            switch (name) {
+                case "floatToRawIntBits" -> {
+                    fe.emitAs(args.get(0), PrimitiveKind.FLOAT);
+                    c.op(WasmInstr.SimpleOp.I32_REINTERPRET_F32);
+                    ctx.stackKind = PrimitiveKind.INT;
+                    return true;
+                }
+                case "floatToIntBits" -> {
+                    int x = ctx.newLocal("$ftib", WasmValType.F32);
+                    fe.emitAs(args.get(0), PrimitiveKind.FLOAT);
+                    c.localTee(x)
+                            .localGet(x)
+                            .op(WasmInstr.SimpleOp.F32_NE)
+                            .if_(WasmValType.I32)
+                            .i32Const(0x7fc00000)
+                            .else_()
+                            .localGet(x)
+                            .op(WasmInstr.SimpleOp.I32_REINTERPRET_F32)
+                            .end();
+                    ctx.stackKind = PrimitiveKind.INT;
+                    return true;
+                }
+                case "intBitsToFloat" -> {
+                    fe.emitAs(args.get(0), PrimitiveKind.INT);
+                    c.op(WasmInstr.SimpleOp.F32_REINTERPRET_I32);
+                    ctx.stackKind = PrimitiveKind.FLOAT;
+                    return true;
+                }
+                case "isNaN" -> {
+                    int x = ctx.newLocal("$fNan", WasmValType.F32);
+                    fe.emitAs(args.get(0), PrimitiveKind.FLOAT);
+                    c.localTee(x).localGet(x).op(WasmInstr.SimpleOp.F32_NE);
+                    ctx.stackKind = PrimitiveKind.BOOL;
+                    return true;
+                }
+                case "isInfinite" -> {
+                    fe.emitAs(args.get(0), PrimitiveKind.FLOAT);
+                    c.op(WasmInstr.SimpleOp.F32_ABS)
+                            .f32Const(Float.POSITIVE_INFINITY)
+                            .op(WasmInstr.SimpleOp.F32_EQ);
+                    ctx.stackKind = PrimitiveKind.BOOL;
+                    return true;
+                }
+                case "isFinite" -> {
+                    fe.emitAs(args.get(0), PrimitiveKind.FLOAT);
+                    c.op(WasmInstr.SimpleOp.F32_ABS)
+                            .f32Const(Float.MAX_VALUE)
+                            .op(WasmInstr.SimpleOp.F32_LE);
+                    ctx.stackKind = PrimitiveKind.BOOL;
+                    return true;
+                }
+                default -> {
+                    return false;
+                }
+            }
+        }
+        if ("java.lang.Double".equals(owner) && args.size() == 1) {
+            switch (name) {
+                case "doubleToRawLongBits" -> {
+                    fe.emitAs(args.get(0), PrimitiveKind.DOUBLE);
+                    c.op(WasmInstr.SimpleOp.I64_REINTERPRET_F64);
+                    ctx.stackKind = PrimitiveKind.LONG;
+                    return true;
+                }
+                case "doubleToLongBits" -> {
+                    int x = ctx.newLocal("$dtlb", WasmValType.F64);
+                    fe.emitAs(args.get(0), PrimitiveKind.DOUBLE);
+                    c.localTee(x)
+                            .localGet(x)
+                            .op(WasmInstr.SimpleOp.F64_NE)
+                            .if_(WasmValType.I64)
+                            .i64Const(0x7ff8000000000000L)
+                            .else_()
+                            .localGet(x)
+                            .op(WasmInstr.SimpleOp.I64_REINTERPRET_F64)
+                            .end();
+                    ctx.stackKind = PrimitiveKind.LONG;
+                    return true;
+                }
+                case "longBitsToDouble" -> {
+                    fe.emitAs(args.get(0), PrimitiveKind.LONG);
+                    c.op(WasmInstr.SimpleOp.F64_REINTERPRET_I64);
+                    ctx.stackKind = PrimitiveKind.DOUBLE;
+                    return true;
+                }
+                case "isNaN" -> {
+                    int x = ctx.newLocal("$dNan", WasmValType.F64);
+                    fe.emitAs(args.get(0), PrimitiveKind.DOUBLE);
+                    c.localTee(x).localGet(x).op(WasmInstr.SimpleOp.F64_NE);
+                    ctx.stackKind = PrimitiveKind.BOOL;
+                    return true;
+                }
+                case "isInfinite" -> {
+                    fe.emitAs(args.get(0), PrimitiveKind.DOUBLE);
+                    c.op(WasmInstr.SimpleOp.F64_ABS)
+                            .f64Const(Double.POSITIVE_INFINITY)
+                            .op(WasmInstr.SimpleOp.F64_EQ);
+                    ctx.stackKind = PrimitiveKind.BOOL;
+                    return true;
+                }
+                case "isFinite" -> {
+                    fe.emitAs(args.get(0), PrimitiveKind.DOUBLE);
+                    c.op(WasmInstr.SimpleOp.F64_ABS)
+                            .f64Const(Double.MAX_VALUE)
+                            .op(WasmInstr.SimpleOp.F64_LE);
+                    ctx.stackKind = PrimitiveKind.BOOL;
+                    return true;
+                }
+                default -> {
+                    return false;
+                }
+            }
+        }
+        return false;
     }
 
     private boolean emitMathMethod(

@@ -991,7 +991,8 @@ final class TypeChecker {
                 && !(declaration instanceof BabbleParser.DefExpressionContext def
                         && !ScopeAnalysis.isVar(def)
                         && (CallableTyper.unwrapFunctionLiteral(def.value) != null
-                                || def.value instanceof BabbleParser.OverloadExpressionContext))) {
+                                || ScopeAnalysis.unwrap(def.value)
+                                        instanceof BabbleParser.OverloadExpressionContext))) {
             return inferredDef;
         }
         if (!walk.inProgress.add(declaration)) {
@@ -1008,7 +1009,8 @@ final class TypeChecker {
                         return litCached;
                     }
                 }
-                if (def.value instanceof BabbleParser.OverloadExpressionContext ov) {
+                if (ScopeAnalysis.unwrap(def.value)
+                        instanceof BabbleParser.OverloadExpressionContext ov) {
                     Type ovCached = walk.types.get(ov);
                     if (ovCached != null) {
                         return ovCached;
@@ -1311,12 +1313,13 @@ final class TypeChecker {
 
     static BabbleParser.DefExpressionContext owningDefExpr(ParserRuleContext expr) {
         ParserRuleContext child = expr;
-        while (child.getParent() instanceof BabbleParser.BlockExpressionContext block
-                && block.block().expression().size() == 1) {
-            child = block;
+        while (ScopeAnalysis.parent(child) instanceof BabbleParser.BlockContext block
+                && block.expression().size() == 1
+                && block.getParent() instanceof BabbleParser.BlockExpressionContext blockExpr) {
+            child = blockExpr;
         }
-        return child.getParent() instanceof BabbleParser.DefExpressionContext def
-                        && def.value == child
+        return ScopeAnalysis.parent(child) instanceof BabbleParser.DefExpressionContext def
+                        && ScopeAnalysis.isDefValue(def, child)
                 ? def
                 : null;
     }
@@ -1385,7 +1388,8 @@ final class TypeChecker {
         }
         if (member.isOverload
                 && member.declaration instanceof BabbleParser.DefExpressionContext def
-                && def.value instanceof BabbleParser.OverloadExpressionContext ov) {
+                && ScopeAnalysis.unwrap(def.value)
+                        instanceof BabbleParser.OverloadExpressionContext ov) {
             Type ready = walk.types.get(ov);
             if (ready != null) {
                 return ready;
@@ -1500,7 +1504,7 @@ final class TypeChecker {
                 // A primary-constructor parameter is stored as a field: not borrowed.
                 result.add(
                         constructorParameter(
-                                parameter.ID().getText(),
+                                parameter.ident().getText(),
                                 type,
                                 parameter.defaultValue != null,
                                 i >= kwStart,
@@ -1536,7 +1540,7 @@ final class TypeChecker {
             // An init parameter is borrowed unless declared shared or unique.
             result.add(
                     constructorParameter(
-                            parameter.ID().getText(),
+                            parameter.ident().getText(),
                             type,
                             parameter.defaultValue != null,
                             i >= kwStart,

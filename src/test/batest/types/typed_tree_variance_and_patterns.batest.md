@@ -12,7 +12,7 @@ match 1
 
 ```error
 # error regex
-.*Not a value pattern: var.*
+Syntax error.*
 ```
 
 ## if in value pattern
@@ -93,7 +93,7 @@ println(f())
 
 ```error
 # error regex
-.*Not a value pattern: return.*
+Syntax error.*
 ```
 
 ## break in value pattern
@@ -108,7 +108,7 @@ while true then (
 
 ```error
 # error regex
-.*Not a value pattern: break.*
+Syntax error.*
 ```
 
 ## continue in value pattern
@@ -123,7 +123,7 @@ while true then (
 
 ```error
 # error regex
-.*Not a value pattern: continue.*
+Syntax error.*
 ```
 
 ## throw in value pattern
@@ -136,7 +136,7 @@ match 1
 
 ```error
 # error regex
-.*Not a value pattern: throw.*
+Syntax error.*
 ```
 
 ## fn in value pattern
@@ -214,7 +214,7 @@ match 1
 
 ```error
 # error regex
-.*Not a value pattern: type.*
+Syntax error.*
 ```
 
 ## axiom in value pattern
@@ -227,7 +227,7 @@ match 1
 
 ```error
 # error regex
-.*Not a value pattern: axiom.*
+Syntax error.*
 ```
 
 ## init in value pattern
@@ -240,7 +240,7 @@ match 1
 
 ```error
 # error regex
-.*Not a value pattern: init.*
+Syntax error.*
 ```
 
 ## Frozen field is covariant

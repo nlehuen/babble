@@ -57,7 +57,8 @@ public sealed interface TypedExpr {
 
     enum UnaryKind {
         NEGATE,
-        NOT
+        NOT,
+        BIT_NOT
     }
 
     enum ForProtocol {

@@ -414,21 +414,21 @@ final class MatchTyper {
     }
 
     private record SteppedRange(
-            BabbleParser.RangeExpressionContext range, BabbleParser.ExpressionContext step) {}
+            BabbleParser.RangeExpressionContext range, ParserRuleContext step) {}
 
-    private static SteppedRange extractRangePattern(BabbleParser.ExpressionContext expr) {
-        BabbleParser.ExpressionContext cur = unwrapSingleParen(expr);
+    private static SteppedRange extractRangePattern(ParserRuleContext expr) {
+        ParserRuleContext cur = unwrapSingleParen(expr);
         if (cur instanceof BabbleParser.RangeExpressionContext r) {
             return new SteppedRange(r, null);
         }
         if (cur instanceof BabbleParser.CallContext call
-                && call.expression() instanceof BabbleParser.SelectorContext sel
-                && sel.expression() != null
+                && call.nonOrExpr() instanceof BabbleParser.SelectorContext sel
+                && sel.nonOrExpr() != null
                 && sel.safe == null
                 && "step".equals(ScopeAnalysis.selectorName(sel))
                 && call.callParameters().callParameter().size() == 1
                 && call.callParameters().callParameter(0).spread == null) {
-            BabbleParser.ExpressionContext recv = unwrapSingleParen(sel.expression());
+            ParserRuleContext recv = unwrapSingleParen(sel.nonOrExpr());
             if (recv instanceof BabbleParser.RangeExpressionContext r) {
                 return new SteppedRange(r, call.callParameters().callParameter(0).expression());
             }
@@ -436,11 +436,11 @@ final class MatchTyper {
         return null;
     }
 
-    private static BabbleParser.ExpressionContext unwrapSingleParen(
-            BabbleParser.ExpressionContext expr) {
+    private static ParserRuleContext unwrapSingleParen(ParserRuleContext expr) {
+        expr = ScopeAnalysis.unwrap(expr);
         while (expr instanceof BabbleParser.BlockExpressionContext b
                 && b.block().expression().size() == 1) {
-            expr = b.block().expression(0);
+            expr = ScopeAnalysis.unwrap(b.block().expression(0));
         }
         return expr;
     }
@@ -614,10 +614,7 @@ final class MatchTyper {
      * null} when the container's type is unresolved, {@code false} after reporting an error.
      */
     private Boolean typeMembership(
-            ParserRuleContext site,
-            BabbleParser.ExpressionContext container,
-            Type domain,
-            String impossible) {
+            ParserRuleContext site, ParserRuleContext container, Type domain, String impossible) {
         Type containerType = checker.synth(container);
         if (TypeChecker.isUnresolved(containerType)) {
             return null;
@@ -1625,9 +1622,8 @@ final class MatchTyper {
     }
 
     @SuppressWarnings({"unchecked", "rawtypes"})
-    private LoweringTargets.PatternConst resolvePatternConst(
-            BabbleParser.ExpressionContext expr, Type patType) {
-        BabbleParser.ExpressionContext cur = unwrapSingleParen(expr);
+    private LoweringTargets.PatternConst resolvePatternConst(ParserRuleContext expr, Type patType) {
+        ParserRuleContext cur = unwrapSingleParen(expr);
         Object resolved = checker.walk.resolvedLiterals.get(cur);
         if (resolved != null) {
             return new LoweringTargets.PatternConst(
@@ -1712,10 +1708,29 @@ final class MatchTyper {
             }
             return null;
         }
+        if (cur instanceof BabbleParser.BitNotContext bn) {
+            LoweringTargets.PatternConst inner = resolvePatternConst(bn.operand, patType);
+            if (inner != null && inner.value() instanceof Number n) {
+                Object inverted =
+                        switch (n) {
+                            case Byte b -> ~b.intValue();
+                            case Short s -> ~s.intValue();
+                            case Integer i -> ~i;
+                            case Long l -> ~l;
+                            default -> null;
+                        };
+                if (inverted != null) {
+                    PrimitiveKind outK =
+                            inverted instanceof Long ? PrimitiveKind.LONG : PrimitiveKind.INT;
+                    return new LoweringTargets.PatternConst(inverted, null, null, outK);
+                }
+            }
+            return null;
+        }
         if (cur instanceof BabbleParser.SelectorContext sel
-                && sel.expression() != null
+                && sel.nonOrExpr() != null
                 && sel.safe == null) {
-            Type recvType = checker.walk.types.get(sel.expression());
+            Type recvType = checker.walk.types.get(sel.nonOrExpr());
             if (recvType instanceof Type.JavaClassValue jcv && jcv.type().isEnum()) {
                 String constName = ScopeAnalysis.selectorName(sel);
                 try {

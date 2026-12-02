@@ -1,7 +1,7 @@
 ;; Axis-Aligned Bounding Box (AABB) with flat 6-double layout for zero nested
 ;; allocations in BVH traversal.
 
-def math = import("math.ba")
+def math = import("std/math")
 def Vec3 = import("vec3.ba").Vec3
 def Ray = import("ray.ba").Ray
 def Interval = import("interval.ba").Interval
@@ -172,9 +172,9 @@ export def AABB = record (
     )
 ) static (
     def empty: AABB = this(
-        math.infinity, math.negInfinity,
-        math.infinity, math.negInfinity,
-        math.infinity, math.negInfinity
+        math.INFINITY, math.NEG_INFINITY,
+        math.INFINITY, math.NEG_INFINITY,
+        math.INFINITY, math.NEG_INFINITY
     )
 
     def fromPoints = fn (a: Vec3, b: Vec3): AABB -> (

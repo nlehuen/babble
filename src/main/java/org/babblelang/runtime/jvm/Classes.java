@@ -53,6 +53,18 @@ public final class Classes {
     }
 
     /**
+     * Resolves an unshadowed implicit-prelude {@code std/atoms} interface ({@code Closer}, {@code
+     * MemoryBuffer}, {@code Allocator}) at runtime ({@code BIP051-D22}).
+     */
+    public static Object preludeAtomType(ScriptRuntime rt, String name, String sourceName) {
+        if (rt == null || rt.modules() == null) {
+            throw new BabbleException("Cannot resolve prelude type " + name + ": no modules");
+        }
+        Module atoms = rt.modules().load("std/atoms", sourceName, rt);
+        return type(atoms.getMember(name, false), name);
+    }
+
+    /**
      * An entry of an implements or extends list, as the analysis resolved it: a Babble interface,
      * or a Java interface given as its class.
      */

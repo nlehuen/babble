@@ -1,0 +1,417 @@
+;; Internal Layer 1: Statically acyclic insertion-ordered LinkedHashSet & LinkedHashMap (BIP051-D10, BIP051-D17).
+;; Uses open-addressed parallel arrays + int next/prev insertion-order indices (zero doubly-linked object cycles).
+
+def colList = import("./col_list.ba")
+
+def LinkedSetIterator of T = class (
+    private def keys: array of ((colList.Box of T)?),
+    private def nextOrder: array of int,
+    private var cur: int,
+    private def modCnt: colList.ModCounter,
+    private def expectedMod: int
+) implements Iterator of T (
+    def hasNext = fn (): bool -> (this.cur >= 0)
+
+    def next = fn mut (): T -> (
+        if this.modCnt.value != this.expectedMod then (
+            throw exception("ConcurrentModificationException")
+        )
+        if this.cur < 0 then (throw exception("No more elements"))
+        def v = this.keys.get(this.cur)!.value
+        this.cur = this.nextOrder.get(this.cur)
+        v
+    )
+)
+
+export def LinkedHashSet of T = class () implements Iterable of T (
+    ;; Entry storage (dense append-only up to rehash; deleted entries marked alive=false)
+    private var keys: array of ((colList.Box of T)?) = (array of ((colList.Box of T)?))(8)
+    private var alive: array of bool = array of bool (8)
+    private var prevOrd: array of int = array of int (8)
+    private var nextOrd: array of int = array of int (8)
+    private var entryCount: int = 0
+    private var liveCount: int = 0
+    private var head: int = -1
+    private var tail: int = -1
+    ;; Open-addressed hash table storing entry index + 1 (0 = empty, -1 = tombstone)
+    private var table: array of int = array of int (16)
+    private var usedSlots: int = 0
+    private def modCnt: colList.ModCounter = colList.ModCounter()
+
+    private def rehash = fn mut (newTableCap: int, newEntryCap: int): null -> (
+        def nKeys = (array of ((colList.Box of T)?))(newEntryCap)
+        def nAlive = array of bool (newEntryCap)
+        def nPrev = array of int (newEntryCap)
+        def nNext = array of int (newEntryCap)
+        def nTable = array of int (newTableCap)
+        def mask = newTableCap - 1
+        var cur = this.head
+        var nCount = 0
+        var nHead = -1
+        var nTail = -1
+        while cur >= 0 then (
+            def kb = this.keys.get(cur)!
+            nKeys.set(nCount, kb)
+            nAlive.set(nCount, true)
+            nPrev.set(nCount, nTail)
+            nNext.set(nCount, -1)
+            if nTail >= 0 then (nNext.set(nTail, nCount)) else (nHead = nCount)
+            nTail = nCount
+            var slot = colList.detHash(kb.value) & mask
+            while nTable.get(slot) != 0 then (
+                slot = (slot + 1) & mask
+            )
+            nTable.set(slot, nCount + 1)
+            nCount += 1
+            cur = this.nextOrd.get(cur)
+        )
+        this.keys = nKeys
+        this.alive = nAlive
+        this.prevOrd = nPrev
+        this.nextOrd = nNext
+        this.entryCount = nCount
+        this.liveCount = nCount
+        this.head = nHead
+        this.tail = nTail
+        this.table = nTable
+        this.usedSlots = nCount
+        null
+    )
+
+    private def findSlot = fn (value: any?): int -> (
+        def mask = this.table.size() - 1
+        var slot = colList.detHash(value) & mask
+        while true then (
+            def encoded = this.table.get(slot)
+            if encoded == 0 then (return -1)
+            if encoded > 0 then (
+                def idx = encoded - 1
+                if this.keys.get(idx)!.value == value then (return slot)
+            )
+            slot = (slot + 1) & mask
+        )
+        -1
+    )
+
+    def size = fn (): int -> (this.liveCount)
+    def isEmpty = fn (): bool -> (this.liveCount == 0)
+    def contains = fn (value: any?): bool -> (this.findSlot(value) >= 0)
+
+    def add = fn mut (shared value: T): bool -> (
+        if (this.usedSlots + 1) * 10 >= this.table.size() * 7 or this.entryCount >= this.keys.size() then (
+            var newTCap = this.table.size()
+            if (this.liveCount + 1) * 10 >= newTCap * 6 then (newTCap *= 2)
+            var newECap = this.keys.size()
+            if this.liveCount + 1 >= newECap then (newECap *= 2)
+            this.rehash(newTCap, newECap)
+        )
+        def mask = this.table.size() - 1
+        var slot = colList.detHash(value) & mask
+        var firstTomb = -1
+        while true then (
+            def encoded = this.table.get(slot)
+            if encoded == 0 then (break)
+            if encoded < 0 then (
+                if firstTomb < 0 then (firstTomb = slot)
+            ) else (
+                def idx = encoded - 1
+                if this.keys.get(idx)!.value == value then (return false)
+            )
+            slot = (slot + 1) & mask
+        )
+        def targetSlot = if firstTomb >= 0 then (firstTomb) else (slot)
+        if firstTomb < 0 then (this.usedSlots += 1)
+        def idx = this.entryCount
+        this.entryCount += 1
+        this.keys.set(idx, colList.Box(value))
+        this.alive.set(idx, true)
+        this.prevOrd.set(idx, this.tail)
+        this.nextOrd.set(idx, -1)
+        if this.tail >= 0 then (this.nextOrd.set(this.tail, idx)) else (this.head = idx)
+        this.tail = idx
+        this.table.set(targetSlot, idx + 1)
+        this.liveCount += 1
+        this.modCnt.value += 1
+        true
+    )
+
+    def remove = fn mut (value: any?): bool -> (
+        def slot = this.findSlot(value)
+        if slot < 0 then (return false)
+        def idx = this.table.get(slot) - 1
+        this.table.set(slot, -1)
+        this.alive.set(idx, false)
+        this.keys.set(idx, null)
+        def p = this.prevOrd.get(idx)
+        def n = this.nextOrd.get(idx)
+        if p >= 0 then (this.nextOrd.set(p, n)) else (this.head = n)
+        if n >= 0 then (this.prevOrd.set(n, p)) else (this.tail = p)
+        this.liveCount -= 1
+        this.modCnt.value += 1
+        true
+    )
+
+    def clear = fn mut (): null -> (
+        this.keys = (array of ((colList.Box of T)?))(8)
+        this.alive = array of bool (8)
+        this.prevOrd = array of int (8)
+        this.nextOrd = array of int (8)
+        this.entryCount = 0
+        this.liveCount = 0
+        this.head = -1
+        this.tail = -1
+        this.table = array of int (16)
+        this.usedSlots = 0
+        this.modCnt.value += 1
+        null
+    )
+
+    def toList = fn shared (): list of T -> (
+        def out: list of T = list()
+        var cur = this.head
+        while cur >= 0 then (
+            out.add(this.keys.get(cur)!.value)
+            cur = this.nextOrd.get(cur)
+        )
+        out
+    )
+
+    def iterator = fn shared (): Iterator of T -> (
+        LinkedSetIterator(this.keys, this.nextOrd, this.head, this.modCnt, this.modCnt.value)
+    )
+)
+
+def LinkedMapIterator of (K, V) = class (
+    private def keys: array of ((colList.Box of K)?),
+    private def vals: array of ((colList.Box of V)?),
+    private def nextOrder: array of int,
+    private var cur: int,
+    private def modCnt: colList.ModCounter,
+    private def expectedMod: int
+) implements Iterator of (colList.MapEntry of (K, V)) (
+    def hasNext = fn (): bool -> (this.cur >= 0)
+
+    def next = fn mut (): colList.MapEntry of (K, V) -> (
+        if this.modCnt.value != this.expectedMod then (
+            throw exception("ConcurrentModificationException")
+        )
+        if this.cur < 0 then (throw exception("No more elements"))
+        def e = colList.MapEntry(this.keys.get(this.cur)!.value, this.vals.get(this.cur)!.value)
+        this.cur = this.nextOrder.get(this.cur)
+        e
+    )
+)
+
+export def LinkedHashMap of (K, V) = class () implements Iterable of (colList.MapEntry of (K, V)) (
+    private var keys: array of ((colList.Box of K)?) = (array of ((colList.Box of K)?))(8)
+    private var vals: array of ((colList.Box of V)?) = (array of ((colList.Box of V)?))(8)
+    private var alive: array of bool = array of bool (8)
+    private var prevOrd: array of int = array of int (8)
+    private var nextOrd: array of int = array of int (8)
+    private var entryCount: int = 0
+    private var liveCount: int = 0
+    private var head: int = -1
+    private var tail: int = -1
+    private var table: array of int = array of int (16)
+    private var usedSlots: int = 0
+    private def modCnt: colList.ModCounter = colList.ModCounter()
+
+    private def rehash = fn mut (newTableCap: int, newEntryCap: int): null -> (
+        def nKeys = (array of ((colList.Box of K)?))(newEntryCap)
+        def nVals = (array of ((colList.Box of V)?))(newEntryCap)
+        def nAlive = array of bool (newEntryCap)
+        def nPrev = array of int (newEntryCap)
+        def nNext = array of int (newEntryCap)
+        def nTable = array of int (newTableCap)
+        def mask = newTableCap - 1
+        var cur = this.head
+        var nCount = 0
+        var nHead = -1
+        var nTail = -1
+        while cur >= 0 then (
+            def kb = this.keys.get(cur)!
+            def vb = this.vals.get(cur)!
+            nKeys.set(nCount, kb)
+            nVals.set(nCount, vb)
+            nAlive.set(nCount, true)
+            nPrev.set(nCount, nTail)
+            nNext.set(nCount, -1)
+            if nTail >= 0 then (nNext.set(nTail, nCount)) else (nHead = nCount)
+            nTail = nCount
+            var slot = colList.detHash(kb.value) & mask
+            while nTable.get(slot) != 0 then (
+                slot = (slot + 1) & mask
+            )
+            nTable.set(slot, nCount + 1)
+            nCount += 1
+            cur = this.nextOrd.get(cur)
+        )
+        this.keys = nKeys
+        this.vals = nVals
+        this.alive = nAlive
+        this.prevOrd = nPrev
+        this.nextOrd = nNext
+        this.entryCount = nCount
+        this.liveCount = nCount
+        this.head = nHead
+        this.tail = nTail
+        this.table = nTable
+        this.usedSlots = nCount
+        null
+    )
+
+    private def findSlot = fn (key: any?): int -> (
+        def mask = this.table.size() - 1
+        var slot = colList.detHash(key) & mask
+        while true then (
+            def encoded = this.table.get(slot)
+            if encoded == 0 then (return -1)
+            if encoded > 0 then (
+                def idx = encoded - 1
+                if this.keys.get(idx)!.value == key then (return slot)
+            )
+            slot = (slot + 1) & mask
+        )
+        -1
+    )
+
+    def size = fn (): int -> (this.liveCount)
+    def isEmpty = fn (): bool -> (this.liveCount == 0)
+    def containsKey = fn (key: any?): bool -> (this.findSlot(key) >= 0)
+
+    def containsValue = fn (value: any?): bool -> (
+        var cur = this.head
+        while cur >= 0 then (
+            if this.vals.get(cur)!.value == value then (return true)
+            cur = this.nextOrd.get(cur)
+        )
+        false
+    )
+
+    def get = fn (key: any?): V? -> (
+        def slot = this.findSlot(key)
+        if slot < 0 then (return null)
+        this.vals.get(this.table.get(slot) - 1)!.value
+    )
+
+    def getOrDefault = fn (key: any?, defaultValue: V): V -> (
+        def slot = this.findSlot(key)
+        if slot < 0 then (return defaultValue)
+        this.vals.get(this.table.get(slot) - 1)!.value
+    )
+
+    def put = fn mut (shared key: K, shared value: V): V? -> (
+        if (this.usedSlots + 1) * 10 >= this.table.size() * 7 or this.entryCount >= this.keys.size() then (
+            var newTCap = this.table.size()
+            if (this.liveCount + 1) * 10 >= newTCap * 6 then (newTCap *= 2)
+            var newECap = this.keys.size()
+            if this.liveCount + 1 >= newECap then (newECap *= 2)
+            this.rehash(newTCap, newECap)
+        )
+        def mask = this.table.size() - 1
+        var slot = colList.detHash(key) & mask
+        var firstTomb = -1
+        while true then (
+            def encoded = this.table.get(slot)
+            if encoded == 0 then (break)
+            if encoded < 0 then (
+                if firstTomb < 0 then (firstTomb = slot)
+            ) else (
+                def idx = encoded - 1
+                if this.keys.get(idx)!.value == key then (
+                    def prev = this.vals.get(idx)!.value
+                    this.vals.set(idx, colList.Box(value))
+                    return prev
+                )
+            )
+            slot = (slot + 1) & mask
+        )
+        def targetSlot = if firstTomb >= 0 then (firstTomb) else (slot)
+        if firstTomb < 0 then (this.usedSlots += 1)
+        def idx = this.entryCount
+        this.entryCount += 1
+        this.keys.set(idx, colList.Box(key))
+        this.vals.set(idx, colList.Box(value))
+        this.alive.set(idx, true)
+        this.prevOrd.set(idx, this.tail)
+        this.nextOrd.set(idx, -1)
+        if this.tail >= 0 then (this.nextOrd.set(this.tail, idx)) else (this.head = idx)
+        this.tail = idx
+        this.table.set(targetSlot, idx + 1)
+        this.liveCount += 1
+        this.modCnt.value += 1
+        null
+    )
+
+    def remove = fn mut (key: any?): V? -> (
+        def slot = this.findSlot(key)
+        if slot < 0 then (return null)
+        def idx = this.table.get(slot) - 1
+        def prev = this.vals.get(idx)!.value
+        this.table.set(slot, -1)
+        this.alive.set(idx, false)
+        this.keys.set(idx, null)
+        this.vals.set(idx, null)
+        def p = this.prevOrd.get(idx)
+        def n = this.nextOrd.get(idx)
+        if p >= 0 then (this.nextOrd.set(p, n)) else (this.head = n)
+        if n >= 0 then (this.prevOrd.set(n, p)) else (this.tail = p)
+        this.liveCount -= 1
+        this.modCnt.value += 1
+        prev
+    )
+
+    def clear = fn mut (): null -> (
+        this.keys = (array of ((colList.Box of K)?))(8)
+        this.vals = (array of ((colList.Box of V)?))(8)
+        this.alive = array of bool (8)
+        this.prevOrd = array of int (8)
+        this.nextOrd = array of int (8)
+        this.entryCount = 0
+        this.liveCount = 0
+        this.head = -1
+        this.tail = -1
+        this.table = array of int (16)
+        this.usedSlots = 0
+        this.modCnt.value += 1
+        null
+    )
+
+    def keyList = fn shared (): list of K -> (
+        def out: list of K = list()
+        var cur = this.head
+        while cur >= 0 then (
+            out.add(this.keys.get(cur)!.value)
+            cur = this.nextOrd.get(cur)
+        )
+        out
+    )
+
+    def keySet = fn shared (): list of K -> (this.keyList())
+
+    def valueList = fn shared (): list of V -> (
+        def out: list of V = list()
+        var cur = this.head
+        while cur >= 0 then (
+            out.add(this.vals.get(cur)!.value)
+            cur = this.nextOrd.get(cur)
+        )
+        out
+    )
+
+    def values = fn shared (): list of V -> (this.valueList())
+
+    def entryList = fn shared (): list of (colList.MapEntry of (K, V)) -> (
+        def out: list of (colList.MapEntry of (K, V)) = list()
+        var cur = this.head
+        while cur >= 0 then (
+            out.add(colList.MapEntry(this.keys.get(cur)!.value, this.vals.get(cur)!.value))
+            cur = this.nextOrd.get(cur)
+        )
+        out
+    )
+
+    def iterator = fn shared (): Iterator of (colList.MapEntry of (K, V)) -> (
+        LinkedMapIterator(this.keys, this.vals, this.nextOrd, this.head, this.modCnt, this.modCnt.value)
+    )
+)

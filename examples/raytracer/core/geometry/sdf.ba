@@ -3,7 +3,7 @@
 ;; (< 0 inside, 0 on surface, > 0 outside) with a tight conservative AABB for BVH acceleration
 ;; and raymarch interval clipping.
 
-def math = import("../math.ba")
+def math = import("std/math")
 def Vec3 = import("../vec3.ba").Vec3
 def AABB = import("../aabb.ba").AABB
 def Describable = import("../interfaces.ba").Describable
@@ -329,11 +329,11 @@ export def SdfRoundCone = record (a: Vec3, b: Vec3, r1: double, r2: double) impl
         def x2: double = x.lengthSquared()
         def y2: double = y * y * this.l2
         def z2: double = z * z * this.l2
-        def k: double = math.sign(this.rr) * this.rr * this.rr * x2
-        if math.sign(z) * this.a2 * z2 > k then (
+        def k: double = math.signum(this.rr) * this.rr * this.rr * x2
+        if math.signum(z) * this.a2 * z2 > k then (
             return math.sqrt(x2 + z2) * this.il2 - this.r2
         )
-        if math.sign(y) * this.a2 * y2 < k then (
+        if math.signum(y) * this.a2 * y2 < k then (
             return math.sqrt(x2 + y2) * this.il2 - this.r1
         )
         (math.sqrt(x2 * this.a2 * this.il2) + y * this.rr) * this.il2 - this.r1

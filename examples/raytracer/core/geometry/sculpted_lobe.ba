@@ -3,7 +3,7 @@
 ;; Uses angle-addition recurrence (zero trig calls per ray step) for smooth 3D organic
 ;; silhouettes with optional contour ink borders and pastel rim highlight bands.
 
-def math = import("../math.ba")
+def math = import("std/math")
 def Vec3 = import("../vec3.ba").Vec3
 def Ray = import("../ray.ba").Ray
 def AABB = import("../aabb.ba").AABB

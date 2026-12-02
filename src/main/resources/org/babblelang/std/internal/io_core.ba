@@ -1,0 +1,412 @@
+;; Internal Layer 3: Portable streams, Path, and Fs interfaces for std/io (BIP051-D7, BIP051-D15).
+;; Zero host dependencies; safe on JVM, wasm-js, wasm-bare, and native.
+
+def text = import("std/text")
+
+def _IoSeal = record () ()
+
+export def IoErrorKind = record (
+    name: string,
+    private _seal: _IoSeal
+) (
+    def toString = fn (): string -> (this.name)
+) static (
+    def NOT_FOUND: IoErrorKind = this("NOT_FOUND", _IoSeal())
+    def PERMISSION_DENIED: IoErrorKind = this("PERMISSION_DENIED", _IoSeal())
+    def ALREADY_EXISTS: IoErrorKind = this("ALREADY_EXISTS", _IoSeal())
+    def IS_DIRECTORY: IoErrorKind = this("IS_DIRECTORY", _IoSeal())
+    def NOT_DIRECTORY: IoErrorKind = this("NOT_DIRECTORY", _IoSeal())
+    def BROKEN_PIPE: IoErrorKind = this("BROKEN_PIPE", _IoSeal())
+    def UNEXPECTED_EOF: IoErrorKind = this("UNEXPECTED_EOF", _IoSeal())
+    def INVALID_DATA: IoErrorKind = this("INVALID_DATA", _IoSeal())
+    def UNSUPPORTED: IoErrorKind = this("UNSUPPORTED", _IoSeal())
+    def OTHER: IoErrorKind = this("OTHER", _IoSeal())
+)
+
+export def IoError = record (
+    kind: IoErrorKind,
+    message: string,
+    path: string? = null
+) ()
+
+export def Metadata = record (
+    size: long,
+    isFile: bool,
+    isDir: bool,
+    modifiedMillis: long
+) ()
+
+export def Reader = interface (
+    def read: fn io mut (mut buf: array of byte, offset: int = ..., len: int = ...): int
+)
+
+export def Writer = interface (
+    def write: fn io mut (buf: array of byte, offset: int = ..., len: int = ...): int
+    def flush: fn io mut (): null
+)
+
+export def Seeker = interface (
+    def seek: fn io mut (offset: long, whence: int): long
+)
+
+export def SEEK_SET: int = 0
+export def SEEK_CUR: int = 1
+export def SEEK_END: int = 2
+
+export def BytesReader = class (
+    private def unique data: array of byte
+) implements Reader, Seeker, Closer (
+    private var pos: int = 0
+
+    def read = fn mut (mut buf: array of byte, offset: int = 0, len: int = -1): int -> (
+        def actualLen = if len < 0 then (buf.size() - offset) else (len)
+        if offset < 0 or actualLen < 0 or offset + actualLen > buf.size() then (
+            throw IoError(IoErrorKind.INVALID_DATA, "Invalid buffer range")
+        )
+        if this.pos >= this.data.size() or actualLen == 0 then (return 0)
+        def avail = this.data.size() - this.pos
+        def n = if actualLen < avail then (actualLen) else (avail)
+        var i = 0
+        while i < n then (
+            buf.set(offset + i, this.data.get(this.pos + i))
+            i += 1
+        )
+        this.pos += n
+        n
+    )
+
+    def seek = fn mut (offset: long, whence: int): long -> (
+        def base = if whence == SEEK_SET then (0L) else if whence == SEEK_CUR then (long(this.pos)) else if whence == SEEK_END then (long(this.data.size())) else (throw IoError(IoErrorKind.INVALID_DATA, "Invalid whence: " + whence))
+        def next = base + offset
+        if next < 0L then (throw IoError(IoErrorKind.INVALID_DATA, "Negative seek position"))
+        def clamped = if next > long(this.data.size()) then (this.data.size()) else (int(next))
+        this.pos = clamped
+        long(this.pos)
+    )
+
+    def close = fn mut (): null -> (null)
+)
+
+export def BytesWriter = class (initialCapacity: int = 64) implements Writer, Closer (
+    private var buf: array of byte = array of byte (if initialCapacity < 16 then (16) else (initialCapacity))
+    private var len: int = 0
+
+    private def ensure = fn mut (minCap: int): null -> (
+        if minCap <= this.buf.size() then (return null)
+        var newCap = this.buf.size() * 2
+        if newCap < minCap then (newCap = minCap)
+        def next = array of byte (newCap)
+        var i = 0
+        while i < this.len then (
+            next.set(i, this.buf.get(i))
+            i += 1
+        )
+        this.buf = next
+        null
+    )
+
+    def write = fn mut (src: array of byte, offset: int = 0, count: int = -1): int -> (
+        def actualLen = if count < 0 then (src.size() - offset) else (count)
+        if offset < 0 or actualLen < 0 or offset + actualLen > src.size() then (
+            throw IoError(IoErrorKind.INVALID_DATA, "Invalid buffer range")
+        )
+        if actualLen == 0 then (return 0)
+        this.ensure(this.len + actualLen)
+        var i = 0
+        while i < actualLen then (
+            this.buf.set(this.len + i, src.get(offset + i))
+            i += 1
+        )
+        this.len += actualLen
+        actualLen
+    )
+
+    def flush = fn mut (): null -> (null)
+    def close = fn mut (): null -> (null)
+    def size = fn (): int -> (this.len)
+
+    def toBytes = fn (): unique array of byte -> (
+        def out = array of byte (this.len)
+        var i = 0
+        while i < this.len then (
+            out.set(i, this.buf.get(i))
+            i += 1
+        )
+        out
+    )
+
+    def toUtf8String = fn (): string -> (text.decodeUtf8Lossy(this.toBytes()))
+)
+
+export def copy = fn io (mut src: Reader, mut dst: Writer, bufSize: int = 8192): long -> (
+    def sz = if bufSize <= 0 then (8192) else (bufSize)
+    def buf = array of byte (sz)
+    var total = 0L
+    while true then (
+        def n = src.read(buf, 0, sz)
+        if n <= 0 then (break)
+        var written = 0
+        while written < n then (
+            def w = dst.write(buf, written, n - written)
+            if w <= 0 then (throw IoError(IoErrorKind.BROKEN_PIPE, "Short write"))
+            written += w
+        )
+        total += long(n)
+    )
+    total
+)
+
+export def readAllBytes = fn io (mut src: Reader): unique array of byte -> (
+    def out = BytesWriter(64)
+    copy(src, out, 4096)
+    out.toBytes()
+)
+
+export def readAllText = fn io (mut src: Reader): string -> (
+    text.decodeUtf8Lossy(readAllBytes(src))
+)
+
+export def BufferedReader = class (
+    private def shared inner: Reader,
+    bufSize: int = 4096
+) implements Reader (
+    private def buf: array of byte = array of byte (if bufSize <= 0 then (4096) else (bufSize))
+    private var pos: int = 0
+    private var limit: int = 0
+
+    private def fill = fn io mut (): bool -> (
+        this.pos = 0
+        this.limit = this.inner.read(this.buf, 0, this.buf.size())
+        this.limit > 0
+    )
+
+    def read = fn io mut (mut dst: array of byte, offset: int = 0, len: int = -1): int -> (
+        def actualLen = if len < 0 then (dst.size() - offset) else (len)
+        if actualLen == 0 then (return 0)
+        if this.pos >= this.limit then (
+            if not this.fill() then (return 0)
+        )
+        def avail = this.limit - this.pos
+        def n = if actualLen < avail then (actualLen) else (avail)
+        var i = 0
+        while i < n then (
+            dst.set(offset + i, this.buf.get(this.pos + i))
+            i += 1
+        )
+        this.pos += n
+        n
+    )
+
+    def readLine = fn io mut (): string? -> (
+        def lineBytes = BytesWriter(64)
+        def one = array of byte (1)
+        var sawAny = false
+        while true then (
+            if this.pos >= this.limit then (
+                if not this.fill() then (break)
+            )
+            def b = this.buf.get(this.pos)
+            this.pos += 1
+            sawAny = true
+            if b == byte(10) then (break)
+            one.set(0, b)
+            lineBytes.write(one, 0, 1)
+        )
+        if not sawAny then (return null)
+        def raw = lineBytes.toBytes()
+        if raw.size() > 0 and raw.get(raw.size() - 1) == byte(13) then (
+            def trimmed = array of byte (raw.size() - 1)
+            var i = 0
+            while i < trimmed.size() then (
+                trimmed.set(i, raw.get(i))
+                i += 1
+            )
+            return text.decodeUtf8Lossy(trimmed)
+        )
+        text.decodeUtf8Lossy(raw)
+    )
+
+    def readAllText = fn io mut (): string -> (readAllText(this))
+)
+
+export def BufferedWriter = class (
+    private def shared inner: Writer,
+    bufSize: int = 4096
+) implements Writer (
+    private def buf: array of byte = array of byte (if bufSize <= 0 then (4096) else (bufSize))
+    private var len: int = 0
+
+    def flush = fn io mut (): null -> (
+        if this.len > 0 then (
+            var written = 0
+            while written < this.len then (
+                def w = this.inner.write(this.buf, written, this.len - written)
+                if w <= 0 then (throw IoError(IoErrorKind.BROKEN_PIPE, "Short flush"))
+                written += w
+            )
+            this.len = 0
+        )
+        this.inner.flush()
+    )
+
+    def write = fn io mut (src: array of byte, offset: int = 0, count: int = -1): int -> (
+        def actualLen = if count < 0 then (src.size() - offset) else (count)
+        if actualLen == 0 then (return 0)
+        if actualLen >= this.buf.size() then (
+            this.flush()
+            return this.inner.write(src, offset, actualLen)
+        )
+        if this.len + actualLen > this.buf.size() then (this.flush())
+        var i = 0
+        while i < actualLen then (
+            this.buf.set(this.len + i, src.get(offset + i))
+            i += 1
+        )
+        this.len += actualLen
+        actualLen
+    )
+
+    def writeString = fn io mut (s: string): null -> (
+        def bytes = text.encodeUtf8(s)
+        this.write(bytes, 0, bytes.size())
+        null
+    )
+
+    def writeLine = fn io mut (s: string): null -> (
+        this.writeString(s)
+        this.writeString("\n")
+    )
+)
+
+;; Deterministic resource disposal with @BORROWED callback enforcement (BIP051-D7).
+;; Requiring a unique (or deeply immutable) return from f statically prevents returning res.
+export def using = fn of (R: Closer, T) io calling f (unique res: R, f: fn (mut R): unique T): unique T -> (
+    try (
+        f(res)
+    ) finally (
+        res.close()
+    )
+)
+
+def normalizeSlashes = fn (s: string): string -> (
+    def sb = text.StringBuilder()
+    var i = 0
+    while i < s.length() then (
+        def c = s.charAt(i)
+        sb.appendChar(if c == '\\' then ('/') else (c))
+        i += 1
+    )
+    sb.toString()
+)
+
+export def Path = record (
+    raw: string
+) (
+    def isAbsolute = fn (): bool -> (
+        def s = normalizeSlashes(this.raw)
+        if s.length() == 0 then (return false)
+        if s.charAt(0) == '/' then (return true)
+        s.length() >= 3 and s.charAt(1) == ':' and s.charAt(2) == '/'
+    )
+
+    def normalize = fn (): Path -> (
+        def s = normalizeSlashes(this.raw)
+        def abs = s.length() > 0 and s.charAt(0) == '/'
+        def parts: list of string = list()
+        var start = 0
+        var i = 0
+        while i <= s.length() then (
+            if i == s.length() or s.charAt(i) == '/' then (
+                if i > start then (
+                    def seg = s.substring(start, i)
+                    if seg == "." then (
+                        null
+                    ) else if seg == ".." then (
+                        if not parts.isEmpty() and parts.get(parts.size() - 1) != ".." then (
+                            parts.remove(parts.size() - 1)
+                        ) else if not abs then (
+                            parts.add("..")
+                        )
+                    ) else (
+                        parts.add(seg)
+                    )
+                )
+                start = i + 1
+            )
+            i += 1
+        )
+        def joined = text.join(parts, "/")
+        if abs then (Path("/" + joined)) else if joined.length() == 0 then (Path(".")) else (Path(joined))
+    )
+
+    def join = fn (other: Path | string): Path -> (
+        def child = match other
+            case def p: Path then (p.raw)
+            case def s: string then (s)
+        if child.length() == 0 then (return this)
+        def childPath = Path(child)
+        if childPath.isAbsolute() then (return childPath)
+        def base = normalizeSlashes(this.raw)
+        if base.length() == 0 or base == "." then (return Path(child))
+        if base.charAt(base.length() - 1) == '/' then (Path(base + child)) else (Path(base + "/" + child))
+    )
+
+    def fileName = fn (): string? -> (
+        def n = this.normalize().raw
+        if n == "/" or n == "." or n.length() == 0 then (return null)
+        def idx = n.lastIndexOf("/")
+        if idx < 0 then (n) else (n.substring(idx + 1))
+    )
+
+    def parent = fn (): Path? -> (
+        def n = this.normalize().raw
+        if n == "/" or n == "." or n.length() == 0 then (return null)
+        def idx = n.lastIndexOf("/")
+        if idx < 0 then (null) else if idx == 0 then (Path("/")) else (Path(n.substring(0, idx)))
+    )
+
+    def extension = fn (): string? -> (
+        def name = this.fileName()
+        if name == null then (return null)
+        def dot = name.lastIndexOf(".")
+        if dot <= 0 or dot == name.length() - 1 then (null) else (name.substring(dot + 1))
+    )
+
+    def withExtension = fn (ext: string): Path -> (
+        def name = this.fileName()
+        if name == null then (return this)
+        def dot = name.lastIndexOf(".")
+        def stem = if dot <= 0 then (name) else (name.substring(0, dot))
+        def newName = if ext.length() == 0 then (stem) else (stem + "." + ext)
+        def p = this.parent()
+        if p == null then (Path(newName)) else (p.join(newName))
+    )
+
+    def toString = fn (): string -> (this.raw)
+)
+
+export def pathString = fn (p: Path | string): string -> (
+    match p
+        case def path: Path then (path.raw)
+        case def s: string then (s)
+)
+
+export def FileReader = interface extends Reader, Closer ()
+export def FileWriter = interface extends Writer, Closer ()
+
+export def Fs = interface (
+    def openRead: fn io (p: Path | string): unique FileReader
+    def openWrite: fn io (p: Path | string, append: bool = ...): unique FileWriter
+    def readBytes: fn io (p: Path | string): unique array of byte
+    def readText: fn io (p: Path | string): string
+    def writeBytes: fn io (p: Path | string, data: array of byte): null
+    def writeText: fn io (p: Path | string, content: string): null
+    def exists: fn io (p: Path | string): bool
+    def isFile: fn io (p: Path | string): bool
+    def isDir: fn io (p: Path | string): bool
+    def listDir: fn io (p: Path | string): list of string
+    def mkdirs: fn io (p: Path | string): null
+    def remove: fn io (p: Path | string): bool
+    def rename: fn io (from: Path | string, to: Path | string): null
+    def stat: fn io (p: Path | string): Metadata
+)

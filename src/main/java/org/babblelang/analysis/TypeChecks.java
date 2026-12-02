@@ -173,6 +173,15 @@ final class TypeChecks {
         if (definition != null) {
             return resolveDefinition(definition, path, 1, type, forInterface, 0);
         }
+        if (path.size() == 1) {
+            Class<?> preludeJava = BlockScopes.preludeProtocolClass(path.get(0));
+            if (preludeJava != null) {
+                return loadJava(preludeJava.getName(), type, forInterface);
+            }
+            if (pass.preludeAtoms != null && BlockScopes.isPreludeAtomType(path.get(0))) {
+                return pass.preludeAtoms.resolveType(path, 0, type, forInterface);
+            }
+        }
         if (path.get(0).equals("java") || path.get(0).equals("javax")) {
             return loadJava(String.join(".", path), type, forInterface);
         }
@@ -196,7 +205,7 @@ final class TypeChecks {
                 || depth > 16) {
             throw notStatic(type);
         }
-        BabbleParser.ExpressionContext value = def.value;
+        ParserRuleContext value = ScopeAnalysis.unwrap(def.value);
         if (index == path.size()
                 && value instanceof BabbleParser.InterfaceExpressionContext iface) {
             return pass.typeNodes.get(iface);
@@ -211,8 +220,8 @@ final class TypeChecks {
         ScopeNode scope = pass.definitionScopes.get(def);
         // def Shape = shapes.Shape, or import("shapes.ba").Shape: an export of a module.
         if (value instanceof BabbleParser.SelectorContext selector
-                && selector.expression() != null) {
-            ModuleInterface module = moduleOf(selector.expression(), scope, depth + 1);
+                && selector.nonOrExpr() != null) {
+            ModuleInterface module = moduleOf(selector.nonOrExpr(), scope, depth + 1);
             if (module != null) {
                 List<String> rest = new ArrayList<>();
                 rest.add(ScopeAnalysis.selectorName(selector));
@@ -221,8 +230,8 @@ final class TypeChecks {
             }
         }
         // def Shape = Other, an immutable alias.
-        if (value instanceof BabbleParser.SelectorContext alias && alias.expression() == null) {
-            ParserRuleContext target = resolveName(alias.ID().getText(), scope);
+        if (value instanceof BabbleParser.SelectorContext alias && alias.nonOrExpr() == null) {
+            ParserRuleContext target = resolveName(alias.ident().getText(), scope);
             if (target != null) {
                 return resolveDefinition(target, path, index, type, forInterface, depth + 1);
             }
@@ -255,17 +264,17 @@ final class TypeChecks {
      * The module an expression holds, when it is known statically: a static import, a {@code def}
      * holding one, or an export of a module that is one.
      */
-    private ModuleInterface moduleOf(
-            BabbleParser.ExpressionContext expression, ScopeNode scope, int depth) {
+    private ModuleInterface moduleOf(ParserRuleContext expression, ScopeNode scope, int depth) {
         if (depth > 16 || expression == null) {
             return null;
         }
+        expression = ScopeAnalysis.unwrap(expression);
         if (expression instanceof BabbleParser.CallContext call) {
             return pass.modules.get(call);
         }
         if (expression instanceof BabbleParser.SelectorContext selector) {
-            if (selector.expression() != null) {
-                ModuleInterface module = moduleOf(selector.expression(), scope, depth + 1);
+            if (selector.nonOrExpr() != null) {
+                ModuleInterface module = moduleOf(selector.nonOrExpr(), scope, depth + 1);
                 return module != null
                         ? module.exportedModule(ScopeAnalysis.selectorName(selector), depth + 1)
                         : null;
@@ -292,17 +301,18 @@ final class TypeChecks {
     }
 
     /** The literal argument of {@code import("…")}, or null. */
-    private static String importedPackage(BabbleParser.ExpressionContext value) {
+    private static String importedPackage(ParserRuleContext value) {
+        value = ScopeAnalysis.unwrap(value);
         if (value instanceof BabbleParser.CallContext call
-                && call.expression() instanceof BabbleParser.SelectorContext callee
-                && callee.expression() == null
-                && callee.ID().getText().equals("import")
+                && call.nonOrExpr() instanceof BabbleParser.SelectorContext callee
+                && callee.nonOrExpr() == null
+                && callee.ident().getText().equals("import")
                 && call.callParameters().callParameter().size() == 1
-                && call.callParameters().callParameter(0).expression()
+                && ScopeAnalysis.unwrap(call.callParameters().callParameter(0).expression())
                         instanceof BabbleParser.StringContext string) {
             String name = org.babblelang.parser.StringLiterals.decode(string);
             // A file name imports a Babble module, whose members are not known statically.
-            return name.endsWith(".ba") ? null : name;
+            return org.babblelang.runtime.jvm.Module.isBabbleModulePath(name) ? null : name;
         }
         return null;
     }
@@ -714,7 +724,7 @@ final class TypeChecks {
      */
     private void checkAccess(BlockScopes.PendingAccess access) {
         int line = access.ctx().getStart().getLine();
-        if (access.receiver() instanceof BabbleParser.ThisExpressionContext) {
+        if (ScopeAnalysis.unwrap(access.receiver()) instanceof BabbleParser.ThisExpressionContext) {
             ScopeNode thisScope = BlockScopes.thisScope(access.scope());
             if (thisScope.kind == ScopeNode.Kind.INTERFACE_BODY) {
                 if (!isInterfaceMember(thisScope.type, access.member())) {
@@ -857,22 +867,24 @@ final class TypeChecks {
      * construction through a name bound to a class literal, or a name bound to one of these, none
      * of them mutable.
      */
-    private TypeNode staticClassOf(
-            BabbleParser.ExpressionContext expression, ScopeNode scope, int depth) {
+    private TypeNode staticClassOf(ParserRuleContext expression, ScopeNode scope, int depth) {
         if (depth > 8) {
             return null;
         }
+        expression = ScopeAnalysis.unwrap(expression);
         if (expression instanceof BabbleParser.ObjectExpressionContext) {
             return pass.typeNodes.get(expression);
         }
         if (expression instanceof BabbleParser.CallContext call) {
-            BabbleParser.ExpressionContext callee = call.expression();
+            ParserRuleContext callee = call.nonOrExpr();
             if (callee instanceof BabbleParser.ClassExpressionContext) {
                 return pass.typeNodes.get(callee);
             }
             BabbleParser.DefExpressionContext def = definitionOf(callee, scope);
-            if (def != null && def.value instanceof BabbleParser.ClassExpressionContext) {
-                return pass.typeNodes.get(def.value);
+            if (def != null
+                    && ScopeAnalysis.unwrap(def.value)
+                            instanceof BabbleParser.ClassExpressionContext cls) {
+                return pass.typeNodes.get(cls);
             }
             return null;
         }
@@ -885,10 +897,11 @@ final class TypeChecks {
 
     /** The immutable lexical {@code def} a plain name refers to, or null. */
     private BabbleParser.DefExpressionContext definitionOf(
-            BabbleParser.ExpressionContext expression, ScopeNode scope) {
+            ParserRuleContext expression, ScopeNode scope) {
+        expression = ScopeAnalysis.unwrap(expression);
         if (expression instanceof BabbleParser.SelectorContext selector
-                && selector.expression() == null) {
-            ParserRuleContext definition = resolveName(selector.ID().getText(), scope);
+                && selector.nonOrExpr() == null) {
+            ParserRuleContext definition = resolveName(selector.ident().getText(), scope);
             if (definition instanceof BabbleParser.DefExpressionContext def
                     && !ScopeAnalysis.isVar(def)) {
                 return def;

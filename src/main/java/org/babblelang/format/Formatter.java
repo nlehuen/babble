@@ -209,7 +209,7 @@ public final class Formatter {
                 boolean isTypeApplyCall =
                         parent instanceof BabbleParser.CallParametersContext
                                 && parent.getParent() instanceof BabbleParser.CallContext call
-                                && call.expression() instanceof BabbleParser.TypeApplyContext;
+                                && call.nonOrExpr() instanceof BabbleParser.TypeApplyContext;
                 callParentheses[index] =
                         (parent instanceof BabbleParser.CallParametersContext && !isTypeApplyCall)
                                 || parent instanceof BabbleParser.SuperExpressionContext
@@ -492,6 +492,7 @@ public final class Formatter {
                 || type == BabbleLexer.BANG
                 || restEllipsis[token.getTokenIndex()]
                 || spreadEllipsis[before.getTokenIndex()]
+                || before.getType() == BabbleLexer.TILDE
                 || before.getType() == BabbleLexer.MINUS
                         && unaryMinus[before.getTokenIndex()]
                         && type != BabbleLexer.MINUS) {

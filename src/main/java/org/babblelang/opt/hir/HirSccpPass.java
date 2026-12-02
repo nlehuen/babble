@@ -1479,12 +1479,15 @@ public final class HirSccpPass implements HirPass {
                                         u.meta()));
                 if (sFold instanceof HirExpr.Const fc) return commitPureFold(cur, fc, rewriting);
             }
-            if (u.op() == HirExpr.UnaryOp.NEGATE
+            if ((u.op() == HirExpr.UnaryOp.NEGATE || u.op() == HirExpr.UnaryOp.BIT_NOT)
                     && (cur.meta().kind() == PrimitiveKind.INT
                             || cur.meta().kind() == PrimitiveKind.LONG)) {
                 IntBounds ob = op.lat().boundsFor(cur.operand().meta().kind());
                 if (ob != null) {
-                    IntBounds nb = IntBounds.negate(ob, cur.meta().kind());
+                    IntBounds nb =
+                            u.op() == HirExpr.UnaryOp.BIT_NOT
+                                    ? IntBounds.bitNot(ob, cur.meta().kind())
+                                    : IntBounds.negate(ob, cur.meta().kind());
                     HirExpr annotated =
                             HirSccpBounds.attachBounds(cur, nb, cur.meta().kind(), rewriting);
                     return new Eval(annotated, Lat.ofBounds(nb, cur.meta().kind()));
@@ -1558,7 +1561,7 @@ public final class HirSccpPass implements HirPass {
             }
 
             PrimitiveKind out = cur.meta().kind();
-            if (b.op().isArithmetic()
+            if ((b.op().isArithmetic() || b.op().isBitwise())
                     && (out == PrimitiveKind.INT || out == PrimitiveKind.LONG)
                     && IntBounds.isDiscreteIntegral(lk)
                     && IntBounds.isDiscreteIntegral(rk)) {

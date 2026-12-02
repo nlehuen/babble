@@ -89,6 +89,15 @@ final class HirConstFolder {
             return null;
         }
         PrimitiveKind rk = u.meta().kind();
+        if (u.op() == HirExpr.UnaryOp.BIT_NOT) {
+            Object inverted =
+                    switch (rk) {
+                        case INT -> ~n.intValue();
+                        case LONG -> ~n.longValue();
+                        default -> null;
+                    };
+            return inverted != null ? applyWidening(inverted, rk, u.meta()) : null;
+        }
         Object negated =
                 switch (rk) {
                     case INT -> -n.intValue();
@@ -210,6 +219,21 @@ final class HirConstFolder {
         }
 
         PrimitiveKind rk = b.meta().kind();
+        if (rk == PrimitiveKind.BOOL
+                && b.op().isBitwise()
+                && !b.op().isShift()
+                && lc.value() instanceof Boolean lb
+                && rc.value() instanceof Boolean rb) {
+            boolean res =
+                    switch (b.op()) {
+                        case BIT_AND -> lb.booleanValue() & rb.booleanValue();
+                        case BIT_OR -> lb.booleanValue() | rb.booleanValue();
+                        case BIT_XOR -> lb.booleanValue() ^ rb.booleanValue();
+                        default -> throw new IllegalStateException();
+                    };
+            return new HirExpr.Const(
+                    res, b.meta().withKind(PrimitiveKind.BOOL).withWideningRank(-1));
+        }
         if (!rk.isPrimitive()
                 || !(lc.value() instanceof Number ln)
                 || !(rc.value() instanceof Number rn)
@@ -232,6 +256,12 @@ final class HirConstFolder {
                                         rn.intValue() != 0
                                                 ? Math.floorMod(ln.intValue(), rn.intValue())
                                                 : null;
+                                case BIT_AND -> ln.intValue() & rn.intValue();
+                                case BIT_OR -> ln.intValue() | rn.intValue();
+                                case BIT_XOR -> ln.intValue() ^ rn.intValue();
+                                case SHL -> ln.intValue() << rn.intValue();
+                                case SHR -> ln.intValue() >> rn.intValue();
+                                case USHR -> ln.intValue() >>> rn.intValue();
                                 default -> null;
                             };
                     case LONG ->
@@ -247,6 +277,12 @@ final class HirConstFolder {
                                         rn.longValue() != 0L
                                                 ? Math.floorMod(ln.longValue(), rn.longValue())
                                                 : null;
+                                case BIT_AND -> ln.longValue() & rn.longValue();
+                                case BIT_OR -> ln.longValue() | rn.longValue();
+                                case BIT_XOR -> ln.longValue() ^ rn.longValue();
+                                case SHL -> ln.longValue() << rn.intValue();
+                                case SHR -> ln.longValue() >> rn.intValue();
+                                case USHR -> ln.longValue() >>> rn.intValue();
                                 default -> null;
                             };
                     case FLOAT ->

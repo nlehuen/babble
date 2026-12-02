@@ -1,0 +1,202 @@
+;; Internal Layer 1: Statically acyclic pure-Babble ArrayList & collection primitives (BIP051-D10, BIP051-D17).
+
+export def Box of T = class (def value: T) ()
+
+export def ModCounter = class (var value: int = 0) ()
+
+export def detHash = fn (v: any?): int -> (
+    match v
+        case null then (0)
+        case def s: string then (
+            var h = 0
+            var i = 0
+            def n = s.length()
+            while i < n then (
+                h = h * 31 + int(s.charAt(i))
+                i += 1
+            )
+            h ^ (h >>> 16)
+        )
+        case def n: int then (n ^ (n >>> 16))
+        case def n: long then (
+            def x = int(((n ^ (n >>> 32)) << 32) >> 32)
+            x ^ (x >>> 16)
+        )
+        case def b: bool then (if b then (1231) else (1237))
+        case def c: char then (int(c))
+        case def d: double then (
+            def bits = java.lang.Double.doubleToLongBits(d)
+            def x = int(((bits ^ (bits >>> 32)) << 32) >> 32)
+            x ^ (x >>> 16)
+        )
+        case def f: float then (
+            def x = java.lang.Float.floatToIntBits(f)
+            x ^ (x >>> 16)
+        )
+        else (0)
+)
+
+export def MapEntry of (K, V) = record (
+    key: K,
+    value: V
+) (
+    def getKey = fn (): K -> (this.key)
+    def getValue = fn (): V -> (this.value)
+)
+
+def ArrayListIterator of T = class (
+    private def snap: array of ((Box of T)?),
+    private def len: int,
+    private def modCnt: ModCounter,
+    private def expectedMod: int
+) implements Iterator of T (
+    private var idx: int = 0
+
+    def hasNext = fn (): bool -> (this.idx < this.len)
+
+    def next = fn mut (): T -> (
+        if this.modCnt.value != this.expectedMod then (
+            throw exception("ConcurrentModificationException")
+        )
+        if this.idx >= this.len then (
+            throw exception("No more elements")
+        )
+        def b = this.snap.get(this.idx)!
+        this.idx += 1
+        b.value
+    )
+)
+
+export def ArrayList of T = class (initialCapacity: int = 8) implements Iterable of T (
+    private var data: array of ((Box of T)?) = (array of ((Box of T)?))(if initialCapacity < 4 then (4) else (initialCapacity))
+    private var len: int = 0
+    private def modCnt: ModCounter = ModCounter()
+
+    private def ensureCapacity = fn mut (needed: int): null -> (
+        if needed <= this.data.size() then (return null)
+        var newCap = this.data.size() * 2
+        if newCap < needed then (newCap = needed)
+        def next = (array of ((Box of T)?))(newCap)
+        var i = 0
+        while i < this.len then (
+            next.set(i, this.data.get(i))
+            i += 1
+        )
+        this.data = next
+        null
+    )
+
+    def size = fn (): int -> (this.len)
+
+    def isEmpty = fn (): bool -> (this.len == 0)
+
+    def get = fn (index: int): T -> (
+        if index < 0 or index >= this.len then (
+            throw exception("Index out of bounds: " + index)
+        )
+        this.data.get(index)!.value
+    )
+
+    def set = fn mut (index: int, shared value: T): T -> (
+        if index < 0 or index >= this.len then (
+            throw exception("Index out of bounds: " + index)
+        )
+        def prev = this.data.get(index)!.value
+        this.data.set(index, Box(value))
+        prev
+    )
+
+    def add = fn mut (shared value: T): bool -> (
+        this.ensureCapacity(this.len + 1)
+        this.data.set(this.len, Box(value))
+        this.len += 1
+        this.modCnt.value += 1
+        true
+    )
+
+    def addAt = fn mut (index: int, shared value: T): null -> (
+        if index < 0 or index > this.len then (
+            throw exception("Index out of bounds: " + index)
+        )
+        this.ensureCapacity(this.len + 1)
+        var i = this.len
+        while i > index then (
+            this.data.set(i, this.data.get(i - 1))
+            i -= 1
+        )
+        this.data.set(index, Box(value))
+        this.len += 1
+        this.modCnt.value += 1
+        null
+    )
+
+    def removeAt = fn mut (index: int): T -> (
+        if index < 0 or index >= this.len then (
+            throw exception("Index out of bounds: " + index)
+        )
+        def removed = this.data.get(index)!.value
+        var i = index
+        while i + 1 < this.len then (
+            this.data.set(i, this.data.get(i + 1))
+            i += 1
+        )
+        this.len -= 1
+        this.data.set(this.len, null)
+        this.modCnt.value += 1
+        removed
+    )
+
+    def remove = fn mut (index: int): T -> (this.removeAt(index))
+
+    def indexOf = fn (value: any?): int -> (
+        var i = 0
+        while i < this.len then (
+            if this.data.get(i)!.value == value then (return i)
+            i += 1
+        )
+        -1
+    )
+
+    def lastIndexOf = fn (value: any?): int -> (
+        var i = this.len - 1
+        while i >= 0 then (
+            if this.data.get(i)!.value == value then (return i)
+            i -= 1
+        )
+        -1
+    )
+
+    def contains = fn (value: any?): bool -> (this.indexOf(value) >= 0)
+
+    def removeValue = fn mut (value: any?): bool -> (
+        def idx = this.indexOf(value)
+        if idx < 0 then (return false)
+        this.removeAt(idx)
+        true
+    )
+
+    def clear = fn mut (): null -> (
+        var i = 0
+        while i < this.len then (
+            this.data.set(i, null)
+            i += 1
+        )
+        this.len = 0
+        this.modCnt.value += 1
+        null
+    )
+
+    def toList = fn shared (): list of T -> (
+        def out: list of T = list()
+        var i = 0
+        while i < this.len then (
+            out.add(this.data.get(i)!.value)
+            i += 1
+        )
+        out
+    )
+
+    def iterator = fn shared (): Iterator of T -> (
+        ArrayListIterator(this.data, this.len, this.modCnt, this.modCnt.value)
+    )
+)

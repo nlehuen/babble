@@ -1,0 +1,27 @@
+;; Layer 0: Compiler & Intrinsic Core (BIP051-D1, BIP051-D2, BIP051-D22).
+;; Zero host dependencies; portable across JVM, wasm-js, wasm-bare, and native.
+;; Auto-imported into the implicit prelude (BIP051-D6, BIP051-D22).
+
+export def Iterable of T = type java.lang.Iterable of T
+export def Iterator of T = type java.util.Iterator of T
+export def Comparable of T = type java.lang.Comparable of T
+export def Comparator of T = type java.util.Comparator of T
+export def Appendable = type java.lang.Appendable
+
+export def Closer = interface (
+    def close: fn io mut (): null
+)
+
+export def MemoryBuffer = interface (
+    def size: fn (): int
+    def getByte: fn (index: int): byte
+    def setByte: fn mut (index: int, value: byte): null
+    def copyTo: fn (srcOff: int, mut dst: array of byte, dstOff: int, len: int): null
+    def copyFrom: fn mut (dstOff: int, src: array of byte, srcOff: int, len: int): null
+)
+
+export def Allocator = interface (
+    def alloc: fn mut (size: int, align: int = ...): unique MemoryBuffer
+    def free: fn mut (unique buf: MemoryBuffer): null
+    def realloc: fn mut (unique buf: MemoryBuffer, newSize: int, align: int = ...): unique MemoryBuffer
+)

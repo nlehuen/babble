@@ -1,7 +1,7 @@
 ;; Core material library: immutable record materials (Lambertian, Metal, Dielectric, Emissive, Toon).
 
-def math = import("math.ba")
-def Rng = import("rng.ba").Rng
+def math = import("std/math")
+def Rng = import("std/sys").Lcg32
 def Vec3 = import("vec3.ba").Vec3
 def Ray = import("ray.ba").Ray
 def HitRecord = import("interfaces.ba").HitRecord
@@ -73,7 +73,8 @@ export def Dielectric = record (refractionIndex: double) implements Material (
     def reflectance = fn (cosine: double, refractionIndex: double): double -> (
         var r0: double = (1.0 - refractionIndex) / (1.0 + refractionIndex)
         r0 *= r0
-        r0 + (1.0 - r0) * math.powInt(1.0 - cosine, 5)
+        def x: double = 1.0 - cosine
+        r0 + (1.0 - r0) * (x * (x * (x * (x * x))))
     )
 )
 

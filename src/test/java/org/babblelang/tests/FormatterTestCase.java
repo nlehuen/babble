@@ -495,15 +495,21 @@ public class FormatterTestCase {
      */
     @Test
     public void testEveryScript() throws Exception {
-        List<Path> scripts;
-        try (Stream<Path> examples = Files.walk(Path.of("examples"));
-                Stream<Path> axioms = Files.walk(Path.of("src/main/java/org/babblelang/axioms"))) {
-            scripts =
-                    Stream.concat(examples, axioms)
-                            .filter(path -> path.toString().endsWith(".ba"))
-                            .sorted()
-                            .toList();
+        Path stdRoot = Path.of("src/main/resources/org/babblelang/std");
+        List<Path> scripts = new ArrayList<>();
+        for (Path root :
+                List.of(
+                        Path.of("examples"),
+                        Path.of("src/main/java/org/babblelang/axioms"),
+                        stdRoot)) {
+            if (!Files.exists(root)) {
+                continue;
+            }
+            try (Stream<Path> walk = Files.walk(root)) {
+                walk.filter(path -> path.toString().endsWith(".ba")).forEach(scripts::add);
+            }
         }
+        scripts.sort(java.util.Comparator.naturalOrder());
         Assertions.assertFalse(scripts.isEmpty());
         for (Path script : scripts) {
             String original = Files.readString(script);
@@ -513,9 +519,12 @@ public class FormatterTestCase {
             Assertions.assertTrue(
                     formatted.lines().noneMatch(line -> line.endsWith(" ") || line.contains("\t")),
                     script.toString());
-            if (script.startsWith(Path.of("src/main/java/org/babblelang/axioms"))) {
+            if (script.startsWith(Path.of("src/main/java/org/babblelang/axioms"))
+                    || script.startsWith(stdRoot)) {
                 Assertions.assertEquals(
-                        original, formatted, "Axiom file is not formatter-clean: " + script);
+                        original,
+                        formatted,
+                        "Standard/axiom file is not formatter-clean: " + script);
             }
         }
     }

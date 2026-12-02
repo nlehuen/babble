@@ -34,6 +34,7 @@ axiom java.lang.Comparable of T: class (
 
 axiom java.lang.Double: class notnull (
 ) static (
+    def doubleToLongBits: fn nothrow (value: double): long
     def doubleToRawLongBits: fn nothrow (value: double): long
     def longBitsToDouble: fn nothrow (bits: long): double
 )
@@ -50,6 +51,7 @@ axiom java.lang.Error: class (
 
 axiom java.lang.Float: class notnull (
 ) static (
+    def floatToIntBits: fn nothrow (value: float): int
     def floatToRawIntBits: fn nothrow (value: float): int
     def intBitsToFloat: fn nothrow (bits: int): float
 )
@@ -96,15 +98,15 @@ axiom java.lang.Math: class (
     def log: fn nothrow foldable
     def log10: fn nothrow foldable
     def log1p: fn nothrow
-    def max: fn nothrow foldable
-    def min: fn nothrow foldable
+    def max: fn nothrow commutative associative foldable
+    def min: fn nothrow commutative associative foldable
     def nextDown: fn nothrow
     def nextUp: fn nothrow
     def pow: fn nothrow foldable
     def rint: fn nothrow idempotent foldable
     def round: fn nothrow foldable
     def scalb: fn nothrow
-    def signum: fn nothrow foldable
+    def signum: fn nothrow idempotent foldable
     def sin: fn nothrow foldable
     def sinh: fn nothrow foldable
     def sqrt: fn nothrow foldable
@@ -143,25 +145,25 @@ axiom java.lang.Short: class notnull (
 axiom java.lang.StrictMath: class (
 ) static (
     def IEEEremainder: fn nothrow
-    def acos: fn nothrow
-    def asin: fn nothrow
-    def atan: fn nothrow
-    def atan2: fn nothrow
-    def cbrt: fn nothrow
-    def cos: fn nothrow
-    def cosh: fn nothrow
-    def exp: fn nothrow
+    def acos: fn nothrow foldable
+    def asin: fn nothrow foldable
+    def atan: fn nothrow foldable
+    def atan2: fn nothrow foldable
+    def cbrt: fn nothrow foldable
+    def cos: fn nothrow foldable
+    def cosh: fn nothrow foldable
+    def exp: fn nothrow foldable
     def expm1: fn nothrow
-    def hypot: fn nothrow
-    def log: fn nothrow
-    def log10: fn nothrow
+    def hypot: fn nothrow foldable
+    def log: fn nothrow foldable
+    def log10: fn nothrow foldable
     def log1p: fn nothrow
-    def pow: fn nothrow
-    def sin: fn nothrow
-    def sinh: fn nothrow
-    def sqrt: fn nothrow
-    def tan: fn nothrow
-    def tanh: fn nothrow
+    def pow: fn nothrow foldable
+    def sin: fn nothrow foldable
+    def sinh: fn nothrow foldable
+    def sqrt: fn nothrow foldable
+    def tan: fn nothrow foldable
+    def tanh: fn nothrow foldable
 )
 
 axiom java.lang.String: class notnull (

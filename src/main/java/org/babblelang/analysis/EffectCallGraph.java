@@ -160,6 +160,9 @@ final class EffectCallGraph {
                 if (un.op() == TypedExpr.UnaryKind.NEGATE) {
                     addOperatorTargets(
                             ctx, un.operand().type(), Operators.NEGATE, callableSet, out);
+                } else if (un.op() == TypedExpr.UnaryKind.BIT_NOT) {
+                    addOperatorTargets(
+                            ctx, un.operand().type(), Operators.BIT_NOT, callableSet, out);
                 }
             }
             case TypedExpr.Assign assign -> {

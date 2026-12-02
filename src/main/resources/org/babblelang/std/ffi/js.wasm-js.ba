@@ -1,0 +1,16 @@
+;; Layer 2: WebAssembly/JS-only host interop helpers (BIP051-D12).
+;; Compile-time gated out on JVM and wasm-bare.
+
+axiom wasm.babble_js.has_global: fn io (name: string!): int
+axiom wasm.babble_js.typeof_global: fn io (name: string!): string!
+axiom wasm.babble_js.json_quote: fn pure (s: string!): string!
+
+export def JsValue = record (
+    raw: string
+) (
+    def toString = fn (): string -> (this.raw)
+)
+
+export def hasGlobal = fn io (name: string): bool -> (wasm.babble_js.has_global(name) != 0)
+export def typeofGlobal = fn io (name: string): string -> (wasm.babble_js.typeof_global(name))
+export def jsonQuote = fn (s: string): string -> (wasm.babble_js.json_quote(s))

@@ -116,13 +116,13 @@ final class CallSolver {
             if (hasFrozenJavaMethod(callee)) {
                 return Type.frozen(result);
             }
-            BabbleParser.ExpressionContext unwrapped = ctx.expression();
+            ParserRuleContext unwrapped = ScopeAnalysis.unwrap(ctx.nonOrExpr());
             while (unwrapped instanceof BabbleParser.BlockExpressionContext b
                     && b.block().expression().size() == 1) {
-                unwrapped = b.block().expression(0);
+                unwrapped = ScopeAnalysis.unwrap(b.block().expression(0));
             }
-            if (unwrapped instanceof BabbleParser.SelectorContext sel && sel.expression() != null) {
-                Type recv = checker.walk.types.get(sel.expression());
+            if (unwrapped instanceof BabbleParser.SelectorContext sel && sel.nonOrExpr() != null) {
+                Type recv = checker.walk.types.get(sel.nonOrExpr());
                 if (recv != null && Type.withoutNull(recv) instanceof Type.Frozen) {
                     return Type.frozen(result);
                 }
@@ -161,12 +161,12 @@ final class CallSolver {
         }
         if (callee instanceof Type.Union union) {
             if (Type.containsNull(union)) {
-                checker.warn(ctx.expression().getText() + " is not callable", ctx);
+                checker.warn(ctx.nonOrExpr().getText() + " is not callable", ctx);
                 return Type.ERROR;
             }
             for (Type member : union.members()) {
                 if (!TypeAlgebra.isCallable(member)) {
-                    checker.warn(ctx.expression().getText() + " is not callable", ctx);
+                    checker.warn(ctx.nonOrExpr().getText() + " is not callable", ctx);
                     return Type.ERROR;
                 }
             }
@@ -218,7 +218,7 @@ final class CallSolver {
                             relaxed,
                             arguments,
                             ctx,
-                            ctx.expression().getText(),
+                            ctx.nonOrExpr().getText(),
                             expected);
             return instantiateCapturedCallings(result, function.parameters(), arguments);
         }
@@ -290,7 +290,7 @@ final class CallSolver {
                 List<Method> candidates =
                         javaCalls.matchingGenericJavaMethods(all, receiverEnv, explicitTypeArgs);
                 if (candidates.isEmpty()) {
-                    checker.warn(ctx.expression().getText() + " is not generic", ctx);
+                    checker.warn(ctx.nonOrExpr().getText() + " is not generic", ctx);
                     synthAll(arguments);
                     return Type.ERROR;
                 }
@@ -343,7 +343,7 @@ final class CallSolver {
                     expected,
                     recordTarget);
         }
-        checker.warn(ctx.expression().getText() + " is not callable", ctx);
+        checker.warn(ctx.nonOrExpr().getText() + " is not callable", ctx);
         return Type.ERROR;
     }
 
@@ -1546,10 +1546,10 @@ final class CallSolver {
             }
             return paramInputHasSyntheticTypeVar(Type.withoutNull(expectedArg));
         }
-        BabbleParser.ExpressionContext unwrapped = argExpr;
+        ParserRuleContext unwrapped = ScopeAnalysis.unwrap(argExpr);
         while (unwrapped instanceof BabbleParser.BlockExpressionContext block
                 && block.block().expression().size() == 1) {
-            unwrapped = block.block().expression(0);
+            unwrapped = ScopeAnalysis.unwrap(block.block().expression(0));
         }
         if (unwrapped instanceof BabbleParser.SelectorContext selector
                 && checker.callableTyper.isGenericFunctionSelector(selector)
@@ -1596,13 +1596,13 @@ final class CallSolver {
         }
         if (target instanceof Type.Overloaded) {
             checker.warn(
-                    "Cannot apply type arguments to an overload set: " + ctx.expression().getText(),
+                    "Cannot apply type arguments to an overload set: " + ctx.nonOrExpr().getText(),
                     ctx.typeArguments());
             return Type.ERROR;
         }
         if (target instanceof Type.CoreCollection cc) {
             if (!cc.typeArguments().isEmpty()) {
-                checker.warn(ctx.expression().getText() + " is not generic", ctx.typeArguments());
+                checker.warn(ctx.nonOrExpr().getText() + " is not generic", ctx.typeArguments());
                 return Type.ERROR;
             }
             int expectedArity =
@@ -1624,7 +1624,7 @@ final class CallSolver {
         }
         if (target instanceof Type.Function fn) {
             if (fn.typeParameters().isEmpty()) {
-                checker.warn(ctx.expression().getText() + " is not generic", ctx.typeArguments());
+                checker.warn(ctx.nonOrExpr().getText() + " is not generic", ctx.typeArguments());
                 return Type.ERROR;
             }
             if (fn.typeParameters().size() != explicitTypeArgs.size()) {
@@ -1684,7 +1684,7 @@ final class CallSolver {
         }
         if (target instanceof Type.ClassValue cv && !cv.node().isInterface()) {
             if (!cv.typeArguments().isEmpty()) {
-                checker.warn(ctx.expression().getText() + " is not generic", ctx.typeArguments());
+                checker.warn(ctx.nonOrExpr().getText() + " is not generic", ctx.typeArguments());
                 return Type.ERROR;
             }
             TypeNode node = cv.node();
@@ -1717,7 +1717,7 @@ final class CallSolver {
         }
         if (target instanceof Type.JavaClassValue jcv) {
             if (!jcv.typeArguments().isEmpty()) {
-                checker.warn(ctx.expression().getText() + " is not generic", ctx.typeArguments());
+                checker.warn(ctx.nonOrExpr().getText() + " is not generic", ctx.typeArguments());
                 return Type.ERROR;
             }
             Class<?> java = jcv.type();
@@ -1763,7 +1763,7 @@ final class CallSolver {
         }
         if (target instanceof Type.JavaMethod method) {
             if (!method.methodTypeArguments().isEmpty()) {
-                checker.warn(ctx.expression().getText() + " is not generic", ctx.typeArguments());
+                checker.warn(ctx.nonOrExpr().getText() + " is not generic", ctx.typeArguments());
                 return Type.ERROR;
             }
             List<Method> all = JavaTypes.methods(method.owner(), method.name());
@@ -1782,13 +1782,13 @@ final class CallSolver {
                             TypeAnnotations.typeArgumentNode(ctx.typeArguments(), badM.index()));
                     return Type.ERROR;
                 }
-                checker.warn(ctx.expression().getText() + " is not generic", ctx.typeArguments());
+                checker.warn(ctx.nonOrExpr().getText() + " is not generic", ctx.typeArguments());
                 return Type.ERROR;
             }
             return new Type.JavaMethod(
                     method.owner(), method.typeArguments(), method.name(), explicitTypeArgs);
         }
-        checker.warn(ctx.expression().getText() + " is not generic", ctx.typeArguments());
+        checker.warn(ctx.nonOrExpr().getText() + " is not generic", ctx.typeArguments());
         return Type.ERROR;
     }
 }

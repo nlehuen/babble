@@ -126,7 +126,8 @@ public final class AxiomChecker {
         } else if (file != null) {
             for (BabbleParser.ExpressionContext expr : file.expression()) {
                 if (!(expr instanceof BabbleParser.DefExpressionContext def)
-                        || !(def.value instanceof BabbleParser.FunctionLiteralContext fn)) {
+                        || !(ScopeAnalysis.unwrap(def.value)
+                                instanceof BabbleParser.FunctionLiteralContext fn)) {
                     continue;
                 }
                 EffectSet effects = analysis.effects().callableEffects(fn);

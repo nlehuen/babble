@@ -43,18 +43,29 @@ public final class PipelineRewritePass implements HirPass {
         int[] nextVarId = {module.nextVarId()};
         int[] rewrites = {0};
         HirEffectAnalysis moduleFx = HirEffectAnalysis.forModule(module);
+        HirStdFuncRewriter.ModuleImports stdFuncImports =
+                HirStdFuncRewriter.scanModuleImports(module);
 
         HirModule updated =
                 HirRewriter.rewriteModule(
                         module,
                         (ownerId, fnId, stmts) -> {
+                            List<HirExpr> afterStd =
+                                    HirStdFuncRewriter.rewriteStatements(
+                                            module,
+                                            ownerId,
+                                            stmts,
+                                            stdFuncImports,
+                                            nextVarId,
+                                            rewrites);
                             HirFunction fn = fnId >= 0 ? module.function(fnId) : null;
                             HirEffectAnalysis fx =
                                     fn != null
                                             ? HirEffectAnalysis.forFunction(fn, module)
                                             : moduleFx;
                             return rewriteBody(
-                                    module, fx, ownerId, stmts, stmts, false, nextVarId, rewrites);
+                                    module, fx, ownerId, afterStd, afterStd, false, nextVarId,
+                                    rewrites);
                         },
                         null,
                         () -> nextVarId[0]);

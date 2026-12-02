@@ -1,6 +1,6 @@
 ;; Rigid-body geometry instance transforms (Translate and RotateY).
 
-def math = import("../math.ba")
+def math = import("std/math")
 def Vec3 = import("../vec3.ba").Vec3
 def Ray = import("../ray.ba").Ray
 def AABB = import("../aabb.ba").AABB
@@ -42,15 +42,15 @@ export def RotateY = class (
     private def bbox: AABB
 
     init (
-        def radians: double = math.degreesToRadians(this.angleDeg)
+        def radians: double = math.toRadians(this.angleDeg)
         this.sinTheta = math.sin(radians)
         this.cosTheta = math.cos(radians)
 
         def b: AABB = this.target.boundingBox()
-        var minX: double = math.infinity
-        var maxX: double = math.negInfinity
-        var minZ: double = math.infinity
-        var maxZ: double = math.negInfinity
+        var minX: double = math.INFINITY
+        var maxX: double = math.NEG_INFINITY
+        var minZ: double = math.INFINITY
+        var maxZ: double = math.NEG_INFINITY
 
         for i in 0..1 then (
             def x: double = if i == 0 then (b.minX) else (b.maxX)

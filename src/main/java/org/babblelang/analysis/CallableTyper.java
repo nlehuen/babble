@@ -81,8 +81,8 @@ final class CallableTyper {
                 if (fnScope.memberOf.isInterface()) {
                     return false;
                 }
-                if (!(fn.getParent() instanceof BabbleParser.DefExpressionContext def
-                        && def.value == fn)) {
+                if (!(ScopeAnalysis.parent(fn) instanceof BabbleParser.DefExpressionContext def
+                        && ScopeAnalysis.isDefValue(def, fn))) {
                     return false;
                 }
                 String memberName = def.name.getText();
@@ -148,7 +148,7 @@ final class CallableTyper {
                             : pm.unique();
             result.add(
                     new Type.Parameter(
-                            parameter.ID().getText(),
+                            parameter.ident().getText(),
                             type,
                             parameter.defaultValue != null,
                             i >= kwStart,
@@ -194,8 +194,8 @@ final class CallableTyper {
 
     void applyContextualType(BabbleParser.FunctionLiteralContext literal, Type expected) {
         if (expected == null
-                && literal.getParent() instanceof BabbleParser.DefExpressionContext def
-                && def.value == literal
+                && ScopeAnalysis.parent(literal) instanceof BabbleParser.DefExpressionContext def
+                && ScopeAnalysis.isDefValue(def, literal)
                 && def.type() != null) {
             expected = checker.annotator.declaredType(def);
         }
@@ -444,21 +444,21 @@ final class CallableTyper {
         }
     }
 
-    static BabbleParser.FunctionLiteralContext unwrapFunctionLiteral(
-            BabbleParser.ExpressionContext expr) {
+    static BabbleParser.FunctionLiteralContext unwrapFunctionLiteral(ParserRuleContext expr) {
+        expr = ScopeAnalysis.unwrap(expr);
         while (expr instanceof BabbleParser.BlockExpressionContext block
                 && block.block().expression().size() == 1) {
-            expr = block.block().expression(0);
+            expr = ScopeAnalysis.unwrap(block.block().expression(0));
         }
         return expr instanceof BabbleParser.FunctionLiteralContext literal ? literal : null;
     }
 
     boolean isGenericFunctionSelector(BabbleParser.SelectorContext selector) {
-        if (selector.expression() == null) {
+        if (selector.nonOrExpr() == null) {
             Object resolved =
                     checker.resolveName(
                             selector,
-                            selector.ID().getText(),
+                            selector.ident().getText(),
                             checker.facts.occurrenceScopes.get(selector));
             if (resolved instanceof BabbleParser.DefExpressionContext def) {
                 if (def.typeParameters() != null) {
@@ -475,7 +475,7 @@ final class CallableTyper {
             }
             return false;
         }
-        if (selector.expression() instanceof BabbleParser.SelectorContext) {
+        if (selector.nonOrExpr() instanceof BabbleParser.SelectorContext) {
             Type t = checker.typer.selectUninstantiated(selector);
             return t instanceof Type.Function fn && !fn.typeParameters().isEmpty();
         }
@@ -859,26 +859,30 @@ final class CallableTyper {
      * member).
      */
     boolean isExactOverloadSetExpr(ParserRuleContext expr) {
+        expr = ScopeAnalysis.unwrap(expr);
         while (expr instanceof BabbleParser.BlockExpressionContext b
                 && b.block().expression().size() == 1) {
-            expr = b.block().expression(0);
+            expr = ScopeAnalysis.unwrap(b.block().expression(0));
         }
         if (expr instanceof BabbleParser.OverloadExpressionContext) {
             return true;
         }
         if (expr instanceof BabbleParser.SelectorContext sel) {
-            if (sel.expression() == null) {
+            if (sel.nonOrExpr() == null) {
                 ScopeNode scope = checker.facts.occurrenceScopes.get(sel);
                 Object resolved =
-                        scope != null ? checker.resolveName(sel, sel.ID().getText(), scope) : null;
+                        scope != null
+                                ? checker.resolveName(sel, sel.ident().getText(), scope)
+                                : null;
                 if (resolved instanceof BabbleParser.DefExpressionContext def
                         && !ScopeAnalysis.isVar(def)) {
                     return def.type() == null
-                            && def.value instanceof BabbleParser.OverloadExpressionContext;
+                            && ScopeAnalysis.unwrap(def.value)
+                                    instanceof BabbleParser.OverloadExpressionContext;
                 }
                 return false;
             }
-            Type recv = checker.walk.types.get(sel.expression());
+            Type recv = checker.walk.types.get(sel.nonOrExpr());
             if (recv instanceof Type.Module) {
                 return true;
             }
@@ -892,7 +896,8 @@ final class CallableTyper {
             if (member != null
                     && member.declaration instanceof BabbleParser.DefExpressionContext def) {
                 return def.type() == null
-                        && def.value instanceof BabbleParser.OverloadExpressionContext;
+                        && ScopeAnalysis.unwrap(def.value)
+                                instanceof BabbleParser.OverloadExpressionContext;
             }
         }
         return false;
@@ -904,27 +909,31 @@ final class CallableTyper {
      * or imported alternatives), or {@code null} if {@code expr} is not a known local overload set.
      */
     List<BabbleParser.FunctionLiteralContext> resolveOverloadLiterals(ParserRuleContext expr) {
+        expr = ScopeAnalysis.unwrap(expr);
         while (expr instanceof BabbleParser.BlockExpressionContext b
                 && b.block().expression().size() == 1) {
-            expr = b.block().expression(0);
+            expr = ScopeAnalysis.unwrap(b.block().expression(0));
         }
         if (expr instanceof BabbleParser.OverloadExpressionContext ov) {
             return checker.walk.overloadAltLiterals.get(ov);
         }
         if (expr instanceof BabbleParser.SelectorContext sel) {
-            if (sel.expression() == null) {
+            if (sel.nonOrExpr() == null) {
                 ScopeNode scope = checker.facts.occurrenceScopes.get(sel);
                 Object resolved =
-                        scope != null ? checker.resolveName(sel, sel.ID().getText(), scope) : null;
+                        scope != null
+                                ? checker.resolveName(sel, sel.ident().getText(), scope)
+                                : null;
                 if (resolved instanceof BabbleParser.DefExpressionContext def
                         && !ScopeAnalysis.isVar(def)
-                        && def.value instanceof BabbleParser.OverloadExpressionContext ov
+                        && ScopeAnalysis.unwrap(def.value)
+                                instanceof BabbleParser.OverloadExpressionContext ov
                         && checker.inFile(ov)) {
                     return checker.walk.overloadAltLiterals.get(ov);
                 }
                 return null;
             }
-            Type recv = checker.walk.types.get(sel.expression());
+            Type recv = checker.walk.types.get(sel.nonOrExpr());
             String memberName = ScopeAnalysis.selectorName(sel);
             TypeNode.Member member = null;
             if (recv instanceof Type.Instance inst && !inst.node().isInterface()) {
@@ -934,7 +943,8 @@ final class CallableTyper {
             }
             if (member != null
                     && member.declaration instanceof BabbleParser.DefExpressionContext def
-                    && def.value instanceof BabbleParser.OverloadExpressionContext ov
+                    && ScopeAnalysis.unwrap(def.value)
+                            instanceof BabbleParser.OverloadExpressionContext ov
                     && checker.inFile(ov)) {
                 return checker.walk.overloadAltLiterals.get(ov);
             }
@@ -1062,10 +1072,11 @@ final class CallableTyper {
     }
 
     private static BabbleParser.ClassExpressionContext unwrapClassExpression(
-            BabbleParser.ExpressionContext expr) {
+            ParserRuleContext expr) {
+        expr = ScopeAnalysis.unwrap(expr);
         while (expr instanceof BabbleParser.BlockExpressionContext block
                 && block.block().expression().size() == 1) {
-            expr = block.block().expression(0);
+            expr = ScopeAnalysis.unwrap(block.block().expression(0));
         }
         return expr instanceof BabbleParser.ClassExpressionContext cls ? cls : null;
     }
@@ -1087,10 +1098,12 @@ final class CallableTyper {
                     checker.walk.nextEscapingTargets.add(cls);
                 }
             }
-            if (result == Type.ERROR && ctx.expression() == null) {
+            if (result == Type.ERROR && ctx.nonOrExpr() == null) {
                 Object resolved =
                         checker.resolveName(
-                                ctx, ctx.ID().getText(), checker.facts.occurrenceScopes.get(ctx));
+                                ctx,
+                                ctx.ident().getText(),
+                                checker.facts.occurrenceScopes.get(ctx));
                 if (resolved instanceof BabbleParser.DefExpressionContext def
                         && checker.inFile(def)) {
                     BabbleParser.FunctionLiteralContext lit = unwrapFunctionLiteral(def.value);

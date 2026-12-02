@@ -624,16 +624,16 @@ public final class HirBuilder {
                             true,
                             false));
         }
+        String opMethod =
+                u.op() == TypedExpr.UnaryKind.BIT_NOT ? Operators.BIT_NOT : Operators.NEGATE;
+        HirExpr.UnaryOp hirOp =
+                u.op() == TypedExpr.UnaryKind.BIT_NOT
+                        ? HirExpr.UnaryOp.BIT_NOT
+                        : HirExpr.UnaryOp.NEGATE;
         TypedLoweringData.OverloadDispatchTarget ovDispatch = lowering.overloadDispatch(u.nodeId());
         if (ovDispatch != null) {
             return callLowerer.lowerOperatorOverload(
-                    u,
-                    u.operand(),
-                    tree.textOf(u.operandSpan()),
-                    Operators.NEGATE,
-                    null,
-                    null,
-                    ovDispatch);
+                    u, u.operand(), tree.textOf(u.operandSpan()), opMethod, null, null, ovDispatch);
         }
         if (lowering.directMethodTarget(u.nodeId()) != null) {
             HirExpr directOp =
@@ -644,20 +644,14 @@ public final class HirBuilder {
                             List.of(),
                             null,
                             callLowerer.operatorSite(
-                                    u.span().line(),
-                                    tree.textOf(u.operandSpan()),
-                                    Operators.NEGATE,
-                                    null),
+                                    u.span().line(), tree.textOf(u.operandSpan()), opMethod, null),
                             metaOf(u));
             if (directOp != null) {
                 return directOp;
             }
         }
         return new HirExpr.Unary(
-                HirExpr.UnaryOp.NEGATE,
-                lowerExpr(u.operand()),
-                tree.textOf(u.operandSpan()),
-                metaOf(u));
+                hirOp, lowerExpr(u.operand()), tree.textOf(u.operandSpan()), metaOf(u));
     }
 
     private HirExpr lowerBinary(TypedExpr.BinaryOp bin) {
@@ -702,6 +696,12 @@ public final class HirBuilder {
                     case "/" -> HirExpr.BinaryOp.DIV;
                     case "//" -> HirExpr.BinaryOp.FLOOR_DIV;
                     case "mod" -> HirExpr.BinaryOp.MOD;
+                    case "<<" -> HirExpr.BinaryOp.SHL;
+                    case ">>" -> HirExpr.BinaryOp.SHR;
+                    case ">>>" -> HirExpr.BinaryOp.USHR;
+                    case "&" -> HirExpr.BinaryOp.BIT_AND;
+                    case "^" -> HirExpr.BinaryOp.BIT_XOR;
+                    case "|" -> HirExpr.BinaryOp.BIT_OR;
                     case "<" -> HirExpr.BinaryOp.LT;
                     case "<=" -> HirExpr.BinaryOp.LTE;
                     case "==" -> HirExpr.BinaryOp.EQ;

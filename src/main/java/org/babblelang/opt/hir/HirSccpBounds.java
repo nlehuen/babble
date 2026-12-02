@@ -1080,6 +1080,12 @@ final class HirSccpBounds {
             case MUL -> IntBounds.mul(lb, rb, out);
             case FLOOR_DIV -> IntBounds.floorDiv(lb, rb, out);
             case MOD -> IntBounds.floorMod(lb, rb, out);
+            case BIT_AND -> IntBounds.bitAnd(lb, rb, out);
+            case BIT_OR -> IntBounds.bitOr(lb, rb, out);
+            case BIT_XOR -> IntBounds.bitXor(lb, rb, out);
+            case SHL -> IntBounds.shl(lb, rb, out);
+            case SHR -> IntBounds.shr(lb, rb, out);
+            case USHR -> IntBounds.ushr(lb, rb, out);
             default -> IntBounds.full(out);
         };
     }
@@ -1093,6 +1099,12 @@ final class HirSccpBounds {
             case "/", "/=" -> HirExpr.BinaryOp.DIV;
             case "//", "//=" -> HirExpr.BinaryOp.FLOOR_DIV;
             case "mod", "mod=" -> HirExpr.BinaryOp.MOD;
+            case "&", "&=" -> HirExpr.BinaryOp.BIT_AND;
+            case "|", "|=" -> HirExpr.BinaryOp.BIT_OR;
+            case "^", "^=" -> HirExpr.BinaryOp.BIT_XOR;
+            case "<<", "<<=" -> HirExpr.BinaryOp.SHL;
+            case ">>", ">>=" -> HirExpr.BinaryOp.SHR;
+            case ">>>", ">>>=" -> HirExpr.BinaryOp.USHR;
             default -> null;
         };
     }

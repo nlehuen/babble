@@ -1,4 +1,27 @@
-;; Curated axioms for java.io (BIP019-I6, BIP030-I2)
+;; Curated axioms for java.io (BIP019-I6, BIP030-I2, BIP051-I5)
+
+axiom java.io.FileInputStream: class (
+) static (
+    def new: fn io (name: string!)
+)
+
+axiom java.io.FileOutputStream: class (
+) static (
+    def new: fn io (name: string!, append: bool)
+)
+
+axiom java.io.InputStream: class (
+    def close: fn io (): null
+    def read: fn io (mut b: (array of byte)!, off: int, len: int): int
+    def readAllBytes: fn io (): (array of byte)!
+)
+
+axiom java.io.OutputStream: class (
+    def close: fn io (): null
+    def flush: fn io (): null
+    def write: fn io (b: (array of byte)!): null
+    def write: fn io (b: (array of byte)!, off: int, len: int): null
+)
 
 axiom java.io.StringWriter: class (
     def getBuffer: fn ...: java.lang.StringBuffer!

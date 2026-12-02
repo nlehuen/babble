@@ -84,7 +84,8 @@ public sealed interface HirExpr
 
     enum UnaryOp {
         NEGATE,
-        NOT
+        NOT,
+        BIT_NOT
     }
 
     enum BinaryOp {
@@ -94,6 +95,12 @@ public sealed interface HirExpr
         DIV("/"),
         FLOOR_DIV("//"),
         MOD("mod"),
+        BIT_AND("&"),
+        BIT_OR("|"),
+        BIT_XOR("^"),
+        SHL("<<"),
+        SHR(">>"),
+        USHR(">>>"),
         LT("<"),
         LTE("<="),
         EQ("=="),
@@ -114,6 +121,20 @@ public sealed interface HirExpr
         public boolean isComparison() {
             return switch (this) {
                 case LT, LTE, EQ, NEQ, GTE, GT -> true;
+                default -> false;
+            };
+        }
+
+        public boolean isBitwise() {
+            return switch (this) {
+                case BIT_AND, BIT_OR, BIT_XOR, SHL, SHR, USHR -> true;
+                default -> false;
+            };
+        }
+
+        public boolean isShift() {
+            return switch (this) {
+                case SHL, SHR, USHR -> true;
                 default -> false;
             };
         }

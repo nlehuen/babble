@@ -59,6 +59,9 @@ final class EffectModifiers {
         for (ModuleInterface module : pass.modules.values()) {
             localAxioms = localAxioms.mergeOver(module.exportedAxioms());
         }
+        if (pass.preludeAtoms != null) {
+            localAxioms = localAxioms.mergeOver(pass.preludeAtoms.exportedAxioms());
+        }
         if (pass.session != null) {
             localAxioms = localAxioms.mergeOver(pass.session.axioms);
         }
@@ -103,24 +106,32 @@ final class EffectModifiers {
         return true;
     }
 
-    static boolean isNamedDefRhs(BabbleParser.FunctionLiteralContext fn) {
+    private static ParserRuleContext climbDefValueWrappers(ParserRuleContext fn) {
         ParserRuleContext cur = fn;
-        while ((cur.getParent() instanceof BabbleParser.BlockExpressionContext blk
-                        && blk.block().expression().size() == 1)
-                || cur.getParent() instanceof BabbleParser.OverloadExpressionContext) {
-            cur = cur.getParent();
+        while (true) {
+            ParserRuleContext p = ScopeAnalysis.parent(cur);
+            if (p instanceof BabbleParser.BlockContext blk
+                    && blk.expression().size() == 1
+                    && blk.getParent() instanceof BabbleParser.BlockExpressionContext be) {
+                cur = be;
+            } else if (p instanceof BabbleParser.OverloadExpressionContext ov) {
+                cur = ov;
+            } else {
+                return cur;
+            }
         }
-        return cur.getParent() instanceof BabbleParser.DefExpressionContext def && def.value == cur;
+    }
+
+    static boolean isNamedDefRhs(BabbleParser.FunctionLiteralContext fn) {
+        ParserRuleContext cur = climbDefValueWrappers(fn);
+        return ScopeAnalysis.parent(cur) instanceof BabbleParser.DefExpressionContext def
+                && ScopeAnalysis.isDefValue(def, cur);
     }
 
     boolean isInterfaceDefault(BabbleParser.FunctionLiteralContext fn) {
-        ParserRuleContext cur = fn;
-        while ((cur.getParent() instanceof BabbleParser.BlockExpressionContext blk
-                        && blk.block().expression().size() == 1)
-                || cur.getParent() instanceof BabbleParser.OverloadExpressionContext) {
-            cur = cur.getParent();
-        }
-        if (cur.getParent() instanceof BabbleParser.DefExpressionContext def && def.value == cur) {
+        ParserRuleContext cur = climbDefValueWrappers(fn);
+        if (ScopeAnalysis.parent(cur) instanceof BabbleParser.DefExpressionContext def
+                && ScopeAnalysis.isDefValue(def, cur)) {
             LoweringTargets.DefTarget target = pass.analysis.lowering().defTarget(def);
             return target != null && target.kind() == LoweringTargets.DefKind.DEFAULT;
         }
@@ -131,14 +142,9 @@ final class EffectModifiers {
         if (isInterfaceDefault(fn)) {
             return true;
         }
-        ParserRuleContext cur = fn;
-        while ((cur.getParent() instanceof BabbleParser.BlockExpressionContext blk
-                        && blk.block().expression().size() == 1)
-                || cur.getParent() instanceof BabbleParser.OverloadExpressionContext) {
-            cur = cur.getParent();
-        }
-        return cur.getParent() instanceof BabbleParser.DefExpressionContext def
-                && def.value == cur
+        ParserRuleContext cur = climbDefValueWrappers(fn);
+        return ScopeAnalysis.parent(cur) instanceof BabbleParser.DefExpressionContext def
+                && ScopeAnalysis.isDefValue(def, cur)
                 && checker.callableTyper.isExported(def);
     }
 
@@ -624,26 +630,29 @@ final class EffectModifiers {
         return null;
     }
 
-    private static String importedJavaPackageName(BabbleParser.ExpressionContext expr) {
+    private static String importedJavaPackageName(ParserRuleContext expr) {
+        expr = ScopeAnalysis.unwrap(expr);
         if (expr instanceof BabbleParser.CallContext call
-                && call.expression() instanceof BabbleParser.SelectorContext sel
-                && sel.expression() == null
-                && ("import".equals(sel.ID().getText()) || "importe".equals(sel.ID().getText()))
+                && call.nonOrExpr() instanceof BabbleParser.SelectorContext sel
+                && sel.nonOrExpr() == null
+                && ("import".equals(sel.ident().getText())
+                        || "importe".equals(sel.ident().getText()))
                 && call.callParameters().callParameter().size() == 1
-                && call.callParameters().callParameter(0).expression()
+                && ScopeAnalysis.unwrap(call.callParameters().callParameter(0).expression())
                         instanceof BabbleParser.StringContext str) {
             String name = org.babblelang.parser.StringLiterals.decode(str);
-            return name.endsWith(".ba") ? null : name;
+            return org.babblelang.runtime.jvm.Module.isBabbleModulePath(name) ? null : name;
         }
         return null;
     }
 
-    private static List<String> staticSelectorPath(BabbleParser.ExpressionContext expr) {
+    private static List<String> staticSelectorPath(ParserRuleContext expr) {
+        expr = ScopeAnalysis.unwrap(expr);
         if (expr instanceof BabbleParser.SelectorContext sel) {
-            if (sel.expression() == null) {
-                return List.of(sel.ID().getText());
+            if (sel.nonOrExpr() == null) {
+                return List.of(sel.ident().getText());
             }
-            List<String> prefix = staticSelectorPath(sel.expression());
+            List<String> prefix = staticSelectorPath(sel.nonOrExpr());
             if (prefix == null) {
                 return null;
             }
@@ -792,7 +801,7 @@ final class EffectModifiers {
             return;
         }
         Set<String> seen = new HashSet<>();
-        for (org.antlr.v4.runtime.tree.TerminalNode id : effectPrefix.callingClause().ID()) {
+        for (BabbleParser.IdentContext id : effectPrefix.callingClause().ident()) {
             String name = id.getText();
             if (!seen.add(name)) {
                 checker.effectDiagnostic(
@@ -885,10 +894,10 @@ final class EffectModifiers {
             BabbleParser.FunctionLiteralContext fn, BabbleParser.FnParamContext param) {
         if (fn.effectPrefix() == null
                 || fn.effectPrefix().callingClause() == null
-                || param.ID() == null) {
+                || param.ident() == null) {
             return false;
         }
-        String name = param.ID().getText();
+        String name = param.ident().getText();
         return inCallingClause(fn, name)
                 && !fn.fnParameters().fnParam().contains(param)
                 && TypeAnnotations.enclosingParameter(fn.effectPrefix(), name) == param;
@@ -901,11 +910,11 @@ final class EffectModifiers {
         if (fn.effectPrefix() == null || fn.effectPrefix().callingClause() == null) {
             return false;
         }
-        for (org.antlr.v4.runtime.tree.TerminalNode id : fn.effectPrefix().callingClause().ID()) {
+        for (BabbleParser.IdentContext id : fn.effectPrefix().callingClause().ident()) {
             String name = id.getText();
             boolean own =
                     fn.fnParameters().fnParam().stream()
-                            .anyMatch(p -> p.ID() != null && name.equals(p.ID().getText()));
+                            .anyMatch(p -> p.ident() != null && name.equals(p.ident().getText()));
             if (!own && TypeAnnotations.enclosingParameter(fn.effectPrefix(), name) != null) {
                 return true;
             }
@@ -925,7 +934,7 @@ final class EffectModifiers {
         if (prefix == null || prefix.callingClause() == null) {
             return false;
         }
-        for (org.antlr.v4.runtime.tree.TerminalNode id : prefix.callingClause().ID()) {
+        for (BabbleParser.IdentContext id : prefix.callingClause().ident()) {
             if (name.equals(id.getText())) {
                 return true;
             }
@@ -952,10 +961,10 @@ final class EffectModifiers {
     private static Set<Integer> resolveForwardedParamIndices(
             BabbleParser.EffectPrefixContext prefix, List<BabbleParser.FnParamContext> fnParams) {
         Set<Integer> indices = new java.util.LinkedHashSet<>();
-        for (org.antlr.v4.runtime.tree.TerminalNode id : prefix.callingClause().ID()) {
+        for (BabbleParser.IdentContext id : prefix.callingClause().ident()) {
             String name = id.getText();
             for (int i = 0; i < fnParams.size(); i++) {
-                if (name.equals(fnParams.get(i).ID().getText())) {
+                if (name.equals(fnParams.get(i).ident().getText())) {
                     indices.add(i);
                     break;
                 }

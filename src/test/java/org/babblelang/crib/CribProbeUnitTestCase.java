@@ -45,12 +45,19 @@ public class CribProbeUnitTestCase {
         Assertions.assertTrue(CoverageScopes.Scope.FRONT_END.credits("O1"));
         Assertions.assertFalse(CoverageScopes.Scope.FRONT_END.credits("interpret"));
         Assertions.assertTrue(CoverageScopes.Scope.SHARED_RUNTIME.credits("O2"));
+        Assertions.assertTrue(CoverageScopes.Scope.STDLIB.credits("O1"));
+        Assertions.assertFalse(CoverageScopes.Scope.STDLIB.credits("interpret"));
         for (CoverageScopes.Scope scope : CoverageScopes.Scope.values()) {
             Assertions.assertFalse(scope.credits("wasm-O1"), scope.name());
         }
         Assertions.assertEquals(
                 CoverageScopes.Scope.OPTIMIZER_O2,
                 CoverageScopes.scopeOf("org.babblelang.opt.hir.HirSccpPass$Lattice"));
+        Assertions.assertEquals(
+                CoverageScopes.Scope.STDLIB, CoverageScopes.scopeOf("babble.std.math$jvm$ba"));
+        Assertions.assertEquals(
+                CoverageScopes.Scope.STDLIB,
+                CoverageScopes.scopeOf("babble.std.internal.col_list$ba$List"));
         Assertions.assertEquals(
                 CoverageScopes.Scope.EXCLUDED, CoverageScopes.scopeOf("org.babblelang.Main$1"));
     }

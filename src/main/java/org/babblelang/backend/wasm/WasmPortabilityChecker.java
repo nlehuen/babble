@@ -51,7 +51,8 @@ public final class WasmPortabilityChecker {
                     "concat",
                     "repeat",
                     "split",
-                    "toCharArray");
+                    "toCharArray",
+                    "copyValueOf");
 
     private static final Set<String> PORTABLE_COLLECTION_METHODS =
             Set.of(
@@ -130,6 +131,35 @@ public final class WasmPortabilityChecker {
                     "hashCode",
                     "toString");
 
+    private static final Set<String> PORTABLE_MATH_EXACT_METHODS =
+            Set.of("sqrt", "floor", "ceil", "rint", "round", "abs", "min", "max", "copySign");
+
+    private static final Set<String> PORTABLE_INT_BIT_METHODS =
+            Set.of(
+                    "numberOfLeadingZeros",
+                    "numberOfTrailingZeros",
+                    "bitCount",
+                    "rotateLeft",
+                    "rotateRight");
+
+    private static final Set<String> PORTABLE_FLOAT_BIT_METHODS =
+            Set.of(
+                    "floatToRawIntBits",
+                    "floatToIntBits",
+                    "intBitsToFloat",
+                    "isNaN",
+                    "isInfinite",
+                    "isFinite");
+
+    private static final Set<String> PORTABLE_DOUBLE_BIT_METHODS =
+            Set.of(
+                    "doubleToRawLongBits",
+                    "doubleToLongBits",
+                    "longBitsToDouble",
+                    "isNaN",
+                    "isInfinite",
+                    "isFinite");
+
     private static final Set<String> WASM_BARE_FORBIDDEN_NAMES =
             Set.of(
                     "print",
@@ -193,6 +223,7 @@ public final class WasmPortabilityChecker {
             if (!PORTABLE_STRING_METHODS.contains(name)) return null;
             if ("split".equals(name) && arity != 1 && arity != 2) return null;
             if ("replace".equals(name) && arity != 2) return null;
+            if ("copyValueOf".equals(name) && arity != 3) return null;
             return "string";
         }
         if (owner == CharSequence.class) {
@@ -253,6 +284,39 @@ public final class WasmPortabilityChecker {
         }
         if (CoreRuntimeTypes.isRange(owner)) {
             return PORTABLE_RANGE_METHODS.contains(name) ? "range" : null;
+        }
+        if (owner == Math.class || owner == StrictMath.class) {
+            return PORTABLE_MATH_EXACT_METHODS.contains(name) ? "math" : null;
+        }
+        if (owner == Integer.class) {
+            return PORTABLE_INT_BIT_METHODS.contains(name)
+                            && java.lang.reflect.Modifier.isStatic(m.getModifiers())
+                    ? "int_bits"
+                    : null;
+        }
+        if (owner == Long.class) {
+            return PORTABLE_INT_BIT_METHODS.contains(name)
+                            && java.lang.reflect.Modifier.isStatic(m.getModifiers())
+                    ? "long_bits"
+                    : null;
+        }
+        if (owner == Float.class) {
+            return PORTABLE_FLOAT_BIT_METHODS.contains(name)
+                            && java.lang.reflect.Modifier.isStatic(m.getModifiers())
+                    ? "float_bits"
+                    : null;
+        }
+        if (owner == Double.class) {
+            return PORTABLE_DOUBLE_BIT_METHODS.contains(name)
+                            && java.lang.reflect.Modifier.isStatic(m.getModifiers())
+                    ? "double_bits"
+                    : null;
+        }
+        if (owner == Comparable.class && "compareTo".equals(name) && arity == 1) {
+            return "comparable";
+        }
+        if (owner == java.util.Comparator.class && "compare".equals(name) && arity == 2) {
+            return "comparator";
         }
         if (owner == Object.class
                 && (name.equals("equals") || name.equals("hashCode") || name.equals("toString"))) {
@@ -316,7 +380,7 @@ public final class WasmPortabilityChecker {
         for (HirClass cls : mod.classes().values()) {
             if (!cls.javaInterfaces().isEmpty()) {
                 for (Class<?> jf : cls.javaInterfaces()) {
-                    if (jf != Appendable.class) {
+                    if (!isPortableProtocolInterface(jf)) {
                         out.add(new Diagnostic(cls.line(), jf.getName()));
                     }
                 }
@@ -347,7 +411,7 @@ public final class WasmPortabilityChecker {
                         && (jvmIface.startsWith("java/")
                                 || jvmIface.startsWith("javax/")
                                 || jvmIface.startsWith("jdk/"))
-                        && !"java/lang/Appendable".equals(jvmIface)) {
+                        && !isPortableProtocolInterfaceJvmName(jvmIface)) {
                     out.add(new Diagnostic(iface.line(), jvmIface.replace('/', '.')));
                 }
             }
@@ -502,7 +566,7 @@ public final class WasmPortabilityChecker {
                             || !(c.args().get(0).value() instanceof HirExpr.Const cst
                                     && cst.value() instanceof String path)) {
                         out.add(new Diagnostic(line, "dynamic import"));
-                    } else if (!path.endsWith(".ba")) {
+                    } else if (!org.babblelang.common.LogicalPaths.isBabbleModulePath(path)) {
                         out.add(new Diagnostic(line, "Java package import: " + path));
                     }
                 } else {
@@ -789,6 +853,8 @@ public final class WasmPortabilityChecker {
                 || fqcn.equals("java.lang.CharSequence")
                 || fqcn.equals("java.lang.Object")
                 || fqcn.equals("java.lang.Iterable")
+                || fqcn.equals("java.lang.Comparable")
+                || fqcn.equals("java.util.Comparator")
                 || fqcn.equals("java.lang.Appendable")
                 || fqcn.equals("java.io.Writer")
                 || fqcn.equals("java.io.PrintWriter")
@@ -804,6 +870,22 @@ public final class WasmPortabilityChecker {
                 || fqcn.equals("java.lang.Exception")
                 || fqcn.equals("java.lang.RuntimeException")
                 || CoreRuntimeTypes.ofClassName(fqcn) != null;
+    }
+
+    private static boolean isPortableProtocolInterface(Class<?> jf) {
+        return jf == Appendable.class
+                || jf == Iterable.class
+                || jf == java.util.Iterator.class
+                || jf == Comparable.class
+                || jf == java.util.Comparator.class;
+    }
+
+    private static boolean isPortableProtocolInterfaceJvmName(String jvmName) {
+        return "java/lang/Appendable".equals(jvmName)
+                || "java/lang/Iterable".equals(jvmName)
+                || "java/util/Iterator".equals(jvmName)
+                || "java/lang/Comparable".equals(jvmName)
+                || "java/util/Comparator".equals(jvmName);
     }
 
     private static boolean containsNonPortableJava(HirArrayElementType type) {

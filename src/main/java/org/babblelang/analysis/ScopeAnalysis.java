@@ -193,15 +193,52 @@ public final class ScopeAnalysis {
     }
 
     /**
-     * Name selected by a qualified ({@code expr.memberName}) or unqualified ({@code ID}) selector.
+     * Unwraps transparent {@link BabbleParser.ValueExpressionContext} wrappers introduced by the
+     * {@code nonOrExpr} grammar split ({@code BIP051-D21}).
+     */
+    public static ParserRuleContext unwrap(ParserRuleContext ctx) {
+        return ctx instanceof BabbleParser.ValueExpressionContext v ? v.nonOrExpr() : ctx;
+    }
+
+    /**
+     * Semantic parent, skipping transparent {@link BabbleParser.ValueExpressionContext} wrappers.
+     */
+    public static ParserRuleContext parent(ParserRuleContext ctx) {
+        if (ctx == null) {
+            return null;
+        }
+        ParserRuleContext p = ctx.getParent();
+        while (p instanceof BabbleParser.ValueExpressionContext) {
+            p = p.getParent();
+        }
+        return p;
+    }
+
+    /** True when {@code expr} (ignoring {@code ValueExpressionContext}) is {@code def.value}. */
+    public static boolean isDefValue(
+            BabbleParser.DefExpressionContext def, ParserRuleContext expr) {
+        return def != null && def.value != null && unwrap(def.value) == unwrap(expr);
+    }
+
+    /** Identifier terminal of an {@code ident} ({@code ID | IO}) context. */
+    public static TerminalNode identTerminal(BabbleParser.IdentContext ctx) {
+        if (ctx == null) {
+            return null;
+        }
+        return ctx.ID() != null ? ctx.ID() : ctx.IO();
+    }
+
+    /**
+     * Name selected by a qualified ({@code expr.memberName}) or unqualified ({@code ident})
+     * selector.
      */
     public static String selectorName(BabbleParser.SelectorContext ctx) {
-        return ctx.memberName() != null ? ctx.memberName().getText() : ctx.ID().getText();
+        return ctx.memberName() != null ? ctx.memberName().getText() : ctx.ident().getText();
     }
 
     /** Token of the name selected by a qualified or unqualified selector. */
     public static Token selectorToken(BabbleParser.SelectorContext ctx) {
-        return ctx.memberName() != null ? ctx.memberName().getStart() : ctx.ID().getSymbol();
+        return ctx.memberName() != null ? ctx.memberName().getStart() : ctx.ident().getStart();
     }
 
     /**
@@ -209,16 +246,15 @@ public final class ScopeAnalysis {
      * {@code expr?.member}).
      */
     public static boolean isValidAssignTarget(BabbleParser.AssignExpressionContext ctx) {
-        return ctx.lhs instanceof BabbleParser.SelectorContext sel && sel.safe == null;
+        return unwrap(ctx.lhs) instanceof BabbleParser.SelectorContext sel && sel.safe == null;
     }
 
     /**
      * Receiver expression of a qualified assignment ({@code expr.member = v}), or {@code null} for
      * {@code x = v}.
      */
-    public static BabbleParser.ExpressionContext assignReceiver(
-            BabbleParser.AssignExpressionContext ctx) {
-        return ctx.lhs instanceof BabbleParser.SelectorContext sel ? sel.expression() : null;
+    public static ParserRuleContext assignReceiver(BabbleParser.AssignExpressionContext ctx) {
+        return unwrap(ctx.lhs) instanceof BabbleParser.SelectorContext sel ? sel.nonOrExpr() : null;
     }
 
     /**
@@ -226,12 +262,14 @@ public final class ScopeAnalysis {
      * assignment.
      */
     public static String assignName(BabbleParser.AssignExpressionContext ctx) {
-        return ctx.lhs instanceof BabbleParser.SelectorContext sel ? selectorName(sel) : null;
+        return unwrap(ctx.lhs) instanceof BabbleParser.SelectorContext sel
+                ? selectorName(sel)
+                : null;
     }
 
     /** Token of the target name of an assignment. */
     public static Token assignToken(BabbleParser.AssignExpressionContext ctx) {
-        return ctx.lhs instanceof BabbleParser.SelectorContext sel
+        return unwrap(ctx.lhs) instanceof BabbleParser.SelectorContext sel
                 ? selectorToken(sel)
                 : ctx.lhs.getStart();
     }
@@ -371,13 +409,13 @@ public final class ScopeAnalysis {
     /** Identifier terminal of a class, function, or function-type parameter. */
     public static TerminalNode paramId(ParserRuleContext param) {
         if (param instanceof BabbleParser.ClassParamContext cp) {
-            return cp.ID();
+            return identTerminal(cp.ident());
         }
         if (param instanceof BabbleParser.FnParamContext fp) {
-            return fp.ID();
+            return identTerminal(fp.ident());
         }
         if (param instanceof BabbleParser.FnTypeParamContext ftp) {
-            return ftp.ID();
+            return identTerminal(ftp.ident());
         }
         throw new IllegalArgumentException("Not a parameter context: " + param);
     }
@@ -462,7 +500,7 @@ public final class ScopeAnalysis {
             return List.of(name.coreTypeKeyword().getText());
         }
         List<String> path = new ArrayList<>();
-        path.add(name.ID().getText());
+        path.add(name.ident().getText());
         for (BabbleParser.MemberNameContext m : name.memberName()) {
             path.add(m.getText());
         }
@@ -474,8 +512,8 @@ public final class ScopeAnalysis {
      * is anonymous.
      */
     public static String definedName(ParserRuleContext expression) {
-        if (expression.getParent() instanceof BabbleParser.DefExpressionContext def
-                && def.value == expression) {
+        if (parent(expression) instanceof BabbleParser.DefExpressionContext def
+                && isDefValue(def, expression)) {
             return def.name.getText();
         }
         return null;
@@ -483,7 +521,7 @@ public final class ScopeAnalysis {
 
     public static String functionName(BabbleParser.FunctionLiteralContext function) {
         ParserRuleContext cur = function;
-        while (cur.getParent() instanceof BabbleParser.OverloadExpressionContext ov) {
+        while (parent(cur) instanceof BabbleParser.OverloadExpressionContext ov) {
             cur = ov;
         }
         return definedName(cur);
@@ -604,18 +642,18 @@ public final class ScopeAnalysis {
             return !transitivelyDependsOn(imported, moduleInterface);
         }
         // Static Java package import `import("java...")`: no Babble module code executes.
-        if (call.expression() instanceof BabbleParser.SelectorContext sel
-                && sel.expression() == null
+        if (call.nonOrExpr() instanceof BabbleParser.SelectorContext sel
+                && sel.nonOrExpr() == null
                 && "import".equals(selectorName(sel))
                 && call.callParameters().callParameter().size() == 1) {
             BabbleParser.CallParameterContext arg = call.callParameters().callParameter(0);
             if (arg.memberName() == null
                     && arg.spread == null
-                    && arg.expression() instanceof BabbleParser.StringContext string
+                    && unwrap(arg.expression()) instanceof BabbleParser.StringContext string
                     && resolveLexicalDecl(sel, "import") == null) {
                 // Only treat as Java package import when it did NOT resolve to a Babble module.
                 String lit = org.babblelang.parser.StringLiterals.decode(string);
-                return !lit.endsWith(".ba");
+                return !org.babblelang.runtime.jvm.Module.isBabbleModulePath(lit);
             }
         }
         return false;

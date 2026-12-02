@@ -1,0 +1,26 @@
+;; Layer 2: WebAssembly/JS overlay for std/time (BIP051-D4, BIP051-D7).
+
+def core = import("./internal/time_core.ba")
+
+axiom wasm.babble_time.now_nanos: fn io (): long
+axiom wasm.babble_time.epoch_millis: fn io (): long
+axiom wasm.babble_time.sleep_millis: fn io (ms: long): null
+
+export def Duration = core.Duration
+export def Instant = core.Instant
+export def Clock = core.Clock
+export def FakeClock = core.FakeClock
+
+def JsClock = class () implements core.Clock (
+    def now = fn io (): core.Instant -> (core.Instant(wasm.babble_time.now_nanos()))
+    def epochMillis = fn io (): long -> (wasm.babble_time.epoch_millis())
+
+    def sleep = fn io mut (d: core.Duration): null -> (
+        if d.nanos <= 0L then (return null)
+        def ms = (d.nanos + 999999L) // 1000000L
+        wasm.babble_time.sleep_millis(ms)
+        null
+    )
+)
+
+export def clock: core.Clock = JsClock()

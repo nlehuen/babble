@@ -13,7 +13,7 @@
 ;;     rounded pillar (SdfTwist with Lipschitz stepScale relaxation)
 ;;   - Procedural studio checkerboard floor (RaymarchedSdf + MaterialField) and dual studio softboxes
 
-def math = import("../core/math.ba")
+def math = import("std/math")
 def Vec3 = import("../core/vec3.ba").Vec3
 def Material = import("../core/interfaces.ba").Material
 def Lambertian = import("../core/materials.ba").Lambertian

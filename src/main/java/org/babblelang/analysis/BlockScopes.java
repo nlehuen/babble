@@ -51,7 +51,7 @@ public final class BlockScopes extends BabbleBaseVisitor<Void> {
 
     record PendingAccess(
             ParserRuleContext ctx,
-            BabbleParser.ExpressionContext receiver,
+            ParserRuleContext receiver,
             String member,
             boolean assignment,
             ScopeNode scope) {}
@@ -84,8 +84,38 @@ public final class BlockScopes extends BabbleBaseVisitor<Void> {
     final List<PendingImport> imports = new ArrayList<>();
     final List<PendingAxiomExpr> axiomExpressions = new ArrayList<>();
 
+    /**
+     * Implicit prelude pure-Babble interfaces exported by {@code std/atoms} ({@code BIP051-D22}).
+     */
+    static final Set<String> PRELUDE_ATOM_TYPES = Set.of("Closer", "MemoryBuffer", "Allocator");
+
+    static boolean isPreludeAtomType(String name) {
+        return name != null && PRELUDE_ATOM_TYPES.contains(name);
+    }
+
+    /**
+     * Zero-wrapper JVM/Wasm protocol aliases exposed in the implicit prelude ({@code BIP051-D22}).
+     */
+    static Class<?> preludeProtocolClass(String name) {
+        return switch (name) {
+            case "Iterable" -> java.lang.Iterable.class;
+            case "Iterator" -> java.util.Iterator.class;
+            case "Comparable" -> java.lang.Comparable.class;
+            case "Comparator" -> java.util.Comparator.class;
+            case "Appendable" -> java.lang.Appendable.class;
+            default -> null;
+        };
+    }
+
+    private record PendingPreludeAtom(String name, ScopeNode scope, int line) {}
+
     /** The interfaces of the files imported statically, by import call. */
     final Map<BabbleParser.CallContext, ModuleInterface> modules = new LinkedHashMap<>();
+
+    /** Lazily loaded {@code std/atoms} module when a prelude atom type is referenced unshadowed. */
+    ModuleInterface preludeAtoms;
+
+    private final List<PendingPreludeAtom> preludeAtomRefs = new ArrayList<>();
 
     /** The interactive session the file is an input of, or null. */
     final AnalysisSession session;
@@ -122,6 +152,7 @@ public final class BlockScopes extends BabbleBaseVisitor<Void> {
             typeNodes.putAll(session.typeNodes);
             definitionScopes.putAll(session.definitionScopes);
             modules.putAll(session.modules);
+            preludeAtoms = session.preludeAtoms;
             if (session.scope != null) {
                 scopes.push(session.scope);
             }
@@ -187,12 +218,22 @@ public final class BlockScopes extends BabbleBaseVisitor<Void> {
                     self.addDependency(imported);
                 }
             }
+            if ((pass.moduleKey == null || !pass.moduleKey.startsWith("std:atoms@"))
+                    && !pass.preludeAtomRefs.isEmpty()) {
+                for (PendingPreludeAtom ref : pass.preludeAtomRefs) {
+                    if (TypeChecks.resolveName(ref.name(), ref.scope()) == null) {
+                        pass.preludeAtoms = loader.load("std/atoms", ref.line());
+                        self.addDependency(pass.preludeAtoms);
+                        break;
+                    }
+                }
+            }
         }
         for (Occurrence occ : pass.occurrences) {
             if ("import".equals(occ.name())
                     && TypeChecks.resolveName("import", occ.scope()) == null) {
                 if (occ.ctx().getParent() instanceof BabbleParser.CallContext call
-                        && call.expression() == occ.ctx()
+                        && call.nonOrExpr() == occ.ctx()
                         && (pass.modules.containsKey(call) || isStaticJavaPackageImport(call))) {
                     continue;
                 }
@@ -200,7 +241,13 @@ public final class BlockScopes extends BabbleBaseVisitor<Void> {
                 break;
             }
         }
-        pass.analysis.setImportedModules(pass.modules.values());
+        if (pass.preludeAtoms != null) {
+            List<ModuleInterface> allImported = new ArrayList<>(pass.modules.values());
+            allImported.add(pass.preludeAtoms);
+            pass.analysis.setImportedModules(allImported);
+        } else {
+            pass.analysis.setImportedModules(pass.modules.values());
+        }
         TypeChecks checks = new TypeChecks(pass);
         checks.run();
         self.complete(checks);
@@ -354,11 +401,11 @@ public final class BlockScopes extends BabbleBaseVisitor<Void> {
     private static BabbleParser.DefExpressionContext owningMemberDef(
             BabbleParser.FunctionLiteralContext fn) {
         ParserRuleContext cur = fn;
-        while (cur.getParent() instanceof BabbleParser.OverloadExpressionContext ov) {
+        while (ScopeAnalysis.parent(cur) instanceof BabbleParser.OverloadExpressionContext ov) {
             cur = ov;
         }
-        return cur.getParent() instanceof BabbleParser.DefExpressionContext def
-                        && def.value == cur
+        return ScopeAnalysis.parent(cur) instanceof BabbleParser.DefExpressionContext def
+                        && ScopeAnalysis.isDefValue(def, cur)
                         && def.VAR() == null
                 ? def
                 : null;
@@ -372,7 +419,8 @@ public final class BlockScopes extends BabbleBaseVisitor<Void> {
             BabbleParser.OverloadExpressionContext ov,
             List<BabbleParser.FunctionLiteralContext> out) {
         boolean allLiterals = true;
-        for (BabbleParser.ExpressionContext op : ov.expression()) {
+        for (BabbleParser.ExpressionContext rawOp : ov.expression()) {
+            ParserRuleContext op = ScopeAnalysis.unwrap(rawOp);
             if (op instanceof BabbleParser.FunctionLiteralContext lit) {
                 out.add(lit);
             } else if (op instanceof BabbleParser.OverloadExpressionContext nested) {
@@ -408,6 +456,9 @@ public final class BlockScopes extends BabbleBaseVisitor<Void> {
             ClassShape.Kind kind,
             String name,
             BabbleParser.TypeListContext typeList) {
+        if (typeList != null) {
+            visit(typeList);
+        }
         List<BabbleParser.TypeContext> parentTypes = typeList != null ? typeList.type() : List.of();
         TypeNode type = new TypeNode(ctx, typeId(name), kind, name, current(), parentTypes);
         types.add(type);
@@ -455,8 +506,8 @@ public final class BlockScopes extends BabbleBaseVisitor<Void> {
                                         ctx.fnParameters().fnParam();
                                 for (int i = 0; i < fnParams.size(); i++) {
                                     BabbleParser.FnParamContext parameter = fnParams.get(i);
-                                    declare(parameter.ID().getSymbol(), parameter, false);
-                                    parameters.add(parameter.ID().getText());
+                                    declare(parameter.ident().getStart(), parameter, false);
+                                    parameters.add(parameter.ident().getText());
                                     if (parameter.type() != null) {
                                         visit(parameter.type());
                                     }
@@ -464,14 +515,14 @@ public final class BlockScopes extends BabbleBaseVisitor<Void> {
                                         if (restIndex >= 0 || ctx.fnParameters().kwSep != null) {
                                             throw error(
                                                     "More than one variadic parameter: "
-                                                            + parameter.ID().getText(),
-                                                    parameter.ID().getSymbol());
+                                                            + parameter.ident().getText(),
+                                                    parameter.ident().getStart());
                                         }
                                         if (parameter.defaultValue != null) {
                                             throw error(
                                                     "Variadic parameter with a default: "
-                                                            + parameter.ID().getText(),
-                                                    parameter.ID().getSymbol());
+                                                            + parameter.ident().getText(),
+                                                    parameter.ident().getStart());
                                         }
                                         restIndex = i;
                                     } else if (parameter.defaultValue != null) {
@@ -485,8 +536,8 @@ public final class BlockScopes extends BabbleBaseVisitor<Void> {
                                         if (i < kwStart && seenOptional) {
                                             throw error(
                                                     "Required parameter after an optional one: "
-                                                            + parameter.ID().getText(),
-                                                    parameter.ID().getSymbol());
+                                                            + parameter.ident().getText(),
+                                                    parameter.ident().getStart());
                                         }
                                         required++;
                                     }
@@ -531,8 +582,9 @@ public final class BlockScopes extends BabbleBaseVisitor<Void> {
         List<BabbleParser.FnTypeParamContext> params = ctx.fnTypeParam();
         for (int i = 0; i < params.size(); i++) {
             BabbleParser.FnTypeParamContext parameter = params.get(i);
-            String name = parameter.ID() != null ? parameter.ID().getText() : "p" + i;
-            Token tok = parameter.ID() != null ? parameter.ID().getSymbol() : parameter.getStart();
+            String name = parameter.ident() != null ? parameter.ident().getText() : "p" + i;
+            Token tok =
+                    parameter.ident() != null ? parameter.ident().getStart() : parameter.getStart();
             if (parameter.rest != null) {
                 if (restIndex >= 0 || ctx.kwSep != null) {
                     throw error("More than one variadic parameter: " + name, tok);
@@ -616,7 +668,7 @@ public final class BlockScopes extends BabbleBaseVisitor<Void> {
                                     for (int i = 0; i < classParams.size(); i++) {
                                         BabbleParser.ClassParamContext parameter =
                                                 classParams.get(i);
-                                        Token name = parameter.ID().getSymbol();
+                                        Token name = parameter.ident().getStart();
                                         if (!parameterNames.add(name.getText())) {
                                             throw error(
                                                     "Name already defined: " + name.getText(),
@@ -786,22 +838,22 @@ public final class BlockScopes extends BabbleBaseVisitor<Void> {
                                         if (parameter.type() != null) {
                                             visit(parameter.type());
                                         }
-                                        declare(parameter.ID().getSymbol(), parameter, false);
-                                        parameters.add(parameter.ID().getText());
+                                        declare(parameter.ident().getStart(), parameter, false);
+                                        parameters.add(parameter.ident().getText());
                                         paramMembers.add(-1);
                                         if (parameter.rest != null) {
                                             if (restIndex >= 0
                                                     || initCtx.fnParameters().kwSep != null) {
                                                 throw error(
                                                         "More than one variadic parameter: "
-                                                                + parameter.ID().getText(),
-                                                        parameter.ID().getSymbol());
+                                                                + parameter.ident().getText(),
+                                                        parameter.ident().getStart());
                                             }
                                             if (parameter.defaultValue != null) {
                                                 throw error(
                                                         "Variadic parameter with a default: "
-                                                                + parameter.ID().getText(),
-                                                        parameter.ID().getSymbol());
+                                                                + parameter.ident().getText(),
+                                                        parameter.ident().getStart());
                                             }
                                             restIndex = i;
                                         } else if (parameter.defaultValue != null) {
@@ -815,8 +867,8 @@ public final class BlockScopes extends BabbleBaseVisitor<Void> {
                                             if (i < kwStart && seenOptional) {
                                                 throw error(
                                                         "Required parameter after an optional one: "
-                                                                + parameter.ID().getText(),
-                                                        parameter.ID().getSymbol());
+                                                                + parameter.ident().getText(),
+                                                        parameter.ident().getStart());
                                             }
                                             required++;
                                         }
@@ -1019,10 +1071,13 @@ public final class BlockScopes extends BabbleBaseVisitor<Void> {
                     "Type alias must be declared with def: " + ctx.name.getText(),
                     ctx.VAR().getSymbol());
         }
+        ParserRuleContext unwrappedValue = ScopeAnalysis.unwrap(ctx.value);
         BabbleParser.FunctionLiteralContext function =
-                ctx.value instanceof BabbleParser.FunctionLiteralContext literal ? literal : null;
+                unwrappedValue instanceof BabbleParser.FunctionLiteralContext literal
+                        ? literal
+                        : null;
         BabbleParser.OverloadExpressionContext overload =
-                ctx.value instanceof BabbleParser.OverloadExpressionContext ov ? ov : null;
+                unwrappedValue instanceof BabbleParser.OverloadExpressionContext ov ? ov : null;
         List<BabbleParser.FunctionLiteralContext> overloadFns = List.of();
         boolean allOverloadLiterals = false;
         if (overload != null) {
@@ -1050,10 +1105,10 @@ public final class BlockScopes extends BabbleBaseVisitor<Void> {
                         function.typeParameters());
             }
             if (scope.kind != ScopeNode.Kind.INTERFACE_BODY
-                    && !(ctx.value instanceof BabbleParser.FunctionLiteralContext
-                            || ctx.value instanceof BabbleParser.ClassExpressionContext
-                            || ctx.value instanceof BabbleParser.InterfaceExpressionContext
-                            || ctx.value instanceof BabbleParser.TypeAliasExpressionContext)) {
+                    && !(unwrappedValue instanceof BabbleParser.FunctionLiteralContext
+                            || unwrappedValue instanceof BabbleParser.ClassExpressionContext
+                            || unwrappedValue instanceof BabbleParser.InterfaceExpressionContext
+                            || unwrappedValue instanceof BabbleParser.TypeAliasExpressionContext)) {
                 throw error(
                         "Type parameters only apply to functions, classes, interfaces, and type aliases: "
                                 + ctx.name.getText(),
@@ -1368,13 +1423,13 @@ public final class BlockScopes extends BabbleBaseVisitor<Void> {
         }
     }
 
-    static boolean isWildcardExpr(BabbleParser.ExpressionContext expr) {
-        return expr instanceof BabbleParser.SelectorContext sel
-                && sel.expression() == null
-                && "_".equals(sel.ID().getText());
+    static boolean isWildcardExpr(ParserRuleContext expr) {
+        return ScopeAnalysis.unwrap(expr) instanceof BabbleParser.SelectorContext sel
+                && sel.nonOrExpr() == null
+                && "_".equals(sel.ident().getText());
     }
 
-    private static void checkValuePatternExpression(BabbleParser.ExpressionContext expr) {
+    private static void checkValuePatternExpression(ParserRuleContext expr) {
         String form = disallowedValuePatternForm(expr);
         if (form != null) {
             throw error(
@@ -1383,26 +1438,18 @@ public final class BlockScopes extends BabbleBaseVisitor<Void> {
         }
     }
 
-    private static String disallowedValuePatternForm(BabbleParser.ExpressionContext expr) {
-        return switch (expr) {
-            case BabbleParser.DefExpressionContext def -> def.VAR() != null ? "var" : "def";
+    private static String disallowedValuePatternForm(ParserRuleContext expr) {
+        return switch (ScopeAnalysis.unwrap(expr)) {
             case BabbleParser.IfExpressionContext ignored -> "if";
             case BabbleParser.MatchExpressionContext ignored -> "match";
             case BabbleParser.WhileExpressionContext ignored -> "while";
             case BabbleParser.ForExpressionContext ignored -> "for";
             case BabbleParser.TryExpressionContext ignored -> "try";
-            case BabbleParser.ReturnExpressionContext ignored -> "return";
-            case BabbleParser.BreakExpressionContext ignored -> "break";
-            case BabbleParser.ContinueExpressionContext ignored -> "continue";
-            case BabbleParser.ThrowExpressionContext ignored -> "throw";
             case BabbleParser.FunctionLiteralContext ignored -> "fn";
             case BabbleParser.ClassExpressionContext cls ->
                     cls.RECORD() != null ? "record" : "class";
             case BabbleParser.InterfaceExpressionContext ignored -> "interface";
             case BabbleParser.ObjectExpressionContext ignored -> "object";
-            case BabbleParser.TypeAliasExpressionContext ignored -> "type";
-            case BabbleParser.AxiomExpressionContext ignored -> "axiom";
-            case BabbleParser.InitExpressionContext ignored -> "init";
             default -> null;
         };
     }
@@ -1551,31 +1598,32 @@ public final class BlockScopes extends BabbleBaseVisitor<Void> {
 
     private static boolean isFieldAssignTarget(BabbleParser.ThisExpressionContext ctx) {
         return ctx.getParent() instanceof BabbleParser.SelectorContext selector
-                && selector.expression() == ctx
+                && selector.nonOrExpr() == ctx
                 && selector.safe == null
-                && selector.getParent() instanceof BabbleParser.AssignExpressionContext assign
-                && assign.lhs == selector;
+                && ScopeAnalysis.parent(selector)
+                        instanceof BabbleParser.AssignExpressionContext assign
+                && ScopeAnalysis.unwrap(assign.lhs) == selector;
     }
 
     static boolean isDelegatingThisCall(BabbleParser.ThisExpressionContext ctx) {
-        return ctx.getParent() instanceof BabbleParser.CallContext call && call.expression() == ctx;
+        return ctx.getParent() instanceof BabbleParser.CallContext call && call.nonOrExpr() == ctx;
     }
 
     /** {@code this.x}, not called: or the target of an assignment, reported as read-only later. */
     private static boolean isFieldRead(BabbleParser.ThisExpressionContext ctx) {
         return ctx.getParent() instanceof BabbleParser.SelectorContext selector
-                && selector.expression() == ctx
+                && selector.nonOrExpr() == ctx
                 && !(selector.getParent() instanceof BabbleParser.CallContext call
-                        && call.expression() == selector);
+                        && call.nonOrExpr() == selector);
     }
 
     @Override
     public Void visitSuperExpression(BabbleParser.SuperExpressionContext ctx) {
         if (!(ctx.getParent() instanceof BabbleParser.SelectorContext selector
-                && selector.expression() == ctx
+                && selector.nonOrExpr() == ctx
                 && selector.safe == null
                 && selector.getParent() instanceof BabbleParser.CallContext call
-                && call.expression() == selector)) {
+                && call.nonOrExpr() == selector)) {
             throw error("super must be called directly", ctx);
         }
         // The outermost function literal before the type body must be one of its methods.
@@ -1621,38 +1669,50 @@ public final class BlockScopes extends BabbleBaseVisitor<Void> {
      * The file a call imports statically: {@code import("….ba")} with a string literal, or null.
      */
     static String staticImport(BabbleParser.CallContext call) {
-        if (call.expression() instanceof BabbleParser.SelectorContext callee
-                && callee.expression() == null
-                && callee.ID().getText().equals("import")
+        if (call.nonOrExpr() instanceof BabbleParser.SelectorContext callee
+                && callee.nonOrExpr() == null
+                && callee.ident().getText().equals("import")
                 && call.callParameters().callParameter().size() == 1
                 && ScopeAnalysis.callParamName(call.callParameters().callParameter(0)) == null
-                && call.callParameters().callParameter(0).expression()
+                && ScopeAnalysis.unwrap(call.callParameters().callParameter(0).expression())
                         instanceof BabbleParser.StringContext string) {
             String name = org.babblelang.parser.StringLiterals.decode(string);
-            return name.endsWith(".ba") ? name : null;
+            return org.babblelang.runtime.jvm.Module.isBabbleModulePath(name) ? name : null;
         }
         return null;
     }
 
     private static boolean isStaticJavaPackageImport(BabbleParser.CallContext call) {
-        if (call.expression() instanceof BabbleParser.SelectorContext callee
-                && callee.expression() == null
-                && callee.ID().getText().equals("import")
+        if (call.nonOrExpr() instanceof BabbleParser.SelectorContext callee
+                && callee.nonOrExpr() == null
+                && callee.ident().getText().equals("import")
                 && call.callParameters().callParameter().size() == 1
                 && ScopeAnalysis.callParamName(call.callParameters().callParameter(0)) == null
-                && call.callParameters().callParameter(0).expression()
+                && ScopeAnalysis.unwrap(call.callParameters().callParameter(0).expression())
                         instanceof BabbleParser.StringContext string) {
             String name = org.babblelang.parser.StringLiterals.decode(string);
-            return !name.endsWith(".ba");
+            return !org.babblelang.runtime.jvm.Module.isBabbleModulePath(name);
         }
         return false;
     }
 
     @Override
+    public Void visitSimpleType(BabbleParser.SimpleTypeContext ctx) {
+        if (ctx.typeName() != null && ctx.typeName().coreTypeKeyword() == null) {
+            List<String> path = ScopeAnalysis.simpleTypePath(ctx);
+            if (path.size() == 1 && isPreludeAtomType(path.get(0)) && !scopes.isEmpty()) {
+                preludeAtomRefs.add(
+                        new PendingPreludeAtom(path.get(0), current(), ctx.getStart().getLine()));
+            }
+        }
+        return super.visitSimpleType(ctx);
+    }
+
+    @Override
     public Void visitSelector(BabbleParser.SelectorContext ctx) {
-        BabbleParser.ExpressionContext receiver = ctx.expression();
+        ParserRuleContext receiver = ctx.nonOrExpr();
         if (receiver == null) {
-            occurrences.add(new Occurrence(ctx, ctx.ID().getText(), current()));
+            occurrences.add(new Occurrence(ctx, ctx.ident().getText(), current()));
         }
         if (receiver != null && !(receiver instanceof BabbleParser.SuperExpressionContext)) {
             accesses.add(
@@ -1667,7 +1727,7 @@ public final class BlockScopes extends BabbleBaseVisitor<Void> {
         if (!ScopeAnalysis.isValidAssignTarget(ctx)) {
             throw error("Cannot assign to expression", ctx.lhs);
         }
-        BabbleParser.ExpressionContext receiver = ScopeAnalysis.assignReceiver(ctx);
+        ParserRuleContext receiver = ScopeAnalysis.assignReceiver(ctx);
         String name = ScopeAnalysis.assignName(ctx);
         if (receiver == null) {
             assignments.add(new PendingAssignment(ctx, name, current()));

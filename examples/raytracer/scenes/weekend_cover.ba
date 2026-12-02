@@ -1,6 +1,6 @@
 ;; Book 1 Chapter 14 cover scene ("Where Next?"): 22x22 randomized marble grid + 3 hero spheres.
 
-def Rng = import("../core/rng.ba").Rng
+def Rng = import("std/sys").Lcg32
 def Vec3 = import("../core/vec3.ba").Vec3
 def Lambertian = import("../core/materials.ba").Lambertian
 def Metal = import("../core/materials.ba").Metal

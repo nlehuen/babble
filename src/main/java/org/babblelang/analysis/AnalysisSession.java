@@ -36,6 +36,9 @@ public final class AnalysisSession {
     final Map<org.babblelang.parser.BabbleParser.CallContext, ModuleInterface> modules =
             new LinkedHashMap<>();
 
+    /** The implicit {@code std/atoms} module interface if any earlier input referenced it. */
+    ModuleInterface preludeAtoms;
+
     /** Frozen inferred declaration types from earlier inputs (§6, Q5). */
     final Map<ParserRuleContext, Type> declarationTypes = new HashMap<>();
 
@@ -85,6 +88,9 @@ public final class AnalysisSession {
         definitionScopes.putAll(pass.definitionScopes);
         scopeNodes.putAll(pass.scopeNodes);
         modules.putAll(pass.modules);
+        if (pass.preludeAtoms != null) {
+            preludeAtoms = pass.preludeAtoms;
+        }
         typeHierarchies.putAll(analysis.hierarchy().typeHierarchies());
         TypedModuleSummary summary = pass.summary;
         if (summary != null) {

@@ -145,11 +145,12 @@ final class TypedDeclEmitter {
     boolean isStaticTopLevelTypeExpr(ParserRuleContext typeExpr) {
         ParserRuleContext cur = typeExpr;
         while (cur != null) {
-            ParserRuleContext parent = cur.getParent();
+            ParserRuleContext parent = ScopeAnalysis.parent(cur);
             if (parent instanceof BabbleParser.FileContext) {
                 return true;
             }
-            if (parent instanceof BabbleParser.DefExpressionContext def && def.value == cur) {
+            if (parent instanceof BabbleParser.DefExpressionContext def
+                    && ScopeAnalysis.isDefValue(def, cur)) {
                 cur = def;
             } else if (parent instanceof BabbleParser.BlockContext block
                     && block.getParent() instanceof BabbleParser.BlockExpressionContext blockExpr
@@ -346,19 +347,18 @@ final class TypedDeclEmitter {
         java.util.Map<Integer, String> pseudoForwardedNames = new java.util.LinkedHashMap<>();
         if (EffectModifiers.capturesCallbacks(fn)) {
             int pCount = params.size();
-            for (org.antlr.v4.runtime.tree.TerminalNode id :
-                    fn.effectPrefix().callingClause().ID()) {
+            for (BabbleParser.IdentContext id : fn.effectPrefix().callingClause().ident()) {
                 ParserRuleContext captured =
                         TypeAnnotations.enclosingParameter(fn.effectPrefix(), id.getText());
                 if (captured instanceof BabbleParser.FnParamContext param
                         && EffectModifiers.capturesCallback(fn, param)) {
                     BindingId pb =
                             b.bindings.registerBinding(
-                                    param, param.ID().getText(), BindingId.BindingKind.PARAM);
+                                    param, param.ident().getText(), BindingId.BindingKind.PARAM);
                     if (pb != null && !pseudoForwarded.containsKey(pb)) {
                         int bit = pCount + pseudoForwarded.size();
                         pseudoForwarded.put(pb, bit);
-                        pseudoForwardedNames.put(bit, param.ID().getText());
+                        pseudoForwardedNames.put(bit, param.ident().getText());
                     }
                 }
             }
@@ -383,7 +383,7 @@ final class TypedDeclEmitter {
                         isStatic,
                         ownerTypeDeclId >= 0 && b.bindings.isInterfaceOwner(ownerTypeDeclId),
                         isIfaceDefault,
-                        fn.getParent() instanceof BabbleParser.OverloadExpressionContext,
+                        ScopeAnalysis.parent(fn) instanceof BabbleParser.OverloadExpressionContext,
                         isExported,
                         false,
                         isCompletelyUntyped,

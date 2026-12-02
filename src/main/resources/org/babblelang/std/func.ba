@@ -1,0 +1,890 @@
+;; Layer 1: Unified Functional Pipelines & Combinators (BIP051-D11).
+;; Pure portable Babble; works identically across JVM, wasm-js, wasm-bare, and native.
+;; At -O2, HirPipelineLifter fuses func.seq(...) chains and inlined top-level helpers into
+;; zero-allocation BIP042 PIPE_* loops.
+
+export def Pair of (A, B) = record (
+    first: A,
+    second: B
+) ()
+
+export def Indexed of T = record (
+    index: int,
+    value: T
+) ()
+
+def Box of T = class (def value: T) ()
+
+def EmptyIterator of T = class () implements Iterator of T (
+    def hasNext = fn (): bool -> (false)
+    def next = fn mut (): T -> (throw exception("No more elements"))
+)
+
+def ArrayIterator of T = class (private def arr: array of T) implements Iterator of T (
+    private var idx: int = 0
+    def hasNext = fn (): bool -> (this.idx < this.arr.size())
+    def next = fn mut (): T -> (
+        if this.idx >= this.arr.size() then (throw exception("No more elements"))
+        def v = this.arr.get(this.idx)
+        this.idx += 1
+        v
+    )
+)
+
+def IntArrayIterator = class (private def arr: array of int) implements Iterator of int (
+    private var idx: int = 0
+    def hasNext = fn (): bool -> (this.idx < this.arr.size())
+    def next = fn mut (): int -> (
+        if this.idx >= this.arr.size() then (throw exception("No more elements"))
+        def v = this.arr.get(this.idx)
+        this.idx += 1
+        v
+    )
+)
+
+def LongArrayIterator = class (private def arr: array of long) implements Iterator of long (
+    private var idx: int = 0
+    def hasNext = fn (): bool -> (this.idx < this.arr.size())
+    def next = fn mut (): long -> (
+        if this.idx >= this.arr.size() then (throw exception("No more elements"))
+        def v = this.arr.get(this.idx)
+        this.idx += 1
+        v
+    )
+)
+
+def DoubleArrayIterator = class (private def arr: array of double) implements Iterator of double (
+    private var idx: int = 0
+    def hasNext = fn (): bool -> (this.idx < this.arr.size())
+    def next = fn mut (): double -> (
+        if this.idx >= this.arr.size() then (throw exception("No more elements"))
+        def v = this.arr.get(this.idx)
+        this.idx += 1
+        v
+    )
+)
+
+def FloatArrayIterator = class (private def arr: array of float) implements Iterator of float (
+    private var idx: int = 0
+    def hasNext = fn (): bool -> (this.idx < this.arr.size())
+    def next = fn mut (): float -> (
+        if this.idx >= this.arr.size() then (throw exception("No more elements"))
+        def v = this.arr.get(this.idx)
+        this.idx += 1
+        v
+    )
+)
+
+def ByteArrayIterator = class (private def arr: array of byte) implements Iterator of byte (
+    private var idx: int = 0
+    def hasNext = fn (): bool -> (this.idx < this.arr.size())
+    def next = fn mut (): byte -> (
+        if this.idx >= this.arr.size() then (throw exception("No more elements"))
+        def v = this.arr.get(this.idx)
+        this.idx += 1
+        v
+    )
+)
+
+def CharArrayIterator = class (private def arr: array of char) implements Iterator of char (
+    private var idx: int = 0
+    def hasNext = fn (): bool -> (this.idx < this.arr.size())
+    def next = fn mut (): char -> (
+        if this.idx >= this.arr.size() then (throw exception("No more elements"))
+        def v = this.arr.get(this.idx)
+        this.idx += 1
+        v
+    )
+)
+
+def BoolArrayIterator = class (private def arr: array of bool) implements Iterator of bool (
+    private var idx: int = 0
+    def hasNext = fn (): bool -> (this.idx < this.arr.size())
+    def next = fn mut (): bool -> (
+        if this.idx >= this.arr.size() then (throw exception("No more elements"))
+        def v = this.arr.get(this.idx)
+        this.idx += 1
+        v
+    )
+)
+
+def IterateIterator of T = class (
+    seed: T,
+    private def step: fn (T): T
+) implements Iterator of T (
+    private var cur: T = seed
+    def hasNext = fn (): bool -> (true)
+    def next = fn mut (): T -> (
+        def v = this.cur
+        this.cur = this.step(v)
+        v
+    )
+)
+
+def GenerateIterator of T = class (private def gen: fn (): T) implements Iterator of T (
+    def hasNext = fn (): bool -> (true)
+    def next = fn mut (): T -> (this.gen())
+)
+
+def MapIterator of (T, R) = class (
+    shared upstream: Iterable of T,
+    private def f: fn (T): R
+) implements Iterator of R (
+    private def src: Iterator of T = upstream.iterator()
+    def hasNext = fn (): bool -> (this.src.hasNext())
+    def next = fn mut (): R -> (this.f(this.src.next()))
+)
+
+def FilterIterator of T = class (
+    shared upstream: Iterable of T,
+    private def pred: fn (T): bool
+) implements Iterator of T (
+    private def src: Iterator of T = upstream.iterator()
+    private var slot: (Box of T)? = null
+
+    private def advance = fn mut (): null -> (
+        this.slot = null
+        while this.src.hasNext() then (
+            def v = this.src.next()
+            if this.pred(v) then (
+                this.slot = Box(v)
+                return null
+            )
+        )
+        null
+    )
+
+    init (
+        this.advance()
+    )
+
+    def hasNext = fn (): bool -> (this.slot != null)
+    def next = fn mut (): T -> (
+        def b = this.slot
+        if b == null then (throw exception("No more elements"))
+        this.advance()
+        b.value
+    )
+)
+
+def FlatMapIterator of (T, R) = class (
+    shared upstream: Iterable of T,
+    private def f: fn (T): Iterable of R
+) implements Iterator of R (
+    private def src: Iterator of T = upstream.iterator()
+    private var inner: (Iterator of R)? = null
+    private var slot: (Box of R)? = null
+
+    private def advance = fn mut (): null -> (
+        this.slot = null
+        while true then (
+            def it = this.inner
+            if it != null and it.hasNext() then (
+                this.slot = Box(it.next())
+                return null
+            )
+            if not this.src.hasNext() then (
+                this.inner = null
+                return null
+            )
+            this.inner = this.f(this.src.next()).iterator()
+        )
+        null
+    )
+
+    init (
+        this.advance()
+    )
+
+    def hasNext = fn (): bool -> (this.slot != null)
+    def next = fn mut (): R -> (
+        def b = this.slot
+        if b == null then (throw exception("No more elements"))
+        this.advance()
+        b.value
+    )
+)
+
+def detHash = fn (v: any?): int -> (
+    match v
+        case null then (0)
+        case def s: string then (
+            var h = 0
+            var i = 0
+            def n = s.length()
+            while i < n then (
+                h = h * 31 + int(s.charAt(i))
+                i += 1
+            )
+            h ^ (h >>> 16)
+        )
+        case def n: int then (n ^ (n >>> 16))
+        case def n: long then (
+            def x = int((n ^ (n >>> 32)) << 32 >> 32)
+            x ^ (x >>> 16)
+        )
+        case def b: bool then (if b then (1231) else (1237))
+        case def c: char then (int(c))
+        case def d: double then (
+            def bits = java.lang.Double.doubleToLongBits(d)
+            def x = int(((bits ^ (bits >>> 32)) << 32) >> 32)
+            x ^ (x >>> 16)
+        )
+        case def f: float then (
+            def x = java.lang.Float.floatToIntBits(f)
+            x ^ (x >>> 16)
+        )
+        else (0)
+)
+
+def DistinctIterator of T = class (shared upstream: Iterable of T) implements Iterator of T (
+    private def src: Iterator of T = upstream.iterator()
+    private var keys: array of any? = array of any? (16)
+    private var occupied: array of bool = array of bool (16)
+    private var count: int = 0
+    private var slot: (Box of T)? = null
+
+    private def grow = fn mut (): null -> (
+        def oldKeys = this.keys
+        def oldOcc = this.occupied
+        def newCap = oldKeys.size() * 2
+        def newKeys = array of any? (newCap)
+        def newOcc = array of bool (newCap)
+        def mask = newCap - 1
+        var i = 0
+        while i < oldKeys.size() then (
+            if oldOcc.get(i) then (
+                def k = oldKeys.get(i)
+                var idx = detHash(k) & mask
+                while newOcc.get(idx) then (
+                    idx = (idx + 1) & mask
+                )
+                newOcc.set(idx, true)
+                newKeys.set(idx, k)
+            )
+            i += 1
+        )
+        this.keys = newKeys
+        this.occupied = newOcc
+        null
+    )
+
+    private def advance = fn mut (): null -> (
+        this.slot = null
+        while this.src.hasNext() then (
+            def v = this.src.next()
+            if (this.count + 1) * 10 >= this.keys.size() * 7 then (
+                this.grow()
+            )
+            def mask = this.keys.size() - 1
+            var idx = detHash(v) & mask
+            var found = false
+            while this.occupied.get(idx) then (
+                if this.keys.get(idx) == v then (
+                    found = true
+                    break
+                )
+                idx = (idx + 1) & mask
+            )
+            if not found then (
+                this.occupied.set(idx, true)
+                this.keys.set(idx, v)
+                this.count += 1
+                this.slot = Box(v)
+                return null
+            )
+        )
+        null
+    )
+
+    init (
+        this.advance()
+    )
+
+    def hasNext = fn (): bool -> (this.slot != null)
+    def next = fn mut (): T -> (
+        def b = this.slot
+        if b == null then (throw exception("No more elements"))
+        this.advance()
+        b.value
+    )
+)
+
+def TakeIterator of T = class (
+    shared upstream: Iterable of T,
+    n: int
+) implements Iterator of T (
+    private def src: Iterator of T = upstream.iterator()
+    private var rem: int = if n < 0 then (0) else (n)
+    def hasNext = fn (): bool -> (this.rem > 0 and this.src.hasNext())
+    def next = fn mut (): T -> (
+        if this.rem <= 0 then (throw exception("No more elements"))
+        this.rem -= 1
+        this.src.next()
+    )
+)
+
+def DropIterator of T = class (
+    shared upstream: Iterable of T,
+    n: int
+) implements Iterator of T (
+    private def src: Iterator of T = upstream.iterator()
+    init (
+        var rem = n
+        while rem > 0 and this.src.hasNext() then (
+            this.src.next()
+            rem -= 1
+        )
+    )
+    def hasNext = fn (): bool -> (this.src.hasNext())
+    def next = fn mut (): T -> (this.src.next())
+)
+
+def TakeWhileIterator of T = class (
+    shared upstream: Iterable of T,
+    private def pred: fn (T): bool
+) implements Iterator of T (
+    private def src: Iterator of T = upstream.iterator()
+    private var slot: (Box of T)? = null
+    private var done: bool = false
+
+    private def advance = fn mut (): null -> (
+        this.slot = null
+        if this.done or not this.src.hasNext() then (
+            this.done = true
+            return null
+        )
+        def v = this.src.next()
+        if this.pred(v) then (
+            this.slot = Box(v)
+        ) else (
+            this.done = true
+        )
+        null
+    )
+
+    init (
+        this.advance()
+    )
+
+    def hasNext = fn (): bool -> (this.slot != null)
+    def next = fn mut (): T -> (
+        def b = this.slot
+        if b == null then (throw exception("No more elements"))
+        this.advance()
+        b.value
+    )
+)
+
+def DropWhileIterator of T = class (
+    shared upstream: Iterable of T,
+    private def pred: fn (T): bool
+) implements Iterator of T (
+    private def src: Iterator of T = upstream.iterator()
+    private var firstSlot: (Box of T)? = null
+
+    init (
+        while this.src.hasNext() then (
+            def v = this.src.next()
+            if not this.pred(v) then (
+                this.firstSlot = Box(v)
+                break
+            )
+        )
+    )
+
+    def hasNext = fn (): bool -> (this.firstSlot != null or this.src.hasNext())
+    def next = fn mut (): T -> (
+        def b = this.firstSlot
+        if b != null then (
+            this.firstSlot = null
+            return b.value
+        )
+        this.src.next()
+    )
+)
+
+def ZipIterator of (A, B) = class (
+    shared leftSrc: Iterable of A,
+    shared rightSrc: Iterable of B
+) implements Iterator of (Pair of (A, B)) (
+    private def left: Iterator of A = leftSrc.iterator()
+    private def right: Iterator of B = rightSrc.iterator()
+    def hasNext = fn (): bool -> (this.left.hasNext() and this.right.hasNext())
+    def next = fn mut (): Pair of (A, B) -> (Pair(this.left.next(), this.right.next()))
+)
+
+def EnumerateIterator of T = class (
+    shared upstream: Iterable of T
+) implements Iterator of (Indexed of T) (
+    private def src: Iterator of T = upstream.iterator()
+    private var idx: int = 0
+    def hasNext = fn (): bool -> (this.src.hasNext())
+    def next = fn mut (): Indexed of T -> (
+        def i = this.idx
+        this.idx += 1
+        Indexed(i, this.src.next())
+    )
+)
+
+def chunkedOf = fn of T (shared xs: Iterable of T, chunkSize: int): list of (list of T) -> (
+    def chunks: list of (list of T) = list()
+    var cur: list of T = list()
+    for x in xs then (
+        cur.add(x)
+        if cur.size() == chunkSize then (
+            chunks.add(cur)
+            cur = list()
+        )
+    )
+    if cur.size() > 0 then (chunks.add(cur))
+    chunks
+)
+
+;; Iterable implementations (closure-free, deterministic)
+
+def IterableSource of T = class (private def xs: Iterable of T) implements Iterable of T (
+    def iterator = fn shared (): Iterator of T -> (this.xs.iterator())
+)
+
+def ArraySource of T = class (private def arr: array of T) implements Iterable of T (
+    def iterator = fn shared (): Iterator of T -> (ArrayIterator(this.arr))
+)
+
+def IntArraySource = class (private def arr: array of int) implements Iterable of int (
+    def iterator = fn shared (): Iterator of int -> (IntArrayIterator(this.arr))
+)
+
+def LongArraySource = class (private def arr: array of long) implements Iterable of long (
+    def iterator = fn shared (): Iterator of long -> (LongArrayIterator(this.arr))
+)
+
+def DoubleArraySource = class (private def arr: array of double) implements Iterable of double (
+    def iterator = fn shared (): Iterator of double -> (DoubleArrayIterator(this.arr))
+)
+
+def FloatArraySource = class (private def arr: array of float) implements Iterable of float (
+    def iterator = fn shared (): Iterator of float -> (FloatArrayIterator(this.arr))
+)
+
+def ByteArraySource = class (private def arr: array of byte) implements Iterable of byte (
+    def iterator = fn shared (): Iterator of byte -> (ByteArrayIterator(this.arr))
+)
+
+def CharArraySource = class (private def arr: array of char) implements Iterable of char (
+    def iterator = fn shared (): Iterator of char -> (CharArrayIterator(this.arr))
+)
+
+def BoolArraySource = class (private def arr: array of bool) implements Iterable of bool (
+    def iterator = fn shared (): Iterator of bool -> (BoolArrayIterator(this.arr))
+)
+
+def EmptySource of T = class () implements Iterable of T (
+    def iterator = fn shared (): Iterator of T -> (EmptyIterator())
+)
+
+def IterateSource of T = class (
+    private def seed: T,
+    private def step: fn (T): T
+) implements Iterable of T (
+    def iterator = fn shared (): Iterator of T -> (IterateIterator(this.seed, this.step))
+)
+
+def GenerateSource of T = class (private def gen: fn (): T) implements Iterable of T (
+    def iterator = fn shared (): Iterator of T -> (GenerateIterator(this.gen))
+)
+
+def MapSource of (T, R) = class (
+    private def upstream: Iterable of T,
+    private def f: fn (T): R
+) implements Iterable of R (
+    def iterator = fn shared (): Iterator of R -> (MapIterator(this.upstream, this.f))
+)
+
+def FilterSource of T = class (
+    private def upstream: Iterable of T,
+    private def pred: fn (T): bool
+) implements Iterable of T (
+    def iterator = fn shared (): Iterator of T -> (FilterIterator(this.upstream, this.pred))
+)
+
+def FlatMapSource of (T, R) = class (
+    private def upstream: Iterable of T,
+    private def f: fn (T): Iterable of R
+) implements Iterable of R (
+    def iterator = fn shared (): Iterator of R -> (FlatMapIterator(this.upstream, this.f))
+)
+
+def DistinctSource of T = class (
+    private def upstream: Iterable of T
+) implements Iterable of T (
+    def iterator = fn shared (): Iterator of T -> (DistinctIterator(this.upstream))
+)
+
+def TakeSource of T = class (
+    private def upstream: Iterable of T,
+    private def n: int
+) implements Iterable of T (
+    def iterator = fn shared (): Iterator of T -> (TakeIterator(this.upstream, this.n))
+)
+
+def DropSource of T = class (
+    private def upstream: Iterable of T,
+    private def n: int
+) implements Iterable of T (
+    def iterator = fn shared (): Iterator of T -> (DropIterator(this.upstream, this.n))
+)
+
+def TakeWhileSource of T = class (
+    private def upstream: Iterable of T,
+    private def pred: fn (T): bool
+) implements Iterable of T (
+    def iterator = fn shared (): Iterator of T -> (TakeWhileIterator(this.upstream, this.pred))
+)
+
+def DropWhileSource of T = class (
+    private def upstream: Iterable of T,
+    private def pred: fn (T): bool
+) implements Iterable of T (
+    def iterator = fn shared (): Iterator of T -> (DropWhileIterator(this.upstream, this.pred))
+)
+
+def ZipSource of (A, B) = class (
+    private def upstream: Iterable of A,
+    private def other: Iterable of B
+) implements Iterable of (Pair of (A, B)) (
+    def iterator = fn shared (): Iterator of (Pair of (A, B)) -> (
+        ZipIterator(this.upstream, this.other)
+    )
+)
+
+def EnumerateSource of T = class (
+    private def upstream: Iterable of T
+) implements Iterable of (Indexed of T) (
+    def iterator = fn shared (): Iterator of (Indexed of T) -> (EnumerateIterator(this.upstream))
+)
+
+def ChunkedSource of T = class (
+    private def upstream: Iterable of T,
+    private def size: int
+) implements Iterable of (list of T) (
+    def iterator = fn shared (): Iterator of (list of T) -> (
+        chunkedOf(Seq(this.upstream), this.size).iterator()
+    )
+)
+
+;; Internal helpers for Seq terminal sinks (taking Iterable of T so `this` is never mutated)
+
+def toListOf = fn of T (shared xs: Iterable of T): list of T -> (
+    def out: list of T = list()
+    for x in xs then (out.add(x))
+    out
+)
+
+def toSetOf = fn of T (shared xs: Iterable of T): set of T -> (
+    def out: set of T = set()
+    for x in xs then (out.add(x))
+    out
+)
+
+def countOf = fn of T (xs: Iterable of T): int -> (
+    var n = 0
+    for x in xs then (n += 1)
+    n
+)
+
+def firstOf = fn of T (shared xs: Iterable of T): T? -> (
+    for x in xs then (return x)
+    null
+)
+
+def findOf = fn of T calling pred (shared xs: Iterable of T, pred: fn (T): bool): T? -> (
+    for x in xs then (
+        if pred(x) then (return x)
+    )
+    null
+)
+
+def minByOf = fn of (T, K: Comparable of K) calling key (shared xs: Iterable of T, key: fn (T): K): T? -> (
+    var bestX: T? = null
+    var bestK: K? = null
+    for x in xs then (
+        def k = key(x)
+        def bk = bestK
+        if bk == null or k.compareTo(bk) < 0 then (
+            bestX = x
+            bestK = k
+        )
+    )
+    bestX
+)
+
+def maxByOf = fn of (T, K: Comparable of K) calling key (shared xs: Iterable of T, key: fn (T): K): T? -> (
+    var bestX: T? = null
+    var bestK: K? = null
+    for x in xs then (
+        def k = key(x)
+        def bk = bestK
+        if bk == null or k.compareTo(bk) > 0 then (
+            bestX = x
+            bestK = k
+        )
+    )
+    bestX
+)
+
+;; Top-level helpers (symmetric with std/parallel; inlineable into BIP042 loops)
+
+export def map = fn of (T, R) calling f (shared xs: Iterable of T, f: fn (T): R): list of R -> (
+    def out: list of R = list()
+    for x in xs then (
+        out.add(f(x))
+    )
+    out
+)
+
+export def filter = fn of T calling pred (shared xs: Iterable of T, pred: fn (T): bool): list of T -> (
+    def out: list of T = list()
+    for x in xs then (
+        if pred(x) then (out.add(x))
+    )
+    out
+)
+
+export def flatMap = fn of (T, R) calling f (shared xs: Iterable of T, f: fn (T): Iterable of R): list of R -> (
+    def out: list of R = list()
+    for x in xs then (
+        for y in f(x) then (
+            out.add(y)
+        )
+    )
+    out
+)
+
+export def reduce = fn of (T, R) calling op (xs: Iterable of T, initial: R, op: fn (R, T): R): R -> (
+    var acc = initial
+    for x in xs then (
+        acc = op(acc, x)
+    )
+    acc
+)
+
+export def fold = fn of (T, R) calling op (xs: Iterable of T, initial: R, op: fn (R, T): R): R -> (
+    var acc = initial
+    for x in xs then (
+        acc = op(acc, x)
+    )
+    acc
+)
+
+export def forEach = fn of T calling f (xs: Iterable of T, f: fn (T): any?): null -> (
+    for x in xs then (
+        f(x)
+    )
+    null
+)
+
+def anyOf = fn of T calling pred (xs: Iterable of T, pred: fn (T): bool): bool -> (
+    for x in xs then (
+        if pred(x) then (return true)
+    )
+    false
+)
+
+export def any = anyOf
+
+export def all = fn of T calling pred (xs: Iterable of T, pred: fn (T): bool): bool -> (
+    for x in xs then (
+        if not pred(x) then (return false)
+    )
+    true
+)
+
+export def zip = fn of (A, B) (
+    shared xs: Iterable of A,
+    shared ys: Iterable of B
+): list of (Pair of (A, B)) -> (
+    def out: list of (Pair of (A, B)) = list()
+    def itA = xs.iterator()
+    def itB = ys.iterator()
+    while itA.hasNext() and itB.hasNext() then (
+        out.add(Pair(itA.next(), itB.next()))
+    )
+    out
+)
+
+export def distinct = fn of T (shared xs: Iterable of T): list of T -> (
+    def seen: set of T = set()
+    def out: list of T = list()
+    for x in xs then (
+        if seen.add(x) then (out.add(x))
+    )
+    out
+)
+
+export def partition = fn of T calling pred (
+    shared xs: Iterable of T,
+    pred: fn (T): bool
+): Pair of (list of T, list of T) -> (
+    def yes: list of T = list()
+    def no: list of T = list()
+    for x in xs then (
+        if pred(x) then (yes.add(x)) else (no.add(x))
+    )
+    Pair(yes, no)
+)
+
+export def groupBy = fn of (T, K) calling keyFn (
+    shared xs: Iterable of T,
+    keyFn: fn (T): K
+): map of (K, list of T) -> (
+    def items: list of T = list()
+    def prevIdx: list of int = list()
+    def keyOrder: list of K = list()
+    def head: map of (K, int) = map()
+    for x in xs then (
+        def k = keyFn(x)
+        def idx = items.size()
+        items.add(x)
+        def p = head.get(k)
+        if p == null then (
+            keyOrder.add(k)
+            prevIdx.add(-1)
+        ) else (
+            prevIdx.add(p)
+        )
+        head.put(k, idx)
+    )
+    def entries: list of (entry of (K, list of T)) = list()
+    for k in keyOrder then (
+        def rev: list of T = list()
+        var cur = head.get(k)!
+        while cur >= 0 then (
+            rev.add(items.get(cur))
+            cur = prevIdx.get(cur)
+        )
+        def bucket: list of T = list()
+        var i = rev.size() - 1
+        while i >= 0 then (
+            bucket.add(rev.get(i))
+            i -= 1
+        )
+        entries.add(entry(k, bucket))
+    )
+    def out: map of (K, list of T) = map()
+    for e in entries then (
+        out.put(e.getKey(), e.getValue())
+    )
+    out
+)
+
+export def flatten = fn of T (shared xs: Iterable of (list of T)): list of T -> (
+    def out: list of T = list()
+    for inner in xs then (
+        for x in inner then (
+            out.add(x)
+        )
+    )
+    out
+)
+
+export def compose = fn of (A, B, C) (f: fn (A): B, g: fn (B): C): fn calling (f, g) (A): C -> (
+    fn calling (f, g) (a: A): C -> (g(f(a)))
+)
+
+export def identity = fn of T (x: T): T -> (x)
+
+export def Seq of T = class (
+    private def src: Iterable of T
+) implements Iterable of T (
+    def iterator = fn shared (): Iterator of T -> (this.src.iterator())
+
+    def map = fn of R shared (f: fn (T): R): Seq of R -> (
+        Seq(MapSource(this.src, f))
+    )
+
+    def filter = fn shared (pred: fn (T): bool): Seq of T -> (
+        Seq(FilterSource(this.src, pred))
+    )
+
+    def flatMap = fn of R shared (f: fn (T): Iterable of R): Seq of R -> (
+        Seq(FlatMapSource(this.src, f))
+    )
+
+    def distinct = fn shared (): Seq of T -> (
+        Seq(DistinctSource(this.src))
+    )
+
+    def take = fn shared (n: int): Seq of T -> (
+        Seq(TakeSource(this.src, n))
+    )
+
+    def drop = fn shared (n: int): Seq of T -> (
+        Seq(DropSource(this.src, n))
+    )
+
+    def takeWhile = fn shared (pred: fn (T): bool): Seq of T -> (
+        Seq(TakeWhileSource(this.src, pred))
+    )
+
+    def dropWhile = fn shared (pred: fn (T): bool): Seq of T -> (
+        Seq(DropWhileSource(this.src, pred))
+    )
+
+    def zip = fn of U shared (shared other: Iterable of U): Seq of (Pair of (T, U)) -> (
+        Seq(ZipSource(this.src, other))
+    )
+
+    def enumerate = fn shared (): Seq of (Indexed of T) -> (
+        Seq(EnumerateSource(this.src))
+    )
+
+    def chunked = fn shared (size: int): Seq of (list of T) -> (
+        if size <= 0 then (throw exception("chunked size must be positive"))
+        Seq(ChunkedSource(this.src, size))
+    )
+
+    def toList = fn shared (): list of T -> (toListOf(this))
+    def toSet = fn shared (): set of T -> (toSetOf(this))
+    def forEach = fn calling f (f: fn (T): any?): null -> (forEach(this, f))
+    def reduce = fn of R shared calling op (initial: R, op: fn (R, T): R): R -> (reduce(this, initial, op))
+    def fold = fn of R shared calling op (initial: R, op: fn (R, T): R): R -> (fold(this, initial, op))
+    def any = fn shared calling pred (pred: fn (T): bool): bool -> (anyOf(this, pred))
+    def all = fn shared calling pred (pred: fn (T): bool): bool -> (all(this, pred))
+    def none = fn shared calling pred (pred: fn (T): bool): bool -> (not anyOf(this, pred))
+    def count = fn shared (): int -> (countOf(this))
+    def first = fn shared (): T? -> (firstOf(this))
+    def find = fn shared calling pred (pred: fn (T): bool): T? -> (findOf(this, pred))
+    def minBy = fn of (K: Comparable of K) shared calling key (key: fn (T): K): T? -> (minByOf(this, key))
+    def maxBy = fn of (K: Comparable of K) shared calling key (key: fn (T): K): T? -> (maxByOf(this, key))
+    def groupBy = fn of K shared calling keyFn (keyFn: fn (T): K): map of (K, list of T) -> (groupBy(this, keyFn))
+)
+
+;; Seq constructors
+
+export def seq = fn of T (shared xs: Iterable of T): Seq of T -> (
+    Seq(IterableSource(xs))
+)
+
+export def seqArray = overload (
+    fn (shared xs: array of int): Seq of int -> (Seq(IntArraySource(xs))),
+    fn (shared xs: array of long): Seq of long -> (Seq(LongArraySource(xs))),
+    fn (shared xs: array of double): Seq of double -> (Seq(DoubleArraySource(xs))),
+    fn (shared xs: array of float): Seq of float -> (Seq(FloatArraySource(xs))),
+    fn (shared xs: array of byte): Seq of byte -> (Seq(ByteArraySource(xs))),
+    fn (shared xs: array of char): Seq of char -> (Seq(CharArraySource(xs))),
+    fn (shared xs: array of bool): Seq of bool -> (Seq(BoolArraySource(xs))),
+    fn of T (shared xs: array of T): Seq of T -> (Seq(ArraySource(xs)))
+)
+
+export def empty = fn of T (): Seq of T -> (
+    Seq(EmptySource())
+)
+
+export def iterate = fn of T (shared seed: T, step: fn (T): T): Seq of T -> (
+    Seq(IterateSource(seed, step))
+)
+
+export def generate = fn of T (f: fn (): T): Seq of T -> (
+    Seq(GenerateSource(f))
+)

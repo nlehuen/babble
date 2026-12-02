@@ -774,6 +774,34 @@ public final class IntBounds {
         return IntBoundsArithmetic.convert(a, from, to);
     }
 
+    public static IntBounds bitNot(IntBounds a, PrimitiveKind outKind) {
+        return IntBoundsArithmetic.bitNot(a, outKind);
+    }
+
+    public static IntBounds bitAnd(IntBounds a, IntBounds b, PrimitiveKind outKind) {
+        return IntBoundsArithmetic.bitAnd(a, b, outKind);
+    }
+
+    public static IntBounds bitOr(IntBounds a, IntBounds b, PrimitiveKind outKind) {
+        return IntBoundsArithmetic.bitOr(a, b, outKind);
+    }
+
+    public static IntBounds bitXor(IntBounds a, IntBounds b, PrimitiveKind outKind) {
+        return IntBoundsArithmetic.bitXor(a, b, outKind);
+    }
+
+    public static IntBounds shl(IntBounds a, IntBounds b, PrimitiveKind outKind) {
+        return IntBoundsArithmetic.shl(a, b, outKind);
+    }
+
+    public static IntBounds shr(IntBounds a, IntBounds b, PrimitiveKind outKind) {
+        return IntBoundsArithmetic.shr(a, b, outKind);
+    }
+
+    public static IntBounds ushr(IntBounds a, IntBounds b, PrimitiveKind outKind) {
+        return IntBoundsArithmetic.ushr(a, b, outKind);
+    }
+
     // ---------------------------------------------------------------- comparisons & refinement
 
     /**

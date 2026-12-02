@@ -36,12 +36,32 @@ public final class WasmAotCompiler {
             Integer optLevel,
             boolean wasmOpt)
             throws ScriptException, IOException {
+        return compile(main, root, outWasm, target, context, optLevel, wasmOpt, null, null);
+    }
+
+    public static int compile(
+            Path main,
+            Path root,
+            Path outWasm,
+            CompilationTarget target,
+            ScriptContext context,
+            Integer optLevel,
+            boolean wasmOpt,
+            List<Path> searchPath,
+            Boolean allowStdOverride)
+            throws ScriptException, IOException {
         BabbleScriptEngine engine =
                 (BabbleScriptEngine) BabbleScriptEngineFactory.INSTANCE.getScriptEngine();
         engine.setContext(context);
         engine.put(BabbleScriptEngine.MODE, "compile");
         if (optLevel != null) {
             engine.put(BabbleCompiler.OPT_LEVEL, optLevel);
+        }
+        if (searchPath != null && !searchPath.isEmpty()) {
+            engine.put(BabbleScriptEngine.MODULE_PATH, searchPath);
+        }
+        if (allowStdOverride != null) {
+            engine.put(BabbleScriptEngine.ALLOW_STD_OVERRIDE, allowStdOverride);
         }
         FileModuleSource source = FileModuleSource.rooted(root);
         List<BabbleScriptEngine.HirProgramModule> hirMods =

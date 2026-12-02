@@ -1,0 +1,23 @@
+;; Layer 2: JVM overlay for std/time (BIP051-D4, BIP051-D7).
+
+def core = import("./internal/time_core.ba")
+
+export def Duration = core.Duration
+export def Instant = core.Instant
+export def Clock = core.Clock
+export def FakeClock = core.FakeClock
+
+def JvmClock = class () implements core.Clock (
+    def now = fn io (): core.Instant -> (core.Instant(java.lang.System.nanoTime()))
+    def epochMillis = fn io (): long -> (java.lang.System.currentTimeMillis())
+
+    def sleep = fn io mut (d: core.Duration): null -> (
+        if d.nanos <= 0L then (return null)
+        def ms = d.nanos // 1000000L
+        def remNanos = int(d.nanos mod 1000000L)
+        java.lang.Thread.sleep(ms, remNanos)
+        null
+    )
+)
+
+export def clock: core.Clock = JvmClock()

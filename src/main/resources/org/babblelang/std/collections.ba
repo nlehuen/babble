@@ -1,0 +1,39 @@
+;; Layer 1: Hybrid Acyclic Standard Collections (BIP051-D10, BIP051-D17).
+;; Portable pure-Babble implementations of core & extra collections; zero host dependencies.
+
+def colList = import("./internal/col_list.ba")
+def colHash = import("./internal/col_hash.ba")
+def colTree = import("./internal/col_tree.ba")
+def colExtra = import("./internal/col_extra.ba")
+def colAlgos = import("./internal/col_algos.ba")
+
+;; Statically acyclic core collection implementations
+export def MapEntry = colList.MapEntry
+export def ArrayList = colList.ArrayList
+export def LinkedHashSet = colHash.LinkedHashSet
+export def LinkedHashMap = colHash.LinkedHashMap
+export def TreeSet = colTree.TreeSet
+export def TreeMap = colTree.TreeMap
+
+;; Portable constructors (parity across portable and JVM overlays)
+export def arrayList = fn of T (): colList.ArrayList of T -> (colList.ArrayList())
+export def linkedHashSet = fn of T (): colHash.LinkedHashSet of T -> (colHash.LinkedHashSet())
+export def linkedHashMap = fn of (K, V) (): colHash.LinkedHashMap of (K, V) -> (colHash.LinkedHashMap())
+export def treeSet = fn of T (shared cmp: (fn (T, T): int)? = null): colTree.TreeSet of T -> (colTree.TreeSet(cmp))
+export def treeMap = fn of (K, V) (shared cmp: (fn (K, K): int)? = null): colTree.TreeMap of (K, V) -> (colTree.TreeMap(cmp))
+
+;; Richer portable structures
+export def Deque = colExtra.Deque
+export def PriorityQueue = colExtra.PriorityQueue
+export def BitSet = colExtra.BitSet
+export def LruCache = colExtra.LruCache
+
+;; Collection & array algorithms
+export def sort = colAlgos.sort
+export def sortBy = colAlgos.sortBy
+export def sortArray = colAlgos.sortArray
+export def binarySearch = colAlgos.binarySearch
+export def reverse = colAlgos.reverse
+export def swap = colAlgos.swap
+export def fill = colAlgos.fill
+export def copyOf = colAlgos.copyOf

@@ -280,3 +280,149 @@ println(f((array of int).of(1)) + f((array of int).of(1, 2)) + f((array of int).
 ```stdout
 one+twonone
 ```
+
+## Range pattern rejects null lower bound
+
+```babble
+def bad = fn (x: int, lo: int?): int -> (
+    match x
+        case lo..5 then (1)
+        else (0)
+)
+```
+
+```error
+Range bound cannot be null: int?
+```
+
+## Range pattern rejects null upper bound
+
+```babble
+def bad = fn (x: int, hi: int?): int -> (
+    match x
+        case 1..hi then (1)
+        else (0)
+)
+```
+
+```error
+Range bound cannot be null: int?
+```
+
+## Range pattern with incompatible domain is impossible
+
+```babble
+def bad = fn (x: int): int -> (
+    match x
+        case "a".."z" then (1)
+        else (0)
+)
+```
+
+```error
+Impossible pattern: int cannot match "a".."z"
+```
+
+## Range pattern rejects non-integral step
+
+```babble
+def bad = fn (x: int): int -> (
+    match x
+        case (1..10).step(1.5) then (1)
+        else (0)
+)
+```
+
+```error
+Not an integer: 1.5
+```
+
+## Range pattern propagates undefined bound error
+
+```babble
+def r = match 1
+    case missing..5 then (1)
+    else (0)
+```
+
+```error
+No such name: missing
+```
+
+## List destructure pattern on non-list is impossible
+
+```babble
+def bad = fn (x: int): int -> (
+    match x
+        case is list(def a) then (1)
+        else (0)
+)
+```
+
+```error
+Impossible pattern: int cannot match is list(any?)
+```
+
+## List destructure pattern rejects named arguments
+
+```babble
+def bad = fn (xs: list of int): int -> (
+    match xs
+        case is list(a: 1) then (1)
+        else (0)
+)
+```
+
+```error
+Named argument not allowed in sequence pattern
+```
+
+## List destructure pattern propagates element pattern error
+
+```babble
+def bad = fn (xs: list of int): int -> (
+    match xs
+        case is list("nope") then (1)
+        else (0)
+)
+```
+
+```error
+Impossible pattern: int cannot match "nope"
+```
+
+## Exhaustive rest-only list destructure covers list member of union
+
+```babble
+def describe = fn (x: list of int | string): int -> (
+    match x
+        case is list(...def rest) then (rest.size())
+        case def s: string then (s.length())
+)
+assert(describe(list(1, 2)) == 2 and describe("abc") == 3)
+```
+
+## Array destructure pattern on non-array is impossible
+
+```babble
+def bad = fn (x: int): int -> (
+    match x
+        case is array of int (def h) then (h)
+        else (0)
+)
+```
+
+```error
+Impossible pattern: int cannot match is array of int
+```
+
+## Untyped array destructure on any scrutinee
+
+```babble
+def hasHead = fn (x: any): int -> (
+    match x
+        case is array(def a, ...) then (1)
+        else (0)
+)
+assert(hasHead((array of int).of(10, 20, 30)) == 1 and hasHead(42) == 0)
+```

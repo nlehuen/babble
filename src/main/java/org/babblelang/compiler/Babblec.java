@@ -2,6 +2,7 @@ package org.babblelang.compiler;
 
 import java.io.IOException;
 import java.nio.file.Path;
+import java.util.List;
 import javax.script.ScriptContext;
 import javax.script.ScriptException;
 import org.babblelang.analysis.CompilationTarget;
@@ -41,6 +42,24 @@ public final class Babblec {
     }
 
     /**
+     * Compiles a Babble program ahead of time into a standalone JVM jar with optional {@code
+     * babble.path} search roots and stdlib override toggle ({@code BIP051-I1}).
+     */
+    public static ProgramIndex compile(
+            Path main,
+            Path root,
+            Path jar,
+            ScriptContext context,
+            Integer optLevel,
+            boolean debug,
+            List<Path> searchPath,
+            Boolean allowStdOverride)
+            throws ScriptException, IOException {
+        return JvmAotCompiler.compile(
+                main, root, jar, context, optLevel, debug, searchPath, allowStdOverride);
+    }
+
+    /**
      * Compiles a Babble program ahead of time to a WebAssembly 3.0 {@code .wasm} module (plus
      * sibling {@code .mjs} loader on {@code wasm-js}) ({@code BIP025-I1}).
      *
@@ -56,5 +75,32 @@ public final class Babblec {
             boolean wasmOpt)
             throws ScriptException, IOException {
         return WasmAotCompiler.compile(main, root, outWasm, target, context, optLevel, wasmOpt);
+    }
+
+    /**
+     * Compiles a Babble program ahead of time to a WebAssembly 3.0 {@code .wasm} module with
+     * optional {@code babble.path} search roots and stdlib override toggle ({@code BIP051-I1}).
+     */
+    public static int compileWasm(
+            Path main,
+            Path root,
+            Path outWasm,
+            CompilationTarget target,
+            ScriptContext context,
+            Integer optLevel,
+            boolean wasmOpt,
+            List<Path> searchPath,
+            Boolean allowStdOverride)
+            throws ScriptException, IOException {
+        return WasmAotCompiler.compile(
+                main,
+                root,
+                outWasm,
+                target,
+                context,
+                optLevel,
+                wasmOpt,
+                searchPath,
+                allowStdOverride);
     }
 }

@@ -1,0 +1,520 @@
+;; Pure-Babble fdlibm 5.3 exponential, logarithmic, power, and hyperbolic functions (BIP051-D16).
+;; Uses native BIP051-I0 bitwise operators and IEEE-754 bit-reinterpretation intrinsics.
+;; Zero host imports; safe on JVM, wasm-js, wasm-bare, and native.
+
+def hiWord = fn axiom pure nothrow (x: double): int -> (int(java.lang.Double.doubleToRawLongBits(x) >> 32))
+def loWord = fn axiom pure nothrow (x: double): int -> (
+    int((java.lang.Double.doubleToRawLongBits(x) << 32) >> 32)
+)
+def fromWords = fn axiom pure nothrow (hi: int, lo: int): double -> (
+    java.lang.Double.longBitsToDouble((long(hi) << 32) | (long(lo) & 4294967295L))
+)
+def setHi = fn axiom pure nothrow (x: double, hi: int): double -> (fromWords(hi, loWord(x)))
+def isNaN = fn axiom pure nothrow (x: double): bool -> (java.lang.Double.isNaN(x))
+def isZero = fn axiom pure nothrow (x: double): bool -> (((hiWord(x) & 2147483647) | loWord(x)) == 0)
+def toInt = fn axiom pure nothrow (x: double): int -> (int(x))
+
+;; Exact IEEE-754 power-of-two scaling (ldexp / scalb)
+export def scalbn = fn axiom pure nothrow (x: double, n: int): double -> (
+    if x == 0.0 or isNaN(x) or java.lang.Double.isInfinite(x) then (
+        return x
+    )
+    var v: double = x
+    var k: int = n
+    while k > 1023 then (
+        v *= 8.98846567431158e307
+        k -= 1023
+        if java.lang.Double.isInfinite(v) then (return v)
+    )
+    while k < -1022 then (
+        v *= 2.2250738585072014e-308
+        k += 1022
+        if v == 0.0 then (return v)
+    )
+    if k > 0 then (
+        v * fromWords((1023 + k) << 20, 0)
+    ) else if k < 0 then (
+        v * fromWords((1023 + k) << 20, 0)
+    ) else (
+        v
+    )
+)
+
+;; fdlibm e_exp.c
+export def exp = fn axiom pure nothrow (x: double): double -> (
+    if isNaN(x) then (return x)
+    def hx = hiWord(x)
+    def xsb = (hx >>> 31) & 1
+    def hxAbs = hx & 2147483647
+    if hxAbs >= 1082534824 then (
+        if hxAbs >= 2146435072 then (
+            if ((hxAbs & 1048575) | loWord(x)) != 0 then (return x + x)
+            return if xsb == 0 then (x) else (0.0)
+        )
+        if x > 709.782712893383973096 then (return 1.0e300 * 1.0e300)
+        if x < -745.133219101941108420 then (return 1.0e-300 * 1.0e-300)
+    )
+    def ln2Hi = 0.693147180369123816490
+    def ln2Lo = 1.90821492927058770002e-10
+    def invLn2 = 1.44269504088896338700
+    var k: int = 0
+    var hi: double = 0.0
+    var lo: double = 0.0
+    var r: double = x
+    if hxAbs > 1070996226 then (
+        if hxAbs < 1072734898 then (
+            hi = if xsb == 0 then (x - ln2Hi) else (x + ln2Hi)
+            lo = if xsb == 0 then (ln2Lo) else (-ln2Lo)
+            k = 1 - xsb - xsb
+        ) else (
+            def half = if xsb == 0 then (0.5) else (-0.5)
+            k = toInt(invLn2 * x + half)
+            def t = double(k)
+            hi = x - t * ln2Hi
+            lo = t * ln2Lo
+        )
+        r = hi - lo
+    ) else if hxAbs < 1043333120 then (
+        if 1.0e300 + x > 1.0 then (return 1.0 + x)
+    )
+    def t = r * r
+    def c = r - t * (0.166666666666666019037 + t * (-2.77777777770155933842e-3 + t * (6.61375632143793436117e-5 + t * (-1.65339022054652515390e-6 + t * 4.13813679705723846039e-8))))
+    if k == 0 then (
+        return 1.0 - ((r * c) / (c - 2.0) - r)
+    )
+    def y = 1.0 - ((lo - (r * c) / (2.0 - c)) - hi)
+    if k >= -1021 then (
+        setHi(y, hiWord(y) + (k << 20))
+    ) else (
+        setHi(y, hiWord(y) + ((k + 1000) << 20)) * 9.33263618503218878990e-302
+    )
+)
+
+;; fdlibm s_expm1.c
+export def expm1 = fn axiom pure nothrow (x: double): double -> (
+    if isNaN(x) then (return x)
+    def hx = hiWord(x)
+    def xsb = hx & -2147483648
+    def hxAbs = hx & 2147483647
+    if hxAbs >= 1078722560 then (
+        if hxAbs >= 1082534824 then (
+            if hxAbs >= 2146435072 then (
+                if ((hxAbs & 1048575) | loWord(x)) != 0 then (return x + x)
+                return if xsb == 0 then (x) else (-1.0)
+            )
+            if x > 709.782712893383973096 then (return 1.0e300 * 1.0e300)
+        )
+        if xsb != 0 then (return -1.0)
+    )
+    def ln2Hi = 0.693147180369123816490
+    def ln2Lo = 1.90821492927058770002e-10
+    def invLn2 = 1.44269504088896338700
+    var k: int = 0
+    var hi: double = 0.0
+    var lo: double = 0.0
+    var c: double = 0.0
+    var r: double = x
+    if hxAbs > 1070996226 then (
+        if hxAbs < 1072734898 then (
+            if xsb == 0 then (
+                hi = x - ln2Hi
+                lo = ln2Lo
+                k = 1
+            ) else (
+                hi = x + ln2Hi
+                lo = -ln2Lo
+                k = -1
+            )
+        ) else (
+            def half = if xsb == 0 then (0.5) else (-0.5)
+            k = toInt(invLn2 * x + half)
+            def t = double(k)
+            hi = x - t * ln2Hi
+            lo = t * ln2Lo
+        )
+        r = hi - lo
+        c = (hi - r) - lo
+    ) else if hxAbs < 1015021568 then (
+        if isZero(x) then (return x)
+        return x
+    )
+    def hfx = 0.5 * r
+    def hxs = r * hfx
+    def r1 = 1.0 + hxs * (-3.33333333333331316428e-2 + hxs * (1.58730158725481460165e-3 + hxs * (-7.93650757867487942473e-5 + hxs * (4.00821782732936239552e-6 + hxs * -2.01099218183624371326e-7))))
+    def t = 3.0 - r1 * hfx
+    var e: double = hxs * ((r1 - t) / (6.0 - r * t))
+    if k == 0 then (
+        return r - (r * e - hxs)
+    )
+    e = (r * (e - c) - c)
+    e -= hxs
+    if k == -1 then (return 0.5 * (r - e) - 0.5)
+    if k == 1 then (
+        if r < -0.25 then (return -2.0 * (e - (r + 0.5)))
+        return 1.0 + 2.0 * (r - e)
+    )
+    if k <= -2 or k > 56 then (
+        var y: double = 1.0 - (e - r)
+        y = setHi(y, hiWord(y) + (k << 20))
+        return y - 1.0
+    )
+    if k < 20 then (
+        def tw = fromWords(1072693248 - (2097152 >> k), 0)
+        var y: double = tw - (e - r)
+        return setHi(y, hiWord(y) + (k << 20))
+    )
+    def tw = fromWords((1023 - k) << 20, 0)
+    var y: double = r - (e + tw)
+    y += 1.0
+    setHi(y, hiWord(y) + (k << 20))
+)
+
+;; fdlibm e_log.c
+export def log = fn axiom pure nothrow (x: double): double -> (
+    if isNaN(x) then (return x)
+    var hx: int = hiWord(x)
+    var lx: int = loWord(x)
+    var k: int = 0
+    if hx < 1048576 then (
+        if ((hx & 2147483647) | lx) == 0 then (return -1.0 / 0.0)
+        if hx < 0 then (return 0.0 / 0.0)
+        k -= 54
+        def scaled = x * 18014398509481984.0
+        hx = hiWord(scaled)
+    )
+    if hx >= 2146435072 then (return x + x)
+    k += (hx >> 20) - 1023
+    hx &= 1048575
+    def i = (hx + 613568) & 1048576
+    def reduced = fromWords(hx | (i ^ 1072693248), lx)
+    k += i >> 20
+    def f = reduced - 1.0
+    def ln2Hi = 0.693147180369123816490
+    def ln2Lo = 1.90821492927058770002e-10
+    if (1048575 & (2 + hx)) < 3 then (
+        if f == 0.0 then (
+            if k == 0 then (return 0.0)
+            def dk = double(k)
+            return dk * ln2Hi + dk * ln2Lo
+        )
+        def R = f * f * (0.5 - 0.33333333333333333 * f)
+        if k == 0 then (return f - R)
+        def dk = double(k)
+        return dk * ln2Hi - ((R - dk * ln2Lo) - f)
+    )
+    def s = f / (2.0 + f)
+    def dk = double(k)
+    def z = s * s
+    def w = z * z
+    def t1 = w * (0.3999999999940941908 + w * (0.2222219843214978396 + w * 0.1531383769920937332))
+    def t2 = z * (0.6666666666666735130 + w * (0.2857142874366239149 + w * (0.1818357216161805012 + w * 0.1479819860511658591)))
+    def R = t2 + t1
+    def hfsq = 0.5 * f * f
+    if (hx - (i << 20)) > 0 or (i == 0 and hx > 0) then (
+        if k == 0 then (return f - (hfsq - s * (hfsq + R)))
+        return dk * ln2Hi - ((hfsq - (s * (hfsq + R) + dk * ln2Lo)) - f)
+    )
+    if k == 0 then (return f - (hfsq - s * (hfsq + R)))
+    dk * ln2Hi - ((hfsq - (s * (hfsq + R) + dk * ln2Lo)) - f)
+)
+
+;; fdlibm s_log1p.c
+export def log1p = fn axiom pure nothrow (x: double): double -> (
+    if isNaN(x) then (return x)
+    def hx = hiWord(x)
+    def ax = hx & 2147483647
+    if hx < 1070996226 then (
+        if ax >= 1072693248 then (
+            if x == -1.0 then (return -1.0 / 0.0)
+            return 0.0 / 0.0
+        )
+        if ax < 1015021568 then (return x)
+    )
+    if hx >= 2146435072 then (return x + x)
+    def u = 1.0 + x
+    if u == 1.0 then (return x)
+    if ax < 1072000000 then (
+        def hu = hiWord(u)
+        def lu = loWord(u)
+        def c = (1.0 - u) + x
+        return log(u) + c / u
+    )
+    log(u)
+)
+
+export def log10 = fn axiom pure nothrow (x: double): double -> (
+    if isNaN(x) then (return x)
+    if isZero(x) then (return -1.0 / 0.0)
+    if x < 0.0 then (return 0.0 / 0.0)
+    if java.lang.Double.isInfinite(x) then (return x)
+    var hx: int = hiWord(x)
+    var lx: int = loWord(x)
+    var k: int = 0
+    if hx < 1048576 then (
+        k -= 54
+        def scaled = x * 18014398509481984.0
+        hx = hiWord(scaled)
+        lx = loWord(scaled)
+    )
+    k += (hx >> 20) - 1023
+    def i = (k & -2147483648) >>> 31
+    hx = (hx & 1048575) | ((1023 - i) << 20)
+    def y = double(k + i)
+    def red = fromWords(hx, lx)
+    def ivln10 = 0.43429448190325181667
+    def log102Hi = 0.301029995663611771306
+    def log102Lo = 3.69423907715893078616e-13
+    def z = y * log102Lo + ivln10 * log(red)
+    z + y * log102Hi
+)
+
+export def log2 = fn axiom pure nothrow (x: double): double -> (
+    if isNaN(x) then (return x)
+    if isZero(x) then (return -1.0 / 0.0)
+    if x < 0.0 then (return 0.0 / 0.0)
+    if java.lang.Double.isInfinite(x) then (return x)
+    var hx: int = hiWord(x)
+    var lx: int = loWord(x)
+    var k: int = 0
+    if hx < 1048576 then (
+        k -= 54
+        def scaled = x * 18014398509481984.0
+        hx = hiWord(scaled)
+        lx = loWord(scaled)
+    )
+    k += (hx >> 20) - 1023
+    hx = (hx & 1048575) | 1072693248
+    def red = fromWords(hx, lx)
+    if red == 1.0 then (return double(k))
+    double(k) + log(red) * 1.44269504088896340736
+)
+
+;; fdlibm s_cbrt.c (bit-level initial seed + 3 cubic-convergence Halley steps -> full 53-bit precision)
+export def cbrt = fn axiom pure nothrow (x: double): double -> (
+    if isNaN(x) or isZero(x) or java.lang.Double.isInfinite(x) then (return x)
+    def hx = hiWord(x)
+    def sign = hx & -2147483648
+    var ax: int = hx & 2147483647
+    var absX: double = java.lang.Math.abs(x)
+    var scale: double = 1.0
+    if ax < 1048576 then (
+        ;; Scale subnormal up by 2^54 (cube root scales by 2^-18)
+        absX *= 18014398509481984.0
+        ax = hiWord(absX) & 2147483647
+        scale = 3.814697265625e-6
+    )
+    var u: double = fromWords(ax // 3 + 715094163, 0)
+    ;; 4 Halley steps (cubic convergence: 5 -> 15 -> 45 -> 53+ bits, avoiding overflow on huge x via u*u/absX)
+    var i: int = 0
+    while i < 4 then (
+        def r = (u / absX) * u * u
+        u *= (r + 2.0) / (2.0 * r + 1.0)
+        i += 1
+    )
+    u *= scale
+    fromWords(hiWord(u) | sign, loWord(u))
+)
+
+;; fdlibm e_hypot.c
+export def hypot = fn axiom pure nothrow (x: double, y: double): double -> (
+    if java.lang.Double.isInfinite(x) or java.lang.Double.isInfinite(y) then (
+        return 1.0 / 0.0
+    )
+    if isNaN(x) or isNaN(y) then (return 0.0 / 0.0)
+    var a: double = java.lang.Math.abs(x)
+    var b: double = java.lang.Math.abs(y)
+    if b > a then (
+        def tmp = a
+        a = b
+        b = tmp
+    )
+    if a == 0.0 then (return 0.0)
+    var ha: int = hiWord(a)
+    var hb: int = hiWord(b)
+    if (ha - hb) > 62914560 then (return a + b)
+    var k: int = 0
+    if ha > 1609564160 then (
+        a = setHi(a, ha - 629145600)
+        b = setHi(b, hb - 629145600)
+        k += 600
+    )
+    if hb < 546308096 then (
+        if hb <= 1048575 then (
+            if (hb | loWord(b)) == 0 then (return a)
+            def t1 = fromWords(2145386496, 0)
+            a *= t1
+            b *= t1
+            k -= 1022
+        ) else (
+            a = setHi(a, hiWord(a) + 629145600)
+            b = setHi(b, hiWord(b) + 629145600)
+            k -= 600
+        )
+    )
+    def w = a - b
+    var res: double = 0.0
+    if w > b then (
+        def t1 = fromWords(hiWord(a), 0)
+        def t2 = a - t1
+        res = java.lang.Math.sqrt(t1 * t1 - (b * (-b) - t2 * (a + t1)))
+    ) else (
+        def a2 = a + a
+        def y1 = fromWords(hiWord(b), 0)
+        def y2 = b - y1
+        def t1 = fromWords(hiWord(a2), 0)
+        def t2 = a2 - t1
+        res = java.lang.Math.sqrt(t1 * y1 - (w * (-w) - (t1 * y2 + t2 * b)))
+    )
+    if k != 0 then (scalbn(res, k)) else (res)
+)
+
+;; fdlibm e_sinh.c
+export def sinh = fn axiom pure nothrow (x: double): double -> (
+    if isNaN(x) or isZero(x) or java.lang.Double.isInfinite(x) then (return x)
+    def hx = hiWord(x)
+    def ix = hx & 2147483647
+    def h = if hx < 0 then (-0.5) else (0.5)
+    if ix < 1077280768 then (
+        if ix < 1043333120 then (return x)
+        def t = expm1(java.lang.Math.abs(x))
+        if ix < 1072693248 then (return h * (2.0 * t - t * t / (t + 1.0)))
+        return h * (t + t / (t + 1.0))
+    )
+    if ix < 1082534824 then (return h * exp(java.lang.Math.abs(x)))
+    if java.lang.Math.abs(x) <= 710.47586007394386 then (
+        def w = exp(0.5 * java.lang.Math.abs(x))
+        def t = h * w
+        return t * w
+    )
+    if hx < 0 then (-1.0 / 0.0) else (1.0 / 0.0)
+)
+
+;; fdlibm e_cosh.c
+export def cosh = fn axiom pure nothrow (x: double): double -> (
+    if isNaN(x) then (return x)
+    def ix = hiWord(x) & 2147483647
+    if ix >= 2146435072 then (return x * x)
+    if ix < 1071001154 then (
+        def t = expm1(java.lang.Math.abs(x))
+        def w = 1.0 + t
+        if ix < 1043333120 then (return 1.0)
+        return 1.0 + (t * t) / (w + w)
+    )
+    if ix < 1077280768 then (
+        def t = exp(java.lang.Math.abs(x))
+        return 0.5 * t + 0.5 / t
+    )
+    if ix < 1082534824 then (return 0.5 * exp(java.lang.Math.abs(x)))
+    if java.lang.Math.abs(x) <= 710.47586007394386 then (
+        def w = exp(0.5 * java.lang.Math.abs(x))
+        def t = 0.5 * w
+        return t * w
+    )
+    1.0 / 0.0
+)
+
+;; fdlibm s_tanh.c
+export def tanh = fn axiom pure nothrow (x: double): double -> (
+    if isNaN(x) or isZero(x) then (return x)
+    def hx = hiWord(x)
+    def ix = hx & 2147483647
+    if ix >= 2146435072 then (
+        return if hx >= 0 then (1.0) else (-1.0)
+    )
+    var z: double = 1.0
+    if ix < 1077280768 then (
+        if ix < 1015021568 then (return x)
+        if ix >= 1072693248 then (
+            def t = expm1(2.0 * java.lang.Math.abs(x))
+            z = 1.0 - 2.0 / (t + 2.0)
+        ) else (
+            def t = expm1(-2.0 * java.lang.Math.abs(x))
+            z = -t / (t + 2.0)
+        )
+    )
+    if hx >= 0 then (z) else (-z)
+)
+
+def isOddInt = fn axiom pure nothrow (y: double): bool -> (
+    def ay = java.lang.Math.abs(y)
+    if ay >= 4503599627370496.0 then (return false)
+    def f = java.lang.Math.floor(ay)
+    if f != ay then (return false)
+    (long(f) & 1L) == 1L
+)
+
+def isInt = fn axiom pure nothrow (y: double): bool -> (
+    if java.lang.Double.isInfinite(y) or isNaN(y) then (return false)
+    java.lang.Math.floor(y) == y
+)
+
+;; IEEE-754 pow(x, y) handling all JLS/StrictMath special cases + high-precision exp(y * log(|x|))
+export def pow = fn axiom pure nothrow (x: double, y: double): double -> (
+    if isZero(y) then (return 1.0)
+    if isNaN(x) or isNaN(y) then (return 0.0 / 0.0)
+    if y == 1.0 then (return x)
+    if x == 1.0 then (return 1.0)
+    if x == -1.0 and java.lang.Double.isInfinite(y) then (return 1.0)
+    def yOdd = isOddInt(y)
+    if java.lang.Double.isInfinite(y) then (
+        def ax = java.lang.Math.abs(x)
+        if ax == 1.0 then (return 1.0)
+        if y > 0.0 then (
+            return if ax > 1.0 then (1.0 / 0.0) else (0.0)
+        )
+        return if ax > 1.0 then (0.0) else (1.0 / 0.0)
+    )
+    if isZero(x) then (
+        def negZero = hiWord(x) < 0
+        if y > 0.0 then (
+            return if negZero and yOdd then (-0.0) else (0.0)
+        )
+        return if negZero and yOdd then (-1.0 / 0.0) else (1.0 / 0.0)
+    )
+    if java.lang.Double.isInfinite(x) then (
+        if x > 0.0 then (
+            return if y > 0.0 then (1.0 / 0.0) else (0.0)
+        )
+        if y > 0.0 then (
+            return if yOdd then (-1.0 / 0.0) else (1.0 / 0.0)
+        )
+        return if yOdd then (-0.0) else (0.0)
+    )
+    if x < 0.0 and not isInt(y) then (return 0.0 / 0.0)
+    if y == 2.0 then (return x * x)
+    if y == 0.5 then (
+        return if x < 0.0 then (0.0 / 0.0) else (java.lang.Math.sqrt(x))
+    )
+    if y == -1.0 then (return 1.0 / x)
+    def sign = if x < 0.0 and yOdd then (-1.0) else (1.0)
+    def ax = java.lang.Math.abs(x)
+    ;; Fast exact integer-exponent path for small integer exponents
+    if isInt(y) and java.lang.Math.abs(y) <= 64.0 then (
+        var n: int = toInt(java.lang.Math.abs(y))
+        var base: double = ax
+        var acc: double = 1.0
+        while n > 0 then (
+            if (n & 1) != 0 then (acc *= base)
+            n = n >>> 1
+            if n > 0 then (base *= base)
+        )
+        if y < 0.0 then (acc = 1.0 / acc)
+        return sign * acc
+    )
+    ;; Split log2(ax) = k + f into high/low for accurate exp
+    var hx: int = hiWord(ax)
+    var lx: int = loWord(ax)
+    var k: int = 0
+    if hx < 1048576 then (
+        k -= 54
+        def scaled = ax * 18014398509481984.0
+        hx = hiWord(scaled)
+        lx = loWord(scaled)
+    )
+    k += (hx >> 20) - 1023
+    hx = (hx & 1048575) | 1072693248
+    def m = fromWords(hx, lx)
+    def ln2 = 0.693147180559945309417
+    def res = exp(y * (double(k) * ln2 + log(m)))
+    sign * res
+)

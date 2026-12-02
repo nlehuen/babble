@@ -229,10 +229,31 @@ public class Interpreter extends BabbleBaseVisitor<Object> {
      * The value of a type the analysis resolved statically: a name, then members. It is evaluated
      * like the equivalent expression.
      */
+    private static final java.util.Map<String, Class<?>> PRELUDE_JAVA_INTERFACES =
+            java.util.Map.of(
+                    "Iterable", java.lang.Iterable.class,
+                    "Iterator", java.util.Iterator.class,
+                    "Comparable", java.lang.Comparable.class,
+                    "Comparator", java.util.Comparator.class,
+                    "Appendable", java.lang.Appendable.class);
+
+    private static final java.util.Set<String> PRELUDE_BABBLE_INTERFACES =
+            java.util.Set.of("Closer", "MemoryBuffer", "Allocator");
+
     private Object type(BabbleParser.TypeContext type) {
         List<String> ids =
                 org.babblelang.analysis.ScopeAnalysis.simpleTypePath(
                         org.babblelang.analysis.ScopeAnalysis.simpleType(type));
+        if (ids.size() == 1 && !namespace.isDeclared(ids.get(0))) {
+            String first = ids.get(0);
+            Class<?> proto = PRELUDE_JAVA_INTERFACES.get(first);
+            if (proto != null) {
+                return org.babblelang.runtime.jvm.natives.java.JavaClass.of(proto);
+            }
+            if (PRELUDE_BABBLE_INTERFACES.contains(first)) {
+                return Classes.preludeAtomType(runtime, first, sourceName);
+            }
+        }
         Object value = namespace.lookup(ids.get(0));
         StringBuilder text = new StringBuilder(ids.get(0));
         for (int i = 1; i < ids.size(); i++) {
@@ -406,7 +427,7 @@ public class Interpreter extends BabbleBaseVisitor<Object> {
 
         private boolean containsDelegatingCall(BabbleParser.BlockContext block) {
             for (BabbleParser.ExpressionContext stmt : block.expression()) {
-                if (stmt instanceof BabbleParser.CallContext cc
+                if (ScopeAnalysis.unwrap(stmt) instanceof BabbleParser.CallContext cc
                         && scopes.calls().isDelegatingThisCall(cc)) {
                     return true;
                 }
@@ -704,8 +725,8 @@ public class Interpreter extends BabbleBaseVisitor<Object> {
         return switch (atom) {
             case BabbleParser.ValuePatternContext vp -> {
                 if (vp.expr instanceof BabbleParser.SelectorContext sel
-                        && sel.expression() == null
-                        && "_".equals(sel.ID().getText())) {
+                        && sel.nonOrExpr() == null
+                        && "_".equals(sel.ident().getText())) {
                     yield true;
                 }
                 var rangeSrc = scopes.lowering().rangePatternSource(vp);
@@ -908,10 +929,15 @@ public class Interpreter extends BabbleBaseVisitor<Object> {
     }
 
     @Override
+    public Object visitValueExpression(BabbleParser.ValueExpressionContext ctx) {
+        return Types.check(visit(ctx.nonOrExpr()), scopes.lowering().checkedType(ctx));
+    }
+
+    @Override
     public Object visitSelector(BabbleParser.SelectorContext ctx) {
         last = ctx;
         String name = ScopeAnalysis.selectorName(ctx);
-        BabbleParser.ExpressionContext expression = ctx.expression();
+        BabbleParser.NonOrExprContext expression = ctx.nonOrExpr();
         if (expression == null) {
             return Types.check(namespace.lookup(name), scopes.lowering().checkedType(ctx));
         }
@@ -950,6 +976,26 @@ public class Interpreter extends BabbleBaseVisitor<Object> {
     }
 
     @Override
+    public Object visitBitOrOp(BabbleParser.BitOrOpContext ctx) {
+        last = ctx;
+        Object a = visit(ctx.left);
+        Object b = visit(ctx.right);
+        last = ctx;
+
+        if (BabbleObjects.isInstance(a)) {
+            b = widen(ctx.right, b);
+            return operatorCall(a, "bitOr", ctx.left.getText(), ctx.right.getText(), b, ctx);
+        }
+
+        OpSite site = opSites.get(ctx);
+        if (site == null) {
+            site = new OpSite(ctx.left.getText(), ctx.right.getText());
+            opSites.put(ctx, site);
+        }
+        return Operators.bitOr(a, b, site);
+    }
+
+    @Override
     public Object visitBinaryOp(BabbleParser.BinaryOpContext ctx) {
         last = ctx;
         Object a = visit(ctx.left);
@@ -976,6 +1022,11 @@ public class Interpreter extends BabbleBaseVisitor<Object> {
             case BabbleLexer.MOD -> Operators.mod(a, b, site);
             case BabbleLexer.PLUS -> Operators.add(a, b, site);
             case BabbleLexer.MINUS -> Operators.sub(a, b, site);
+            case BabbleLexer.SHL -> Operators.shl(a, b, site);
+            case BabbleLexer.SHR -> Operators.shr(a, b, site);
+            case BabbleLexer.USHR -> Operators.ushr(a, b, site);
+            case BabbleLexer.AMP -> Operators.bitAnd(a, b, site);
+            case BabbleLexer.CARET -> Operators.bitXor(a, b, site);
             case BabbleLexer.LT -> Operators.lt(a, b, site);
             case BabbleLexer.LTE -> Operators.le(a, b, site);
             case BabbleLexer.EQ -> Operators.eq(a, b, site);
@@ -1042,7 +1093,7 @@ public class Interpreter extends BabbleBaseVisitor<Object> {
     @Override
     public Object visitBooleanNot(BabbleParser.BooleanNotContext ctx) {
         last = ctx;
-        return !Truth.test(visit(ctx.expression()));
+        return !Truth.test(visit(ctx.nonOrExpr()));
     }
 
     @Override
@@ -1058,6 +1109,16 @@ public class Interpreter extends BabbleBaseVisitor<Object> {
             return operatorCall(value, Operators.NEGATE, ctx.operand.getText(), null, null, ctx);
         }
         return Operators.negate(value, ctx.operand.getText());
+    }
+
+    @Override
+    public Object visitBitNot(BabbleParser.BitNotContext ctx) {
+        Object value = visit(ctx.operand);
+        last = ctx;
+        if (BabbleObjects.isInstance(value)) {
+            return operatorCall(value, Operators.BIT_NOT, ctx.operand.getText(), null, null, ctx);
+        }
+        return Operators.bitNot(value, ctx.operand.getText());
     }
 
     /** {@code a.method(b)}, or {@code a.method()} without an argument, for an operator. */
@@ -1322,7 +1383,7 @@ public class Interpreter extends BabbleBaseVisitor<Object> {
     public Object visitAssignExpression(BabbleParser.AssignExpressionContext ctx) {
         last = ctx;
         String name = ScopeAnalysis.assignName(ctx);
-        BabbleParser.ExpressionContext receiver = ScopeAnalysis.assignReceiver(ctx);
+        ParserRuleContext receiver = ScopeAnalysis.assignReceiver(ctx);
         // For x op= v, the target's value is read before v is evaluated, as in x = x op v.
         String operator = Operators.compound(ctx.op.getText());
         if (receiver == null) {
@@ -1409,7 +1470,7 @@ public class Interpreter extends BabbleBaseVisitor<Object> {
     @Override
     public Object visitNonNullAssertion(BabbleParser.NonNullAssertionContext ctx) {
         last = ctx;
-        Object value = visit(ctx.expression());
+        Object value = visit(ctx.nonOrExpr());
         last = ctx;
         String expected = scopes.lowering().nonNullAssertionTarget(ctx);
         if (expected != null) {
@@ -1440,7 +1501,7 @@ public class Interpreter extends BabbleBaseVisitor<Object> {
     @Override
     public Object visitTypeApply(BabbleParser.TypeApplyContext ctx) {
         last = ctx;
-        return visit(ctx.expression());
+        return visit(ctx.nonOrExpr());
     }
 
     @Override
@@ -1535,8 +1596,8 @@ public class Interpreter extends BabbleBaseVisitor<Object> {
                     };
             return Types.check(created, scopes.lowering().checkedType(ctx));
         }
-        if (ctx.expression() instanceof BabbleParser.SelectorContext selector
-                && selector.expression()
+        if (ctx.nonOrExpr() instanceof BabbleParser.SelectorContext selector
+                && selector.nonOrExpr()
                         instanceof BabbleParser.SuperExpressionContext superExpression) {
             return Types.check(
                     superCall(ctx, selector, superExpression), scopes.lowering().checkedType(ctx));
@@ -1545,9 +1606,9 @@ public class Interpreter extends BabbleBaseVisitor<Object> {
         if (ovDispatch != null) {
             return invokeOverloadDispatch(ctx, ovDispatch);
         }
-        if (ctx.expression() instanceof BabbleParser.SelectorContext selector
+        if (ctx.nonOrExpr() instanceof BabbleParser.SelectorContext selector
                 && selector.safe != null) {
-            BabbleParser.ExpressionContext receiverExpr = selector.expression();
+            ParserRuleContext receiverExpr = selector.nonOrExpr();
             Object receiver = visit(receiverExpr);
             last = selector;
             if (receiver == null) {
@@ -1575,8 +1636,8 @@ public class Interpreter extends BabbleBaseVisitor<Object> {
                 && javaCall.unwrapReceiver()
                 && javaCall.method().getDeclaringClass().isInterface()) {
             // An instance Java method is always called on a receiver: recv.m(...).
-            BabbleParser.SelectorContext selector = (BabbleParser.SelectorContext) ctx.expression();
-            BabbleParser.ExpressionContext receiverExpr = selector.expression();
+            BabbleParser.SelectorContext selector = (BabbleParser.SelectorContext) ctx.nonOrExpr();
+            ParserRuleContext receiverExpr = selector.nonOrExpr();
             Object receiver = visit(receiverExpr);
             last = selector;
             Object target = Faces.toJava(receiver, javaCall.method().getDeclaringClass(), runtime);
@@ -1618,7 +1679,7 @@ public class Interpreter extends BabbleBaseVisitor<Object> {
             last = ctx;
             return new TailCall(args, effectiveCallNames(ctx));
         }
-        Object callee = visit(ctx.expression());
+        Object callee = visit(ctx.nonOrExpr());
         last = ctx;
         CallSite site = callSite(ctx);
         if (callee instanceof BabbleClass bc && scopes.calls().constructorIndex(ctx) >= 0) {
@@ -1639,7 +1700,7 @@ public class Interpreter extends BabbleBaseVisitor<Object> {
 
     private Object invokeOverloadDispatch(
             BabbleParser.CallContext ctx, CallMetadata.OverloadDispatchTarget dispatch) {
-        Object callee = visit(ctx.expression());
+        Object callee = visit(ctx.nonOrExpr());
         Object[] rawArgs = arguments(ctx);
         last = ctx;
         CallSite site = callSite(ctx);
@@ -1681,7 +1742,7 @@ public class Interpreter extends BabbleBaseVisitor<Object> {
                         chosen.call(runtime, args, null, site), scopes.lowering().checkedType(ctx));
             }
         }
-        throw new BabbleException("No applicable overload of " + ctx.expression().getText());
+        throw new BabbleException("No applicable overload of " + ctx.nonOrExpr().getText());
     }
 
     private static boolean matchesSplitChecks(

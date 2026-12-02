@@ -161,7 +161,7 @@ def a = freeze(Box(1)) + 1
 ```
 
 ```error
-Not a number: freeze(Box(1))
+No such member: plus
 ```
 
 ## Operator error checks `hasMember` on class value

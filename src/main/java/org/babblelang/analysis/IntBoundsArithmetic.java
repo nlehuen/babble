@@ -722,4 +722,214 @@ final class IntBoundsArithmetic {
         // start < 0 and step > 0: distance from start to 0 is unsigned (-start).
         return Long.remainderUnsigned(-start, step) != 0L;
     }
+
+    // ---------------------------------------------------------------- bitwise transfer ops
+
+    static IntBounds bitNot(IntBounds a, PrimitiveKind outKind) {
+        if (a == null) {
+            return null;
+        }
+        if (!fitsIn(a, outKind)) {
+            a = convert(a, outKind, outKind);
+        }
+        int ka = a.intervalCount();
+        long[] buf = new long[ka * 2];
+        for (int i = 0; i < ka; i++) {
+            long lo = a.intervalMin(i);
+            long hi = a.intervalMax(i);
+            long nLo = wrap(~hi, outKind);
+            long nHi = wrap(~lo, outKind);
+            buf[i * 2] = Math.min(nLo, nHi);
+            buf[i * 2 + 1] = Math.max(nLo, nHi);
+        }
+        return IntBounds.fromUnsortedPairs(buf, ka);
+    }
+
+    static IntBounds bitAnd(IntBounds a, IntBounds b, PrimitiveKind outKind) {
+        if (a == null || b == null) {
+            return null;
+        }
+        if (a.isConstant() && b.isConstant()) {
+            return IntBounds.exact(wrap(a.min() & b.min(), outKind));
+        }
+        if (!fitsIn(a, outKind)) {
+            a = convert(a, outKind, outKind);
+        }
+        if (!fitsIn(b, outKind)) {
+            b = convert(b, outKind, outKind);
+        }
+        if (a.min() >= 0L && b.min() >= 0L) {
+            return IntBounds.of(0L, Math.min(a.max(), b.max()));
+        }
+        if (a.min() >= 0L) {
+            return IntBounds.of(0L, a.max());
+        }
+        if (b.min() >= 0L) {
+            return IntBounds.of(0L, b.max());
+        }
+        return IntBounds.full(outKind);
+    }
+
+    static IntBounds bitOr(IntBounds a, IntBounds b, PrimitiveKind outKind) {
+        if (a == null || b == null) {
+            return null;
+        }
+        if (a.isConstant() && b.isConstant()) {
+            return IntBounds.exact(wrap(a.min() | b.min(), outKind));
+        }
+        if (!fitsIn(a, outKind)) {
+            a = convert(a, outKind, outKind);
+        }
+        if (!fitsIn(b, outKind)) {
+            b = convert(b, outKind, outKind);
+        }
+        if (a.min() >= 0L && b.min() >= 0L) {
+            long lo = Math.max(a.min(), b.min());
+            long hi = Math.min(IntBounds.maxValue(outKind), fillBitsBelow(a.max() | b.max()));
+            return IntBounds.of(lo, hi);
+        }
+        return IntBounds.full(outKind);
+    }
+
+    static IntBounds bitXor(IntBounds a, IntBounds b, PrimitiveKind outKind) {
+        if (a == null || b == null) {
+            return null;
+        }
+        if (a.isConstant() && b.isConstant()) {
+            return IntBounds.exact(wrap(a.min() ^ b.min(), outKind));
+        }
+        if (!fitsIn(a, outKind)) {
+            a = convert(a, outKind, outKind);
+        }
+        if (!fitsIn(b, outKind)) {
+            b = convert(b, outKind, outKind);
+        }
+        if (a.min() >= 0L && b.min() >= 0L) {
+            long hi = Math.min(IntBounds.maxValue(outKind), fillBitsBelow(a.max() | b.max()));
+            return IntBounds.of(0L, hi);
+        }
+        return IntBounds.full(outKind);
+    }
+
+    static IntBounds shl(IntBounds a, IntBounds b, PrimitiveKind outKind) {
+        if (a == null || b == null) {
+            return null;
+        }
+        int mask = outKind == PrimitiveKind.LONG ? 63 : 31;
+        if (a.isConstant() && b.isConstant()) {
+            int s = (int) (b.min() & mask);
+            long res = outKind == PrimitiveKind.LONG ? (a.min() << s) : ((int) a.min() << s);
+            return IntBounds.exact(res);
+        }
+        if (!fitsIn(a, outKind)) {
+            a = convert(a, outKind, outKind);
+        }
+        if (b.isConstant()) {
+            int s = (int) (b.min() & mask);
+            if (s == 0) {
+                return a;
+            }
+            BigInteger lo = BigInteger.valueOf(a.min()).shiftLeft(s);
+            BigInteger hi = BigInteger.valueOf(a.max()).shiftLeft(s);
+            BigInteger kMin = BigInteger.valueOf(IntBounds.minValue(outKind));
+            BigInteger kMax = BigInteger.valueOf(IntBounds.maxValue(outKind));
+            if (lo.compareTo(kMin) >= 0 && hi.compareTo(kMax) <= 0) {
+                return IntBounds.of(lo.longValue(), hi.longValue());
+            }
+        }
+        return IntBounds.full(outKind);
+    }
+
+    static IntBounds shr(IntBounds a, IntBounds b, PrimitiveKind outKind) {
+        if (a == null || b == null) {
+            return null;
+        }
+        int mask = outKind == PrimitiveKind.LONG ? 63 : 31;
+        if (a.isConstant() && b.isConstant()) {
+            int s = (int) (b.min() & mask);
+            long res = outKind == PrimitiveKind.LONG ? (a.min() >> s) : ((int) a.min() >> s);
+            return IntBounds.exact(res);
+        }
+        if (!fitsIn(a, outKind)) {
+            a = convert(a, outKind, outKind);
+        }
+        if (b.isConstant()) {
+            int s = (int) (b.min() & mask);
+            int ka = a.intervalCount();
+            long[] buf = new long[ka * 2];
+            for (int i = 0; i < ka; i++) {
+                long lo = a.intervalMin(i);
+                long hi = a.intervalMax(i);
+                buf[i * 2] = outKind == PrimitiveKind.LONG ? (lo >> s) : ((int) lo >> s);
+                buf[i * 2 + 1] = outKind == PrimitiveKind.LONG ? (hi >> s) : ((int) hi >> s);
+            }
+            return IntBounds.fromUnsortedPairs(buf, ka);
+        }
+        if (a.min() >= 0L) {
+            return IntBounds.of(0L, a.max());
+        }
+        return IntBounds.full(outKind);
+    }
+
+    static IntBounds ushr(IntBounds a, IntBounds b, PrimitiveKind outKind) {
+        if (a == null || b == null) {
+            return null;
+        }
+        int mask = outKind == PrimitiveKind.LONG ? 63 : 31;
+        if (a.isConstant() && b.isConstant()) {
+            int s = (int) (b.min() & mask);
+            long res = outKind == PrimitiveKind.LONG ? (a.min() >>> s) : ((int) a.min() >>> s);
+            return IntBounds.exact(res);
+        }
+        if (!fitsIn(a, outKind)) {
+            a = convert(a, outKind, outKind);
+        }
+        if (b.isConstant()) {
+            int s = (int) (b.min() & mask);
+            if (s == 0) {
+                return a;
+            }
+            int ka = a.intervalCount();
+            long[] buf = new long[ka * 4];
+            int n = 0;
+            for (int i = 0; i < ka; i++) {
+                long lo = a.intervalMin(i);
+                long hi = a.intervalMax(i);
+                if (lo >= 0L || hi < 0L) {
+                    long uLo = outKind == PrimitiveKind.LONG ? (lo >>> s) : ((int) lo >>> s);
+                    long uHi = outKind == PrimitiveKind.LONG ? (hi >>> s) : ((int) hi >>> s);
+                    buf[n * 2] = uLo;
+                    buf[n * 2 + 1] = uHi;
+                    n++;
+                } else {
+                    // Crosses 0: [0, hi] and [lo, -1]
+                    long posHi = outKind == PrimitiveKind.LONG ? (hi >>> s) : ((int) hi >>> s);
+                    buf[n * 2] = 0L;
+                    buf[n * 2 + 1] = posHi;
+                    n++;
+                    long negLo = outKind == PrimitiveKind.LONG ? (lo >>> s) : ((int) lo >>> s);
+                    long negHi = outKind == PrimitiveKind.LONG ? (-1L >>> s) : (-1 >>> s);
+                    buf[n * 2] = negLo;
+                    buf[n * 2 + 1] = negHi;
+                    n++;
+                }
+            }
+            return IntBounds.fromUnsortedPairs(buf, n);
+        }
+        if (b.min() >= 1L && b.max() <= mask) {
+            long maxRes = outKind == PrimitiveKind.LONG ? (-1L >>> 1) : (-1 >>> 1);
+            return IntBounds.of(0L, maxRes);
+        }
+        if (a.min() >= 0L) {
+            return IntBounds.of(0L, a.max());
+        }
+        return IntBounds.full(outKind);
+    }
+
+    private static long fillBitsBelow(long v) {
+        if (v <= 0L) {
+            return 0L;
+        }
+        return -1L >>> Long.numberOfLeadingZeros(v);
+    }
 }

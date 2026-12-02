@@ -108,3 +108,108 @@ def bad = fn (): frozen Box -> (
 ```error
 Cannot freeze expression: value is not unique or deeply immutable
 ```
+
+## Operator method with unique parameter consumes unique local
+
+```babble
+def B = class (var v: int) (
+    def plus = fn (unique o: B): int -> (this.v + o.v)
+)
+def run = fn (): int -> (
+    def a = B(1)
+    def x = B(2)
+    a + x
+)
+assert(run() == 3)
+```
+
+## Operator method with unique parameter rejects non-unique parameter
+
+```babble
+def B = class (var v: int) (
+    def plus = fn (unique o: B): int -> (this.v + o.v)
+)
+def bad = fn (shared b: B): int -> (B(1) + b)
+```
+
+```error
+Argument for unique parameter of operator method plus must be unique
+```
+
+## Operator method with unique parameter rejects borrowed parameter escape
+
+```babble
+def B = class (var v: int) (
+    def plus = fn (unique o: B): int -> (this.v + o.v)
+)
+def bad = fn (b: B): int -> (B(1) + b)
+```
+
+```error
+Borrowed parameter b escapes via operator method plus: mark parameter as shared b
+```
+
+## Operator method with unique parameter cannot reuse moved unique param
+
+```babble
+def B = class (var v: int) (
+    def plus = fn (unique o: B): int -> (this.v + o.v)
+)
+def bad = fn (unique b: B): int -> (
+    def r = B(1) + b
+    r + b.v
+)
+```
+
+```error
+Use of moved variable b
+```
+
+## Mut operator method storing unique local demotes uniqueness
+
+```babble
+def B = class (var v: int, var peer: B? = null) (
+    def plus = fn mut (shared o: B): int -> (this.peer = o; this.v + o.v)
+)
+def bad = fn (): frozen B -> (
+    def a = B(1)
+    def x = B(2)
+    discard(a + x)
+    freeze(x)
+)
+```
+
+```error
+Cannot freeze expression: value is not unique or deeply immutable
+```
+
+## Interface and overloaded operator methods
+
+```babble
+def Addable = interface (def plus: fn (int): int)
+def Num = class (def v: int) implements Addable (
+    def plus = overload(
+        fn (n: int): int -> (this.v + n),
+        fn (s: string): int -> (this.v + s.length())
+    )
+)
+def useIface = fn (a: Addable): int -> (a + 5)
+def n = Num(10)
+assert(useIface(n) == 15 and (n + "abc") == 13)
+```
+
+## Operator method exclusivity with mut param aliasing receiver
+
+```babble
+def B = class (var v: int) (
+    def plus = fn (mut o: B): int -> (o.v += this.v; o.v)
+)
+def bad = fn (): int -> (
+    def x = B(1)
+    x + x
+)
+```
+
+```error
+Exclusivity error: mut target x aliases argument x
+```

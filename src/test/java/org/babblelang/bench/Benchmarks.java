@@ -39,7 +39,7 @@ public final class Benchmarks {
     /**
      * A small render of the unified ray tracer's cover scene (its 480 marbles behind the BVH, a 64
      * x 36 image at 4 samples per pixel): interface dispatch, records, closures and the numeric
-     * kernels of {@code core/math.ba} together, as in the full render. Its imports resolve against
+     * kernels of {@code std/math} together, as in the full render. Its imports resolve against
      * {@link #ARGON_FILE}.
      */
     private static final String ARGON =

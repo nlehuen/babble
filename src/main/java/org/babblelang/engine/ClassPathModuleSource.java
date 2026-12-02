@@ -59,6 +59,19 @@ public final class ClassPathModuleSource implements ModuleSource {
     }
 
     @Override
+    public boolean equals(Object o) {
+        return this == o
+                || (o instanceof ClassPathModuleSource other
+                        && java.util.Objects.equals(loader, other.loader)
+                        && prefix.equals(other.prefix));
+    }
+
+    @Override
+    public int hashCode() {
+        return java.util.Objects.hash(loader, prefix);
+    }
+
+    @Override
     public String toString() {
         return "modules in the class path under " + (prefix.isEmpty() ? "/" : prefix);
     }

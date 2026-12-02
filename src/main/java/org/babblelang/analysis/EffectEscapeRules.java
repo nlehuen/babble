@@ -280,7 +280,9 @@ final class EffectEscapeRules {
         boolean hitParamOrThis = false;
         if (effectiveTarget.aliasesThis) {
             hitParamOrThis = true;
-            if (!shallow || !effectiveTarget.directKeys.contains(Reachability.THIS_KEY)) {
+            if (!shallow
+                    || (!effectiveTarget.directKeys.contains(Reachability.THIS_KEY)
+                            && !isEncapsulatedPrivateFieldTarget(effectiveTarget, port))) {
                 state.accum.deepMutThis = true;
             }
             if (state.flow.constructingSelf) {
@@ -330,6 +332,22 @@ final class EffectEscapeRules {
                         atKey);
             }
         }
+    }
+
+    private static boolean isEncapsulatedPrivateFieldTarget(
+            Reachability.Origin target, EffectDiagnosticPort port) {
+        if (target.external || !target.params.isEmpty() || target.paths.isEmpty()) {
+            return false;
+        }
+        for (Reachability.PathKey pk : target.paths) {
+            if (pk.root() != Reachability.THIS_KEY
+                    || pk.segments().size() != 1
+                    || pk.truncated()
+                    || !port.isEncapsulatedPrivateField(pk.segments().get(0))) {
+                return false;
+            }
+        }
+        return true;
     }
 
     /**
@@ -497,6 +515,7 @@ final class EffectEscapeRules {
             port.report(
                     "Type error: cannot escape erased narrowed value via " + destination, atKey);
         }
+        port.recordPrivateFieldEscape(value);
         if (recordCallbackEscape) {
             state.symbolic.recordOriginSink(value, CallContract.CallbackReturnSink.ESCAPED);
         }
@@ -654,6 +673,7 @@ final class EffectEscapeRules {
         if (touchesReadOnlyNarrowed(state, retOrigin)) {
             port.report("Type error: cannot escape erased narrowed value via return", atKey);
         }
+        port.recordPrivateFieldEscape(retOrigin);
         state.symbolic.recordOriginSink(retOrigin, CallContract.CallbackReturnSink.RETURNED);
         Reachability.Origin flat = retOrigin.flattenElements();
         if (flat.external) {

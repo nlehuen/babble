@@ -1,0 +1,215 @@
+;; Internal Layer 3: Portable value types and HttpClient for std/net (BIP051-D7, BIP051-D15, BIP051-D24).
+;; Zero host dependencies; safe on JVM, wasm-js, wasm-bare, and native.
+
+def text = import("std/text")
+def io = import("std/io")
+
+def _NetSeal = record () ()
+
+export def NetErrorKind = record (
+    name: string,
+    private _seal: _NetSeal
+) (
+    def toString = fn (): string -> (this.name)
+) static (
+    def CONNECTION_REFUSED: NetErrorKind = this("CONNECTION_REFUSED", _NetSeal())
+    def TIMED_OUT: NetErrorKind = this("TIMED_OUT", _NetSeal())
+    def DNS_FAILED: NetErrorKind = this("DNS_FAILED", _NetSeal())
+    def INVALID_URL: NetErrorKind = this("INVALID_URL", _NetSeal())
+    def HTTP_ERROR: NetErrorKind = this("HTTP_ERROR", _NetSeal())
+    def ADDR_IN_USE: NetErrorKind = this("ADDR_IN_USE", _NetSeal())
+    def UNSUPPORTED: NetErrorKind = this("UNSUPPORTED", _NetSeal())
+    def OTHER: NetErrorKind = this("OTHER", _NetSeal())
+)
+
+export def NetError = record (
+    kind: NetErrorKind,
+    message: string,
+    addr: string? = null
+) ()
+
+export def Ipv4 = record (
+    a: int,
+    b: int,
+    c: int,
+    d: int
+) (
+    def toString = fn (): string -> ("" + this.a + "." + this.b + "." + this.c + "." + this.d)
+)
+
+export def Ipv6 = record (
+    address: string
+) (
+    def toString = fn (): string -> (this.address)
+)
+
+export def IpAddr = type Ipv4 | Ipv6
+
+export def parseIpv4 = fn (s: string): Ipv4? -> (
+    def octets = array of int (4)
+    var part = 0
+    var start = 0
+    var i = 0
+    while i <= s.length() then (
+        if i == s.length() or s.charAt(i) == '.' then (
+            if part >= 4 or i == start then (return null)
+            def seg = s.substring(start, i)
+            if seg.length() > 3 then (return null)
+            var j = 0
+            while j < seg.length() then (
+                if not text.isAsciiDigit(seg.charAt(j)) then (return null)
+                j += 1
+            )
+            def v = text.parseInt(seg)
+            if v == null or v < 0 or v > 255 then (return null)
+            octets.set(part, v)
+            part += 1
+            start = i + 1
+        )
+        i += 1
+    )
+    if part != 4 then (return null)
+    Ipv4(octets.get(0), octets.get(1), octets.get(2), octets.get(3))
+)
+
+export def parseIp = fn (s: string): IpAddr? -> (
+    def v4 = parseIpv4(s)
+    if v4 != null then (return v4)
+    if s.indexOf(":") >= 0 and s.length() >= 2 then (
+        var i = 0
+        while i < s.length() then (
+            def c = s.charAt(i)
+            if c != ':' and c != '.' and not text.isAsciiHexDigit(c) then (return null)
+            i += 1
+        )
+        return Ipv6(s)
+    )
+    null
+)
+
+export def SocketAddr = record (
+    host: string,
+    port: int
+) (
+    def toString = fn (): string -> (this.host + ":" + this.port)
+)
+
+export def Url = record (
+    scheme: string,
+    host: string,
+    port: int?,
+    path: string,
+    query: string?,
+    fragment: string?
+) (
+    def toString = fn (): string -> (
+        def sb = text.StringBuilder()
+        sb.append(this.scheme)
+        sb.append("://")
+        sb.append(this.host)
+        def p = this.port
+        if p != null then (
+            sb.append(":")
+            sb.append("" + p)
+        )
+        sb.append(this.path)
+        def q = this.query
+        if q != null then (
+            sb.append("?")
+            sb.append(q)
+        )
+        def f = this.fragment
+        if f != null then (
+            sb.append("#")
+            sb.append(f)
+        )
+        sb.toString()
+    )
+)
+
+export def parseUrl = fn (raw: string): Url? -> (
+    def schemeEnd = raw.indexOf("://")
+    if schemeEnd <= 0 then (return null)
+    def scheme = raw.substring(0, schemeEnd)
+    var rest = raw.substring(schemeEnd + 3)
+
+    var fragment: string? = null
+    def hashIdx = rest.indexOf("#")
+    if hashIdx >= 0 then (
+        fragment = rest.substring(hashIdx + 1)
+        rest = rest.substring(0, hashIdx)
+    )
+
+    var query: string? = null
+    def qIdx = rest.indexOf("?")
+    if qIdx >= 0 then (
+        query = rest.substring(qIdx + 1)
+        rest = rest.substring(0, qIdx)
+    )
+
+    var path = "/"
+    var authority = rest
+    def slashIdx = rest.indexOf("/")
+    if slashIdx >= 0 then (
+        authority = rest.substring(0, slashIdx)
+        path = rest.substring(slashIdx)
+    )
+    if authority.length() == 0 then (return null)
+
+    var host = authority
+    var port: int? = null
+    if authority.charAt(0) == '[' then (
+        def closeBr = authority.indexOf("]")
+        if closeBr < 0 then (return null)
+        host = authority.substring(1, closeBr)
+        if closeBr + 1 < authority.length() then (
+            if authority.charAt(closeBr + 1) != ':' then (return null)
+            def parsedPort = text.parseInt(authority.substring(closeBr + 2))
+            if parsedPort == null or parsedPort < 1 or parsedPort > 65535 then (return null)
+            port = parsedPort
+        )
+    ) else (
+        def colonIdx = authority.lastIndexOf(":")
+        if colonIdx >= 0 then (
+            host = authority.substring(0, colonIdx)
+            def parsedPort = text.parseInt(authority.substring(colonIdx + 1))
+            if parsedPort == null or parsedPort < 1 or parsedPort > 65535 then (return null)
+            port = parsedPort
+        )
+    )
+    if host.length() == 0 then (return null)
+    Url(scheme, host, port, path, query, fragment)
+)
+
+export def HttpRequest = record (
+    method: string,
+    url: string,
+    headers: map of (string, string) = map(),
+    body: string? = null
+) ()
+
+export def HttpResponse = class (
+    def status: int,
+    def unique headers: map of (string, string),
+    private def unique rawBody: array of byte
+) implements Closer (
+    def body = fn (): unique io.BytesReader -> (io.BytesReader(this.bytes()))
+
+    def bytes = fn (): unique array of byte -> (
+        def out = array of byte (this.rawBody.size())
+        var i = 0
+        while i < this.rawBody.size() then (
+            out.set(i, this.rawBody.get(i))
+            i += 1
+        )
+        out
+    )
+
+    def text = fn (): string -> (text.decodeUtf8Lossy(this.rawBody))
+    def close = fn io mut (): null -> (null)
+)
+
+export def HttpClient = interface (
+    def send: fn io (req: HttpRequest): unique HttpResponse
+    def get: fn io (url: string): unique HttpResponse
+)

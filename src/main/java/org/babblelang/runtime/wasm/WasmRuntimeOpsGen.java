@@ -45,7 +45,14 @@ public final class WasmRuntimeOpsGen {
     public final int fnDynDiv;
     public final int fnDynFloorDiv;
     public final int fnDynMod;
+    public final int fnDynBitAnd;
+    public final int fnDynBitOr;
+    public final int fnDynBitXor;
+    public final int fnDynShl;
+    public final int fnDynShr;
+    public final int fnDynUshr;
     public final int fnDynNeg;
+    public final int fnDynBitNot;
     public final int fnFloorDivInt;
     public final int fnFloorModInt;
     public final int fnFloorDivLong;
@@ -121,7 +128,21 @@ public final class WasmRuntimeOpsGen {
                 mod.addFunction("dyn_floor_div", tBinOp, List.of("a", "b", "lt", "rt", "line"));
         WasmModule.FuncDef dMod =
                 mod.addFunction("dyn_mod", tBinOp, List.of("a", "b", "lt", "rt", "line"));
+        WasmModule.FuncDef dBitAnd =
+                mod.addFunction("dyn_bit_and", tBinOp, List.of("a", "b", "lt", "rt", "line"));
+        WasmModule.FuncDef dBitOr =
+                mod.addFunction("dyn_bit_or", tBinOp, List.of("a", "b", "lt", "rt", "line"));
+        WasmModule.FuncDef dBitXor =
+                mod.addFunction("dyn_bit_xor", tBinOp, List.of("a", "b", "lt", "rt", "line"));
+        WasmModule.FuncDef dShl =
+                mod.addFunction("dyn_shl", tBinOp, List.of("a", "b", "lt", "rt", "line"));
+        WasmModule.FuncDef dShr =
+                mod.addFunction("dyn_shr", tBinOp, List.of("a", "b", "lt", "rt", "line"));
+        WasmModule.FuncDef dUshr =
+                mod.addFunction("dyn_ushr", tBinOp, List.of("a", "b", "lt", "rt", "line"));
         WasmModule.FuncDef dNeg = mod.addFunction("dyn_neg", tUnOp, List.of("a", "t", "line"));
+        WasmModule.FuncDef dBitNot =
+                mod.addFunction("dyn_bit_not", tUnOp, List.of("a", "t", "line"));
         WasmModule.FuncDef dFloorDivI =
                 mod.addFunction("floor_div_i", tIntDiv, List.of("a", "b", "line"));
         WasmModule.FuncDef dFloorModI =
@@ -170,7 +191,14 @@ public final class WasmRuntimeOpsGen {
         this.fnDynDiv = dDiv.funcIndex();
         this.fnDynFloorDiv = dFloorDiv.funcIndex();
         this.fnDynMod = dMod.funcIndex();
+        this.fnDynBitAnd = dBitAnd.funcIndex();
+        this.fnDynBitOr = dBitOr.funcIndex();
+        this.fnDynBitXor = dBitXor.funcIndex();
+        this.fnDynShl = dShl.funcIndex();
+        this.fnDynShr = dShr.funcIndex();
+        this.fnDynUshr = dUshr.funcIndex();
         this.fnDynNeg = dNeg.funcIndex();
+        this.fnDynBitNot = dBitNot.funcIndex();
         this.fnFloorDivInt = dFloorDivI.funcIndex();
         this.fnFloorModInt = dFloorModI.funcIndex();
         this.fnFloorDivLong = dFloorDivL.funcIndex();
@@ -204,7 +232,62 @@ public final class WasmRuntimeOpsGen {
         emitDynBinary(dDiv, "/", "div");
         emitDynIntegralBinary(dFloorDiv, "floorDiv", fnFloorDivInt, fnFloorDivLong);
         emitDynIntegralBinary(dMod, "mod", fnFloorModInt, fnFloorModLong);
+        WasmBitwiseOpsGen.emitDynBitwiseBinary(
+                ts,
+                rt,
+                dBitAnd,
+                "bitAnd",
+                WasmInstr.SimpleOp.I32_AND,
+                WasmInstr.SimpleOp.I64_AND,
+                true,
+                false);
+        WasmBitwiseOpsGen.emitDynBitwiseBinary(
+                ts,
+                rt,
+                dBitOr,
+                "bitOr",
+                WasmInstr.SimpleOp.I32_OR,
+                WasmInstr.SimpleOp.I64_OR,
+                true,
+                false);
+        WasmBitwiseOpsGen.emitDynBitwiseBinary(
+                ts,
+                rt,
+                dBitXor,
+                "bitXor",
+                WasmInstr.SimpleOp.I32_XOR,
+                WasmInstr.SimpleOp.I64_XOR,
+                true,
+                false);
+        WasmBitwiseOpsGen.emitDynBitwiseBinary(
+                ts,
+                rt,
+                dShl,
+                "shl",
+                WasmInstr.SimpleOp.I32_SHL,
+                WasmInstr.SimpleOp.I64_SHL,
+                false,
+                true);
+        WasmBitwiseOpsGen.emitDynBitwiseBinary(
+                ts,
+                rt,
+                dShr,
+                "shr",
+                WasmInstr.SimpleOp.I32_SHR_S,
+                WasmInstr.SimpleOp.I64_SHR_S,
+                false,
+                true);
+        WasmBitwiseOpsGen.emitDynBitwiseBinary(
+                ts,
+                rt,
+                dUshr,
+                "ushr",
+                WasmInstr.SimpleOp.I32_SHR_U,
+                WasmInstr.SimpleOp.I64_SHR_U,
+                false,
+                true);
         emitDynNeg(dNeg);
+        WasmBitwiseOpsGen.emitDynBitNot(ts, rt, dBitNot);
         emitDescribeType(dDescType);
 
         emitConvIntegral(dCByte, "byte", -128L, 127L, -129.0, 128.0);

@@ -47,12 +47,20 @@ final class ControlAndOpEmitter {
                     mv, c, isTrue -> emitCondition(u.operand(), false, isTrue));
             return;
         }
-        if (JvmOpEmitter.emitPrimitiveNegate(
-                mv,
-                c,
-                u.operand().meta().kind(),
-                u.meta().kind(),
-                target -> emitter.emitAs(u.operand(), target))) {
+        boolean isBitNot = u.op() == HirExpr.UnaryOp.BIT_NOT;
+        if (isBitNot
+                ? JvmOpEmitter.emitPrimitiveBitNot(
+                        mv,
+                        c,
+                        u.operand().meta().kind(),
+                        u.meta().kind(),
+                        target -> emitter.emitAs(u.operand(), target))
+                : JvmOpEmitter.emitPrimitiveNegate(
+                        mv,
+                        c,
+                        u.operand().meta().kind(),
+                        u.meta().kind(),
+                        target -> emitter.emitAs(u.operand(), target))) {
             return;
         }
         int operand = c.newLocal();
@@ -64,7 +72,13 @@ final class ControlAndOpEmitter {
         mv.visitMethodInsn(
                 INVOKESTATIC, BABBLE_OBJECTS, "isInstance", "(Ljava/lang/Object;)Z", false);
         mv.visitJumpInsn(IFEQ, number);
-        emitOperatorCall(u.meta().line(), u.operandText(), Operators.NEGATE, null, operand, -1);
+        emitOperatorCall(
+                u.meta().line(),
+                u.operandText(),
+                isBitNot ? Operators.BIT_NOT : Operators.NEGATE,
+                null,
+                operand,
+                -1);
         mv.visitJumpInsn(GOTO, end);
         mv.visitLabel(number);
         mv.visitVarInsn(ALOAD, operand);
@@ -73,7 +87,7 @@ final class ControlAndOpEmitter {
         mv.visitMethodInsn(
                 INVOKESTATIC,
                 RUNTIME + "Operators",
-                "negate",
+                isBitNot ? "bitNot" : "negate",
                 "(Ljava/lang/Object;Ljava/lang/String;)Ljava/lang/Object;",
                 false);
         mv.visitLabel(end);
@@ -139,6 +153,12 @@ final class ControlAndOpEmitter {
                     case MOD -> "mod";
                     case ADD -> "add";
                     case SUB -> "sub";
+                    case BIT_AND -> "bitAnd";
+                    case BIT_OR -> "bitOr";
+                    case BIT_XOR -> "bitXor";
+                    case SHL -> "shl";
+                    case SHR -> "shr";
+                    case USHR -> "ushr";
                     case LT -> "lt";
                     case LTE -> "le";
                     case EQ -> "eq";
@@ -299,6 +319,12 @@ final class ControlAndOpEmitter {
                     case "mod" -> "mod";
                     case "+" -> "add";
                     case "-" -> "sub";
+                    case "&" -> "bitAnd";
+                    case "|" -> "bitOr";
+                    case "^" -> "bitXor";
+                    case "<<" -> "shl";
+                    case ">>" -> "shr";
+                    case ">>>" -> "ushr";
                     default -> throw new IllegalStateException("Bad op: " + operator);
                 };
         Label numbers = new Label();

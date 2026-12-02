@@ -145,12 +145,12 @@ final class TypeAnnotations {
             return typeVarsFor(literal, "fn", literal.typeParameters(), checker.scopeOf(literal));
         }
         ParserRuleContext child = literal;
-        while (child.getParent() instanceof BabbleParser.BlockExpressionContext block
+        while (ScopeAnalysis.parent(child) instanceof BabbleParser.BlockExpressionContext block
                 && block.block().expression().size() == 1) {
             child = block;
         }
-        if (child.getParent() instanceof BabbleParser.DefExpressionContext def
-                && def.value == child
+        if (ScopeAnalysis.parent(child) instanceof BabbleParser.DefExpressionContext def
+                && ScopeAnalysis.isDefValue(def, child)
                 && def.typeParameters() != null) {
             return typeVarsOf(def);
         }
@@ -172,8 +172,8 @@ final class TypeAnnotations {
             List<Type.TypeVar> imported = checker.imported().typeVars(node);
             return imported != null ? imported : List.of();
         }
-        if (node.ctx.getParent() instanceof BabbleParser.DefExpressionContext def
-                && def.value == node.ctx) {
+        if (ScopeAnalysis.parent(node.ctx) instanceof BabbleParser.DefExpressionContext def
+                && ScopeAnalysis.isDefValue(def, node.ctx)) {
             return typeVarsOf(def);
         }
         return List.of();
@@ -583,7 +583,7 @@ final class TypeAnnotations {
             return java.util.Map.of();
         }
         java.util.Map<String, ParserRuleContext> captured = new java.util.TreeMap<>();
-        for (org.antlr.v4.runtime.tree.TerminalNode id : prefix.callingClause().ID()) {
+        for (BabbleParser.IdentContext id : prefix.callingClause().ident()) {
             String name = id.getText();
             if (ownParams.stream().anyMatch(p -> name.equals(p.name()))) {
                 continue;
@@ -611,7 +611,7 @@ final class TypeAnnotations {
                     return null;
                 }
                 for (BabbleParser.FnParamContext param : enclosing.fnParameters().fnParam()) {
-                    if (param.ID() != null && name.equals(param.ID().getText())) {
+                    if (param.ident() != null && name.equals(param.ident().getText())) {
                         return param;
                     }
                 }
@@ -623,7 +623,7 @@ final class TypeAnnotations {
                 }
                 for (BabbleParser.FnTypeParamContext param :
                         enclosing.fnTypeParameters().fnTypeParam()) {
-                    if (param.ID() != null && name.equals(param.ID().getText())) {
+                    if (param.ident() != null && name.equals(param.ident().getText())) {
                         return param;
                     }
                 }
@@ -644,7 +644,7 @@ final class TypeAnnotations {
             return java.util.Set.of();
         }
         java.util.Set<Integer> indices = new java.util.LinkedHashSet<>();
-        for (org.antlr.v4.runtime.tree.TerminalNode id : prefix.callingClause().ID()) {
+        for (BabbleParser.IdentContext id : prefix.callingClause().ident()) {
             String name = id.getText();
             for (int i = 0; i < params.size(); i++) {
                 if (name.equals(params.get(i).name())) {
@@ -728,13 +728,13 @@ final class TypeAnnotations {
             return def.name.getText();
         }
         if (p instanceof BabbleParser.FnParamContext fp) {
-            return fp.ID().getText();
+            return fp.ident().getText();
         }
         if (p instanceof BabbleParser.ClassParamContext cp) {
-            return cp.ID().getText();
+            return cp.ident().getText();
         }
-        if (p instanceof BabbleParser.FnTypeParamContext ftp && ftp.ID() != null) {
-            return ftp.ID().getText();
+        if (p instanceof BabbleParser.FnTypeParamContext ftp && ftp.ident() != null) {
+            return ftp.ident().getText();
         }
         return "overload";
     }
@@ -755,7 +755,7 @@ final class TypeAnnotations {
                             ? checker.effectModifiers.parseParamMods(
                                     parameter, checker.checkingEffects)
                             : EffectChecker.ParamMods.NONE;
-            String name = parameter.ID() != null ? parameter.ID().getText() : "p" + index;
+            String name = parameter.ident() != null ? parameter.ident().getText() : "p" + index;
             boolean optional = parameter.optional != null;
             boolean keywordOnly = index >= kwStart;
             boolean borrow = checker.effectModifiers != null && !pm.shared() && !pm.unique();
@@ -795,7 +795,10 @@ final class TypeAnnotations {
                 return tv;
             }
         }
-        Object resolved = TypeChecker.resolveName(null, path.get(0), scope);
+        Object resolved =
+                type.typeName().coreTypeKeyword() != null
+                        ? null
+                        : TypeChecker.resolveName(null, path.get(0), scope);
         if (path.size() == 1 && resolved == null) {
             if ("array".equals(path.get(0))) {
                 return instantiateArrayType(type, scope);
@@ -813,6 +816,24 @@ final class TypeAnnotations {
                     };
             if (coreCollection != null) {
                 return instantiateJavaType(coreCollection, type, scope, allowRaw);
+            }
+            Class<?> preludeJava = BlockScopes.preludeProtocolClass(path.get(0));
+            if (preludeJava != null) {
+                return instantiateJavaType(preludeJava, type, scope, allowRaw);
+            }
+            if (checker.pass.preludeAtoms != null
+                    && BlockScopes.isPreludeAtomType(path.get(0))
+                    && checker.pass.preludeAtoms.summary() != null) {
+                Type exported = checker.pass.preludeAtoms.summary().exportType(path.get(0));
+                if (exported instanceof Type.ClassValue cv) {
+                    return instantiateBabbleType(cv.node(), type, scope, allowRaw);
+                }
+                if (exported instanceof Type.Instance inst) {
+                    return instantiateBabbleType(inst.node(), type, scope, allowRaw);
+                }
+                if (exported instanceof Type.TypeAlias alias) {
+                    return instantiateAlias(alias, type, scope, allowRaw);
+                }
             }
             Type builtin =
                     switch (path.get(0)) {
@@ -940,7 +961,10 @@ final class TypeAnnotations {
      */
     boolean resolvesToArrayAlias(BabbleParser.SimpleTypeContext simple, ScopeNode scope) {
         List<String> path = ScopeAnalysis.simpleTypePath(simple);
-        Object resolved = TypeChecker.resolveName(null, path.get(0), scope);
+        Object resolved =
+                simple.typeName().coreTypeKeyword() != null
+                        ? null
+                        : TypeChecker.resolveName(null, path.get(0), scope);
         if (!(resolved instanceof BabbleParser.DefExpressionContext def)) {
             return false;
         }
@@ -1189,7 +1213,8 @@ final class TypeAnnotations {
                                 ? annotation(fp.type(), fnScope)
                                 : checker.slots.inferredType(SlotInference.PARAMS, fp);
                 if (pt != null) {
-                    params.add(new Type.Parameter(fp.ID().getText(), pt, fp.defaultValue != null));
+                    params.add(
+                            new Type.Parameter(fp.ident().getText(), pt, fp.defaultValue != null));
                 }
             }
             Type ret =
@@ -1260,24 +1285,26 @@ final class TypeAnnotations {
      * Whether a value is {@code import("file.ba")}, or selected from a def of such a value: {@code
      * def shapes = import("shapes.ba"); def Circle = shapes.Circle}.
      */
-    private boolean fromModule(BabbleParser.ExpressionContext value, ScopeNode scope, int depth) {
+    private boolean fromModule(ParserRuleContext value, ScopeNode scope, int depth) {
         if (value == null || depth > 16) {
             return false;
         }
+        value = ScopeAnalysis.unwrap(value);
         if (value instanceof BabbleParser.CallContext call) {
-            return call.expression() instanceof BabbleParser.SelectorContext callee
-                    && callee.expression() == null
-                    && callee.ID().getText().equals("import")
+            return call.nonOrExpr() instanceof BabbleParser.SelectorContext callee
+                    && callee.nonOrExpr() == null
+                    && callee.ident().getText().equals("import")
                     && call.callParameters().callParameter().size() == 1
-                    && call.callParameters().callParameter(0).expression()
+                    && ScopeAnalysis.unwrap(call.callParameters().callParameter(0).expression())
                             instanceof BabbleParser.StringContext string
-                    && org.babblelang.parser.StringLiterals.decode(string).endsWith(".ba");
+                    && org.babblelang.runtime.jvm.Module.isBabbleModulePath(
+                            org.babblelang.parser.StringLiterals.decode(string));
         }
         if (value instanceof BabbleParser.SelectorContext selector) {
-            if (selector.expression() != null) {
-                return fromModule(selector.expression(), scope, depth + 1);
+            if (selector.nonOrExpr() != null) {
+                return fromModule(selector.nonOrExpr(), scope, depth + 1);
             }
-            return TypeChecker.resolveName(null, selector.ID().getText(), scope)
+            return TypeChecker.resolveName(null, selector.ident().getText(), scope)
                             instanceof BabbleParser.DefExpressionContext def
                     && fromModule(def.value, checker.scopeOf(def), depth + 1);
         }
@@ -1387,18 +1414,19 @@ final class TypeAnnotations {
         return checker.algebra.substitute(alias.aliased(), bindings);
     }
 
-    private TypeNode classNode(BabbleParser.ExpressionContext value, ScopeNode scope, int depth) {
+    private TypeNode classNode(ParserRuleContext value, ScopeNode scope, int depth) {
         if (value == null || depth > 16) {
             return null;
         }
+        value = ScopeAnalysis.unwrap(value);
         if (value instanceof BabbleParser.ClassExpressionContext
                 || value instanceof BabbleParser.InterfaceExpressionContext) {
             return checker.pass.typeNodes.get(value);
         }
         if (value instanceof BabbleParser.SelectorContext selector
-                && selector.expression() == null
+                && selector.nonOrExpr() == null
                 && scope != null) {
-            Object resolved = TypeChecker.resolveName(null, selector.ID().getText(), scope);
+            Object resolved = TypeChecker.resolveName(null, selector.ident().getText(), scope);
             if (resolved instanceof BabbleParser.DefExpressionContext def
                     && !checker.isReassigned(def)
                     && def.value != null) {
@@ -1409,22 +1437,23 @@ final class TypeAnnotations {
     }
 
     /** The literal argument of {@code import("…")}, or a subpackage selected from it, or null. */
-    private static String importedPackage(BabbleParser.ExpressionContext value) {
+    private static String importedPackage(ParserRuleContext value) {
+        value = ScopeAnalysis.unwrap(value);
         if (value instanceof BabbleParser.SelectorContext selector
-                && selector.expression() != null) {
-            String base = importedPackage(selector.expression());
+                && selector.nonOrExpr() != null) {
+            String base = importedPackage(selector.nonOrExpr());
             return base != null ? base + "." + ScopeAnalysis.selectorName(selector) : null;
         }
         if (value instanceof BabbleParser.CallContext call
-                && call.expression() instanceof BabbleParser.SelectorContext callee
-                && callee.expression() == null
-                && callee.ID().getText().equals("import")
+                && call.nonOrExpr() instanceof BabbleParser.SelectorContext callee
+                && callee.nonOrExpr() == null
+                && callee.ident().getText().equals("import")
                 && call.callParameters().callParameter().size() == 1
-                && call.callParameters().callParameter(0).expression()
+                && ScopeAnalysis.unwrap(call.callParameters().callParameter(0).expression())
                         instanceof BabbleParser.StringContext string) {
             String name = org.babblelang.parser.StringLiterals.decode(string);
             // A file name imports a Babble module, whose members are not known statically.
-            return name.endsWith(".ba") ? null : name;
+            return org.babblelang.runtime.jvm.Module.isBabbleModulePath(name) ? null : name;
         }
         return null;
     }

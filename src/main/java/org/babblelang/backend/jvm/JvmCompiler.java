@@ -60,6 +60,20 @@ public final class JvmCompiler {
             String sourceName,
             String moduleKey,
             List<ClassLoader> dependencyLoaders) {
+        return compile(engine, hirRes, sourceName, moduleKey, null, dependencyLoaders);
+    }
+
+    /**
+     * Emits, verifies, and loads JVM bytecode from an already-optimized {@link HirModule}, with an
+     * optional {@code SourceFile} attribute override (used for embedded stdlib {@code .ba} files).
+     */
+    public static CompiledBabbleScript compile(
+            BabbleScriptEngine engine,
+            BabbleCompiler.HirPipelineResult hirRes,
+            String sourceName,
+            String moduleKey,
+            String sourceFileOverride,
+            List<ClassLoader> dependencyLoaders) {
         HirModule hir = hirRes.hir();
         String internalName = hir.className();
         ClassLoader runtimeLoader = JvmCompiler.class.getClassLoader();
@@ -80,7 +94,7 @@ public final class JvmCompiler {
                         ? runtimeLoader
                         : new CompositeClassLoader(runtimeLoader, delegates);
 
-        HirEmitter emitter = new HirEmitter(hir, parentLoader);
+        HirEmitter emitter = new HirEmitter(hir, parentLoader, sourceFileOverride);
         emitter.cacheNameReadsInBodies = hirRes.passCtx().optLevel() >= 1;
         Map<String, byte[]> classes = emitter.generate();
 

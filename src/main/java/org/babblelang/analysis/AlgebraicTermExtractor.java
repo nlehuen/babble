@@ -337,11 +337,18 @@ final class AlgebraicTermExtractor {
                 if (sub == null) {
                     yield null;
                 }
-                yield un.op() == TypedExpr.UnaryKind.NEGATE
-                        ? new AlgebraicVerifier.Unary(
-                                ENode.Op.NEG, widenIfNeeded(sub, type, kind, budget), type, kind)
-                        : new AlgebraicVerifier.Unary(
-                                ENode.Op.NOT, sub, Type.BOOL, PrimitiveKind.BOOL);
+                yield switch (un.op()) {
+                    case NEGATE ->
+                            new AlgebraicVerifier.Unary(
+                                    ENode.Op.NEG,
+                                    widenIfNeeded(sub, type, kind, budget),
+                                    type,
+                                    kind);
+                    case NOT ->
+                            new AlgebraicVerifier.Unary(
+                                    ENode.Op.NOT, sub, Type.BOOL, PrimitiveKind.BOOL);
+                    case BIT_NOT -> null;
+                };
             }
             case TypedExpr.BooleanOp boolOp -> {
                 AlgebraicVerifier.Term l =
