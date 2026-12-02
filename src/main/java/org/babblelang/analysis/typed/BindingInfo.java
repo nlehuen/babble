@@ -1,6 +1,5 @@
 package org.babblelang.analysis.typed;
 
-import org.babblelang.analysis.Capability;
 import org.babblelang.analysis.PrimitiveKind;
 import org.babblelang.analysis.Resolution;
 import org.babblelang.analysis.Type;
@@ -13,7 +12,6 @@ public record BindingInfo(
         BindingId id,
         Type type,
         Type declaredType,
-        Capability capability,
         PrimitiveKind primitiveKind,
         boolean isVar,
         boolean isReassigned,

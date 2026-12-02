@@ -28,7 +28,6 @@ final class TypedCallAndPatternEmitter {
         LoweringTargets.ArgumentBinding argBinding = b.pass.analysis.calls().argumentBinding(ctx);
         String checkedType = b.results.callChecks.get(ctx);
         Type callType = b.typeOf(ctx);
-        Capability callCap = b.capOf(ctx);
         String calleeText = ctx.expression().getText();
         int calleeLine = ctx.expression().getStart().getLine();
         String calleeCheckedType = b.results.callChecks.get(ctx.expression());
@@ -50,7 +49,6 @@ final class TypedCallAndPatternEmitter {
                     b.origin(sel),
                     args,
                     callType,
-                    callCap,
                     TypedTreeEmitter.spanOf(ctx),
                     b.origin(ctx));
         }
@@ -100,7 +98,6 @@ final class TypedCallAndPatternEmitter {
                     checkedType,
                     recvText,
                     callType,
-                    callCap,
                     TypedTreeEmitter.spanOf(ctx),
                     b.origin(ctx));
         }
@@ -117,7 +114,6 @@ final class TypedCallAndPatternEmitter {
                     b.pass.analysis.lowering().arrayCreationTarget(ctx),
                     args,
                     callType,
-                    callCap,
                     TypedTreeEmitter.spanOf(ctx),
                     b.origin(ctx));
         }
@@ -135,7 +131,6 @@ final class TypedCallAndPatternEmitter {
                         b.pass.analysis.lowering().arrayCreationTarget(ctx),
                         args,
                         callType,
-                        callCap,
                         TypedTreeEmitter.spanOf(ctx),
                         b.origin(ctx));
             }
@@ -153,7 +148,6 @@ final class TypedCallAndPatternEmitter {
                             calleeText,
                             args,
                             callType,
-                            callCap,
                             TypedTreeEmitter.spanOf(ctx),
                             b.origin(ctx));
                 }
@@ -175,7 +169,6 @@ final class TypedCallAndPatternEmitter {
                     argBinding,
                     List.of(),
                     callType,
-                    callCap,
                     TypedTreeEmitter.spanOf(ctx),
                     b.origin(ctx));
         }
@@ -193,7 +186,6 @@ final class TypedCallAndPatternEmitter {
                     argBinding,
                     cv.typeArguments(),
                     callType,
-                    callCap,
                     TypedTreeEmitter.spanOf(ctx),
                     b.origin(ctx));
         }
@@ -235,7 +227,6 @@ final class TypedCallAndPatternEmitter {
                         List.of(),
                         sel.expression().getText(),
                         callType,
-                        callCap,
                         TypedTreeEmitter.spanOf(ctx),
                         b.origin(ctx));
             }
@@ -262,7 +253,6 @@ final class TypedCallAndPatternEmitter {
                     argBinding,
                     List.of(),
                     callType,
-                    callCap,
                     TypedTreeEmitter.spanOf(ctx),
                     b.origin(ctx));
         }
@@ -276,7 +266,6 @@ final class TypedCallAndPatternEmitter {
                 argBinding,
                 checkedType,
                 callType,
-                callCap,
                 TypedTreeEmitter.spanOf(ctx),
                 b.origin(ctx));
     }
@@ -359,7 +348,6 @@ final class TypedCallAndPatternEmitter {
                         target,
                         explicitTarget != null && explicitTarget != Type.ERROR,
                         b.checker.matchTyper.patternBuiltins().get(bp),
-                        Capability.ofType(target),
                         false,
                         null,
                         TypedTreeEmitter.spanOf(bp),
@@ -375,7 +363,6 @@ final class TypedCallAndPatternEmitter {
                         b.nextPatternId++,
                         target,
                         b.checker.matchTyper.patternBuiltins().get(tp),
-                        Capability.ofType(target),
                         false,
                         null,
                         TypedTreeEmitter.spanOf(tp),
@@ -406,7 +393,6 @@ final class TypedCallAndPatternEmitter {
                             Type.ANY,
                             false,
                             null,
-                            Capability.DEFAULT,
                             false,
                             null,
                             TypedTreeEmitter.spanOf(vp),
@@ -441,7 +427,6 @@ final class TypedCallAndPatternEmitter {
                             Type.ANY,
                             false,
                             null,
-                            Capability.DEFAULT,
                             false,
                             null,
                             TypedTreeEmitter.spanOf(ctx),
@@ -480,7 +465,6 @@ final class TypedCallAndPatternEmitter {
                     rec.javaAccessors(),
                     rec.targetType(),
                     builtin,
-                    Capability.ofType(rec.targetType()),
                     false,
                     wholeBinding,
                     fields,
@@ -508,7 +492,6 @@ final class TypedCallAndPatternEmitter {
                     seq.targetType(),
                     builtin,
                     seq.elemType(),
-                    Capability.ofType(seq.targetType()),
                     false,
                     wholeBinding,
                     prefix,

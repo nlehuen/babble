@@ -1,7 +1,6 @@
 package org.babblelang.analysis.typed;
 
 import java.util.List;
-import org.babblelang.analysis.Capability;
 import org.babblelang.analysis.Type;
 
 /** A resolved instance or static field/method member of a {@link TypedTypeDecl}. */
@@ -10,7 +9,6 @@ public record TypedFieldDecl(
         String name,
         BindingId binding,
         Type type,
-        Capability capability,
         boolean isVar,
         boolean isPrivate,
         boolean isStatic,

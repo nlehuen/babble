@@ -2,7 +2,6 @@ package org.babblelang.analysis.typed;
 
 import java.lang.reflect.Method;
 import java.util.List;
-import org.babblelang.analysis.Capability;
 import org.babblelang.analysis.LoweringTargets;
 import org.babblelang.analysis.PrimitiveKind;
 import org.babblelang.analysis.Type;
@@ -27,7 +26,6 @@ public sealed interface TypedPattern {
             Type targetType,
             boolean hasExplicitTypeTest,
             String builtinName,
-            Capability capability,
             boolean readOnlyNarrowed,
             TypedPattern nested,
             SourceSpan span,
@@ -81,7 +79,6 @@ public sealed interface TypedPattern {
             int patternId,
             Type targetType,
             String builtinName,
-            Capability capability,
             boolean readOnlyNarrowed,
             TypedPattern nested,
             SourceSpan span,
@@ -104,7 +101,6 @@ public sealed interface TypedPattern {
             List<Method> javaAccessors,
             Type targetType,
             String builtinName,
-            Capability capability,
             boolean readOnlyNarrowed,
             BindingId wholeBinding,
             List<FieldSubPattern> fields,
@@ -125,7 +121,6 @@ public sealed interface TypedPattern {
             Type targetType,
             String builtinName,
             Type elementType,
-            Capability capability,
             boolean readOnlyNarrowed,
             BindingId wholeBinding,
             List<TypedPattern> prefix,

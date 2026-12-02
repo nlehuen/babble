@@ -13,7 +13,7 @@ import org.babblelang.analysis.LoweringTargets;
 import org.babblelang.analysis.ModuleInterface;
 
 /**
- * Root canonical, ANTLR-free typed program representation ({@code BIP053-I1}, {@code BIP053-D10}).
+ * Root canonical, ANTLR-free typed program representation ({@code BIP053-I1}, {@code BIP053-D8}).
  *
  * <p>Unifies every front-end analyzer ({@code FieldInitAnalysis}, {@code EffectCallGraph}, {@code
  * EffectChecker}, {@code CoreEffectAnalyzer} and its helpers, {@code AlgebraicTermExtractor},
