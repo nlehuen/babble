@@ -45,7 +45,7 @@ public final class BatestCoverageReporter {
         OPTIMIZER_O2("Optimizer (-O2)", "optimizerO2", true),
         FRONT_END("Shared Front-End (analysis)", "frontEnd", true),
         SHARED_RUNTIME("Shared Runtime (combined)", "sharedRuntime", true),
-        STDLIB("Stdlib (std/**/*.ba)", "stdlib", false),
+        STDLIB("Stdlib (std/**/*.ba)", "stdlib", true),
         EXCLUDED("Excluded", "excluded", false);
 
         final String label;

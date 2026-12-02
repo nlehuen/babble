@@ -2159,8 +2159,8 @@ public class BatestCoverageReporterTestCase {
         Assertions.assertTrue(uncovered.contains("SCOPE: Stdlib (std/**/*.ba)"), uncovered);
         Assertions.assertTrue(uncovered.contains("if x > 0 then x else -x"), uncovered);
 
-        // Stdlib is report-only for now: even with 80% .batest and 90% combined gates enabled,
-        // 50% stdlib coverage must not fail the gate and is labeled "(not gated)".
+        // Stdlib is gated like the other 6 scopes: 50% stdlib coverage must fail both the 80%
+        // .batest gate and the 90% combined gate.
         BatestCoverageReporter.UnitCoverageInputs gatedUnitInputs =
                 new BatestCoverageReporter.UnitCoverageInputs(
                         unitXml,
@@ -2176,25 +2176,31 @@ public class BatestCoverageReporterTestCase {
                         null,
                         false);
         ByteArrayOutputStream gatedOut = new ByteArrayOutputStream();
-        BatestCoverageReporter.run(
-                reportDir,
-                interpXml,
-                compXml,
-                null,
-                null,
-                null,
-                stdlibXml,
-                tmp.resolve("src"),
-                stdlibRoot,
-                "",
-                "",
-                80.0,
-                80.0,
-                10,
-                BatestCoverageReporter.SortMode.SCORE,
-                new PrintStream(gatedOut, true, StandardCharsets.UTF_8),
-                gatedUnitInputs);
+        AssertionError err =
+                Assertions.assertThrows(
+                        AssertionError.class,
+                        () ->
+                                BatestCoverageReporter.run(
+                                        reportDir,
+                                        interpXml,
+                                        compXml,
+                                        null,
+                                        null,
+                                        null,
+                                        stdlibXml,
+                                        tmp.resolve("src"),
+                                        stdlibRoot,
+                                        "",
+                                        "",
+                                        80.0,
+                                        80.0,
+                                        10,
+                                        BatestCoverageReporter.SortMode.SCORE,
+                                        new PrintStream(gatedOut, true, StandardCharsets.UTF_8),
+                                        gatedUnitInputs));
+        Assertions.assertTrue(err.getMessage().contains("Stdlib (std/**/*.ba)"), err.getMessage());
         String gatedConsole = gatedOut.toString(StandardCharsets.UTF_8);
-        Assertions.assertTrue(gatedConsole.contains("(not gated)"), gatedConsole);
+        Assertions.assertFalse(gatedConsole.contains("(not gated)"), gatedConsole);
+        Assertions.assertTrue(gatedConsole.contains("Stdlib (std/**/*.ba)"), gatedConsole);
     }
 }
