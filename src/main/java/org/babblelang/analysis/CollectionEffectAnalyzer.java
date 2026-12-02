@@ -85,7 +85,7 @@ final class CollectionEffectAnalyzer {
                     simplePreservingArg(
                             w,
                             i,
-                            paramsList.get(i).argText(),
+                            w.tree.textOf(paramsList.get(i).argSpan()),
                             argExprs[i],
                             argType,
                             argOrigins[i],
@@ -181,7 +181,13 @@ final class CollectionEffectAnalyzer {
             }
             callArgs.add(
                     simplePreservingArg(
-                            w, i, p.argText(), argExprs[i], rawType, argOrigins[i], List.of()));
+                            w,
+                            i,
+                            w.tree.textOf(p.argSpan()),
+                            argExprs[i],
+                            rawType,
+                            argOrigins[i],
+                            List.of()));
         }
         if (!terminating) {
             eff =
@@ -370,7 +376,13 @@ final class CollectionEffectAnalyzer {
             }
             callArgs.add(
                     simplePreservingArg(
-                            w, i, p.argText(), argExprs[i], rawType, argOrigins[i], candidates));
+                            w,
+                            i,
+                            w.tree.textOf(p.argSpan()),
+                            argExprs[i],
+                            rawType,
+                            argOrigins[i],
+                            candidates));
         }
         if (hasCapacity || ((hasFrom || hasElements) && spec.throwsOnElements)) {
             eff = stripNothrow(eff);
@@ -685,7 +697,7 @@ final class CollectionEffectAnalyzer {
                     simplePreservingArg(
                             w,
                             i,
-                            paramsList.get(i).argText(),
+                            w.tree.textOf(paramsList.get(i).argSpan()),
                             argExprs[i],
                             argType,
                             argOrigins[i],
@@ -776,7 +788,7 @@ final class CollectionEffectAnalyzer {
                             simplePreservingArg(
                                     w,
                                     i,
-                                    args.get(i).argText(),
+                                    w.tree.textOf(args.get(i).argSpan()),
                                     argExprs[i],
                                     w.effectiveType(argExprs[i]),
                                     argOrigins[i],
@@ -806,7 +818,7 @@ final class CollectionEffectAnalyzer {
                             simplePreservingArg(
                                     w,
                                     i,
-                                    args.get(i).argText(),
+                                    w.tree.textOf(args.get(i).argSpan()),
                                     argExprs[i],
                                     t,
                                     argOrigins[i],
@@ -838,7 +850,7 @@ final class CollectionEffectAnalyzer {
                             simplePreservingArg(
                                     w,
                                     i,
-                                    args.get(i).argText(),
+                                    w.tree.textOf(args.get(i).argSpan()),
                                     argExprs[i],
                                     w.effectiveType(argExprs[i]),
                                     argOrigins[i],

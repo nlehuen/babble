@@ -22,7 +22,7 @@ import org.babblelang.analysis.ModuleInterface;
  */
 public final class TypedProgramTree {
     private final int fileStartLine;
-    private final String sourceText;
+    private final SourceTokens sourceTokens;
     private final ModuleInterface moduleInterface;
     private final List<ModuleInterface> importedModules;
     private final Function<String, LoweringTargets.TypeHierarchyInfo> sessionHierarchyLookup;
@@ -52,7 +52,7 @@ public final class TypedProgramTree {
             Map<BindingId, BindingInfo> bindings) {
         this(
                 1,
-                "",
+                SourceTokens.EMPTY,
                 null,
                 List.of(),
                 null,
@@ -70,7 +70,7 @@ public final class TypedProgramTree {
 
     public TypedProgramTree(
             int fileStartLine,
-            String sourceText,
+            SourceTokens sourceTokens,
             ModuleInterface moduleInterface,
             List<ModuleInterface> importedModules,
             Function<String, LoweringTargets.TypeHierarchyInfo> sessionHierarchyLookup,
@@ -85,7 +85,7 @@ public final class TypedProgramTree {
             Map<BindingId, Integer> boundCallableIds,
             TypedTypingFacts typingFacts) {
         this.fileStartLine = fileStartLine;
-        this.sourceText = sourceText != null ? sourceText : "";
+        this.sourceTokens = sourceTokens != null ? sourceTokens : SourceTokens.EMPTY;
         this.moduleInterface = moduleInterface;
         this.importedModules = TypedTreeWalk.copyList(importedModules);
         this.sessionHierarchyLookup = sessionHierarchyLookup;
@@ -123,60 +123,29 @@ public final class TypedProgramTree {
         return fileStartLine;
     }
 
-    public String sourceText() {
-        return sourceText;
+    public SourceTokens sourceTokens() {
+        return sourceTokens;
     }
 
     /**
-     * Compact token-joined source slice for {@code span} matching ANTLR's {@code getText()}
-     * (whitespace and comments outside string/char literals removed), used in diagnostic labels.
+     * The source text of {@code span} as the parser saw it (tokens joined, whitespace and comments
+     * dropped), or null when the span has no offsets: diagnostic labels and runtime messages only.
      */
-    public String compactSourceText(SourceSpan span) {
-        if (span == null || !span.hasOffsets() || sourceText.isEmpty()) {
-            return null;
-        }
-        int start = span.startIndex();
-        int stop = Math.min(span.stopIndex(), sourceText.length() - 1);
-        if (start < 0 || start > stop) {
-            return null;
-        }
-        StringBuilder sb = new StringBuilder(stop - start + 1);
-        char quote = 0;
-        for (int i = start; i <= stop; i++) {
-            char c = sourceText.charAt(i);
-            if (quote != 0) {
-                sb.append(c);
-                if (c == '\\' && i + 1 <= stop) {
-                    sb.append(sourceText.charAt(++i));
-                } else if (c == quote) {
-                    quote = 0;
-                }
-            } else if (c == '"' || c == '\'') {
-                quote = c;
-                sb.append(c);
-            } else if (c == ';' && i + 1 <= stop && sourceText.charAt(i + 1) == ';') {
-                int blockEnd =
-                        i + 2 <= stop && sourceText.charAt(i + 2) == '('
-                                ? sourceText.indexOf(";;)", i + 3)
-                                : -1;
-                if (blockEnd >= 0 && blockEnd <= stop) {
-                    i = blockEnd + 2;
-                } else {
-                    int nl = sourceText.indexOf('\n', i + 2);
-                    i = nl >= 0 && nl <= stop ? nl : stop;
-                }
-            } else if (!Character.isWhitespace(c)) {
-                sb.append(c);
-            }
-        }
-        return sb.toString();
+    public String textOf(SourceSpan span) {
+        return sourceTokens.text(span);
+    }
+
+    /** {@link #textOf(SourceSpan)}, or {@code fallback} when the span has no offsets. */
+    public String textOf(SourceSpan span, String fallback) {
+        String text = textOf(span);
+        return text != null ? text : fallback;
     }
 
     public String exprLabel(TypedExpr expr) {
         if (expr == null) {
             return "";
         }
-        String compact = compactSourceText(expr.span());
+        String compact = textOf(expr.span());
         if (compact != null) {
             return compact;
         }

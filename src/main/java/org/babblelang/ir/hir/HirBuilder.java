@@ -13,6 +13,7 @@ import org.babblelang.analysis.LoweringTargets;
 import org.babblelang.analysis.PrimitiveKind;
 import org.babblelang.analysis.typed.BindingId;
 import org.babblelang.analysis.typed.BindingInfo;
+import org.babblelang.analysis.typed.SourceSpan;
 import org.babblelang.analysis.typed.TypedExpr;
 import org.babblelang.analysis.typed.TypedLoweringData;
 import org.babblelang.analysis.typed.TypedProgramTree;
@@ -462,19 +463,23 @@ public final class HirBuilder {
                         metaOf(range));
             }
             case TypedExpr.CallBabble cb ->
-                    callLowerer.lowerCall(cb, cb.args(), cb.calleeText(), cb.delegatedCtorIndex());
+                    callLowerer.lowerCall(
+                            cb, cb.args(), tree.textOf(cb.calleeSpan()), cb.delegatedCtorIndex());
             case TypedExpr.CallMethod cm ->
-                    callLowerer.lowerCall(cm, cm.args(), cm.calleeText(), -1);
-            case TypedExpr.CallJava cj -> callLowerer.lowerCall(cj, cj.args(), cj.calleeText(), -1);
+                    callLowerer.lowerCall(cm, cm.args(), tree.textOf(cm.calleeSpan()), -1);
+            case TypedExpr.CallJava cj ->
+                    callLowerer.lowerCall(cj, cj.args(), tree.textOf(cj.calleeSpan()), -1);
             case TypedExpr.CallSuper cs ->
-                    callLowerer.lowerCall(cs, cs.args(), cs.calleeText(), -1);
+                    callLowerer.lowerCall(cs, cs.args(), tree.textOf(cs.calleeSpan()), -1);
             case TypedExpr.InvokeValue iv ->
-                    callLowerer.lowerCall(iv, iv.args(), iv.calleeText(), -1);
+                    callLowerer.lowerCall(iv, iv.args(), tree.textOf(iv.calleeSpan()), -1);
             case TypedExpr.NewBabble nb ->
-                    callLowerer.lowerCall(nb, nb.args(), nb.calleeText(), nb.ctorIndex());
-            case TypedExpr.ArrayNew an -> callLowerer.lowerCall(an, an.args(), an.calleeText(), -1);
+                    callLowerer.lowerCall(
+                            nb, nb.args(), tree.textOf(nb.calleeSpan()), nb.ctorIndex());
+            case TypedExpr.ArrayNew an ->
+                    callLowerer.lowerCall(an, an.args(), tree.textOf(an.calleeSpan()), -1);
             case TypedExpr.CollectionNew cn ->
-                    callLowerer.lowerCall(cn, cn.args(), cn.calleeText(), -1);
+                    callLowerer.lowerCall(cn, cn.args(), tree.textOf(cn.calleeSpan()), -1);
             case TypedExpr.Lambda lam ->
                     new HirExpr.FunctionRef(
                             functionIds.get(lam.callableId()),
@@ -609,7 +614,7 @@ public final class HirBuilder {
             return new HirExpr.Unary(
                     HirExpr.UnaryOp.NOT,
                     lowerExpr(u.operand()),
-                    u.operandText(),
+                    tree.textOf(u.operandSpan()),
                     new ExprMeta(
                             u.span().line(),
                             PrimitiveKind.BOOL,
@@ -622,25 +627,37 @@ public final class HirBuilder {
         TypedLoweringData.OverloadDispatchTarget ovDispatch = lowering.overloadDispatch(u.nodeId());
         if (ovDispatch != null) {
             return callLowerer.lowerOperatorOverload(
-                    u, u.operand(), u.operandText(), Operators.NEGATE, null, null, ovDispatch);
+                    u,
+                    u.operand(),
+                    tree.textOf(u.operandSpan()),
+                    Operators.NEGATE,
+                    null,
+                    null,
+                    ovDispatch);
         }
         if (lowering.directMethodTarget(u.nodeId()) != null) {
             HirExpr directOp =
                     callLowerer.tryLowerDirectMethod(
                             u.nodeId(),
                             u.operand(),
-                            u.operandText(),
+                            tree.textOf(u.operandSpan()),
                             List.of(),
                             null,
                             callLowerer.operatorSite(
-                                    u.span().line(), u.operandText(), Operators.NEGATE, null),
+                                    u.span().line(),
+                                    tree.textOf(u.operandSpan()),
+                                    Operators.NEGATE,
+                                    null),
                             metaOf(u));
             if (directOp != null) {
                 return directOp;
             }
         }
         return new HirExpr.Unary(
-                HirExpr.UnaryOp.NEGATE, lowerExpr(u.operand()), u.operandText(), metaOf(u));
+                HirExpr.UnaryOp.NEGATE,
+                lowerExpr(u.operand()),
+                tree.textOf(u.operandSpan()),
+                metaOf(u));
     }
 
     private HirExpr lowerBinary(TypedExpr.BinaryOp bin) {
@@ -650,10 +667,10 @@ public final class HirBuilder {
             return callLowerer.lowerOperatorOverload(
                     bin,
                     bin.left(),
-                    bin.leftText(),
+                    tree.textOf(bin.leftSpan()),
                     Operators.method(bin.op()),
                     bin.right(),
-                    bin.rightText(),
+                    tree.textOf(bin.rightSpan()),
                     ovDispatch);
         }
         if (lowering.directMethodTarget(bin.nodeId()) != null) {
@@ -663,14 +680,14 @@ public final class HirBuilder {
                         callLowerer.tryLowerDirectMethod(
                                 bin.nodeId(),
                                 bin.left(),
-                                bin.leftText(),
+                                tree.textOf(bin.leftSpan()),
                                 List.of(new HirCallArg(null, lowerExpr(bin.right()))),
                                 null,
                                 callLowerer.operatorSite(
                                         bin.span().line(),
-                                        bin.leftText(),
+                                        tree.textOf(bin.leftSpan()),
                                         opMethod,
-                                        bin.rightText()),
+                                        tree.textOf(bin.rightSpan())),
                                 metaOf(bin));
                 if (directOp != null) {
                     return directOp;
@@ -697,8 +714,8 @@ public final class HirBuilder {
                 op,
                 lowerExpr(bin.left()),
                 lowerExpr(bin.right()),
-                bin.leftText(),
-                bin.rightText(),
+                tree.textOf(bin.leftSpan()),
+                tree.textOf(bin.rightSpan()),
                 metaOf(bin));
     }
 
@@ -893,7 +910,7 @@ public final class HirBuilder {
         if (jfr.safeNull()) {
             return new HirExpr.DynamicSelect(
                     lowerExpr(jfr.receiver()),
-                    jfr.receiverText(),
+                    tree.textOf(jfr.receiverSpan()),
                     jfr.fieldName(),
                     true,
                     metaOf(jfr));
@@ -902,19 +919,27 @@ public final class HirBuilder {
         if (javaField != null) {
             return new HirExpr.JavaFieldGet(
                     lowerExpr(jfr.receiver()),
-                    jfr.receiverText(),
+                    tree.textOf(jfr.receiverSpan()),
                     javaField.isStatic() && isPureStaticJavaChain(jfr.receiver()),
                     javaField,
                     metaOf(jfr));
         }
         return new HirExpr.DynamicSelect(
-                lowerExpr(jfr.receiver()), jfr.receiverText(), jfr.fieldName(), false, metaOf(jfr));
+                lowerExpr(jfr.receiver()),
+                tree.textOf(jfr.receiverSpan()),
+                jfr.fieldName(),
+                false,
+                metaOf(jfr));
     }
 
     private HirExpr lowerBoundMethod(TypedExpr.BoundMethod bm) {
         if (bm.safeNull()) {
             return new HirExpr.DynamicSelect(
-                    lowerExpr(bm.receiver()), bm.receiverText(), bm.methodName(), true, metaOf(bm));
+                    lowerExpr(bm.receiver()),
+                    tree.textOf(bm.receiverSpan()),
+                    bm.methodName(),
+                    true,
+                    metaOf(bm));
         }
         LoweringTargets.ModuleExportTarget exportTarget = lowering.moduleExportTarget(bm.nodeId());
         if (exportTarget != null) {
@@ -924,19 +949,27 @@ public final class HirBuilder {
             return lowerThisFieldGet(bm, thisRef, bm.methodName());
         }
         return new HirExpr.DynamicSelect(
-                lowerExpr(bm.receiver()), bm.receiverText(), bm.methodName(), false, metaOf(bm));
+                lowerExpr(bm.receiver()),
+                tree.textOf(bm.receiverSpan()),
+                bm.methodName(),
+                false,
+                metaOf(bm));
     }
 
     private HirExpr lowerFieldRead(TypedExpr.FieldRead fr) {
         if (fr.safeNull()) {
             return new HirExpr.DynamicSelect(
-                    lowerExpr(fr.receiver()), fr.receiverText(), fr.fieldName(), true, metaOf(fr));
+                    lowerExpr(fr.receiver()),
+                    tree.textOf(fr.receiverSpan()),
+                    fr.fieldName(),
+                    true,
+                    metaOf(fr));
         }
         LoweringTargets.JavaFieldTarget javaField = lowering.javaFieldTarget(fr.nodeId());
         if (javaField != null) {
             return new HirExpr.JavaFieldGet(
                     lowerExpr(fr.receiver()),
-                    fr.receiverText(),
+                    tree.textOf(fr.receiverSpan()),
                     javaField.isStatic() && isPureStaticJavaChain(fr.receiver()),
                     javaField,
                     metaOf(fr));
@@ -954,7 +987,7 @@ public final class HirBuilder {
             if (localClsId != null) {
                 return new HirExpr.ThisFieldGet(
                         lowerExpr(fr.receiver()),
-                        fr.receiverText(),
+                        tree.textOf(fr.receiverSpan()),
                         localClsId,
                         null,
                         classField.memberIndex(),
@@ -968,7 +1001,7 @@ public final class HirBuilder {
             if (extJvm != null && classField.definitelyDefined()) {
                 return new HirExpr.ThisFieldGet(
                         lowerExpr(fr.receiver()),
-                        fr.receiverText(),
+                        tree.textOf(fr.receiverSpan()),
                         -1,
                         extJvm,
                         classField.memberIndex(),
@@ -982,7 +1015,7 @@ public final class HirBuilder {
         HirExpr.DynamicSelect ds =
                 new HirExpr.DynamicSelect(
                         lowerExpr(fr.receiver()),
-                        fr.receiverText(),
+                        tree.textOf(fr.receiverSpan()),
                         fr.fieldName(),
                         false,
                         metaOf(fr));
@@ -1028,14 +1061,19 @@ public final class HirBuilder {
         HirVar v = hirVar(assign.binding());
         if (v != null) {
             return new HirExpr.VarAssign(
-                    v, assign.compoundOp(), value, assign.targetText(), assign.valueText(), meta);
+                    v,
+                    assign.compoundOp(),
+                    value,
+                    assign.name(),
+                    tree.textOf(assign.valueSpan()),
+                    meta);
         }
         return new HirExpr.NameAssign(
                 assign.name(),
                 assign.compoundOp(),
                 value,
-                assign.targetText(),
-                assign.valueText(),
+                assign.name(),
+                tree.textOf(assign.valueSpan()),
                 meta);
     }
 
@@ -1063,13 +1101,13 @@ public final class HirBuilder {
                     fw.fieldName(),
                     fw.compoundOp(),
                     value,
-                    fw.targetText(),
-                    fw.valueText(),
+                    fieldTargetLabel(fw.receiverSpan(), fw.fieldName()),
+                    tree.textOf(fw.valueSpan()),
                     meta);
         }
         LoweringTargets.JavaFieldTarget javaField = lowering.javaFieldTarget(fw.nodeId());
         if (javaField != null) {
-            String recvText = receiverTextOfTarget(fw.targetText(), fw.fieldName());
+            String recvText = receiverLabel(fw.receiverSpan());
             return new HirExpr.JavaFieldAssign(
                     lowerExpr(fw.receiver()),
                     recvText,
@@ -1077,26 +1115,26 @@ public final class HirBuilder {
                     javaField,
                     fw.compoundOp(),
                     value,
-                    fw.targetText(),
-                    fw.valueText(),
+                    fieldTargetLabel(fw.receiverSpan(), fw.fieldName()),
+                    tree.textOf(fw.valueSpan()),
                     meta);
         }
-        String recvText = receiverTextOfTarget(fw.targetText(), fw.fieldName());
+        String recvText = receiverLabel(fw.receiverSpan());
         return new HirExpr.DynamicFieldAssign(
                 lowerExpr(fw.receiver()),
                 recvText,
                 fw.fieldName(),
                 fw.compoundOp(),
                 value,
-                fw.targetText(),
-                fw.valueText(),
+                fieldTargetLabel(fw.receiverSpan(), fw.fieldName()),
+                tree.textOf(fw.valueSpan()),
                 meta);
     }
 
     private HirExpr lowerJavaFieldWrite(TypedExpr.JavaFieldWrite jfw) {
         HirExpr value = wrapJavaSam(lowerExpr(jfw.rhs()), jfw.nodeId());
         ExprMeta meta = metaOf(jfw);
-        String recvText = receiverTextOfTarget(jfw.targetText(), jfw.fieldName());
+        String recvText = receiverLabel(jfw.receiverSpan());
         LoweringTargets.JavaFieldTarget javaField = lowering.javaFieldTarget(jfw.nodeId());
         if (javaField != null) {
             return new HirExpr.JavaFieldAssign(
@@ -1106,8 +1144,8 @@ public final class HirBuilder {
                     javaField,
                     jfw.compoundOp(),
                     value,
-                    jfw.targetText(),
-                    jfw.valueText(),
+                    fieldTargetLabel(jfw.receiverSpan(), jfw.fieldName()),
+                    tree.textOf(jfw.valueSpan()),
                     meta);
         }
         return new HirExpr.DynamicFieldAssign(
@@ -1116,17 +1154,20 @@ public final class HirBuilder {
                 jfw.fieldName(),
                 jfw.compoundOp(),
                 value,
-                jfw.targetText(),
-                jfw.valueText(),
+                fieldTargetLabel(jfw.receiverSpan(), jfw.fieldName()),
+                tree.textOf(jfw.valueSpan()),
                 meta);
     }
 
-    private static String receiverTextOfTarget(String targetText, String fieldName) {
-        String suffix = "." + fieldName;
-        if (targetText != null && targetText.endsWith(suffix)) {
-            return targetText.substring(0, targetText.length() - suffix.length());
-        }
-        return targetText != null ? targetText : "";
+    /** The receiver of a field assignment as written, for runtime messages. */
+    private String receiverLabel(SourceSpan receiverSpan) {
+        String text = tree.textOf(receiverSpan);
+        return text != null ? text : "";
+    }
+
+    /** A field assignment's target as written ({@code obj.x}), for runtime messages. */
+    private String fieldTargetLabel(SourceSpan receiverSpan, String fieldName) {
+        return receiverLabel(receiverSpan) + "." + fieldName;
     }
 
     // ---------------------------------------------------------------- helpers

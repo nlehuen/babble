@@ -15,6 +15,7 @@ import org.babblelang.analysis.typed.BindingId;
 import org.babblelang.analysis.typed.BindingInfo;
 import org.babblelang.analysis.typed.LoopId;
 import org.babblelang.analysis.typed.SourceSpan;
+import org.babblelang.analysis.typed.SourceTokens;
 import org.babblelang.analysis.typed.TypedCallable;
 import org.babblelang.analysis.typed.TypedExpr;
 import org.babblelang.analysis.typed.TypedPattern;
@@ -89,6 +90,7 @@ final class TypedTreeEmitter {
     final Deque<Integer> callableStack = new ArrayDeque<>();
     final Deque<Integer> typeDeclStack = new ArrayDeque<>();
     int insideFunctionDepth = 0;
+    SourceTokens sourceTokens = SourceTokens.EMPTY;
 
     private TypedTreeEmitter(BlockScopes pass, TypeChecker checker, boolean captureAstOrigins) {
         this.pass = pass;
@@ -113,6 +115,7 @@ final class TypedTreeEmitter {
     }
 
     private TypedProgramTree run(BabbleParser.FileContext file) {
+        sourceTokens = sourceTokensOf(file);
         for (TypeNode node : pass.types) {
             int tid = nextTypeDeclId++;
             typeNodeIds.put(node, tid);
@@ -175,18 +178,11 @@ final class TypedTreeEmitter {
                         exprJavaFieldTargets,
                         exprByNodeId);
         int fileStartLine = file.getStart() != null ? file.getStart().getLine() : 1;
-        String sourceText = "";
-        if (file.getStart() != null && file.getStart().getInputStream() != null) {
-            org.antlr.v4.runtime.CharStream cs = file.getStart().getInputStream();
-            if (cs.size() > 0) {
-                sourceText = cs.getText(org.antlr.v4.runtime.misc.Interval.of(0, cs.size() - 1));
-            }
-        }
         AnalysisSession session = pass.analysis.session();
         TypedProgramTree tree =
                 new TypedProgramTree(
                         fileStartLine,
-                        sourceText,
+                        sourceTokens,
                         pass.analysis.moduleInterface(),
                         pass.analysis.importedModules(),
                         session != null ? session::typeHierarchy : null,
@@ -776,7 +772,7 @@ final class TypedTreeEmitter {
                 ctx.EXPORT() != null,
                 ctx.PRIVATE() != null,
                 init,
-                ctx.value != null ? ctx.value.getText() : null,
+                ctx.value != null ? spanOf(ctx.value) : null,
                 typeOf(ctx),
                 spanOf(ctx),
                 origin(ctx));
@@ -794,8 +790,8 @@ final class TypedTreeEmitter {
         String compoundOp = Operators.compound(ctx.op.getText());
         String name = ScopeAnalysis.assignName(ctx);
         BabbleParser.ExpressionContext recvCtx = ScopeAnalysis.assignReceiver(ctx);
-        String targetText = SyntaxText.targetText(ctx);
-        String valueText = ctx.value.getText();
+        SourceSpan valueSpan = spanOf(ctx.value);
+        SourceSpan recvSpan = recvCtx != null ? spanOf(recvCtx) : null;
         TypedExpr rhs = buildExpr(ctx.value);
         TypedExpr.ResolvedOperator resolvedOp = bindings.resolveOperatorDispatch(ctx, compoundOp);
 
@@ -807,8 +803,7 @@ final class TypedTreeEmitter {
                     compoundOp,
                     resolvedOp,
                     rhs,
-                    targetText,
-                    valueText,
+                    valueSpan,
                     typeOf(ctx),
                     spanOf(ctx),
                     origin(ctx));
@@ -825,8 +820,8 @@ final class TypedTreeEmitter {
                     jft.isStatic(),
                     compoundOp,
                     rhs,
-                    targetText,
-                    valueText,
+                    recvSpan,
+                    valueSpan,
                     typeOf(ctx),
                     spanOf(ctx),
                     origin(ctx));
@@ -848,8 +843,8 @@ final class TypedTreeEmitter {
                 compoundOp,
                 resolvedOp,
                 rhs,
-                targetText,
-                valueText,
+                recvSpan,
+                valueSpan,
                 typeOf(ctx),
                 spanOf(ctx),
                 origin(ctx));
@@ -928,7 +923,7 @@ final class TypedTreeEmitter {
         }
         TypedExpr recv = buildExpr(ctx.expression());
         boolean safe = ctx.safe != null;
-        String recvText = ctx.expression().getText();
+        SourceSpan recvSpan = spanOf(ctx.expression());
         if (!safe) {
             LoweringTargets.JavaFieldTarget jft =
                     LoweringAnalyzer.fieldReadTarget(recv.type(), name, checker.algebra);
@@ -940,7 +935,7 @@ final class TypedTreeEmitter {
                         jft.field().getDeclaringClass(),
                         name,
                         jft.isStatic(),
-                        recvText,
+                        recvSpan,
                         typeOf(ctx),
                         spanOf(ctx),
                         origin(ctx));
@@ -980,7 +975,7 @@ final class TypedTreeEmitter {
                     ownerNode,
                     methodCid,
                     isStatic,
-                    recvText,
+                    recvSpan,
                     typeOf(ctx),
                     spanOf(ctx),
                     origin(ctx));
@@ -994,7 +989,7 @@ final class TypedTreeEmitter {
                 fieldIdx,
                 isStatic,
                 false,
-                recvText,
+                recvSpan,
                 typeOf(ctx),
                 spanOf(ctx),
                 origin(ctx));
@@ -1045,7 +1040,7 @@ final class TypedTreeEmitter {
                 kind,
                 buildExpr(operandCtx),
                 bindings.resolveOperatorDispatch(ctx, opStr),
-                operandCtx.getText(),
+                spanOf(operandCtx),
                 typeOf(ctx),
                 spanOf(ctx),
                 origin(ctx));
@@ -1059,8 +1054,8 @@ final class TypedTreeEmitter {
                 buildExpr(ctx.left),
                 buildExpr(ctx.right),
                 bindings.resolveOperatorDispatch(ctx, op),
-                ctx.left.getText(),
-                ctx.right.getText(),
+                spanOf(ctx.left),
+                spanOf(ctx.right),
                 typeOf(ctx),
                 spanOf(ctx),
                 origin(ctx));
@@ -1235,6 +1230,39 @@ final class TypedTreeEmitter {
 
     Object origin(ParserRuleContext ctx) {
         return captureAstOrigins ? ctx : null;
+    }
+
+    /** The source of {@code file} with the offsets of the tokens its parse tree kept. */
+    static SourceTokens sourceTokensOf(BabbleParser.FileContext file) {
+        Token first = file.getStart();
+        if (first == null || first.getInputStream() == null || first.getInputStream().size() == 0) {
+            return SourceTokens.EMPTY;
+        }
+        org.antlr.v4.runtime.CharStream cs = first.getInputStream();
+        String source = cs.getText(org.antlr.v4.runtime.misc.Interval.of(0, cs.size() - 1));
+        List<Token> tokens = new ArrayList<>();
+        Deque<org.antlr.v4.runtime.tree.ParseTree> stack = new ArrayDeque<>();
+        stack.push(file);
+        while (!stack.isEmpty()) {
+            org.antlr.v4.runtime.tree.ParseTree t = stack.pop();
+            if (t instanceof org.antlr.v4.runtime.tree.TerminalNode terminal) {
+                Token tok = terminal.getSymbol();
+                if (tok.getType() != Token.EOF && tok.getStartIndex() >= 0) {
+                    tokens.add(tok);
+                }
+            } else {
+                for (int i = t.getChildCount() - 1; i >= 0; i--) {
+                    stack.push(t.getChild(i));
+                }
+            }
+        }
+        int[] starts = new int[tokens.size()];
+        int[] stops = new int[tokens.size()];
+        for (int i = 0; i < starts.length; i++) {
+            starts[i] = tokens.get(i).getStartIndex();
+            stops[i] = tokens.get(i).getStopIndex();
+        }
+        return new SourceTokens(source, starts, stops);
     }
 
     static SourceSpan spanOf(ParserRuleContext ctx) {

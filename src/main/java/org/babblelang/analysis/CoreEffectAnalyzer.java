@@ -665,11 +665,14 @@ final class CoreEffectAnalyzer implements EffectDiagnosticPort {
                             jfw, jfw.receiver(), jfw.fieldName(), jfw.compoundOp(), jfw.rhs());
             case TypedExpr.VarRef ref -> evalVarRef(ref);
             case TypedExpr.FieldRead fr ->
-                    evalMemberRead(fr, fr.receiver(), fr.fieldName(), fr.receiverText());
+                    evalMemberRead(
+                            fr, fr.receiver(), fr.fieldName(), tree.textOf(fr.receiverSpan()));
             case TypedExpr.JavaFieldRead jfr ->
-                    evalMemberRead(jfr, jfr.receiver(), jfr.fieldName(), jfr.receiverText());
+                    evalMemberRead(
+                            jfr, jfr.receiver(), jfr.fieldName(), tree.textOf(jfr.receiverSpan()));
             case TypedExpr.BoundMethod bm ->
-                    evalMemberRead(bm, bm.receiver(), bm.methodName(), bm.receiverText());
+                    evalMemberRead(
+                            bm, bm.receiver(), bm.methodName(), tree.textOf(bm.receiverSpan()));
             case TypedExpr.CallBabble cb -> calls.evalCall(cb);
             case TypedExpr.CallMethod cm -> calls.evalCall(cm);
             case TypedExpr.CallJava cj -> calls.evalCall(cj);

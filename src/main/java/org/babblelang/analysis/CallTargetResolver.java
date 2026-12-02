@@ -79,7 +79,7 @@ final class CallTargetResolver {
                         w,
                         this,
                         cj,
-                        cj.calleeText() != null ? cj.calleeText() : "",
+                        w.tree.textOf(cj.calleeSpan(), ""),
                         cj.calleeType(),
                         receiverExpr,
                         recvOrig,
@@ -94,8 +94,7 @@ final class CallTargetResolver {
     private Reachability.Origin evalCallSuper(TypedExpr.CallSuper cs) {
         EvalArgs ev = evalArgs(cs.args());
         Type calleeType = cs.calleeType();
-        String calleeLabel =
-                cs.calleeText() != null ? cs.calleeText() : ("super." + cs.methodName());
+        String calleeLabel = w.tree.textOf(cs.calleeSpan(), "super." + cs.methodName());
         Reachability.Origin recvOrig = Reachability.Origin.ofThis(Reachability.THIS_KEY, false);
         Reachability.Origin javaOut =
                 JavaCallLowering.tryEvalJavaCall(
@@ -166,7 +165,7 @@ final class CallTargetResolver {
         }
         EvalArgs ev = evalArgs(cm.args());
         Type calleeType = cm.calleeType();
-        String calleeLabel = cm.calleeText() != null ? cm.calleeText() : cm.methodName();
+        String calleeLabel = w.tree.textOf(cm.calleeSpan(), cm.methodName());
         boolean isFieldFn =
                 receiverExpr != null && isFunctionFieldAccess(recvType, cm.methodName());
         if (calleeType instanceof Type.Overloaded) {
@@ -229,7 +228,7 @@ final class CallTargetResolver {
                     nb.typeNode(),
                     nb.ctorIndex(),
                     nb,
-                    nb.calleeText() != null ? nb.calleeText() : nb.typeNode().name,
+                    w.tree.textOf(nb.calleeSpan(), nb.typeNode().name),
                     nb.args(),
                     ev.exprs,
                     ev.labels,
@@ -246,7 +245,7 @@ final class CallTargetResolver {
             return evalDelegatingThisCall(
                     cb,
                     cb.delegatedCtorIndex(),
-                    cb.calleeText() != null ? cb.calleeText() : "this",
+                    w.tree.textOf(cb.calleeSpan(), "this"),
                     cb.args(),
                     ev.exprs,
                     ev.labels,
@@ -255,7 +254,7 @@ final class CallTargetResolver {
         return evalGenericCall(
                 cb,
                 cb.calleeExpr(),
-                cb.calleeText() != null ? cb.calleeText() : w.tree.exprLabel(cb.calleeExpr()),
+                w.tree.textOf(cb.calleeSpan(), w.tree.exprLabel(cb.calleeExpr())),
                 cb.args(),
                 cb.type());
     }
@@ -264,7 +263,7 @@ final class CallTargetResolver {
         return evalGenericCall(
                 iv,
                 iv.calleeExpr(),
-                iv.calleeText() != null ? iv.calleeText() : w.tree.exprLabel(iv.calleeExpr()),
+                w.tree.textOf(iv.calleeSpan(), w.tree.exprLabel(iv.calleeExpr())),
                 iv.args(),
                 iv.type());
     }
@@ -479,7 +478,7 @@ final class CallTargetResolver {
         for (int i = 0; i < n; i++) {
             TypedExpr.CallArg arg = args.get(i);
             argExprs[i] = arg.expr();
-            argLabels[i] = arg.argText() != null ? arg.argText() : w.tree.exprLabel(arg.expr());
+            argLabels[i] = w.tree.textOf(arg.argSpan(), w.tree.exprLabel(arg.expr()));
             argOrigins[i] = w.eval(argExprs[i]);
             Type argType = w.effectiveType(argExprs[i]);
             for (Type m : Type.membersOf(argType)) {
