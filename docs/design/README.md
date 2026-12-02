@@ -23,6 +23,30 @@ It handles single references, sub-phases, ranges (splitting them when only part 
 
 **`RM###`** milestones group work from several BIPs into one delivery. Outside this page, only **implemented** milestones may be mentioned, except in the commit or PR description that implements a milestone. Everywhere else (code, tests, other docs and BIPs, unrelated commits and PRs), refer to `BIP###` / `BIP###-P#` / `BIP###-I#` / `BIP###-D#` instead, so the future part of the roadmap can be merged, split or reordered freely.
 
+### Relationship graph conventions
+
+Whenever a BIP is added, changes status, or adds a dependency/amendment/supersession, update the [BIP relationship graph](#bip-relationship-graph) using these rules:
+
+- **Layout & nodes:** `flowchart BT` (foundations at the top, newer proposals below). Every BIP has a two-line node (`BIP###["BIP###\nShort title"]`, or stadium pill `BIP###(["..."])` for reference/informational BIPs) and a `click BIP### "bip###_slug.md"` link.
+- **Status colors** (assign each node to exactly one Mermaid `class`; always keep explicit `color:` so labels stay legible in both light and dark themes):
+
+|     Class     |   Color    |                                        Style                                        |                                  When to use                                  |
+|---------------|------------|-------------------------------------------------------------------------------------|-------------------------------------------------------------------------------|
+| `implemented` | Green      | `fill:#d4edda,stroke:#2e7d32,stroke-width:1.5px,color:#1b4332`                      | Fully implemented.                                                            |
+| `partial`     | Yellow     | `fill:#fff3cd,stroke:#c69500,stroke-width:1.5px,color:#533f03`                      | Partially implemented (`BIP###-I#` landed and `BIP###-P#` or open work left). |
+| `decided`     | Red        | `fill:#f8d7da,stroke:#c62828,stroke-width:1.5px,color:#6b111a`                      | All questions settled (`BIP###-D#`), implementation planned (`BIP###-P#`).    |
+| `draft`       | Dashed red | `fill:#fdecef,stroke:#c62828,stroke-width:1.5px,stroke-dasharray:5 3,color:#6b111a` | Draft with open `BIP###-Q#` questions.                                        |
+| `obsolete`    | Grey       | `fill:#e2e3e5,stroke:#6c757d,stroke-width:1.5px,color:#383d41`                      | Superseded or replaced as a whole.                                            |
+| `reference`   | Blue pill  | `fill:#d6e9f8,stroke:#1565c0,stroke-width:1.5px,color:#0d3c61`                      | Active informational or reference specification (stadium node `([...])`).     |
+
+- **Relationship arrows** (always directed from the newer or downstream BIP `A` to the earlier or upstream BIP `B`; never add duplicate edges between the same pair):
+
+| Relationship |     Mermaid syntax      |                                                       Meaning & maintenance rule                                                        |
+|--------------|-------------------------|-----------------------------------------------------------------------------------------------------------------------------------------|
+| Depends on   | `A --> B`               | `A` directly depends on `B`. Transitively reduce redundant `-->` edges to keep the graph readable, and keep `-->` acyclic.              |
+| Amends       | `A -.->\|amends\| B`    | `A` extends, refines, redesigns, or retires specific parts or decisions of `B`, while `B` remains active (`B` stays its current color). |
+| Supersedes   | `A ==>\|supersedes\| B` | `A` replaces `B` as a whole, marking `B` as `obsolete` (grey).                                                                          |
+
 ## Where Babble stands
 
 - **Execution:** a tree-walking interpreter (the reference implementation) and a compiler to JVM bytecode through a unified typed `HIR` (`-O0`, `-O1` default, `-O2` with `HirSccpPass` disjoint-interval `IntBounds` CVRP & WebAssembly 3.0 BCE (`BIP047-I1`–`I5`), dominator-scoped `HirAeGraphPass`, and E-graph `PipelineRewritePass`), ahead-of-time jars (`babblec`), and WebAssembly 3.0 (`-O1` and `-O2`), all over a `java.base`-only runtime.
@@ -100,6 +124,251 @@ It handles single references, sub-phases, ranges (splitting them when only part 
 |------------|---------------------------------------------------------------------------------------------------------------|------------|---------------------------------------------|-----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
 | **BIP044** | [Babble hierarchies — data types, reference capabilities, and function effects](bip044_babble-hierarchies.md) | 2026-11-28 | Active (Reference)                          | Authoritative conceptual map and terminology guide unifying Babble's three static hierarchies (Data Types, Reference Capabilities, Function Effects), Layer 1 internals vs. Layer 2 syntax, variance, `ModalKindTable` mode crossing, cross-hierarchy bridges, conceptual seams, and how draft `BIP043` extends all three without adding a fourth.                                                                                                              |
 | **BIP045** | [The Optimization Zoo](bip045_the-optimization-zoo.md)                                                        | 2026-11-28 | Active (Reference; `BIP045-I1` implemented) | Complete Babble-level field guide to all 50 currently implemented optimizations across 9 enclosures (plus 2 showcases) spanning the HIR Nanopass optimizer (`-O1`, `-O2`), `BIP047` scalar bounds CVRP, E-graph algebraic & pipeline rewrites, `record` SROA & FBIP reuse, lowering, JVM & WebAssembly 3.0 backends, and `babblec` AOT tree-shaking, each backed by a live `src/test/batest/zoo/` spec with Before/After Babble pairs and soundness boundaries. |
+
+## BIP relationship graph
+
+Dependencies are transitively reduced to direct prerequisites so the graph stays readable; every arrow points from the newer or downstream proposal to the proposal it builds on, amends, or supersedes. See [Relationship graph conventions](#relationship-graph-conventions) for the full node, color, and arrow rules when updating this diagram.
+
+- **Colors:** **Green** — fully implemented; **Yellow** — partially implemented; **Red** — decided; **Dashed red** — draft (open questions); **Grey** — obsolete (superseded); **Blue** (pill) — active reference / informational.
+- **Arrows:** solid (`-->`) — depends on; dashed (`-.->`) — amends (extends, refines, or retires part of); thick (`==>`) — supersedes.
+
+```mermaid
+flowchart BT
+    BIP001["BIP001\nBytecode compiler"]
+    BIP002["BIP002\nObject model"]
+    BIP003["BIP003\nGradual type system"]
+    BIP004["BIP004\nInteractive mode"]
+    BIP005["BIP005\nModules"]
+    BIP006["BIP006\nModule sources & AOT"]
+    BIP007["BIP007\nEffects & algebraic props"]
+    BIP008["BIP008\nStatic typing"]
+    BIP009["BIP009\nSystematic .batest coverage"]
+    BIP010["BIP010\nType-checker simplification"]
+    BIP011["BIP011\nCore types & nullability"]
+    BIP012["BIP012\nPredicate-free grammar"]
+    BIP013["BIP013\nIterators & for loops"]
+    BIP014["BIP014\nHIR & optimizer passes"]
+    BIP015["BIP015\nDown with the ants"]
+    BIP016["BIP016\nPure-by-default effects"]
+    BIP017["BIP017\nHOF effects (calling f)"]
+    BIP018["BIP018\nTracking Java improvements"]
+    BIP019["BIP019\nRefactoring axioms"]
+    BIP020["BIP020\nArray types"]
+    BIP021["BIP021\nOptional/variadic/overloaded args"]
+    BIP022["BIP022\nIntersection types"]
+    BIP023["BIP023\nType aliases"]
+    BIP024["BIP024\nSelf tail calls"]
+    BIP025["BIP025\nWebAssembly 3.0 backend"]
+    BIP026["BIP026\nMultiline strings & templates"]
+    BIP027["BIP027\nCompiler modularity & e-graph"]
+    BIP028["BIP028\nException handling"]
+    BIP029["BIP029\n.batest.md v2 & IR goldens"]
+    BIP030["BIP030\nAxiom nullability & effects"]
+    BIP031["BIP031\nRanges, mod & //"]
+    BIP032["BIP032\nThe Great Escape"]
+    BIP033["BIP033\nTensors & dim safety"]
+    BIP034["BIP034\nImmutable def & mutable var"]
+    BIP035["BIP035\nbabblebabble interpreter"]
+    BIP036["BIP036\nCompiler splits & data model"]
+    BIP037["BIP037\nBabble test hygiene"]
+    BIP038["BIP038\nPattern matching (match)"]
+    BIP039["BIP039\nMIR deorbitation"]
+    BIP040["BIP040\nConstructors (init)"]
+    BIP041["BIP041\n-crib HTTP runner"]
+    BIP042["BIP042\nE-graph pipeline rewrites"]
+    BIP043["BIP043\nVerified parallelism"]
+    BIP044(["BIP044\nBabble hierarchies (Ref)"])
+    BIP045(["BIP045\nThe Optimization Zoo (Ref)"])
+    BIP046["BIP046\nFormal verification"]
+    BIP047["BIP047\nScalar bounds"]
+    BIP048["BIP048\nliterally guard"]
+    BIP049["BIP049\nStack traces & debug info"]
+    BIP050["BIP050\nCompiling to native"]
+    BIP051["BIP051\nStandard library (std/...)"]
+    BIP052["BIP052\nUnified CallContract"]
+    BIP053["BIP053\n2x3 capabilities & TypedTree"]
+
+    %% Supersedes
+    BIP008 ==>|supersedes| BIP003
+
+    %% Amends
+    BIP010 -.->|amends| BIP008
+    BIP012 -.->|amends| BIP002
+    BIP012 -.->|amends| BIP008
+    BIP014 -.->|amends| BIP001
+    BIP016 -.->|amends| BIP007
+    BIP017 -.->|amends| BIP016
+    BIP019 -.->|amends| BIP007
+    BIP020 -.->|amends| BIP018
+    BIP021 -.->|amends| BIP020
+    BIP027 -.->|amends| BIP014
+    BIP029 -.->|amends| BIP009
+    BIP030 -.->|amends| BIP019
+    BIP034 -.->|amends| BIP002
+    BIP036 -.->|amends| BIP010
+    BIP037 -.->|amends| BIP009
+    BIP039 -.->|amends| BIP014
+    BIP039 -.->|amends| BIP029
+    BIP039 -.->|amends| BIP036
+    BIP040 -.->|amends| BIP002
+    BIP040 -.->|amends| BIP034
+    BIP041 -.->|amends| BIP009
+    BIP042 -.->|amends| BIP014
+    BIP043 -.->|amends| BIP007
+    BIP048 -.->|amends| BIP014
+    BIP048 -.->|amends| BIP024
+    BIP051 -.->|amends| BIP005
+    BIP051 -.->|amends| BIP018
+    BIP052 -.->|amends| BIP016
+    BIP052 -.->|amends| BIP036
+    BIP053 -.->|amends| BIP016
+    BIP053 -.->|amends| BIP030
+    BIP053 -.->|amends| BIP036
+    BIP053 -.->|amends| BIP044
+    BIP053 -.->|amends| BIP052
+
+    %% Depends on (transitively reduced)
+    BIP002 --> BIP001
+    BIP003 --> BIP002
+    BIP004 --> BIP003
+    BIP005 --> BIP003
+    BIP006 --> BIP005
+    BIP007 --> BIP008
+    BIP009 --> BIP004
+    BIP009 --> BIP006
+    BIP009 --> BIP008
+    BIP010 --> BIP007
+    BIP010 --> BIP009
+    BIP011 --> BIP010
+    BIP012 --> BIP011
+    BIP013 --> BIP016
+    BIP014 --> BIP013
+    BIP014 --> BIP017
+    BIP015 --> BIP036
+    BIP015 --> BIP053
+    BIP016 --> BIP012
+    BIP018 --> BIP042
+    BIP019 --> BIP014
+    BIP020 --> BIP019
+    BIP021 --> BIP022
+    BIP022 --> BIP012
+    BIP023 --> BIP022
+    BIP024 --> BIP021
+    BIP025 --> BIP023
+    BIP025 --> BIP029
+    BIP025 --> BIP030
+    BIP026 --> BIP015
+    BIP027 --> BIP021
+    BIP028 --> BIP024
+    BIP028 --> BIP027
+    BIP029 --> BIP028
+    BIP030 --> BIP021
+    BIP031 --> BIP025
+    BIP032 --> BIP039
+    BIP033 --> BIP020
+    BIP033 --> BIP036
+    BIP033 --> BIP047
+    BIP034 --> BIP014
+    BIP035 --> BIP040
+    BIP035 --> BIP041
+    BIP036 --> BIP025
+    BIP036 --> BIP034
+    BIP037 --> BIP025
+    BIP038 --> BIP031
+    BIP038 --> BIP034
+    BIP039 --> BIP037
+    BIP039 --> BIP038
+    BIP040 --> BIP039
+    BIP041 --> BIP032
+    BIP042 --> BIP039
+    BIP043 --> BIP018
+    BIP043 --> BIP051
+    BIP043 --> BIP053
+    BIP044 --> BIP040
+    BIP045 --> BIP047
+    BIP046 --> BIP047
+    BIP046 --> BIP052
+    BIP047 --> BIP042
+    BIP047 --> BIP044
+    BIP048 --> BIP042
+    BIP049 --> BIP040
+    BIP049 --> BIP041
+    BIP050 --> BIP047
+    BIP050 --> BIP051
+    BIP050 --> BIP053
+    BIP051 --> BIP047
+    BIP052 --> BIP032
+    BIP052 --> BIP044
+
+    %% Status color classes
+    classDef implemented fill:#d4edda,stroke:#2e7d32,stroke-width:1.5px,color:#1b4332
+    classDef partial fill:#fff3cd,stroke:#c69500,stroke-width:1.5px,color:#533f03
+    classDef decided fill:#f8d7da,stroke:#c62828,stroke-width:1.5px,color:#6b111a
+    classDef draft fill:#fdecef,stroke:#c62828,stroke-width:1.5px,stroke-dasharray:5 3,color:#6b111a
+    classDef obsolete fill:#e2e3e5,stroke:#6c757d,stroke-width:1.5px,color:#383d41
+    classDef reference fill:#d6e9f8,stroke:#1565c0,stroke-width:1.5px,color:#0d3c61
+    class BIP001,BIP002,BIP004,BIP005,BIP006,BIP007,BIP008,BIP009,BIP010,BIP011,BIP012,BIP013,BIP014,BIP016,BIP017,BIP019,BIP020,BIP021,BIP022,BIP023,BIP024,BIP025,BIP027,BIP028,BIP029,BIP030,BIP031,BIP034,BIP037,BIP038,BIP039,BIP040,BIP042,BIP052 implemented
+    class BIP026,BIP032,BIP036,BIP041,BIP047 partial
+    class BIP018,BIP033,BIP048,BIP051,BIP053 decided
+    class BIP015,BIP035,BIP043,BIP046,BIP049,BIP050 draft
+    class BIP003 obsolete
+    class BIP044,BIP045 reference
+
+    %% Clickable links
+    click BIP001 "bip001_bytecode-compiler.md"
+    click BIP002 "bip002_object-model.md"
+    click BIP003 "bip003_type-system.md"
+    click BIP004 "bip004_repl.md"
+    click BIP005 "bip005_modules.md"
+    click BIP006 "bip006_module-sources-and-aot.md"
+    click BIP007 "bip007_effects.md"
+    click BIP008 "bip008_static-typing.md"
+    click BIP009 "bip009_test-coverage.md"
+    click BIP010 "bip010_type-checker-simplification.md"
+    click BIP011 "bip011_core-types.md"
+    click BIP012 "bip012_grammar-improvements.md"
+    click BIP013 "bip013_iterators.md"
+    click BIP014 "bip014_optimization-passes.md"
+    click BIP015 "bip015_down-with-the-ants.md"
+    click BIP016 "bip016_consolidating-effect-annotations.md"
+    click BIP017 "bip017_higher-order-function-effects.md"
+    click BIP018 "bip018_tracking-java-improvements.md"
+    click BIP019 "bip019_refactoring-axioms.md"
+    click BIP020 "bip020_array-types.md"
+    click BIP021 "bip021_optional-variadic-overloaded-arguments.md"
+    click BIP022 "bip022_intersection-types.md"
+    click BIP023 "bip023_type-aliases.md"
+    click BIP024 "bip024_tail-calls.md"
+    click BIP025 "bip025_compile-to-wasm.md"
+    click BIP026 "bip026_multiline-strings-and-string-templates.md"
+    click BIP027 "bip027_tackling-complexity-in-the-compiler.md"
+    click BIP028 "bip028_exception-handling.md"
+    click BIP029 "bip029_batest-v2-and-ir-goldens.md"
+    click BIP030 "bip030_axiom-nullability-and-inferred-effects.md"
+    click BIP031 "bip031_ranges.md"
+    click BIP032 "bip032_the-great-escape.md"
+    click BIP033 "bip033_tensors.md"
+    click BIP034 "bip034_immutable-def-and-mutable-var.md"
+    click BIP035 "bip035_babblebabble.md"
+    click BIP036 "bip036_compiler-simplification-and-god-class-splits.md"
+    click BIP037 "bip037_babble-test-hygiene.md"
+    click BIP038 "bip038_pattern-matching.md"
+    click BIP039 "bip039_mir-deorbitation.md"
+    click BIP040 "bip040_constructors.md"
+    click BIP041 "bip041_crib-server.md"
+    click BIP042 "bip042_egraph-pipeline-rewrites.md"
+    click BIP043 "bip043_parallelism.md"
+    click BIP044 "bip044_babble-hierarchies.md"
+    click BIP045 "bip045_the-optimization-zoo.md"
+    click BIP046 "bip046_formal-verification-strategies.md"
+    click BIP047 "bip047_scalar-bounds.md"
+    click BIP048 "bip048_literally-optimization-guard.md"
+    click BIP049 "bip049_debug-info-stack-traces-and-diagnostics.md"
+    click BIP050 "bip050_compiling-to-native.md"
+    click BIP051 "bip051_standard-library.md"
+    click BIP052 "bip052_unified-call-contract-and-effect-checker.md"
+    click BIP053 "bip053_unified-capabilities-alias-heap-and-typed-tree.md"
+```
 
 ## Milestones done
 
