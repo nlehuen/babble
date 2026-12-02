@@ -37,6 +37,14 @@ final class TypeCheckDiagnostics {
                         message));
     }
 
+    void warn(String message, org.babblelang.analysis.typed.SourceSpan span) {
+        if (span == null || !span.hasLocation()) {
+            return;
+        }
+        checker.diagSink.diagnostics.add(
+                new TypeChecker.Diagnostic(span.line(), span.column(), message));
+    }
+
     private String wideningNote(ParserRuleContext at) {
         int line = at.getStart().getLine();
         String note = findWideningNote(at, line);

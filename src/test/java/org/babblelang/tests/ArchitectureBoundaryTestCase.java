@@ -59,6 +59,7 @@ public class ArchitectureBoundaryTestCase {
             Set.of(
                     "org/babblelang/analysis/Capability",
                     "org/babblelang/analysis/Type",
+                    "org/babblelang/analysis/FieldInitAnalysis",
                     "org/babblelang/analysis/CompilationTarget",
                     "org/babblelang/analysis/CoreCollectionSpec",
                     "org/babblelang/analysis/CoreRuntimeTypes",
