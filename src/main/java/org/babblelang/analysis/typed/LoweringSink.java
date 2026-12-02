@@ -20,6 +20,22 @@ public interface LoweringSink {
         return false;
     }
 
+    default void onExpressionKind(Object astOrigin, PrimitiveKind kind) {}
+
+    default void onExpressionDeeplyImmutable(Object astOrigin) {}
+
+    default void onExpressionString(Object astOrigin) {}
+
+    default void onExpressionFrozen(Object astOrigin) {}
+
+    default void onDeclarationKind(Object astOrigin, PrimitiveKind kind) {}
+
+    default void onFunctionReturnKind(Object astOrigin, PrimitiveKind kind) {}
+
+    default void onParamOwnership(Object astOrigin, LoweringTargets.ParamOwnership ownership) {}
+
+    default void onDefinitelyDefined(Object astOrigin) {}
+
     default void onNumericWidening(Object astOrigin, int rank) {}
 
     default void onResolvedLiteral(Object astOrigin, Object value) {}
@@ -41,6 +57,8 @@ public interface LoweringSink {
 
     default void onRangeTarget(Object astOrigin, LoweringTargets.RangeTarget target) {}
 
+    default void onCountedRangeSource(Object astOrigin, TypedExpr.TypedCountedRange range) {}
+
     default void onForLoopTarget(Object astOrigin, LoweringTargets.ForLoopTarget target) {}
 
     default void onThrowTarget(Object astOrigin, LoweringTargets.ThrowTarget target) {}
@@ -52,6 +70,8 @@ public interface LoweringSink {
     default void onArrayCreationTarget(
             Object astOrigin, LoweringTargets.ArrayCreationTarget target) {}
 
+    default void onArrayOpTarget(Object astOrigin, LoweringTargets.ArrayOpTarget target) {}
+
     default void onJavaCallTarget(Object astOrigin, LoweringTargets.JavaCallTarget target) {}
 
     default void onJavaConstructorTarget(
@@ -59,7 +79,42 @@ public interface LoweringSink {
 
     default void onJavaFieldTarget(Object astOrigin, LoweringTargets.JavaFieldTarget target) {}
 
+    default void onDirectMethodTarget(
+            Object astOrigin,
+            LoweringTargets.DirectMethodTarget target,
+            int directCallableId,
+            TypedProgramTree tree) {}
+
+    default void onModuleExportTarget(
+            Object astOrigin, LoweringTargets.ModuleExportTarget target) {}
+
+    default void onPublicStaticDefSelect(Object astOrigin) {}
+
+    default void onClassFieldTarget(Object astOrigin, LoweringTargets.ClassFieldTarget target) {}
+
+    default void onBuiltinOwnershipCall(Object astOrigin, String builtin) {}
+
+    default void onRecordNewTarget(Object astOrigin, LoweringTargets.RecordNewTarget target) {}
+
+    default void onBabbleCallTarget(
+            Object astOrigin,
+            int targetCallableId,
+            LoweringTargets.FunctionSignature signature,
+            TypedProgramTree tree) {}
+
+    default void onExternalFunctionTarget(
+            Object astOrigin, LoweringTargets.ExportedFunctionTarget target) {}
+
+    default void onInterfaceCallTarget(
+            Object astOrigin, LoweringTargets.InterfaceCallTarget target) {}
+
     default void onMembershipTarget(Object astOrigin, LoweringTargets.MembershipTarget target) {}
+
+    default void onPatternConst(Object astOrigin, LoweringTargets.PatternConst constant) {}
+
+    default void onPatternTypeTarget(Object astOrigin, LoweringTargets.PatternTypeTarget target) {}
+
+    default void onRangePatternSource(Object astOrigin, TypedPattern.Range range) {}
 
     default void onRecordDestructureTarget(
             Object astOrigin, LoweringTargets.RecordDestructureTarget target) {}

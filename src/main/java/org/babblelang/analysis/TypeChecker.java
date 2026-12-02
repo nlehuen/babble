@@ -491,16 +491,82 @@ final class TypeChecker {
                     if (verify) {
                         verifyNoSilentErrors();
                     }
-                    LoweringAnalyzer.publish(pass, file, this);
+                    if (pass.analysis.typeDiagnostics().isEmpty()) {
+                        LoweringAnalyzer.publish(createLoweringContext(builtTree.tree()));
+                    }
                     publishTailCalls(builtTree);
                     this.builtSummary =
                             TypedModuleSummary.build(pass, this, new StaticRefs(pass, this));
                 });
     }
 
+    private LoweringContext createLoweringContext(
+            org.babblelang.analysis.typed.TypedProgramTree tree) {
+        return new LoweringContext() {
+            @Override
+            public org.babblelang.analysis.typed.TypedProgramTree tree() {
+                return tree;
+            }
+
+            @Override
+            public org.babblelang.analysis.typed.LoweringSink sink() {
+                return pass.loweringSink;
+            }
+
+            @Override
+            public TypeAlgebra algebra() {
+                return algebra;
+            }
+
+            @Override
+            public Type memberType(TypeNode owner, TypeNode.Member member) {
+                return TypeChecker.this.memberType(owner, member);
+            }
+
+            @Override
+            public List<Type.TypeVar> typeVarsOf(TypeNode node) {
+                return annotator.typeVarsOf(node);
+            }
+
+            @Override
+            public List<Type.Parameter> constructorParameters(TypeNode node, int ctorIdx) {
+                return TypeChecker.this.constructorParameters(node, ctorIdx);
+            }
+
+            @Override
+            public boolean isDeeplyImmutable(Type type) {
+                return TypeChecker.this.isDeeplyImmutable(type);
+            }
+
+            @Override
+            public boolean isNonCyclicModule(ModuleInterface mod) {
+                return pass.analysis.isNonCyclicModule(mod);
+            }
+
+            @Override
+            public boolean isNonCyclicNonDynamicTarget(ModuleInterface mod) {
+                return pass.analysis.isNonCyclicNonDynamicTarget(mod);
+            }
+
+            @Override
+            public void onTypeHierarchy(String typeId, LoweringTargets.TypeHierarchyInfo info) {
+                tree.lowering().setTypeHierarchy(typeId, info);
+                pass.analysis.hierarchy().setTypeHierarchy(typeId, info);
+            }
+
+            @Override
+            public void finishTypeHierarchies() {
+                if (pass.analysis.moduleInterface() != null) {
+                    pass.analysis
+                            .moduleInterface()
+                            .setTypeHierarchies(pass.analysis.hierarchy().typeHierarchies());
+                }
+            }
+        };
+    }
+
     private void publishTailCalls(TypedTreeBuilder.BuildResult builtTree) {
         org.babblelang.analysis.typed.TypedProgramTree tree = builtTree.tree();
-        org.babblelang.analysis.typed.TypedLoweringData ld = tree.lowering();
         Map<Integer, ParserRuleContext> idToCallableCtx = new java.util.HashMap<>();
         for (Map.Entry<ParserRuleContext, Integer> e : builtTree.callableIds().entrySet()) {
             idToCallableCtx.put(e.getValue(), e.getKey());
@@ -508,47 +574,8 @@ final class TypeChecker {
         Map<Integer, BabbleParser.WhileExpressionContext> idToWhileCtx = new java.util.HashMap<>();
         for (Map.Entry<ParserRuleContext, org.babblelang.analysis.typed.TypedExpr> e :
                 builtTree.exprByCtx().entrySet()) {
-            ParserRuleContext ctx = e.getKey();
-            int nid = e.getValue().nodeId();
-            if (ctx instanceof BabbleParser.WhileExpressionContext wh) {
-                idToWhileCtx.put(nid, wh);
-            }
-            int widen = pass.analysis.lowering().numericWideningRank(ctx);
-            if (widen > 0) {
-                ld.setNumericWidening(nid, widen);
-            }
-            String checked = pass.analysis.lowering().checkedType(ctx);
-            if (checked != null) {
-                ld.setCheckedType(nid, checked);
-            }
-            LoweringTargets.JavaSamTarget sam = pass.analysis.lowering().javaSamTarget(ctx);
-            if (sam != null) {
-                ld.setSamTarget(nid, sam);
-            }
-            if (ctx instanceof BabbleParser.CallContext call) {
-                LoweringTargets.ArgumentBinding ab = pass.analysis.calls().argumentBinding(call);
-                if (ab != null) {
-                    ld.setArgumentBinding(nid, ab);
-                }
-                BabbleParser.FunctionLiteralContext targetFn =
-                        pass.analysis.calls().babbleCallFunction(call);
-                if (targetFn != null) {
-                    int targetCid = builtTree.callableIds().getOrDefault(targetFn, -1);
-                    if (targetCid > 0) {
-                        ld.setBabbleCallTarget(
-                                nid, targetCid, pass.analysis.calls().babbleCallSignature(call));
-                    }
-                }
-            }
-        }
-        for (org.babblelang.analysis.typed.TypedCallable c : tree.callables()) {
-            if (c.body() != null
-                    && c.astOrigin() instanceof BabbleParser.FunctionLiteralContext fn) {
-                LoweringTargets.JavaSamTarget sam =
-                        pass.analysis.lowering().javaSamTarget(fn.functionBlock);
-                if (sam != null) {
-                    ld.setSamTarget(c.body().nodeId(), sam);
-                }
+            if (e.getKey() instanceof BabbleParser.WhileExpressionContext wh) {
+                idToWhileCtx.put(e.getValue().nodeId(), wh);
             }
         }
         TailCalls.publish(

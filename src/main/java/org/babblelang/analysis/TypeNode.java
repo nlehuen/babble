@@ -195,6 +195,8 @@ public final class TypeNode {
     final Map<String, LoweringTargets.FunctionSignature> methodSignatures = new LinkedHashMap<>();
     final Map<String, LoweringTargets.FunctionSignature> overloadMethodSignatures =
             new LinkedHashMap<>();
+    final boolean staticTopLevel;
+    boolean detached;
     boolean resolving;
 
     TypeNode(
@@ -210,6 +212,7 @@ public final class TypeNode {
         this.name = name;
         this.scope = scope;
         this.parentTypes = parentTypes;
+        this.staticTopLevel = ctx == null || StaticRefs.isStaticTopLevelTypeExpr(ctx);
         if (ctx.getParent() instanceof BabbleParser.DefExpressionContext def
                 && def.value == ctx
                 && def.typeParameters() != null) {
@@ -242,6 +245,10 @@ public final class TypeNode {
         return kind == ClassShape.Kind.INTERFACE;
     }
 
+    public boolean isStaticTopLevel() {
+        return detached || staticTopLevel;
+    }
+
     int line() {
         return ctx != null ? ctx.getStart().getLine() : 0;
     }
@@ -259,6 +266,7 @@ public final class TypeNode {
     }
 
     void detachAst() {
+        this.detached = true;
         this.ctx = null;
         this.scope = null;
         this.parentTypes = List.of();

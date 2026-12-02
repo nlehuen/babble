@@ -10,6 +10,7 @@ public record TypedParam(
         BindingId binding,
         String name,
         Type type,
+        Type declaredType,
         Capability capability,
         boolean isVar,
         boolean isPrivate,
@@ -31,5 +32,9 @@ public record TypedParam(
 
     public boolean hasDefault() {
         return defaultValue != null;
+    }
+
+    public boolean hasExplicitType() {
+        return declaredType != null;
     }
 }

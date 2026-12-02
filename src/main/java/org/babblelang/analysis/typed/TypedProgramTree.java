@@ -26,6 +26,7 @@ public final class TypedProgramTree {
     private final Map<String, TypedTypeDecl> typesByTypeNodeId;
     private final Map<BindingId, BindingInfo> bindings;
     private final Map<BindingId, Integer> boundCallableIds;
+    private final TypedTypingFacts typingFacts;
     private final TypedLoweringData lowering;
 
     public TypedProgramTree(
@@ -46,7 +47,8 @@ public final class TypedProgramTree {
                 topLevelDeclaredFinals,
                 exports,
                 bindings,
-                Map.of());
+                Map.of(),
+                TypedTypingFacts.EMPTY);
     }
 
     public TypedProgramTree(
@@ -58,7 +60,8 @@ public final class TypedProgramTree {
             boolean[] topLevelDeclaredFinals,
             List<String> exports,
             Map<BindingId, BindingInfo> bindings,
-            Map<BindingId, Integer> boundCallableIds) {
+            Map<BindingId, Integer> boundCallableIds,
+            TypedTypingFacts typingFacts) {
         this.types = types != null ? List.copyOf(types) : List.of();
         this.callables = callables != null ? List.copyOf(callables) : List.of();
         this.topLevelStatements =
@@ -80,6 +83,7 @@ public final class TypedProgramTree {
                 boundCallableIds != null
                         ? Collections.unmodifiableMap(new LinkedHashMap<>(boundCallableIds))
                         : Map.of();
+        this.typingFacts = typingFacts != null ? typingFacts : TypedTypingFacts.EMPTY;
 
         Map<Integer, TypedCallable> cById = new LinkedHashMap<>();
         for (TypedCallable c : this.callables) {
@@ -151,6 +155,10 @@ public final class TypedProgramTree {
     /** Callable id directly bound to a non-reassigned {@code def f = fn ...}, or {@code -1}. */
     public int boundCallableId(BindingId binding) {
         return binding != null ? boundCallableIds.getOrDefault(binding, -1) : -1;
+    }
+
+    public TypedTypingFacts typingFacts() {
+        return typingFacts;
     }
 
     public TypedLoweringData lowering() {

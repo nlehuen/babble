@@ -5,7 +5,9 @@ import java.util.List;
 import org.antlr.v4.runtime.ParserRuleContext;
 import org.babblelang.analysis.typed.LoweringSink;
 import org.babblelang.analysis.typed.TypedCallable;
+import org.babblelang.analysis.typed.TypedExpr;
 import org.babblelang.analysis.typed.TypedLoweringData;
+import org.babblelang.analysis.typed.TypedPattern;
 import org.babblelang.analysis.typed.TypedProgramTree;
 import org.babblelang.parser.BabbleParser;
 
@@ -26,6 +28,82 @@ final class AstScopeLoweringSink implements LoweringSink {
     @Override
     public boolean wantsAstOrigin() {
         return true;
+    }
+
+    @Override
+    public void onExpressionKind(Object astOrigin, PrimitiveKind kind) {
+        if (astOrigin instanceof ParserRuleContext ctx && kind != null) {
+            analysis.lowering().setExpressionKind(ctx, kind);
+            if (ctx instanceof BabbleParser.BlockExpressionContext be && be.block() != null) {
+                analysis.lowering().setExpressionKind(be.block(), kind);
+            } else if (ctx instanceof BabbleParser.IfExpressionContext ie && ie.ifExpr() != null) {
+                analysis.lowering().setExpressionKind(ie.ifExpr(), kind);
+            }
+        }
+    }
+
+    @Override
+    public void onExpressionDeeplyImmutable(Object astOrigin) {
+        if (astOrigin instanceof ParserRuleContext ctx) {
+            analysis.lowering().markExpressionDeeplyImmutable(ctx);
+            if (ctx instanceof BabbleParser.BlockExpressionContext be && be.block() != null) {
+                analysis.lowering().markExpressionDeeplyImmutable(be.block());
+            } else if (ctx instanceof BabbleParser.IfExpressionContext ie && ie.ifExpr() != null) {
+                analysis.lowering().markExpressionDeeplyImmutable(ie.ifExpr());
+            }
+        }
+    }
+
+    @Override
+    public void onExpressionString(Object astOrigin) {
+        if (astOrigin instanceof ParserRuleContext ctx) {
+            analysis.lowering().markExpressionString(ctx);
+            if (ctx instanceof BabbleParser.BlockExpressionContext be && be.block() != null) {
+                analysis.lowering().markExpressionString(be.block());
+            } else if (ctx instanceof BabbleParser.IfExpressionContext ie && ie.ifExpr() != null) {
+                analysis.lowering().markExpressionString(ie.ifExpr());
+            }
+        }
+    }
+
+    @Override
+    public void onExpressionFrozen(Object astOrigin) {
+        if (astOrigin instanceof ParserRuleContext ctx) {
+            analysis.lowering().markExpressionFrozen(ctx);
+            if (ctx instanceof BabbleParser.BlockExpressionContext be && be.block() != null) {
+                analysis.lowering().markExpressionFrozen(be.block());
+            } else if (ctx instanceof BabbleParser.IfExpressionContext ie && ie.ifExpr() != null) {
+                analysis.lowering().markExpressionFrozen(ie.ifExpr());
+            }
+        }
+    }
+
+    @Override
+    public void onDeclarationKind(Object astOrigin, PrimitiveKind kind) {
+        if (astOrigin instanceof ParserRuleContext ctx && kind != null) {
+            analysis.lowering().setDeclarationKind(ctx, kind);
+        }
+    }
+
+    @Override
+    public void onFunctionReturnKind(Object astOrigin, PrimitiveKind kind) {
+        if (astOrigin instanceof BabbleParser.FunctionLiteralContext fn && kind != null) {
+            analysis.lowering().setFunctionReturnKind(fn, kind);
+        }
+    }
+
+    @Override
+    public void onParamOwnership(Object astOrigin, LoweringTargets.ParamOwnership ownership) {
+        if (astOrigin instanceof ParserRuleContext ctx && ownership != null) {
+            analysis.lowering().setParamOwnership(ctx, ownership);
+        }
+    }
+
+    @Override
+    public void onDefinitelyDefined(Object astOrigin) {
+        if (astOrigin instanceof ParserRuleContext ctx) {
+            analysis.lowering().markDefinitelyDefined(ctx);
+        }
     }
 
     @Override
@@ -101,6 +179,31 @@ final class AstScopeLoweringSink implements LoweringSink {
     }
 
     @Override
+    public void onCountedRangeSource(Object astOrigin, TypedExpr.TypedCountedRange range) {
+        if (astOrigin instanceof BabbleParser.ForExpressionContext ctx
+                && range != null
+                && range.start().astOrigin() instanceof BabbleParser.ExpressionContext startCtx
+                && range.end().astOrigin() instanceof BabbleParser.ExpressionContext endCtx) {
+            BabbleParser.ExpressionContext stepCtx =
+                    range.step() != null
+                                    && range.step().astOrigin()
+                                            instanceof BabbleParser.ExpressionContext s
+                            ? s
+                            : null;
+            analysis.lowering()
+                    .setCountedRangeSource(
+                            ctx,
+                            new LoweringMetadata.CountedRangeSource(
+                                    startCtx,
+                                    endCtx,
+                                    stepCtx,
+                                    range.inclusive(),
+                                    range.descending(),
+                                    range.elemKind()));
+        }
+    }
+
+    @Override
     public void onForLoopTarget(Object astOrigin, LoweringTargets.ForLoopTarget target) {
         if (astOrigin instanceof BabbleParser.ForExpressionContext ctx && target != null) {
             analysis.lowering().setForLoopTarget(ctx, target);
@@ -137,6 +240,13 @@ final class AstScopeLoweringSink implements LoweringSink {
     }
 
     @Override
+    public void onArrayOpTarget(Object astOrigin, LoweringTargets.ArrayOpTarget target) {
+        if (astOrigin instanceof ParserRuleContext ctx && target != null) {
+            analysis.lowering().setArrayOpTarget(ctx, target);
+        }
+    }
+
+    @Override
     public void onJavaCallTarget(Object astOrigin, LoweringTargets.JavaCallTarget target) {
         if (astOrigin instanceof ParserRuleContext ctx && target != null) {
             analysis.lowering().setJavaCallTarget(ctx, target);
@@ -159,9 +269,135 @@ final class AstScopeLoweringSink implements LoweringSink {
     }
 
     @Override
+    public void onDirectMethodTarget(
+            Object astOrigin,
+            LoweringTargets.DirectMethodTarget target,
+            int directCallableId,
+            TypedProgramTree tree) {
+        if (astOrigin instanceof ParserRuleContext ctx && target != null) {
+            analysis.lowering().setDirectMethodTarget(ctx, target);
+            if (directCallableId > 0 && tree != null) {
+                TypedCallable c = tree.callable(directCallableId);
+                if (c != null && c.astOrigin() instanceof BabbleParser.FunctionLiteralContext fn) {
+                    analysis.lowering().setDirectMethodFunction(ctx, fn);
+                }
+            }
+        }
+    }
+
+    @Override
+    public void onModuleExportTarget(Object astOrigin, LoweringTargets.ModuleExportTarget target) {
+        if (astOrigin instanceof ParserRuleContext ctx && target != null) {
+            analysis.lowering().setModuleExportTarget(ctx, target);
+        }
+    }
+
+    @Override
+    public void onPublicStaticDefSelect(Object astOrigin) {
+        if (astOrigin instanceof BabbleParser.SelectorContext sel) {
+            analysis.lowering().markPublicStaticDefSelect(sel);
+        }
+    }
+
+    @Override
+    public void onClassFieldTarget(Object astOrigin, LoweringTargets.ClassFieldTarget target) {
+        if (astOrigin instanceof ParserRuleContext ctx && target != null) {
+            analysis.lowering().setClassFieldTarget(ctx, target);
+        }
+    }
+
+    @Override
+    public void onBuiltinOwnershipCall(Object astOrigin, String builtin) {
+        if (astOrigin instanceof BabbleParser.CallContext call && builtin != null) {
+            analysis.lowering().setBuiltinOwnershipCall(call, builtin);
+        }
+    }
+
+    @Override
+    public void onRecordNewTarget(Object astOrigin, LoweringTargets.RecordNewTarget target) {
+        if (astOrigin instanceof BabbleParser.CallContext call && target != null) {
+            analysis.lowering().setRecordNewTarget(call, target);
+        }
+    }
+
+    @Override
+    public void onBabbleCallTarget(
+            Object astOrigin,
+            int targetCallableId,
+            LoweringTargets.FunctionSignature signature,
+            TypedProgramTree tree) {
+        if (astOrigin instanceof ParserRuleContext ctx) {
+            if (targetCallableId > 0 && tree != null) {
+                TypedCallable c = tree.callable(targetCallableId);
+                if (c != null && c.astOrigin() instanceof BabbleParser.FunctionLiteralContext fn) {
+                    analysis.calls().setBabbleCallFunction(ctx, fn);
+                }
+            }
+            if (signature != null) {
+                analysis.calls().setBabbleCallSignature(ctx, signature);
+            }
+        }
+    }
+
+    @Override
+    public void onExternalFunctionTarget(
+            Object astOrigin, LoweringTargets.ExportedFunctionTarget target) {
+        if (astOrigin instanceof BabbleParser.CallContext call && target != null) {
+            analysis.lowering().setExternalFunctionTarget(call, target);
+        }
+    }
+
+    @Override
+    public void onInterfaceCallTarget(
+            Object astOrigin, LoweringTargets.InterfaceCallTarget target) {
+        if (astOrigin instanceof BabbleParser.CallContext call && target != null) {
+            analysis.lowering().setInterfaceCallTarget(call, target);
+        }
+    }
+
+    @Override
     public void onMembershipTarget(Object astOrigin, LoweringTargets.MembershipTarget target) {
         if (astOrigin instanceof ParserRuleContext ctx && target != null) {
             analysis.lowering().setMembershipTarget(ctx, target);
+        }
+    }
+
+    @Override
+    public void onPatternConst(Object astOrigin, LoweringTargets.PatternConst constant) {
+        if (astOrigin instanceof ParserRuleContext ctx && constant != null) {
+            analysis.lowering().setPatternConst(ctx, constant);
+        }
+    }
+
+    @Override
+    public void onPatternTypeTarget(Object astOrigin, LoweringTargets.PatternTypeTarget target) {
+        if (astOrigin instanceof ParserRuleContext ctx && target != null) {
+            analysis.lowering().setPatternTypeTarget(ctx, target);
+        }
+    }
+
+    @Override
+    public void onRangePatternSource(Object astOrigin, TypedPattern.Range range) {
+        if (astOrigin instanceof BabbleParser.ValuePatternContext vp
+                && range != null
+                && range.low().astOrigin() instanceof BabbleParser.ExpressionContext loCtx
+                && range.high().astOrigin() instanceof BabbleParser.ExpressionContext hiCtx) {
+            BabbleParser.ExpressionContext stepCtx =
+                    range.step() != null
+                                    && range.step().astOrigin()
+                                            instanceof BabbleParser.ExpressionContext s
+                            ? s
+                            : null;
+            analysis.lowering()
+                    .setRangePatternSource(
+                            vp,
+                            new LoweringMetadata.RangePatternSource(
+                                    loCtx,
+                                    hiCtx,
+                                    stepCtx,
+                                    range.inclusive(),
+                                    range.elemKind(),
+                                    range.stringElement()));
         }
     }
 

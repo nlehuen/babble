@@ -80,6 +80,7 @@ final class TypedDeclBuilder {
         List<BindingId> captures = b.resolveCapturedBindings(node.ctx);
         b.typeDeclStack.pop();
 
+        boolean inFile = node.ctx != null && b.checker.inFile(node.ctx);
         TypedTypeDecl decl =
                 new TypedTypeDecl(
                         tid,
@@ -87,6 +88,7 @@ final class TypedDeclBuilder {
                         node.kind,
                         node.name,
                         node,
+                        inFile,
                         node.typeParameters,
                         node.parents,
                         fields,
@@ -178,6 +180,11 @@ final class TypedDeclBuilder {
 
         Type rawType = b.typeOf(fn);
         Type.Function sig = rawType instanceof Type.Function f ? f : null;
+        Type declaredReturn =
+                fn.type() != null
+                        ? b.checker.annotator.annotation(fn.type(), b.checker.scopeOf(fn))
+                        : null;
+        boolean inFile = b.checker.inFile(fn);
         List<BabbleParser.FnParamContext> rawParams = fn.fnParameters().fnParam();
         int kwStart = b.pass.analysis.calls().keywordOnlyStart(fn);
         int restIdx = b.pass.analysis.calls().restIndex(fn);
@@ -192,6 +199,7 @@ final class TypedDeclBuilder {
             String pName = ScopeAnalysis.paramId(p).getText();
             BindingId pb = b.registerBinding(p, pName, BindingId.BindingKind.PARAM);
             Type pt = b.declTypeOf(p);
+            Type declaredPt = b.declaredAnnotationType(p);
             EffectChecker.ParamMods pm =
                     b.checker.effectChecker != null
                             ? b.checker.effectChecker.modifiers.parseParamMods(p, false)
@@ -203,6 +211,7 @@ final class TypedDeclBuilder {
                             pb,
                             pName,
                             pt,
+                            declaredPt,
                             Capability.ofParamModifiers(pm.mut(), pm.shared(), pm.unique()),
                             ScopeAnalysis.isVar(p),
                             false,
@@ -246,6 +255,8 @@ final class TypedDeclBuilder {
                         TypedCallable.CallableKind.FUNCTION,
                         ScopeAnalysis.functionName(fn),
                         sig,
+                        declaredReturn,
+                        inFile,
                         params,
                         reqParams,
                         kwStart,
@@ -291,6 +302,7 @@ final class TypedDeclBuilder {
             String pName = ctor.parameters.get(i);
             BindingId pb = b.registerBinding(p, pName, BindingId.BindingKind.PARAM);
             Type pt = b.declTypeOf(p);
+            Type declaredPt = b.declaredAnnotationType(p);
             EffectChecker.ParamMods pm =
                     b.checker.effectChecker != null
                             ? b.checker.effectChecker.modifiers.parseParamMods(p, false)
@@ -309,6 +321,7 @@ final class TypedDeclBuilder {
                             pb,
                             pName,
                             pt,
+                            declaredPt,
                             Capability.ofParamModifiers(pm.mut(), pm.shared(), pm.unique()),
                             ScopeAnalysis.isVar(p),
                             isPrivate,
@@ -340,6 +353,7 @@ final class TypedDeclBuilder {
                         : ParsedEffectPrefix.EMPTY;
         String[] declNames = key != null ? b.pass.analysis.declared(key) : new String[0];
         boolean[] declFinals = key != null ? b.pass.analysis.declaredFinals(key) : new boolean[0];
+        boolean inFile = key != null && b.checker.inFile(key);
 
         TypedCallable callable =
                 new TypedCallable(
@@ -349,6 +363,8 @@ final class TypedDeclBuilder {
                                 : TypedCallable.CallableKind.SECONDARY_CTOR,
                         node.name + ".<init#" + ctor.index + ">",
                         null,
+                        null,
+                        inFile,
                         params,
                         ctor.requiredParameters,
                         ctor.keywordOnlyStart >= 0 ? ctor.keywordOnlyStart : params.size(),
@@ -395,6 +411,8 @@ final class TypedDeclBuilder {
                         TypedCallable.CallableKind.OBJECT_INIT,
                         node.name + ".<init>",
                         null,
+                        null,
+                        b.checker.inFile(initCtx),
                         List.of(),
                         0,
                         0,

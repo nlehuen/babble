@@ -4,12 +4,22 @@ import java.lang.reflect.Constructor;
 import java.lang.reflect.Method;
 import java.lang.reflect.Modifier;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
-import java.util.Map;
-import org.antlr.v4.runtime.ParserRuleContext;
-import org.antlr.v4.runtime.tree.ParseTree;
+import java.util.Set;
+import org.babblelang.analysis.typed.BindingInfo;
+import org.babblelang.analysis.typed.LoweringSink;
+import org.babblelang.analysis.typed.TypedCallable;
+import org.babblelang.analysis.typed.TypedExpr;
+import org.babblelang.analysis.typed.TypedFieldDecl;
+import org.babblelang.analysis.typed.TypedLoweringData;
+import org.babblelang.analysis.typed.TypedOverloadResolution;
+import org.babblelang.analysis.typed.TypedParam;
+import org.babblelang.analysis.typed.TypedProgramTree;
+import org.babblelang.analysis.typed.TypedTreeWalk;
+import org.babblelang.analysis.typed.TypedTypeDecl;
+import org.babblelang.analysis.typed.TypedTypingFacts;
 import org.babblelang.common.ClassShape;
-import org.babblelang.parser.BabbleParser;
 import org.babblelang.runtime.jvm.CharRange;
 import org.babblelang.runtime.jvm.DoubleRange;
 import org.babblelang.runtime.jvm.IntRange;
@@ -19,8 +29,8 @@ import org.babblelang.runtime.jvm.Operators;
 import org.babblelang.runtime.jvm.Range;
 
 /**
- * Static dispatch target derivation ({@code RM001}, {@code RM003}, {@code BIP021}, {@code BIP026})
- * for {@link LoweringAnalyzer}.
+ * ANTLR-free static dispatch target derivation ({@code RM001}, {@code RM003}, {@code BIP021},
+ * {@code BIP026}, {@code BIP053-I1}) for {@link LoweringAnalyzer}.
  *
  * <p>Uses {@link TypeHierarchyIndex} for O(1) cached interface hierarchy queries and a pre-resolved
  * static {@link RangeOps} table to avoid per-call reflection on range methods.
@@ -99,71 +109,144 @@ final class DispatchTargetDeriver {
         }
     }
 
-    private final BlockScopes pass;
-    private final TypeChecker checker;
-    private final Map<ParserRuleContext, Type> types;
+    private final LoweringContext ctx;
+    private final TypedProgramTree tree;
+    private final TypedLoweringData lowering;
+    private final TypedTypingFacts facts;
+    private final LoweringSink sink;
     private final TypeHierarchyIndex hierarchy;
 
-    DispatchTargetDeriver(BlockScopes pass, TypeChecker checker, TypeHierarchyIndex hierarchy) {
-        this.pass = pass;
-        this.checker = checker;
-        this.types = checker.walk.output.types;
+    DispatchTargetDeriver(LoweringContext ctx, TypeHierarchyIndex hierarchy) {
+        this.ctx = ctx;
+        this.tree = ctx.tree();
+        this.lowering = tree.lowering();
+        this.facts = tree.typingFacts();
+        this.sink = ctx.sink();
         this.hierarchy = hierarchy;
     }
 
     /**
      * Derives the static target of every selection, Java field write, operator method, and call
-     * from the converged types.
+     * across {@link TypedProgramTree}.
      */
-    void deriveTargets(ParseTree tree) {
-        if (tree instanceof BabbleParser.SelectorContext selector) {
-            deriveSelection(selector);
-        } else if (tree instanceof BabbleParser.AssignExpressionContext assign
-                && ScopeAnalysis.assignReceiver(assign) != null
-                && JavaTypeBridge.assignedField(
-                                types.get(ScopeAnalysis.assignReceiver(assign)),
-                                ScopeAnalysis.assignName(assign))
-                        instanceof JavaTypeBridge.AssignedField field) {
-            LoweringTargets.JavaFieldTarget target = field.target(types.get(assign));
-            if (target != null) {
-                pass.analysis.lowering().setJavaFieldTarget(assign, target);
-            }
-        } else if (tree instanceof BabbleParser.CallContext call && checker.inFile(call)) {
-            deriveCall(call);
-        } else if (tree instanceof BabbleParser.BinaryOpContext bin
-                && checker.inFile(bin)
-                && pass.analysis.calls().overloadDispatch(bin) == null) {
-            recordDirectClassMethod(bin, bin.left, Operators.method(bin.op.getText()), 1, true);
-        } else if (tree instanceof BabbleParser.NegateContext neg
-                && checker.inFile(neg)
-                && pass.analysis.calls().overloadDispatch(neg) == null) {
-            recordDirectClassMethod(neg, neg.operand, "neg", 0, true);
+    void deriveTargets() {
+        Set<Integer> visited = new HashSet<>();
+        for (TypedExpr stmt : tree.topLevelStatements()) {
+            walkExpr(stmt, visited);
         }
-        if (tree instanceof BabbleParser.AssignExpressionContext assign) {
-            BabbleParser.ExpressionContext receiver = ScopeAnalysis.assignReceiver(assign);
-            if (receiver != null) {
-                deriveTargets(receiver);
+        for (TypedTypeDecl decl : tree.types()) {
+            if (!decl.inFile()) {
+                continue;
             }
-            if (assign.value != null) {
-                deriveTargets(assign.value);
+            for (TypedExpr stmt : decl.bodyStatements()) {
+                walkExpr(stmt, visited);
             }
+            for (TypedExpr stmt : decl.staticStatements()) {
+                walkExpr(stmt, visited);
+            }
+        }
+        for (TypedCallable c : tree.callables()) {
+            if (!c.inFile()) {
+                continue;
+            }
+            for (TypedParam p : c.params()) {
+                walkExpr(p.defaultValue(), visited);
+            }
+            walkExpr(c.body(), visited);
+        }
+    }
+
+    private void walkExpr(TypedExpr expr, Set<Integer> visited) {
+        if (expr == null || !visited.add(expr.nodeId())) {
             return;
         }
-        for (int i = 0; i < tree.getChildCount(); i++) {
-            deriveTargets(tree.getChild(i));
+        switch (expr) {
+            case TypedExpr.FieldRead fr ->
+                    deriveSelection(
+                            fr.nodeId(),
+                            fr.astOrigin(),
+                            fr.receiver(),
+                            fr.fieldName(),
+                            fr.safeNull());
+            case TypedExpr.BoundMethod bm ->
+                    deriveSelection(
+                            bm.nodeId(),
+                            bm.astOrigin(),
+                            bm.receiver(),
+                            bm.methodName(),
+                            bm.safeNull());
+            case TypedExpr.JavaFieldRead jfr ->
+                    deriveSelection(
+                            jfr.nodeId(),
+                            jfr.astOrigin(),
+                            jfr.receiver(),
+                            jfr.fieldName(),
+                            jfr.safeNull());
+            case TypedExpr.JavaFieldWrite jfw ->
+                    deriveFieldWrite(
+                            jfw.nodeId(),
+                            jfw.astOrigin(),
+                            jfw.receiver(),
+                            jfw.fieldName(),
+                            jfw.type());
+            case TypedExpr.FieldWrite fw ->
+                    deriveFieldWrite(
+                            fw.nodeId(), fw.astOrigin(), fw.receiver(), fw.fieldName(), fw.type());
+            case TypedExpr.ArrayNew an -> deriveArrayNew(an);
+            case TypedExpr.NewBabble nb -> deriveNewBabble(nb);
+            case TypedExpr.CallBabble cb -> deriveCallBabble(cb);
+            case TypedExpr.CallMethod cm -> deriveCallMethod(cm);
+            case TypedExpr.CallJava cj -> deriveCallJava(cj);
+            case TypedExpr.CallSuper cs -> deriveCallSuper(cs);
+            case TypedExpr.InvokeValue iv -> deriveInvokeValue(iv);
+            case TypedExpr.BinaryOp bin -> {
+                if (lowering.overloadDispatch(bin.nodeId()) == null) {
+                    recordDirectClassMethod(
+                            bin.nodeId(),
+                            bin.astOrigin(),
+                            bin.left(),
+                            Operators.method(bin.op()),
+                            1,
+                            true);
+                }
+            }
+            case TypedExpr.UnaryOp u -> {
+                if (u.op() == TypedExpr.UnaryKind.NEGATE
+                        && lowering.overloadDispatch(u.nodeId()) == null) {
+                    recordDirectClassMethod(u.nodeId(), u.astOrigin(), u.operand(), "neg", 0, true);
+                }
+            }
+            default -> {}
+        }
+        TypedTreeWalk.forEachChild(expr, child -> walkExpr(child, visited));
+    }
+
+    private void deriveFieldWrite(
+            int nodeId, Object astOrigin, TypedExpr receiver, String fieldName, Type assignType) {
+        if (receiver == null) {
+            return;
+        }
+        if (JavaTypeBridge.assignedField(rawType(receiver), fieldName)
+                instanceof JavaTypeBridge.AssignedField field) {
+            LoweringTargets.JavaFieldTarget target = field.target(assignType);
+            if (target != null) {
+                lowering.setJavaFieldTarget(nodeId, target);
+                sink.onJavaFieldTarget(astOrigin, target);
+            }
         }
     }
 
     private void recordDirectClassMethod(
-            ParserRuleContext site,
-            BabbleParser.ExpressionContext recvExpr,
+            int siteNodeId,
+            Object siteOrigin,
+            TypedExpr recvExpr,
             String method,
             int expectedArity,
             boolean requireFixedPositional) {
         if (method == null || recvExpr == null) {
             return;
         }
-        Type left = TypeAlgebra.unwrapFrozen(types.get(recvExpr));
+        Type left = TypeAlgebra.unwrapFrozen(rawType(recvExpr));
         if (!(left instanceof Type.Instance inst) || inst.node().isInterface()) {
             return;
         }
@@ -177,60 +260,81 @@ final class DispatchTargetDeriver {
                 || (requireFixedPositional && (sig.hasOptionalMask() || sig.restIndex() >= 0))) {
             return;
         }
-        pass.analysis
-                .lowering()
-                .setDirectMethodTarget(
-                        site,
-                        new LoweringTargets.DirectMethodTarget(
-                                inst.node().id,
-                                method,
-                                -1,
-                                sig,
-                                inst.node().kind == ClassShape.Kind.VALUE_CLASS));
-        if (member.function != null && checker.inFile(member.function)) {
-            pass.analysis.lowering().setDirectMethodFunction(site, member.function);
+        LoweringTargets.DirectMethodTarget target =
+                new LoweringTargets.DirectMethodTarget(
+                        inst.node().id,
+                        method,
+                        -1,
+                        sig,
+                        inst.node().kind == ClassShape.Kind.VALUE_CLASS);
+        int directCid = findInFileMethodCallableId(inst.node().id, method);
+        lowering.setDirectMethodTarget(siteNodeId, target);
+        if (directCid > 0) {
+            lowering.setDirectMethodCallableId(siteNodeId, directCid);
         }
+        sink.onDirectMethodTarget(siteOrigin, target, directCid, tree);
+    }
+
+    private int findInFileMethodCallableId(String typeNodeId, String methodName) {
+        TypedTypeDecl decl = tree.typeDeclByNodeId(typeNodeId);
+        if (decl == null || !decl.inFile()) {
+            return -1;
+        }
+        for (TypedFieldDecl f : decl.fields()) {
+            if (f.isMethod()
+                    && !f.isOverload()
+                    && methodName.equals(f.name())
+                    && f.methodCallableId() > 0) {
+                TypedCallable c = tree.callable(f.methodCallableId());
+                if (c != null && c.inFile()) {
+                    return f.methodCallableId();
+                }
+            }
+        }
+        return -1;
     }
 
     /**
      * {@code receiver.name}: an indexed module export, a compiled Babble class/record field, or a
      * Java field.
      */
-    private void deriveSelection(BabbleParser.SelectorContext selector) {
-        if (selector.expression() == null
-                || selector.safe != null
-                || !(types.get(selector.expression()) instanceof Type receiver)) {
+    private void deriveSelection(
+            int nodeId, Object astOrigin, TypedExpr receiverExpr, String name, boolean safe) {
+        if (receiverExpr == null || safe) {
             return;
         }
-        String name = ScopeAnalysis.selectorName(selector);
+        Type receiver = rawType(receiverExpr);
+        if (receiver == null || receiver == Type.ERROR) {
+            return;
+        }
         if (receiver instanceof Type.Module module) {
             ModuleInterface targetMod = module.module();
             int index = targetMod.exportIndex(name);
             if (targetMod.summary() != null && targetMod.exports().contains(name) && index >= 0) {
-                pass.analysis
-                        .lowering()
-                        .setModuleExportTarget(
-                                selector,
-                                new LoweringTargets.ModuleExportTarget(
-                                        index,
-                                        name,
-                                        targetMod.name(),
-                                        targetMod.moduleKey(),
-                                        pass.analysis.isNonCyclicNonDynamicTarget(targetMod)));
+                LoweringTargets.ModuleExportTarget target =
+                        new LoweringTargets.ModuleExportTarget(
+                                index,
+                                name,
+                                targetMod.name(),
+                                targetMod.moduleKey(),
+                                ctx.isNonCyclicNonDynamicTarget(targetMod));
+                lowering.setModuleExportTarget(nodeId, target);
+                sink.onModuleExportTarget(astOrigin, target);
             }
         } else if (receiver instanceof Type.ClassValue cv) {
             TypeNode.Member sm = cv.node().statics.get(name);
             if (sm != null && !sm.isPrivate() && !sm.isMutable()) {
-                pass.analysis.lowering().markPublicStaticDefSelect(selector);
+                lowering.markPublicStaticDefSelect(nodeId);
+                sink.onPublicStaticDefSelect(astOrigin);
             }
         } else {
-            LoweringTargets.JavaFieldTarget target =
-                    fieldReadTarget(receiver, name, checker.algebra);
+            LoweringTargets.JavaFieldTarget target = fieldReadTarget(receiver, name, ctx.algebra());
             if (target != null) {
-                pass.analysis.lowering().setJavaFieldTarget(selector, target);
+                lowering.setJavaFieldTarget(nodeId, target);
+                sink.onJavaFieldTarget(astOrigin, target);
                 return;
             }
-            if (!(selector.expression() instanceof BabbleParser.ThisExpressionContext)) {
+            if (!(unwrapWiden(receiverExpr) instanceof TypedExpr.ThisRef)) {
                 Type unwrapped = TypeAlgebra.unwrapFrozen(receiver);
                 if (unwrapped instanceof Type.Instance inst && !inst.node().isInterface()) {
                     TypeNode.Member member = inst.node().members.get(name);
@@ -241,17 +345,16 @@ final class DispatchTargetDeriver {
                                 inst.node().kind == ClassShape.Kind.VALUE_CLASS
                                         || !member.isMutable();
                         boolean defDefined = inst.node().definiteFields.contains(name);
-                        pass.analysis
-                                .lowering()
-                                .setClassFieldTarget(
-                                        selector,
-                                        new LoweringTargets.ClassFieldTarget(
-                                                inst.node().id,
-                                                name,
-                                                member.index,
-                                                fk,
-                                                immutableField,
-                                                defDefined));
+                        LoweringTargets.ClassFieldTarget cft =
+                                new LoweringTargets.ClassFieldTarget(
+                                        inst.node().id,
+                                        name,
+                                        member.index,
+                                        fk,
+                                        immutableField,
+                                        defDefined);
+                        lowering.setClassFieldTarget(nodeId, cft);
+                        sink.onClassFieldTarget(astOrigin, cft);
                     }
                 }
             }
@@ -299,376 +402,40 @@ final class DispatchTargetDeriver {
         return member.error() == null ? member.fieldTarget() : null;
     }
 
-    private void deriveCall(BabbleParser.CallContext call) {
-        List<BabbleParser.CallParameterContext> arguments = call.callParameters().callParameter();
-        boolean safe =
-                call.expression() instanceof BabbleParser.SelectorContext sel && sel.safe != null;
-        if (!safe
-                && arguments.size() == 1
-                && ScopeAnalysis.callParamName(arguments.get(0)) == null
-                && call.expression() instanceof BabbleParser.SelectorContext sel
-                && sel.expression() == null
-                && pass.analysis.lowering().checkedType(call) == null) {
-            String nm = ScopeAnalysis.selectorName(sel);
-            if (("move".equals(nm) || "freeze".equals(nm))
-                    && TypeChecker.resolveName(sel, nm, checker.occurrenceScopeOf(sel)) == null) {
-                pass.analysis.lowering().setBuiltinOwnershipCall(call, nm);
+    private void deriveArrayNew(TypedExpr.ArrayNew an) {
+        if (an.calleeAstOrigin() != null && an.calleeType() != null) {
+            publishCalleeExprMeta(an.calleeAstOrigin(), an.calleeType());
+        }
+        if (!(an.type() instanceof Type.Array resultArr)) {
+            return;
+        }
+        List<TypedExpr.CallArg> arguments = an.args();
+        LoweringTargets.ArrayCreationKind kind;
+        if (!an.isArrayOfFactory()) {
+            if (arguments.size() != 1) {
                 return;
             }
-        }
-        if (!safe && deriveArrayCreation(arguments, call)) {
-            return;
-        }
-        if (!safe && deriveArrayOp(arguments, call)) {
-            return;
-        }
-        if (!safe && deriveRangeCall(arguments, call)) {
-            return;
-        }
-        Method method = checker.callSolver.resolvedMethod(call);
-        LoweringTargets.SpreadAdapt[] spreadAdapts = checker.callSolver.resolvedSpreadAdapts(call);
-        if (spreadAdapts != null) {
-            pass.analysis.calls().setCallSpreadAdapts(call, spreadAdapts);
-        }
-        boolean javaVarArgs = checker.callSolver.isResolvedVarArgs(call);
-        if (method != null && !safe) {
-            deriveJavaMethodCall(method, javaVarArgs, arguments, call);
-        }
-        Constructor<?> constructor = checker.callSolver.resolvedConstructor(call);
-        if (constructor != null && !safe) {
-            deriveJavaConstructor(constructor, javaVarArgs, arguments, call);
-        }
-        if (pass.modules.containsKey(call)) {
-            return;
-        }
-        Type rawCallee = types.get(call.expression());
-        Type callee = safe && rawCallee != null ? Type.withoutNull(rawCallee) : rawCallee;
-        if (!safe && callee instanceof Type.Overloaded) {
-            deriveOverloadCall(arguments, spreadAdapts, call);
-            return;
-        }
-        LoweringTargets.ArgumentBinding binding =
-                deriveArgumentBinding(callee, arguments, call, spreadAdapts);
-        if (binding != null) {
-            pass.analysis.calls().setArgumentBinding(call, binding);
-        }
-        if (!safe
-                && callee instanceof Type.ClassValue cv
-                && cv.node().fastRecord
-                && pass.analysis.calls().constructorIndex(call) == 0
-                && binding != null
-                && !binding.hasOmitted()
-                && !binding.hasRest()
-                && !binding.hasSpreads()
-                && binding.paramCount() == cv.node().fastRecordParamKinds.length) {
-            pass.analysis
-                    .lowering()
-                    .setRecordNewTarget(
-                            call,
-                            new LoweringTargets.RecordNewTarget(
-                                    cv.node().id, cv.node().fastRecordParamKinds));
-            return;
-        }
-        if (safe || !(callee instanceof Type.Function function)) {
-            return;
-        }
-        if (function.typeParameters().isEmpty()) {
-            deriveBabbleCall(function, binding, call);
-            deriveDirectClassMethodCall(binding, call);
-            deriveInterfaceCall(binding, call);
-        } else if (types.get(call) != Type.ERROR) {
-            deriveInterfaceCall(binding, call);
-        }
-    }
-
-    private void deriveDirectClassMethodCall(
-            LoweringTargets.ArgumentBinding binding, BabbleParser.CallContext call) {
-        if (binding == null
-                || !(call.expression() instanceof BabbleParser.SelectorContext sel)
-                || sel.safe != null
-                || sel.expression() == null
-                || sel.expression() instanceof BabbleParser.SuperExpressionContext
-                || sel.expression() instanceof BabbleParser.ThisExpressionContext) {
-            return;
-        }
-        recordDirectClassMethod(
-                call,
-                sel.expression(),
-                ScopeAnalysis.selectorName(sel),
-                binding.paramCount(),
-                false);
-    }
-
-    private void deriveOverloadCall(
-            List<BabbleParser.CallParameterContext> arguments,
-            LoweringTargets.SpreadAdapt[] spreadAdapts,
-            BabbleParser.CallContext call) {
-        TypeChecker.ResolvedOverloadCall resolved =
-                checker.walk.output.resolvedOverloadCalls.get(call);
-        if (resolved == null) {
-            return;
-        }
-        PrimitiveKind callResultKind = PrimitiveKind.of(resolved.resultType());
-        if (!resolved.isSplit()) {
-            Type.Function alt = resolved.altType();
-            PrimitiveKind restKind = checker.callSolver.resolvedRestKind(call);
-            LoweringTargets.ArgumentBinding binding =
-                    CallSolver.computeArgumentBinding(
-                            alt.parameters(), arguments, restKind, spreadAdapts);
-            if (binding != null) {
-                pass.analysis.calls().setArgumentBinding(call, binding);
-            }
-            CallMetadata.OverloadCallTarget target =
-                    buildOverloadTarget(
-                            resolved.altIndex(),
-                            alt,
-                            resolved.exactSet(),
-                            resolved.directTarget(),
-                            binding);
-            if (target.directTarget() != null
-                    && alt.typeParameters().isEmpty()
-                    && binding != null
-                    && checker.scopeOf(target.directTarget()).memberOf == null) {
-                pass.analysis.calls().setBabbleCallFunction(call, target.directTarget());
-                pass.analysis.calls().setBabbleCallSignature(call, target.signature());
-            }
-            deriveOverloadedInterfaceCallTarget(call, resolved, alt, binding);
-            pass.analysis
-                    .calls()
-                    .setOverloadDispatch(
-                            call,
-                            new CallMetadata.OverloadDispatchTarget(target, null, callResultKind));
-            return;
-        }
-        List<CallMetadata.OverloadSplitBranch> branches = buildSplitBranches(resolved, arguments);
-        pass.analysis
-                .calls()
-                .setOverloadDispatch(
-                        call,
-                        new CallMetadata.OverloadDispatchTarget(null, branches, callResultKind));
-    }
-
-    private void deriveOverloadedInterfaceCallTarget(
-            BabbleParser.CallContext call,
-            TypeChecker.ResolvedOverloadCall resolved,
-            Type.Function alt,
-            LoweringTargets.ArgumentBinding binding) {
-        if (binding == null
-                || !checker.inFile(call)
-                || !(call.expression() instanceof BabbleParser.SelectorContext sel)
-                || sel.safe != null
-                || sel.expression() == null
-                || sel.expression() instanceof BabbleParser.SuperExpressionContext) {
-            return;
-        }
-        String memberName = ScopeAnalysis.selectorName(sel);
-        Type recvType = types.get(sel.expression());
-        TypeHierarchyIndex.OwnerMember found = findDeclaringInterfaceOnType(recvType, memberName);
-        if (found == null) {
-            return;
-        }
-        Type mt = checker.memberType(found.owner(), found.member());
-        if (!(mt instanceof Type.Overloaded ifaceOv)) {
-            return;
-        }
-        int ifaceAltIdx =
-                (recvType instanceof Type.Instance ri && ri.node() == found.owner())
-                        ? resolved.altIndex()
-                        : OverloadSolver.selectAlternativeForFunction(
-                                checker.algebra, ifaceOv, alt, false);
-        if (ifaceAltIdx < 0 || ifaceAltIdx >= ifaceOv.alternatives().size()) {
-            return;
-        }
-        LoweringTargets.FunctionSignature ifaceSig =
-                TypeHierarchyIndex.uninstantiatedSignature(ifaceOv.alternatives().get(ifaceAltIdx));
-        if (ifaceSig != null && binding.paramCount() == ifaceSig.parameterKinds().length) {
-            pass.analysis
-                    .lowering()
-                    .setInterfaceCallTarget(
-                            call,
-                            new LoweringTargets.InterfaceCallTarget(
-                                    found.owner().id,
-                                    found.member().name + "$" + ifaceAltIdx,
-                                    ifaceSig,
-                                    true));
-        }
-    }
-
-    void publishOperatorOverloadDispatch(
-            ParserRuleContext site, TypeChecker.ResolvedOverloadCall resolved) {
-        PrimitiveKind callResultKind = PrimitiveKind.of(resolved.resultType());
-        if (!resolved.isSplit()) {
-            CallMetadata.OverloadCallTarget target =
-                    buildOverloadTarget(
-                            resolved.altIndex(),
-                            resolved.altType(),
-                            resolved.exactSet(),
-                            resolved.directTarget(),
-                            null);
-            pass.analysis
-                    .calls()
-                    .setOverloadDispatch(
-                            site,
-                            new CallMetadata.OverloadDispatchTarget(target, null, callResultKind));
-            if (target.directTarget() == null && site instanceof BabbleParser.BinaryOpContext bin) {
-                String method = Operators.method(bin.op.getText());
-                Type left = TypeAlgebra.unwrapFrozen(types.get(bin.left));
-                if (method != null
-                        && left instanceof Type.Instance inst
-                        && !inst.node().isInterface()) {
-                    LoweringTargets.FunctionSignature ovSig =
-                            inst.node()
-                                    .overloadMethodSignatures
-                                    .get(method + "$" + resolved.altIndex());
-                    if (ovSig != null
-                            && ovSig.parameterKinds().length == 1
-                            && !ovSig.hasOptionalMask()
-                            && ovSig.restIndex() < 0) {
-                        pass.analysis
-                                .lowering()
-                                .setDirectMethodTarget(
-                                        site,
-                                        new LoweringTargets.DirectMethodTarget(
-                                                inst.node().id,
-                                                method,
-                                                resolved.altIndex(),
-                                                ovSig,
-                                                inst.node().kind == ClassShape.Kind.VALUE_CLASS));
-                    }
-                }
-            }
-            return;
-        }
-        List<CallMetadata.OverloadSplitBranch> branches = buildSplitBranches(resolved, null);
-        pass.analysis
-                .calls()
-                .setOverloadDispatch(
-                        site,
-                        new CallMetadata.OverloadDispatchTarget(null, branches, callResultKind));
-    }
-
-    private CallMetadata.OverloadCallTarget buildOverloadTarget(
-            int altIndex,
-            Type.Function alt,
-            boolean exactSet,
-            BabbleParser.FunctionLiteralContext rawDirectTarget,
-            LoweringTargets.ArgumentBinding binding) {
-        BabbleParser.FunctionLiteralContext directTarget =
-                rawDirectTarget != null && checker.inFile(rawDirectTarget) ? rawDirectTarget : null;
-        return new CallMetadata.OverloadCallTarget(
-                altIndex,
-                OverloadSolver.signatureKey(alt),
-                exactSet,
-                directTarget,
-                TypeHierarchyIndex.uninstantiatedSignature(alt),
-                binding);
-    }
-
-    private List<CallMetadata.OverloadSplitBranch> buildSplitBranches(
-            TypeChecker.ResolvedOverloadCall resolved,
-            List<BabbleParser.CallParameterContext> arguments) {
-        List<CallMetadata.OverloadSplitBranch> branches =
-                new ArrayList<>(resolved.splitBranches().size());
-        for (TypeChecker.ResolvedSplitBranch rb : resolved.splitBranches()) {
-            Type.Function alt = rb.altType();
-            LoweringTargets.ArgumentBinding binding =
-                    arguments != null
-                            ? CallSolver.computeArgumentBinding(
-                                    alt.parameters(), arguments, rb.restKind(), rb.spreadAdapts())
-                            : null;
-            CallMetadata.OverloadCallTarget target =
-                    buildOverloadTarget(
-                            rb.altIndex(), alt, rb.exactSet(), rb.directTarget(), binding);
-            branches.add(
-                    new CallMetadata.OverloadSplitBranch(
-                            rb.checks(), target, PrimitiveKind.of(rb.resultType())));
-        }
-        return List.copyOf(branches);
-    }
-
-    private LoweringTargets.ArgumentBinding deriveArgumentBinding(
-            Type callee,
-            List<BabbleParser.CallParameterContext> arguments,
-            BabbleParser.CallContext call,
-            LoweringTargets.SpreadAdapt[] spreadAdapts) {
-        PrimitiveKind restKind = checker.callSolver.resolvedRestKind(call);
-        if (callee instanceof Type.Function fn) {
-            return CallSolver.computeArgumentBinding(
-                    fn.parameters(), arguments, restKind, spreadAdapts);
-        }
-        if (callee instanceof Type.ClassValue cv && !cv.node().isInterface()) {
-            int ctorIdx = Math.max(0, pass.analysis.calls().constructorIndex(call));
-            List<Type.Parameter> params = checker.constructorParameters(cv.node(), ctorIdx);
-            return params != null
-                    ? CallSolver.computeArgumentBinding(params, arguments, restKind, spreadAdapts)
-                    : null;
-        }
-        if (pass.analysis.calls().isDelegatingThisCall(call)) {
-            ScopeNode ts = BlockScopes.thisScope(checker.occurrenceScopeOf(call));
-            if (ts != null && ts.type != null) {
-                int ctorIdx = pass.analysis.calls().constructorIndex(call);
-                List<Type.Parameter> params = checker.constructorParameters(ts.type, ctorIdx);
-                return params != null
-                        ? CallSolver.computeArgumentBinding(
-                                params, arguments, restKind, spreadAdapts)
-                        : null;
-            }
-        }
-        if (callee instanceof Type.Union union) {
-            LoweringTargets.ArgumentBinding agreed = null;
-            for (Type member : union.members()) {
-                LoweringTargets.ArgumentBinding b =
-                        deriveArgumentBinding(member, arguments, call, spreadAdapts);
-                if (b == null) {
-                    return null;
-                }
-                if (agreed == null) {
-                    agreed = b;
-                } else if (!java.util.Arrays.equals(agreed.paramToArg(), b.paramToArg())
-                        || agreed.restParam() != b.restParam()) {
-                    return null;
-                }
-            }
-            return agreed;
-        }
-        return null;
-    }
-
-    private boolean deriveArrayCreation(
-            List<BabbleParser.CallParameterContext> arguments, BabbleParser.CallContext call) {
-        if (!(types.get(call) instanceof Type.Array resultArr)) {
-            return false;
-        }
-        Type calleeType = types.get(call.expression());
-        LoweringTargets.ArrayCreationKind kind;
-        if (calleeType instanceof Type.CoreCollection cc && "array".equals(cc.kind())) {
-            if (arguments.size() != 1) {
-                return false;
-            }
-            String name0 = ScopeAnalysis.callParamName(arguments.get(0));
+            String name0 = arguments.get(0).namedParam();
             if ("from".equals(name0)) {
                 kind = LoweringTargets.ArrayCreationKind.FROM;
             } else if (name0 == null) {
                 kind = LoweringTargets.ArrayCreationKind.SIZE;
             } else {
-                return false;
+                return;
             }
-        } else if (calleeType instanceof Type.ArrayOfFactory) {
-            for (BabbleParser.CallParameterContext arg : arguments) {
-                if (ScopeAnalysis.callParamName(arg) != null) {
-                    return false;
+        } else {
+            for (TypedExpr.CallArg arg : arguments) {
+                if (arg.namedParam() != null) {
+                    return;
                 }
             }
             kind = LoweringTargets.ArrayCreationKind.OF;
-        } else {
-            return false;
         }
-
         PrimitiveKind elemKind = PrimitiveKind.of(resultArr.element());
         Class<?> componentClass = null;
         String babbleTypeId = null;
         String babbleDisplayName = null;
-        java.util.Set<String> babbleConformIds = null;
+        Set<String> babbleConformIds = null;
         int nestedDims = 0;
 
         if (elemKind.isPrimitive()) {
@@ -690,39 +457,610 @@ final class DispatchTargetDeriver {
             }
         }
 
-        pass.analysis
-                .lowering()
-                .setArrayCreationTarget(
-                        call,
-                        new LoweringTargets.ArrayCreationTarget(
-                                kind,
-                                elemKind,
-                                componentClass,
-                                babbleTypeId,
-                                babbleDisplayName,
-                                babbleConformIds,
-                                nestedDims));
-        return true;
+        LoweringTargets.ArrayCreationTarget target =
+                new LoweringTargets.ArrayCreationTarget(
+                        kind,
+                        elemKind,
+                        componentClass,
+                        babbleTypeId,
+                        babbleDisplayName,
+                        babbleConformIds,
+                        nestedDims);
+        lowering.setArrayCreationTarget(an.nodeId(), target);
+        sink.onArrayCreationTarget(an.astOrigin(), target);
+    }
+
+    private void deriveNewBabble(TypedExpr.NewBabble nb) {
+        LoweringTargets.SpreadAdapt[] spreadAdapts =
+                recordSpreadAdapts(nb.nodeId(), nb.astOrigin());
+        Type callee = rawType(nb.classExpr());
+        LoweringTargets.ArgumentBinding binding =
+                deriveArgumentBinding(
+                        callee, nb.args(), nb.nodeId(), false, -1, nb.ctorIndex(), spreadAdapts);
+        if (binding != null) {
+            lowering.setArgumentBinding(nb.nodeId(), binding);
+            sink.onArgumentBinding(nb.astOrigin(), binding);
+        }
+        if (callee instanceof Type.ClassValue cv
+                && cv.node().fastRecord
+                && nb.ctorIndex() == 0
+                && binding != null
+                && !binding.hasOmitted()
+                && !binding.hasRest()
+                && !binding.hasSpreads()
+                && binding.paramCount() == cv.node().fastRecordParamKinds.length) {
+            LoweringTargets.RecordNewTarget rnt =
+                    new LoweringTargets.RecordNewTarget(
+                            cv.node().id, cv.node().fastRecordParamKinds);
+            lowering.setRecordNewTarget(nb.nodeId(), rnt);
+            sink.onRecordNewTarget(nb.astOrigin(), rnt);
+        }
+    }
+
+    private void deriveCallBabble(TypedExpr.CallBabble cb) {
+        LoweringTargets.SpreadAdapt[] spreadAdapts =
+                recordSpreadAdapts(cb.nodeId(), cb.astOrigin());
+        if (facts.isModuleImportCall(cb.nodeId())) {
+            return;
+        }
+        Type callee = rawType(cb.calleeExpr());
+        if (callee instanceof Type.Overloaded) {
+            deriveOverloadCall(cb.nodeId(), cb.astOrigin(), null, null, cb.args(), spreadAdapts);
+            return;
+        }
+        LoweringTargets.ArgumentBinding binding =
+                deriveArgumentBinding(
+                        callee,
+                        cb.args(),
+                        cb.nodeId(),
+                        cb.isDelegatingThis(),
+                        cb.ownerTypeDeclId(),
+                        cb.delegatedCtorIndex(),
+                        spreadAdapts);
+        if (binding != null) {
+            lowering.setArgumentBinding(cb.nodeId(), binding);
+            sink.onArgumentBinding(cb.astOrigin(), binding);
+        }
+        if (callee instanceof Type.Function fn && fn.typeParameters().isEmpty()) {
+            deriveBabbleCall(fn, binding, cb.nodeId(), cb.astOrigin(), cb.calleeExpr());
+        }
+    }
+
+    private void deriveCallMethod(TypedExpr.CallMethod cm) {
+        if (cm.calleeAstOrigin() != null && cm.calleeType() != null) {
+            publishCalleeExprMeta(cm.calleeAstOrigin(), cm.calleeType());
+        }
+        if (!cm.safeNull() && rawType(cm.receiver()) instanceof Type.ClassValue cv) {
+            TypeNode.Member sm = cv.node().statics.get(cm.methodName());
+            if (sm != null && !sm.isPrivate() && !sm.isMutable()) {
+                lowering.markPublicStaticDefSelect(cm.nodeId());
+                sink.onPublicStaticDefSelect(cm.calleeAstOrigin());
+            }
+        }
+        if (!cm.safeNull()
+                && deriveArrayOp(
+                        cm.nodeId(), cm.astOrigin(), cm.receiver(), cm.methodName(), cm.args())) {
+            return;
+        }
+        if (!cm.safeNull()
+                && deriveRangeCall(
+                        cm.nodeId(), cm.astOrigin(), cm.receiver(), cm.methodName(), cm.args())) {
+            return;
+        }
+        LoweringTargets.SpreadAdapt[] spreadAdapts =
+                recordSpreadAdapts(cm.nodeId(), cm.astOrigin());
+        Type rawCallee = cm.calleeType();
+        Type callee = cm.safeNull() && rawCallee != null ? Type.withoutNull(rawCallee) : rawCallee;
+        if (!cm.safeNull() && callee instanceof Type.Overloaded) {
+            deriveOverloadCall(
+                    cm.nodeId(),
+                    cm.astOrigin(),
+                    cm.receiver(),
+                    cm.methodName(),
+                    cm.args(),
+                    spreadAdapts);
+            return;
+        }
+        LoweringTargets.ArgumentBinding binding =
+                deriveArgumentBinding(callee, cm.args(), cm.nodeId(), false, -1, -1, spreadAdapts);
+        if (binding != null) {
+            lowering.setArgumentBinding(cm.nodeId(), binding);
+            sink.onArgumentBinding(cm.astOrigin(), binding);
+        }
+        if (cm.safeNull() || !(callee instanceof Type.Function function)) {
+            return;
+        }
+        if (function.typeParameters().isEmpty()) {
+            deriveBabbleCall(function, binding, cm.nodeId(), cm.astOrigin(), null);
+            deriveDirectClassMethodCall(
+                    cm.nodeId(), cm.astOrigin(), cm.receiver(), cm.methodName(), binding);
+            deriveInterfaceCall(
+                    cm.nodeId(), cm.astOrigin(), cm.receiver(), cm.methodName(), binding);
+        } else if (cm.type() != Type.ERROR) {
+            deriveInterfaceCall(
+                    cm.nodeId(), cm.astOrigin(), cm.receiver(), cm.methodName(), binding);
+        }
+    }
+
+    private void deriveCallJava(TypedExpr.CallJava cj) {
+        if (cj.calleeAstOrigin() != null && cj.calleeType() != null) {
+            publishCalleeExprMeta(cj.calleeAstOrigin(), cj.calleeType());
+        }
+        if (!cj.safeNull() && cj.hasReceiverSelector() && cj.receiver() != null) {
+            if (deriveArrayOp(
+                    cj.nodeId(), cj.astOrigin(), cj.receiver(), cj.member().name(), cj.args())) {
+                return;
+            }
+            if (deriveRangeCall(
+                    cj.nodeId(), cj.astOrigin(), cj.receiver(), cj.member().name(), cj.args())) {
+                return;
+            }
+        }
+        LoweringTargets.SpreadAdapt[] spreadAdapts =
+                recordSpreadAdapts(cj.nodeId(), cj.astOrigin());
+        if (cj.member().method() != null && !cj.safeNull() && cj.hasReceiverSelector()) {
+            deriveJavaMethodCall(
+                    cj.member().method(),
+                    cj.isVarArgs(),
+                    cj.receiver(),
+                    cj.args(),
+                    cj.nodeId(),
+                    cj.astOrigin());
+        }
+        if (cj.member().constructor() != null && !cj.safeNull()) {
+            deriveJavaConstructor(
+                    cj.member().constructor(),
+                    cj.isVarArgs(),
+                    cj.args(),
+                    cj.nodeId(),
+                    cj.astOrigin());
+        }
+        if (facts.isModuleImportCall(cj.nodeId())) {
+            return;
+        }
+        Type rawCallee = cj.calleeType();
+        Type callee = cj.safeNull() && rawCallee != null ? Type.withoutNull(rawCallee) : rawCallee;
+        if (!cj.safeNull() && callee instanceof Type.Overloaded) {
+            deriveOverloadCall(
+                    cj.nodeId(),
+                    cj.astOrigin(),
+                    cj.hasReceiverSelector() ? cj.receiver() : null,
+                    cj.hasReceiverSelector() ? cj.member().name() : null,
+                    cj.args(),
+                    spreadAdapts);
+            return;
+        }
+        LoweringTargets.ArgumentBinding binding =
+                deriveArgumentBinding(callee, cj.args(), cj.nodeId(), false, -1, -1, spreadAdapts);
+        if (binding != null) {
+            lowering.setArgumentBinding(cj.nodeId(), binding);
+            sink.onArgumentBinding(cj.astOrigin(), binding);
+        }
+        if (cj.safeNull() || !(callee instanceof Type.Function function)) {
+            return;
+        }
+        if (function.typeParameters().isEmpty()) {
+            deriveBabbleCall(function, binding, cj.nodeId(), cj.astOrigin(), null);
+            if (cj.hasReceiverSelector()) {
+                deriveDirectClassMethodCall(
+                        cj.nodeId(), cj.astOrigin(), cj.receiver(), cj.member().name(), binding);
+                deriveInterfaceCall(
+                        cj.nodeId(), cj.astOrigin(), cj.receiver(), cj.member().name(), binding);
+            }
+        } else if (cj.type() != Type.ERROR && cj.hasReceiverSelector()) {
+            deriveInterfaceCall(
+                    cj.nodeId(), cj.astOrigin(), cj.receiver(), cj.member().name(), binding);
+        }
+    }
+
+    private void deriveCallSuper(TypedExpr.CallSuper cs) {
+        if (cs.calleeAstOrigin() != null && cs.calleeType() != null) {
+            publishCalleeExprMeta(cs.calleeAstOrigin(), cs.calleeType());
+        }
+        LoweringTargets.SpreadAdapt[] spreadAdapts =
+                recordSpreadAdapts(cs.nodeId(), cs.astOrigin());
+        Type callee = cs.calleeType();
+        if (callee instanceof Type.Overloaded) {
+            deriveOverloadCall(cs.nodeId(), cs.astOrigin(), null, null, cs.args(), spreadAdapts);
+            return;
+        }
+        LoweringTargets.ArgumentBinding binding =
+                deriveArgumentBinding(callee, cs.args(), cs.nodeId(), false, -1, -1, spreadAdapts);
+        if (binding != null) {
+            lowering.setArgumentBinding(cs.nodeId(), binding);
+            sink.onArgumentBinding(cs.astOrigin(), binding);
+        }
+        if (callee instanceof Type.Function fn && fn.typeParameters().isEmpty()) {
+            deriveBabbleCall(fn, binding, cs.nodeId(), cs.astOrigin(), null);
+        }
+    }
+
+    private void deriveInvokeValue(TypedExpr.InvokeValue iv) {
+        TypedExpr calleeExpr = unwrapWiden(iv.calleeExpr());
+        boolean safe = false;
+        TypedExpr selRecv = null;
+        String selName = null;
+        if (calleeExpr instanceof TypedExpr.FieldRead fr) {
+            safe = fr.safeNull();
+            selRecv = fr.receiver();
+            selName = fr.fieldName();
+        } else if (calleeExpr instanceof TypedExpr.BoundMethod bm) {
+            safe = bm.safeNull();
+            selRecv = bm.receiver();
+            selName = bm.methodName();
+        } else if (calleeExpr instanceof TypedExpr.JavaFieldRead jfr) {
+            safe = jfr.safeNull();
+            selRecv = jfr.receiver();
+            selName = jfr.fieldName();
+        }
+        if (!safe
+                && iv.args().size() == 1
+                && iv.args().get(0).namedParam() == null
+                && iv.checkedType() == null
+                && lowering.checkedType(iv.nodeId()) == null
+                && calleeExpr instanceof TypedExpr.VarRef vr
+                && vr.binding() == null
+                && vr.refKind() == TypedExpr.VarRefKind.IMPLICIT
+                && ("move".equals(vr.name()) || "freeze".equals(vr.name()))) {
+            lowering.setBuiltinOwnershipCall(iv.nodeId(), vr.name());
+            sink.onBuiltinOwnershipCall(iv.astOrigin(), vr.name());
+            return;
+        }
+        if (!safe && selRecv != null) {
+            if (deriveArrayOp(iv.nodeId(), iv.astOrigin(), selRecv, selName, iv.args())) {
+                return;
+            }
+            if (deriveRangeCall(iv.nodeId(), iv.astOrigin(), selRecv, selName, iv.args())) {
+                return;
+            }
+        }
+        LoweringTargets.SpreadAdapt[] spreadAdapts =
+                recordSpreadAdapts(iv.nodeId(), iv.astOrigin());
+        if (facts.isModuleImportCall(iv.nodeId())) {
+            return;
+        }
+        Type rawCallee = rawType(iv.calleeExpr());
+        Type callee = safe && rawCallee != null ? Type.withoutNull(rawCallee) : rawCallee;
+        if (!safe && callee instanceof Type.Overloaded) {
+            deriveOverloadCall(
+                    iv.nodeId(), iv.astOrigin(), selRecv, selName, iv.args(), spreadAdapts);
+            return;
+        }
+        LoweringTargets.ArgumentBinding binding =
+                deriveArgumentBinding(callee, iv.args(), iv.nodeId(), false, -1, -1, spreadAdapts);
+        if (binding != null) {
+            lowering.setArgumentBinding(iv.nodeId(), binding);
+            sink.onArgumentBinding(iv.astOrigin(), binding);
+        }
+        if (safe || !(callee instanceof Type.Function function)) {
+            return;
+        }
+        if (function.typeParameters().isEmpty()) {
+            deriveBabbleCall(function, binding, iv.nodeId(), iv.astOrigin(), iv.calleeExpr());
+            if (selRecv != null) {
+                deriveDirectClassMethodCall(iv.nodeId(), iv.astOrigin(), selRecv, selName, binding);
+                deriveInterfaceCall(iv.nodeId(), iv.astOrigin(), selRecv, selName, binding);
+            }
+        } else if (iv.type() != Type.ERROR && selRecv != null) {
+            deriveInterfaceCall(iv.nodeId(), iv.astOrigin(), selRecv, selName, binding);
+        }
+    }
+
+    private void publishCalleeExprMeta(Object astOrigin, Type type) {
+        if (astOrigin == null || type == null || type == Type.ERROR) {
+            return;
+        }
+        sink.onExpressionKind(astOrigin, PrimitiveKind.of(type));
+        if (ctx.isDeeplyImmutable(type)) {
+            sink.onExpressionDeeplyImmutable(astOrigin);
+        }
+        if (type == Type.STRING) {
+            sink.onExpressionString(astOrigin);
+        }
+        if (type instanceof Type.Frozen) {
+            sink.onExpressionFrozen(astOrigin);
+        }
+    }
+
+    private LoweringTargets.SpreadAdapt[] recordSpreadAdapts(int nodeId, Object astOrigin) {
+        LoweringTargets.SpreadAdapt[] adapts = facts.resolvedSpreadAdapts(nodeId);
+        if (adapts != null) {
+            lowering.setSpreadAdapts(nodeId, adapts);
+            sink.onCallSpreadAdapts(astOrigin, adapts);
+        }
+        return adapts;
+    }
+
+    private void deriveDirectClassMethodCall(
+            int siteNodeId,
+            Object siteOrigin,
+            TypedExpr receiver,
+            String methodName,
+            LoweringTargets.ArgumentBinding binding) {
+        if (binding == null || receiver == null || methodName == null) {
+            return;
+        }
+        TypedExpr unwrapped = unwrapWiden(receiver);
+        if (unwrapped instanceof TypedExpr.SuperRef || unwrapped instanceof TypedExpr.ThisRef) {
+            return;
+        }
+        recordDirectClassMethod(
+                siteNodeId, siteOrigin, receiver, methodName, binding.paramCount(), false);
+    }
+
+    private void deriveOverloadCall(
+            int nodeId,
+            Object astOrigin,
+            TypedExpr receiver,
+            String memberName,
+            List<TypedExpr.CallArg> arguments,
+            LoweringTargets.SpreadAdapt[] spreadAdapts) {
+        TypedOverloadResolution resolved = facts.resolvedOverloadCall(nodeId);
+        if (resolved == null) {
+            return;
+        }
+        PrimitiveKind callResultKind = PrimitiveKind.of(resolved.resultType());
+        if (!resolved.isSplit()) {
+            Type.Function alt = resolved.altType();
+            PrimitiveKind restKind = facts.resolvedRestKind(nodeId);
+            LoweringTargets.ArgumentBinding binding =
+                    ArgumentBinder.computeArgumentBinding(
+                            alt.parameters(), arguments, restKind, spreadAdapts);
+            if (binding != null) {
+                lowering.setArgumentBinding(nodeId, binding);
+                sink.onArgumentBinding(astOrigin, binding);
+            }
+            TypedLoweringData.OverloadCallTarget target =
+                    buildOverloadTarget(
+                            resolved.altIndex(),
+                            alt,
+                            resolved.exactSet(),
+                            resolved.directCallableId(),
+                            resolved.directTargetInFile(),
+                            binding);
+            if (target.directCallableId() > 0
+                    && alt.typeParameters().isEmpty()
+                    && binding != null) {
+                TypedCallable tc = tree.callable(target.directCallableId());
+                if (tc != null && tc.ownerTypeDeclId() < 0) {
+                    lowering.setBabbleCallTarget(
+                            nodeId, target.directCallableId(), target.signature());
+                    sink.onBabbleCallTarget(
+                            astOrigin, target.directCallableId(), target.signature(), tree);
+                }
+            }
+            deriveOverloadedInterfaceCallTarget(
+                    nodeId, astOrigin, receiver, memberName, resolved, alt, binding);
+            TypedLoweringData.OverloadDispatchTarget dispatch =
+                    new TypedLoweringData.OverloadDispatchTarget(target, null, callResultKind);
+            lowering.setOverloadDispatch(nodeId, dispatch);
+            sink.onOverloadDispatch(astOrigin, dispatch, tree);
+            return;
+        }
+        List<TypedLoweringData.OverloadSplitBranch> branches =
+                buildSplitBranches(resolved, arguments);
+        TypedLoweringData.OverloadDispatchTarget dispatch =
+                new TypedLoweringData.OverloadDispatchTarget(null, branches, callResultKind);
+        lowering.setOverloadDispatch(nodeId, dispatch);
+        sink.onOverloadDispatch(astOrigin, dispatch, tree);
+    }
+
+    private void deriveOverloadedInterfaceCallTarget(
+            int nodeId,
+            Object astOrigin,
+            TypedExpr receiver,
+            String memberName,
+            TypedOverloadResolution resolved,
+            Type.Function alt,
+            LoweringTargets.ArgumentBinding binding) {
+        if (binding == null
+                || receiver == null
+                || memberName == null
+                || unwrapWiden(receiver) instanceof TypedExpr.SuperRef) {
+            return;
+        }
+        Type recvType = rawType(receiver);
+        TypeHierarchyIndex.OwnerMember found = findDeclaringInterfaceOnType(recvType, memberName);
+        if (found == null) {
+            return;
+        }
+        Type mt = ctx.memberType(found.owner(), found.member());
+        if (!(mt instanceof Type.Overloaded ifaceOv)) {
+            return;
+        }
+        int ifaceAltIdx =
+                (recvType instanceof Type.Instance ri && ri.node() == found.owner())
+                        ? resolved.altIndex()
+                        : OverloadSolver.selectAlternativeForFunction(
+                                ctx.algebra(), ifaceOv, alt, false);
+        if (ifaceAltIdx < 0 || ifaceAltIdx >= ifaceOv.alternatives().size()) {
+            return;
+        }
+        LoweringTargets.FunctionSignature ifaceSig =
+                TypeHierarchyIndex.uninstantiatedSignature(ifaceOv.alternatives().get(ifaceAltIdx));
+        if (ifaceSig != null && binding.paramCount() == ifaceSig.parameterKinds().length) {
+            LoweringTargets.InterfaceCallTarget target =
+                    new LoweringTargets.InterfaceCallTarget(
+                            found.owner().id,
+                            found.member().name + "$" + ifaceAltIdx,
+                            ifaceSig,
+                            true);
+            lowering.setInterfaceCallTarget(nodeId, target);
+            sink.onInterfaceCallTarget(astOrigin, target);
+        }
+    }
+
+    void publishOperatorOverloadDispatch(TypedExpr site, TypedOverloadResolution resolved) {
+        PrimitiveKind callResultKind = PrimitiveKind.of(resolved.resultType());
+        if (!resolved.isSplit()) {
+            TypedLoweringData.OverloadCallTarget target =
+                    buildOverloadTarget(
+                            resolved.altIndex(),
+                            resolved.altType(),
+                            resolved.exactSet(),
+                            resolved.directCallableId(),
+                            resolved.directTargetInFile(),
+                            null);
+            TypedLoweringData.OverloadDispatchTarget dispatch =
+                    new TypedLoweringData.OverloadDispatchTarget(target, null, callResultKind);
+            lowering.setOverloadDispatch(site.nodeId(), dispatch);
+            sink.onOverloadDispatch(site.astOrigin(), dispatch, tree);
+            if (target.directCallableId() <= 0 && site instanceof TypedExpr.BinaryOp bin) {
+                String method = Operators.method(bin.op());
+                Type left = TypeAlgebra.unwrapFrozen(rawType(bin.left()));
+                if (method != null
+                        && left instanceof Type.Instance inst
+                        && !inst.node().isInterface()) {
+                    LoweringTargets.FunctionSignature ovSig =
+                            inst.node()
+                                    .overloadMethodSignatures
+                                    .get(method + "$" + resolved.altIndex());
+                    if (ovSig != null
+                            && ovSig.parameterKinds().length == 1
+                            && !ovSig.hasOptionalMask()
+                            && ovSig.restIndex() < 0) {
+                        LoweringTargets.DirectMethodTarget dmt =
+                                new LoweringTargets.DirectMethodTarget(
+                                        inst.node().id,
+                                        method,
+                                        resolved.altIndex(),
+                                        ovSig,
+                                        inst.node().kind == ClassShape.Kind.VALUE_CLASS);
+                        lowering.setDirectMethodTarget(site.nodeId(), dmt);
+                        sink.onDirectMethodTarget(site.astOrigin(), dmt, -1, tree);
+                    }
+                }
+            }
+            return;
+        }
+        List<TypedLoweringData.OverloadSplitBranch> branches = buildSplitBranches(resolved, null);
+        TypedLoweringData.OverloadDispatchTarget dispatch =
+                new TypedLoweringData.OverloadDispatchTarget(null, branches, callResultKind);
+        lowering.setOverloadDispatch(site.nodeId(), dispatch);
+        sink.onOverloadDispatch(site.astOrigin(), dispatch, tree);
+    }
+
+    private TypedLoweringData.OverloadCallTarget buildOverloadTarget(
+            int altIndex,
+            Type.Function alt,
+            boolean exactSet,
+            int rawDirectCid,
+            boolean directInFile,
+            LoweringTargets.ArgumentBinding binding) {
+        int directCid = directInFile && rawDirectCid > 0 ? rawDirectCid : -1;
+        return new TypedLoweringData.OverloadCallTarget(
+                altIndex,
+                OverloadSolver.signatureKey(alt),
+                exactSet,
+                directCid,
+                TypeHierarchyIndex.uninstantiatedSignature(alt),
+                binding);
+    }
+
+    private List<TypedLoweringData.OverloadSplitBranch> buildSplitBranches(
+            TypedOverloadResolution resolved, List<TypedExpr.CallArg> arguments) {
+        List<TypedLoweringData.OverloadSplitBranch> branches =
+                new ArrayList<>(resolved.splitBranches().size());
+        for (TypedOverloadResolution.SplitBranch rb : resolved.splitBranches()) {
+            Type.Function alt = rb.altType();
+            LoweringTargets.ArgumentBinding binding =
+                    arguments != null
+                            ? ArgumentBinder.computeArgumentBinding(
+                                    alt.parameters(), arguments, rb.restKind(), rb.spreadAdapts())
+                            : null;
+            TypedLoweringData.OverloadCallTarget target =
+                    buildOverloadTarget(
+                            rb.altIndex(),
+                            alt,
+                            rb.exactSet(),
+                            rb.directCallableId(),
+                            rb.directTargetInFile(),
+                            binding);
+            branches.add(
+                    new TypedLoweringData.OverloadSplitBranch(
+                            rb.checks(), target, PrimitiveKind.of(rb.resultType())));
+        }
+        return List.copyOf(branches);
+    }
+
+    private LoweringTargets.ArgumentBinding deriveArgumentBinding(
+            Type callee,
+            List<TypedExpr.CallArg> arguments,
+            int nodeId,
+            boolean isDelegatingThis,
+            int ownerTypeDeclId,
+            int ctorIndex,
+            LoweringTargets.SpreadAdapt[] spreadAdapts) {
+        PrimitiveKind restKind = facts.resolvedRestKind(nodeId);
+        if (callee instanceof Type.Function fn) {
+            return ArgumentBinder.computeArgumentBinding(
+                    fn.parameters(), arguments, restKind, spreadAdapts);
+        }
+        if (isDelegatingThis) {
+            TypedTypeDecl ownerDecl = tree.typeDecl(ownerTypeDeclId);
+            if (ownerDecl != null) {
+                List<Type.Parameter> params =
+                        ctx.constructorParameters(ownerDecl.typeNode(), ctorIndex);
+                return params != null
+                        ? ArgumentBinder.computeArgumentBinding(
+                                params, arguments, restKind, spreadAdapts)
+                        : null;
+            }
+        }
+        if (callee instanceof Type.ClassValue cv && !cv.node().isInterface()) {
+            int cIdx = Math.max(0, ctorIndex);
+            List<Type.Parameter> params = ctx.constructorParameters(cv.node(), cIdx);
+            return params != null
+                    ? ArgumentBinder.computeArgumentBinding(
+                            params, arguments, restKind, spreadAdapts)
+                    : null;
+        }
+        if (callee instanceof Type.Union union) {
+            LoweringTargets.ArgumentBinding agreed = null;
+            for (Type member : union.members()) {
+                LoweringTargets.ArgumentBinding b =
+                        deriveArgumentBinding(
+                                member,
+                                arguments,
+                                nodeId,
+                                isDelegatingThis,
+                                ownerTypeDeclId,
+                                ctorIndex,
+                                spreadAdapts);
+                if (b == null) {
+                    return null;
+                }
+                if (agreed == null) {
+                    agreed = b;
+                } else if (!java.util.Arrays.equals(agreed.paramToArg(), b.paramToArg())
+                        || agreed.restParam() != b.restParam()) {
+                    return null;
+                }
+            }
+            return agreed;
+        }
+        return null;
     }
 
     private boolean deriveArrayOp(
-            List<BabbleParser.CallParameterContext> arguments, BabbleParser.CallContext call) {
-        if (!(call.expression() instanceof BabbleParser.SelectorContext sel)
-                || sel.expression() == null
-                || sel.expression() instanceof BabbleParser.SuperExpressionContext) {
+            int nodeId,
+            Object astOrigin,
+            TypedExpr receiver,
+            String name,
+            List<TypedExpr.CallArg> arguments) {
+        if (receiver == null || unwrapWiden(receiver) instanceof TypedExpr.SuperRef) {
             return false;
         }
-        Type rawRecv = types.get(sel.expression());
+        Type rawRecv = rawType(receiver);
         Type unwrapped = rawRecv != null ? TypeAlgebra.unwrapFrozen(rawRecv) : null;
         if (!(unwrapped instanceof Type.Array arr)) {
             return false;
         }
-        for (BabbleParser.CallParameterContext arg : arguments) {
-            if (ScopeAnalysis.callParamName(arg) != null) {
+        for (TypedExpr.CallArg arg : arguments) {
+            if (arg.namedParam() != null) {
                 return false;
             }
         }
-        String name = ScopeAnalysis.selectorName(sel);
         LoweringTargets.ArrayOpKind kind =
                 switch (name) {
                     case "size" -> arguments.isEmpty() ? LoweringTargets.ArrayOpKind.SIZE : null;
@@ -740,33 +1078,23 @@ final class DispatchTargetDeriver {
             return false;
         }
         Class<?> arrCls = JavaTypeBridge.checkedArrayClass(arr);
-        pass.analysis
-                .lowering()
-                .setArrayOpTarget(
-                        call,
-                        new LoweringTargets.ArrayOpTarget(
-                                kind,
-                                PrimitiveKind.of(arr.element()),
-                                arrCls,
-                                arrCls.getComponentType()));
+        LoweringTargets.ArrayOpTarget target =
+                new LoweringTargets.ArrayOpTarget(
+                        kind, PrimitiveKind.of(arr.element()), arrCls, arrCls.getComponentType());
+        lowering.setArrayOpTarget(nodeId, target);
+        sink.onArrayOpTarget(astOrigin, target);
         return true;
     }
 
-    private boolean isApplicableJavaArg(Class<?> paramType, BabbleParser.CallParameterContext arg) {
-        Type argType = types.get(arg.expression());
-        return ScopeAnalysis.callParamName(arg) == null
+    private boolean isApplicableJavaArg(Class<?> paramType, TypedExpr.CallArg arg) {
+        Type argType = rawType(arg.expr());
+        return arg.namedParam() == null
                 && JavaTypeBridge.guaranteedApplicable(paramType, argType)
                 && JavaTypeBridge.supportedStaticJavaArg(paramType, argType);
     }
 
-    /**
-     * Whether the arguments are all positional and statically applicable to the Java parameters,
-     * for a direct call.
-     */
     private boolean staticallyApplicable(
-            Class<?>[] paramTypes,
-            boolean varArgs,
-            List<BabbleParser.CallParameterContext> arguments) {
+            Class<?>[] paramTypes, boolean varArgs, List<TypedExpr.CallArg> arguments) {
         if (!varArgs) {
             if (paramTypes.length != arguments.size()) {
                 return false;
@@ -802,31 +1130,32 @@ final class DispatchTargetDeriver {
     private void deriveJavaConstructor(
             Constructor<?> ctor,
             boolean varArgs,
-            List<BabbleParser.CallParameterContext> arguments,
-            BabbleParser.CallContext call) {
+            List<TypedExpr.CallArg> arguments,
+            int nodeId,
+            Object astOrigin) {
         Class<?> java = ctor.getDeclaringClass();
         if (Modifier.isPublic(ctor.getModifiers())
                 && Modifier.isPublic(java.getModifiers())
                 && JavaTypes.isAccessible(java)
                 && staticallyApplicable(ctor.getParameterTypes(), varArgs, arguments)) {
-            pass.analysis
-                    .lowering()
-                    .setJavaConstructorTarget(
-                            call, new LoweringTargets.JavaConstructorTarget(ctor, varArgs));
+            LoweringTargets.JavaConstructorTarget target =
+                    new LoweringTargets.JavaConstructorTarget(ctor, varArgs);
+            lowering.setJavaConstructorTarget(nodeId, target);
+            sink.onJavaConstructorTarget(astOrigin, target);
         }
     }
 
     private void deriveJavaMethodCall(
             Method best,
             boolean varArgs,
-            List<BabbleParser.CallParameterContext> arguments,
-            BabbleParser.CallContext call) {
-        if (!(call.expression() instanceof BabbleParser.SelectorContext sel)
-                || sel.expression() == null
-                || sel.expression() instanceof BabbleParser.SuperExpressionContext) {
+            TypedExpr receiver,
+            List<TypedExpr.CallArg> arguments,
+            int nodeId,
+            Object astOrigin) {
+        if (receiver == null || unwrapWiden(receiver) instanceof TypedExpr.SuperRef) {
             return;
         }
-        Type receiverType = types.get(sel.expression());
+        Type receiverType = rawType(receiver);
         while (receiverType instanceof Type.TypeVar tv
                 && tv.bound() != null
                 && tv.bound() != Type.ERROR) {
@@ -866,22 +1195,18 @@ final class DispatchTargetDeriver {
             return;
         }
         boolean unwrapReceiver = !isStatic && receiverType != Type.STRING;
-        pass.analysis
-                .lowering()
-                .setJavaCallTarget(
-                        call,
-                        new LoweringTargets.JavaCallTarget(
-                                accessible, isStatic, unwrapReceiver, varArgs));
+        LoweringTargets.JavaCallTarget target =
+                new LoweringTargets.JavaCallTarget(accessible, isStatic, unwrapReceiver, varArgs);
+        lowering.setJavaCallTarget(nodeId, target);
+        sink.onJavaCallTarget(astOrigin, target);
     }
 
-    /**
-     * A call of a known Babble function: its literal, for a direct call, and its primitive
-     * signature ({@code RM001}, {@code BIP021-D3/D4}).
-     */
     private void deriveBabbleCall(
             Type.Function function,
             LoweringTargets.ArgumentBinding binding,
-            BabbleParser.CallContext ctx) {
+            int nodeId,
+            Object astOrigin,
+            TypedExpr rawCalleeExpr) {
         if (binding == null) {
             return;
         }
@@ -912,41 +1237,35 @@ final class DispatchTargetDeriver {
             hasPrimitive = true;
         }
         if (slots <= 200) {
-            BabbleParser.ExpressionContext calleeExpr = ctx.expression();
-            while (calleeExpr instanceof BabbleParser.BlockExpressionContext b
-                    && b.block().expression().size() == 1) {
-                calleeExpr = b.block().expression(0);
-            }
-            BabbleParser.FunctionLiteralContext lit =
-                    checker.walk.output.functionLiterals.get(function);
-            if (lit != null && checker.inFile(lit) && checker.scopeOf(lit).memberOf == null) {
-                if (calleeExpr == lit) {
-                    pass.analysis.calls().setBabbleCallFunction(ctx, lit);
-                } else if (calleeExpr instanceof BabbleParser.SelectorContext sel
-                        && sel.expression() == null) {
-                    Object resolved =
-                            TypeChecker.resolveName(
-                                    sel, sel.ID().getText(), checker.occurrenceScope(sel));
-                    if (resolved instanceof BabbleParser.DefExpressionContext def
-                            && checker.inFile(def)
-                            && !checker.isReassigned(def)
-                            && CallableTyper.unwrapFunctionLiteral(def.value) == lit) {
-                        pass.analysis.calls().setBabbleCallFunction(ctx, lit);
+            TypedExpr calleeExpr = unwrapSingleExprBlock(rawCalleeExpr);
+            int targetCallableId = -1;
+            int litCid = facts.functionLiteralId(function);
+            TypedCallable litCallable = litCid > 0 ? tree.callable(litCid) : null;
+            if (litCallable != null && litCallable.inFile() && litCallable.ownerTypeDeclId() < 0) {
+                if (calleeExpr instanceof TypedExpr.Lambda lam && lam.callableId() == litCid) {
+                    targetCallableId = litCid;
+                } else if (calleeExpr instanceof TypedExpr.VarRef vr && vr.binding() != null) {
+                    BindingInfo bi = tree.bindingInfo(vr.binding());
+                    if (bi != null
+                            && bi.inFile()
+                            && !bi.isReassigned()
+                            && tree.boundCallableId(vr.binding()) == litCid) {
+                        targetCallableId = litCid;
                     }
                 }
-            } else if (calleeExpr instanceof BabbleParser.SelectorContext sel
-                    && sel.safe == null
-                    && sel.expression() != null
-                    && types.get(sel.expression()) instanceof Type.Module modType) {
+            } else if (calleeExpr instanceof TypedExpr.FieldRead fr
+                    && !fr.safeNull()
+                    && fr.receiver() != null
+                    && rawType(fr.receiver()) instanceof Type.Module modType) {
                 ModuleInterface targetMod = modType.module();
-                if (pass.analysis.isNonCyclicModule(targetMod)) {
-                    String exportName = ScopeAnalysis.selectorName(sel);
+                if (ctx.isNonCyclicModule(targetMod)) {
                     LoweringTargets.ExportedFunctionTarget ext =
-                            targetMod.exportedFunction(exportName);
+                            targetMod.exportedFunction(fr.fieldName());
                     if (ext != null
                             && binding.paramCount() == ext.signature().parameterKinds().length
                             && (ext.signature().hasSpec() || ext.signature().isSpread())) {
-                        pass.analysis.lowering().setExternalFunctionTarget(ctx, ext);
+                        lowering.setExternalFunctionTarget(nodeId, ext);
+                        sink.onExternalFunctionTarget(astOrigin, ext);
                     }
                 }
             }
@@ -955,38 +1274,37 @@ final class DispatchTargetDeriver {
                             && !binding.hasRest()
                             && optionalCount <= 32
                             && (!binding.hasOmitted() || paramCount <= 32);
-            if (canUseTypedIndy) {
-                pass.analysis
-                        .calls()
-                        .setBabbleCallSignature(
-                                ctx,
-                                new LoweringTargets.FunctionSignature(
-                                        paramKinds, returnKind, optionalParamBits));
+            LoweringTargets.FunctionSignature sig =
+                    canUseTypedIndy
+                            ? new LoweringTargets.FunctionSignature(
+                                    paramKinds, returnKind, optionalParamBits)
+                            : null;
+            if (targetCallableId > 0 || sig != null) {
+                lowering.setBabbleCallTarget(nodeId, targetCallableId, sig);
+                sink.onBabbleCallTarget(astOrigin, targetCallableId, sig, tree);
             }
         }
     }
 
-    /**
-     * A call of a member of a Babble interface: its {@code INVOKEINTERFACE} target ({@code RM003},
-     * {@code BIP021-D3/D4}).
-     */
     private void deriveInterfaceCall(
-            LoweringTargets.ArgumentBinding binding, BabbleParser.CallContext ctx) {
+            int nodeId,
+            Object astOrigin,
+            TypedExpr receiver,
+            String memberName,
+            LoweringTargets.ArgumentBinding binding) {
         if (binding == null
-                || !checker.inFile(ctx)
-                || !(ctx.expression() instanceof BabbleParser.SelectorContext sel)
-                || sel.safe != null
-                || sel.expression() == null
-                || sel.expression() instanceof BabbleParser.SuperExpressionContext) {
+                || receiver == null
+                || memberName == null
+                || unwrapWiden(receiver) instanceof TypedExpr.SuperRef) {
             return;
         }
-        String memberName = ScopeAnalysis.selectorName(sel);
         TypeHierarchyIndex.OwnerMember found =
-                findDeclaringInterfaceOnType(types.get(sel.expression()), memberName);
+                findDeclaringInterfaceOnType(rawType(receiver), memberName);
         LoweringTargets.InterfaceCallTarget target =
                 buildInterfaceCallTarget(found, binding.paramCount());
         if (target != null) {
-            pass.analysis.lowering().setInterfaceCallTarget(ctx, target);
+            lowering.setInterfaceCallTarget(nodeId, target);
+            sink.onInterfaceCallTarget(astOrigin, target);
         }
     }
 
@@ -1023,10 +1341,9 @@ final class DispatchTargetDeriver {
                 if (best == null) {
                     best = cand;
                 } else if (!cand.substitutedType().equals(best.substitutedType())
-                        && checker.algebra.assignable(
-                                cand.substitutedType(), best.substitutedType())
-                        && !checker.algebra.assignable(
-                                best.substitutedType(), cand.substitutedType())) {
+                        && ctx.algebra().assignable(cand.substitutedType(), best.substitutedType())
+                        && !ctx.algebra()
+                                .assignable(best.substitutedType(), cand.substitutedType())) {
                     best = cand;
                 }
             }
@@ -1036,29 +1353,31 @@ final class DispatchTargetDeriver {
     }
 
     private boolean deriveRangeCall(
-            List<BabbleParser.CallParameterContext> arguments, BabbleParser.CallContext call) {
-        if (!(call.expression() instanceof BabbleParser.SelectorContext sel)
-                || sel.expression() == null
-                || sel.safe != null) {
+            int nodeId,
+            Object astOrigin,
+            TypedExpr receiver,
+            String name,
+            List<TypedExpr.CallArg> arguments) {
+        if (receiver == null || name == null) {
             return false;
         }
-        Type elem = Type.rangeElement(types.get(sel.expression()));
+        Type elem = Type.rangeElement(rawType(receiver));
         if (elem == null) {
             return false;
         }
-        for (BabbleParser.CallParameterContext p : arguments) {
-            if (p.spread != null) {
+        for (TypedExpr.CallArg arg : arguments) {
+            if (arg.isSpread()) {
                 return false;
             }
         }
-        Method target =
-                resolveRangeJavaMethod(elem, ScopeAnalysis.selectorName(sel), arguments.size());
+        Method target = resolveRangeJavaMethod(elem, name, arguments.size());
         if (target == null) {
             return false;
         }
-        pass.analysis
-                .lowering()
-                .setJavaCallTarget(call, new LoweringTargets.JavaCallTarget(target, false, false));
+        LoweringTargets.JavaCallTarget jct =
+                new LoweringTargets.JavaCallTarget(target, false, false);
+        lowering.setJavaCallTarget(nodeId, jct);
+        sink.onJavaCallTarget(astOrigin, jct);
         return true;
     }
 
@@ -1094,7 +1413,7 @@ final class DispatchTargetDeriver {
         if (found == null) {
             return null;
         }
-        Type mt = checker.memberType(found.owner(), found.member());
+        Type mt = ctx.memberType(found.owner(), found.member());
         if (!(mt instanceof Type.Function uninstFn)
                 || uninstFn.parameters().size() != expectedArity) {
             return null;
@@ -1106,5 +1425,26 @@ final class DispatchTargetDeriver {
         }
         return new LoweringTargets.InterfaceCallTarget(
                 found.owner().id, found.member().name, sig, true);
+    }
+
+    static TypedExpr unwrapWiden(TypedExpr expr) {
+        TypedExpr cur = expr;
+        while (cur instanceof TypedExpr.Widen w) {
+            cur = w.expr();
+        }
+        return cur;
+    }
+
+    static Type rawType(TypedExpr expr) {
+        TypedExpr inner = unwrapWiden(expr);
+        return inner != null ? inner.type() : null;
+    }
+
+    static TypedExpr unwrapSingleExprBlock(TypedExpr expr) {
+        TypedExpr cur = unwrapWiden(expr);
+        while (cur instanceof TypedExpr.Block b && b.statements().size() == 1) {
+            cur = unwrapWiden(b.statements().get(0));
+        }
+        return cur;
     }
 }

@@ -1,296 +1,479 @@
 package org.babblelang.analysis;
 
+import java.lang.reflect.Method;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
-import java.util.function.BiConsumer;
-import org.antlr.v4.runtime.ParserRuleContext;
-import org.antlr.v4.runtime.tree.ParseTree;
+import org.babblelang.analysis.typed.BindingId;
+import org.babblelang.analysis.typed.BindingInfo;
+import org.babblelang.analysis.typed.LoweringSink;
+import org.babblelang.analysis.typed.SourceSpan;
+import org.babblelang.analysis.typed.TypedCallable;
+import org.babblelang.analysis.typed.TypedExpr;
+import org.babblelang.analysis.typed.TypedFieldDecl;
+import org.babblelang.analysis.typed.TypedLoweringData;
+import org.babblelang.analysis.typed.TypedOverloadResolution;
+import org.babblelang.analysis.typed.TypedParam;
+import org.babblelang.analysis.typed.TypedPattern;
+import org.babblelang.analysis.typed.TypedProgramTree;
+import org.babblelang.analysis.typed.TypedTreeWalk;
+import org.babblelang.analysis.typed.TypedTypeDecl;
+import org.babblelang.analysis.typed.TypedTypingFacts;
 import org.babblelang.common.ClassShape;
-import org.babblelang.parser.BabbleParser;
 
 /**
- * Post-convergence lowering pass ({@code BIP010-D5}) that runs once when {@link
- * ScopeAnalysis#typeDiagnostics()} is empty to publish {@code RM001} primitive kinds,
- * definite-initialization flags, and static dispatch targets, {@code RM003} JVM interface
- * hierarchies, interface call targets, and {@code is} singleton targets, and {@code T9} runtime
- * check descriptors.
+ * ANTLR-free post-convergence lowering pass ({@code BIP010-D5}, {@code BIP053-I1}) publishing
+ * {@code RM001} primitive kinds, definite-initialization flags, and static dispatch targets, {@code
+ * RM003} JVM interface hierarchies, interface call targets, and {@code is} singleton targets, and
+ * {@code T9} runtime check descriptors into {@link TypedLoweringData} and {@link LoweringSink}.
  */
 final class LoweringAnalyzer {
-    private final BlockScopes pass;
-    private final TypeChecker checker;
-    private final Map<ParserRuleContext, Type> types;
+    private final LoweringContext ctx;
+    private final TypedProgramTree tree;
+    private final TypedLoweringData lowering;
+    private final TypedTypingFacts facts;
+    private final LoweringSink sink;
     private final TypeHierarchyIndex hierarchy;
     private final DispatchTargetDeriver dispatch;
 
-    private LoweringAnalyzer(BlockScopes pass, TypeChecker checker) {
-        this.pass = pass;
-        this.checker = checker;
-        this.types = checker.walk.output.types;
+    private LoweringAnalyzer(LoweringContext ctx) {
+        this.ctx = ctx;
+        this.tree = ctx.tree();
+        this.lowering = tree.lowering();
+        this.facts = tree.typingFacts();
+        this.sink = ctx.sink();
         this.hierarchy =
                 new TypeHierarchyIndex(
-                        pass.analysis.typedTree(),
-                        checker.algebra,
-                        checker::memberType,
-                        checker.annotator::typeVarsOf,
-                        pass.analysis.hierarchy()::setTypeHierarchy);
-        this.dispatch = new DispatchTargetDeriver(pass, checker, hierarchy);
+                        tree,
+                        ctx.algebra(),
+                        ctx::memberType,
+                        ctx::typeVarsOf,
+                        ctx::onTypeHierarchy);
+        this.dispatch = new DispatchTargetDeriver(ctx, hierarchy);
     }
 
-    /** Publishes the lowering facts of a file that type-checked cleanly ({@code BIP010-D5}). */
-    static void publish(BlockScopes pass, BabbleParser.FileContext file, TypeChecker checker) {
-        if (pass.analysis.typeDiagnostics().isEmpty()) {
-            new LoweringAnalyzer(pass, checker).run(file);
-        }
+    /** Publishes the lowering facts of a cleanly typed {@link TypedProgramTree}. */
+    static void publish(LoweringContext ctx) {
+        new LoweringAnalyzer(ctx).run();
     }
 
-    private void run(BabbleParser.FileContext file) {
-        TypingResults results = checker.typingResults();
-        Map<ParserRuleContext, Type> declarationTypes = results.declarationTypes;
-        Map<ParserRuleContext, Type> inferredDefs =
-                checker.slots.inferredSnapshot(SlotInference.DEFS);
-        Map<ParserRuleContext, Type> inferredMembers =
-                checker.slots.inferredSnapshot(SlotInference.MEMBERS);
-        Map<ParserRuleContext, Type> inferredParams =
-                checker.slots.inferredSnapshot(SlotInference.PARAMS);
-        Map<ParserRuleContext, Integer> widened = results.widened;
-        LoweringMetadata lowering = pass.analysis.lowering();
-        CallMetadata calls = pass.analysis.calls();
-
-        recordChecksTree(
-                file, pass, checker, declarationTypes, inferredDefs, inferredMembers, widened);
-        widened.forEach(lowering::widenNumeric);
-        checker.walk.output.resolvedLiterals.forEach(lowering::setResolvedLiteral);
-        checker.walk.output.callChecks.forEach(lowering::setCheckedType);
-
-        publishExpressionMetadata(declarationTypes, widened);
-        publishDeclarationKinds(declarationTypes, inferredDefs, inferredMembers, inferredParams);
-        publishMemberDeclarationKinds(declarationTypes, inferredMembers, inferredParams);
-        publishMatchTargets();
-        for (Map.Entry<ParserRuleContext, TypeChecker.ResolvedOverloadCall> ovEntry :
-                checker.walk.output.resolvedOverloadCalls.entrySet()) {
-            ParserRuleContext site = ovEntry.getKey();
-            if (!(site instanceof BabbleParser.CallContext) && checker.inFile(site)) {
-                dispatch.publishOperatorOverloadDispatch(site, ovEntry.getValue());
-            }
-        }
+    private void run() {
+        publishDeclarationKinds();
+        recordChecksAndExpressions();
+        publishOperatorOverloads();
         publishFunctionMetadata();
-        publishInFile(checker.walk.output.overloadSelections, calls::setOverloadSelection);
-        publishInFile(checker.walk.output.samTargets, lowering::setJavaSamTarget);
-        publishInFile(checker.walk.output.forElemSamTargets, lowering::setForElemSamTarget);
-        publishInFile(checker.walk.output.asSamTargets, lowering::setAsSamTarget);
-
-        publishDefinitelyDefined(pass, checker);
+        publishDefinitelyDefined();
         hierarchy.publishClassLoweringFacts();
-        dispatch.deriveTargets(file);
+        dispatch.deriveTargets();
         hierarchy.publishTypeHierarchies();
-        if (pass.analysis.moduleInterface() != null) {
-            pass.analysis
-                    .moduleInterface()
-                    .setTypeHierarchies(pass.analysis.hierarchy().typeHierarchies());
-        }
+        ctx.finishTypeHierarchies();
     }
 
-    private <K extends ParserRuleContext, V> void publishInFile(
-            Map<K, V> source, BiConsumer<K, V> sink) {
-        for (Map.Entry<K, V> entry : source.entrySet()) {
-            if (checker.inFile(entry.getKey())) {
-                sink.accept(entry.getKey(), entry.getValue());
-            }
-        }
-    }
-
-    /** Single fused pass over converged expression types using pattern-matching dispatch. */
-    private void publishExpressionMetadata(
-            Map<ParserRuleContext, Type> declarationTypes,
-            Map<ParserRuleContext, Integer> widened) {
-        LoweringMetadata lowering = pass.analysis.lowering();
-        for (Map.Entry<ParserRuleContext, Type> entry : types.entrySet()) {
-            ParserRuleContext ctx = entry.getKey();
-            if (!checker.inFile(ctx)) {
+    private void publishDeclarationKinds() {
+        for (BindingInfo bi : tree.bindings().values()) {
+            if (!bi.inFile() || bi.type() == null || bi.type() == Type.ERROR) {
                 continue;
             }
-            Type type = entry.getValue();
-            lowering.setExpressionKind(ctx, PrimitiveKind.of(type));
-            if (checker.isDeeplyImmutable(type)) {
-                lowering.markExpressionDeeplyImmutable(ctx);
+            PrimitiveKind pk = PrimitiveKind.of(bi.type());
+            if (pk != PrimitiveKind.NONE) {
+                lowering.setBindingKind(bi.id(), pk);
+                sink.onDeclarationKind(bi.astOrigin(), pk);
+            }
+        }
+    }
+
+    private void recordChecksAndExpressions() {
+        for (TypedCallable callable : tree.callables()) {
+            if (!callable.inFile()) {
+                continue;
+            }
+            for (TypedParam p : callable.params()) {
+                recordParamCheck(callable, p);
+            }
+            if (callable.isFunction() && callable.declaredReturnType() != null) {
+                String desc = descriptor(callable.declaredReturnType());
+                if (desc != null) {
+                    lowering.setCallableCheckedType(callable.id(), desc);
+                    sink.onCheckedType(callable.astOrigin(), desc);
+                }
+            }
+        }
+
+        Set<Integer> visited = new HashSet<>();
+        for (TypedExpr stmt : tree.topLevelStatements()) {
+            visitExpr(stmt, visited);
+        }
+        for (TypedTypeDecl decl : tree.types()) {
+            if (!decl.inFile()) {
+                continue;
+            }
+            for (TypedExpr stmt : decl.bodyStatements()) {
+                visitExpr(stmt, visited);
+            }
+            for (TypedExpr stmt : decl.staticStatements()) {
+                visitExpr(stmt, visited);
+            }
+        }
+        for (TypedCallable c : tree.callables()) {
+            if (!c.inFile()) {
+                continue;
+            }
+            for (TypedParam p : c.params()) {
+                visitExpr(p.defaultValue(), visited);
+            }
+            visitExpr(c.body(), visited);
+        }
+    }
+
+    private void recordParamCheck(TypedCallable callable, TypedParam param) {
+        if (param.widenRank() > 0) {
+            lowering.setBindingWidenRank(param.binding(), param.widenRank());
+            sink.onNumericWidening(param.astOrigin(), param.widenRank());
+        }
+        if (param.samTarget() != null) {
+            lowering.setBindingSamTarget(param.binding(), param.samTarget());
+            sink.onJavaSamTarget(param.astOrigin(), param.samTarget());
+        }
+        if (param.checkedType() != null) {
+            lowering.setBindingCheckedType(param.binding(), param.checkedType());
+            sink.onCheckedType(param.astOrigin(), param.checkedType());
+        }
+        if (param.isRest()) {
+            if (param.type() != null && param.type() != Type.ERROR) {
+                String desc = descriptor(param.type());
+                if (desc != null) {
+                    lowering.setBindingCheckedType(param.binding(), desc);
+                    sink.onCheckedType(param.astOrigin(), desc);
+                }
+            }
+            return;
+        }
+        Type type = param.hasExplicitType() ? param.declaredType() : param.type();
+        int targetRank = type != null ? TypeAlgebra.singleNumericRank(type) : -1;
+        if (targetRank > 0) {
+            lowering.setBindingWidenRank(param.binding(), targetRank);
+            sink.onNumericWidening(param.astOrigin(), targetRank);
+        }
+        if (param.hasExplicitType() || targetRank > 0) {
+            String desc = descriptor(type);
+            if (desc != null) {
+                lowering.setBindingCheckedType(param.binding(), desc);
+                sink.onCheckedType(param.astOrigin(), desc);
+            }
+            if (callable.isPrimaryConstructor()) {
+                TypedTypeDecl clsDecl = tree.typeDecl(callable.ownerTypeDeclId());
+                if (clsDecl != null) {
+                    TypeNode clsNode = clsDecl.typeNode();
+                    if (param.isFieldParam() || clsNode.kind == ClassShape.Kind.VALUE_CLASS) {
+                        putType(clsNode.memberTypes, param.name(), desc);
+                    }
+                    if (!clsNode.constructors.isEmpty() && clsNode.constructors.get(0).isPrimary) {
+                        TypeNode.Constructor primary = clsNode.constructors.get(0);
+                        if (param.index() >= 0 && param.index() < primary.paramTypes.length) {
+                            primary.paramTypes[param.index()] = desc;
+                        }
+                    }
+                }
+            } else if (callable.kind() == TypedCallable.CallableKind.SECONDARY_CTOR) {
+                TypedTypeDecl clsDecl = tree.typeDecl(callable.ownerTypeDeclId());
+                if (clsDecl != null) {
+                    TypeNode clsNode = clsDecl.typeNode();
+                    for (TypeNode.Constructor ctor : clsNode.constructors) {
+                        if (ctor.index == callable.ctorIndex()
+                                && param.index() >= 0
+                                && param.index() < ctor.paramTypes.length) {
+                            ctor.paramTypes[param.index()] = desc;
+                            break;
+                        }
+                    }
+                }
+            }
+        }
+        if (type != null && lowering.bindingSamTarget(param.binding()) == null) {
+            LoweringTargets.JavaSamTarget samTarget = uniqueSamTargetForParam(type);
+            if (samTarget != null) {
+                lowering.setBindingSamTarget(param.binding(), samTarget);
+                sink.onJavaSamTarget(param.astOrigin(), samTarget);
+            }
+        }
+    }
+
+    private void visitExpr(TypedExpr expr, Set<Integer> visited) {
+        if (expr == null || !visited.add(expr.nodeId())) {
+            return;
+        }
+        int nid = expr.nodeId();
+        Object origin = expr.astOrigin();
+
+        if (expr instanceof TypedExpr.Widen w) {
+            lowering.setExprKind(nid, PrimitiveKind.of(w.type()));
+            lowering.setNumericWidening(nid, w.targetRank());
+            lowering.setNumericWidening(w.expr().nodeId(), w.targetRank());
+            sink.onNumericWidening(origin, w.targetRank());
+            visitExpr(w.expr(), visited);
+            return;
+        }
+
+        Type type = expr.type();
+        if (type != null && type != Type.ERROR) {
+            PrimitiveKind pk = PrimitiveKind.of(type);
+            lowering.setExprKind(nid, pk);
+            sink.onExpressionKind(origin, pk);
+            if (ctx.isDeeplyImmutable(type)) {
+                lowering.markExprDeeplyImmutable(nid);
+                sink.onExpressionDeeplyImmutable(origin);
             }
             if (type == Type.STRING) {
-                lowering.markExpressionString(ctx);
+                lowering.markExprString(nid);
+                sink.onExpressionString(origin);
             }
             if (type instanceof Type.Frozen) {
-                lowering.markExpressionFrozen(ctx);
+                lowering.markExprFrozen(nid);
+                sink.onExpressionFrozen(origin);
             }
-            switch (ctx) {
-                case BabbleParser.IsExpressionContext isCtx -> {
-                    Type isTarget = checker.diag.isTargetType(isCtx);
-                    LoweringTargets.IsTarget single = staticIsTarget(isTarget, false);
-                    if (single != null) {
-                        lowering.setIsTarget(isCtx, single);
-                    } else if (isTarget instanceof Type.Intersection inter) {
-                        List<LoweringTargets.IsTarget> targets = intersectionIsTargets(inter);
-                        if (!targets.isEmpty()) {
-                            lowering.setIsIntersectionTargets(isCtx, targets);
-                        }
+        }
+
+        Integer widen = facts.exprWidenRanks().get(nid);
+        if (widen != null && widen > 0) {
+            lowering.setNumericWidening(nid, widen);
+            sink.onNumericWidening(origin, widen);
+        }
+        Object resolvedLit = facts.resolvedLiterals().get(nid);
+        if (resolvedLit != null) {
+            lowering.setResolvedLiteral(nid, resolvedLit);
+            sink.onResolvedLiteral(origin, resolvedLit);
+        }
+        String callCheck = facts.exprCallChecks().get(nid);
+        if (callCheck != null) {
+            lowering.setCheckedType(nid, callCheck);
+            sink.onCheckedType(origin, callCheck);
+        }
+        LoweringTargets.JavaSamTarget sam = facts.exprSamTargets().get(nid);
+        if (sam != null) {
+            lowering.setSamTarget(nid, sam);
+            sink.onJavaSamTarget(origin, sam);
+        }
+        LoweringTargets.OverloadSelection ovSel = facts.exprOverloadSelections().get(nid);
+        if (ovSel != null) {
+            lowering.setOverloadSelection(nid, ovSel);
+            sink.onOverloadSelection(origin, ovSel);
+        }
+
+        switch (expr) {
+            case TypedExpr.LocalDecl def -> recordDefCheck(def);
+            case TypedExpr.Assign assign -> recordAssignCheck(assign);
+            case TypedExpr.TypeTest tt -> {
+                Type isTarget = tt.targetType();
+                LoweringTargets.IsTarget single = staticIsTarget(isTarget, false);
+                if (single != null) {
+                    lowering.setIsTarget(nid, single);
+                    sink.onIsTarget(origin, single);
+                } else if (isTarget instanceof Type.Intersection inter) {
+                    List<LoweringTargets.IsTarget> targets = intersectionIsTargets(inter);
+                    if (!targets.isEmpty()) {
+                        lowering.setIsIntersectionTargets(nid, targets);
+                        sink.onIsIntersectionTargets(origin, targets);
                     }
                 }
-                case BabbleParser.AsExpressionContext asCtx -> {
-                    LoweringTargets.IsTarget asTarget = staticIsTarget(type, false);
-                    if (asTarget != null) {
-                        lowering.setAsTarget(asCtx, asTarget);
+            }
+            case TypedExpr.TypeCast tc -> {
+                LoweringTargets.IsTarget asTarget = staticIsTarget(type, false);
+                if (asTarget != null) {
+                    lowering.setAsTarget(nid, asTarget);
+                    sink.onAsTarget(origin, asTarget);
+                }
+                if (tc.samTarget() != null) {
+                    lowering.setAsSamTarget(nid, tc.samTarget());
+                    sink.onAsSamTarget(origin, tc.samTarget());
+                }
+            }
+            case TypedExpr.RangeExpr re -> {
+                Type elem = Type.rangeElement(type);
+                if (elem != null) {
+                    LoweringTargets.RangeTarget rt =
+                            new LoweringTargets.RangeTarget(
+                                    PrimitiveKind.of(elem), elem == Type.STRING);
+                    lowering.setRangeTarget(nid, rt);
+                    sink.onRangeTarget(origin, rt);
+                }
+            }
+            case TypedExpr.For fe -> {
+                if (fe.elemWidenRank() > 0) {
+                    lowering.setNumericWidening(nid, fe.elemWidenRank());
+                    sink.onNumericWidening(origin, fe.elemWidenRank());
+                }
+                if (fe.elemSamTarget() != null) {
+                    lowering.setForElemSamTarget(nid, fe.elemSamTarget());
+                    sink.onForElemSamTarget(origin, fe.elemSamTarget());
+                }
+                publishForLoopTarget(fe);
+            }
+            case TypedExpr.Throw th -> {
+                Type thrownType = DispatchTargetDeriver.rawType(th.value());
+                LoweringTargets.ThrowTarget tt =
+                        new LoweringTargets.ThrowTarget(isGuaranteedJavaThrowable(thrownType));
+                lowering.setThrowTarget(nid, tt);
+                sink.onThrowTarget(origin, tt);
+            }
+            case TypedExpr.Try tr -> {
+                for (TypedExpr.TypedCatch cc : tr.catches()) {
+                    LoweringTargets.CatchTarget ct = buildCatchTarget(cc);
+                    lowering.setCatchTarget(cc.catchId(), ct);
+                    sink.onCatchTarget(cc.astOrigin(), ct);
+                }
+            }
+            case TypedExpr.OverloadLiteral ov -> {
+                if (type instanceof Type.Overloaded overloaded) {
+                    List<LoweringTargets.OverloadAltMetaInfo> metas =
+                            new ArrayList<>(overloaded.alternatives().size());
+                    for (Type.Function alt : overloaded.alternatives()) {
+                        metas.add(buildOverloadAltMeta(alt));
                     }
+                    lowering.setOverloadMetas(nid, metas);
+                    sink.onOverloadMetas(origin, metas);
                 }
-                case BabbleParser.RangeExpressionContext rangeExpr -> {
-                    Type elem = Type.rangeElement(type);
-                    if (elem != null) {
-                        lowering.setRangeTarget(
-                                rangeExpr,
-                                new LoweringTargets.RangeTarget(
-                                        PrimitiveKind.of(elem), elem == Type.STRING));
-                    }
+            }
+            case TypedExpr.Match m -> publishMatchTargets(m);
+            case TypedExpr.In in -> {
+                if (in.membershipTarget() != null) {
+                    lowering.setExprMembershipTarget(nid, in.membershipTarget());
+                    sink.onMembershipTarget(origin, in.membershipTarget());
                 }
-                case BabbleParser.ForExpressionContext forExpr ->
-                        publishForLoopTarget(forExpr, declarationTypes, widened);
-                case BabbleParser.ThrowExpressionContext throwExpr -> {
-                    Type thrownType = types.get(throwExpr.expression());
-                    lowering.setThrowTarget(
-                            throwExpr,
-                            new LoweringTargets.ThrowTarget(isGuaranteedJavaThrowable(thrownType)));
+            }
+            default -> {}
+        }
+
+        TypedTreeWalk.forEachChild(expr, child -> visitExpr(child, visited));
+    }
+
+    private void recordDefCheck(TypedExpr.LocalDecl def) {
+        LoweringTargets.DefKind kind = def.defKind();
+        lowering.setDefTarget(def.nodeId(), new LoweringTargets.DefTarget(kind, def.memberIndex()));
+        if (kind == LoweringTargets.DefKind.DEFAULT || kind == LoweringTargets.DefKind.REQUIRED) {
+            return;
+        }
+        String desc = null;
+        if (def.declaredType() != null) {
+            desc = descriptor(def.declaredType());
+        } else {
+            BindingInfo bi = tree.bindingInfo(def.binding());
+            Type inferred = bi != null ? bi.type() : null;
+            if (inferred != null && TypeAlgebra.singleNumericRank(inferred) > 0) {
+                desc = descriptor(inferred);
+            }
+        }
+        if (desc != null) {
+            lowering.setCheckedType(def.nodeId(), desc);
+            if (def.binding() != null) {
+                lowering.setBindingCheckedType(def.binding(), desc);
+            }
+            sink.onCheckedType(def.astOrigin(), desc);
+            if (kind == LoweringTargets.DefKind.MEMBER) {
+                TypedTypeDecl owner = tree.typeDecl(def.ownerTypeDeclId());
+                if (owner != null) {
+                    putType(owner.typeNode().memberTypes, def.name(), desc);
                 }
-                case BabbleParser.TryExpressionContext tryExpr -> {
-                    for (BabbleParser.CatchClauseContext cc : tryExpr.catchClause()) {
-                        lowering.setCatchTarget(cc, buildCatchTarget(cc));
-                    }
+            } else if (kind == LoweringTargets.DefKind.STATIC) {
+                TypedTypeDecl owner = tree.typeDecl(def.ownerTypeDeclId());
+                if (owner != null) {
+                    putType(owner.typeNode().staticTypes, def.name(), desc);
                 }
-                case BabbleParser.OverloadExpressionContext ov -> {
-                    if (type instanceof Type.Overloaded overloaded) {
-                        List<LoweringTargets.OverloadAltMetaInfo> metas =
-                                new ArrayList<>(overloaded.alternatives().size());
-                        for (Type.Function alt : overloaded.alternatives()) {
-                            metas.add(buildOverloadAltMeta(alt));
-                        }
-                        pass.analysis.calls().setOverloadMetas(ov, metas);
-                    }
-                }
-                default -> {}
             }
         }
     }
 
-    private void publishDeclarationKinds(
-            Map<ParserRuleContext, Type> declarationTypes,
-            Map<ParserRuleContext, Type> inferredDefs,
-            Map<ParserRuleContext, Type> inferredMembers,
-            Map<ParserRuleContext, Type> inferredParams) {
-        LoweringMetadata lowering = pass.analysis.lowering();
-        for (ParserRuleContext decl : pass.definitionScopes.keySet()) {
-            if (!checker.inFile(decl)) {
-                continue;
+    private void recordAssignCheck(TypedExpr.Assign assign) {
+        if (assign.binding() == null) {
+            return;
+        }
+        BindingInfo bi = tree.bindingInfo(assign.binding());
+        if (bi == null) {
+            return;
+        }
+        if (bi.declaredType() != null) {
+            String desc = descriptor(bi.declaredType());
+            if (desc != null) {
+                lowering.setCheckedType(assign.nodeId(), desc);
+                sink.onCheckedType(assign.astOrigin(), desc);
             }
-            Type t = null;
-            if (decl instanceof BabbleParser.DefExpressionContext def) {
-                t = checker.annotator.declaredType(def);
-                if (t == null) {
-                    LoweringTargets.DefKind defKind = lowering.defTarget(def).kind();
-                    t =
-                            (defKind == LoweringTargets.DefKind.MEMBER
-                                            || defKind == LoweringTargets.DefKind.STATIC)
-                                    ? inferredMembers.get(def)
-                                    : inferredDefs.get(def);
-                }
-            } else if (ScopeAnalysis.isParamDecl(decl)) {
-                t = declarationTypes.get(decl);
-                BabbleParser.TypeContext paramType = ScopeAnalysis.paramType(decl);
-                if (t == null && paramType != null) {
-                    t = checker.annotations().get(paramType);
-                }
-                if (t == null) {
-                    t = inferredParams.get(decl);
-                }
-            } else if (decl instanceof BabbleParser.ForExpressionContext
-                    || decl instanceof BabbleParser.BindingPatternContext
-                    || decl instanceof BabbleParser.RestPatternContext
-                    || decl instanceof BabbleParser.ElseClauseContext) {
-                t = declarationTypes.get(decl);
-            }
-            if (t != null) {
-                lowering.setDeclarationKind(decl, PrimitiveKind.of(t));
+        } else if (bi.type() != null && TypeAlgebra.singleNumericRank(bi.type()) > 0) {
+            String desc = descriptor(bi.type());
+            if (desc != null) {
+                lowering.setCheckedType(assign.nodeId(), desc);
+                sink.onCheckedType(assign.astOrigin(), desc);
             }
         }
     }
 
-    private void publishMemberDeclarationKinds(
-            Map<ParserRuleContext, Type> declarationTypes,
-            Map<ParserRuleContext, Type> inferredMembers,
-            Map<ParserRuleContext, Type> inferredParams) {
-        LoweringMetadata lowering = pass.analysis.lowering();
-        for (TypeNode typeNode : pass.types) {
-            if (!checker.inFile(typeNode.ctx)) {
+    private void publishOperatorOverloads() {
+        for (Map.Entry<Integer, TypedOverloadResolution> entry :
+                facts.resolvedOverloadCalls().entrySet()) {
+            TypedExpr site = facts.exprByNodeId(entry.getKey());
+            if (site == null || isCallExpr(site)) {
                 continue;
             }
-            for (TypeNode.Member member : typeNode.members.values()) {
-                if (member.declaration == null
-                        || !checker.inFile(member.declaration)
-                        || member.hasFunction) {
-                    continue;
-                }
-                Type t = checker.annotator.declaredType(member.declaration);
-                if (t == null && ScopeAnalysis.isParamDecl(member.declaration)) {
-                    t = declarationTypes.get(member.declaration);
-                    if (t == null) {
-                        t = inferredParams.get(member.declaration);
-                    }
-                } else if (t == null
-                        && member.declaration instanceof BabbleParser.DefExpressionContext def) {
-                    t = inferredMembers.get(def);
-                }
-                if (t != null) {
-                    lowering.setDeclarationKind(member.declaration, PrimitiveKind.of(t));
-                }
-            }
+            dispatch.publishOperatorOverloadDispatch(site, entry.getValue());
         }
+    }
+
+    private static boolean isCallExpr(TypedExpr expr) {
+        return expr instanceof TypedExpr.CallBabble
+                || expr instanceof TypedExpr.CallMethod
+                || expr instanceof TypedExpr.CallJava
+                || expr instanceof TypedExpr.CallCollection
+                || expr instanceof TypedExpr.CallSuper
+                || expr instanceof TypedExpr.InvokeValue
+                || expr instanceof TypedExpr.NewBabble
+                || expr instanceof TypedExpr.ArrayNew
+                || expr instanceof TypedExpr.CollectionNew;
     }
 
     private void publishFunctionMetadata() {
-        LoweringMetadata lowering = pass.analysis.lowering();
-        for (BabbleParser.FunctionLiteralContext fn : checker.walk.functions) {
-            if (!(types.get(fn) instanceof Type.Function tf)) {
+        for (TypedCallable callable : tree.callables()) {
+            if (!callable.isFunction() || callable.signature() == null) {
                 continue;
             }
-            lowering.setFunctionReturnKind(fn, PrimitiveKind.of(tf.result()));
-            if (!checker.inFile(fn) || fn.fnParameters() == null) {
+            Type.Function tf = callable.signature();
+            PrimitiveKind retKind = PrimitiveKind.of(tf.result());
+            lowering.setCallableReturnKind(callable.id(), retKind);
+            sink.onFunctionReturnKind(callable.astOrigin(), retKind);
+            if (!callable.inFile()) {
                 continue;
             }
-            List<BabbleParser.FnParamContext> paramDecls = fn.fnParameters().fnParam();
+            List<TypedParam> params = callable.params();
             List<Type.Parameter> tParams = tf.parameters();
-            int n = Math.min(paramDecls.size(), tParams.size());
+            int n = Math.min(params.size(), tParams.size());
             for (int i = 0; i < n; i++) {
+                TypedParam p = params.get(i);
                 Type.Parameter tp = tParams.get(i);
                 String recTypeId = null;
                 Type unwrapped = TypeAlgebra.unwrapFrozen(tp.type());
                 if (unwrapped instanceof Type.Instance inst
                         && inst.node().kind == ClassShape.Kind.VALUE_CLASS
-                        && (inst.node().ctx == null
-                                || StaticRefs.isStaticTopLevelTypeExpr(inst.node().ctx)
-                                || checker.inFile(inst.node().ctx))) {
+                        && (inst.node().isStaticTopLevel() || isTypeInFile(inst.node().id))) {
                     recTypeId = inst.node().id;
                 }
                 boolean borrow = tp.borrow() || (!tp.explicitShared() && !tp.unique());
-                lowering.setParamOwnership(
-                        paramDecls.get(i),
+                LoweringTargets.ParamOwnership ownership =
                         new LoweringTargets.ParamOwnership(
-                                tp.mut(), borrow, tp.unique(), recTypeId));
+                                tp.mut(), borrow, tp.unique(), recTypeId);
+                lowering.setParamOwnership(p.binding(), ownership);
+                sink.onParamOwnership(p.astOrigin(), ownership);
             }
         }
     }
 
+    private boolean isTypeInFile(String typeNodeId) {
+        TypedTypeDecl decl = tree.typeDeclByNodeId(typeNodeId);
+        return decl != null && decl.inFile();
+    }
+
     private static LoweringTargets.IsTarget staticIsTarget(
             Type target, boolean includeJavaInstance) {
-        if (target instanceof Type.Instance inst
-                && (inst.node().ctx == null
-                        || StaticRefs.isStaticTopLevelTypeExpr(inst.node().ctx))) {
+        if (target instanceof Type.Instance inst && inst.node().isStaticTopLevel()) {
             return new LoweringTargets.IsTarget(inst.node().id, inst.node().kind);
         }
         if (includeJavaInstance
@@ -313,8 +496,7 @@ final class LoweringAnalyzer {
         for (Type member : inter.members()) {
             if (member instanceof Type.Instance inst
                     && inst.node().isInterface()
-                    && (inst.node().ctx == null
-                            || StaticRefs.isStaticTopLevelTypeExpr(inst.node().ctx))) {
+                    && inst.node().isStaticTopLevel()) {
                 targets.add(new LoweringTargets.IsTarget(inst.node().id, inst.node().kind));
             } else if (member instanceof Type.JavaInstance ji
                     && ji.type().isInterface()
@@ -355,39 +537,36 @@ final class LoweringAnalyzer {
         return DispatchTargetDeriver.fieldReadTarget(receiver, name, algebra);
     }
 
-    private void publishForLoopTarget(
-            BabbleParser.ForExpressionContext forExpr,
-            Map<ParserRuleContext, Type> declarationTypes,
-            Map<ParserRuleContext, Integer> widened) {
-        TypeChecker.ForIterableInfo info = checker.forIterableInfo(forExpr);
+    private void publishForLoopTarget(TypedExpr.For forExpr) {
+        TypedExpr.ForInfo info = forExpr.forInfo();
         if (info == null) {
             return;
         }
-        Type loopVarType = declarationTypes.get(forExpr);
+        Type loopVarType = forExpr.varType();
         PrimitiveKind elemKind =
                 loopVarType != null ? PrimitiveKind.of(loopVarType) : PrimitiveKind.NONE;
-        int elemWidenRank = widened.getOrDefault(forExpr, 0);
-        LoweringMetadata.CountedRangeSource counted =
+        int elemWidenRank = forExpr.elemWidenRank();
+        TypedExpr.TypedCountedRange counted =
                 info.kind() == LoweringTargets.ForKind.JAVA_ITERABLE
-                        ? matchCountedRange(forExpr.iterable)
+                        ? matchCountedRange(forExpr.iterable())
                         : null;
         if (counted != null) {
-            pass.analysis.lowering().setCountedRangeSource(forExpr, counted);
-            pass.analysis
-                    .lowering()
-                    .setForLoopTarget(
-                            forExpr,
-                            new LoweringTargets.ForLoopTarget(
-                                    LoweringTargets.ForKind.COUNTED_RANGE,
-                                    null,
-                                    elemKind,
-                                    null,
-                                    elemWidenRank,
-                                    null,
-                                    null,
-                                    null,
-                                    null,
-                                    null));
+            lowering.setCountedRangeSource(forExpr.nodeId(), counted);
+            sink.onCountedRangeSource(forExpr.astOrigin(), counted);
+            LoweringTargets.ForLoopTarget target =
+                    new LoweringTargets.ForLoopTarget(
+                            LoweringTargets.ForKind.COUNTED_RANGE,
+                            null,
+                            elemKind,
+                            null,
+                            elemWidenRank,
+                            null,
+                            null,
+                            null,
+                            null,
+                            null);
+            lowering.setForLoopTarget(forExpr.nodeId(), target);
+            sink.onForLoopTarget(forExpr.astOrigin(), target);
             return;
         }
         String elemCheck = null;
@@ -419,261 +598,215 @@ final class LoweringAnalyzer {
                         ? new LoweringTargets.FunctionSignature(
                                 new PrimitiveKind[0], PrimitiveKind.of(info.nextFn().result()))
                         : null;
-        pass.analysis
-                .lowering()
-                .setForLoopTarget(
-                        forExpr,
-                        new LoweringTargets.ForLoopTarget(
-                                info.kind(),
-                                info.arrayClass(),
-                                elemKind,
-                                elemCheck,
-                                elemWidenRank,
-                                iterIface,
-                                hasNextSig,
-                                hasNextIface,
-                                nextSig,
-                                nextIface));
+        LoweringTargets.ForLoopTarget target =
+                new LoweringTargets.ForLoopTarget(
+                        info.kind(),
+                        info.arrayClass(),
+                        elemKind,
+                        elemCheck,
+                        elemWidenRank,
+                        iterIface,
+                        hasNextSig,
+                        hasNextIface,
+                        nextSig,
+                        nextIface);
+        lowering.setForLoopTarget(forExpr.nodeId(), target);
+        sink.onForLoopTarget(forExpr.astOrigin(), target);
     }
 
-    private LoweringMetadata.CountedRangeSource matchCountedRange(
-            BabbleParser.ExpressionContext expr) {
+    private static TypedExpr.TypedCountedRange matchCountedRange(TypedExpr expr) {
         boolean descending = false;
-        BabbleParser.ExpressionContext stepExpr = null;
-        BabbleParser.ExpressionContext cur = expr;
+        TypedExpr stepExpr = null;
+        TypedExpr cur = expr;
         while (true) {
-            while (cur instanceof BabbleParser.BlockExpressionContext b
-                    && b.block().expression().size() == 1) {
-                cur = b.block().expression(0);
-            }
-            if (cur instanceof BabbleParser.CallContext call
-                    && call.expression() instanceof BabbleParser.SelectorContext sel
-                    && sel.expression() != null
-                    && sel.safe == null) {
-                String name = ScopeAnalysis.selectorName(sel);
-                List<BabbleParser.CallParameterContext> args =
-                        call.callParameters().callParameter();
+            cur = DispatchTargetDeriver.unwrapSingleExprBlock(cur);
+            if (cur instanceof TypedExpr.CallJava cj
+                    && cj.hasReceiverSelector()
+                    && !cj.safeNull()
+                    && cj.receiver() != null) {
+                String name = cj.member().name();
+                List<TypedExpr.CallArg> args = cj.args();
                 if ("reversed".equals(name) && args.isEmpty()) {
                     descending = !descending;
-                    cur = sel.expression();
+                    cur = cj.receiver();
                     continue;
                 }
                 if ("step".equals(name)
                         && stepExpr == null
                         && args.size() == 1
-                        && args.get(0).spread == null) {
-                    stepExpr = args.get(0).expression();
-                    cur = sel.expression();
+                        && !args.get(0).isSpread()) {
+                    stepExpr = args.get(0).expr();
+                    cur = cj.receiver();
+                    continue;
+                }
+            } else if (cur instanceof TypedExpr.InvokeValue iv
+                    && DispatchTargetDeriver.unwrapWiden(iv.calleeExpr())
+                            instanceof TypedExpr.FieldRead fr
+                    && !fr.safeNull()
+                    && fr.receiver() != null) {
+                String name = fr.fieldName();
+                List<TypedExpr.CallArg> args = iv.args();
+                if ("reversed".equals(name) && args.isEmpty()) {
+                    descending = !descending;
+                    cur = fr.receiver();
+                    continue;
+                }
+                if ("step".equals(name)
+                        && stepExpr == null
+                        && args.size() == 1
+                        && !args.get(0).isSpread()) {
+                    stepExpr = args.get(0).expr();
+                    cur = fr.receiver();
                     continue;
                 }
             }
             break;
         }
-        if (!(cur instanceof BabbleParser.RangeExpressionContext range)) {
+        if (!(cur instanceof TypedExpr.RangeExpr range)) {
             return null;
         }
-        Type elem = Type.rangeElement(types.get(range));
+        Type elem = Type.rangeElement(range.type());
         if (elem == null || !Type.isDiscreteRangeElement(elem)) {
             return null;
         }
-        boolean inclusive = range.op.getType() == BabbleParser.RANGE;
-        return new LoweringMetadata.CountedRangeSource(
-                range.left, range.right, stepExpr, inclusive, descending, PrimitiveKind.of(elem));
+        return new TypedExpr.TypedCountedRange(
+                range.start(),
+                range.end(),
+                stepExpr,
+                !range.exclusive(),
+                descending,
+                PrimitiveKind.of(elem));
     }
 
-    private static void publishDefinitelyDefined(BlockScopes pass, TypeChecker checker) {
-        Resolution resolution = pass.analysis.resolution();
-        if (resolution == null) {
-            return;
+    private void publishDefinitelyDefined() {
+        Map<BindingId, SourceSpan> defSpans = new HashMap<>();
+        List<TypedExpr.LocalDecl> allDefs = new ArrayList<>();
+        Set<Integer> collectVisited = new HashSet<>();
+        for (TypedExpr stmt : tree.topLevelStatements()) {
+            collectDefs(stmt, defSpans, allDefs, collectVisited);
         }
-        Set<Resolution.Variable> unsafe = new HashSet<>();
-        for (BlockScopes.Occurrence occ : pass.occurrences) {
-            Resolution.Variable v = resolution.variable(occ.ctx());
-            if (v != null
-                    && v.kind() == Resolution.Variable.Kind.DEFINITION
-                    && v.declaration() instanceof BabbleParser.DefExpressionContext def
-                    && occ.ctx() != def
-                    && occ.ctx().getStart().getStartIndex() <= def.getStop().getStopIndex()) {
-                unsafe.add(v);
+        for (TypedTypeDecl decl : tree.types()) {
+            if (!decl.inFile()) {
+                continue;
+            }
+            for (TypedExpr stmt : decl.bodyStatements()) {
+                collectDefs(stmt, defSpans, allDefs, collectVisited);
+            }
+            for (TypedExpr stmt : decl.staticStatements()) {
+                collectDefs(stmt, defSpans, allDefs, collectVisited);
             }
         }
-        for (Map.Entry<ParserRuleContext, ScopeNode> entry : pass.scopeNodes.entrySet()) {
-            ParserRuleContext method = entry.getKey();
-            if (method instanceof BabbleParser.FunctionLiteralContext
-                    || method instanceof BabbleParser.ClassExpressionContext
-                    || method instanceof BabbleParser.ObjectExpressionContext) {
-                for (Resolution.Variable cap : resolution.captured(method)) {
-                    if (cap.kind() == Resolution.Variable.Kind.DEFINITION
-                            && cap.declaration() instanceof BabbleParser.DefExpressionContext def
-                            && method.getStart().getStartIndex() <= def.getStop().getStopIndex()) {
+        for (TypedCallable c : tree.callables()) {
+            if (!c.inFile()) {
+                continue;
+            }
+            for (TypedParam p : c.params()) {
+                collectDefs(p.defaultValue(), defSpans, allDefs, collectVisited);
+            }
+            collectDefs(c.body(), defSpans, allDefs, collectVisited);
+        }
+
+        Set<BindingId> unsafe = new HashSet<>();
+        Set<Integer> occVisited = new HashSet<>();
+        for (TypedExpr stmt : tree.topLevelStatements()) {
+            collectUnsafeUses(stmt, defSpans, unsafe, occVisited);
+        }
+        for (TypedTypeDecl decl : tree.types()) {
+            if (!decl.inFile()) {
+                continue;
+            }
+            if ((decl.kind() == ClassShape.Kind.CLASS
+                            || decl.kind() == ClassShape.Kind.VALUE_CLASS
+                            || decl.kind() == ClassShape.Kind.OBJECT)
+                    && decl.span().hasOffsets()) {
+                for (BindingId cap : decl.capturedBindings()) {
+                    SourceSpan defSpan = defSpans.get(cap);
+                    if (defSpan != null && decl.span().startIndex() <= defSpan.stopIndex()) {
                         unsafe.add(cap);
                     }
                 }
             }
+            for (TypedExpr stmt : decl.bodyStatements()) {
+                collectUnsafeUses(stmt, defSpans, unsafe, occVisited);
+            }
+            for (TypedExpr stmt : decl.staticStatements()) {
+                collectUnsafeUses(stmt, defSpans, unsafe, occVisited);
+            }
         }
-        for (ParserRuleContext decl : pass.definitionScopes.keySet()) {
-            if (decl instanceof BabbleParser.DefExpressionContext def && checker.inFile(def)) {
-                Resolution.Variable v = resolution.variable(def);
-                if (v != null && !unsafe.contains(v)) {
-                    pass.analysis.lowering().markDefinitelyDefined(def);
+        for (TypedCallable c : tree.callables()) {
+            if (!c.inFile()) {
+                continue;
+            }
+            if (c.isFunction() && c.span().hasOffsets()) {
+                for (BindingId cap : c.capturedBindings()) {
+                    SourceSpan defSpan = defSpans.get(cap);
+                    if (defSpan != null && c.span().startIndex() <= defSpan.stopIndex()) {
+                        unsafe.add(cap);
+                    }
                 }
+            }
+            for (TypedParam p : c.params()) {
+                collectUnsafeUses(p.defaultValue(), defSpans, unsafe, occVisited);
+            }
+            collectUnsafeUses(c.body(), defSpans, unsafe, occVisited);
+        }
+
+        for (TypedExpr.LocalDecl def : allDefs) {
+            if (def.binding() == null) {
+                continue;
+            }
+            BindingInfo bi = tree.bindingInfo(def.binding());
+            if (bi != null && bi.inFile() && bi.isFrameVar() && !unsafe.contains(def.binding())) {
+                lowering.markDefinitelyDefined(def.nodeId());
+                lowering.markDefinitelyDefinedBinding(def.binding());
+                sink.onDefinitelyDefined(def.astOrigin());
             }
         }
     }
 
-    private static void recordChecksTree(
-            ParseTree tree,
-            BlockScopes pass,
-            TypeChecker checker,
-            Map<ParserRuleContext, Type> declarationTypes,
-            Map<ParserRuleContext, Type> inferredDefs,
-            Map<ParserRuleContext, Type> inferredMembers,
-            Map<ParserRuleContext, Integer> widened) {
-        if (tree instanceof BabbleParser.TypeContext
-                || tree instanceof BabbleParser.TypeListContext
-                || tree instanceof BabbleParser.SuperExpressionContext) {
+    private void collectDefs(
+            TypedExpr expr,
+            Map<BindingId, SourceSpan> defSpans,
+            List<TypedExpr.LocalDecl> allDefs,
+            Set<Integer> visited) {
+        if (expr == null || !visited.add(expr.nodeId())) {
             return;
         }
-        recordCheck(tree, pass, checker, declarationTypes, inferredDefs, inferredMembers, widened);
-        for (int i = 0; i < tree.getChildCount(); i++) {
-            recordChecksTree(
-                    tree.getChild(i),
-                    pass,
-                    checker,
-                    declarationTypes,
-                    inferredDefs,
-                    inferredMembers,
-                    widened);
+        if (expr instanceof TypedExpr.LocalDecl def && def.binding() != null) {
+            allDefs.add(def);
+            BindingInfo bi = tree.bindingInfo(def.binding());
+            if (bi != null
+                    && bi.resolutionKind() == Resolution.Variable.Kind.DEFINITION
+                    && def.span().hasOffsets()) {
+                defSpans.put(def.binding(), def.span());
+            }
         }
+        TypedTreeWalk.forEachChild(expr, child -> collectDefs(child, defSpans, allDefs, visited));
     }
 
-    /**
-     * Records the declared type each boundary checks at runtime: parameters of functions and class
-     * headers, results of functions, defs, and unqualified assignments to annotated names. Members
-     * and statics also carry theirs in the class shape, for assignments through a receiver.
-     */
-    private static void recordCheck(
-            ParseTree tree,
-            BlockScopes pass,
-            TypeChecker checker,
-            Map<ParserRuleContext, Type> declarationTypes,
-            Map<ParserRuleContext, Type> inferredDefs,
-            Map<ParserRuleContext, Type> inferredMembers,
-            Map<ParserRuleContext, Integer> widened) {
-        if (tree instanceof ParserRuleContext parameter && ScopeAnalysis.isParamDecl(parameter)) {
-            if (ScopeAnalysis.isParamRest(parameter)) {
-                Type restType = declarationTypes.get(parameter);
-                if (restType != null) {
-                    pass.analysis.lowering().setCheckedType(parameter, descriptor(restType));
-                }
-                return;
+    private static void collectUnsafeUses(
+            TypedExpr expr,
+            Map<BindingId, SourceSpan> defSpans,
+            Set<BindingId> unsafe,
+            Set<Integer> visited) {
+        if (expr == null || !visited.add(expr.nodeId())) {
+            return;
+        }
+        if (expr instanceof TypedExpr.VarRef vr && vr.binding() != null && vr.span().hasOffsets()) {
+            SourceSpan defSpan = defSpans.get(vr.binding());
+            if (defSpan != null && vr.span().startIndex() <= defSpan.stopIndex()) {
+                unsafe.add(vr.binding());
             }
-            BabbleParser.TypeContext paramType = ScopeAnalysis.paramType(parameter);
-            Type type =
-                    paramType != null
-                            ? checker.annotator.annotation(paramType, checker.scopeOf(parameter))
-                            : declarationTypes.get(parameter);
-            int targetRank = type != null ? TypeAlgebra.singleNumericRank(type) : -1;
-            if (targetRank > 0) {
-                widened.merge(parameter, targetRank, Math::max);
-            }
-            if (paramType != null || targetRank > 0) {
-                String descriptor = descriptor(type);
-                pass.analysis.lowering().setCheckedType(parameter, descriptor);
-                if (parameter.getParent().getParent()
-                        instanceof BabbleParser.ClassExpressionContext cls) {
-                    TypeNode clsNode = pass.typeNodes.get(cls);
-                    if (ScopeAnalysis.paramIsMember(parameter)
-                            || clsNode.kind == ClassShape.Kind.VALUE_CLASS) {
-                        putType(
-                                clsNode.memberTypes,
-                                ScopeAnalysis.paramId(parameter).getText(),
-                                descriptor);
-                    }
-                    if (!clsNode.constructors.isEmpty() && clsNode.constructors.get(0).isPrimary) {
-                        int pIdx = cls.classParameters().classParam().indexOf(parameter);
-                        TypeNode.Constructor primary = clsNode.constructors.get(0);
-                        if (pIdx >= 0 && pIdx < primary.paramTypes.length) {
-                            primary.paramTypes[pIdx] = descriptor;
-                        }
-                    }
-                } else if (parameter.getParent().getParent()
-                        instanceof BabbleParser.InitExpressionContext initCtx) {
-                    ScopeNode initScope = checker.scopeOf(initCtx);
-                    if (initScope != null && initScope.type != null) {
-                        int pIdx = initCtx.fnParameters().fnParam().indexOf(parameter);
-                        for (TypeNode.Constructor ctor : initScope.type.constructors) {
-                            if (ctor.initBlock == initCtx
-                                    && pIdx >= 0
-                                    && pIdx < ctor.paramTypes.length) {
-                                ctor.paramTypes[pIdx] = descriptor;
-                                break;
-                            }
-                        }
-                    }
-                }
-            }
-            if (type != null && pass.analysis.lowering().javaSamTarget(parameter) == null) {
-                LoweringTargets.JavaSamTarget samTarget = uniqueSamTargetForParam(type);
-                if (samTarget != null) {
-                    pass.analysis.lowering().setJavaSamTarget(parameter, samTarget);
-                }
-            }
-        } else if (tree instanceof BabbleParser.FunctionLiteralContext function
-                && function.type() != null) {
-            pass.analysis
-                    .lowering()
-                    .setCheckedType(
-                            function,
-                            descriptor(
-                                    checker.annotator.annotation(
-                                            function.type(), checker.scopeOf(function))));
-        } else if (tree instanceof BabbleParser.DefExpressionContext def) {
-            LoweringTargets.DefKind kind = pass.analysis.lowering().defTarget(def).kind();
-            if (kind == LoweringTargets.DefKind.DEFAULT
-                    || kind == LoweringTargets.DefKind.REQUIRED) {
-                return;
-            }
-            String descriptor = null;
-            if (def.type() != null) {
-                descriptor =
-                        descriptor(checker.annotator.annotation(def.type(), checker.scopeOf(def)));
-            } else {
-                Type inferred =
-                        (kind == LoweringTargets.DefKind.MEMBER
-                                        || kind == LoweringTargets.DefKind.STATIC)
-                                ? inferredMembers.get(def)
-                                : inferredDefs.get(def);
-                if (inferred != null && TypeAlgebra.singleNumericRank(inferred) > 0) {
-                    descriptor = descriptor(inferred);
-                }
-            }
-            if (descriptor != null) {
-                pass.analysis.lowering().setCheckedType(def, descriptor);
-                if (kind == LoweringTargets.DefKind.MEMBER) {
-                    putType(checker.scopeOf(def).type.memberTypes, def.name.getText(), descriptor);
-                } else if (kind == LoweringTargets.DefKind.STATIC) {
-                    putType(checker.scopeOf(def).type.staticTypes, def.name.getText(), descriptor);
-                }
-            }
-        } else if (tree instanceof BabbleParser.AssignExpressionContext assign
-                && ScopeAnalysis.assignReceiver(assign) == null
-                && ScopeAnalysis.assignName(assign) != null
-                && checker.resolveName(
-                                assign,
-                                ScopeAnalysis.assignName(assign),
-                                checker.occurrenceScopeOf(assign))
-                        instanceof ParserRuleContext declaration) {
-            Type declared = checker.annotator.declaredType(declaration);
-            if (declared != null) {
-                pass.analysis.lowering().setCheckedType(assign, descriptor(declared));
-            } else {
-                Type inferred = checker.typeOfDeclaration(declaration);
-                if (inferred != null && TypeAlgebra.singleNumericRank(inferred) > 0) {
-                    pass.analysis.lowering().setCheckedType(assign, descriptor(inferred));
-                }
+        } else if (expr instanceof TypedExpr.Assign a
+                && a.binding() != null
+                && a.span().hasOffsets()) {
+            SourceSpan defSpan = defSpans.get(a.binding());
+            if (defSpan != null && a.span().startIndex() <= defSpan.stopIndex()) {
+                unsafe.add(a.binding());
             }
         }
+        TypedTreeWalk.forEachChild(
+                expr, child -> collectUnsafeUses(child, defSpans, unsafe, visited));
     }
 
     private static LoweringTargets.JavaSamTarget uniqueSamTargetForParam(Type type) {
@@ -796,93 +929,158 @@ final class LoweringAnalyzer {
         return false;
     }
 
-    private void publishMatchTargets() {
-        MatchTyper mt = checker.matchTyper;
-        LoweringMetadata lowering = pass.analysis.lowering();
-        publishInFile(
-                mt.matchExhaustive(),
-                (k, v) -> lowering.setMatchExhaustive(k, Boolean.TRUE.equals(v)));
-        publishInFile(mt.patternConsts(), lowering::setPatternConst);
-        publishInFile(mt.rangePatterns(), lowering::setRangePatternSource);
-        publishInFile(mt.membershipTargets(), lowering::setMembershipTarget);
-        publishInFile(mt.relationalKinds(), lowering::setRelationalScrutineeKind);
-        publishInFile(
-                mt.patternTargetTypes(),
-                (owner, target) -> {
-                    if (target != null && target != Type.ERROR) {
-                        lowering.setPatternTypeTarget(
-                                owner, buildPatternTypeTarget(owner, target, mt));
-                    }
-                });
-        publishInFile(
-                mt.recordDestructures(),
-                (owner, info) -> {
-                    LoweringTargets.PatternTypeTarget typeTest =
-                            buildPatternTypeTarget(owner, info.targetType(), mt);
-                    PrimitiveKind[] fieldKinds = new PrimitiveKind[info.fieldNames().size()];
-                    if (!info.isJavaRecord()) {
-                        TypeNode node = info.babbleNode();
-                        for (int i = 0; i < fieldKinds.length; i++) {
-                            String fn = info.fieldNames().get(i);
-                            PrimitiveKind mk = node.memberKinds.get(fn);
-                            if (mk == null) {
-                                TypeNode.Member member = node.members.get(fn);
-                                if (member != null && member.declaration != null) {
-                                    mk = lowering.declarationKind(member.declaration);
-                                }
-                            }
-                            fieldKinds[i] = mk != null ? mk : PrimitiveKind.NONE;
-                        }
-                    } else {
-                        for (int i = 0; i < fieldKinds.length; i++) {
-                            fieldKinds[i] =
-                                    PrimitiveKind.of(
-                                            JavaTypeBridge.fromJava(
-                                                    info.javaAccessors().get(i).getReturnType()));
-                        }
-                    }
-                    lowering.setRecordDestructureTarget(
-                            owner,
-                            new LoweringTargets.RecordDestructureTarget(
-                                    info.isJavaRecord(),
-                                    info.babbleNode() != null ? info.babbleNode().id : null,
-                                    info.javaRecordClass(),
-                                    info.fieldNames().toArray(new String[0]),
-                                    info.babbleMemberIndices(),
-                                    fieldKinds,
-                                    info.javaAccessors().toArray(new java.lang.reflect.Method[0]),
-                                    typeTest));
-                });
-        publishInFile(
-                mt.sequenceDestructures(),
-                (owner, info) -> {
-                    LoweringTargets.PatternTypeTarget typeTest =
-                            info.targetType() != null
-                                    ? buildPatternTypeTarget(owner, info.targetType(), mt)
-                                    : null;
-                    PrimitiveKind elemKind =
-                            (info.isArray()
-                                            && info.arrayClass() != null
-                                            && info.arrayClass().getComponentType().isPrimitive())
-                                    ? PrimitiveKind.of(
-                                            JavaTypeBridge.fromJava(
-                                                    info.arrayClass().getComponentType()))
-                                    : PrimitiveKind.NONE;
-                    lowering.setSequenceDestructureTarget(
-                            owner,
-                            new LoweringTargets.SequenceDestructureTarget(
-                                    info.isArray(),
-                                    info.arrayClass(),
-                                    elemKind,
-                                    info.fixedCount(),
-                                    info.hasRest(),
-                                    typeTest));
-                });
+    private void publishMatchTargets(TypedExpr.Match match) {
+        if (match.exhaustive()) {
+            lowering.markMatchExhaustive(match.nodeId());
+            sink.onMatchExhaustive(match.astOrigin());
+        }
+        for (TypedExpr.TypedMatchArm arm : match.arms()) {
+            publishPatternTargets(arm.pattern());
+        }
     }
 
-    private LoweringTargets.PatternTypeTarget buildPatternTypeTarget(
-            ParserRuleContext owner, Type target, MatchTyper mt) {
-        String builtin = mt.patternBuiltins().get(owner);
+    private void publishPatternTargets(TypedPattern pattern) {
+        if (pattern == null) {
+            return;
+        }
+        int pid = pattern.patternId();
+        Object origin = pattern.astOrigin();
+        switch (pattern) {
+            case TypedPattern.Bind b -> {
+                if (b.hasExplicitTypeTest()
+                        && b.targetType() != null
+                        && b.targetType() != Type.ERROR) {
+                    LoweringTargets.PatternTypeTarget ptt =
+                            buildPatternTypeTarget(b.targetType(), b.builtinName());
+                    lowering.setPatternTypeTarget(pid, ptt);
+                    sink.onPatternTypeTarget(origin, ptt);
+                }
+                publishPatternTargets(b.nested());
+            }
+            case TypedPattern.Value v -> {
+                if (v.patternConst() != null) {
+                    lowering.setPatternConst(pid, v.patternConst());
+                    sink.onPatternConst(origin, v.patternConst());
+                }
+            }
+            case TypedPattern.Range r -> sink.onRangePatternSource(origin, r);
+            case TypedPattern.Relational rel -> {
+                if (rel.scrutineeKind() != null && rel.scrutineeKind() != PrimitiveKind.NONE) {
+                    lowering.setRelationalScrutineeKind(pid, rel.scrutineeKind());
+                    sink.onRelationalScrutineeKind(origin, rel.scrutineeKind());
+                }
+            }
+            case TypedPattern.InCollection ic -> {
+                if (ic.membershipTarget() != null) {
+                    lowering.setPatternMembershipTarget(pid, ic.membershipTarget());
+                    sink.onMembershipTarget(origin, ic.membershipTarget());
+                }
+            }
+            case TypedPattern.TypeTest tt -> {
+                if (tt.targetType() != null && tt.targetType() != Type.ERROR) {
+                    LoweringTargets.PatternTypeTarget ptt =
+                            buildPatternTypeTarget(tt.targetType(), tt.builtinName());
+                    lowering.setPatternTypeTarget(pid, ptt);
+                    sink.onPatternTypeTarget(origin, ptt);
+                }
+                publishPatternTargets(tt.nested());
+            }
+            case TypedPattern.RecordDestructure rd -> {
+                LoweringTargets.PatternTypeTarget typeTest =
+                        buildPatternTypeTarget(rd.targetType(), rd.builtinName());
+                if (rd.targetType() != null && rd.targetType() != Type.ERROR) {
+                    lowering.setPatternTypeTarget(pid, typeTest);
+                    sink.onPatternTypeTarget(origin, typeTest);
+                }
+                int fieldCount = rd.fields().size();
+                String[] fieldNames = new String[fieldCount];
+                int[] memberIndices = new int[fieldCount];
+                PrimitiveKind[] fieldKinds = new PrimitiveKind[fieldCount];
+                for (int i = 0; i < fieldCount; i++) {
+                    TypedPattern.FieldSubPattern f = rd.fields().get(i);
+                    fieldNames[i] = f.fieldName();
+                    memberIndices[i] = f.fieldIndex();
+                }
+                if (!rd.isJavaRecord()) {
+                    TypeNode node = rd.typeNode();
+                    TypedTypeDecl ownerDecl = node != null ? tree.typeDeclByNodeId(node.id) : null;
+                    for (int i = 0; i < fieldCount; i++) {
+                        String fn = fieldNames[i];
+                        PrimitiveKind mk = node != null ? node.memberKinds.get(fn) : null;
+                        if (mk == null && ownerDecl != null) {
+                            for (TypedFieldDecl fd : ownerDecl.fields()) {
+                                if (fn.equals(fd.name()) && fd.binding() != null) {
+                                    mk = lowering.bindingKind(fd.binding());
+                                    break;
+                                }
+                            }
+                        }
+                        fieldKinds[i] = mk != null ? mk : PrimitiveKind.NONE;
+                    }
+                } else {
+                    List<Method> accessors = rd.javaAccessors();
+                    for (int i = 0; i < fieldCount; i++) {
+                        fieldKinds[i] =
+                                PrimitiveKind.of(
+                                        JavaTypeBridge.fromJava(accessors.get(i).getReturnType()));
+                    }
+                }
+                LoweringTargets.RecordDestructureTarget rdt =
+                        new LoweringTargets.RecordDestructureTarget(
+                                rd.isJavaRecord(),
+                                rd.typeNode() != null ? rd.typeNode().id : null,
+                                rd.javaRecordClass(),
+                                fieldNames,
+                                rd.isJavaRecord() ? null : memberIndices,
+                                fieldKinds,
+                                rd.javaAccessors().toArray(new Method[0]),
+                                typeTest);
+                lowering.setRecordDestructure(pid, rdt);
+                sink.onRecordDestructureTarget(origin, rdt);
+                for (TypedPattern.FieldSubPattern f : rd.fields()) {
+                    publishPatternTargets(f.pattern());
+                }
+            }
+            case TypedPattern.SeqDestructure sd -> {
+                LoweringTargets.PatternTypeTarget typeTest =
+                        sd.targetType() != null && sd.targetType() != Type.ERROR
+                                ? buildPatternTypeTarget(sd.targetType(), sd.builtinName())
+                                : null;
+                if (typeTest != null) {
+                    lowering.setPatternTypeTarget(pid, typeTest);
+                    sink.onPatternTypeTarget(origin, typeTest);
+                }
+                PrimitiveKind elemKind =
+                        (sd.isArray()
+                                        && sd.arrayClass() != null
+                                        && sd.arrayClass().getComponentType().isPrimitive())
+                                ? PrimitiveKind.of(
+                                        JavaTypeBridge.fromJava(sd.arrayClass().getComponentType()))
+                                : PrimitiveKind.NONE;
+                LoweringTargets.SequenceDestructureTarget sdt =
+                        new LoweringTargets.SequenceDestructureTarget(
+                                sd.isArray(),
+                                sd.arrayClass(),
+                                elemKind,
+                                sd.prefix().size(),
+                                sd.hasRest(),
+                                typeTest);
+                lowering.setSeqDestructure(pid, sdt);
+                sink.onSequenceDestructureTarget(origin, sdt);
+                for (TypedPattern p : sd.prefix()) {
+                    publishPatternTargets(p);
+                }
+            }
+            case TypedPattern.Or or -> {
+                for (TypedPattern alt : or.alternatives()) {
+                    publishPatternTargets(alt);
+                }
+            }
+        }
+    }
+
+    private static LoweringTargets.PatternTypeTarget buildPatternTypeTarget(
+            Type target, String builtin) {
         LoweringTargets.IsTarget isTarget = staticIsTarget(target, true);
         List<LoweringTargets.IsTarget> intersectionTargets =
                 (isTarget == null && target instanceof Type.Intersection inter)
@@ -892,12 +1090,12 @@ final class LoweringAnalyzer {
                 builtin, isTarget, intersectionTargets, descriptor(target));
     }
 
-    private LoweringTargets.CatchTarget buildCatchTarget(BabbleParser.CatchClauseContext cc) {
-        if (cc.type() == null) {
+    private static LoweringTargets.CatchTarget buildCatchTarget(TypedExpr.TypedCatch cc) {
+        if (!cc.hasExplicitType()) {
             return new LoweringTargets.CatchTarget(
                     null, List.of("java/lang/Exception"), true, true, false, false, List.of());
         }
-        Type target = checker.catchTargetType(cc);
+        Type target = cc.targetType();
         if (target == null || target == Type.ERROR) {
             return new LoweringTargets.CatchTarget(
                     null, List.of(), false, false, false, false, List.of());
@@ -909,7 +1107,7 @@ final class LoweringAnalyzer {
         boolean catchesJavaThrowable = false;
         boolean skipsThrownException = false;
         boolean allBabbleStatic = true;
-        for (Type m : ExceptionTyper.flattenCatchUnion(target)) {
+        for (Type m : flattenCatchUnion(target)) {
             if (m instanceof Type.JavaInstance ji) {
                 Class<?> cls = ji.type();
                 if (JavaTypeBridge.isBytecodeAccessible(cls)) {
@@ -925,8 +1123,7 @@ final class LoweringAnalyzer {
                 }
             } else if (m instanceof Type.Instance inst) {
                 catchesBabble = true;
-                if (inst.node().ctx == null
-                        || StaticRefs.isStaticTopLevelTypeExpr(inst.node().ctx)) {
+                if (inst.node().isStaticTopLevel()) {
                     babbleTargets.add(
                             new LoweringTargets.IsTarget(inst.node().id, inst.node().kind));
                 } else {
@@ -955,5 +1152,16 @@ final class LoweringAnalyzer {
                 catchesJavaThrowable,
                 skipsThrownException,
                 List.copyOf(babbleTargets));
+    }
+
+    private static List<Type> flattenCatchUnion(Type target) {
+        if (target instanceof Type.Union u) {
+            List<Type> out = new ArrayList<>();
+            for (Type m : u.members()) {
+                out.addAll(flattenCatchUnion(m));
+            }
+            return out;
+        }
+        return List.of(target);
     }
 }

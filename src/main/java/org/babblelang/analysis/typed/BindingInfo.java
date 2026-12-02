@@ -12,6 +12,7 @@ import org.babblelang.analysis.Type;
 public record BindingInfo(
         BindingId id,
         Type type,
+        Type declaredType,
         Capability capability,
         PrimitiveKind primitiveKind,
         boolean isVar,

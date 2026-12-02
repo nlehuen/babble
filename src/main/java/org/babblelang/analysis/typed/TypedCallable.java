@@ -12,6 +12,8 @@ public record TypedCallable(
         CallableKind kind,
         String displayName,
         Type.Function signature,
+        Type declaredReturnType,
+        boolean inFile,
         List<TypedParam> params,
         int requiredParams,
         int keywordOnlyStart,

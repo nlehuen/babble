@@ -24,7 +24,7 @@ final class OverloadCallResolver {
     private record OverloadCandidate(
             int index,
             Type.Function alt,
-            CallSolver.BindResult bind,
+            ArgumentBinder.BindResult bind,
             List<Type> effectiveParams,
             int maxSpreadRank,
             Map<Type.TypeVar, Type> genericEnv,
@@ -654,7 +654,7 @@ final class OverloadCallResolver {
             Type[] argTypes,
             boolean[] untypedLambda) {
         List<Type.Parameter> params = alt.parameters();
-        CallSolver.BindResult bind = CallSolver.bindArguments(params, argNames);
+        ArgumentBinder.BindResult bind = CallSolver.bindArguments(params, argNames);
         if (bind.hasErrors(params)) {
             return null;
         }
@@ -667,7 +667,7 @@ final class OverloadCallResolver {
     private OverloadCandidate matchNonGenericAlternative(
             int index,
             Type.Function alt,
-            CallSolver.BindResult bind,
+            ArgumentBinder.BindResult bind,
             List<BabbleParser.CallParameterContext> arguments,
             Type[] argTypes,
             boolean[] untypedLambda) {
@@ -720,7 +720,7 @@ final class OverloadCallResolver {
     private OverloadCandidate matchGenericAlternative(
             int index,
             Type.Function alt,
-            CallSolver.BindResult bind,
+            ArgumentBinder.BindResult bind,
             List<BabbleParser.CallParameterContext> arguments,
             Type[] argTypes,
             boolean[] untypedLambda) {
@@ -1283,7 +1283,7 @@ final class OverloadCallResolver {
         return order;
     }
 
-    private static int paramIndexForArg(CallSolver.BindResult bind, int argIndex) {
+    private static int paramIndexForArg(ArgumentBinder.BindResult bind, int argIndex) {
         int[] p2a = bind.paramToArg();
         for (int p = 0; p < p2a.length; p++) {
             if (p2a[p] == argIndex) {
