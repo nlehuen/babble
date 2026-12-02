@@ -177,18 +177,22 @@ public final class TypedProgramTree {
             } else if (c == '\'') {
                 inSingle = true;
                 sb.append(c);
-            } else if (c == '/' && i + 1 <= stop && sourceText.charAt(i + 1) == '/') {
-                i += 2;
-                while (i <= stop && sourceText.charAt(i) != '\n') {
-                    i++;
+            } else if (c == ';' && i + 1 <= stop && sourceText.charAt(i + 1) == ';') {
+                if (i + 2 <= stop && sourceText.charAt(i + 2) == '(') {
+                    i += 3;
+                    while (i + 2 <= stop
+                            && !(sourceText.charAt(i) == ';'
+                                    && sourceText.charAt(i + 1) == ';'
+                                    && sourceText.charAt(i + 2) == ')')) {
+                        i++;
+                    }
+                    i += 2;
+                } else {
+                    i += 2;
+                    while (i <= stop && sourceText.charAt(i) != '\n') {
+                        i++;
+                    }
                 }
-            } else if (c == '/' && i + 1 <= stop && sourceText.charAt(i + 1) == '*') {
-                i += 2;
-                while (i + 1 <= stop
-                        && !(sourceText.charAt(i) == '*' && sourceText.charAt(i + 1) == '/')) {
-                    i++;
-                }
-                i++;
             } else if (!Character.isWhitespace(c)) {
                 sb.append(c);
             }
