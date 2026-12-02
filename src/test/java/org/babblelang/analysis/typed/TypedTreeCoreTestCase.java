@@ -190,5 +190,64 @@ class TypedTreeCoreTestCase {
 
         data.setForEffects(8, EffectSet.IO_DECLARED);
         assertEquals(EffectSet.IO_DECLARED, data.forEffects(8));
+
+        data.setExprKind(1, org.babblelang.analysis.PrimitiveKind.INT);
+        data.setExprKind(2, org.babblelang.analysis.PrimitiveKind.NONE);
+        data.setExprKind(3, null);
+        assertEquals(org.babblelang.analysis.PrimitiveKind.INT, data.exprKind(1));
+        assertEquals(org.babblelang.analysis.PrimitiveKind.NONE, data.exprKind(2));
+
+        data.setNumericWidening(1, 0);
+        data.setNumericWidening(1, 6);
+        data.setNumericWidening(1, 2);
+        data.setNumericWidening(1, 5);
+        assertEquals(5, data.numericWidening(1));
+
+        data.setWasmImports(null);
+        assertTrue(data.wasmImports().isEmpty());
+        data.setIsIntersectionTargets(1, null);
+        data.setIsIntersectionTargets(1, List.of());
+        assertTrue(data.isIntersectionTargets(1).isEmpty());
+        data.setJavaInterfaces(1, null);
+        data.setJavaInterfaces(1, List.of());
+        data.setJavaInterfaces(1, List.of(Runnable.class));
+        assertEquals(List.of(Runnable.class), data.javaInterfaces(1));
+
+        BindingId bid = new BindingId(1, "x", BindingId.BindingKind.LOCAL_DEF);
+        data.markDefinitelyDefinedBinding(null);
+        data.markDefinitelyDefinedBinding(bid);
+        assertFalse(data.isDefinitelyDefinedBinding(null));
+        assertTrue(data.isDefinitelyDefinedBinding(bid));
+        data.setBindingKind(null, org.babblelang.analysis.PrimitiveKind.INT);
+        data.setBindingKind(bid, org.babblelang.analysis.PrimitiveKind.INT);
+        assertEquals(org.babblelang.analysis.PrimitiveKind.INT, data.bindingKind(bid));
+        data.setBindingWidenRank(null, 3);
+        data.setBindingWidenRank(bid, 3);
+        assertEquals(3, data.bindingWidenRank(bid));
+        data.setDirectMethodCallableId(4, 0);
+        data.setDirectMethodCallableId(4, 9);
+        assertEquals(9, data.directMethodCallableId(4));
+        data.setBabbleCallTarget(4, 0, null);
+        data.setBabbleCallTarget(4, 12, null);
+        assertEquals(12, data.babbleCallTarget(4));
+
+        assertTrue(TypedTreeWalk.copyList(null).isEmpty());
+        assertTrue(TypedTreeWalk.copySet(null).isEmpty());
+        assertTrue(TypedTreeWalk.copyMap(null).isEmpty());
+        assertEquals(0, TypedTreeWalk.copyBools(null).length);
+        assertEquals(1, TypedTreeWalk.copyBools(new boolean[] {true}).length);
+        TypedTreeWalk.forEachChild(null, e -> {});
+        TypedTreeWalk.forEachPatternExpr(null, e -> {});
+
+        assertTrue(Capability.CONST_UNIQUE.isConst());
+        assertTrue(Capability.CONST_UNIQUE.isUnique());
+        assertTrue(Capability.MUT_BORROWED.isMut());
+        assertTrue(Capability.MUT_BORROWED.isBorrowed());
+        assertTrue(Capability.CONST_SHARED.isShared());
+        assertEquals(Capability.MUT_UNIQUE, Capability.ofParamModifiers(false, false, true));
+        assertEquals(Capability.MUT_SHARED, Capability.ofParamModifiers(true, true, false));
+        assertEquals(Capability.CONST_SHARED, Capability.ofParamModifiers(false, true, false));
+        assertEquals(Capability.MUT_BORROWED, Capability.ofParamModifiers(true, false, false));
+        assertEquals(Capability.CONST_BORROWED, Capability.ofParamModifiers(false, false, false));
     }
 }
