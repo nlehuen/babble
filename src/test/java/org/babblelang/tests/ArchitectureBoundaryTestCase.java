@@ -57,6 +57,8 @@ public class ArchitectureBoundaryTestCase {
 
     private static final Set<String> ANTLR_FREE_ANALYSIS_CORES =
             Set.of(
+                    "org/babblelang/analysis/Capability",
+                    "org/babblelang/analysis/Type",
                     "org/babblelang/analysis/CompilationTarget",
                     "org/babblelang/analysis/CoreCollectionSpec",
                     "org/babblelang/analysis/CoreRuntimeTypes",
@@ -174,7 +176,8 @@ public class ArchitectureBoundaryTestCase {
         classes.addAll(compiledClassesUnder(root, "org/babblelang/backend/wasm"));
         classes.addAll(compiledClassesUnder(root, "org/babblelang/runtime/wasm"));
         for (String cls : compiledClassesUnder(root, "org/babblelang/analysis")) {
-            if (ANTLR_FREE_ANALYSIS_CORES.contains(topLevelClass(cls))) {
+            if (cls.startsWith("org/babblelang/analysis/typed/")
+                    || ANTLR_FREE_ANALYSIS_CORES.contains(topLevelClass(cls))) {
                 classes.add(cls);
             }
         }

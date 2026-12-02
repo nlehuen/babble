@@ -13,7 +13,7 @@ import java.util.SortedSet;
  *
  * <p>ANTLR-free.
  */
-enum CoreCollectionSpec {
+public enum CoreCollectionSpec {
     LIST("list", List.class, 1, false, KeyProtocol.NONE, false),
     SET("set", Set.class, 1, false, KeyProtocol.HASH_EQ, false),
     SORTEDSET("sortedset", SortedSet.class, 1, false, KeyProtocol.COMPARE, true),

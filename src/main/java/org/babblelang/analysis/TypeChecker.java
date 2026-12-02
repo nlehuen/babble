@@ -145,6 +145,7 @@ final class TypeChecker {
     boolean checkingEffects;
     BabbleParser.FileContext file;
     private TypedModuleSummary builtSummary;
+    TypedTreeBuilder.BuildResult builtTypedTree;
     final TypeVariance variance =
             new TypeVariance(
                     new TypeVariance.Lookup() {
@@ -454,6 +455,10 @@ final class TypeChecker {
                     members.checkInterfaces();
                     diag.checkMissingTypes(file);
                     reportSilentRecursiveResults();
+                    TypedTreeBuilder.BuildResult builtTree =
+                            TypedTreeBuilder.build(pass, this, file, true);
+                    this.builtTypedTree = builtTree;
+                    pass.analysis.setTypedTree(builtTree.tree());
                     FieldInitAnalysis.run(pass, file, this);
                     modalKinds.setCaching(true);
                     effectChecker.verify(file);
