@@ -801,3 +801,145 @@ println(f(ai, fa, ai))
 ```stdout
 6
 ```
+
+## Relational equality pattern on incompatible type fails
+
+```babble
+println(match 1 case == "a" then (1) else (0))
+```
+
+```error
+# error regex
+.*Impossible pattern.*
+```
+
+## Relational ordering pattern with nullable rhs fails
+
+```babble
+def f = fn io (b: int?): int -> (match 1 case < b then (1) else (0))
+println(f(2))
+```
+
+```error
+# error regex
+.*Case expression must be pure.*
+```
+
+## Relational ordering pattern on incomparable type fails
+
+```babble
+println(match "a" case < 1 then (1) else (0))
+```
+
+```error
+# error regex
+.*Impossible pattern.*
+```
+
+## Relational ordering pattern on null scrutinee fails
+
+```babble
+def f = fn io (x: null): int -> (match x case < 1 then (1) else (0))
+println(f(null))
+```
+
+```error
+# error regex
+.*Case expression must be pure.*
+```
+
+## List destructure on non-list scrutinee with binding fails
+
+```babble
+def x: int = 1
+println(match x case def w: list(def h) then (1) else (0))
+```
+
+```error
+# error regex
+.*Impossible pattern.*
+```
+
+## Named argument in list sequence pattern fails
+
+```babble
+println(match list(1) case is list(a: def h) then (1) else (0))
+```
+
+```error
+# error regex
+.*Named argument not allowed in sequence pattern.*
+```
+
+## List destructure with bad element pattern fails
+
+```babble
+println(match list(1) case is list("bad") then (1) else (0))
+```
+
+```error
+# error regex
+.*Impossible pattern.*
+```
+
+## List destructure with rest-only pattern and frozen list and frozen any
+
+```babble
+def f = fn (u: list of int | string, fl: frozen list of int, fa: frozen any): int -> (
+    def a = match u case is list(...def rest) then (rest.size()) case def s: string then (s.length())
+    def b = match fl case is list(def h) then (h) else (0)
+    def c = match fa case is list(def h) then (1) else (0)
+    a + b + c
+)
+println(f(list(1, 2), freeze(list(10)), freeze(list(5))))
+```
+
+```stdout
+13
+```
+
+## Generic class secondary init with array of T rejects primitive type argument
+
+```babble
+def Buf of T = class () (
+    init (a: array of T) -> ()
+)
+def f = fn (b: Buf of int): int -> (0)
+println(0)
+```
+
+```error
+# error regex
+.*Type error.*
+```
+
+## Generic class member with array of T rejects primitive type argument
+
+```babble
+def Buf of T = class () (
+    def m = fn (): array of T? -> (null)
+)
+def f = fn (b: Buf of int): int -> (0)
+println(0)
+```
+
+```error
+# error regex
+.*Type error.*
+```
+
+## Generic class inheriting generic interface with array of T rejects primitive type argument
+
+```babble
+def Base of T = interface (def m: fn (): array of T?)
+def Sub of T = class () implements Base of T (
+    def m = fn (): array of T? -> (null)
+)
+def f = fn (b: Sub of int): int -> (0)
+println(0)
+```
+
+```error
+# error regex
+.*Type error.*
+```
