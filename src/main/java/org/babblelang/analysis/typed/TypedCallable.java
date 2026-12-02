@@ -20,6 +20,7 @@ public record TypedCallable(
         int restIndex,
         boolean hasThis,
         int ownerTypeDeclId,
+        int enclosingCallableId,
         String memberName,
         boolean isStaticMethod,
         boolean isInterfaceMember,
@@ -27,10 +28,14 @@ public record TypedCallable(
         boolean isOverloadAlt,
         boolean isExported,
         boolean isPrivate,
+        boolean isCompletelyUntyped,
         int ctorIndex,
         int initLine,
         List<BindingId> initDeclaredBindings,
         ParsedEffectPrefix declaredEffects,
+        java.util.Set<Integer> forwardedParams,
+        java.util.Map<BindingId, Integer> pseudoForwarded,
+        java.util.Map<Integer, String> pseudoForwardedNames,
         List<BindingId> declaredFrameBindings,
         List<BindingId> capturedBindings,
         boolean isNamespaceScope,
@@ -53,6 +58,18 @@ public record TypedCallable(
         initDeclaredBindings =
                 initDeclaredBindings != null ? List.copyOf(initDeclaredBindings) : List.of();
         declaredEffects = declaredEffects != null ? declaredEffects : ParsedEffectPrefix.EMPTY;
+        forwardedParams =
+                forwardedParams != null
+                        ? java.util.Set.copyOf(forwardedParams)
+                        : java.util.Set.of();
+        pseudoForwarded =
+                pseudoForwarded != null
+                        ? java.util.Map.copyOf(pseudoForwarded)
+                        : java.util.Map.of();
+        pseudoForwardedNames =
+                pseudoForwardedNames != null
+                        ? java.util.Map.copyOf(pseudoForwardedNames)
+                        : java.util.Map.of();
         declaredFrameBindings =
                 declaredFrameBindings != null ? List.copyOf(declaredFrameBindings) : List.of();
         capturedBindings = capturedBindings != null ? List.copyOf(capturedBindings) : List.of();

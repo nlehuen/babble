@@ -4,8 +4,9 @@ import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.BitSet;
-import java.util.Collections;
 import java.util.Deque;
+import java.util.HashMap;
+import java.util.HashSet;
 import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
@@ -94,7 +95,7 @@ final class EffectFlowState {
             this.level = level;
             this.catchClauses = catchClauses;
             this.caughtOrigins = new Reachability.Origin[catchCount];
-            this.unwindEnv = new IdentityHashMap<>(preEnv);
+            this.unwindEnv = new HashMap<>(preEnv);
         }
 
         void recordUnwindEnv(Map<Object, Reachability.Origin> currentEnv) {
@@ -104,12 +105,12 @@ final class EffectFlowState {
 
     /** Flow-sensitive alias/ownership environment and active loop/try/branch stacks. */
     static final class FlowEnv {
-        Map<Object, Reachability.Origin> env = new IdentityHashMap<>();
+        Map<Object, Reachability.Origin> env = new HashMap<>();
         final List<ActiveForLoop> activeForIterables = new ArrayList<>();
         final Deque<Reachability.Origin[]> loopBreakOrigins = new ArrayDeque<>();
         final Deque<List<Map<Object, Reachability.Origin>>> loopBreakEnvs = new ArrayDeque<>();
         final Deque<List<Map<Object, Reachability.Origin>>> loopContinueEnvs = new ArrayDeque<>();
-        final Set<Object> readOnlyNarrowedKeys = Collections.newSetFromMap(new IdentityHashMap<>());
+        final Set<Object> readOnlyNarrowedKeys = new HashSet<>();
         final Map<Reachability.Origin, Reachability.Origin> uniqueBranchJoins =
                 new IdentityHashMap<>();
         final Deque<TryFrame> activeTryStack = new ArrayDeque<>();
@@ -118,11 +119,11 @@ final class EffectFlowState {
         Object discardedExprKey;
 
         Map<Object, Reachability.Origin> snapshot() {
-            return new IdentityHashMap<>(env);
+            return new HashMap<>(env);
         }
 
         void restore(Map<Object, Reachability.Origin> saved) {
-            this.env = new IdentityHashMap<>(saved);
+            this.env = new HashMap<>(saved);
         }
 
         void recordActiveTryUnwinds() {
@@ -147,9 +148,8 @@ final class EffectFlowState {
 
         static Map<Object, Reachability.Origin> mergeEnvs(
                 Map<Object, Reachability.Origin> a, Map<Object, Reachability.Origin> b) {
-            Map<Object, Reachability.Origin> out = new IdentityHashMap<>();
-            Set<Object> keys = Collections.newSetFromMap(new IdentityHashMap<>());
-            keys.addAll(a.keySet());
+            Map<Object, Reachability.Origin> out = new HashMap<>();
+            Set<Object> keys = new HashSet<>(a.keySet());
             keys.addAll(b.keySet());
             for (Object k : keys) {
                 Reachability.Origin oa = a.get(k);
@@ -167,9 +167,8 @@ final class EffectFlowState {
 
         static Map<Object, Reachability.Origin> widenEnvs(
                 Map<Object, Reachability.Origin> a, Map<Object, Reachability.Origin> b) {
-            Map<Object, Reachability.Origin> out = new IdentityHashMap<>();
-            Set<Object> keys = Collections.newSetFromMap(new IdentityHashMap<>());
-            keys.addAll(a.keySet());
+            Map<Object, Reachability.Origin> out = new HashMap<>();
+            Set<Object> keys = new HashSet<>(a.keySet());
             keys.addAll(b.keySet());
             for (Object k : keys) {
                 Reachability.Origin oa = a.get(k);
@@ -221,10 +220,10 @@ final class EffectFlowState {
         final BitSet ctorStoredParams = new BitSet();
         boolean stmtHasSideEffect;
         boolean stmtHasError;
-        final Set<Object> frameReadOwners = Collections.newSetFromMap(new IdentityHashMap<>());
-        final Set<Object> frameWriteOwners = Collections.newSetFromMap(new IdentityHashMap<>());
-        final Map<Object, Boolean> mutatedOuterDecls = new IdentityHashMap<>();
-        final Set<Object> escapedOuterDecls = Collections.newSetFromMap(new IdentityHashMap<>());
+        final Set<Object> frameReadOwners = new HashSet<>();
+        final Set<Object> frameWriteOwners = new HashSet<>();
+        final Map<Object, Boolean> mutatedOuterDecls = new HashMap<>();
+        final Set<Object> escapedOuterDecls = new HashSet<>();
 
         EffectAccum(
                 boolean[] mutParams,

@@ -7,18 +7,19 @@ import java.util.IdentityHashMap;
 import java.util.Map;
 import java.util.Set;
 import org.babblelang.analysis.LoweringTargets;
+import org.babblelang.analysis.ModuleInterface;
 import org.babblelang.analysis.PrimitiveKind;
 import org.babblelang.analysis.Type;
 
 /**
- * ANTLR-free side facts computed during typing and consumed by {@code LoweringAnalyzer}, {@code
- * DispatchTargetDeriver}, and {@code HirBuilder} ({@code BIP053-I1}).
+ * ANTLR-free side facts computed during typing and consumed by {@code EffectChecker}, {@code
+ * LoweringAnalyzer}, {@code DispatchTargetDeriver}, and {@code HirBuilder} ({@code BIP053-I1}).
  */
 public final class TypedTypingFacts {
     public static final TypedTypingFacts EMPTY =
             new TypedTypingFacts(
                     Map.of(), Map.of(), Map.of(), Map.of(), Map.of(), Map.of(), Map.of(), Map.of(),
-                    Map.of(), Set.of(), Set.of(), Map.of());
+                    Map.of(), Set.of(), Set.of(), Map.of(), Map.of(), Map.of());
 
     private final Map<Integer, Integer> exprWidenRanks;
     private final Map<Integer, Object> resolvedLiterals;
@@ -31,6 +32,8 @@ public final class TypedTypingFacts {
     private final Map<Type.Function, Integer> functionLiteralIds;
     private final Set<Integer> moduleImportNodeIds;
     private final Set<Integer> nonCyclicStaticImportNodeIds;
+    private final Map<Integer, ModuleInterface> staticImportedModules;
+    private final Map<Integer, LoweringTargets.JavaFieldTarget> exprJavaFieldTargets;
     private final Map<Integer, TypedExpr> exprByNodeId;
 
     public TypedTypingFacts(
@@ -45,6 +48,8 @@ public final class TypedTypingFacts {
             Map<Type.Function, Integer> functionLiteralIds,
             Set<Integer> moduleImportNodeIds,
             Set<Integer> nonCyclicStaticImportNodeIds,
+            Map<Integer, ModuleInterface> staticImportedModules,
+            Map<Integer, LoweringTargets.JavaFieldTarget> exprJavaFieldTargets,
             Map<Integer, TypedExpr> exprByNodeId) {
         this.exprWidenRanks = copyMap(exprWidenRanks);
         this.resolvedLiterals = copyMap(resolvedLiterals);
@@ -69,6 +74,8 @@ public final class TypedTypingFacts {
                 nonCyclicStaticImportNodeIds == null || nonCyclicStaticImportNodeIds.isEmpty()
                         ? Set.of()
                         : Collections.unmodifiableSet(new HashSet<>(nonCyclicStaticImportNodeIds));
+        this.staticImportedModules = copyMap(staticImportedModules);
+        this.exprJavaFieldTargets = copyMap(exprJavaFieldTargets);
         this.exprByNodeId = copyMap(exprByNodeId);
     }
 
@@ -124,6 +131,14 @@ public final class TypedTypingFacts {
 
     public boolean isNonCyclicStaticImportCall(int nodeId) {
         return nonCyclicStaticImportNodeIds.contains(nodeId);
+    }
+
+    public ModuleInterface staticImportedModule(int nodeId) {
+        return staticImportedModules.get(nodeId);
+    }
+
+    public LoweringTargets.JavaFieldTarget exprJavaFieldTarget(int nodeId) {
+        return exprJavaFieldTargets.get(nodeId);
     }
 
     public TypedExpr exprByNodeId(int nodeId) {

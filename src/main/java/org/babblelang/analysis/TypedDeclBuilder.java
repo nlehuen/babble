@@ -13,6 +13,7 @@ import org.babblelang.analysis.typed.TypedExpr;
 import org.babblelang.analysis.typed.TypedFieldDecl;
 import org.babblelang.analysis.typed.TypedOverloadResolution;
 import org.babblelang.analysis.typed.TypedParam;
+import org.babblelang.analysis.typed.TypedPattern;
 import org.babblelang.analysis.typed.TypedTypeDecl;
 import org.babblelang.analysis.typed.TypedTypeRef;
 import org.babblelang.common.ClassShape;
@@ -330,6 +331,39 @@ final class TypedDeclBuilder {
         String[] declNames = b.pass.analysis.declared(fn);
         boolean[] declFinals = b.pass.analysis.declaredFinals(fn);
 
+        int enclosingCid = 0;
+        for (ParserRuleContext p = fn.getParent(); p != null; p = p.getParent()) {
+            if (p instanceof BabbleParser.FunctionLiteralContext enclosingFn) {
+                enclosingCid = b.callableIds.getOrDefault(enclosingFn, 0);
+                break;
+            }
+        }
+        boolean isCompletelyUntyped =
+                b.checker.effectChecker != null
+                        && b.checker.effectChecker.modifiers.isCompletelyUntyped(fn);
+        Set<Integer> forwardedParams = EffectModifiers.resolveForwardedParamIndices(fn);
+        java.util.Map<BindingId, Integer> pseudoForwarded = new java.util.LinkedHashMap<>();
+        java.util.Map<Integer, String> pseudoForwardedNames = new java.util.LinkedHashMap<>();
+        if (EffectModifiers.capturesCallbacks(fn)) {
+            int pCount = params.size();
+            for (org.antlr.v4.runtime.tree.TerminalNode id :
+                    fn.effectPrefix().callingClause().ID()) {
+                ParserRuleContext captured =
+                        TypeAnnotations.enclosingParameter(fn.effectPrefix(), id.getText());
+                if (captured instanceof BabbleParser.FnParamContext param
+                        && EffectModifiers.capturesCallback(fn, param)) {
+                    BindingId pb =
+                            b.registerBinding(
+                                    param, param.ID().getText(), BindingId.BindingKind.PARAM);
+                    if (pb != null && !pseudoForwarded.containsKey(pb)) {
+                        int bit = pCount + pseudoForwarded.size();
+                        pseudoForwarded.put(pb, bit);
+                        pseudoForwardedNames.put(bit, param.ID().getText());
+                    }
+                }
+            }
+        }
+
         TypedCallable callable =
                 new TypedCallable(
                         cid,
@@ -344,6 +378,7 @@ final class TypedDeclBuilder {
                         restIdx,
                         hasThis,
                         ownerTypeDeclId,
+                        enclosingCid,
                         memberName,
                         isStatic,
                         ownerTypeDeclId >= 0 && b.isInterfaceOwner(ownerTypeDeclId),
@@ -351,10 +386,14 @@ final class TypedDeclBuilder {
                         fn.getParent() instanceof BabbleParser.OverloadExpressionContext,
                         isExported,
                         false,
+                        isCompletelyUntyped,
                         -1,
                         TypedTreeBuilder.spanOf(fn).line(),
                         List.of(),
                         prefix,
+                        forwardedParams,
+                        pseudoForwarded,
+                        pseudoForwardedNames,
                         b.resolveFrameBindings(fn),
                         b.resolveCapturedBindings(fn),
                         b.resolution != null && b.resolution.isNamespaceScope(fn),
@@ -448,6 +487,11 @@ final class TypedDeclBuilder {
                         : TypedTreeBuilder.spanOf(key).line();
         List<BindingId> initDeclared = collectInitDeclaredBindings(ctor.initBlock);
 
+        Set<Integer> forwarded =
+                ctor.initBlock != null
+                        ? EffectModifiers.resolveForwardedParamIndices(ctor.initBlock)
+                        : Set.of();
+
         TypedCallable callable =
                 new TypedCallable(
                         cid,
@@ -464,6 +508,7 @@ final class TypedDeclBuilder {
                         ctor.restIndex,
                         true,
                         ownerTid,
+                        0,
                         null,
                         false,
                         false,
@@ -471,10 +516,14 @@ final class TypedDeclBuilder {
                         false,
                         false,
                         ctor.isPrivate,
+                        false,
                         ctor.index,
                         initLine,
                         initDeclared,
                         prefix,
+                        forwarded,
+                        java.util.Map.of(),
+                        java.util.Map.of(),
                         b.resolveFrameBindings(key),
                         b.resolveCapturedBindings(key),
                         b.resolution != null && key != null && b.resolution.isNamespaceScope(key),
@@ -515,7 +564,9 @@ final class TypedDeclBuilder {
                         -1,
                         true,
                         ownerTid,
+                        0,
                         null,
+                        false,
                         false,
                         false,
                         false,
@@ -526,6 +577,9 @@ final class TypedDeclBuilder {
                         initCtx.getStart().getLine(),
                         collectInitDeclaredBindings(initCtx),
                         buildInitParsedPrefix(initCtx, false),
+                        Set.of(),
+                        java.util.Map.of(),
+                        java.util.Map.of(),
                         b.resolveFrameBindings(initCtx),
                         b.resolveCapturedBindings(initCtx),
                         false,
@@ -716,5 +770,188 @@ final class TypedDeclBuilder {
             return TypedExpr.LiteralKind.CHAR;
         }
         return TypedExpr.LiteralKind.INT;
+    }
+
+    // ---------------------------------------------------------------- pattern building
+
+    TypedPattern buildPattern(BabbleParser.PatternContext ctx) {
+        List<BabbleParser.AtomicPatternContext> atoms = ctx.atomicPattern();
+        if (atoms.size() == 1) {
+            return buildAtomicPattern(atoms.get(0));
+        }
+        List<TypedPattern> alts = new ArrayList<>(atoms.size());
+        for (BabbleParser.AtomicPatternContext a : atoms) {
+            alts.add(buildAtomicPattern(a));
+        }
+        return new TypedPattern.Or(
+                b.nextPatternId++, alts, TypedTreeBuilder.spanOf(ctx), b.origin(ctx));
+    }
+
+    private TypedPattern buildAtomicPattern(BabbleParser.AtomicPatternContext ctx) {
+        return switch (ctx) {
+            case BabbleParser.BindingPatternContext bp -> {
+                String name = bp.name.getText();
+                BindingId binding =
+                        "_".equals(name)
+                                ? null
+                                : b.registerBinding(bp, name, BindingId.BindingKind.PATTERN_VAR);
+                TypedPattern nested = buildDestructureIfPresent(bp, bp.patternArgs(), binding);
+                if (nested != null) {
+                    yield nested;
+                }
+                Type explicitTarget = b.checker.matchTyper.patternTargetTypes().get(bp);
+                Type target = explicitTarget != null ? explicitTarget : b.declTypeOf(bp);
+                yield new TypedPattern.Bind(
+                        b.nextPatternId++,
+                        binding,
+                        name,
+                        target,
+                        explicitTarget != null && explicitTarget != Type.ERROR,
+                        b.checker.matchTyper.patternBuiltins().get(bp),
+                        Capability.ofType(target),
+                        false,
+                        null,
+                        TypedTreeBuilder.spanOf(bp),
+                        b.origin(bp));
+            }
+            case BabbleParser.TypeOrDestructurePatternContext tp -> {
+                TypedPattern destruct = buildDestructureIfPresent(tp, tp.patternArgs(), null);
+                if (destruct != null) {
+                    yield destruct;
+                }
+                Type target = b.checker.matchTyper.patternTargetTypes().get(tp);
+                yield new TypedPattern.TypeTest(
+                        b.nextPatternId++,
+                        target,
+                        b.checker.matchTyper.patternBuiltins().get(tp),
+                        Capability.ofType(target),
+                        false,
+                        null,
+                        TypedTreeBuilder.spanOf(tp),
+                        b.origin(tp));
+            }
+            case BabbleParser.RelationalPatternContext rp ->
+                    new TypedPattern.Relational(
+                            b.nextPatternId++,
+                            rp.op.getText(),
+                            b.buildExpr(rp.rhs),
+                            null,
+                            b.checker.matchTyper.relationalKinds().get(rp),
+                            TypedTreeBuilder.spanOf(rp),
+                            b.origin(rp));
+            case BabbleParser.MembershipPatternContext mp ->
+                    new TypedPattern.InCollection(
+                            b.nextPatternId++,
+                            b.buildExpr(mp.container),
+                            b.checker.matchTyper.membershipTargets().get(mp),
+                            TypedTreeBuilder.spanOf(mp),
+                            b.origin(mp));
+            case BabbleParser.ValuePatternContext vp -> {
+                LoweringMetadata.RangePatternSource rps =
+                        b.checker.matchTyper.rangePatterns().get(vp);
+                if (rps != null) {
+                    yield new TypedPattern.Range(
+                            b.nextPatternId++,
+                            b.buildExpr(rps.lo()),
+                            b.buildExpr(rps.hi()),
+                            rps.step() != null ? b.buildExpr(rps.step()) : null,
+                            rps.inclusive(),
+                            rps.elemKind(),
+                            rps.stringElement(),
+                            TypedTreeBuilder.spanOf(vp),
+                            b.origin(vp));
+                }
+                yield new TypedPattern.Value(
+                        b.nextPatternId++,
+                        b.buildExpr(vp.expr),
+                        b.checker.matchTyper.patternConsts().get(vp),
+                        TypedTreeBuilder.spanOf(vp),
+                        b.origin(vp));
+            }
+            default ->
+                    new TypedPattern.Bind(
+                            b.nextPatternId++,
+                            null,
+                            "_",
+                            Type.ANY,
+                            false,
+                            null,
+                            Capability.DEFAULT,
+                            false,
+                            null,
+                            TypedTreeBuilder.spanOf(ctx),
+                            b.origin(ctx));
+        };
+    }
+
+    private TypedPattern buildDestructureIfPresent(
+            ParserRuleContext owner,
+            BabbleParser.PatternArgsContext argsCtx,
+            BindingId wholeBinding) {
+        if (argsCtx == null) {
+            return null;
+        }
+        String builtin = b.checker.matchTyper.patternBuiltins().get(owner);
+        MatchTyper.RecordDestructureInfo rec = b.checker.matchTyper.recordDestructures().get(owner);
+        if (rec != null) {
+            List<BabbleParser.PatternArgContext> argList = argsCtx.patternArg();
+            List<TypedPattern.FieldSubPattern> fields = new ArrayList<>(argList.size());
+            for (int i = 0; i < argList.size(); i++) {
+                String fname = i < rec.fieldNames().size() ? rec.fieldNames().get(i) : "";
+                int fidx =
+                        rec.babbleMemberIndices() != null && i < rec.babbleMemberIndices().length
+                                ? rec.babbleMemberIndices()[i]
+                                : i;
+                Type ftype = i < rec.fieldTypes().size() ? rec.fieldTypes().get(i) : Type.ANY;
+                fields.add(
+                        new TypedPattern.FieldSubPattern(
+                                fname, fidx, ftype, buildPattern(argList.get(i).pattern())));
+            }
+            return new TypedPattern.RecordDestructure(
+                    b.nextPatternId++,
+                    rec.babbleNode(),
+                    rec.isJavaRecord(),
+                    rec.javaRecordClass(),
+                    rec.javaAccessors(),
+                    rec.targetType(),
+                    builtin,
+                    Capability.ofType(rec.targetType()),
+                    false,
+                    wholeBinding,
+                    fields,
+                    TypedTreeBuilder.spanOf(owner),
+                    b.origin(owner));
+        }
+        MatchTyper.SequenceDestructureInfo seq =
+                b.checker.matchTyper.sequenceDestructures().get(owner);
+        if (seq != null) {
+            List<TypedPattern> prefix = new ArrayList<>(argsCtx.patternArg().size());
+            for (BabbleParser.PatternArgContext arg : argsCtx.patternArg()) {
+                prefix.add(buildPattern(arg.pattern()));
+            }
+            BindingId restBinding =
+                    argsCtx.restPattern() != null && argsCtx.restPattern().name != null
+                            ? b.registerBinding(
+                                    argsCtx.restPattern(),
+                                    argsCtx.restPattern().name.getText(),
+                                    BindingId.BindingKind.PATTERN_VAR)
+                            : null;
+            return new TypedPattern.SeqDestructure(
+                    b.nextPatternId++,
+                    seq.isArray(),
+                    seq.arrayClass(),
+                    seq.targetType(),
+                    builtin,
+                    seq.elemType(),
+                    Capability.ofType(seq.targetType()),
+                    false,
+                    wholeBinding,
+                    prefix,
+                    seq.hasRest(),
+                    restBinding,
+                    TypedTreeBuilder.spanOf(owner),
+                    b.origin(owner));
+        }
+        return null;
     }
 }
