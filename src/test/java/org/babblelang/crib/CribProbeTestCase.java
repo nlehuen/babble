@@ -490,7 +490,10 @@ public class CribProbeTestCase {
                                 + "sb.append(\"hi\")\n"
                                 + "assert(not sb.isEmpty() and sb.length() == 2)");
         Map<String, Object> parsed =
-                probed("modes=O0,O1" + probes("babble.std.text.ba:30", "text.ba:31:br"), textBody);
+                probed(
+                        "modes=O0,O1&timeout=20000"
+                                + probes("babble.std.text.ba:30", "text.ba:31:br"),
+                        textBody);
         Assertions.assertEquals(Boolean.TRUE, probe(parsed, 0).get("credited"), parsed.toString());
         Assertions.assertEquals("all", probe(parsed, 1).get("credited"), parsed.toString());
 
@@ -498,13 +501,15 @@ public class CribProbeTestCase {
         String mathBody =
                 batest("def math = import(\"std/math\")\n" + "assert(math.exp(1.5) > 4.0)");
         Map<String, Object> jvmOnly =
-                probed("modes=O1" + probes("babble.std.internal.fdlibm_exp.ba:46"), mathBody);
+                probed(
+                        "modes=O1&timeout=20000" + probes("babble.std.internal.fdlibm_exp.ba:46"),
+                        mathBody);
         Assertions.assertEquals(
                 Boolean.FALSE, probe(jvmOnly, 0).get("credited"), jvmOnly.toString());
 
         Map<String, Object> portable =
                 probed(
-                        "modes=O1&forcePortable=true"
+                        "modes=O1&forcePortable=true&timeout=20000"
                                 + probes("babble.std.internal.fdlibm_exp.ba:46"),
                         mathBody);
         Assertions.assertEquals(
