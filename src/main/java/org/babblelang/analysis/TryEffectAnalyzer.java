@@ -1,39 +1,41 @@
 package org.babblelang.analysis;
 
 import java.util.ArrayList;
-import java.util.IdentityHashMap;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
-import org.antlr.v4.runtime.ParserRuleContext;
-import org.babblelang.parser.BabbleParser;
+import java.util.Objects;
+import org.babblelang.analysis.typed.BindingId;
+import org.babblelang.analysis.typed.BindingInfo;
+import org.babblelang.analysis.typed.SourceSpan;
+import org.babblelang.analysis.typed.TypedExpr;
 
 /**
- * Exception-handling ({@code throw} / {@code try} / {@code catch} / {@code finally}) effect, {@code
- * nothrow}-restoration, and local-catch provenance analysis extracted from {@link EffectBodyWalker}
- * ({@code BIP028-D7}–{@code D8}, {@code BIP032}).
+ * ANTLR-free exception-handling ({@code throw} / {@code try} / {@code catch} / {@code finally})
+ * effect, {@code nothrow}-restoration, and local-catch provenance analysis ({@code BIP028-D7}–
+ * {@code D8}, {@code BIP032}, {@code BIP053-I1}).
  */
 final class TryEffectAnalyzer {
     private TryEffectAnalyzer() {}
 
-    static Reachability.Origin evalThrow(
-            EffectBodyWalker w, BabbleParser.ThrowExpressionContext ctx) {
+    static Reachability.Origin evalThrow(CoreEffectAnalyzer w, TypedExpr.Throw ctx) {
         w.accum.stmtHasSideEffect = true;
-        Reachability.Origin orig = w.eval(ctx.expression());
-        Type exprType = w.effectiveType(ctx.expression());
+        Reachability.Origin orig = w.eval(ctx.value());
+        Type exprType = w.effectiveType(ctx.value());
         boolean locallyCaught = false;
         if (exprType != null && exprType != Type.ERROR && exprType != Type.NOTHING) {
             for (EffectFlowState.TryFrame frame : w.flow.activeTryStack) {
                 @SuppressWarnings("unchecked")
-                List<BabbleParser.CatchClauseContext> catches =
-                        (List<BabbleParser.CatchClauseContext>) frame.catchClauses;
+                List<TypedExpr.TypedCatch> catches =
+                        (List<TypedExpr.TypedCatch>) frame.catchClauses;
                 for (int i = 0; i < catches.size(); i++) {
-                    BabbleParser.CatchClauseContext cc = catches.get(i);
-                    Type catchType = w.ec.checker.catchTargetType(cc);
+                    TypedExpr.TypedCatch cc = catches.get(i);
+                    Type catchType = cc.targetType();
                     boolean matches;
-                    if (cc.type() == null) {
+                    if (!cc.hasExplicitType()) {
                         matches = !ExceptionTyper.mayBeJavaError(exprType);
                     } else if (catchType != null && catchType != Type.ERROR) {
-                        matches = w.ec.checker.isCatchSubtype(exprType, catchType);
+                        matches = w.ec.host.isCatchSubtype(exprType, catchType);
                     } else {
                         matches = false;
                     }
@@ -85,9 +87,9 @@ final class TryEffectAnalyzer {
         return Reachability.Origin.IMMUTABLE;
     }
 
-    static Reachability.Origin evalTry(EffectBodyWalker w, BabbleParser.TryExpressionContext ctx) {
-        Map<Object, Reachability.Origin> preEnv = new IdentityHashMap<>(w.flow.env);
-        List<BabbleParser.CatchClauseContext> catches = ctx.catchClause();
+    static Reachability.Origin evalTry(CoreEffectAnalyzer w, TypedExpr.Try ctx) {
+        Map<Object, Reachability.Origin> preEnv = new HashMap<>(w.flow.env);
+        List<TypedExpr.TypedCatch> catches = ctx.catches();
         int outerFloor = w.flow.activeTryStack.size();
         EffectFlowState.TryFrame frame =
                 new EffectFlowState.TryFrame(outerFloor, catches, catches.size(), preEnv);
@@ -105,7 +107,7 @@ final class TryEffectAnalyzer {
         w.flow.activeTryStack.push(frame);
         Reachability.Origin tryOrig;
         try {
-            tryOrig = w.evalBlock(ctx.tryBlock, false);
+            tryOrig = w.evalBlockExpr(ctx.tryBody(), false);
         } finally {
             w.flow.activeTryStack.pop();
         }
@@ -130,22 +132,18 @@ final class TryEffectAnalyzer {
                 && w.config.forwardedParams().isEmpty()
                 && w.config.pseudoForwarded().isEmpty()
                 && !w.hasPriorDiagnostic(ctx)) {
-            BabbleParser.CatchClauseContext firstCatch = catches.get(0);
+            TypedExpr.TypedCatch firstCatch = catches.get(0);
+            SourceSpan sp = firstCatch.span();
             String warnMsg = "try block cannot throw; catch clause is unreachable";
-            String warnKey =
-                    firstCatch.getStart().getLine()
-                            + ":"
-                            + firstCatch.getStart().getCharPositionInLine()
-                            + ":WARN:"
-                            + warnMsg;
+            String warnKey = sp.line() + ":" + (sp.column() - 1) + ":WARN:" + warnMsg;
             if (w.reportedMessages.add(warnKey)) {
-                w.ec.checker.effectWarning(warnMsg, firstCatch);
+                w.ec.host.effectWarning(warnMsg, sp);
             }
         }
 
         Map<Object, Reachability.Origin> catchEntryEnv = frame.unwindEnv;
         Map<Object, Reachability.Origin> finallyEntryEnv = w.mergeEnvs(catchEntryEnv, afterTry);
-        Type tryType = w.ec.checker.rawTypeOf(ctx.tryBlock);
+        Type tryType = ctx.tryBody() != null ? ctx.tryBody().type() : Type.NULL;
         Map<Object, Reachability.Origin> normalExitEnv = tryType != Type.NOTHING ? afterTry : null;
         Reachability.Origin resultOrig =
                 tryType != Type.NOTHING ? tryOrig : Reachability.Origin.IMMUTABLE;
@@ -158,16 +156,19 @@ final class TryEffectAnalyzer {
         int propagatedEscape = (tryEscape < outerFloor) ? tryEscape : Integer.MAX_VALUE;
 
         for (int i = 0; i < catches.size(); i++) {
-            BabbleParser.CatchClauseContext cc = catches.get(i);
-            Type catchType = w.ec.checker.catchTargetType(cc);
-            if (cc.type() == null || catchesJavaThrowable(catchType)) {
+            TypedExpr.TypedCatch cc = catches.get(i);
+            Type catchType = cc.targetType();
+            if (!cc.hasExplicitType() || catchesJavaThrowable(catchType)) {
                 catchesAllNonError = true;
             }
             if (catchesJavaThrowable(catchType) || catchesJavaError(catchType)) {
                 catchesAllErrors = true;
             }
-            w.flow.env = new IdentityHashMap<>(catchEntryEnv);
-            Type boundType = w.ec.checker.typeOfDeclarationForEffects(cc);
+            w.flow.env = new HashMap<>(catchEntryEnv);
+            BindingId bindKey = cc.binding();
+            BindingInfo bindInfo = bindKey != null ? w.tree.bindingInfo(bindKey) : null;
+            Type boundType = bindInfo != null ? bindInfo.type() : catchType;
+            Object envKey = bindKey != null ? bindKey : cc;
             Reachability.Origin eOrig;
             if (boundType != null && w.ec.javaResolver.isDeeplyImmutable(boundType)) {
                 eOrig = Reachability.Origin.IMMUTABLE;
@@ -176,13 +177,13 @@ final class TryEffectAnalyzer {
                 if (tryHadNonLocalThrow || localRouted == null) {
                     Reachability.Origin nonLocal =
                             (!tryHermetic || !tryDeterministic)
-                                    ? Reachability.Origin.ofExternal(cc, false)
+                                    ? Reachability.Origin.ofExternal(envKey, false)
                                     : new Reachability.Origin(
                                             Reachability.Origin.EMPTY_BITS,
                                             false,
                                             false,
-                                            java.util.Set.of(cc),
-                                            new Reachability.PathKey(cc, List.of()));
+                                            java.util.Set.of(envKey),
+                                            new Reachability.PathKey(envKey, List.of()));
                     if (frame.nonLocalStoredOrigins != null) {
                         nonLocal =
                                 nonLocal.join(
@@ -193,26 +194,26 @@ final class TryEffectAnalyzer {
                             localRouted == null
                                     ? nonLocal
                                     : w.withLocalAliasKey(
-                                            localRouted.join(nonLocal), cc, boundType);
+                                            localRouted.join(nonLocal), envKey, boundType);
                 } else {
-                    eOrig = w.withLocalAliasKey(localRouted, cc, boundType);
+                    eOrig = w.withLocalAliasKey(localRouted, envKey, boundType);
                 }
             }
-            w.flow.env.put(cc, eOrig);
+            w.flow.env.put(envKey, eOrig);
             w.accum.nothrow = true;
             w.accum.throwsJavaError = false;
             w.flow.deepestThrowEscapeLevel = Integer.MAX_VALUE;
-            Reachability.Origin catchOrig = w.evalBlock(cc.catchBlock, false);
+            Reachability.Origin catchOrig = w.evalBlockExpr(cc.body(), false);
             int catchEscape = w.flow.deepestThrowEscapeLevel;
             allCatchesNothrow &= w.accum.nothrow && catchEscape >= outerFloor;
             anyCatchThrowsJavaError |= w.accum.throwsJavaError;
             if (catchEscape < outerFloor) {
                 propagatedEscape = Math.min(propagatedEscape, catchEscape);
             }
-            w.flow.env.remove(cc);
+            w.flow.env.remove(envKey);
             Map<Object, Reachability.Origin> afterCatch = w.flow.env;
             finallyEntryEnv = w.mergeEnvs(finallyEntryEnv, afterCatch);
-            Type catchBlockType = w.ec.checker.rawTypeOf(cc.catchBlock);
+            Type catchBlockType = cc.body() != null ? cc.body().type() : Type.NULL;
             if (catchBlockType != Type.NOTHING) {
                 normalExitEnv =
                         normalExitEnv == null ? afterCatch : w.mergeEnvs(normalExitEnv, afterCatch);
@@ -226,19 +227,22 @@ final class TryEffectAnalyzer {
 
         boolean finallyNothrow = true;
         boolean finallyThrowsJavaError = false;
-        if (ctx.finallyBlock != null) {
-            w.flow.env = new IdentityHashMap<>(finallyEntryEnv);
+        if (ctx.finallyBody() != null) {
+            w.flow.env = new HashMap<>(finallyEntryEnv);
             w.accum.nothrow = true;
             w.accum.throwsJavaError = false;
             w.flow.deepestThrowEscapeLevel = Integer.MAX_VALUE;
-            w.evalBlock(ctx.finallyBlock, false, true);
+            w.evalBlockExpr(ctx.finallyBody(), true);
             int finEscape = w.flow.deepestThrowEscapeLevel;
             finallyNothrow = w.accum.nothrow && finEscape >= outerFloor;
             finallyThrowsJavaError = w.accum.throwsJavaError;
             if (finEscape < outerFloor) {
                 propagatedEscape = Math.min(propagatedEscape, finEscape);
             }
-            w.ec.pass.analysis.effects().setTryFinallyNothrow(ctx, finallyNothrow);
+            if (finallyNothrow) {
+                w.tree.lowering().markTryFinallyNothrow(ctx.nodeId());
+            }
+            w.ec.host.loweringSink().onTryFinallyNothrow(ctx.astOrigin(), finallyNothrow);
             // Refresh pre-finally result origins against post-finally variable provenance so a
             // local stored or moved in `finally` cannot be returned with a stale `@UNIQUE` origin.
             resultOrig = Reachability.Origin.IMMUTABLE;
@@ -284,7 +288,7 @@ final class TryEffectAnalyzer {
             return orig;
         }
         Reachability.Origin refreshed = orig;
-        if (orig.uniqueOwner instanceof ParserRuleContext ownerDecl) {
+        if (orig.uniqueOwner instanceof BindingId ownerDecl) {
             Reachability.Origin now = postFinallyEnv.get(ownerDecl);
             if (now != null) {
                 if (now.moved) {
@@ -296,10 +300,10 @@ final class TryEffectAnalyzer {
             }
         }
         for (Object key : orig.directKeys) {
-            if (key instanceof ParserRuleContext decl) {
+            if (key instanceof BindingId decl) {
                 Reachability.Origin now = postFinallyEnv.get(decl);
                 if (now != null && !now.equals(refreshed)) {
-                    if (now.moved && refreshed.uniqueOwner == decl) {
+                    if (now.moved && Objects.equals(refreshed.uniqueOwner, decl)) {
                         return Reachability.Origin.MOVED;
                     }
                     boolean keepUnique = refreshed.unique && now.unique;

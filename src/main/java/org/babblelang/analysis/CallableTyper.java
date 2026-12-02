@@ -109,18 +109,13 @@ final class CallableTyper {
 
     List<Type.Parameter> functionParameters(BabbleParser.FunctionLiteralContext literal) {
         ScopeNode scope = checker.scopeOf(literal);
-        EffectChecker.CallableSummary summary =
-                checker.effectChecker != null
-                        ? checker.effectChecker.visibleSummary(literal)
-                        : null;
-        if (summary == null && !checker.inFile(literal) && checker.pass.session != null) {
-            summary = checker.pass.session.callableSummaries.get(literal);
-        }
-        if (checker.effectChecker != null && checker.checkingEffects && checker.inFile(literal)) {
-            checker.effectChecker.parseFunctionPrefix(literal, true);
+        EffectChecker.CallableSummary summary = checker.visibleSummaryOf(literal);
+        if (checker.effectModifiers != null && checker.checkingEffects && checker.inFile(literal)) {
+            checker.effectModifiers.parseFunctionPrefix(literal, true);
         }
         boolean untyped =
-                checker.effectChecker != null && checker.effectChecker.isCompletelyUntyped(literal);
+                checker.effectModifiers != null
+                        && checker.effectModifiers.isCompletelyUntyped(literal);
         List<BabbleParser.FnParamContext> decls = literal.fnParameters().fnParam();
         int kwStart = ScopeAnalysis.keywordOnlyStart(literal.fnParameters());
         List<Type.Parameter> result = new ArrayList<>(decls.size());
@@ -132,8 +127,8 @@ final class CallableTyper {
                             ? restElementType(parameter, scope)
                             : checker.parameterType(parameter, scope);
             EffectChecker.ParamMods pm =
-                    checker.effectChecker != null
-                            ? checker.effectChecker.parseParamMods(
+                    checker.effectModifiers != null
+                            ? checker.effectModifiers.parseParamMods(
                                     parameter, checker.checkingEffects && checker.inFile(literal))
                             : EffectChecker.ParamMods.NONE;
             boolean mut =

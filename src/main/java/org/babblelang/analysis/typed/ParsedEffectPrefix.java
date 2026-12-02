@@ -41,4 +41,16 @@ public record ParsedEffectPrefix(
         forwardedParamIndices =
                 forwardedParamIndices != null ? Set.copyOf(forwardedParamIndices) : Set.of();
     }
+
+    public org.babblelang.analysis.EffectSet toEffectSet() {
+        return org.babblelang.analysis.EffectSet.ofDeclared(
+                effects,
+                mutThis,
+                borrowThis,
+                explicitSharedThis,
+                uniqueReturn,
+                io,
+                explicitVolatile,
+                axiom);
+    }
 }

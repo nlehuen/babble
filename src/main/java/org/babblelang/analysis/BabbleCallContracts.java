@@ -1,0 +1,844 @@
+package org.babblelang.analysis;
+
+import java.util.ArrayList;
+import java.util.EnumSet;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import org.babblelang.analysis.typed.BindingId;
+import org.babblelang.analysis.typed.ParsedEffectPrefix;
+import org.babblelang.analysis.typed.TypedCallable;
+import org.babblelang.analysis.typed.TypedExpr;
+import org.babblelang.analysis.typed.TypedParam;
+import org.babblelang.analysis.typed.TypedTypeDecl;
+import org.babblelang.effects.Effect;
+
+/**
+ * ANTLR-free Babble call-contract builder and symbolic target resolver ({@code BIP052-D1}, {@code
+ * BIP053-I1}), extracted from {@link CallTargetResolver}.
+ */
+final class BabbleCallContracts {
+    record ResolvedBabbleTarget(
+            EffectChecker.CallableSummary summary,
+            SymbolicEffectSummary symbolic,
+            int invokedCbParamIdx) {}
+
+    private final EffectChecker ec;
+    private final CoreEffectAnalyzer w;
+
+    BabbleCallContracts(EffectChecker ec, CoreEffectAnalyzer w) {
+        this.ec = ec;
+        this.w = w;
+    }
+
+    CallContract buildBabbleContract(
+            EffectChecker.CallableSummary summary,
+            boolean isMethodCall,
+            Type resType,
+            Set<Integer> forwardedEffectParams,
+            SymbolicEffectSummary symbolic,
+            int targetCid) {
+        boolean effectiveBorrowRecv =
+                !isMethodCall
+                        || summary.effects().borrowThis()
+                        || (summary.purity().mutatesNothing()
+                                && !summary.effects().mutThis()
+                                && summary.effects().isNothrow()
+                                && ec.javaResolver.isDeeplyImmutable(resType));
+        CallContract.SlotMode recvMode =
+                isMethodCall
+                        ? new CallContract.SlotMode(
+                                summary.effects().mutThis(),
+                                summary.effects().mutThis() && !summary.deepMutThis(),
+                                effectiveBorrowRecv,
+                                false,
+                                summary.readsThis())
+                        : summary.receiverMode();
+        List<CallContract.CallbackClause> cbs;
+        if (!forwardedEffectParams.isEmpty()) {
+            cbs = buildForwardedCallbackClauses(forwardedEffectParams, symbolic);
+        } else if (symbolic != null && symbolic.isParametric()) {
+            cbs = buildSymbolicCallbackClauses(symbolic);
+        } else {
+            cbs = List.of();
+        }
+        Set<Object> retLocals = Set.of();
+        if (targetCid > 0) {
+            Set<BindingId> raw = ec.returnedFrameLocals.get(targetCid);
+            if (raw != null && !raw.isEmpty()) {
+                retLocals = Set.copyOf(raw);
+            }
+        }
+        boolean purePreserveFresh =
+                summary.returnKnown()
+                        && summary.purity() == Purity.PURE
+                        && !(isMethodCall && summary.effects().mutThis())
+                        && summary.frameWriteOwners().isEmpty();
+        CallContract.ReturnRecipe recipe =
+                new CallContract.ReturnRecipe.SummaryFlow(
+                        summary.returnKnown(),
+                        summary.returnThis(),
+                        summary.returnParams(),
+                        summary.returnExternal(),
+                        retLocals,
+                        purePreserveFresh);
+        boolean localFreshRecvConfined =
+                summary.effects().isHermetic()
+                        && effectiveBorrowRecv
+                        && summary.purity().mutatesNothing();
+        return new CallContract(
+                summary.effects(),
+                summary.throwsJavaError(),
+                false,
+                false,
+                false,
+                summary.frameReadOwners(),
+                summary.frameWriteOwners(),
+                recvMode,
+                summary.paramModes(),
+                false,
+                cbs,
+                recipe,
+                localFreshRecvConfined);
+    }
+
+    CallContract buildConstructorContract(
+            EffectChecker.CallableSummary cs,
+            Set<Integer> forwarded,
+            CallContract.ReturnRecipe recipe) {
+        return new CallContract(
+                cs.effects(),
+                cs.throwsJavaError(),
+                false,
+                false,
+                false,
+                cs.frameReadOwners(),
+                cs.frameWriteOwners(),
+                null,
+                cs.paramModes(),
+                false,
+                buildForwardedCallbackClauses(forwarded, null),
+                recipe,
+                false);
+    }
+
+    private List<CallContract.CallbackClause> buildForwardedCallbackClauses(
+            Set<Integer> forwarded, SymbolicEffectSummary concreteSym) {
+        if (forwarded.isEmpty()) {
+            return List.of();
+        }
+        List<CallContract.CallbackClause> cbs = new ArrayList<>(forwarded.size());
+        for (int pIdx : forwarded) {
+            CallContract.CallbackReturnSink sink =
+                    concreteSym != null
+                            ? concreteSym.returnSinkFor(pIdx)
+                            : CallContract.CallbackReturnSink.ESCAPED;
+            cbs.add(
+                    new CallContract.CallbackClause(
+                            pIdx,
+                            CallContract.CallbackInvocation.SYNCHRONOUS,
+                            true,
+                            null,
+                            sink,
+                            null));
+        }
+        return List.copyOf(cbs);
+    }
+
+    private List<CallContract.CallbackClause> buildSymbolicCallbackClauses(
+            SymbolicEffectSummary sym) {
+        List<CallContract.CallbackClause> cbs = new ArrayList<>();
+        for (int cbIdx = sym.calledCallbacks.nextSetBit(0);
+                cbIdx >= 0;
+                cbIdx = sym.calledCallbacks.nextSetBit(cbIdx + 1)) {
+            long[] pm =
+                    (cbIdx < sym.paramFlow.length && sym.paramFlow[cbIdx] != null)
+                            ? sym.paramFlow[cbIdx]
+                            : new long[0];
+            boolean[] tf =
+                    (cbIdx < sym.thisFlow.length && sym.thisFlow[cbIdx] != null)
+                            ? sym.thisFlow[cbIdx]
+                            : new boolean[0];
+            boolean[] ef =
+                    (cbIdx < sym.extFlow.length && sym.extFlow[cbIdx] != null)
+                            ? sym.extFlow[cbIdx]
+                            : new boolean[0];
+            CallContract.CallbackArgFlow flow =
+                    new CallContract.CallbackArgFlow(pm, tf, ef, new boolean[0]);
+            cbs.add(
+                    new CallContract.CallbackClause(
+                            cbIdx,
+                            CallContract.CallbackInvocation.SYNCHRONOUS,
+                            false,
+                            flow,
+                            sym.returnSinkFor(cbIdx),
+                            null));
+        }
+        return List.copyOf(cbs);
+    }
+
+    List<CallTransfer.CallArg> buildBabbleArgs(
+            TypedExpr call,
+            List<Type.Parameter> calleeParams,
+            Set<Integer> forwardedEffectParams,
+            SymbolicEffectSummary parametricSym,
+            List<TypedExpr.CallArg> args,
+            TypedExpr[] argExprs,
+            String[] argLabels,
+            Reachability.Origin[] argOrigins,
+            LoweringTargets.SpreadAdapt[] explicitAdapts) {
+        LoweringTargets.SpreadAdapt[] callAdapts =
+                explicitAdapts != null
+                        ? explicitAdapts
+                        : w.tree.typingFacts().resolvedSpreadAdapts(call.nodeId());
+        List<CallTransfer.CallArg> out = new ArrayList<>(args.size());
+        for (int i = 0; i < args.size(); i++) {
+            int pIdx = ArgumentBinder.parameterIndexForArg(calleeParams, args, i);
+            Type argType = w.effectiveType(argExprs[i]);
+            Reachability.Origin effectiveOrig = argOrigins[i];
+            boolean copiedSpread = false;
+            boolean mutCopiedSpread = false;
+            if (args.get(i).isSpread()) {
+                w.recordTargetRead(argOrigins[i], argType);
+                LoweringTargets.SpreadAdapt adapt =
+                        callAdapts != null && i < callAdapts.length
+                                ? callAdapts[i]
+                                : args.get(i).spreadAdapt();
+                if (adapt != null
+                        && (adapt.kind() == LoweringTargets.SpreadKind.TO_LIST_COPY
+                                || adapt.kind() == LoweringTargets.SpreadKind.TO_ARRAY)) {
+                    copiedSpread = true;
+                    Type unwrappedArg = TypeAlgebra.unwrapFrozen(Type.withoutNull(argType));
+                    if (!(unwrappedArg instanceof Type.Array)) {
+                        TypeChecker.ForIterableInfo iterInfo =
+                                ec.host.resolveForIterableInfo(argType);
+                        if (iterInfo != null) {
+                            OperatorAndLoopEffectAnalyzer.applyForIterableEffects(
+                                    w,
+                                    argType,
+                                    iterInfo,
+                                    argOrigins[i],
+                                    argExprs[i],
+                                    new boolean[3]);
+                        } else {
+                            w.accum.nothrow = false;
+                        }
+                    }
+                    Type elemType = ec.host.extractSequenceElement(argType);
+                    if ((elemType != null && ec.javaResolver.isDeeplyImmutable(elemType))
+                            || w.isUnattachedUniqueOrImmutable(argOrigins[i], argType)) {
+                        effectiveOrig = Reachability.Origin.ofUnique(argExprs[i], null, false);
+                    } else {
+                        mutCopiedSpread = true;
+                        effectiveOrig =
+                                Reachability.Origin.ofUnique(argExprs[i], null, false)
+                                        .absorbElement(argOrigins[i]);
+                    }
+                }
+            }
+            String pName =
+                    pIdx >= 0 && pIdx < calleeParams.size()
+                            ? calleeParams.get(pIdx).name()
+                            : ("#" + i);
+            boolean isForwardedSlot = forwardedEffectParams.contains(pIdx);
+            boolean isSymbolicCbSlot =
+                    parametricSym != null && pIdx >= 0 && parametricSym.calledCallbacks.get(pIdx);
+            boolean forwardedParam =
+                    (isForwardedSlot || isSymbolicCbSlot) && isForwardedParamExpr(argExprs[i]);
+            int ownerSymIdx =
+                    isSymbolicCbSlot && !forwardedParam
+                            ? w.resolveParamCallbackIndex(argExprs[i])
+                            : -1;
+            List<CallTransfer.CallbackCandidate> candidates = List.of();
+            if ((isForwardedSlot || isSymbolicCbSlot) && !forwardedParam && ownerSymIdx < 0) {
+                candidates = buildBabbleCallbackCandidates(argType, effectiveOrig);
+            }
+            out.add(
+                    new CallTransfer.CallArg(
+                            pIdx,
+                            pName,
+                            argLabels[i],
+                            argExprs[i],
+                            argType,
+                            argOrigins[i],
+                            effectiveOrig,
+                            copiedSpread,
+                            mutCopiedSpread,
+                            InitEffectAnalyzer.isDirectThisExpr(argExprs[i]),
+                            true,
+                            forwardedParam,
+                            ownerSymIdx,
+                            candidates));
+        }
+        return out;
+    }
+
+    private List<CallTransfer.CallbackCandidate> buildBabbleCallbackCandidates(
+            Type argType, Reachability.Origin argOrig) {
+        List<CallTransfer.CallbackCandidate> out = new ArrayList<>();
+        for (Type m : Type.membersOf(argType)) {
+            if (m instanceof Type.Function f) {
+                out.add(candidateForFunction(f, argOrig));
+            } else if (m instanceof Type.Overloaded ov) {
+                for (Type.Function f : ov.alternatives()) {
+                    out.add(candidateForFunction(f, argOrig));
+                }
+            } else if (m instanceof Type.JavaMethod jm) {
+                EffectChecker.JavaCallProfile prof =
+                        ec.javaResolver.resolveJavaMethodProfile(jm.owner(), jm.name());
+                out.add(
+                        new CallTransfer.CallbackCandidate(
+                                false,
+                                prof.effects(),
+                                !prof.effects().isNothrow(),
+                                prof.receiverMode(),
+                                prof.paramModes(),
+                                Set.of(),
+                                Set.of(),
+                                false,
+                                jm.name(),
+                                false,
+                                argOrig != null
+                                        ? argOrig.flattenElements()
+                                        : Reachability.Origin.IMMUTABLE,
+                                false,
+                                EffectChecker.EMPTY_SUMMARY_BITS));
+            } else if (m instanceof Type.ClassValue cv && !cv.node().isInterface()) {
+                int ctorCount = Math.max(1, cv.node().constructors.size());
+                boolean added = false;
+                for (int ci = 0; ci < ctorCount; ci++) {
+                    EffectChecker.CallableSummary cs = ec.constructorSummary(cv.node(), ci);
+                    if (cs == null) {
+                        continue;
+                    }
+                    added = true;
+                    out.add(
+                            new CallTransfer.CallbackCandidate(
+                                    false,
+                                    cs.effects(),
+                                    cs.throwsJavaError(),
+                                    CallContract.SlotMode.CONST_BORROW,
+                                    cs.paramModes(),
+                                    cs.frameReadOwners(),
+                                    cs.frameWriteOwners(),
+                                    false,
+                                    null,
+                                    false,
+                                    argOrig != null
+                                            ? argOrig.flattenElements()
+                                            : Reachability.Origin.IMMUTABLE,
+                                    false,
+                                    cs.ctorStoredParams()));
+                }
+                if (!added) {
+                    out.add(CallTransfer.CallbackCandidate.UNKNOWN);
+                }
+            } else if (m != Type.ERROR && m != Type.NULL) {
+                out.add(CallTransfer.CallbackCandidate.UNKNOWN);
+            }
+        }
+        return out;
+    }
+
+    private CallTransfer.CallbackCandidate candidateForFunction(
+            Type.Function fn, Reachability.Origin argOrig) {
+        int cid = w.tree.typingFacts().functionLiteralId(fn);
+        boolean immRet = ec.javaResolver.isDeeplyImmutable(fn.result());
+        if (cid > 0 && ec.summaries.containsKey(cid)) {
+            EffectChecker.CallableSummary sum = ec.summaries.get(cid);
+            Reachability.Origin retOrig =
+                    immRet
+                            ? Reachability.Origin.IMMUTABLE
+                            : JavaCallLowering.computeCandidateReturnOrigin(
+                                    ec, w, cid, sum, argOrig);
+            return new CallTransfer.CallbackCandidate(
+                    false,
+                    sum.effects(),
+                    sum.throwsJavaError(),
+                    sum.receiverMode(),
+                    sum.paramModes(),
+                    sum.frameReadOwners(),
+                    sum.frameWriteOwners(),
+                    false,
+                    null,
+                    isLexicallyEnclosedInWalker(cid),
+                    retOrig,
+                    sum.returnKnown(),
+                    sum.returnParams());
+        }
+        CallContract.SlotMode[] pModes = slotModesFromParameters(fn.parameters());
+        return new CallTransfer.CallbackCandidate(
+                false,
+                fn.effects(),
+                !fn.effects().isNothrow(),
+                new CallContract.SlotMode(
+                        fn.effects().mutThis(), false, fn.effects().borrowThis(), false, true),
+                pModes,
+                Set.of(),
+                Set.of(),
+                false,
+                null,
+                false,
+                immRet || argOrig == null
+                        ? Reachability.Origin.IMMUTABLE
+                        : argOrig.flattenElements(),
+                immRet,
+                EffectChecker.EMPTY_SUMMARY_BITS);
+    }
+
+    Map<Integer, List<CallTransfer.CallbackCandidate>> buildOmittedSymbolicDefaults(
+            SymbolicEffectSummary sym, List<CallTransfer.CallArg> callArgs) {
+        Set<Integer> supplied = new HashSet<>();
+        for (CallTransfer.CallArg a : callArgs) {
+            if (a.formalIndex() >= 0) {
+                supplied.add(a.formalIndex());
+            }
+        }
+        Map<Integer, List<CallTransfer.CallbackCandidate>> out = new HashMap<>();
+        for (int cbIdx = sym.calledCallbacks.nextSetBit(0);
+                cbIdx >= 0;
+                cbIdx = sym.calledCallbacks.nextSetBit(cbIdx + 1)) {
+            if (supplied.contains(cbIdx)) {
+                continue;
+            }
+            EffectSet defEff =
+                    cbIdx < sym.defaultCallbackEffects.length
+                                    && sym.defaultCallbackEffects[cbIdx] != null
+                            ? sym.defaultCallbackEffects[cbIdx]
+                            : EffectSet.EMPTY;
+            out.put(
+                    cbIdx,
+                    List.of(
+                            new CallTransfer.CallbackCandidate(
+                                    false,
+                                    defEff,
+                                    !defEff.isNothrow(),
+                                    CallContract.SlotMode.CONST_BORROW,
+                                    new CallContract.SlotMode[0],
+                                    Set.of(),
+                                    Set.of(),
+                                    false,
+                                    null,
+                                    false,
+                                    Reachability.Origin.IMMUTABLE)));
+        }
+        return out;
+    }
+
+    Map<Integer, List<CallTransfer.CallbackCandidate>> buildOmittedCallbackDefaults(
+            Type.Function fn, List<CallTransfer.CallArg> callArgs) {
+        return buildOmittedCallbackDefaults(fn.parameters(), fn.forwardedEffectParams(), callArgs);
+    }
+
+    Map<Integer, List<CallTransfer.CallbackCandidate>> buildOmittedCallbackDefaults(
+            List<Type.Parameter> params,
+            Set<Integer> forwarded,
+            List<CallTransfer.CallArg> callArgs) {
+        if (forwarded.isEmpty()) {
+            return Map.of();
+        }
+        Set<Integer> supplied = new HashSet<>();
+        for (CallTransfer.CallArg a : callArgs) {
+            if (a.formalIndex() >= 0) {
+                supplied.add(a.formalIndex());
+            }
+        }
+        Map<Integer, List<CallTransfer.CallbackCandidate>> out = new HashMap<>();
+        for (int pIdx : forwarded) {
+            if (supplied.contains(pIdx) || pIdx < 0 || pIdx >= params.size()) {
+                continue;
+            }
+            Type paramType = params.get(pIdx).type();
+            List<CallTransfer.CallbackCandidate> defs = new ArrayList<>();
+            for (Type m : Type.membersOf(paramType)) {
+                if (m instanceof Type.Function f) {
+                    defs.add(candidateForStaticFunctionType(f));
+                } else if (m instanceof Type.Overloaded ov) {
+                    for (Type.Function f : ov.alternatives()) {
+                        defs.add(candidateForStaticFunctionType(f));
+                    }
+                }
+            }
+            if (!defs.isEmpty()) {
+                out.put(pIdx, defs);
+            }
+        }
+        return out;
+    }
+
+    private CallTransfer.CallbackCandidate candidateForStaticFunctionType(Type.Function fn) {
+        return new CallTransfer.CallbackCandidate(
+                false,
+                fn.effects(),
+                !fn.effects().isNothrow(),
+                new CallContract.SlotMode(
+                        fn.effects().mutThis(), false, fn.effects().borrowThis(), false, true),
+                slotModesFromParameters(fn.parameters()),
+                Set.of(),
+                Set.of(),
+                false,
+                null,
+                false,
+                Reachability.Origin.IMMUTABLE);
+    }
+
+    private CallContract.SlotMode[] slotModesFromParameters(List<Type.Parameter> params) {
+        CallContract.SlotMode[] out = new CallContract.SlotMode[params.size()];
+        for (int i = 0; i < params.size(); i++) {
+            Type.Parameter p = params.get(i);
+            out[i] =
+                    new CallContract.SlotMode(
+                            p.mut(),
+                            false,
+                            p.borrow(),
+                            p.unique(),
+                            !ec.javaResolver.isDeeplyImmutable(p.type()));
+        }
+        return out;
+    }
+
+    Set<Integer> constructorForwardedParams(TypedTypeDecl td, int ctorIdx) {
+        if (td == null) {
+            return Set.of();
+        }
+        for (TypedCallable init : td.inits()) {
+            if (init.isConstructor() && init.ctorIndex() == ctorIdx) {
+                return init.forwardedParams();
+            }
+        }
+        return Set.of();
+    }
+
+    boolean isForwardedParamExpr(TypedExpr expr) {
+        if (expr == null) {
+            return false;
+        }
+        TypedExpr unwrapped = CoreEffectAnalyzer.unwrapParens(expr);
+        if (!(unwrapped instanceof TypedExpr.VarRef ref) || ref.binding() == null) {
+            return false;
+        }
+        BindingId decl = ref.binding();
+        return forwardsParameter(decl);
+    }
+
+    private boolean forwardsParameter(BindingId decl) {
+        Integer idx = w.config.paramIndex().get(decl);
+        if (idx != null && w.config.forwardedParams().contains(idx)) {
+            return true;
+        }
+        if (w.ownerCallable != null && w.ownerCallable.pseudoForwarded().containsKey(decl)) {
+            return true;
+        }
+        if (decl.kind() == BindingId.BindingKind.PARAM) {
+            for (int encCid : w.callingFrameChain) {
+                TypedCallable encFn = w.tree.callable(encCid);
+                if (encFn == null) {
+                    continue;
+                }
+                if (encFn.pseudoForwarded().containsKey(decl)) {
+                    w.accum.nothrow = false;
+                    w.accum.terminating = false;
+                    return true;
+                }
+                for (TypedParam tp : encFn.params()) {
+                    if (decl.equals(tp.binding()) && encFn.forwardedParams().contains(tp.index())) {
+                        w.accum.nothrow = false;
+                        w.accum.terminating = false;
+                        return true;
+                    }
+                }
+            }
+        }
+        return false;
+    }
+
+    private EffectSet withCapturedCallbackEffects(Type.Function fn) {
+        EffectSet effects = fn.effects();
+        for (String name : fn.capturedCallings()) {
+            TypedParam found = resolveEnclosingParamByName(name);
+            if (found != null && found.binding() != null) {
+                if (forwardsParameter(found.binding())) {
+                    w.accum.stmtHasSideEffect = true;
+                    continue;
+                }
+                if (found.type() instanceof Type.Function cb) {
+                    effects = effects.combineForwarded(cb.effects());
+                    continue;
+                }
+            }
+            effects = effects.combineForwarded(EffectSet.IO_DECLARED);
+        }
+        return effects;
+    }
+
+    private TypedParam resolveEnclosingParamByName(String name) {
+        TypedCallable cur = w.ownerCallable;
+        Set<Integer> visited = new HashSet<>();
+        while (cur != null && visited.add(cur.id())) {
+            for (TypedParam p : cur.params()) {
+                if (name.equals(p.name())) {
+                    return p;
+                }
+            }
+            cur = cur.enclosingCallableId() > 0 ? w.tree.callable(cur.enclosingCallableId()) : null;
+        }
+        return null;
+    }
+
+    private int resolveDirectForwardedParamIndex(TypedExpr expr) {
+        if (expr == null) {
+            return -1;
+        }
+        TypedExpr unwrapped = CoreEffectAnalyzer.unwrapParens(expr);
+        if (!(unwrapped instanceof TypedExpr.VarRef ref) || ref.binding() == null) {
+            return -1;
+        }
+        Integer idx = w.config.paramIndex().get(ref.binding());
+        return (idx != null && w.config.forwardedParams().contains(idx)) ? idx : -1;
+    }
+
+    private EffectChecker.CallableSummary unforwardedEnclosingCallingSummary(
+            Type.Function fn, TypedExpr calleeExpr) {
+        if (calleeExpr == null) {
+            return null;
+        }
+        TypedExpr unwrapped = CoreEffectAnalyzer.unwrapParens(calleeExpr);
+        if (!(unwrapped instanceof TypedExpr.VarRef ref) || ref.binding() == null) {
+            return null;
+        }
+        if (!InitEffectAnalyzer.isEnclosingCallingParam(w.tree, w.ownerCallableId, ref.binding())) {
+            return null;
+        }
+        w.accum.stmtHasSideEffect = true;
+        int n = fn.parameters().size();
+        boolean[] mp = new boolean[n];
+        boolean[] bp = new boolean[n];
+        boolean[] up = new boolean[n];
+        for (int i = 0; i < n; i++) {
+            mp[i] = fn.parameters().get(i).mut();
+            bp[i] = fn.parameters().get(i).borrow();
+            up[i] = fn.parameters().get(i).unique();
+        }
+        return new EffectChecker.CallableSummary(EffectSet.IO_DECLARED, mp, bp, up);
+    }
+
+    ResolvedBabbleTarget resolveBabbleCallTarget(
+            Type.Function fn,
+            TypedExpr calleeExpr,
+            TypedExpr receiverExpr,
+            List<TypedExpr.CallArg> args,
+            Reachability.Origin[] argOrigins) {
+        if (isForwardedParamExpr(calleeExpr)) {
+            w.accum.stmtHasSideEffect = true;
+            MatchEffectAnalyzer.checkCaseForwardedCallback(w, calleeExpr);
+            int n = fn.parameters().size();
+            boolean[] mp = new boolean[n];
+            boolean[] bp = new boolean[n];
+            boolean[] up = new boolean[n];
+            for (int i = 0; i < n; i++) {
+                mp[i] = fn.parameters().get(i).mut();
+                bp[i] = fn.parameters().get(i).borrow();
+                up[i] = fn.parameters().get(i).unique();
+            }
+            EffectSet pureModForward =
+                    EffectSet.ofInferred(
+                            EnumSet.of(
+                                    Effect.PURE,
+                                    Effect.HERMETIC,
+                                    Effect.DETERMINISTIC,
+                                    Effect.NOTHROW),
+                            false,
+                            true,
+                            fn.effects().uniqueResult(),
+                            true);
+            return new ResolvedBabbleTarget(
+                    new EffectChecker.CallableSummary(pureModForward, mp, bp, up),
+                    null,
+                    resolveDirectForwardedParamIndex(calleeExpr));
+        }
+
+        EffectChecker.CallableSummary unforwarded =
+                unforwardedEnclosingCallingSummary(fn, calleeExpr);
+        if (unforwarded != null) {
+            return new ResolvedBabbleTarget(unforwarded, null, -1);
+        }
+
+        int cbParamIdx = w.resolveParamCallbackIndex(calleeExpr);
+        if (cbParamIdx >= 0) {
+            w.accum.stmtHasSideEffect = true;
+            w.symbolic.calledCallbacks.set(cbParamIdx);
+            for (int i = 0; i < args.size(); i++) {
+                int slotIdx = ArgumentBinder.parameterIndexForArg(fn.parameters(), args, i);
+                if (slotIdx >= 0) {
+                    w.recordCallbackArgFlow(cbParamIdx, slotIdx, argOrigins[i]);
+                }
+            }
+            int n = fn.parameters().size();
+            boolean[] mp = new boolean[n];
+            boolean[] bp = EffectChecker.allTrue(n);
+            boolean[] up = new boolean[n];
+            for (int i = 0; i < n; i++) {
+                up[i] = fn.parameters().get(i).unique();
+                if (up[i]) {
+                    bp[i] = false;
+                }
+            }
+            EffectSet pureResidual =
+                    EffectSet.ofInferred(
+                            EnumSet.of(
+                                    Effect.PURE,
+                                    Effect.HERMETIC,
+                                    Effect.DETERMINISTIC,
+                                    Effect.NOTHROW),
+                            false,
+                            true,
+                            fn.effects().uniqueResult(),
+                            true);
+            return new ResolvedBabbleTarget(
+                    new EffectChecker.CallableSummary(pureResidual, mp, bp, up), null, cbParamIdx);
+        }
+
+        if (OperatorTypes.isBuiltinFunction(fn)) {
+            int n = fn.parameters().size();
+            boolean[] mp = new boolean[n];
+            boolean[] bp = new boolean[n];
+            boolean[] up = new boolean[n];
+            for (int i = 0; i < n; i++) {
+                mp[i] = fn.parameters().get(i).mut();
+                bp[i] = fn.parameters().get(i).borrow();
+                up[i] = fn.parameters().get(i).unique();
+            }
+            return new ResolvedBabbleTarget(
+                    new EffectChecker.CallableSummary(fn.effects(), mp, bp, up), null, -1);
+        }
+
+        int targetCid = resolveConcreteBabbleTarget(fn, receiverExpr);
+        TypedCallable targetCallable = targetCid > 0 ? w.tree.callable(targetCid) : null;
+        if (targetCallable != null && !targetCallable.pseudoForwarded().isEmpty()) {
+            targetCallable = null;
+            targetCid = -1;
+        } else if (targetCallable != null) {
+            ParsedEffectPrefix targetPrefix = targetCallable.declaredEffects();
+            SymbolicEffectSummary sym = ec.symbolicSummaries.get(targetCid);
+            if (!targetPrefix.axiom()
+                    && !targetPrefix.explicitVolatile()
+                    && !targetPrefix.io()
+                    && fn.forwardedEffectParams().isEmpty()
+                    && sym != null
+                    && sym.isParametric()) {
+                return new ResolvedBabbleTarget(residualSummaryOf(sym), sym, -1);
+            }
+            EffectChecker.CallableSummary base = ec.summaries.get(targetCid);
+            if (base != null) {
+                EffectChecker.CallableSummary resolved;
+                if (targetCid != w.ownerCallableId
+                        && (targetPrefix.io() || targetPrefix.explicitVolatile())) {
+                    EffectChecker.CallableSummary vis = ec.visibleSummaries.get(targetCid);
+                    resolved = vis != null ? vis : ec.buildVisibleSummary(targetCallable, base);
+                } else {
+                    resolved = ec.visibleSummaries.getOrDefault(targetCid, base);
+                }
+                return new ResolvedBabbleTarget(resolved, sym, -1);
+            }
+        } else if (!(receiverExpr != null
+                && w.effectiveType(receiverExpr) instanceof Type.Instance inst
+                && inst.node().isInterface())) {
+            EffectChecker.CallableSummary sessionSum = ec.host.externalSummaryOf(fn);
+            if (sessionSum != null) {
+                return new ResolvedBabbleTarget(sessionSum, null, -1);
+            }
+            TypedModuleSummary.CallableEffectTemplate template = ec.host.remoteCallableTemplate(fn);
+            if (template != null) {
+                SymbolicEffectSummary sym = template.summary();
+                if (sym.isParametric() && fn.forwardedEffectParams().isEmpty()) {
+                    return new ResolvedBabbleTarget(residualSummaryOf(sym), sym, -1);
+                }
+                return new ResolvedBabbleTarget(template.base(), sym, -1);
+            }
+        }
+
+        int n = fn.parameters().size();
+        boolean[] mp = new boolean[n];
+        boolean[] bp = new boolean[n];
+        boolean[] up = new boolean[n];
+        boolean[] rp = new boolean[n];
+        for (int i = 0; i < n; i++) {
+            Type.Parameter p = fn.parameters().get(i);
+            mp[i] = p.mut();
+            bp[i] = p.borrow();
+            up[i] = p.unique();
+            rp[i] = !ec.javaResolver.isDeeplyImmutable(p.type());
+        }
+        EffectSet effects =
+                fn.capturedCallings().isEmpty() ? fn.effects() : withCapturedCallbackEffects(fn);
+        EffectChecker.CallableSummary sigSum =
+                new EffectChecker.CallableSummary(
+                        effects,
+                        mp,
+                        bp,
+                        up,
+                        Set.of(),
+                        Set.of(),
+                        effects.mutThis(),
+                        EffectChecker.EMPTY_SUMMARY_BITS,
+                        false,
+                        false,
+                        false,
+                        EffectChecker.EMPTY_SUMMARY_BITS,
+                        rp,
+                        true,
+                        !effects.isNothrow());
+        return new ResolvedBabbleTarget(sigSum, null, -1);
+    }
+
+    private static EffectChecker.CallableSummary residualSummaryOf(SymbolicEffectSummary sym) {
+        return new EffectChecker.CallableSummary(
+                sym.residualEffects,
+                sym.residualMutParams,
+                sym.residualBorrowParams,
+                sym.base.uniqueParams(),
+                sym.base.frameReadOwners(),
+                sym.base.frameWriteOwners(),
+                sym.base.deepMutThis(),
+                sym.base.returnParams(),
+                sym.base.returnThis(),
+                sym.base.returnExternal(),
+                sym.base.returnKnown(),
+                sym.base.ctorStoredParams(),
+                sym.residualReadParams,
+                sym.residualReadsThis,
+                sym.base.throwsJavaError());
+    }
+
+    private int resolveConcreteBabbleTarget(Type.Function fn, TypedExpr receiverExpr) {
+        if (receiverExpr != null) {
+            Type recvType = w.effectiveType(receiverExpr);
+            if (recvType instanceof Type.Instance inst && inst.node().isInterface()) {
+                return -1;
+            }
+        }
+        return w.tree.typingFacts().functionLiteralId(fn);
+    }
+
+    boolean isLexicallyEnclosedInWalker(int targetCid) {
+        TypedCallable cur = w.tree.callable(targetCid);
+        if (cur == null || cur.ownerTypeDeclId() > 0) {
+            return false;
+        }
+        int encCid = cur.enclosingCallableId();
+        Set<Integer> visited = new HashSet<>();
+        while (encCid > 0 && visited.add(encCid)) {
+            if (encCid == w.ownerCallableId || w.frameChain.contains(encCid)) {
+                return true;
+            }
+            TypedCallable enc = w.tree.callable(encCid);
+            if (enc == null || enc.ownerTypeDeclId() > 0) {
+                return false;
+            }
+            encCid = enc.enclosingCallableId();
+        }
+        return false;
+    }
+}

@@ -193,8 +193,7 @@ final class TypedModuleSummary {
                     checker.walk.output.functionLiterals.entrySet()) {
                 if (checker.inFile(entry.getValue())) {
                     TypedModuleSummary.CallableEffectTemplate tpl =
-                            checker.effectChecker.buildCallableTemplate(
-                                    entry.getValue(), entry.getKey());
+                            checker.buildCallableTemplate(entry.getValue(), entry.getKey());
                     if (tpl != null) {
                         callableTemplates.put(entry.getKey(), tpl);
                     }
@@ -231,11 +230,11 @@ final class TypedModuleSummary {
                                 frozenDeclarations(checker),
                                 frozenMembers(pass, checker),
                                 refs.frozenSingletons(),
-                                checker.effectChecker != null
-                                        ? checker.effectChecker.committedAxioms()
+                                checker.effectModifiers != null
+                                        ? checker.effectModifiers.committedAxioms()
                                         : AxiomData.AxiomTable.EMPTY,
                                 checker.effectChecker != null
-                                        ? checker.effectChecker.committedCallableSummaries()
+                                        ? checker.committedCallableSummaries()
                                         : Map.of()));
     }
 

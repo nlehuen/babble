@@ -9,54 +9,69 @@ import java.util.EnumSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
-import org.antlr.v4.runtime.ParserRuleContext;
+import org.babblelang.analysis.typed.BindingId;
+import org.babblelang.analysis.typed.TypedExpr;
 import org.babblelang.effects.Effect;
-import org.babblelang.parser.BabbleParser;
 import org.babblelang.runtime.jvm.JavaTypes;
 
 /**
- * Reflection-aware adapter lowering Java methods, constructors, and functional interface SAM
- * wrappers into ANTLR-free {@link CallContract} + {@link CallTransfer.CallSiteInput} bundles for
- * {@link CallTransfer#apply} ({@code BIP052-D1}, {@code BIP052-I3}).
- *
- * <p>Absorbs {@code CallEffectAnalyzer.applyJavaCall}, {@code propagateSamCallbackEffects}, and
- * {@code JavaCallResultOrigins}.
+ * ANTLR-free, reflection-aware adapter lowering Java methods, constructors, and functional
+ * interface SAM wrappers into {@link CallContract} + {@link CallTransfer.CallSiteInput} bundles for
+ * {@link CallTransfer#apply} ({@code BIP052-D1}, {@code BIP052-I3}, {@code BIP053-I1}).
  */
 final class JavaCallLowering {
     private JavaCallLowering() {}
 
-    /**
-     * Lowers any Java method, constructor, or SAM wrapper call to {@link CallContract} + {@link
-     * CallTransfer#apply}, or returns {@code null} if {@code call} is not a Java call.
-     */
+    static boolean hasResolvedMethod(TypedExpr.CallJava cj) {
+        return cj != null && cj.member() != null && cj.member().method() != null;
+    }
+
     static Reachability.Origin tryEvalJavaCall(
             EffectChecker ec,
-            EffectBodyWalker w,
+            CoreEffectAnalyzer w,
             CallTargetResolver resolver,
-            ParserRuleContext call,
-            BabbleParser.ExpressionContext calleeExpr,
+            TypedExpr call,
+            String calleeLabel,
             Type calleeType,
-            BabbleParser.ExpressionContext receiverExpr,
+            TypedExpr receiverExpr,
             Reachability.Origin recvOrig,
             Reachability.Origin calleeOrig,
-            BabbleParser.ExpressionContext[] argExprs,
+            TypedExpr[] argExprs,
+            String[] argLabels,
             Reachability.Origin[] argOrigins,
             Type resType) {
-        Method rm = ec.checker.resolvedJavaMethodOf(call);
-        if (rm != null) {
-            return evalResolvedMethod(
-                    ec,
-                    w,
-                    resolver,
-                    call,
-                    calleeExpr,
-                    rm,
-                    receiverExpr,
-                    recvOrig,
-                    calleeOrig,
-                    argExprs,
-                    argOrigins,
-                    resType);
+        if (call instanceof TypedExpr.CallJava cj && cj.member() != null) {
+            if (cj.member().method() != null) {
+                return evalResolvedMethod(
+                        ec,
+                        w,
+                        resolver,
+                        cj,
+                        calleeLabel,
+                        cj.member().method(),
+                        cj.isVarArgs(),
+                        receiverExpr,
+                        recvOrig,
+                        calleeOrig,
+                        argExprs,
+                        argLabels,
+                        argOrigins,
+                        resType);
+            }
+            if (cj.member().constructor() != null) {
+                return evalResolvedConstructor(
+                        ec,
+                        w,
+                        resolver,
+                        cj,
+                        calleeLabel,
+                        cj.member().constructor(),
+                        cj.isVarArgs(),
+                        argExprs,
+                        argLabels,
+                        argOrigins,
+                        resType);
+            }
         }
         if (calleeType instanceof Type.JavaMethod jm) {
             return evalDynamicMethod(
@@ -64,89 +79,96 @@ final class JavaCallLowering {
                     w,
                     resolver,
                     call,
-                    calleeExpr,
+                    calleeLabel,
                     jm,
                     receiverExpr,
                     recvOrig,
                     calleeOrig,
                     argExprs,
+                    argLabels,
                     argOrigins,
                     resType);
         }
-        Constructor<?> rc = ec.checker.resolvedJavaConstructorOf(call);
-        if (rc != null) {
-            return evalResolvedConstructor(
-                    ec, w, resolver, call, calleeExpr, rc, argExprs, argOrigins, resType);
-        }
         if (calleeType instanceof Type.JavaClassValue jcv) {
             return evalClassValueCall(
-                    ec, w, resolver, call, calleeExpr, jcv, argExprs, argOrigins, resType);
+                    ec,
+                    w,
+                    resolver,
+                    call,
+                    calleeLabel,
+                    jcv,
+                    argExprs,
+                    argLabels,
+                    argOrigins,
+                    resType);
         }
         return null;
     }
 
     static Reachability.Origin evalResolvedMethod(
             EffectChecker ec,
-            EffectBodyWalker w,
+            CoreEffectAnalyzer w,
             CallTargetResolver resolver,
-            ParserRuleContext call,
-            BabbleParser.ExpressionContext calleeExpr,
+            TypedExpr call,
+            String calleeLabel,
             Method rm,
-            BabbleParser.ExpressionContext receiverExpr,
+            boolean varArgs,
+            TypedExpr receiverExpr,
             Reachability.Origin recvOrig,
             Reachability.Origin calleeOrig,
-            BabbleParser.ExpressionContext[] argExprs,
+            TypedExpr[] argExprs,
+            String[] argLabels,
             Reachability.Origin[] argOrigins,
             Type resType) {
         EffectChecker.JavaCallProfile profile =
                 ec.javaResolver.resolveJavaMethodProfile(rm.getDeclaringClass(), rm.getName(), rm);
-        BabbleParser.ExpressionContext instanceRecv =
-                Modifier.isStatic(rm.getModifiers()) ? null : receiverExpr;
+        TypedExpr instanceRecv = Modifier.isStatic(rm.getModifiers()) ? null : receiverExpr;
         return applyJavaCall(
                 ec,
                 w,
                 resolver,
                 call,
-                calleeExpr,
+                calleeLabel,
                 profile,
                 rm.getDeclaringClass(),
                 rm.getName(),
                 rm.getParameterTypes(),
                 rm.getGenericParameterTypes(),
-                ec.checker.isResolvedJavaVarArgs(call),
+                varArgs,
                 instanceRecv,
                 recvOrig,
                 calleeOrig,
                 argExprs,
+                argLabels,
                 argOrigins,
                 resType);
     }
 
     static Reachability.Origin evalDynamicMethod(
             EffectChecker ec,
-            EffectBodyWalker w,
+            CoreEffectAnalyzer w,
             CallTargetResolver resolver,
-            ParserRuleContext call,
-            BabbleParser.ExpressionContext calleeExpr,
+            TypedExpr call,
+            String calleeLabel,
             Type.JavaMethod jm,
-            BabbleParser.ExpressionContext receiverExpr,
+            TypedExpr receiverExpr,
             Reachability.Origin recvOrig,
             Reachability.Origin calleeOrig,
-            BabbleParser.ExpressionContext[] argExprs,
+            TypedExpr[] argExprs,
+            String[] argLabels,
             Reachability.Origin[] argOrigins,
             Type resType) {
         EffectChecker.JavaCallProfile profile =
                 ec.javaResolver.resolveJavaMethodProfile(jm.owner(), jm.name(), null);
         Class<?>[] samTypes = findOverloadSamTypes(jm.owner(), jm.name(), argExprs.length);
         boolean isClassRecv =
-                receiverExpr != null
-                        && ec.checker.rawTypeOf(receiverExpr) instanceof Type.JavaClassValue;
+                receiverExpr != null && receiverExpr.type() instanceof Type.JavaClassValue;
         return applyJavaCall(
                 ec,
                 w,
                 resolver,
                 call,
-                calleeExpr,
+                calleeLabel,
                 profile,
                 jm.owner(),
                 jm.name(),
@@ -157,18 +179,21 @@ final class JavaCallLowering {
                 recvOrig,
                 calleeOrig,
                 argExprs,
+                argLabels,
                 argOrigins,
                 resType);
     }
 
     static Reachability.Origin evalResolvedConstructor(
             EffectChecker ec,
-            EffectBodyWalker w,
+            CoreEffectAnalyzer w,
             CallTargetResolver resolver,
-            ParserRuleContext call,
-            BabbleParser.ExpressionContext calleeExpr,
+            TypedExpr call,
+            String calleeLabel,
             Constructor<?> rc,
-            BabbleParser.ExpressionContext[] argExprs,
+            boolean varArgs,
+            TypedExpr[] argExprs,
+            String[] argLabels,
             Reachability.Origin[] argOrigins,
             Type resType) {
         EffectChecker.JavaCallProfile profile =
@@ -178,35 +203,36 @@ final class JavaCallLowering {
                 w,
                 resolver,
                 call,
-                calleeExpr,
+                calleeLabel,
                 profile,
                 rc.getDeclaringClass(),
                 "<init>",
                 rc.getParameterTypes(),
                 rc.getGenericParameterTypes(),
-                ec.checker.isResolvedJavaVarArgs(call),
+                varArgs,
                 null,
                 Reachability.Origin.IMMUTABLE,
                 Reachability.Origin.IMMUTABLE,
                 argExprs,
+                argLabels,
                 argOrigins,
                 resType);
     }
 
     static Reachability.Origin evalClassValueCall(
             EffectChecker ec,
-            EffectBodyWalker w,
+            CoreEffectAnalyzer w,
             CallTargetResolver resolver,
-            ParserRuleContext call,
-            BabbleParser.ExpressionContext calleeExpr,
+            TypedExpr call,
+            String calleeLabel,
             Type.JavaClassValue jcv,
-            BabbleParser.ExpressionContext[] argExprs,
+            TypedExpr[] argExprs,
+            String[] argLabels,
             Reachability.Origin[] argOrigins,
             Type resType) {
         if (jcv.type().isInterface()
                 && argExprs.length == 1
                 && JavaTypes.isFunctionalInterface(jcv.type())) {
-            // Explicit SAM wrapper `Comparator(fn)`: pure to construct, checks retained contract.
             CallContract.RetainedContract rc =
                     resolveRetainedContract(ec, jcv.type(), "<init>", resType);
             if (rc != null) {
@@ -250,7 +276,7 @@ final class JavaCallLowering {
                         new CallTransfer.CallArg(
                                 0,
                                 "#0",
-                                argExprs[0].getText(),
+                                argLabels[0],
                                 argExprs[0],
                                 argType,
                                 argOrigins[0],
@@ -266,7 +292,7 @@ final class JavaCallLowering {
                         contract,
                         CallTransfer.CallSiteInput.receiverless(
                                 call,
-                                calleeExpr.getText(),
+                                calleeLabel,
                                 Type.NULL,
                                 Reachability.Origin.IMMUTABLE,
                                 List.of(arg)),
@@ -282,7 +308,7 @@ final class JavaCallLowering {
                 w,
                 resolver,
                 call,
-                calleeExpr,
+                calleeLabel,
                 profile,
                 jcv.type(),
                 "<init>",
@@ -293,26 +319,28 @@ final class JavaCallLowering {
                 Reachability.Origin.IMMUTABLE,
                 Reachability.Origin.IMMUTABLE,
                 argExprs,
+                argLabels,
                 argOrigins,
                 resType);
     }
 
     private static Reachability.Origin applyJavaCall(
             EffectChecker ec,
-            EffectBodyWalker w,
+            CoreEffectAnalyzer w,
             CallTargetResolver resolver,
-            ParserRuleContext call,
-            BabbleParser.ExpressionContext calleeExpr,
+            TypedExpr call,
+            String calleeLabel,
             EffectChecker.JavaCallProfile profile,
             Class<?> owner,
             String methodName,
             Class<?>[] javaParamTypes,
             java.lang.reflect.Type[] genericParamTypes,
             boolean varArgs,
-            BabbleParser.ExpressionContext receiverExpr,
+            TypedExpr receiverExpr,
             Reachability.Origin recvOrig,
             Reachability.Origin calleeOrig,
-            BabbleParser.ExpressionContext[] argExprs,
+            TypedExpr[] argExprs,
+            String[] argLabels,
             Reachability.Origin[] argOrigins,
             Type resType) {
         if (resType == Type.ERROR) {
@@ -323,7 +351,6 @@ final class JavaCallLowering {
         if (recvType != null
                 && argExprs.length == 0
                 && ("hashCode".equals(methodName) || "toString".equals(methodName))) {
-            // A container's toString / hashCode runs its elements' (BIP032 J2).
             effects =
                     CallContract.joinEffects(
                             effects,
@@ -358,8 +385,6 @@ final class JavaCallLowering {
                         effectiveBorrowRecv,
                         false,
                         profile.readsReceiver());
-        // Bound mut Java method called without receiver (e.g. `adder()("y")`): carry mutThis on
-        // contract effects so Step 1 charges external/captured receiver mutation.
         if (profile.mutReceiver() && receiverExpr == null && !effects.mutThis()) {
             effects =
                     EffectSet.ofInferred(
@@ -386,7 +411,7 @@ final class JavaCallLowering {
             List<CallTransfer.CallbackCandidate> candidates = List.of();
             if (samClass != null) {
                 boolean unforwardedEnclosingCalling =
-                        isUnforwardedEnclosingCalling(ec, w, resolver, argExprs[i]);
+                        isUnforwardedEnclosingCalling(w, resolver, argExprs[i]);
                 if (unforwardedEnclosingCalling) {
                     candidates = List.of(CallTransfer.CallbackCandidate.UNKNOWN);
                 } else {
@@ -436,7 +461,7 @@ final class JavaCallLowering {
                     new CallTransfer.CallArg(
                             pIdx,
                             "#" + pIdx,
-                            argExprs[i].getText(),
+                            argLabels[i],
                             argExprs[i],
                             argType,
                             argOrigins[i],
@@ -453,12 +478,13 @@ final class JavaCallLowering {
         CallContract.ReturnRecipe recipe =
                 buildJavaReturnRecipe(
                         ec, profile, owner, methodName, receiverExpr != null, argExprs, resType);
+        boolean hasCallCheck = w.tree.typingFacts().exprCallChecks().containsKey(call.nodeId());
         CallContract contract =
                 new CallContract(
                         effects,
                         throwsJavaError,
                         profile.explicitNothrow(),
-                        ec.checker.hasCallCheck(call),
+                        hasCallCheck,
                         true,
                         Set.of(),
                         Set.of(),
@@ -471,13 +497,13 @@ final class JavaCallLowering {
         CallTransfer.CallSiteInput input =
                 new CallTransfer.CallSiteInput(
                         call,
-                        calleeExpr.getText(),
+                        calleeLabel,
                         methodName,
                         resType,
                         receiverExpr != null,
                         false,
                         receiverExpr,
-                        receiverExpr != null ? receiverExpr.getText() : null,
+                        receiverExpr != null ? w.tree.exprLabel(receiverExpr) : null,
                         recvType,
                         recvOrig,
                         calleeOrig != null ? calleeOrig : Reachability.Origin.IMMUTABLE,
@@ -499,17 +525,12 @@ final class JavaCallLowering {
         return false;
     }
 
-    /**
-     * {@code String.contains(CharSequence)}, {@code String.replace(CharSequence, CharSequence)},
-     * and {@code String.join(...)} invoke {@code toString()} on their {@code CharSequence}
-     * arguments ({@code BIP032} `J2`).
-     */
     private static EffectSet applyStringCharSequenceEffects(
             EffectChecker ec,
-            EffectBodyWalker w,
+            CoreEffectAnalyzer w,
             Class<?> owner,
             String methodName,
-            BabbleParser.ExpressionContext[] argExprs,
+            TypedExpr[] argExprs,
             EffectSet base) {
         if (owner != String.class
                 || (!"replace".equals(methodName)
@@ -518,7 +539,7 @@ final class JavaCallLowering {
             return base;
         }
         EffectSet out = base;
-        for (BabbleParser.ExpressionContext argExpr : argExprs) {
+        for (TypedExpr argExpr : argExprs) {
             Type argType = w.effectiveType(argExpr);
             Type baseType = Type.withoutNull(TypeAlgebra.unwrapFrozen(argType));
             if (baseType == Type.STRING || Type.isCoreScalar(baseType)) {
@@ -545,7 +566,7 @@ final class JavaCallLowering {
             Class<?> owner,
             String methodName,
             boolean hasReceiver,
-            BabbleParser.ExpressionContext[] argExprs,
+            TypedExpr[] argExprs,
             Type resType) {
         if (ec.javaResolver.isDeeplyImmutable(resType)) {
             return CallContract.ReturnRecipe.IMMUTABLE;
@@ -647,7 +668,7 @@ final class JavaCallLowering {
 
     static List<CallTransfer.CallbackCandidate> buildSamCandidates(
             EffectChecker ec,
-            EffectBodyWalker w,
+            CoreEffectAnalyzer w,
             Type argType,
             Reachability.Origin argOrig,
             Class<?> samClass) {
@@ -672,7 +693,7 @@ final class JavaCallLowering {
 
     private static CallTransfer.CallbackCandidate buildSingleSamCandidate(
             EffectChecker ec,
-            EffectBodyWalker w,
+            CoreEffectAnalyzer w,
             Type unwrapped,
             Reachability.Origin argOrig,
             Method sam) {
@@ -688,14 +709,14 @@ final class JavaCallLowering {
             return CallTransfer.CallbackCandidate.UNKNOWN;
         }
         if (unwrapped instanceof Type.Function fn) {
-            BabbleParser.FunctionLiteralContext lit = ec.checker.literalOf(fn);
+            int cid = ec.callableIdOf(fn);
             boolean immRet = ec.javaResolver.isDeeplyImmutable(fn.result());
-            if (lit != null && ec.summaries.containsKey(lit)) {
-                EffectChecker.CallableSummary sum = ec.summaries.get(lit);
+            if (cid > 0 && ec.summaries.containsKey(cid)) {
+                EffectChecker.CallableSummary sum = ec.summaries.get(cid);
                 Reachability.Origin retOrig =
                         immRet
                                 ? Reachability.Origin.IMMUTABLE
-                                : computeCandidateReturnOrigin(ec, w, lit, sum, argOrig);
+                                : computeCandidateReturnOrigin(ec, w, cid, sum, argOrig);
                 return new CallTransfer.CallbackCandidate(
                         false,
                         sum.effects(),
@@ -730,9 +751,10 @@ final class JavaCallLowering {
                     EffectChecker.EMPTY_SUMMARY_BITS);
         }
         if (unwrapped instanceof Type.Instance inst && sam != null) {
-            TypeNode.Member impl = ec.checker.findMemberOnNode(inst.node(), sam.getName());
-            if (impl != null && impl.function != null && ec.summaries.containsKey(impl.function)) {
-                EffectChecker.CallableSummary sum = ec.summaries.get(impl.function);
+            TypeNode.Member impl = ec.host.findMember(inst.node(), sam.getName());
+            int implCid = impl != null ? ec.host.memberCallableId(impl) : 0;
+            if (implCid > 0 && ec.summaries.containsKey(implCid)) {
+                EffectChecker.CallableSummary sum = ec.summaries.get(implCid);
                 Reachability.Origin retOrig =
                         (sum.returnThis() || sum.returnExternal()) && argOrig != null
                                 ? argOrig.flattenElements()
@@ -752,9 +774,7 @@ final class JavaCallLowering {
                         sum.returnKnown(),
                         sum.returnParams());
             }
-            if (impl != null
-                    && ec.checker.memberTypeForEffects(inst.node(), impl)
-                            instanceof Type.Function tf) {
+            if (impl != null && ec.host.memberType(inst.node(), impl) instanceof Type.Function tf) {
                 boolean immRet = ec.javaResolver.isDeeplyImmutable(tf.result());
                 return new CallTransfer.CallbackCandidate(
                         false,
@@ -816,14 +836,14 @@ final class JavaCallLowering {
 
     static Reachability.Origin computeCandidateReturnOrigin(
             EffectChecker ec,
-            EffectBodyWalker w,
-            BabbleParser.FunctionLiteralContext lit,
+            CoreEffectAnalyzer w,
+            int targetCid,
             EffectChecker.CallableSummary sum,
             Reachability.Origin argOrig) {
         Reachability.Origin out = Reachability.Origin.IMMUTABLE;
-        Set<ParserRuleContext> retLocals = lit != null ? ec.returnedFrameLocals.get(lit) : null;
+        Set<BindingId> retLocals = targetCid > 0 ? ec.returnedFrameLocals.get(targetCid) : null;
         if (w != null && retLocals != null && !retLocals.isEmpty()) {
-            for (ParserRuleContext decl : retLocals) {
+            for (BindingId decl : retLocals) {
                 Reachability.Origin cap =
                         w.flow.env.getOrDefault(decl, Reachability.Origin.ofExternal(decl, false));
                 if (cap != Reachability.Origin.IMMUTABLE) {
@@ -876,20 +896,14 @@ final class JavaCallLowering {
     }
 
     private static boolean isUnforwardedEnclosingCalling(
-            EffectChecker ec,
-            EffectBodyWalker w,
-            CallTargetResolver resolver,
-            BabbleParser.ExpressionContext argExpr) {
+            CoreEffectAnalyzer w, CallTargetResolver resolver, TypedExpr argExpr) {
         if (argExpr == null || resolver.isForwardedParamExpr(argExpr)) {
             return false;
         }
-        BabbleParser.ExpressionContext unwrappedArg = EffectBodyWalker.unwrapParens(argExpr);
-        if (unwrappedArg instanceof BabbleParser.SelectorContext s && s.expression() == null) {
-            Object resolved =
-                    ec.checker.resolveNameForEffects(
-                            s.ID().getText(), ec.checker.occurrenceScopeOf(s));
-            return resolved instanceof BabbleParser.FnParamContext param
-                    && EffectModifiers.isEnclosingCallingParam(w.owner, param);
+        TypedExpr unwrappedArg = CoreEffectAnalyzer.unwrapParens(argExpr);
+        if (unwrappedArg instanceof TypedExpr.VarRef ref && ref.binding() != null) {
+            return InitEffectAnalyzer.isEnclosingCallingParam(
+                    w.tree, w.ownerCallableId, ref.binding());
         }
         return false;
     }

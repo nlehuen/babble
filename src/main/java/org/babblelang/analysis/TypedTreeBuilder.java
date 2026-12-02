@@ -198,10 +198,18 @@ final class TypedTreeBuilder {
                         exprJavaFieldTargets,
                         exprByNodeId);
         int fileStartLine = file.getStart() != null ? file.getStart().getLine() : 1;
+        String sourceText = "";
+        if (file.getStart() != null && file.getStart().getInputStream() != null) {
+            org.antlr.v4.runtime.CharStream cs = file.getStart().getInputStream();
+            if (cs.size() > 0) {
+                sourceText = cs.getText(org.antlr.v4.runtime.misc.Interval.of(0, cs.size() - 1));
+            }
+        }
         AnalysisSession session = pass.analysis.session();
         TypedProgramTree tree =
                 new TypedProgramTree(
                         fileStartLine,
+                        sourceText,
                         pass.analysis.moduleInterface(),
                         pass.analysis.importedModules(),
                         session != null ? session::typeHierarchy : null,
@@ -216,6 +224,15 @@ final class TypedTreeBuilder {
                         boundCallableIds,
                         typingFacts);
         tree.lowering().setWasmImports(pass.analysis.lowering().wasmImports());
+        LoweringMetadata astLowering = pass.analysis.lowering();
+        for (Map.Entry<ParserRuleContext, TypedExpr> e : exprByCtx.entrySet()) {
+            if (e.getKey() instanceof BabbleParser.BooleanOpContext bo
+                    && astLowering.isLogicRightNarrowed(bo)) {
+                TypedExpr ex = e.getValue();
+                int nid = ex instanceof TypedExpr.Widen w ? w.expr().nodeId() : ex.nodeId();
+                tree.lowering().markLogicRightNarrowed(nid);
+            }
+        }
         return new BuildResult(tree, callableIds, typeDeclIds, declBindings, exprByCtx);
     }
 

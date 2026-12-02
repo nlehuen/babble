@@ -25,6 +25,7 @@ public record TypedTypeDecl(
         List<TypedExpr> bodyStatements,
         List<TypedExpr> staticStatements,
         boolean hasStaticBlock,
+        SourceSpan staticBlockSpan,
         boolean staticBlockIsNamespaceScope,
         List<BindingId> staticBlockDeclaredBindings,
         List<BindingId> declaredFrameBindings,

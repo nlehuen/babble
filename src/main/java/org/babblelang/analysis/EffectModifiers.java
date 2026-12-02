@@ -39,8 +39,10 @@ final class EffectModifiers {
     /** Exported BIP019 axioms published on {@link ModuleInterface}. */
     private AxiomData.AxiomTable exportedAxioms = AxiomData.AxiomTable.EMPTY;
 
+    private record PendingAxiomDiag(String message, ParserRuleContext at) {}
+
     /** Diagnostics recorded while pre-parsing {@code axiomExpressions} before inference. */
-    private final List<EffectChecker.PendingAxiomDiag> pendingAxiomDiags = new ArrayList<>();
+    private final List<PendingAxiomDiag> pendingAxiomDiags = new ArrayList<>();
 
     private final Map<BabbleParser.FunctionLiteralContext, EffectChecker.ParsedPrefix> fnPrefixes =
             new IdentityHashMap<>();
@@ -519,7 +521,7 @@ final class EffectModifiers {
         AxiomData.Builder committedBuilder = new AxiomData.Builder();
         AxiomData.Builder exportedBuilder = new AxiomData.Builder();
         AxiomData.ErrorSink sink =
-                (msg, at) -> pendingAxiomDiags.add(new EffectChecker.PendingAxiomDiag(msg, at));
+                (msg, at) -> pendingAxiomDiags.add(new PendingAxiomDiag(msg, at));
 
         for (BlockScopes.PendingAxiomExpr pending : pass.axiomExpressions) {
             BabbleParser.AxiomExpressionContext ctx = pending.ctx();
@@ -654,7 +656,7 @@ final class EffectModifiers {
 
     void collectDeclarations(BabbleParser.FileContext file) {
         // 0. Report any diagnostics discovered while parsing BIP019 axiomExpressions.
-        for (EffectChecker.PendingAxiomDiag diag : pendingAxiomDiags) {
+        for (PendingAxiomDiag diag : pendingAxiomDiags) {
             checker.effectDiagnostic(diag.message(), diag.at());
         }
         // 1. An axiom about Java cannot vouch for what a verified function it is nested in calls
@@ -665,6 +667,40 @@ final class EffectModifiers {
                     checkDeclarationPlacement(pending.scope(), pending.ctx());
                 }
             }
+        }
+        // 2. Validate effect prefixes and parameter modifiers on all callables in file.
+        validateCallablePrefixes(file);
+    }
+
+    private void validateCallablePrefixes(ParseTree tree) {
+        if (tree instanceof BabbleParser.FunctionLiteralContext fn) {
+            parseFunctionPrefix(fn, true);
+        } else if (tree instanceof BabbleParser.ClassExpressionContext cls) {
+            TypeNode clsNode = pass.typeNodes.get(cls);
+            boolean isValue =
+                    clsNode != null
+                            && clsNode.kind == org.babblelang.common.ClassShape.Kind.VALUE_CLASS;
+            if (clsNode != null
+                    && !clsNode.constructors.isEmpty()
+                    && clsNode.constructors.get(0).isPrimary
+                    && clsNode.constructors.get(0).initBlock != null) {
+                parseInitPrefix(clsNode.constructors.get(0).initBlock, isValue, true);
+            }
+            if (cls.classParameters() != null) {
+                for (BabbleParser.ClassParamContext p : cls.classParameters().classParam()) {
+                    parseParamMods(p, true);
+                }
+            }
+        } else if (tree instanceof BabbleParser.InitExpressionContext init
+                && init.fnParameters() != null) {
+            ScopeNode ts = BlockScopes.thisScope(checker.scopeOf(init));
+            TypeNode node = ts != null ? ts.type : null;
+            boolean isValue =
+                    node != null && node.kind == org.babblelang.common.ClassShape.Kind.VALUE_CLASS;
+            parseInitPrefix(init, isValue, true);
+        }
+        for (int i = 0; i < tree.getChildCount(); i++) {
+            validateCallablePrefixes(tree.getChild(i));
         }
     }
 
@@ -684,6 +720,42 @@ final class EffectModifiers {
                     return;
                 }
             }
+        }
+    }
+
+    void validateForVerify(BabbleParser.FileContext file, AlgebraicTermExtractor algebraic) {
+        validateAllFunctionTypes(file, algebraic);
+        validateCallingClauses(file);
+    }
+
+    private void validateCallingClauses(ParseTree tree) {
+        if (tree instanceof BabbleParser.FunctionLiteralContext fn) {
+            Type rawType = rawTypeOf(fn);
+            if (rawType instanceof Type.Function tf) {
+                validateCallingClause(fn.effectPrefix(), declaredBorrows(fn, tf.parameters()));
+            }
+        } else if (tree instanceof BabbleParser.InitExpressionContext init
+                && init.fnParameters() != null) {
+            ScopeNode ts = BlockScopes.thisScope(checker.scopeOf(init));
+            TypeNode node = ts != null ? ts.type : null;
+            if (node != null) {
+                int ctorIdx = -1;
+                for (int i = 0; i < node.constructors.size(); i++) {
+                    if (node.constructors.get(i).initBlock == init) {
+                        ctorIdx = i;
+                        break;
+                    }
+                }
+                if (ctorIdx >= 0) {
+                    List<Type.Parameter> params = checker.constructorParameters(node, ctorIdx);
+                    if (params != null) {
+                        validateCallingClause(init.effectPrefix(), declaredBorrows(init, params));
+                    }
+                }
+            }
+        }
+        for (int i = 0; i < tree.getChildCount(); i++) {
+            validateCallingClauses(tree.getChild(i));
         }
     }
 
@@ -860,34 +932,6 @@ final class EffectModifiers {
         return false;
     }
 
-    static EffectChecker.CallableSummary unforwardedEnclosingCallingSummary(
-            EffectChecker ec,
-            EffectBodyWalker w,
-            Type.Function fn,
-            BabbleParser.ExpressionContext calleeExpr) {
-        BabbleParser.ExpressionContext unwrapped = EffectBodyWalker.unwrapParens(calleeExpr);
-        if (!(unwrapped instanceof BabbleParser.SelectorContext s) || s.expression() != null) {
-            return null;
-        }
-        Object resolved =
-                ec.checker.resolveNameForEffects(s.ID().getText(), ec.checker.occurrenceScopeOf(s));
-        if (!(resolved instanceof BabbleParser.FnParamContext param)
-                || !isEnclosingCallingParam(w.owner, param)) {
-            return null;
-        }
-        w.accum.stmtHasSideEffect = true;
-        int n = fn.parameters().size();
-        boolean[] mp = new boolean[n];
-        boolean[] bp = new boolean[n];
-        boolean[] up = new boolean[n];
-        for (int i = 0; i < n; i++) {
-            mp[i] = fn.parameters().get(i).mut();
-            bp[i] = fn.parameters().get(i).borrow();
-            up[i] = fn.parameters().get(i).unique();
-        }
-        return new EffectChecker.CallableSummary(EffectSet.IO_DECLARED, mp, bp, up);
-    }
-
     /**
      * Whether {@code fn}'s calling clause names a callback of an enclosing function (BIP017-D5).
      */
@@ -983,123 +1027,5 @@ final class EffectModifiers {
         }
         Type t = checker.typingResults().typeOf(ctx);
         return t != null ? t : checker.synth(ctx);
-    }
-
-    private static int parameterIndexForArg(
-            List<Type.Parameter> parameters,
-            List<BabbleParser.CallParameterContext> arguments,
-            BabbleParser.CallParameterContext targetArg) {
-        String argName = ScopeAnalysis.callParamName(targetArg);
-        if (argName != null) {
-            for (int i = 0; i < parameters.size(); i++) {
-                if (parameters.get(i).name().equals(argName)) {
-                    return i;
-                }
-            }
-            return -1;
-        }
-        Type.Parameter[] mapped = CallSolver.mapArgumentsToParameters(parameters, arguments);
-        int argPos = arguments.indexOf(targetArg);
-        if (argPos < 0 || argPos >= mapped.length || mapped[argPos] == null) {
-            return -1;
-        }
-        return parameters.indexOf(mapped[argPos]);
-    }
-
-    boolean isDirectCalleeOrBorrowArg(ParserRuleContext expr) {
-        ParserRuleContext p = unwrapSingleExprBlock(expr);
-        if (p.getParent() instanceof BabbleParser.CallContext call && call.expression() == p) {
-            return true;
-        }
-        if (p.getParent() instanceof BabbleParser.CallParameterContext cp
-                && cp.getParent() instanceof BabbleParser.CallParametersContext cps
-                && cps.getParent() instanceof BabbleParser.CallContext call) {
-            return isBorrowCallSlot(
-                    call,
-                    cp,
-                    java.util.Collections.newSetFromMap(new java.util.IdentityHashMap<>()));
-        }
-        return false;
-    }
-
-    boolean isDirectCalleeOrCallingArg(ParserRuleContext expr) {
-        ParserRuleContext p = unwrapSingleExprBlock(expr);
-        if (p.getParent() instanceof BabbleParser.CallContext call && call.expression() == p) {
-            return true;
-        }
-        if (p.getParent() instanceof BabbleParser.CallParameterContext cp
-                && cp.getParent() instanceof BabbleParser.CallParametersContext cps
-                && cps.getParent() instanceof BabbleParser.CallContext call
-                && rawTypeOf(call.expression()) instanceof Type.Function fn) {
-            int paramIdx =
-                    parameterIndexForArg(
-                            fn.parameters(), call.callParameters().callParameter(), cp);
-            return paramIdx >= 0 && fn.forwardedEffectParams().contains(paramIdx);
-        }
-        return false;
-    }
-
-    private static ParserRuleContext unwrapSingleExprBlock(ParserRuleContext expr) {
-        ParserRuleContext p = expr;
-        while (p.getParent() instanceof BabbleParser.BlockExpressionContext block
-                && block.block().expression().size() == 1) {
-            p = block;
-        }
-        return p;
-    }
-
-    private boolean isBorrowCallSlot(
-            BabbleParser.CallContext call,
-            BabbleParser.CallParameterContext cp,
-            Set<ParserRuleContext> visited) {
-        Type callee = rawTypeOf(call.expression());
-        if (callee instanceof Type.Function fn) {
-            int paramIdx =
-                    parameterIndexForArg(
-                            fn.parameters(), call.callParameters().callParameter(), cp);
-            if (paramIdx >= 0 && paramIdx < fn.parameters().size()) {
-                if (fn.forwardedEffectParams().contains(paramIdx)) {
-                    return true;
-                }
-                BabbleParser.FunctionLiteralContext targetLit =
-                        checker.typingResults().literalOf(fn);
-                if (targetLit != null && checker.inFile(targetLit)) {
-                    return parameterNeverEscapesSyntactically(targetLit, paramIdx, visited);
-                }
-                if (fn.parameters().get(paramIdx).borrow()) {
-                    Type res = Type.withoutNull(fn.result());
-                    return Type.isCoreScalar(res) || res == Type.NULL || res == Type.NOTHING;
-                }
-            }
-        }
-        return false;
-    }
-
-    private boolean parameterNeverEscapesSyntactically(
-            BabbleParser.FunctionLiteralContext lit, int paramIdx, Set<ParserRuleContext> visited) {
-        List<BabbleParser.FnParamContext> params = lit.fnParameters().fnParam();
-        if (paramIdx < 0 || paramIdx >= params.size()) {
-            return false;
-        }
-        BabbleParser.FnParamContext targetParam = params.get(paramIdx);
-        if (!visited.add(targetParam)) {
-            return false;
-        }
-        for (BlockScopes.Occurrence occ : pass.occurrences) {
-            if (TypeChecker.resolveName(null, occ.name(), occ.scope()) == targetParam) {
-                ParserRuleContext parent = occ.ctx().getParent();
-                if (parent instanceof BabbleParser.CallContext c && c.expression() == occ.ctx()) {
-                    continue;
-                }
-                if (parent instanceof BabbleParser.CallParameterContext cp
-                        && cp.getParent() instanceof BabbleParser.CallParametersContext cps
-                        && cps.getParent() instanceof BabbleParser.CallContext c
-                        && isBorrowCallSlot(c, cp, visited)) {
-                    continue;
-                }
-                return false;
-            }
-        }
-        return true;
     }
 }

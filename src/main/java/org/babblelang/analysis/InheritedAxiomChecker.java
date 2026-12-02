@@ -9,59 +9,67 @@ import java.util.IdentityHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
-import org.antlr.v4.runtime.ParserRuleContext;
+import org.babblelang.analysis.typed.SourceSpan;
+import org.babblelang.analysis.typed.TypedCallable;
+import org.babblelang.analysis.typed.TypedExpr;
+import org.babblelang.analysis.typed.TypedFieldDecl;
+import org.babblelang.analysis.typed.TypedParam;
+import org.babblelang.analysis.typed.TypedProgramTree;
+import org.babblelang.analysis.typed.TypedTypeDecl;
 import org.babblelang.effects.Effect;
-import org.babblelang.parser.BabbleParser;
 
 /**
- * Verifies that Babble class/object methods (both directly declared and inherited from Babble
- * interface defaults) obey every inherited Java supertype axiom contract ({@code BIP019} §3.2,
- * {@code BIP032}).
+ * ANTLR-free verifier checking that Babble class/object methods (both directly declared and
+ * inherited from Babble interface defaults) obey every inherited Java supertype axiom contract
+ * ({@code BIP019} §3.2, {@code BIP032}, {@code BIP053-I1}).
  */
 final class InheritedAxiomChecker {
     private InheritedAxiomChecker() {}
 
     static void verifyMethod(
             EffectChecker ec,
-            BabbleParser.FunctionLiteralContext fn,
+            TypedProgramTree tree,
+            TypedCallable fn,
             EffectChecker.CallableSummary verified) {
-        ScopeNode fnScope = ec.pass.scopeNodes.get(fn);
-        if (fnScope == null || fnScope.memberOf == null) {
+        if (fn.ownerTypeDeclId() <= 0 || fn.isStaticMethod()) {
             return;
         }
-        String methodName = ScopeAnalysis.functionName(fn);
+        TypedTypeDecl owner = tree.typeDecl(fn.ownerTypeDeclId());
+        if (owner == null || owner.typeNode() == null) {
+            return;
+        }
+        String methodName = fn.memberName() != null ? fn.memberName() : fn.displayName();
         if (methodName == null) {
             return;
         }
-        int[] range = functionArityRange(fn);
-        verifyFor(ec, fnScope.memberOf, methodName, range[0], range[1], verified, fn);
+        int[] range = callableArityRange(fn);
+        verifyFor(ec, owner.typeNode(), methodName, range[0], range[1], verified, fn.span());
     }
 
-    static void verifyInheritedInterfaceDefaults(EffectChecker ec) {
-        for (TypeNode node : ec.pass.typeNodes.values()) {
-            if (node.isInterface() || node.ctx == null || !ec.checker.inFile(node.ctx)) {
+    static void verifyInheritedInterfaceDefaults(EffectChecker ec, TypedProgramTree tree) {
+        for (TypedTypeDecl td : tree.types()) {
+            TypeNode node = td.typeNode();
+            if (node == null || td.isInterface() || !td.inFile()) {
                 continue;
             }
             if (JavaEffectResolver.collectJavaSupertypes(node).isEmpty()) {
                 continue;
             }
-            for (TypeNode.Member m : node.members.values()) {
-                if (m.isPrivate()
-                        || !(m.declaration instanceof BabbleParser.DefExpressionContext def)
-                        || def.value == null) {
+            for (TypedFieldDecl f : td.fields()) {
+                if (f.isPrivate() || f.initializer() == null) {
                     continue;
                 }
-                BabbleParser.ExpressionContext v = EffectBodyWalker.unwrapParens(def.value);
-                if (v instanceof BabbleParser.OverloadExpressionContext ov) {
-                    for (BabbleParser.ExpressionContext alt : ov.expression()) {
-                        BabbleParser.ExpressionContext ua = EffectBodyWalker.unwrapParens(alt);
-                        if (ua instanceof BabbleParser.FunctionLiteralContext) {
+                TypedExpr v = CoreEffectAnalyzer.unwrapParens(f.initializer());
+                if (v instanceof TypedExpr.OverloadLiteral ov) {
+                    for (TypedExpr alt : ov.alternatives()) {
+                        TypedExpr ua = CoreEffectAnalyzer.unwrapParens(alt);
+                        if (ua instanceof TypedExpr.Lambda) {
                             continue; // already verified by verifyMethod
                         }
-                        verifyNonLiteralMemberArm(ec, node, m.name, ua, alt);
+                        verifyNonLiteralMemberArm(ec, tree, node, f.name(), ua, alt.span());
                     }
-                } else if (m.isMethod() && !(v instanceof BabbleParser.FunctionLiteralContext)) {
-                    verifyNonLiteralMemberArm(ec, node, m.name, v, def.value);
+                } else if (f.isMethod() && !(v instanceof TypedExpr.Lambda)) {
+                    verifyNonLiteralMemberArm(ec, tree, node, f.name(), v, f.initializer().span());
                 }
             }
             Set<TypeNode> visited = Collections.newSetFromMap(new IdentityHashMap<>());
@@ -82,7 +90,7 @@ final class InheritedAxiomChecker {
                     if (m.isPrivate() || node.members.containsKey(m.name)) {
                         continue;
                     }
-                    verifyInheritedMember(ec, node, iface, m);
+                    verifyInheritedMember(ec, tree, td, node, iface, m);
                 }
             }
         }
@@ -90,11 +98,12 @@ final class InheritedAxiomChecker {
 
     private static void verifyNonLiteralMemberArm(
             EffectChecker ec,
+            TypedProgramTree tree,
             TypeNode node,
             String methodName,
-            BabbleParser.ExpressionContext arm,
-            ParserRuleContext reportAt) {
-        Type armType = ec.checker.rawTypeOf(arm);
+            TypedExpr arm,
+            SourceSpan reportAt) {
+        Type armType = arm.type();
         List<Type.Function> fns = new ArrayList<>();
         if (armType instanceof Type.Function tf) {
             fns.add(tf);
@@ -102,8 +111,8 @@ final class InheritedAxiomChecker {
             fns.addAll(ov.alternatives());
         }
         for (Type.Function tf : fns) {
-            BabbleParser.FunctionLiteralContext lit = ec.checker.literalOf(tf);
-            EffectChecker.CallableSummary sum = lit != null ? ec.summaries.get(lit) : null;
+            int cid = tree.typingFacts().functionLiteralId(tf);
+            EffectChecker.CallableSummary sum = cid > 0 ? ec.summaries.get(cid) : null;
             if (sum == null) {
                 sum = summaryFromFunctionType(tf);
             }
@@ -113,29 +122,46 @@ final class InheritedAxiomChecker {
     }
 
     private static void verifyInheritedMember(
-            EffectChecker ec, TypeNode node, TypeNode iface, TypeNode.Member m) {
-        if (m.declaration instanceof BabbleParser.DefExpressionContext def && def.value != null) {
-            List<BabbleParser.FunctionLiteralContext> lits = new ArrayList<>();
-            BabbleParser.ExpressionContext v = EffectBodyWalker.unwrapParens(def.value);
-            if (v instanceof BabbleParser.FunctionLiteralContext fl) {
-                lits.add(fl);
-            } else if (v instanceof BabbleParser.OverloadExpressionContext ov) {
-                for (BabbleParser.ExpressionContext alt : ov.expression()) {
-                    if (EffectBodyWalker.unwrapParens(alt)
-                            instanceof BabbleParser.FunctionLiteralContext fl) {
-                        lits.add(fl);
+            EffectChecker ec,
+            TypedProgramTree tree,
+            TypedTypeDecl td,
+            TypeNode node,
+            TypeNode iface,
+            TypeNode.Member m) {
+        TypedTypeDecl ifaceDecl = tree.typeDeclByNodeId(iface.id);
+        if (ifaceDecl != null) {
+            TypedFieldDecl matched = null;
+            for (TypedFieldDecl f : ifaceDecl.fields()) {
+                if (m.name.equals(f.name())) {
+                    matched = f;
+                    break;
+                }
+            }
+            if (matched != null && matched.initializer() != null) {
+                List<Integer> cids = new ArrayList<>();
+                TypedExpr v = CoreEffectAnalyzer.unwrapParens(matched.initializer());
+                if (v instanceof TypedExpr.Lambda lam) {
+                    cids.add(lam.callableId());
+                } else if (v instanceof TypedExpr.OverloadLiteral ov) {
+                    for (TypedExpr alt : ov.alternatives()) {
+                        if (CoreEffectAnalyzer.unwrapParens(alt) instanceof TypedExpr.Lambda lam) {
+                            cids.add(lam.callableId());
+                        }
                     }
                 }
-            }
-            for (BabbleParser.FunctionLiteralContext fl : lits) {
-                EffectChecker.CallableSummary sum = ec.summaries.get(fl);
-                if (sum != null) {
-                    int[] range = functionArityRange(fl);
-                    verifyFor(ec, node, m.name, range[0], range[1], sum, node.ctx);
+                for (int cid : cids) {
+                    EffectChecker.CallableSummary sum = ec.summaries.get(cid);
+                    TypedCallable fn = tree.callable(cid);
+                    if (sum != null && fn != null) {
+                        int[] range = callableArityRange(fn);
+                        verifyFor(ec, node, m.name, range[0], range[1], sum, td.span());
+                    }
                 }
+                return;
             }
-        } else if (m.hasFunction) {
-            Type mt = ec.checker.memberTypeForEffects(iface, m);
+        }
+        if (m.hasFunction) {
+            Type mt = ec.host.memberType(iface, m);
             List<Type.Function> fns = new ArrayList<>();
             if (mt instanceof Type.Function tf) {
                 fns.add(tf);
@@ -151,7 +177,7 @@ final class InheritedAxiomChecker {
                         range[0],
                         range[1],
                         summaryFromFunctionType(tf),
-                        node.ctx);
+                        td.span());
             }
         }
     }
@@ -187,19 +213,16 @@ final class InheritedAxiomChecker {
         return new EffectChecker.CallableSummary(tf.effects(), mutP, borrowP, uniqueP);
     }
 
-    private static int[] functionArityRange(BabbleParser.FunctionLiteralContext fn) {
-        if (fn.fnParameters() == null) {
-            return new int[] {0, 0};
-        }
+    private static int[] callableArityRange(TypedCallable fn) {
         int min = 0;
         int total = 0;
         boolean hasRest = false;
-        for (BabbleParser.FnParamContext p : fn.fnParameters().fnParam()) {
-            if (p.rest != null) {
+        for (TypedParam p : fn.params()) {
+            if (p.isRest()) {
                 hasRest = true;
             } else {
                 total++;
-                if (p.defaultValue == null) {
+                if (!p.hasDefault()) {
                     min++;
                 }
             }
@@ -214,7 +237,7 @@ final class InheritedAxiomChecker {
             int minArity,
             int maxArity,
             EffectChecker.CallableSummary verified,
-            ParserRuleContext reportSite) {
+            SourceSpan reportSite) {
         Set<Class<?>> javaSupertypes = JavaEffectResolver.collectJavaSupertypes(memberOf);
         Set<Class<?>> owners = new LinkedHashSet<>();
         for (Class<?> root : javaSupertypes) {
@@ -254,15 +277,15 @@ final class InheritedAxiomChecker {
         }
     }
 
-    private static boolean report(EffectChecker ec, String message, ParserRuleContext at) {
-        ec.checker.effectDiagnostic(message, at);
+    private static boolean report(EffectChecker ec, String message, SourceSpan at) {
+        ec.host.effectDiagnostic(message, at);
         return true;
     }
 
     private static boolean checkContract(
             EffectChecker ec,
             TypeNode memberOf,
-            ParserRuleContext fn,
+            SourceSpan fnSpan,
             EffectChecker.CallableSummary verified,
             AxiomData.MemberAxiom contract,
             String methodName) {
@@ -276,20 +299,21 @@ final class InheritedAxiomChecker {
         String prefixMsg = "Function " + methodName;
         if (required.isPure()) {
             if (!actual.isPure() || actual.mutThis() || !verified.purity().mutatesNothing()) {
-                return report(ec, prefixMsg + " violates pure guarantee of " + axiomLabel, fn);
+                return report(ec, prefixMsg + " violates pure guarantee of " + axiomLabel, fnSpan);
             }
         } else if (required.isHermetic() && !actual.isHermetic()) {
-            return report(ec, prefixMsg + " violates hermetic guarantee of " + axiomLabel, fn);
+            return report(ec, prefixMsg + " violates hermetic guarantee of " + axiomLabel, fnSpan);
         }
         if (required.isDeterministic() && !actual.isDeterministic()) {
             violated =
                     report(
                             ec,
                             prefixMsg + " violates deterministic guarantee of " + axiomLabel,
-                            fn);
+                            fnSpan);
         }
         if (required.isNothrow() && !actual.isNothrow()) {
-            violated = report(ec, prefixMsg + " violates nothrow guarantee of " + axiomLabel, fn);
+            violated =
+                    report(ec, prefixMsg + " violates nothrow guarantee of " + axiomLabel, fnSpan);
         }
         for (Effect req : required.effects()) {
             if (req == Effect.IDEMPOTENT
@@ -306,22 +330,22 @@ final class InheritedAxiomChecker {
                                             + EffectSet.keywordOf(req)
                                             + " guarantee of "
                                             + axiomLabel,
-                                    fn);
+                                    fnSpan);
                 }
             }
         }
         if (required.uniqueResult() && !actual.uniqueResult()) {
-            violated = report(ec, prefixMsg + " violates unique guarantee of " + axiomLabel, fn);
+            violated =
+                    report(ec, prefixMsg + " violates unique guarantee of " + axiomLabel, fnSpan);
         }
         if (contract.borrowReceiver() && !actual.borrowThis()) {
-            violated = report(ec, prefixMsg + " violates borrow guarantee of " + axiomLabel, fn);
+            violated =
+                    report(ec, prefixMsg + " violates borrow guarantee of " + axiomLabel, fnSpan);
         }
         if (contract.shallow() && verified.deepMutThis()) {
-            violated = report(ec, prefixMsg + " violates shallow guarantee of " + axiomLabel, fn);
+            violated =
+                    report(ec, prefixMsg + " violates shallow guarantee of " + axiomLabel, fnSpan);
         }
-        // `Iterable.iterator()` is curated as a read-only view (`for x in s` and `list(from: s)`
-        // accept `frozen Iterable`), so returning `this` when `this` has a `mut` `next()` would
-        // let iteration mutate a `frozen` Iterable (BIP032 O2).
         if (contract.ownerClass() == Iterable.class
                 && "iterator".equals(methodName)
                 && verified.returnThis()
@@ -333,7 +357,7 @@ final class InheritedAxiomChecker {
                                     + " cannot return this when next is mut (violates "
                                     + axiomLabel
                                     + ")",
-                            fn);
+                            fnSpan);
         }
         boolean[] actualBorrowParams = verified.borrowParams();
         boolean[] actualMutParams = verified.mutParams();
@@ -347,12 +371,16 @@ final class InheritedAxiomChecker {
                             && i < contract.mutParams().length
                             && contract.mutParams()[i];
             if (actualMutParams[i] && !allowMut) {
-                violated = report(ec, prefixMsg + " violates pure guarantee of " + axiomLabel, fn);
+                violated =
+                        report(ec, prefixMsg + " violates pure guarantee of " + axiomLabel, fnSpan);
                 break;
             }
             if (reqBorrow && !actualBorrowParams[i]) {
                 violated =
-                        report(ec, prefixMsg + " violates borrow guarantee of " + axiomLabel, fn);
+                        report(
+                                ec,
+                                prefixMsg + " violates borrow guarantee of " + axiomLabel,
+                                fnSpan);
                 break;
             }
         }
@@ -363,14 +391,15 @@ final class InheritedAxiomChecker {
         if (memberOf == null) {
             return false;
         }
-        TypeNode.Member nextMember = ec.checker.findMemberOnNode(memberOf, "next");
+        TypeNode.Member nextMember = ec.host.findMember(memberOf, "next");
         if (nextMember == null) {
             return false;
         }
-        if (nextMember.function != null && ec.summaries.containsKey(nextMember.function)) {
-            return ec.summaries.get(nextMember.function).effects().mutThis();
+        int cid = ec.host.memberCallableId(nextMember);
+        if (cid > 0 && ec.summaries.containsKey(cid)) {
+            return ec.summaries.get(cid).effects().mutThis();
         }
-        Type mt = ec.checker.memberTypeForEffects(memberOf, nextMember);
+        Type mt = ec.host.memberType(memberOf, nextMember);
         if (mt instanceof Type.Function tf) {
             return tf.effects().mutThis();
         }

@@ -116,8 +116,11 @@ final class CallSolver {
             if (hasFrozenJavaMethod(callee)) {
                 return Type.frozen(result);
             }
-            BabbleParser.ExpressionContext unwrapped =
-                    EffectBodyWalker.unwrapParens(ctx.expression());
+            BabbleParser.ExpressionContext unwrapped = ctx.expression();
+            while (unwrapped instanceof BabbleParser.BlockExpressionContext b
+                    && b.block().expression().size() == 1) {
+                unwrapped = b.block().expression(0);
+            }
             if (unwrapped instanceof BabbleParser.SelectorContext sel && sel.expression() != null) {
                 Type recv = checker.walk.output.types.get(sel.expression());
                 if (recv != null && Type.withoutNull(recv) instanceof Type.Frozen) {

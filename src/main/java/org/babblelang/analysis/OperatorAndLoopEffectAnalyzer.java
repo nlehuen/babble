@@ -2,39 +2,42 @@ package org.babblelang.analysis;
 
 import java.util.ArrayList;
 import java.util.EnumSet;
-import java.util.IdentityHashMap;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
-import org.antlr.v4.runtime.ParserRuleContext;
+import org.babblelang.analysis.typed.BindingId;
+import org.babblelang.analysis.typed.TypedExpr;
+import org.babblelang.analysis.typed.TypedOverloadResolution;
+import org.babblelang.analysis.typed.TypedParam;
 import org.babblelang.effects.Effect;
-import org.babblelang.parser.BabbleParser;
 import org.babblelang.runtime.jvm.Operators;
 
 /**
- * Operator-method, binary/unary operator, range, and {@code for}-loop effect analysis extracted
- * from {@link EffectBodyWalker}.
+ * ANTLR-free operator-method, binary/unary operator, range, and {@code for}-loop effect analysis
+ * ({@code BIP053-I1}).
  */
 final class OperatorAndLoopEffectAnalyzer {
     private OperatorAndLoopEffectAnalyzer() {}
 
-    static Reachability.Origin evalFor(EffectBodyWalker w, BabbleParser.ForExpressionContext ctx) {
+    static Reachability.Origin evalFor(CoreEffectAnalyzer w, TypedExpr.For ctx) {
         EffectChecker ec = w.ec;
-        Reachability.Origin iterOrig = w.eval(ctx.iterable);
-        Type iterType = w.effectiveType(ctx.iterable);
-        TypeChecker.ForIterableInfo info = ec.checker.forIterableInfo(ctx);
+        Reachability.Origin iterOrig = w.eval(ctx.iterable());
+        Type iterType = w.effectiveType(ctx.iterable());
+        TypedExpr.ForInfo info = ctx.forInfo();
         boolean trackConcurrentMut = false;
         boolean curatedFinite = false;
         boolean isArrayLoop = false;
         if (info != null) {
             w.recordTargetRead(iterOrig, iterType);
             boolean[] flags = {isArrayLoop, curatedFinite, trackConcurrentMut};
-            applyForIterableEffects(w, iterType, info, iterOrig, ctx.iterable, flags);
+            applyForIterableEffects(w, iterType, info, iterOrig, ctx.iterable(), flags);
             isArrayLoop = flags[0];
             curatedFinite = flags[1];
             trackConcurrentMut = flags[2];
         }
-        Type loopVarType = ec.checker.typeOfDeclarationForEffects(ctx);
+        Object loopKey = ctx.binding() != null ? ctx.binding() : ctx;
+        Type loopVarType = ctx.varType();
         Reachability.Origin elemOrig;
         if (loopVarType == null || ec.javaResolver.isDeeplyImmutable(loopVarType)) {
             elemOrig = Reachability.Origin.IMMUTABLE;
@@ -49,10 +52,8 @@ final class OperatorAndLoopEffectAnalyzer {
                             null,
                             false,
                             null,
-                            Set.of(ctx),
-                            new Reachability.PathKey(ctx, List.of()));
-            // The loop variable is one of the iterable's elements: it aliases whatever they do
-            // (for y in list(b): y aliases b), as an indexed read of the iterable would.
+                            Set.of(loopKey),
+                            new Reachability.PathKey(loopKey, List.of()));
             Reachability.Origin element = iterOrig.deriveProjection(false);
             elemOrig = elemOrig.join(element.owned() ? element.withoutUnique() : element);
         }
@@ -79,20 +80,20 @@ final class OperatorAndLoopEffectAnalyzer {
             while (true) {
                 breakEnvs.clear();
                 continueEnvs.clear();
-                Map<Object, Reachability.Origin> before = new IdentityHashMap<>(w.flow.env);
-                w.flow.env.put(ctx, elemOrig);
-                bodyOrig = w.eval(ctx.forBlock);
-                w.flow.env.remove(ctx);
+                Map<Object, Reachability.Origin> before = new HashMap<>(w.flow.env);
+                w.flow.env.put(loopKey, elemOrig);
+                bodyOrig = w.eval(ctx.body());
+                w.flow.env.remove(loopKey);
                 Map<Object, Reachability.Origin> backEdge = w.flow.env;
                 for (Map<Object, Reachability.Origin> ce : continueEnvs) {
-                    ce.remove(ctx);
+                    ce.remove(loopKey);
                     backEdge = w.mergeEnvs(backEdge, ce);
                 }
                 Map<Object, Reachability.Origin> merged =
                         iter++ < 2 ? w.mergeEnvs(before, backEdge) : w.widenEnvs(before, backEdge);
-                if (EffectBodyWalker.envsEqual(merged, before)) {
+                if (CoreEffectAnalyzer.envsEqual(merged, before)) {
                     for (Map<Object, Reachability.Origin> be : breakEnvs) {
-                        be.remove(ctx);
+                        be.remove(loopKey);
                         merged = w.mergeEnvs(merged, be);
                     }
                     w.flow.env = merged;
@@ -128,13 +129,11 @@ final class OperatorAndLoopEffectAnalyzer {
                 if (loopNothrowOk) {
                     fx.add(Effect.NOTHROW);
                 }
-                ec.pass
-                        .analysis
-                        .effects()
-                        .setForEffects(
-                                ctx,
-                                EffectSet.ofInferred(
-                                        fx, false, false, false, loopFinite && bodyTerminating));
+                EffectSet loopEff =
+                        EffectSet.ofInferred(
+                                fx, false, false, false, loopFinite && bodyTerminating);
+                w.tree.lowering().setForEffects(ctx.nodeId(), loopEff);
+                ec.host.loweringSink().onForEffects(ctx.astOrigin(), loopEff);
             }
             w.flow.loopBreakOrigins.pop();
         }
@@ -143,13 +142,13 @@ final class OperatorAndLoopEffectAnalyzer {
                 : bodyOrig;
     }
 
-    static Reachability.Origin evalBinaryOp(EffectBodyWalker w, BabbleParser.BinaryOpContext bin) {
-        Reachability.Origin leftOrig = w.eval(bin.left);
-        Reachability.Origin rightOrig = w.eval(bin.right);
-        String op = bin.op.getText();
-        Type lt = w.effectiveType(bin.left);
-        Type rt = w.effectiveType(bin.right);
-        Type res = w.ec.checker.rawTypeOf(bin);
+    static Reachability.Origin evalBinaryOp(CoreEffectAnalyzer w, TypedExpr.BinaryOp bin) {
+        Reachability.Origin leftOrig = w.eval(bin.left());
+        Reachability.Origin rightOrig = w.eval(bin.right());
+        String op = bin.op();
+        Type lt = w.effectiveType(bin.left());
+        Type rt = w.effectiveType(bin.right());
+        Type res = bin.type();
         if (res == Type.ERROR
                 || lt == Type.ERROR
                 || rt == Type.ERROR
@@ -160,7 +159,7 @@ final class OperatorAndLoopEffectAnalyzer {
         if (opMethod != null) {
             Reachability.Origin opOrig =
                     applyOperatorMethodEffects(
-                            w, bin, opMethod, bin.left, leftOrig, lt, bin.right, rightOrig);
+                            w, bin, opMethod, bin.left(), leftOrig, lt, bin.right(), rightOrig);
             if (opOrig != null) {
                 boolean allInstances = true;
                 for (Type m : Type.membersOf(TypeAlgebra.unwrapFrozen(lt))) {
@@ -181,8 +180,8 @@ final class OperatorAndLoopEffectAnalyzer {
     }
 
     private static void applyBuiltinBinaryEffects(
-            EffectBodyWalker w,
-            BabbleParser.BinaryOpContext bin,
+            CoreEffectAnalyzer w,
+            TypedExpr.BinaryOp bin,
             String op,
             Type lt,
             Type rt,
@@ -190,7 +189,6 @@ final class OperatorAndLoopEffectAnalyzer {
             Reachability.Origin leftOrig,
             Reachability.Origin rightOrig) {
         if (lt == Type.NOTHING || rt == Type.NOTHING) {
-            // Never evaluated: an operand never yields a value (nothing is the bottom type).
             return;
         }
         EffectChecker ec = w.ec;
@@ -223,24 +221,22 @@ final class OperatorAndLoopEffectAnalyzer {
             case "<", "<=", ">", ">=" -> w.applyEffects(ec.javaResolver.comparisonProfile(lt, rt));
             case "mod", "//" -> {
                 if (!(lt instanceof Type.Instance)
-                        && !EffectBodyWalker.isNonZeroIntegerConstant(bin.right)) {
+                        && !CoreEffectAnalyzer.isNonZeroIntegerConstant(bin.right())) {
                     w.accum.nothrow = false;
                 }
             }
-            default -> {
-                // -, *, / on numbers are pure deterministic nothrow (1 / 0 == Infinity).
-            }
+            default -> {}
         }
     }
 
     static Reachability.Origin applyOperatorMethodEffects(
-            EffectBodyWalker w,
-            ParserRuleContext at,
+            CoreEffectAnalyzer w,
+            Object at,
             String methodName,
-            BabbleParser.ExpressionContext recvExpr,
+            TypedExpr recvExpr,
             Reachability.Origin recvOrig,
             Type recvType,
-            BabbleParser.ExpressionContext argExpr,
+            TypedExpr argExpr,
             Reachability.Origin argOrig) {
         EffectChecker ec = w.ec;
         Type unwrapped = TypeAlgebra.unwrapFrozen(recvType);
@@ -253,8 +249,11 @@ final class OperatorAndLoopEffectAnalyzer {
         if (insts.isEmpty()) {
             return null;
         }
-        Type resType = ec.checker.rawTypeOf(at);
-        TypeChecker.ResolvedOverloadCall roc = ec.checker.resolvedOverloadCalls().get(at);
+        Type resType = at instanceof TypedExpr e ? e.type() : Type.BOOL;
+        TypedOverloadResolution roc =
+                at instanceof TypedExpr e
+                        ? w.tree.typingFacts().resolvedOverloadCall(e.nodeId())
+                        : null;
         if (roc != null && !roc.isSplit() && roc.altType() != null) {
             boolean iface = insts.size() == 1 && insts.get(0).node().isInterface();
             return applyOperatorFnEffects(
@@ -262,7 +261,7 @@ final class OperatorAndLoopEffectAnalyzer {
                     at,
                     methodName,
                     roc.altType(),
-                    iface ? null : roc.directTarget(),
+                    iface ? -1 : roc.directCallableId(),
                     recvExpr,
                     recvOrig,
                     recvType,
@@ -272,26 +271,27 @@ final class OperatorAndLoopEffectAnalyzer {
         }
         Reachability.Origin joined = null;
         for (Type.Instance inst : insts) {
-            TypeNode.Member member = ec.checker.findMemberOnNode(inst.node(), methodName);
+            TypeNode.Member member = ec.host.findMember(inst.node(), methodName);
             if (member == null) {
                 continue;
             }
             boolean iface = inst.node().isInterface();
-            Type mt = ec.checker.memberTypeForEffects(inst.node(), member);
+            Type mt = ec.host.memberType(inst.node(), member);
             if (mt instanceof Type.Function tf) {
-                BabbleParser.FunctionLiteralContext lit =
-                        iface
-                                ? null
-                                : (member.function != null
-                                        ? member.function
-                                        : ec.checker.literalOf(tf));
+                int cid = -1;
+                if (!iface) {
+                    cid = ec.host.memberCallableId(member);
+                    if (cid <= 0) {
+                        cid = w.tree.typingFacts().functionLiteralId(tf);
+                    }
+                }
                 Reachability.Origin o =
                         applyOperatorFnEffects(
                                 w,
                                 at,
                                 methodName,
                                 tf,
-                                lit,
+                                cid,
                                 recvExpr,
                                 recvOrig,
                                 recvType,
@@ -301,15 +301,14 @@ final class OperatorAndLoopEffectAnalyzer {
                 joined = joined == null ? o : joined.join(o);
             } else if (mt instanceof Type.Overloaded ov) {
                 for (Type.Function tf : ov.alternatives()) {
-                    BabbleParser.FunctionLiteralContext lit =
-                            iface ? null : ec.checker.literalOf(tf);
+                    int cid = iface ? -1 : w.tree.typingFacts().functionLiteralId(tf);
                     Reachability.Origin o =
                             applyOperatorFnEffects(
                                     w,
                                     at,
                                     methodName,
                                     tf,
-                                    lit,
+                                    cid,
                                     recvExpr,
                                     recvOrig,
                                     recvType,
@@ -324,19 +323,19 @@ final class OperatorAndLoopEffectAnalyzer {
     }
 
     private static Reachability.Origin applyOperatorFnEffects(
-            EffectBodyWalker w,
-            ParserRuleContext at,
+            CoreEffectAnalyzer w,
+            Object at,
             String methodName,
             Type.Function tf,
-            BabbleParser.FunctionLiteralContext lit,
-            BabbleParser.ExpressionContext recvExpr,
+            int targetCid,
+            TypedExpr recvExpr,
             Reachability.Origin recvOrig,
             Type recvType,
-            BabbleParser.ExpressionContext argExpr,
+            TypedExpr argExpr,
             Reachability.Origin argOrig,
             Type resType) {
         EffectChecker ec = w.ec;
-        EffectChecker.CallableSummary sum = lit != null ? ec.summaries.get(lit) : null;
+        EffectChecker.CallableSummary sum = targetCid > 0 ? ec.summaries.get(targetCid) : null;
         EffectSet eff = sum != null ? sum.effects() : tf.effects();
         if (sum != null) {
             w.applyCallableSummaryEffects(sum);
@@ -350,9 +349,9 @@ final class OperatorAndLoopEffectAnalyzer {
             Type argT = w.effectiveType(argExpr);
             for (Type member : Type.membersOf(TypeAlgebra.unwrapFrozen(Type.withoutNull(argT)))) {
                 if (member instanceof Type.Function cbFn) {
-                    BabbleParser.FunctionLiteralContext cbLit = ec.checker.literalOf(cbFn);
+                    int cbCid = w.tree.typingFacts().functionLiteralId(cbFn);
                     EffectChecker.CallableSummary cbSum =
-                            cbLit != null ? ec.summaries.get(cbLit) : null;
+                            cbCid > 0 ? ec.summaries.get(cbCid) : null;
                     if (cbSum != null) {
                         w.applyCallableSummaryEffects(cbSum);
                     } else {
@@ -379,7 +378,7 @@ final class OperatorAndLoopEffectAnalyzer {
         }
         boolean recvShallow = sum == null || !sum.deepMutThis();
         if (eff.mutThis()) {
-            if (w.containsFrozen(recvType)) {
+            if (CoreEffectAnalyzer.containsFrozen(recvType)) {
                 w.reportOnce("Cannot call mut method " + methodName + " on frozen value", at);
             }
             w.recordTargetMutation(
@@ -413,7 +412,7 @@ final class OperatorAndLoopEffectAnalyzer {
             boolean readP = sum != null && sum.readParams().length > 0 && sum.readParams()[0];
             if (uniqueP && !argOrig.moved) {
                 Type argType = w.effectiveType(argExpr);
-                if (w.containsFrozen(argType)) {
+                if (CoreEffectAnalyzer.containsFrozen(argType)) {
                     w.reportOnce(
                             "Argument for unique parameter of operator method "
                                     + methodName
@@ -430,19 +429,21 @@ final class OperatorAndLoopEffectAnalyzer {
                             argExpr);
                 } else if (!borrowP
                         && argOrig.unique
-                        && argOrig.uniqueOwner instanceof ParserRuleContext decl) {
-                    MatchEffectAnalyzer.checkCaseConsume(w, decl, "consume", argExpr);
+                        && argOrig.uniqueOwner instanceof BindingId decl) {
+                    MatchEffectAnalyzer.checkCaseConsume(
+                            w, decl, "consume", w.tree.exprLabel(argExpr), argExpr.span());
                     if (w.config.paramIndex().containsKey(decl)
                             && w.accum.borrowParams[w.config.paramIndex().get(decl)]) {
                         w.reportOnce(
-                                "Cannot move borrowed parameter " + argExpr.getText(), argExpr);
+                                "Cannot move borrowed parameter " + w.tree.exprLabel(argExpr),
+                                argExpr);
                     } else {
                         w.flow.env.put(decl, Reachability.Origin.MOVED);
                     }
                 }
             }
             if (mutP) {
-                if (w.containsFrozen(w.effectiveType(argExpr))) {
+                if (CoreEffectAnalyzer.containsFrozen(w.effectiveType(argExpr))) {
                     w.reportOnce(
                             "Cannot pass frozen value to mut parameter of operator method "
                                     + methodName,
@@ -473,8 +474,10 @@ final class OperatorAndLoopEffectAnalyzer {
                                     && Reachability.staticallyAliases(
                                             argOrig, false, recvOrig, false));
             if (conflict) {
-                String mutLabel = eff.mutThis() ? recvExpr.getText() : argExpr.getText();
-                String otherLabel = eff.mutThis() ? argExpr.getText() : recvExpr.getText();
+                String recvLabel = w.tree.exprLabel(recvExpr);
+                String argLabel = w.tree.exprLabel(argExpr);
+                String mutLabel = eff.mutThis() ? recvLabel : argLabel;
+                String otherLabel = eff.mutThis() ? argLabel : recvLabel;
                 w.reportOnce(
                         "Exclusivity error: mut target "
                                 + mutLabel
@@ -523,30 +526,80 @@ final class OperatorAndLoopEffectAnalyzer {
         return out.owned() ? out.withoutUnique() : out;
     }
 
-    private static boolean isRestParamExpr(
-            BabbleParser.ExpressionContext expr, EffectBodyWalker w) {
-        return w.resolveOwnedLocalDecl(expr) instanceof BabbleParser.FnParamContext fp
-                && fp.rest != null
-                && fp.VAR() == null;
+    private static boolean isRestParamExpr(TypedExpr expr, CoreEffectAnalyzer w) {
+        BindingId decl = w.resolveOwnedLocalDecl(expr);
+        if (decl == null) {
+            return false;
+        }
+        Integer idx = w.config.paramIndex().get(decl);
+        if (idx == null || idx < 0 || idx >= w.params.size()) {
+            return false;
+        }
+        TypedParam p = w.params.get(idx);
+        return p.isRest() && !p.isVar();
     }
 
     static void applyForIterableEffects(
-            EffectBodyWalker w,
+            CoreEffectAnalyzer w,
             Type iterType,
-            TypeChecker.ForIterableInfo info,
+            TypedExpr.ForInfo info,
             Reachability.Origin iterOrig,
-            BabbleParser.ExpressionContext iterableExpr,
+            TypedExpr iterableExpr,
             boolean[] flags) {
-        EffectChecker ec = w.ec;
         if (info == null) {
             w.accum.terminating = false;
             w.accum.nothrow = false;
             return;
         }
-        switch (info.kind()) {
-            case ARRAY, COUNTED_RANGE -> {
-                flags[0] = true;
-            }
+        applyForIterableEffects(
+                w,
+                iterType,
+                info.kind(),
+                info.iteratorFn(),
+                info.hasNextFn(),
+                info.nextFn(),
+                iterOrig,
+                iterableExpr,
+                flags);
+    }
+
+    static void applyForIterableEffects(
+            CoreEffectAnalyzer w,
+            Type iterType,
+            TypeChecker.ForIterableInfo info,
+            Reachability.Origin iterOrig,
+            TypedExpr iterableExpr,
+            boolean[] flags) {
+        if (info == null) {
+            w.accum.terminating = false;
+            w.accum.nothrow = false;
+            return;
+        }
+        applyForIterableEffects(
+                w,
+                iterType,
+                info.kind(),
+                info.iteratorFn(),
+                info.hasNextFn(),
+                info.nextFn(),
+                iterOrig,
+                iterableExpr,
+                flags);
+    }
+
+    private static void applyForIterableEffects(
+            CoreEffectAnalyzer w,
+            Type iterType,
+            LoweringTargets.ForKind kind,
+            Type.Function iteratorFn,
+            Type.Function hasNextFn,
+            Type.Function nextFn,
+            Reachability.Origin iterOrig,
+            TypedExpr iterableExpr,
+            boolean[] flags) {
+        EffectChecker ec = w.ec;
+        switch (kind) {
+            case ARRAY, COUNTED_RANGE -> flags[0] = true;
             case JAVA_ITERABLE -> {
                 boolean curatedFinite = false;
                 boolean curatedNothrow = false;
@@ -600,7 +653,7 @@ final class OperatorAndLoopEffectAnalyzer {
                 w.accum.nothrow = false;
                 w.accum.throwsJavaError = true;
                 applyJavaIteratorMethodEffects(w, iterType);
-                if (w.containsFrozen(iterType)) {
+                if (CoreEffectAnalyzer.containsFrozen(iterType)) {
                     w.reportOnce("Cannot mutate frozen value via for loop", iterableExpr);
                 }
                 w.recordTargetMutation(iterOrig, iterableExpr, "iterator.next", iterableExpr, true);
@@ -610,14 +663,12 @@ final class OperatorAndLoopEffectAnalyzer {
                 w.accum.nothrow = false;
                 w.accum.throwsJavaError = true;
                 boolean iterReturnsAlias = true;
-                if (info.iteratorFn() != null) {
-                    applyJavaIteratorMethodEffects(w, info.iteratorFn().result());
-                    BabbleParser.FunctionLiteralContext iterLit =
-                            ec.checker.literalOf(info.iteratorFn());
+                if (iteratorFn != null) {
+                    applyJavaIteratorMethodEffects(w, iteratorFn.result());
+                    int iterCid = w.tree.typingFacts().functionLiteralId(iteratorFn);
                     EffectChecker.CallableSummary iterSum =
-                            iterLit != null ? ec.summaries.get(iterLit) : null;
-                    EffectSet iterEff =
-                            iterSum != null ? iterSum.effects() : info.iteratorFn().effects();
+                            iterCid > 0 ? ec.summaries.get(iterCid) : null;
+                    EffectSet iterEff = iterSum != null ? iterSum.effects() : iteratorFn.effects();
                     if (iterSum != null) {
                         w.applyCallableSummaryEffects(iterSum);
                         iterReturnsAlias =
@@ -632,7 +683,7 @@ final class OperatorAndLoopEffectAnalyzer {
                         w.markStoredOrigin(iterOrig, "iterator", iterableExpr);
                     }
                     if (iterEff.mutThis() || iterReturnsAlias) {
-                        if (w.containsFrozen(iterType)) {
+                        if (CoreEffectAnalyzer.containsFrozen(iterType)) {
                             w.reportOnce("Cannot mutate frozen value via for loop", iterableExpr);
                         }
                         w.recordTargetMutation(
@@ -647,13 +698,11 @@ final class OperatorAndLoopEffectAnalyzer {
             case BABBLE_ITERABLE -> {
                 w.accum.terminating = false;
                 boolean iterReturnsAlias = true;
-                if (info.iteratorFn() != null) {
-                    BabbleParser.FunctionLiteralContext iterLit =
-                            ec.checker.literalOf(info.iteratorFn());
+                if (iteratorFn != null) {
+                    int iterCid = w.tree.typingFacts().functionLiteralId(iteratorFn);
                     EffectChecker.CallableSummary iterSum =
-                            iterLit != null ? ec.summaries.get(iterLit) : null;
-                    EffectSet iterEff =
-                            iterSum != null ? iterSum.effects() : info.iteratorFn().effects();
+                            iterCid > 0 ? ec.summaries.get(iterCid) : null;
+                    EffectSet iterEff = iterSum != null ? iterSum.effects() : iteratorFn.effects();
                     if (iterSum != null) {
                         w.applyCallableSummaryEffects(iterSum);
                         iterReturnsAlias =
@@ -671,7 +720,7 @@ final class OperatorAndLoopEffectAnalyzer {
                         w.markStoredOrigin(iterOrig, "iterator", iterableExpr);
                     }
                     if (iterEff.mutThis()) {
-                        if (w.containsFrozen(iterType)) {
+                        if (CoreEffectAnalyzer.containsFrozen(iterType)) {
                             w.reportOnce("Cannot mutate frozen value via for loop", iterableExpr);
                         }
                         w.recordTargetMutation(
@@ -680,12 +729,11 @@ final class OperatorAndLoopEffectAnalyzer {
                 }
                 boolean mutIter = false;
                 boolean sharedIter = false;
-                if (info.hasNextFn() != null) {
-                    BabbleParser.FunctionLiteralContext hnLit =
-                            ec.checker.literalOf(info.hasNextFn());
+                if (hasNextFn != null) {
+                    int hnCid = w.tree.typingFacts().functionLiteralId(hasNextFn);
                     EffectChecker.CallableSummary hnSum =
-                            hnLit != null ? ec.summaries.get(hnLit) : null;
-                    EffectSet hnEff = hnSum != null ? hnSum.effects() : info.hasNextFn().effects();
+                            hnCid > 0 ? ec.summaries.get(hnCid) : null;
+                    EffectSet hnEff = hnSum != null ? hnSum.effects() : hasNextFn.effects();
                     if (hnSum != null) {
                         w.applyCallableSummaryEffects(hnSum);
                     } else {
@@ -697,11 +745,11 @@ final class OperatorAndLoopEffectAnalyzer {
                     mutIter |= hnEff.mutThis();
                     sharedIter |= !hnEff.borrowThis();
                 }
-                if (info.nextFn() != null) {
-                    BabbleParser.FunctionLiteralContext nxLit = ec.checker.literalOf(info.nextFn());
+                if (nextFn != null) {
+                    int nxCid = w.tree.typingFacts().functionLiteralId(nextFn);
                     EffectChecker.CallableSummary nxSum =
-                            nxLit != null ? ec.summaries.get(nxLit) : null;
-                    EffectSet nxEff = nxSum != null ? nxSum.effects() : info.nextFn().effects();
+                            nxCid > 0 ? ec.summaries.get(nxCid) : null;
+                    EffectSet nxEff = nxSum != null ? nxSum.effects() : nextFn.effects();
                     if (nxSum != null) {
                         w.applyCallableSummaryEffects(nxSum);
                     } else {
@@ -717,7 +765,7 @@ final class OperatorAndLoopEffectAnalyzer {
                     w.markStoredOrigin(iterOrig, "for loop iterator", iterableExpr);
                 }
                 if (mutIter && iterReturnsAlias) {
-                    if (w.containsFrozen(iterType)) {
+                    if (CoreEffectAnalyzer.containsFrozen(iterType)) {
                         w.reportOnce("Cannot mutate frozen value via for loop", iterableExpr);
                     }
                     w.recordTargetMutation(
@@ -727,43 +775,41 @@ final class OperatorAndLoopEffectAnalyzer {
             case BABBLE_ITERATOR -> {
                 w.accum.terminating = false;
                 boolean mutIter = false;
-                if (info.hasNextFn() != null) {
-                    w.applyEffects(info.hasNextFn().effects());
-                    BabbleParser.FunctionLiteralContext hnLit =
-                            ec.checker.literalOf(info.hasNextFn());
+                if (hasNextFn != null) {
+                    w.applyEffects(hasNextFn.effects());
+                    int hnCid = w.tree.typingFacts().functionLiteralId(hasNextFn);
                     EffectChecker.CallableSummary hnSum =
-                            hnLit != null ? ec.summaries.get(hnLit) : null;
+                            hnCid > 0 ? ec.summaries.get(hnCid) : null;
                     if ((hnSum != null && hnSum.throwsJavaError())
-                            || (hnSum == null && !info.hasNextFn().effects().isNothrow())) {
+                            || (hnSum == null && !hasNextFn.effects().isNothrow())) {
                         w.accum.throwsJavaError = true;
                     }
-                    if (!info.hasNextFn().effects().borrowThis()) {
+                    if (!hasNextFn.effects().borrowThis()) {
                         w.markStoredOrigin(iterOrig, "hasNext", iterableExpr);
                     }
-                    if (info.hasNextFn().effects().mutThis()) {
+                    if (hasNextFn.effects().mutThis()) {
                         mutIter = true;
                         w.recordTargetMutation(
                                 iterOrig, iterableExpr, "hasNext", iterableExpr, false);
                     }
                 }
-                if (info.nextFn() != null) {
-                    w.applyEffects(info.nextFn().effects());
-                    BabbleParser.FunctionLiteralContext nLit = ec.checker.literalOf(info.nextFn());
-                    EffectChecker.CallableSummary nSum =
-                            nLit != null ? ec.summaries.get(nLit) : null;
+                if (nextFn != null) {
+                    w.applyEffects(nextFn.effects());
+                    int nCid = w.tree.typingFacts().functionLiteralId(nextFn);
+                    EffectChecker.CallableSummary nSum = nCid > 0 ? ec.summaries.get(nCid) : null;
                     if ((nSum != null && nSum.throwsJavaError())
-                            || (nSum == null && !info.nextFn().effects().isNothrow())) {
+                            || (nSum == null && !nextFn.effects().isNothrow())) {
                         w.accum.throwsJavaError = true;
                     }
-                    if (!info.nextFn().effects().borrowThis()) {
+                    if (!nextFn.effects().borrowThis()) {
                         w.markStoredOrigin(iterOrig, "next", iterableExpr);
                     }
-                    if (info.nextFn().effects().mutThis()) {
+                    if (nextFn.effects().mutThis()) {
                         mutIter = true;
                         w.recordTargetMutation(iterOrig, iterableExpr, "next", iterableExpr, false);
                     }
                 }
-                if (mutIter && w.containsFrozen(iterType)) {
+                if (mutIter && CoreEffectAnalyzer.containsFrozen(iterType)) {
                     w.reportOnce("Cannot mutate frozen value via for loop", iterableExpr);
                 }
             }
@@ -774,8 +820,7 @@ final class OperatorAndLoopEffectAnalyzer {
                 Type unwrapped = frozenOuter ? ((Type.Frozen) iterType).of() : iterType;
                 for (Type member : Type.membersOf(Type.withoutNull(unwrapped))) {
                     Type effMember = frozenOuter ? Type.frozen(member) : member;
-                    TypeChecker.ForIterableInfo sub =
-                            ec.checker.resolveForIterableInfoForEffects(effMember);
+                    TypeChecker.ForIterableInfo sub = ec.host.resolveForIterableInfo(effMember);
                     if (sub != null && sub.kind() != LoweringTargets.ForKind.DYNAMIC_UNION) {
                         boolean[] subFlags = {false, false, false};
                         applyForIterableEffects(
@@ -787,7 +832,7 @@ final class OperatorAndLoopEffectAnalyzer {
         }
     }
 
-    private static void applyJavaIteratorMethodEffects(EffectBodyWalker w, Type iterType) {
+    private static void applyJavaIteratorMethodEffects(CoreEffectAnalyzer w, Type iterType) {
         Type unwrapped = TypeAlgebra.unwrapFrozen(Type.withoutNull(iterType));
         List<Class<?>> classes = new ArrayList<>();
         collectJavaIteratorClasses(unwrapped, classes);
@@ -831,11 +876,10 @@ final class OperatorAndLoopEffectAnalyzer {
         }
     }
 
-    static Reachability.Origin evalRange(
-            EffectBodyWalker w, BabbleParser.RangeExpressionContext range) {
-        Reachability.Origin leftOrig = w.eval(range.left);
-        Reachability.Origin rightOrig = w.eval(range.right);
-        Type res = w.ec.checker.rawTypeOf(range);
+    static Reachability.Origin evalRange(CoreEffectAnalyzer w, TypedExpr.RangeExpr range) {
+        Reachability.Origin leftOrig = w.eval(range.start());
+        Reachability.Origin rightOrig = w.eval(range.end());
+        Type res = range.type();
         if (res == Type.ERROR || w.hasPriorDiagnostic(range)) {
             return Reachability.Origin.IMMUTABLE;
         }
@@ -851,7 +895,7 @@ final class OperatorAndLoopEffectAnalyzer {
         }
         Reachability.Origin rangeOrig = Reachability.Origin.ofUnique(range, null, false);
         boolean staysUnique = true;
-        Type leftType = w.effectiveType(range.left);
+        Type leftType = w.effectiveType(range.start());
         if (!w.ec.javaResolver.isDeeplyImmutable(leftType)) {
             if (!w.isUnattachedUniqueOrImmutable(leftOrig, leftType)) {
                 staysUnique = false;
@@ -860,9 +904,9 @@ final class OperatorAndLoopEffectAnalyzer {
                     w.demoteUniqueOwner(leftOrig.uniqueOwner, Reachability.Origin.IMMUTABLE);
                 }
             }
-            w.markStoredOrigin(leftOrig, "range", range.left);
+            w.markStoredOrigin(leftOrig, "range", range.start());
         }
-        Type rightType = w.effectiveType(range.right);
+        Type rightType = w.effectiveType(range.end());
         if (!w.ec.javaResolver.isDeeplyImmutable(rightType)) {
             if (!w.isUnattachedUniqueOrImmutable(rightOrig, rightType)) {
                 staysUnique = false;
@@ -871,7 +915,7 @@ final class OperatorAndLoopEffectAnalyzer {
                     w.demoteUniqueOwner(rightOrig.uniqueOwner, Reachability.Origin.IMMUTABLE);
                 }
             }
-            w.markStoredOrigin(rightOrig, "range", range.right);
+            w.markStoredOrigin(rightOrig, "range", range.end());
         }
         return staysUnique ? Reachability.Origin.ofUnique(range, null, false) : rangeOrig;
     }

@@ -22,6 +22,7 @@ import org.babblelang.analysis.ModuleInterface;
  */
 public final class TypedProgramTree {
     private final int fileStartLine;
+    private final String sourceText;
     private final ModuleInterface moduleInterface;
     private final List<ModuleInterface> importedModules;
     private final Function<String, LoweringTargets.TypeHierarchyInfo> sessionHierarchyLookup;
@@ -51,6 +52,7 @@ public final class TypedProgramTree {
             Map<BindingId, BindingInfo> bindings) {
         this(
                 1,
+                "",
                 null,
                 List.of(),
                 null,
@@ -68,6 +70,7 @@ public final class TypedProgramTree {
 
     public TypedProgramTree(
             int fileStartLine,
+            String sourceText,
             ModuleInterface moduleInterface,
             List<ModuleInterface> importedModules,
             Function<String, LoweringTargets.TypeHierarchyInfo> sessionHierarchyLookup,
@@ -82,6 +85,7 @@ public final class TypedProgramTree {
             Map<BindingId, Integer> boundCallableIds,
             TypedTypingFacts typingFacts) {
         this.fileStartLine = fileStartLine;
+        this.sourceText = sourceText != null ? sourceText : "";
         this.moduleInterface = moduleInterface;
         this.importedModules = importedModules != null ? List.copyOf(importedModules) : List.of();
         this.sessionHierarchyLookup = sessionHierarchyLookup;
@@ -129,6 +133,93 @@ public final class TypedProgramTree {
 
     public int fileStartLine() {
         return fileStartLine;
+    }
+
+    public String sourceText() {
+        return sourceText;
+    }
+
+    /**
+     * Compact token-joined source slice for {@code span} matching ANTLR's {@code getText()}
+     * (whitespace and comments outside string/char literals removed), used in diagnostic labels.
+     */
+    public String compactSourceText(SourceSpan span) {
+        if (span == null || !span.hasOffsets() || sourceText.isEmpty()) {
+            return null;
+        }
+        int start = span.startIndex();
+        int stop = Math.min(span.stopIndex(), sourceText.length() - 1);
+        if (start < 0 || start > stop) {
+            return null;
+        }
+        StringBuilder sb = new StringBuilder(stop - start + 1);
+        boolean inDouble = false;
+        boolean inSingle = false;
+        for (int i = start; i <= stop; i++) {
+            char c = sourceText.charAt(i);
+            if (inDouble) {
+                sb.append(c);
+                if (c == '\\' && i + 1 <= stop) {
+                    sb.append(sourceText.charAt(++i));
+                } else if (c == '"') {
+                    inDouble = false;
+                }
+            } else if (inSingle) {
+                sb.append(c);
+                if (c == '\\' && i + 1 <= stop) {
+                    sb.append(sourceText.charAt(++i));
+                } else if (c == '\'') {
+                    inSingle = false;
+                }
+            } else if (c == '"') {
+                inDouble = true;
+                sb.append(c);
+            } else if (c == '\'') {
+                inSingle = true;
+                sb.append(c);
+            } else if (c == '/' && i + 1 <= stop && sourceText.charAt(i + 1) == '/') {
+                i += 2;
+                while (i <= stop && sourceText.charAt(i) != '\n') {
+                    i++;
+                }
+            } else if (c == '/' && i + 1 <= stop && sourceText.charAt(i + 1) == '*') {
+                i += 2;
+                while (i + 1 <= stop
+                        && !(sourceText.charAt(i) == '*' && sourceText.charAt(i + 1) == '/')) {
+                    i++;
+                }
+                i++;
+            } else if (!Character.isWhitespace(c)) {
+                sb.append(c);
+            }
+        }
+        return sb.toString();
+    }
+
+    public String exprLabel(TypedExpr expr) {
+        if (expr == null) {
+            return "";
+        }
+        String compact = compactSourceText(expr.span());
+        if (compact != null) {
+            return compact;
+        }
+        if (expr instanceof TypedExpr.VarRef v) {
+            return v.name();
+        }
+        if (expr instanceof TypedExpr.ThisRef) {
+            return "this";
+        }
+        if (expr instanceof TypedExpr.SuperRef) {
+            return "super";
+        }
+        if (expr instanceof TypedExpr.RecurseRef) {
+            return "recurse";
+        }
+        if (expr instanceof TypedExpr.Literal lit) {
+            return lit.rawText() != null ? lit.rawText() : String.valueOf(lit.value());
+        }
+        return "";
     }
 
     public ModuleInterface moduleInterface() {

@@ -490,8 +490,8 @@ final class TypeAnnotations {
             List<Type.TypeVar> tparams = typeVarsOf(function, scope);
             boolean interfaceMethod = isDirectInterfaceMethodType(function, scope);
             EffectSet effs =
-                    checker.effectChecker != null
-                            ? checker.effectChecker
+                    checker.effectModifiers != null
+                            ? checker.effectModifiers
                                     .parseFunctionTypePrefix(
                                             function, interfaceMethod, checker.checkingEffects)
                                     .toEffectSet()
@@ -751,14 +751,14 @@ final class TypeAnnotations {
                 type = Type.nullable(type);
             }
             EffectChecker.ParamMods pm =
-                    checker.effectChecker != null
-                            ? checker.effectChecker.parseParamMods(
+                    checker.effectModifiers != null
+                            ? checker.effectModifiers.parseParamMods(
                                     parameter, checker.checkingEffects)
                             : EffectChecker.ParamMods.NONE;
             String name = parameter.ID() != null ? parameter.ID().getText() : "p" + index;
             boolean optional = parameter.optional != null;
             boolean keywordOnly = index >= kwStart;
-            boolean borrow = checker.effectChecker != null && !pm.shared() && !pm.unique();
+            boolean borrow = checker.effectModifiers != null && !pm.shared() && !pm.unique();
             result.add(
                     new Type.Parameter(
                             name,
