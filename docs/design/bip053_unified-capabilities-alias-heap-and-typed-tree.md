@@ -100,7 +100,7 @@ Babble has no lifetimes, and its `mut` exclusivity is a shallow bug catcher rath
 - No lifetime annotations and no lifetime errors: code needs only `mut`, `shared`, and `unique`, mostly inferred.
 - Ordinary object graphs stay ordinary — observers, caches, back-pointers, graphs, doubly linked structures — where Rust needs `Rc<RefCell<…>>`, arenas, or indices.
 - It matches Java interop: no exclusivity guarantee survives a call into unverified Java (`BIP054`'s top contract), so a Rust-grade guarantee would end at the boundary anyway.
-- A small checker: no cross-function lifetime inference, no lifetime variance; borrow liveness is one backward pass per function (§4.6).
+- A small checker: no cross-function lifetime inference, no lifetime variance; borrow liveness (`BorrowLiveness`) is one backward pass per function (§4.6).
 
 **What Babble gives up:**
 
@@ -279,10 +279,10 @@ def freeze of T = fn (t: mut unique T): unique T -> ( move(t) )
 
 ### 4.6 Borrow Liveness for Returned Borrows
 
-Returns default to `@BORROWED` (§4.7), so a borrow can outlive the callee's frame into the caller. Babble still has no lifetime parameters, but the checker must track **borrow liveness** — an intra-procedural, NLL-style check that return-through-borrow (`BIP016-D10`) already needs today, made explicit here:
+Returns default to `@BORROWED` (§4.7), so a borrow can outlive the callee's frame into the caller. Babble still has no lifetime parameters, but the checker must track **borrow liveness** — an intra-procedural, NLL-style check that return-through-borrow (`BIP016-D10`) already needs today, made explicit here as the **`BorrowLiveness`** rule. It combines two inputs: `Liveness`, a backward analysis over `TypedTree` that says which bindings are live at each point (also used to pin closures, §5.3 rule 9), and `AliasHeap`, which says what each live binding may reach:
 
 - The returned value's `ValueRef` is the `CallContract.ReturnRecipe` join of the argument and receiver nodes that may flow to the return (`BIP052`), so `AliasHeap` already knows that `v = id(u)` aliases `u`.
-- While a live binding other than `x` reaches `x`'s root node through a `@BORROWED` value, `x` cannot be moved, frozen, or transferred into a `unique` slot. Liveness comes from a backward pass over the callable body on `TypedTree`, which `BIP053-P1` delivers first (§7).
+- While a live binding other than `x` reaches `x`'s root node through a `@BORROWED` value, `x` cannot be moved, frozen, or transferred into a `unique` slot. `Liveness` runs on `TypedTree`, which `BIP053-P1` delivers first, and lands with `AliasHeap` in `BIP053-P2` (§7).
 - Call-site exclusivity (`BIP007-D9`) already uses `staticallyAliases` (§5.3), so passing `u` and a borrow derived from it as two arguments of one call, one of them `mut`, is rejected without a new rule: the borrow's `ValueRef` contains `u`'s own node, which even the shallow check sees.
 - Writing through `u`'s own `mut` capability while a `const @BORROWED` `v` is live is allowed: `const @BORROWED` promises no writes *through `v`*, not immutability.
 
@@ -481,6 +481,22 @@ Making stored positions default to `const shared`, making returns default to `co
 
 ## 5. `AliasHeap` (`BIP053-P2`): Points-To / Region Graph with Strong Updates
 
+**Role.** `AliasHeap` is the **abstract heap** that `CoreEffectAnalyzer` carries through each callable body: a finite graph whose nodes are parameters, `this`, `External`, per-root `Region`s, and allocation sites; whose edges are fields and elements; with an ownership flag per node and a set of possible nodes per local binding. It is updated at every assignment, call, branch, and loop. Capabilities (§4) say what a *binding* may do; `AliasHeap` says what the *objects* are doing: which objects a value may point to, which parameter they came from, and whether anything else references them.
+
+It is a data structure, not a checker: it reports no errors. The rules that report them query it:
+
+|             Client              |                       Question asked of `AliasHeap`                        |                                Rule                                 |
+|---------------------------------|----------------------------------------------------------------------------|---------------------------------------------------------------------|
+| Effect inference                | Does this write change a parameter, `this`, or external state? (`owners`)  | `mut` parameters, `deepMutThis`, `pure` / `hermetic`                |
+| Escape and return analysis      | What does this value expose? (`exposes`)                                   | Storing a borrowed parameter, `ReturnRecipe`, return-through-borrow |
+| `freeze` and `unique` transfers | Is this whole graph sole-owned? (`isDeeplyUnique`)                         | §4.5, and therefore deep immutability (§4.8)                        |
+| FBIP / Perceus reuse            | Is this collection still uniquely held?                                    | `FbipReusePass`                                                     |
+| `mut` argument exclusivity      | Do these two arguments name the same object? (shallow `staticallyAliases`) | `BIP007-D9` bug catcher (§1.6)                                      |
+| Call transfer                   | What may the callee have rewritten? (havoc)                                | §5.3 rule 10                                                        |
+| `BorrowLiveness`                | Does a live borrow still reach this binding's object?                      | §4.6                                                                |
+
+Borrow checking is therefore one client among seven, which is why the structure is not named after it (§1.6 explains why Babble has no Rust-style borrow checker at all).
+
 ### 5.1 Why Replace `Reachability.Origin` + `PathKey`?
 
 Today [`Reachability.java`](../../src/main/java/org/babblelang/analysis/Reachability.java) (1,253 LOC) represents every expression's alias state as a flat 12-field `Origin` record (`Provenance self`, `Provenance elements`, `boolean shallow`, `boolean unique`, `boolean moved`, `Set<PathKey> directKeys`, `Set<PathKey> elementKeys`, `Map<String, Set<PathKey>> fieldPaths`, `CaptureInfo captures`, ...). PR #277 had to layer `Origin.withElementPaths`, `fieldPaths` `ANY_FIELD` propagation, and a stricter `deriveIndexed` guard onto this flat structure. That encoding breaks down in three recurring ways:
@@ -592,7 +608,7 @@ Let $H$ be the current `AliasHeap` and $r = \text{ValueRef}(S, m)$ be a value re
    - `staticallyAliases(H, a, aShallow, b, bShallow)`: `reachable(H, a.nodes, aShallow) ∩ reachable(H, b.nodes, bShallow) ≠ ∅`. Plain `mut` exclusivity (`BIP007-D9`) uses it shallow, comparing path names; deep queries are exact only when one side is `UNIQUE`, which is the only case soundness uses them for.
    - `isDeeplyUnique(H, r)`: every node of `reachable(H, r.nodes, false)` is `UNIQUE` and none is pinned by a live closure (rule 9), where the traversal does not enter frozen subgraphs (targets of `const shared` fields and elements, and values of deeply immutable types): by §4.8 nothing writes them, so sharing them breaks no uniqueness. This is the gate for `freeze` and for transfers into `unique` slots (§4.5).
 8. **Exceptional edges:** strong updates make the heap *shrink* along a path, so the state at the end of a statement no longer over-approximates the states inside it. The state flowing into a `catch`, a `finally`, and the callable's exceptional exit is the join of the heap at **every may-throw point in evaluation order** — each call, operator, cast, `!`, indexed access, and `throw` — not the state at statement boundaries. `StructuredFlow<S>` exposes a `mayThrow(state)` hook that `CoreEffectAnalyzer` calls at each such `TypedExpr`. A throw while evaluating the right-hand side of `p.a = e` sees the heap before the write.
-9. **Closures pin what they capture:** a closure or bound method whose captures reach node `n` holds a reference to `n` that does not appear in the code at the point of a later write. While such a closure value is live (the liveness pass of §4.6), `n` is **pinned**: no strong updates, no `indexedElements`, and `isDeeplyUnique` is false. Calling the closure applies its `CallContract` through `CallbackTransfer` against the *current* heap, resolving its captures at call time rather than at creation, and a closure that may assign a captured `var` re-reads that binding's `ValueRef` as the join of every value it may assign.
+9. **Closures pin what they capture:** a closure or bound method whose captures reach node `n` holds a reference to `n` that does not appear in the code at the point of a later write. While such a closure value is live (`Liveness`, §4.6), `n` is **pinned**: no strong updates, no `indexedElements`, and `isDeeplyUnique` is false. Calling the closure applies its `CallContract` through `CallbackTransfer` against the *current* heap, resolving its captures at call time rather than at creation, and a closure that may assign a captured `var` re-reads that binding's `ValueRef` as the join of every value it may assign.
 10. **Calls with `mut` arguments havoc their graphs:** after a call, the callee may have rewritten any field or element reachable from an argument passed `mut` (or from the receiver of `fn mut`). `CallTransfer` therefore turns every field and element edge of `reachable(arg)` into a weak edge that also points to `C`: the call's fresh results, whatever the `CallContract` says the callee stores there from the other arguments, and **`External` unless the callee is hermetic**. A node whose edges now reach a non-`UNIQUE` node demotes to `LOCAL_FRESH`. This restores `BIP007-D6`'s *hermetic* condition. Without it, an `io` callee taking `mut b: Box` could store a global mutable object into `b`'s graph while the caller kept `b` `UNIQUE` and then froze it — a `const` view of a live mutable object.
 
 #### Finite-Height Convergence Proof
@@ -760,6 +776,7 @@ flowchart LR
   - `[NEW]` `src/main/java/org/babblelang/analysis/AliasHeap.java` (`NodeId` including `FieldProj`, `Ownership`, `HeapNode`, `ValueRef`, transfer ops, `join`/`widen`, `reachable`, `staticallyAliases`, `isDeeplyUnique`, `provenance`)
   - `[MODIFY]` `src/main/java/org/babblelang/analysis/EffectFlowState.java`, `CallTransfer.java`, `CallbackTransfer.java`, `EffectEscapeRules.java`, `CoreEffectAnalyzer.java`
   - `[DELETE]` `src/main/java/org/babblelang/analysis/Reachability.java` (replaced by `AliasHeap.java` + `CaptureInfo` record)
+  - `[NEW]` `src/main/java/org/babblelang/analysis/typed/Liveness.java` (backward liveness of bindings over `TypedTree`, through `StructuredFlow`; used for closure pinning here and by `BorrowLiveness` in `BIP053-P3`)
   - `[NEW]` `src/test/java/org/babblelang/analysis/AliasHeapPropertyTestCase.java`, `src/test/batest/soundness/alias_heap_strong_update.batest.md`
 - **Entry criteria:** `BIP053-P1` merged (`AliasHeap` is built directly into `CoreEffectAnalyzer` on `TypedTree`).
 - **Exit criteria:** `Reachability.Origin`, `PathKey`, and `Provenance` retired; strong field updates (`p.a = b; p.a = Box(4); swap(p.a, b)`) pass while summary, `SHARED`, pinned, and havocked updates remain strictly conservative; `AliasHeapPropertyTestCase` passes all lattice/monotonicity/convergence laws; `-crib` coverage `>= 90%` + preemptive `BIP032` trials (`0` escapes); full `./src/tools/ci_gate.sh` green.
@@ -769,6 +786,7 @@ flowchart LR
 - **Primary files:**
   - `[MODIFY]` `src/main/antlr4/org/babblelang/parser/Babble.g4` (retire `frozen`; capability prefix `[mut] [unique | shared]`, no new keyword), `Formatter.java`
   - `[NEW]` `src/main/java/org/babblelang/analysis/Capability.java` (2×3 `Mutability × Ownership` value type, `transfer(source, target)` returning the cell's kind or `null`, `view(source, target)`, `join`, and viewpoint adaptation)
+  - `[NEW]` `src/main/java/org/babblelang/analysis/BorrowLiveness.java` (the §4.6 rule: no move, freeze, or `unique` transfer of a binding while a live borrow reaches its object, from `Liveness` and `AliasHeap`)
   - `[MODIFY]` `src/main/java/org/babblelang/analysis/Type.java`, `TypeAlgebra.java`, `TypeVariance.java`, `ModalKindTable.java` (retire `Type.Frozen`; widen `isDeeplyImmutable` to records of `const shared` fields and to `def`-only classes; attach `Capability` to parameters, returns, fields, generic type arguments, locals; remove parallel `frozen any` lattice)
   - `[MODIFY]` `src/main/java/org/babblelang/analysis/TypeChecker.java`, `ExpressionTyper.java`, `CallableTyper.java`, `MatchTyper.java`, `Narrowing.java` (position defaults, capability-preserving narrowing and `as`, `freeze` → `const unique T` gated by `AliasHeap`, borrow liveness)
   - `[MODIFY]` `src/main/java/org/babblelang/analysis/CoreEffectAnalyzer.java`, `EffectFlowState.java`, `EffectEscapeRules.java`, `JavaCallLowering.java` (delete `Bridge 3` gates, `containsFrozen`, and `readOnlyNarrowedKeys`), and the `org.babblelang.analysis.typed` nodes (`TypedExpr.capability()`, `Narrow` capability)
