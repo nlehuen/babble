@@ -29,13 +29,13 @@ final class TypedCallAndPatternEmitter {
         LoweringTargets.ArgumentBinding argBinding = b.pass.analysis.calls().argumentBinding(ctx);
         String checkedType = b.results.callChecks.get(ctx);
         Type callType = b.typeOf(ctx);
-        SourceSpan calleeSpan = TypedTreeEmitter.spanOf(ctx.expression());
-        int calleeLine = ctx.expression().getStart().getLine();
-        String calleeCheckedType = b.results.callChecks.get(ctx.expression());
+        SourceSpan calleeSpan = TypedTreeEmitter.spanOf(ctx.nonOrExpr());
+        int calleeLine = ctx.nonOrExpr().getStart().getLine();
+        String calleeCheckedType = b.results.callChecks.get(ctx.nonOrExpr());
 
-        Type calleeType = b.typeOf(ctx.expression());
-        if (ctx.expression() instanceof BabbleParser.SelectorContext sel
-                && sel.expression() instanceof BabbleParser.SuperExpressionContext sup) {
+        Type calleeType = b.typeOf(ctx.nonOrExpr());
+        if (ctx.nonOrExpr() instanceof BabbleParser.SelectorContext sel
+                && sel.nonOrExpr() instanceof BabbleParser.SuperExpressionContext sup) {
             BindingId selBinding =
                     b.resolution != null && b.resolution.variable(sel) != null
                             ? b.bindings.resolveResolutionVar(b.resolution.variable(sel), sel)
@@ -62,15 +62,15 @@ final class TypedCallAndPatternEmitter {
             boolean safe = false;
             SourceSpan recvSpan = null;
             if (javaMethod != null
-                    && ctx.expression() instanceof BabbleParser.SelectorContext sel
-                    && sel.expression() != null
+                    && ctx.nonOrExpr() instanceof BabbleParser.SelectorContext sel
+                    && sel.nonOrExpr() != null
                     && isDirectJavaMethodSelector(sel, javaMethod)) {
-                recv = b.buildExpr(sel.expression());
+                recv = b.buildExpr(sel.nonOrExpr());
                 hasRecvSel = true;
                 safe = sel.safe != null;
-                recvSpan = TypedTreeEmitter.spanOf(sel.expression());
+                recvSpan = TypedTreeEmitter.spanOf(sel.nonOrExpr());
             } else {
-                recv = b.buildExpr(ctx.expression());
+                recv = b.buildExpr(ctx.nonOrExpr());
                 recvSpan = calleeSpan;
             }
             TypedExpr.JavaMemberRef ref =
@@ -91,7 +91,7 @@ final class TypedCallAndPatternEmitter {
                     ref,
                     b.checker.callSolver.isResolvedVarArgs(ctx),
                     calleeType,
-                    b.origin(ctx.expression()),
+                    b.origin(ctx.nonOrExpr()),
                     calleeSpan,
                     calleeLine,
                     calleeCheckedType,
@@ -108,9 +108,9 @@ final class TypedCallAndPatternEmitter {
                     b.nextNodeId++,
                     aof.element(),
                     true,
-                    b.buildExpr(ctx.expression()),
+                    b.buildExpr(ctx.nonOrExpr()),
                     calleeType,
-                    b.origin(ctx.expression()),
+                    b.origin(ctx.nonOrExpr()),
                     calleeSpan,
                     b.pass.analysis.lowering().arrayCreationTarget(ctx),
                     args,
@@ -125,9 +125,9 @@ final class TypedCallAndPatternEmitter {
                         b.nextNodeId++,
                         elem,
                         false,
-                        b.buildExpr(ctx.expression()),
+                        b.buildExpr(ctx.nonOrExpr()),
                         calleeType,
-                        b.origin(ctx.expression()),
+                        b.origin(ctx.nonOrExpr()),
                         calleeSpan,
                         b.pass.analysis.lowering().arrayCreationTarget(ctx),
                         args,
@@ -135,10 +135,10 @@ final class TypedCallAndPatternEmitter {
                         TypedTreeEmitter.spanOf(ctx),
                         b.origin(ctx));
             }
-            BabbleParser.ExpressionContext directCallee =
-                    ctx.expression() instanceof BabbleParser.TypeApplyContext ta
-                            ? ta.expression()
-                            : ctx.expression();
+            BabbleParser.NonOrExprContext directCallee =
+                    ctx.nonOrExpr() instanceof BabbleParser.TypeApplyContext ta
+                            ? ta.nonOrExpr()
+                            : ctx.nonOrExpr();
             if (directCallee instanceof BabbleParser.CoreCollectionContext) {
                 CoreCollectionSpec spec = CoreCollectionSpec.of(cc.kind());
                 if (spec != null) {
@@ -160,7 +160,7 @@ final class TypedCallAndPatternEmitter {
             return new TypedExpr.CallBabble(
                     b.nextNodeId++,
                     -1,
-                    b.buildExpr(ctx.expression()),
+                    b.buildExpr(ctx.nonOrExpr()),
                     calleeSpan,
                     false,
                     true,
@@ -181,7 +181,7 @@ final class TypedCallAndPatternEmitter {
                     b.typeNodeIds.getOrDefault(cv.node(), -1),
                     ctorIdx,
                     cv.node().kind == ClassShape.Kind.VALUE_CLASS,
-                    b.buildExpr(ctx.expression()),
+                    b.buildExpr(ctx.nonOrExpr()),
                     calleeSpan,
                     args,
                     argBinding,
@@ -190,9 +190,9 @@ final class TypedCallAndPatternEmitter {
                     TypedTreeEmitter.spanOf(ctx),
                     b.origin(ctx));
         }
-        if (ctx.expression() instanceof BabbleParser.SelectorContext sel
-                && sel.expression() != null) {
-            TypedExpr recv = b.buildExpr(sel.expression());
+        if (ctx.nonOrExpr() instanceof BabbleParser.SelectorContext sel
+                && sel.nonOrExpr() != null) {
+            TypedExpr recv = b.buildExpr(sel.nonOrExpr());
             String mName = ScopeAnalysis.selectorName(sel);
             Type recvNonNull = TypeAlgebra.unwrapFrozen(Type.withoutNull(recv.type()));
             TypeNode ownerNode = null;
@@ -226,13 +226,13 @@ final class TypedCallAndPatternEmitter {
                         args,
                         argBinding,
                         List.of(),
-                        TypedTreeEmitter.spanOf(sel.expression()),
+                        TypedTreeEmitter.spanOf(sel.nonOrExpr()),
                         callType,
                         TypedTreeEmitter.spanOf(ctx),
                         b.origin(ctx));
             }
         }
-        TypedExpr callee = b.buildExpr(ctx.expression());
+        TypedExpr callee = b.buildExpr(ctx.nonOrExpr());
         int targetCid = -1;
         if (calleeType instanceof Type.Function fn) {
             BabbleParser.FunctionLiteralContext lit = b.results.literalOf(fn);
@@ -277,7 +277,7 @@ final class TypedCallAndPatternEmitter {
         if (!selName.equals(javaMethod.getName())) {
             return false;
         }
-        Type recvType = TypeAlgebra.unwrapFrozen(Type.withoutNull(b.typeOf(sel.expression())));
+        Type recvType = TypeAlgebra.unwrapFrozen(Type.withoutNull(b.typeOf(sel.nonOrExpr())));
         if (recvType instanceof Type.Module) {
             return false;
         }
@@ -297,16 +297,30 @@ final class TypedCallAndPatternEmitter {
         List<TypedExpr.CallArg> out = new ArrayList<>(rawArgs.size());
         for (int i = 0; i < rawArgs.size(); i++) {
             BabbleParser.CallParameterContext cp = rawArgs.get(i);
+            ParserRuleContext rawExpr = cp.expression();
+            ParserRuleContext unwrapped = ScopeAnalysis.unwrap(rawExpr);
+            int widenRank = b.results.widened.getOrDefault(rawExpr, 0);
+            if (widenRank <= 0 && unwrapped != rawExpr) {
+                widenRank = b.results.widened.getOrDefault(unwrapped, 0);
+            }
+            LoweringTargets.JavaSamTarget sam = b.results.samTargets.get(rawExpr);
+            if (sam == null && unwrapped != rawExpr) {
+                sam = b.results.samTargets.get(unwrapped);
+            }
+            String check = b.results.callChecks.get(rawExpr);
+            if (check == null && unwrapped != rawExpr) {
+                check = b.results.callChecks.get(unwrapped);
+            }
             out.add(
                     new TypedExpr.CallArg(
                             ScopeAnalysis.callParamName(cp),
                             cp.spread != null,
-                            b.buildExpr(cp.expression()),
-                            TypedTreeEmitter.spanOf(cp.expression()),
+                            b.buildExpr(rawExpr),
+                            TypedTreeEmitter.spanOf(rawExpr),
                             adapts != null && i < adapts.length ? adapts[i] : null,
-                            b.results.widened.getOrDefault(cp.expression(), 0),
-                            b.results.samTargets.get(cp.expression()),
-                            b.results.callChecks.get(cp.expression()),
+                            widenRank,
+                            sam,
+                            check,
                             b.origin(cp)));
         }
         return out;

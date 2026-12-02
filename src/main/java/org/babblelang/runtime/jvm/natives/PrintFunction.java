@@ -35,6 +35,9 @@ public class PrintFunction implements Callable {
                 if (newLine) {
                     out.append(System.lineSeparator());
                 }
+                if (redirected && out instanceof java.io.Flushable f) {
+                    f.flush();
+                }
             } catch (IOException e) {
                 throw Throwables.sneakyThrow(e);
             }
@@ -61,6 +64,9 @@ public class PrintFunction implements Callable {
             }
             if (newLine) {
                 out.append(System.lineSeparator());
+            }
+            if (redirected && out instanceof java.io.Flushable f) {
+                f.flush();
             }
         } catch (IOException e) {
             throw Throwables.sneakyThrow(e);

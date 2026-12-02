@@ -34,7 +34,41 @@ record CallContract(
         boolean varArgs,
         List<CallbackClause> callbacks,
         ReturnRecipe returnRecipe,
-        boolean localFreshRecvConfined) {
+        boolean localFreshRecvConfined,
+        boolean keepFreshRecvOnEscape,
+        boolean opaqueSlotStore) {
+
+    CallContract(
+            EffectSet effects,
+            boolean throwsJavaError,
+            boolean explicitNothrow,
+            boolean hasRuntimeCallCheck,
+            boolean isJavaCall,
+            Set<Object> frameReadOwners,
+            Set<Object> frameWriteOwners,
+            SlotMode receiverMode,
+            SlotMode[] paramModes,
+            boolean varArgs,
+            List<CallbackClause> callbacks,
+            ReturnRecipe returnRecipe,
+            boolean localFreshRecvConfined) {
+        this(
+                effects,
+                throwsJavaError,
+                explicitNothrow,
+                hasRuntimeCallCheck,
+                isJavaCall,
+                frameReadOwners,
+                frameWriteOwners,
+                receiverMode,
+                paramModes,
+                varArgs,
+                callbacks,
+                returnRecipe,
+                localFreshRecvConfined,
+                false,
+                false);
+    }
 
     /**
      * Uniform per-slot reference capability contract (Hierarchy 2, {@code BIP044}, {@code
@@ -469,7 +503,9 @@ record CallContract(
                 this.varArgs || other.varArgs,
                 mergedCbs,
                 ReturnRecipe.join(this.returnRecipe, other.returnRecipe),
-                this.localFreshRecvConfined && other.localFreshRecvConfined);
+                this.localFreshRecvConfined && other.localFreshRecvConfined,
+                this.keepFreshRecvOnEscape && other.keepFreshRecvOnEscape,
+                this.opaqueSlotStore && other.opaqueSlotStore);
     }
 
     static EffectSet joinEffects(EffectSet a, EffectSet b) {

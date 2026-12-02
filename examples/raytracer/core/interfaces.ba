@@ -1,6 +1,6 @@
 ;; Core raytracer interfaces and hit/scatter records.
 
-def Rng = import("rng.ba").Rng
+def Rng = import("std/sys").Lcg32
 def Vec3 = import("vec3.ba").Vec3
 def Ray = import("ray.ba").Ray
 def AABB = import("aabb.ba").AABB

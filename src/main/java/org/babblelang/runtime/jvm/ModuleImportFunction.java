@@ -13,7 +13,7 @@ public final class ModuleImportFunction implements Callable {
         if (args.length != 1 || !(args[0] instanceof String name)) {
             throw new BabbleException("import expects one name: a Java package, or a .ba file");
         }
-        if (name.endsWith(Module.EXTENSION)) {
+        if (Module.isBabbleModulePath(name)) {
             if (rt.modules() == null) {
                 throw new BabbleException(
                         "Cannot import " + name + ": this runtime has no modules");

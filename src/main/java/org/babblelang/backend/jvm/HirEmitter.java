@@ -82,10 +82,15 @@ final class HirEmitter {
     boolean cacheNameReadsInBodies;
 
     HirEmitter(HirModule module, ClassLoader runtimeLoader) {
+        this(module, runtimeLoader, null);
+    }
+
+    HirEmitter(HirModule module, ClassLoader runtimeLoader, String sourceFileOverride) {
         this.module = module;
         this.className = module.className();
         this.sourceName = module.sourceName();
-        this.sourceFile = sourceFileName(sourceName);
+        this.sourceFile =
+                sourceFileName(sourceFileOverride != null ? sourceFileOverride : sourceName);
         this.runtimeLoader = runtimeLoader;
         this.constantPool = new ConstantPool(className, sourceName);
         this.allInterfaceJvmNames = module.allInterfaceJvmNames();
@@ -1167,6 +1172,25 @@ final class HirEmitter {
         MethodVisitor mv = ctx.mv;
         List<String> ids = typeRef.path();
         ctx.line(typeRef.line());
+        if (typeRef.rootVar() == null
+                && ids.size() == 1
+                && ("Closer".equals(ids.get(0))
+                        || "MemoryBuffer".equals(ids.get(0))
+                        || "Allocator".equals(ids.get(0)))) {
+            mv.visitVarInsn(ALOAD, ctx.rtLocal);
+            ConstantPool.pushString(mv, ids.get(0));
+            ConstantPool.pushString(mv, sourceName);
+            mv.visitMethodInsn(
+                    INVOKESTATIC,
+                    CLASSES,
+                    "preludeAtomType",
+                    "(L"
+                            + SCRIPT_RUNTIME
+                            + ";Ljava/lang/String;Ljava/lang/String;)Ljava/lang/Object;",
+                    false);
+            ctx.stackKind = PrimitiveKind.NONE;
+            return;
+        }
         loadVarOrName(typeRef.rootVar(), ids.get(0), typeRef.line());
         convertStack(ctx.stackKind, PrimitiveKind.NONE);
         StringBuilder text = new StringBuilder(ids.get(0));

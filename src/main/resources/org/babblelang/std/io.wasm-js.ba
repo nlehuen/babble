@@ -1,0 +1,205 @@
+;; Layer 3: WebAssembly/JS overlay for std/io (BIP051-D4, BIP051-D7, BIP051-D19).
+;; Uses node:fs synchronous host imports when running under Node.js.
+
+def core = import("./internal/io_core.ba")
+def text = import("std/text")
+
+axiom wasm.babble_io.fs_read_hex: fn io (path: string!): string!
+axiom wasm.babble_io.fs_write_hex: fn io (path: string!, hex: string!, append: int): string!
+axiom wasm.babble_io.fs_exists: fn io (path: string!): int
+axiom wasm.babble_io.fs_is_file: fn io (path: string!): int
+axiom wasm.babble_io.fs_is_dir: fn io (path: string!): int
+axiom wasm.babble_io.fs_list_dir: fn io (path: string!): string!
+axiom wasm.babble_io.fs_mkdirs: fn io (path: string!): string!
+axiom wasm.babble_io.fs_remove: fn io (path: string!): int
+axiom wasm.babble_io.fs_rename: fn io (from: string!, to: string!): string!
+axiom wasm.babble_io.fs_stat: fn io (path: string!): string!
+axiom wasm.babble_io.write_stdout: fn io (s: string!): null
+axiom wasm.babble_io.write_stderr: fn io (s: string!): null
+
+export def IoErrorKind = core.IoErrorKind
+export def IoError = core.IoError
+export def Metadata = core.Metadata
+export def Reader = core.Reader
+export def Writer = core.Writer
+export def Seeker = core.Seeker
+export def SEEK_SET = core.SEEK_SET
+export def SEEK_CUR = core.SEEK_CUR
+export def SEEK_END = core.SEEK_END
+export def BytesReader = core.BytesReader
+export def BytesWriter = core.BytesWriter
+export def BufferedReader = core.BufferedReader
+export def BufferedWriter = core.BufferedWriter
+export def copy = core.copy
+export def readAllBytes = core.readAllBytes
+export def readAllText = core.readAllText
+export def using = core.using
+export def Path = core.Path
+export def FileReader = core.FileReader
+export def FileWriter = core.FileWriter
+export def Fs = core.Fs
+
+def parseHostError = fn (raw: string, p: string?): core.IoError -> (
+    def kind = if raw.startsWith("ENOENT:") then (core.IoErrorKind.NOT_FOUND) else if raw.startsWith("EACCES:") then (core.IoErrorKind.PERMISSION_DENIED) else if raw.startsWith("EEXIST:") then (core.IoErrorKind.ALREADY_EXISTS) else if raw.startsWith("EISDIR:") then (core.IoErrorKind.IS_DIRECTORY) else if raw.startsWith("ENOTDIR:") then (core.IoErrorKind.NOT_DIRECTORY) else if raw.startsWith("UNSUPPORTED:") then (core.IoErrorKind.UNSUPPORTED) else (core.IoErrorKind.OTHER)
+    core.IoError(kind, raw, p)
+)
+
+def JsFileReader = class (
+    private def inner: core.BytesReader
+) implements core.FileReader (
+    def read = fn io mut (mut buf: array of byte, offset: int = 0, len: int = -1): int -> (
+        this.inner.read(buf, offset, len)
+    )
+    def close = fn io mut (): null -> (this.inner.close())
+)
+
+def JsFileWriter = class (
+    private def pathStr: string,
+    private def append: bool
+) implements core.FileWriter (
+    private def buf: core.BytesWriter = core.BytesWriter(64)
+    private var flushedOnce: bool = false
+
+    def write = fn io mut (src: array of byte, offset: int = 0, len: int = -1): int -> (
+        this.buf.write(src, offset, len)
+    )
+
+    def flush = fn io mut (): null -> (
+        def bytes = this.buf.toBytes()
+        def mode = if this.append or this.flushedOnce then (1) else (0)
+        def res = wasm.babble_io.fs_write_hex(this.pathStr, text.encodeHex(bytes), mode)
+        if res.length() > 0 then (throw parseHostError(res, this.pathStr))
+        this.flushedOnce = true
+        null
+    )
+
+    def close = fn io mut (): null -> (this.flush())
+)
+
+def JsFs = class () implements core.Fs (
+    def readBytes = fn io (p: core.Path | string): unique array of byte -> (
+        def ps = core.pathString(p)
+        def res = wasm.babble_io.fs_read_hex(ps)
+        if res.startsWith("ERR:") then (throw parseHostError(res.substring(4), ps))
+        def decoded = text.decodeHex(res)
+        if decoded == null then (throw core.IoError(core.IoErrorKind.INVALID_DATA, "Invalid hex from host", ps))
+        def out = array of byte (decoded.size())
+        var i = 0
+        while i < decoded.size() then (
+            out.set(i, decoded.get(i))
+            i += 1
+        )
+        out
+    )
+
+    def openRead = fn io (p: core.Path | string): unique core.FileReader -> (
+        JsFileReader(core.BytesReader(this.readBytes(p)))
+    )
+
+    def openWrite = fn io (p: core.Path | string, append: bool = false): unique core.FileWriter -> (
+        JsFileWriter(core.pathString(p), append)
+    )
+
+    def readText = fn io (p: core.Path | string): string -> (
+        text.decodeUtf8Lossy(this.readBytes(p))
+    )
+
+    def writeBytes = fn io (p: core.Path | string, data: array of byte): null -> (
+        def ps = core.pathString(p)
+        def res = wasm.babble_io.fs_write_hex(ps, text.encodeHex(data), 0)
+        if res.length() > 0 then (throw parseHostError(res, ps))
+        null
+    )
+
+    def writeText = fn io (p: core.Path | string, content: string): null -> (
+        this.writeBytes(p, text.encodeUtf8(content))
+    )
+
+    def exists = fn io (p: core.Path | string): bool -> (wasm.babble_io.fs_exists(core.pathString(p)) != 0)
+    def isFile = fn io (p: core.Path | string): bool -> (wasm.babble_io.fs_is_file(core.pathString(p)) != 0)
+    def isDir = fn io (p: core.Path | string): bool -> (wasm.babble_io.fs_is_dir(core.pathString(p)) != 0)
+
+    def listDir = fn io (p: core.Path | string): list of string -> (
+        def ps = core.pathString(p)
+        def raw = wasm.babble_io.fs_list_dir(ps)
+        if raw.startsWith("ERR:") then (throw parseHostError(raw.substring(4), ps))
+        def out: list of string = list()
+        if raw.length() > 0 then (
+            var start = 0
+            var i = 0
+            while i <= raw.length() then (
+                if i == raw.length() or raw.charAt(i) == '\n' then (
+                    if i > start then (out.add(raw.substring(start, i)))
+                    start = i + 1
+                )
+                i += 1
+            )
+        )
+        out
+    )
+
+    def mkdirs = fn io (p: core.Path | string): null -> (
+        def ps = core.pathString(p)
+        def res = wasm.babble_io.fs_mkdirs(ps)
+        if res.length() > 0 then (throw parseHostError(res, ps))
+        null
+    )
+
+    def remove = fn io (p: core.Path | string): bool -> (wasm.babble_io.fs_remove(core.pathString(p)) != 0)
+
+    def rename = fn io (from: core.Path | string, to: core.Path | string): null -> (
+        def fs = core.pathString(from)
+        def res = wasm.babble_io.fs_rename(fs, core.pathString(to))
+        if res.length() > 0 then (throw parseHostError(res, fs))
+        null
+    )
+
+    def stat = fn io (p: core.Path | string): core.Metadata -> (
+        def ps = core.pathString(p)
+        def raw = wasm.babble_io.fs_stat(ps)
+        if raw.startsWith("ERR:") then (throw parseHostError(raw.substring(4), ps))
+        ;; Wire format: "<size>,<isFile 0/1>,<isDir 0/1>,<mtimeMs>"
+        def p1 = raw.indexOf(",")
+        def p2 = raw.indexOf(",", p1 + 1)
+        def p3 = raw.indexOf(",", p2 + 1)
+        def parsedSz = text.parseLong(raw.substring(0, p1))
+        def sz = if parsedSz != null then (parsedSz) else (0L)
+        def isF = raw.substring(p1 + 1, p2) == "1"
+        def isD = raw.substring(p2 + 1, p3) == "1"
+        def parsedMtime = text.parseLong(raw.substring(p3 + 1))
+        def mtime = if parsedMtime != null then (parsedMtime) else (0L)
+        core.Metadata(sz, isF, isD, mtime)
+    )
+)
+
+def JsEmptyStdin = class () implements core.Reader (
+    def read = fn io mut (mut buf: array of byte, offset: int = 0, len: int = -1): int -> (0)
+)
+
+def JsStdWriter = class (private def isErr: bool) implements core.Writer (
+    def write = fn io mut (buf: array of byte, offset: int = 0, len: int = -1): int -> (
+        def actualLen = if len < 0 then (buf.size() - offset) else (len)
+        if actualLen == 0 then (return 0)
+        def slice = array of byte (actualLen)
+        var i = 0
+        while i < actualLen then (
+            slice.set(i, buf.get(offset + i))
+            i += 1
+        )
+        def s = text.decodeUtf8Lossy(slice)
+        if this.isErr then (wasm.babble_io.write_stderr(s)) else (wasm.babble_io.write_stdout(s))
+        actualLen
+    )
+
+    def flush = fn io mut (): null -> (null)
+)
+
+export def fs: core.Fs = JsFs()
+export def stdin: core.Reader = JsEmptyStdin()
+export def stdout: core.Writer = JsStdWriter(false)
+export def stderr: core.Writer = JsStdWriter(true)
+
+export def readText = fn io (p: core.Path | string, fsObj: core.Fs = fs): string -> (fsObj.readText(p))
+export def writeText = fn io (p: core.Path | string, content: string, fsObj: core.Fs = fs): null -> (
+    fsObj.writeText(p, content)
+)

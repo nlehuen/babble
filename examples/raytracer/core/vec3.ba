@@ -1,7 +1,7 @@
 ;; 3D vectors, points, and RGB colors.
 
-def math = import("math.ba")
-def Rng = import("rng.ba").Rng
+def math = import("std/math")
+def Rng = import("std/sys").Lcg32
 
 export def Vec3 = record (x: double, y: double, z: double) (
     def neg = fn (): Vec3 -> (

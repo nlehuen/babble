@@ -42,11 +42,10 @@ public class ResolverTestCase {
 
     private static void collect(ParseTree tree, Resolution resolution, List<String> result) {
         String name = null;
-        if (tree instanceof BabbleParser.SelectorContext selector
-                && selector.expression() == null) {
-            name = selector.ID().getText();
+        if (tree instanceof BabbleParser.SelectorContext selector && selector.nonOrExpr() == null) {
+            name = selector.ident().getText();
         } else if (tree instanceof BabbleParser.AssignExpressionContext assign) {
-            BabbleParser.ExpressionContext recv = ScopeAnalysis.assignReceiver(assign);
+            org.antlr.v4.runtime.ParserRuleContext recv = ScopeAnalysis.assignReceiver(assign);
             if (recv == null) {
                 result.add(
                         ScopeAnalysis.assignName(assign)

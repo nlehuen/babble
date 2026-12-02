@@ -79,7 +79,7 @@ final class RuntimeShaker {
                                             && dc.args().get(0).name() == null
                                             && dc.args().get(0).value() instanceof HirExpr.Const c
                                             && c.value() instanceof String s) {
-                                        if (!s.endsWith(Module.EXTENSION)) {
+                                        if (!Module.isBabbleModulePath(s)) {
                                             flags[1] = true;
                                         }
                                     } else {

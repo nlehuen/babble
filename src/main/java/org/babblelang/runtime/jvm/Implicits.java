@@ -44,7 +44,8 @@ public final class Implicits {
                     "bool",
                     "char",
                     "string",
-                    "STDOUT");
+                    "STDOUT",
+                    "STDERR");
 
     private Implicits() {}
 
@@ -88,16 +89,30 @@ public final class Implicits {
     }
 
     /**
-     * The namespace of one eval's output, under the built-ins: {@code STDOUT}, bound to the writer.
-     * A script's root namespace goes under it.
+     * The namespace of one eval's output, under the built-ins: {@code STDOUT} bound to {@code
+     * writer}, and {@code STDERR} bound to {@code System.err}.
      */
     public static Namespace withOutput(Namespace implicits, Writer writer) {
+        return withOutput(implicits, writer, new PrintWriter(System.err, true));
+    }
+
+    /**
+     * The namespace of one eval's output, under the built-ins: {@code STDOUT} bound to {@code
+     * writer} and {@code STDERR} bound to {@code errWriter} ({@code BIP051-D19}, {@code
+     * BIP051-D22}). A script's root namespace goes under it.
+     */
+    public static Namespace withOutput(Namespace implicits, Writer writer, Writer errWriter) {
         Namespace output = implicits.enter();
         output.define("STDOUT", true)
                 .set(
                         writer == null || writer instanceof PrintWriter
                                 ? writer
-                                : new PrintWriter(writer));
+                                : new PrintWriter(writer, true));
+        output.define("STDERR", true)
+                .set(
+                        errWriter == null || errWriter instanceof PrintWriter
+                                ? errWriter
+                                : new PrintWriter(errWriter, true));
         return output;
     }
 }

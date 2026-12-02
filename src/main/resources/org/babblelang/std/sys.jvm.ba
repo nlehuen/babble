@@ -1,0 +1,93 @@
+;; Layer 2: JVM overlay for std/sys (BIP051-D4, BIP051-D7, BIP051-D23).
+
+def core = import("./internal/sys_core.ba")
+def cliArgs = import("./internal/sys_jvm_args.ba")
+def text = import("std/text")
+
+export def SysErrorKind = core.SysErrorKind
+export def SysError = core.SysError
+export def RuntimeInfo = core.RuntimeInfo
+export def ProcessResult = core.ProcessResult
+export def Env = core.Env
+export def Process = core.Process
+export def HeapMemoryBuffer = core.HeapMemoryBuffer
+export def SystemAllocator = core.SystemAllocator
+export def BumpArena = core.BumpArena
+export def Rng = core.Rng
+export def Lcg32 = core.Lcg32
+
+export def runtimeInfo = fn io (): RuntimeInfo -> (
+    def rawOs = java.lang.System.getProperty("os.name")
+    def os = if rawOs != null then (rawOs) else ("unknown")
+    def rawArch = java.lang.System.getProperty("os.arch")
+    def arch = if rawArch != null then (rawArch) else ("unknown")
+    def cpus = java.lang.Runtime.getRuntime().availableProcessors()
+    RuntimeInfo("jvm", os, arch, cpus)
+)
+
+export def collectCycles = fn (): null -> (null)
+
+def JvmEnv = class () implements core.Env (
+    def get = fn io (name: string): string? -> (java.lang.System.getenv(name))
+
+    def all = fn io (): map of (string, string) -> (
+        def raw = java.lang.System.getenv()
+        def out: map of (string, string) = map()
+        for k in raw.keySet() then (
+            if k != null then (
+                def v = raw.get(k)
+                if v != null then (out.put(k, v))
+            )
+        )
+        out
+    )
+)
+
+def readJavaStream = fn io (shared stream: java.io.InputStream?): string -> (
+    if stream == null then (return "")
+    def bytes = stream.readAllBytes()
+    if bytes == null then ("") else (text.decodeUtf8Lossy(bytes))
+)
+
+def JvmProcess = class () implements core.Process (
+    def exit = fn io (code: int): null -> (
+        java.lang.System.exit(code)
+        null
+    )
+
+    def exec = fn io (cmd: list of string): core.ProcessResult -> (
+        if cmd.isEmpty() then (
+            throw core.SysError(core.SysErrorKind.INVALID_ARGUMENT, -1, "Empty command")
+        )
+        def argv: list of string = list()
+        for arg in cmd then (argv.add(arg))
+        try (
+            def pb = java.lang.ProcessBuilder(argv)
+            def proc = pb.start()
+            def out = readJavaStream(proc.getInputStream())
+            def err = readJavaStream(proc.getErrorStream())
+            def code = proc.waitFor()
+            core.ProcessResult(code, out, err)
+        ) catch e then (
+            throw core.SysError(core.SysErrorKind.EXEC_FAILED, -1, "" + e)
+        )
+    )
+)
+
+export def env: core.Env = JvmEnv()
+export def process: core.Process = JvmProcess()
+export def args: list of string = cliArgs.readCliArgs()
+
+export def secureRandomBytes = fn io (n: int): unique array of byte -> (
+    if n < 0 then (throw core.SysError(core.SysErrorKind.INVALID_ARGUMENT, -1, "Negative byte count"))
+    def tmp = array of byte (n)
+    def sr = java.security.SecureRandom()
+    sr.nextBytes(tmp)
+    def out = array of byte (n)
+    var i = 0
+    while i < n then (
+        out.set(i, tmp.get(i))
+        i += 1
+    )
+    out
+)

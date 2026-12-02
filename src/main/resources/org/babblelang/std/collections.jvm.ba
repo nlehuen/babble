@@ -1,0 +1,42 @@
+;; Layer 1: JVM Overlay for std/collections (BIP051-D18).
+;; Aliases core collections directly to java.util.* for zero-wrapper BIP011 identity on JVM,
+;; while sharing portable Deque, PriorityQueue, BitSet, LruCache, and algorithms.
+
+def colList = import("./internal/col_list.ba")
+def colExtra = import("./internal/col_extra.ba")
+def colAlgos = import("./internal/col_algos.ba")
+
+;; Core collection type aliases matching list()..sortedmap() (zero-wrapper BIP011 identity)
+export def MapEntry = colList.MapEntry
+export def ArrayList of T = type java.util.ArrayList of T
+export def LinkedHashSet of T = type java.util.LinkedHashSet of T
+export def LinkedHashMap of (K, V) = type java.util.LinkedHashMap of (K, V)
+export def TreeSet of T = type java.util.TreeSet of T
+export def TreeMap of (K, V) = type java.util.TreeMap of (K, V)
+
+;; Constructors matching portable std/collections.ba
+export def arrayList = fn of T (): java.util.ArrayList of T -> (java.util.ArrayList())
+export def linkedHashSet = fn of T (): java.util.LinkedHashSet of T -> (java.util.LinkedHashSet())
+export def linkedHashMap = fn of (K, V) (): java.util.LinkedHashMap of (K, V) -> (java.util.LinkedHashMap())
+export def treeSet = fn of T (shared cmp: (fn (T, T): int)? = null): java.util.TreeSet of T -> (
+    if cmp == null then (java.util.TreeSet()) else (java.util.TreeSet(cmp))
+)
+export def treeMap = fn of (K, V) (shared cmp: (fn (K, K): int)? = null): java.util.TreeMap of (K, V) -> (
+    if cmp == null then (java.util.TreeMap()) else (java.util.TreeMap(cmp))
+)
+
+;; Richer portable structures (shared with portable std/collections.ba)
+export def Deque = colExtra.Deque
+export def PriorityQueue = colExtra.PriorityQueue
+export def BitSet = colExtra.BitSet
+export def LruCache = colExtra.LruCache
+
+;; Collection & array algorithms (shared with portable std/collections.ba)
+export def sort = colAlgos.sort
+export def sortBy = colAlgos.sortBy
+export def sortArray = colAlgos.sortArray
+export def binarySearch = colAlgos.binarySearch
+export def reverse = colAlgos.reverse
+export def swap = colAlgos.swap
+export def fill = colAlgos.fill
+export def copyOf = colAlgos.copyOf

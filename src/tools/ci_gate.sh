@@ -4,7 +4,7 @@
 # Instead of GitHub Actions' distributed 6-shard fan-out, this script builds
 # once and fans out all independent CI test jobs in parallel across the local
 # machine's CPU cores and RAM (with bounded per-JVM JUnit parallelism and heap
-# to avoid thread oversubscription), then runs the 6-scope JaCoCo coverage gate
+# to avoid thread oversubscription), then runs the 7-scope JaCoCo coverage gate
 # (>= 80% from .batest.md alone, >= 90% combined with the Java unit-test shard)
 # and the 4-way behavioral parity gate.
 #
@@ -603,7 +603,7 @@ if command -v python3 >/dev/null 2>&1 && [[ -f .agents/skills/periodic-refactor/
 fi
 
 "${MVN_BASE[@]}" package -DskipTests
-java -jar target/babble-1.0-SNAPSHOT.jar -format -check examples src/main/java/org/babblelang/axioms
+java -jar target/babble-1.0-SNAPSHOT.jar -format -check examples src/main/java/org/babblelang/axioms src/main/resources/org/babblelang/std
 P1_END="$(now_s)"
 echo "${C_GREEN}✓${C_RESET} Build + Spotless + Babblefmt passed ($(fmt_duration $((P1_END - P1_START))))"
 
@@ -794,7 +794,7 @@ fi
 REPORT_RC=0
 P3_DUR=0
 if [[ "${RUN_REPORT}" -eq 1 ]]; then
-    banner "Phase 3: 6-scope JaCoCo coverage (.batest >= 80%, combined >= 90%) & 4-way batest parity gate"
+    banner "Phase 3: 7-scope JaCoCo coverage (.batest >= 80%, combined >= 90%) & 4-way batest parity gate"
     P3_START="$(now_s)"
     REPORT_LOG="${LOG_DIR}/batest-report.log"
     if "${MVN_BASE[@]}" -Pbatest \

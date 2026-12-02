@@ -1,0 +1,37 @@
+;; Layer 2: JVM-only foreign interop helpers (BIP051-D12).
+;; Compile-time gated out on wasm-js and wasm-bare.
+
+def ffi = import("std/ffi")
+
+export def toJavaList = fn of T (shared xs: Iterable of T): java.util.ArrayList of T -> (
+    def out: java.util.ArrayList of T = java.util.ArrayList()
+    for x in xs then (out.add(x))
+    out
+)
+
+export def toJavaMap = fn of (K, V) (shared m: map of (K, V)): java.util.LinkedHashMap of (K, V) -> (
+    def out: java.util.LinkedHashMap of (K, V) = java.util.LinkedHashMap()
+    for k in m.keySet() then (
+        def v = m.get(k)
+        if v != null then (out.put(k, v))
+    )
+    out
+)
+
+export def classExists = fn io (binaryName: string): bool -> (
+    try (
+        java.lang.Class.forName(binaryName)
+        true
+    ) catch e then (
+        false
+    )
+)
+
+export def requireClassName = fn io (binaryName: string): string -> (
+    try (
+        def cls = java.lang.Class.forName(binaryName)
+        cls.getName()
+    ) catch e then (
+        throw ffi.FfiError(ffi.FfiErrorKind.SYMBOL_NOT_FOUND, binaryName, "" + e)
+    )
+)

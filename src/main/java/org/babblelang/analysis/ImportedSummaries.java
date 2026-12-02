@@ -29,8 +29,14 @@ final class ImportedSummaries {
             List<ModuleInterface> result = new ArrayList<>();
             Set<ModuleInterface> seen = Collections.newSetFromMap(new IdentityHashMap<>());
             Deque<ModuleInterface> queue = new ArrayDeque<>(pass.modules.values());
+            if (pass.preludeAtoms != null) {
+                queue.add(pass.preludeAtoms);
+            }
             if (pass.session != null) {
                 queue.addAll(pass.session.modules.values());
+                if (pass.session.preludeAtoms != null) {
+                    queue.add(pass.session.preludeAtoms);
+                }
             }
             while (!queue.isEmpty()) {
                 ModuleInterface mod = queue.poll();

@@ -1,0 +1,164 @@
+package org.babblelang.backend.wasm;
+
+import java.util.List;
+import org.babblelang.analysis.PrimitiveKind;
+import org.babblelang.runtime.wasm.WasmRuntimeGen;
+
+/** Emits Wasm operator-method dispatch hooks ({@code plus}, {@code bitOr}, {@code bitNot}, ...). */
+final class WasmObjectOpHooks {
+    private static final String[] OPS_LIST = {
+        "plus",
+        "minus",
+        "times",
+        "div",
+        "floorDiv",
+        "mod",
+        "neg",
+        "bitAnd",
+        "bitOr",
+        "bitXor",
+        "shl",
+        "shr",
+        "ushr",
+        "bitNot",
+        "compareTo"
+    };
+
+    private WasmObjectOpHooks() {}
+
+    static void emitOpHook(WasmTypeSystem ts, WasmRuntimeGen rt, WasmObjectSystem.ClassInfo ci) {
+        WasmCodeBuilder c = ci.opDef.code();
+        for (String opName : OPS_LIST) {
+            boolean unary = "neg".equals(opName) || "bitNot".equals(opName);
+            Integer mId = ci.hir.methodFunctionIds().get(opName);
+            List<Integer> ovIds = ci.hir.overloadMethodFunctionIds().get(opName);
+            if (mId == null && (ovIds == null || ovIds.isEmpty())) continue;
+            c.localGet(1);
+            rt.emitStringLit(c, opName);
+            c.call(rt.fnStrEq).if_();
+            if (mId != null) {
+                WasmProgramLinker.FuncInfo mfi = ci.modInfo.functions.get(mId);
+                if (mfi != null) {
+                    emitOpDirectCall(rt, c, ci, opName, mfi);
+                    c.return_();
+                }
+            } else {
+                // Overloaded operator methods: pick first matching alt by runtime argument type (or
+                // exact arity for unary ops)
+                for (int altId : ovIds) {
+                    WasmProgramLinker.FuncInfo mfi = ci.modInfo.functions.get(altId);
+                    if (mfi == null) continue;
+                    if (unary) {
+                        if (mfi.hir.params().isEmpty()) {
+                            emitOpDirectCall(rt, c, ci, opName, mfi);
+                            c.return_();
+                        }
+                    } else if (!mfi.hir.params().isEmpty()) {
+                        PrimitiveKind pk = mfi.hir.params().get(0).kind();
+                        if (pk.isPrimitive()) {
+                            emitPrimMatchCheck(ts, rt, c, 2, pk);
+                            c.if_();
+                            emitOpDirectCall(rt, c, ci, opName, mfi);
+                            c.return_().end();
+                        }
+                    }
+                }
+                // Fallback to non-primitive / widest alt
+                for (int altId : ovIds) {
+                    WasmProgramLinker.FuncInfo mfi = ci.modInfo.functions.get(altId);
+                    if (mfi != null && (unary || !mfi.hir.params().isEmpty())) {
+                        emitOpDirectCall(rt, c, ci, opName, mfi);
+                        c.return_();
+                        break;
+                    }
+                }
+            }
+            c.end();
+        }
+        c.localGet(1);
+        rt.emitStringLit(c, "compareTo");
+        c.call(rt.fnStrEq).if_().globalGet(rt.gUndefined).return_().end();
+        rt.emitStringLit(c, "Operator method not defined on " + ci.shape.name() + ": ");
+        c.localGet(1)
+                .call(rt.fnStrConcat)
+                .i32Const(ci.hir.line())
+                .call(rt.fnThrowMsg)
+                .unreachable();
+    }
+
+    private static void emitOpDirectCall(
+            WasmRuntimeGen rt,
+            WasmCodeBuilder c,
+            WasmObjectSystem.ClassInfo ci,
+            String opName,
+            WasmProgramLinker.FuncInfo mfi) {
+        c.localGet(0).refCast(ci.structTypeIdx);
+        boolean unary = "neg".equals(opName) || "bitNot".equals(opName);
+        if (!unary && !mfi.hir.params().isEmpty()) {
+            c.localGet(2);
+            PrimitiveKind pk = mfi.hir.params().get(0).kind();
+            if (pk.isPrimitive()) {
+                c.i32Const(ci.hir.line()).call(rt.unboxFuncFor(pk));
+            }
+        }
+        if (mfi.hasOptMaskParam) c.i32Const(0);
+        c.call(mfi.directFuncIdx);
+        if (mfi.hir.returnKind().isPrimitive()) {
+            c.call(rt.boxFuncFor(mfi.hir.returnKind()));
+        }
+    }
+
+    private static void emitPrimMatchCheck(
+            WasmTypeSystem ts,
+            WasmRuntimeGen rt,
+            WasmCodeBuilder c,
+            int localIdx,
+            PrimitiveKind pk) {
+        switch (pk) {
+            case BYTE -> c.localGet(localIdx).refTest(ts.boxByteType);
+            case SHORT ->
+                    c.localGet(localIdx)
+                            .refTest(ts.boxShortType)
+                            .localGet(localIdx)
+                            .refTest(ts.boxByteType)
+                            .op(WasmInstr.SimpleOp.I32_OR);
+            case INT ->
+                    c.localGet(localIdx)
+                            .refTest(ts.boxIntType)
+                            .localGet(localIdx)
+                            .refTest(ts.boxShortType)
+                            .op(WasmInstr.SimpleOp.I32_OR)
+                            .localGet(localIdx)
+                            .refTest(ts.boxByteType)
+                            .op(WasmInstr.SimpleOp.I32_OR);
+            case LONG ->
+                    c.localGet(localIdx)
+                            .call(rt.fnNumRank)
+                            .i32Const(0)
+                            .op(WasmInstr.SimpleOp.I32_GE_S)
+                            .localGet(localIdx)
+                            .call(rt.fnNumRank)
+                            .i32Const(3)
+                            .op(WasmInstr.SimpleOp.I32_LE_S)
+                            .op(WasmInstr.SimpleOp.I32_AND);
+            case FLOAT ->
+                    c.localGet(localIdx)
+                            .call(rt.fnNumRank)
+                            .i32Const(0)
+                            .op(WasmInstr.SimpleOp.I32_GE_S)
+                            .localGet(localIdx)
+                            .call(rt.fnNumRank)
+                            .i32Const(4)
+                            .op(WasmInstr.SimpleOp.I32_LE_S)
+                            .op(WasmInstr.SimpleOp.I32_AND);
+            case DOUBLE ->
+                    c.localGet(localIdx)
+                            .call(rt.fnNumRank)
+                            .i32Const(0)
+                            .op(WasmInstr.SimpleOp.I32_GE_S);
+            case BOOL -> c.localGet(localIdx).refTest(ts.boxBoolType);
+            case CHAR -> c.localGet(localIdx).refTest(ts.boxCharType);
+            default -> c.i32Const(1);
+        }
+    }
+}

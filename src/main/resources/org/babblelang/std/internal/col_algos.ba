@@ -1,0 +1,236 @@
+;; Internal Layer 1: Portable collection & array algorithms (BIP051-D10).
+;; Stable bottom-up merge sort, binary search, reverse, swap, fill, copyOf.
+
+export def swap = fn of T (mut shared xs: list of T, i: int, j: int): null -> (
+    def tmp = xs.get(i)
+    xs.set(i, xs.get(j))
+    xs.set(j, tmp)
+    null
+)
+
+export def reverse = fn of T (mut shared xs: list of T): null -> (
+    var lo = 0
+    var hi = xs.size() - 1
+    while lo < hi then (
+        def tmp = xs.get(lo)
+        xs.set(lo, xs.get(hi))
+        xs.set(hi, tmp)
+        lo += 1
+        hi -= 1
+    )
+    null
+)
+
+export def fill = fn of T (mut shared xs: list of T, shared value: T): null -> (
+    var i = 0
+    def n = xs.size()
+    while i < n then (
+        xs.set(i, value)
+        i += 1
+    )
+    null
+)
+
+export def copyOf = fn of T (shared xs: list of T): list of T -> (
+    def out: list of T = list()
+    var i = 0
+    def n = xs.size()
+    while i < n then (
+        out.add(xs.get(i))
+        i += 1
+    )
+    out
+)
+
+;; Stable bottom-up merge sort over list of T using an arbitrary comparison function
+export def sortBy = fn of T calling cmp (mut shared xs: list of T, cmp: fn (T, T): int): null -> (
+    def n = xs.size()
+    if n <= 1 then (return null)
+    def aux: list of T = copyOf(xs)
+    var width = 1
+    while width < n then (
+        var left = 0
+        while left < n then (
+            def mid = if left + width < n then (left + width) else (n)
+            def right = if left + 2 * width < n then (left + 2 * width) else (n)
+            var i = left
+            var j = mid
+            var k = left
+            while i < mid and j < right then (
+                def a = xs.get(i)
+                def b = xs.get(j)
+                if cmp(a, b) <= 0 then (
+                    aux.set(k, a)
+                    i += 1
+                ) else (
+                    aux.set(k, b)
+                    j += 1
+                )
+                k += 1
+            )
+            while i < mid then (
+                aux.set(k, xs.get(i))
+                i += 1
+                k += 1
+            )
+            while j < right then (
+                aux.set(k, xs.get(j))
+                j += 1
+                k += 1
+            )
+            var p = left
+            while p < right then (
+                xs.set(p, aux.get(p))
+                p += 1
+            )
+            left += 2 * width
+        )
+        width *= 2
+    )
+    null
+)
+
+export def sort = fn of (T: Comparable of T) (mut shared xs: list of T): null -> (
+    sortBy(xs, fn (a: T, b: T): int -> (a.compareTo(b)))
+)
+
+export def binarySearch = fn of (T: Comparable of T) (xs: list of T, key: T): int -> (
+    var lo = 0
+    var hi = xs.size() - 1
+    while lo <= hi then (
+        def mid = (lo + hi) >>> 1
+        def c = xs.get(mid).compareTo(key)
+        if c < 0 then (
+            lo = mid + 1
+        ) else if c > 0 then (
+            hi = mid - 1
+        ) else (
+            return mid
+        )
+    )
+    -(lo + 1)
+)
+
+;; Stable bottom-up merge sort for primitive & reference arrays
+
+def sortIntArray = fn (mut arr: array of int): null -> (
+    def n = arr.size()
+    if n <= 1 then (return null)
+    def aux = array of int (n)
+    var width = 1
+    while width < n then (
+        var left = 0
+        while left < n then (
+            def mid = if left + width < n then (left + width) else (n)
+            def right = if left + 2 * width < n then (left + 2 * width) else (n)
+            var i = left
+            var j = mid
+            var k = left
+            while i < mid and j < right then (
+                def a = arr.get(i)
+                def b = arr.get(j)
+                if a <= b then (aux.set(k, a); i += 1) else (aux.set(k, b); j += 1)
+                k += 1
+            )
+            while i < mid then (aux.set(k, arr.get(i)); i += 1; k += 1)
+            while j < right then (aux.set(k, arr.get(j)); j += 1; k += 1)
+            var p = left
+            while p < right then (arr.set(p, aux.get(p)); p += 1)
+            left += 2 * width
+        )
+        width *= 2
+    )
+    null
+)
+
+def sortLongArray = fn (mut arr: array of long): null -> (
+    def n = arr.size()
+    if n <= 1 then (return null)
+    def aux = array of long (n)
+    var width = 1
+    while width < n then (
+        var left = 0
+        while left < n then (
+            def mid = if left + width < n then (left + width) else (n)
+            def right = if left + 2 * width < n then (left + 2 * width) else (n)
+            var i = left
+            var j = mid
+            var k = left
+            while i < mid and j < right then (
+                def a = arr.get(i)
+                def b = arr.get(j)
+                if a <= b then (aux.set(k, a); i += 1) else (aux.set(k, b); j += 1)
+                k += 1
+            )
+            while i < mid then (aux.set(k, arr.get(i)); i += 1; k += 1)
+            while j < right then (aux.set(k, arr.get(j)); j += 1; k += 1)
+            var p = left
+            while p < right then (arr.set(p, aux.get(p)); p += 1)
+            left += 2 * width
+        )
+        width *= 2
+    )
+    null
+)
+
+def sortDoubleArray = fn (mut arr: array of double): null -> (
+    def n = arr.size()
+    if n <= 1 then (return null)
+    def aux = array of double (n)
+    var width = 1
+    while width < n then (
+        var left = 0
+        while left < n then (
+            def mid = if left + width < n then (left + width) else (n)
+            def right = if left + 2 * width < n then (left + 2 * width) else (n)
+            var i = left
+            var j = mid
+            var k = left
+            while i < mid and j < right then (
+                def a = arr.get(i)
+                def b = arr.get(j)
+                if a <= b then (aux.set(k, a); i += 1) else (aux.set(k, b); j += 1)
+                k += 1
+            )
+            while i < mid then (aux.set(k, arr.get(i)); i += 1; k += 1)
+            while j < right then (aux.set(k, arr.get(j)); j += 1; k += 1)
+            var p = left
+            while p < right then (arr.set(p, aux.get(p)); p += 1)
+            left += 2 * width
+        )
+        width *= 2
+    )
+    null
+)
+
+def sortStringArray = fn (mut arr: array of string): null -> (
+    def n = arr.size()
+    if n <= 1 then (return null)
+    def aux = (array of string?)(n)
+    var width = 1
+    while width < n then (
+        var left = 0
+        while left < n then (
+            def mid = if left + width < n then (left + width) else (n)
+            def right = if left + 2 * width < n then (left + 2 * width) else (n)
+            var i = left
+            var j = mid
+            var k = left
+            while i < mid and j < right then (
+                def a = arr.get(i)
+                def b = arr.get(j)
+                if a.compareTo(b) <= 0 then (aux.set(k, a); i += 1) else (aux.set(k, b); j += 1)
+                k += 1
+            )
+            while i < mid then (aux.set(k, arr.get(i)); i += 1; k += 1)
+            while j < right then (aux.set(k, arr.get(j)); j += 1; k += 1)
+            var p = left
+            while p < right then (arr.set(p, aux.get(p)!); p += 1)
+            left += 2 * width
+        )
+        width *= 2
+    )
+    null
+)
+
+export def sortArray = overload (sortIntArray, sortLongArray, sortDoubleArray, sortStringArray)

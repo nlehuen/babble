@@ -9,7 +9,7 @@
 ;; - Grazing-bounce self-intersection guard + surface polish / bisection refinement
 ;; - Zero-allocation hot loop with optional per-hit `MaterialField` selector
 
-def math = import("../math.ba")
+def math = import("std/math")
 def Vec3 = import("../vec3.ba").Vec3
 def Ray = import("../ray.ba").Ray
 def Interval = import("../interval.ba").Interval
@@ -113,7 +113,7 @@ export def RaymarchedSdf = record (
         def outMat: Material? = this.outlineMat
         def outlineEnabled: bool = outMat != null and this.outlineWidth > 0.0 and
             mediumSign > 0.0 and d0 > this.outlineWidth
-        var minD: double = math.infinity
+        var minD: double = math.INFINITY
         var minS: double = sStart
         var enteredOutline: bool = false
 

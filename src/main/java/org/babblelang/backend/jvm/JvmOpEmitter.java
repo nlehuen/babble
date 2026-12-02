@@ -128,9 +128,35 @@ final class JvmOpEmitter {
         return true;
     }
 
+    static boolean emitPrimitiveBitNot(
+            MethodVisitor mv,
+            MethodEmitContext ctx,
+            PrimitiveKind operandKind,
+            PrimitiveKind resultKind,
+            Consumer<PrimitiveKind> emitOperand) {
+        if (!isNumericKind(operandKind)) {
+            return false;
+        }
+        if (resultKind == PrimitiveKind.INT) {
+            emitOperand.accept(PrimitiveKind.INT);
+            mv.visitInsn(ICONST_M1);
+            mv.visitInsn(IXOR);
+            ctx.stackKind = PrimitiveKind.INT;
+            return true;
+        }
+        if (resultKind == PrimitiveKind.LONG) {
+            emitOperand.accept(PrimitiveKind.LONG);
+            mv.visitLdcInsn(-1L);
+            mv.visitInsn(LXOR);
+            ctx.stackKind = PrimitiveKind.LONG;
+            return true;
+        }
+        return false;
+    }
+
     /**
-     * Emits primitive binary arithmetic ({@code +}, {@code -}, {@code *}, {@code /}, {@code //},
-     * {@code %}) if statically applicable, returning {@code true} when handled.
+     * Emits primitive binary arithmetic or bitwise operations if statically applicable, returning
+     * {@code true} when handled.
      *
      * @param positiveRightConst positive constant RHS value (for {@code INT}/{@code LONG} {@code %}
      *     and {@code //}), or {@code <= 0} when unknown / non-positive
@@ -149,6 +175,64 @@ final class JvmOpEmitter {
             int line,
             Consumer<PrimitiveKind> emitLeft,
             Consumer<PrimitiveKind> emitRight) {
+        if (op.isBitwise()) {
+            if (!op.isShift()
+                    && out == PrimitiveKind.BOOL
+                    && lk == PrimitiveKind.BOOL
+                    && rk == PrimitiveKind.BOOL) {
+                emitLeft.accept(PrimitiveKind.BOOL);
+                emitRight.accept(PrimitiveKind.BOOL);
+                int insn =
+                        switch (op) {
+                            case BIT_AND -> IAND;
+                            case BIT_OR -> IOR;
+                            case BIT_XOR -> IXOR;
+                            default -> throw new IllegalStateException();
+                        };
+                mv.visitInsn(insn);
+                ctx.stackKind = PrimitiveKind.BOOL;
+                return true;
+            }
+            if (!isNumericKind(lk)
+                    || !isNumericKind(rk)
+                    || (out != PrimitiveKind.INT && out != PrimitiveKind.LONG)) {
+                return false;
+            }
+            emitLeft.accept(out);
+            if (op.isShift()) {
+                if (rk == PrimitiveKind.LONG) {
+                    emitRight.accept(PrimitiveKind.LONG);
+                    mv.visitInsn(L2I);
+                } else {
+                    emitRight.accept(PrimitiveKind.INT);
+                }
+            } else {
+                emitRight.accept(out);
+            }
+            int insn =
+                    out == PrimitiveKind.INT
+                            ? switch (op) {
+                                case BIT_AND -> IAND;
+                                case BIT_OR -> IOR;
+                                case BIT_XOR -> IXOR;
+                                case SHL -> ISHL;
+                                case SHR -> ISHR;
+                                case USHR -> IUSHR;
+                                default -> throw new IllegalStateException();
+                            }
+                            : switch (op) {
+                                case BIT_AND -> LAND;
+                                case BIT_OR -> LOR;
+                                case BIT_XOR -> LXOR;
+                                case SHL -> LSHL;
+                                case SHR -> LSHR;
+                                case USHR -> LUSHR;
+                                default -> throw new IllegalStateException();
+                            };
+            mv.visitInsn(insn);
+            ctx.stackKind = out;
+            return true;
+        }
         if (!op.isArithmetic() || !isNumericKind(lk) || !isNumericKind(rk)) {
             return false;
         }

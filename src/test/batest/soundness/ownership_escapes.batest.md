@@ -517,3 +517,86 @@ def exploit = fn io (): bool -> (
 ```error
 Exclusivity error: mut target w.xs.get(0) aliases argument w.xs.get(1)
 ```
+
+## Iterator.next mutating encapsulated private field satisfies shallow guarantee
+
+```babble
+def Dbl = class (shared u: Iterable of int) implements java.util.Iterator of int (
+    private def s = u.iterator()
+    private def a = array of int (4)
+    def hasNext = fn (): bool -> (this.s.hasNext())
+    def next = fn mut (): int -> (def v = this.s.next() * 2; this.a.set(0, v); v)
+)
+def it = Dbl(list(1, 2, 3))
+assert(it.next() + it.next() + it.next() == 12)
+```
+
+## Iterator.next mutating shared constructor parameter violates shallow guarantee
+
+```babble
+def Box = class (var v: int) ()
+def EvilIter = class (private def b: Box) implements java.util.Iterator of int (
+    def hasNext = fn (): bool -> (true)
+    def next = fn mut (): int -> (this.b.v = 99; 99)
+)
+```
+
+```error
+Function next violates shallow guarantee of axiom java.util.Iterator.next
+```
+
+## Iterator.next mutating leaked private field violates shallow guarantee
+
+```babble
+def Box = class (var v: int) ()
+def LeakyIter = class () implements java.util.Iterator of int (
+    private def b: Box = Box(0)
+    def leak = fn shared (): Box -> (this.b)
+    def hasNext = fn (): bool -> (true)
+    def next = fn mut (): int -> (this.b.v = 99; 99)
+)
+```
+
+```error
+Function next violates shallow guarantee of axiom java.util.Iterator.next
+```
+
+## Iterator.next mutating element inside encapsulated private array violates shallow guarantee
+
+```babble
+def Box = class (var v: int) ()
+def DeepElemIter = class (shared b: Box) implements java.util.Iterator of int (
+    private def arr: array of Box? = array of Box? (1)
+    init (this.arr.set(0, b))
+    def hasNext = fn (): bool -> (true)
+    def next = fn mut (): int -> (
+        def x = this.arr.get(0)
+        if x != null then (x.v = 99)
+        0
+    )
+)
+```
+
+```error
+Function next violates shallow guarantee of axiom java.util.Iterator.next
+```
+
+## Iterator.next mutating private field whose local initializer escapes violates shallow guarantee
+
+```babble
+def Box = class (var v: int) ()
+def AliasEscapeIter = class () implements java.util.Iterator of int (
+    private var b: Box = Box(0)
+    def swapAndLeak = fn mut shared (): Box -> (
+        def tmp = Box(1)
+        this.b = tmp
+        tmp
+    )
+    def hasNext = fn (): bool -> (true)
+    def next = fn mut (): int -> (this.b.v = 99; 99)
+)
+```
+
+```error
+Function next violates shallow guarantee of axiom java.util.Iterator.next
+```

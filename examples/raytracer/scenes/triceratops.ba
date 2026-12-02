@@ -7,7 +7,7 @@
 ;;   - Procedural 3D CSG seam, fold, & tangent-plane facial inking (`MaterialField`)
 ;;   - Directional two-band `Toon` cel shading over a crisp white studio backdrop
 
-def math = import("../core/math.ba")
+def math = import("std/math")
 def Vec3 = import("../core/vec3.ba").Vec3
 def AABB = import("../core/aabb.ba").AABB
 def Material = import("../core/interfaces.ba").Material
@@ -68,9 +68,9 @@ def headYawDeg: double = 29.0
 def headPitchDeg: double = 2.0
 def headRollDeg: double = 7.5
 
-def headYawRad: double = math.degreesToRadians(headYawDeg)
-def headPitchRad: double = math.degreesToRadians(headPitchDeg)
-def headRollRad: double = math.degreesToRadians(headRollDeg)
+def headYawRad: double = math.toRadians(headYawDeg)
+def headPitchRad: double = math.toRadians(headPitchDeg)
+def headRollRad: double = math.toRadians(headRollDeg)
 def hCosY: double = math.cos(headYawRad)
 def hSinY: double = math.sin(headYawRad)
 def hCosX: double = math.cos(headPitchRad)
@@ -230,8 +230,8 @@ def FrillMaterialField = record (
     private def fSinX: double
 
     init (
-        def ry: double = math.degreesToRadians(this.frillYawRelDeg)
-        def rx: double = math.degreesToRadians(this.frillPitchDeg)
+        def ry: double = math.toRadians(this.frillYawRelDeg)
+        def rx: double = math.toRadians(this.frillPitchDeg)
         this.fCosY = math.cos(ry)
         this.fSinY = math.sin(ry)
         this.fCosX = math.cos(rx)
@@ -596,7 +596,7 @@ export def buildList = fn (): unique HittableList -> (
 
     ;; 9 cute cream osteoderm studs seated along the 5 cloud petals and shoulders
     def placeOst = fn (angleDeg: double, rx: double, ry: double): SdfTranslate -> (
-        def a: double = math.degreesToRadians(angleDeg)
+        def a: double = math.toRadians(angleDeg)
         def ca: double = math.cos(a)
         def sa: double = math.sin(a)
         def rEdge: double = frillShield.evalScallopRadius(ca, sa) + 0.016

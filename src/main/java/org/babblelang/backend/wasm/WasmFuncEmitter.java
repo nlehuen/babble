@@ -846,26 +846,53 @@ public final class WasmFuncEmitter {
                     case "*", "*=" -> HirExpr.BinaryOp.MUL;
                     case "/", "/=" -> HirExpr.BinaryOp.DIV;
                     case "//", "//=" -> HirExpr.BinaryOp.FLOOR_DIV;
+                    case "&", "&=" -> HirExpr.BinaryOp.BIT_AND;
+                    case "|", "|=" -> HirExpr.BinaryOp.BIT_OR;
+                    case "^", "^=" -> HirExpr.BinaryOp.BIT_XOR;
+                    case "<<", "<<=" -> HirExpr.BinaryOp.SHL;
+                    case ">>", ">>=" -> HirExpr.BinaryOp.SHR;
+                    case ">>>", ">>>=" -> HirExpr.BinaryOp.USHR;
                     default ->
                             throw new IllegalArgumentException(
                                     "Unknown compound operator: " + assignOp);
                 };
         PrimitiveKind rk = rhs.meta().kind();
+        if (binOp.isBitwise()
+                && !binOp.isShift()
+                && lhsKind == PrimitiveKind.BOOL
+                && rk == PrimitiveKind.BOOL) {
+            emitLhs.run();
+            emitAs(rhs, PrimitiveKind.BOOL);
+            ctx.code.op(
+                    switch (binOp) {
+                        case BIT_AND -> WasmInstr.SimpleOp.I32_AND;
+                        case BIT_OR -> WasmInstr.SimpleOp.I32_OR;
+                        case BIT_XOR -> WasmInstr.SimpleOp.I32_XOR;
+                        default -> throw new IllegalStateException();
+                    });
+            ctx.stackKind = PrimitiveKind.BOOL;
+            return;
+        }
         if (lhsKind.numericRank() >= 0 && rk.numericRank() >= 0) {
-            boolean integralDiv = binOp == HirExpr.BinaryOp.FLOOR_DIV;
-            if (!integralDiv || (lhsKind.numericRank() <= 3 && rk.numericRank() <= 3)) {
-                PrimitiveKind target =
-                        binOp == HirExpr.BinaryOp.DIV
-                                ? ((lhsKind == PrimitiveKind.FLOAT || rk == PrimitiveKind.FLOAT)
-                                                && lhsKind != PrimitiveKind.DOUBLE
-                                                && rk != PrimitiveKind.DOUBLE
-                                                && lhsKind != PrimitiveKind.LONG
-                                                && rk != PrimitiveKind.LONG
-                                        ? PrimitiveKind.FLOAT
-                                        : PrimitiveKind.DOUBLE)
-                                : (lhsKind.numericRank() >= rk.numericRank() ? lhsKind : rk);
-                if (binOp != HirExpr.BinaryOp.DIV && target.numericRank() < 2) {
-                    target = PrimitiveKind.INT;
+            boolean integralOnly = binOp == HirExpr.BinaryOp.FLOOR_DIV || binOp.isBitwise();
+            if (!integralOnly || (lhsKind.numericRank() <= 3 && rk.numericRank() <= 3)) {
+                PrimitiveKind target;
+                if (binOp == HirExpr.BinaryOp.DIV) {
+                    target =
+                            (lhsKind == PrimitiveKind.FLOAT || rk == PrimitiveKind.FLOAT)
+                                            && lhsKind != PrimitiveKind.DOUBLE
+                                            && rk != PrimitiveKind.DOUBLE
+                                            && lhsKind != PrimitiveKind.LONG
+                                            && rk != PrimitiveKind.LONG
+                                    ? PrimitiveKind.FLOAT
+                                    : PrimitiveKind.DOUBLE;
+                } else if (binOp.isShift()) {
+                    target = lhsKind == PrimitiveKind.LONG ? PrimitiveKind.LONG : PrimitiveKind.INT;
+                } else {
+                    target = lhsKind.numericRank() >= rk.numericRank() ? lhsKind : rk;
+                    if (target.numericRank() < 2) {
+                        target = PrimitiveKind.INT;
+                    }
                 }
                 emitLhs.run();
                 convertStack(ctx.stackKind, target, line);
@@ -891,6 +918,26 @@ public final class WasmFuncEmitter {
             emitTruthValue(u.operand());
             c.op(WasmInstr.SimpleOp.I32_EQZ);
             ctx.stackKind = PrimitiveKind.BOOL;
+            return;
+        }
+        if (u.op() == HirExpr.UnaryOp.BIT_NOT) {
+            PrimitiveKind ok = u.operand().meta().kind();
+            if (ok.numericRank() >= 0 && ok.numericRank() <= 3) {
+                if (ok.numericRank() <= 2) {
+                    emitAs(u.operand(), PrimitiveKind.INT);
+                    c.i32Const(-1).op(WasmInstr.SimpleOp.I32_XOR);
+                    ctx.stackKind = PrimitiveKind.INT;
+                } else {
+                    emitAs(u.operand(), PrimitiveKind.LONG);
+                    c.i64Const(-1L).op(WasmInstr.SimpleOp.I64_XOR);
+                    ctx.stackKind = PrimitiveKind.LONG;
+                }
+                return;
+            }
+            emitBoxed(u.operand());
+            rt.emitStringLit(c, u.operandText() != null ? u.operandText() : "");
+            c.i32Const(u.meta().line()).call(ops.fnDynBitNot);
+            ctx.stackKind = PrimitiveKind.NONE;
             return;
         }
         // NEGATE
@@ -933,7 +980,26 @@ public final class WasmFuncEmitter {
             return;
         }
 
-        // Fast primitive arithmetic
+        // Fast primitive boolean bitwise (&, |, ^)
+        if (b.op().isBitwise()
+                && !b.op().isShift()
+                && b.meta().kind() == PrimitiveKind.BOOL
+                && lk == PrimitiveKind.BOOL
+                && rk == PrimitiveKind.BOOL) {
+            emitAs(b.left(), PrimitiveKind.BOOL);
+            emitAs(b.right(), PrimitiveKind.BOOL);
+            c.op(
+                    switch (b.op()) {
+                        case BIT_AND -> WasmInstr.SimpleOp.I32_AND;
+                        case BIT_OR -> WasmInstr.SimpleOp.I32_OR;
+                        case BIT_XOR -> WasmInstr.SimpleOp.I32_XOR;
+                        default -> throw new IllegalStateException();
+                    });
+            ctx.stackKind = PrimitiveKind.BOOL;
+            return;
+        }
+
+        // Fast primitive arithmetic and bitwise
         if (lk.numericRank() >= 0 && rk.numericRank() >= 0) {
             PrimitiveKind target = b.meta().kind();
             if (target.numericRank() >= 0) {
@@ -1023,7 +1089,14 @@ public final class WasmFuncEmitter {
             }
             return;
         }
-        emitAs(rhs, target);
+        if (op.isShift()
+                && target == PrimitiveKind.INT
+                && rhs.meta().kind() == PrimitiveKind.LONG) {
+            emitAs(rhs, PrimitiveKind.LONG);
+            c.op(WasmInstr.SimpleOp.I32_WRAP_I64);
+        } else {
+            emitAs(rhs, target);
+        }
         emitPrimArithmeticOp(op, target);
     }
 
@@ -1089,6 +1162,12 @@ public final class WasmFuncEmitter {
                                 case ADD -> WasmInstr.SimpleOp.I32_ADD;
                                 case SUB -> WasmInstr.SimpleOp.I32_SUB;
                                 case MUL -> WasmInstr.SimpleOp.I32_MUL;
+                                case BIT_AND -> WasmInstr.SimpleOp.I32_AND;
+                                case BIT_OR -> WasmInstr.SimpleOp.I32_OR;
+                                case BIT_XOR -> WasmInstr.SimpleOp.I32_XOR;
+                                case SHL -> WasmInstr.SimpleOp.I32_SHL;
+                                case SHR -> WasmInstr.SimpleOp.I32_SHR_S;
+                                case USHR -> WasmInstr.SimpleOp.I32_SHR_U;
                                 default -> throw new IllegalStateException("Int op: " + op);
                             });
             case LONG ->
@@ -1097,6 +1176,12 @@ public final class WasmFuncEmitter {
                                 case ADD -> WasmInstr.SimpleOp.I64_ADD;
                                 case SUB -> WasmInstr.SimpleOp.I64_SUB;
                                 case MUL -> WasmInstr.SimpleOp.I64_MUL;
+                                case BIT_AND -> WasmInstr.SimpleOp.I64_AND;
+                                case BIT_OR -> WasmInstr.SimpleOp.I64_OR;
+                                case BIT_XOR -> WasmInstr.SimpleOp.I64_XOR;
+                                case SHL -> WasmInstr.SimpleOp.I64_SHL;
+                                case SHR -> WasmInstr.SimpleOp.I64_SHR_S;
+                                case USHR -> WasmInstr.SimpleOp.I64_SHR_U;
                                 default -> throw new IllegalStateException("Long op: " + op);
                             });
             case FLOAT ->
@@ -1129,6 +1214,12 @@ public final class WasmFuncEmitter {
             case DIV -> ops.fnDynDiv;
             case FLOOR_DIV -> ops.fnDynFloorDiv;
             case MOD -> ops.fnDynMod;
+            case BIT_AND -> ops.fnDynBitAnd;
+            case BIT_OR -> ops.fnDynBitOr;
+            case BIT_XOR -> ops.fnDynBitXor;
+            case SHL -> ops.fnDynShl;
+            case SHR -> ops.fnDynShr;
+            case USHR -> ops.fnDynUshr;
             default -> throw new IllegalStateException("Not arithmetic: " + op);
         };
     }

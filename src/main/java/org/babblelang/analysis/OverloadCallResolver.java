@@ -71,7 +71,8 @@ final class OverloadCallResolver {
             TypeNode.Member member = inst.node().members.get(method);
             if (member != null
                     && member.declaration instanceof BabbleParser.DefExpressionContext def
-                    && def.value instanceof BabbleParser.OverloadExpressionContext ov) {
+                    && ScopeAnalysis.unwrap(def.value)
+                            instanceof BabbleParser.OverloadExpressionContext ov) {
                 exactSet = def.type() == null;
                 if (checker.inFile(ov)) {
                     altLiterals = checker.callableTyper.resolveOverloadLiterals(ov);
@@ -397,7 +398,8 @@ final class OverloadCallResolver {
             BabbleParser.CallParameterContext cp = arguments.get(i);
             argNames[i] = ScopeAnalysis.callParamName(cp);
             if (!ScopeAnalysis.isSpread(cp)
-                    && cp.expression() instanceof BabbleParser.FunctionLiteralContext lit
+                    && ScopeAnalysis.unwrap(cp.expression())
+                            instanceof BabbleParser.FunctionLiteralContext lit
                     && hasUntypedParam(lit)) {
                 untypedLambda[i] = true;
             } else {
@@ -421,7 +423,8 @@ final class OverloadCallResolver {
                     node, chosen, classVars, explicitTypeArgs, arguments, ctx, expected);
         }
         if (res.kind() == ResolutionKind.AMBIGUOUS_LAMBDA) {
-            checker.warn("Missing type: " + res.untypedParam().ID().getText(), res.untypedParam());
+            checker.warn(
+                    "Missing type: " + res.untypedParam().ident().getText(), res.untypedParam());
             return Type.ERROR;
         }
         if (res.kind() == ResolutionKind.AMBIGUOUS_SPREAD) {
@@ -453,7 +456,7 @@ final class OverloadCallResolver {
             List<BabbleParser.CallParameterContext> arguments,
             BabbleParser.CallContext ctx,
             Type expected) {
-        String callName = ctx.expression().getText();
+        String callName = ctx.nonOrExpr().getText();
         int n = arguments.size();
         String[] argNames = new String[n];
         boolean[] untypedLambda = new boolean[n];
@@ -463,7 +466,8 @@ final class OverloadCallResolver {
             BabbleParser.CallParameterContext cp = arguments.get(i);
             argNames[i] = ScopeAnalysis.callParamName(cp);
             if (!ScopeAnalysis.isSpread(cp)
-                    && cp.expression() instanceof BabbleParser.FunctionLiteralContext lit
+                    && ScopeAnalysis.unwrap(cp.expression())
+                            instanceof BabbleParser.FunctionLiteralContext lit
                     && hasUntypedParam(lit)) {
                 untypedLambda[i] = true;
             } else {
@@ -478,9 +482,9 @@ final class OverloadCallResolver {
             return Type.ERROR;
         }
 
-        boolean exactSet = checker.callableTyper.isExactOverloadSetExpr(ctx.expression());
+        boolean exactSet = checker.callableTyper.isExactOverloadSetExpr(ctx.nonOrExpr());
         List<BabbleParser.FunctionLiteralContext> localLits =
-                checker.callableTyper.resolveOverloadLiterals(ctx.expression());
+                checker.callableTyper.resolveOverloadLiterals(ctx.nonOrExpr());
 
         SingleResolution res =
                 resolveOverloadSingle(set, arguments, argNames, argTypes, untypedLambda);
@@ -498,7 +502,8 @@ final class OverloadCallResolver {
             return result;
         }
         if (res.kind() == ResolutionKind.AMBIGUOUS_LAMBDA) {
-            checker.warn("Missing type: " + res.untypedParam().ID().getText(), res.untypedParam());
+            checker.warn(
+                    "Missing type: " + res.untypedParam().ident().getText(), res.untypedParam());
             return Type.ERROR;
         }
         if (res.kind() == ResolutionKind.AMBIGUOUS_SPREAD) {
@@ -634,7 +639,7 @@ final class OverloadCallResolver {
         // Check if an untyped lambda caused the ambiguity (BIP021-D11 #6).
         for (int i = 0; i < untypedLambda.length; i++) {
             if (untypedLambda[i]
-                    && arguments.get(i).expression()
+                    && ScopeAnalysis.unwrap(arguments.get(i).expression())
                             instanceof BabbleParser.FunctionLiteralContext lit) {
                 BabbleParser.FnParamContext firstUntyped = firstUntypedParam(lit);
                 if (firstUntyped != null) {
@@ -689,7 +694,8 @@ final class OverloadCallResolver {
             if (untypedLambda[i]) {
                 if (!(paramType instanceof Type.Function pf)
                         || !untypedLambdaMatchesShape(
-                                (BabbleParser.FunctionLiteralContext) arguments.get(i).expression(),
+                                (BabbleParser.FunctionLiteralContext)
+                                        ScopeAnalysis.unwrap(arguments.get(i).expression()),
                                 pf)) {
                     return null;
                 }
@@ -743,7 +749,8 @@ final class OverloadCallResolver {
             if (untypedLambda[i]) {
                 if (!(pattern instanceof Type.Function pf)
                         || !untypedLambdaMatchesShape(
-                                (BabbleParser.FunctionLiteralContext) arguments.get(i).expression(),
+                                (BabbleParser.FunctionLiteralContext)
+                                        ScopeAnalysis.unwrap(arguments.get(i).expression()),
                                 pf)) {
                     return null;
                 }

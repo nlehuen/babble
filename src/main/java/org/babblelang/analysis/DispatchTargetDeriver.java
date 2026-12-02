@@ -211,9 +211,14 @@ final class DispatchTargetDeriver {
                 }
             }
             case TypedExpr.UnaryOp u -> {
-                if (u.op() == TypedExpr.UnaryKind.NEGATE
+                if ((u.op() == TypedExpr.UnaryKind.NEGATE || u.op() == TypedExpr.UnaryKind.BIT_NOT)
                         && lowering.overloadDispatch(u.nodeId()) == null) {
-                    recordDirectClassMethod(u.nodeId(), u.astOrigin(), u.operand(), "neg", 0, true);
+                    String opMethod =
+                            u.op() == TypedExpr.UnaryKind.BIT_NOT
+                                    ? Operators.BIT_NOT
+                                    : Operators.NEGATE;
+                    recordDirectClassMethod(
+                            u.nodeId(), u.astOrigin(), u.operand(), opMethod, 0, true);
                 }
             }
             default -> {}

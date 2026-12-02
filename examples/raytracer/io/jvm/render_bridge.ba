@@ -113,8 +113,8 @@ export def renderTarget = fn io (
         ) else (
             10.0
         )
-        def yaw: double = math.degreesToRadians(yawDeg)
-        def pitch: double = math.degreesToRadians(pitchDeg)
+        def yaw: double = math.toRadians(yawDeg)
+        def pitch: double = math.toRadians(pitchDeg)
         def cosP: double = math.cos(pitch)
         def sinP: double = math.sin(pitch)
         effLookAt + Vec3(dist * cosP * math.sin(yaw), dist * sinP, dist * cosP * math.cos(yaw))

@@ -381,7 +381,7 @@ public final class HirDcePass implements HirPass {
                 }
             }
             List<HirExpr> nb = dceStatements(f.body(), usedVars, liveness, fx, module, rewrites);
-            List<HirVar> nbdv = pruneUnusedDeclaredVars(f.bodyDeclaredVars(), nb);
+            List<HirVar> nbdv = pruneUnusedDeclaredVars(f.bodyDeclaredVars(), nb, f.loopVar());
             return (ni == f.iterable()
                             && ncr == cr
                             && nb == f.body()
@@ -514,10 +514,18 @@ public final class HirDcePass implements HirPass {
 
     private static List<HirVar> pruneUnusedDeclaredVars(
             List<HirVar> declared, List<HirExpr> stmts) {
+        return pruneUnusedDeclaredVars(declared, stmts, null);
+    }
+
+    private static List<HirVar> pruneUnusedDeclaredVars(
+            List<HirVar> declared, List<HirExpr> stmts, HirVar keepVar) {
         if (declared.isEmpty()) {
             return declared;
         }
         Set<Integer> referenced = new HashSet<>();
+        if (keepVar != null) {
+            referenced.add(keepVar.id());
+        }
         for (HirExpr s : stmts) {
             collectAllVarRefs(s, referenced);
         }

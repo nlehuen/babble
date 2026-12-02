@@ -219,7 +219,9 @@ fn gvnCalls (a:int, b:int) -> int {nothrow unique}
 ```hir
 ;; hir -O2 fn=gvnCalls
 fn gvnCalls (a:int, b:int) -> int {nothrow unique}
-  (def m (+:int (jcall Math.max var(a#1) var(b)) (jcall Math.max var(b) var(a#1))))
+  (block
+    (def $cse0 (jcall Math.max var(a#1) var(b)))
+    (def m (+:int var($cse0) var($cse0))))
   (def c
     (block
       (def x

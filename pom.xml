@@ -145,6 +145,12 @@
         </dependency>
         <dependency>
             <groupId>org.jacoco</groupId>
+            <artifactId>org.jacoco.report</artifactId>
+            <version>${jacoco.version}</version>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
+            <groupId>org.jacoco</groupId>
             <artifactId>org.jacoco.agent</artifactId>
             <version>${jacoco.version}</version>
             <classifier>runtime</classifier>
@@ -403,10 +409,10 @@
                                     <append>false</append>
                                     <includes>
                                         <include>org.babblelang.*</include>
+                                        <include>babble.std.*</include>
                                     </includes>
                                     <excludes>
                                         <exclude>org.babblelang.generated.*</exclude>
-                                        <exclude>babble.*</exclude>
                                         <exclude>org.babblelang.parser.*</exclude>
                                         <exclude>org.babblelang.batest.*</exclude>
                                         <exclude>org.babblelang.crib.*</exclude>
@@ -426,10 +432,10 @@
                                     <append>false</append>
                                     <includes>
                                         <include>org.babblelang.*</include>
+                                        <include>babble.std.*</include>
                                     </includes>
                                     <excludes>
                                         <exclude>org.babblelang.generated.*</exclude>
-                                        <exclude>babble.*</exclude>
                                         <exclude>org.babblelang.parser.*</exclude>
                                         <exclude>org.babblelang.batest.*</exclude>
                                         <exclude>org.babblelang.crib.*</exclude>
@@ -450,10 +456,10 @@
                                     <append>false</append>
                                     <includes>
                                         <include>org.babblelang.*</include>
+                                        <include>babble.std.*</include>
                                     </includes>
                                     <excludes>
                                         <exclude>org.babblelang.generated.*</exclude>
-                                        <exclude>babble.*</exclude>
                                         <exclude>org.babblelang.parser.*</exclude>
                                         <exclude>org.babblelang.batest.*</exclude>
                                         <exclude>org.babblelang.crib.*</exclude>
@@ -475,10 +481,10 @@
                                     <append>false</append>
                                     <includes>
                                         <include>org.babblelang.*</include>
+                                        <include>babble.std.*</include>
                                     </includes>
                                     <excludes>
                                         <exclude>org.babblelang.generated.*</exclude>
-                                        <exclude>babble.*</exclude>
                                         <exclude>org.babblelang.parser.*</exclude>
                                         <exclude>org.babblelang.batest.*</exclude>
                                         <exclude>org.babblelang.crib.*</exclude>
@@ -536,6 +542,7 @@
                                         <exclude>org/babblelang/ir/egraph/PipelineRules*</exclude>
                                         <exclude>org/babblelang/opt/hir/PipelineRewritePass*</exclude>
                                         <exclude>org/babblelang/opt/hir/HirPipeline*</exclude>
+                                        <exclude>org/babblelang/opt/hir/HirStdFuncRewriter*</exclude>
                                     </excludes>
                                 </configuration>
                             </execution>
@@ -563,6 +570,7 @@
                                         <exclude>org/babblelang/ir/egraph/PipelineRules*</exclude>
                                         <exclude>org/babblelang/opt/hir/PipelineRewritePass*</exclude>
                                         <exclude>org/babblelang/opt/hir/HirPipeline*</exclude>
+                                        <exclude>org/babblelang/opt/hir/HirStdFuncRewriter*</exclude>
                                     </excludes>
                                 </configuration>
                             </execution>
@@ -609,6 +617,7 @@
                                         <include>org/babblelang/ir/egraph/PipelineRules*</include>
                                         <include>org/babblelang/opt/hir/PipelineRewritePass*</include>
                                         <include>org/babblelang/opt/hir/HirPipeline*</include>
+                                        <include>org/babblelang/opt/hir/HirStdFuncRewriter*</include>
                                     </includes>
                                 </configuration>
                             </execution>
@@ -760,6 +769,7 @@
                                         <exclude>org/babblelang/ir/egraph/PipelineRules*</exclude>
                                         <exclude>org/babblelang/opt/hir/PipelineRewritePass*</exclude>
                                         <exclude>org/babblelang/opt/hir/HirPipeline*</exclude>
+                                        <exclude>org/babblelang/opt/hir/HirStdFuncRewriter*</exclude>
                                     </excludes>
                                 </configuration>
                             </execution>
@@ -787,6 +797,7 @@
                                         <exclude>org/babblelang/ir/egraph/PipelineRules*</exclude>
                                         <exclude>org/babblelang/opt/hir/PipelineRewritePass*</exclude>
                                         <exclude>org/babblelang/opt/hir/HirPipeline*</exclude>
+                                        <exclude>org/babblelang/opt/hir/HirStdFuncRewriter*</exclude>
                                     </excludes>
                                 </configuration>
                             </execution>
@@ -833,6 +844,7 @@
                                         <include>org/babblelang/ir/egraph/PipelineRules*</include>
                                         <include>org/babblelang/opt/hir/PipelineRewritePass*</include>
                                         <include>org/babblelang/opt/hir/HirPipeline*</include>
+                                        <include>org/babblelang/opt/hir/HirStdFuncRewriter*</include>
                                     </includes>
                                 </configuration>
                             </execution>
@@ -1133,6 +1145,34 @@
                                         <systemProperty>
                                             <key>batest.jacocoCombinedOptO2</key>
                                             <value>${project.build.directory}/site/jacoco-combined-opt-O2/jacoco.xml</value>
+                                        </systemProperty>
+                                        <systemProperty>
+                                            <key>batest.stdlibSourceRoot</key>
+                                            <value>${project.basedir}/src/main/resources/org/babblelang</value>
+                                        </systemProperty>
+                                        <systemProperty>
+                                            <key>batest.jacocoCompileExec</key>
+                                            <value>${project.build.directory}/jacoco-compile.exec</value>
+                                        </systemProperty>
+                                        <systemProperty>
+                                            <key>batest.jacocoUnitExec</key>
+                                            <value>${project.build.directory}/jacoco-unit.exec</value>
+                                        </systemProperty>
+                                        <systemProperty>
+                                            <key>batest.jacocoCombinedCompileExec</key>
+                                            <value>${project.build.directory}/jacoco-combined-compile.exec</value>
+                                        </systemProperty>
+                                        <systemProperty>
+                                            <key>batest.jacocoStdlib</key>
+                                            <value>${project.build.directory}/site/jacoco-stdlib/jacoco.xml</value>
+                                        </systemProperty>
+                                        <systemProperty>
+                                            <key>batest.jacocoUnitStdlib</key>
+                                            <value>${project.build.directory}/site/jacoco-unit-stdlib/jacoco.xml</value>
+                                        </systemProperty>
+                                        <systemProperty>
+                                            <key>batest.jacocoCombinedStdlib</key>
+                                            <value>${project.build.directory}/site/jacoco-combined-stdlib/jacoco.xml</value>
                                         </systemProperty>
                                     </systemProperties>
                                 </configuration>

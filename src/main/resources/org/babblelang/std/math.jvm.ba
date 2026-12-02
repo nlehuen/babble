@@ -1,0 +1,155 @@
+;; Layer 1: JVM Overlay for std/math (BIP051-D1, BIP051-D16).
+;; Delegates transcendentals to java.lang.StrictMath for cross-platform fdlibm determinism.
+
+;; Constants
+export def PI: double = 3.141592653589793
+export def TAU: double = 6.283185307179586
+export def HALF_PI: double = 1.5707963267948966
+export def E: double = 2.718281828459045
+export def SQRT2: double = 1.4142135623730951
+export def INFINITY: double = 1.0 / 0.0
+export def NEG_INFINITY: double = -1.0 / 0.0
+export def NAN: double = 0.0 / 0.0
+
+;; Elementary functions (StrictMath for bit-exact fdlibm determinism)
+export def sqrt = fn nothrow (x: double): double -> (java.lang.StrictMath.sqrt(x))
+export def cbrt = fn nothrow (x: double): double -> (java.lang.StrictMath.cbrt(x))
+export def sin = fn nothrow (x: double): double -> (java.lang.StrictMath.sin(x))
+export def cos = fn nothrow (x: double): double -> (java.lang.StrictMath.cos(x))
+export def tan = fn nothrow (x: double): double -> (java.lang.StrictMath.tan(x))
+export def asin = fn nothrow (x: double): double -> (java.lang.StrictMath.asin(x))
+export def acos = fn nothrow (x: double): double -> (java.lang.StrictMath.acos(x))
+export def atan = fn nothrow (x: double): double -> (java.lang.StrictMath.atan(x))
+export def atan2 = fn nothrow (y: double, x: double): double -> (java.lang.StrictMath.atan2(y, x))
+export def sinh = fn nothrow (x: double): double -> (java.lang.StrictMath.sinh(x))
+export def cosh = fn nothrow (x: double): double -> (java.lang.StrictMath.cosh(x))
+export def tanh = fn nothrow (x: double): double -> (java.lang.StrictMath.tanh(x))
+export def exp = fn nothrow (x: double): double -> (java.lang.StrictMath.exp(x))
+export def expm1 = fn nothrow (x: double): double -> (java.lang.StrictMath.expm1(x))
+export def log = fn nothrow (x: double): double -> (java.lang.StrictMath.log(x))
+export def log1p = fn nothrow (x: double): double -> (java.lang.StrictMath.log1p(x))
+export def log2 = fn axiom pure nothrow (x: double): double -> (
+    if java.lang.Double.isNaN(x) then (0.0 / 0.0) else if java.lang.Math.abs(x) == 0.0 then (-1.0 / 0.0) else if x < 0.0 then (0.0 / 0.0) else if java.lang.Double.isInfinite(x) then (x) else (
+        var bits: long = java.lang.Double.doubleToRawLongBits(x)
+        var k: int = 0
+        if (bits >>> 52) == 0L then (
+            k -= 54
+            bits = java.lang.Double.doubleToRawLongBits(x * 18014398509481984.0)
+        )
+        k += int((bits >>> 52) - 1023L)
+        def red = java.lang.Double.longBitsToDouble((bits & 4503599627370495L) | 4607182418800017408L)
+        if red == 1.0 then (double(k)) else (double(k) + java.lang.StrictMath.log(red) * 1.44269504088896340736)
+    )
+)
+export def log10 = fn nothrow (x: double): double -> (java.lang.StrictMath.log10(x))
+export def pow = fn nothrow (x: double, y: double): double -> (java.lang.StrictMath.pow(x, y))
+export def hypot = fn nothrow (x: double, y: double): double -> (java.lang.StrictMath.hypot(x, y))
+
+;; Rounding, ordering, and interpolation
+export def abs = overload (
+    fn nothrow idempotent (x: int): int -> (java.lang.Math.abs(x)),
+    fn nothrow idempotent (x: long): long -> (java.lang.Math.abs(x)),
+    fn nothrow idempotent (x: float): float -> (java.lang.Math.abs(x)),
+    fn nothrow idempotent (x: double): double -> (java.lang.Math.abs(x))
+)
+
+export def min = overload (
+    fn nothrow commutative associative (a: int, b: int): int -> (java.lang.Math.min(a, b)),
+    fn nothrow commutative associative (a: long, b: long): long -> (java.lang.Math.min(a, b)),
+    fn nothrow commutative associative (a: float, b: float): float -> (java.lang.Math.min(a, b)),
+    fn nothrow commutative associative (a: double, b: double): double -> (java.lang.Math.min(a, b))
+)
+
+export def max = overload (
+    fn nothrow commutative associative (a: int, b: int): int -> (java.lang.Math.max(a, b)),
+    fn nothrow commutative associative (a: long, b: long): long -> (java.lang.Math.max(a, b)),
+    fn nothrow commutative associative (a: float, b: float): float -> (java.lang.Math.max(a, b)),
+    fn nothrow commutative associative (a: double, b: double): double -> (java.lang.Math.max(a, b))
+)
+
+export def clamp = overload (
+    fn nothrow (x: int, lo: int, hi: int): int -> (if x < lo then (lo) else if x > hi then (hi) else (x)),
+    fn nothrow (x: long, lo: long, hi: long): long -> (if x < lo then (lo) else if x > hi then (hi) else (x)),
+    fn nothrow (x: float, lo: float, hi: float): float -> (if x < lo then (lo) else if x > hi then (hi) else (x)),
+    fn nothrow (x: double, lo: double, hi: double): double -> (if x < lo then (lo) else if x > hi then (hi) else (x))
+)
+
+export def floor = fn nothrow idempotent (x: double): double -> (java.lang.Math.floor(x))
+export def ceil = fn nothrow idempotent (x: double): double -> (java.lang.Math.ceil(x))
+
+export def round = overload (
+    fn nothrow (x: float): int -> (java.lang.Math.round(x)),
+    fn nothrow (x: double): long -> (java.lang.Math.round(x))
+)
+
+export def trunc = fn axiom pure nothrow idempotent (x: double): double -> (
+    if x < 0.0 then (java.lang.Math.ceil(x)) else (java.lang.Math.floor(x))
+)
+
+export def signum = overload (
+    fn nothrow idempotent (x: float): float -> (java.lang.Math.signum(x)),
+    fn nothrow idempotent (x: double): double -> (java.lang.Math.signum(x))
+)
+
+export def copySign = overload (
+    fn nothrow (mag: float, sign: float): float -> (java.lang.Math.copySign(mag, sign)),
+    fn nothrow (mag: double, sign: double): double -> (java.lang.Math.copySign(mag, sign))
+)
+
+export def lerp = fn nothrow (a: double, b: double, t: double): double -> (a * (1.0 - t) + b * t)
+
+export def smoothstep = fn nothrow (edge0: double, edge1: double, x: double): double -> (
+    def t = clamp((x - edge0) / (edge1 - edge0), 0.0, 1.0)
+    t * t * (3.0 - 2.0 * t)
+)
+
+export def toRadians = fn nothrow (deg: double): double -> (deg * (PI / 180.0))
+export def toDegrees = fn nothrow (rad: double): double -> (rad * (180.0 / PI))
+
+;; Classification and bit intrinsics
+export def isNaN = overload (
+    fn nothrow (x: float): bool -> (java.lang.Float.isNaN(x)),
+    fn nothrow (x: double): bool -> (java.lang.Double.isNaN(x))
+)
+
+export def isInfinite = overload (
+    fn nothrow (x: float): bool -> (java.lang.Float.isInfinite(x)),
+    fn nothrow (x: double): bool -> (java.lang.Double.isInfinite(x))
+)
+
+export def isFinite = overload (
+    fn nothrow (x: float): bool -> (java.lang.Float.isFinite(x)),
+    fn nothrow (x: double): bool -> (java.lang.Double.isFinite(x))
+)
+
+export def leadingZeros = overload (
+    fn nothrow (x: int): int -> (java.lang.Integer.numberOfLeadingZeros(x)),
+    fn nothrow (x: long): int -> (java.lang.Long.numberOfLeadingZeros(x))
+)
+
+export def trailingZeros = overload (
+    fn nothrow (x: int): int -> (java.lang.Integer.numberOfTrailingZeros(x)),
+    fn nothrow (x: long): int -> (java.lang.Long.numberOfTrailingZeros(x))
+)
+
+export def bitCount = overload (
+    fn nothrow (x: int): int -> (java.lang.Integer.bitCount(x)),
+    fn nothrow (x: long): int -> (java.lang.Long.bitCount(x))
+)
+
+export def rotateLeft = overload (
+    fn nothrow (x: int, distance: int): int -> (java.lang.Integer.rotateLeft(x, distance)),
+    fn nothrow (x: long, distance: int): long -> (java.lang.Long.rotateLeft(x, distance))
+)
+
+export def rotateRight = overload (
+    fn nothrow (x: int, distance: int): int -> (java.lang.Integer.rotateRight(x, distance)),
+    fn nothrow (x: long, distance: int): long -> (java.lang.Long.rotateRight(x, distance))
+)
+
+export def floatToBits = fn nothrow (x: float): int -> (java.lang.Float.floatToIntBits(x))
+export def floatToRawBits = fn nothrow (x: float): int -> (java.lang.Float.floatToRawIntBits(x))
+export def bitsToFloat = fn nothrow (bits: int): float -> (java.lang.Float.intBitsToFloat(bits))
+export def doubleToBits = fn nothrow (x: double): long -> (java.lang.Double.doubleToLongBits(x))
+export def doubleToRawBits = fn nothrow (x: double): long -> (java.lang.Double.doubleToRawLongBits(x))
+export def bitsToDouble = fn nothrow (bits: long): double -> (java.lang.Double.longBitsToDouble(bits))

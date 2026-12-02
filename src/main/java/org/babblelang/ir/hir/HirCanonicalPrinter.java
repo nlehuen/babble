@@ -548,7 +548,13 @@ public final class HirCanonicalPrinter {
                 sb.append('.').append(s.memberName()).append(')');
             }
             case HirExpr.Unary u -> {
-                sb.append('(').append(u.op() == HirExpr.UnaryOp.NEGATE ? "neg " : "not ");
+                String tag =
+                        switch (u.op()) {
+                            case NEGATE -> "neg ";
+                            case NOT -> "not ";
+                            case BIT_NOT -> "bitnot ";
+                        };
+                sb.append('(').append(tag);
                 printExpr(sb, u.operand(), norm, indent + 1);
                 sb.append(')');
             }

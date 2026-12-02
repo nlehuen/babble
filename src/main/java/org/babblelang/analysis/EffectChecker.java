@@ -6,6 +6,7 @@ import java.util.BitSet;
 import java.util.EnumSet;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -541,6 +542,17 @@ final class EffectChecker {
 
     final Set<BindingId> escapedCapturedLocals = new HashSet<>();
 
+    /**
+     * Per-class private fields disqualified from shell-encapsulation (assigned a non-fresh value or
+     * escaped from {@code this}); grows monotonically across fixed-point rounds.
+     */
+    final Map<TypeNode, Set<String>> nonEncapsulatedPrivateFields = new IdentityHashMap<>();
+
+    /** Per-class primary-constructor parameters not declared {@code unique}. */
+    final Map<TypeNode, Set<String>> nonUniquePrimaryParams = new IdentityHashMap<>();
+
+    boolean encapsulatedFieldsChanged = false;
+
     /** Converged internal summaries keyed by callableId. */
     final Map<Integer, CallableSummary> summaries = new HashMap<>();
 
@@ -580,12 +592,46 @@ final class EffectChecker {
         closureMutatedDecls.clear();
         closureEscapedDecls.clear();
         escapedCapturedLocals.clear();
+        nonEncapsulatedPrivateFields.clear();
+        nonUniquePrimaryParams.clear();
+        encapsulatedFieldsChanged = false;
         summaries.clear();
         symbolicSummaries.clear();
         loopNothrow.clear();
         cyclicCallables.clear();
         scpTerminatingCallables.clear();
         visibleSummaries.clear();
+    }
+
+    boolean isEncapsulatedPrivateField(TypeNode node, String fieldName) {
+        if (node == null || fieldName == null) {
+            return false;
+        }
+        TypeNode.Member m = node.members.get(fieldName);
+        if (m == null || !m.isPrivate() || m.hasFunction) {
+            return false;
+        }
+        Set<String> nonUnique = nonUniquePrimaryParams.get(node);
+        if (nonUnique != null && nonUnique.contains(fieldName)) {
+            return false;
+        }
+        Set<String> disq = nonEncapsulatedPrivateFields.get(node);
+        return disq == null || !disq.contains(fieldName);
+    }
+
+    void disqualifyPrivateField(TypeNode node, String fieldName) {
+        if (node == null || fieldName == null) {
+            return;
+        }
+        TypeNode.Member m = node.members.get(fieldName);
+        if (m == null || !m.isPrivate() || m.hasFunction) {
+            return;
+        }
+        if (nonEncapsulatedPrivateFields
+                .computeIfAbsent(node, k -> new HashSet<>())
+                .add(fieldName)) {
+            encapsulatedFieldsChanged = true;
+        }
     }
 
     JavaEffectResolver javaResolver() {
@@ -647,6 +693,23 @@ final class EffectChecker {
     void inferAll(TypedProgramTree tree) {
         this.currentTree = tree;
         resetInference();
+        for (TypedTypeDecl td : tree.types()) {
+            if (td.typeNode() == null) {
+                continue;
+            }
+            for (TypedCallable init : td.inits()) {
+                if (init.isPrimaryConstructor()) {
+                    for (TypedParam p : init.params()) {
+                        if (!p.isUnique()) {
+                            nonUniquePrimaryParams
+                                    .computeIfAbsent(td.typeNode(), k -> new HashSet<>())
+                                    .add(p.name());
+                        }
+                    }
+                    break;
+                }
+            }
+        }
         classifyClosures(tree);
 
         List<TypedCallable> callables = collectAnalyzedCallables(tree);
@@ -671,14 +734,17 @@ final class EffectChecker {
             }
         }
 
-        EffectFixpointDriver.solve(
-                wto,
-                summaries,
-                cid -> {
-                    TypedCallable c = tree.callable(cid);
-                    return c == null || isFixedSummary(c);
-                },
-                (cid, current) -> recomputeSummary(tree, tree.callable(cid), current, false));
+        do {
+            encapsulatedFieldsChanged = false;
+            EffectFixpointDriver.solve(
+                    wto,
+                    summaries,
+                    cid -> {
+                        TypedCallable c = tree.callable(cid);
+                        return c == null || isFixedSummary(c);
+                    },
+                    (cid, current) -> recomputeSummary(tree, tree.callable(cid), current, false));
+        } while (encapsulatedFieldsChanged);
 
         for (TypedCallable c : callables) {
             int cid = c.id();

@@ -1,6 +1,6 @@
 ;; Real-valued closed/open interval helper.
 
-def math = import("math.ba")
+def math = import("std/math")
 
 export def Interval = record (min: double, max: double) (
     def size = fn (): double -> (
@@ -30,8 +30,8 @@ export def Interval = record (min: double, max: double) (
         Interval(this.min - padding, this.max + padding)
     )
 ) static (
-    def empty: Interval = this(math.infinity, math.negInfinity)
-    def universe: Interval = this(math.negInfinity, math.infinity)
+    def empty: Interval = this(math.INFINITY, math.NEG_INFINITY)
+    def universe: Interval = this(math.NEG_INFINITY, math.INFINITY)
 
     def enclose = fn (a: Interval, b: Interval): Interval -> (
         this(math.min(a.min, b.min), math.max(a.max, b.max))

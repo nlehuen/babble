@@ -34,6 +34,19 @@ final class OperatorTypes {
                 right);
     }
 
+    Type bitOrOp(BabbleParser.BitOrOpContext ctx, Type left, Type right) {
+        return binaryOp(
+                ctx.op.getType(),
+                ctx.op.getText(),
+                ctx,
+                ctx.left.getText(),
+                ctx.left,
+                left,
+                ctx.right.getText(),
+                ctx.right,
+                right);
+    }
+
     /**
      * {@code left op right}, given the operands' source texts and where to report each: the
      * operands of a binary expression, or the target and the value of a compound assignment.
@@ -58,13 +71,14 @@ final class OperatorTypes {
             return Type.NOTHING;
         }
         String method = Operators.method(operator);
-        if (method != null && left instanceof Type.Instance) {
+        if (method != null && TypeAlgebra.unwrapFrozen(left) instanceof Type.Instance) {
             return operatorCall(left, method, rightAt, right, ctx, leftText);
         }
         if (method != null
                 && left instanceof Type.Union union
                 && !Type.containsNull(union)
-                && union.members().stream().allMatch(m -> m instanceof Type.Instance)) {
+                && union.members().stream()
+                        .allMatch(m -> TypeAlgebra.unwrapFrozen(m) instanceof Type.Instance)) {
             List<Type> results = new ArrayList<>(union.members().size());
             for (Type m : union.members()) {
                 Type r = operatorCall(m, method, rightAt, right, ctx, leftText);
@@ -146,6 +160,56 @@ final class OperatorTypes {
                             ctx);
                 }
                 return integralDivisionResult(left, right);
+            case BabbleLexer.AMP:
+            case BabbleLexer.PIPE:
+            case BabbleLexer.CARET:
+                if (left == Type.ERROR) {
+                    return Type.ERROR;
+                }
+                if (isBool(left) && isBool(right)) {
+                    return Type.BOOL;
+                }
+                if (seeding
+                        && ((left == Type.NOTHING && isBool(right))
+                                || (right == Type.NOTHING && isBool(left)))) {
+                    return Type.BOOL;
+                }
+                boolean bitInts =
+                        integer(left, leftText, leftAt) & integer(right, rightText, rightAt);
+                if (seeding && bitInts) {
+                    if (left == Type.NOTHING && isIntegral(right)) {
+                        return integralDivisionResult(Type.INT, right);
+                    }
+                    if (right == Type.NOTHING && isIntegral(left)) {
+                        return integralDivisionResult(left, Type.INT);
+                    }
+                }
+                if (!bitInts || TypeChecker.isUnresolved(left) || TypeChecker.isUnresolved(right)) {
+                    return Type.ERROR;
+                }
+                return integralDivisionResult(left, right);
+            case BabbleLexer.SHL:
+            case BabbleLexer.SHR:
+            case BabbleLexer.USHR:
+                if (left == Type.ERROR) {
+                    return Type.ERROR;
+                }
+                boolean shiftInts =
+                        integer(left, leftText, leftAt) & integer(right, rightText, rightAt);
+                if (seeding && shiftInts) {
+                    if (left == Type.NOTHING && isIntegral(right)) {
+                        return Type.INT;
+                    }
+                    if (right == Type.NOTHING && isIntegral(left)) {
+                        return integralUnaryResult(left);
+                    }
+                }
+                if (!shiftInts
+                        || TypeChecker.isUnresolved(left)
+                        || TypeChecker.isUnresolved(right)) {
+                    return Type.ERROR;
+                }
+                return integralUnaryResult(left);
             default:
                 if (!comparable(left, right)) {
                     checker.warn("Not comparable: " + leftText + " and " + rightText, ctx);
@@ -218,9 +282,10 @@ final class OperatorTypes {
     }
 
     static boolean isLiteralZero(ParserRuleContext expr) {
+        expr = ScopeAnalysis.unwrap(expr);
         while (expr instanceof BabbleParser.BlockExpressionContext b
                 && b.block().expression().size() == 1) {
-            expr = b.block().expression(0);
+            expr = ScopeAnalysis.unwrap(b.block().expression(0));
         }
         if (expr instanceof BabbleParser.NegateContext neg) {
             return isLiteralZero(neg.operand);
@@ -241,6 +306,27 @@ final class OperatorTypes {
             }
         }
         return false;
+    }
+
+    static Type integralUnaryResult(Type operand) {
+        List<Type> results = new ArrayList<>();
+        for (Type l : Type.membersOf(operand)) {
+            boolean isLong =
+                    l == Type.LONG
+                            || (l instanceof Type.JavaInstance jl && jl.type() == Long.class);
+            results.add(isLong ? Type.LONG : Type.INT);
+        }
+        return Type.union(results);
+    }
+
+    static boolean isBool(Type type) {
+        if (type instanceof Type.Union union) {
+            return union.members().stream().allMatch(OperatorTypes::isBool);
+        }
+        if (type == Type.BOOL) {
+            return true;
+        }
+        return type instanceof Type.JavaInstance ji && ji.type() == Boolean.class;
     }
 
     static Type integralDivisionResult(Type left, Type right) {
@@ -369,13 +455,13 @@ final class OperatorTypes {
             case "freeze" -> FREEZE_FUNCTION;
             case "discard" -> DISCARD_FUNCTION;
             case "import", "importe" -> IMPORT_FUNCTION;
-            case "STDOUT" -> STDOUT_TYPE;
+            case "STDOUT", "STDERR" -> STDOUT_TYPE;
             case "args" -> ARGS_TYPE;
             default -> BuiltinAxioms.current().builtins().get(name);
         };
     }
 
-    /** The lexer's token for an arithmetic operator. */
+    /** The lexer's token for an arithmetic or bitwise operator. */
     static int arithmeticToken(String operator) {
         return switch (operator) {
             case "+" -> BabbleLexer.PLUS;
@@ -384,6 +470,12 @@ final class OperatorTypes {
             case "/" -> BabbleLexer.DIV;
             case "//" -> BabbleLexer.FLOOR_DIV;
             case "mod" -> BabbleLexer.MOD;
+            case "&" -> BabbleLexer.AMP;
+            case "|" -> BabbleLexer.PIPE;
+            case "^" -> BabbleLexer.CARET;
+            case "<<" -> BabbleLexer.SHL;
+            case ">>" -> BabbleLexer.SHR;
+            case ">>>" -> BabbleLexer.USHR;
             default -> throw new IllegalArgumentException(operator);
         };
     }
@@ -396,7 +488,7 @@ final class OperatorTypes {
     }
 
     /** Whether an operand can be a number, reporting it when it can't. */
-    boolean number(Type type, BabbleParser.ExpressionContext operand) {
+    boolean number(Type type, ParserRuleContext operand) {
         return number(type, operand.getText(), operand);
     }
 

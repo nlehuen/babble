@@ -1,0 +1,7 @@
+;; Internal helper reading the process ambient CLI args without shadowing in std/sys.jvm.ba.
+
+export def readCliArgs = fn (): list of string -> (
+    def out: list of string = list()
+    for a in args then (out.add(a))
+    out
+)

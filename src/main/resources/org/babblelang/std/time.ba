@@ -1,0 +1,9 @@
+;; Layer 2: Portable / wasm-bare std/time (BIP051-D1, BIP051-D7).
+;; Pure Duration, Instant, Clock interface, and FakeClock. Ambient clock is target-gated on wasm-bare.
+
+def core = import("./internal/time_core.ba")
+
+export def Duration = core.Duration
+export def Instant = core.Instant
+export def Clock = core.Clock
+export def FakeClock = core.FakeClock

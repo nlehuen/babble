@@ -209,7 +209,7 @@ println(f(false))
 ```
 
 ```error
-Not a number: a
+Cannot call mut method plus on frozen value
 ```
 
 ## Operator method `mut` receiver and `mut` parameter reject same-alias argument

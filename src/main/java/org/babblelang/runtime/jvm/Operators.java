@@ -104,10 +104,14 @@ public final class Operators {
     /** The method {@code -a} calls on a Babble instance: {@code a.neg()}. */
     public static final String NEGATE = "neg";
 
+    /** The method {@code ~a} calls on a Babble instance: {@code a.bitNot()}. */
+    public static final String BIT_NOT = "bitNot";
+
     /**
-     * The method an arithmetic operator calls when its left operand is a Babble instance: {@code a
-     * + b} is {@code a.plus(b)}, then {@code minus}, {@code times}, {@code div}, {@code floorDiv}
-     * and {@code mod}. Null for the other operators.
+     * The method an arithmetic or bitwise operator calls when its left operand is a Babble
+     * instance: {@code a + b} is {@code a.plus(b)}, then {@code minus}, {@code times}, {@code div},
+     * {@code floorDiv}, {@code mod}, {@code bitAnd}, {@code bitOr}, {@code bitXor}, {@code shl},
+     * {@code shr} and {@code ushr}. Null for the other operators.
      */
     public static String method(String operator) {
         return switch (operator) {
@@ -117,13 +121,20 @@ public final class Operators {
             case "/" -> "div";
             case "//" -> "floorDiv";
             case "mod" -> "mod";
+            case "&" -> "bitAnd";
+            case "|" -> "bitOr";
+            case "^" -> "bitXor";
+            case "<<" -> "shl";
+            case ">>" -> "shr";
+            case ">>>" -> "ushr";
             default -> null;
         };
     }
 
     /**
      * The operator a compound assignment applies: {@code x += v} is {@code x = x + v}, then {@code
-     * -=}, {@code *=}, {@code /=} and {@code //=}. Null for a plain {@code =}.
+     * -=}, {@code *=}, {@code /=}, {@code //=}, {@code &=}, {@code |=}, {@code ^=}, {@code <<=},
+     * {@code >>=} and {@code >>>=}. Null for a plain {@code =}.
      */
     public static String compound(String assignment) {
         return switch (assignment) {
@@ -132,14 +143,17 @@ public final class Operators {
             case "*=" -> "*";
             case "/=" -> "/";
             case "//=" -> "//";
+            case "&=" -> "&";
+            case "|=" -> "|";
+            case "^=" -> "^";
+            case "<<=" -> "<<";
+            case ">>=" -> ">>";
+            case ">>>=" -> ">>>";
             default -> null;
         };
     }
 
-    /**
-     * An arithmetic operator, {@code +}, {@code -}, {@code *}, {@code /}, {@code //} or {@code
-     * mod}, on two values that aren't Babble instances.
-     */
+    /** An arithmetic or bitwise operator on two values that aren't Babble instances. */
     public static Object arithmetic(String operator, Object a, Object b, OpSite site) {
         return switch (operator) {
             case "+" -> add(a, b, site);
@@ -148,9 +162,96 @@ public final class Operators {
             case "/" -> div(a, b, site);
             case "//" -> floorDiv(a, b, site);
             case "mod" -> mod(a, b, site);
+            case "&" -> bitAnd(a, b, site);
+            case "|" -> bitOr(a, b, site);
+            case "^" -> bitXor(a, b, site);
+            case "<<" -> shl(a, b, site);
+            case ">>" -> shr(a, b, site);
+            case ">>>" -> ushr(a, b, site);
             default ->
                     throw new IllegalArgumentException("Not an arithmetic operator: " + operator);
         };
+    }
+
+    /** {@code ~a}: byte/short/int yield int, long yields long. */
+    public static Object bitNot(Object a, String text) {
+        Number n = integer(a, text);
+        if (isSubInt(n)) {
+            return ~n.intValue();
+        }
+        return ~n.longValue();
+    }
+
+    /** {@code a & b}: integral bitwise AND, or non-short-circuiting boolean AND. */
+    public static Object bitAnd(Object a, Object b, OpSite site) {
+        if (a instanceof Boolean ba && b instanceof Boolean bb) {
+            return ba & bb;
+        }
+        Number na = integer(a, site.leftText());
+        Number nb = integer(b, site.rightText());
+        if (isSubInt(na) && isSubInt(nb)) {
+            return na.intValue() & nb.intValue();
+        }
+        return na.longValue() & nb.longValue();
+    }
+
+    /** {@code a | b}: integral bitwise OR, or non-short-circuiting boolean OR. */
+    public static Object bitOr(Object a, Object b, OpSite site) {
+        if (a instanceof Boolean ba && b instanceof Boolean bb) {
+            return ba | bb;
+        }
+        Number na = integer(a, site.leftText());
+        Number nb = integer(b, site.rightText());
+        if (isSubInt(na) && isSubInt(nb)) {
+            return na.intValue() | nb.intValue();
+        }
+        return na.longValue() | nb.longValue();
+    }
+
+    /** {@code a ^ b}: integral bitwise XOR, or boolean XOR. */
+    public static Object bitXor(Object a, Object b, OpSite site) {
+        if (a instanceof Boolean ba && b instanceof Boolean bb) {
+            return ba ^ bb;
+        }
+        Number na = integer(a, site.leftText());
+        Number nb = integer(b, site.rightText());
+        if (isSubInt(na) && isSubInt(nb)) {
+            return na.intValue() ^ nb.intValue();
+        }
+        return na.longValue() ^ nb.longValue();
+    }
+
+    /**
+     * {@code a << b}: result type depends only on left operand (byte/short/int -> int, long ->
+     * long).
+     */
+    public static Object shl(Object a, Object b, OpSite site) {
+        Number na = integer(a, site.leftText());
+        Number nb = integer(b, site.rightText());
+        if (isSubInt(na)) {
+            return na.intValue() << nb.intValue();
+        }
+        return na.longValue() << nb.intValue();
+    }
+
+    /** {@code a >> b}: signed arithmetic right shift. */
+    public static Object shr(Object a, Object b, OpSite site) {
+        Number na = integer(a, site.leftText());
+        Number nb = integer(b, site.rightText());
+        if (isSubInt(na)) {
+            return na.intValue() >> nb.intValue();
+        }
+        return na.longValue() >> nb.intValue();
+    }
+
+    /** {@code a >>> b}: unsigned logical right shift. */
+    public static Object ushr(Object a, Object b, OpSite site) {
+        Number na = integer(a, site.leftText());
+        Number nb = integer(b, site.rightText());
+        if (isSubInt(na)) {
+            return na.intValue() >>> nb.intValue();
+        }
+        return na.longValue() >>> nb.intValue();
     }
 
     /**

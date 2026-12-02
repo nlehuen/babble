@@ -156,6 +156,99 @@ public final class WasmJsGlueGen {
           return 1;
         }
 
+        const _nodeCache = {};
+        function _getNodeMod(name) {
+          if (_nodeCache[name]) return _nodeCache[name];
+          if (typeof process !== "undefined" && typeof process.getBuiltinModule === "function") {
+            const m = process.getBuiltinModule(name);
+            if (m) { _nodeCache[name] = m; return m; }
+          }
+          return null;
+        }
+        async function _preloadNodeMods() {
+          if (typeof process === "undefined" || !process.versions?.node) return;
+          for (const n of ["node:fs", "node:os", "node:crypto", "node:child_process", "node:worker_threads"]) {
+            if (!_nodeCache[n]) {
+              try { _nodeCache[n] = await import(n); } catch {}
+            }
+          }
+        }
+        function _hexToBuf(hex) {
+          const len = hex.length >> 1;
+          const out = new Uint8Array(len);
+          for (let i = 0; i < len; i++) out[i] = parseInt(hex.slice(i * 2, i * 2 + 2), 16);
+          return out;
+        }
+        function _bufToHex(u8) {
+          let s = "";
+          for (let i = 0; i < u8.length; i++) s += u8[i].toString(16).padStart(2, "0");
+          return s;
+        }
+        function _fsErr(e) {
+          const code = e && e.code ? e.code : "OTHER";
+          return code + ":" + (e && e.message ? e.message : String(e));
+        }
+        function _syncSleepMs(ms) {
+          const n = Number(ms);
+          if (!(n > 0)) return;
+          if (typeof SharedArrayBuffer !== "undefined" && typeof Atomics !== "undefined") {
+            try {
+              const sab = new Int32Array(new SharedArrayBuffer(4));
+              Atomics.wait(sab, 0, 0, n);
+              return;
+            } catch {}
+          }
+          const end = Date.now() + n;
+          while (Date.now() < end) {}
+        }
+        function _syncHttpRequest(method, url, headersBlob, body) {
+          const wt = _getNodeMod("node:worker_threads");
+          if (!wt || typeof SharedArrayBuffer === "undefined") {
+            return "ERR\\u001FUNSUPPORTED: synchronous fetch requires Node worker_threads or JSPI";
+          }
+          const headers = {};
+          if (headersBlob) {
+            for (const line of String(headersBlob).split("\\n")) {
+              const idx = line.indexOf(":");
+              if (idx > 0) headers[line.slice(0, idx).trim()] = line.slice(idx + 1).trim();
+            }
+          }
+          const ctrl = new Int32Array(new SharedArrayBuffer(4));
+          const { port1, port2 } = new wt.MessageChannel();
+          const code = [
+            'const { workerData } = require("node:worker_threads");',
+            'const { method, url, headers, body, ctrl, port } = workerData;',
+            'const SEP = String.fromCharCode(31);',
+            'const NL = String.fromCharCode(10);',
+            '(async () => {',
+            '  try {',
+            '    const init = { method, headers };',
+            '    if (body !== null && body !== undefined && method !== "GET" && method !== "HEAD") init.body = body;',
+            '    const resp = await fetch(url, init);',
+            '    const buf = Buffer.from(await resp.arrayBuffer());',
+            '    const hdrs = [];',
+            '    resp.headers.forEach((v, k) => hdrs.push(k + ": " + v));',
+            '    port.postMessage(resp.status + SEP + hdrs.join(NL) + SEP + buf.toString("hex"));',
+            '  } catch (e) {',
+            '    port.postMessage("ERR" + SEP + (e && e.message ? e.message : String(e)));',
+            '  } finally {',
+            '    Atomics.store(ctrl, 0, 1);',
+            '    Atomics.notify(ctrl, 0);',
+            '  }',
+            '})();',
+          ].join("\\n");
+          const w = new wt.Worker(code, {
+            eval: true,
+            workerData: { method: String(method), url: String(url), headers, body: body ?? null, ctrl, port: port2 },
+            transferList: [port2],
+          });
+          Atomics.wait(ctrl, 0, 0, 30000);
+          const msg = wt.receiveMessageOnPort(port1);
+          w.terminate();
+          port1.close();
+          return msg ? String(msg.message) : "ERR\\u001FTimed out";
+        }
+
         export function createBabbleImports(options = {}) {
           const onStdout = options.onStdout ?? options.stdout ?? ((s) => {
             if (typeof process !== "undefined" && process.stdout) process.stdout.write(s);
@@ -181,12 +274,149 @@ public final class WasmJsGlueGen {
             args_count: () => cliArgs.length,
             arg_at: (i) => cliArgs[i] ?? "",
           };
-          const imports = { "babble:env": env };
+          const babbleSys = {
+            os_name: () => {
+              const os = _getNodeMod("node:os");
+              return os ? String(os.platform()) : "browser";
+            },
+            arch_name: () => {
+              const os = _getNodeMod("node:os");
+              return os ? String(os.arch()) : "wasm32";
+            },
+            cpu_count: () => {
+              const os = _getNodeMod("node:os");
+              if (os && typeof os.availableParallelism === "function") return os.availableParallelism();
+              if (os && typeof os.cpus === "function") return Math.max(1, os.cpus().length);
+              return typeof navigator !== "undefined" && navigator.hardwareConcurrency ? navigator.hardwareConcurrency : 1;
+            },
+            env_get: (name) => {
+              if (typeof process !== "undefined" && process.env) {
+                const v = process.env[String(name)];
+                return v === undefined ? null : String(v);
+              }
+              return null;
+            },
+            env_keys: () => (typeof process !== "undefined" && process.env ? Object.keys(process.env).join("\\n") : ""),
+            args_count: () => cliArgs.length,
+            arg_at: (i) => cliArgs[i] ?? "",
+            proc_exit: (code) => {
+              if (typeof process !== "undefined" && typeof process.exit === "function") process.exit(code | 0);
+            },
+            proc_exec: (cmdBlob) => {
+              const cp = _getNodeMod("node:child_process");
+              if (!cp) return "ERR\\u001FUNSUPPORTED: child_process unavailable";
+              const parts = String(cmdBlob).split("\\u001F");
+              const res = cp.spawnSync(parts[0], parts.slice(1), { encoding: "utf8" });
+              if (res.error) return "ERR\\u001F" + (res.error.message || String(res.error));
+              return String(res.status ?? -1) + "\\u001F" + (res.stdout ?? "") + "\\u001F" + (res.stderr ?? "");
+            },
+            secure_random_hex: (n) => {
+              const len = Math.max(0, n | 0);
+              const buf = new Uint8Array(len);
+              if (typeof globalThis.crypto !== "undefined" && typeof globalThis.crypto.getRandomValues === "function") {
+                globalThis.crypto.getRandomValues(buf);
+              } else {
+                const cr = _getNodeMod("node:crypto");
+                if (cr) buf.set(cr.randomBytes(len));
+              }
+              return _bufToHex(buf);
+            },
+          };
+          const babbleTime = {
+            now_nanos: () => {
+              if (typeof process !== "undefined" && process.hrtime && typeof process.hrtime.bigint === "function") {
+                return process.hrtime.bigint();
+              }
+              if (typeof performance !== "undefined" && typeof performance.now === "function") {
+                return BigInt(Math.round(performance.now() * 1e6));
+              }
+              return BigInt(Date.now()) * 1000000n;
+            },
+            epoch_millis: () => BigInt(Date.now()),
+            sleep_millis: (ms) => _syncSleepMs(ms),
+          };
+          const babbleIo = {
+            fs_read_hex: (p) => {
+              const fs = _getNodeMod("node:fs");
+              if (!fs) return "ERR:UNSUPPORTED: fs unavailable";
+              try { return _bufToHex(fs.readFileSync(String(p))); } catch (e) { return "ERR:" + _fsErr(e); }
+            },
+            fs_write_hex: (p, hex, append) => {
+              const fs = _getNodeMod("node:fs");
+              if (!fs) return "UNSUPPORTED: fs unavailable";
+              try {
+                const buf = _hexToBuf(String(hex));
+                if (append) fs.appendFileSync(String(p), buf);
+                else fs.writeFileSync(String(p), buf);
+                return "";
+              } catch (e) { return _fsErr(e); }
+            },
+            fs_exists: (p) => {
+              const fs = _getNodeMod("node:fs");
+              return fs && fs.existsSync(String(p)) ? 1 : 0;
+            },
+            fs_is_file: (p) => {
+              const fs = _getNodeMod("node:fs");
+              if (!fs) return 0;
+              try { return fs.statSync(String(p)).isFile() ? 1 : 0; } catch { return 0; }
+            },
+            fs_is_dir: (p) => {
+              const fs = _getNodeMod("node:fs");
+              if (!fs) return 0;
+              try { return fs.statSync(String(p)).isDirectory() ? 1 : 0; } catch { return 0; }
+            },
+            fs_list_dir: (p) => {
+              const fs = _getNodeMod("node:fs");
+              if (!fs) return "ERR:UNSUPPORTED: fs unavailable";
+              try { return fs.readdirSync(String(p)).join("\\n"); } catch (e) { return "ERR:" + _fsErr(e); }
+            },
+            fs_mkdirs: (p) => {
+              const fs = _getNodeMod("node:fs");
+              if (!fs) return "UNSUPPORTED: fs unavailable";
+              try { fs.mkdirSync(String(p), { recursive: true }); return ""; } catch (e) { return _fsErr(e); }
+            },
+            fs_remove: (p) => {
+              const fs = _getNodeMod("node:fs");
+              if (!fs) return 0;
+              try { fs.rmSync(String(p), { recursive: false, force: false }); return 1; } catch { return 0; }
+            },
+            fs_rename: (from, to) => {
+              const fs = _getNodeMod("node:fs");
+              if (!fs) return "UNSUPPORTED: fs unavailable";
+              try { fs.renameSync(String(from), String(to)); return ""; } catch (e) { return _fsErr(e); }
+            },
+            fs_stat: (p) => {
+              const fs = _getNodeMod("node:fs");
+              if (!fs) return "ERR:UNSUPPORTED: fs unavailable";
+              try {
+                const st = fs.statSync(String(p));
+                return String(st.size) + "," + (st.isFile() ? "1" : "0") + "," + (st.isDirectory() ? "1" : "0") + "," + String(Math.trunc(st.mtimeMs));
+              } catch (e) { return "ERR:" + _fsErr(e); }
+            },
+            write_stdout: (s) => onStdout(String(s)),
+            write_stderr: (s) => onStderr(String(s)),
+          };
+          const babbleNet = {
+            http_request: (method, url, headersBlob, body) => _syncHttpRequest(method, url, headersBlob, body),
+          };
+          const babbleJs = {
+            has_global: (name) => (Object.prototype.hasOwnProperty.call(globalThis, String(name)) ? 1 : 0),
+            typeof_global: (name) => typeof globalThis[String(name)],
+            json_quote: (s) => JSON.stringify(String(s)),
+          };
+          const imports = {
+            "babble:env": env,
+            "babble_sys": babbleSys,
+            "babble_time": babbleTime,
+            "babble_io": babbleIo,
+            "babble_net": babbleNet,
+            "babble_js": babbleJs,
+          };
           const extra = options.imports ?? options.host;
           if (extra && typeof extra === "object") {
             for (const [k, v] of Object.entries(extra)) {
-              if (k === "babble:env" && v && typeof v === "object") {
-                imports[k] = { ...env, ...v };
+              if (imports[k] && v && typeof v === "object") {
+                imports[k] = { ...imports[k], ...v };
               } else {
                 imports[k] = v;
               }
@@ -196,6 +426,7 @@ public final class WasmJsGlueGen {
         }
 
         export async function instantiateBabble(bytes, options = {}) {
+          await _preloadNodeMods();
           const mod = await WebAssembly.compile(bytes, { builtins: ["js-string"] });
           const imports = createBabbleImports(options);
           return await WebAssembly.instantiate(mod, imports);

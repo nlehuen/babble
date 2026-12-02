@@ -21,15 +21,15 @@ final class StaticRefs {
         this.checker = checker;
     }
 
-    Object resolve(BabbleParser.ExpressionContext expr, int depth) {
+    Object resolve(ParserRuleContext expr, int depth) {
         if (expr == null || depth > 16) {
             return null;
         }
-        BabbleParser.ExpressionContext current = expr;
+        ParserRuleContext current = ScopeAnalysis.unwrap(expr);
         while (current instanceof BabbleParser.BlockExpressionContext blockExpr
                 && blockExpr.block().expression().size() == 1
                 && !pass.analysis.opensScope(blockExpr.block())) {
-            current = blockExpr.block().expression(0);
+            current = ScopeAnalysis.unwrap(blockExpr.block().expression(0));
         }
         if (current instanceof BabbleParser.ClassExpressionContext
                 || current instanceof BabbleParser.InterfaceExpressionContext) {
@@ -46,7 +46,7 @@ final class StaticRefs {
                 return null;
             }
             String name = ScopeAnalysis.selectorName(sel);
-            if (sel.expression() == null) {
+            if (sel.nonOrExpr() == null) {
                 Object resolved =
                         TypeChecker.resolveName(sel, name, checker.occurrenceScopeOf(sel));
                 if (resolved instanceof BabbleParser.DefExpressionContext def) {
@@ -60,7 +60,7 @@ final class StaticRefs {
                 }
                 return null;
             }
-            Object recv = resolve(sel.expression(), depth + 1);
+            Object recv = resolve(sel.nonOrExpr(), depth + 1);
             if (recv instanceof ModuleInterface mod) {
                 TypedModuleSummary summary = mod.summary();
                 if (summary == null || !mod.exports().contains(name)) {
@@ -76,6 +76,10 @@ final class StaticRefs {
         ParserRuleContext cur = typeExpr;
         while (cur != null) {
             ParserRuleContext parent = cur.getParent();
+            if (parent instanceof BabbleParser.ValueExpressionContext) {
+                cur = parent;
+                continue;
+            }
             if (parent instanceof BabbleParser.FileContext) {
                 return true;
             }

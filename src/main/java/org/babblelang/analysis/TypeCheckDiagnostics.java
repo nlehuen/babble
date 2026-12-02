@@ -51,8 +51,8 @@ final class TypeCheckDiagnostics {
         if (note != null) {
             return note;
         }
-        if (at.getParent() instanceof BabbleParser.AssignExpressionContext assign
-                && at == assign.value) {
+        if (ScopeAnalysis.parent(at) instanceof BabbleParser.AssignExpressionContext assign
+                && ScopeAnalysis.unwrap(at) == ScopeAnalysis.unwrap(assign.value)) {
             return assignmentWideningNote(assign, line);
         }
         if (at instanceof BabbleParser.AssignExpressionContext assign) {
@@ -71,7 +71,7 @@ final class TypeCheckDiagnostics {
                     noteForName(
                             selector,
                             ScopeAnalysis.selectorName(selector),
-                            selector.expression(),
+                            selector.nonOrExpr(),
                             diagnosticLine);
             if (note != null) {
                 return note;
@@ -89,13 +89,13 @@ final class TypeCheckDiagnostics {
             }
         }
         if (tree instanceof BabbleParser.CallContext call
-                && checker.walk.types.get(call.expression()) instanceof Type.Function fn
+                && checker.walk.types.get(call.nonOrExpr()) instanceof Type.Function fn
                 && checker.walk.functionLiterals.get(fn)
                         instanceof BabbleParser.FunctionLiteralContext lit) {
             for (BabbleParser.FnParamContext param : lit.fnParameters().fnParam()) {
                 String note =
                         wideningNote(
-                                param.ID().getText(),
+                                param.ident().getText(),
                                 checker.slots.widening(SlotInference.PARAMS, param),
                                 null,
                                 diagnosticLine);
@@ -123,7 +123,7 @@ final class TypeCheckDiagnostics {
     private String noteForName(
             ParserRuleContext occurrence,
             String name,
-            BabbleParser.ExpressionContext receiver,
+            ParserRuleContext receiver,
             int diagnosticLine) {
         ParserRuleContext declaration;
         int slotKind;
@@ -276,7 +276,7 @@ final class TypeCheckDiagnostics {
             checker.callableTyper.coerceSam(defVal, actual, declared);
         }
         if (tree instanceof BabbleParser.AssignExpressionContext assign) {
-            BabbleParser.ExpressionContext receiver = ScopeAnalysis.assignReceiver(assign);
+            ParserRuleContext receiver = ScopeAnalysis.assignReceiver(assign);
             if (receiver != null) {
                 walk(receiver);
             }

@@ -43,13 +43,16 @@ import org.babblelang.runtime.jvm.natives.java.JavaObject;
 public final class Main {
     static final String USAGE =
             """
-            Usage: java -jar babble.jar [-keep-alive] [-O0|-O1|-O2] [script.ba [arguments...]]
+            Usage: java -jar babble.jar [-keep-alive] [-O0|-O1|-O2] [-I dir]... [-path dirs] [--no-std-override] [script.ba [arguments...]]
               Without a script, starts the interactive mode.
               With one, runs it. Its arguments are in the list "args": args.size(), args.get(0).
-              -keep-alive   after the script, continue in the interactive mode, with what it defined
-              -O0|-O1|-O2   compiler optimization level
-              -help         this text
-            Or: java -jar babble.jar -compile main.ba [-target jvm|wasm-js|wasm-bare] [-o app.jar|app.wasm] [-root dir] [-O0|-O1|-O2] [-dbg] [-wasm-opt]
+              -keep-alive        after the script, continue in the interactive mode, with what it defined
+              -O0|-O1|-O2        compiler optimization level
+              -I dir             add a module search path root (babble.path, repeatable)
+              -path d1:d2        add colon/semicolon-separated module search path roots
+              --no-std-override  lock std/... imports to the embedded standard library
+              -help              this text
+            Or: java -jar babble.jar -compile main.ba [-target jvm|wasm-js|wasm-bare] [-o app.jar|app.wasm] [-root dir] [-I dir]... [-path dirs] [--no-std-override] [-O0|-O1|-O2] [-dbg] [-wasm-opt]
               Compiles a program, main.ba and the modules it imports, into a jar that runs on a plain JRE
               (java -jar app.jar [arguments...]), or a WebAssembly 3.0 module (-target wasm-js writes app.wasm
               and a Node.js/browser app.mjs loader; -target wasm-bare writes a standalone app.wasm).
@@ -131,6 +134,8 @@ public final class Main {
         }
         boolean keepAlive = false;
         Integer optLevel = null;
+        List<Path> searchPath = new ArrayList<>();
+        Boolean allowStdOverride = null;
         int first = 0;
         // Options come before the script: what follows it is the script's.
         for (; first < args.length && args[first].startsWith("-"); first++) {
@@ -139,6 +144,25 @@ public final class Main {
                 case "-O0" -> optLevel = 0;
                 case "-O1" -> optLevel = 1;
                 case "-O2" -> optLevel = 2;
+                case "-I" -> {
+                    if (first + 1 >= args.length) {
+                        err.println("-I needs a directory");
+                        err.println(USAGE);
+                        err.flush();
+                        return USAGE_ERROR;
+                    }
+                    searchPath.add(Path.of(args[++first]));
+                }
+                case "-path", "--path" -> {
+                    if (first + 1 >= args.length) {
+                        err.println(args[first] + " needs a path list");
+                        err.println(USAGE);
+                        err.flush();
+                        return USAGE_ERROR;
+                    }
+                    addPathEntries(args[++first], searchPath);
+                }
+                case "--no-std-override", "-no-std-override" -> allowStdOverride = false;
                 case "-help", "--help", "-h" -> {
                     out.println(USAGE);
                     out.flush();
@@ -161,6 +185,12 @@ public final class Main {
                 (BabbleScriptEngine) BabbleScriptEngineFactory.INSTANCE.getScriptEngine();
         if (optLevel != null) {
             engine.put(org.babblelang.compiler.BabbleCompiler.OPT_LEVEL, optLevel);
+        }
+        if (!searchPath.isEmpty()) {
+            engine.put(BabbleScriptEngine.MODULE_PATH, searchPath);
+        }
+        if (allowStdOverride != null) {
+            engine.put(BabbleScriptEngine.ALLOW_STD_OVERRIDE, allowStdOverride);
         }
         ScriptContext context = new SimpleScriptContext();
         Bindings bindings = engine.createBindings();
@@ -245,6 +275,8 @@ public final class Main {
         Path output = null;
         Path root = null;
         Integer optLevel = null;
+        List<Path> searchPath = new ArrayList<>();
+        Boolean allowStdOverride = null;
         org.babblelang.analysis.CompilationTarget target =
                 org.babblelang.analysis.CompilationTarget.JVM;
         boolean debug = false;
@@ -258,6 +290,12 @@ public final class Main {
                 } else {
                     root = value;
                 }
+            } else if (option.equals("-I") && i + 1 < args.length) {
+                searchPath.add(Path.of(args[++i]));
+            } else if ((option.equals("-path") || option.equals("--path")) && i + 1 < args.length) {
+                addPathEntries(args[++i], searchPath);
+            } else if (option.equals("--no-std-override") || option.equals("-no-std-override")) {
+                allowStdOverride = false;
             } else if ((option.equals("-target") || option.equals("--target"))
                     && i + 1 < args.length) {
                 String tVal = args[++i];
@@ -314,13 +352,28 @@ public final class Main {
             if (target.isWasm()) {
                 int count =
                         org.babblelang.compiler.Babblec.compileWasm(
-                                main, root, output, target, context, optLevel, wasmOpt);
+                                main,
+                                root,
+                                output,
+                                target,
+                                context,
+                                optLevel,
+                                wasmOpt,
+                                searchPath,
+                                allowStdOverride);
                 out.println(
                         "Wrote " + output + ": " + count + (count == 1 ? " module" : " modules"));
             } else {
                 org.babblelang.runtime.jvm.ProgramIndex index =
                         org.babblelang.compiler.Babblec.compile(
-                                main, root, output, context, optLevel, debug);
+                                main,
+                                root,
+                                output,
+                                context,
+                                optLevel,
+                                debug,
+                                searchPath,
+                                allowStdOverride);
                 out.println(
                         "Wrote "
                                 + output
@@ -368,6 +421,18 @@ public final class Main {
      * {@code -axioms [-O0|-O1|-O2] <class-or-package>}: dumps assumed/inferred axioms (BIP019
      * §5.1).
      */
+    private static void addPathEntries(String raw, List<Path> out) {
+        if (raw == null || raw.isBlank()) {
+            return;
+        }
+        for (String part : raw.split(java.util.regex.Pattern.quote(java.io.File.pathSeparator))) {
+            String trimmed = part.trim();
+            if (!trimmed.isEmpty()) {
+                out.add(Path.of(trimmed));
+            }
+        }
+    }
+
     private static int dumpAxioms(String[] args, PrintWriter out, PrintWriter err) {
         String target = null;
         for (int i = 1; i < args.length; i++) {

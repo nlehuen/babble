@@ -109,6 +109,13 @@ public final class HirPurity {
                         && isNumericKind(b.right().meta().kind())) {
                     yield true;
                 }
+                if (b.op().isBitwise()
+                        && !b.op().isShift()
+                        && b.meta().kind() == PrimitiveKind.BOOL
+                        && b.left().meta().kind() == PrimitiveKind.BOOL
+                        && b.right().meta().kind() == PrimitiveKind.BOOL) {
+                    yield true;
+                }
                 yield b.op() == HirExpr.BinaryOp.ADD
                         && b.left().meta().stringType()
                         && b.right().meta().stringType();

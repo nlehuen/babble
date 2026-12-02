@@ -186,7 +186,13 @@ public class HirSccpBoundsTestCase {
         assertEquals(HirExpr.BinaryOp.ADD, HirSccpBounds.compoundBinaryOp("+="));
         assertEquals(HirExpr.BinaryOp.FLOOR_DIV, HirSccpBounds.compoundBinaryOp("//"));
         assertEquals(HirExpr.BinaryOp.MOD, HirSccpBounds.compoundBinaryOp("mod="));
-        assertNull(HirSccpBounds.compoundBinaryOp("<<="));
+        assertEquals(HirExpr.BinaryOp.BIT_AND, HirSccpBounds.compoundBinaryOp("&="));
+        assertEquals(HirExpr.BinaryOp.BIT_OR, HirSccpBounds.compoundBinaryOp("|="));
+        assertEquals(HirExpr.BinaryOp.BIT_XOR, HirSccpBounds.compoundBinaryOp("^="));
+        assertEquals(HirExpr.BinaryOp.SHL, HirSccpBounds.compoundBinaryOp("<<="));
+        assertEquals(HirExpr.BinaryOp.SHR, HirSccpBounds.compoundBinaryOp(">>="));
+        assertEquals(HirExpr.BinaryOp.USHR, HirSccpBounds.compoundBinaryOp(">>>="));
+        assertNull(HirSccpBounds.compoundBinaryOp("**="));
         assertNull(HirSccpBounds.compoundBinaryOp(null));
 
         IntBounds a = IntBounds.of(1, 3);
@@ -197,6 +203,27 @@ public class HirSccpBoundsTestCase {
         assertEquals(
                 IntBounds.of(10, 60),
                 HirSccpBounds.evalArithBounds(HirExpr.BinaryOp.MUL, a, b, PrimitiveKind.INT));
+        assertEquals(
+                IntBounds.of(0, 3),
+                HirSccpBounds.evalArithBounds(HirExpr.BinaryOp.BIT_AND, a, b, PrimitiveKind.INT));
+        assertEquals(
+                IntBounds.of(10, 31),
+                HirSccpBounds.evalArithBounds(HirExpr.BinaryOp.BIT_OR, a, b, PrimitiveKind.INT));
+        assertEquals(
+                IntBounds.of(0, 31),
+                HirSccpBounds.evalArithBounds(HirExpr.BinaryOp.BIT_XOR, a, b, PrimitiveKind.INT));
+        assertEquals(
+                IntBounds.of(4, 12),
+                HirSccpBounds.evalArithBounds(
+                        HirExpr.BinaryOp.SHL, a, IntBounds.exact(2), PrimitiveKind.INT));
+        assertEquals(
+                IntBounds.of(2, 5),
+                HirSccpBounds.evalArithBounds(
+                        HirExpr.BinaryOp.SHR, b, IntBounds.exact(2), PrimitiveKind.INT));
+        assertEquals(
+                IntBounds.of(2, 5),
+                HirSccpBounds.evalArithBounds(
+                        HirExpr.BinaryOp.USHR, b, IntBounds.exact(2), PrimitiveKind.INT));
         // Comparisons produce no integral bounds of their own.
         assertEquals(
                 IntBounds.full(PrimitiveKind.INT),

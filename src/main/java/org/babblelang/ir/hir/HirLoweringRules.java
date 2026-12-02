@@ -37,21 +37,35 @@ public final class HirLoweringRules {
      */
     public static boolean canLowerPrimitiveCompound(
             PrimitiveKind targetKind, PrimitiveKind rhsKind, String op) {
+        boolean isIntegralRhs =
+                rhsKind == PrimitiveKind.BYTE
+                        || rhsKind == PrimitiveKind.SHORT
+                        || rhsKind == PrimitiveKind.INT
+                        || rhsKind == PrimitiveKind.LONG;
+        boolean isSmallIntegralRhs =
+                rhsKind == PrimitiveKind.BYTE
+                        || rhsKind == PrimitiveKind.SHORT
+                        || rhsKind == PrimitiveKind.INT;
         if (targetKind == PrimitiveKind.INT) {
-            return (rhsKind == PrimitiveKind.INT
-                            || rhsKind == PrimitiveKind.BYTE
-                            || rhsKind == PrimitiveKind.SHORT)
-                    && !"/".equals(op);
+            return switch (op) {
+                case "+", "-", "*", "//", "&", "|", "^" -> isSmallIntegralRhs;
+                case "<<", ">>", ">>>" -> isIntegralRhs;
+                default -> false;
+            };
         }
-        if (targetKind == PrimitiveKind.LONG && "//".equals(op)) {
-            return rhsKind == PrimitiveKind.BYTE
-                    || rhsKind == PrimitiveKind.SHORT
-                    || rhsKind == PrimitiveKind.INT
-                    || rhsKind == PrimitiveKind.LONG;
+        if (targetKind == PrimitiveKind.LONG) {
+            return switch (op) {
+                case "+", "-", "*", "//", "&", "|", "^", "<<", ">>", ">>>" -> isIntegralRhs;
+                default -> false;
+            };
+        }
+        if (targetKind == PrimitiveKind.BOOL) {
+            return rhsKind == PrimitiveKind.BOOL
+                    && ("&".equals(op) || "|".equals(op) || "^".equals(op));
         }
         if (targetKind == PrimitiveKind.DOUBLE) {
             return (rhsKind == PrimitiveKind.INT || rhsKind == PrimitiveKind.DOUBLE)
-                    && !"//".equals(op);
+                    && ("+".equals(op) || "-".equals(op) || "*".equals(op) || "/".equals(op));
         }
         return false;
     }

@@ -1,0 +1,493 @@
+;; Internal Layer 1: Richer portable collections (Deque, PriorityQueue, BitSet, LruCache) (BIP051-D10, BIP051-D21).
+;; All layouts are statically acyclic (flat parallel arrays + int indices).
+
+def colList = import("./col_list.ba")
+
+def compareValues = fn (a: any?, b: any?): int -> (
+    match a
+        case def x: int then (
+            def y = b as int
+            if x < y then (-1) else if x > y then (1) else (0)
+        )
+        case def x: long then (
+            def y = b as long
+            if x < y then (-1) else if x > y then (1) else (0)
+        )
+        case def x: double then (
+            def y = b as double
+            if x < y then (-1) else if x > y then (1) else (0)
+        )
+        case def x: float then (
+            def y = b as float
+            if x < y then (-1) else if x > y then (1) else (0)
+        )
+        case def x: string then (x.compareTo(b as string))
+        case def x: char then (
+            def y = b as char
+            if x < y then (-1) else if x > y then (1) else (0)
+        )
+        else (
+            if a is Comparable then (
+                a.compareTo(b)
+            ) else (
+                throw exception("Not comparable")
+            )
+        )
+)
+
+def DequeIterator of T = class (
+    private def buf: array of ((colList.Box of T)?),
+    private def head: int,
+    private def count: int
+) implements Iterator of T (
+    private var i: int = 0
+    def hasNext = fn (): bool -> (this.i < this.count)
+    def next = fn mut (): T -> (
+        if this.i >= this.count then (throw exception("No more elements"))
+        def mask = this.buf.size() - 1
+        def v = this.buf.get((this.head + this.i) & mask)!.value
+        this.i += 1
+        v
+    )
+)
+
+export def Deque of T = class () implements Iterable of T (
+    private var buf: array of ((colList.Box of T)?) = (array of ((colList.Box of T)?))(8)
+    private var head: int = 0
+    private var tail: int = 0
+    private var count: int = 0
+
+    private def grow = fn mut (): null -> (
+        def oldCap = this.buf.size()
+        def newCap = oldCap * 2
+        def next = (array of ((colList.Box of T)?))(newCap)
+        def mask = oldCap - 1
+        var i = 0
+        while i < this.count then (
+            next.set(i, this.buf.get((this.head + i) & mask))
+            i += 1
+        )
+        this.buf = next
+        this.head = 0
+        this.tail = this.count
+        null
+    )
+
+    def size = fn (): int -> (this.count)
+    def isEmpty = fn (): bool -> (this.count == 0)
+
+    def pushFirst = fn mut (shared value: T): null -> (
+        if this.count == this.buf.size() then (this.grow())
+        def mask = this.buf.size() - 1
+        this.head = (this.head - 1) & mask
+        this.buf.set(this.head, colList.Box(value))
+        this.count += 1
+        null
+    )
+
+    def pushLast = fn mut (shared value: T): null -> (
+        if this.count == this.buf.size() then (this.grow())
+        def mask = this.buf.size() - 1
+        this.buf.set(this.tail, colList.Box(value))
+        this.tail = (this.tail + 1) & mask
+        this.count += 1
+        null
+    )
+
+    def peekFirst = fn (): T? -> (
+        if this.count == 0 then (null) else (this.buf.get(this.head)!.value)
+    )
+
+    def peekLast = fn (): T? -> (
+        if this.count == 0 then (null) else (
+            def mask = this.buf.size() - 1
+            this.buf.get((this.tail - 1) & mask)!.value
+        )
+    )
+
+    def popFirst = fn mut (): T? -> (
+        if this.count == 0 then (return null)
+        def mask = this.buf.size() - 1
+        def v = this.buf.get(this.head)!.value
+        this.buf.set(this.head, null)
+        this.head = (this.head + 1) & mask
+        this.count -= 1
+        v
+    )
+
+    def popLast = fn mut (): T? -> (
+        if this.count == 0 then (return null)
+        def mask = this.buf.size() - 1
+        this.tail = (this.tail - 1) & mask
+        def v = this.buf.get(this.tail)!.value
+        this.buf.set(this.tail, null)
+        this.count -= 1
+        v
+    )
+
+    def clear = fn mut (): null -> (
+        this.buf = (array of ((colList.Box of T)?))(8)
+        this.head = 0
+        this.tail = 0
+        this.count = 0
+        null
+    )
+
+    def iterator = fn shared (): Iterator of T -> (
+        DequeIterator(this.buf, this.head, this.count)
+    )
+)
+
+export def PriorityQueue of T = class (
+    private def cmp: (fn (T, T): int)? = null
+) (
+    private var heap: array of ((colList.Box of T)?) = (array of ((colList.Box of T)?))(8)
+    private var len: int = 0
+
+    private def compareItems = fn (a: T, b: T): int -> (
+        def c = this.cmp
+        if c != null then (c(a, b)) else (compareValues(a, b))
+    )
+
+    private def grow = fn mut (): null -> (
+        def next = (array of ((colList.Box of T)?))(this.heap.size() * 2)
+        var i = 0
+        while i < this.len then (
+            next.set(i, this.heap.get(i))
+            i += 1
+        )
+        this.heap = next
+        null
+    )
+
+    def size = fn (): int -> (this.len)
+    def isEmpty = fn (): bool -> (this.len == 0)
+
+    def peek = fn (): T? -> (
+        if this.len == 0 then (null) else (this.heap.get(0)!.value)
+    )
+
+    def push = fn mut (shared value: T): null -> (
+        if this.len >= this.heap.size() then (this.grow())
+        var idx = this.len
+        this.len += 1
+        def box = colList.Box(value)
+        while idx > 0 then (
+            def parent = (idx - 1) >>> 1
+            def pBox = this.heap.get(parent)!
+            if this.compareItems(box.value, pBox.value) < 0 then (
+                this.heap.set(idx, pBox)
+                idx = parent
+            ) else (
+                break
+            )
+        )
+        this.heap.set(idx, box)
+        null
+    )
+
+    def pop = fn mut (): T? -> (
+        if this.len == 0 then (return null)
+        def top = this.heap.get(0)!.value
+        this.len -= 1
+        def last = this.heap.get(this.len)!
+        this.heap.set(this.len, null)
+        if this.len > 0 then (
+            var idx = 0
+            def half = this.len >>> 1
+            while idx < half then (
+                var child = (idx << 1) + 1
+                var cBox = this.heap.get(child)!
+                def right = child + 1
+                if right < this.len then (
+                    def rBox = this.heap.get(right)!
+                    if this.compareItems(rBox.value, cBox.value) < 0 then (
+                        child = right
+                        cBox = rBox
+                    )
+                )
+                if this.compareItems(last.value, cBox.value) <= 0 then (break)
+                this.heap.set(idx, cBox)
+                idx = child
+            )
+            this.heap.set(idx, last)
+        )
+        top
+    )
+
+    def clear = fn mut (): null -> (
+        this.heap = (array of ((colList.Box of T)?))(8)
+        this.len = 0
+        null
+    )
+)
+
+export def BitSet = class (initialBits: int = 64) (
+    private var words: array of long = array of long (
+        if initialBits <= 0 then (1) else (((initialBits - 1) >>> 6) + 1)
+    )
+
+    private def ensureWord = fn mut (wordIdx: int): null -> (
+        if wordIdx < this.words.size() then (return null)
+        var newCap = this.words.size() * 2
+        if newCap <= wordIdx then (newCap = wordIdx + 1)
+        def next = array of long (newCap)
+        var i = 0
+        while i < this.words.size() then (
+            next.set(i, this.words.get(i))
+            i += 1
+        )
+        this.words = next
+        null
+    )
+
+    def get = fn (bitIndex: int): bool -> (
+        if bitIndex < 0 then (throw exception("Negative bit index: " + bitIndex))
+        def w = bitIndex >>> 6
+        if w >= this.words.size() then (return false)
+        (this.words.get(w) & (1L << (bitIndex & 63))) != 0L
+    )
+
+    def set = fn mut (bitIndex: int): null -> (
+        if bitIndex < 0 then (throw exception("Negative bit index: " + bitIndex))
+        def w = bitIndex >>> 6
+        this.ensureWord(w)
+        this.words.set(w, this.words.get(w) | (1L << (bitIndex & 63)))
+        null
+    )
+
+    def clear = fn mut (bitIndex: int): null -> (
+        if bitIndex < 0 then (throw exception("Negative bit index: " + bitIndex))
+        def w = bitIndex >>> 6
+        if w < this.words.size() then (
+            this.words.set(w, this.words.get(w) & ~(1L << (bitIndex & 63)))
+        )
+        null
+    )
+
+    def flip = fn mut (bitIndex: int): null -> (
+        if bitIndex < 0 then (throw exception("Negative bit index: " + bitIndex))
+        def w = bitIndex >>> 6
+        this.ensureWord(w)
+        this.words.set(w, this.words.get(w) ^ (1L << (bitIndex & 63)))
+        null
+    )
+
+    def clearAll = fn mut (): null -> (
+        var i = 0
+        while i < this.words.size() then (
+            this.words.set(i, 0L)
+            i += 1
+        )
+        null
+    )
+
+    def cardinality = fn (): int -> (
+        var total = 0
+        var i = 0
+        while i < this.words.size() then (
+            total += java.lang.Long.bitCount(this.words.get(i))
+            i += 1
+        )
+        total
+    )
+
+    def length = fn (): int -> (
+        var i = this.words.size() - 1
+        while i >= 0 then (
+            def w = this.words.get(i)
+            if w != 0L then (
+                return (i + 1) * 64 - java.lang.Long.numberOfLeadingZeros(w)
+            )
+            i -= 1
+        )
+        0
+    )
+
+    def isEmpty = fn (): bool -> (this.length() == 0)
+
+    def wordCount = fn (): int -> (this.words.size())
+    def wordAt = fn (i: int): long -> (if i < this.words.size() then (this.words.get(i)) else (0L))
+
+    def and = fn mut (other: BitSet): null -> (
+        var i = 0
+        while i < this.words.size() then (
+            this.words.set(i, this.words.get(i) & other.wordAt(i))
+            i += 1
+        )
+        null
+    )
+
+    def or = fn mut (other: BitSet): null -> (
+        def otherWords = other.wordCount()
+        if otherWords > 0 then (this.ensureWord(otherWords - 1))
+        var i = 0
+        while i < otherWords then (
+            this.words.set(i, this.words.get(i) | other.wordAt(i))
+            i += 1
+        )
+        null
+    )
+
+    def xor = fn mut (other: BitSet): null -> (
+        def otherWords = other.wordCount()
+        if otherWords > 0 then (this.ensureWord(otherWords - 1))
+        var i = 0
+        while i < otherWords then (
+            this.words.set(i, this.words.get(i) ^ other.wordAt(i))
+            i += 1
+        )
+        null
+    )
+
+    def setWord = fn mut (i: int, w: long): null -> (
+        this.ensureWord(i)
+        this.words.set(i, w)
+        null
+    )
+
+    def bitAnd = fn (other: BitSet): BitSet -> (
+        def n = if this.words.size() < other.wordCount() then (this.words.size()) else (other.wordCount())
+        def out = BitSet(n * 64)
+        var i = 0
+        while i < n then (
+            out.setWord(i, this.words.get(i) & other.wordAt(i))
+            i += 1
+        )
+        out
+    )
+
+    def bitOr = fn (other: BitSet): BitSet -> (
+        def n = if this.words.size() > other.wordCount() then (this.words.size()) else (other.wordCount())
+        def out = BitSet(n * 64)
+        var i = 0
+        while i < n then (
+            out.setWord(i, this.wordAt(i) | other.wordAt(i))
+            i += 1
+        )
+        out
+    )
+
+    def bitXor = fn (other: BitSet): BitSet -> (
+        def n = if this.words.size() > other.wordCount() then (this.words.size()) else (other.wordCount())
+        def out = BitSet(n * 64)
+        var i = 0
+        while i < n then (
+            out.setWord(i, this.wordAt(i) ^ other.wordAt(i))
+            i += 1
+        )
+        out
+    )
+)
+
+export def LruCache of (K, V) = class (cap: int) (
+    private def maxCapacity: int = if cap <= 0 then (throw exception("LruCache capacity must be positive")) else (cap)
+    private var keys: array of ((colList.Box of K)?) = (array of ((colList.Box of K)?))(if cap < 1 then (1) else (cap))
+    private var vals: array of ((colList.Box of V)?) = (array of ((colList.Box of V)?))(if cap < 1 then (1) else (cap))
+    private var prevOrd: array of int = array of int (if cap < 1 then (1) else (cap))
+    private var nextOrd: array of int = array of int (if cap < 1 then (1) else (cap))
+    private var alive: array of bool = array of bool (if cap < 1 then (1) else (cap))
+    private var count: int = 0
+    private var head: int = -1
+    private var tail: int = -1
+
+    private def unlink = fn mut (idx: int): null -> (
+        def p = this.prevOrd.get(idx)
+        def n = this.nextOrd.get(idx)
+        if p >= 0 then (this.nextOrd.set(p, n)) else (this.head = n)
+        if n >= 0 then (this.prevOrd.set(n, p)) else (this.tail = p)
+        this.prevOrd.set(idx, -1)
+        this.nextOrd.set(idx, -1)
+        null
+    )
+
+    private def pushFront = fn mut (idx: int): null -> (
+        this.prevOrd.set(idx, -1)
+        this.nextOrd.set(idx, this.head)
+        if this.head >= 0 then (this.prevOrd.set(this.head, idx)) else (this.tail = idx)
+        this.head = idx
+        null
+    )
+
+    private def findIdx = fn (key: K): int -> (
+        var cur = this.head
+        while cur >= 0 then (
+            if this.keys.get(cur)!.value == key then (return cur)
+            cur = this.nextOrd.get(cur)
+        )
+        -1
+    )
+
+    def size = fn (): int -> (this.count)
+    def capacity = fn (): int -> (this.maxCapacity)
+    def containsKey = fn (key: K): bool -> (this.findIdx(key) >= 0)
+
+    def get = fn mut (key: K): V? -> (
+        def idx = this.findIdx(key)
+        if idx < 0 then (return null)
+        if idx != this.head then (
+            this.unlink(idx)
+            this.pushFront(idx)
+        )
+        this.vals.get(idx)!.value
+    )
+
+    def put = fn mut (shared key: K, shared value: V): V? -> (
+        def idx = this.findIdx(key)
+        if idx >= 0 then (
+            def prev = this.vals.get(idx)!.value
+            this.vals.set(idx, colList.Box(value))
+            if idx != this.head then (
+                this.unlink(idx)
+                this.pushFront(idx)
+            )
+            return prev
+        )
+        var slot = -1
+        if this.count < this.maxCapacity then (
+            var i = 0
+            while i < this.maxCapacity then (
+                if not this.alive.get(i) then (
+                    slot = i
+                    break
+                )
+                i += 1
+            )
+            this.count += 1
+        ) else (
+            slot = this.tail
+            this.unlink(slot)
+        )
+        this.keys.set(slot, colList.Box(key))
+        this.vals.set(slot, colList.Box(value))
+        this.alive.set(slot, true)
+        this.pushFront(slot)
+        null
+    )
+
+    def remove = fn mut (key: K): V? -> (
+        def idx = this.findIdx(key)
+        if idx < 0 then (return null)
+        def prev = this.vals.get(idx)!.value
+        this.unlink(idx)
+        this.alive.set(idx, false)
+        this.keys.set(idx, null)
+        this.vals.set(idx, null)
+        this.count -= 1
+        prev
+    )
+
+    def clear = fn mut (): null -> (
+        var i = 0
+        while i < this.maxCapacity then (
+            this.alive.set(i, false)
+            this.keys.set(i, null)
+            this.vals.set(i, null)
+            i += 1
+        )
+        this.count = 0
+        this.head = -1
+        this.tail = -1
+        null
+    )
+)

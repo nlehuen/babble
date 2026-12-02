@@ -1,0 +1,75 @@
+;; Internal Layer 2: Portable value types and Clock capability for std/time (BIP051-D7).
+;; Pure immutable records; safe on JVM, wasm-js, wasm-bare, and native.
+
+export def Duration = record (
+    nanos: long
+) implements Comparable of Duration (
+    def inNanos = fn (): long -> (this.nanos)
+    def inMicros = fn (): long -> (this.nanos // 1000L)
+    def inMillis = fn (): long -> (this.nanos // 1000000L)
+    def inSeconds = fn (): long -> (this.nanos // 1000000000L)
+    def isZero = fn (): bool -> (this.nanos == 0L)
+    def isNegative = fn (): bool -> (this.nanos < 0L)
+
+    def plus = fn (other: Duration): Duration -> (Duration(this.nanos + other.nanos))
+    def minus = fn (other: Duration): Duration -> (Duration(this.nanos - other.nanos))
+    def times = fn (factor: long): Duration -> (Duration(this.nanos * factor))
+    def floorDiv = fn (divisor: long): Duration -> (Duration(this.nanos // divisor))
+
+    def compareTo = fn (other: Duration): int -> (
+        if this.nanos < other.nanos then (-1) else if this.nanos > other.nanos then (1) else (0)
+    )
+) static (
+    def fromNanos = fn (n: long): Duration -> (this(n))
+    def micros = fn (n: long): Duration -> (this(n * 1000L))
+    def millis = fn (n: long): Duration -> (this(n * 1000000L))
+    def seconds = fn (n: long): Duration -> (this(n * 1000000000L))
+    def minutes = fn (n: long): Duration -> (this(n * 60000000000L))
+    def hours = fn (n: long): Duration -> (this(n * 3600000000000L))
+    def ZERO: Duration = this(0L)
+)
+
+export def Instant = record (
+    monotonicNanos: long
+) implements Comparable of Instant (
+    def since = fn (earlier: Instant): Duration -> (
+        Duration(this.monotonicNanos - earlier.monotonicNanos)
+    )
+
+    def plus = fn (d: Duration): Instant -> (Instant(this.monotonicNanos + d.nanos))
+    def minus = fn (d: Duration): Instant -> (Instant(this.monotonicNanos - d.nanos))
+
+    def compareTo = fn (other: Instant): int -> (
+        if this.monotonicNanos < other.monotonicNanos then (-1) else if this.monotonicNanos > other.monotonicNanos then (1) else (0)
+    )
+)
+
+export def Clock = interface (
+    def now: fn io (): Instant
+    def epochMillis: fn io (): long
+    def sleep: fn io mut (d: Duration): null
+)
+
+export def FakeClock = class (
+    private var currentNanos: long = 0L,
+    private var currentEpochMs: long = 0L
+) implements Clock (
+    def now = fn (): Instant -> (Instant(this.currentNanos))
+    def epochMillis = fn (): long -> (this.currentEpochMs)
+
+    def advance = fn mut (d: Duration): null -> (
+        this.currentNanos += d.nanos
+        this.currentEpochMs += d.inMillis()
+        null
+    )
+
+    def setEpochMillis = fn mut (ms: long): null -> (
+        this.currentEpochMs = ms
+        null
+    )
+
+    def sleep = fn mut (d: Duration): null -> (
+        if d.nanos > 0L then (this.advance(d))
+        null
+    )
+)

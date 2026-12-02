@@ -95,7 +95,8 @@ public class OwnershipTestCase {
         if (tree instanceof BabbleParser.DefExpressionContext def
                 && def.name != null
                 && name.equals(def.name.getText())
-                && def.value instanceof BabbleParser.FunctionLiteralContext fn) {
+                && org.babblelang.analysis.ScopeAnalysis.unwrap(def.value)
+                        instanceof BabbleParser.FunctionLiteralContext fn) {
             return fn;
         }
         for (int i = 0; i < tree.getChildCount(); i++) {

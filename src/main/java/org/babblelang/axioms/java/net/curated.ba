@@ -1,7 +1,85 @@
-;; Curated axioms for java.net (BIP019, BIP030)
+;; Curated axioms for java.net (BIP019, BIP030, BIP051-I5)
+
+axiom java.net.DatagramPacket: class (
+    def getAddress: fn pure (): java.net.InetAddress!
+    def getLength: fn pure (): int
+    def getPort: fn pure (): int
+) static (
+    def new: fn io (buf: (array of byte)!, length: int)
+    def new: fn io (buf: (array of byte)!, length: int, address: java.net.InetAddress!, port: int)
+)
+
+axiom java.net.DatagramSocket: class (
+    def close: fn io (): null
+    def getLocalAddress: fn io (): java.net.InetAddress!
+    def getLocalPort: fn io (): int
+    def receive: fn io (mut p: java.net.DatagramPacket!): null
+    def send: fn io (p: java.net.DatagramPacket!): null
+) static (
+    def new: fn io (bindaddr: java.net.SocketAddress?)
+)
+
+axiom java.net.HttpURLConnection: class (
+    def disconnect: fn io (): null
+    def getErrorStream: fn io (): java.io.InputStream?
+    def getResponseCode: fn io (): int
+    def setRequestMethod: fn io (method: string!): null
+)
+
+axiom java.net.InetAddress: class (
+    def getHostAddress: fn pure (): string!
+) static (
+    def getAllByName: fn io (host: string?): (array of java.net.InetAddress!)!
+    def getByName: fn io (host: string?): java.net.InetAddress!
+)
+
+axiom java.net.InetSocketAddress: class (
+) static (
+    def new: fn io (hostname: string!, port: int)
+)
+
+axiom java.net.ServerSocket: class (
+    def accept: fn io (): java.net.Socket!
+    def bind: fn io (endpoint: java.net.SocketAddress?): null
+    def close: fn io (): null
+    def getInetAddress: fn io (): java.net.InetAddress!
+    def getLocalPort: fn io (): int
+    def setReuseAddress: fn io (on: bool): null
+) static (
+    def new: fn io ()
+)
+
+axiom java.net.Socket: class (
+    def close: fn io (): null
+    def connect: fn io (endpoint: java.net.SocketAddress!, timeout: int): null
+    def getInetAddress: fn io (): java.net.InetAddress!
+    def getInputStream: fn io (): java.io.InputStream!
+    def getOutputStream: fn io (): java.io.OutputStream!
+    def getPort: fn io (): int
+    def setSoTimeout: fn io (timeout: int): null
+) static (
+    def new: fn io ()
+)
+
+axiom java.net.URI: class (
+    def toURL: fn pure (): java.net.URL!
+) static (
+    def create: fn pure (str: string!): java.net.URI!
+)
 
 ;; URL.equals and URL.hashCode perform DNS resolution (network I/O) via URLStreamHandler.
 axiom java.net.URL: class (
     def equals: fn io (obj: any?): bool
     def hashCode: fn io (): int
+    def openConnection: fn io (): java.net.URLConnection!
+)
+
+axiom java.net.URLConnection: class (
+    def getHeaderFields: fn io (): (java.util.Map of (string?, (java.util.List of string!)!))!
+    def getInputStream: fn io (): java.io.InputStream!
+    def getOutputStream: fn io (): java.io.OutputStream!
+    def setConnectTimeout: fn io (timeout: int): null
+    def setDoOutput: fn io (dooutput: bool): null
+    def setReadTimeout: fn io (timeout: int): null
+    def setRequestProperty: fn io (key: string!, value: string?): null
 )

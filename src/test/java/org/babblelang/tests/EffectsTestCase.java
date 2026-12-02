@@ -1329,10 +1329,12 @@ public class EffectsTestCase {
                 () -> adtAnalysis.typeDiagnostics().toString());
         BabbleParser.FunctionLiteralContext evalFn =
                 (BabbleParser.FunctionLiteralContext)
-                        ((BabbleParser.DefExpressionContext) adtFile.expression(2)).value;
+                        ScopeAnalysis.unwrap(
+                                ((BabbleParser.DefExpressionContext) adtFile.expression(2)).value);
         BabbleParser.FunctionLiteralContext sumDownFn =
                 (BabbleParser.FunctionLiteralContext)
-                        ((BabbleParser.DefExpressionContext) adtFile.expression(3)).value;
+                        ScopeAnalysis.unwrap(
+                                ((BabbleParser.DefExpressionContext) adtFile.expression(3)).value);
         Assertions.assertTrue(
                 adtAnalysis.effects().callableEffects(evalFn).terminating(),
                 "Recursive ADT match eval should be certified @TERMINATING");

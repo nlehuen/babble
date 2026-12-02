@@ -1,0 +1,46 @@
+# Standard library module resolution (`BIP051-D3`, `BIP051-D4`)
+
+## Import embedded `std/atoms` and implement `Closer`
+
+```babble
+def atoms = import("std/atoms")
+var closed = false
+def Handle = class () implements atoms.Closer (
+    def close = fn io (): null -> (closed = true; null)
+)
+def h: atoms.Closer = Handle()
+h.close()
+assert(closed)
+```
+
+## Reject `import("std/atoms.ba")` with actionable hint
+
+```babble
+def a = import("std/atoms.ba")
+```
+
+```error
+Use import("std/atoms") without the .ba suffix for standard library modules
+```
+
+## Reject missing standard library module with clear diagnostic
+
+```babble
+def missing = import("std/does_not_exist")
+```
+
+```error
+No such standard library module: std/does_not_exist
+```
+
+## Implicit prelude atom types work in runtime is checks
+
+```babble
+def sys = import("std/sys")
+def x: any = sys.SystemAllocator()
+def c: any = "abc"
+assert(x is Allocator)
+assert(not (c is Comparator))
+assert(not (c is Appendable))
+assert(not (c is Allocator))
+```

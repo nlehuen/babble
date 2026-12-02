@@ -1,0 +1,19 @@
+;; Layer 3: Portable / wasm-bare std/net (BIP051-D1, BIP051-D7, BIP051-D24).
+;; Pure portable IpAddr, SocketAddr, Url, HttpRequest, HttpResponse, HttpClient interface.
+;; Ambient sockets and HTTP clients are compile-time gated on wasm-bare.
+
+def core = import("./internal/net_core.ba")
+
+export def NetErrorKind = core.NetErrorKind
+export def NetError = core.NetError
+export def Ipv4 = core.Ipv4
+export def Ipv6 = core.Ipv6
+export def IpAddr = type core.IpAddr
+export def parseIpv4 = core.parseIpv4
+export def parseIp = core.parseIp
+export def SocketAddr = core.SocketAddr
+export def Url = core.Url
+export def parseUrl = core.parseUrl
+export def HttpRequest = core.HttpRequest
+export def HttpResponse = core.HttpResponse
+export def HttpClient = core.HttpClient

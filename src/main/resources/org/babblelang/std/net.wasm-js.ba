@@ -1,0 +1,94 @@
+;; Layer 3: WebAssembly/JS overlay for std/net (BIP051-D4, BIP051-D7, BIP051-D24).
+;; Exposes portable HttpClient backed by JSPI fetch() / Node worker_threads sync fallback.
+;; Raw TCP/UDP sockets are compile-time gated out on wasm-js (BIP051-D24).
+
+def core = import("./internal/net_core.ba")
+def text = import("std/text")
+
+axiom wasm.babble_net.http_request: fn io (method: string!, url: string!, headersBlob: string!, body: string?): string!
+
+export def NetErrorKind = core.NetErrorKind
+export def NetError = core.NetError
+export def Ipv4 = core.Ipv4
+export def Ipv6 = core.Ipv6
+export def IpAddr = type core.IpAddr
+export def parseIpv4 = core.parseIpv4
+export def parseIp = core.parseIp
+export def SocketAddr = core.SocketAddr
+export def Url = core.Url
+export def parseUrl = core.parseUrl
+export def HttpRequest = core.HttpRequest
+export def HttpResponse = core.HttpResponse
+export def HttpClient = core.HttpClient
+
+def decodeHexCopy = fn (hex: string): unique array of byte -> (
+    def parsedBytes = text.decodeHex(hex)
+    if parsedBytes == null then (return array of byte (0))
+    def out = array of byte (parsedBytes.size())
+    var bi = 0
+    while bi < parsedBytes.size() then (
+        out.set(bi, parsedBytes.get(bi))
+        bi += 1
+    )
+    out
+)
+
+def JsHttpClient = class () implements core.HttpClient (
+    def send = fn io (req: core.HttpRequest): unique core.HttpResponse -> (
+        if core.parseUrl(req.url) == null then (
+            throw core.NetError(core.NetErrorKind.INVALID_URL, "Invalid URL", req.url)
+        )
+        def hb = text.StringBuilder()
+        var first = true
+        for k in req.headers.keySet() then (
+            def v = req.headers.get(k)
+            if v != null then (
+                if not first then (hb.append("\n"))
+                hb.append(k)
+                hb.append(": ")
+                hb.append(v)
+                first = false
+            )
+        )
+        ;; Wire format: "<status>\u001F<headers>\u001F<bodyHex>" or "ERR\u001F<msg>"
+        def raw = wasm.babble_net.http_request(req.method, req.url, hb.toString(), req.body)
+        def sep1 = raw.indexOf("\u001F")
+        if sep1 < 0 then (throw core.NetError(core.NetErrorKind.HTTP_ERROR, raw, req.url))
+        def head = raw.substring(0, sep1)
+        if head == "ERR" then (
+            throw core.NetError(core.NetErrorKind.HTTP_ERROR, raw.substring(sep1 + 1), req.url)
+        )
+        def parsedStatus = text.parseInt(head)
+        def status = if parsedStatus != null then (parsedStatus) else (0)
+        def rest = raw.substring(sep1 + 1)
+        def sep2 = rest.indexOf("\u001F")
+        def hdrText = if sep2 < 0 then ("") else (rest.substring(0, sep2))
+        def bodyHex = if sep2 < 0 then (rest) else (rest.substring(sep2 + 1))
+
+        def hdrs: map of (string, string) = map()
+        var start = 0
+        var i = 0
+        while i <= hdrText.length() then (
+            if i == hdrText.length() or hdrText.charAt(i) == '\n' then (
+                if i > start then (
+                    def line = hdrText.substring(start, i)
+                    def col = line.indexOf(":")
+                    if col > 0 then (
+                        def k = line.substring(0, col).trim().toLowerCase()
+                        def v = line.substring(col + 1).trim()
+                        hdrs.put(k, v)
+                    )
+                )
+                start = i + 1
+            )
+            i += 1
+        )
+        core.HttpResponse(status, move(hdrs), decodeHexCopy(bodyHex))
+    )
+
+    def get = fn io (url: string): unique core.HttpResponse -> (
+        this.send(core.HttpRequest("GET", url, map(), null))
+    )
+)
+
+export def http: core.HttpClient = JsHttpClient()

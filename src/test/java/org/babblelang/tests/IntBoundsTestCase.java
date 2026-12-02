@@ -992,6 +992,116 @@ public class IntBoundsTestCase {
                 "Should not call $floor_div_i when dividend >= 0 and divisor >= 1:\n" + useLibWat);
     }
 
+    @Test
+    public void bitwiseTransferFunctionsAreSound() {
+        // Soundness across signed/unsigned/zero/constant intervals for both INT and LONG.
+        IntBounds[] intSamples = {
+            IntBounds.exact(0L),
+            IntBounds.exact(1L),
+            IntBounds.exact(-1L),
+            IntBounds.exact(Integer.MIN_VALUE),
+            IntBounds.exact(Integer.MAX_VALUE),
+            IntBounds.of(0, 7),
+            IntBounds.of(3, 15),
+            IntBounds.of(-8, -1),
+            IntBounds.of(-5, 5),
+            IntBounds.of(0, 255),
+            IntBounds.of(Integer.MIN_VALUE, -1),
+            IntBounds.of(0, Integer.MAX_VALUE),
+            IntBounds.INT_FULL
+        };
+        for (IntBounds a : intSamples) {
+            IntBounds notA = IntBounds.bitNot(a, PrimitiveKind.INT);
+            for (long x : sampleValues(a, PrimitiveKind.INT)) {
+                assertTrue(notA.contains(~((int) x)), "bitNot int failed for " + x + " in " + a);
+            }
+            for (IntBounds b : intSamples) {
+                IntBounds andB = IntBounds.bitAnd(a, b, PrimitiveKind.INT);
+                IntBounds orB = IntBounds.bitOr(a, b, PrimitiveKind.INT);
+                IntBounds xorB = IntBounds.bitXor(a, b, PrimitiveKind.INT);
+                IntBounds shlB = IntBounds.shl(a, b, PrimitiveKind.INT);
+                IntBounds shrB = IntBounds.shr(a, b, PrimitiveKind.INT);
+                IntBounds ushrB = IntBounds.ushr(a, b, PrimitiveKind.INT);
+                for (long x : sampleValues(a, PrimitiveKind.INT)) {
+                    int xi = (int) x;
+                    for (long y : sampleValues(b, PrimitiveKind.INT)) {
+                        int yi = (int) y;
+                        assertTrue(andB.contains(xi & yi), "bitAnd int failed: " + xi + " & " + yi);
+                        assertTrue(orB.contains(xi | yi), "bitOr int failed: " + xi + " | " + yi);
+                        assertTrue(xorB.contains(xi ^ yi), "bitXor int failed: " + xi + " ^ " + yi);
+                        assertTrue(shlB.contains(xi << yi), "shl int failed: " + xi + " << " + yi);
+                        assertTrue(shrB.contains(xi >> yi), "shr int failed: " + xi + " >> " + yi);
+                        assertTrue(
+                                ushrB.contains(xi >>> yi), "ushr int failed: " + xi + " >>> " + yi);
+                    }
+                }
+            }
+        }
+        IntBounds[] longSamples = {
+            IntBounds.exact(0L),
+            IntBounds.exact(1L),
+            IntBounds.exact(-1L),
+            IntBounds.exact(Long.MIN_VALUE),
+            IntBounds.exact(Long.MAX_VALUE),
+            IntBounds.of(0L, 15L),
+            IntBounds.of(-4L, 4L),
+            IntBounds.of(0L, 63L),
+            IntBounds.of(Long.MIN_VALUE, -1L),
+            IntBounds.of(0L, Long.MAX_VALUE),
+            IntBounds.LONG_FULL
+        };
+        for (IntBounds a : longSamples) {
+            IntBounds notA = IntBounds.bitNot(a, PrimitiveKind.LONG);
+            for (long x : sampleValues(a, PrimitiveKind.LONG)) {
+                assertTrue(notA.contains(~x), "bitNot long failed for " + x + " in " + a);
+            }
+            for (IntBounds b : longSamples) {
+                IntBounds andB = IntBounds.bitAnd(a, b, PrimitiveKind.LONG);
+                IntBounds orB = IntBounds.bitOr(a, b, PrimitiveKind.LONG);
+                IntBounds xorB = IntBounds.bitXor(a, b, PrimitiveKind.LONG);
+                IntBounds shlB = IntBounds.shl(a, b, PrimitiveKind.LONG);
+                IntBounds shrB = IntBounds.shr(a, b, PrimitiveKind.LONG);
+                IntBounds ushrB = IntBounds.ushr(a, b, PrimitiveKind.LONG);
+                for (long x : sampleValues(a, PrimitiveKind.LONG)) {
+                    for (long y : sampleValues(b, PrimitiveKind.LONG)) {
+                        assertTrue(andB.contains(x & y), "bitAnd long failed: " + x + " & " + y);
+                        assertTrue(orB.contains(x | y), "bitOr long failed: " + x + " | " + y);
+                        assertTrue(xorB.contains(x ^ y), "bitXor long failed: " + x + " ^ " + y);
+                        assertTrue(shlB.contains(x << y), "shl long failed: " + x + " << " + y);
+                        assertTrue(shrB.contains(x >> y), "shr long failed: " + x + " >> " + y);
+                        assertTrue(ushrB.contains(x >>> y), "ushr long failed: " + x + " >>> " + y);
+                    }
+                }
+            }
+        }
+        // Precision checks: non-negative masking, unsigned shift of negative, constant folding.
+        assertEquals(
+                IntBounds.of(0, 255),
+                IntBounds.bitAnd(IntBounds.INT_FULL, IntBounds.exact(255), PrimitiveKind.INT));
+        assertEquals(
+                IntBounds.of(0, Integer.MAX_VALUE),
+                IntBounds.ushr(IntBounds.INT_FULL, IntBounds.exact(1), PrimitiveKind.INT));
+        assertEquals(
+                IntBounds.exact(~42), IntBounds.bitNot(IntBounds.exact(42), PrimitiveKind.INT));
+        assertEquals(
+                IntBounds.of(-10, -2), IntBounds.bitNot(IntBounds.of(1, 9), PrimitiveKind.INT));
+    }
+
+    private static long[] sampleValues(IntBounds b, PrimitiveKind kind) {
+        long min = b.min();
+        long max = b.max();
+        long mid = min + ((max - min) >>> 1);
+        long[] candidates = {min, max, mid, 0L, 1L, -1L, 31L, 32L, 63L, 64L};
+        long[] out = new long[candidates.length];
+        int n = 0;
+        for (long v : candidates) {
+            if (b.contains(v)) {
+                out[n++] = kind == PrimitiveKind.INT ? (int) v : v;
+            }
+        }
+        return java.util.Arrays.copyOf(out, n);
+    }
+
     private static IntBounds ofValues(long... values) {
         IntBounds acc = null;
         for (long v : values) {

@@ -635,6 +635,29 @@ final class WasmValueRuntimeGen {
                 .end()
                 .end();
 
+        c.localGet(0).refTest(ts.objectType).if_();
+        int cmpRes = fn.addLocal("$cmpRes", ts.anyRef(), 5);
+        c.localGet(0).refCast(ts.objectType);
+        rt.emitStringLit(c, "compareTo");
+        c.localGet(1)
+                .localGet(0)
+                .refCast(ts.objectType)
+                .structGet(ts.objectType, 0)
+                .structGet(ts.vtableType, 11)
+                .refAsNonNull()
+                .callRef(ts.opFnSigType)
+                .localTee(cmpRes)
+                .globalGet(rt.gUndefined)
+                .refEq()
+                .op(WasmInstr.SimpleOp.I32_EQZ)
+                .if_()
+                .localGet(cmpRes)
+                .localGet(4)
+                .call(rt.fnUnboxInt)
+                .return_()
+                .end()
+                .end();
+
         rt.emitStringLit(c, "Not comparable: ");
         c.localGet(2).call(rt.fnStrConcat);
         rt.emitStringLit(c, " and ");

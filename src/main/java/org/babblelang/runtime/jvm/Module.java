@@ -1,6 +1,7 @@
 package org.babblelang.runtime.jvm;
 
 import java.util.Set;
+import org.babblelang.common.LogicalPaths;
 
 /**
  * What {@code import("file.ba")} returns: the exported names of a file, as read-only members. A
@@ -9,10 +10,36 @@ import java.util.Set;
  */
 public final class Module implements HasMembers {
     /**
-     * {@code import} takes a name with this extension for a Babble file, any other for a Java
-     * package.
+     * {@code import} takes a name with this extension for a Babble file, a {@code std/...} path for
+     * a standard library module ({@code BIP051-D3}), or any other name for a Java package.
      */
-    public static final String EXTENSION = ".ba";
+    public static final String EXTENSION = LogicalPaths.EXTENSION;
+
+    /**
+     * Logical prefix for standard library modules ({@code import("std/math")}, {@code BIP051-D3}).
+     */
+    public static final String STD_PREFIX = LogicalPaths.STD_PREFIX;
+
+    /**
+     * True when {@code name} names a standard library module ({@code std/<path>} without {@code
+     * .ba}).
+     */
+    public static boolean isStdPath(String name) {
+        return LogicalPaths.isStdPath(name);
+    }
+
+    /** True when {@code name} mistakenly adds a {@code .ba} suffix to a {@code std/...} import. */
+    public static boolean isStdWithBaExtension(String name) {
+        return LogicalPaths.isStdWithBaExtension(name);
+    }
+
+    /**
+     * True when {@code import(name)} targets a Babble module (either {@code *.ba} or {@code
+     * std/...}).
+     */
+    public static boolean isBabbleModulePath(String name) {
+        return LogicalPaths.isBabbleModulePath(name);
+    }
 
     private final String name;
     private final Namespace root;

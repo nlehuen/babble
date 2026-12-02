@@ -33,7 +33,7 @@ public final class SyntaxText {
      */
     public static String targetText(BabbleParser.AssignExpressionContext ctx) {
         String name = ScopeAnalysis.assignName(ctx);
-        BabbleParser.ExpressionContext receiver = ScopeAnalysis.assignReceiver(ctx);
+        ParserRuleContext receiver = ScopeAnalysis.assignReceiver(ctx);
         return receiver == null ? name : receiver.getText() + "." + name;
     }
 
@@ -45,7 +45,7 @@ public final class SyntaxText {
             argTexts[i] = parameters.get(i).expression().getText();
         }
         return new CallSite(
-                sourceName, ctx.getStart().getLine(), ctx.expression().getText(), argTexts);
+                sourceName, ctx.getStart().getLine(), ctx.nonOrExpr().getText(), argTexts);
     }
 
     /** The names of a call's arguments, parallel to them, or null when none is named. */

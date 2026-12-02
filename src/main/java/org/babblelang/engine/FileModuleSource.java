@@ -154,6 +154,18 @@ public final class FileModuleSource implements ModuleSource {
     }
 
     @Override
+    public boolean equals(Object o) {
+        return this == o
+                || (o instanceof FileModuleSource other
+                        && java.util.Objects.equals(root, other.root));
+    }
+
+    @Override
+    public int hashCode() {
+        return java.util.Objects.hashCode(root);
+    }
+
+    @Override
     public String toString() {
         return root != null ? "files under " + root : "files";
     }

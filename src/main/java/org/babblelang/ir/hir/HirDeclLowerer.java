@@ -753,8 +753,23 @@ final class HirDeclLowerer {
         if (ref == null) {
             return null;
         }
-        return new HirTypeRef(
-                ref.line(), ref.text(), ref.path(), builder.hirVar(ref.rootBinding()));
+        List<String> path = ref.path();
+        HirVar rootVar = builder.hirVar(ref.rootBinding());
+        if (rootVar == null && path.size() == 1) {
+            List<String> expanded =
+                    switch (path.get(0)) {
+                        case "Iterable" -> List.of("java", "lang", "Iterable");
+                        case "Iterator" -> List.of("java", "util", "Iterator");
+                        case "Comparable" -> List.of("java", "lang", "Comparable");
+                        case "Comparator" -> List.of("java", "util", "Comparator");
+                        case "Appendable" -> List.of("java", "lang", "Appendable");
+                        default -> null;
+                    };
+            if (expanded != null) {
+                path = expanded;
+            }
+        }
+        return new HirTypeRef(ref.line(), ref.text(), path, rootVar);
     }
 
     // ---------------------------------------------------------------- exports & type hierarchies

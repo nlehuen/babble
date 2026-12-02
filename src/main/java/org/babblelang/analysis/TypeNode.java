@@ -213,8 +213,8 @@ public final class TypeNode {
         this.scope = scope;
         this.parentTypes = parentTypes;
         this.staticTopLevel = ctx == null || StaticRefs.isStaticTopLevelTypeExpr(ctx);
-        if (ctx.getParent() instanceof BabbleParser.DefExpressionContext def
-                && def.value == ctx
+        if (ScopeAnalysis.parent(ctx) instanceof BabbleParser.DefExpressionContext def
+                && ScopeAnalysis.isDefValue(def, ctx)
                 && def.typeParameters() != null) {
             this.typeParameters =
                     ScopeAnalysis.typeParamIds(def.typeParameters()).stream()

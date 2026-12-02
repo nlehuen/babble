@@ -45,20 +45,31 @@ final class AstScopeLoweringSink implements LoweringSink {
         }
     }
 
+    private static <V> void mirrorValueExpr(
+            ParserRuleContext ctx, V val, BiConsumer<ParserRuleContext, V> action) {
+        action.accept(ctx, val);
+        if (ctx.getParent() instanceof BabbleParser.ValueExpressionContext ve) {
+            action.accept(ve, val);
+        }
+    }
+
     @Override
     public void onNumericWidening(Object astOrigin, int rank) {
         if (rank > 0) {
             ifInstance(
                     astOrigin,
                     ParserRuleContext.class,
-                    ctx -> analysis.lowering().widenNumeric(ctx, rank));
+                    ctx -> mirrorValueExpr(ctx, rank, analysis.lowering()::widenNumeric));
         }
     }
 
     @Override
     public void onResolvedLiteral(Object astOrigin, Object value) {
         ifPresent(
-                astOrigin, ParserRuleContext.class, value, analysis.lowering()::setResolvedLiteral);
+                astOrigin,
+                ParserRuleContext.class,
+                value,
+                (ctx, v) -> mirrorValueExpr(ctx, v, analysis.lowering()::setResolvedLiteral));
     }
 
     @Override
@@ -73,7 +84,10 @@ final class AstScopeLoweringSink implements LoweringSink {
     @Override
     public void onJavaSamTarget(Object astOrigin, LoweringTargets.JavaSamTarget target) {
         ifPresent(
-                astOrigin, ParserRuleContext.class, target, analysis.lowering()::setJavaSamTarget);
+                astOrigin,
+                ParserRuleContext.class,
+                target,
+                (ctx, t) -> mirrorValueExpr(ctx, t, analysis.lowering()::setJavaSamTarget));
     }
 
     @Override
@@ -181,14 +195,10 @@ final class AstScopeLoweringSink implements LoweringSink {
                 BabbleParser.ValuePatternContext.class,
                 range,
                 (vp, r) -> {
-                    BabbleParser.ExpressionContext loCtx =
-                            (BabbleParser.ExpressionContext) r.low().astOrigin();
-                    BabbleParser.ExpressionContext hiCtx =
-                            (BabbleParser.ExpressionContext) r.high().astOrigin();
-                    BabbleParser.ExpressionContext stepCtx =
-                            r.step() != null
-                                    ? (BabbleParser.ExpressionContext) r.step().astOrigin()
-                                    : null;
+                    ParserRuleContext loCtx = (ParserRuleContext) r.low().astOrigin();
+                    ParserRuleContext hiCtx = (ParserRuleContext) r.high().astOrigin();
+                    ParserRuleContext stepCtx =
+                            r.step() != null ? (ParserRuleContext) r.step().astOrigin() : null;
                     analysis.lowering()
                             .setRangePatternSource(
                                     vp,

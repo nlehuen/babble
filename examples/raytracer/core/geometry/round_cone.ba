@@ -1,6 +1,6 @@
 ;; Analytic sphere-swept tapered capsule (RoundCone) and quadratic 3D Bezier tube builder.
 
-def math = import("../math.ba")
+def math = import("std/math")
 def Vec3 = import("../vec3.ba").Vec3
 def Ray = import("../ray.ba").Ray
 def AABB = import("../aabb.ba").AABB

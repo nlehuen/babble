@@ -337,6 +337,69 @@ final class CoreEffectAnalyzer implements EffectDiagnosticPort {
     }
 
     @Override
+    public boolean isEncapsulatedPrivateField(String fieldName) {
+        TypeNode tn = ownerTypeDecl != null ? ownerTypeDecl.typeNode() : null;
+        return ec.isEncapsulatedPrivateField(tn, fieldName);
+    }
+
+    @Override
+    public void recordPrivateFieldEscape(Reachability.Origin orig) {
+        TypeNode tn = ownerTypeDecl != null ? ownerTypeDecl.typeNode() : null;
+        if (tn == null || orig == null || orig == Reachability.Origin.IMMUTABLE) {
+            return;
+        }
+        checkPathsForPrivateFieldEscape(tn, orig.paths);
+        checkPathsForPrivateFieldEscape(tn, orig.elementPaths);
+        checkPathsForPrivateFieldEscape(tn, orig.allFieldPaths());
+    }
+
+    private void checkPathsForPrivateFieldEscape(TypeNode tn, Set<Reachability.PathKey> paths) {
+        for (Reachability.PathKey pk : paths) {
+            if (pk.root() == Reachability.THIS_KEY
+                    && pk.segments().size() == 1
+                    && !pk.truncated()) {
+                ec.disqualifyPrivateField(tn, pk.segments().get(0));
+            }
+        }
+    }
+
+    private static boolean isShellFreshOrImmutable(Reachability.Origin orig) {
+        return orig == null
+                || orig == Reachability.Origin.IMMUTABLE
+                || (orig.owned() && !orig.external && orig.params.isEmpty() && !orig.aliasesThis);
+    }
+
+    void recordPrivateFieldWrite(TypeNode targetNode, String fieldName, Reachability.Origin rhs) {
+        if (targetNode == null || fieldName == null) {
+            return;
+        }
+        if (!isShellFreshOrImmutable(rhs)) {
+            ec.disqualifyPrivateField(targetNode, fieldName);
+        }
+    }
+
+    void tagPrivateFieldOwnerAlias(String fieldName, Object localOwner) {
+        TypeNode tn = ownerTypeDecl != null ? ownerTypeDecl.typeNode() : null;
+        if (tn == null || fieldName == null || localOwner == null) {
+            return;
+        }
+        if (!ec.isEncapsulatedPrivateField(tn, fieldName)) {
+            return;
+        }
+        Reachability.Origin cur = flow.env.get(localOwner);
+        if (cur != null
+                && cur != Reachability.Origin.IMMUTABLE
+                && cur != Reachability.Origin.MOVED) {
+            flow.env.put(
+                    localOwner,
+                    cur.withAddedPaths(
+                            Set.of(
+                                    new Reachability.PathKey(
+                                            Reachability.THIS_KEY, List.of(fieldName)))));
+        }
+    }
+
+    @Override
     public boolean isDeeplyImmutable(Type type) {
         return ec.javaResolver.isDeeplyImmutable(type);
     }
@@ -775,9 +838,11 @@ final class CoreEffectAnalyzer implements EffectDiagnosticPort {
         Reachability.Origin opOrig = eval(un.operand());
         Type opType = effectiveType(un.operand());
         if (opType != Type.ERROR && !hasPriorDiagnostic(un)) {
+            String opMethod =
+                    un.op() == TypedExpr.UnaryKind.BIT_NOT ? Operators.BIT_NOT : Operators.NEGATE;
             Reachability.Origin opRes =
                     OperatorAndLoopEffectAnalyzer.applyOperatorMethodEffects(
-                            this, un, Operators.NEGATE, un.operand(), opOrig, opType, null, null);
+                            this, un, opMethod, un.operand(), opOrig, opType, null, null);
             if (opRes != null) {
                 return opRes;
             }
@@ -852,7 +917,12 @@ final class CoreEffectAnalyzer implements EffectDiagnosticPort {
             if (init.unique && init.uniqueOwner != null) {
                 demoteUniqueOwner(init.uniqueOwner, Reachability.Origin.IMMUTABLE);
             }
-            markStoredOrigin(init, "field " + def.name(), def);
+            String fieldName = def.name();
+            Object rhsOwner = init.owned() ? init.uniqueOwner : null;
+            TypeNode tn = ownerTypeDecl != null ? ownerTypeDecl.typeNode() : null;
+            recordPrivateFieldWrite(tn, fieldName, init);
+            markStoredOrigin(init, "field " + fieldName, def);
+            tagPrivateFieldOwnerAlias(fieldName, rhsOwner);
         } else if (binding != null && isOwnedScopeLocal(binding, info, kind)) {
             Reachability.Origin localOrig =
                     (ownerKind == OwnerKind.FUNCTION || !casePureStack.isEmpty())
@@ -1009,11 +1079,31 @@ final class CoreEffectAnalyzer implements EffectDiagnosticPort {
         }
         if (flow.constructingSelf && InitEffectAnalyzer.isDirectThisExpr(recv)) {
             MatchEffectAnalyzer.checkCaseConstructingFieldAssign(this, recv, assignedName, assign);
-            return InitEffectAnalyzer.recordConstructingFieldStore(
-                    this, rhs, effectiveType(rhsExpr), assignedName, assign);
+            Object rhsOwner = rhs.owned() ? rhs.uniqueOwner : null;
+            TypeNode tn = ownerTypeDecl != null ? ownerTypeDecl.typeNode() : null;
+            recordPrivateFieldWrite(tn, assignedName, rhs);
+            Reachability.Origin res =
+                    InitEffectAnalyzer.recordConstructingFieldStore(
+                            this, rhs, effectiveType(rhsExpr), assignedName, assign);
+            tagPrivateFieldOwnerAlias(assignedName, rhsOwner);
+            return res;
+        }
+        Object rhsOwner = rhs.owned() ? rhs.uniqueOwner : null;
+        if (InitEffectAnalyzer.isDirectThisExpr(recv)) {
+            TypeNode tn = ownerTypeDecl != null ? ownerTypeDecl.typeNode() : null;
+            recordPrivateFieldWrite(tn, assignedName, rhs);
+        } else {
+            for (Type m : Type.membersOf(TypeAlgebra.unwrapFrozen(recvType))) {
+                if (m instanceof Type.Instance inst) {
+                    ec.disqualifyPrivateField(inst.node(), assignedName);
+                }
+            }
         }
         recordTargetMutation(recvOrig, recv, "field assignment ." + assignedName, assign, true);
         markStoredIntoTarget(recvOrig, rhs, effectiveType(rhsExpr), assignedName, assign);
+        if (InitEffectAnalyzer.isDirectThisExpr(recv)) {
+            tagPrivateFieldOwnerAlias(assignedName, rhsOwner);
+        }
         return rhs;
     }
 
@@ -1581,6 +1671,10 @@ final class CoreEffectAnalyzer implements EffectDiagnosticPort {
         if (cur instanceof TypedExpr.UnaryOp un && un.op() == TypedExpr.UnaryKind.NEGATE) {
             Long inner = tryEvalIntegerConstant(un.operand());
             return inner != null && inner != Long.MIN_VALUE ? -inner : null;
+        }
+        if (cur instanceof TypedExpr.UnaryOp un && un.op() == TypedExpr.UnaryKind.BIT_NOT) {
+            Long inner = tryEvalIntegerConstant(un.operand());
+            return inner != null ? ~inner : null;
         }
         return null;
     }

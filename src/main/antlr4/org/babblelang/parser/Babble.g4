@@ -16,6 +16,10 @@ coreScalarKeyword: BYTE | SHORT | INT_KW | LONG_KW | FLOAT_KW | DOUBLE_KW | BOOL
 
 coreTypeKeyword: coreScalarKeyword | coreCollectionKeyword | RANGE_KW | EXCEPTION | ANY | VOID;
 
+// Contextual identifier: 'io' is allowed wherever an identifier is expected (BIP051-D13),
+// while remaining an effect keyword after 'fn', 'init', and 'axiom ...: fn'.
+ident: ID | IO;
+
 effectModifier: PURE | VOLATILE | IO | MUT | SHARED | NOTHROW
               | IDEMPOTENT | COMMUTATIVE | ASSOCIATIVE | MONOTONE | INJECTIVE;
 
@@ -24,11 +28,11 @@ memberName: ID | coreTypeKeyword | effectModifier | AXIOM | RECORD | OF | UNIQUE
 effectPrefix: effectWord+ callingClause?
             | callingClause;
 
-callingClause: CALLING (ID | '(' NL* ID (NL* ',' NL* ID)* NL* ')');
+callingClause: CALLING (ident | '(' NL* ident (NL* ',' NL* ident)* NL* ')');
 
 effectWord: AXIOM | effectModifier;
 
-axiomTarget: (ID | coreScalarKeyword) ('.' memberName)*;
+axiomTarget: (ident | coreScalarKeyword) ('.' memberName)*;
 
 axiomEffectWord: effectModifier | UNIQUE | ELLIPSIS | ID;
 
@@ -52,17 +56,41 @@ axiomMembers: sep? (axiomMember (sep axiomMember)* sep?)?;
 axiomMember: DEF (memberName | '*') ':' axiomType;
 
 expression:
-          ifExpr                                              # ifExpression
-          | MATCH NL* scrutinee=expression
-            (NL* caseClause)+
-            (NL* elseClause)?                                 # matchExpression
-          | (EXPORT | PRIVATE)? (DEF | VAR) name=(ID | MOD) (OF typeParameters)? (':' type)?
+          (EXPORT | PRIVATE)? (DEF | VAR) name=(ID | MOD | IO | MAP | SET | ANY | AND | OR) (OF typeParameters)? (':' type)?
                      ('=' NL* value=expression)?   # defExpression
           | PRIVATE? INIT effectPrefix? (fnParameters '->')? NL* initBlock=block   # initExpression
           | EXPORT? AXIOM target=axiomTarget (OF typeParameters)? ':' axiomType   # axiomExpression
           | TYPE NL* aliased=type                             # typeAliasExpression
+          | nonOrExpr                                         # valueExpression
+          | left=expression op='|' NL* right=expression       # bitOrOp
+          | left=expression op=AND NL* right=expression       # booleanOp
+          | left=expression op=OR NL* right=expression        # booleanOp
+          // Compound assignment: "x += v" is "x = x + v" (and -=, *=, /=, //=, &=, |=, ^=, <<=, >>=, >>>=),
+          // with the target's receiver evaluated once.
+          | <assoc=right> lhs=expression op=('=' | '+=' | '-=' | '*=' | '/=' | FLOOR_DIV_ASSIGN
+                         | AMP_ASSIGN | PIPE_ASSIGN | CARET_ASSIGN
+                         | SHL_ASSIGN | SHR_ASSIGN | USHR_ASSIGN) NL* value=expression # assignExpression
+          // "return" and "break" are prefix alternatives, so their operands are parsed at this
+          // alternative's precedence. They must therefore come last, or "return a + b" / "break a + b"
+          // would parse as "(return a) + b".
+          | RETURN expression                                 # returnExpression
+          // "forever" acknowledges an expression that never ends (a loop or a recursion
+          // without an exit, docs/design/bip024_tail-calls.md): its value is the expression's.
+          | FOREVER expression                                # foreverExpression
+          | BREAK expression?                                 # breakExpression
+          | CONTINUE                                          # continueExpression
+          | THROW expression                                  # throwExpression
+          ;
+
+// Expressions that cannot contain an unparenthesized '|' (bitwise OR), so match OR-patterns
+// ("case 1 | 2 then (...)") stay unambiguous in pure SLL (BIP051-D21).
+nonOrExpr:
+          ifExpr                                              # ifExpression
+          | MATCH NL* scrutinee=expression
+            (NL* caseClause)+
+            (NL* elseClause)?                                 # matchExpression
           | WHILE test=expression THEN NL* whileBlock=block   # whileExpression
-          | FOR name=ID (':' type)? IN NL* iterable=expression THEN NL* forBlock=block # forExpression
+          | FOR name=(ID | IO) (':' type)? IN NL* iterable=expression THEN NL* forBlock=block # forExpression
           | TRY NL* tryBlock=block
             ( (NL* catchClause)+ (NL* FINALLY NL* finallyBlock=block)?
             | NL* FINALLY NL* finallyBlock=block
@@ -77,34 +105,33 @@ expression:
           | THIS                                              # thisExpression
           | SUPER ('(' NL* qualifier=type NL* ')')?           # superExpression
           // A newline may come before the dot: a chain of calls can go on the next lines.
-          | expression NL* ('.' | safe='?.') memberName      # selector
-          | ID                                                # selector
-          | expression '!'                                    # nonNullAssertion
+          | nonOrExpr NL* ('.' | safe='?.') memberName        # selector
+          | ident                                             # selector
+          | nonOrExpr '!'                                     # nonNullAssertion
           | coreCollectionKeyword                             # coreCollection
           | coreScalarKeyword                                 # coreScalarRef
           | EXCEPTION                                         # coreExceptionRef
-          | expression OF typeArguments                       # typeApply
-          | expression callParameters                         # call
+          | nonOrExpr OF typeArguments                        # typeApply
+          | nonOrExpr callParameters                          # call
           | block                                             # blockExpression
-          // Unary minus binds tighter than any binary operator: "-a * b" is "(-a) * b". A
-          // newline before it separates: "a" then "-b" on the next line are two expressions.
-          | '-' operand=expression                            # negate
-          | left=expression AS NL* right=type                     # asExpression
-          | left=expression op=(RANGE | RANGE_EXCL) NL* right=expression # rangeExpression
-          | left=expression op=('*' | '/' | FLOOR_DIV | MOD) NL* right=expression # binaryOp
-          | left=expression op=('+' | '-') NL* right=expression   # binaryOp
-          | left=expression IS NL* right=type                     # isExpression
+          // Unary minus and bitwise complement bind tighter than any binary operator: "-a * b" is
+          // "(-a) * b", "~a & b" is "(~a) & b". A newline before them separates statements.
+          | '-' operand=nonOrExpr                             # negate
+          | '~' operand=nonOrExpr                             # bitNot
+          | left=nonOrExpr AS NL* right=type                  # asExpression
+          | left=nonOrExpr op=(RANGE | RANGE_EXCL) NL* right=nonOrExpr # rangeExpression
+          | left=nonOrExpr op=('*' | '/' | FLOOR_DIV | MOD) NL* right=nonOrExpr # binaryOp
+          | left=nonOrExpr op=('+' | '-') NL* right=nonOrExpr # binaryOp
+          | left=nonOrExpr op=(SHL | SHR | USHR) NL* right=nonOrExpr # binaryOp
+          | left=nonOrExpr IS NL* right=type                  # isExpression
           // Membership: "x in c" is "match x case in c then (true) else (false)", "x not in c"
           // its negation (BIP038).
-          | left=expression negated=NOT? IN NL* right=expression  # inExpression
-          | left=expression op=('<' | '<=' | '==' | NEQ
-                       | '>=' | '>') NL* right=expression         # binaryOp
-          | NOT expression                                    # booleanNot
-          | left=expression op=AND NL* right=expression           # booleanOp
-          | left=expression op=OR NL* right=expression            # booleanOp
-          // Compound assignment: "x += v" is "x = x + v" (and -=, *=, /=, //=), with the target's
-          // receiver evaluated once.
-          | <assoc=right> lhs=expression op=('=' | '+=' | '-=' | '*=' | '/=' | FLOOR_DIV_ASSIGN) NL* value=expression # assignExpression
+          | left=nonOrExpr negated=NOT? IN NL* right=nonOrExpr # inExpression
+          | left=nonOrExpr op=('<' | '<=' | '==' | NEQ
+                       | '>=' | '>') NL* right=nonOrExpr      # binaryOp
+          | left=nonOrExpr op='&' NL* right=nonOrExpr         # binaryOp
+          | left=nonOrExpr op='^' NL* right=nonOrExpr         # binaryOp
+          | NOT nonOrExpr                                     # booleanNot
           | NULL                                              # null
           | BOOLEAN                                           # boolean
           | RECURSE                                           # recurse
@@ -114,32 +141,22 @@ expression:
           | DOUBLE_LIT                                        # double
           | CHAR_LIT                                          # charLiteral
           | (STRING | MULTILINE_STRING | RAW_STRING | RAW_MULTILINE_STRING) # string
-          // "return" and "break" are prefix alternatives, so their operands are parsed at this
-          // alternative's precedence. They must therefore come last, or "return a + b" / "break a + b"
-          // would parse as "(return a) + b".
-          | RETURN expression                                 # returnExpression
-          // "forever" acknowledges an expression that never ends (a loop or a recursion
-          // without an exit, docs/design/bip024_tail-calls.md): its value is the expression's.
-          | FOREVER expression                                # foreverExpression
-          | BREAK expression?                                 # breakExpression
-          | CONTINUE                                          # continueExpression
-          | THROW expression                                  # throwExpression
           ;
 
-catchClause: CATCH (NL* name=ID)? (':' type)? THEN NL* catchBlock=block;
+catchClause: CATCH (NL* name=(ID | IO))? (':' type)? THEN NL* catchBlock=block;
 
 caseClause: CASE NL* pattern (NL* IF NL* guard=expression)? NL* THEN NL* armBlock=block;
 
-elseClause: ELSE (NL* DEF name=ID NL* THEN)? NL* elseBlock=block;
+elseClause: ELSE (NL* DEF name=(ID | IO) NL* THEN)? NL* elseBlock=block;
 
 pattern: atomicPattern ('|' NL* atomicPattern)*;
 
 atomicPattern
-    : DEF name=ID (':' patternBindingType patternArgs?)?        # bindingPattern
+    : DEF name=(ID | IO) (':' patternBindingType patternArgs?)? # bindingPattern
     | IS NL* patternType patternArgs?                           # typeOrDestructurePattern
-    | op=('<' | '<=' | '>' | '>=' | '==' | NEQ) NL* rhs=expression # relationalPattern
-    | IN NL* container=expression                               # membershipPattern
-    | expr=expression                                           # valuePattern
+    | op=('<' | '<=' | '>' | '>=' | '==' | NEQ) NL* rhs=nonOrExpr # relationalPattern
+    | IN NL* container=nonOrExpr                                # membershipPattern
+    | expr=nonOrExpr                                            # valuePattern
     ;
 
 patternType: nullableType ('&' NL* nullableType)*;
@@ -154,7 +171,7 @@ patternArgs
 
 patternArg: (memberName ':')? pattern;
 
-restPattern: ELLIPSIS (DEF name=ID)?;
+restPattern: ELLIPSIS (DEF name=(ID | IO))?;
 
 ifExpr: IF test=expression THEN NL* thenBlock=block
         (NL* ELSE NL* (elseIf=ifExpr | elseBlock=block))?;
@@ -166,19 +183,19 @@ classParameters: '(' NL* classParam (NL* ',' NL* classParam)* (NL* ',' NL* kwSep
                | '(' NL* kwSep=ELLIPSIS (NL* ',' NL* kwParam+=classParam)* NL* ')'
                | '(' NL* ')';
 
-classParam: PRIVATE? (DEF | VAR)? paramModifier* ID (':' type)? ('=' NL* defaultValue=expression)?;
+classParam: PRIVATE? (DEF | VAR)? paramModifier* ident (':' type)? ('=' NL* defaultValue=expression)?;
 
 fnParameters: '(' NL* fnParam (NL* ',' NL* fnParam)* (NL* ',' NL* kwSep=ELLIPSIS (NL* ',' NL* kwParam+=fnParam)*)? NL* ')'
             | '(' NL* kwSep=ELLIPSIS (NL* ',' NL* kwParam+=fnParam)* NL* ')'
             | '(' NL* ')';
 
-fnParam: VAR? paramModifier* ID (':' type rest=(ELLIPSIS | Q_ELLIPSIS)?)? ('=' NL* defaultValue=expression)?;
+fnParam: VAR? paramModifier* ident (':' type rest=(ELLIPSIS | Q_ELLIPSIS)?)? ('=' NL* defaultValue=expression)?;
 
 fnTypeParameters: '(' NL* fnTypeParam (NL* ',' NL* fnTypeParam)* (NL* ',' NL* kwSep=ELLIPSIS (NL* ',' NL* kwParam+=fnTypeParam)*)? NL* ')'
                 | '(' NL* kwSep=ELLIPSIS (NL* ',' NL* kwParam+=fnTypeParam)* NL* ')'
                 | '(' NL* ')';
 
-fnTypeParam: paramModifier* (ID ':')? type rest=(ELLIPSIS | Q_ELLIPSIS)? ('=' NL* optional=ELLIPSIS)?;
+fnTypeParam: paramModifier* (ident ':')? type rest=(ELLIPSIS | Q_ELLIPSIS)? ('=' NL* optional=ELLIPSIS)?;
 
 paramModifier: MUT | SHARED | UNIQUE;
 
@@ -215,7 +232,7 @@ simpleType: frozen=FROZEN? typeName ( OF ( '(' NL* type (NL* ',' NL* type)* NL* 
                                     | nullMod=('?' | '!')? );
 
 typeName: coreTypeKeyword
-        | ID ('.' memberName)*
+        | ident ('.' memberName)*
         ;
 
 // Tokens
@@ -269,6 +286,12 @@ MUL: '*';
 FLOOR_DIV_ASSIGN: '//=';
 FLOOR_DIV: '//';
 DIV: '/';
+USHR_ASSIGN: '>>>=';
+SHL_ASSIGN: '<<=';
+SHR_ASSIGN: '>>=';
+USHR: '>>>';
+SHL: '<<';
+SHR: '>>';
 LT: '<';
 LTE: '<=';
 EQ: '==';
@@ -283,6 +306,9 @@ PLUS_ASSIGN: '+=';
 MINUS_ASSIGN: '-=';
 MUL_ASSIGN: '*=';
 DIV_ASSIGN: '/=';
+AMP_ASSIGN: '&=';
+PIPE_ASSIGN: '|=';
+CARET_ASSIGN: '^=';
 Q_ELLIPSIS: '?...';
 ELLIPSIS: '...';
 RANGE_EXCL: '..<';
@@ -292,6 +318,8 @@ SAFE_DOT: '?.';
 ARROW: '->';
 PIPE: '|';
 AMP: '&';
+CARET: '^';
+TILDE: '~';
 QUESTION: '?';
 LPAREN: '(';
 RPAREN: ')';

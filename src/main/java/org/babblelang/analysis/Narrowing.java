@@ -72,13 +72,14 @@ final class Narrowing {
                 : b;
     }
 
-    TypeEnv.Refinement extractRefinement(BabbleParser.ExpressionContext expr) {
+    TypeEnv.Refinement extractRefinement(ParserRuleContext expr) {
+        expr = ScopeAnalysis.unwrap(expr);
         if (expr instanceof BabbleParser.BlockExpressionContext block
                 && block.block().expression().size() == 1) {
             return extractRefinement(block.block().expression(0));
         }
         if (expr instanceof BabbleParser.BooleanNotContext notCtx) {
-            return extractRefinement(notCtx.expression()).invert();
+            return extractRefinement(notCtx.nonOrExpr()).invert();
         }
         if (expr instanceof BabbleParser.BooleanOpContext opCtx) {
             TypeEnv.Refinement left = extractRefinement(opCtx.left);
@@ -94,7 +95,7 @@ final class Narrowing {
         if (expr instanceof BabbleParser.BinaryOpContext opCtx
                 && (opCtx.op.getType() == BabbleLexer.EQ
                         || opCtx.op.getType() == BabbleLexer.NEQ)) {
-            BabbleParser.ExpressionContext other = null;
+            ParserRuleContext other = null;
             if (isNullLiteral(opCtx.right)) {
                 other = opCtx.left;
             } else if (isNullLiteral(opCtx.left)) {
@@ -156,24 +157,27 @@ final class Narrowing {
         return TypeEnv.Refinement.EMPTY;
     }
 
-    private static boolean isNullLiteral(BabbleParser.ExpressionContext expr) {
+    private static boolean isNullLiteral(ParserRuleContext expr) {
+        expr = ScopeAnalysis.unwrap(expr);
         while (expr instanceof BabbleParser.BlockExpressionContext block
                 && block.block().expression().size() == 1) {
-            expr = block.block().expression(0);
+            expr = ScopeAnalysis.unwrap(block.block().expression(0));
         }
         return expr instanceof BabbleParser.NullContext;
     }
 
-    ParserRuleContext narrowableDeclaration(BabbleParser.ExpressionContext expr) {
+    ParserRuleContext narrowableDeclaration(ParserRuleContext expr) {
+        expr = ScopeAnalysis.unwrap(expr);
         while (expr instanceof BabbleParser.BlockExpressionContext block
                 && block.block().expression().size() == 1) {
-            expr = block.block().expression(0);
+            expr = ScopeAnalysis.unwrap(block.block().expression(0));
         }
-        if (expr instanceof BabbleParser.SelectorContext selector
-                && selector.expression() == null) {
+        if (expr instanceof BabbleParser.SelectorContext selector && selector.nonOrExpr() == null) {
             Object resolved =
                     TypeChecker.resolveName(
-                            selector, selector.ID().getText(), checker.occurrenceScope(selector));
+                            selector,
+                            selector.ident().getText(),
+                            checker.occurrenceScope(selector));
             // A for loop's variable, catch clause variable, or match pattern variable is a fresh
             // read-only binding: narrowable too.
             if (resolved instanceof BabbleParser.DefExpressionContext

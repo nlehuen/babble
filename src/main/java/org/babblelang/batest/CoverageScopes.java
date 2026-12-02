@@ -21,6 +21,7 @@ public final class CoverageScopes {
         OPTIMIZER_O2("Optimizer (-O2)", List.of("O2")),
         FRONT_END("Shared Front-End (analysis)", List.of("O1")),
         SHARED_RUNTIME("Shared Runtime (combined)", List.of("interpret", "O0", "O1", "O2")),
+        STDLIB("Stdlib (std/**/*.ba)", List.of("O1")),
         EXCLUDED("Excluded", List.of());
 
         private final String label;
@@ -109,7 +110,8 @@ public final class CoverageScopes {
                     "org.babblelang.opt.hir.PipelineRewritePass",
                     "org.babblelang.opt.hir.HirPipelineLifter",
                     "org.babblelang.opt.hir.HirPipelineAnalysis",
-                    "org.babblelang.opt.hir.HirPipelineLowerer");
+                    "org.babblelang.opt.hir.HirPipelineLowerer",
+                    "org.babblelang.opt.hir.HirStdFuncRewriter");
 
     private CoverageScopes() {}
 
@@ -121,6 +123,9 @@ public final class CoverageScopes {
     public static Scope scopeOf(String qualifiedClass) {
         int dollar = qualifiedClass.indexOf('$');
         String topClass = dollar >= 0 ? qualifiedClass.substring(0, dollar) : qualifiedClass;
+        if (qualifiedClass.startsWith("babble.std.")) {
+            return Scope.STDLIB;
+        }
         if (qualifiedClass.startsWith("org.babblelang.parser.")
                 || qualifiedClass.startsWith("org.babblelang.format.")
                 || qualifiedClass.startsWith("org.babblelang.batest.")

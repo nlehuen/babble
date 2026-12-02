@@ -61,9 +61,9 @@ public final class LoweringMetadata {
      * (lo..<hi).step(k)} ({@code BIP038}).
      */
     public record RangePatternSource(
-            BabbleParser.ExpressionContext lo,
-            BabbleParser.ExpressionContext hi,
-            BabbleParser.ExpressionContext step,
+            ParserRuleContext lo,
+            ParserRuleContext hi,
+            ParserRuleContext step,
             boolean inclusive,
             PrimitiveKind elemKind,
             boolean stringElement) {}

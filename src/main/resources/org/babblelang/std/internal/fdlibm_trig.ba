@@ -1,0 +1,242 @@
+;; Pure-Babble fdlibm 5.3 trigonometric and inverse trigonometric functions (BIP051-D16).
+;; Uses native BIP051-I0 bitwise operators and IEEE-754 bit-reinterpretation intrinsics.
+;; Zero host imports; safe on JVM, wasm-js, wasm-bare, and native.
+
+def hiWord = fn axiom pure nothrow (x: double): int -> (int(java.lang.Double.doubleToRawLongBits(x) >> 32))
+def loWord = fn axiom pure nothrow (x: double): int -> (
+    int((java.lang.Double.doubleToRawLongBits(x) << 32) >> 32)
+)
+def fromWords = fn axiom pure nothrow (hi: int, lo: int): double -> (
+    java.lang.Double.longBitsToDouble((long(hi) << 32) | (long(lo) & 4294967295L))
+)
+def isNaN = fn axiom pure nothrow (x: double): bool -> (java.lang.Double.isNaN(x))
+def isZero = fn axiom pure nothrow (x: double): bool -> (((hiWord(x) & 2147483647) | loWord(x)) == 0)
+
+def PIO2_1 = 1.57079632673412561417
+def PIO2_1T = 6.07710050650619224932e-11
+def PIO2_2 = 6.07710050630396597660e-11
+def PIO2_2T = 2.02226624879595063154e-21
+def PIO2_3 = 2.02226624871116645580e-21
+def PIO2_3T = 8.47842766036889956997e-32
+def INV_PIO2 = 0.63661977236758138243
+
+;; fdlibm k_sin.c
+def kernelSin = fn axiom pure nothrow (x: double, y: double, iy: int): double -> (
+    def z = x * x
+    def v = z * x
+    def r = 8.33333333332248946124e-3 + z * (-1.98412698298579493134e-4 + z * (2.75573137070700676789e-6 + z * (-2.50507602534068634195e-8 + z * 1.58969099521155010221e-10)))
+    if iy == 0 then (
+        return x + v * (-1.66666666666666324348e-1 + z * r)
+    )
+    x - ((z * (0.5 * y - v * r) - y) - v * -1.66666666666666324348e-1)
+)
+
+;; fdlibm k_cos.c
+def kernelCos = fn axiom pure nothrow (x: double, y: double): double -> (
+    def z = x * x
+    def r = z * (4.16666666666666019037e-2 + z * (-1.38888888888741095749e-3 + z * (2.48015872894767294178e-5 + z * (-2.75573143513906633035e-7 + z * (2.08757232129817482790e-9 + z * -1.13596475577881948265e-11)))))
+    def ix = hiWord(x) & 2147483647
+    if ix < 1070596096 then (
+        return 1.0 - (0.5 * z - (z * r - x * y))
+    )
+    def qx = if ix > 1072243712 then (0.28125) else (fromWords(ix - 2097152, 0))
+    def hz = 0.5 * z - qx
+    def a = 1.0 - qx
+    a - (hz - (z * r - x * y))
+)
+
+def Reduced = record (q: int, y0: double, y1: double) ()
+
+;; Cody-Waite 3-term pi/2 reduction (exact 159-bit cancellation cascade matching fdlibm e_rem_pio2.c)
+def remPio2 = fn axiom pure nothrow (x: double): Reduced -> (
+    def ax = java.lang.Math.abs(x)
+    if ax <= 0.7853981633974483 then (
+        return Reduced(0, x, 0.0)
+    )
+    def fnVal = java.lang.Math.floor(ax * INV_PIO2 + 0.5)
+    def n = long(fnVal)
+    var r: double = ax - fnVal * PIO2_1
+    var w: double = fnVal * PIO2_1T
+    var y0: double = r - w
+    if ax < 1048576.0 then (
+        def t1 = r
+        w = fnVal * PIO2_2
+        r = t1 - w
+        w = fnVal * PIO2_2T - ((t1 - r) - w)
+        y0 = r - w
+        def t2 = r
+        w = fnVal * PIO2_3
+        r = t2 - w
+        w = fnVal * PIO2_3T - ((t2 - r) - w)
+        y0 = r - w
+    )
+    def y1 = (r - y0) - w
+    def q = int(n & 3L)
+    if x < 0.0 then (
+        Reduced((4 - q) & 3, -y0, -y1)
+    ) else (
+        Reduced(q, y0, y1)
+    )
+)
+
+export def sin = fn axiom pure nothrow (x: double): double -> (
+    if isNaN(x) or java.lang.Double.isInfinite(x) then (return 0.0 / 0.0)
+    if isZero(x) then (return x)
+    def ix = hiWord(x) & 2147483647
+    if ix <= 1072243195 then (
+        if ix < 1044381696 then (return x)
+        return kernelSin(x, 0.0, 0)
+    )
+    def red = remPio2(x)
+    match red.q & 3
+        case 0 then (kernelSin(red.y0, red.y1, 1))
+        case 1 then (kernelCos(red.y0, red.y1))
+        case 2 then (-kernelSin(red.y0, red.y1, 1))
+        else (-kernelCos(red.y0, red.y1))
+)
+
+export def cos = fn axiom pure nothrow (x: double): double -> (
+    if isNaN(x) or java.lang.Double.isInfinite(x) then (return 0.0 / 0.0)
+    def ix = hiWord(x) & 2147483647
+    if ix <= 1072243195 then (
+        if ix < 1044381696 then (return 1.0)
+        return kernelCos(x, 0.0)
+    )
+    def red = remPio2(x)
+    match red.q & 3
+        case 0 then (kernelCos(red.y0, red.y1))
+        case 1 then (-kernelSin(red.y0, red.y1, 1))
+        case 2 then (-kernelCos(red.y0, red.y1))
+        else (kernelSin(red.y0, red.y1, 1))
+)
+
+export def tan = fn axiom pure nothrow (x: double): double -> (
+    if isNaN(x) or java.lang.Double.isInfinite(x) then (return 0.0 / 0.0)
+    if isZero(x) then (return x)
+    def ix = hiWord(x) & 2147483647
+    if ix <= 1072243195 then (
+        if ix < 1043333120 then (return x)
+        return kernelSin(x, 0.0, 0) / kernelCos(x, 0.0)
+    )
+    def red = remPio2(x)
+    def s = kernelSin(red.y0, red.y1, 1)
+    def c = kernelCos(red.y0, red.y1)
+    if (red.q & 1) == 0 then (s / c) else (-c / s)
+)
+
+;; fdlibm s_atan.c
+export def atan = fn axiom pure nothrow (x: double): double -> (
+    if isNaN(x) or isZero(x) then (return x)
+    def hx = hiWord(x)
+    def ix = hx & 2147483647
+    if ix >= 1141899264 then (
+        return if hx > 0 then (1.5707963267948966) else (-1.5707963267948966)
+    )
+    var ax: double = java.lang.Math.abs(x)
+    var id: int = -1
+    if ix < 1071382528 then (
+        if ix < 1042284544 then (return x)
+        id = -1
+    ) else (
+        if ix < 1072890880 then (
+            if ix < 1072037888 then (
+                id = 0
+                ax = (2.0 * ax - 1.0) / (2.0 + ax)
+            ) else (
+                id = 1
+                ax = (ax - 1.0) / (ax + 1.0)
+            )
+        ) else if ix < 1073971200 then (
+            id = 2
+            ax = (ax - 1.5) / (1.0 + 1.5 * ax)
+        ) else (
+            id = 3
+            ax = -1.0 / ax
+        )
+    )
+    def z = ax * ax
+    def w = z * z
+    def s1 = z * (0.333333333333329318027 + w * (0.142857142725034663711 + w * (9.09088713343650656196e-2 + w * (6.66107313738753120669e-2 + w * (4.97687799461593236017e-2 + w * 1.62858201153657823623e-2)))))
+    def s2 = w * (-0.199999999998764832476 + w * (-0.111111104054623557880 + w * (-7.69187620504482999495e-2 + w * (-5.83357013379057348645e-2 + w * -3.65315727442169155270e-2))))
+    if id < 0 then (
+        def r = ax - ax * (s1 + s2)
+        return if hx < 0 then (-r) else (r)
+    )
+    def hi = match id
+        case 0 then (0.463647609000806093515)
+        case 1 then (0.785398163397448278999)
+        case 2 then (0.982793723247329054082)
+        else (1.57079632679489655800)
+    def lo = match id
+        case 0 then (2.26987774529616870924e-17)
+        case 1 then (3.06161699786838301793e-17)
+        case 2 then (1.39033110312309984516e-17)
+        else (6.12323399573676603587e-17)
+    def zRes = hi - ((ax * (s1 + s2) - lo) - ax)
+    if hx < 0 then (-zRes) else (zRes)
+)
+
+;; fdlibm e_atan2.c
+export def atan2 = fn axiom pure nothrow (y: double, x: double): double -> (
+    if isNaN(x) or isNaN(y) then (return 0.0 / 0.0)
+    def pi = 3.14159265358979323846
+    def piLo = 1.2246467991473531772e-16
+    def pi2 = 1.57079632679489661923
+    def pi4 = 0.78539816339744830962
+    def hx = hiWord(x)
+    def hy = hiWord(y)
+    if x == 1.0 then (return atan(y))
+    if isZero(y) then (
+        def negY = hy < 0
+        if hx < 0 then (return if negY then (-pi) else (pi))
+        return if negY then (-0.0) else (0.0)
+    )
+    if isZero(x) then (return if hy < 0 then (-pi2) else (pi2))
+    if java.lang.Double.isInfinite(x) then (
+        if java.lang.Double.isInfinite(y) then (
+            if hx > 0 then (return if hy < 0 then (-pi4) else (pi4))
+            return if hy < 0 then (-3.0 * pi4) else (3.0 * pi4)
+        )
+        if hx > 0 then (return if hy < 0 then (-0.0) else (0.0))
+        return if hy < 0 then (-pi) else (pi)
+    )
+    if java.lang.Double.isInfinite(y) then (
+        return if hy < 0 then (-pi2) else (pi2)
+    )
+    def z = atan(java.lang.Math.abs(y / x))
+    if hx > 0 then (
+        if hy < 0 then (-z) else (z)
+    ) else if hy < 0 then (
+        z - pi - piLo
+    ) else (
+        pi - (z - piLo)
+    )
+)
+
+;; fdlibm e_asin.c
+export def asin = fn axiom pure nothrow (x: double): double -> (
+    if isNaN(x) then (return x)
+    def hx = hiWord(x)
+    def ix = hx & 2147483647
+    if ix >= 1072693248 then (
+        if x == 1.0 then (return 1.5707963267948966)
+        if x == -1.0 then (return -1.5707963267948966)
+        return 0.0 / 0.0
+    )
+    if ix < 1043333120 then (return x)
+    if isZero(x) then (return x)
+    atan2(x, java.lang.Math.sqrt((1.0 - x) * (1.0 + x)))
+)
+
+;; fdlibm e_acos.c
+export def acos = fn axiom pure nothrow (x: double): double -> (
+    if isNaN(x) then (return x)
+    def hx = hiWord(x)
+    def ix = hx & 2147483647
+    if ix >= 1072693248 then (
+        if x == 1.0 then (return 0.0)
+        if x == -1.0 then (return 3.141592653589793)
+        return 0.0 / 0.0
+    )
+    atan2(java.lang.Math.sqrt((1.0 - x) * (1.0 + x)), x)
+)

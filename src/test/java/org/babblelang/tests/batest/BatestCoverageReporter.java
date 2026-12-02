@@ -39,20 +39,23 @@ public final class BatestCoverageReporter {
     static final double DEFAULT_MIN_COMBINED_PCT = 90.0;
 
     public enum Scope {
-        INTERPRETER("Interpreter (impl.*)", "interpreter"),
-        COMPILER("Compiler (-O0)", "compiler"),
-        OPTIMIZER("Optimizer (-O1)", "optimizer"),
-        OPTIMIZER_O2("Optimizer (-O2)", "optimizerO2"),
-        FRONT_END("Shared Front-End (analysis)", "frontEnd"),
-        SHARED_RUNTIME("Shared Runtime (combined)", "sharedRuntime"),
-        EXCLUDED("Excluded", "excluded");
+        INTERPRETER("Interpreter (impl.*)", "interpreter", true),
+        COMPILER("Compiler (-O0)", "compiler", true),
+        OPTIMIZER("Optimizer (-O1)", "optimizer", true),
+        OPTIMIZER_O2("Optimizer (-O2)", "optimizerO2", true),
+        FRONT_END("Shared Front-End (analysis)", "frontEnd", true),
+        SHARED_RUNTIME("Shared Runtime (combined)", "sharedRuntime", true),
+        STDLIB("Stdlib (std/**/*.ba)", "stdlib", false),
+        EXCLUDED("Excluded", "excluded", false);
 
         final String label;
         final String jsonKey;
+        final boolean gated;
 
-        Scope(String label, String jsonKey) {
+        Scope(String label, String jsonKey, boolean gated) {
             this.label = label;
             this.jsonKey = jsonKey;
+            this.gated = gated;
         }
     }
 
@@ -63,7 +66,8 @@ public final class BatestCoverageReporter {
                     Scope.OPTIMIZER,
                     Scope.OPTIMIZER_O2,
                     Scope.FRONT_END,
-                    Scope.SHARED_RUNTIME);
+                    Scope.SHARED_RUNTIME,
+                    Scope.STDLIB);
 
     public enum SortMode {
         SCORE("score = (missedBr+1)*(missedLn+1)-1"),
@@ -309,9 +313,14 @@ public final class BatestCoverageReporter {
 
         String shortName() {
             String prefix = "org.babblelang.";
-            return qualifiedClass.startsWith(prefix)
-                    ? qualifiedClass.substring(prefix.length())
-                    : qualifiedClass;
+            if (qualifiedClass.startsWith(prefix)) {
+                return qualifiedClass.substring(prefix.length());
+            }
+            String babblePrefix = "babble.";
+            if (qualifiedClass.startsWith(babblePrefix)) {
+                return qualifiedClass.substring(babblePrefix.length());
+            }
+            return qualifiedClass;
         }
 
         boolean hasUncovered() {
@@ -346,10 +355,38 @@ public final class BatestCoverageReporter {
             Path combinedCompileO0,
             Path combinedOpt,
             Path combinedOptO2,
+            Path unitStdlibXml,
+            Path combinedStdlibXml,
             double minLinePct,
             double minBranchPct,
             Path gateFile,
             boolean updateFloors) {
+        UnitCoverageInputs(
+                Path unitXml,
+                Path combinedInterpret,
+                Path combinedCompile,
+                Path combinedCompileO0,
+                Path combinedOpt,
+                Path combinedOptO2,
+                double minLinePct,
+                double minBranchPct,
+                Path gateFile,
+                boolean updateFloors) {
+            this(
+                    unitXml,
+                    combinedInterpret,
+                    combinedCompile,
+                    combinedCompileO0,
+                    combinedOpt,
+                    combinedOptO2,
+                    null,
+                    null,
+                    minLinePct,
+                    minBranchPct,
+                    gateFile,
+                    updateFloors);
+        }
+
         UnitCoverageInputs(
                 Path unitXml,
                 Path combinedInterpret,
@@ -366,6 +403,8 @@ public final class BatestCoverageReporter {
                     combinedCompileO0,
                     combinedOpt,
                     combinedOptO2,
+                    null,
+                    null,
                     minLinePct,
                     minBranchPct,
                     null,
@@ -494,6 +533,7 @@ public final class BatestCoverageReporter {
         final List<FileCoverage> canonicalClasses = new ArrayList<>();
         final boolean hasCompileO0Cov;
         final boolean hasMirCov;
+        final boolean hasStdlibCov;
         Counter sharedInterpLines = new Counter(0, 0);
         Counter sharedInterpBranches = new Counter(0, 0);
         Counter sharedCompileLines = new Counter(0, 0);
@@ -501,15 +541,17 @@ public final class BatestCoverageReporter {
         Counter sharedCompileO0Lines = new Counter(0, 0);
         Counter sharedCompileO0Branches = new Counter(0, 0);
 
-        CoverageView(boolean hasCompileO0Cov, boolean hasMirCov) {
+        CoverageView(boolean hasCompileO0Cov, boolean hasMirCov, boolean hasStdlibCov) {
             this.hasCompileO0Cov = hasCompileO0Cov;
             this.hasMirCov = hasMirCov;
+            this.hasStdlibCov = hasStdlibCov;
         }
 
-        /** The scopes this view reports ({@code -O2} only when its report exists). */
+        /** The scopes this view reports ({@code -O2} and stdlib only when their reports exist). */
         List<Scope> scopes() {
             return REPORT_SCOPES.stream()
                     .filter(sc -> sc != Scope.OPTIMIZER_O2 || hasMirCov)
+                    .filter(sc -> sc != Scope.STDLIB || hasStdlibCov)
                     .toList();
         }
     }
@@ -541,6 +583,49 @@ public final class BatestCoverageReporter {
                         System.getProperty(
                                 "batest.jacocoOptO2", "target/site/jacoco-opt-O2/jacoco.xml"));
         Path sourceRoot = Path.of(System.getProperty("batest.sourceRoot", "src/main/java"));
+        Path stdlibSourceRoot =
+                Path.of(
+                        System.getProperty(
+                                "batest.stdlibSourceRoot", "src/main/resources/org/babblelang"));
+        Path xmlStdlib =
+                Path.of(
+                        System.getProperty(
+                                "batest.jacocoStdlib", "target/site/jacoco-stdlib/jacoco.xml"));
+        Path xmlUnitStdlib =
+                Path.of(
+                        System.getProperty(
+                                "batest.jacocoUnitStdlib",
+                                "target/site/jacoco-unit-stdlib/jacoco.xml"));
+        Path xmlCombinedStdlib =
+                Path.of(
+                        System.getProperty(
+                                "batest.jacocoCombinedStdlib",
+                                "target/site/jacoco-combined-stdlib/jacoco.xml"));
+        Path compileExec =
+                Path.of(
+                        System.getProperty(
+                                "batest.jacocoCompileExec", "target/jacoco-compile.exec"));
+        Path unitExec =
+                Path.of(System.getProperty("batest.jacocoUnitExec", "target/jacoco-unit.exec"));
+        Path combinedCompileExec =
+                Path.of(
+                        System.getProperty(
+                                "batest.jacocoCombinedCompileExec",
+                                "target/jacoco-combined-compile.exec"));
+        StdlibCoverageReport.Result stdlibResult =
+                StdlibCoverageReport.generate(
+                        stdlibSourceRoot,
+                        compileExec,
+                        xmlStdlib,
+                        unitExec,
+                        xmlUnitStdlib,
+                        combinedCompileExec,
+                        xmlCombinedStdlib);
+        if (!stdlibResult.classIdMismatches().isEmpty()) {
+            System.out.println(
+                    "WARNING: stdlib classId mismatch between normal and portable builds: "
+                            + stdlibResult.classIdMismatches());
+        }
         String filter = System.getProperty("batest.filter", "").trim();
         String inspect = System.getProperty("batest.inspect", "").trim();
         double minLinePct =
@@ -582,6 +667,8 @@ public final class BatestCoverageReporter {
                                 System.getProperty(
                                         "batest.jacocoCombinedOptO2",
                                         "target/site/jacoco-combined-opt-O2/jacoco.xml")),
+                        xmlUnitStdlib,
+                        xmlCombinedStdlib,
                         Double.parseDouble(
                                 System.getProperty(
                                                 "batest.minCombinedLinePct",
@@ -606,7 +693,9 @@ public final class BatestCoverageReporter {
                 xmlCompileO0,
                 xmlOpt,
                 xmlOptO2,
+                xmlStdlib,
                 sourceRoot,
+                stdlibSourceRoot,
                 filter,
                 inspect,
                 minLinePct,
@@ -886,6 +975,49 @@ public final class BatestCoverageReporter {
             PrintStream out,
             UnitCoverageInputs unitInputs)
             throws Exception {
+        run(
+                reportDir,
+                xmlInterpret,
+                xmlCompile,
+                xmlCompileO0,
+                xmlOpt,
+                xmlMir,
+                null,
+                sourceRoot,
+                null,
+                filter,
+                inspect,
+                minLinePct,
+                minBranchPct,
+                topPerScope,
+                sortMode,
+                out,
+                unitInputs);
+    }
+
+    /**
+     * The full report including optional stdlib ({@code .ba} files under {@code
+     * src/main/resources/org/babblelang}) coverage XML and source root.
+     */
+    static void run(
+            Path reportDir,
+            Path xmlInterpret,
+            Path xmlCompile,
+            Path xmlCompileO0,
+            Path xmlOpt,
+            Path xmlMir,
+            Path xmlStdlib,
+            Path sourceRoot,
+            Path stdlibSourceRoot,
+            String filter,
+            String inspect,
+            double minLinePct,
+            double minBranchPct,
+            int topPerScope,
+            SortMode sortMode,
+            PrintStream out,
+            UnitCoverageInputs unitInputs)
+            throws Exception {
         Files.createDirectories(reportDir);
 
         Map<CaseKey, RecordedOutcome> interpretOutcomes =
@@ -1041,6 +1173,8 @@ public final class BatestCoverageReporter {
         Map<String, FileCoverage> optCov = hasOptCov ? parseJacocoXml(xmlOpt) : Map.of();
         boolean hasMirCov = xmlMir != null && Files.isRegularFile(xmlMir);
         Map<String, FileCoverage> mirCov = hasMirCov ? parseJacocoXml(xmlMir) : Map.of();
+        boolean hasStdlibCov = xmlStdlib != null && Files.isRegularFile(xmlStdlib);
+        Map<String, FileCoverage> stdlibCov = hasStdlibCov ? parseJacocoXml(xmlStdlib) : Map.of();
 
         CoverageView batest =
                 buildView(
@@ -1049,9 +1183,11 @@ public final class BatestCoverageReporter {
                         compileO0Cov,
                         optCov,
                         mirCov,
+                        stdlibCov,
                         hasCompileO0Cov,
                         hasOptCov,
-                        hasMirCov);
+                        hasMirCov,
+                        hasStdlibCov);
         EnumMap<Scope, Counter> scopeLines = batest.lines;
         EnumMap<Scope, Counter> scopeBranches = batest.branches;
         List<FileCoverage> canonicalClasses = batest.canonicalClasses;
@@ -1061,6 +1197,10 @@ public final class BatestCoverageReporter {
         CoverageView combinedView = null;
         if (unitInputs != null && Files.isRegularFile(unitInputs.unitXml())) {
             Map<String, FileCoverage> unitCov = parseJacocoXml(unitInputs.unitXml());
+            Map<String, FileCoverage> unitStdlibCov = parseIfPresent(unitInputs.unitStdlibXml());
+            Map<String, FileCoverage> combinedStdlibCov =
+                    parseIfPresent(unitInputs.combinedStdlibXml());
+            boolean hasCombinedStdlibCov = hasStdlibCov || !combinedStdlibCov.isEmpty();
             unitView =
                     buildView(
                             unitCov,
@@ -1068,9 +1208,11 @@ public final class BatestCoverageReporter {
                             unitCov,
                             unitCov,
                             unitCov,
+                            unitStdlibCov,
                             hasCompileO0Cov,
                             hasOptCov,
-                            hasMirCov);
+                            hasMirCov,
+                            hasCombinedStdlibCov);
             combinedView =
                     buildView(
                             parseIfPresent(unitInputs.combinedInterpret()),
@@ -1078,9 +1220,11 @@ public final class BatestCoverageReporter {
                             parseIfPresent(unitInputs.combinedCompileO0()),
                             parseIfPresent(unitInputs.combinedOpt()),
                             parseIfPresent(unitInputs.combinedOptO2()),
+                            combinedStdlibCov,
                             hasCompileO0Cov,
                             hasOptCov,
-                            hasMirCov);
+                            hasMirCov,
+                            hasCombinedStdlibCov);
         }
 
         EnumMap<Scope, Integer> scopeClassCounts = new EnumMap<>(Scope.class);
@@ -1123,7 +1267,8 @@ public final class BatestCoverageReporter {
                 enforceGate,
                 minLinePct,
                 minBranchPct,
-                sourceRoot);
+                sourceRoot,
+                stdlibSourceRoot);
         writeSummaryJson(
                 reportDir.resolve("summary.json"),
                 filter,
@@ -1157,6 +1302,9 @@ public final class BatestCoverageReporter {
                 batest.sharedCompileBranches,
                 scopeLines.get(Scope.SHARED_RUNTIME),
                 scopeBranches.get(Scope.SHARED_RUNTIME),
+                hasStdlibCov,
+                scopeLines.get(Scope.STDLIB),
+                scopeBranches.get(Scope.STDLIB),
                 canonicalClasses,
                 hotspotsByScope,
                 sortMode,
@@ -1187,6 +1335,7 @@ public final class BatestCoverageReporter {
                 scopeLines,
                 scopeBranches,
                 hasMirCov,
+                hasStdlibCov,
                 batest.sharedInterpLines,
                 batest.sharedInterpBranches,
                 hasCompileO0Cov,
@@ -1206,6 +1355,7 @@ public final class BatestCoverageReporter {
                 inspect,
                 canonicalClasses,
                 sourceRoot,
+                stdlibSourceRoot,
                 unitInputs,
                 gate,
                 unitView,
@@ -1222,7 +1372,10 @@ public final class BatestCoverageReporter {
         if (enforceGate) {
             List<String> belowLines = new ArrayList<>();
             List<String> belowBranches = new ArrayList<>();
-            for (Scope scope : REPORT_SCOPES) {
+            for (Scope scope : batest.scopes()) {
+                if (!scope.gated) {
+                    continue;
+                }
                 if (enforceLineGate) {
                     checkThreshold(
                             belowLines, scope.label, scopeLines.get(scope), minLinePct, "ln");
@@ -1269,6 +1422,9 @@ public final class BatestCoverageReporter {
                 List<String> belowLines = new ArrayList<>();
                 List<String> belowBranches = new ArrayList<>();
                 for (Scope scope : combinedView.scopes()) {
+                    if (!scope.gated) {
+                        continue;
+                    }
                     Double target = gate.targets().get(scope);
                     String targetTag =
                             target == null
@@ -1373,7 +1529,31 @@ public final class BatestCoverageReporter {
             boolean hasCompileO0Cov,
             boolean hasOptCov,
             boolean hasMirCov) {
-        CoverageView view = new CoverageView(hasCompileO0Cov, hasMirCov);
+        return buildView(
+                interpCov,
+                compileCov,
+                compileO0Cov,
+                optCov,
+                mirCov,
+                Map.of(),
+                hasCompileO0Cov,
+                hasOptCov,
+                hasMirCov,
+                false);
+    }
+
+    static CoverageView buildView(
+            Map<String, FileCoverage> interpCov,
+            Map<String, FileCoverage> compileCov,
+            Map<String, FileCoverage> compileO0Cov,
+            Map<String, FileCoverage> optCov,
+            Map<String, FileCoverage> mirCov,
+            Map<String, FileCoverage> stdlibCov,
+            boolean hasCompileO0Cov,
+            boolean hasOptCov,
+            boolean hasMirCov,
+            boolean hasStdlibCov) {
+        CoverageView view = new CoverageView(hasCompileO0Cov, hasMirCov, hasStdlibCov);
         Map<String, FileCoverage> compilerSourceCov = hasCompileO0Cov ? compileO0Cov : compileCov;
         Map<String, FileCoverage> optSourceCov = hasOptCov ? optCov : compileCov;
         Map<String, FileCoverage> frontSourceCov =
@@ -1389,6 +1569,8 @@ public final class BatestCoverageReporter {
         Counter[] scopeMirBranches = new Counter[] {new Counter(0, 0)};
         Counter[] scopeFrontLines = new Counter[] {new Counter(0, 0)};
         Counter[] scopeFrontBranches = new Counter[] {new Counter(0, 0)};
+        Counter[] scopeStdlibLines = new Counter[] {new Counter(0, 0)};
+        Counter[] scopeStdlibBranches = new Counter[] {new Counter(0, 0)};
         Counter[] sharedInterpLines = new Counter[] {new Counter(0, 0)};
         Counter[] sharedInterpBranches = new Counter[] {new Counter(0, 0)};
         Counter[] sharedCompileLines = new Counter[] {new Counter(0, 0)};
@@ -1433,6 +1615,13 @@ public final class BatestCoverageReporter {
             if (fc.scope == Scope.FRONT_END) {
                 scopeFrontLines[0] = scopeFrontLines[0].plus(fc.lines);
                 scopeFrontBranches[0] = scopeFrontBranches[0].plus(fc.branches);
+            }
+        }
+
+        for (FileCoverage fc : stdlibCov.values()) {
+            if (fc.scope == Scope.STDLIB) {
+                scopeStdlibLines[0] = scopeStdlibLines[0].plus(fc.lines);
+                scopeStdlibBranches[0] = scopeStdlibBranches[0].plus(fc.branches);
             }
         }
 
@@ -1507,6 +1696,11 @@ public final class BatestCoverageReporter {
             }
         }
         canonicalClasses.addAll(sharedCombinedMap.values());
+        for (FileCoverage fc : stdlibCov.values()) {
+            if (fc.scope == Scope.STDLIB) {
+                canonicalClasses.add(fc);
+            }
+        }
 
         EnumMap<Scope, Counter> scopeLines = view.lines;
         EnumMap<Scope, Counter> scopeBranches = view.branches;
@@ -1522,6 +1716,8 @@ public final class BatestCoverageReporter {
         scopeBranches.put(Scope.FRONT_END, scopeFrontBranches[0]);
         scopeLines.put(Scope.SHARED_RUNTIME, sharedUnionLines[0]);
         scopeBranches.put(Scope.SHARED_RUNTIME, sharedUnionBranches[0]);
+        scopeLines.put(Scope.STDLIB, scopeStdlibLines[0]);
+        scopeBranches.put(Scope.STDLIB, scopeStdlibBranches[0]);
         view.sharedInterpLines = sharedInterpLines[0];
         view.sharedInterpBranches = sharedInterpBranches[0];
         view.sharedCompileLines = sharedCompileLines[0];
@@ -1793,6 +1989,7 @@ public final class BatestCoverageReporter {
             EnumMap<Scope, Counter> scopeLines,
             EnumMap<Scope, Counter> scopeBranches,
             boolean hasMirCov,
+            boolean hasStdlibCov,
             Counter shInterpL,
             Counter shInterpB,
             boolean hasCompileO0Cov,
@@ -1812,6 +2009,7 @@ public final class BatestCoverageReporter {
             String inspect,
             List<FileCoverage> canonicalClasses,
             Path sourceRoot,
+            Path stdlibSourceRoot,
             UnitCoverageInputs unitInputs,
             CoverageGateConfig gate,
             CoverageView unitView,
@@ -2002,6 +2200,25 @@ public final class BatestCoverageReporter {
                 enforceGate,
                 minLinePct,
                 minBranchPct);
+        if (hasStdlibCov) {
+            if (enforceGate && !Scope.STDLIB.gated) {
+                out.printf(
+                        Locale.ROOT,
+                        "%-27s  %s  %s  (not gated)%n",
+                        Scope.STDLIB.label,
+                        formatCounter(scopeLines.get(Scope.STDLIB)),
+                        formatCounter(scopeBranches.get(Scope.STDLIB)));
+            } else {
+                printScopeRow(
+                        out,
+                        Scope.STDLIB.label,
+                        scopeLines.get(Scope.STDLIB),
+                        scopeBranches.get(Scope.STDLIB),
+                        enforceGate,
+                        minLinePct,
+                        minBranchPct);
+            }
+        }
 
         if (unitInputs != null) {
             printCoverageBySource(
@@ -2031,8 +2248,9 @@ public final class BatestCoverageReporter {
             }
             Counter scL = scopeLines.get(scope);
             Counter scB = scopeBranches.get(scope);
-            int neededBr = enforceGate ? branchesNeeded(scB, minBranchPct) : 0;
-            int neededLn = enforceGate ? linesNeeded(scL, minLinePct) : 0;
+            boolean gateScope = enforceGate && scope.gated;
+            int neededBr = gateScope ? branchesNeeded(scB, minBranchPct) : 0;
+            int neededLn = gateScope ? linesNeeded(scL, minLinePct) : 0;
             String brNeedTag =
                     neededBr > 0 ? String.format(Locale.ROOT, " [NEED +%d br]", neededBr) : "";
             String lnNeedTag =
@@ -2099,7 +2317,7 @@ public final class BatestCoverageReporter {
                 "Inspect class(es) (no re-run):  mvn -q exec:java@batest-report -Pbatest -Dbatest.inspect=<Class[,Class2]> -Dbatest.minLinePct=0 -Dbatest.minBranchPct=0 -Dbatest.minCombinedLinePct=0 -Dbatest.minCombinedBranchPct=0");
 
         if (!inspect.isEmpty()) {
-            printInspect(out, inspect, canonicalClasses, sortMode, sourceRoot);
+            printInspect(out, inspect, canonicalClasses, sortMode, sourceRoot, stdlibSourceRoot);
         }
     }
 
@@ -2243,20 +2461,25 @@ public final class BatestCoverageReporter {
                                 ? "  " + "-".repeat(Math.max(24, gateCol.length()))
                                 : ""));
         for (Scope scope : combinedView.scopes()) {
-            String gateCell =
-                    enforceCombined
-                            ? "  "
-                                    + formatGateStatus(
-                                            combinedView.lines.get(scope),
-                                            combinedView.branches.get(scope),
-                                            gate.lineThreshold(unitInputs, scope),
-                                            gate.branchThreshold(unitInputs, scope))
-                                    + gateNote(
-                                            gate.targets().get(scope),
-                                            gate.branchFloors().get(scope),
-                                            combinedView.branches.get(scope),
-                                            gate.branchTarget(unitInputs, scope))
-                            : "";
+            String gateCell;
+            if (!enforceCombined) {
+                gateCell = "";
+            } else if (!scope.gated) {
+                gateCell = "  (not gated)";
+            } else {
+                gateCell =
+                        "  "
+                                + formatGateStatus(
+                                        combinedView.lines.get(scope),
+                                        combinedView.branches.get(scope),
+                                        gate.lineThreshold(unitInputs, scope),
+                                        gate.branchThreshold(unitInputs, scope))
+                                + gateNote(
+                                        gate.targets().get(scope),
+                                        gate.branchFloors().get(scope),
+                                        combinedView.branches.get(scope),
+                                        gate.branchTarget(unitInputs, scope));
+            }
             out.printf(
                     Locale.ROOT,
                     "%-27s  %-16s  %-16s  %-16s%s%n",
@@ -2425,7 +2648,8 @@ public final class BatestCoverageReporter {
             boolean enforceGate,
             double minLinePct,
             double minBranchPct,
-            Path sourceRoot)
+            Path sourceRoot,
+            Path stdlibSourceRoot)
             throws IOException {
         StringBuilder sb = new StringBuilder();
         sb.append("# Lines and branches uncovered by .batest.md, grouped by scope, ranked by ")
@@ -2438,8 +2662,9 @@ public final class BatestCoverageReporter {
             }
             Counter scL = scopeLines.get(scope);
             Counter scB = scopeBranches.get(scope);
-            int neededBr = enforceGate ? branchesNeeded(scB, minBranchPct) : 0;
-            int neededLn = enforceGate ? linesNeeded(scL, minLinePct) : 0;
+            boolean gateScope = enforceGate && scope.gated;
+            int neededBr = gateScope ? branchesNeeded(scB, minBranchPct) : 0;
+            int neededLn = gateScope ? linesNeeded(scL, minLinePct) : 0;
             String brNeedTag =
                     neededBr > 0
                             ? String.format(
@@ -2517,7 +2742,7 @@ public final class BatestCoverageReporter {
                                         impactScore(m.branches(), m.lines())));
                     }
                 }
-                List<String> srcLines = loadSourceLines(sourceRoot, fc);
+                List<String> srcLines = loadSourceLines(sourceRoot, stdlibSourceRoot, fc);
                 sb.append("  Missed/partial lines:\n");
                 int width = probeWidth(fc);
                 for (LineInfo li : fc.lineMap.values()) {
@@ -2549,7 +2774,8 @@ public final class BatestCoverageReporter {
             String rawQuery,
             List<FileCoverage> classes,
             SortMode sortMode,
-            Path sourceRoot)
+            Path sourceRoot,
+            Path stdlibSourceRoot)
             throws IOException {
         for (String token : rawQuery.split(",")) {
             String query = token.trim();
@@ -2597,7 +2823,7 @@ public final class BatestCoverageReporter {
                                 m.lines().missed());
                     }
                 }
-                List<String> srcLines = loadSourceLines(sourceRoot, fc);
+                List<String> srcLines = loadSourceLines(sourceRoot, stdlibSourceRoot, fc);
                 int printed = 0;
                 int width = probeWidth(fc);
                 for (LineInfo li : fc.lineMap.values()) {
@@ -2622,12 +2848,25 @@ public final class BatestCoverageReporter {
         }
     }
 
-    private static List<String> loadSourceLines(Path sourceRoot, FileCoverage fc)
-            throws IOException {
+    private static List<String> loadSourceLines(
+            Path sourceRoot, Path stdlibSourceRoot, FileCoverage fc) throws IOException {
+        Path root = sourceRoot;
+        String pkg = fc.packagePath;
+        if (fc.scope == Scope.STDLIB && stdlibSourceRoot != null) {
+            root = stdlibSourceRoot;
+            if (pkg.startsWith("babble/")) {
+                pkg = pkg.substring("babble/".length());
+            } else if ("babble".equals(pkg)) {
+                pkg = "";
+            }
+        }
+        if (root == null) {
+            return null;
+        }
         Path path =
-                fc.packagePath.isEmpty()
-                        ? sourceRoot.resolve(fc.sourceFile)
-                        : sourceRoot.resolve(fc.packagePath).resolve(fc.sourceFile);
+                pkg.isEmpty()
+                        ? root.resolve(fc.sourceFile)
+                        : root.resolve(pkg).resolve(fc.sourceFile);
         return Files.isRegularFile(path) ? Files.readAllLines(path, StandardCharsets.UTF_8) : null;
     }
 
@@ -2664,6 +2903,9 @@ public final class BatestCoverageReporter {
             Counter shCompB,
             Counter shUnionL,
             Counter shUnionB,
+            boolean hasStdlibCov,
+            Counter stdlibL,
+            Counter stdlibB,
             List<FileCoverage> canonicalClasses,
             EnumMap<Scope, List<FileCoverage>> hotspotsByScope,
             SortMode sortMode,
@@ -2706,9 +2948,13 @@ public final class BatestCoverageReporter {
         sb.append("    \"sharedRuntimeCompile\": ")
                 .append(scopeJson(shCompL, shCompB))
                 .append(",\n");
-        sb.append("    \"sharedRuntimeCombined\": ")
-                .append(scopeJson(shUnionL, shUnionB))
-                .append("\n");
+        sb.append("    \"sharedRuntimeCombined\": ").append(scopeJson(shUnionL, shUnionB));
+        if (hasStdlibCov) {
+            sb.append(",\n");
+            sb.append("    \"stdlib\": ").append(scopeJson(stdlibL, stdlibB)).append("\n");
+        } else {
+            sb.append("\n");
+        }
         sb.append("  },\n");
         // The same scopes from the unit-test shard alone, and combined with .batest.md
         if (unitView != null) {

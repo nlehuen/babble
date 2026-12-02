@@ -1,0 +1,21 @@
+;; Layer 2: Portable / wasm-bare std/sys (BIP051-D1, BIP051-D2, BIP051-D23).
+;; Exposes target-neutral runtime SPI, BumpArena, SystemAllocator, Rng, and Lcg32.
+;; Host capabilities (env, process, secureRandomBytes) are compile-time gated on wasm-bare.
+
+def core = import("./internal/sys_core.ba")
+
+export def SysErrorKind = core.SysErrorKind
+export def SysError = core.SysError
+export def RuntimeInfo = core.RuntimeInfo
+export def ProcessResult = core.ProcessResult
+export def Env = core.Env
+export def Process = core.Process
+export def HeapMemoryBuffer = core.HeapMemoryBuffer
+export def SystemAllocator = core.SystemAllocator
+export def BumpArena = core.BumpArena
+export def Rng = core.Rng
+export def Lcg32 = core.Lcg32
+
+export def runtimeInfo = fn (): RuntimeInfo -> (RuntimeInfo("wasm-bare", "none", "wasm32", 1))
+export def collectCycles = fn (): null -> (null)
+export def args: list of string = list()

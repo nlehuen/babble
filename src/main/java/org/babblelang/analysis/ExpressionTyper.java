@@ -47,6 +47,8 @@ final class ExpressionTyper {
 
     Type typeOf(ParserRuleContext ctx, Type expected, TypeChecker.Role role) {
         return switch (ctx) {
+            case BabbleParser.ValueExpressionContext c ->
+                    checker.type(c.nonOrExpr(), expected, role);
             case BabbleParser.IfExpressionContext c -> checker.type(c.ifExpr(), expected, role);
             case BabbleParser.IfExprContext c -> visitIfExpr(c, expected, role);
             case BabbleParser.MatchExpressionContext c ->
@@ -81,17 +83,20 @@ final class ExpressionTyper {
                     new Type.JavaClassValue(org.babblelang.runtime.jvm.BabbleException.class);
             case BabbleParser.TypeApplyContext c ->
                     checker.callSolver.applyTypes(
-                            c, checker.synth(c.expression(), TypeChecker.Role.CALLEE));
+                            c, checker.synth(c.nonOrExpr(), TypeChecker.Role.CALLEE));
             case BabbleParser.CallContext c -> visitCall(c, expected, role);
             case BabbleParser.BlockExpressionContext c -> visitBlockExpression(c, expected, role);
             case BabbleParser.BlockContext c -> visitBlock(c, expected, role);
             case BabbleParser.NegateContext c -> visitNegate(c, expected, role);
+            case BabbleParser.BitNotContext c -> visitBitNot(c);
             case BabbleParser.BooleanNotContext c -> {
-                checker.synth(c.expression());
+                checker.synth(c.nonOrExpr());
                 yield Type.BOOL;
             }
             case BabbleParser.BinaryOpContext c ->
                     checker.operators.binaryOp(c, checker.synth(c.left), checker.synth(c.right));
+            case BabbleParser.BitOrOpContext c ->
+                    checker.operators.bitOrOp(c, checker.synth(c.left), checker.synth(c.right));
             case BabbleParser.RangeExpressionContext c -> visitRangeExpression(c, expected, role);
             case BabbleParser.IsExpressionContext c -> visitIsExpression(c, expected, role);
             case BabbleParser.InExpressionContext c -> checker.matchTyper.typeInExpression(c);
@@ -196,11 +201,12 @@ final class ExpressionTyper {
         Type value = ctx.value != null ? checker.check(ctx.value, declared) : Type.NULL;
         ParserRuleContext errorSite = ctx.value != null ? ctx.value : ctx;
         if (declared != null) {
+            ParserRuleContext unwrappedVal = ScopeAnalysis.unwrap(ctx.value);
             if (kind == LoweringTargets.DefKind.DEFAULT
                     && declared != Type.ERROR
-                    && ((ctx.value instanceof BabbleParser.FunctionLiteralContext
+                    && ((unwrappedVal instanceof BabbleParser.FunctionLiteralContext
                                     && !(declared instanceof Type.Function))
-                            || (ctx.value instanceof BabbleParser.OverloadExpressionContext
+                            || (unwrappedVal instanceof BabbleParser.OverloadExpressionContext
                                     && !(declared instanceof Type.Overloaded)))) {
                 if (checker.algebra.assignable(value, declared)) {
                     checker.warn(
@@ -505,7 +511,7 @@ final class ExpressionTyper {
 
     Type selectUninstantiated(BabbleParser.SelectorContext ctx) {
         String name = ScopeAnalysis.selectorName(ctx);
-        BabbleParser.ExpressionContext receiver = ctx.expression();
+        ParserRuleContext receiver = ctx.nonOrExpr();
         if (receiver == null) {
             ScopeNode scope = checker.facts.occurrenceScopes.get(ctx);
             Object resolved = checker.resolveName(ctx, name, scope);
@@ -599,7 +605,7 @@ final class ExpressionTyper {
     }
 
     private Type visitCall(BabbleParser.CallContext ctx, Type expected, TypeChecker.Role role) {
-        if (ctx.expression() instanceof BabbleParser.SelectorContext safeSelector
+        if (ctx.nonOrExpr() instanceof BabbleParser.SelectorContext safeSelector
                 && safeSelector.safe != null) {
             Type callee = this.selectUninstantiated(safeSelector);
             // A receiver that never yields a value: nothing, not nothing? (which is null).
@@ -613,7 +619,7 @@ final class ExpressionTyper {
             }
             return TypeChecker.isUnresolved(result) ? result : Type.nullable(result);
         }
-        if (ctx.expression() instanceof BabbleParser.ThisExpressionContext thisExpr) {
+        if (ctx.nonOrExpr() instanceof BabbleParser.ThisExpressionContext thisExpr) {
             ScopeNode initScope = BlockScopes.directInitScope(checker.occurrenceScopeOf(thisExpr));
             if (initScope != null && initScope.kind == ScopeNode.Kind.INIT_BODY) {
                 TypeNode node = initScope.type;
@@ -632,7 +638,7 @@ final class ExpressionTyper {
                 return result;
             }
         }
-        Type callee = checker.synth(ctx.expression(), TypeChecker.Role.CALLEE);
+        Type callee = checker.synth(ctx.nonOrExpr(), TypeChecker.Role.CALLEE);
         ModuleInterface module = checker.pass.modules.get(ctx);
         Type result;
         if (module != null) {
@@ -641,14 +647,17 @@ final class ExpressionTyper {
                 checker.synth(argument.expression());
             }
             result = new Type.Module(module);
-        } else if (isUnshadowedImport(ctx.expression())
+        } else if (isUnshadowedImport(ctx.nonOrExpr())
                 && ctx.callParameters().callParameter().size() == 1
                 && ScopeAnalysis.callParamName(ctx.callParameters().callParameter(0)) == null
-                && ctx.callParameters().callParameter(0).expression()
+                && ScopeAnalysis.unwrap(ctx.callParameters().callParameter(0).expression())
                         instanceof BabbleParser.StringContext string) {
             checker.synth(string);
             String target = org.babblelang.parser.StringLiterals.decode(string);
-            result = target.endsWith(".ba") ? Type.ANY : new Type.JavaPackage(target);
+            result =
+                    org.babblelang.runtime.jvm.Module.isBabbleModulePath(target)
+                            ? Type.ANY
+                            : new Type.JavaPackage(target);
         } else {
             result = checker.callSolver.call(callee, ctx, expected, true);
             for (BabbleParser.CallParameterContext argument :
@@ -659,9 +668,10 @@ final class ExpressionTyper {
         return result;
     }
 
-    private boolean isUnshadowedImport(BabbleParser.ExpressionContext expression) {
-        if (expression instanceof BabbleParser.SelectorContext sel && sel.expression() == null) {
-            String name = sel.ID().getText();
+    private boolean isUnshadowedImport(ParserRuleContext expression) {
+        expression = ScopeAnalysis.unwrap(expression);
+        if (expression instanceof BabbleParser.SelectorContext sel && sel.nonOrExpr() == null) {
+            String name = sel.ident().getText();
             return (name.equals("import") || name.equals("importe"))
                     && checker.resolveName(sel, name, checker.facts.occurrenceScopes.get(sel))
                             == null;
@@ -695,7 +705,8 @@ final class ExpressionTyper {
                                 ? checker.type(statement, expected, role)
                                 : checker.stmt(statement);
                 if (i < statements.size() - 1
-                        && statement instanceof BabbleParser.IfExpressionContext ifExprCtx) {
+                        && ScopeAnalysis.unwrap(statement)
+                                instanceof BabbleParser.IfExpressionContext ifExprCtx) {
                     BabbleParser.IfExprContext ifCtx = ifExprCtx.ifExpr();
                     Type thenType = checker.walk.types.getOrDefault(ifCtx.thenBlock, Type.ERROR);
                     ParserRuleContext otherwise =
@@ -756,7 +767,7 @@ final class ExpressionTyper {
         if (operand == Type.NOTHING) {
             return Type.NOTHING;
         }
-        if (operand instanceof Type.Instance) {
+        if (TypeAlgebra.unwrapFrozen(operand) instanceof Type.Instance) {
             return checker.operators.operatorCall(
                     operand, Operators.NEGATE, null, null, ctx, ctx.operand.getText());
         }
@@ -768,14 +779,15 @@ final class ExpressionTyper {
             boolean allNumericOrInstance =
                     union.members().stream()
                             .allMatch(m ->
-                                    m instanceof Type.Instance || checker.operators.isNumeric(m));
+                                    TypeAlgebra.unwrapFrozen(m) instanceof Type.Instance
+                                            || checker.operators.isNumeric(m));
             if (!allNumericOrInstance) {
                 checker.operators.number(operand, ctx.operand);
                 return Type.ERROR;
             }
             List<Type> results = new ArrayList<>(union.members().size());
             for (Type m : union.members()) {
-                if (m instanceof Type.Instance) {
+                if (TypeAlgebra.unwrapFrozen(m) instanceof Type.Instance) {
                     Type r =
                             checker.operators.operatorCall(
                                     m, Operators.NEGATE, null, null, ctx, ctx.operand.getText());
@@ -793,6 +805,53 @@ final class ExpressionTyper {
             return Type.ERROR;
         }
         return OperatorTypes.negateResult(operand);
+    }
+
+    /** {@code ~a}: byte/short/int -> int, long -> long, or instance {@code a.bitNot()}. */
+    private Type visitBitNot(BabbleParser.BitNotContext ctx) {
+        Type operand = checker.synth(ctx.operand);
+        if (operand == Type.NOTHING) {
+            return Type.NOTHING;
+        }
+        if (TypeAlgebra.unwrapFrozen(operand) instanceof Type.Instance) {
+            return checker.operators.operatorCall(
+                    operand, Operators.BIT_NOT, null, null, ctx, ctx.operand.getText());
+        }
+        if (operand instanceof Type.Union union) {
+            if (Type.containsNull(union)) {
+                checker.operators.integer(operand, ctx.operand.getText(), ctx.operand);
+                return Type.ERROR;
+            }
+            boolean allIntOrInstance =
+                    union.members().stream()
+                            .allMatch(m ->
+                                    TypeAlgebra.unwrapFrozen(m) instanceof Type.Instance
+                                            || OperatorTypes.isIntegral(m));
+            if (!allIntOrInstance) {
+                checker.operators.integer(operand, ctx.operand.getText(), ctx.operand);
+                return Type.ERROR;
+            }
+            List<Type> results = new ArrayList<>(union.members().size());
+            for (Type m : union.members()) {
+                if (TypeAlgebra.unwrapFrozen(m) instanceof Type.Instance) {
+                    Type r =
+                            checker.operators.operatorCall(
+                                    m, Operators.BIT_NOT, null, null, ctx, ctx.operand.getText());
+                    if (r == Type.ERROR) {
+                        return Type.ERROR;
+                    }
+                    results.add(r);
+                } else {
+                    results.add(OperatorTypes.integralUnaryResult(m));
+                }
+            }
+            return Type.union(results);
+        }
+        if (!checker.operators.integer(operand, ctx.operand.getText(), ctx.operand)
+                || TypeChecker.isUnresolved(operand)) {
+            return Type.ERROR;
+        }
+        return OperatorTypes.integralUnaryResult(operand);
     }
 
     private Type visitRangeExpression(
@@ -813,11 +872,11 @@ final class ExpressionTyper {
         if (unparenSel != null) {
             String mName = ScopeAnalysis.selectorName(unparenSel);
             if (MemberTypes.RANGE_MEMBER_NAMES.contains(mName)) {
-                Type recvType = checker.synth(unparenSel.expression());
+                Type recvType = checker.synth(unparenSel.nonOrExpr());
                 if (recvType != Type.ERROR
                         && !TypeChecker.isUnresolved(recvType)
                         && !checker.members.hasMember(recvType, mName)) {
-                    String recvText = unparenSel.expression().getText();
+                    String recvText = unparenSel.nonOrExpr().getText();
                     String rightText = ctx.right.getText();
                     int dotIdx =
                             unparenSel.getChild(1).getText().equals(".")
@@ -832,13 +891,13 @@ final class ExpressionTyper {
                     checker.warn(
                             "No such member: " + mName + ". Parenthesize the range: " + suggestion,
                             ctx.right);
-                    BabbleParser.ExpressionContext mark = ctx.right;
+                    ParserRuleContext mark = ctx.right;
                     while (mark != null) {
                         checker.walk.types.put(mark, Type.ERROR);
                         if (mark == unparenSel) break;
-                        if (mark instanceof BabbleParser.CallContext c) mark = c.expression();
+                        if (mark instanceof BabbleParser.CallContext c) mark = c.nonOrExpr();
                         else if (mark instanceof BabbleParser.SelectorContext s)
-                            mark = s.expression();
+                            mark = s.nonOrExpr();
                         else break;
                     }
                     return Type.ERROR;
@@ -894,17 +953,17 @@ final class ExpressionTyper {
     }
 
     private static BabbleParser.SelectorContext findUnparenthesizedRangeSelector(
-            BabbleParser.ExpressionContext expr) {
-        BabbleParser.ExpressionContext cur = expr;
+            ParserRuleContext expr) {
+        ParserRuleContext cur = ScopeAnalysis.unwrap(expr);
         BabbleParser.SelectorContext innermost = null;
         while (true) {
             if (cur instanceof BabbleParser.CallContext call) {
-                cur = call.expression();
+                cur = call.nonOrExpr();
             } else if (cur instanceof BabbleParser.SelectorContext sel
-                    && sel.expression() != null
+                    && sel.nonOrExpr() != null
                     && sel.safe == null) {
                 innermost = sel;
-                cur = sel.expression();
+                cur = sel.nonOrExpr();
             } else {
                 break;
             }
@@ -924,12 +983,12 @@ final class ExpressionTyper {
 
     private Type visitNonNullAssertion(
             BabbleParser.NonNullAssertionContext ctx, Type expected, TypeChecker.Role role) {
-        Type source = checker.synth(ctx.expression());
+        Type source = checker.synth(ctx.nonOrExpr());
         if (source == Type.ERROR || source == Type.NOTHING) {
             return source;
         }
         if (source == Type.NULL) {
-            checker.warn("Type error: expected any, got null", ctx.expression());
+            checker.warn("Type error: expected any, got null", ctx.nonOrExpr());
             return Type.ERROR;
         }
         if (!Type.containsNull(source)) {
@@ -1047,7 +1106,8 @@ final class ExpressionTyper {
         List<BabbleParser.FunctionLiteralContext> flatLiterals = new ArrayList<>();
         List<BabbleParser.FunctionLiteralContext> pendingBodies = new ArrayList<>();
         boolean failed = false;
-        for (BabbleParser.ExpressionContext op : ctx.expression()) {
+        for (BabbleParser.ExpressionContext rawOp : ctx.expression()) {
+            ParserRuleContext op = ScopeAnalysis.unwrap(rawOp);
             if (op instanceof BabbleParser.FunctionLiteralContext lit) {
                 if (checker.inFile(lit)) {
                     checker.walk.functions.add(lit);
@@ -1055,7 +1115,7 @@ final class ExpressionTyper {
                 boolean litMissing = false;
                 for (BabbleParser.FnParamContext param : lit.fnParameters().fnParam()) {
                     if (param.type() == null) {
-                        checker.warn("Missing type: " + param.ID().getText(), param);
+                        checker.warn("Missing type: " + param.ident().getText(), param);
                         litMissing = true;
                     }
                 }
@@ -1127,7 +1187,8 @@ final class ExpressionTyper {
     }
 
     private String overloadExprOwnerName(BabbleParser.OverloadExpressionContext ctx) {
-        if (ctx.getParent() instanceof BabbleParser.DefExpressionContext def && def.value == ctx) {
+        if (ScopeAnalysis.parent(ctx) instanceof BabbleParser.DefExpressionContext def
+                && ScopeAnalysis.isDefValue(def, ctx)) {
             return def.name.getText();
         }
         return "overload";
@@ -1135,7 +1196,7 @@ final class ExpressionTyper {
 
     private LValue resolveLValue(BabbleParser.AssignExpressionContext ctx, boolean readCurrent) {
         String name = ScopeAnalysis.assignName(ctx);
-        BabbleParser.ExpressionContext receiverExpr = ScopeAnalysis.assignReceiver(ctx);
+        ParserRuleContext receiverExpr = ScopeAnalysis.assignReceiver(ctx);
         if (receiverExpr == null) {
             ScopeNode scope = checker.facts.occurrenceScopes.get(ctx);
             Object resolved = checker.resolveName(ctx, name, scope);

@@ -1,0 +1,26 @@
+;; Layer 3: Portable / wasm-bare std/io (BIP051-D1, BIP051-D7, BIP051-D13).
+;; Pure portable streams, Path, using, and Fs interface. Ambient host handles are gated on wasm-bare.
+
+def core = import("./internal/io_core.ba")
+
+export def IoErrorKind = core.IoErrorKind
+export def IoError = core.IoError
+export def Metadata = core.Metadata
+export def Reader = core.Reader
+export def Writer = core.Writer
+export def Seeker = core.Seeker
+export def SEEK_SET = core.SEEK_SET
+export def SEEK_CUR = core.SEEK_CUR
+export def SEEK_END = core.SEEK_END
+export def BytesReader = core.BytesReader
+export def BytesWriter = core.BytesWriter
+export def BufferedReader = core.BufferedReader
+export def BufferedWriter = core.BufferedWriter
+export def copy = core.copy
+export def readAllBytes = core.readAllBytes
+export def readAllText = core.readAllText
+export def using = core.using
+export def Path = core.Path
+export def FileReader = core.FileReader
+export def FileWriter = core.FileWriter
+export def Fs = core.Fs

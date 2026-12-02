@@ -57,12 +57,31 @@ public final class JvmAotCompiler {
     public static ProgramIndex compile(
             Path main, Path root, Path jar, ScriptContext context, Integer optLevel, boolean debug)
             throws ScriptException, IOException {
+        return compile(main, root, jar, context, optLevel, debug, null, null);
+    }
+
+    public static ProgramIndex compile(
+            Path main,
+            Path root,
+            Path jar,
+            ScriptContext context,
+            Integer optLevel,
+            boolean debug,
+            List<Path> searchPath,
+            Boolean allowStdOverride)
+            throws ScriptException, IOException {
         BabbleScriptEngine engine =
                 (BabbleScriptEngine) BabbleScriptEngineFactory.INSTANCE.getScriptEngine();
         engine.setContext(context);
         engine.put(BabbleScriptEngine.MODE, "compile");
         if (optLevel != null) {
             engine.put(BabbleCompiler.OPT_LEVEL, optLevel);
+        }
+        if (searchPath != null && !searchPath.isEmpty()) {
+            engine.put(BabbleScriptEngine.MODULE_PATH, searchPath);
+        }
+        if (allowStdOverride != null) {
+            engine.put(BabbleScriptEngine.ALLOW_STD_OVERRIDE, allowStdOverride);
         }
         FileModuleSource source = FileModuleSource.rooted(root);
         List<BabbleScriptEngine.ProgramModule> modules =

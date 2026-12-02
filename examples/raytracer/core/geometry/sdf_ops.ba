@@ -1,7 +1,7 @@
 ;; Pure-Babble SDF CSG combinators, smooth polynomial blends, surface modifiers, and domain transforms.
 ;; Every combinator is a strictly immutable `record` implementing `Sdf` and propagating a conservative AABB.
 
-def math = import("../math.ba")
+def math = import("std/math")
 def Vec3 = import("../vec3.ba").Vec3
 def AABB = import("../aabb.ba").AABB
 def Sdf = import("sdf.ba").Sdf
@@ -124,7 +124,7 @@ export def SdfSmoothSubtraction = record (base: frozen Sdf, cut: frozen Sdf, k: 
             return math.max(db, -dc)
         )
         def h: double = math.clamp(0.5 - 0.5 * (db + dc) / this.k, 0.0, 1.0)
-        math.mix(db, -dc, h) + this.k * h * (1.0 - h)
+        math.lerp(db, -dc, h) + this.k * h * (1.0 - h)
     )
 
     def boundingBox = fn (): AABB -> (this.bbox)
@@ -146,7 +146,7 @@ export def SdfSmoothIntersection = record (a: frozen Sdf, b: frozen Sdf, k: doub
             return math.max(da, db)
         )
         def h: double = math.clamp(0.5 - 0.5 * (db - da) / this.k, 0.0, 1.0)
-        math.mix(db, da, h) + this.k * h * (1.0 - h)
+        math.lerp(db, da, h) + this.k * h * (1.0 - h)
     )
 
     def boundingBox = fn (): AABB -> (this.bbox)
@@ -214,7 +214,7 @@ export def SdfRotateX = record (inner: frozen Sdf, angleDeg: double) implements 
     private def bbox: AABB
 
     init (
-        def rad: double = math.degreesToRadians(this.angleDeg)
+        def rad: double = math.toRadians(this.angleDeg)
         this.ca = math.cos(rad)
         this.sa = math.sin(rad)
         def c: double = this.ca
@@ -241,7 +241,7 @@ export def SdfRotateY = record (inner: frozen Sdf, angleDeg: double) implements 
     private def bbox: AABB
 
     init (
-        def rad: double = math.degreesToRadians(this.angleDeg)
+        def rad: double = math.toRadians(this.angleDeg)
         this.ca = math.cos(rad)
         this.sa = math.sin(rad)
         def c: double = this.ca
@@ -268,7 +268,7 @@ export def SdfRotateZ = record (inner: frozen Sdf, angleDeg: double) implements 
     private def bbox: AABB
 
     init (
-        def rad: double = math.degreesToRadians(this.angleDeg)
+        def rad: double = math.toRadians(this.angleDeg)
         this.ca = math.cos(rad)
         this.sa = math.sin(rad)
         def c: double = this.ca

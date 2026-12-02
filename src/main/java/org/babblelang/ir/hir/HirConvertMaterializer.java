@@ -338,7 +338,7 @@ final class HirConvertMaterializer {
             }
             case HirExpr.Unary u -> {
                 HirExpr no = materializeExpr(u.operand());
-                if (u.op() == HirExpr.UnaryOp.NEGATE
+                if ((u.op() == HirExpr.UnaryOp.NEGATE || u.op() == HirExpr.UnaryOp.BIT_NOT)
                         && u.meta().kind().isPrimitive()
                         && no.meta().kind().isNumeric()
                         && !alwaysExits(no)) {
@@ -362,6 +362,15 @@ final class HirConvertMaterializer {
                                     : PrimitiveKind.comparisonKind(lk, rk);
                     if (!alwaysExits(nl)) nl = wrapConvert(nl, common);
                     if (!alwaysExits(nr)) nr = wrapConvert(nr, common);
+                } else if (b.op().isShift()
+                        && b.meta().kind().isPrimitive()
+                        && lk.isNumeric()
+                        && rk.isNumeric()) {
+                    PrimitiveKind target = b.meta().kind();
+                    if (!alwaysExits(nl)) nl = wrapConvert(nl, target);
+                    if (!alwaysExits(nr) && rk != PrimitiveKind.LONG) {
+                        nr = wrapConvert(nr, PrimitiveKind.INT);
+                    }
                 } else if (b.meta().kind().isPrimitive() && lk.isNumeric() && rk.isNumeric()) {
                     PrimitiveKind target = b.meta().kind();
                     if (!alwaysExits(nl)) nl = wrapConvert(nl, target);

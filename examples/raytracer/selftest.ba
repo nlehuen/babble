@@ -21,20 +21,20 @@ def SplitYMaterialField = record (upper: core.Metal, lower: core.Lambertian) imp
 )
 
 def runTests = fn () -> (
-    ;; 1. Pure-Babble math
+    ;; 1. Standard library math and color conversion
     assert(math.abs(-3.5) == 3.5, "abs failed")
     assert(math.min(2.0, 5.0) == 2.0 and math.max(2.0, 5.0) == 5.0, "min/max failed")
     assert(math.abs(math.sqrt(9.0) - 3.0) < 0.000000001, "sqrt(9) failed")
     assert(math.abs(math.sqrt(2.0) - 1.41421356237) < 0.00000001, "sqrt(2) failed")
-    assert(math.powInt(2.0, 5) == 32.0, "powInt failed")
+    assert(math.pow(2.0, 5.0) == 32.0, "pow failed")
     assert(math.abs(math.sin(0.0)) < 0.000000001, "sin(0) failed")
     assert(math.abs(math.cos(0.0) - 1.0) < 0.000000001, "cos(0) failed")
-    assert(math.abs(math.sin(math.halfPi) - 1.0) < 0.00000001, "sin(pi/2) failed")
-    assert(math.toInt(225.8) == 225 and math.toInt(-42.9) == -42, "toInt failed")
-    assert(math.toByte(0.0) == 0 and math.toByte(128.4) == 128 and math.toByte(300.0) == 255, "toByte failed")
-    assert(math.abs(math.mix(10.0, 20.0, 0.25) - 12.5) < 0.000000001, "mix failed")
+    assert(math.abs(math.sin(math.HALF_PI) - 1.0) < 0.00000001, "sin(pi/2) failed")
+    assert(int(225.8) == 225 and int(-42.9) == -42, "int truncation failed")
+    assert(color.toByte(0.0) == 0 and color.toByte(0.25) == 128 and color.toByte(2.0) == 255, "color.toByte failed")
+    assert(math.abs(math.lerp(10.0, 20.0, 0.25) - 12.5) < 0.000000001, "lerp failed")
     assert(math.abs(math.smoothstep(0.0, 1.0, 0.5) - 0.5) < 0.000000001, "smoothstep failed")
-    assert(math.sign(-2.0) == -1.0 and math.sign(0.0) == 0.0 and math.sign(3.0) == 1.0, "sign failed")
+    assert(math.signum(-2.0) == -1.0 and math.signum(0.0) == 0.0 and math.signum(3.0) == 1.0, "signum failed")
     assert(math.floor(2.7) == 2.0 and math.floor(-0.2) == -1.0 and math.floor(-2.0) == -2.0, "floor failed")
 
     ;; 2. Vec3 record semantics, operators, and sRGB helper
@@ -54,9 +54,9 @@ def runTests = fn () -> (
     assert(Vec3(-1.0, 2.0, 0.0).maxScalar(0.0) == Vec3(0.0, 2.0, 0.0), "Vec3.maxScalar failed")
 
     def boxAabb: AABB = AABB(-1.0, 1.0, -1.0, 1.0, -3.0, -1.0)
-    def boxSpan: Interval? = boxAabb.intersect(Ray(Vec3.zero, Vec3(0.0, 0.0, -1.0)), 0.001, math.infinity)
+    def boxSpan: Interval? = boxAabb.intersect(Ray(Vec3.zero, Vec3(0.0, 0.0, -1.0)), 0.001, math.INFINITY)
     assert(boxSpan != null and math.abs(boxSpan.min - 1.0) < 0.0000001 and math.abs(boxSpan.max - 3.0) < 0.0000001, "AABB.intersect failed")
-    assert(boxAabb.intersect(Ray(Vec3(5.0, 0.0, 0.0), Vec3(0.0, 0.0, -1.0)), 0.001, math.infinity) == null, "AABB.intersect miss failed")
+    assert(boxAabb.intersect(Ray(Vec3(5.0, 0.0, 0.0), Vec3(0.0, 0.0, -1.0)), 0.001, math.INFINITY) == null, "AABB.intersect miss failed")
 
     ;; 3. Geometries: Sphere, Ellipsoid, RoundCone, SculptedLobe, and interface conformance
     def r: Ray = Ray(Vec3(0.0, 0.0, 0.0), Vec3(0.0, 0.0, -1.0))
@@ -66,7 +66,7 @@ def runTests = fn () -> (
     assert(sphere.describe() == "<sphere>(r=0.5)", "super(Hittable).describe() failed")
     assert(lamMat.describe() == "<lambertian>(Vec3(x: 0.8, y: 0.3, z: 0.3))", "super.describe() failed")
 
-    def hit: core.HitRecord? = sphere.hit(r, 0.001, math.infinity)
+    def hit: core.HitRecord? = sphere.hit(r, 0.001, math.INFINITY)
     if hit == null then (return assert(false, "Sphere hit failed"))
     assert(hit.frontFace, "Sphere frontFace failed")
     assert(math.abs(hit.t - 0.5) < 0.00000001, "Sphere hit t failed")
@@ -74,27 +74,27 @@ def runTests = fn () -> (
     assert(hit.normal == Vec3(0.0, 0.0, 1.0), "Sphere outward normal failed")
 
     def ell: core.Ellipsoid = core.Ellipsoid(Vec3(0.0, 0.0, -2.0), 0.5, 0.5, 0.5, lamMat)
-    def ellHit: core.HitRecord? = ell.hit(r, 0.001, math.infinity)
+    def ellHit: core.HitRecord? = ell.hit(r, 0.001, math.INFINITY)
     assert(ellHit != null and math.abs(ellHit.t - 1.5) < 0.00000001, "Ellipsoid hit failed")
 
     def cone: core.RoundCone = core.RoundCone(Vec3(-0.5, 0.0, -2.0), Vec3(0.5, 0.0, -2.0), 0.25, lamMat)
-    def coneHit: core.HitRecord? = cone.hit(r, 0.001, math.infinity)
+    def coneHit: core.HitRecord? = cone.hit(r, 0.001, math.INFINITY)
     assert(coneHit != null and math.abs(coneHit.t - 1.75) < 0.000001, "RoundCone hit failed")
 
     def lobeCoeffs: array of double = (array of double).of(0.5, 0.0, 0.0)
     def inkMat: core.Material = core.Emissive(Vec3.zero)
     def lobe: core.SculptedLobe = core.SculptedLobe(Vec3(0.1, 0.0, -2.0), 0.5, 1.0, lobeCoeffs, 0.6, lamMat, inkMat, 0.02)
-    def lobeHit: core.HitRecord? = lobe.hit(r, 0.001, math.infinity)
+    def lobeHit: core.HitRecord? = lobe.hit(r, 0.001, math.INFINITY)
     assert(lobeHit != null and lobeHit.t > 1.4 and lobeHit.t < 1.7, "SculptedLobe hit failed")
 
     def quad: core.Quad = core.Quad(Vec3(-1.0, -1.0, -2.0), Vec3(2.0, 0.0, 0.0), Vec3(0.0, 2.0, 0.0), lamMat)
-    def quadHit: core.HitRecord? = quad.hit(r, 0.001, math.infinity)
+    def quadHit: core.HitRecord? = quad.hit(r, 0.001, math.INFINITY)
     assert(quadHit != null and math.abs(quadHit.t - 2.0) < 0.00000001 and quadHit.normal == Vec3(0.0, 0.0, 1.0), "Quad hit failed")
-    assert(quad.hit(Ray(Vec3(2.0, 0.0, 0.0), Vec3(0.0, 0.0, -1.0)), 0.001, math.infinity) == null, "Quad miss failed")
+    assert(quad.hit(Ray(Vec3(2.0, 0.0, 0.0), Vec3(0.0, 0.0, -1.0)), 0.001, math.INFINITY) == null, "Quad miss failed")
 
     def box: core.Box = core.Box(Vec3(-0.5, -0.5, -0.5), Vec3(0.5, 0.5, 0.5), lamMat)
     def movedBox: core.Hittable = core.Translate(core.RotateY(box, 45.0), Vec3(0.0, 0.0, -3.0))
-    def boxHit: core.HitRecord? = movedBox.hit(r, 0.001, math.infinity)
+    def boxHit: core.HitRecord? = movedBox.hit(r, 0.001, math.INFINITY)
     assert(boxHit != null and math.abs(boxHit.t - (3.0 - math.sqrt(0.5))) < 0.000001, "Translate/RotateY box hit failed")
 
     ;; 4. All 5 core materials: Lambertian, Metal, Dielectric, Emissive, Toon
@@ -135,7 +135,7 @@ def runTests = fn () -> (
     assert(glass != null and glass.describe() == "<sphere>(r=0.5)", "break with value failed")
 
     def bvh: core.Hittable = core.BVHNode.fromList(sceneList)
-    assert(sceneList.hit(r, 0.001, math.infinity) == bvh.hit(r, 0.001, math.infinity), "BVH and HittableList diverged")
+    assert(sceneList.hit(r, 0.001, math.INFINITY) == bvh.hit(r, 0.001, math.INFINITY), "BVH and HittableList diverged")
 
     ;; 6. Color conversion & packing
     assert(color.formatPpm(Vec3(0.0, 0.25, 1.0)) == "0 128 255", "color.formatPpm failed")
@@ -239,7 +239,7 @@ def runTests = fn () -> (
         materialField: SplitYMaterialField(sdfMetalMat, sdfLamMat)
     )
     assert(marchedSphere is core.Hittable and marchedSphere is core.Describable, "RaymarchedSdf interface conformance failed")
-    def mHit: core.HitRecord? = marchedSphere.hit(Ray(Vec3(0.0, 0.25, 0.0), Vec3(0.0, 0.0, -2.0)), 0.001, math.infinity)
+    def mHit: core.HitRecord? = marchedSphere.hit(Ray(Vec3(0.0, 0.25, 0.0), Vec3(0.0, 0.0, -2.0)), 0.001, math.INFINITY)
     if mHit == null then (return assert(false, "RaymarchedSdf exterior hit failed"))
     assert(mHit.frontFace, "RaymarchedSdf exterior frontFace failed")
     assert(mHit.mat is core.Metal, "RaymarchedSdf MaterialField dispatch failed")
@@ -248,14 +248,14 @@ def runTests = fn () -> (
     assert(mHit.normal.z > 0.95 and mHit.normal.y > 0.20, "RaymarchedSdf tetrahedral normal inaccurate")
 
     ;; Interior exit hit for dielectric refraction
-    def exitHit: core.HitRecord? = marchedSphere.hit(Ray(Vec3(0.0, 0.0, -3.0), Vec3(0.0, 0.0, -1.0)), 0.001, math.infinity)
+    def exitHit: core.HitRecord? = marchedSphere.hit(Ray(Vec3(0.0, 0.0, -3.0), Vec3(0.0, 0.0, -1.0)), 0.001, math.INFINITY)
     if exitHit == null then (return assert(false, "RaymarchedSdf interior exit hit failed"))
     assert(not exitHit.frontFace, "RaymarchedSdf interior exit frontFace must be false")
     assert(math.abs(exitHit.t - 1.0) < 0.002, "RaymarchedSdf interior exit t inaccurate")
     assert(exitHit.normal.z > 0.99, "RaymarchedSdf interior exit flipped normal inaccurate")
 
     ;; Bounding-box miss fast-path
-    assert(marchedSphere.hit(Ray(Vec3(5.0, 0.0, 0.0), Vec3(0.0, 0.0, -1.0)), 0.001, math.infinity) == null, "RaymarchedSdf miss failed")
+    assert(marchedSphere.hit(Ray(Vec3(5.0, 0.0, 0.0), Vec3(0.0, 0.0, -1.0)), 0.001, math.INFINITY) == null, "RaymarchedSdf miss failed")
 
     ;; View-independent 3D cartoon silhouette outlining on RaymarchedSdf
     def outlineInk = core.Emissive(Vec3(0.1, 0.05, 0.2))
@@ -265,13 +265,13 @@ def runTests = fn () -> (
         outlineMat: outlineInk,
         outlineWidth: 0.05
     )
-    def directHit: core.HitRecord? = outlinedSphere.hit(Ray(Vec3.zero, Vec3(0.0, 0.0, -1.0)), 0.001, math.infinity)
+    def directHit: core.HitRecord? = outlinedSphere.hit(Ray(Vec3.zero, Vec3(0.0, 0.0, -1.0)), 0.001, math.INFINITY)
     assert(directHit != null and directHit.mat is core.Lambertian, "RaymarchedSdf direct hit should use primary material")
-    def grazeHit: core.HitRecord? = outlinedSphere.hit(Ray(Vec3(1.025, 0.0, 0.0), Vec3(0.0, 0.0, -1.0)), 0.001, math.infinity)
+    def grazeHit: core.HitRecord? = outlinedSphere.hit(Ray(Vec3(1.025, 0.0, 0.0), Vec3(0.0, 0.0, -1.0)), 0.001, math.INFINITY)
     assert(grazeHit != null and grazeHit.mat is core.Emissive and math.abs(grazeHit.t - 3.0) < 0.1, "RaymarchedSdf grazing silhouette hit failed")
-    assert(outlinedSphere.hit(Ray(Vec3(1.20, 0.0, 0.0), Vec3(0.0, 0.0, -1.0)), 0.001, math.infinity) == null, "RaymarchedSdf far miss should not outline")
+    assert(outlinedSphere.hit(Ray(Vec3(1.20, 0.0, 0.0), Vec3(0.0, 0.0, -1.0)), 0.001, math.INFINITY) == null, "RaymarchedSdf far miss should not outline")
     ;; Secondary AO bounce originating on the surface (d0 <= outlineWidth) must not self-outline
-    assert(outlinedSphere.hit(Ray(Vec3(0.0, 0.0, -1.999), Vec3(0.0, 1.0, 0.0)), 0.001, math.infinity) == null, "RaymarchedSdf surface bounce falsely self-outlined")
+    assert(outlinedSphere.hit(Ray(Vec3(0.0, 0.0, -1.999), Vec3(0.0, 1.0, 0.0)), 0.001, math.INFINITY) == null, "RaymarchedSdf surface bounce falsely self-outlined")
 
     ;; Sculpted CSG Cube demo scene via registry
     def sdfScene: core.Scene = registry.buildScene("sdf-cube", imageWidth: 16, samplesPerPixel: 2, maxDepth: 4)

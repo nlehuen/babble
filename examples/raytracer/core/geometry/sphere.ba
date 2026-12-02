@@ -1,6 +1,6 @@
 ;; Analytic 3D sphere primitive.
 
-def math = import("../math.ba")
+def math = import("std/math")
 def Vec3 = import("../vec3.ba").Vec3
 def Ray = import("../ray.ba").Ray
 def AABB = import("../aabb.ba").AABB

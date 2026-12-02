@@ -742,6 +742,13 @@ public final class HirEffectAnalysis {
                 && b.right().meta().stringType()) {
             return hasCheck ? IrEffect.PURE_MAY_THROW : IrEffect.PURE_NOTHROW;
         }
+        if (b.op().isBitwise()
+                && !b.op().isShift()
+                && b.meta().kind() == PrimitiveKind.BOOL
+                && lk == PrimitiveKind.BOOL
+                && rk == PrimitiveKind.BOOL) {
+            return hasCheck ? IrEffect.PURE_MAY_THROW : IrEffect.PURE_NOTHROW;
+        }
         if (b.meta().kind().isPrimitive() && lk.isNumeric() && rk.isNumeric()) {
             if ((b.op() == HirExpr.BinaryOp.MOD || b.op() == HirExpr.BinaryOp.FLOOR_DIV)
                     && (b.meta().kind() == PrimitiveKind.INT

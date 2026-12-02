@@ -23,7 +23,7 @@ import org.babblelang.runtime.jvm.ModuleCompiler;
 public final class FileModuleCompiler implements ModuleCompiler {
     private final Map<Path, Engine> engines = new HashMap<>();
 
-    private record Engine(BabbleScriptEngine engine, FileModuleSource source) {}
+    private record Engine(BabbleScriptEngine engine, org.babblelang.engine.ModuleSource source) {}
 
     @Override
     public Compiled compile(Path root, String key) {
@@ -73,6 +73,9 @@ public final class FileModuleCompiler implements ModuleCompiler {
         context.setErrorWriter(new PrintWriter(System.err, true));
         engine.setContext(context);
         engine.put(BabbleScriptEngine.MODE, "compile");
-        return new Engine(engine, source);
+        org.babblelang.engine.ModuleSource effective =
+                engine.getEffectiveModuleSource(
+                        source, org.babblelang.analysis.CompilationTarget.JVM);
+        return new Engine(engine, effective);
     }
 }

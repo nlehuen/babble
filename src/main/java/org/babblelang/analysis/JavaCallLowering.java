@@ -479,6 +479,14 @@ final class JavaCallLowering {
                 buildJavaReturnRecipe(
                         ec, profile, owner, methodName, receiverExpr != null, argExprs, resType);
         boolean hasCallCheck = w.tree.typingFacts().exprCallChecks().containsKey(call.nodeId());
+        boolean keepFreshRecvOnEscape =
+                profile.purity().mutatesNothing()
+                        && (owner == null || !Throwable.class.isAssignableFrom(owner));
+        boolean opaqueSlotStore =
+                owner != null
+                        && java.util.List.class.isAssignableFrom(owner)
+                        && ("set".equals(methodName) || "add".equals(methodName))
+                        && profile.shallow();
         CallContract contract =
                 new CallContract(
                         effects,
@@ -493,7 +501,9 @@ final class JavaCallLowering {
                         varArgs,
                         callbacks,
                         recipe,
-                        false);
+                        false,
+                        keepFreshRecvOnEscape,
+                        opaqueSlotStore);
         CallTransfer.CallSiteInput input =
                 new CallTransfer.CallSiteInput(
                         call,

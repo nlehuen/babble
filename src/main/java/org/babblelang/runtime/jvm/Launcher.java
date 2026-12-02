@@ -47,6 +47,7 @@ public final class Launcher {
     private final JarModules modules;
     private final Namespace implicits;
     private final Writer out;
+    private PrintWriter errOut = new PrintWriter(System.err, true);
     private final Object args;
 
     Launcher(ProgramIndex index, Path location, Writer out, List<String> args) {
@@ -135,6 +136,7 @@ public final class Launcher {
     }
 
     int run(PrintWriter err) {
+        this.errOut = err != null ? err : new PrintWriter(System.err, true);
         ProgramIndex.Entry main = index.modules().get(index.main());
         try {
             Namespace root = newRoot();
@@ -168,9 +170,9 @@ public final class Launcher {
         Namespace output = implicits.enter();
         output.define("STDOUT", true)
                 .set(out == null || out instanceof PrintWriter ? out : new PrintWriter(out));
-        Namespace root = output.enter();
-        root.define("args", false).set(args);
-        return root;
+        output.define("STDERR", true).set(errOut);
+        output.define("args", false).set(args);
+        return output.enter();
     }
 
     private static Class<?> loadClass(ProgramIndex.Entry entry) throws ClassNotFoundException {
@@ -263,8 +265,26 @@ public final class Launcher {
 
         @Override
         public Module load(String name, String importer, ScriptRuntime rt) {
-            String importerKey = importer != null ? keysByName.get(importer) : null;
-            String key = LogicalPaths.resolve(name, importerKey);
+            if (Module.isStdWithBaExtension(name)) {
+                String stripped = name.substring(0, name.length() - Module.EXTENSION.length());
+                throw new BabbleException(
+                        "Use import(\""
+                                + stripped
+                                + "\") without the .ba suffix for standard library modules");
+            }
+            String key;
+            if (Module.isStdPath(name)) {
+                String bundled = keysByName.get(name);
+                key = bundled != null ? bundled : name;
+            } else if (importer != null
+                    && (Module.isStdPath(importer) || importer.startsWith(Module.STD_PREFIX))) {
+                String resolved = LogicalPaths.resolve(name, importer);
+                String bundled = resolved != null ? keysByName.get(resolved) : null;
+                key = bundled != null ? bundled : resolved;
+            } else {
+                String importerKey = importer != null ? keysByName.get(importer) : null;
+                key = LogicalPaths.resolve(name, importerKey);
+            }
             if (key == null) {
                 throw new BabbleException("Cannot import " + name + ": no such module");
             }
@@ -296,13 +316,16 @@ public final class Launcher {
                 Namespace root = newRoot();
                 module = new Module(entry.displayName(), root, entry.exports());
                 loaded.put(key, module);
+                loaded.put(entry.key(), module);
                 try {
                     runModule(script, new ScriptRuntime(root, out, this), root);
                 } catch (RuntimeException | Error e) {
                     loaded.remove(key);
+                    loaded.remove(entry.key());
                     throw e;
                 } catch (Throwable t) {
                     loaded.remove(key);
+                    loaded.remove(entry.key());
                     throw new BabbleException("Cannot import " + name + ": " + t);
                 }
                 return module;

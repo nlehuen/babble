@@ -1,0 +1,248 @@
+;; Internal Layer 2: Portable core definitions for std/sys (BIP051-D2, BIP051-D15, BIP051-D23).
+;; Zero host dependencies; safe on JVM, wasm-js, wasm-bare, and native.
+
+def _SysSeal = record () ()
+
+export def SysErrorKind = record (
+    name: string,
+    private _seal: _SysSeal
+) (
+    def toString = fn (): string -> (this.name)
+) static (
+    def PERMISSION_DENIED: SysErrorKind = this("PERMISSION_DENIED", _SysSeal())
+    def NOT_FOUND: SysErrorKind = this("NOT_FOUND", _SysSeal())
+    def EXEC_FAILED: SysErrorKind = this("EXEC_FAILED", _SysSeal())
+    def INVALID_ARGUMENT: SysErrorKind = this("INVALID_ARGUMENT", _SysSeal())
+    def UNSUPPORTED: SysErrorKind = this("UNSUPPORTED", _SysSeal())
+    def OTHER: SysErrorKind = this("OTHER", _SysSeal())
+)
+
+export def SysError = record (
+    kind: SysErrorKind,
+    code: int,
+    message: string
+) ()
+
+export def RuntimeInfo = record (
+    target: string,
+    os: string,
+    arch: string,
+    cpuCount: int
+) ()
+
+export def ProcessResult = record (
+    exitCode: int,
+    stdout: string,
+    stderr: string
+) ()
+
+export def Env = interface (
+    def get: fn io (name: string): string?
+    def all: fn io (): map of (string, string)
+)
+
+export def Process = interface (
+    def exit: fn io (code: int): null
+    def exec: fn io (cmd: list of string): ProcessResult
+)
+
+export def HeapMemoryBuffer = class (
+    private def unique buf: array of byte
+) implements MemoryBuffer (
+    def size = fn (): int -> (this.buf.size())
+
+    def getByte = fn (index: int): byte -> (
+        if index < 0 or index >= this.buf.size() then (
+            throw exception("MemoryBuffer index out of bounds: " + index)
+        )
+        this.buf.get(index)
+    )
+
+    def setByte = fn mut (index: int, value: byte): null -> (
+        if index < 0 or index >= this.buf.size() then (
+            throw exception("MemoryBuffer index out of bounds: " + index)
+        )
+        this.buf.set(index, value)
+        null
+    )
+
+    def copyTo = fn (srcOff: int, mut dst: array of byte, dstOff: int, len: int): null -> (
+        if srcOff < 0 or dstOff < 0 or len < 0 or srcOff + len > this.buf.size() or dstOff + len > dst.size() then (
+            throw exception("MemoryBuffer copyTo out of bounds")
+        )
+        var i = 0
+        while i < len then (
+            dst.set(dstOff + i, this.buf.get(srcOff + i))
+            i += 1
+        )
+        null
+    )
+
+    def copyFrom = fn mut (dstOff: int, src: array of byte, srcOff: int, len: int): null -> (
+        if srcOff < 0 or dstOff < 0 or len < 0 or dstOff + len > this.buf.size() or srcOff + len > src.size() then (
+            throw exception("MemoryBuffer copyFrom out of bounds")
+        )
+        var i = 0
+        while i < len then (
+            this.buf.set(dstOff + i, src.get(srcOff + i))
+            i += 1
+        )
+        null
+    )
+)
+
+export def SystemAllocator = class () implements Allocator (
+    def alloc = fn mut (size: int, align: int = 8): unique MemoryBuffer -> (
+        if size < 0 then (throw SysError(SysErrorKind.INVALID_ARGUMENT, -1, "Negative allocation size"))
+        HeapMemoryBuffer(array of byte (size))
+    )
+
+    def free = fn mut (unique buf: MemoryBuffer): null -> (null)
+
+    def realloc = fn mut (unique buf: MemoryBuffer, newSize: int, align: int = 8): unique MemoryBuffer -> (
+        if newSize < 0 then (throw SysError(SysErrorKind.INVALID_ARGUMENT, -1, "Negative allocation size"))
+        def out = array of byte (newSize)
+        def copyLen = if buf.size() < newSize then (buf.size()) else (newSize)
+        if copyLen > 0 then (buf.copyTo(0, out, 0, copyLen))
+        HeapMemoryBuffer(move(out))
+    )
+)
+
+export def BumpArena = class (
+    private def unique backing: MemoryBuffer
+) (
+    private var cursor: int = 0
+
+    def capacity = fn (): int -> (this.backing.size())
+    def used = fn (): int -> (this.cursor)
+    def remaining = fn (): int -> (this.backing.size() - this.cursor)
+
+    def allocOffset = fn mut (len: int, align: int = 8): int -> (
+        if len < 0 then (throw SysError(SysErrorKind.INVALID_ARGUMENT, -1, "Negative bump size"))
+        def a = if align <= 1 then (1) else (align)
+        def rem = this.cursor mod a
+        def aligned = if rem == 0 then (this.cursor) else (this.cursor + (a - rem))
+        if aligned + len > this.backing.size() then (
+            throw SysError(SysErrorKind.INVALID_ARGUMENT, -1, "BumpArena exhausted")
+        )
+        this.cursor = aligned + len
+        aligned
+    )
+
+    def getByte = fn (index: int): byte -> (this.backing.getByte(index))
+
+    def setByte = fn mut (index: int, value: byte): null -> (
+        this.backing.setByte(index, value)
+    )
+
+    def reset = fn mut (): null -> (
+        this.cursor = 0
+        null
+    )
+)
+
+;; SplitMix64 helper for seeding Xoshiro256**
+def splitMix64Next = fn (state: long): long -> (
+    var z = state + -7046029254386353131L
+    z = (z ^ (z >>> 30)) * -4658895280553007687L
+    z = (z ^ (z >>> 27)) * -7723592293110705685L
+    z ^ (z >>> 31)
+)
+
+;; Pure deterministic Xoshiro256** PRNG (BIP051-I5, uses BIP051-I0 64-bit bitwise ops)
+export def Rng = class (seed: long = -7046029254386353131L) (
+    private var s0: long = 0L
+    private var s1: long = 0L
+    private var s2: long = 0L
+    private var s3: long = 0L
+
+    init (
+        var sm = seed
+        sm += -7046029254386353131L
+        this.s0 = splitMix64Next(sm)
+        sm += -7046029254386353131L
+        this.s1 = splitMix64Next(sm)
+        sm += -7046029254386353131L
+        this.s2 = splitMix64Next(sm)
+        sm += -7046029254386353131L
+        this.s3 = splitMix64Next(sm)
+    )
+
+    def nextLong = fn mut (): long -> (
+        def result = java.lang.Long.rotateLeft(this.s1 * 5L, 7) * 9L
+        def t = this.s1 << 17
+        this.s2 ^= this.s0
+        this.s3 ^= this.s1
+        this.s1 ^= this.s2
+        this.s0 ^= this.s3
+        this.s2 ^= t
+        this.s3 = java.lang.Long.rotateLeft(this.s3, 45)
+        result
+    )
+
+    def nextInt = fn mut (): int -> (int(this.nextLong() >>> 32))
+
+    def nextIntBound = fn mut (bound: int): int -> (
+        if bound <= 0 then (throw SysError(SysErrorKind.INVALID_ARGUMENT, -1, "Bound must be positive"))
+        def u = this.nextLong() >>> 1
+        int(u mod long(bound))
+    )
+
+    def nextDouble = fn mut (): double -> (
+        double(this.nextLong() >>> 11) * (1.0 / 9007199254740992.0)
+    )
+
+    def nextBool = fn mut (): bool -> ((this.nextLong() & 1L) != 0L)
+
+    def nextRange = fn mut (minVal: double, maxVal: double): double -> (
+        minVal + (maxVal - minVal) * this.nextDouble()
+    )
+
+    def nextBytes = fn mut (n: int): unique array of byte -> (
+        if n < 0 then (throw SysError(SysErrorKind.INVALID_ARGUMENT, -1, "Negative byte count"))
+        def out = array of byte (n)
+        var i = 0
+        while i < n then (
+            var v = this.nextLong()
+            var k = 0
+            while k < 8 and i < n then (
+                def rawByte = int(v & 255L)
+                out.set(i, byte(if rawByte >= 128 then (rawByte - 256) else (rawByte)))
+                v = v >>> 8
+                i += 1
+                k += 1
+            )
+        )
+        out
+    )
+)
+
+;; Deterministic 32-bit LCG PRNG matching examples/raytracer/core/rng.ba bit-for-bit (BIP051-D23).
+export def Lcg32 = class (private var seed: int = 1337) (
+    def nextInt = fn mut (): int -> (
+        this.seed = this.seed * 1664525 + 1013904223
+        this.seed
+    )
+
+    def nextDouble = fn mut (): double -> (
+        def s: int = this.nextInt()
+        def u: double = if s < 0 then (
+            s + 2147483648.0
+        ) else (
+            s
+        )
+        u / 2147483648.0
+    )
+
+    def nextRange = fn mut (minVal: double, maxVal: double): double -> (
+        minVal + (maxVal - minVal) * this.nextDouble()
+    )
+) static (
+    def forRow = fn (seed: int, row: int): unique Lcg32 -> (
+        def rng: Lcg32 = this(seed + row * 1000003)
+        rng.nextInt()
+        rng.nextInt()
+        rng.nextInt()
+        rng
+    )
+)

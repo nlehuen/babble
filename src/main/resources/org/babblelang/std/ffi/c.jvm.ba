@@ -1,0 +1,68 @@
+;; Layer 2: C ABI foreign interface on JVM (BIP051-D12, BIP051-D25).
+;; Provides the full typed C ABI surface (scalar aliases, Ptr, StructLayout, Signature, Symbol, Library).
+;; Under JDK 21 (BIP051-D25), Library.open throws FfiError(UNSUPPORTED); direct java.lang.foreign FFM
+;; wiring lands in BIP018-P2 (JDK 22+); Native & ESP32 backends wire directly to LLVM/dlopen in BIP050-P3.
+
+def ffi = import("std/ffi")
+
+export def c_char = type byte
+export def c_short = type short
+export def c_int = type int
+export def c_long = type long
+export def c_size = type long
+export def c_float = type float
+export def c_double = type double
+
+export def Ptr = record (
+    address: long
+) (
+    def isNull = fn (): bool -> (this.address == 0L)
+) static (
+    def NULL: Ptr = this(0L)
+)
+
+export def StructLayout = record (
+    name: string,
+    byteSize: int,
+    alignment: int
+) ()
+
+export def Signature = record (
+    params: list of string,
+    ret: string
+) ()
+
+export def Symbol = class (
+    def name: string,
+    def signature: Signature
+) (
+    def callI64 = fn io (args: list of long): long -> (
+        throw ffi.FfiError(
+            ffi.FfiErrorKind.UNSUPPORTED,
+            this.name,
+            "Native C FFM downcalls require JDK 22+ (BIP018-P2) or Native target (BIP050-P3)"
+        )
+    )
+)
+
+export def Library = class (
+    def name: string
+) implements Closer (
+    def lookup = fn io (symbol: string, sig: Signature): Symbol -> (
+        throw ffi.FfiError(
+            ffi.FfiErrorKind.UNSUPPORTED,
+            symbol,
+            "Native C FFM lookup requires JDK 22+ (BIP018-P2) or Native target (BIP050-P3)"
+        )
+    )
+
+    def close = fn io mut (): null -> (null)
+) static (
+    def open = fn io (name: string): unique Library -> (
+        throw ffi.FfiError(
+            ffi.FfiErrorKind.UNSUPPORTED,
+            name,
+            "Native C FFM Library.open requires JDK 22+ (BIP018-P2) or Native target (BIP050-P3)"
+        )
+    )
+)

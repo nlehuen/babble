@@ -182,7 +182,12 @@ public sealed interface WasmInstr
         I32_SHL(0, 0x74, "i32.shl"),
         I32_SHR_S(0, 0x75, "i32.shr_s"),
         I32_SHR_U(0, 0x76, "i32.shr_u"),
+        I32_ROTL(0, 0x77, "i32.rotl"),
+        I32_ROTR(0, 0x78, "i32.rotr"),
         // i64 arithmetic & bitwise
+        I64_CLZ(0, 0x79, "i64.clz"),
+        I64_CTZ(0, 0x7A, "i64.ctz"),
+        I64_POPCNT(0, 0x7B, "i64.popcnt"),
         I64_ADD(0, 0x7C, "i64.add"),
         I64_SUB(0, 0x7D, "i64.sub"),
         I64_MUL(0, 0x7E, "i64.mul"),
@@ -196,6 +201,8 @@ public sealed interface WasmInstr
         I64_SHL(0, 0x86, "i64.shl"),
         I64_SHR_S(0, 0x87, "i64.shr_s"),
         I64_SHR_U(0, 0x88, "i64.shr_u"),
+        I64_ROTL(0, 0x89, "i64.rotl"),
+        I64_ROTR(0, 0x8A, "i64.rotr"),
         // f32 arithmetic
         F32_ABS(0, 0x8B, "f32.abs"),
         F32_NEG(0, 0x8C, "f32.neg"),

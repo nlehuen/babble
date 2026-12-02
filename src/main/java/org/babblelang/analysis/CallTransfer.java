@@ -276,8 +276,12 @@ final class CallTransfer {
             }
             if (!rm.borrow()) {
                 if (recvOrig.owned() && recvOrig.uniqueOwner != null) {
-                    EffectEscapeRules.demoteUniqueOwner(
-                            state, recvOrig.uniqueOwner, Reachability.Origin.IMMUTABLE);
+                    if (contract.keepFreshRecvOnEscape()) {
+                        EffectEscapeRules.dropUniqueKeepFresh(state, recvOrig.uniqueOwner);
+                    } else {
+                        EffectEscapeRules.demoteUniqueOwner(
+                                state, recvOrig.uniqueOwner, Reachability.Origin.IMMUTABLE);
+                    }
                 }
                 String dest =
                         contract.isJavaCall()
@@ -379,11 +383,12 @@ final class CallTransfer {
                         port);
             }
             boolean opaqueArrayStoreVal =
-                    !contract.isJavaCall()
-                            && "set".equals(input.methodName())
-                            && !pm.read()
-                            && !effectiveMutP
-                            && !uniqueP;
+                    (!contract.isJavaCall()
+                                    && "set".equals(input.methodName())
+                                    && !pm.read()
+                                    && !effectiveMutP
+                                    && !uniqueP)
+                            || (contract.opaqueSlotStore() && !effectiveMutP && !uniqueP);
             if (!opaqueArrayStoreVal) {
                 Reachability.Origin exclArg =
                         arg.type() == Type.STRING ? Reachability.Origin.IMMUTABLE : arg.rawOrigin();
@@ -648,10 +653,23 @@ final class CallTransfer {
                 state.accum.ctorStoredParams.or(effOrig.flattenElements().params);
                 return;
             }
+            boolean storingIntoSelfThis =
+                    !contract.isJavaCall()
+                            && "set".equals(input.methodName())
+                            && effectiveMutRecv
+                            && recvOrig.aliasesThis
+                            && recvOrig.params.isEmpty()
+                            && !recvOrig.external;
             String dest =
                     contract.isJavaCall() ? "Java call argument" : "call to " + input.callLabel();
             EffectEscapeRules.markStoredOrigin(
-                    state, effOrig, dest, arg.siteKey(), false, !classifiedIntoRecv, port);
+                    state,
+                    effOrig,
+                    dest,
+                    arg.siteKey(),
+                    storingIntoSelfThis,
+                    !classifiedIntoRecv,
+                    port);
         }
     }
 

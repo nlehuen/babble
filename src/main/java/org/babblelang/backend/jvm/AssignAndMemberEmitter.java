@@ -180,16 +180,27 @@ final class AssignAndMemberEmitter {
     private void emitPrimitiveCompoundArith(PrimitiveKind kind, String op, HirExpr rhsExpr) {
         MethodEmitContext c = ctx();
         MethodVisitor mv = c.mv;
+        boolean isShift = "<<".equals(op) || ">>".equals(op) || ">>>".equals(op);
+        boolean narrowShiftLong = isShift && rhsExpr.meta().kind() == PrimitiveKind.LONG;
+        PrimitiveKind rhsTarget =
+                isShift ? (narrowShiftLong ? PrimitiveKind.LONG : PrimitiveKind.INT) : kind;
         if (containsTry(rhsExpr)) {
             int cur = c.newLocal(kind);
             storeKindOn(mv, kind, cur);
-            emitter.emitAs(rhsExpr, kind);
-            int rhs = c.newLocal(kind);
-            storeKindOn(mv, kind, rhs);
+            emitter.emitAs(rhsExpr, rhsTarget);
+            if (narrowShiftLong) {
+                mv.visitInsn(L2I);
+                rhsTarget = PrimitiveKind.INT;
+            }
+            int rhs = c.newLocal(rhsTarget);
+            storeKindOn(mv, rhsTarget, rhs);
             loadKindOn(mv, kind, cur);
-            loadKindOn(mv, kind, rhs);
+            loadKindOn(mv, rhsTarget, rhs);
         } else {
-            emitter.emitAs(rhsExpr, kind);
+            emitter.emitAs(rhsExpr, rhsTarget);
+            if (narrowShiftLong) {
+                mv.visitInsn(L2I);
+            }
         }
         if ("//".equals(op)) {
             c.line(rhsExpr.meta().line());
@@ -203,24 +214,60 @@ final class AssignAndMemberEmitter {
             return;
         }
         int opcode =
-                kind == PrimitiveKind.INT
-                        ? switch (op) {
-                            case "+" -> IADD;
-                            case "-" -> ISUB;
-                            case "*" -> IMUL;
-                            default ->
-                                    throw new IllegalStateException(
-                                            "Unexpected int compound op: " + op);
-                        }
-                        : switch (op) {
-                            case "+" -> DADD;
-                            case "-" -> DSUB;
-                            case "*" -> DMUL;
-                            case "/" -> DDIV;
-                            default ->
-                                    throw new IllegalStateException(
-                                            "Unexpected double compound op: " + op);
-                        };
+                switch (kind) {
+                    case INT ->
+                            switch (op) {
+                                case "+" -> IADD;
+                                case "-" -> ISUB;
+                                case "*" -> IMUL;
+                                case "&" -> IAND;
+                                case "|" -> IOR;
+                                case "^" -> IXOR;
+                                case "<<" -> ISHL;
+                                case ">>" -> ISHR;
+                                case ">>>" -> IUSHR;
+                                default ->
+                                        throw new IllegalStateException(
+                                                "Unexpected int compound op: " + op);
+                            };
+                    case LONG ->
+                            switch (op) {
+                                case "+" -> LADD;
+                                case "-" -> LSUB;
+                                case "*" -> LMUL;
+                                case "&" -> LAND;
+                                case "|" -> LOR;
+                                case "^" -> LXOR;
+                                case "<<" -> LSHL;
+                                case ">>" -> LSHR;
+                                case ">>>" -> LUSHR;
+                                default ->
+                                        throw new IllegalStateException(
+                                                "Unexpected long compound op: " + op);
+                            };
+                    case BOOL ->
+                            switch (op) {
+                                case "&" -> IAND;
+                                case "|" -> IOR;
+                                case "^" -> IXOR;
+                                default ->
+                                        throw new IllegalStateException(
+                                                "Unexpected bool compound op: " + op);
+                            };
+                    case DOUBLE ->
+                            switch (op) {
+                                case "+" -> DADD;
+                                case "-" -> DSUB;
+                                case "*" -> DMUL;
+                                case "/" -> DDIV;
+                                default ->
+                                        throw new IllegalStateException(
+                                                "Unexpected double compound op: " + op);
+                            };
+                    default ->
+                            throw new IllegalStateException(
+                                    "Unexpected compound kind: " + kind + " op: " + op);
+                };
         mv.visitInsn(opcode);
         c.stackKind = kind;
     }
