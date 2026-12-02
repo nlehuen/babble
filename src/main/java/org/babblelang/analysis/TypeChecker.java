@@ -492,14 +492,77 @@ final class TypeChecker {
                         verifyNoSilentErrors();
                     }
                     LoweringAnalyzer.publish(pass, file, this);
-                    TailCalls.publish(
-                            pass.analysis,
-                            file,
-                            effectChecker::inferredNothrow,
-                            effectChecker::loopNothrow);
+                    publishTailCalls(builtTree);
                     this.builtSummary =
                             TypedModuleSummary.build(pass, this, new StaticRefs(pass, this));
                 });
+    }
+
+    private void publishTailCalls(TypedTreeBuilder.BuildResult builtTree) {
+        org.babblelang.analysis.typed.TypedProgramTree tree = builtTree.tree();
+        org.babblelang.analysis.typed.TypedLoweringData ld = tree.lowering();
+        Map<Integer, ParserRuleContext> idToCallableCtx = new java.util.HashMap<>();
+        for (Map.Entry<ParserRuleContext, Integer> e : builtTree.callableIds().entrySet()) {
+            idToCallableCtx.put(e.getValue(), e.getKey());
+        }
+        Map<Integer, BabbleParser.WhileExpressionContext> idToWhileCtx = new java.util.HashMap<>();
+        for (Map.Entry<ParserRuleContext, org.babblelang.analysis.typed.TypedExpr> e :
+                builtTree.exprByCtx().entrySet()) {
+            ParserRuleContext ctx = e.getKey();
+            int nid = e.getValue().nodeId();
+            if (ctx instanceof BabbleParser.WhileExpressionContext wh) {
+                idToWhileCtx.put(nid, wh);
+            }
+            int widen = pass.analysis.lowering().numericWideningRank(ctx);
+            if (widen > 0) {
+                ld.setNumericWidening(nid, widen);
+            }
+            String checked = pass.analysis.lowering().checkedType(ctx);
+            if (checked != null) {
+                ld.setCheckedType(nid, checked);
+            }
+            LoweringTargets.JavaSamTarget sam = pass.analysis.lowering().javaSamTarget(ctx);
+            if (sam != null) {
+                ld.setSamTarget(nid, sam);
+            }
+            if (ctx instanceof BabbleParser.CallContext call) {
+                LoweringTargets.ArgumentBinding ab = pass.analysis.calls().argumentBinding(call);
+                if (ab != null) {
+                    ld.setArgumentBinding(nid, ab);
+                }
+                BabbleParser.FunctionLiteralContext targetFn =
+                        pass.analysis.calls().babbleCallFunction(call);
+                if (targetFn != null) {
+                    int targetCid = builtTree.callableIds().getOrDefault(targetFn, -1);
+                    if (targetCid > 0) {
+                        ld.setBabbleCallTarget(
+                                nid, targetCid, pass.analysis.calls().babbleCallSignature(call));
+                    }
+                }
+            }
+        }
+        for (org.babblelang.analysis.typed.TypedCallable c : tree.callables()) {
+            if (c.body() != null
+                    && c.astOrigin() instanceof BabbleParser.FunctionLiteralContext fn) {
+                LoweringTargets.JavaSamTarget sam =
+                        pass.analysis.lowering().javaSamTarget(fn.functionBlock);
+                if (sam != null) {
+                    ld.setSamTarget(c.body().nodeId(), sam);
+                }
+            }
+        }
+        TailCalls.publish(
+                tree,
+                pass.loweringSink,
+                cid -> {
+                    ParserRuleContext c = idToCallableCtx.get(cid);
+                    return c != null && effectChecker.inferredNothrow(c);
+                },
+                nid -> {
+                    BabbleParser.WhileExpressionContext wh = idToWhileCtx.get(nid);
+                    return wh != null && effectChecker.loopNothrow(wh);
+                },
+                (msg, span) -> pass.analysis.typeDiagnostic(msg, span.line(), span.column()));
     }
 
     /**

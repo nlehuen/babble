@@ -60,6 +60,7 @@ public class ArchitectureBoundaryTestCase {
                     "org/babblelang/analysis/Capability",
                     "org/babblelang/analysis/Type",
                     "org/babblelang/analysis/FieldInitAnalysis",
+                    "org/babblelang/analysis/TailCalls",
                     "org/babblelang/analysis/TypedEffectContext",
                     "org/babblelang/analysis/EffectCallGraph",
                     "org/babblelang/analysis/AlgebraicTermExtractor",
