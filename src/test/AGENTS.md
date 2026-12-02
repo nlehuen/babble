@@ -12,7 +12,7 @@ A single `.batest.md` case automatically verifies:
 2. **WebAssembly 3.0 parity** (`WasmBatestTestCase`, `wasm-js -O1` and `-O2`) for every portable case, plus optional `wat` golden checks (`BIP025-I5`, `BIP039`).
 3. **Canonical compiler IR invariants** (`hir -O0`, `hir -O1`, `hir -O2` `before`/`final`/`after:<Pass>`) verifying inferred types, effects, algebraic properties, optimizations, and lowering (`BIP029`, `BIP039`).
 4. **Grammar & formatter hygiene** — pure `PredictionMode.SLL` parsing (`ParserGrammarTestCase`) and idempotent formatting (`FormatterTestCase`).
-5. **6-scope JaCoCo coverage gating** (`>= 80%` line and `>= 80%` branch from `.batest.md` alone across interpreter, `-O0`, `-O1`, `-O2`, shared front end, and shared runtime via `mvn -q verify -Pbatest`, and `>= 90%` combined with the Java unit tests).
+5. **7-scope JaCoCo coverage gating** (`>= 80%` line and `>= 80%` branch from `.batest.md` alone across interpreter, `-O0`, `-O1`, `-O2`, shared front end, shared runtime, and stdlib via `mvn -q verify -Pbatest`, and `>= 90%` combined with the Java unit tests).
 
 ## Where coverage comes from: `.batest.md` first, Java unit tests for what Babble cannot express
 
@@ -89,7 +89,7 @@ mvn -q test -Dtest=ParserGrammarTestCase,FormatterTestCase
 # Full CI parity build & 4-mode test suite (run once after narrow checks pass)
 mvn -B package -PO2
 
-# Full 4-JVM 6-scope JaCoCo coverage gate (>= 80% line & branch per scope from .batest.md alone,
+# Full 4-JVM 7-scope JaCoCo coverage gate (>= 80% line & branch per scope from .batest.md alone,
 # >= 90% combined with the unit-test coverage shard, or the scope's own target or branch floor in
 # src/test/coverage-gate.properties, 98% for the Interpreter); add -Dbatest.updateCoverageFloors=true
 # to raise the floors

@@ -708,7 +708,7 @@ Every phase closes with:
 - `mvn spotless:check && mvn -q package -DskipTests`
 - `java -jar target/babble-1.0-SNAPSHOT.jar -format -check examples src/main/java/org/babblelang/axioms src/main/resources/org/babblelang/std`
 - `StdContractTestCase`, `StdPortableParityTestCase`, `StdHostCapabilitiesTestCase`, `StdDifferentialPropertyTestCase`, `ParserGrammarTestCase`, `FormatterTestCase`, `RuntimeBoundaryTestCase`, `ArchitectureBoundaryTestCase`, `AxiomsTestCase`, `ExamplesTestCase`.
-2. **Coverage hill-climbing & preemptive adversarial soundness (`BIP032`, `BIP041`):** `-crib` coverage probes (`probe=Class:line`) + full `-Pbatest` 6-scope `>= 80%` / `>= 90%` combined gate (`./src/tools/ci_gate.sh --argon`).
+2. **Coverage hill-climbing & preemptive adversarial soundness (`BIP032`, `BIP041`):** `-crib` coverage probes (`probe=Class:line` / `probe=babble.std.<mod>.ba:line`) + full `-Pbatest` 7-scope `>= 80%` / `>= 90%` combined gate (`./src/tools/ci_gate.sh --argon`).
 3. **End-to-end acceptance:** Byte-identical `examples/raytracer/assets/scene.ppm` (with both `core/math.ba` and `core/rng.ba` migrated to `std/math` and `std/sys.Lcg32`) across JVM and `babblec -target wasm-js` under Node.js.
 
 ---
