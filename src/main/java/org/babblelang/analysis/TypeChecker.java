@@ -1586,6 +1586,13 @@ final class TypeChecker {
                 at.getStart().getLine(), at.getStart().getCharPositionInLine() + 1, message);
     }
 
+    void effectDiagnostic(String message, org.babblelang.analysis.typed.SourceSpan at) {
+        if (at == null || !at.hasLocation()) {
+            return;
+        }
+        diagSink.addEffectDiagnostic(at.line(), at.column(), message);
+    }
+
     ScopeNode occurrenceScopeOf(ParserRuleContext ctx) {
         ScopeNode occ = facts.occurrenceScope(ctx);
         return occ != null ? occ : scopeOf(ctx);

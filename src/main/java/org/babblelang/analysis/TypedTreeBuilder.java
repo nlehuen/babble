@@ -76,6 +76,7 @@ final class TypedTreeBuilder {
     final Map<Object, BindingId> bindingIds = new IdentityHashMap<>();
     final Map<ParserRuleContext, BindingId> declBindings = new IdentityHashMap<>();
     final Map<BindingId, BindingInfo> bindingInfos = new LinkedHashMap<>();
+    final Map<BindingId, Integer> boundCallableIds = new LinkedHashMap<>();
     final Map<ParserRuleContext, TypedExpr> exprByCtx = new IdentityHashMap<>();
 
     final List<TypedTypeDecl> builtTypes = new ArrayList<>();
@@ -148,7 +149,8 @@ final class TypedTreeBuilder {
                         Arrays.asList(pass.analysis.declared(file)),
                         pass.analysis.declaredFinals(file),
                         List.of(pass.analysis.exports()),
-                        bindingInfos);
+                        bindingInfos,
+                        boundCallableIds);
         return new BuildResult(tree, callableIds, typeDeclIds, declBindings, exprByCtx);
     }
 
@@ -179,8 +181,36 @@ final class TypedTreeBuilder {
             return cached;
         }
         TypedExpr built = dispatchExpr(ctx);
+        if (!(ctx instanceof BabbleParser.ForExpressionContext)) {
+            Integer rank = results.widened.get(ctx);
+            if (rank != null && rank > 0) {
+                Type widenedType = wideningRankToType(rank);
+                if (widenedType != null) {
+                    built =
+                            new TypedExpr.Widen(
+                                    nextNodeId++,
+                                    built,
+                                    rank,
+                                    widenedType,
+                                    Capability.ofType(widenedType),
+                                    built.span(),
+                                    origin(ctx));
+                }
+            }
+        }
         exprByCtx.put(ctx, built);
         return built;
+    }
+
+    private static Type wideningRankToType(int rank) {
+        return switch (rank) {
+            case 1 -> Type.SHORT;
+            case 2 -> Type.INT;
+            case 3 -> Type.LONG;
+            case 4 -> Type.FLOAT;
+            case 5 -> Type.DOUBLE;
+            default -> null;
+        };
     }
 
     private TypedExpr dispatchExpr(BabbleParser.ExpressionContext ctx) {
@@ -275,20 +305,20 @@ final class TypedTreeBuilder {
                     literal(c, TypedExpr.LiteralKind.BOOL, Boolean.parseBoolean(c.getText()));
             case BabbleParser.RecurseContext c -> buildRecurse(c);
             case BabbleParser.LongLiteralContext c ->
-                    literal(c, TypedExpr.LiteralKind.LONG, resolvedLit(c));
+                    literal(c, TypedExpr.LiteralKind.LONG, parseLongLit(c));
             case BabbleParser.IntegerContext c ->
-                    literal(c, integerKind(typeOf(c)), resolvedLit(c));
+                    literal(c, integerKind(typeOf(c)), parseIntLit(c));
             case BabbleParser.FloatLiteralContext c ->
-                    literal(c, TypedExpr.LiteralKind.FLOAT, resolvedLit(c));
+                    literal(c, TypedExpr.LiteralKind.FLOAT, parseFloatLit(c));
             case BabbleParser.DoubleContext c ->
                     literal(
                             c,
                             typeOf(c) == Type.FLOAT
                                     ? TypedExpr.LiteralKind.FLOAT
                                     : TypedExpr.LiteralKind.DOUBLE,
-                            resolvedLit(c));
+                            parseDoubleLit(c));
             case BabbleParser.CharLiteralContext c ->
-                    literal(c, TypedExpr.LiteralKind.CHAR, resolvedLit(c));
+                    literal(c, TypedExpr.LiteralKind.CHAR, parseCharLit(c));
             case BabbleParser.StringContext c ->
                     literal(c, TypedExpr.LiteralKind.STRING, StringLiterals.decode(c));
             case BabbleParser.ReturnExpressionContext c ->
@@ -670,6 +700,13 @@ final class TypedTreeBuilder {
                                 ? BindingId.BindingKind.LOCAL_VAR
                                 : BindingId.BindingKind.LOCAL_DEF);
         BindingId binding = registerBinding(ctx, name, kind);
+        TypedExpr init = ctx.value != null ? buildExpr(ctx.value) : null;
+        if (binding != null
+                && !isVar
+                && !checker.isReassigned(ctx)
+                && init instanceof TypedExpr.Lambda lam) {
+            boundCallableIds.put(binding, lam.callableId());
+        }
         return new TypedExpr.LocalDecl(
                 nextNodeId++,
                 binding,
@@ -677,7 +714,7 @@ final class TypedTreeBuilder {
                 isVar,
                 ctx.EXPORT() != null,
                 ctx.PRIVATE() != null,
-                ctx.value != null ? buildExpr(ctx.value) : null,
+                init,
                 ctx.value != null ? ctx.value.getText() : null,
                 typeOf(ctx),
                 capOf(ctx),
@@ -962,6 +999,18 @@ final class TypedTreeBuilder {
                     origin(ctx));
         }
         if (calleeType instanceof Type.CoreCollection cc) {
+            if ("array".equals(cc.kind())) {
+                Type elem = cc.typeArguments().isEmpty() ? Type.ANY : cc.typeArguments().get(0);
+                return new TypedExpr.ArrayNew(
+                        nextNodeId++,
+                        elem,
+                        pass.analysis.lowering().arrayCreationTarget(ctx),
+                        args,
+                        callType,
+                        callCap,
+                        spanOf(ctx),
+                        origin(ctx));
+            }
             CoreCollectionSpec spec = CoreCollectionSpec.of(cc.kind());
             if (spec != null) {
                 return new TypedExpr.CollectionNew(
@@ -1406,6 +1455,68 @@ final class TypedTreeBuilder {
 
     private Object resolvedLit(ParserRuleContext ctx) {
         return results.resolvedLiterals.get(ctx);
+    }
+
+    private Object parseIntLit(BabbleParser.IntegerContext ctx) {
+        Object v = resolvedLit(ctx);
+        if (v != null) {
+            return v;
+        }
+        try {
+            return Integer.parseInt(ctx.getText());
+        } catch (NumberFormatException ignored) {
+            return null;
+        }
+    }
+
+    private Object parseLongLit(BabbleParser.LongLiteralContext ctx) {
+        Object v = resolvedLit(ctx);
+        if (v != null) {
+            return v;
+        }
+        String s = ctx.getText();
+        try {
+            return Long.parseLong(s.substring(0, s.length() - 1));
+        } catch (NumberFormatException ignored) {
+            return null;
+        }
+    }
+
+    private Object parseFloatLit(BabbleParser.FloatLiteralContext ctx) {
+        Object v = resolvedLit(ctx);
+        if (v != null) {
+            return v;
+        }
+        String s = ctx.getText();
+        try {
+            return Float.parseFloat(s.substring(0, s.length() - 1));
+        } catch (NumberFormatException ignored) {
+            return null;
+        }
+    }
+
+    private Object parseDoubleLit(BabbleParser.DoubleContext ctx) {
+        Object v = resolvedLit(ctx);
+        if (v != null) {
+            return v;
+        }
+        try {
+            return Double.parseDouble(ctx.getText());
+        } catch (NumberFormatException ignored) {
+            return null;
+        }
+    }
+
+    private Object parseCharLit(BabbleParser.CharLiteralContext ctx) {
+        Object v = resolvedLit(ctx);
+        if (v != null) {
+            return v;
+        }
+        try {
+            return StringLiterals.decodeChar(ctx.getText());
+        } catch (IllegalArgumentException ignored) {
+            return null;
+        }
     }
 
     private TypedExpr.LiteralKind integerKind(Type t) {
