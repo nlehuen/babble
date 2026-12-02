@@ -1,188 +1,333 @@
 package org.babblelang.analysis;
 
 import java.util.ArrayList;
-import java.util.Collections;
+import java.util.HashMap;
 import java.util.HashSet;
-import java.util.IdentityHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
-import org.antlr.v4.runtime.ParserRuleContext;
-import org.antlr.v4.runtime.tree.ParseTree;
+import org.babblelang.analysis.typed.BindingInfo;
+import org.babblelang.analysis.typed.TypedCallable;
+import org.babblelang.analysis.typed.TypedExpr;
+import org.babblelang.analysis.typed.TypedFieldDecl;
+import org.babblelang.analysis.typed.TypedParam;
+import org.babblelang.analysis.typed.TypedProgramTree;
+import org.babblelang.analysis.typed.TypedTreeWalk;
+import org.babblelang.analysis.typed.TypedTypeDecl;
 import org.babblelang.common.ClassShape;
-import org.babblelang.parser.BabbleParser;
 import org.babblelang.runtime.jvm.Operators;
 
 /**
- * Builds the intra-file call graph over Babble callables (functions, constructors, operators, and
- * implicit {@code toString} targets) for {@link EffectChecker}'s SCC fixpoint driver.
+ * ANTLR-free intra-file call graph builder over {@link TypedCallable}s (functions, constructors,
+ * operators, and implicit {@code toString} targets) for {@link EffectChecker}'s SCC fixpoint driver
+ * ({@code BIP053-I1}).
  */
 final class EffectCallGraph {
     private EffectCallGraph() {}
 
-    static Map<ParserRuleContext, Set<ParserRuleContext>> build(
-            EffectChecker ec, List<ParserRuleContext> callables) {
-        Set<ParserRuleContext> callableSet = Collections.newSetFromMap(new IdentityHashMap<>());
-        callableSet.addAll(callables);
-        Map<ParserRuleContext, Set<ParserRuleContext>> edges = new IdentityHashMap<>();
-        for (ParserRuleContext c : callables) {
-            Set<ParserRuleContext> targets = Collections.newSetFromMap(new IdentityHashMap<>());
-            collectCallsInCallable(ec, c, c, callableSet, targets);
-            edges.put(c, targets);
+    static Map<Integer, Set<Integer>> build(TypedEffectContext ctx, List<Integer> callableIds) {
+        TypedProgramTree tree = ctx.tree();
+        Set<Integer> callableSet = new HashSet<>(callableIds);
+        Set<Integer> frameLocals = ctx.frameLocalCallableIds();
+        Map<Integer, Set<Integer>> edges = new HashMap<>();
+        for (int cid : callableIds) {
+            Set<Integer> targets = new LinkedHashSet<>();
+            TypedCallable callable = tree.callable(cid);
+            if (callable != null) {
+                for (TypedParam p : callable.params()) {
+                    collectInExpr(
+                            ctx, p.defaultValue(), callable, callableSet, frameLocals, targets);
+                }
+                if (callable.isPrimaryConstructor() && callable.ownerTypeDeclId() >= 0) {
+                    TypedTypeDecl owner = tree.typeDecl(callable.ownerTypeDeclId());
+                    if (owner != null) {
+                        for (TypedExpr stmt : owner.bodyStatements()) {
+                            collectInExpr(ctx, stmt, callable, callableSet, frameLocals, targets);
+                        }
+                    }
+                }
+                collectInExpr(ctx, callable.body(), callable, callableSet, frameLocals, targets);
+            }
+            edges.put(cid, targets);
         }
         return edges;
     }
 
-    private static void collectCallsInCallable(
-            EffectChecker ec,
-            ParseTree tree,
-            ParserRuleContext owner,
-            Set<ParserRuleContext> callableSet,
-            Set<ParserRuleContext> out) {
-        if (tree != owner
-                && (tree instanceof BabbleParser.FunctionLiteralContext
-                        || tree instanceof BabbleParser.ClassExpressionContext
-                        || (tree instanceof BabbleParser.InitExpressionContext initTree
-                                && initTree.fnParameters() != null))) {
-            if (tree instanceof BabbleParser.FunctionLiteralContext innerFn
-                    && ec.frameLocalOwner.containsKey(innerFn)) {
-                out.add(innerFn);
-            }
+    private static void collectInExpr(
+            TypedEffectContext ctx,
+            TypedExpr expr,
+            TypedCallable owner,
+            Set<Integer> callableSet,
+            Set<Integer> frameLocals,
+            Set<Integer> out) {
+        if (expr == null) {
             return;
         }
-        if (tree instanceof BabbleParser.CallContext call) {
-            if (ec.pass.analysis.calls().isDelegatingThisCall(call)) {
-                ScopeNode ownerScope = ec.checker.scopeOf(owner);
-                TypeNode ownerNode = ownerScope != null ? ownerScope.type : null;
-                int targetIdx = ec.checker.resolvedConstructorIndexForEffects(call);
-                if (ownerNode != null
-                        && targetIdx >= 0
-                        && targetIdx < ownerNode.constructors.size()) {
-                    TypeNode.Constructor target = ownerNode.constructors.get(targetIdx);
-                    ParserRuleContext key = target.isPrimary ? ownerNode.ctx : target.initBlock;
-                    if (key != null && callableSet.contains(key)) {
-                        out.add(key);
-                    }
+        TypedProgramTree tree = ctx.tree();
+        switch (expr) {
+            case TypedExpr.Lambda lam -> {
+                if (frameLocals.contains(lam.callableId())
+                        && callableSet.contains(lam.callableId())) {
+                    out.add(lam.callableId());
                 }
+                return;
             }
-            if (call.expression() instanceof BabbleParser.SelectorContext sel
-                    && sel.expression() == null) {
-                Object resolved =
-                        ec.checker.resolveNameForEffects(
-                                sel.ID().getText(), ec.checker.occurrenceScopeOf(sel));
-                if (resolved instanceof BabbleParser.DefExpressionContext def
-                        && def.value instanceof BabbleParser.FunctionLiteralContext lit
-                        && callableSet.contains(lit)) {
-                    out.add(lit);
+            case TypedExpr.TypeDeclExpr ignored -> {
+                return;
+            }
+            case TypedExpr.CallBabble cb -> {
+                if (cb.isDelegatingThis() && owner.ownerTypeDeclId() >= 0) {
+                    addCtorTarget(
+                            tree,
+                            owner.ownerTypeDeclId(),
+                            cb.delegatedCtorIndex(),
+                            callableSet,
+                            out);
                 }
-            }
-            Type callee = ec.checker.rawTypeOf(call.expression());
-            for (Type m : Type.membersOf(callee)) {
-                if (m instanceof Type.Function fn) {
-                    BabbleParser.FunctionLiteralContext lit = ec.checker.literalOf(fn);
-                    if (lit != null && callableSet.contains(lit)) {
-                        out.add(lit);
-                    }
-                } else if (m instanceof Type.Overloaded ov) {
-                    for (Type.Function fn : ov.alternatives()) {
-                        BabbleParser.FunctionLiteralContext lit = ec.checker.literalOf(fn);
-                        if (lit != null && callableSet.contains(lit)) {
-                            out.add(lit);
-                        }
-                    }
-                } else if (m instanceof Type.ClassValue cv) {
-                    int ctorIdx = ec.checker.resolvedConstructorIndexForEffects(call);
-                    ParserRuleContext key = cv.node().ctx;
-                    if (ctorIdx >= 0 && ctorIdx < cv.node().constructors.size()) {
-                        TypeNode.Constructor c = cv.node().constructors.get(ctorIdx);
-                        key = c.isPrimary ? cv.node().ctx : c.initBlock;
-                    }
-                    if (key != null && callableSet.contains(key)) {
-                        out.add(key);
-                    }
+                if (cb.targetCallableId() > 0 && callableSet.contains(cb.targetCallableId())) {
+                    out.add(cb.targetCallableId());
                 }
-            }
-            for (BabbleParser.CallParameterContext arg : call.callParameters().callParameter()) {
-                Type argType = ec.checker.rawTypeOf(arg.expression());
-                for (Type m : Type.membersOf(argType)) {
-                    if (m instanceof Type.Function fn) {
-                        BabbleParser.FunctionLiteralContext lit = ec.checker.literalOf(fn);
-                        if (lit != null && callableSet.contains(lit)) {
-                            out.add(lit);
+                if (cb.calleeExpr() != null) {
+                    addTypeCallTargets(
+                            ctx, cb.calleeExpr().type(), cb.delegatedCtorIndex(), callableSet, out);
+                    if (cb.calleeExpr() instanceof TypedExpr.VarRef vr) {
+                        int bound = tree.boundCallableId(vr.binding());
+                        if (bound > 0 && callableSet.contains(bound)) {
+                            out.add(bound);
                         }
                     }
                 }
+                addArgFunctionTargets(ctx, cb.args(), callableSet, out);
             }
-        } else if (tree instanceof BabbleParser.SelectorContext sel && sel.expression() != null) {
-            Type recv = ec.checker.rawTypeOf(sel.expression());
-            for (Type m : Type.membersOf(recv)) {
-                if (m instanceof Type.Instance inst) {
-                    TypeNode.Member mem = inst.node().members.get(ScopeAnalysis.selectorName(sel));
-                    if (mem != null && mem.function != null && callableSet.contains(mem.function)) {
-                        out.add(mem.function);
+            case TypedExpr.CallMethod cm -> {
+                if (cm.targetCallableId() > 0 && callableSet.contains(cm.targetCallableId())) {
+                    out.add(cm.targetCallableId());
+                }
+                if (cm.receiver() != null) {
+                    addMemberCallTargets(
+                            ctx, cm.receiver().type(), cm.methodName(), callableSet, out);
+                }
+                addArgFunctionTargets(ctx, cm.args(), callableSet, out);
+            }
+            case TypedExpr.NewBabble nb -> {
+                if (nb.typeDeclId() >= 0) {
+                    addCtorTarget(tree, nb.typeDeclId(), nb.ctorIndex(), callableSet, out);
+                }
+                addArgFunctionTargets(ctx, nb.args(), callableSet, out);
+            }
+            case TypedExpr.InvokeValue iv -> {
+                if (iv.calleeExpr() != null) {
+                    addTypeCallTargets(ctx, iv.calleeExpr().type(), 0, callableSet, out);
+                    if (iv.calleeExpr() instanceof TypedExpr.VarRef vr) {
+                        int bound = tree.boundCallableId(vr.binding());
+                        if (bound > 0 && callableSet.contains(bound)) {
+                            out.add(bound);
+                        }
+                    }
+                }
+                addArgFunctionTargets(ctx, iv.args(), callableSet, out);
+            }
+            case TypedExpr.CallJava cj -> addArgFunctionTargets(ctx, cj.args(), callableSet, out);
+            case TypedExpr.CallCollection cc ->
+                    addArgFunctionTargets(ctx, cc.args(), callableSet, out);
+            case TypedExpr.CallSuper cs -> addArgFunctionTargets(ctx, cs.args(), callableSet, out);
+            case TypedExpr.FieldRead fr -> {
+                if (fr.receiver() != null) {
+                    addMemberCallTargets(
+                            ctx, fr.receiver().type(), fr.fieldName(), callableSet, out);
+                }
+            }
+            case TypedExpr.BoundMethod bm -> {
+                if (bm.targetCallableId() > 0 && callableSet.contains(bm.targetCallableId())) {
+                    out.add(bm.targetCallableId());
+                }
+                if (bm.receiver() != null) {
+                    addMemberCallTargets(
+                            ctx, bm.receiver().type(), bm.methodName(), callableSet, out);
+                }
+            }
+            case TypedExpr.BinaryOp bin -> {
+                String op = bin.op();
+                if ("+".equals(op)) {
+                    addToStringTargets(ctx, bin.left().type(), callableSet, out);
+                    addToStringTargets(ctx, bin.right().type(), callableSet, out);
+                }
+                String opMethod = Operators.method(op);
+                if (opMethod != null) {
+                    addOperatorTargets(ctx, bin.left().type(), opMethod, callableSet, out);
+                }
+            }
+            case TypedExpr.UnaryOp un -> {
+                if (un.op() == TypedExpr.UnaryKind.NEGATE) {
+                    addOperatorTargets(
+                            ctx, un.operand().type(), Operators.NEGATE, callableSet, out);
+                }
+            }
+            case TypedExpr.Assign assign -> {
+                String baseOp = assign.compoundOp();
+                if (baseOp != null) {
+                    Type lhsType = compoundAssignLhsType(ctx, assign);
+                    if ("+".equals(baseOp)) {
+                        addToStringTargets(ctx, lhsType, callableSet, out);
+                        addToStringTargets(ctx, assign.rhs().type(), callableSet, out);
+                    }
+                    String opMethod = Operators.method(baseOp);
+                    if (opMethod != null) {
+                        addOperatorTargets(ctx, lhsType, opMethod, callableSet, out);
+                        addOperatorTargets(ctx, assign.type(), opMethod, callableSet, out);
                     }
                 }
             }
-        } else if (tree instanceof BabbleParser.BinaryOpContext bin) {
-            String op = bin.op.getText();
-            if ("+".equals(op)) {
-                addToStringTargets(ec, ec.checker.rawTypeOf(bin.left), callableSet, out);
-                addToStringTargets(ec, ec.checker.rawTypeOf(bin.right), callableSet, out);
+            case TypedExpr.FieldWrite fw -> {
+                String baseOp = fw.compoundOp();
+                if (baseOp != null) {
+                    Type lhsType = compoundFieldWriteLhsType(ctx, fw);
+                    if ("+".equals(baseOp)) {
+                        addToStringTargets(ctx, lhsType, callableSet, out);
+                        addToStringTargets(ctx, fw.rhs().type(), callableSet, out);
+                    }
+                    String opMethod = Operators.method(baseOp);
+                    if (opMethod != null) {
+                        addOperatorTargets(ctx, lhsType, opMethod, callableSet, out);
+                        addOperatorTargets(ctx, fw.type(), opMethod, callableSet, out);
+                    }
+                }
             }
-            String opMethod = Operators.method(op);
-            if (opMethod != null) {
-                addOperatorTargets(ec, ec.checker.rawTypeOf(bin.left), opMethod, callableSet, out);
-            }
-        } else if (tree instanceof BabbleParser.NegateContext neg) {
-            addOperatorTargets(
-                    ec, ec.checker.rawTypeOf(neg.operand), Operators.NEGATE, callableSet, out);
-        } else if (tree instanceof BabbleParser.AssignExpressionContext assign) {
-            String baseOp = Operators.compound(assign.op.getText());
-            if ("+".equals(baseOp)) {
-                addToStringTargets(ec, compoundAssignLhsType(ec, assign), callableSet, out);
-                addToStringTargets(ec, ec.checker.rawTypeOf(assign.value), callableSet, out);
-            }
-            String opMethod = baseOp != null ? Operators.method(baseOp) : null;
-            if (opMethod != null) {
-                addOperatorTargets(
-                        ec, compoundAssignLhsType(ec, assign), opMethod, callableSet, out);
-                addOperatorTargets(ec, ec.checker.rawTypeOf(assign), opMethod, callableSet, out);
-            }
+            default -> {}
         }
-        for (int i = 0; i < tree.getChildCount(); i++) {
-            collectCallsInCallable(ec, tree.getChild(i), owner, callableSet, out);
+        TypedTreeWalk.forEachChild(
+                expr, child -> collectInExpr(ctx, child, owner, callableSet, frameLocals, out));
+    }
+
+    private static void addCtorTarget(
+            TypedProgramTree tree,
+            int typeDeclId,
+            int ctorIndex,
+            Set<Integer> callableSet,
+            Set<Integer> out) {
+        TypedTypeDecl decl = tree.typeDecl(typeDeclId);
+        if (decl == null) {
+            return;
+        }
+        for (TypedCallable init : decl.inits()) {
+            if (init.ctorIndex() == ctorIndex && callableSet.contains(init.id())) {
+                out.add(init.id());
+                return;
+            }
         }
     }
 
-    private static void addOperatorTargets(
-            EffectChecker ec,
+    private static void addTypeCallTargets(
+            TypedEffectContext ctx,
+            Type type,
+            int ctorIdx,
+            Set<Integer> callableSet,
+            Set<Integer> out) {
+        if (type == null) {
+            return;
+        }
+        for (Type m : Type.membersOf(type)) {
+            if (m instanceof Type.Function fn) {
+                int cid = ctx.callableIdOf(fn);
+                if (cid > 0 && callableSet.contains(cid)) {
+                    out.add(cid);
+                }
+            } else if (m instanceof Type.Overloaded ov) {
+                for (Type.Function fn : ov.alternatives()) {
+                    int cid = ctx.callableIdOf(fn);
+                    if (cid > 0 && callableSet.contains(cid)) {
+                        out.add(cid);
+                    }
+                }
+            } else if (m instanceof Type.ClassValue cv) {
+                TypedTypeDecl decl = ctx.tree().typeDeclByNodeId(cv.node().id());
+                if (decl != null) {
+                    addCtorTarget(ctx.tree(), decl.id(), Math.max(0, ctorIdx), callableSet, out);
+                }
+            }
+        }
+    }
+
+    private static void addArgFunctionTargets(
+            TypedEffectContext ctx,
+            List<TypedExpr.CallArg> args,
+            Set<Integer> callableSet,
+            Set<Integer> out) {
+        for (TypedExpr.CallArg arg : args) {
+            if (arg.expr() == null) {
+                continue;
+            }
+            for (Type m : Type.membersOf(arg.expr().type())) {
+                if (m instanceof Type.Function fn) {
+                    int cid = ctx.callableIdOf(fn);
+                    if (cid > 0 && callableSet.contains(cid)) {
+                        out.add(cid);
+                    }
+                }
+            }
+        }
+    }
+
+    private static void addMemberCallTargets(
+            TypedEffectContext ctx,
+            Type recvType,
+            String memberName,
+            Set<Integer> callableSet,
+            Set<Integer> out) {
+        if (recvType == null || memberName == null) {
+            return;
+        }
+        TypedProgramTree tree = ctx.tree();
+        for (Type m : Type.membersOf(TypeAlgebra.unwrapFrozen(Type.withoutNull(recvType)))) {
+            if (m instanceof Type.Instance inst) {
+                TypedTypeDecl decl = tree.typeDeclByNodeId(inst.node().id());
+                if (decl != null) {
+                    for (TypedFieldDecl f : decl.fields()) {
+                        if (f.name().equals(memberName)) {
+                            if (f.methodCallableId() > 0
+                                    && callableSet.contains(f.methodCallableId())) {
+                                out.add(f.methodCallableId());
+                            }
+                            for (int ovId : f.overloadCallableIds()) {
+                                if (callableSet.contains(ovId)) {
+                                    out.add(ovId);
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    static void addOperatorTargets(
+            TypedEffectContext ctx,
             Type type,
             String methodName,
-            Set<ParserRuleContext> callableSet,
-            Set<ParserRuleContext> out) {
-        if (type == null) {
+            Set<Integer> callableSet,
+            Set<Integer> out) {
+        if (type == null || methodName == null) {
             return;
         }
         for (Type m : Type.membersOf(TypeAlgebra.unwrapFrozen(type))) {
             if (m instanceof Type.Instance inst) {
-                TypeNode.Member mem = ec.checker.findMemberOnNode(inst.node(), methodName);
+                TypeNode.Member mem = ctx.findMember(inst.node(), methodName);
                 if (mem == null) {
                     continue;
                 }
-                if (mem.function != null && callableSet.contains(mem.function)) {
-                    out.add(mem.function);
-                }
-                Type mt = ec.checker.memberTypeForEffects(inst.node(), mem);
+                addMemberCallableByDecl(ctx.tree(), inst.node(), methodName, callableSet, out);
+                Type mt = ctx.memberType(inst.node(), mem);
                 if (mt instanceof Type.Function tf) {
-                    BabbleParser.FunctionLiteralContext lit = ec.checker.literalOf(tf);
-                    if (lit != null && callableSet.contains(lit)) {
-                        out.add(lit);
+                    int cid = ctx.callableIdOf(tf);
+                    if (cid > 0 && callableSet.contains(cid)) {
+                        out.add(cid);
                     }
                 } else if (mt instanceof Type.Overloaded ov) {
                     for (Type.Function tf : ov.alternatives()) {
-                        BabbleParser.FunctionLiteralContext lit = ec.checker.literalOf(tf);
-                        if (lit != null && callableSet.contains(lit)) {
-                            out.add(lit);
+                        int cid = ctx.callableIdOf(tf);
+                        if (cid > 0 && callableSet.contains(cid)) {
+                            out.add(cid);
                         }
                     }
                 }
@@ -190,75 +335,74 @@ final class EffectCallGraph {
         }
     }
 
-    static Type compoundAssignLhsType(
-            EffectChecker ec, BabbleParser.AssignExpressionContext assign) {
-        BabbleParser.ExpressionContext recv = ScopeAnalysis.assignReceiver(assign);
-        String name = ScopeAnalysis.assignName(assign);
-        if (recv == null) {
-            Object resolved =
-                    ec.checker.resolveNameForEffects(name, ec.checker.occurrenceScopeOf(assign));
-            return resolved instanceof ParserRuleContext decl
-                    ? ec.checker.typeOfDeclarationForEffects(decl)
-                    : ec.checker.rawTypeOf(assign);
-        }
-        Type recvType = TypeAlgebra.unwrapFrozen(ec.checker.rawTypeOf(recv));
+    static Type compoundAssignLhsType(TypedEffectContext ctx, TypedExpr.Assign assign) {
+        BindingInfo bi = ctx.tree().bindingInfo(assign.binding());
+        return bi != null && bi.type() != null ? bi.type() : assign.type();
+    }
+
+    static Type compoundFieldWriteLhsType(TypedEffectContext ctx, TypedExpr.FieldWrite fw) {
+        Type recvType = TypeAlgebra.unwrapFrozen(fw.receiver().type());
         List<Type> memberTypes = new ArrayList<>();
         for (Type m : Type.membersOf(recvType)) {
             if (m instanceof Type.Instance inst) {
-                TypeNode.Member member = ec.checker.findMemberOnNode(inst.node(), name);
+                TypeNode.Member member = ctx.findMember(inst.node(), fw.fieldName());
                 if (member != null) {
-                    memberTypes.add(ec.checker.memberTypeForEffects(inst.node(), member));
+                    memberTypes.add(ctx.memberType(inst.node(), member));
                 }
             }
         }
         if (!memberTypes.isEmpty()) {
             return memberTypes.size() == 1 ? memberTypes.get(0) : Type.union(memberTypes);
         }
-        return ec.checker.rawTypeOf(assign);
+        return fw.type();
     }
 
     static void addToStringTargets(
-            EffectChecker ec,
-            Type type,
-            Set<? extends ParserRuleContext> callableSet,
-            Set<ParserRuleContext> out) {
-        addToStringTargets(ec, type, callableSet, out, new HashSet<>());
+            TypedEffectContext ctx, Type type, Set<Integer> callableSet, Set<Integer> out) {
+        addToStringTargets(ctx, type, callableSet, out, new HashSet<>());
     }
 
     private static void addToStringTargets(
-            EffectChecker ec,
+            TypedEffectContext ctx,
             Type type,
-            Set<? extends ParserRuleContext> callableSet,
-            Set<ParserRuleContext> out,
+            Set<Integer> callableSet,
+            Set<Integer> out,
             Set<Type> visited) {
         if (type == null || !visited.add(type)) {
             return;
         }
         if (type instanceof Type.Frozen f) {
-            addToStringTargets(ec, f.of(), callableSet, out, visited);
+            addToStringTargets(ctx, f.of(), callableSet, out, visited);
             return;
         }
         if (type instanceof Type.Array arr) {
-            addToStringTargets(ec, arr.element(), callableSet, out, visited);
+            addToStringTargets(ctx, arr.element(), callableSet, out, visited);
             return;
         }
         if (type instanceof Type.Intersection inter) {
             for (Type m : inter.members()) {
-                addToStringTargets(ec, m, callableSet, out, visited);
+                addToStringTargets(ctx, m, callableSet, out, visited);
             }
             return;
         }
         for (Type m : Type.membersOf(type)) {
             if (m instanceof Type.Instance inst) {
-                TypeNode.Member ts = ec.checker.findMemberOnNode(inst.node(), "toString");
-                if (ts != null && ts.function != null && callableSet.contains(ts.function)) {
-                    out.add(ts.function);
-                } else if (ts == null && inst.node().kind == ClassShape.Kind.VALUE_CLASS) {
+                TypeNode.Member ts = ctx.findMember(inst.node(), "toString");
+                if (ts != null) {
+                    addMemberCallableByDecl(ctx.tree(), inst.node(), "toString", callableSet, out);
+                    Type mt = ctx.memberType(inst.node(), ts);
+                    if (mt instanceof Type.Function tf) {
+                        int cid = ctx.callableIdOf(tf);
+                        if (cid > 0 && callableSet.contains(cid)) {
+                            out.add(cid);
+                        }
+                    }
+                } else if (inst.node().kind() == ClassShape.Kind.VALUE_CLASS) {
                     for (TypeNode.Member field : inst.node().members.values()) {
                         if (!field.isMethod()) {
                             addToStringTargets(
-                                    ec,
-                                    ec.checker.memberTypeForEffects(inst.node(), field),
+                                    ctx,
+                                    ctx.memberType(inst.node(), field),
                                     callableSet,
                                     out,
                                     visited);
@@ -267,10 +411,35 @@ final class EffectCallGraph {
                 }
             } else if (m instanceof Type.JavaInstance ji) {
                 for (Type arg : ji.typeArguments()) {
-                    addToStringTargets(ec, arg, callableSet, out, visited);
+                    addToStringTargets(ctx, arg, callableSet, out, visited);
                 }
             } else if (m != type) {
-                addToStringTargets(ec, m, callableSet, out, visited);
+                addToStringTargets(ctx, m, callableSet, out, visited);
+            }
+        }
+    }
+
+    private static void addMemberCallableByDecl(
+            TypedProgramTree tree,
+            TypeNode node,
+            String name,
+            Set<Integer> callableSet,
+            Set<Integer> out) {
+        TypedTypeDecl decl = tree.typeDeclByNodeId(node.id());
+        if (decl == null) {
+            return;
+        }
+        for (TypedFieldDecl f : decl.fields()) {
+            if (f.name().equals(name)) {
+                if (f.methodCallableId() > 0 && callableSet.contains(f.methodCallableId())) {
+                    out.add(f.methodCallableId());
+                }
+                for (int ovId : f.overloadCallableIds()) {
+                    if (callableSet.contains(ovId)) {
+                        out.add(ovId);
+                    }
+                }
+                return;
             }
         }
     }

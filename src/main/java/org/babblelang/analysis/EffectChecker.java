@@ -5,6 +5,8 @@ import java.util.Arrays;
 import java.util.BitSet;
 import java.util.Collections;
 import java.util.EnumSet;
+import java.util.HashMap;
+import java.util.HashSet;
 import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
@@ -529,7 +531,7 @@ final class EffectChecker {
     final TypedProgram checker;
     final EffectModifiers modifiers;
     final JavaEffectResolver javaResolver;
-    final EffectAstExtractors algebraic;
+    final AlgebraicTermExtractor algebraic;
 
     /** BIP019 structured axioms from imports, session, and this file (tier 1). */
     AxiomData.AxiomTable localAxioms = AxiomData.AxiomTable.EMPTY;
@@ -619,7 +621,7 @@ final class EffectChecker {
                         checker,
                         () -> this.localAxioms,
                         m -> m.function != null ? summaries.get(m.function) : null);
-        this.algebraic = new EffectAstExtractors(this);
+        this.algebraic = new AlgebraicTermExtractor(typedEffectContext());
         for (ModuleInterface module : pass.modules.values()) {
             localAxioms = localAxioms.mergeOver(module.exportedAxioms());
         }
@@ -741,7 +743,8 @@ final class EffectChecker {
         for (EffectFixpointDriver.WtoElement<ParserRuleContext> el : wto) {
             if (el instanceof EffectFixpointDriver.Component<ParserRuleContext> comp) {
                 List<ParserRuleContext> compNodes = EffectFixpointDriver.componentNodes(comp);
-                if (algebraic.certifyComponentTermination(compNodes)) {
+                List<Integer> compIds = mapCallableIds(compNodes);
+                if (compIds != null && algebraic.certifyComponentTermination(compIds)) {
                     scpTerminatingCallables.addAll(compNodes);
                 }
             }
@@ -1163,18 +1166,131 @@ final class EffectChecker {
                 ctorStored);
     }
 
+    private TypedEffectContext typedEffectContext() {
+        return new TypedEffectContext() {
+            @Override
+            public org.babblelang.analysis.typed.TypedProgramTree tree() {
+                return pass.analysis.typedTree();
+            }
+
+            @Override
+            public int callableIdOf(Type.Function fn) {
+                BabbleParser.FunctionLiteralContext lit = checker.literalOf(fn);
+                TypedTreeBuilder.BuildResult built = checker.builtTypedTree();
+                if (lit == null || built == null) {
+                    return -1;
+                }
+                return built.callableIds().getOrDefault(lit, -1);
+            }
+
+            @Override
+            public Set<Integer> frameLocalCallableIds() {
+                TypedTreeBuilder.BuildResult built = checker.builtTypedTree();
+                if (built == null || frameLocalOwner.isEmpty()) {
+                    return Set.of();
+                }
+                Set<Integer> ids = new HashSet<>();
+                for (BabbleParser.FunctionLiteralContext fn : frameLocalOwner.keySet()) {
+                    Integer cid = built.callableIds().get(fn);
+                    if (cid != null) {
+                        ids.add(cid);
+                    }
+                }
+                return ids;
+            }
+
+            @Override
+            public Type memberType(TypeNode owner, TypeNode.Member member) {
+                return checker.memberTypeForEffects(owner, member);
+            }
+
+            @Override
+            public TypeNode.Member findMember(TypeNode owner, String name) {
+                return checker.findMemberOnNode(owner, name);
+            }
+
+            @Override
+            public boolean assignable(Type from, Type to) {
+                return checker.assignable(from, to);
+            }
+
+            @Override
+            public boolean isImmutableConstantValue(Type type) {
+                return javaResolver.isImmutableConstantValue(type);
+            }
+
+            @Override
+            public CallableSummary summaryOf(int callableId) {
+                org.babblelang.analysis.typed.TypedCallable c =
+                        tree() != null ? tree().callable(callableId) : null;
+                if (c != null && c.astOrigin() instanceof ParserRuleContext prc) {
+                    return summaries.get(prc);
+                }
+                return null;
+            }
+
+            @Override
+            public CallableSummary constructorSummary(TypeNode node, int ctorIndex) {
+                return EffectChecker.this.constructorSummary(node, ctorIndex);
+            }
+
+            @Override
+            public JavaEffectResolver javaResolver() {
+                return javaResolver;
+            }
+
+            @Override
+            public void effectDiagnostic(
+                    String message, org.babblelang.analysis.typed.SourceSpan at) {
+                checker.effectDiagnostic(message, at);
+            }
+        };
+    }
+
+    private List<Integer> mapCallableIds(List<ParserRuleContext> callables) {
+        TypedTreeBuilder.BuildResult built = checker.builtTypedTree();
+        if (built == null) {
+            return null;
+        }
+        List<Integer> ids = new ArrayList<>(callables.size());
+        for (ParserRuleContext c : callables) {
+            Integer id = built.callableIds().get(c);
+            if (id == null) {
+                return null;
+            }
+            ids.add(id);
+        }
+        return ids;
+    }
+
     private Map<ParserRuleContext, Set<ParserRuleContext>> buildCallGraph(
             List<ParserRuleContext> callables) {
-        return EffectCallGraph.build(this, callables);
-    }
-
-    Type compoundAssignLhsType(BabbleParser.AssignExpressionContext assign) {
-        return EffectCallGraph.compoundAssignLhsType(this, assign);
-    }
-
-    void addToStringTargets(
-            Type type, Set<? extends ParserRuleContext> callableSet, Set<ParserRuleContext> out) {
-        EffectCallGraph.addToStringTargets(this, type, callableSet, out);
+        TypedTreeBuilder.BuildResult built = checker.builtTypedTree();
+        Map<Integer, ParserRuleContext> idToCtx = new HashMap<>();
+        List<Integer> cids = new ArrayList<>(callables.size());
+        for (ParserRuleContext c : callables) {
+            Integer id = built != null ? built.callableIds().get(c) : null;
+            if (id != null) {
+                cids.add(id);
+                idToCtx.put(id, c);
+            }
+        }
+        Map<Integer, Set<Integer>> idEdges = EffectCallGraph.build(typedEffectContext(), cids);
+        Map<ParserRuleContext, Set<ParserRuleContext>> edges = new IdentityHashMap<>();
+        for (ParserRuleContext c : callables) {
+            Set<ParserRuleContext> targets = Collections.newSetFromMap(new IdentityHashMap<>());
+            Integer cid = built != null ? built.callableIds().get(c) : null;
+            if (cid != null) {
+                for (int targetId : idEdges.getOrDefault(cid, Set.of())) {
+                    ParserRuleContext targetCtx = idToCtx.get(targetId);
+                    if (targetCtx != null) {
+                        targets.add(targetCtx);
+                    }
+                }
+            }
+            edges.put(c, targets);
+        }
+        return edges;
     }
 
     // ================================================================ 7. Body Transfer & Alias
@@ -1451,7 +1567,11 @@ final class EffectChecker {
 
         // Compositional algebraic property inference:
         if (callable instanceof BabbleParser.FunctionLiteralContext fn) {
-            algebraic.inferAlgebraicProperties(fn, effs, raw.mutParams(), mutThis);
+            TypedTreeBuilder.BuildResult built = checker.builtTypedTree();
+            if (built != null) {
+                algebraic.inferAlgebraicProperties(
+                        built.callableOf(fn), effs, raw.mutParams(), mutThis);
+            }
         } else if (callable instanceof BabbleParser.ClassExpressionContext cls) {
             TypeNode node = pass.typeNodes.get(cls);
             if (node != null
@@ -1623,7 +1743,7 @@ final class EffectChecker {
                             tf.result(),
                             prefix.mutThis(),
                             prefix.axiom(),
-                            fn);
+                            TypedTreeBuilder.spanOf(fn));
                 }
             }
             if (prefix.axiom()) {
@@ -1748,7 +1868,12 @@ final class EffectChecker {
                 effs.add(Effect.NOTHROW);
             }
             if (probe.accum.hermetic) {
-                EffectSet calleeFx = algebraic.calleeIntrinsicOrResolvedEffects(call);
+                TypedTreeBuilder.BuildResult built = checker.builtTypedTree();
+                EffectSet calleeFx =
+                        built != null
+                                ? algebraic.calleeIntrinsicOrResolvedEffects(
+                                        built.exprByCtx().get(call))
+                                : null;
                 if (calleeFx != null && calleeFx.isPure() && calleeFx.isDeterministic()) {
                     for (Effect alg : EffectSet.ALGEBRAIC_ORDER) {
                         if (calleeFx.has(alg)) {

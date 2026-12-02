@@ -659,7 +659,7 @@ final class EffectModifiers {
                         fn.result(),
                         prefix.mutThis(),
                         false,
-                        ft);
+                        TypedTreeBuilder.spanOf(ft));
                 validateCallingClause(ft.effectPrefix(), fn.parameters());
             }
         }

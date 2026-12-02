@@ -25,6 +25,7 @@ public final class TypedProgramTree {
     private final Map<Integer, TypedTypeDecl> typesById;
     private final Map<String, TypedTypeDecl> typesByTypeNodeId;
     private final Map<BindingId, BindingInfo> bindings;
+    private final Map<BindingId, Integer> boundCallableIds;
     private final TypedLoweringData lowering;
 
     public TypedProgramTree(
@@ -36,6 +37,28 @@ public final class TypedProgramTree {
             boolean[] topLevelDeclaredFinals,
             List<String> exports,
             Map<BindingId, BindingInfo> bindings) {
+        this(
+                types,
+                callables,
+                topLevelStatements,
+                topLevelDeclaredBindings,
+                topLevelDeclaredNames,
+                topLevelDeclaredFinals,
+                exports,
+                bindings,
+                Map.of());
+    }
+
+    public TypedProgramTree(
+            List<TypedTypeDecl> types,
+            List<TypedCallable> callables,
+            List<TypedExpr> topLevelStatements,
+            List<BindingId> topLevelDeclaredBindings,
+            List<String> topLevelDeclaredNames,
+            boolean[] topLevelDeclaredFinals,
+            List<String> exports,
+            Map<BindingId, BindingInfo> bindings,
+            Map<BindingId, Integer> boundCallableIds) {
         this.types = types != null ? List.copyOf(types) : List.of();
         this.callables = callables != null ? List.copyOf(callables) : List.of();
         this.topLevelStatements =
@@ -52,6 +75,10 @@ public final class TypedProgramTree {
         this.bindings =
                 bindings != null
                         ? Collections.unmodifiableMap(new LinkedHashMap<>(bindings))
+                        : Map.of();
+        this.boundCallableIds =
+                boundCallableIds != null
+                        ? Collections.unmodifiableMap(new LinkedHashMap<>(boundCallableIds))
                         : Map.of();
 
         Map<Integer, TypedCallable> cById = new LinkedHashMap<>();
@@ -119,6 +146,11 @@ public final class TypedProgramTree {
 
     public Map<BindingId, BindingInfo> bindings() {
         return bindings;
+    }
+
+    /** Callable id directly bound to a non-reassigned {@code def f = fn ...}, or {@code -1}. */
+    public int boundCallableId(BindingId binding) {
+        return binding != null ? boundCallableIds.getOrDefault(binding, -1) : -1;
     }
 
     public TypedLoweringData lowering() {

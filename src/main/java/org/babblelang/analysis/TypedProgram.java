@@ -274,6 +274,14 @@ final class TypedProgram {
         checker.effectDiagnostic(message, at);
     }
 
+    void effectDiagnostic(String message, org.babblelang.analysis.typed.SourceSpan at) {
+        checker.effectDiagnostic(message, at);
+    }
+
+    TypedTreeBuilder.BuildResult builtTypedTree() {
+        return checker.builtTypedTree;
+    }
+
     void effectWarning(String message, ParserRuleContext at) {
         checker.analysisWarn(message, at);
     }
