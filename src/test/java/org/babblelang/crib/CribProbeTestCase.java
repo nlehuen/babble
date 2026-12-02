@@ -479,4 +479,35 @@ public class CribProbeTestCase {
             Assertions.assertTrue(resp.body().contains("--no-probes"), resp.body());
         }
     }
+
+    @Test
+    public void stdlibDynamicLineBranchAndForcePortableProbes() throws Exception {
+        String textBody =
+                batest(
+                        "def text = import(\"std/text\")\n"
+                                + "def sb = text.StringBuilder()\n"
+                                + "assert(sb.isEmpty())\n"
+                                + "sb.append(\"hi\")\n"
+                                + "assert(not sb.isEmpty() and sb.length() == 2)");
+        Map<String, Object> parsed =
+                probed("modes=O0,O1" + probes("babble.std.text.ba:30", "text.ba:31:br"), textBody);
+        Assertions.assertEquals(Boolean.TRUE, probe(parsed, 0).get("credited"), parsed.toString());
+        Assertions.assertEquals("all", probe(parsed, 1).get("credited"), parsed.toString());
+
+        // Portable fallback probe: unreached without forcePortable, credited with forcePortable.
+        String mathBody =
+                batest("def math = import(\"std/math\")\n" + "assert(math.exp(1.5) > 4.0)");
+        Map<String, Object> jvmOnly =
+                probed("modes=O1" + probes("babble.std.internal.fdlibm_exp.ba:46"), mathBody);
+        Assertions.assertEquals(
+                Boolean.FALSE, probe(jvmOnly, 0).get("credited"), jvmOnly.toString());
+
+        Map<String, Object> portable =
+                probed(
+                        "modes=O1&forcePortable=true"
+                                + probes("babble.std.internal.fdlibm_exp.ba:46"),
+                        mathBody);
+        Assertions.assertEquals(
+                Boolean.TRUE, probe(portable, 0).get("credited"), portable.toString());
+    }
 }

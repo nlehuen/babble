@@ -556,7 +556,8 @@ public final class CribEvaluator {
                         testCase,
                         mode.engineMode(),
                         mode.optLevelOrNull(),
-                        mode == CribMode.INTERPRET ? null : req.verify());
+                        mode == CribMode.INTERPRET ? null : req.verify(),
+                        req.forcePortable());
         BatestRunner.CaseOutcome outcome = run.outcome();
         long elapsedMs = nanosToMs(System.nanoTime() - startNanos);
 

@@ -83,6 +83,7 @@ def main():
     ap.add_argument("--filter", help="BatestFilter selector: @case-name, #N or :line")
     ap.add_argument("--timeout", type=int, help="per-(case, mode) timeout in ms")
     ap.add_argument("--confirm", action="store_true", help="probeConfirm=fresh")
+    ap.add_argument("--portable", action="store_true", help="forcePortable=true (pure-Babble std/*.ba)")
     ap.add_argument("--start", action="store_true", help="start a crib if none answers")
     ap.add_argument("--recycle", action="store_true", help="POST /recycle first")
     ap.add_argument("--json", action="store_true", help="print the JSON answer instead of text")
@@ -108,6 +109,8 @@ def main():
         query.append(("timeout", str(args.timeout)))
     if args.confirm:
         query.append(("probeConfirm", "fresh"))
+    if args.portable:
+        query.append(("forcePortable", "true"))
     url = base + "/crib?" + urllib.parse.urlencode(query)
     with open(args.file, "rb") as f:
         body = f.read()

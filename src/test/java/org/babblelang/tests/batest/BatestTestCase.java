@@ -93,7 +93,9 @@ public class BatestTestCase {
                 continue;
             }
             BatestFile batestFile = BatestParser.parse(path, rel);
+            boolean dualPortable = isPortableStdFile(rel);
             List<DynamicTest> caseTests = new ArrayList<>();
+            List<DynamicTest> portableTests = dualPortable ? new ArrayList<>() : null;
             for (BatestFile.BatestCase testCase : batestFile.cases()) {
                 if (!shard.matchesCase(rel, testCase.index())
                         || !filter.matches(batestFile, testCase)) {
@@ -104,11 +106,25 @@ public class BatestTestCase {
                         DynamicTest.dynamicTest(
                                 testCase.displayName(),
                                 path.toUri(),
-                                () -> executeCase(path, batestFile, testCase, recordFile)));
+                                () -> executeCase(path, batestFile, testCase, recordFile, false)));
+                if (dualPortable && !testCase.session()) {
+                    portableTests.add(
+                            DynamicTest.dynamicTest(
+                                    testCase.displayName() + " [portable]",
+                                    path.toUri(),
+                                    () ->
+                                            executeCase(
+                                                    path, batestFile, testCase, recordFile, true)));
+                }
             }
             if (!caseTests.isEmpty()) {
                 containers.add(
                         DynamicContainer.dynamicContainer(rel, path.toUri(), caseTests.stream()));
+            }
+            if (portableTests != null && !portableTests.isEmpty()) {
+                containers.add(
+                        DynamicContainer.dynamicContainer(
+                                rel + " [portable]", path.toUri(), portableTests.stream()));
             }
         }
 
@@ -151,6 +167,17 @@ public class BatestTestCase {
         return p.getFileName().toString().endsWith(".batest.md") && !isQuarantinedJailbreak(p);
     }
 
+    /**
+     * Returns {@code true} for portable standard-library specs under {@code src/test/batest/std/}
+     * (excluding JVM-only specs under {@code std/jvm/}), which run under both default JVM overlays
+     * and {@code forcePortable = true} ({@code BIP051-D18}).
+     */
+    public static boolean isPortableStdFile(String relativePath) {
+        return relativePath != null
+                && relativePath.startsWith("std/")
+                && !relativePath.startsWith("std/jvm/");
+    }
+
     private static Path prepareRecordFile(String recordDir, String mode) throws IOException {
         if (recordDir == null || recordDir.isBlank()) {
             return null;
@@ -168,16 +195,23 @@ public class BatestTestCase {
     }
 
     private static void executeCase(
-            Path filePath, BatestFile file, BatestFile.BatestCase testCase, Path recordFile) {
+            Path filePath,
+            BatestFile file,
+            BatestFile.BatestCase testCase,
+            Path recordFile,
+            boolean forcePortable) {
         long startNanos = System.nanoTime();
-        BatestRunner.RunResult runResult = BatestRunner.runWithIr(file, testCase);
+        BatestRunner.RunResult runResult = BatestRunner.runWithIr(file, testCase, forcePortable);
         BatestRunner.CaseOutcome outcome = runResult.outcome();
         String behavioralError = BatestRunner.evaluateBehavioral(testCase, outcome);
         boolean behavioralPassed =
                 outcome.kind() != BatestRunner.Kind.INTERNAL_CRASH && behavioralError == null;
 
         String irError = null;
-        if (behavioralPassed && runResult.compiledMode() && !testCase.irExpectations().isEmpty()) {
+        if (!forcePortable
+                && behavioralPassed
+                && runResult.compiledMode()
+                && !testCase.irExpectations().isEmpty()) {
             List<IrAssertionChecker.IrMismatch> mismatches =
                     IrAssertionChecker.checkAll(
                             testCase.irExpectations(),
@@ -211,13 +245,15 @@ public class BatestTestCase {
 
         boolean passed = behavioralPassed && irError == null;
         double durationMs = (System.nanoTime() - startNanos) / 1_000_000.0;
+        String recordedFile =
+                forcePortable ? file.relativePath() + " [portable]" : file.relativePath();
         if (recordFile != null) {
-            appendRecord(recordFile, file, testCase, outcome, passed, irError, durationMs);
+            appendRecord(recordFile, recordedFile, testCase, outcome, passed, irError, durationMs);
         }
         if (outcome.kind() == BatestRunner.Kind.INTERNAL_CRASH) {
             Assertions.fail(
                     "INTERNAL_CRASH in "
-                            + file.relativePath()
+                            + recordedFile
                             + ":"
                             + testCase.line()
                             + " ("
@@ -228,7 +264,7 @@ public class BatestTestCase {
         }
         if (!behavioralPassed) {
             throw new AssertionFailedError(
-                    file.relativePath()
+                    recordedFile
                             + ":"
                             + testCase.line()
                             + " ("
@@ -242,7 +278,7 @@ public class BatestTestCase {
         }
         if (irError != null) {
             Assertions.fail(
-                    file.relativePath()
+                    recordedFile
                             + ":"
                             + testCase.line()
                             + " ("
@@ -254,7 +290,7 @@ public class BatestTestCase {
 
     private static synchronized void appendRecord(
             Path recordFile,
-            BatestFile file,
+            String recordedFile,
             BatestFile.BatestCase testCase,
             BatestRunner.CaseOutcome outcome,
             boolean passed,
@@ -262,7 +298,7 @@ public class BatestTestCase {
             double durationMs) {
         StringBuilder json = new StringBuilder();
         json.append('{');
-        json.append("\"file\":\"").append(escapeJson(file.relativePath())).append("\",");
+        json.append("\"file\":\"").append(escapeJson(recordedFile)).append("\",");
         json.append("\"index\":").append(testCase.index()).append(',');
         json.append("\"line\":").append(testCase.line()).append(',');
         if (!testCase.name().isEmpty()) {

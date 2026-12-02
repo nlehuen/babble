@@ -141,4 +141,40 @@ public class CribProbeUnitTestCase {
         Map<Long, String> arms = CribDebugSession.Bytecodes.arms(table, 1);
         Assertions.assertEquals(Map.of(28L, "default, case 2", 24L, "case 1"), arms);
     }
+
+    @Test
+    public void parseAndResolveStdlibProbes() {
+        CribProbeSpec display = CribProbeSpec.parse("babble.std.text.ba:30");
+        Assertions.assertEquals("babble.std.text.ba", display.className());
+        Assertions.assertNull(display.sourceFile());
+        Assertions.assertEquals(30, display.line());
+
+        CribProbeSpec shortBa = CribProbeSpec.parse("text.ba:31:br");
+        Assertions.assertNull(shortBa.className());
+        Assertions.assertEquals("text.ba", shortBa.sourceFile());
+        Assertions.assertEquals(CribProbeSpec.Kind.BRANCH, shortBa.kind());
+
+        CribProbeSpec relBa = CribProbeSpec.parse("std/internal/fdlibm_exp.ba:7");
+        Assertions.assertEquals("std/internal/fdlibm_exp.ba", relBa.sourceFile());
+
+        CribProbeResolver resolver = new CribProbeResolver();
+        List<CribProbeResolver.ResolvedProbe> resolved =
+                resolver.resolveAll(
+                        List.of(
+                                "babble.std.text.ba:30",
+                                "text.ba:31:br",
+                                "babble.std.internal.fdlibm_exp.ba:7"));
+        Assertions.assertEquals(3, resolved.size());
+        for (CribProbeResolver.ResolvedProbe p : resolved) {
+            Assertions.assertTrue(p.dynamic(), "Expected dynamic probe: " + p);
+            Assertions.assertEquals(CoverageScopes.Scope.STDLIB, p.scope());
+            Assertions.assertFalse(p.classes().isEmpty());
+        }
+        Assertions.assertThrows(
+                IllegalArgumentException.class,
+                () -> resolver.resolveAll(List.of("babble.std.no_such_module.ba:1")));
+        Assertions.assertThrows(
+                IllegalArgumentException.class,
+                () -> resolver.resolveAll(List.of("babble.std.text.ba:30:br")));
+    }
 }

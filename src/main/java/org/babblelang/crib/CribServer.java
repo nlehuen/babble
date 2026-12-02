@@ -232,7 +232,8 @@ public final class CribServer implements Closeable {
                                 query.checkIr(),
                                 query.timeoutMs(),
                                 query.filter(),
-                                query.fresh());
+                                query.fresh(),
+                                query.forcePortable());
                 CribProtocol.TrialResponse resp =
                         probes.isEmpty()
                                 ? pool.evaluate(req)
@@ -300,7 +301,8 @@ public final class CribServer implements Closeable {
                             req.checkIr(),
                             req.timeoutMs(),
                             req.filter(),
-                            true);
+                            true,
+                            req.forcePortable());
             CribWorkerPool.ProbedOutcome again = pool.evaluateProbed(freshReq, probes);
             report =
                     CribProbeReport.build(
@@ -320,6 +322,7 @@ public final class CribServer implements Closeable {
             long timeoutMs,
             String filter,
             boolean fresh,
+            boolean forcePortable,
             boolean textFormat,
             String sourceName,
             List<String> probes,
@@ -334,6 +337,7 @@ public final class CribServer implements Closeable {
         long timeoutMs = config.defaultTimeoutMs();
         String filter = "";
         boolean fresh = false;
+        boolean forcePortable = false;
         boolean textFormat = false;
         String sourceName = "crib.batest.md";
         List<String> probes = new ArrayList<>();
@@ -362,6 +366,8 @@ public final class CribServer implements Closeable {
                     case "strict" -> strict = parseBooleanStrict("strict", val);
                     case "ir" -> checkIr = parseBooleanStrict("ir", val);
                     case "fresh" -> fresh = parseBooleanStrict("fresh", val);
+                    case "forceportable", "portable" ->
+                            forcePortable = parseBooleanStrict(key, val);
                     case "timeout" -> {
                         long parsed;
                         try {
@@ -426,6 +432,7 @@ public final class CribServer implements Closeable {
                 timeoutMs,
                 filter,
                 fresh,
+                forcePortable,
                 textFormat,
                 sourceName,
                 List.copyOf(probes),

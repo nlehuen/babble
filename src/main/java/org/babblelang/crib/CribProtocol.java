@@ -29,13 +29,39 @@ public final class CribProtocol {
             boolean checkIr,
             long timeoutMs,
             String filter,
-            boolean fresh) {
+            boolean fresh,
+            boolean forcePortable) {
         public TrialRequest {
             batestContent = batestContent != null ? batestContent : "";
             sourceName =
                     sourceName != null && !sourceName.isBlank() ? sourceName : "crib.batest.md";
             modes = modes != null ? List.copyOf(modes) : CribMode.DEFAULT_JVM_MODES;
             filter = filter != null ? filter : "";
+        }
+
+        public TrialRequest(
+                String batestContent,
+                String sourceName,
+                List<CribMode> modes,
+                boolean verify,
+                boolean parity,
+                boolean strict,
+                boolean checkIr,
+                long timeoutMs,
+                String filter,
+                boolean fresh) {
+            this(
+                    batestContent,
+                    sourceName,
+                    modes,
+                    verify,
+                    parity,
+                    strict,
+                    checkIr,
+                    timeoutMs,
+                    filter,
+                    fresh,
+                    false);
         }
     }
 
@@ -336,6 +362,7 @@ public final class CribProtocol {
         sb.append(",\"filter\":");
         appendJsonString(sb, req.filter());
         sb.append(",\"fresh\":").append(req.fresh());
+        sb.append(",\"forcePortable\":").append(req.forcePortable());
         sb.append('}');
         return sb.toString();
     }
@@ -359,6 +386,7 @@ public final class CribProtocol {
         long timeoutMs = asLong(map.get("timeoutMs"), CribConfig.DEFAULT_TIMEOUT_MS);
         String filter = asString(map.get("filter"), "");
         boolean fresh = asBool(map.get("fresh"), false);
+        boolean forcePortable = asBool(map.get("forcePortable"), false);
         return new TrialRequest(
                 content,
                 sourceName,
@@ -369,7 +397,8 @@ public final class CribProtocol {
                 checkIr,
                 timeoutMs,
                 filter,
-                fresh);
+                fresh,
+                forcePortable);
     }
 
     // ------------------------------------------------------------------ Response JSON

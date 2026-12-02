@@ -56,6 +56,16 @@ public record CribProbeSpec(
             if (!isIdentifier(name)) {
                 throw new IllegalArgumentException("Invalid method name in probe: " + raw);
             }
+            if (isBabbleSourceOwner(owner)) {
+                return new CribProbeSpec(
+                        raw,
+                        Kind.METHOD,
+                        null,
+                        validateBabbleSource(owner, raw),
+                        0,
+                        name,
+                        descriptor);
+            }
             return new CribProbeSpec(
                     raw, Kind.METHOD, className(owner, raw), null, 0, name, descriptor);
         }
@@ -91,7 +101,35 @@ public record CribProbeSpec(
             }
             return new CribProbeSpec(raw, kind, null, file, line, null, null);
         }
+        if (isBabbleSourceOwner(owner)) {
+            return new CribProbeSpec(
+                    raw, kind, null, validateBabbleSource(owner, raw), line, null, null);
+        }
         return new CribProbeSpec(raw, kind, className(owner, raw), null, line, null, null);
+    }
+
+    private static boolean isBabbleSourceOwner(String owner) {
+        return owner.endsWith(".ba")
+                && !owner.startsWith("babble.std.")
+                && !owner.startsWith("babble/std/");
+    }
+
+    private static String validateBabbleSource(String owner, String raw) {
+        String norm = owner.replace('\\', '/');
+        if (norm.isEmpty() || norm.equals(".ba") || norm.contains("..")) {
+            throw new IllegalArgumentException("Invalid source file name in probe: " + raw);
+        }
+        for (String seg : norm.split("/", -1)) {
+            if (seg.isEmpty()) {
+                throw new IllegalArgumentException("Invalid source file name in probe: " + raw);
+            }
+            for (String part : seg.split("\\.", -1)) {
+                if (!isIdentifier(part)) {
+                    throw new IllegalArgumentException("Invalid source file name in probe: " + raw);
+                }
+            }
+        }
+        return norm;
     }
 
     private static String className(String owner, String raw) {
