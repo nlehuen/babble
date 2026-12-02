@@ -37,9 +37,8 @@ public record ParsedEffectPrefix(
 
     public ParsedEffectPrefix {
         effects = effects != null ? EnumSet.copyOf(effects) : EnumSet.noneOf(Effect.class);
-        callingParamNames = callingParamNames != null ? Set.copyOf(callingParamNames) : Set.of();
-        forwardedParamIndices =
-                forwardedParamIndices != null ? Set.copyOf(forwardedParamIndices) : Set.of();
+        callingParamNames = TypedTreeWalk.copySet(callingParamNames);
+        forwardedParamIndices = TypedTreeWalk.copySet(forwardedParamIndices);
     }
 
     public org.babblelang.analysis.EffectSet toEffectSet() {

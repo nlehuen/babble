@@ -444,7 +444,6 @@ final class LoweringAnalyzer {
         return expr instanceof TypedExpr.CallBabble
                 || expr instanceof TypedExpr.CallMethod
                 || expr instanceof TypedExpr.CallJava
-                || expr instanceof TypedExpr.CallCollection
                 || expr instanceof TypedExpr.CallSuper
                 || expr instanceof TypedExpr.InvokeValue
                 || expr instanceof TypedExpr.NewBabble

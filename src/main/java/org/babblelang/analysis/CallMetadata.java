@@ -49,10 +49,6 @@ public final class CallMetadata {
             new ParseTreeProperty<>();
     private final ParseTreeProperty<LoweringTargets.SpreadAdapt[]> callSpreadAdapts =
             new ParseTreeProperty<>();
-    private final ParseTreeProperty<BabbleParser.FunctionLiteralContext> babbleCallFunctions =
-            new ParseTreeProperty<>();
-    private final ParseTreeProperty<LoweringTargets.FunctionSignature> babbleCallSignatures =
-            new ParseTreeProperty<>();
     private final Map<
                     BabbleParser.OverloadExpressionContext,
                     List<LoweringTargets.OverloadAltMetaInfo>>
@@ -123,24 +119,6 @@ public final class CallMetadata {
     /** Spread adaptations for a Java/non-Babble call ({@code BIP021-D7}), or {@code null}. */
     public LoweringTargets.SpreadAdapt[] callSpreadAdapts(BabbleParser.CallContext call) {
         return callSpreadAdapts.get(call);
-    }
-
-    void setBabbleCallFunction(
-            ParserRuleContext ctx, BabbleParser.FunctionLiteralContext function) {
-        babbleCallFunctions.put(ctx, function);
-    }
-
-    public BabbleParser.FunctionLiteralContext babbleCallFunction(ParserRuleContext ctx) {
-        return babbleCallFunctions.get(ctx);
-    }
-
-    void setBabbleCallSignature(
-            ParserRuleContext ctx, LoweringTargets.FunctionSignature signature) {
-        babbleCallSignatures.put(ctx, signature);
-    }
-
-    public LoweringTargets.FunctionSignature babbleCallSignature(ParserRuleContext ctx) {
-        return babbleCallSignatures.get(ctx);
     }
 
     void setOverloadMetas(

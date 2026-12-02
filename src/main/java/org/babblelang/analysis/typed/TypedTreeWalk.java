@@ -1,5 +1,10 @@
 package org.babblelang.analysis.typed;
 
+import java.util.Collections;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
 import java.util.function.Consumer;
 
 /**
@@ -8,6 +13,22 @@ import java.util.function.Consumer;
  */
 public final class TypedTreeWalk {
     private TypedTreeWalk() {}
+
+    static <T> List<T> copyList(List<T> list) {
+        return list != null ? List.copyOf(list) : List.of();
+    }
+
+    static <T> Set<T> copySet(Set<T> set) {
+        return set != null ? Set.copyOf(set) : Set.of();
+    }
+
+    static <K, V> Map<K, V> copyMap(Map<K, V> map) {
+        return map != null ? Collections.unmodifiableMap(new LinkedHashMap<>(map)) : Map.of();
+    }
+
+    static boolean[] copyBools(boolean[] arr) {
+        return arr != null ? arr.clone() : new boolean[0];
+    }
 
     /** Visits every immediate child {@link TypedExpr} of {@code expr} in evaluation order. */
     public static void forEachChild(TypedExpr expr, Consumer<TypedExpr> visitor) {
@@ -97,12 +118,6 @@ public final class TypedTreeWalk {
                     acceptIfNonNull(arg.expr(), visitor);
                 }
             }
-            case TypedExpr.CallCollection cc -> {
-                acceptIfNonNull(cc.receiver(), visitor);
-                for (TypedExpr.CallArg arg : cc.args()) {
-                    acceptIfNonNull(arg.expr(), visitor);
-                }
-            }
             case TypedExpr.CallSuper cs -> {
                 acceptIfNonNull(cs.superRef(), visitor);
                 for (TypedExpr.CallArg arg : cs.args()) {
@@ -155,11 +170,9 @@ public final class TypedTreeWalk {
             }
             case TypedExpr.TypeApplyExpr ta -> acceptIfNonNull(ta.target(), visitor);
             case TypedExpr.Widen w -> acceptIfNonNull(w.expr(), visitor);
-            case TypedExpr.Narrow n -> acceptIfNonNull(n.expr(), visitor);
             case TypedExpr.NonNullAssert nna -> acceptIfNonNull(nna.expr(), visitor);
             case TypedExpr.TypeTest tt -> acceptIfNonNull(tt.expr(), visitor);
             case TypedExpr.TypeCast tc -> acceptIfNonNull(tc.expr(), visitor);
-            case TypedExpr.SamWrap sw -> acceptIfNonNull(sw.expr(), visitor);
         }
     }
 

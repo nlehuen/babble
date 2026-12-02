@@ -45,6 +45,30 @@ public final class TypedLoweringData {
         }
     }
 
+    private static <K, V> void putNonNull(Map<K, V> map, K key, V value) {
+        if (key != null && value != null) {
+            map.put(key, value);
+        }
+    }
+
+    private static <K> void putPrimitive(Map<K, PrimitiveKind> map, K key, PrimitiveKind kind) {
+        if (key != null && kind != null && kind != PrimitiveKind.NONE) {
+            map.put(key, kind);
+        }
+    }
+
+    private static <K> void putWiden(Map<K, Integer> map, K key, int rank) {
+        if (key != null && rank >= 1 && rank <= 5) {
+            map.merge(key, rank, Math::max);
+        }
+    }
+
+    private static <K, E> void putNonEmptyList(Map<K, List<E>> map, K key, List<E> list) {
+        if (list != null && !list.isEmpty()) {
+            map.put(key, List.copyOf(list));
+        }
+    }
+
     // Expression-level facts (keyed by TypedExpr.nodeId())
     private final Map<Integer, PrimitiveKind> exprKinds = new HashMap<>();
     private final Set<Integer> exprDeeplyImmutable = new HashSet<>();
@@ -144,9 +168,7 @@ public final class TypedLoweringData {
     private final Map<Integer, List<Class<?>>> javaInterfaces = new HashMap<>();
 
     public void setExprKind(int nodeId, PrimitiveKind kind) {
-        if (kind != null && kind != PrimitiveKind.NONE) {
-            exprKinds.put(nodeId, kind);
-        }
+        putPrimitive(exprKinds, nodeId, kind);
     }
 
     public PrimitiveKind exprKind(int nodeId) {
@@ -194,7 +216,7 @@ public final class TypedLoweringData {
     }
 
     public void setWasmImports(List<LoweringTargets.WasmImportSpec> imports) {
-        this.wasmImports = imports != null ? List.copyOf(imports) : List.of();
+        this.wasmImports = TypedTreeWalk.copyList(imports);
     }
 
     public List<LoweringTargets.WasmImportSpec> wasmImports() {
@@ -202,9 +224,7 @@ public final class TypedLoweringData {
     }
 
     public void setNumericWidening(int nodeId, int rank) {
-        if (rank >= 1 && rank <= 5) {
-            numericWidenings.merge(nodeId, rank, Math::max);
-        }
+        putWiden(numericWidenings, nodeId, rank);
     }
 
     public int numericWidening(int nodeId) {
@@ -212,9 +232,7 @@ public final class TypedLoweringData {
     }
 
     public void setResolvedLiteral(int nodeId, Object value) {
-        if (value != null) {
-            resolvedLiterals.put(nodeId, value);
-        }
+        putNonNull(resolvedLiterals, nodeId, value);
     }
 
     public Object resolvedLiteral(int nodeId) {
@@ -222,9 +240,7 @@ public final class TypedLoweringData {
     }
 
     public void setCheckedType(int nodeId, String descriptor) {
-        if (descriptor != null) {
-            checkedTypes.put(nodeId, descriptor);
-        }
+        putNonNull(checkedTypes, nodeId, descriptor);
     }
 
     public String checkedType(int nodeId) {
@@ -232,9 +248,7 @@ public final class TypedLoweringData {
     }
 
     public void setSamTarget(int nodeId, LoweringTargets.JavaSamTarget target) {
-        if (target != null) {
-            samTargets.put(nodeId, target);
-        }
+        putNonNull(samTargets, nodeId, target);
     }
 
     public LoweringTargets.JavaSamTarget samTarget(int nodeId) {
@@ -242,9 +256,7 @@ public final class TypedLoweringData {
     }
 
     public void setForElemSamTarget(int nodeId, LoweringTargets.JavaSamTarget target) {
-        if (target != null) {
-            forElemSamTargets.put(nodeId, target);
-        }
+        putNonNull(forElemSamTargets, nodeId, target);
     }
 
     public LoweringTargets.JavaSamTarget forElemSamTarget(int nodeId) {
@@ -252,9 +264,7 @@ public final class TypedLoweringData {
     }
 
     public void setAsSamTarget(int nodeId, LoweringTargets.JavaSamTarget target) {
-        if (target != null) {
-            asSamTargets.put(nodeId, target);
-        }
+        putNonNull(asSamTargets, nodeId, target);
     }
 
     public LoweringTargets.JavaSamTarget asSamTarget(int nodeId) {
@@ -262,9 +272,7 @@ public final class TypedLoweringData {
     }
 
     public void setIsTarget(int nodeId, LoweringTargets.IsTarget target) {
-        if (target != null) {
-            isTargets.put(nodeId, target);
-        }
+        putNonNull(isTargets, nodeId, target);
     }
 
     public LoweringTargets.IsTarget isTarget(int nodeId) {
@@ -272,9 +280,7 @@ public final class TypedLoweringData {
     }
 
     public void setIsIntersectionTargets(int nodeId, List<LoweringTargets.IsTarget> targets) {
-        if (targets != null && !targets.isEmpty()) {
-            isIntersectionTargets.put(nodeId, List.copyOf(targets));
-        }
+        putNonEmptyList(isIntersectionTargets, nodeId, targets);
     }
 
     public List<LoweringTargets.IsTarget> isIntersectionTargets(int nodeId) {
@@ -282,9 +288,7 @@ public final class TypedLoweringData {
     }
 
     public void setAsTarget(int nodeId, LoweringTargets.IsTarget target) {
-        if (target != null) {
-            asTargets.put(nodeId, target);
-        }
+        putNonNull(asTargets, nodeId, target);
     }
 
     public LoweringTargets.IsTarget asTarget(int nodeId) {
@@ -292,9 +296,7 @@ public final class TypedLoweringData {
     }
 
     public void setRangeTarget(int nodeId, LoweringTargets.RangeTarget target) {
-        if (target != null) {
-            rangeTargets.put(nodeId, target);
-        }
+        putNonNull(rangeTargets, nodeId, target);
     }
 
     public LoweringTargets.RangeTarget rangeTarget(int nodeId) {
@@ -302,9 +304,7 @@ public final class TypedLoweringData {
     }
 
     public void setCountedRangeSource(int nodeId, TypedExpr.TypedCountedRange range) {
-        if (range != null) {
-            countedRangeSources.put(nodeId, range);
-        }
+        putNonNull(countedRangeSources, nodeId, range);
     }
 
     public TypedExpr.TypedCountedRange countedRangeSource(int nodeId) {
@@ -312,9 +312,7 @@ public final class TypedLoweringData {
     }
 
     public void setForLoopTarget(int nodeId, LoweringTargets.ForLoopTarget target) {
-        if (target != null) {
-            forLoopTargets.put(nodeId, target);
-        }
+        putNonNull(forLoopTargets, nodeId, target);
     }
 
     public LoweringTargets.ForLoopTarget forLoopTarget(int nodeId) {
@@ -322,9 +320,7 @@ public final class TypedLoweringData {
     }
 
     public void setThrowTarget(int nodeId, LoweringTargets.ThrowTarget target) {
-        if (target != null) {
-            throwTargets.put(nodeId, target);
-        }
+        putNonNull(throwTargets, nodeId, target);
     }
 
     public LoweringTargets.ThrowTarget throwTarget(int nodeId) {
@@ -332,9 +328,7 @@ public final class TypedLoweringData {
     }
 
     public void setCatchTarget(int catchId, LoweringTargets.CatchTarget target) {
-        if (target != null) {
-            catchTargets.put(catchId, target);
-        }
+        putNonNull(catchTargets, catchId, target);
     }
 
     public LoweringTargets.CatchTarget catchTarget(int catchId) {
@@ -342,9 +336,7 @@ public final class TypedLoweringData {
     }
 
     public void setDefTarget(int nodeId, LoweringTargets.DefTarget target) {
-        if (target != null) {
-            defTargets.put(nodeId, target);
-        }
+        putNonNull(defTargets, nodeId, target);
     }
 
     public LoweringTargets.DefTarget defTarget(int nodeId) {
@@ -352,9 +344,7 @@ public final class TypedLoweringData {
     }
 
     public void setJavaCallTarget(int nodeId, LoweringTargets.JavaCallTarget target) {
-        if (target != null) {
-            javaCallTargets.put(nodeId, target);
-        }
+        putNonNull(javaCallTargets, nodeId, target);
     }
 
     public LoweringTargets.JavaCallTarget javaCallTarget(int nodeId) {
@@ -362,9 +352,7 @@ public final class TypedLoweringData {
     }
 
     public void setJavaConstructorTarget(int nodeId, LoweringTargets.JavaConstructorTarget target) {
-        if (target != null) {
-            javaConstructorTargets.put(nodeId, target);
-        }
+        putNonNull(javaConstructorTargets, nodeId, target);
     }
 
     public LoweringTargets.JavaConstructorTarget javaConstructorTarget(int nodeId) {
@@ -372,9 +360,7 @@ public final class TypedLoweringData {
     }
 
     public void setJavaFieldTarget(int nodeId, LoweringTargets.JavaFieldTarget target) {
-        if (target != null) {
-            javaFieldTargets.put(nodeId, target);
-        }
+        putNonNull(javaFieldTargets, nodeId, target);
     }
 
     public LoweringTargets.JavaFieldTarget javaFieldTarget(int nodeId) {
@@ -382,9 +368,7 @@ public final class TypedLoweringData {
     }
 
     public void setInterfaceCallTarget(int nodeId, LoweringTargets.InterfaceCallTarget target) {
-        if (target != null) {
-            interfaceCallTargets.put(nodeId, target);
-        }
+        putNonNull(interfaceCallTargets, nodeId, target);
     }
 
     public LoweringTargets.InterfaceCallTarget interfaceCallTarget(int nodeId) {
@@ -392,9 +376,7 @@ public final class TypedLoweringData {
     }
 
     public void setDirectMethodTarget(int nodeId, LoweringTargets.DirectMethodTarget target) {
-        if (target != null) {
-            directMethodTargets.put(nodeId, target);
-        }
+        putNonNull(directMethodTargets, nodeId, target);
     }
 
     public LoweringTargets.DirectMethodTarget directMethodTarget(int nodeId) {
@@ -412,9 +394,7 @@ public final class TypedLoweringData {
     }
 
     public void setModuleExportTarget(int nodeId, LoweringTargets.ModuleExportTarget target) {
-        if (target != null) {
-            moduleExportTargets.put(nodeId, target);
-        }
+        putNonNull(moduleExportTargets, nodeId, target);
     }
 
     public LoweringTargets.ModuleExportTarget moduleExportTarget(int nodeId) {
@@ -430,9 +410,7 @@ public final class TypedLoweringData {
     }
 
     public void setClassFieldTarget(int nodeId, LoweringTargets.ClassFieldTarget target) {
-        if (target != null) {
-            classFieldTargets.put(nodeId, target);
-        }
+        putNonNull(classFieldTargets, nodeId, target);
     }
 
     public LoweringTargets.ClassFieldTarget classFieldTarget(int nodeId) {
@@ -440,9 +418,7 @@ public final class TypedLoweringData {
     }
 
     public void setBuiltinOwnershipCall(int nodeId, String builtin) {
-        if (builtin != null) {
-            builtinOwnershipCalls.put(nodeId, builtin);
-        }
+        putNonNull(builtinOwnershipCalls, nodeId, builtin);
     }
 
     public String builtinOwnershipCall(int nodeId) {
@@ -450,9 +426,7 @@ public final class TypedLoweringData {
     }
 
     public void setRecordNewTarget(int nodeId, LoweringTargets.RecordNewTarget target) {
-        if (target != null) {
-            recordNewTargets.put(nodeId, target);
-        }
+        putNonNull(recordNewTargets, nodeId, target);
     }
 
     public LoweringTargets.RecordNewTarget recordNewTarget(int nodeId) {
@@ -460,9 +434,7 @@ public final class TypedLoweringData {
     }
 
     public void setExternalFunctionTarget(int nodeId, LoweringTargets.ExportedFunctionTarget ext) {
-        if (ext != null) {
-            externalFunctionTargets.put(nodeId, ext);
-        }
+        putNonNull(externalFunctionTargets, nodeId, ext);
     }
 
     public LoweringTargets.ExportedFunctionTarget externalFunctionTarget(int nodeId) {
@@ -470,9 +442,7 @@ public final class TypedLoweringData {
     }
 
     public void setArrayCreationTarget(int nodeId, LoweringTargets.ArrayCreationTarget target) {
-        if (target != null) {
-            arrayCreationTargets.put(nodeId, target);
-        }
+        putNonNull(arrayCreationTargets, nodeId, target);
     }
 
     public LoweringTargets.ArrayCreationTarget arrayCreationTarget(int nodeId) {
@@ -480,9 +450,7 @@ public final class TypedLoweringData {
     }
 
     public void setArrayOpTarget(int nodeId, LoweringTargets.ArrayOpTarget target) {
-        if (target != null) {
-            arrayOpTargets.put(nodeId, target);
-        }
+        putNonNull(arrayOpTargets, nodeId, target);
     }
 
     public LoweringTargets.ArrayOpTarget arrayOpTarget(int nodeId) {
@@ -490,9 +458,7 @@ public final class TypedLoweringData {
     }
 
     public void setExprMembershipTarget(int nodeId, LoweringTargets.MembershipTarget target) {
-        if (target != null) {
-            exprMembershipTargets.put(nodeId, target);
-        }
+        putNonNull(exprMembershipTargets, nodeId, target);
     }
 
     public LoweringTargets.MembershipTarget exprMembershipTarget(int nodeId) {
@@ -504,9 +470,7 @@ public final class TypedLoweringData {
         if (targetCallableId > 0) {
             babbleCallTargets.put(nodeId, targetCallableId);
         }
-        if (signature != null) {
-            babbleCallSignatures.put(nodeId, signature);
-        }
+        putNonNull(babbleCallSignatures, nodeId, signature);
     }
 
     public int babbleCallTarget(int nodeId) {
@@ -518,9 +482,7 @@ public final class TypedLoweringData {
     }
 
     public void setArgumentBinding(int nodeId, LoweringTargets.ArgumentBinding binding) {
-        if (binding != null) {
-            argumentBindings.put(nodeId, binding);
-        }
+        putNonNull(argumentBindings, nodeId, binding);
     }
 
     public LoweringTargets.ArgumentBinding argumentBinding(int nodeId) {
@@ -528,9 +490,7 @@ public final class TypedLoweringData {
     }
 
     public void setSpreadAdapts(int nodeId, LoweringTargets.SpreadAdapt[] adapts) {
-        if (adapts != null) {
-            spreadAdapts.put(nodeId, adapts);
-        }
+        putNonNull(spreadAdapts, nodeId, adapts);
     }
 
     public LoweringTargets.SpreadAdapt[] spreadAdapts(int nodeId) {
@@ -538,9 +498,7 @@ public final class TypedLoweringData {
     }
 
     public void setOverloadSelection(int nodeId, LoweringTargets.OverloadSelection selection) {
-        if (selection != null) {
-            overloadSelections.put(nodeId, selection);
-        }
+        putNonNull(overloadSelections, nodeId, selection);
     }
 
     public LoweringTargets.OverloadSelection overloadSelection(int nodeId) {
@@ -548,9 +506,7 @@ public final class TypedLoweringData {
     }
 
     public void setOverloadDispatch(int nodeId, OverloadDispatchTarget target) {
-        if (target != null) {
-            overloadDispatches.put(nodeId, target);
-        }
+        putNonNull(overloadDispatches, nodeId, target);
     }
 
     public OverloadDispatchTarget overloadDispatch(int nodeId) {
@@ -558,9 +514,7 @@ public final class TypedLoweringData {
     }
 
     public void setOverloadMetas(int nodeId, List<LoweringTargets.OverloadAltMetaInfo> metas) {
-        if (metas != null) {
-            overloadMetas.put(nodeId, List.copyOf(metas));
-        }
+        putNonEmptyList(overloadMetas, nodeId, metas);
     }
 
     public List<LoweringTargets.OverloadAltMetaInfo> overloadMetas(int nodeId) {
@@ -576,9 +530,7 @@ public final class TypedLoweringData {
     }
 
     public void setPatternConst(int patternId, LoweringTargets.PatternConst constant) {
-        if (constant != null) {
-            patternConsts.put(patternId, constant);
-        }
+        putNonNull(patternConsts, patternId, constant);
     }
 
     public LoweringTargets.PatternConst patternConst(int patternId) {
@@ -586,9 +538,7 @@ public final class TypedLoweringData {
     }
 
     public void setPatternTypeTarget(int patternId, LoweringTargets.PatternTypeTarget target) {
-        if (target != null) {
-            patternTypeTargets.put(patternId, target);
-        }
+        putNonNull(patternTypeTargets, patternId, target);
     }
 
     public LoweringTargets.PatternTypeTarget patternTypeTarget(int patternId) {
@@ -596,9 +546,7 @@ public final class TypedLoweringData {
     }
 
     public void setPatternMembershipTarget(int patternId, LoweringTargets.MembershipTarget target) {
-        if (target != null) {
-            patternMembershipTargets.put(patternId, target);
-        }
+        putNonNull(patternMembershipTargets, patternId, target);
     }
 
     public LoweringTargets.MembershipTarget patternMembershipTarget(int patternId) {
@@ -607,9 +555,7 @@ public final class TypedLoweringData {
 
     public void setRecordDestructure(
             int patternId, LoweringTargets.RecordDestructureTarget target) {
-        if (target != null) {
-            recordDestructures.put(patternId, target);
-        }
+        putNonNull(recordDestructures, patternId, target);
     }
 
     public LoweringTargets.RecordDestructureTarget recordDestructure(int patternId) {
@@ -617,9 +563,7 @@ public final class TypedLoweringData {
     }
 
     public void setSeqDestructure(int patternId, LoweringTargets.SequenceDestructureTarget target) {
-        if (target != null) {
-            seqDestructures.put(patternId, target);
-        }
+        putNonNull(seqDestructures, patternId, target);
     }
 
     public LoweringTargets.SequenceDestructureTarget seqDestructure(int patternId) {
@@ -627,9 +571,7 @@ public final class TypedLoweringData {
     }
 
     public void setRelationalScrutineeKind(int patternId, PrimitiveKind kind) {
-        if (kind != null && kind != PrimitiveKind.NONE) {
-            relationalScrutineeKinds.put(patternId, kind);
-        }
+        putPrimitive(relationalScrutineeKinds, patternId, kind);
     }
 
     public PrimitiveKind relationalScrutineeKind(int patternId) {
@@ -679,9 +621,7 @@ public final class TypedLoweringData {
     }
 
     public void setCallEffects(int nodeId, EffectSet effects) {
-        if (effects != null) {
-            callEffects.put(nodeId, effects);
-        }
+        putNonNull(callEffects, nodeId, effects);
     }
 
     public EffectSet callEffects(int nodeId) {
@@ -689,9 +629,7 @@ public final class TypedLoweringData {
     }
 
     public void setForEffects(int nodeId, EffectSet effects) {
-        if (effects != null) {
-            forEffects.put(nodeId, effects);
-        }
+        putNonNull(forEffects, nodeId, effects);
     }
 
     public EffectSet forEffects(int nodeId) {
@@ -699,9 +637,7 @@ public final class TypedLoweringData {
     }
 
     public void setCallableEffects(int callableId, EffectSet effects) {
-        if (effects != null) {
-            callableEffects.put(callableId, effects);
-        }
+        putNonNull(callableEffects, callableId, effects);
     }
 
     public EffectSet callableEffects(int callableId) {
@@ -709,9 +645,7 @@ public final class TypedLoweringData {
     }
 
     public void setCallableReturnKind(int callableId, PrimitiveKind kind) {
-        if (kind != null && kind != PrimitiveKind.NONE) {
-            callableReturnKinds.put(callableId, kind);
-        }
+        putPrimitive(callableReturnKinds, callableId, kind);
     }
 
     public PrimitiveKind callableReturnKind(int callableId) {
@@ -719,9 +653,7 @@ public final class TypedLoweringData {
     }
 
     public void setCallableCheckedType(int callableId, String descriptor) {
-        if (descriptor != null) {
-            callableCheckedTypes.put(callableId, descriptor);
-        }
+        putNonNull(callableCheckedTypes, callableId, descriptor);
     }
 
     public String callableCheckedType(int callableId) {
@@ -729,9 +661,7 @@ public final class TypedLoweringData {
     }
 
     public void setBindingKind(BindingId binding, PrimitiveKind kind) {
-        if (binding != null && kind != null && kind != PrimitiveKind.NONE) {
-            bindingKinds.put(binding, kind);
-        }
+        putPrimitive(bindingKinds, binding, kind);
     }
 
     public PrimitiveKind bindingKind(BindingId binding) {
@@ -739,9 +669,7 @@ public final class TypedLoweringData {
     }
 
     public void setBindingCheckedType(BindingId binding, String descriptor) {
-        if (binding != null && descriptor != null) {
-            bindingCheckedTypes.put(binding, descriptor);
-        }
+        putNonNull(bindingCheckedTypes, binding, descriptor);
     }
 
     public String bindingCheckedType(BindingId binding) {
@@ -749,29 +677,23 @@ public final class TypedLoweringData {
     }
 
     public void setBindingWidenRank(BindingId binding, int rank) {
-        if (binding != null && rank >= 1 && rank <= 5) {
-            bindingWidenRanks.merge(binding, rank, Math::max);
-        }
+        putWiden(bindingWidenRanks, binding, rank);
     }
 
     public int bindingWidenRank(BindingId binding) {
-        return binding != null ? bindingWidenRanks.getOrDefault(binding, 0) : 0;
+        return bindingWidenRanks.getOrDefault(binding, 0);
     }
 
     public void setBindingSamTarget(BindingId binding, LoweringTargets.JavaSamTarget target) {
-        if (binding != null && target != null) {
-            bindingSamTargets.put(binding, target);
-        }
+        putNonNull(bindingSamTargets, binding, target);
     }
 
     public LoweringTargets.JavaSamTarget bindingSamTarget(BindingId binding) {
-        return binding != null ? bindingSamTargets.get(binding) : null;
+        return bindingSamTargets.get(binding);
     }
 
     public void setParamOwnership(BindingId binding, LoweringTargets.ParamOwnership ownership) {
-        if (binding != null && ownership != null) {
-            paramOwnerships.put(binding, ownership);
-        }
+        putNonNull(paramOwnerships, binding, ownership);
     }
 
     public LoweringTargets.ParamOwnership paramOwnership(BindingId binding) {
@@ -779,9 +701,7 @@ public final class TypedLoweringData {
     }
 
     public void setShape(int typeDeclId, ClassShape shape) {
-        if (shape != null) {
-            shapes.put(typeDeclId, shape);
-        }
+        putNonNull(shapes, typeDeclId, shape);
     }
 
     public ClassShape shape(int typeDeclId) {
@@ -797,9 +717,7 @@ public final class TypedLoweringData {
     }
 
     public void setTypeHierarchy(String typeId, LoweringTargets.TypeHierarchyInfo hierarchy) {
-        if (typeId != null && hierarchy != null) {
-            typeHierarchies.put(typeId, hierarchy);
-        }
+        putNonNull(typeHierarchies, typeId, hierarchy);
     }
 
     public LoweringTargets.TypeHierarchyInfo typeHierarchy(String typeId) {
@@ -811,9 +729,7 @@ public final class TypedLoweringData {
     }
 
     public void setJavaInterfaces(int typeDeclId, List<Class<?>> interfaces) {
-        if (interfaces != null && !interfaces.isEmpty()) {
-            javaInterfaces.put(typeDeclId, List.copyOf(interfaces));
-        }
+        putNonEmptyList(javaInterfaces, typeDeclId, interfaces);
     }
 
     public List<Class<?>> javaInterfaces(int typeDeclId) {

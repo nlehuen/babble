@@ -305,12 +305,6 @@ public final class HirBuilder {
         if (expr instanceof TypedExpr.Widen w) {
             return lowerExpr(w.expr());
         }
-        if (expr instanceof TypedExpr.Narrow n) {
-            return lowerExpr(n.expr());
-        }
-        if (expr instanceof TypedExpr.SamWrap sw) {
-            return lowerExpr(sw.expr());
-        }
         HirExpr lowered = lowerExprCore(expr);
         LoweringTargets.OverloadSelection sel = lowering.overloadSelection(expr.nodeId());
         if (sel != null) {
@@ -472,8 +466,6 @@ public final class HirBuilder {
             case TypedExpr.CallMethod cm ->
                     callLowerer.lowerCall(cm, cm.args(), cm.calleeText(), -1);
             case TypedExpr.CallJava cj -> callLowerer.lowerCall(cj, cj.args(), cj.calleeText(), -1);
-            case TypedExpr.CallCollection cc ->
-                    callLowerer.lowerCall(cc, cc.args(), cc.calleeText(), -1);
             case TypedExpr.CallSuper cs ->
                     callLowerer.lowerCall(cs, cs.args(), cs.calleeText(), -1);
             case TypedExpr.InvokeValue iv ->
@@ -507,8 +499,6 @@ public final class HirBuilder {
                 yield new HirExpr.ClassExpr(classIds.get(tde.typeDeclId()), refs, metaOf(tde));
             }
             case TypedExpr.Widen w -> lowerExprCore(w.expr());
-            case TypedExpr.Narrow n -> lowerExprCore(n.expr());
-            case TypedExpr.SamWrap sw -> lowerExprCore(sw.expr());
         };
     }
 

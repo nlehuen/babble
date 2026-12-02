@@ -458,10 +458,6 @@ final class CoreEffectAnalyzer implements EffectDiagnosticPort {
                 cur = b.statements().get(0);
             } else if (cur instanceof TypedExpr.Widen w) {
                 cur = w.expr();
-            } else if (cur instanceof TypedExpr.Narrow n) {
-                cur = n.expr();
-            } else if (cur instanceof TypedExpr.SamWrap s) {
-                cur = s.expr();
             } else {
                 return cur;
             }
@@ -677,7 +673,6 @@ final class CoreEffectAnalyzer implements EffectDiagnosticPort {
             case TypedExpr.CallBabble cb -> calls.evalCall(cb);
             case TypedExpr.CallMethod cm -> calls.evalCall(cm);
             case TypedExpr.CallJava cj -> calls.evalCall(cj);
-            case TypedExpr.CallCollection cc -> calls.evalCall(cc);
             case TypedExpr.CallSuper cs -> calls.evalCall(cs);
             case TypedExpr.InvokeValue iv -> calls.evalCall(iv);
             case TypedExpr.NewBabble nb -> calls.evalCall(nb);
@@ -717,8 +712,6 @@ final class CoreEffectAnalyzer implements EffectDiagnosticPort {
             }
             case TypedExpr.TypeApplyExpr ta -> eval(ta.target());
             case TypedExpr.Widen w -> eval(w.expr());
-            case TypedExpr.Narrow n -> eval(n.expr());
-            case TypedExpr.SamWrap s -> eval(s.expr());
             case TypedExpr.TypeCast cast -> evalTypeCast(cast);
             case TypedExpr.Return ret -> {
                 accum.stmtHasSideEffect = true;

@@ -403,9 +403,6 @@ final class DispatchTargetDeriver {
     }
 
     private void deriveArrayNew(TypedExpr.ArrayNew an) {
-        if (an.calleeAstOrigin() != null && an.calleeType() != null) {
-            publishCalleeExprMeta(an.calleeAstOrigin(), an.calleeType());
-        }
         if (!(an.type() instanceof Type.Array resultArr)) {
             return;
         }
@@ -527,25 +524,12 @@ final class DispatchTargetDeriver {
     }
 
     private void deriveCallMethod(TypedExpr.CallMethod cm) {
-        if (cm.calleeAstOrigin() != null && cm.calleeType() != null) {
-            publishCalleeExprMeta(cm.calleeAstOrigin(), cm.calleeType());
-        }
         if (!cm.safeNull() && rawType(cm.receiver()) instanceof Type.ClassValue cv) {
             TypeNode.Member sm = cv.node().statics.get(cm.methodName());
             if (sm != null && !sm.isPrivate() && !sm.isMutable()) {
                 lowering.markPublicStaticDefSelect(cm.nodeId());
                 sink.onPublicStaticDefSelect(cm.calleeAstOrigin());
             }
-        }
-        if (!cm.safeNull()
-                && deriveArrayOp(
-                        cm.nodeId(), cm.astOrigin(), cm.receiver(), cm.methodName(), cm.args())) {
-            return;
-        }
-        if (!cm.safeNull()
-                && deriveRangeCall(
-                        cm.nodeId(), cm.astOrigin(), cm.receiver(), cm.methodName(), cm.args())) {
-            return;
         }
         LoweringTargets.SpreadAdapt[] spreadAdapts =
                 recordSpreadAdapts(cm.nodeId(), cm.astOrigin());
@@ -583,9 +567,6 @@ final class DispatchTargetDeriver {
     }
 
     private void deriveCallJava(TypedExpr.CallJava cj) {
-        if (cj.calleeAstOrigin() != null && cj.calleeType() != null) {
-            publishCalleeExprMeta(cj.calleeAstOrigin(), cj.calleeType());
-        }
         if (!cj.safeNull() && cj.hasReceiverSelector() && cj.receiver() != null) {
             if (deriveArrayOp(
                     cj.nodeId(), cj.astOrigin(), cj.receiver(), cj.member().name(), cj.args())) {
@@ -596,8 +577,7 @@ final class DispatchTargetDeriver {
                 return;
             }
         }
-        LoweringTargets.SpreadAdapt[] spreadAdapts =
-                recordSpreadAdapts(cj.nodeId(), cj.astOrigin());
+        recordSpreadAdapts(cj.nodeId(), cj.astOrigin());
         if (cj.member().method() != null && !cj.safeNull() && cj.hasReceiverSelector()) {
             deriveJavaMethodCall(
                     cj.member().method(),
@@ -615,48 +595,9 @@ final class DispatchTargetDeriver {
                     cj.nodeId(),
                     cj.astOrigin());
         }
-        if (facts.isModuleImportCall(cj.nodeId())) {
-            return;
-        }
-        Type rawCallee = cj.calleeType();
-        Type callee = cj.safeNull() && rawCallee != null ? Type.withoutNull(rawCallee) : rawCallee;
-        if (!cj.safeNull() && callee instanceof Type.Overloaded) {
-            deriveOverloadCall(
-                    cj.nodeId(),
-                    cj.astOrigin(),
-                    cj.hasReceiverSelector() ? cj.receiver() : null,
-                    cj.hasReceiverSelector() ? cj.member().name() : null,
-                    cj.args(),
-                    spreadAdapts);
-            return;
-        }
-        LoweringTargets.ArgumentBinding binding =
-                deriveArgumentBinding(callee, cj.args(), cj.nodeId(), false, -1, -1, spreadAdapts);
-        if (binding != null) {
-            lowering.setArgumentBinding(cj.nodeId(), binding);
-            sink.onArgumentBinding(cj.astOrigin(), binding);
-        }
-        if (cj.safeNull() || !(callee instanceof Type.Function function)) {
-            return;
-        }
-        if (function.typeParameters().isEmpty()) {
-            deriveBabbleCall(function, binding, cj.nodeId(), cj.astOrigin(), null);
-            if (cj.hasReceiverSelector()) {
-                deriveDirectClassMethodCall(
-                        cj.nodeId(), cj.astOrigin(), cj.receiver(), cj.member().name(), binding);
-                deriveInterfaceCall(
-                        cj.nodeId(), cj.astOrigin(), cj.receiver(), cj.member().name(), binding);
-            }
-        } else if (cj.type() != Type.ERROR && cj.hasReceiverSelector()) {
-            deriveInterfaceCall(
-                    cj.nodeId(), cj.astOrigin(), cj.receiver(), cj.member().name(), binding);
-        }
     }
 
     private void deriveCallSuper(TypedExpr.CallSuper cs) {
-        if (cs.calleeAstOrigin() != null && cs.calleeType() != null) {
-            publishCalleeExprMeta(cs.calleeAstOrigin(), cs.calleeType());
-        }
         LoweringTargets.SpreadAdapt[] spreadAdapts =
                 recordSpreadAdapts(cs.nodeId(), cs.astOrigin());
         Type callee = cs.calleeType();
@@ -743,22 +684,6 @@ final class DispatchTargetDeriver {
             }
         } else if (iv.type() != Type.ERROR && selRecv != null) {
             deriveInterfaceCall(iv.nodeId(), iv.astOrigin(), selRecv, selName, binding);
-        }
-    }
-
-    private void publishCalleeExprMeta(Object astOrigin, Type type) {
-        if (astOrigin == null || type == null || type == Type.ERROR) {
-            return;
-        }
-        sink.onExpressionKind(astOrigin, PrimitiveKind.of(type));
-        if (ctx.isDeeplyImmutable(type)) {
-            sink.onExpressionDeeplyImmutable(astOrigin);
-        }
-        if (type == Type.STRING) {
-            sink.onExpressionString(astOrigin);
-        }
-        if (type instanceof Type.Frozen) {
-            sink.onExpressionFrozen(astOrigin);
         }
     }
 

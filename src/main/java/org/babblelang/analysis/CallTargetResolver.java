@@ -39,7 +39,6 @@ final class CallTargetResolver {
                             ? CollectionEffectAnalyzer.evalArrayOfCall(ec, w, an, an.args())
                             : CollectionEffectAnalyzer.evalCoreCollectionCall(
                                     ec, w, "array", an, an.args());
-            case TypedExpr.CallCollection cc -> evalCallCollection(cc);
             case TypedExpr.CallJava cj -> evalCallJava(cj);
             case TypedExpr.CallSuper cs -> evalCallSuper(cs);
             case TypedExpr.CallMethod cm -> evalCallMethod(cm);
@@ -48,56 +47,6 @@ final class CallTargetResolver {
             case TypedExpr.InvokeValue iv -> evalInvokeValue(iv);
             default -> Reachability.Origin.IMMUTABLE;
         };
-    }
-
-    private Reachability.Origin evalCallCollection(TypedExpr.CallCollection cc) {
-        Reachability.Origin recvOrig = Reachability.Origin.IMMUTABLE;
-        if (cc.receiver() != null) {
-            Type recvType = w.effectiveType(cc.receiver());
-            if (!(recvType instanceof Type.JavaPackage || recvType instanceof Type.Module)) {
-                boolean preserveSizeDet =
-                        "size".equals(cc.methodName())
-                                && CollectionEffectAnalyzer.isNonReassignedBareBinding(
-                                        w, cc.receiver());
-                boolean detBefore = w.accum.deterministic;
-                recvOrig = w.eval(cc.receiver());
-                if (preserveSizeDet) {
-                    w.accum.deterministic = detBefore;
-                }
-            }
-        }
-        EvalArgs ev = evalArgs(cc.args());
-        Type recvType = cc.receiver() != null ? w.effectiveType(cc.receiver()) : null;
-        Type unwrappedRecv = recvType != null ? TypeAlgebra.unwrapFrozen(recvType) : null;
-        if (unwrappedRecv instanceof Type.Array arr
-                && CollectionEffectAnalyzer.isArrayProtocolMethod(cc.methodName())) {
-            return CollectionEffectAnalyzer.evalArrayMethodCall(
-                    ec,
-                    w,
-                    cc,
-                    cc.receiver(),
-                    recvOrig,
-                    recvType,
-                    arr,
-                    cc.methodName(),
-                    cc.args(),
-                    ev.exprs,
-                    ev.origins,
-                    cc.type());
-        }
-        if (unwrappedRecv != null && Type.rangeElement(unwrappedRecv) != null) {
-            return CollectionEffectAnalyzer.evalRangeMethodCall(
-                    ec,
-                    w,
-                    cc,
-                    cc.receiver(),
-                    recvOrig,
-                    Type.rangeElement(unwrappedRecv),
-                    cc.methodName(),
-                    ev.exprs,
-                    cc.type());
-        }
-        return Reachability.Origin.IMMUTABLE;
     }
 
     private Reachability.Origin evalCallJava(TypedExpr.CallJava cj) {

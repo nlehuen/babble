@@ -224,7 +224,7 @@ final class TypedCallAndPatternEmitter {
                         ownerNode,
                         targetCid,
                         isStatic,
-                        b.pass.analysis.isPublicStaticDefSelect(sel),
+                        false,
                         calleeType,
                         b.origin(sel),
                         calleeText,

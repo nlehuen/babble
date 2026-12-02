@@ -55,9 +55,8 @@ public record TypedCallable(
     }
 
     public TypedCallable {
-        params = params != null ? List.copyOf(params) : List.of();
-        initDeclaredBindings =
-                initDeclaredBindings != null ? List.copyOf(initDeclaredBindings) : List.of();
+        params = TypedTreeWalk.copyList(params);
+        initDeclaredBindings = TypedTreeWalk.copyList(initDeclaredBindings);
         declaredEffects = declaredEffects != null ? declaredEffects : ParsedEffectPrefix.EMPTY;
         forwardedParams =
                 forwardedParams != null
@@ -71,13 +70,10 @@ public record TypedCallable(
                 pseudoForwardedNames != null
                         ? java.util.Map.copyOf(pseudoForwardedNames)
                         : java.util.Map.of();
-        declaredFrameBindings =
-                declaredFrameBindings != null ? List.copyOf(declaredFrameBindings) : List.of();
-        capturedBindings = capturedBindings != null ? List.copyOf(capturedBindings) : List.of();
-        declaredScopeNames =
-                declaredScopeNames != null ? List.copyOf(declaredScopeNames) : List.of();
-        declaredScopeFinals =
-                declaredScopeFinals != null ? declaredScopeFinals.clone() : new boolean[0];
+        declaredFrameBindings = TypedTreeWalk.copyList(declaredFrameBindings);
+        capturedBindings = TypedTreeWalk.copyList(capturedBindings);
+        declaredScopeNames = TypedTreeWalk.copyList(declaredScopeNames);
+        declaredScopeFinals = TypedTreeWalk.copyBools(declaredScopeFinals);
     }
 
     public boolean isFunction() {

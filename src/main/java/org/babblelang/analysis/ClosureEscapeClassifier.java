@@ -149,14 +149,6 @@ final class ClosureEscapeClassifier {
             scanClosureUses(tree, w.expr(), use, localFnDefs, lambdaUses, bindingUses);
             return;
         }
-        if (expr instanceof TypedExpr.Narrow n) {
-            scanClosureUses(tree, n.expr(), use, localFnDefs, lambdaUses, bindingUses);
-            return;
-        }
-        if (expr instanceof TypedExpr.SamWrap s) {
-            scanClosureUses(tree, s.expr(), use, localFnDefs, lambdaUses, bindingUses);
-            return;
-        }
         if (expr instanceof TypedExpr.LocalDecl def) {
             BindingId b = def.binding();
             BindingInfo info = b != null ? tree.bindingInfo(b) : null;

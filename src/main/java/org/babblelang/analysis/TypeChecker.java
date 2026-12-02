@@ -460,26 +460,7 @@ final class TypeChecker {
                     reportSilentRecursiveResults();
                     org.babblelang.analysis.typed.TypedProgramTree finalTree =
                             emitTypedTree(file, captureAstOrigins);
-                    FieldInitAnalysis.run(
-                            finalTree,
-                            diag::warn,
-                            new FieldInitAnalysis.InitSink() {
-                                @Override
-                                public void onThisFieldInit(Object astOrigin, int memberIndex) {
-                                    if (astOrigin
-                                            instanceof BabbleParser.AssignExpressionContext a) {
-                                        pass.analysis.lowering().markThisFieldInit(a, memberIndex);
-                                    }
-                                }
-
-                                @Override
-                                public void onAllDefFieldsFinalSafe(Object astOrigin) {
-                                    if (astOrigin instanceof BabbleParser.ClassExpressionContext c
-                                            && inFile(c)) {
-                                        pass.analysis.lowering().markAllDefFieldsFinalSafe(c);
-                                    }
-                                }
-                            });
+                    FieldInitAnalysis.run(finalTree, diag::warn, FieldInitAnalysis.InitSink.NOOP);
                     modalKinds.setCaching(true);
                     effectModifiers.validateForVerify(file, effectChecker.algebraic());
                     effectChecker.verify(finalTree);
