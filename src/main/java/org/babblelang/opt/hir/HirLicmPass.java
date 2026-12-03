@@ -399,6 +399,12 @@ public final class HirLicmPass implements HirPass {
         if (expr instanceof HirExpr.Unary u) {
             return containsCallOrNestedOp(u);
         }
+        if (expr instanceof HirExpr.Block b
+                && !b.opensNamespaceScope()
+                && !b.statements().isEmpty()) {
+            HirExpr last = b.statements().get(b.statements().size() - 1);
+            return isWorthHoisting(last, inHeader, fx) || containsCallOrNestedOp(last);
+        }
         return false;
     }
 
@@ -472,18 +478,22 @@ public final class HirLicmPass implements HirPass {
                 }
             }
         }
-        // Keep full HirPurity verification for calls whose body might read mutable state.
+        // Keep full HirPurity verification for calls (and blocks that may contain calls or local
+        // defs) whose body might read mutable state or throw.
         if ((expr instanceof HirExpr.DirectBabbleCall
+                        || expr instanceof HirExpr.DirectStaticMethodCall
                         || expr instanceof HirExpr.DirectThisMethodCall
                         || expr instanceof HirExpr.InterfaceCall
                         || expr instanceof HirExpr.CoreMethodCall
-                        || expr instanceof HirExpr.JavaMethodCall)
+                        || expr instanceof HirExpr.JavaMethodCall
+                        || expr instanceof HirExpr.Block)
                 && (!HirPurity.isPureNothrowTerminating(expr, module)
                         || !HirPurity.isDeterministic(expr, module))) {
             return false;
         }
         boolean[] ok = {true};
-        checkOperandsInvariant(expr, modified, localGuardVars, localBoundsGuardVars, false, ok);
+        checkOperandsInvariant(
+                expr, modified, localGuardVars, localBoundsGuardVars, Set.of(), false, ok);
         return ok[0];
     }
 
@@ -492,11 +502,15 @@ public final class HirLicmPass implements HirPass {
             Set<Integer> modified,
             Set<Integer> localGuardVars,
             Set<Integer> localBoundsGuardVars,
+            Set<Integer> blockDefinedVars,
             boolean boundsDependent,
             boolean[] ok) {
         if (expr == null || !ok[0]) return;
         switch (expr) {
             case HirExpr.VarRead v -> {
+                if (blockDefinedVars.contains(v.var().id())) {
+                    return;
+                }
                 if (v.var().cell()
                         || modified.contains(v.var().id())
                         || localGuardVars.contains(v.var().id())
@@ -521,6 +535,7 @@ public final class HirLicmPass implements HirPass {
                             modified,
                             localGuardVars,
                             localBoundsGuardVars,
+                            blockDefinedVars,
                             boundsDependent || n.narrowKind() == HirExpr.NarrowKind.BOUNDS,
                             ok);
             case HirExpr.DirectBabbleCall c -> {
@@ -531,6 +546,7 @@ public final class HirLicmPass implements HirPass {
                             modified,
                             localGuardVars,
                             localBoundsGuardVars,
+                            blockDefinedVars,
                             boundsDependent,
                             ok);
                 }
@@ -540,6 +556,27 @@ public final class HirLicmPass implements HirPass {
                             modified,
                             localGuardVars,
                             localBoundsGuardVars,
+                            blockDefinedVars,
+                            boundsDependent,
+                            ok);
+                }
+            }
+            case HirExpr.DirectStaticMethodCall c -> {
+                checkOperandsInvariant(
+                        c.receiver(),
+                        modified,
+                        localGuardVars,
+                        localBoundsGuardVars,
+                        blockDefinedVars,
+                        boundsDependent,
+                        ok);
+                for (HirExpr arg : c.args()) {
+                    checkOperandsInvariant(
+                            arg,
+                            modified,
+                            localGuardVars,
+                            localBoundsGuardVars,
+                            blockDefinedVars,
                             boundsDependent,
                             ok);
                 }
@@ -554,6 +591,7 @@ public final class HirLicmPass implements HirPass {
                         modified,
                         localGuardVars,
                         localBoundsGuardVars,
+                        blockDefinedVars,
                         boundsDependent,
                         ok);
                 for (HirCallArg arg : c.args()) {
@@ -562,6 +600,7 @@ public final class HirLicmPass implements HirPass {
                             modified,
                             localGuardVars,
                             localBoundsGuardVars,
+                            blockDefinedVars,
                             boundsDependent,
                             ok);
                 }
@@ -576,6 +615,7 @@ public final class HirLicmPass implements HirPass {
                         modified,
                         localGuardVars,
                         localBoundsGuardVars,
+                        blockDefinedVars,
                         boundsDependent,
                         ok);
                 for (HirExpr arg : c.args()) {
@@ -584,6 +624,7 @@ public final class HirLicmPass implements HirPass {
                             modified,
                             localGuardVars,
                             localBoundsGuardVars,
+                            blockDefinedVars,
                             boundsDependent,
                             ok);
                 }
@@ -595,6 +636,7 @@ public final class HirLicmPass implements HirPass {
                             modified,
                             localGuardVars,
                             localBoundsGuardVars,
+                            blockDefinedVars,
                             boundsDependent,
                             ok);
                 }
@@ -604,6 +646,7 @@ public final class HirLicmPass implements HirPass {
                             modified,
                             localGuardVars,
                             localBoundsGuardVars,
+                            blockDefinedVars,
                             boundsDependent,
                             ok);
                 }
@@ -614,6 +657,7 @@ public final class HirLicmPass implements HirPass {
                         modified,
                         localGuardVars,
                         localBoundsGuardVars,
+                        blockDefinedVars,
                         boundsDependent,
                         ok);
                 for (HirExpr arg : c.args()) {
@@ -622,6 +666,7 @@ public final class HirLicmPass implements HirPass {
                             modified,
                             localGuardVars,
                             localBoundsGuardVars,
+                            blockDefinedVars,
                             boundsDependent,
                             ok);
                 }
@@ -633,6 +678,7 @@ public final class HirLicmPass implements HirPass {
                             modified,
                             localGuardVars,
                             localBoundsGuardVars,
+                            blockDefinedVars,
                             boundsDependent,
                             ok);
             case HirExpr.Binary b -> {
@@ -641,6 +687,7 @@ public final class HirLicmPass implements HirPass {
                         modified,
                         localGuardVars,
                         localBoundsGuardVars,
+                        blockDefinedVars,
                         boundsDependent,
                         ok);
                 boolean rhsBoundsDep =
@@ -652,6 +699,7 @@ public final class HirLicmPass implements HirPass {
                         modified,
                         localGuardVars,
                         localBoundsGuardVars,
+                        blockDefinedVars,
                         rhsBoundsDep,
                         ok);
             }
@@ -661,6 +709,7 @@ public final class HirLicmPass implements HirPass {
                         modified,
                         localGuardVars,
                         localBoundsGuardVars,
+                        blockDefinedVars,
                         boundsDependent,
                         ok);
                 checkOperandsInvariant(
@@ -668,6 +717,7 @@ public final class HirLicmPass implements HirPass {
                         modified,
                         localGuardVars,
                         localBoundsGuardVars,
+                        blockDefinedVars,
                         boundsDependent,
                         ok);
             }
@@ -677,6 +727,7 @@ public final class HirLicmPass implements HirPass {
                             modified,
                             localGuardVars,
                             localBoundsGuardVars,
+                            blockDefinedVars,
                             boundsDependent,
                             ok);
             case HirExpr.JavaFieldGet g -> {
@@ -686,6 +737,7 @@ public final class HirLicmPass implements HirPass {
                             modified,
                             localGuardVars,
                             localBoundsGuardVars,
+                            blockDefinedVars,
                             boundsDependent,
                             ok);
                 }
@@ -697,6 +749,7 @@ public final class HirLicmPass implements HirPass {
                             modified,
                             localGuardVars,
                             localBoundsGuardVars,
+                            blockDefinedVars,
                             boundsDependent,
                             ok);
                 } else if (op.kind() == LoweringTargets.ArrayOpKind.GET && op.inBounds()) {
@@ -705,11 +758,18 @@ public final class HirLicmPass implements HirPass {
                             modified,
                             localGuardVars,
                             localBoundsGuardVars,
+                            blockDefinedVars,
                             boundsDependent,
                             ok);
                     for (HirExpr arg : op.args()) {
                         checkOperandsInvariant(
-                                arg, modified, localGuardVars, localBoundsGuardVars, true, ok);
+                                arg,
+                                modified,
+                                localGuardVars,
+                                localBoundsGuardVars,
+                                blockDefinedVars,
+                                true,
+                                ok);
                     }
                 } else {
                     ok[0] = false;
@@ -725,6 +785,7 @@ public final class HirLicmPass implements HirPass {
                         modified,
                         localGuardVars,
                         localBoundsGuardVars,
+                        blockDefinedVars,
                         boundsDependent,
                         ok);
             }
@@ -734,6 +795,7 @@ public final class HirLicmPass implements HirPass {
                             modified,
                             localGuardVars,
                             localBoundsGuardVars,
+                            blockDefinedVars,
                             boundsDependent,
                             ok);
             case HirExpr.Freeze f ->
@@ -742,6 +804,7 @@ public final class HirLicmPass implements HirPass {
                             modified,
                             localGuardVars,
                             localBoundsGuardVars,
+                            blockDefinedVars,
                             boundsDependent,
                             ok);
             case HirExpr.Convert cv ->
@@ -750,6 +813,7 @@ public final class HirLicmPass implements HirPass {
                             modified,
                             localGuardVars,
                             localBoundsGuardVars,
+                            blockDefinedVars,
                             boundsDependent,
                             ok);
             case HirExpr.Widen w ->
@@ -758,16 +822,69 @@ public final class HirLicmPass implements HirPass {
                             modified,
                             localGuardVars,
                             localBoundsGuardVars,
+                            blockDefinedVars,
                             boundsDependent,
                             ok);
             case HirExpr.Block b -> {
-                if (b.opensNamespaceScope() || !b.declaredVars().isEmpty()) {
+                if (b.opensNamespaceScope()) {
                     ok[0] = false;
                     return;
                 }
+                if (b.declaredVars().isEmpty()) {
+                    for (HirExpr s : b.statements()) {
+                        checkOperandsInvariant(
+                                s,
+                                modified,
+                                localGuardVars,
+                                localBoundsGuardVars,
+                                blockDefinedVars,
+                                boundsDependent,
+                                ok);
+                    }
+                    return;
+                }
+                Set<Integer> declared = new HashSet<>();
+                for (HirVar v : b.declaredVars()) {
+                    if (v.isCaptured()
+                            || v.cell()
+                            || localGuardVars.contains(v.id())
+                            || localBoundsGuardVars.contains(v.id())) {
+                        ok[0] = false;
+                        return;
+                    }
+                    declared.add(v.id());
+                }
+                Set<Integer> innerDefined = new HashSet<>(blockDefinedVars);
                 for (HirExpr s : b.statements()) {
-                    checkOperandsInvariant(
-                            s, modified, localGuardVars, localBoundsGuardVars, boundsDependent, ok);
+                    if (!ok[0]) return;
+                    if (s instanceof HirExpr.Def d) {
+                        if (d.var() == null
+                                || !declared.contains(d.var().id())
+                                || innerDefined.contains(d.var().id())
+                                || d.var().isCaptured()
+                                || d.var().cell()) {
+                            ok[0] = false;
+                            return;
+                        }
+                        checkOperandsInvariant(
+                                d.value(),
+                                modified,
+                                localGuardVars,
+                                localBoundsGuardVars,
+                                innerDefined,
+                                boundsDependent,
+                                ok);
+                        innerDefined.add(d.var().id());
+                    } else {
+                        checkOperandsInvariant(
+                                s,
+                                modified,
+                                localGuardVars,
+                                localBoundsGuardVars,
+                                innerDefined,
+                                boundsDependent,
+                                ok);
+                    }
                 }
             }
             case HirExpr.As a -> {
@@ -780,6 +897,7 @@ public final class HirLicmPass implements HirPass {
                         modified,
                         localGuardVars,
                         localBoundsGuardVars,
+                        blockDefinedVars,
                         boundsDependent,
                         ok);
             }

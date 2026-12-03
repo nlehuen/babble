@@ -32,8 +32,8 @@ import org.babblelang.opt.PassContext;
  * <p>Inlines:
  *
  * <ul>
- *   <li>Small ({@code <= 35} HIR nodes intra-module; {@code <= 25} cross-module under {@code
- *       babblec} AOT), non-recursive, capture-free free functions ({@code DirectBabbleCall}).
+ *   <li>Small ({@code <= 35} HIR nodes intra-module and cross-module), non-recursive, capture-free
+ *       free functions ({@code DirectBabbleCall}).
  *   <li>Small, non-recursive, capture-free compiled {@code record}/class methods ({@code
  *       DirectThisMethodCall}), both intra-module and cross-module under {@code babblec} AOT.
  *   <li>{@code borrow} callable arguments supplied as capture-free {@code FunctionRef} literals,
@@ -299,10 +299,12 @@ public final class InlinePass implements HirPass {
             int[] nodes,
             boolean[] ok) {
         if (expr == null || !ok[0]) return;
-        nodes[0]++;
-        if (nodes[0] > maxNodes) {
-            ok[0] = false;
-            return;
+        if (!expr.isZeroCostWrapper()) {
+            nodes[0]++;
+            if (nodes[0] > maxNodes) {
+                ok[0] = false;
+                return;
+            }
         }
         switch (expr) {
             case HirExpr.Return r -> {

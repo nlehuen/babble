@@ -561,3 +561,107 @@ fn run (n:int, fl:bool) -> int {nothrow unique}
     (def $cse0 (+:int var(n) 1:int))
     (+:int var($cse0) (call-fn cond var(n))))
 ```
+
+## Zero-cost HIR wrappers (`Block`, `Narrow`, `Move`, `Freeze`, `TypeApply`) do not consume inline budget
+
+```babble
+def boxWrap = fn (x: int?, unique a: list of int, unique b: list of int): int -> (
+    def f = freeze(b); def m = move(a)
+    def v = if x != null then (((((x + 1))))) else (0)
+    def t = (idG of int)(v)
+    def s = ((t + 1) + (v + 2)) + (v + 3) + (m.size() + f.size())
+    s
+)
+def run = fn (x: int?): int -> (boxWrap(x, list(1), list(2, 3)))
+assert(run(5) == 27 and run(null) == 9)
+```
+
+```hir
+;; hir -O0 fn=run
+fn run (x:obj) -> int {pure unique}
+  (call-fn boxWrap var(x) (core-new list 1:int) (core-new list 2:int 3:int))
+```
+
+```hir
+;; hir -O1 fn=run
+fn run (x:obj) -> int {pure unique}
+  (block
+    (def x#2 var(x#1))
+    (def a (core-new list 1:int))
+    (def b (core-new list 2:int 3:int))
+    (def f (freeze var(b)))
+    (def m (move var(a)))
+    (def v (if (<>:bool var(x#2) null) (+:int (narrow.nonnull var(x#2)) 1:int) 0:int))
+    (def t (call (type-apply name(idG)) var(v)))
+    (def s (+:int (+:int (+:int var(t) var(v)) (+:int var(v) 6:int)) (+:int (jcall List.size var(m)) (jcall List.size var(f)))))
+    var(s))
+```
+
+```hir
+;; hir -O2 fn=run
+fn run (x:obj) -> int {pure unique}
+  (block
+    (def x#2 var(x#1))
+    (def a (core-new list 1:int))
+    (def b (core-new list 2:int 3:int))
+    (def f (freeze var(b)))
+    (def m (move var(a)))
+    (def v (if (<>:bool var(x#2) null) (+:int (narrow.nonnull var(x#2)) 1:int) 0:int))
+    (def t (call (type-apply name(idG)) var(v)))
+    (block
+      (def $cse0 (+:int var(t) var(v)))
+      (def s (+:int (+:int var($cse0) (+:int var(v) 6:int)) (+:int (jcall List.size var(m)) (jcall List.size var(f))))))
+    var(s))
+```
+
+## Top-level zero-cost HIR wrappers (`Block`, `Narrow`, `Freeze`, `TypeApply`)
+
+```babble
+def topX: int? = 4
+def topF = freeze(array.of(2, 3))
+def topN = if topX != null then (((topX + 1))) else (0)
+def topE: any? = ()
+assert((idG of int)(topN + topF.size()) == 7 and topE == null)
+```
+
+```hir
+;; hir -O0 top-level
+top-level:
+  (def Pair (class-ref Pair))
+  (def inc (fn-ref inc))
+  (def widen (fn-ref widen))
+  (def idG (fn-ref idG))
+  (def topX 4:int)
+  (def topF (freeze (array-new OF 2:int 3:int)))
+  (def topN (if (<>:bool name(topX) null) (block (block (block (+:int name(topX) 1:int)))) (block 0:int)))
+  (def topE (block))
+  (call name(assert) (and (==:bool (call (block (type-apply name(idG))) (+:int name(topN) (array-op SIZE name(topF)))) 7:int) (==:bool name(topE) null)))
+```
+
+```hir
+;; hir -O1 top-level
+top-level:
+  (def Pair (class-ref Pair))
+  (def inc (fn-ref inc))
+  (def widen (fn-ref widen))
+  (def idG (fn-ref idG))
+  (def topX 4:int)
+  (def topF (freeze (array-new OF 2:int 3:int)))
+  (def topN (if (<>:bool name(topX) null) (+:int name(topX) 1:int) 0:int))
+  (def topE (block))
+  (call name(assert) (and (==:bool (call (type-apply name(idG)) (+:int name(topN) (array-op SIZE name(topF)))) 7:int) (==:bool name(topE) null)))
+```
+
+```hir
+;; hir -O2 top-level
+top-level:
+  (def Pair (class-ref Pair))
+  (def inc (fn-ref inc))
+  (def widen (fn-ref widen))
+  (def idG (fn-ref idG))
+  (def topX 4:int)
+  (def topF (freeze (array-new OF 2:int 3:int)))
+  (def topN (if (<>:bool name(topX) null) (+:int name(topX) 1:int) 0:int))
+  (def topE (block))
+  (call name(assert) (and (==:bool (call (type-apply name(idG)) (+:int name(topN) (array-op SIZE name(topF)))) 7:int) (==:bool name(topE) null)))
+```
