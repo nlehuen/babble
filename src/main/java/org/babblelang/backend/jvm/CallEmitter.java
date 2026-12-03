@@ -709,12 +709,19 @@ final class CallEmitter {
         }
         mv.visitVarInsn(ALOAD, mc.rtLocal);
         emitBoundTypedArgs(r.args(), r.binding(), r.paramKinds());
+        if (r.hasOptionalMask()) {
+            ConstantPool.pushInt(
+                    mv,
+                    r.binding() != null
+                            ? r.binding().specMaskFor(r.optionalParamBits(), r.paramKinds().length)
+                            : 0);
+        }
         mc.line(ln);
         mv.visitMethodInsn(
                 INVOKESTATIC,
                 r.classJvmName(),
                 "$new",
-                fastRecordFactoryDescriptor(r.classJvmName(), r.paramKinds()),
+                fastRecordFactoryDescriptor(r.classJvmName(), r.paramKinds(), r.hasOptionalMask()),
                 false);
         mc.stackKind = PrimitiveKind.NONE;
         finishCallCheck(r.meta());

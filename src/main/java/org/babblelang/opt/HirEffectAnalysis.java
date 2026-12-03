@@ -466,10 +466,15 @@ public final class HirEffectAnalysis {
             case HirExpr.Continue ignored -> IrEffect.IMPURE_THROW;
             case HirExpr.Return ignored -> IrEffect.IMPURE_THROW;
             case HirExpr.Throw ignored -> IrEffect.IMPURE_THROW;
-            case HirExpr.RecordNew r ->
-                    r.meta().deeplyImmutable()
-                            ? (hasCheck ? IrEffect.PURE_MAY_THROW : IrEffect.PURE_NOTHROW)
-                            : IrEffect.IMPURE_THROW;
+            case HirExpr.RecordNew r -> {
+                if (!r.meta().deeplyImmutable()) {
+                    yield IrEffect.IMPURE_THROW;
+                }
+                if (r.binding() != null && r.binding().hasOmitted()) {
+                    yield callEffect(r.meta().effects(), hasCheck);
+                }
+                yield hasCheck ? IrEffect.PURE_MAY_THROW : IrEffect.PURE_NOTHROW;
+            }
             case HirExpr.RecordReuse ignored -> IrEffect.IMPURE_THROW;
             case HirExpr.DirectBabbleCall c -> {
                 EffectSet fx = c.meta().effects();

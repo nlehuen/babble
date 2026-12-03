@@ -190,6 +190,7 @@ public final class TypeNode {
     boolean fastRecord;
 
     PrimitiveKind[] fastRecordParamKinds;
+    int fastRecordOptionalBits;
     final Map<String, PrimitiveKind> memberKinds = new LinkedHashMap<>();
     final java.util.Set<String> definiteFields = new java.util.LinkedHashSet<>();
     final Map<String, LoweringTargets.FunctionSignature> methodSignatures = new LinkedHashMap<>();

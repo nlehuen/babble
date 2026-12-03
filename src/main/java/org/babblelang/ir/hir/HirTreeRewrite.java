@@ -718,6 +718,7 @@ final class HirTreeRewrite {
                                 nc,
                                 r.classRefIsInstance(),
                                 r.paramKinds(),
+                                r.optionalParamBits(),
                                 na,
                                 r.binding(),
                                 r.meta());
@@ -1066,6 +1067,7 @@ final class HirTreeRewrite {
                             r.classRef(),
                             r.classRefIsInstance(),
                             r.paramKinds(),
+                            r.optionalParamBits(),
                             r.args(),
                             r.binding(),
                             meta);

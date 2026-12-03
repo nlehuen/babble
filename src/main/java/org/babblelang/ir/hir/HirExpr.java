@@ -1015,6 +1015,7 @@ public sealed interface HirExpr
             HirExpr classRef,
             boolean classRefIsInstance,
             PrimitiveKind[] paramKinds,
+            int optionalParamBits,
             List<HirExpr> args,
             LoweringTargets.ArgumentBinding binding,
             ExprMeta meta)
@@ -1024,25 +1025,8 @@ public sealed interface HirExpr
             args = List.copyOf(args);
         }
 
-        public RecordNew(
-                int classId,
-                String classTypeId,
-                String classJvmName,
-                HirExpr classRef,
-                PrimitiveKind[] paramKinds,
-                List<HirExpr> args,
-                LoweringTargets.ArgumentBinding binding,
-                ExprMeta meta) {
-            this(
-                    classId,
-                    classTypeId,
-                    classJvmName,
-                    classRef,
-                    false,
-                    paramKinds,
-                    args,
-                    binding,
-                    meta);
+        public boolean hasOptionalMask() {
+            return optionalParamBits != 0;
         }
     }
 

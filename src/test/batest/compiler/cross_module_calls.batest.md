@@ -16,6 +16,8 @@ export def bigSq = fn (x: double): double -> ( if x < 0.0 then ( return x * x );
 export def P = record (x: double, y: double) () static (
     def make = fn (k: double): P -> ( this(k, k) )
 )
+def secretOffset = 10
+export def D = record (a: int, b: int = secretOffset, c: bool = true) ()
 ```
 
 ```babble
@@ -388,4 +390,54 @@ fn f (k:double) -> double {nothrow unique}
 ;; hir -O2 fn=f
 fn f (k:double) -> double {nothrow unique}
   var(k)
+```
+
+## Cross-module defaulted fast-record constructor
+
+```babble
+def geo = import("geo.ba")
+def secretOffset = 999
+def f = fn (k: int): int -> (
+    def d1 = geo.D(k)
+    def d2 = geo.D(k, 2, false)
+    d1.a + d1.b + d2.b + (if d1.c then ( 1 ) else ( 0 )) + (if d2.c then ( 1 ) else ( 0 ))
+)
+println(f(5))
+```
+
+```stdout
+18
+```
+
+```hir
+;; hir -O0 fn=f
+fn f (k:int) -> int {nothrow unique}
+  (def d1 (record-new geo$ba$C1$D var(k)))
+  (def d2 (record-new geo$ba$C1$D var(k) 2:int false:bool))
+  (+:int (+:int (+:int (+:int (get-field var(d1).a) (get-field var(d1).b)) (get-field var(d2).b)) (block (if (get-field var(d1).c) (block 1:int) (block 0:int)))) (block (if (get-field var(d2).c) (block 1:int) (block 0:int))))
+```
+
+```hir
+;; hir -O1 fn=f
+fn f (k:int) -> int {nothrow unique}
+  (def d1 (record-new geo$ba$C1$D var(k)))
+  (block
+    (def $sr_d2_1 2:int)
+    (def $sr_d2_2 false:bool))
+  (+:int (+:int (+:int (+:int (get-field var(d1).a) (get-field var(d1).b)) var($sr_d2_1)) (if (get-field var(d1).c) 1:int 0:int)) (if var($sr_d2_2) 1:int 0:int))
+```
+
+```hir
+;; hir -O2 fn=f
+fn f (k:int) -> int {nothrow unique}
+  (block
+    (def $cse0 (export name(geo).D))
+    (def d1 (record-new geo$ba$C1$D var(k)))
+    (def $sr_d2_2 false:bool))
+  (block
+    (def $cse1 (get-field var(d1).c))
+    (def $cse2 (get-field var(d1).a))
+    (def $cse3 (get-field var(d1).b))
+    (def $cse4 (+:int var($cse2) var($cse3)))
+    (+:int (+:int (if var($cse1) 1:int 0:int) var($cse4)) 2:int))
 ```

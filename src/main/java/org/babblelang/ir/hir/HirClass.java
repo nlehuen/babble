@@ -62,6 +62,17 @@ public record HirClass(
         return jvmName != null;
     }
 
+    /** Bitmask of primary-constructor parameters that declare a default value. */
+    public int optionalParamBits() {
+        int bits = 0;
+        for (int i = 0; i < params.size() && i < 32; i++) {
+            if (params.get(i).defaultValue() != null) {
+                bits |= (1 << i);
+            }
+        }
+        return bits;
+    }
+
     public String methodName(String member) {
         return "m$" + member;
     }

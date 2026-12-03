@@ -491,13 +491,14 @@ final class DispatchTargetDeriver {
                 && cv.node().fastRecord
                 && nb.ctorIndex() == 0
                 && binding != null
-                && !binding.hasOmitted()
                 && !binding.hasRest()
                 && !binding.hasSpreads()
                 && binding.paramCount() == cv.node().fastRecordParamKinds.length) {
             LoweringTargets.RecordNewTarget rnt =
                     new LoweringTargets.RecordNewTarget(
-                            cv.node().id, cv.node().fastRecordParamKinds);
+                            cv.node().id,
+                            cv.node().fastRecordParamKinds,
+                            cv.node().fastRecordOptionalBits);
             lowering.setRecordNewTarget(nb.nodeId(), rnt);
             sink.onRecordNewTarget(nb.astOrigin(), rnt);
         }
