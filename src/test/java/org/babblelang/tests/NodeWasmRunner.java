@@ -1,12 +1,15 @@
 package org.babblelang.tests;
 
+import com.fasterxml.jackson.jr.ob.JSON;
 import java.io.BufferedReader;
 import java.io.BufferedWriter;
 import java.io.IOException;
 import java.io.InputStreamReader;
 import java.io.OutputStreamWriter;
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
 import java.util.Base64;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -219,58 +222,44 @@ public final class NodeWasmRunner {
 
     public static RunOutcome runBare(
             byte[] wasmBytes, String exportName, List<Object> callArgs, boolean jsStringBuiltins) {
-        StringBuilder json = new StringBuilder(256);
-        json.append("{\"wasmBase64\":\"")
-                .append(Base64.getEncoder().encodeToString(wasmBytes))
-                .append('"');
-        json.append(",\"exportName\":\"").append(escapeJson(exportName)).append('"');
-        json.append(",\"jsStringBuiltins\":").append(jsStringBuiltins);
-        json.append(",\"callArgs\":[");
-        for (int i = 0; i < callArgs.size(); i++) {
-            if (i > 0) json.append(',');
-            Object arg = callArgs.get(i);
+        List<Object> args = new ArrayList<>(callArgs.size());
+        for (Object arg : callArgs) {
             if (arg instanceof Long l) {
-                json.append("{\"__bigint\":\"").append(l).append("\"}");
+                args.add(Map.of("__bigint", String.valueOf(l)));
             } else if (arg instanceof Number || arg instanceof Boolean) {
-                json.append(arg);
+                args.add(arg);
             } else {
-                json.append('"').append(escapeJson(String.valueOf(arg))).append('"');
+                args.add(String.valueOf(arg));
             }
         }
-        json.append("]}");
-        return send(json.toString());
+        Map<String, Object> request = new LinkedHashMap<>();
+        request.put("wasmBase64", Base64.getEncoder().encodeToString(wasmBytes));
+        request.put("exportName", exportName);
+        request.put("jsStringBuiltins", jsStringBuiltins);
+        request.put("callArgs", args);
+        return send(toJson(request));
     }
 
     /**
      * Executes a Babble-compiled {@code wasm-bare} module (zero imports) via {@code _babble_run}.
      */
     public static RunOutcome runBabbleBare(byte[] wasmBytes) {
-        String json =
-                "{\"wasmBase64\":\""
-                        + Base64.getEncoder().encodeToString(wasmBytes)
-                        + "\",\"babbleBare\":true}";
-        return send(json);
+        Map<String, Object> request = new LinkedHashMap<>();
+        request.put("wasmBase64", Base64.getEncoder().encodeToString(wasmBytes));
+        request.put("babbleBare", true);
+        return send(toJson(request));
     }
 
     public static RunOutcome runJs(
             byte[] wasmBytes, String mjsSource, List<String> args, String hostEvalJs) {
-        StringBuilder json = new StringBuilder(512);
-        json.append("{\"wasmBase64\":\"")
-                .append(Base64.getEncoder().encodeToString(wasmBytes))
-                .append('"');
-        json.append(",\"mjsSource\":\"").append(escapeJson(mjsSource)).append('"');
+        Map<String, Object> request = new LinkedHashMap<>();
+        request.put("wasmBase64", Base64.getEncoder().encodeToString(wasmBytes));
+        request.put("mjsSource", mjsSource);
         if (hostEvalJs != null) {
-            json.append(",\"hostEval\":\"").append(escapeJson(hostEvalJs)).append('"');
+            request.put("hostEval", hostEvalJs);
         }
-        json.append(",\"args\":[");
-        if (args != null) {
-            for (int i = 0; i < args.size(); i++) {
-                if (i > 0) json.append(',');
-                json.append('"').append(escapeJson(args.get(i))).append('"');
-            }
-        }
-        json.append("]}");
-        return send(json.toString());
+        request.put("args", args != null ? args : List.of());
+        return send(toJson(request));
     }
 
     private static Worker borrowWorker() throws IOException {
@@ -341,7 +330,12 @@ public final class NodeWasmRunner {
     }
 
     private static RunOutcome parseResponse(String json) {
-        Map<String, Object> map = MiniJson.parseObject(json);
+        Map<String, Object> map;
+        try {
+            map = JSON.std.mapFrom(json);
+        } catch (IOException e) {
+            throw new IllegalStateException("Unreadable Node.js worker answer: " + json, e);
+        }
         boolean ok = Boolean.TRUE.equals(map.get("ok"));
         String stdout = map.get("stdout") instanceof String s ? s : "";
         String stderr = map.get("stderr") instanceof String s ? s : "";
@@ -350,135 +344,11 @@ public final class NodeWasmRunner {
         return new RunOutcome(ok, stdout, stderr, error, resultJson);
     }
 
-    private static String escapeJson(String s) {
-        StringBuilder sb = new StringBuilder(s.length() + 16);
-        for (int i = 0; i < s.length(); i++) {
-            char c = s.charAt(i);
-            switch (c) {
-                case '"' -> sb.append("\\\"");
-                case '\\' -> sb.append("\\\\");
-                case '\n' -> sb.append("\\n");
-                case '\r' -> sb.append("\\r");
-                case '\t' -> sb.append("\\t");
-                default -> {
-                    if (c < 0x20) {
-                        sb.append(String.format("\\u%04x", (int) c));
-                    } else {
-                        sb.append(c);
-                    }
-                }
-            }
-        }
-        return sb.toString();
-    }
-
-    /** Zero-dependency minimal JSON object parser for NodeWasmRunner responses. */
-    private static final class MiniJson {
-        private final String s;
-        private int pos;
-
-        private MiniJson(String s) {
-            this.s = s;
-        }
-
-        static Map<String, Object> parseObject(String s) {
-            MiniJson p = new MiniJson(s);
-            p.skipWs();
-            return p.readObject();
-        }
-
-        private Map<String, Object> readObject() {
-            Map<String, Object> map = new java.util.LinkedHashMap<>();
-            expect('{');
-            skipWs();
-            if (peek() == '}') {
-                pos++;
-                return map;
-            }
-            while (true) {
-                skipWs();
-                String key = readString();
-                skipWs();
-                expect(':');
-                skipWs();
-                Object val = readValue();
-                map.put(key, val);
-                skipWs();
-                char c = peek();
-                if (c == ',') {
-                    pos++;
-                } else if (c == '}') {
-                    pos++;
-                    return map;
-                } else {
-                    throw new IllegalArgumentException("Unexpected char in JSON: " + c);
-                }
-            }
-        }
-
-        private Object readValue() {
-            char c = peek();
-            if (c == '"') return readString();
-            if (c == 't') {
-                pos += 4;
-                return Boolean.TRUE;
-            }
-            if (c == 'f') {
-                pos += 5;
-                return Boolean.FALSE;
-            }
-            if (c == 'n') {
-                pos += 4;
-                return null;
-            }
-            int start = pos;
-            while (pos < s.length() && "0123456789eE+-.".indexOf(s.charAt(pos)) >= 0) {
-                pos++;
-            }
-            return s.substring(start, pos);
-        }
-
-        private String readString() {
-            expect('"');
-            StringBuilder sb = new StringBuilder();
-            while (pos < s.length()) {
-                char c = s.charAt(pos++);
-                if (c == '"') return sb.toString();
-                if (c == '\\') {
-                    char esc = s.charAt(pos++);
-                    switch (esc) {
-                        case '"', '\\', '/' -> sb.append(esc);
-                        case 'n' -> sb.append('\n');
-                        case 'r' -> sb.append('\r');
-                        case 't' -> sb.append('\t');
-                        case 'b' -> sb.append('\b');
-                        case 'f' -> sb.append('\f');
-                        case 'u' -> {
-                            int cp = Integer.parseInt(s.substring(pos, pos + 4), 16);
-                            pos += 4;
-                            sb.append((char) cp);
-                        }
-                        default -> sb.append(esc);
-                    }
-                } else {
-                    sb.append(c);
-                }
-            }
-            throw new IllegalArgumentException("Unterminated JSON string");
-        }
-
-        private void skipWs() {
-            while (pos < s.length() && Character.isWhitespace(s.charAt(pos))) pos++;
-        }
-
-        private char peek() {
-            return s.charAt(pos);
-        }
-
-        private void expect(char expected) {
-            if (s.charAt(pos++) != expected) {
-                throw new IllegalArgumentException("Expected '" + expected + "' in JSON");
-            }
+    private static String toJson(Map<String, Object> request) {
+        try {
+            return JSON.std.asString(request);
+        } catch (IOException e) {
+            throw new IllegalStateException("Cannot render a Node.js worker request", e);
         }
     }
 }

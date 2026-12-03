@@ -1,5 +1,6 @@
 package org.babblelang.tests.batest;
 
+import com.fasterxml.jackson.jr.ob.JSON;
 import java.io.IOException;
 import java.io.PrintWriter;
 import java.io.StringWriter;
@@ -9,8 +10,10 @@ import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.stream.Stream;
 import org.babblelang.batest.BatestFile;
 import org.babblelang.batest.BatestFilter;
@@ -296,32 +299,34 @@ public class BatestTestCase {
             boolean passed,
             String irError,
             double durationMs) {
-        StringBuilder json = new StringBuilder();
-        json.append('{');
-        json.append("\"file\":\"").append(escapeJson(recordedFile)).append("\",");
-        json.append("\"index\":").append(testCase.index()).append(',');
-        json.append("\"line\":").append(testCase.line()).append(',');
+        Map<String, Object> json = new LinkedHashMap<>();
+        json.put("file", nonNull(recordedFile));
+        json.put("index", testCase.index());
+        json.put("line", testCase.line());
         if (!testCase.name().isEmpty()) {
-            json.append("\"name\":\"").append(escapeJson(testCase.name())).append("\",");
+            json.put("name", testCase.name());
         }
-        json.append("\"expected\":\"").append(escapeJson(testCase.expected())).append("\",");
-        json.append("\"kind\":\"").append(outcome.kind().name()).append("\",");
-        json.append("\"text\":\"").append(escapeJson(outcome.text())).append("\",");
-        json.append("\"passed\":").append(passed);
-        json.append(",\"durationMs\":").append(String.format(Locale.ROOT, "%.3f", durationMs));
+        json.put("expected", nonNull(testCase.expected()));
+        json.put("kind", outcome.kind().name());
+        json.put("text", nonNull(outcome.text()));
+        json.put("passed", passed);
+        json.put("durationMs", Math.round(durationMs * 1000.0) / 1000.0);
         if (outcome.crash() != null) {
-            json.append(",\"crash\":\"")
-                    .append(escapeJson(stackTrace(outcome.crash())))
-                    .append('"');
+            json.put("crash", stackTrace(outcome.crash()));
         }
         if (irError != null) {
-            json.append(",\"irError\":\"").append(escapeJson(irError)).append('"');
+            json.put("irError", irError);
         }
-        json.append("}\n");
+        String record;
+        try {
+            record = JSON.std.asString(json) + "\n";
+        } catch (IOException e) {
+            throw new RuntimeException("Failed to render batest outcome record", e);
+        }
         try {
             Files.writeString(
                     recordFile,
-                    json.toString(),
+                    record,
                     StandardCharsets.UTF_8,
                     StandardOpenOption.CREATE,
                     StandardOpenOption.APPEND);
@@ -339,30 +344,16 @@ public class BatestTestCase {
         return sw.toString();
     }
 
-    static String escapeJson(String s) {
-        if (s == null) {
-            return "";
+    private static String nonNull(String s) {
+        return s == null ? "" : s;
+    }
+
+    /** {@code s} as a quoted JSON string, {@code ""} for null. */
+    static String jsonString(String s) {
+        try {
+            return JSON.std.asString(nonNull(s));
+        } catch (IOException e) {
+            throw new IllegalStateException(e);
         }
-        StringBuilder sb = new StringBuilder(s.length() + 16);
-        for (int i = 0; i < s.length(); i++) {
-            char c = s.charAt(i);
-            switch (c) {
-                case '"' -> sb.append("\\\"");
-                case '\\' -> sb.append("\\\\");
-                case '\b' -> sb.append("\\b");
-                case '\f' -> sb.append("\\f");
-                case '\n' -> sb.append("\\n");
-                case '\r' -> sb.append("\\r");
-                case '\t' -> sb.append("\\t");
-                default -> {
-                    if (c < 0x20) {
-                        sb.append(String.format("\\u%04x", (int) c));
-                    } else {
-                        sb.append(c);
-                    }
-                }
-            }
-        }
-        return sb.toString();
     }
 }

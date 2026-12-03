@@ -14,6 +14,7 @@ import java.io.PrintStream;
 import java.net.InetAddress;
 import java.net.Socket;
 import java.nio.charset.StandardCharsets;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -113,12 +114,12 @@ public final class CribWorkerMain {
             Baseline baseline = Baseline.capture(sinkOut, sinkErr);
 
             // Signal readiness to CribWorkerPool.
-            protocolOut.write(
-                    "{\"ready\":true,\"asmVerifyAvailable\":"
-                            + CribEvaluator.isAsmVerifyAvailable()
-                            + ",\"wasmAvailable\":"
-                            + (wasmWorker != null)
-                            + "}\n");
+            Map<String, Object> ready = new LinkedHashMap<>();
+            ready.put("ready", true);
+            ready.put("asmVerifyAvailable", CribEvaluator.isAsmVerifyAvailable());
+            ready.put("wasmAvailable", wasmWorker != null);
+            protocolOut.write(CribProtocol.toJson(ready));
+            protocolOut.write('\n');
             protocolOut.flush();
 
             String line;

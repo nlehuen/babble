@@ -1,5 +1,6 @@
 package org.babblelang.tests.batest;
 
+import com.fasterxml.jackson.jr.ob.JSON;
 import java.io.IOException;
 import java.io.PrintStream;
 import java.nio.charset.StandardCharsets;
@@ -3091,7 +3092,7 @@ public final class BatestCoverageReporter {
     }
 
     private static String jsonString(String s) {
-        return "\"" + BatestTestCase.escapeJson(s) + "\"";
+        return BatestTestCase.jsonString(s);
     }
 
     private static String singleLine(String s) {
@@ -3111,117 +3112,31 @@ public final class BatestCoverageReporter {
             if (line.isBlank()) {
                 continue;
             }
-            Map<String, String> fields = parseFlatJsonObject(line);
+            Map<String, Object> fields = JSON.std.mapFrom(line);
             CaseKey key =
                     new CaseKey(
-                            fields.get("file"),
-                            Integer.parseInt(fields.get("index")),
-                            Integer.parseInt(fields.get("line")));
-            double durationMs = 0.0;
-            String rawDuration = fields.get("durationMs");
-            if (rawDuration != null && !rawDuration.isBlank()) {
-                durationMs = Double.parseDouble(rawDuration);
-            }
+                            (String) fields.get("file"),
+                            ((Number) fields.get("index")).intValue(),
+                            ((Number) fields.get("line")).intValue());
+            double durationMs =
+                    fields.get("durationMs") instanceof Number n ? n.doubleValue() : 0.0;
             map.put(
                     key,
                     new RecordedOutcome(
                             key,
-                            fields.getOrDefault("name", ""),
-                            fields.getOrDefault("expected", ""),
-                            fields.getOrDefault("kind", ""),
-                            fields.getOrDefault("text", ""),
-                            Boolean.parseBoolean(fields.getOrDefault("passed", "false")),
-                            fields.get("crash"),
-                            fields.get("irError"),
+                            stringField(fields, "name", ""),
+                            stringField(fields, "expected", ""),
+                            stringField(fields, "kind", ""),
+                            stringField(fields, "text", ""),
+                            Boolean.TRUE.equals(fields.get("passed")),
+                            stringField(fields, "crash", null),
+                            stringField(fields, "irError", null),
                             durationMs));
         }
         return map;
     }
 
-    static Map<String, String> parseFlatJsonObject(String json) {
-        Map<String, String> map = new LinkedHashMap<>();
-        int i = 0;
-        int n = json.length();
-        while (i < n && Character.isWhitespace(json.charAt(i))) {
-            i++;
-        }
-        if (i >= n || json.charAt(i) != '{') {
-            throw new IllegalArgumentException("Expected JSON object: " + json);
-        }
-        i++;
-        while (i < n) {
-            while (i < n && (Character.isWhitespace(json.charAt(i)) || json.charAt(i) == ',')) {
-                i++;
-            }
-            if (i < n && json.charAt(i) == '}') {
-                break;
-            }
-            if (json.charAt(i) != '"') {
-                throw new IllegalArgumentException("Expected key quote at " + i + " in " + json);
-            }
-            int[] nextIdx = new int[1];
-            String key = readJsonString(json, i, nextIdx);
-            i = nextIdx[0];
-            while (i < n && Character.isWhitespace(json.charAt(i))) {
-                i++;
-            }
-            if (i >= n || json.charAt(i) != ':') {
-                throw new IllegalArgumentException("Expected ':' at " + i + " in " + json);
-            }
-            i++;
-            while (i < n && Character.isWhitespace(json.charAt(i))) {
-                i++;
-            }
-            String value;
-            if (json.charAt(i) == '"') {
-                value = readJsonString(json, i, nextIdx);
-                i = nextIdx[0];
-            } else {
-                int start = i;
-                while (i < n
-                        && json.charAt(i) != ','
-                        && json.charAt(i) != '}'
-                        && !Character.isWhitespace(json.charAt(i))) {
-                    i++;
-                }
-                value = json.substring(start, i);
-            }
-            map.put(key, value);
-        }
-        return map;
-    }
-
-    private static String readJsonString(String json, int startQuote, int[] nextIdx) {
-        StringBuilder sb = new StringBuilder();
-        int i = startQuote + 1;
-        int n = json.length();
-        while (i < n) {
-            char c = json.charAt(i++);
-            if (c == '"') {
-                nextIdx[0] = i;
-                return sb.toString();
-            }
-            if (c == '\\' && i < n) {
-                char esc = json.charAt(i++);
-                switch (esc) {
-                    case '"', '\\', '/' -> sb.append(esc);
-                    case 'b' -> sb.append('\b');
-                    case 'f' -> sb.append('\f');
-                    case 'n' -> sb.append('\n');
-                    case 'r' -> sb.append('\r');
-                    case 't' -> sb.append('\t');
-                    case 'u' -> {
-                        if (i + 4 <= n) {
-                            sb.append((char) Integer.parseInt(json.substring(i, i + 4), 16));
-                            i += 4;
-                        }
-                    }
-                    default -> sb.append(esc);
-                }
-            } else {
-                sb.append(c);
-            }
-        }
-        throw new IllegalArgumentException("Unterminated JSON string in " + json);
+    private static String stringField(Map<String, Object> fields, String key, String fallback) {
+        return fields.get(key) instanceof String value ? value : fallback;
     }
 }
