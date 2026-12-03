@@ -1618,4 +1618,44 @@ final class HirSccpBounds {
     static HirExpr unwrapPure(HirExpr expr) {
         return HirRewriter.unwrapTransparent(expr);
     }
+
+    /** Rewrites an {@code if} whose condition is known, once its chosen branch is evaluated. */
+    static HirSccpPass.Eval rebuildKnownIf(
+            HirExpr.If i,
+            HirSccpPass.Eval cond,
+            HirSccpPass.Eval chosen,
+            boolean takeThen,
+            Lat resLat,
+            HirModule module,
+            int[] rewrites) {
+        HirExpr adapted = HirConstFolder.adaptIfBranch(chosen.expr(), i.meta());
+        if (adapted != null) {
+            if (cond.expr() instanceof HirExpr.Const
+                    || HirPurity.isPureNothrowTerminating(cond.expr(), module)) {
+                rewrites[0]++;
+                return new HirSccpPass.Eval(adapted, resLat);
+            }
+            if (adapted.meta().kind() == i.meta().kind()
+                    && adapted.meta().wideningRank() < 0
+                    && i.meta().wideningRank() < 0) {
+                rewrites[0]++;
+                return new HirSccpPass.Eval(
+                        new HirExpr.Block(
+                                List.of(cond.expr(), adapted),
+                                false,
+                                new String[0],
+                                List.of(),
+                                -1,
+                                i.meta()),
+                        resLat);
+            }
+        }
+        HirExpr nt = takeThen ? chosen.expr() : i.thenBranch();
+        HirExpr ne = takeThen ? i.elseBranch() : chosen.expr();
+        HirExpr.If rebuilt =
+                (cond.expr() == i.cond() && nt == i.thenBranch() && ne == i.elseBranch())
+                        ? i
+                        : new HirExpr.If(cond.expr(), nt, ne, i.meta());
+        return new HirSccpPass.Eval(rebuilt, resLat);
+    }
 }
