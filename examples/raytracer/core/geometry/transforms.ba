@@ -22,7 +22,8 @@ export def Translate = class (
     )
 
     def hit = fn (r: Ray, tmin: double, tmax: double): HitRecord? -> (
-        def offsetR: Ray = Ray(r.origin - this.offset, r.dir)
+        def newOrigin: Vec3 = r.origin - this.offset
+        def offsetR: Ray = Ray(newOrigin, r.dir, newOrigin.x, newOrigin.y, newOrigin.z, r.invX, r.invY, r.invZ)
         def rec: HitRecord? = this.target.hit(offsetR, tmin, tmax)
         if rec == null then (
             return null
@@ -78,7 +79,7 @@ export def RotateY = class (
         def dirX: double = this.cosTheta * r.dir.x - this.sinTheta * r.dir.z
         def dirZ: double = this.sinTheta * r.dir.x + this.cosTheta * r.dir.z
 
-        def rotatedR: Ray = Ray(Vec3(origX, r.origin.y, origZ), Vec3(dirX, r.dir.y, dirZ))
+        def rotatedR: Ray = Ray.make(Vec3(origX, r.origin.y, origZ), Vec3(dirX, r.dir.y, dirZ))
         def rec: HitRecord? = this.target.hit(rotatedR, tmin, tmax)
         if rec == null then (
             return null

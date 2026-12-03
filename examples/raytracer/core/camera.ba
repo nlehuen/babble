@@ -97,7 +97,7 @@ export def Camera = class (
         ) else (
             this.defocusDiskSample(rng)
         )
-        Ray(rayOrigin, pixelSample - rayOrigin)
+        Ray.make(rayOrigin, pixelSample - rayOrigin)
     )
 
     ;; Recursive path tracer supporting scattering, emission, optional direct area-light
@@ -143,7 +143,7 @@ export def Camera = class (
                 def cosSurf: double = rec.normal.dot(lightDir)
                 def cosLight: double = (-lightDir).dot(light.normal)
                 if cosSurf > 0.0 and cosLight > 0.0 then (
-                    def shadowRay: Ray = Ray(rec.p, lightDir)
+                    def shadowRay: Ray = Ray.make(rec.p, lightDir)
                     def blocker: HitRecord? = world.hit(shadowRay, 0.001, dist - 0.001)
                     if blocker == null then (
                         def weight: double = (cosSurf * cosLight * light.area) / (math.PI * distSq)
