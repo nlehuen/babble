@@ -934,3 +934,30 @@ println(bad(fr))
 ```error
 No applicable overload of java.lang.String.getBytes for (int, int, frozen array of byte, int)
 ```
+
+## IdentityHashMap lookups on record keys are volatile because -O2 merges equal records (BIP032 round 23)
+
+```babble
+def R = record (x: int) ()
+def mk = fn (n: int): R -> (R(n))
+def f = fn (n: int): int -> (
+    def m: java.util.IdentityHashMap of (R, int) = java.util.IdentityHashMap()
+    m.put(mk(n), 1)
+    m.put(mk(n), 2)
+    m.size()
+)
+```
+
+```error
+Function f violates deterministic guarantee: mark function as volatile (or io)
+```
+
+## IdentityHashMap containsKey on string keys is volatile (BIP032 round 23)
+
+```babble
+def f = fn (m: java.util.IdentityHashMap of (string, int), n: int): bool -> (m.containsKey("a" + n))
+```
+
+```error
+Function f violates deterministic guarantee: mark function as volatile (or io)
+```

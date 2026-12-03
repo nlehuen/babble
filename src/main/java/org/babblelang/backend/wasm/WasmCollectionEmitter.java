@@ -301,10 +301,10 @@ public final class WasmCollectionEmitter {
 
     // ---------------------------------------------------------------- Portable collection methods
 
-    boolean emitListMethod(String name, HirExpr recv, List<HirExpr> args, int line) {
+    boolean emitListMethod(String name, Runnable recv, List<HirExpr> args, int line) {
         WasmFuncEmitter.EmitCtx ctx = fe.ctx();
         WasmCodeBuilder c = ctx.code;
-        fe.emitBoxed(recv);
+        recv.run();
         c.refCast(ts.listType);
         switch (name) {
             case "size" -> {
@@ -422,10 +422,10 @@ public final class WasmCollectionEmitter {
         }
     }
 
-    boolean emitSetMethod(String name, HirExpr recv, List<HirExpr> args, int line) {
+    boolean emitSetMethod(String name, Runnable recv, List<HirExpr> args, int line) {
         WasmFuncEmitter.EmitCtx ctx = fe.ctx();
         WasmCodeBuilder c = ctx.code;
-        fe.emitBoxed(recv);
+        recv.run();
         c.refCast(ts.setType);
         switch (name) {
             case "size" -> {
@@ -488,10 +488,10 @@ public final class WasmCollectionEmitter {
         }
     }
 
-    boolean emitCollectionMethod(String name, HirExpr recv, List<HirExpr> args, int line) {
+    boolean emitCollectionMethod(String name, Runnable recv, List<HirExpr> args, int line) {
         WasmFuncEmitter.EmitCtx ctx = fe.ctx();
         WasmCodeBuilder c = ctx.code;
-        fe.emitBoxed(recv);
+        recv.run();
         int col = ctx.newLocal("$colRecv", ts.anyRef());
         c.localSet(col);
         switch (name) {
@@ -650,10 +650,10 @@ public final class WasmCollectionEmitter {
         ctx.stackKind = PrimitiveKind.BOOL;
     }
 
-    boolean emitMapMethod(String name, HirExpr recv, List<HirExpr> args, int line) {
+    boolean emitMapMethod(String name, Runnable recv, List<HirExpr> args, int line) {
         WasmFuncEmitter.EmitCtx ctx = fe.ctx();
         WasmCodeBuilder c = ctx.code;
-        fe.emitBoxed(recv);
+        recv.run();
         c.refCast(ts.mapType);
         switch (name) {
             case "size" -> {
@@ -746,10 +746,10 @@ public final class WasmCollectionEmitter {
         }
     }
 
-    boolean emitEntryMethod(String name, HirExpr recv, List<HirExpr> args, int line) {
+    boolean emitEntryMethod(String name, Runnable recv, List<HirExpr> args, int line) {
         WasmFuncEmitter.EmitCtx ctx = fe.ctx();
         WasmCodeBuilder c = ctx.code;
-        fe.emitBoxed(recv);
+        recv.run();
         c.refCast(ts.entryType);
         switch (name) {
             case "getKey" -> {

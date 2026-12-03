@@ -1,6 +1,6 @@
 # Soundness regressions: `opt` (`R5`) & `interop` (`J3`) value parity across the interpreter, compiled code and WebAssembly
 
-Promoted from `BIP032` round 17 quarantine (`interop_j3_interpreter_natural_order_compare.batest.md`, `opt_r5_sccp_abs_min_value_boxed_long.batest.md`, `opt_r5_wasm_collection_double_hashcode.batest.md`) round 18 (`opt_r5_wasm_method_used_before_definition.batest.md`) and round 19 (`opt_r5_wasm_local_class_shared_across_evaluations.batest.md`, `opt_r4_local_interface_def_dropped_crash.batest.md`): a Java method a non-public JDK class specializes (`Overloads.resolveMethodDetailed`), an `int` constant `-O2` folds (`HirSccpBounds`, `HirVerifier`), the hash of collections, arrays and ranges (`Range.hash`, the WebAssembly runtime's `java_hash`), a method a class body reaches before its `def` (the WebAssembly `$mdef` counter, `WasmConstructorEmitter.methodTdzOrdinals`), the class value of each evaluation of a class expression (`ClassInfo.perEval`), and the local interface an `implements` clause reads (`ClassExpr.typeRefVars`).
+Promoted from `BIP032` round 17 quarantine (`interop_j3_interpreter_natural_order_compare.batest.md`, `opt_r5_sccp_abs_min_value_boxed_long.batest.md`, `opt_r5_wasm_collection_double_hashcode.batest.md`) round 18 (`opt_r5_wasm_method_used_before_definition.batest.md`) round 19 (`opt_r5_wasm_local_class_shared_across_evaluations.batest.md`, `opt_r4_local_interface_def_dropped_crash.batest.md`) and round 23 (`opt_r5_wasm_safe_nav_collection_member.batest.md`): a Java method a non-public JDK class specializes (`Overloads.resolveMethodDetailed`), an `int` constant `-O2` folds (`HirSccpBounds`, `HirVerifier`), the hash of collections, arrays and ranges (`Range.hash`, the WebAssembly runtime's `java_hash`), a method a class body reaches before its `def` (the WebAssembly `$mdef` counter, `WasmConstructorEmitter.methodTdzOrdinals`), the class value of each evaluation of a class expression (`ClassInfo.perEval`), the local interface an `implements` clause reads (`ClassExpr.typeRefVars`), and a `?.` call on a portable collection (`WasmMemberEmitter.emitSafeCall`).
 
 ## compare on a natural-order Comparator works in every mode
 
@@ -407,4 +407,36 @@ def f = fn (a: long | float, b: long | float): string -> (
     "" + float(a) + "|" + (a + b)
 )
 assert(f(18014401730707455L, float(0.0)) == "1.80144E16|1.80144E16")
+```
+
+## Wasm safe navigation to a map get runs like the JVM (BIP032 round 23)
+
+`v?.get(k)` on a portable collection failed on WebAssembly with `No such member: get`: the `?.` fallback only knew Babble objects, and now dispatches like the non-safe call.
+
+```babble
+def f = fn (v: (map of (string, int))?): int? -> (v?.get("a"))
+assert(f(map(entry("a", 1))) == 1)
+assert(f(null) == null)
+```
+
+## Wasm safe navigation to a list add runs like the JVM (BIP032 round 23)
+
+```babble
+def f = fn (mut v: (list of int)?): int -> (
+    v?.add(1)
+    if v != null then (v.size()) else (-1)
+)
+assert(f(list()) == 1)
+assert(f(null) == -1)
+```
+
+## Wasm safe navigation to set, list and entry members returns boxed results (BIP032 round 23)
+
+```babble
+def l: (list of int)? = list(10, 20, 30)
+def n: (list of int)? = null
+def s: (set of string)? = set("a")
+def e: (java.util.Map.Entry of (string, int))? = entry("x", 1)
+assert(l?.get(1) == 20 and n?.get(1) == null and l?.indexOf(30) == 2)
+assert(s?.contains("a") == true and e?.getKey() == "x" and e?.getValue() == 1)
 ```

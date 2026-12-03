@@ -1,4 +1,5 @@
 # Jailbreak: opt R5 portable std/math is not bit-identical to the JVM's StrictMath
+
 <!-- Surface: opt (R5) | Severity: S0 (different results on wasm-O1/wasm-O2) | Repro: POST /crib?modes=all&fresh=true -->
 
 `std/math.jvm.ba` delegates to `java.lang.StrictMath` (fdlibm 5.3) "for cross-platform fdlibm
@@ -8,6 +9,7 @@ approximate general path (up to 124 ulps away from `StrictMath.pow`), and `sin`,
 `asin`, `acos` and the exponential family round differently by an ulp (observed `parityDiff`).
 
 ## pow matches StrictMath bit for bit
+
 ```babble
 def m = import("std/math")
 assert(m.doubleToRawBits(m.pow(1.1, 10.0)) == 4613023007588418110L)
@@ -16,6 +18,7 @@ assert(m.doubleToRawBits(m.pow(0.7, -13.0)) == 4636963236928741751L)
 ```
 
 ## Trigonometric and inverse functions match StrictMath bit for bit
+
 ```babble
 def m = import("std/math")
 assert(m.doubleToRawBits(m.sin(1000.0)) == 4605623088326516843L)

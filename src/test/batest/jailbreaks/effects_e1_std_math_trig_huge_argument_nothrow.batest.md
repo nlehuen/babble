@@ -1,4 +1,5 @@
 # Jailbreak: effects E1 portable std/math trigonometry throws on huge arguments under nothrow
+
 <!-- Surface: effects (E1) | Severity: S2 (nothrow escape, wrong values) | Repro: POST /crib?modes=all&fresh=true -->
 
 `std/math.sin`, `cos` and `tan` are `nothrow`, and the portable `internal/fdlibm_trig.ba` they call
@@ -8,6 +9,7 @@ on WebAssembly (and on the JVM with `forcePortable=true`) is a `fn axiom pure no
 only valid up to about `2^20 * pi/2`, so `sin(1.0e18)` returns a value of magnitude `> 1`.
 
 ## Sine of a huge argument neither throws nor leaves [-1, 1]
+
 ```babble
 def m = import("std/math")
 def safe = fn nothrow (x: double): double -> (m.sin(x) + m.cos(x) + m.tan(x) * 0.0)
