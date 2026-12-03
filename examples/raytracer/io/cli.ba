@@ -1,0 +1,24 @@
+;; Portable CLI argument helpers backed by std/sys.args and std/text.parseInt.
+
+def sys = import("std/sys")
+def text = import("std/text")
+
+export def argStr = fn volatile (index: int, fallback: string): string -> (
+    if index < sys.args.size() then (
+        sys.args.get(index)
+    ) else (
+        fallback
+    )
+)
+
+export def argInt = fn volatile (index: int, fallback: int): int -> (
+    if index >= sys.args.size() then (
+        return fallback
+    )
+    def raw = sys.args.get(index)
+    def parsed = text.parseInt(raw)
+    if parsed == null then (
+        throw exception("Invalid integer argument at index " + index + ": " + raw)
+    )
+    parsed
+)

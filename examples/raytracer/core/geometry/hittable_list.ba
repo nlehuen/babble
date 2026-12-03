@@ -1,11 +1,12 @@
 ;; Pure-Babble hittable container over `list of Hittable`.
 
+def col = import("std/collections")
 def Ray = import("../ray.ba").Ray
 def AABB = import("../aabb.ba").AABB
 def HitRecord = import("../interfaces.ba").HitRecord
 def Hittable = import("../interfaces.ba").Hittable
 
-export def HittableList = class () implements Hittable (
+export def HittableList = class () implements Hittable, Iterable of Hittable (
     private def items: list of Hittable = list()
     private var bbox: AABB = AABB.empty
 
@@ -28,35 +29,17 @@ export def HittableList = class () implements Hittable (
     )
 
     ;; A copy of the hittables, in the order they were added
-    def toList = fn (): list of Hittable -> (
-        list(from: this.items)
+    def toList = fn shared (): list of Hittable -> (
+        col.copyOf(this.items)
     )
 
-    ;; Iterable: `for item in list then (...)`
-    def iterator = fn () -> (
+    ;; Iterable: `for item in list then (...)` and `std/func` pipelines
+    def iterator = fn (): Iterator of Hittable -> (
         this.items.iterator()
     )
 
     def boundingBox = fn (): AABB -> (
         this.bbox
-    )
-
-    ;; Higher-order iteration over all hittables in the list
-    def forEach = fn calling f (f: fn (item: Hittable): any?) -> (
-        for item in this.items then (
-            f(item)
-        )
-    )
-
-    ;; Higher-order predicate counter using a closure over a mutable local
-    def countWhere = fn calling pred (pred: fn (item: Hittable): bool): int -> (
-        var matched: int = 0
-        this.forEach(fn (item: Hittable) -> (
-            if pred(item) then (
-                matched += 1
-            )
-        ))
-        matched
     )
 
     def hit = fn (r: Ray, tmin: double, tmax: double): HitRecord? -> (

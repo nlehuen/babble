@@ -28,7 +28,7 @@ export def Metal = record (albedo: Vec3, fuzz: double = 0.0) implements Material
     private def clampedFuzz: double
 
     init (
-        this.clampedFuzz = if this.fuzz < 1.0 then (math.max(0.0, this.fuzz)) else (1.0)
+        this.clampedFuzz = math.clamp(this.fuzz, 0.0, 1.0)
     )
 
     def scatter = fn (rIn: Ray, rec: HitRecord, mut rng: Rng): Scatter? -> (
@@ -110,8 +110,8 @@ export def Toon = record (
 
     def scatter = fn (rIn: Ray, rec: HitRecord, mut rng: Rng): Scatter? -> (
         def ndotl: double = rec.normal.dot(this.ldir)
-        def t: double = math.max(0.0, math.min(1.0, (ndotl - this.rampLow) * this.invSpan))
-        def shaded: Vec3 = this.shadowColor * (1.0 - t) + this.baseColor * t
+        def t: double = math.clamp((ndotl - this.rampLow) * this.invSpan, 0.0, 1.0)
+        def shaded: Vec3 = this.shadowColor.lerp(this.baseColor, t)
 
         if this.aoProb > 0.0 and rng.nextDouble() < this.aoProb then (
             var direction: Vec3 = rec.normal + Vec3.randomUnitVector(rng)

@@ -317,7 +317,7 @@ export def SdfTwist = record (inner: frozen Sdf, rate: double) implements Sdf (
         def b: AABB = AABB.copy(this.inner.boundingBox())
         def mx: double = math.max(math.abs(b.minX), math.abs(b.maxX))
         def mz: double = math.max(math.abs(b.minZ), math.abs(b.maxZ))
-        def rMax: double = math.sqrt(mx * mx + mz * mz)
+        def rMax: double = math.hypot(mx, mz)
         this.bbox = AABB(-rMax, rMax, b.minY, b.maxY, -rMax, rMax)
     )
 

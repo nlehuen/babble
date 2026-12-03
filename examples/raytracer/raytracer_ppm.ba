@@ -14,28 +14,16 @@
     Scenes: cover (default), three-spheres, triceratops, cornell-box, sdf-cube.
 ;;)
 
+def cli = import("io/cli.ba")
 def registry = import("scenes/registry.ba")
 def sink = import("io/sink.ba")
 def PpmSink = import("io/ppm.ba").PpmSink
 
-def argStr = fn (index: int, fallback: string): string -> (
-    if index < args.size() then (
-        def raw = args.get(index)
-        if raw != null then (raw) else (fallback)
-    ) else (
-        fallback
-    )
-)
-
-def argInt = fn (index: int, fallback: int): int -> (
-    if index < args.size() then (int(args.get(index))) else (fallback)
-)
-
-def sceneName: string = argStr(0, "cover")
-def width: int = argInt(1, 0)
-def samples: int = argInt(2, 0)
-def maxDepth: int = argInt(3, 0)
-def gridRadius: int = argInt(4, 11)
+def sceneName: string = cli.argStr(0, "cover")
+def width: int = cli.argInt(1, 0)
+def samples: int = cli.argInt(2, 0)
+def maxDepth: int = cli.argInt(3, 0)
+def gridRadius: int = cli.argInt(4, 11)
 
 def scene = registry.buildScene(
     name: sceneName,
@@ -45,4 +33,5 @@ def scene = registry.buildScene(
     gridRadius: gridRadius
 )
 
-sink.renderSequential(scene, PpmSink())
+def ppm = PpmSink()
+sink.renderSequential(scene, ppm)

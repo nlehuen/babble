@@ -385,3 +385,101 @@ fn run (x:int) -> int {io}
 fn run (x:int) -> int {io}
   (call name(discard) var(x) 3:int)
 ```
+
+## HirDcePass: cross-module mut nothrow method call on this.field is not eliminated
+
+A `fn mut nothrow` method called on `this.field` mutates receiver state and must not be marked `PURE` by `EffectChecker.recordCallEffectsInExpr` or dropped by `HirDcePass` at `-O1`/`-O2`.
+
+```babble
+def text = import("std/text")
+def Accum = class () (
+  private def sb: text.StringBuilder = text.StringBuilder()
+
+  def flush = fn mut (part: string): string -> (
+    this.sb.append(part)
+    def out = this.sb.toString()
+    this.sb.clear()
+    out
+  )
+)
+def a = Accum()
+assert(a.flush("hi") == "hi")
+assert(a.flush("ok") == "ok")
+```
+
+```hir
+;; hir -O0,-O1 fn=Accum.flush
+fn Accum.flush (part:obj) -> obj {mut unique}
+  (call-method (get-this-field sb).append var(part))
+  (def out (call-method (get-this-field sb).toString))
+  (call-method (get-this-field sb).clear)
+  var(out)
+```
+
+```hir
+;; hir -O2 fn=Accum.flush
+fn Accum.flush (part:obj) -> obj {mut unique}
+  (block
+    (def $cse0 (get-this-field sb))
+    (call-method var($cse0).append var(part))
+    (def out (call-method var($cse0).toString))
+    (call-method var($cse0).clear))
+  var(out)
+```
+
+## HirDcePass: mut nothrow call on this is not CSE'd or dropped
+
+```babble
+def Counter = class () (
+  private var n: int = 0
+  def reset = fn mut nothrow (): null -> (this.n = 0; null)
+  def bump = fn mut nothrow (): int -> (this.n += 1; this.n)
+  def run = fn mut nothrow (): int -> (
+    def s = this.bump() + this.bump()
+    this.reset()
+    s + this.bump()
+  )
+)
+def c = Counter()
+assert(c.run() == 4)
+```
+
+```hir
+;; hir -O0 fn=Counter.run
+fn Counter.run () -> int {nothrow mut unique}
+  (def s (+:int (call-method this.bump) (call-method this.bump)))
+  (call-method this.reset)
+  (+:int var(s) (call-method this.bump))
+```
+
+```hir
+;; hir -O1 fn=Counter.run
+fn Counter.run () -> int {nothrow mut unique}
+  (def s (+:int (block
+        (set-this-field n += 1:int)
+        (get-this-field n)) (block
+        (set-this-field n += 1:int)
+        (get-this-field n))))
+  (block
+    (set-this-field n 0:int)
+    null)
+  (+:int var(s) (block
+      (set-this-field n += 1:int)
+      (get-this-field n)))
+```
+
+```hir
+;; hir -O2 fn=Counter.run
+fn Counter.run () -> int {nothrow mut unique}
+  (def s (+:int (block
+        (set-this-field n += 1:int)
+        (get-this-field n)) (block
+        (set-this-field n += 1:int)
+        (get-this-field n))))
+  (block
+    (set-this-field n 0:int)
+    null)
+  (+:int var(s) (block
+      (set-this-field n += 1:int)
+      (get-this-field n)))
+```

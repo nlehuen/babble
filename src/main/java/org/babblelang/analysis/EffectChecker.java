@@ -1668,7 +1668,7 @@ final class EffectChecker {
                             null,
                             null,
                             expr.span(),
-                            false,
+                            true,
                             List.of(),
                             false,
                             new boolean[0],
@@ -1680,9 +1680,15 @@ final class EffectChecker {
                             Set.of(),
                             false);
             probe.eval(expr);
+            boolean mutates =
+                    probe.accum.mutThis
+                            || probe.accum.deepMutThis
+                            || !probe.accum.frameWriteOwners.isEmpty();
             EnumSet<Effect> effs = EnumSet.noneOf(Effect.class);
             if (probe.accum.hermetic) {
-                effs.add(Effect.PURE);
+                if (!mutates) {
+                    effs.add(Effect.PURE);
+                }
                 effs.add(Effect.HERMETIC);
             }
             if (probe.accum.deterministic) {
@@ -1691,7 +1697,7 @@ final class EffectChecker {
             if (probe.accum.nothrow) {
                 effs.add(Effect.NOTHROW);
             }
-            if (probe.accum.hermetic) {
+            if (probe.accum.hermetic && !mutates) {
                 EffectSet calleeFx = algebraic.calleeIntrinsicOrResolvedEffects(expr);
                 if (calleeFx != null && calleeFx.isPure() && calleeFx.isDeterministic()) {
                     for (Effect alg : EffectSet.ALGEBRAIC_ORDER) {
@@ -1703,7 +1709,11 @@ final class EffectChecker {
             }
             EffectSet callFx =
                     EffectSet.ofInferred(
-                            effs, false, false, probe.accum.uniqueResult, probe.accum.terminating);
+                            effs,
+                            mutates,
+                            false,
+                            probe.accum.uniqueResult,
+                            probe.accum.terminating);
             tree.lowering().setCallEffects(expr.nodeId(), callFx);
             host.loweringSink().onCallEffects(expr.astOrigin(), callFx);
         }

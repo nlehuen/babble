@@ -31,7 +31,7 @@ export def RoundCone = class (
         this.len = ba.length()
         if this.len > 0.000001 then (
             this.ax = ba / this.len
-            this.sinA = math.max(-0.999, math.min(0.999, (this.ra - this.rb) / this.len))
+            this.sinA = math.clamp((this.ra - this.rb) / this.len, -0.999, 0.999)
         ) else (
             this.ax = Vec3(0.0, 1.0, 0.0)
             this.sinA = 0.0

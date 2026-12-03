@@ -7,13 +7,13 @@ axiom wasm.canvas.present: fn io nothrow (row: int): null
 def PixelSink = import("../sink.ba").PixelSink
 
 export def CanvasSink = class () implements PixelSink (
-    def begin = fn io (width: int, height: int): null -> (null)
+    def begin = fn io mut (width: int, height: int): null -> (null)
 
-    def setPixel = fn io (x: int, y: int, r: int, g: int, b: int): null -> (
+    def setPixel = fn io mut (x: int, y: int, r: int, g: int, b: int): null -> (
         wasm.canvas.setPixel(x, y, r, g, b)
     )
 
-    def endRow = fn io (y: int): null -> (
+    def endRow = fn io mut (y: int): null -> (
         wasm.canvas.present(y)
     )
 )

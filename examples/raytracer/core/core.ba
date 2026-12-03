@@ -1,10 +1,8 @@
 ;; Facade module re-exporting the entire pure-Babble raytracer core library.
 
-export def math = import("std/math")
-export def Rng = import("std/sys").Lcg32
 export def Vec3 = import("vec3.ba").Vec3
 export def Ray = import("ray.ba").Ray
-export def Interval = import("interval.ba").Interval
+export def Interval = import("aabb.ba").Interval
 export def AABB = import("aabb.ba").AABB
 export def Describable = import("interfaces.ba").Describable
 export def Scatter = import("interfaces.ba").Scatter

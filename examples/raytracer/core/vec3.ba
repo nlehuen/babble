@@ -79,7 +79,7 @@ export def Vec3 = record (x: double, y: double, z: double) (
     )
 
     def lerp = fn (v: Vec3, t: double): Vec3 -> (
-        this * (1.0 - t) + v * t
+        Vec3(math.lerp(this.x, v.x, t), math.lerp(this.y, v.y, t), math.lerp(this.z, v.z, t))
     )
 
     ;; Specular reflection of incident vector about unit normal n
