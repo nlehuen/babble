@@ -860,6 +860,7 @@ public final class WasmObjectSystem {
             case HirExpr.NonNull n -> exprEscapesThis(n.operand());
             case HirExpr.Move m -> exprEscapesThis(m.operand());
             case HirExpr.Freeze f -> exprEscapesThis(f.operand());
+            case HirExpr.Literally l -> exprEscapesThis(l.body());
             case HirExpr.Narrow n -> exprEscapesThis(n.operand());
             case HirExpr.Convert cv -> exprEscapesThis(cv.operand());
             case HirExpr.Widen w -> exprEscapesThis(w.operand());

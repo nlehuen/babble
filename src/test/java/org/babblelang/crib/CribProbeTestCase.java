@@ -392,7 +392,7 @@ public class CribProbeTestCase {
                 post(
                         "modes=O1,O2&timeout=200" + probes(at("classify-then")),
                         batest(
-                                "assert(F.classify(1) == 1)\nvar x = 0\nforever while true then (x += 1)"));
+                                "assert(F.classify(1) == 1)\nvar x = 0\nforever (while true then (x += 1))"));
         Assertions.assertEquals(200, resp.statusCode(), resp.body());
         Map<String, Object> json = CribProtocol.parseObject(resp.body());
         Assertions.assertEquals(Boolean.TRUE, json.get("probesFailed"), resp.body());

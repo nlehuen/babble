@@ -480,6 +480,7 @@ final class HirEmitter {
             case HirExpr.Continue c -> controlOps.loops.emitContinue(c, false);
             case HirExpr.Move m -> emitStmt(m.operand());
             case HirExpr.Freeze f -> emitStmt(f.operand());
+            case HirExpr.Literally l -> emitStmt(l.body());
             case HirExpr.Narrow n -> emitStmt(n.operand());
             case HirExpr.Convert cv
                     when cv.targetKind() == PrimitiveKind.NONE && cv.meta().checkedType() == null ->
@@ -501,6 +502,7 @@ final class HirEmitter {
         if (!(expr instanceof HirExpr.Block
                 || expr instanceof HirExpr.Move
                 || expr instanceof HirExpr.Freeze
+                || expr instanceof HirExpr.Literally
                 || expr instanceof HirExpr.Narrow
                 || expr instanceof HirExpr.Convert
                 || expr instanceof HirExpr.Widen
@@ -582,6 +584,7 @@ final class HirEmitter {
             case HirExpr.RecordReuse r -> calls.emitRecordReuse(r);
             case HirExpr.Move m -> emitAndWiden(m.operand());
             case HirExpr.Freeze f -> emitAndWiden(f.operand());
+            case HirExpr.Literally l -> emitAndWiden(l.body());
             case HirExpr.Narrow n -> emitAndWiden(n.operand());
             case HirExpr.Convert cv -> emitAs(cv.operand(), cv.targetKind());
             case HirExpr.Widen w -> {

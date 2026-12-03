@@ -101,7 +101,7 @@ def sumTo = fn (n: int, acc: int): int -> (
 sumTo(1000000, 0)
 
 ;; code that can never end and cannot throw is an error, unless forever says it is intended
-def spin = fn (n: int): int -> (forever recurse(n + 1))
+def spin = fn (n: int): int -> (forever (recurse(n + 1)))
 
 ;; default values, including function literals
 def apply = fn (a: int, f: fn (v: int): int = fn (v) -> (v)) -> ( f(a) )

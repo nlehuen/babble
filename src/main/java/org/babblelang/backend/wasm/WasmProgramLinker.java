@@ -1045,6 +1045,7 @@ public final class WasmProgramLinker {
             case HirExpr.NonNull n -> walkExpr(n.operand(), visitor);
             case HirExpr.Move m -> walkExpr(m.operand(), visitor);
             case HirExpr.Freeze f -> walkExpr(f.operand(), visitor);
+            case HirExpr.Literally l -> walkExpr(l.body(), visitor);
             case HirExpr.Narrow n -> walkExpr(n.operand(), visitor);
             case HirExpr.Convert cv -> walkExpr(cv.operand(), visitor);
             case HirExpr.Widen w -> walkExpr(w.operand(), visitor);
@@ -1508,6 +1509,7 @@ public final class WasmProgramLinker {
             case HirExpr.NonNull n -> collectOverloadMetas(n.operand(), out);
             case HirExpr.Move m -> collectOverloadMetas(m.operand(), out);
             case HirExpr.Freeze f -> collectOverloadMetas(f.operand(), out);
+            case HirExpr.Literally l -> collectOverloadMetas(l.body(), out);
             case HirExpr.Narrow n -> collectOverloadMetas(n.operand(), out);
             case HirExpr.Convert cv -> collectOverloadMetas(cv.operand(), out);
             case HirExpr.Widen w -> collectOverloadMetas(w.operand(), out);

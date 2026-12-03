@@ -255,6 +255,11 @@ public final class HirPurity {
             }
             case HirExpr.Move m -> isPureNothrowTerminating(m.operand(), module, visitingFns);
             case HirExpr.Freeze f -> isPureNothrowTerminating(f.operand(), module, visitingFns);
+            // An opaque barrier where it stands (BIP048-D5), but transparent in the body of a
+            // callee whose summary is being computed: it does not taint its callers (BIP048-D4).
+            case HirExpr.Literally l ->
+                    !visitingFns.isEmpty()
+                            && isPureNothrowTerminating(l.body(), module, visitingFns);
             case HirExpr.Narrow n -> isPureNothrowTerminating(n.operand(), module, visitingFns);
             case HirExpr.Convert cv -> {
                 PrimitiveKind from = cv.operand().meta().kind();
@@ -556,6 +561,9 @@ public final class HirPurity {
     public static boolean isDeterministic(HirExpr expr, HirModule module) {
         if (expr == null) {
             return true;
+        }
+        if (expr instanceof HirExpr.Literally) {
+            return false; // BIP048-D5: never CSE'd, hoisted or folded
         }
         if (expr instanceof HirExpr.DirectBabbleCall c) {
             EffectSet fx;

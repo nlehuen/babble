@@ -622,6 +622,11 @@ public final class HirPrinter {
                 printExpr(sb, f.operand(), depth + 1);
                 sb.append(')');
             }
+            case HirExpr.Literally l -> {
+                sb.append("(literally ");
+                printExpr(sb, l.body(), depth + 1);
+                sb.append(')');
+            }
             case HirExpr.Narrow n -> {
                 if (n.narrowKind() == HirExpr.NarrowKind.NON_NULL) {
                     sb.append("(narrow.nonnull#").append(n.guardId()).append(' ');

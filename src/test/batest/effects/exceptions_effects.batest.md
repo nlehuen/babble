@@ -298,5 +298,5 @@ def bad = fn (): int -> (
 ```
 
 ```error
-Loop without an exit: while true. If this is intended, wrap the expression with forever
+Loop without an exit: while true. If this is intended, wrap the expression with forever (...)
 ```

@@ -580,6 +580,7 @@ public final class WasmFuncEmitter {
             case HirExpr.TypeApply t -> emitBoxed(t.inner());
             case HirExpr.Move m -> emitAndWiden(m.operand());
             case HirExpr.Freeze f -> emitAndWiden(f.operand());
+            case HirExpr.Literally l -> emitAndWiden(l.body());
             case HirExpr.Narrow n -> emitAndWiden(n.operand());
             case HirExpr.Convert cv -> emitAs(cv.operand(), cv.targetKind());
             case HirExpr.Widen w -> {

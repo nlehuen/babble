@@ -417,7 +417,7 @@ public class CribServerTestCase {
                 ## Interpreted infinite loop with catch-all
                 ```babble
                 var x = 0
-                try (forever while true then (x += 1)) catch e: java.lang.Throwable then (0)
+                try (forever (while true then (x += 1))) catch e: java.lang.Throwable then (0)
                 ```
                 """;
         HttpResponse<String> r1 = postCrib("modes=interpret&timeout=1500", interpLoop);
@@ -439,7 +439,7 @@ public class CribServerTestCase {
                 ## Compiled infinite loop
                 ```babble
                 var x = 0
-                forever while true then (x += 1)
+                forever (while true then (x += 1))
                 ```
                 """;
         HttpResponse<String> r2 = postCrib("modes=O1&timeout=200", compiledLoop);
@@ -556,7 +556,7 @@ public class CribServerTestCase {
                 ```babble
                 def spin = fn (): int -> (
                     var x = 0
-                    forever while true then (x += 1)
+                    forever (while true then (x += 1))
                     x
                 )
                 spin()

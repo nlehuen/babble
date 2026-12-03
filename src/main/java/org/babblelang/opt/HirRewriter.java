@@ -627,6 +627,10 @@ public final class HirRewriter {
                 HirExpr no = transform.apply(f.operand());
                 yield no == f.operand() ? f : new HirExpr.Freeze(no, f.meta());
             }
+            case HirExpr.Literally l -> {
+                HirExpr nb = transform.apply(l.body());
+                yield nb == l.body() ? l : new HirExpr.Literally(nb, l.meta());
+            }
             case HirExpr.Narrow n -> {
                 HirExpr no = transform.apply(n.operand());
                 yield no == n.operand()

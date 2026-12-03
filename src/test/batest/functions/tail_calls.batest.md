@@ -78,14 +78,14 @@ def f = fn (n: int): int -> (if n > 0 then (recurse(n + 1)) else (f(1)))
 ```
 
 ```error
-Recursion without a base case: f. If this is intended, wrap the expression with forever
+Recursion without a base case: f. If this is intended, wrap the expression with forever (...)
 ```
 
 ## Case 8
 
 ```babble
-def f = fn (n: int): int -> (if n > 0 then (recurse(n + 1)) else (forever f(1)))
-def g = fn (n: int): int -> (forever recurse(n + 1))
+def f = fn (n: int): int -> (if n > 0 then (recurse(n + 1)) else (forever (f(1))))
+def g = fn (n: int): int -> (forever (recurse(n + 1)))
 ```
 
 ## continue does not leave the loop, and break only leaves the inner one.
@@ -100,7 +100,7 @@ while true then (
 ```
 
 ```error
-Loop without an exit: while true. If this is intended, wrap the expression with forever
+Loop without an exit: while true. If this is intended, wrap the expression with forever (...)
 ```
 
 ## forever is the expression itself.
@@ -132,8 +132,8 @@ assert(f(2, 3) == -1)
 ## forever may sit on a returned value, an else if branch, or a loop in parentheses.
 
 ```babble
-def a = fn (n: int): int -> (if n > 0 then (return forever recurse(n - 1)) else (a(1)))
-def b = fn (n: int): int -> (if n > 0 then (b(n)) else if n < 0 then (forever b(n)) else (b(1)))
+def a = fn (n: int): int -> (if n > 0 then (return forever (recurse(n - 1))) else (a(1)))
+def b = fn (n: int): int -> (if n > 0 then (b(n)) else if n < 0 then (forever (b(n))) else (b(1)))
 def c = fn (): int -> (
     var i = 0
     forever (while (true) then (i += 1))
@@ -193,14 +193,14 @@ def f = fn (n: int): int -> (
 ```
 
 ```error
-Recursion without a base case: f. If this is intended, wrap the expression with forever
+Recursion without a base case: f. If this is intended, wrap the expression with forever (...)
 ```
 
 ## Early return wrapped in forever acknowledges endless recursion
 
 ```babble
 def f = fn (n: int): int -> (
-    if n == 0 then ( return forever recurse(1) )
+    if n == 0 then ( return forever (recurse(1)) )
     recurse(n + 1)
 )
 assert(f != null)
@@ -209,8 +209,8 @@ assert(f != null)
 ## forever inside a parenthesized block and in the then branch acknowledges recursion
 
 ```babble
-def a = fn (n: int): int -> ( ( forever recurse(n + 1) ) )
-def b = fn (n: int): int -> ( if n > 0 then ( forever recurse(n + 1) ) else ( recurse(n - 1) ) )
+def a = fn (n: int): int -> ( ( forever (recurse(n + 1)) ) )
+def b = fn (n: int): int -> ( if n > 0 then ( forever (recurse(n + 1)) ) else ( recurse(n - 1) ) )
 assert(a != null and b != null)
 ```
 
@@ -227,7 +227,7 @@ def f = fn (n: int): int -> (
 ```
 
 ```error
-Recursion without a base case: f. If this is intended, wrap the expression with forever
+Recursion without a base case: f. If this is intended, wrap the expression with forever (...)
 ```
 
 ## Empty block or if without else does not trigger endless recursion error
@@ -260,7 +260,7 @@ def f = fn () -> (
 ```
 
 ```error
-Loop without an exit: while true. If this is intended, wrap the expression with forever
+Loop without an exit: while true. If this is intended, wrap the expression with forever (...)
 ```
 
 ## forever around multi-expression block does not acknowledge inner while true
@@ -271,7 +271,7 @@ forever ( i += 1; while true then ( i += 1 ) )
 ```
 
 ```error
-Loop without an exit: while true. If this is intended, wrap the expression with forever
+Loop without an exit: while true. If this is intended, wrap the expression with forever (...)
 ```
 
 ## Self tail call in catch without finally runs in constant stack space

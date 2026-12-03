@@ -295,6 +295,8 @@ public final class Formatter {
                 || parent instanceof BabbleParser.ObjectExpressionContext
                 || parent instanceof BabbleParser.FunctionLiteralContext
                 || parent instanceof BabbleParser.InitExpressionContext
+                || parent instanceof BabbleParser.ForeverExpressionContext
+                || parent instanceof BabbleParser.LiterallyExpressionContext
                 || parent instanceof BabbleParser.AxiomTypeContext) {
             return JOINS;
         }

@@ -701,6 +701,7 @@ final class CoreEffectAnalyzer implements EffectDiagnosticPort {
         return switch (expr) {
             case TypedExpr.Block b -> evalStatements(b.statements(), false);
             case TypedExpr.Forever f -> eval(f.body());
+            case TypedExpr.Literally lit -> eval(lit.body());
             case TypedExpr.Literal ignored -> Reachability.Origin.IMMUTABLE;
             case TypedExpr.CoreTypeRef ignored -> Reachability.Origin.IMMUTABLE;
             case TypedExpr.NoOp ignored -> Reachability.Origin.IMMUTABLE;

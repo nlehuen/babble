@@ -20,7 +20,8 @@ import org.babblelang.analysis.typed.TypedTypeDecl;
  * ({@code BIP024-D1}–{@code D8}, {@code BIP053-I1}).
  */
 final class TailCalls {
-    static final String FOREVER_HINT = ". If this is intended, wrap the expression with forever";
+    static final String FOREVER_HINT =
+            ". If this is intended, wrap the expression with forever (...)";
 
     private final TypedProgramTree tree;
     private final TypedLoweringData lowering;
@@ -176,6 +177,7 @@ final class TailCalls {
             }
             case TypedExpr.Return r -> alwaysRecurses(r.value());
             case TypedExpr.Forever f -> alwaysRecurses(f.body());
+            case TypedExpr.Literally lit -> alwaysRecurses(lit.body());
             default -> false;
         };
     }
@@ -186,6 +188,7 @@ final class TailCalls {
         }
         return switch (expr) {
             case TypedExpr.Forever ignored -> true;
+            case TypedExpr.Literally lit -> acknowledged(lit.body());
             case TypedExpr.Block b -> {
                 TypedExpr last = lastExpression(b);
                 yield last != null && acknowledged(last);
@@ -352,6 +355,7 @@ final class TailCalls {
             }
             case TypedExpr.Return r -> walkStatement(fn, r.value(), !inHandler, inHandler);
             case TypedExpr.Forever f -> walkStatement(fn, f.body(), clean, inHandler);
+            case TypedExpr.Literally lit -> walkStatement(fn, lit.body(), clean, inHandler);
             case TypedExpr.Widen ignored -> {} // widened value cannot be a self tail call
             case TypedExpr.CallBabble cb -> {
                 if (clean && isSelfTailBabble(fn, cb)) {
