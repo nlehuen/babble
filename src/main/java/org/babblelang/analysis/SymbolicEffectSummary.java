@@ -148,12 +148,24 @@ final class SymbolicEffectSummary {
      * Instantiates this symbolic summary using the declared parameter types {@code boundCallbacks}.
      */
     EffectChecker.CallableSummary instantiate(Type.Function[] boundCallbacks) {
+        return instantiate(null, boundCallbacks);
+    }
+
+    /**
+     * Instantiates this symbolic summary using resolved per-callback {@code boundEffects} and
+     * optional {@code boundCallbacks} signatures ({@code BIP053} §6.4 item 7).
+     */
+    EffectChecker.CallableSummary instantiate(
+            EffectSet[] boundEffects, Type.Function[] boundCallbacks) {
         if (!isParametric()) {
             return base;
         }
         boolean anyProvided = false;
         for (int i = calledCallbacks.nextSetBit(0); i >= 0; i = calledCallbacks.nextSetBit(i + 1)) {
-            if (i < boundCallbacks.length && boundCallbacks[i] != null) {
+            if ((boundCallbacks != null && i < boundCallbacks.length && boundCallbacks[i] != null)
+                    || (boundEffects != null
+                            && i < boundEffects.length
+                            && boundEffects[i] != null)) {
                 anyProvided = true;
                 break;
             }
@@ -172,13 +184,18 @@ final class SymbolicEffectSummary {
         boolean[] readParams = residualReadParams.clone();
 
         for (int i = calledCallbacks.nextSetBit(0); i >= 0; i = calledCallbacks.nextSetBit(i + 1)) {
-            Type.Function argFn = i < boundCallbacks.length ? boundCallbacks[i] : null;
+            Type.Function argFn =
+                    boundCallbacks != null && i < boundCallbacks.length ? boundCallbacks[i] : null;
+            EffectSet explicitFx =
+                    boundEffects != null && i < boundEffects.length ? boundEffects[i] : null;
             EffectSet cbEffects =
-                    argFn != null
-                            ? argFn.effects()
-                            : (i < defaultCallbackEffects.length
-                                    ? defaultCallbackEffects[i]
-                                    : null);
+                    explicitFx != null
+                            ? explicitFx
+                            : (argFn != null
+                                    ? argFn.effects()
+                                    : (i < defaultCallbackEffects.length
+                                            ? defaultCallbackEffects[i]
+                                            : null));
             if (cbEffects != null) {
                 effs.retainAll(cbEffects.effects());
                 terminating &= cbEffects.terminating();
@@ -187,15 +204,21 @@ final class SymbolicEffectSummary {
                 long[] masks = paramFlow[i];
                 boolean[] tFlow = i < thisFlow.length ? thisFlow[i] : null;
                 boolean[] eFlow = i < extFlow.length ? extFlow[i] : null;
+                boolean unknownSig = argFn == null && explicitFx != null;
                 List<Type.Parameter> cbParams = argFn != null ? argFn.parameters() : List.of();
                 int cbArity = Math.max(masks.length, cbParams.size());
                 for (int m = 0; m < cbArity && m < masks.length; m++) {
-                    boolean cbMut = m < cbParams.size() && cbParams.get(m).mut();
-                    boolean cbBorrow = m >= cbParams.size() || cbParams.get(m).borrow();
+                    boolean cbMut =
+                            unknownSig
+                                    ? (cbEffects == null || !cbEffects.isPure())
+                                    : (m < cbParams.size() && cbParams.get(m).mut());
+                    boolean cbBorrow =
+                            !unknownSig && (m >= cbParams.size() || cbParams.get(m).borrow());
                     boolean cbReads =
-                            m < cbParams.size()
-                                    && !cbParams.get(m).mut()
-                                    && !Type.isCoreScalar(cbParams.get(m).type());
+                            unknownSig
+                                    || (m < cbParams.size()
+                                            && !cbParams.get(m).mut()
+                                            && !Type.isCoreScalar(cbParams.get(m).type()));
 
                     long mask = masks[m];
                     if (cbMut) {

@@ -2,6 +2,7 @@ package org.babblelang.analysis;
 
 import java.util.Set;
 import org.babblelang.analysis.typed.SourceSpan;
+import org.babblelang.analysis.typed.TypedExpr;
 import org.babblelang.analysis.typed.TypedProgramTree;
 
 /**
@@ -23,7 +24,7 @@ interface TypedEffectContext {
 
     boolean isImmutableConstantValue(Type type);
 
-    EffectChecker.CallableSummary summaryOf(int callableId);
+    EffectSet resolveCallEffects(TypedExpr call);
 
     EffectChecker.CallableSummary constructorSummary(TypeNode node, int ctorIndex);
 

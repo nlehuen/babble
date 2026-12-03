@@ -84,21 +84,21 @@ assert(joinIface(false, C1(), C2()) == "c2")
 
 ```hir
 ;; hir -O0 fn=joinIface
-fn joinIface (flag:bool, a:obj, b:obj) -> obj {nothrow unique}
+fn joinIface (flag:bool, a:obj, b:obj) -> obj {pure unique}
   (def r (if var(flag) (block var(a)) (block var(b))))
   (call (select var(r).tag))
 ```
 
 ```hir
 ;; hir -O1 fn=joinIface
-fn joinIface (flag:bool, a:obj, b:obj) -> obj {nothrow unique}
+fn joinIface (flag:bool, a:obj, b:obj) -> obj {pure unique}
   (def r (if var(flag) var(a) var(b)))
   (call (select var(r).tag))
 ```
 
 ```hir
 ;; hir -O2 fn=joinIface
-fn joinIface (flag:bool, a:obj, b:obj) -> obj {nothrow unique}
+fn joinIface (flag:bool, a:obj, b:obj) -> obj {pure unique}
   (def r (if var(flag) var(a) var(b)))
   (call (select var(r).tag))
 ```

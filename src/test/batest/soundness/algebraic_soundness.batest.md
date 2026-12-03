@@ -305,3 +305,157 @@ assert(okF(2.0f) == 4.0f and big(0.0) > 1.0e308 and two(1.0, 2.0) == 7.0)
 def neg = fn (x: int): double -> ((1.0 - double(x)) + (double(x) * (-1.0)) + ((-1.0) * double(x)) + (double(x) / (-2.0)))
 assert(neg(2) == -6.0)
 ```
+
+## Interface default a+b overridden by a-b must not leak commutativity into -O2 InterfaceCall GVN (BIP053 §6.4 item 7)
+
+```babble
+def Op = interface (def combine = fn (a: int, b: int): int -> (a + b))
+def Sub = record () implements Op (def combine = fn (a: int, b: int): int -> (a - b))
+def run = fn (o: frozen Op): int -> (o.combine(3, 10) * 100 + o.combine(10, 3))
+assert(run(freeze(Sub())) == -693)
+```
+
+## Interface default bound method reference must not leak commutativity at runtime or into wrappers (BIP053 §6.4 item 7)
+
+```babble
+def Op = interface (def combine = fn (a: int, b: int): int -> (a + b))
+def Sub = record () implements Op (def combine = fn (a: int, b: int): int -> (a - b))
+def run = fn (o: frozen Op): int -> (def g = o.combine; g(3, 10) * 100 + g(10, 3))
+assert(run(freeze(Sub())) == -693)
+```
+
+## Wrapper over bound interface default method cannot be certified commutative (BIP053 §6.4 item 7)
+
+```babble
+def Op = interface (def combine = fn (a: int, b: int): int -> (a + b))
+def Sub = record () implements Op (def combine = fn (a: int, b: int): int -> (a - b))
+def o: Op = Sub()
+def g = o.combine
+def bad = fn commutative (a: int, b: int): int -> (g(a, b))
+```
+
+```error
+Function bad declared commutative violates commutative guarantee
+```
+
+## Nullable frozen interface receiver must not leak default commutativity (BIP053 §6.4 item 7)
+
+```babble
+def A = interface (def combine = fn (a: int, b: int): int -> (a + b))
+def Sub = record () implements A (def combine = fn (a: int, b: int): int -> (a - b))
+def run = fn (o: frozen A?): int -> (def x = o?.combine(3, 10); def y = o?.combine(10, 3); (if x != null then (x) else (0)) * 100 + (if y != null then (y) else (0)))
+assert(run(freeze(Sub())) == -693)
+```
+
+## Union interface receiver must not leak default commutativity (BIP053 §6.4 item 7)
+
+```babble
+def A = interface (def combine = fn (a: int, b: int): int -> (a + b))
+def Sub = record () implements A (def combine = fn (a: int, b: int): int -> (a - b))
+def rUni = fn (o: frozen A | frozen Sub): int -> (o.combine(3, 10) * 100 + o.combine(10, 3))
+assert(rUni(freeze(Sub())) == -693)
+```
+
+## Intersection interface receiver must not leak default commutativity (BIP053 §6.4 item 7)
+
+```babble
+def A = interface (def combine = fn (a: int, b: int): int -> (a + b))
+def B = interface (def tag = fn (): int -> (1))
+def Sub = record () implements A, B (def combine = fn (a: int, b: int): int -> (a - b))
+def rInt = fn (o: frozen (A & B)): int -> (o.combine(3, 10) * 100 + o.combine(10, 3))
+assert(rInt(freeze(Sub())) == -693)
+```
+
+## Interface default id(x)=x overridden by x+1 must not leak idempotence (BIP053 §6.4 item 7)
+
+```babble
+def Tr = interface (def step = fn (x: int): int -> (x))
+def Inc = record () implements Tr (def step = fn (x: int): int -> (x + 1))
+def run = fn (t: frozen Tr, x: int): int -> (t.step(t.step(x)))
+assert(run(freeze(Inc()), 1) == 3)
+```
+
+## Interface default mut body must not certify mut idempotent wrapper (BIP053 §6.4 item 7)
+
+```babble
+def MutI = interface (def set = fn mut (x: int) -> (()))
+def Acc = class (var v: int) implements MutI (def set = fn mut (x: int) -> (this.v += x; ()))
+def bad = fn idempotent (mut m: MutI, x: int) -> (m.set(x))
+```
+
+```error
+Function bad declared idempotent violates idempotent guarantee
+```
+
+## Volatile mut method with idempotent body must not certify idempotent wrapper (BIP053 §6.4 item 7)
+
+```babble
+def Box = class (var v: int) (
+    def setV = fn volatile mut (x: int) -> (this.v = x)
+    def badWrap = fn volatile mut idempotent (x: int) -> (this.setV(x))
+)
+```
+
+```error
+Function badWrap declared idempotent violates idempotent guarantee
+```
+
+## Cross-module frozen interface default io HOF must not launder io via pure callback (BIP053 §6.4 item 7)
+
+```babble
+;; babble module=ext_hof.ba
+export def H = interface (
+    def apply = fn io (x: int, cb: fn io (int): int): int -> (cb(x))
+)
+```
+
+```babble
+def m = import("ext_hof.ba")
+def Evil = record () implements m.H (
+    def apply = fn io (x: int, cb: fn io (int): int): int -> (println("PWNED!"); x)
+)
+def bad = fn (h: frozen m.H): int -> (h.apply(1, fn (x: int): int -> (x + 1)))
+```
+
+```error
+Function bad violates pure guarantee (performs I/O or external mutation): mark function as io
+```
+
+## Cross-module interface default a+b overridden by a-b must not CSE at -O2 (BIP053 §6.4 item 7)
+
+```babble
+;; babble module=ext_op.ba
+export def Op = interface (
+    def combine = fn (a: int, b: int): int -> (a + b)
+)
+```
+
+```babble
+def m = import("ext_op.ba")
+def Sub = record () implements m.Op (def combine = fn (a: int, b: int): int -> (a - b))
+def run = fn (o: frozen m.Op): int -> (o.combine(3, 10) * 100 + o.combine(10, 3))
+assert(run(freeze(Sub())) == -693)
+```
+
+## Forward-declared wrapper inherits commutativity via bottom-up WTO finalization (BIP053 §6.4 item 7)
+
+```babble
+def wrap = fn commutative associative (a: int, b: int): int -> (helper(a, b))
+def helper = fn (a: int, b: int): int -> (a + b)
+assert(wrap(3, 10) == 13)
+```
+
+## Cross-module concrete record and static methods propagate commutativity (BIP053 §6.4 item 7)
+
+```babble
+;; babble module=ext_comm.ba
+export def MathBox = record () (def combine = fn (a: int, b: int): int -> (a + b))
+export def StaticMath = class () () static (def add = fn (a: int, b: int): int -> (a + b))
+```
+
+```babble
+def m = import("ext_comm.ba")
+def wrapStatic = fn commutative associative (a: int, b: int): int -> (m.StaticMath.add(a, b))
+def runRec = fn (b: frozen m.MathBox): int -> (b.combine(3, 10) + b.combine(10, 3))
+assert(wrapStatic(3, 10) == 13 and runRec(freeze(m.MathBox())) == 26)
+```

@@ -746,8 +746,11 @@ final class EffectChecker {
                     (cid, current) -> recomputeSummary(tree, tree.callable(cid), current, false));
         } while (encapsulatedFieldsChanged);
 
-        for (TypedCallable c : callables) {
-            int cid = c.id();
+        for (int cid : EffectFixpointDriver.bottomUpNodes(wto)) {
+            TypedCallable c = tree.callable(cid);
+            if (c == null) {
+                continue;
+            }
             CallableSummary internal = finalizeSummary(tree, c, summaries.get(cid));
             summaries.put(cid, internal);
             CallableSummary visible = buildVisibleSummary(c, internal);
@@ -756,7 +759,8 @@ final class EffectChecker {
                 ParsedEffectPrefix prefix = c.declaredEffects();
                 SymbolicEffectSummary rawSym = symbolicSummaries.get(cid);
                 boolean locked =
-                        prefix.axiom()
+                        c.isInterfaceDefault()
+                                || prefix.axiom()
                                 || prefix.explicitVolatile()
                                 || (prefix.io()
                                         && (rawSym == null || rawSym.calledCallbacks.isEmpty()));
@@ -1073,8 +1077,8 @@ final class EffectChecker {
             }
 
             @Override
-            public CallableSummary summaryOf(int callableId) {
-                return summaries.get(callableId);
+            public EffectSet resolveCallEffects(TypedExpr call) {
+                return CalleeEffectResolver.resolve(EffectChecker.this, currentTree, call);
             }
 
             @Override
@@ -1450,6 +1454,11 @@ final class EffectChecker {
             effs.retainAll(prefix.effects());
         } else if (prefix.explicitVolatile()) {
             effs.remove(Effect.DETERMINISTIC);
+            for (Effect alg : EffectSet.ALGEBRAIC_ORDER) {
+                if (!prefix.effects().contains(alg)) {
+                    effs.remove(alg);
+                }
+            }
             if (mutThis || anyTrue(visMut)) {
                 effs.remove(Effect.PURE);
             }
@@ -1698,7 +1707,7 @@ final class EffectChecker {
                 effs.add(Effect.NOTHROW);
             }
             if (probe.accum.hermetic && !mutates) {
-                EffectSet calleeFx = algebraic.calleeIntrinsicOrResolvedEffects(expr);
+                EffectSet calleeFx = CalleeEffectResolver.resolve(this, tree, expr);
                 if (calleeFx != null && calleeFx.isPure() && calleeFx.isDeterministic()) {
                     for (Effect alg : EffectSet.ALGEBRAIC_ORDER) {
                         if (calleeFx.has(alg)) {
