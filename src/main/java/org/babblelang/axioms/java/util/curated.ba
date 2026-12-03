@@ -131,11 +131,29 @@ axiom java.util.HashSet of E: class (
     def new: fn shared
 )
 
-;; IdentityHashMap hashes and iterates by System.identityHashCode, which varies across runs.
+;; IdentityHashMap hashes and iterates by System.identityHashCode, which varies across runs, and
+;; compares keys and values by reference: strings, records, ranges and boxed scalars have no stable
+;; identity (-O2 CSE merges equal value-type allocations), so every lookup and update is volatile (BIP032 round 23).
 axiom java.util.IdentityHashMap of (K, V): class notnull (
+    def compute: fn volatile mut shared shallow calling remappingFunction (shared key: K, remappingFunction: java.util.function.BiFunction of (K, V?, V?)!): V?
+    def computeIfAbsent: fn volatile mut shared shallow calling mappingFunction (shared key: K, mappingFunction: java.util.function.Function of (K, V)!): V?
+    def computeIfPresent: fn volatile mut shared shallow calling remappingFunction (key: K, remappingFunction: java.util.function.BiFunction of (K, V, V?)!): V?
+    def containsKey: fn volatile (key: any?): bool
+    def containsValue: fn volatile (value: any?): bool
     def entrySet: fn volatile view (): java.util.Set of (java.util.Map.Entry of (K, V)!)!
+    def equals: fn volatile (o: any?): bool
+    def get: fn volatile (key: any?): V?
+    def getOrDefault: fn volatile (key: any?, defaultValue: V): V
     def hashCode: fn volatile (): int
     def keySet: fn volatile view (): (java.util.Set of K)!
+    def merge: fn volatile mut shared shallow calling remappingFunction (shared key: K, shared value: V, remappingFunction: java.util.function.BiFunction of (V, V, V?)!): V?
+    def put: fn volatile mut shared shallow (shared key: K, shared value: V): V?
+    def putAll: fn volatile mut shared shallow (shared m: java.util.Map of (K, V)!): void
+    def putIfAbsent: fn volatile mut shared shallow (shared key: K, shared value: V): V?
+    def remove: fn volatile mut shared shallow (key: any?): V?
+    def remove: fn volatile mut shared shallow (key: any?, value: any?): bool
+    def replace: fn volatile mut shared shallow (shared key: K, shared value: V): V?
+    def replace: fn volatile mut shared shallow (shared key: K, oldValue: V, shared newValue: V): bool
     def toString: fn volatile (): string!
     def values: fn volatile view (): (java.util.Collection of V)!
 )

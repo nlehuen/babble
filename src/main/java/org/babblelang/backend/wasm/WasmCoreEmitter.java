@@ -312,16 +312,30 @@ public final class WasmCoreEmitter {
         return switch (kind) {
             case "exception" -> emitExceptionMethod(name, recv, args);
             case "string" -> emitStringMethod(name, recv, args, line);
-            case "list" -> collections.emitListMethod(name, recv, args, line);
-            case "set", "sortedset" -> collections.emitSetMethod(name, recv, args, line);
-            case "collection" -> collections.emitCollectionMethod(name, recv, args, line);
-            case "map", "sortedmap" -> collections.emitMapMethod(name, recv, args, line);
-            case "entry" -> collections.emitEntryMethod(name, recv, args, line);
+            case "list", "set", "sortedset", "collection", "map", "sortedmap", "entry" ->
+                    dispatchCollectionMethod(kind, name, () -> fe.emitBoxed(recv), args, line);
             case "iterator" -> emitIteratorMethod(name, recv, line);
             case "comparable" -> emitComparableMethod(name, recv, args, line);
             case "comparator" -> emitComparatorMethod(name, recv, args, line);
             case "appendable" -> emitAppendableMethod(name, recv, args, line);
             case "range" -> emitRangeMethod(name, recv, args, line);
+            default -> false;
+        };
+    }
+
+    /**
+     * Emits a portable collection method whose receiver {@code recv} pushes (a {@code ?.} call
+     * reads it from a local); returns {@code false}, with nothing left on the stack, when the
+     * collection has no such method.
+     */
+    boolean dispatchCollectionMethod(
+            String kind, String name, Runnable recv, List<HirExpr> args, int line) {
+        return switch (kind) {
+            case "list" -> collections.emitListMethod(name, recv, args, line);
+            case "set", "sortedset" -> collections.emitSetMethod(name, recv, args, line);
+            case "collection" -> collections.emitCollectionMethod(name, recv, args, line);
+            case "map", "sortedmap" -> collections.emitMapMethod(name, recv, args, line);
+            case "entry" -> collections.emitEntryMethod(name, recv, args, line);
             default -> false;
         };
     }

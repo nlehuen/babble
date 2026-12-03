@@ -1645,6 +1645,29 @@ public final class WasmMemberEmitter {
             return;
         }
 
+        // A `?.` call on a portable core collection dispatches like its non-safe `jcall` (BIP032
+        // round 23): the dynamic fallback below only knows Babble objects.
+        if (sc.args().stream().allMatch(a -> a.name() == null)) {
+            List<HirExpr> argVals = new java.util.ArrayList<>(sc.args().size());
+            for (HirCallArg a : sc.args()) {
+                argVals.add(a.value());
+            }
+            String[] kinds = {"list", "set", "map", "entry"};
+            int[] types = {ts.listType, ts.setType, ts.mapType, ts.entryType};
+            for (int k = 0; k < kinds.length; k++) {
+                c.localGet(recv).refTest(types[k]).if_(ts.anyRef());
+                ctx.pushBlock("sc_col_" + kinds[k]);
+                if (fe.core()
+                        .dispatchCollectionMethod(
+                                kinds[k], m, () -> c.localGet(recv), argVals, line)) {
+                    fe.convertStack(ctx.stackKind, PrimitiveKind.NONE, line);
+                } else {
+                    calls.emitDynamicMethodOnReceiverLocal(recv, m, sc.args(), sc.binding(), line);
+                }
+                c.else_();
+                extraEnds++;
+            }
+        }
         calls.emitDynamicMethodOnReceiverLocal(
                 recv, sc.memberName(), sc.args(), sc.binding(), line);
 

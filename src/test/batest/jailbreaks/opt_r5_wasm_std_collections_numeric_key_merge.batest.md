@@ -1,4 +1,5 @@
 # Jailbreak: opt R5 portable std/collections hash containers merge keys of different numeric kinds
+
 <!-- Surface: opt (R5) | Severity: S0 (wrong result on wasm-O1/wasm-O2) | Repro: POST /crib?modes=all&fresh=true -->
 
 On the JVM `std/collections` aliases `java.util.LinkedHashSet`/`LinkedHashMap`, whose keys compare
@@ -9,6 +10,7 @@ compares keys with Babble's numeric `==` after `detHash`, which hashes `1` and `
 (`0` and `0.0`) merge too.
 
 ## Hash set keys of different numeric kinds stay distinct on every backend
+
 ```babble
 def col = import("std/collections")
 def s = col.linkedHashSet of any()
@@ -17,6 +19,7 @@ assert(s.size() == 8)
 ```
 
 ## Hash map keys of different numeric kinds stay distinct on every backend
+
 ```babble
 def col = import("std/collections")
 def m = col.linkedHashMap of (any, int)()
@@ -25,6 +28,7 @@ assert(m.size() == 2 and m.get(1) == 1 and m.get(1L) == 2)
 ```
 
 ## List search does not match an element of another numeric kind on any backend
+
 ```babble
 def col = import("std/collections")
 def l = col.arrayList of any()

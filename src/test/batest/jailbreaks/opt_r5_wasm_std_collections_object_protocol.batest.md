@@ -1,4 +1,5 @@
 # Jailbreak: opt R5 portable std/collections lack the equality and printing of java.util collections
+
 <!-- Surface: opt (R5) | Severity: S1 (wrong result on wasm-O1/wasm-O2, rejected deterministic code) | Repro: POST /crib?modes=all&fresh=true -->
 
 On the JVM `std/collections` constructors return `java.util` collections, which compare by
@@ -9,6 +10,7 @@ equal lists compare by identity and a collection prints as its class name (`Arra
 deterministic function is rejected on wasm only.
 
 ## Equal std collections compare equal on every backend
+
 ```babble
 def col = import("std/collections")
 def a = col.arrayList of int()
@@ -21,6 +23,7 @@ assert(a == b and s == t and not same(a, b))
 ```
 
 ## Std collections print their elements on every backend
+
 ```babble
 def col = import("std/collections")
 def l = col.arrayList of int()
@@ -33,6 +36,7 @@ assert("" + l == "[1, 2]" and "" + m == "{a=1}" and "" + t == "[a, b]")
 ```
 
 ## Printing a std list is deterministic on every backend
+
 ```babble
 def col = import("std/collections")
 def show = fn (l: col.ArrayList of int): string -> ("" + l)
