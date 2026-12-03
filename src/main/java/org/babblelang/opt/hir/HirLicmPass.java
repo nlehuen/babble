@@ -317,7 +317,9 @@ public final class HirLicmPass implements HirPass {
                             expr.meta().deeplyImmutable(),
                             expr.meta().stringType(),
                             expr.meta().frozen(),
-                            expr.meta().unique());
+                            expr.meta().unique(),
+                            null,
+                            expr.meta().valueIdentity());
             hoistedDefs.add(
                     new HirExpr.Def(
                             name,
@@ -335,7 +337,9 @@ public final class HirLicmPass implements HirPass {
                             expr.meta().deeplyImmutable(),
                             expr.meta().stringType(),
                             expr.meta().frozen(),
-                            expr.meta().unique());
+                            expr.meta().unique(),
+                            null,
+                            expr.meta().valueIdentity());
             return new HirExpr.VarRead(var, readMeta);
         }
 
@@ -446,9 +450,12 @@ public final class HirLicmPass implements HirPass {
                                                 && op.inBounds())))
                         || expr instanceof HirExpr.ModuleExportGet;
         // Never hoist fresh allocations or calls returning reference objects whose identity
-        // `same()` can observe (records, frozen lists, ranges — align with
-        // AeGraphExtractor.isCseReturnable; BIP032 round 20).
-        boolean isValueType = expr.meta().kind().isPrimitive() || expr.meta().stringType();
+        // `same()` can observe (mutable objects, frozen collections, or records holding them —
+        // align with AeGraphExtractor.isCseReturnable; BIP032 round 20).
+        boolean isValueType =
+                expr.meta().kind().isPrimitive()
+                        || expr.meta().stringType()
+                        || expr.meta().valueIdentity();
         if (!isFieldOrLen && !isValueType) {
             return false;
         }

@@ -24,6 +24,8 @@ interface LoweringContext {
 
     boolean isDeeplyImmutable(Type type);
 
+    boolean hasValueIdentity(Type type);
+
     boolean isNonCyclicModule(ModuleInterface mod);
 
     boolean isNonCyclicNonDynamicTarget(ModuleInterface mod);

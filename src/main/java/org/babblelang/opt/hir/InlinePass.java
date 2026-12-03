@@ -890,7 +890,11 @@ public final class InlinePass implements HirPass {
                                 null,
                                 receiverExpr.meta().effects(),
                                 receiverExpr.meta().deeplyImmutable(),
-                                false);
+                                false,
+                                receiverExpr.meta().frozen(),
+                                receiverExpr.meta().unique(),
+                                null,
+                                receiverExpr.meta().valueIdentity());
                 stmts.add(
                         new HirExpr.Def(
                                 "$this",
@@ -902,10 +906,12 @@ public final class InlinePass implements HirPass {
                         new HirExpr.VarRead(
                                 freshThis,
                                 ExprMeta.of(
-                                        receiverExpr.meta().line(),
-                                        PrimitiveKind.NONE,
-                                        receiverExpr.meta().deeplyImmutable(),
-                                        false));
+                                                receiverExpr.meta().line(),
+                                                PrimitiveKind.NONE,
+                                                receiverExpr.meta().deeplyImmutable(),
+                                                false)
+                                        .withFrozen(receiverExpr.meta().frozen())
+                                        .withValueIdentity(receiverExpr.meta().valueIdentity()));
             }
         }
 
@@ -1003,7 +1009,11 @@ public final class InlinePass implements HirPass {
                             null,
                             arg.meta().effects(),
                             arg.meta().deeplyImmutable(),
-                            arg.meta().stringType());
+                            arg.meta().stringType(),
+                            arg.meta().frozen(),
+                            arg.meta().unique(),
+                            null,
+                            arg.meta().valueIdentity());
             stmts.add(
                     new HirExpr.Def(
                             p.name(),

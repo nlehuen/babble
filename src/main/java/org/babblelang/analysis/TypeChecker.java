@@ -359,6 +359,10 @@ final class TypeChecker {
         return modalKinds.isDeeplyImmutable(type);
     }
 
+    boolean hasValueIdentity(Type type) {
+        return modalKinds.hasValueIdentity(type);
+    }
+
     boolean capturesEnclosing(TypeNode node) {
         Resolution res = pass.analysis.resolution();
         return res != null && node != null && node.ctx != null && !res.captured(node.ctx).isEmpty();
@@ -524,6 +528,11 @@ final class TypeChecker {
             @Override
             public boolean isDeeplyImmutable(Type type) {
                 return TypeChecker.this.isDeeplyImmutable(type);
+            }
+
+            @Override
+            public boolean hasValueIdentity(Type type) {
+                return TypeChecker.this.hasValueIdentity(type);
             }
 
             @Override

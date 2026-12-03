@@ -8,6 +8,11 @@ import java.util.Map;
 import java.util.Set;
 import java.util.function.Predicate;
 import org.babblelang.common.ClassShape;
+import org.babblelang.runtime.jvm.CharRange;
+import org.babblelang.runtime.jvm.DoubleRange;
+import org.babblelang.runtime.jvm.IntRange;
+import org.babblelang.runtime.jvm.LongRange;
+import org.babblelang.runtime.jvm.Range;
 
 /**
  * Modal kinds of types by mode crossing ({@code BIP027-I5},
@@ -108,6 +113,7 @@ final class ModalKindTable {
 
     private final Types types;
     private final Map<TypeNode, ModalKind> nodeKinds = new IdentityHashMap<>();
+    private final Map<TypeNode, ModalKind> valueNodeKinds = new IdentityHashMap<>();
 
     /**
      * The nodes whose kind is being computed: a record reaching itself assumes it crosses (greatest
@@ -115,10 +121,15 @@ final class ModalKindTable {
      */
     private final Set<TypeNode> inProgress = Collections.newSetFromMap(new IdentityHashMap<>());
 
+    private final Set<TypeNode> valueInProgress =
+            Collections.newSetFromMap(new IdentityHashMap<>());
+
     private boolean caching;
 
     /** Whether the kind being computed relied on the assumption about a node in progress. */
     private boolean assumed;
+
+    private boolean valueAssumed;
 
     ModalKindTable(Types types) {
         this.types = types;
@@ -155,10 +166,23 @@ final class ModalKindTable {
     void setCaching(boolean caching) {
         this.caching = caching;
         nodeKinds.clear();
+        valueNodeKinds.clear();
     }
 
     boolean isDeeplyImmutable(Type type) {
         return crosses(type, Axis.CONTENTION);
+    }
+
+    /**
+     * Whether {@code same(a, b)} compares values of {@code type} purely by value, so two
+     * allocations with identical contents are indistinguishable even through {@code same()}.
+     *
+     * <p>Strictly stronger than {@link #isDeeplyImmutable(Type)}: {@code frozen T} (e.g. {@code
+     * frozen list of int}), records containing a {@code frozen} mutable reference, local generative
+     * records, and {@code object} literals retain reference identity under {@code same()}.
+     */
+    boolean hasValueIdentity(Type type) {
+        return valueKindOf(type).crossesUnconditionally(Axis.CONTENTION);
     }
 
     boolean crosses(Type type, Axis axis) {
@@ -280,5 +304,121 @@ final class ModalKindTable {
             }
         }
         return false;
+    }
+
+    private ModalKind valueKindOf(Type type) {
+        if (type == null || type == Type.ERROR || type == Type.NOTHING) {
+            return ModalKind.NEVER;
+        }
+        if (Type.isCoreScalar(type) || type == Type.NULL) {
+            return ModalKind.ALWAYS;
+        }
+        if (type instanceof Type.Frozen f) {
+            return valueKindOf(f.of());
+        }
+        if (type instanceof Type.TypeVar tv) {
+            return ModalKind.dependingOn(Set.of(tv));
+        }
+        if (type instanceof Type.Union u) {
+            ModalKind kind = ModalKind.ALWAYS;
+            for (Type member : u.members()) {
+                kind = kind.meet(valueKindOf(member));
+                if (kind.isNever()) {
+                    break;
+                }
+            }
+            return kind;
+        }
+        if (type instanceof Type.JavaInstance ji) {
+            Class<?> cls = ji.type();
+            if (!Range.class.isAssignableFrom(cls)) {
+                return ModalKind.NEVER;
+            }
+            if (cls == IntRange.class
+                    || cls == LongRange.class
+                    || cls == CharRange.class
+                    || cls == DoubleRange.class) {
+                return ModalKind.ALWAYS;
+            }
+            if (ji.typeArguments().isEmpty()) {
+                return ModalKind.NEVER;
+            }
+            ModalKind kind = ModalKind.ALWAYS;
+            for (Type arg : ji.typeArguments()) {
+                kind = kind.meet(valueKindOf(arg));
+                if (kind.isNever()) {
+                    break;
+                }
+            }
+            return kind;
+        }
+        if (type instanceof Type.Instance inst && inst.node().kind == ClassShape.Kind.VALUE_CLASS) {
+            return instantiateValue(valueNodeKind(inst.node()), types.instanceEnv(inst));
+        }
+        return ModalKind.NEVER;
+    }
+
+    private ModalKind instantiateValue(ModalKind kind, Map<Type.TypeVar, Type> env) {
+        if (kind.isNever() || kind.deps().isEmpty()) {
+            return kind;
+        }
+        ModalKind result = ModalKind.ALWAYS;
+        for (Type.TypeVar dep : kind.deps()) {
+            Type arg = env.get(dep);
+            result =
+                    result.meet(
+                            arg != null ? valueKindOf(arg) : ModalKind.dependingOn(Set.of(dep)));
+            if (result.isNever()) {
+                break;
+            }
+        }
+        return result;
+    }
+
+    private ModalKind valueNodeKind(TypeNode node) {
+        ModalKind cached = valueNodeKinds.get(node);
+        if (cached != null) {
+            return cached;
+        }
+        if (!isSingleEvalTopLevelRecord(node)) {
+            if (caching) {
+                valueNodeKinds.put(node, ModalKind.NEVER);
+            }
+            return ModalKind.NEVER;
+        }
+        if (valueInProgress.contains(node)) {
+            valueAssumed = true;
+            return ModalKind.ALWAYS;
+        }
+        boolean outerAssumed = valueAssumed;
+        valueAssumed = false;
+        valueInProgress.add(node);
+        ModalKind kind = ModalKind.ALWAYS;
+        try {
+            for (TypeNode.Member member : node.members.values()) {
+                if (member.isMethod() || member.hasFunction) {
+                    continue;
+                }
+                Type mt = types.memberType(node, member);
+                kind = mt == Type.ERROR ? ModalKind.NEVER : kind.meet(valueKindOf(mt));
+                if (kind.isNever()) {
+                    break;
+                }
+            }
+        } finally {
+            valueInProgress.remove(node);
+        }
+        if (caching && (!valueAssumed || valueInProgress.isEmpty())) {
+            valueNodeKinds.put(node, kind);
+        }
+        valueAssumed = outerAssumed || (valueAssumed && !valueInProgress.isEmpty());
+        return kind;
+    }
+
+    private boolean isSingleEvalTopLevelRecord(TypeNode node) {
+        return node.kind == ClassShape.Kind.VALUE_CLASS
+                && node.staticTopLevel
+                && !types.capturesEnclosing(node)
+                && (node.scope == null || node.scope.kind == ScopeNode.Kind.FILE);
     }
 }

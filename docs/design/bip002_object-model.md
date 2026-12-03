@@ -297,12 +297,15 @@ runtime can fix it.
 
 **Identity: `same(a, b)`.** This is a built-in native, like `print`:
 
-* For objects, it tests reference identity: `same(Point(1, 2), Point(1, 2))` is `false`, and
-  `same(p, p)` is `true`.
-* For numbers, booleans and strings, which have no meaningful identity, `same` is the same as
-  `==`. Their identity depends on JVM boxing caches and on compiler optimisations (`BIP001-I3`
-  unboxes `int`s), so answering by reference would make `same(1000, 1000)` change between modes
-  or between runs.
+* Equal references always return `true` immediately.
+* For mutable `class` instances, `object` literals, collections, and arrays, it tests reference
+  identity: `same(Box(1), Box(1))` is `false`, and `same(b, b)` is `true`.
+* For numbers, booleans, characters, strings, `range`s, and `record`s (value classes), which have
+  no meaningful object identity, `same` compares by value (recursively applying `same` to each
+  record field and comparable range bound, so a record holding a mutable `class` or `list` still
+  distinguishes distinct mutable references). Their identity depends on JVM boxing caches and on
+  compiler optimisations (`BIP001-I3` unboxes `int`s; `-O2` CSE/LICM deduplicates pure value-type
+  calls), so answering by value keeps `same` mode-independent.
 * `same(null, null)` is `true`.
 
 ### 4.8 Parameters as members

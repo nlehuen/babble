@@ -14,5 +14,7 @@ public interface DynamicInstance extends HasMembers {
 
     Object initMember(int index, Object value);
 
+    Object rawField(int index);
+
     Object face();
 }

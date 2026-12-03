@@ -295,12 +295,14 @@ final class AeGraphExtractor {
 
     /**
      * Returns {@code true} when a pure expression's value is referentially transparent for CSE: a
-     * primitive or a string, which {@code same} compares by value. A frozen or deeply immutable
-     * object is not: a pure call may allocate it, and {@code same} tells two allocations apart, so
-     * reusing the first result would merge them (BIP032 round 16).
+     * primitive, string, or value-identity type (top-level deeply immutable record or range whose
+     * components also have value identity), which {@code same} compares by value. A mutable object,
+     * {@code frozen} mutable collection/class, or record holding one retains reference identity
+     * under {@code same}, so reusing the first result would merge distinct allocations (BIP032
+     * round 16).
      */
     static boolean isCseReturnable(ExprMeta meta) {
-        return meta.kind().isPrimitive() || meta.stringType();
+        return meta.kind().isPrimitive() || meta.stringType() || meta.valueIdentity();
     }
 
     static boolean containsNarrow(HirExpr expr) {

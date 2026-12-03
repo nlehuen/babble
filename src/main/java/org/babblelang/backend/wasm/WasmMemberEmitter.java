@@ -125,7 +125,11 @@ public final class WasmMemberEmitter {
             for (int f = 1; f <= 13; f++) {
                 c.localGet(baseVt).refAsNonNull().structGet(ts.vtableType, f);
             }
-            c.refNull(ts.anyType).structNew(ts.vtableType);
+            c.refNull(ts.anyType)
+                    .localGet(baseVt)
+                    .refAsNonNull()
+                    .structGet(ts.vtableType, 15)
+                    .structNew(ts.vtableType);
         }
         c.localSet(vt);
         c.refFunc(ci.genericCtorIdx);
@@ -219,7 +223,12 @@ public final class WasmMemberEmitter {
         for (int f = 1; f <= 12; f++) {
             c.localGet(baseVt).refAsNonNull().structGet(ts.vtableType, f);
         }
-        c.localGet(capArr).refNull(ts.anyType).structNew(ts.vtableType);
+        c.localGet(capArr)
+                .refNull(ts.anyType)
+                .localGet(baseVt)
+                .refAsNonNull()
+                .structGet(ts.vtableType, 15)
+                .structNew(ts.vtableType);
     }
 
     public void emitInterfaceExpr(HirExpr.InterfaceExpr ie) {

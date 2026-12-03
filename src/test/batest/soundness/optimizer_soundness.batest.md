@@ -808,35 +808,49 @@ println(a == b)
 false
 ```
 
-## -O2 value numbering keeps two fresh records or frozen lists apart (BIP032 round 16)
+## -O2 value numbering preserves value-based same() on records and ranges (BIP032 round 16)
 
-A pure call that returns a record or a frozen collection allocates it, and `same` tells two allocations apart: only primitives and strings, which `same` compares by value, are value-numbered.
+Deeply immutable top-level records and ranges compare by value under `same()`, so CSE/LICM on them preserves semantics.
 
 ```babble
-def P = record (x: int) (
-    def twice = fn (): P -> ( P(this.x * 2) )
-)
-def mk = fn (a: int): P -> ( P(a) )
-def fl = fn (): frozen list of int -> ( freeze(list(1)) )
+def P = record (x: int) ( def twice = fn (): P -> ( P(this.x * 2) ) )
+def mkP = fn (a: int): P -> ( P(a) )
 def rg = fn (a: int): range of int -> ( 0..a )
-println(same(mk(1), mk(1)) or same(fl(), fl()) or same(rg(1), rg(1)))
+println(same(mkP(1), mkP(1)) and same(rg(1), rg(1)))
 println(same(P(1).twice(), P(1).twice()))
 ```
 
 ```stdout
-false
+true
+true
+```
+
+## -O2 value numbering keeps fresh classes, frozen collections, and local records apart (BIP032 round 16)
+
+Mutable classes, `frozen` mutable collections, records holding a `frozen` mutable collection, and local generative records retain reference identity under `same()` and must never be value-numbered.
+
+```babble
+def C = class (def x: int) ()
+def Wrap = record (xs: frozen list of int) ()
+def mkC = fn (a: int): C -> ( C(a) )
+def mkW = fn (): Wrap -> ( Wrap(freeze(list(1))) )
+def fl = fn (): frozen list of int -> ( freeze(list(1)) )
+def mkL = fn (a: int) -> ( def L = record (x: int) (); L(a) )
+println(same(fl(), fl()) or same(mkC(1), mkC(1)) or same(mkW(), mkW()) or same(mkL(1), mkL(1)))
+```
+
+```stdout
 false
 ```
 
-## A loop-carried fresh record from a pure call is never the previous one at -O2 (BIP032 round 16)
+## A loop-carried fresh reference object from a pure call is never the previous one at -O2 (BIP032 round 16)
 
 ```babble
-def P = record (x: int) ()
-def mk = fn (a: int): P -> ( P(a) )
-var prev = mk(0)
-var cnt = 0
+def C = class (def x: int) ()
+def mkC = fn (a: int): C -> ( C(a) )
+var prev = mkC(0); var cnt = 0
 for i in 0..<3 then (
-    def cur = mk(0)
+    def cur = mkC(0)
     if same(cur, prev) then ( cnt += 1 )
     prev = cur
 )
@@ -909,21 +923,21 @@ println(f(z))
 1
 ```
 
-## HirLicmPass must not hoist fresh record allocation out of loop breaking same() (BIP032 round 20)
+## HirLicmPass must not hoist fresh reference-identity allocation out of loop breaking same() (BIP032 round 20)
 
 ```babble
-def P = record (x: int) ()
-def mk = fn nothrow (a: int): P -> ( if a == -999 then ( return P(a) ); P(a) )
+def W = record (xs: frozen list of int) ()
+def mk = fn nothrow (a: int): W -> ( if a == -9 then ( return W(freeze(list())) ); W(freeze(list(a))) )
 export def test = fn (k: int): bool -> (
-    var prev: P? = null; var dup = false; var i = 0
+    var p: W? = null; var d = false; var i = 0
     while i < 2 then (
-        def cur = mk(k)
-        if prev != null and same(cur, prev) then ( dup = true )
-        prev = cur; i += 1
+        def c = mk(k)
+        if p != null and same(c, p) then ( d = true )
+        p = c; i += 1
     )
-    dup
+    d
 )
-var k = 0; println(test(k))
+println(test(0))
 ```
 
 ```stdout

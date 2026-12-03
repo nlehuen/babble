@@ -119,6 +119,7 @@ public final class WasmRuntimeGen {
     public final int fnPrint;
 
     private final WasmModule.FuncDef dEqualsDef;
+    private final WasmModule.FuncDef dSameDef;
     private final WasmModule.FuncDef dHashCodeDef;
     private final WasmModule.FuncDef dFormatDef;
 
@@ -718,6 +719,7 @@ public final class WasmRuntimeGen {
         numericGen.emitUnboxChar(dUnboxChar);
 
         this.dEqualsDef = dEquals;
+        this.dSameDef = dSame;
         valueGen.emitJavaEquals(dJavaEquals);
         valueGen.emitJavaHash(dJavaHash);
         this.dHashCodeDef = dHashCode;
@@ -730,7 +732,6 @@ public final class WasmRuntimeGen {
         numericGen.emitNumAsLong(dNumAsLong);
         numericGen.emitNumAsDouble(dNumAsDouble);
         numericGen.emitWidenNumeric(dWidenNum);
-        valueGen.emitSame(dSame);
         valueGen.emitCompare(dCompare);
 
         valueGen.emitMakeExn(dMakeExn);
@@ -755,6 +756,7 @@ public final class WasmRuntimeGen {
             int fnRangeHash,
             int fnRangeFmt) {
         valueGen.emitEquals(dEqualsDef, fnArrEq, fnColEq, fnRangeEq);
+        valueGen.emitSame(dSameDef, fnRangeEq);
         valueGen.emitHashCode(dHashCodeDef, fnArrHash, fnColHash, fnRangeHash);
         valueGen.emitFormat(dFormatDef, fnArrFmt, fnColFmt, fnRangeFmt);
     }

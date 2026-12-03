@@ -44,8 +44,10 @@ public final class Values {
     }
 
     /**
-     * Identity, except for numbers, booleans, characters and strings, which have no meaningful
-     * identity: for them it is {@code ==}.
+     * Reference identity, with value-based semantics for value types that have no meaningful object
+     * identity: numbers, booleans, characters, strings, ranges, and Babble {@code record}s
+     * (comparing record fields and comparable range bounds recursively with {@code same}). Equal
+     * references always return {@code true} immediately.
      */
     public static boolean same(Object a, Object b) {
         if (a instanceof JavaValue wrapper) {
@@ -54,13 +56,19 @@ public final class Values {
         if (b instanceof JavaValue wrapper) {
             b = wrapper.javaValue();
         }
+        if (a == b) {
+            return true;
+        }
         if (a == null || b == null) {
-            return a == b;
+            return false;
         }
         if (isPlain(a) && isPlain(b)) {
             return Operators.equal(a, b);
         }
-        return a == b;
+        if (a instanceof Range<?> ra && b instanceof Range<?> rb) {
+            return ra.sameRange(rb);
+        }
+        return BabbleObjects.sameRecord(a, b);
     }
 
     private static boolean isPlain(Object value) {

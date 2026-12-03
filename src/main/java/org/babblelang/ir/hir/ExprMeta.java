@@ -21,10 +21,36 @@ public record ExprMeta(
         boolean stringType,
         boolean frozen,
         boolean unique,
-        IntBounds bounds) {
+        IntBounds bounds,
+        boolean valueIdentity) {
     public ExprMeta {
         kind = kind != null ? kind : PrimitiveKind.NONE;
         effects = effects != null ? effects : EffectSet.EMPTY;
+    }
+
+    public ExprMeta(
+            int line,
+            PrimitiveKind kind,
+            int wideningRank,
+            String checkedType,
+            EffectSet effects,
+            boolean deeplyImmutable,
+            boolean stringType,
+            boolean frozen,
+            boolean unique,
+            IntBounds bounds) {
+        this(
+                line,
+                kind,
+                wideningRank,
+                checkedType,
+                effects,
+                deeplyImmutable,
+                stringType,
+                frozen,
+                unique,
+                bounds,
+                (kind != null && kind.isPrimitive()) || stringType);
     }
 
     public ExprMeta(
@@ -47,7 +73,8 @@ public record ExprMeta(
                 stringType,
                 frozen,
                 unique,
-                null);
+                null,
+                (kind != null && kind.isPrimitive()) || stringType);
     }
 
     public ExprMeta(
@@ -68,12 +95,14 @@ public record ExprMeta(
                 stringType,
                 false,
                 false,
-                null);
+                null,
+                (kind != null && kind.isPrimitive()) || stringType);
     }
 
     public static ExprMeta of(int line, PrimitiveKind kind) {
         boolean imm = kind != null && kind.isPrimitive();
-        return new ExprMeta(line, kind, -1, null, EffectSet.EMPTY, imm, false, false, false, null);
+        return new ExprMeta(
+                line, kind, -1, null, EffectSet.EMPTY, imm, false, false, false, null, imm);
     }
 
     public static ExprMeta of(
@@ -88,7 +117,8 @@ public record ExprMeta(
                 stringType,
                 false,
                 false,
-                null);
+                null,
+                (kind != null && kind.isPrimitive()) || stringType);
     }
 
     public ExprMeta withLine(int newLine) {
@@ -102,7 +132,8 @@ public record ExprMeta(
                 stringType,
                 frozen,
                 unique,
-                bounds);
+                bounds,
+                valueIdentity);
     }
 
     public ExprMeta withKind(PrimitiveKind newKind) {
@@ -120,7 +151,8 @@ public record ExprMeta(
                 stringType,
                 frozen,
                 unique,
-                kept);
+                kept,
+                valueIdentity || (newKind != null && newKind.isPrimitive()));
     }
 
     public ExprMeta withWideningRank(int newRank) {
@@ -134,7 +166,8 @@ public record ExprMeta(
                 stringType,
                 frozen,
                 unique,
-                bounds);
+                bounds,
+                valueIdentity);
     }
 
     public ExprMeta withCheckedType(String newCheckedType) {
@@ -148,7 +181,8 @@ public record ExprMeta(
                 stringType,
                 frozen,
                 unique,
-                bounds);
+                bounds,
+                valueIdentity);
     }
 
     public ExprMeta withFrozen(boolean newFrozen) {
@@ -162,7 +196,8 @@ public record ExprMeta(
                 stringType,
                 newFrozen,
                 unique,
-                bounds);
+                bounds,
+                valueIdentity);
     }
 
     public ExprMeta withUnique(boolean newUnique) {
@@ -176,7 +211,8 @@ public record ExprMeta(
                 stringType,
                 frozen,
                 newUnique,
-                bounds);
+                bounds,
+                valueIdentity);
     }
 
     public ExprMeta withBounds(IntBounds newBounds) {
@@ -193,7 +229,26 @@ public record ExprMeta(
                 stringType,
                 frozen,
                 unique,
-                newBounds);
+                newBounds,
+                valueIdentity);
+    }
+
+    public ExprMeta withValueIdentity(boolean newValueIdentity) {
+        if (valueIdentity == newValueIdentity) {
+            return this;
+        }
+        return new ExprMeta(
+                line,
+                kind,
+                wideningRank,
+                checkedType,
+                effects,
+                deeplyImmutable,
+                stringType,
+                frozen,
+                unique,
+                bounds,
+                newValueIdentity);
     }
 
     public ExprMeta withoutBounds() {

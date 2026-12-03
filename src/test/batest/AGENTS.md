@@ -139,7 +139,7 @@ Instead of printing colon-delimited strings and pinning a `stdout` block, assert
 
 - `assert` requires a strict `bool` (write `assert(x != null)`, not `assert(x)`).
 - `assert` has signature `fn (c: bool, message: any? = ...): bool` — it is **pure** and **throwing** (never triggers the unused-pure check).
-- `==` checks value equality on primitives, strings, `record`s, and `array of T`. Use `same(a, b)` for reference identity, and `java.lang.Double.isNaN(x)` / `java.lang.Float.isNaN(x)` for `NaN`.
+- `==` checks value equality on primitives, strings, `record`s, and `array of T`. `same(a, b)` checks reference identity (short-circuiting to `true` on equal references), with value-based semantics on primitives, strings, `range`s, and `record`s (recursively comparing record fields with `same`). Use `java.lang.Double.isNaN(x)` / `java.lang.Float.isNaN(x)` for `NaN`.
 
 ## Format and harness mechanics (quick reference)
 

@@ -288,10 +288,9 @@ fn run () -> int {nothrow unique}
 ;; hir -O2 fn=run
 fn run () -> int {nothrow unique}
   (class-ref LR)
-  (get-field (call name(R) 3:int).x)
   (block
-    (def $this (call name(R) 3:int))
-    (get-field var($this).x))
+    (def $cse0 (call name(R) 3:int))
+    (def u2 (get-field var($cse0).x)))
   1:int
 ```
 

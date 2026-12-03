@@ -46,6 +46,11 @@ public final class InterpretedInstance implements DynamicInstance {
     }
 
     @Override
+    public Object rawField(int index) {
+        return values[index];
+    }
+
+    @Override
     public Object getMember(String name, boolean own) {
         ClassShape shape = babbleClass.shape();
         int index = shape.memberIndex(name);
