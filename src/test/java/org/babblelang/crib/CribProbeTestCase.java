@@ -502,7 +502,7 @@ public class CribProbeTestCase {
                 batest("def math = import(\"std/math\")\n" + "assert(math.exp(1.5) > 4.0)");
         Map<String, Object> jvmOnly =
                 probed(
-                        "modes=O1&timeout=20000" + probes("babble.std.internal.fdlibm_exp.ba:46"),
+                        "modes=O1&timeout=20000" + probes("babble.std.internal.fdlibm_exp.ba:53"),
                         mathBody);
         Assertions.assertEquals(
                 Boolean.FALSE, probe(jvmOnly, 0).get("credited"), jvmOnly.toString());
@@ -510,7 +510,7 @@ public class CribProbeTestCase {
         Map<String, Object> portable =
                 probed(
                         "modes=O1&forcePortable=true&timeout=20000"
-                                + probes("babble.std.internal.fdlibm_exp.ba:46"),
+                                + probes("babble.std.internal.fdlibm_exp.ba:53"),
                         mathBody);
         Assertions.assertEquals(
                 Boolean.TRUE, probe(portable, 0).get("credited"), portable.toString());
