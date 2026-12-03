@@ -295,6 +295,7 @@ final class CrossModuleInlineExporter {
                     thisRef,
                     true,
                     r.paramKinds(),
+                    r.optionalParamBits(),
                     r.args(),
                     r.binding(),
                     r.meta());
@@ -342,6 +343,7 @@ final class CrossModuleInlineExporter {
                         thisRef,
                         false,
                         r.paramKinds(),
+                        r.optionalParamBits(),
                         r.args(),
                         r.binding(),
                         r.meta());

@@ -292,11 +292,15 @@ final class JvmPrimitives {
         return sb.toString();
     }
 
-    static String fastRecordFactoryDescriptor(String jvmClassName, PrimitiveKind[] paramKinds) {
+    static String fastRecordFactoryDescriptor(
+            String jvmClassName, PrimitiveKind[] paramKinds, boolean hasOptionalMask) {
         StringBuilder sb = new StringBuilder();
         sb.append("(L").append(BABBLE_CLASS).append(";L").append(SCRIPT_RUNTIME).append(';');
         for (PrimitiveKind pk : paramKinds) {
             sb.append(jvmDescriptor(pk));
+        }
+        if (hasOptionalMask) {
+            sb.append('I');
         }
         sb.append(")L").append(jvmClassName).append(';');
         return sb.toString();

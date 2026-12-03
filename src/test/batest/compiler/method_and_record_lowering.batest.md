@@ -512,3 +512,142 @@ class C
   (def r1 7:int)
   (def r2 12:int)
 ```
+
+## Defaulted fast-record constructor lowers to RecordNew
+
+```babble
+def R = record (x: int, y: int = 10, z: double? = 2) ()
+def f = fn (a: int): int -> (
+    def r1 = R(a)
+    def r2 = R(a, 5, 3.5)
+    def r3 = R(z: 4.5, x: a + 1)
+    r1.y + r2.y + r3.y + (if r1.z == 2.0 then ( 1 ) else ( 0 ))
+)
+assert(f(3) == 26)
+```
+
+```hir
+;; hir -O0 fn=f
+fn f (a:int) -> int {nothrow unique}
+  (def r1 (record-new R var(a)))
+  (def r2 (record-new R var(a) 5:int (box 3.5:double)))
+  (def r3 (record-new R 4.5:double (+:int var(a) 1:int)))
+  (+:int (+:int (+:int (get-field var(r1).y) (get-field var(r2).y)) (get-field var(r3).y)) (block (if (==:bool (get-field var(r1).z) 2.0:double) (block 1:int) (block 0:int))))
+```
+
+```hir
+;; hir -O1 fn=f
+fn f (a:int) -> int {nothrow unique}
+  (def r1 (record-new R var(a)))
+  (block
+    (def $sr_r2_1 5:int)
+    (def $sr_r2_2 (box 3.5:double)))
+  (def r3 (record-new R 4.5:double (+:int var(a) 1:int)))
+  (+:int (+:int (+:int (get-field var(r1).y) var($sr_r2_1)) (get-field var(r3).y)) (if (==:bool (get-field var(r1).z) 2.0:double) 1:int 0:int))
+```
+
+```hir
+;; hir -O2 fn=f
+fn f (a:int) -> int {nothrow unique}
+  (def r1 (record-new R var(a)))
+  (def r3 (record-new R 4.5:double (+:int var(a) 1:int)))
+  (+:int (+:int (+:int (get-field var(r1).y) 5:int) (get-field var(r3).y)) (if (==:bool (get-field var(r1).z) 2.0:double) 1:int 0:int))
+```
+
+## Defaulted fast-record throwing default and mutable payload preserve effects
+
+```babble
+def boom = fn (k: int): int -> ( assert(k > 0); k )
+def D = record (x: int, y: int = boom(0)) ()
+def Box = record (xs: array of int, k: int = 10) ()
+def f = fn (n: int): int -> (
+    var s = 0
+    var i = 0
+    while i < n then ( s += D(i).x; i += 1 )
+    def b = Box(array of int (1))
+    b.xs.set(0, b.k)
+    s + D(n, 7).y + b.xs.get(0)
+)
+assert(f(0) == 17)
+```
+
+```hir
+;; hir -O0 fn=f
+fn f (n:int) -> int {pure unique}
+  (def s 0:int)
+  (def i 0:int)
+  (while (<:bool var(i) var(n))
+    (block
+      (set s += (get-field (record-new D var(i)).x))
+      (set i += 1:int)))
+  (def b (record-new Box (array-new SIZE 1:int)))
+  (array-op SET (get-field var(b).xs) 0:int (get-field var(b).k))
+  (+:int (+:int var(s) (get-field (record-new D var(n) 7:int).y)) (array-op GET (get-field var(b).xs) 0:int))
+```
+
+```hir
+;; hir -O1 fn=f
+fn f (n:int) -> int {pure unique}
+  (def s 0:int)
+  (def i 0:int)
+  (while (<:bool var(i) var(n))
+    (block
+      (set s += (get-field (record-new D var(i)).x))
+      (set i += 1:int)))
+  (def b (record-new Box (array-new SIZE 1:int)))
+  (array-op SET (get-field var(b).xs) 0:int (get-field var(b).k))
+  (+:int (+:int var(s) 7:int) (array-op GET (get-field var(b).xs) 0:int))
+```
+
+```hir
+;; hir -O2 fn=f
+fn f (n:int) -> int {pure unique}
+  (def s 0:int)
+  (def i 0:int)
+  (while (<:bool var(i) var(n))
+    (block
+      (set s += (get-field (record-new D var(i)).x))
+      (set i += 1:int)))
+  (def b (record-new Box (array-new SIZE 1:int)))
+  (block
+    (def $cse0 (get-field var(b).xs))
+    (array-op SET var($cse0) 0:int (get-field var(b).k))
+    (+:int (+:int var(s) 7:int) (array-op GET var($cse0) 0:int)))
+```
+
+## Defaulted fast-record throwing default in dead def is not eliminated
+
+```babble
+def boom = fn (k: int): int -> ( assert(k > 0); k )
+def D = record (x: int, y: int = boom(0)) ()
+def f = fn (n: int): int -> (
+    def r = D(n)
+    n + 1
+)
+println(f(5))
+```
+
+```error
+Assertion failed: k>0
+```
+
+```hir
+;; hir -O0 fn=f
+fn f (n:int) -> int {injective unique}
+  (def r (record-new D var(n)))
+  (+:int var(n) 1:int)
+```
+
+```hir
+;; hir -O1 fn=f
+fn f (n:int) -> int {injective unique}
+  (record-new D var(n))
+  (+:int var(n) 1:int)
+```
+
+```hir
+;; hir -O2 fn=f
+fn f (n:int) -> int {injective unique}
+  (record-new D var(n))
+  (+:int var(n) 1:int)
+```

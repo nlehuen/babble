@@ -522,6 +522,7 @@ public final class HirTryNormalize {
                                     ncr,
                                     r.classRefIsInstance(),
                                     r.paramKinds(),
+                                    r.optionalParamBits(),
                                     na,
                                     r.binding(),
                                     r.meta()),

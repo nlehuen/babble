@@ -234,11 +234,15 @@ final class TypeHierarchyIndex {
             return;
         }
         PrimitiveKind[] paramKinds = new PrimitiveKind[params.size()];
+        int optBits = 0;
         int slots = 3; // this, BabbleClass, ScriptRuntime
         for (int i = 0; i < params.size(); i++) {
             TypedParam p = params.get(i);
             if (p.samTarget() != null || tree.lowering().bindingSamTarget(p.binding()) != null) {
                 return;
+            }
+            if (p.hasDefault()) {
+                optBits |= (1 << i);
             }
             PrimitiveKind pk =
                     p.binding() != null
@@ -264,6 +268,7 @@ final class TypeHierarchyIndex {
         }
         node.fastRecord = true;
         node.fastRecordParamKinds = paramKinds;
+        node.fastRecordOptionalBits = optBits;
     }
 
     private static boolean isPureMethodDefValue(TypedExpr expr) {

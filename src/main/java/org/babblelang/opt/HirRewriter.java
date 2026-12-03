@@ -599,6 +599,7 @@ public final class HirRewriter {
                                 ncr,
                                 r.classRefIsInstance(),
                                 r.paramKinds(),
+                                r.optionalParamBits(),
                                 na,
                                 r.binding(),
                                 r.meta());

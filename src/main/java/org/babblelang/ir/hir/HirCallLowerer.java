@@ -84,7 +84,9 @@ final class HirCallLowerer {
                         recordNew.classTypeId(),
                         jvmName,
                         lowerCalleeExpr(call),
+                        false,
                         recordNew.paramKinds(),
+                        recordNew.optionalParamBits(),
                         lowerPositionalArgs(args, spreadAdapts),
                         binding,
                         meta.withUnique(true));

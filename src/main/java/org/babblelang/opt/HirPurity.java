@@ -273,6 +273,12 @@ public final class HirPurity {
                     w.operand().meta().kind().isPrimitive()
                             && isPureNothrowTerminating(w.operand(), module, visitingFns);
             case HirExpr.RecordNew r -> {
+                if (r.binding() != null && r.binding().hasOmitted()) {
+                    EffectSet fx = r.meta().effects();
+                    if (!fx.isPure() || !fx.isNothrow() || !fx.terminating()) {
+                        yield false;
+                    }
+                }
                 boolean classRefOk =
                         isPureNothrowTerminating(r.classRef(), module, visitingFns)
                                 || (r.classRef() instanceof HirExpr.NameRead nr

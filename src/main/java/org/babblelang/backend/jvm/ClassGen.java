@@ -442,9 +442,9 @@ final class ClassGen {
     }
 
     /**
-     * Emits {@code public static <Name> $new(BabbleClass, ScriptRuntime, <typed params...>)} for
-     * capture-free method-only {@code record}s ({@code BIP014-I4}), bypassing {@code Object[]}
-     * boxing, {@code Binder}, and {@code Bootstrap.call}.
+     * Emits {@code public static <Name> $new(BabbleClass, ScriptRuntime, <typed params...>[, int
+     * optMask])} for capture-free method-only {@code record}s ({@code BIP014-I4}), bypassing {@code
+     * Object[]} boxing, {@code Binder}, and {@code Bootstrap.call}.
      */
     void emitFastRecordConstructor() {
         if (!cls.fastRecord()) {
@@ -452,25 +452,80 @@ final class ClassGen {
         }
         List<HirParam> params = cls.params();
         PrimitiveKind[] pKinds = new PrimitiveKind[params.size()];
+        int[] paramSlots = new int[params.size()];
+        int nextSlot = 2;
         for (int i = 0; i < params.size(); i++) {
             pKinds[i] = params.get(i).kind();
+            paramSlots[i] = nextSlot;
+            nextSlot += pKinds[i].slots();
         }
-        String desc = fastRecordFactoryDescriptor(name, pKinds);
-        MethodVisitor m =
-                writer.visitMethod(
-                        ACC_PUBLIC | ACC_STATIC | ACC_SYNTHETIC, "$new", desc, null, null);
-        m.visitCode();
+        boolean hasOptMask = cls.optionalParamBits() != 0;
+        String desc = fastRecordFactoryDescriptor(name, pKinds, hasOptMask);
+        if (!hasOptMask) {
+            MethodVisitor m =
+                    writer.visitMethod(
+                            ACC_PUBLIC | ACC_STATIC | ACC_SYNTHETIC, "$new", desc, null, null);
+            m.visitCode();
+            emitFastRecordAllocAndReturn(m, params, paramSlots);
+            m.visitMaxs(0, 0);
+            m.visitEnd();
+            return;
+        }
+
+        int maskSlot = nextSlot;
+        int nsSlot = maskSlot + 1;
+        // Not ACC_SYNTHETIC when defaults exist: $new evaluates user default-argument expressions,
+        // so JaCoCo measures their branches accurately (while cls$*$<Name> is ACC_SYNTHETIC).
+        emitter.beginMethod(
+                writer,
+                cls.id(),
+                ACC_PUBLIC | ACC_STATIC,
+                "$new",
+                desc,
+                nsSlot + 1,
+                1,
+                nsSlot,
+                List.of());
+        MethodEmitContext ctx = emitter.ctx;
+        MethodVisitor mv = ctx.mv;
+        mv.visitVarInsn(ALOAD, 0);
+        mv.visitMethodInsn(INVOKEVIRTUAL, BABBLE_CLASS, "closure", "()L" + NAMESPACE + ";", false);
+        mv.visitVarInsn(ASTORE, nsSlot);
+        int optBit = 0;
+        for (int i = 0; i < params.size(); i++) {
+            HirParam p = params.get(i);
+            if (p.defaultValue() != null) {
+                ctx.line(p.line());
+                Label haveValue = new Label();
+                mv.visitVarInsn(ILOAD, maskSlot);
+                ConstantPool.pushInt(mv, 1 << optBit);
+                mv.visitInsn(IAND);
+                mv.visitJumpInsn(IFEQ, haveValue);
+                emitter.emitAs(p.defaultValue(), p.kind());
+                if (p.kind() == PrimitiveKind.NONE && p.wideningRank() >= 0) {
+                    emitWidenBoxed(mv, p.wideningRank());
+                }
+                storeKindOn(mv, p.kind(), paramSlots[i]);
+                mv.visitLabel(haveValue);
+                optBit++;
+            }
+        }
+        emitFastRecordAllocAndReturn(mv, params, paramSlots);
+        ctx.finish();
+    }
+
+    private void emitFastRecordAllocAndReturn(
+            MethodVisitor m, List<HirParam> params, int[] paramSlots) {
         m.visitTypeInsn(NEW, name);
         m.visitInsn(DUP);
         m.visitVarInsn(ALOAD, 0);
         m.visitVarInsn(ALOAD, 1);
         if (hasFinalHeaderFields()) {
-            int slot = 2;
             for (int i = 0; i < params.size(); i++) {
                 HirParam p = params.get(i);
                 int memberIdx = p.memberIndex();
                 PrimitiveKind mk = memberKinds[memberIdx];
-                loadKindOn(m, p.kind(), slot);
+                loadKindOn(m, p.kind(), paramSlots[i]);
                 if (p.kind() != mk) {
                     if (p.kind().isPrimitive() && !mk.isPrimitive()) {
                         boxOn(m, p.kind());
@@ -478,18 +533,16 @@ final class ClassGen {
                         unboxOn(m, mk);
                     }
                 }
-                slot += p.kind().slots();
             }
             m.visitMethodInsn(INVOKESPECIAL, name, "<init>", initDescriptor, false);
         } else {
             m.visitMethodInsn(INVOKESPECIAL, name, "<init>", initDescriptor, false);
-            int slot = 2;
             for (int i = 0; i < params.size(); i++) {
                 HirParam p = params.get(i);
                 int memberIdx = p.memberIndex();
                 PrimitiveKind mk = memberKinds[memberIdx];
                 m.visitInsn(DUP);
-                loadKindOn(m, p.kind(), slot);
+                loadKindOn(m, p.kind(), paramSlots[i]);
                 if (p.kind() != mk) {
                     if (p.kind().isPrimitive() && !mk.isPrimitive()) {
                         boxOn(m, p.kind());
@@ -498,13 +551,10 @@ final class ClassGen {
                     }
                 }
                 m.visitFieldInsn(PUTFIELD, name, shape.member(memberIdx), jvmDescriptor(mk));
-                slot += p.kind().slots();
             }
         }
         // The methods are per-class constants (isStaticMethodMember): nothing to store.
         m.visitInsn(ARETURN);
-        m.visitMaxs(0, 0);
-        m.visitEnd();
     }
 
     void emitInterfaceBridges() {

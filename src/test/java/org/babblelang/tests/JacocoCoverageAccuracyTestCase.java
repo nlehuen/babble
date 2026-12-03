@@ -731,9 +731,9 @@ public class JacocoCoverageAccuracyTestCase {
         assertLineStatus(sf, 29, ICounter.EMPTY);
         assertLineStatus(sf, 30, ICounter.NOT_COVERED);
 
-        // Fast record Scaled with methods AND default parameter: cls$*$Scaled is NOT synthetic
-        // (default parameter branch on line 33 is measured), yet static method def header line 34
-        // emits no dead getstatic/pop or line number inside cls$*$Scaled.
+        // Fast record Scaled with methods AND default parameter: Scaled.$new is NOT synthetic
+        // (default parameter branch on line 33 is measured there), while cls$*$Scaled is
+        // ACC_SYNTHETIC and emits no dead getstatic/pop or line number for static method line 34.
         assertLineBranches(sf, 33, 1, 2);
         assertLineStatus(sf, 34, ICounter.EMPTY);
         assertLineStatus(sf, 35, ICounter.FULLY_COVERED);
@@ -742,9 +742,18 @@ public class JacocoCoverageAccuracyTestCase {
     @Test
     void fastRecordClassBodiesEmitNoDeadMethodConstantLoads() throws Exception {
         Path scriptClassFile;
+        Path scaledClassFile;
         try (Stream<Path> walk = Files.walk(tempDir.resolve("classes"))) {
+            List<Path> classFiles = walk.filter(p -> p.toString().endsWith(".class")).toList();
             scriptClassFile =
-                    walk.filter(p -> p.getFileName().toString().equals("types_and_params$ba.class"))
+                    classFiles.stream()
+                            .filter(p ->
+                                    p.getFileName().toString().equals("types_and_params$ba.class"))
+                            .findFirst()
+                            .orElseThrow();
+            scaledClassFile =
+                    classFiles.stream()
+                            .filter(p -> p.getFileName().toString().endsWith("$Scaled.class"))
                             .findFirst()
                             .orElseThrow();
         }
@@ -766,10 +775,9 @@ public class JacocoCoverageAccuracyTestCase {
                         .filter(m -> m.name.startsWith("cls$") && m.name.endsWith("$Scaled"))
                         .findFirst()
                         .orElseThrow();
-        Assertions.assertEquals(
-                0,
-                scaledBody.access & Opcodes.ACC_SYNTHETIC,
-                "cls$*$Scaled has a default parameter expression so must not be ACC_SYNTHETIC");
+        Assertions.assertTrue(
+                (scaledBody.access & Opcodes.ACC_SYNTHETIC) != 0,
+                "cls$*$Scaled should be ACC_SYNTHETIC (default parameter expression lives in $new)");
         assertNoMethodConstantGetstatic(scaledBody);
         for (AbstractInsnNode insn = scaledBody.instructions.getFirst();
                 insn != null;
@@ -781,6 +789,18 @@ public class JacocoCoverageAccuracyTestCase {
                         "cls$*$Scaled must not emit a line number for static method def line 34");
             }
         }
+
+        ClassNode scaledCn = new ClassNode();
+        new ClassReader(Files.readAllBytes(scaledClassFile)).accept(scaledCn, 0);
+        MethodNode scaledNew =
+                scaledCn.methods.stream()
+                        .filter(m -> m.name.equals("$new"))
+                        .findFirst()
+                        .orElseThrow();
+        Assertions.assertEquals(
+                0,
+                scaledNew.access & Opcodes.ACC_SYNTHETIC,
+                "Scaled.$new has a default parameter expression so must not be ACC_SYNTHETIC");
     }
 
     private static void assertNoMethodConstantGetstatic(MethodNode mn) {
