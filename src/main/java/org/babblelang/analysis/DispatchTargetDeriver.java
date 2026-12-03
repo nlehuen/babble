@@ -497,19 +497,21 @@ final class DispatchTargetDeriver {
             sink.onArgumentBinding(nb.astOrigin(), binding);
         }
         if (callee instanceof Type.ClassValue cv
-                && cv.node().fastRecord
-                && nb.ctorIndex() == 0
                 && binding != null
                 && !binding.hasRest()
-                && !binding.hasSpreads()
-                && binding.paramCount() == cv.node().fastRecordParamKinds.length) {
-            LoweringTargets.RecordNewTarget rnt =
-                    new LoweringTargets.RecordNewTarget(
-                            cv.node().id,
-                            cv.node().fastRecordParamKinds,
-                            cv.node().fastRecordOptionalBits);
-            lowering.setRecordNewTarget(nb.nodeId(), rnt);
-            sink.onRecordNewTarget(nb.astOrigin(), rnt);
+                && !binding.hasSpreads()) {
+            TypeNode.FastCtor fc = cv.node().fastCtor(nb.ctorIndex());
+            if (fc != null && binding.paramCount() == fc.paramKinds().length) {
+                LoweringTargets.RecordNewTarget rnt =
+                        new LoweringTargets.RecordNewTarget(
+                                cv.node().id,
+                                fc.index(),
+                                fc.paramKinds(),
+                                fc.optionalBits(),
+                                fc.plain());
+                lowering.setRecordNewTarget(nb.nodeId(), rnt);
+                sink.onRecordNewTarget(nb.astOrigin(), rnt);
+            }
         }
     }
 

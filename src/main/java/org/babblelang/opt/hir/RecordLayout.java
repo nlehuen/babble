@@ -75,6 +75,9 @@ record RecordLayout(
 
     static RecordLayout layoutOf(
             HirExpr.RecordNew r, Map<String, RecordLayout> localLayouts, HirModule module) {
+        if (!r.plainRecord() || r.ctorIndex() != 0) {
+            return null;
+        }
         RecordLayout local = localLayouts.get(r.classTypeId());
         if (local != null) {
             return local;
@@ -103,6 +106,9 @@ record RecordLayout(
      * if unsupported.
      */
     static int[] resolveArgMapping(HirExpr.RecordNew r) {
+        if (!r.plainRecord() || r.ctorIndex() != 0) {
+            return null;
+        }
         int n = r.paramKinds().length;
         LoweringTargets.ArgumentBinding b = r.binding();
         if (b == null || b.restParam() >= 0 || b.missingParamBits() != 0) {

@@ -194,21 +194,34 @@ final class ClassGen {
     private Map<Integer, org.babblelang.ir.hir.HirExpr.Def> staticMethodDefs() {
         if (staticMethodDefs == null) {
             staticMethodDefs = new HashMap<>();
-            if (cls.fastRecord()) {
+            if (cls.hasFastConstructors()) {
                 for (org.babblelang.ir.hir.HirExpr stmt : cls.body()) {
                     if (stmt instanceof org.babblelang.ir.hir.HirExpr.Def d
                             && d.target().kind() == LoweringTargets.DefKind.MEMBER
                             && shape.isMethod(d.target().index())
-                            && (d.value() instanceof org.babblelang.ir.hir.HirExpr.FunctionRef
-                                    || d.value()
-                                            instanceof
-                                            org.babblelang.ir.hir.HirExpr.MakeOverloadSet)) {
+                            && isPureStaticMethodDefValue(d.value())) {
                         staticMethodDefs.put(d.target().index(), d);
                     }
                 }
             }
         }
         return staticMethodDefs;
+    }
+
+    private static boolean isPureStaticMethodDefValue(org.babblelang.ir.hir.HirExpr value) {
+        if (value instanceof org.babblelang.ir.hir.HirExpr.FunctionRef) {
+            return true;
+        }
+        if (value instanceof org.babblelang.ir.hir.HirExpr.MakeOverloadSet mos
+                && !mos.operands().isEmpty()) {
+            for (org.babblelang.ir.hir.HirExpr op : mos.operands()) {
+                if (!(op instanceof org.babblelang.ir.hir.HirExpr.FunctionRef)) {
+                    return false;
+                }
+            }
+            return true;
+        }
+        return false;
     }
 
     /**
@@ -441,16 +454,38 @@ final class ClassGen {
         emitToStringMethod();
     }
 
+    static String fastRecordFactoryName(int ctorIndex) {
+        return ctorIndex == 0 ? "$new" : "$new$" + ctorIndex;
+    }
+
     /**
-     * Emits {@code public static <Name> $new(BabbleClass, ScriptRuntime, <typed params...>[, int
-     * optMask])} for capture-free method-only {@code record}s ({@code BIP014-I4}), bypassing {@code
-     * Object[]} boxing, {@code Binder}, and {@code Bootstrap.call}.
+     * Emits {@code public static <Name> $new[/$<k>](BabbleClass, ScriptRuntime, <typed params...>[,
+     * int optMask])} for every eligible constructor of a capture-free {@code record} ({@code
+     * BIP014-I4}), bypassing {@code Object[]} boxing, {@code Binder}, and {@code Bootstrap.call}.
      */
-    void emitFastRecordConstructor() {
-        if (!cls.fastRecord()) {
+    void emitFastRecordConstructors() {
+        if (!cls.hasFastConstructors()) {
             return;
         }
-        List<HirParam> params = cls.params();
+        if (cls.fastRecord()) {
+            emitRootFastFactory(0, cls.id(), cls.params(), true);
+            return;
+        }
+        for (org.babblelang.ir.hir.HirConstructor ctor : cls.constructors()) {
+            int k = ctor.index();
+            if (!cls.isFastConstructor(k)) {
+                continue;
+            }
+            if (ctor.isDelegating()) {
+                emitDelegatingFastFactory(ctor);
+            } else {
+                emitRootFastFactory(k, ctor.ownerId(), ctor.params(), false);
+            }
+        }
+    }
+
+    private void emitRootFastFactory(
+            int ctorIndex, int ownerId, List<HirParam> params, boolean plain) {
         PrimitiveKind[] pKinds = new PrimitiveKind[params.size()];
         int[] paramSlots = new int[params.size()];
         int nextSlot = 2;
@@ -459,14 +494,19 @@ final class ClassGen {
             paramSlots[i] = nextSlot;
             nextSlot += pKinds[i].slots();
         }
-        boolean hasOptMask = cls.optionalParamBits() != 0;
+        boolean hasOptMask = cls.optionalParamBits(ctorIndex) != 0;
+        String factoryName = fastRecordFactoryName(ctorIndex);
         String desc = fastRecordFactoryDescriptor(name, pKinds, hasOptMask);
         if (!hasOptMask) {
             MethodVisitor m =
                     writer.visitMethod(
-                            ACC_PUBLIC | ACC_STATIC | ACC_SYNTHETIC, "$new", desc, null, null);
+                            ACC_PUBLIC | ACC_STATIC | ACC_SYNTHETIC, factoryName, desc, null, null);
             m.visitCode();
-            emitFastRecordAllocAndReturn(m, params, paramSlots);
+            if (plain) {
+                emitFastRecordAllocAndReturn(m, params, paramSlots);
+            } else {
+                emitDirectInitAllocAndReturn(m, ctorIndex, params, paramSlots);
+            }
             m.visitMaxs(0, 0);
             m.visitEnd();
             return;
@@ -474,13 +514,13 @@ final class ClassGen {
 
         int maskSlot = nextSlot;
         int nsSlot = maskSlot + 1;
-        // Not ACC_SYNTHETIC when defaults exist: $new evaluates user default-argument expressions,
+        // Not ACC_SYNTHETIC when defaults exist: user default-argument expressions live here,
         // so JaCoCo measures their branches accurately (while cls$*$<Name> is ACC_SYNTHETIC).
         emitter.beginMethod(
                 writer,
-                cls.id(),
+                ownerId,
                 ACC_PUBLIC | ACC_STATIC,
-                "$new",
+                factoryName,
                 desc,
                 nsSlot + 1,
                 1,
@@ -488,6 +528,7 @@ final class ClassGen {
                 List.of());
         MethodEmitContext ctx = emitter.ctx;
         MethodVisitor mv = ctx.mv;
+        ctx.selfLocal = 0;
         mv.visitVarInsn(ALOAD, 0);
         mv.visitMethodInsn(INVOKEVIRTUAL, BABBLE_CLASS, "closure", "()L" + NAMESPACE + ";", false);
         mv.visitVarInsn(ASTORE, nsSlot);
@@ -495,23 +536,142 @@ final class ClassGen {
         for (int i = 0; i < params.size(); i++) {
             HirParam p = params.get(i);
             if (p.defaultValue() != null) {
-                ctx.line(p.line());
-                Label haveValue = new Label();
-                mv.visitVarInsn(ILOAD, maskSlot);
-                ConstantPool.pushInt(mv, 1 << optBit);
-                mv.visitInsn(IAND);
-                mv.visitJumpInsn(IFEQ, haveValue);
-                emitter.emitAs(p.defaultValue(), p.kind());
-                if (p.kind() == PrimitiveKind.NONE && p.wideningRank() >= 0) {
-                    emitWidenBoxed(mv, p.wideningRank());
-                }
-                storeKindOn(mv, p.kind(), paramSlots[i]);
-                mv.visitLabel(haveValue);
-                optBit++;
+                emitDefaultArgCheck(mv, ctx, p, paramSlots[i], maskSlot, optBit++);
             }
         }
-        emitFastRecordAllocAndReturn(mv, params, paramSlots);
+        if (plain) {
+            emitFastRecordAllocAndReturn(mv, params, paramSlots);
+        } else {
+            emitDirectInitAllocAndReturn(mv, ctorIndex, params, paramSlots);
+        }
         ctx.finish();
+    }
+
+    private void emitDelegatingFastFactory(org.babblelang.ir.hir.HirConstructor ctor) {
+        int k = ctor.index();
+        List<HirParam> params = ctor.params();
+        PrimitiveKind[] pKinds = new PrimitiveKind[params.size()];
+        int[] paramSlots = new int[params.size()];
+        int nextSlot = 2;
+        for (int i = 0; i < params.size(); i++) {
+            pKinds[i] = params.get(i).kind();
+            paramSlots[i] = nextSlot;
+            nextSlot += pKinds[i].slots();
+        }
+        boolean hasOptMask = cls.optionalParamBits(k) != 0;
+        int maskSlot = hasOptMask ? nextSlot++ : -1;
+        int nsSlot = nextSlot;
+        String factoryName = fastRecordFactoryName(k);
+        String desc = fastRecordFactoryDescriptor(name, pKinds, hasOptMask);
+        // Always non-synthetic: holds user preDelegateBody, delegateArgs, and any defaults.
+        emitter.beginMethod(
+                writer,
+                ctor.ownerId(),
+                ACC_PUBLIC | ACC_STATIC,
+                factoryName,
+                desc,
+                nsSlot + 1,
+                1,
+                nsSlot,
+                List.of());
+        MethodEmitContext ctx = emitter.ctx;
+        MethodVisitor mv = ctx.mv;
+        ctx.selfLocal = 0;
+        mv.visitVarInsn(ALOAD, 0);
+        mv.visitMethodInsn(INVOKEVIRTUAL, BABBLE_CLASS, "closure", "()L" + NAMESPACE + ";", false);
+        mv.visitVarInsn(ASTORE, nsSlot);
+
+        // Bind parameter vars directly to their JVM parameter slots (mutable captured params are
+        // excluded by TypeHierarchyIndex so no param requires a closure cell); declare remaining
+        // constructor locals (e.g. preDelegateBody locals).
+        for (int i = 0; i < params.size(); i++) {
+            HirVar variable = params.get(i).var();
+            if (variable != null) {
+                ctx.slots.put(variable.id(), paramSlots[i]);
+            }
+        }
+        emitter.declareVariables(ctor.declaredVars());
+        int optBit = 0;
+        for (int i = 0; i < params.size(); i++) {
+            HirParam p = params.get(i);
+            if (hasOptMask && p.defaultValue() != null) {
+                emitDefaultArgCheck(mv, ctx, p, paramSlots[i], maskSlot, optBit++);
+            }
+        }
+
+        if (!ctor.preDelegateBody().isEmpty()) {
+            emitter.statements(ctor.preDelegateBody());
+            popOn(mv, ctx.stackKind);
+        }
+
+        int targetIdx = ctor.delegateIndex();
+        org.babblelang.ir.hir.HirConstructor targetCtor = cls.constructors().get(targetIdx);
+        List<HirParam> targetParams = targetCtor.params();
+        PrimitiveKind[] targetKinds = new PrimitiveKind[targetParams.size()];
+        for (int i = 0; i < targetParams.size(); i++) {
+            targetKinds[i] = targetParams.get(i).kind();
+        }
+        int targetOptBits = cls.optionalParamBits(targetIdx);
+        boolean targetHasOptMask = targetOptBits != 0;
+
+        mv.visitVarInsn(ALOAD, 0);
+        mv.visitVarInsn(ALOAD, 1);
+        emitter.calls.emitBoundTypedArgs(
+                CallEmitter.callArgExprs(ctor.delegateArgs()), ctor.delegateBinding(), targetKinds);
+        if (targetHasOptMask) {
+            ConstantPool.pushInt(
+                    mv,
+                    ctor.delegateBinding() != null
+                            ? ctor.delegateBinding().specMaskFor(targetOptBits, targetKinds.length)
+                            : 0);
+        }
+        ctx.line(ctor.line());
+        mv.visitMethodInsn(
+                INVOKESTATIC,
+                name,
+                fastRecordFactoryName(targetIdx),
+                fastRecordFactoryDescriptor(name, targetKinds, targetHasOptMask),
+                false);
+        // FieldInitAnalysis forbids post-delegation statements on record delegating init.
+        mv.visitInsn(ARETURN);
+        ctx.finish();
+    }
+
+    private void emitDefaultArgCheck(
+            MethodVisitor mv,
+            MethodEmitContext ctx,
+            HirParam p,
+            int paramSlot,
+            int maskSlot,
+            int optBit) {
+        ctx.line(p.line());
+        Label haveValue = new Label();
+        mv.visitVarInsn(ILOAD, maskSlot);
+        ConstantPool.pushInt(mv, 1 << optBit);
+        mv.visitInsn(IAND);
+        mv.visitJumpInsn(IFEQ, haveValue);
+        emitter.emitAs(p.defaultValue(), p.kind());
+        if (p.kind() == PrimitiveKind.NONE && p.wideningRank() >= 0) {
+            emitWidenBoxed(mv, p.wideningRank());
+        }
+        storeKindOn(mv, p.kind(), paramSlot);
+        mv.visitLabel(haveValue);
+    }
+
+    private void emitDirectInitAllocAndReturn(
+            MethodVisitor m, int ctorIndex, List<HirParam> params, int[] paramSlots) {
+        m.visitTypeInsn(NEW, name);
+        m.visitInsn(DUP);
+        m.visitVarInsn(ALOAD, 0);
+        m.visitVarInsn(ALOAD, 1);
+        for (int i = 0; i < params.size(); i++) {
+            loadKindOn(m, params.get(i).kind(), paramSlots[i]);
+        }
+        for (int t = 0; t < rootInitTagCount(ctorIndex); t++) {
+            m.visitInsn(ICONST_0);
+        }
+        m.visitMethodInsn(INVOKESPECIAL, name, "<init>", rootInitDescriptor(ctorIndex), false);
+        m.visitInsn(ARETURN);
     }
 
     private void emitFastRecordAllocAndReturn(

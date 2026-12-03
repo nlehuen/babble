@@ -720,7 +720,7 @@ final class CallEmitter {
         mv.visitMethodInsn(
                 INVOKESTATIC,
                 r.classJvmName(),
-                "$new",
+                ClassGen.fastRecordFactoryName(r.ctorIndex()),
                 fastRecordFactoryDescriptor(r.classJvmName(), r.paramKinds(), r.hasOptionalMask()),
                 false);
         mc.stackKind = PrimitiveKind.NONE;
@@ -1035,7 +1035,7 @@ final class CallEmitter {
         return new BoundArgTemps(tempLocals, argKinds);
     }
 
-    private void emitBoundTypedArgs(
+    void emitBoundTypedArgs(
             List<HirExpr> sourceArgs,
             LoweringTargets.ArgumentBinding binding,
             PrimitiveKind[] targetKinds) {

@@ -383,15 +383,16 @@ public final class WasmMemberEmitter {
         for (HirVar cv : ci.hir.capturedVars()) {
             fe.emitCapturePush(cv, rn.meta().line());
         }
+        WasmConstructorEmitter.CtorInfo ctor = ci.ctors.get(rn.ctorIndex());
         emitBoundParams(
-                ci.hir.params(),
-                ci.ctorHasOptMask,
+                ctor.params,
+                ctor.hasOptMask,
                 false,
                 rn.args(),
                 null,
                 rn.binding(),
                 rn.meta().line());
-        c.call(ci.directCtorIdx);
+        c.call(ctor.directFuncIdx);
         ctx.stackKind = PrimitiveKind.NONE;
     }
 

@@ -114,6 +114,8 @@ public class JacocoCoverageAccuracyTestCase {
                     assert(v.norm2() == 25)
                     def s = tp.Scaled(5)
                     assert(s.scale() == 10)
+                    def dr = tp.Derived(3)
+                    assert(dr.total() == 10)
                     """);
         }
     }
@@ -314,7 +316,14 @@ public class JacocoCoverageAccuracyTestCase {
                     "    def scale = fn (): int -> (", // 34
                     "        this.x * this.factor", // 35
                     "    )", // 36
-                    ")"); // 37
+                    ")", // 37
+                    "export def Derived = record (x: int, y: int) (", // 38
+                    "    def doubled: int = this.x * 2", // 39
+                    "    init (n: int) -> (this(n, n + 1))", // 40
+                    "    def total = fn (): int -> (", // 41
+                    "        this.doubled + this.y", // 42
+                    "    )", // 43
+                    ")"); // 44
 
     @BeforeAll
     static void runUnderStockJacocoAgent() throws Exception {
@@ -737,12 +746,21 @@ public class JacocoCoverageAccuracyTestCase {
         assertLineBranches(sf, 33, 1, 2);
         assertLineStatus(sf, 34, ICounter.EMPTY);
         assertLineStatus(sf, 35, ICounter.FULLY_COVERED);
+
+        // Fast record Derived with derived body def field, pure method, and delegating init:
+        // derived field line 39, delegating init line 40, and method body line 42 are covered;
+        // static method def header line 41 emits no phantom line number in <init> or cls$*.
+        assertLineStatus(sf, 39, ICounter.FULLY_COVERED);
+        assertLineStatus(sf, 40, ICounter.FULLY_COVERED);
+        assertLineStatus(sf, 41, ICounter.EMPTY);
+        assertLineStatus(sf, 42, ICounter.FULLY_COVERED);
     }
 
     @Test
     void fastRecordClassBodiesEmitNoDeadMethodConstantLoads() throws Exception {
         Path scriptClassFile;
         Path scaledClassFile;
+        Path derivedClassFile;
         try (Stream<Path> walk = Files.walk(tempDir.resolve("classes"))) {
             List<Path> classFiles = walk.filter(p -> p.toString().endsWith(".class")).toList();
             scriptClassFile =
@@ -754,6 +772,11 @@ public class JacocoCoverageAccuracyTestCase {
             scaledClassFile =
                     classFiles.stream()
                             .filter(p -> p.getFileName().toString().endsWith("$Scaled.class"))
+                            .findFirst()
+                            .orElseThrow();
+            derivedClassFile =
+                    classFiles.stream()
+                            .filter(p -> p.getFileName().toString().endsWith("$Derived.class"))
                             .findFirst()
                             .orElseThrow();
         }
@@ -790,6 +813,18 @@ public class JacocoCoverageAccuracyTestCase {
             }
         }
 
+        List<MethodNode> derivedBodies =
+                cn.methods.stream()
+                        .filter(m -> m.name.startsWith("cls$") && m.name.contains("$Derived$"))
+                        .toList();
+        Assertions.assertEquals(
+                2, derivedBodies.size(), "Expected 2 synthetic cls$*$Derived$<k> adapters");
+        for (MethodNode dm : derivedBodies) {
+            Assertions.assertTrue(
+                    (dm.access & Opcodes.ACC_SYNTHETIC) != 0, dm.name + " should be ACC_SYNTHETIC");
+            assertNoMethodConstantGetstatic(dm);
+        }
+
         ClassNode scaledCn = new ClassNode();
         new ClassReader(Files.readAllBytes(scaledClassFile)).accept(scaledCn, 0);
         MethodNode scaledNew =
@@ -801,6 +836,34 @@ public class JacocoCoverageAccuracyTestCase {
                 0,
                 scaledNew.access & Opcodes.ACC_SYNTHETIC,
                 "Scaled.$new has a default parameter expression so must not be ACC_SYNTHETIC");
+
+        ClassNode derivedCn = new ClassNode();
+        new ClassReader(Files.readAllBytes(derivedClassFile)).accept(derivedCn, 0);
+        MethodNode derivedInit =
+                derivedCn.methods.stream()
+                        .filter(m -> m.name.equals("<init>"))
+                        .findFirst()
+                        .orElseThrow();
+        assertNoMethodConstantGetstatic(derivedInit);
+        for (AbstractInsnNode insn = derivedInit.instructions.getFirst();
+                insn != null;
+                insn = insn.getNext()) {
+            if (insn instanceof LineNumberNode lnn) {
+                Assertions.assertNotEquals(
+                        41,
+                        lnn.line,
+                        "Derived.<init> must not emit a line number for static method def line 41");
+            }
+        }
+        MethodNode derivedNew1 =
+                derivedCn.methods.stream()
+                        .filter(m -> m.name.equals("$new$1"))
+                        .findFirst()
+                        .orElseThrow();
+        Assertions.assertEquals(
+                0,
+                derivedNew1.access & Opcodes.ACC_SYNTHETIC,
+                "Derived.$new$1 holds user delegating init code so must not be ACC_SYNTHETIC");
     }
 
     private static void assertNoMethodConstantGetstatic(MethodNode mn) {

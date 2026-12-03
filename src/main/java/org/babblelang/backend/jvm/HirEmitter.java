@@ -137,7 +137,7 @@ final class HirEmitter {
         }
         for (ClassGen gen : classGens.values()) {
             gen.emitInterfaceBridges();
-            gen.emitFastRecordConstructor();
+            gen.emitFastRecordConstructors();
         }
         entries.drainPendingMethods();
         constantPool.emitClinit(classWriter);
@@ -902,7 +902,9 @@ final class HirEmitter {
             emitStaticBlock(cls.staticBlock());
         } else {
             if (gen != null) {
-                if (gen.usesDirectCtorInit() || gen.hasFinalHeaderFields()) {
+                if (gen.usesDirectCtorInit()
+                        || gen.hasFinalHeaderFields()
+                        || cls.isFastConstructor(0)) {
                     mv.visitInsn(ACONST_NULL);
                 } else {
                     emitInstanceFactory(gen);

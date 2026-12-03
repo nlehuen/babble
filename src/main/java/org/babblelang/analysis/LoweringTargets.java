@@ -641,17 +641,21 @@ public final class LoweringTargets {
     }
 
     /**
-     * Direct fast constructor target for a capture-free method-only compiled {@code record} ({@code
+     * Direct fast constructor target for a capture-free compiled {@code record} ({@code
      * BIP014-I4}).
      */
     public record RecordNewTarget(
-            String classTypeId, PrimitiveKind[] paramKinds, int optionalParamBits) {
+            String classTypeId,
+            int ctorIndex,
+            PrimitiveKind[] paramKinds,
+            int optionalParamBits,
+            boolean plainRecord) {
         public RecordNewTarget {
             paramKinds = paramKinds != null ? paramKinds.clone() : new PrimitiveKind[0];
         }
 
         public RecordNewTarget(String classTypeId, PrimitiveKind[] paramKinds) {
-            this(classTypeId, paramKinds, 0);
+            this(classTypeId, 0, paramKinds, 0, true);
         }
     }
 

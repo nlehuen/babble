@@ -277,10 +277,6 @@ fn run () -> int {nothrow unique}
 fn run () -> int {nothrow unique}
   (class-ref LR)
   (block (def $sr_u0_0 1:int))
-  (get-field (call name(R) 3:int).x)
-  (block
-    (def $this (call name(R) 3:int))
-    (get-field var($this).x))
   1:int
 ```
 
@@ -289,7 +285,7 @@ fn run () -> int {nothrow unique}
 fn run () -> int {nothrow unique}
   (class-ref LR)
   (block
-    (def $cse0 (call name(R) 3:int))
+    (def $cse0 (record-new R 3:int))
     (def u2 (get-field var($cse0).x)))
   1:int
 ```

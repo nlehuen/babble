@@ -596,6 +596,8 @@ public final class HirRewriter {
                                 r.classId(),
                                 r.classTypeId(),
                                 r.classJvmName(),
+                                r.ctorIndex(),
+                                r.plainRecord(),
                                 ncr,
                                 r.classRefIsInstance(),
                                 r.paramKinds(),

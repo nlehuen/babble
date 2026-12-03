@@ -516,6 +516,8 @@ final class HirConvertMaterializer {
                                 r.classId(),
                                 r.classTypeId(),
                                 r.classJvmName(),
+                                r.ctorIndex(),
+                                r.plainRecord(),
                                 nc,
                                 r.classRefIsInstance(),
                                 r.paramKinds(),

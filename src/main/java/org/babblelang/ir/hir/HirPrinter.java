@@ -602,6 +602,9 @@ public final class HirPrinter {
             }
             case HirExpr.RecordNew r -> {
                 sb.append("(record-new ").append(r.classTypeId());
+                if (r.ctorIndex() > 0) {
+                    sb.append('#').append(r.ctorIndex());
+                }
                 printArgs(sb, r.args(), depth + 1);
                 sb.append(')');
             }

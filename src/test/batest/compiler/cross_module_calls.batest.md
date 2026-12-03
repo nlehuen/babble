@@ -46,6 +46,19 @@ export def bigSq = fn (x: double): double -> ( if x < 0.0 then ( return x * x );
 export def K_DYN: int = 7
 ```
 
+```babble
+;; babble module=ray2.ba
+export def Ray2 = record (ox: double, dx: double) (
+    def invDx: double = 1.0 / this.dx
+
+    init (dx: double) -> (
+        this(0.0, dx)
+    )
+
+    def at = fn (t: double): double -> ( this.ox + this.dx * t )
+)
+```
+
 ## In-module function call
 
 ```babble
@@ -559,4 +572,46 @@ fn f () -> int {io}
   (+:int (+:int (export (block
           (call name(println) "side")
           name(geo)).K_INT) (export name(dyn).K_DYN)) (if (<>:bool (export name(geo).K_NULLABLE) null) 1:int 0:int))
+```
+
+## Cross-module derived-field record with delegating init and inlined method
+
+```babble
+def r2 = import("ray2.ba")
+def f = fn (d: double): double -> (
+    def r0 = r2.Ray2(1.0, d)
+    def r1 = r2.Ray2(d)
+    r0.at(2.0) + r1.invDx
+)
+println(f(4.0))
+```
+
+```stdout
+9.25
+```
+
+```hir
+;; hir -O0 fn=f
+fn f (d:double) -> double {nothrow unique}
+  (def r0 (record-new ray2$ba$C0$Ray2 1.0:double var(d)))
+  (def r1 (record-new ray2$ba$C0$Ray2#1 var(d)))
+  (+:double (call-method var(r0).at 2.0:double) (get-field var(r1).invDx))
+```
+
+```hir
+;; hir -O1 fn=f
+fn f (d:double) -> double {nothrow unique}
+  (def r0 (record-new ray2$ba$C0$Ray2 1.0:double var(d)))
+  (def r1 (record-new ray2$ba$C0$Ray2#1 var(d)))
+  (+:double (+:double (get-field var(r0).ox) (*:double (get-field var(r0).dx) 2.0:double)) (get-field var(r1).invDx))
+```
+
+```hir
+;; hir -O2 fn=f
+fn f (d:double) -> double {nothrow unique}
+  (block
+    (def $cse0 (export name(r2).Ray2))
+    (def r0 (record-new ray2$ba$C0$Ray2 1.0:double var(d)))
+    (def r1 (record-new ray2$ba$C0$Ray2#1 var(d))))
+  (+:double (+:double (get-field var(r0).ox) (*:double (get-field var(r0).dx) 2.0:double)) (get-field var(r1).invDx))
 ```

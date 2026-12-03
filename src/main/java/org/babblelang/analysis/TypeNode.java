@@ -184,14 +184,32 @@ public final class TypeNode {
     final Map<String, String> staticTypes = new LinkedHashMap<>();
 
     /**
+     * Per-constructor direct fast-factory metadata preserved across {@code detachAst()} for
+     * cross-module {@code RecordNew} dispatch ({@code BIP014-I4}).
+     */
+    public record FastCtor(int index, PrimitiveKind[] paramKinds, int optionalBits, boolean plain) {
+        public FastCtor {
+            paramKinds = paramKinds != null ? paramKinds.clone() : new PrimitiveKind[0];
+        }
+    }
+
+    /**
      * Converged lowering facts preserved across {@code detachAst()} for cross-module direct
      * dispatch ({@code BIP014-I4}).
      */
     boolean fastRecord;
 
-    PrimitiveKind[] fastRecordParamKinds;
-    int fastRecordOptionalBits;
+    final Map<Integer, FastCtor> fastCtors = new LinkedHashMap<>();
     final Map<String, PrimitiveKind> memberKinds = new LinkedHashMap<>();
+
+    public FastCtor fastCtor(int index) {
+        return fastCtors.get(index);
+    }
+
+    public boolean hasFastConstructors() {
+        return !fastCtors.isEmpty();
+    }
+
     final java.util.Set<String> definiteFields = new java.util.LinkedHashSet<>();
     final Map<String, LoweringTargets.FunctionSignature> methodSignatures = new LinkedHashMap<>();
     final Map<String, LoweringTargets.FunctionSignature> overloadMethodSignatures =
