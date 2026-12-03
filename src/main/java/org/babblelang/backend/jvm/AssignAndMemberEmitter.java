@@ -75,6 +75,13 @@ final class AssignAndMemberEmitter {
                         "Unexpected MEMBER def outside compiled class: " + d.name());
             }
             int idx = target.index();
+            if (c.constructorClass.isStaticMethodMember(idx)) {
+                if (valueNeeded) {
+                    c.constructorClass.loadStaticMethodMember(mv, idx);
+                }
+                c.stackKind = PrimitiveKind.NONE;
+                return;
+            }
             PrimitiveKind mk = c.constructorClass.memberKinds[idx];
             if (mk.isPrimitive()) {
                 if (!valueNeeded) {

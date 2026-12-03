@@ -651,3 +651,113 @@ fn f (n:int) -> int {injective unique}
   (record-new D var(n))
   (+:int var(n) 1:int)
 ```
+
+## Fast-record with derived body def fields and primary init lowers to RecordNew without SROA
+
+```babble
+def D = record (x: double, y: double = 2.0) (
+    def invY: double = 1.0 / this.y
+    private def prod: double
+    init ( this.prod = this.x / this.y )
+    def v = fn (): double -> ( this.prod )
+    def vPlus = fn (k: double): double -> ( this.prod + k )
+)
+def f = fn (a: double): double -> ( D(a).v() + D(a, 4.0).vPlus(1.0) )
+assert(f(8.0) == 7.0)
+```
+
+```hir
+;; hir -O0 fn=f
+fn f (a:double) -> double {nothrow unique}
+  (+:double (call-method (record-new D var(a)).v) (call-method (record-new D var(a) 4.0:double).vPlus 1.0:double))
+```
+
+```hir
+;; hir -O1,-O2 fn=f
+fn f (a:double) -> double {nothrow unique}
+  (+:double (block
+      (def $this#1 (record-new D var(a)))
+      (get-field var($this#1).prod)) (block
+      (def $this#2 (record-new D var(a) 4.0:double))
+      (+:double (get-field var($this#2).prod) 1.0:double)))
+```
+
+## Fast-record delegating init and multi-hop delegation lower to indexed RecordNew
+
+```babble
+def S = record (lo: int, hi: int, pad: int = 0) (
+    def w: int = this.hi - this.lo + this.pad
+    def sc = fn (k: int): int -> ( this.w * k )
+    init (c: int, ..., h: int = 3) -> ( def a = if h < 0 then ( -h ) else ( h ); this(hi: c + a, lo: c - a) )
+    init (s: string) -> ( this(c: 5) )
+)
+def f = fn (c: int): int -> ( S(c, 20).w + S(c).sc(2) + S("d").w )
+assert(f(5) == 33)
+```
+
+```hir
+;; hir -O0 fn=f
+fn f (c:int) -> int {nothrow unique}
+  (+:int (+:int (get-field (record-new S var(c) 20:int).w) (call-method (record-new S#1 var(c)).sc 2:int)) (get-field (record-new S#2 "d").w))
+```
+
+```hir
+;; hir -O1,-O2 fn=f
+fn f (c:int) -> int {nothrow unique}
+  (+:int (+:int (get-field (record-new S var(c) 20:int).w) (block
+        (def $this (record-new S#1 var(c)))
+        (*:int (get-field var($this).w) 2:int))) (get-field (record-new S#2 "d").w))
+```
+
+## Fast-record parameter cap allows 10 parameters and falls back at 11
+
+```babble
+def A = record (a: int, b: int, c: int, d: int, e: int, f: int, g: int, h: int, i: int, j: int) ( def s: int = this.a + this.j )
+def B = record (a: int, b: int, c: int, d: int, e: int, f: int, g: int, h: int, i: int, j: int, k: int) ( def s: int = this.a + this.k )
+def f = fn (x: int): int -> ( A(x, 2, 3, 4, 5, 6, 7, 8, 9, 10).s + B(x, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11).s )
+assert(f(1) == 23)
+```
+
+```hir
+;; hir -O0,-O1,-O2 fn=f
+fn f (x:int) -> int {nothrow unique}
+  (+:int (get-field (record-new A var(x) 2:int 3:int 4:int 5:int 6:int 7:int 8:int 9:int 10:int).s) (get-field (call name(B) var(x) 2:int 3:int 4:int 5:int 6:int 7:int 8:int 9:int 10:int 11:int).s))
+```
+
+## Throwing derived body def is never DCEd or bypassed by SROA
+
+```babble
+def Inv = record (x: int) (
+    def q: int = 100 // this.x
+)
+def f = fn (n: int): int -> (
+    def r = Inv(n)
+    n + 1
+)
+println(f(0))
+```
+
+```error
+java.lang.ArithmeticException: / by zero
+```
+
+```hir
+;; hir -O0 fn=f
+fn f (n:int) -> int {injective unique}
+  (def r (record-new Inv var(n)))
+  (+:int var(n) 1:int)
+```
+
+```hir
+;; hir -O1 fn=f
+fn f (n:int) -> int {injective unique}
+  (record-new Inv var(n))
+  (+:int var(n) 1:int)
+```
+
+```hir
+;; hir -O2 fn=f
+fn f (n:int) -> int {injective unique}
+  (record-new Inv var(n))
+  (+:int var(n) 1:int)
+```

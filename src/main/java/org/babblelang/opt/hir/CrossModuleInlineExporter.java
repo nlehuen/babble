@@ -138,7 +138,10 @@ final class CrossModuleInlineExporter {
             } else if (val instanceof HirExpr.ClassExpr ce) {
                 HirClass cls = module.clazz(ce.classId());
                 if (cls != null) {
-                    if (exports.contains(d.name()) && cls.fastRecord() && cls.jvmName() != null) {
+                    if (exports.contains(d.name())
+                            && cls.hasFastConstructors()
+                            && cls.allDefFieldsFinalSafe()
+                            && cls.jvmName() != null) {
                         collectCrossModuleRecordMethods(cls, module, result);
                     }
                     if (cls.staticBlock() != null && cls.capturedVars().isEmpty()) {
@@ -300,7 +303,11 @@ final class CrossModuleInlineExporter {
                 fn, EffectSet.EMPTY, module, new HashSet<>())) {
             return null;
         }
-        boolean fastRec = ownerCls != null && ownerCls.fastRecord() && ownerCls.jvmName() != null;
+        boolean fastRec =
+                ownerCls != null
+                        && ownerCls.hasFastConstructors()
+                        && ownerCls.allDefFieldsFinalSafe()
+                        && ownerCls.jvmName() != null;
         int allowedClassId = fastRec ? ownerCls.id() : -1;
         boolean[] ok = {true};
         for (HirExpr stmt : fn.body()) {
@@ -337,7 +344,7 @@ final class CrossModuleInlineExporter {
                     g.memberIndex(),
                     g.memberName(),
                     fk,
-                    true,
+                    !cls.shape().isMutable(g.memberIndex()),
                     true,
                     g.meta());
         }
@@ -349,6 +356,8 @@ final class CrossModuleInlineExporter {
                     -1,
                     r.classTypeId(),
                     cls.jvmName(),
+                    r.ctorIndex(),
+                    r.plainRecord(),
                     thisRef,
                     true,
                     r.paramKinds(),
@@ -397,6 +406,8 @@ final class CrossModuleInlineExporter {
                         -1,
                         r.classTypeId(),
                         fastCls.jvmName(),
+                        r.ctorIndex(),
+                        r.plainRecord(),
                         thisRef,
                         false,
                         r.paramKinds(),

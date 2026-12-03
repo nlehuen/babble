@@ -956,6 +956,9 @@ public final class HirCanonicalPrinter {
             }
             case HirExpr.RecordNew r -> {
                 sb.append("(record-new ").append(norm.recordName(r.classId(), r.classTypeId()));
+                if (r.ctorIndex() > 0) {
+                    sb.append('#').append(r.ctorIndex());
+                }
                 printArgs(sb, r.args(), norm, indent + 1);
                 sb.append(')');
             }

@@ -368,9 +368,23 @@ public final class HirVerifier {
             }
             case HirExpr.TypeApply t -> verifyExpr(module, t.inner(), inFunction, loopDepth);
             case HirExpr.RecordNew r -> {
-                if (r.classId() >= 0 && module.clazz(r.classId()) == null) {
+                if (r.ctorIndex() < 0) {
                     throw new IllegalStateException(
-                            "HirVerifier: unknown RecordNew classId " + r.classId());
+                            "HirVerifier: negative RecordNew ctorIndex " + r.ctorIndex());
+                }
+                if (r.classId() >= 0) {
+                    HirClass cls = module.clazz(r.classId());
+                    if (cls == null) {
+                        throw new IllegalStateException(
+                                "HirVerifier: unknown RecordNew classId " + r.classId());
+                    }
+                    if (!cls.isFastConstructor(r.ctorIndex())) {
+                        throw new IllegalStateException(
+                                "HirVerifier: non-fast RecordNew ctorIndex "
+                                        + r.ctorIndex()
+                                        + " on "
+                                        + cls.shape().name());
+                    }
                 }
                 if (r.classJvmName() == null) {
                     throw new IllegalStateException("HirVerifier: null RecordNew classJvmName");

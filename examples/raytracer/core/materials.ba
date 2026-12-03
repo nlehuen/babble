@@ -14,7 +14,7 @@ export def Lambertian = record (albedo: Vec3) implements Material (
         if scatterDirection.nearZero() then (
             scatterDirection = rec.normal
         )
-        Scatter(this.albedo, Ray.make(rec.p, scatterDirection), Vec3.zero, true)
+        Scatter(this.albedo, Ray(rec.p, scatterDirection), Vec3.zero, true)
     )
 
     def kind = fn (): string -> ("lambertian")
@@ -35,7 +35,7 @@ export def Metal = record (albedo: Vec3, fuzz: double = 0.0) implements Material
         var reflected: Vec3 = rIn.dir.reflect(rec.normal)
         reflected = reflected.unit() + Vec3.randomUnitVector(rng) * this.clampedFuzz
         if reflected.dot(rec.normal) > 0.0 then (
-            Scatter(this.albedo, Ray.make(rec.p, reflected))
+            Scatter(this.albedo, Ray(rec.p, reflected))
         ) else (
             null
         )
@@ -64,7 +64,7 @@ export def Dielectric = record (refractionIndex: double) implements Material (
         ) else (
             unitDirection.refract(rec.normal, ri)
         )
-        Scatter(Vec3.one, Ray.make(rec.p, direction))
+        Scatter(Vec3.one, Ray(rec.p, direction))
     )
 
     def kind = fn (): string -> ("dielectric")
@@ -116,7 +116,7 @@ export def Toon = record (
         if this.aoProb > 0.0 and rng.nextDouble() < this.aoProb then (
             var direction: Vec3 = rec.normal + Vec3.randomUnitVector(rng)
             if direction.nearZero() then (direction = rec.normal)
-            return Scatter(shaded, Ray.make(rec.p, direction))
+            return Scatter(shaded, Ray(rec.p, direction))
         )
         Scatter.emit(shaded)
     )

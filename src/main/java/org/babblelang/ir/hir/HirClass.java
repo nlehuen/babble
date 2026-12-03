@@ -32,6 +32,7 @@ public record HirClass(
         boolean allDefFieldsFinalSafe,
         HirStaticBlock staticBlock,
         boolean fastRecord,
+        int fastConstructorMask,
         int line) {
     public HirClass {
         implementedJvmInterfaces = List.copyOf(implementedJvmInterfaces);
@@ -64,13 +65,39 @@ public record HirClass(
 
     /** Bitmask of primary-constructor parameters that declare a default value. */
     public int optionalParamBits() {
+        return optionalParamBits(0);
+    }
+
+    /** Bitmask of constructor {@code ctorIndex} parameters that declare a default value. */
+    public int optionalParamBits(int ctorIndex) {
+        List<HirParam> ctorParams =
+                ctorIndex >= 0 && ctorIndex < constructors.size()
+                        ? constructors.get(ctorIndex).params()
+                        : params;
         int bits = 0;
-        for (int i = 0; i < params.size() && i < 32; i++) {
-            if (params.get(i).defaultValue() != null) {
+        for (int i = 0; i < ctorParams.size() && i < 32; i++) {
+            if (ctorParams.get(i).defaultValue() != null) {
                 bits |= (1 << i);
             }
         }
         return bits;
+    }
+
+    /**
+     * Whether at least one constructor of this {@code record} emits a direct {@code $new} factory.
+     */
+    public boolean hasFastConstructors() {
+        return fastRecord || fastConstructorMask != 0;
+    }
+
+    /**
+     * Whether constructor {@code ctorIndex} emits a direct {@code $new} / {@code $new$<k>} factory.
+     */
+    public boolean isFastConstructor(int ctorIndex) {
+        if (ctorIndex < 0 || ctorIndex >= 32) {
+            return false;
+        }
+        return (fastConstructorMask & (1 << ctorIndex)) != 0 || (ctorIndex == 0 && fastRecord);
     }
 
     public String methodName(String member) {
@@ -108,6 +135,7 @@ public record HirClass(
                 allDefFieldsFinalSafe,
                 newStatic,
                 fastRecord,
+                fastConstructorMask,
                 line);
     }
 }

@@ -82,7 +82,12 @@ final class MethodEntryEmitter {
         for (int k = 0; k < ctors.size(); k++) {
             org.babblelang.ir.hir.HirConstructor ctor = ctors.get(k);
             String method = methods[k];
-            if (ctor.isDelegating()) {
+            if (gen != null && cls.isFastConstructor(k)) {
+                if (!ctor.isDelegating() && gen.usesDirectCtorInit()) {
+                    pendingMethods.add(() -> generateRootJvmInit(cls, gen, ctor));
+                }
+                pendingMethods.add(() -> generateFastRecordCtorWrapper(cls, gen, ctor, method));
+            } else if (ctor.isDelegating()) {
                 String targetMethod = methods[ctor.delegateIndex()];
                 pendingMethods.add(
                         () -> generateDelegatingWrapper(cls, gen, ctor, method, targetMethod));
@@ -804,6 +809,128 @@ final class MethodEntryEmitter {
         ctx.finish();
     }
 
+    /**
+     * Emits a synthetic {@code CLASS_BODY_DESCRIPTOR} adapter ({@code cls$*$<Name>[$<k>]}) that
+     * unpacks dynamic {@code Object[]}/named arguments via {@code Arguments.binder} and delegates
+     * to {@code <Name>.$new[/$<k>]}, keeping all user constructor logic and default expressions in
+     * a single non-synthetic method for JaCoCo accuracy and zero bytecode duplication.
+     */
+    private void generateFastRecordCtorWrapper(
+            HirClass cls, ClassGen gen, org.babblelang.ir.hir.HirConstructor ctor, String method) {
+        MethodVisitor mv =
+                emitter.classWriter.visitMethod(
+                        ACC_STATIC | ACC_SYNTHETIC, method, CLASS_BODY_DESCRIPTOR, null, null);
+        mv.visitCode();
+        List<HirParam> params = ctor.params();
+        int count = params.size();
+        String[] paramNames = ctor.paramNames();
+        int kwStart = ctor.keywordOnlyStart();
+        int nextSlot = FN_NS; // 6: after SELF(0), INSTANCE(1), FN_RT(2), ARGS(3), NAMES(4), CS(5)
+        int binder = nextSlot++;
+        emitter.constantPool.emitStringArray(mv, paramNames);
+        if (kwStart < count) {
+            ConstantPool.pushInt(mv, kwStart);
+            mv.visitVarInsn(ALOAD, ARGS);
+            mv.visitVarInsn(ALOAD, NAMES);
+            mv.visitMethodInsn(
+                    INVOKESTATIC,
+                    ARGUMENTS,
+                    "binder",
+                    "([Ljava/lang/String;I[Ljava/lang/Object;[Ljava/lang/String;)L" + BINDER + ";",
+                    false);
+        } else {
+            mv.visitVarInsn(ALOAD, ARGS);
+            mv.visitVarInsn(ALOAD, NAMES);
+            mv.visitMethodInsn(
+                    INVOKESTATIC,
+                    ARGUMENTS,
+                    "binder",
+                    "([Ljava/lang/String;[Ljava/lang/Object;[Ljava/lang/String;)L" + BINDER + ";",
+                    false);
+        }
+        mv.visitVarInsn(ASTORE, binder);
+
+        boolean hasOptMask = cls.optionalParamBits(ctor.index()) != 0;
+        int maskSlot = hasOptMask ? nextSlot++ : -1;
+        if (maskSlot >= 0) {
+            mv.visitInsn(ICONST_0);
+            mv.visitVarInsn(ISTORE, maskSlot);
+        }
+        int rawSlot = nextSlot++;
+        int[] argSlots = new int[count];
+        PrimitiveKind[] pKinds = new PrimitiveKind[count];
+        int optBit = 0;
+        for (int i = 0; i < count; i++) {
+            HirParam param = params.get(i);
+            PrimitiveKind pk = param.kind();
+            pKinds[i] = pk;
+            int argSlot = nextSlot;
+            nextSlot += pk.slots();
+            argSlots[i] = argSlot;
+            if (param.defaultValue() != null) {
+                mv.visitVarInsn(ALOAD, binder);
+                ConstantPool.pushInt(mv, i);
+                mv.visitMethodInsn(INVOKEVIRTUAL, BINDER, "take", "(I)Ljava/lang/Object;", false);
+                mv.visitVarInsn(ASTORE, rawSlot);
+                Label present = new Label();
+                Label done = new Label();
+                mv.visitVarInsn(ALOAD, rawSlot);
+                mv.visitFieldInsn(GETSTATIC, ARGUMENTS, "MISSING", "Ljava/lang/Object;");
+                mv.visitJumpInsn(IF_ACMPNE, present);
+                mv.visitVarInsn(ILOAD, maskSlot);
+                ConstantPool.pushInt(mv, 1 << optBit);
+                mv.visitInsn(IOR);
+                mv.visitVarInsn(ISTORE, maskSlot);
+                emitDefaultValueOn(mv, pk);
+                storeKindOn(mv, pk, argSlot);
+                mv.visitJumpInsn(GOTO, done);
+                mv.visitLabel(present);
+                mv.visitVarInsn(ALOAD, rawSlot);
+                if (param.wideningRank() >= 0) {
+                    emitWidenBoxed(mv, param.wideningRank());
+                }
+                if (pk.isPrimitive()) {
+                    unboxOn(mv, pk);
+                }
+                storeKindOn(mv, pk, argSlot);
+                mv.visitLabel(done);
+                optBit++;
+            } else {
+                mv.visitVarInsn(ALOAD, binder);
+                ConstantPool.pushInt(mv, i);
+                mv.visitMethodInsn(
+                        INVOKEVIRTUAL, BINDER, "takeRequired", "(I)Ljava/lang/Object;", false);
+                if (param.wideningRank() >= 0) {
+                    emitWidenBoxed(mv, param.wideningRank());
+                }
+                if (pk.isPrimitive()) {
+                    unboxOn(mv, pk);
+                }
+                storeKindOn(mv, pk, argSlot);
+            }
+        }
+        mv.visitVarInsn(ALOAD, binder);
+        mv.visitMethodInsn(INVOKEVIRTUAL, BINDER, "rejectLeftovers", "()V", false);
+
+        mv.visitVarInsn(ALOAD, SELF);
+        mv.visitVarInsn(ALOAD, FN_RT);
+        for (int i = 0; i < count; i++) {
+            loadKindOn(mv, pKinds[i], argSlots[i]);
+        }
+        if (maskSlot >= 0) {
+            mv.visitVarInsn(ILOAD, maskSlot);
+        }
+        mv.visitMethodInsn(
+                INVOKESTATIC,
+                gen.name,
+                ClassGen.fastRecordFactoryName(ctor.index()),
+                fastRecordFactoryDescriptor(gen.name, pKinds, hasOptMask),
+                false);
+        mv.visitInsn(ARETURN);
+        mv.visitMaxs(0, 0);
+        mv.visitEnd();
+    }
+
     private void generateDirectRootWrapper(
             HirClass cls, ClassGen gen, org.babblelang.ir.hir.HirConstructor ctor, String method) {
         MethodEmitContext ctx = emitter.ctx;
@@ -880,9 +1007,10 @@ final class MethodEntryEmitter {
                 2,
                 nsSlot,
                 cls.capturedVars());
+        List<HirExpr> bodyStmts = nonStaticMethodBodyStmts(cls, gen);
         MethodEmitContext ctx = emitter.ctx;
         MethodVisitor mv = ctx.mv;
-        if (cls.body().isEmpty() && ctor.body().isEmpty()) {
+        if (bodyStmts.isEmpty() && ctor.body().isEmpty()) {
             markGenerated(mv);
         }
         ctx.selfLocal = 1;
@@ -1000,16 +1128,32 @@ final class MethodEntryEmitter {
             }
         }
 
-        if (!cls.body().isEmpty()) {
-            emitter.statements(cls.body());
-            popOn(mv, ctx.stackKind);
+        for (HirExpr stmt : bodyStmts) {
+            emitter.emitStmt(stmt);
         }
         if (!ctor.body().isEmpty()) {
-            emitter.statements(ctor.body());
-            popOn(mv, ctx.stackKind);
+            for (HirExpr stmt : ctor.body()) {
+                emitter.emitStmt(stmt);
+            }
         }
         mv.visitInsn(RETURN);
         ctx.finish();
+    }
+
+    private static List<HirExpr> nonStaticMethodBodyStmts(HirClass cls, ClassGen gen) {
+        if (cls.body().isEmpty()) {
+            return List.of();
+        }
+        List<HirExpr> out = new ArrayList<>(cls.body().size());
+        for (HirExpr stmt : cls.body()) {
+            if (stmt instanceof HirExpr.Def d
+                    && d.target().kind() == org.babblelang.analysis.LoweringTargets.DefKind.MEMBER
+                    && gen.isStaticMethodMember(d.target().index())) {
+                continue;
+            }
+            out.add(stmt);
+        }
+        return out;
     }
 
     private static boolean hasAnyDefault(List<HirParam> params) {

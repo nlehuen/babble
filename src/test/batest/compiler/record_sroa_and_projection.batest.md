@@ -266,17 +266,41 @@ assert(run(1) == "1:2:3:4:true:A:ok")
 ```
 
 ```hir
-;; hir -O0,-O1 fn=run
+;; hir -O0 fn=run
 fn run (k:int) -> obj {pure unique}
-  (def p (call name(Pack) (call name(byte) var(k)) (call name(short) (+:int var(k) 1:int)) (+:int var(k) 2:int) (call name(long) (+:int var(k) 3:int)) (call name(float) var(k)) (call name(double) var(k)) (>:bool var(k) 0:int) 'A' "ok"))
+  (def p (record-new Pack (call name(byte) var(k)) (call name(short) (+:int var(k) 1:int)) (+:int var(k) 2:int) (call name(long) (+:int var(k) 3:int)) (call name(float) var(k)) (call name(double) var(k)) (>:bool var(k) 0:int) 'A' "ok"))
   (+:obj (+:obj (+:obj (+:obj (+:obj (+:obj (+:obj (+:obj (+:obj (+:obj (+:obj (+:obj (+:obj "" (get-field var(p).b)) ":") (get-field var(p).s)) ":") (get-field var(p).i)) ":") (get-field var(p).l)) ":") (get-field var(p).z)) ":") (get-field var(p).c)) ":") (get-field var(p).t))
+```
+
+```hir
+;; hir -O1 fn=run
+fn run (k:int) -> obj {pure unique}
+  (block
+    (def $sr_p_0 (call name(byte) var(k)))
+    (def $sr_p_1 (call name(short) (+:int var(k) 1:int)))
+    (def $sr_p_2 (+:int var(k) 2:int))
+    (def $sr_p_3 (call name(long) (+:int var(k) 3:int)))
+    (call name(float) var(k))
+    (call name(double) var(k))
+    (def $sr_p_6 (>:bool var(k) 0:int))
+    (def $sr_p_7 'A')
+    (def $sr_p_8 "ok"))
+  (+:obj (+:obj (+:obj (+:obj (+:obj (+:obj (+:obj (+:obj (+:obj (+:obj (+:obj (+:obj (+:obj "" var($sr_p_0)) ":") var($sr_p_1)) ":") var($sr_p_2)) ":") var($sr_p_3)) ":") var($sr_p_6)) ":") var($sr_p_7)) ":") var($sr_p_8))
 ```
 
 ```hir
 ;; hir -O2 fn=run
 fn run (k:int) -> obj {pure unique}
-  (def p (call name(Pack) (call name(byte) var(k)) (call name(short) (+:int var(k) 1:int)) (+:int var(k) 2:int) (call name(long) (+:int var(k) 3:int)) (call name(float) var(k)) (call name(double) var(k)) (>:bool var(k) 0:int) 'A' "ok"))
-  (+:obj (+:obj (+:obj (+:obj (+:obj (+:obj (+:obj (+:obj (+:obj (+:obj (+:obj (+:obj (+:obj "" (get-field var(p).b)) ":") (get-field var(p).s)) ":") (get-field var(p).i)) ":") (get-field var(p).l)) ":") (get-field var(p).z)) ":") (get-field var(p).c)) ":") (get-field var(p).t))
+  (block
+    (def $sr_p_0 (call name(byte) var(k)))
+    (def $sr_p_1 (call name(short) (+:int var(k) 1:int)))
+    (def $sr_p_2 (+:int var(k) 2:int))
+    (def $sr_p_3 (call name(long) (+:int var(k) 3:int)))
+    (call name(float) var(k))
+    (call name(double) var(k))
+    (def $sr_p_6 (>:bool var(k) 0:int))
+    (def $sr_p_8 "ok"))
+  (+:obj (+:obj (+:obj (+:obj (+:obj (+:obj (+:obj (+:obj (+:obj (+:obj (+:obj (+:obj (+:obj "" var($sr_p_0)) ":") var($sr_p_1)) ":") var($sr_p_2)) ":") var($sr_p_3)) ":") var($sr_p_6)) ":") 'A') ":") "ok")
 ```
 
 ## Escaping records must stay boxed for return, equality, identity, and collections

@@ -281,7 +281,11 @@ public final class FbipReusePass implements HirPass {
             int[] rewrites) {
         // Soundness gate: EffectChecker enforces strict unaliased uniqueness on unique params ONLY
         // when the record type is NOT deeply immutable (i.e. contains at least one mutable field).
-        if (r.meta().deeplyImmutable() || r.meta().frozen() || r.classId() < 0) {
+        if (!r.plainRecord()
+                || r.ctorIndex() != 0
+                || r.meta().deeplyImmutable()
+                || r.meta().frozen()
+                || r.classId() < 0) {
             return r;
         }
         HirParam targetParam = uniqueByTypeId.get(r.classTypeId());

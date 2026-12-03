@@ -1006,13 +1006,14 @@ public sealed interface HirExpr
     // (BIP014-I4)
 
     /**
-     * Direct fast constructor call for a capture-free method-only compiled {@code record} ({@code
-     * BIP014-I4}).
+     * Direct fast constructor call for a capture-free compiled {@code record} ({@code BIP014-I4}).
      */
     record RecordNew(
             int classId,
             String classTypeId,
             String classJvmName,
+            int ctorIndex,
+            boolean plainRecord,
             HirExpr classRef,
             boolean classRefIsInstance,
             PrimitiveKind[] paramKinds,

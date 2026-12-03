@@ -472,7 +472,7 @@ public final class HirEffectAnalysis {
                 if (!r.meta().deeplyImmutable()) {
                     yield IrEffect.IMPURE_THROW;
                 }
-                if (r.binding() != null && r.binding().hasOmitted()) {
+                if (!r.plainRecord() || (r.binding() != null && r.binding().hasOmitted())) {
                     yield callEffect(r.meta().effects(), hasCheck);
                 }
                 yield hasCheck ? IrEffect.PURE_MAY_THROW : IrEffect.PURE_NOTHROW;

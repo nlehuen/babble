@@ -83,6 +83,8 @@ final class HirCallLowerer {
                         localClsId != null ? localClsId : -1,
                         recordNew.classTypeId(),
                         jvmName,
+                        recordNew.ctorIndex(),
+                        recordNew.plainRecord(),
                         lowerCalleeExpr(call),
                         false,
                         recordNew.paramKinds(),

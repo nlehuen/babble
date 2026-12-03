@@ -20,6 +20,7 @@ import org.babblelang.analysis.typed.TypedExpr;
 import org.babblelang.analysis.typed.TypedFieldDecl;
 import org.babblelang.analysis.typed.TypedParam;
 import org.babblelang.analysis.typed.TypedProgramTree;
+import org.babblelang.analysis.typed.TypedTreeWalk;
 import org.babblelang.analysis.typed.TypedTypeDecl;
 import org.babblelang.runtime.jvm.JavaTypes;
 
@@ -208,38 +209,110 @@ final class TypeHierarchyIndex {
         }
     }
 
+    static final int MAX_FAST_RECORD_PARAMS = 10;
+
     private void detectFastRecord(TypedTypeDecl decl) {
         TypeNode node = decl.typeNode();
-        if (!decl.isValueClass() || !decl.capturedBindings().isEmpty()) {
+        if (!decl.isValueClass()
+                || !decl.capturedBindings().isEmpty()
+                || !tree.lowering().isAllDefFieldsFinalSafe(decl.id())
+                || anyDefaultReferencesThis(decl)) {
             return;
         }
-        TypedCallable primary = null;
+        boolean pureMethodBodyOnly = isPureMethodBodyOnly(decl, node);
+        Map<Integer, TypedCallable> byIndex = new LinkedHashMap<>();
         for (TypedCallable init : decl.inits()) {
-            if (init.isPrimaryConstructor()) {
-                primary = init;
-                break;
+            if (init.ctorIndex() >= 0) {
+                byIndex.put(init.ctorIndex(), init);
             }
         }
-        if (primary == null) {
+        if (byIndex.isEmpty()) {
             return;
         }
-        for (BindingId b : primary.declaredFrameBindings()) {
-            BindingInfo bi = tree.bindingInfo(b);
-            if (bi != null && bi.isCaptured()) {
-                return;
+        // Pass 1: root (non-delegating) constructors.
+        Map<Integer, TypedExpr.CallBabble> delegatingCalls = new LinkedHashMap<>();
+        for (TypedCallable init : byIndex.values()) {
+            TypedExpr.CallBabble delCall = findDelegatingCall(init);
+            if (delCall != null) {
+                delegatingCalls.put(init.ctorIndex(), delCall);
+                continue;
+            }
+            boolean isPlain =
+                    pureMethodBodyOnly && init.isPrimaryConstructor() && init.body() == null;
+            TypeNode.FastCtor fc =
+                    buildFastCtor(init, node, isPlain, isPlain && decl.inits().size() == 1);
+            if (fc != null) {
+                node.fastCtors.put(fc.index(), fc);
             }
         }
-        List<TypedParam> params = primary.params();
-        if (params.size() > 8 || params.size() != node.parameters.size()) {
-            return;
+        // Pass 2: delegating constructors (fixed point for multi-hop delegation).
+        boolean changed = true;
+        while (changed) {
+            changed = false;
+            for (Map.Entry<Integer, TypedExpr.CallBabble> e : delegatingCalls.entrySet()) {
+                int idx = e.getKey();
+                if (node.fastCtors.containsKey(idx)) {
+                    continue;
+                }
+                TypedExpr.CallBabble delCall = e.getValue();
+                int targetIdx = delCall.delegatedCtorIndex();
+                if (targetIdx < 0
+                        || !node.fastCtors.containsKey(targetIdx)
+                        || hasSpreadArg(delCall.args())) {
+                    continue;
+                }
+                TypedCallable init = byIndex.get(idx);
+                TypeNode.FastCtor fc = buildFastCtor(init, node, false, false);
+                if (fc != null) {
+                    node.fastCtors.put(fc.index(), fc);
+                    changed = true;
+                }
+            }
+        }
+        // Plain header-only fastRecord: single primary ctor, pure methods only, no init body,
+        // and no captured frame bindings.
+        if (pureMethodBodyOnly
+                && decl.inits().size() == 1
+                && !hasCapturedBinding(decl.declaredFrameBindings())) {
+            TypeNode.FastCtor primary = node.fastCtors.get(0);
+            if (primary != null && primary.plain()) {
+                node.fastRecord = true;
+            }
+        }
+    }
+
+    private TypeNode.FastCtor buildFastCtor(
+            TypedCallable init,
+            TypeNode node,
+            boolean isPlain,
+            boolean rejectAllCapturedFrameBindings) {
+        if (init.restIndex() >= 0 || init.ctorIndex() < 0 || init.ctorIndex() >= 32) {
+            return null;
+        }
+        if (rejectAllCapturedFrameBindings && hasCapturedBinding(init.declaredFrameBindings())) {
+            return null;
+        }
+        List<TypedParam> params = init.params();
+        if (params.size() > MAX_FAST_RECORD_PARAMS) {
+            return null;
+        }
+        if (isPlain && params.size() != node.parameters.size()) {
+            return null;
         }
         PrimitiveKind[] paramKinds = new PrimitiveKind[params.size()];
         int optBits = 0;
         int slots = 3; // this, BabbleClass, ScriptRuntime
+        boolean anyCapturedParam = false;
         for (int i = 0; i < params.size(); i++) {
             TypedParam p = params.get(i);
             if (p.samTarget() != null || tree.lowering().bindingSamTarget(p.binding()) != null) {
-                return;
+                return null;
+            }
+            if (p.binding() != null) {
+                BindingInfo bi = tree.bindingInfo(p.binding());
+                if (bi != null && bi.isCaptured()) {
+                    anyCapturedParam = true;
+                }
             }
             if (p.hasDefault()) {
                 optBits |= (1 << i);
@@ -254,21 +327,101 @@ final class TypeHierarchyIndex {
             paramKinds[i] = pk;
             slots += pk.slots();
         }
-        if (slots > 200) {
-            return;
+        // Fast record constructors bind parameter vars directly to JVM parameter slots (no cell).
+        if (anyCapturedParam && (optBits != 0 || hasMutableCapturedParam(params))) {
+            return null;
         }
+        if (slots > 200) {
+            return null;
+        }
+        return new TypeNode.FastCtor(init.ctorIndex(), paramKinds, optBits, isPlain);
+    }
+
+    private boolean hasMutableCapturedParam(List<TypedParam> params) {
+        for (TypedParam p : params) {
+            if (p.isVar() && p.binding() != null) {
+                BindingInfo bi = tree.bindingInfo(p.binding());
+                if (bi != null && bi.isCaptured()) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    private boolean hasCapturedBinding(List<BindingId> bindings) {
+        for (BindingId b : bindings) {
+            BindingInfo bi = tree.bindingInfo(b);
+            if (bi != null && bi.isCaptured()) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static boolean isPureMethodBodyOnly(TypedTypeDecl decl, TypeNode node) {
         for (TypedExpr stmt : decl.bodyStatements()) {
             if (!(stmt instanceof TypedExpr.LocalDecl def)) {
-                return;
+                return false;
             }
             TypeNode.Member m = node.members.get(def.name());
             if (m == null || !m.isMethod() || !isPureMethodDefValue(def.init())) {
-                return;
+                return false;
             }
         }
-        node.fastRecord = true;
-        node.fastRecordParamKinds = paramKinds;
-        node.fastRecordOptionalBits = optBits;
+        return true;
+    }
+
+    private static TypedExpr.CallBabble findDelegatingCall(TypedCallable init) {
+        if (init.isPrimaryConstructor() || !(init.body() instanceof TypedExpr.Block blk)) {
+            return null;
+        }
+        for (TypedExpr stmt : blk.statements()) {
+            if (stmt instanceof TypedExpr.CallBabble cb && cb.isDelegatingThis()) {
+                return cb;
+            }
+        }
+        return null;
+    }
+
+    private static boolean hasSpreadArg(List<TypedExpr.CallArg> args) {
+        for (TypedExpr.CallArg arg : args) {
+            if (arg.isSpread()) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static boolean anyDefaultReferencesThis(TypedTypeDecl decl) {
+        for (TypedCallable init : decl.inits()) {
+            for (TypedParam p : init.params()) {
+                if (p.defaultValue() != null && exprReferencesThis(p.defaultValue())) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    private static boolean exprReferencesThis(TypedExpr expr) {
+        if (expr == null) {
+            return false;
+        }
+        if (expr instanceof TypedExpr.ThisRef
+                || expr instanceof TypedExpr.SuperRef
+                || expr instanceof TypedExpr.CallSuper) {
+            return true;
+        }
+        boolean[] found = {false};
+        TypedTreeWalk.forEachChild(
+                expr,
+                child -> {
+                    if (!found[0] && exprReferencesThis(child)) {
+                        found[0] = true;
+                    }
+                });
+        return found[0];
     }
 
     private static boolean isPureMethodDefValue(TypedExpr expr) {

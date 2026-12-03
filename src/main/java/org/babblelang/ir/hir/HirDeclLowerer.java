@@ -418,9 +418,22 @@ final class HirDeclLowerer {
             boolean hasPrimaryInit =
                     (primaryCtor != null && primaryCtor.body() != null) || objectInit != null;
             boolean fastRecord =
-                    !hasPrimaryInit
+                    allDefFinalSafe
+                            && !hasPrimaryInit
                             && explicitInits.isEmpty()
                             && isFastRecordClass(shape, declared, captured, params, body);
+            int fastConstructorMask = 0;
+            if (decl.typeNode() != null
+                    && shape != null
+                    && shape.isValue()
+                    && captured.isEmpty()
+                    && allDefFinalSafe) {
+                for (int k = 0; k < constructors.size() && k < 32; k++) {
+                    if (decl.typeNode().fastCtor(k) != null) {
+                        fastConstructorMask |= (1 << k);
+                    }
+                }
+            }
 
             return new HirClass(
                     id,
@@ -443,6 +456,7 @@ final class HirDeclLowerer {
                     allDefFinalSafe,
                     lowerStaticBlock(decl),
                     fastRecord,
+                    fastConstructorMask,
                     decl.span().line());
         } finally {
             builder.currentCallableId = savedFn;
@@ -623,7 +637,7 @@ final class HirDeclLowerer {
             List<HirVar> captured,
             List<HirParam> params,
             List<HirExpr> body) {
-        if (shape == null || !shape.isValue() || !captured.isEmpty() || params.size() > 8) {
+        if (shape == null || !shape.isValue() || !captured.isEmpty() || params.size() > 10) {
             return false;
         }
         for (HirVar v : declared) {
