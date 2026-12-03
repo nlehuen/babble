@@ -348,4 +348,28 @@ public class HirCanonicalPrinterTestCase {
                 first.contains("babble|ErrA"),
                 "Expected normalized babble|ErrA descriptor:\n" + first);
     }
+
+    @Test
+    public void testRawHirPrinterIncludesDirectMethodReceiver() throws Exception {
+        String src =
+                ""
+                        + "def P = record (x: int) (\n"
+                        + "    def inc = fn (): int -> ( this.x + 1 )\n"
+                        + "    def dbl = fn (): int -> ( this.inc() * 2 )\n"
+                        + ")\n"
+                        + "def run = fn (p: P): int -> ( p.dbl() )\n"
+                        + "assert(run(P(3)) == 8)\n";
+
+        String raw =
+                compileAndCapture(src, 0, IrSnapshot.STAGE_FINAL)
+                        .get(IrSnapshot.STAGE_FINAL)
+                        .ir()
+                        .printRaw();
+        Assertions.assertTrue(
+                raw.contains("(call-method var(p#"),
+                "Expected explicit receiver on DirectThisMethodCall in raw HIR:\n" + raw);
+        Assertions.assertTrue(
+                raw.contains("(call-this.inc #") || raw.contains("(call-method this.inc #"),
+                "Expected implicit/this receiver call in raw HIR:\n" + raw);
+    }
 }

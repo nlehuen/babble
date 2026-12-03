@@ -493,10 +493,16 @@ public final class HirPrinter {
                 sb.append(')');
             }
             case HirExpr.DirectThisMethodCall c -> {
-                sb.append("(call-this.")
-                        .append(c.memberName())
-                        .append(" #")
-                        .append(c.targetFunctionId());
+                if (c.receiver() != null) {
+                    sb.append("(call-method ");
+                    printExpr(sb, c.receiver(), depth + 1);
+                    sb.append('.').append(c.memberName());
+                } else {
+                    sb.append("(call-this.").append(c.memberName());
+                }
+                if (c.targetFunctionId() >= 0) {
+                    sb.append(" #").append(c.targetFunctionId());
+                }
                 printCallArgs(sb, c.args(), depth + 1);
                 sb.append(')');
             }
