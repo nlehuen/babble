@@ -437,6 +437,8 @@ public final class HirEffectAnalysis {
             case HirExpr.Narrow ignored -> IrEffect.PURE_NOTHROW;
             case HirExpr.Move ignored -> IrEffect.PURE_NOTHROW;
             case HirExpr.Freeze ignored -> IrEffect.PURE_NOTHROW;
+            // BIP048-D5: an unmovable, unremovable side-effect barrier to every enclosing pass.
+            case HirExpr.Literally ignored -> IrEffect.IMPURE_THROW;
             case HirExpr.Convert cv -> convertShallowEffect(cv);
             case HirExpr.Widen w ->
                     w.operand().meta().kind().isPrimitive()

@@ -211,6 +211,7 @@ public final class HirPredicateReorderPass implements HirPass {
             case HirExpr.Narrow n -> exprCost(n.operand());
             case HirExpr.Move m -> exprCost(m.operand());
             case HirExpr.Freeze f -> exprCost(f.operand());
+            case HirExpr.Literally l -> exprCost(l.body());
             case HirExpr.Block b ->
                     b.isTransparentSingleExpr() ? exprCost(b.statements().get(0)) : 5;
             case HirExpr.DirectBabbleCall c -> 10 + listCost(c.args());

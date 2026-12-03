@@ -77,6 +77,7 @@ public final class TypedTreeWalk {
             case TypedExpr.Break b -> acceptIfNonNull(b.value(), visitor);
             case TypedExpr.Return r -> acceptIfNonNull(r.value(), visitor);
             case TypedExpr.Forever fv -> acceptIfNonNull(fv.body(), visitor);
+            case TypedExpr.Literally lit -> acceptIfNonNull(lit.body(), visitor);
             case TypedExpr.Try t -> {
                 acceptIfNonNull(t.tryBody(), visitor);
                 for (TypedExpr.TypedCatch c : t.catches()) {

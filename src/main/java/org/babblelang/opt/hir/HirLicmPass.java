@@ -798,6 +798,7 @@ public final class HirLicmPass implements HirPass {
                             blockDefinedVars,
                             boundsDependent,
                             ok);
+            case HirExpr.Literally ignored -> ok[0] = false; // BIP048-D5: never hoisted
             case HirExpr.Freeze f ->
                     checkOperandsInvariant(
                             f.operand(),

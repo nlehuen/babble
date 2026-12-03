@@ -388,6 +388,16 @@ public final class HirVerifier {
             }
             case HirExpr.Move m -> verifyExpr(module, m.operand(), inFunction, loopDepth);
             case HirExpr.Freeze f -> verifyExpr(module, f.operand(), inFunction, loopDepth);
+            case HirExpr.Literally l -> {
+                if (l.meta().kind() != l.body().meta().kind()) {
+                    throw new IllegalStateException(
+                            "HirVerifier: literally kind "
+                                    + l.meta().kind()
+                                    + " differs from its body's "
+                                    + l.body().meta().kind());
+                }
+                verifyExpr(module, l.body(), inFunction, loopDepth);
+            }
             case HirExpr.Narrow n -> {
                 if (n.narrowKind() == null) {
                     throw new IllegalStateException("HirVerifier: null Narrow kind");

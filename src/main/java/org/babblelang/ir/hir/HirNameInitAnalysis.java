@@ -1176,6 +1176,10 @@ final class HirNameInitAnalysis {
                     HirExpr no = fn.apply(f.operand());
                     yield no == f.operand() ? f : new HirExpr.Freeze(no, f.meta());
                 }
+                case HirExpr.Literally l -> {
+                    HirExpr nb = fn.apply(l.body());
+                    yield nb == l.body() ? l : new HirExpr.Literally(nb, l.meta());
+                }
                 case HirExpr.Narrow n -> {
                     HirExpr no = fn.apply(n.operand());
                     yield no == n.operand()

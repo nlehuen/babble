@@ -431,6 +431,13 @@ public sealed interface TypedExpr {
     record Forever(int nodeId, TypedExpr body, Type type, SourceSpan span, Object astOrigin)
             implements TypedExpr {}
 
+    /**
+     * {@code literally ( body )}: an optimization barrier transparent to the front end, whose body
+     * keeps its {@code -O0} HIR under {@code -O1}/{@code -O2} ({@code BIP048-D3}, {@code D5}).
+     */
+    record Literally(int nodeId, TypedExpr body, Type type, SourceSpan span, Object astOrigin)
+            implements TypedExpr {}
+
     // ---------------------------------------------------------------- exceptions
 
     record Try(

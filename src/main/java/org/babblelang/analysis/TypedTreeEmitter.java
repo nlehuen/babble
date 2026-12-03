@@ -479,7 +479,14 @@ final class TypedTreeEmitter {
             case BabbleParser.ForeverExpressionContext c ->
                     new TypedExpr.Forever(
                             nextNodeId++,
-                            buildExpr(c.expression()),
+                            buildBlock(c.block(), null),
+                            typeOf(c),
+                            spanOf(c),
+                            origin(c));
+            case BabbleParser.LiterallyExpressionContext c ->
+                    new TypedExpr.Literally(
+                            nextNodeId++,
+                            buildBlock(c.block(), null),
                             typeOf(c),
                             spanOf(c),
                             origin(c));
@@ -628,14 +635,14 @@ final class TypedTreeEmitter {
         ParserRuleContext node = loop;
         while (true) {
             ParserRuleContext parent = ScopeAnalysis.parent(node);
-            if (parent instanceof BabbleParser.ForeverExpressionContext) {
-                return true;
-            }
-            if (parent instanceof BabbleParser.BlockContext b
-                    && b.expression().size() == 1
-                    && b.getParent() instanceof BabbleParser.BlockExpressionContext be) {
-                node = be;
-                continue;
+            if (parent instanceof BabbleParser.BlockContext b && b.expression().size() == 1) {
+                if (b.getParent() instanceof BabbleParser.ForeverExpressionContext) {
+                    return true;
+                }
+                if (b.getParent() instanceof BabbleParser.BlockExpressionContext be) {
+                    node = be;
+                    continue;
+                }
             }
             return false;
         }

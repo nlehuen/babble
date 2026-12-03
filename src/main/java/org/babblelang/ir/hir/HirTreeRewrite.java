@@ -746,6 +746,10 @@ final class HirTreeRewrite {
                 HirExpr no = fn.apply(f.operand());
                 yield no == f.operand() ? f : new HirExpr.Freeze(no, f.meta());
             }
+            case HirExpr.Literally l -> {
+                HirExpr nb = fn.apply(l.body());
+                yield nb == l.body() ? l : new HirExpr.Literally(nb, l.meta());
+            }
             case HirExpr.Narrow n -> {
                 HirExpr no = fn.apply(n.operand());
                 yield no == n.operand()
@@ -1082,6 +1086,7 @@ final class HirTreeRewrite {
                             meta);
             case HirExpr.Move m -> new HirExpr.Move(m.var(), m.operand(), meta);
             case HirExpr.Freeze f -> new HirExpr.Freeze(f.operand(), meta);
+            case HirExpr.Literally l -> new HirExpr.Literally(l.body(), meta);
             case HirExpr.Narrow n ->
                     new HirExpr.Narrow(
                             n.operand(), n.narrowKind(), n.guardId(), n.targetDesc(), meta);

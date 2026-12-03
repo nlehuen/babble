@@ -976,6 +976,11 @@ public final class HirCanonicalPrinter {
                 printExpr(sb, f.operand(), norm, indent + 1);
                 sb.append(')');
             }
+            case HirExpr.Literally l -> {
+                sb.append("(literally ");
+                printExpr(sb, l.body(), norm, indent + 1);
+                sb.append(')');
+            }
             case HirExpr.Narrow n -> {
                 if (n.narrowKind() == HirExpr.NarrowKind.BOUNDS) {
                     printExpr(sb, n.operand(), norm, indent);
@@ -1520,6 +1525,7 @@ public final class HirCanonicalPrinter {
                     scanExpr(m.operand());
                 }
                 case HirExpr.Freeze f -> scanExpr(f.operand());
+                case HirExpr.Literally l -> scanExpr(l.body());
                 case HirExpr.Narrow n -> scanExpr(n.operand());
                 case HirExpr.Convert cv -> scanExpr(cv.operand());
                 case HirExpr.Widen w -> scanExpr(w.operand());

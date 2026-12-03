@@ -569,11 +569,24 @@ public class Interpreter extends BabbleBaseVisitor<Object> {
         throw new ReturnException(value);
     }
 
-    /** {@code forever e}: the value of {@code e}, which the analysis knows never ends (BIP024). */
+    /**
+     * {@code forever (...)}: the value of its block, which the analysis knows never ends (BIP024,
+     * {@code BIP048-D10}).
+     */
     @Override
     public Object visitForeverExpression(BabbleParser.ForeverExpressionContext ctx) {
         last = ctx;
-        return visit(ctx.expression());
+        return visit(ctx.block());
+    }
+
+    /**
+     * {@code literally (...)}: the value of its block. The interpreter does not optimize, so the
+     * optimization barrier has nothing to do here ({@code BIP048-D9}).
+     */
+    @Override
+    public Object visitLiterallyExpression(BabbleParser.LiterallyExpressionContext ctx) {
+        last = ctx;
+        return visit(ctx.block());
     }
 
     @Override

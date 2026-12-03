@@ -343,6 +343,7 @@ final class ScpTerminationExtractor {
             return switch (expr) {
                 case TypedExpr.Block b -> walkBlock(b, env);
                 case TypedExpr.Forever ignored -> false;
+                case TypedExpr.Literally lit -> walkExpr(lit.body(), env);
                 case TypedExpr.RecurseRef ignored -> false;
                 case TypedExpr.Lambda lam -> !callableReferencesComponent(lam.callableId());
                 case TypedExpr.TypeDeclExpr td -> !typeDeclReferencesComponent(td.typeDeclId());

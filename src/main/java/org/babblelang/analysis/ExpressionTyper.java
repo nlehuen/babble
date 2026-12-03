@@ -118,7 +118,9 @@ final class ExpressionTyper {
             case BabbleParser.StringContext c -> Type.STRING;
             case BabbleParser.ReturnExpressionContext c -> visitReturnExpression(c, expected, role);
             case BabbleParser.ForeverExpressionContext c ->
-                    checker.type(c.expression(), expected, role);
+                    checker.type(c.block(), expected, blockRole(c.block(), role));
+            case BabbleParser.LiterallyExpressionContext c ->
+                    checker.type(c.block(), expected, blockRole(c.block(), role));
             case BabbleParser.BreakExpressionContext c -> visitBreakExpression(c, expected, role);
             case BabbleParser.ContinueExpressionContext c -> Type.NOTHING;
             case BabbleParser.ThrowExpressionContext c ->
@@ -681,13 +683,17 @@ final class ExpressionTyper {
 
     private Type visitBlockExpression(
             BabbleParser.BlockExpressionContext ctx, Type expected, TypeChecker.Role role) {
-        TypeChecker.Role blockRole =
-                ctx.block().expression().size() == 1
-                        ? role
-                        : (role == TypeChecker.Role.STATEMENT
-                                ? TypeChecker.Role.STATEMENT
-                                : TypeChecker.Role.VALUE);
-        return checker.type(ctx.block(), expected, blockRole);
+        return checker.type(ctx.block(), expected, blockRole(ctx.block(), role));
+    }
+
+    /** The role of a parenthesized block's last expression: the block's own if it is alone. */
+    private static TypeChecker.Role blockRole(
+            BabbleParser.BlockContext block, TypeChecker.Role role) {
+        return block.expression().size() == 1
+                ? role
+                : (role == TypeChecker.Role.STATEMENT
+                        ? TypeChecker.Role.STATEMENT
+                        : TypeChecker.Role.VALUE);
     }
 
     private Type visitBlock(BabbleParser.BlockContext ctx, Type expected, TypeChecker.Role role) {

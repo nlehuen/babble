@@ -79,7 +79,8 @@ public sealed interface HirExpr
                 HirExpr.Freeze,
                 HirExpr.Narrow,
                 HirExpr.Convert,
-                HirExpr.Widen {
+                HirExpr.Widen,
+                HirExpr.Literally {
 
     ExprMeta meta();
 
@@ -1094,4 +1095,16 @@ public sealed interface HirExpr
      * ({@code BIP039-D4}).
      */
     record Widen(HirExpr operand, int wideningRank, ExprMeta meta) implements HirExpr {}
+
+    // ---------------------------------------------------------------- optimization barrier
+
+    /**
+     * {@code literally ( body )} ({@code BIP048-D8}): an optimization barrier. Every {@code
+     * -O1}/{@code -O2} pass leaves {@code body} at its {@code -O0} HIR and treats the node as an
+     * opaque, unremovable, unmovable value of {@code meta}'s type; analyses that must see what
+     * {@code body} reads, writes or declares (liveness, slots, renaming, verification) still walk
+     * it. It has no runtime representation: backends emit {@code body} in its place ({@code
+     * BIP048-D9}).
+     */
+    record Literally(HirExpr body, ExprMeta meta) implements HirExpr {}
 }

@@ -428,6 +428,8 @@ public final class HirBuilder {
                         metaOf(th));
             }
             case TypedExpr.Forever f -> lowerExpr(f.body());
+            case TypedExpr.Literally lit ->
+                    new HirExpr.Literally(lowerExpr(lit.body()), metaOf(lit).withoutBounds());
             case TypedExpr.LocalDecl def ->
                     new HirExpr.Def(
                             def.name(),
