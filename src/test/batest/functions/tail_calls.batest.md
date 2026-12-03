@@ -110,6 +110,23 @@ def v = forever (1 + 2)
 assert(v == 3)
 ```
 
+## forever binds tighter than any operator around it (BIP048-D10).
+
+```babble
+def v = forever (1 + 2) * 2
+assert(v == 6)
+```
+
+## forever requires a parenthesized block (BIP048-D10).
+
+```babble
+def g = fn (n: int): int -> (forever recurse(n + 1))
+```
+
+```error
+Syntax error: unexpected 'recurse'
+```
+
 ## More than 8 parameters, reordered by name: the arguments go through an array.
 
 ```babble
