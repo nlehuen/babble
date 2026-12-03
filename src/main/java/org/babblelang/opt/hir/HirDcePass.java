@@ -337,6 +337,11 @@ public final class HirDcePass implements HirPass {
         if (expr == null) {
             return null;
         }
+        if (expr instanceof HirExpr.Literally) {
+            // BIP048-D5: never dropped (its effect is IMPURE) and its body is left as is; liveness
+            // and usedVars still see the outer variables it reads (BIP048-D6).
+            return expr;
+        }
         if (expr instanceof HirExpr.Block b) {
             List<HirExpr> ns =
                     dceStatements(b.statements(), usedVars, liveness, fx, module, rewrites);

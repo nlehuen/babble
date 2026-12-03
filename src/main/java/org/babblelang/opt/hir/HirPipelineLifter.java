@@ -141,6 +141,20 @@ final class HirPipelineLifter {
      * no qualifying single-loop or multi-stage pipeline starts at {@code startIdx}.
      */
     LiftedPipeline tryLiftAt(List<HirExpr> stmts, int startIdx, boolean valueIgnoredForLast) {
+        LiftedPipeline lp = tryLiftAtUnguarded(stmts, startIdx, valueIgnoredForLast);
+        if (lp != null) {
+            // BIP048-D5: a loop that holds a literally (...) is never lifted.
+            for (int k = startIdx; k <= lp.endIdx && k < stmts.size(); k++) {
+                if (org.babblelang.opt.HirLiterally.contains(stmts.get(k))) {
+                    return null;
+                }
+            }
+        }
+        return lp;
+    }
+
+    private LiftedPipeline tryLiftAtUnguarded(
+            List<HirExpr> stmts, int startIdx, boolean valueIgnoredForLast) {
         // Future std/ combinator lifting seam (BIP042-Q11):
         // Recognized std/ calls (e.g. std/iter.map(xs, f), std/iter.filter(xs, p),
         // std/iter.distinct(xs), std/iter.reduce(xs, seed, op)) can be lifted directly

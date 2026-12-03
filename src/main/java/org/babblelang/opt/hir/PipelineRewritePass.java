@@ -168,8 +168,8 @@ public final class PipelineRewritePass implements HirPass {
             HirExpr expr,
             int[] nextVarId,
             int[] rewrites) {
-        if (expr == null) {
-            return null;
+        if (expr == null || expr instanceof HirExpr.Literally) {
+            return expr; // BIP048-D5: loops inside keep their -O0 HIR
         }
         // Prevent re-wrapping an already-guarded PIPE_GUARD_RANGE For across PassManager rounds
         if (isAlreadyRangeGuardedIf(expr)) {

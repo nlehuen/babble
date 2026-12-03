@@ -146,6 +146,7 @@ final class AeGraphBuilder {
             case HirExpr.DirectStaticMethodCall sc -> visitDirectStaticMethodCall(sc, state);
             case HirExpr.DirectThisMethodCall mc -> visitDirectThisMethodCall(mc, state);
             case HirExpr.InterfaceCall ic -> visitInterfaceCall(ic, state);
+            case HirExpr.Literally l -> visitLiterally(l, state);
             default -> visitGeneric(expr, state);
         };
     }
@@ -1428,6 +1429,24 @@ final class AeGraphBuilder {
                                 sc.callSite(),
                                 sc.meta());
         return new Res(rebuilt, state.internFresh());
+    }
+
+    /**
+     * {@code literally (...)} ({@code BIP048-D5}): never entered nor value-numbered (a fresh value
+     * each time, so never CSE'd); everything it may write is forgotten, and a full memory barrier
+     * stands where it runs.
+     */
+    private Res visitLiterally(HirExpr.Literally l, AeGraphState state) {
+        Set<Integer> mod = new HashSet<>();
+        HirPurity.collectModifiedVars(l.body(), mod);
+        state.bumpVars(mod);
+        AeGraphExtractor.applySubtreeWriteBarriers(l.body(), fx, state);
+        noteEffect(IrEffect.IMPURE_THROW, state);
+        canHoistInCurrentStmt = false;
+        if (!mod.isEmpty()) {
+            mutatedVarInStmt = true;
+        }
+        return new Res(l, state.internFresh());
     }
 
     private Res visitGeneric(HirExpr expr, AeGraphState state) {

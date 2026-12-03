@@ -263,8 +263,8 @@ final class AeGraphExtractor {
 
     private static HirExpr replaceFirstOccurrences(
             HirExpr expr, Map<HirExpr, HirVar> map, HirExpr skipRoot) {
-        if (expr == null || map.isEmpty()) {
-            return expr;
+        if (expr == null || map.isEmpty() || expr instanceof HirExpr.Literally) {
+            return expr; // BIP048-D5: nothing inside literally (...) is replaced
         }
         if (expr != skipRoot) {
             HirVar replacement = map.get(expr);

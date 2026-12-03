@@ -18,6 +18,7 @@ import org.babblelang.ir.hir.HirFunction;
 import org.babblelang.ir.hir.HirModule;
 import org.babblelang.ir.hir.HirParam;
 import org.babblelang.ir.hir.HirVar;
+import org.babblelang.opt.HirLiterally;
 import org.babblelang.opt.HirRewriter;
 
 /**
@@ -256,6 +257,17 @@ final class UnboxedBorrowSpecializer {
     private static void checkBorrowParamUses(
             HirExpr expr, Map<Integer, RecordLayout> borrowVarLayouts, Set<Integer> disqualified) {
         if (expr == null) return;
+        if (expr instanceof HirExpr.Literally l) {
+            // BIP048-D6: a borrowed record a literally (...) body reads is not flattened.
+            Set<Integer> touched = new HashSet<>();
+            HirLiterally.collectVarIds(l.body(), touched);
+            for (Integer vid : touched) {
+                if (borrowVarLayouts.containsKey(vid)) {
+                    disqualified.add(vid);
+                }
+            }
+            return;
+        }
         if (expr instanceof HirExpr.ThisFieldGet g && g.receiver() instanceof HirExpr.VarRead vr) {
             RecordLayout layout = borrowVarLayouts.get(vr.var().id());
             if (layout != null) {
@@ -308,7 +320,7 @@ final class UnboxedBorrowSpecializer {
             HirModule module,
             Set<String> initBindings,
             Set<Integer> used) {
-        if (expr == null) return;
+        if (expr == null || expr instanceof HirExpr.Literally) return;
         if (expr instanceof HirExpr.DirectBabbleCall c && c.targetFunctionId() >= 0) {
             RecordLayout[] plan = candidates.get(c.targetFunctionId());
             if (plan != null && canRewriteCallToUnboxed(c, plan, module, initBindings)) {
@@ -730,6 +742,9 @@ final class UnboxedBorrowSpecializer {
             HirModule module,
             Set<String> initBindings,
             int[] rewrites) {
+        if (expr instanceof HirExpr.Literally) {
+            return expr; // BIP048-D5: calls inside keep their -O0 target
+        }
         HirExpr cur =
                 HirRewriter.rewriteChildren(
                         expr, c -> rewriteUnboxCallExpr(c, plans, module, initBindings, rewrites));

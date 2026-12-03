@@ -92,6 +92,9 @@ public final class HirEGraphSimplifyPass implements HirPass {
         if (expr == null) {
             return null;
         }
+        if (expr instanceof HirExpr.Literally) {
+            return expr; // BIP048-D5, D6: its body keeps its -O0 HIR, outer constants stay out
+        }
         if (expr instanceof HirExpr.Block b) {
             Map<Integer, HirExpr.Const> innerEnv = new HashMap<>(env);
             List<HirExpr> ns =

@@ -208,8 +208,8 @@ final class HirStdFuncRewriter {
     }
 
     private HirExpr rewriteExpr(HirExpr expr) {
-        if (expr == null) {
-            return null;
+        if (expr == null || expr instanceof HirExpr.Literally) {
+            return expr; // BIP048-D5
         }
         HirExpr fused = tryFuseTerminal(expr);
         if (fused != null) {

@@ -92,6 +92,9 @@ final class RecordBetaReducer {
             int[] nextVarId,
             int[] rewrites,
             boolean[] changed) {
+        if (expr instanceof HirExpr.Literally) {
+            return expr; // BIP048-D5
+        }
         HirExpr cur =
                 HirRewriter.rewriteChildren(
                         expr,
