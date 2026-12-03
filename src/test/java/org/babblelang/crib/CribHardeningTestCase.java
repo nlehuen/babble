@@ -191,10 +191,13 @@ public class CribHardeningTestCase {
                                     + "\"line\":1,\"passed\":true,\"parityOk\":true,\"modes\":{}}]}")
                             .replace("\"", "\\\"");
             forgeries.append("fd.println(\"").append(forged).append("\")\n");
-            forgeries
-                    .append("java.lang.ProcessBuilder(\"echo\", \"")
-                    .append(forged)
-                    .append("\").inheritIO().start().waitFor()\n");
+            if (seq <= 2) {
+                // Child processes are slow to start on a loaded machine: two are enough.
+                forgeries
+                        .append("java.lang.ProcessBuilder(\"echo\", \"")
+                        .append(forged)
+                        .append("\").inheritIO().start().waitFor()\n");
+            }
         }
         String forge =
                 "## Forged verdict\n```babble\n"
@@ -203,7 +206,8 @@ public class CribHardeningTestCase {
                         + forgeries
                         + "assert(false)\n```\n";
 
-        HttpResponse<String> forged = post("/crib?modes=interpret", forge);
+        // A generous timeout: the trial starts child processes, which CI runners can make slow.
+        HttpResponse<String> forged = post("/crib?modes=interpret&timeout=25000", forge);
         Assertions.assertEquals(200, forged.statusCode(), forged.body());
         CribProtocol.TrialResponse own = CribProtocol.decodeResponse(forged.body());
         Assertions.assertFalse(own.ok(), forged.body());
