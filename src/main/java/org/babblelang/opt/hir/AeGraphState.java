@@ -401,4 +401,13 @@ final class AeGraphState {
 
     record CallMethodKey(int recvValId, int fnId, PrimitiveKind kind, List<Integer> argValIds)
             implements ValueKey {}
+
+    record CallInterfaceKey(
+            int recvValId,
+            String interfaceTypeId,
+            String memberName,
+            List<PrimitiveKind> paramKinds,
+            PrimitiveKind kind,
+            List<Integer> argValIds)
+            implements ValueKey {}
 }
