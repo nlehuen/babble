@@ -42,12 +42,12 @@ def runTests = fn () -> (
     assert(Vec3(-1.0, 2.0, 0.0).maxScalar(0.0) == Vec3(0.0, 2.0, 0.0), "Vec3.maxScalar failed")
 
     def boxAabb: AABB = AABB(-1.0, 1.0, -1.0, 1.0, -3.0, -1.0)
-    def boxSpan: Interval? = boxAabb.intersect(Ray(Vec3.zero, Vec3(0.0, 0.0, -1.0)), 0.001, math.INFINITY)
+    def boxSpan: Interval? = boxAabb.intersect(Ray.make(Vec3.zero, Vec3(0.0, 0.0, -1.0)), 0.001, math.INFINITY)
     assert(boxSpan != null and math.abs(boxSpan.min - 1.0) < 0.0000001 and math.abs(boxSpan.max - 3.0) < 0.0000001, "AABB.intersect failed")
-    assert(boxAabb.intersect(Ray(Vec3(5.0, 0.0, 0.0), Vec3(0.0, 0.0, -1.0)), 0.001, math.INFINITY) == null, "AABB.intersect miss failed")
+    assert(boxAabb.intersect(Ray.make(Vec3(5.0, 0.0, 0.0), Vec3(0.0, 0.0, -1.0)), 0.001, math.INFINITY) == null, "AABB.intersect miss failed")
 
     ;; 3. Geometries: Sphere, Ellipsoid, RoundCone, SculptedLobe, and interface conformance
-    def r: Ray = Ray(Vec3(0.0, 0.0, 0.0), Vec3(0.0, 0.0, -1.0))
+    def r: Ray = Ray.make(Vec3(0.0, 0.0, 0.0), Vec3(0.0, 0.0, -1.0))
     def lamMat: core.Material = core.Lambertian(Vec3(0.8, 0.3, 0.3))
     def sphere: core.Sphere = core.Sphere(Vec3(0.0, 0.0, -1.0), 0.5, lamMat)
     assert(sphere is core.Hittable and sphere is core.Describable, "Sphere interface conformance failed")
@@ -78,7 +78,7 @@ def runTests = fn () -> (
     def quad: core.Quad = core.Quad(Vec3(-1.0, -1.0, -2.0), Vec3(2.0, 0.0, 0.0), Vec3(0.0, 2.0, 0.0), lamMat)
     def quadHit: core.HitRecord? = quad.hit(r, 0.001, math.INFINITY)
     assert(quadHit != null and math.abs(quadHit.t - 2.0) < 0.00000001 and quadHit.normal == Vec3(0.0, 0.0, 1.0), "Quad hit failed")
-    assert(quad.hit(Ray(Vec3(2.0, 0.0, 0.0), Vec3(0.0, 0.0, -1.0)), 0.001, math.INFINITY) == null, "Quad miss failed")
+    assert(quad.hit(Ray.make(Vec3(2.0, 0.0, 0.0), Vec3(0.0, 0.0, -1.0)), 0.001, math.INFINITY) == null, "Quad miss failed")
 
     def box: core.Box = core.Box(Vec3(-0.5, -0.5, -0.5), Vec3(0.5, 0.5, 0.5), lamMat)
     def movedBox: core.Hittable = core.Translate(core.RotateY(box, 45.0), Vec3(0.0, 0.0, -3.0))
@@ -231,7 +231,7 @@ def runTests = fn () -> (
         materialField: SplitYMaterialField(sdfMetalMat, sdfLamMat)
     )
     assert(marchedSphere is core.Hittable and marchedSphere is core.Describable, "RaymarchedSdf interface conformance failed")
-    def mHit: core.HitRecord? = marchedSphere.hit(Ray(Vec3(0.0, 0.25, 0.0), Vec3(0.0, 0.0, -2.0)), 0.001, math.INFINITY)
+    def mHit: core.HitRecord? = marchedSphere.hit(Ray.make(Vec3(0.0, 0.25, 0.0), Vec3(0.0, 0.0, -2.0)), 0.001, math.INFINITY)
     if mHit == null then (return assert(false, "RaymarchedSdf exterior hit failed"))
     assert(mHit.frontFace, "RaymarchedSdf exterior frontFace failed")
     assert(mHit.mat is core.Metal, "RaymarchedSdf MaterialField dispatch failed")
@@ -240,14 +240,14 @@ def runTests = fn () -> (
     assert(mHit.normal.z > 0.95 and mHit.normal.y > 0.20, "RaymarchedSdf tetrahedral normal inaccurate")
 
     ;; Interior exit hit for dielectric refraction
-    def exitHit: core.HitRecord? = marchedSphere.hit(Ray(Vec3(0.0, 0.0, -3.0), Vec3(0.0, 0.0, -1.0)), 0.001, math.INFINITY)
+    def exitHit: core.HitRecord? = marchedSphere.hit(Ray.make(Vec3(0.0, 0.0, -3.0), Vec3(0.0, 0.0, -1.0)), 0.001, math.INFINITY)
     if exitHit == null then (return assert(false, "RaymarchedSdf interior exit hit failed"))
     assert(not exitHit.frontFace, "RaymarchedSdf interior exit frontFace must be false")
     assert(math.abs(exitHit.t - 1.0) < 0.002, "RaymarchedSdf interior exit t inaccurate")
     assert(exitHit.normal.z > 0.99, "RaymarchedSdf interior exit flipped normal inaccurate")
 
     ;; Bounding-box miss fast-path
-    assert(marchedSphere.hit(Ray(Vec3(5.0, 0.0, 0.0), Vec3(0.0, 0.0, -1.0)), 0.001, math.INFINITY) == null, "RaymarchedSdf miss failed")
+    assert(marchedSphere.hit(Ray.make(Vec3(5.0, 0.0, 0.0), Vec3(0.0, 0.0, -1.0)), 0.001, math.INFINITY) == null, "RaymarchedSdf miss failed")
 
     ;; View-independent 3D cartoon silhouette outlining on RaymarchedSdf
     def outlineInk = core.Emissive(Vec3(0.1, 0.05, 0.2))
@@ -257,13 +257,13 @@ def runTests = fn () -> (
         outlineMat: outlineInk,
         outlineWidth: 0.05
     )
-    def directHit: core.HitRecord? = outlinedSphere.hit(Ray(Vec3.zero, Vec3(0.0, 0.0, -1.0)), 0.001, math.INFINITY)
+    def directHit: core.HitRecord? = outlinedSphere.hit(Ray.make(Vec3.zero, Vec3(0.0, 0.0, -1.0)), 0.001, math.INFINITY)
     assert(directHit != null and directHit.mat is core.Lambertian, "RaymarchedSdf direct hit should use primary material")
-    def grazeHit: core.HitRecord? = outlinedSphere.hit(Ray(Vec3(1.025, 0.0, 0.0), Vec3(0.0, 0.0, -1.0)), 0.001, math.INFINITY)
+    def grazeHit: core.HitRecord? = outlinedSphere.hit(Ray.make(Vec3(1.025, 0.0, 0.0), Vec3(0.0, 0.0, -1.0)), 0.001, math.INFINITY)
     assert(grazeHit != null and grazeHit.mat is core.Emissive and math.abs(grazeHit.t - 3.0) < 0.1, "RaymarchedSdf grazing silhouette hit failed")
-    assert(outlinedSphere.hit(Ray(Vec3(1.20, 0.0, 0.0), Vec3(0.0, 0.0, -1.0)), 0.001, math.INFINITY) == null, "RaymarchedSdf far miss should not outline")
+    assert(outlinedSphere.hit(Ray.make(Vec3(1.20, 0.0, 0.0), Vec3(0.0, 0.0, -1.0)), 0.001, math.INFINITY) == null, "RaymarchedSdf far miss should not outline")
     ;; Secondary AO bounce originating on the surface (d0 <= outlineWidth) must not self-outline
-    assert(outlinedSphere.hit(Ray(Vec3(0.0, 0.0, -1.999), Vec3(0.0, 1.0, 0.0)), 0.001, math.INFINITY) == null, "RaymarchedSdf surface bounce falsely self-outlined")
+    assert(outlinedSphere.hit(Ray.make(Vec3(0.0, 0.0, -1.999), Vec3(0.0, 1.0, 0.0)), 0.001, math.INFINITY) == null, "RaymarchedSdf surface bounce falsely self-outlined")
 
     ;; Sculpted CSG Cube demo scene via registry
     def sdfScene: core.Scene = registry.buildScene("sdf-cube", imageWidth: 16, samplesPerPixel: 2, maxDepth: 4)

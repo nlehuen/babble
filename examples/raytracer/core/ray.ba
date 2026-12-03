@@ -1,9 +1,22 @@
-;; 3D ray with origin and direction.
+;; 3D ray with origin, direction, and precomputed reciprocal direction for branchless AABB slabs.
 
 def Vec3 = import("vec3.ba").Vec3
 
-export def Ray = record (origin: Vec3, dir: Vec3) (
+export def Ray = record (
+    origin: Vec3,
+    dir: Vec3,
+    ox: double,
+    oy: double,
+    oz: double,
+    invX: double,
+    invY: double,
+    invZ: double
+) (
     def at = fn (t: double): Vec3 -> (
         this.origin + this.dir * t
+    )
+) static (
+    def make = fn (origin: Vec3, dir: Vec3): Ray -> (
+        this(origin, dir, origin.x, origin.y, origin.z, 1.0 / dir.x, 1.0 / dir.y, 1.0 / dir.z)
     )
 )

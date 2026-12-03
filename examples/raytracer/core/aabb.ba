@@ -58,47 +58,22 @@ export def AABB = record (
     )
 
     def intersect = fn (r: Ray, tmin: double, tmax: double): Interval? -> (
-        def orig: Vec3 = r.origin
-        def dir: Vec3 = r.dir
-        var curMin: double = tmin
-        var curMax: double = tmax
+        def tx0: double = (this.minX - r.ox) * r.invX
+        def tx1: double = (this.maxX - r.ox) * r.invX
+        def t0x: double = math.max(tmin, math.min(tx0, tx1))
+        def t1x: double = math.min(tmax, math.max(tx0, tx1))
 
-        def invX: double = 1.0 / dir.x
-        var tx0: double = (this.minX - orig.x) * invX
-        var tx1: double = (this.maxX - orig.x) * invX
-        if invX < 0.0 then (
-            def tmpX: double = tx0
-            tx0 = tx1
-            tx1 = tmpX
-        )
-        if tx0 > curMin then (curMin = tx0)
-        if tx1 < curMax then (curMax = tx1)
-        if curMax <= curMin then (return null)
+        def ty0: double = (this.minY - r.oy) * r.invY
+        def ty1: double = (this.maxY - r.oy) * r.invY
+        def t0y: double = math.max(t0x, math.min(ty0, ty1))
+        def t1y: double = math.min(t1x, math.max(ty0, ty1))
 
-        def invY: double = 1.0 / dir.y
-        var ty0: double = (this.minY - orig.y) * invY
-        var ty1: double = (this.maxY - orig.y) * invY
-        if invY < 0.0 then (
-            def tmpY: double = ty0
-            ty0 = ty1
-            ty1 = tmpY
-        )
-        if ty0 > curMin then (curMin = ty0)
-        if ty1 < curMax then (curMax = ty1)
-        if curMax <= curMin then (return null)
-
-        def invZ: double = 1.0 / dir.z
-        var tz0: double = (this.minZ - orig.z) * invZ
-        var tz1: double = (this.maxZ - orig.z) * invZ
-        if invZ < 0.0 then (
-            def tmpZ: double = tz0
-            tz0 = tz1
-            tz1 = tmpZ
-        )
-        if tz0 > curMin then (curMin = tz0)
-        if tz1 < curMax then (curMax = tz1)
-        if curMax <= curMin then (return null)
-        Interval(curMin, curMax)
+        def tz0: double = (this.minZ - r.oz) * r.invZ
+        def tz1: double = (this.maxZ - r.oz) * r.invZ
+        def t0z: double = math.max(t0y, math.min(tz0, tz1))
+        def t1z: double = math.min(t1y, math.max(tz0, tz1))
+        if t1z <= t0z then (return null)
+        Interval(t0z, t1z)
     )
 
     def longestAxis = fn (): int -> (
@@ -130,46 +105,21 @@ export def AABB = record (
     )
 
     def hit = fn (r: Ray, tmin: double, tmax: double): bool -> (
-        def orig: Vec3 = r.origin
-        def dir: Vec3 = r.dir
-        var curMin: double = tmin
-        var curMax: double = tmax
+        def tx0: double = (this.minX - r.ox) * r.invX
+        def tx1: double = (this.maxX - r.ox) * r.invX
+        def t0x: double = math.max(tmin, math.min(tx0, tx1))
+        def t1x: double = math.min(tmax, math.max(tx0, tx1))
 
-        def invX: double = 1.0 / dir.x
-        var tx0: double = (this.minX - orig.x) * invX
-        var tx1: double = (this.maxX - orig.x) * invX
-        if invX < 0.0 then (
-            def tmpX: double = tx0
-            tx0 = tx1
-            tx1 = tmpX
-        )
-        if tx0 > curMin then (curMin = tx0)
-        if tx1 < curMax then (curMax = tx1)
-        if curMax <= curMin then (return false)
+        def ty0: double = (this.minY - r.oy) * r.invY
+        def ty1: double = (this.maxY - r.oy) * r.invY
+        def t0y: double = math.max(t0x, math.min(ty0, ty1))
+        def t1y: double = math.min(t1x, math.max(ty0, ty1))
 
-        def invY: double = 1.0 / dir.y
-        var ty0: double = (this.minY - orig.y) * invY
-        var ty1: double = (this.maxY - orig.y) * invY
-        if invY < 0.0 then (
-            def tmpY: double = ty0
-            ty0 = ty1
-            ty1 = tmpY
-        )
-        if ty0 > curMin then (curMin = ty0)
-        if ty1 < curMax then (curMax = ty1)
-        if curMax <= curMin then (return false)
-
-        def invZ: double = 1.0 / dir.z
-        var tz0: double = (this.minZ - orig.z) * invZ
-        var tz1: double = (this.maxZ - orig.z) * invZ
-        if invZ < 0.0 then (
-            def tmpZ: double = tz0
-            tz0 = tz1
-            tz1 = tmpZ
-        )
-        if tz0 > curMin then (curMin = tz0)
-        if tz1 < curMax then (curMax = tz1)
-        curMax > curMin
+        def tz0: double = (this.minZ - r.oz) * r.invZ
+        def tz1: double = (this.maxZ - r.oz) * r.invZ
+        def t0z: double = math.max(t0y, math.min(tz0, tz1))
+        def t1z: double = math.min(t1y, math.max(tz0, tz1))
+        t1z > t0z
     )
 ) static (
     def empty: AABB = this(
