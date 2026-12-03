@@ -129,7 +129,7 @@ Following `BIP007` §3 and `BIP016` §6.1, internal compiler states use **`@UPPE
 | **Function Effects**  | `fn nothrow (...)`                                                  | `@NOTHROW` (`Effect.NOTHROW`)                                                                | Inferred on bodies; not required on abstract signatures          |
 | **Function Effects**  | `idempotent`, `commutative`, `associative`, `monotone`, `injective` | `Effect.IDEMPOTENT` .. `Effect.INJECTIVE`                                                    | Absent (inferred where structurally provable)                    |
 | **Function Effects**  | `fn calling f (...)`                                                | `Type.Function.forwardedEffectParams` / `capturedCallings`                                   | Direct effects only                                              |
-| **Function Effects**  | `forever expr`                                                      | Suppresses `@TERMINATING` check on intentional non-termination                               | `@TERMINATING` inferred via `SizeChangeTermination`              |
+| **Function Effects**  | `forever (...)`                                                     | Suppresses `@TERMINATING` check on intentional non-termination                               | `@TERMINATING` inferred via `SizeChangeTermination`              |
 
 *(Completely untyped inline lambdas `fn (x) -> (...)` with no effect keywords, no parameter types, and no `: R` return type infer `io`, `volatile`, `mut`, and `shared` from their body per `BIP016-D3`.)*
 
