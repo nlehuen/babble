@@ -582,3 +582,87 @@ def walk = fn (start: Node?): int -> (
 )
 assert(walk(Node(Node(null))) == 2)
 ```
+
+## Parametric and calling HOFs with spread arguments resolve callee effects soundly
+
+```babble
+def applySym = fn (f: fn (int): int, xs: int...): int -> (var s = 0; for x in xs then (s += f(x)); s)
+def applyFwd = fn calling f (f: fn (int): int, xs: int...): int -> (var s = 0; for x in xs then (s += f(x)); s)
+def inc = fn (n: int): int -> (n + 1)
+assert(applySym(inc, ...array.of(5, 6)) == 13 and applyFwd(inc, ...array.of(5, 6)) == 13)
+```
+
+## Omitted optional calling callback uses declared default signature
+
+```babble
+def applyOpt = fn calling f (x: int, f: fn (int): int = fn (n: int): int -> (n + 1)): int -> (f(x))
+assert(applyOpt(5) == 6)
+```
+
+## Union of distinct callable types as HOF callback
+
+```babble
+def applyU = fn (x: int, f: (fn (int): int) | (fn (int): string)): int | string -> (f(x))
+def f1 = fn (x: int): int -> (x + 1)
+def f2 = fn (x: int): string -> ("" + x)
+def run = fn (flag: bool): int | string -> (def cb: (fn (int): int) | (fn (int): string) = if flag then (f1) else (f2); applyU(3, cb))
+assert(run(true) == 4 and run(false) == "3")
+```
+
+## Java method ref as HOF callback
+
+```babble
+def applyJ = fn calling f (x: int, f: fn (int): int): int -> (f(x))
+assert(applyJ(-4, java.lang.Math.abs) == 4)
+```
+
+## Nested parametric and calling HOFs passed as callback arguments
+
+```babble
+def outer = fn calling h (h: fn (fn (int): int): int): int -> (h(fn (x: int): int -> (x + 1)))
+def symH = fn (f: fn (int): int): int -> (f(4))
+def fwdH = fn calling f (f: fn (int): int): int -> (f(5))
+assert(outer(symH) == 5 and outer(fwdH) == 6)
+```
+
+## Forwarding calling parameter vs regular parameter to HOF and direct captured calling closure
+
+```babble
+def apply = fn calling f (x: int, f: fn (int): int): int -> (f(x))
+def wrap = fn calling cb (x: int, cb: fn (int): int, g: fn (int): int): int -> (apply(x, cb) + apply(x, g))
+def direct = fn calling f (f: fn (int): int, x: int): int -> ((fn calling f (a: int): int -> (f(a)))(x))
+def inc = fn (n: int): int -> (n + 1)
+assert(wrap(3, inc, fn (n: int): int -> (n * 2)) == 10 and direct(inc, 5) == 6)
+```
+
+## Session-defined function propagates visible algebraic summary into later session input
+
+```babble
+;; babble session
+def sAdd = fn (a: int, b: int): int -> (a + b)
+```
+
+```babble
+;; babble session
+def sWrap = fn commutative associative (a: int, b: int): int -> (sAdd(a, b))
+assert(sWrap(3, 10) == 13)
+```
+
+## Parametric HOF with nullable callback and omitted optional default resolves soundly
+
+```babble
+def applyN = fn (x: int, f: (fn (int): int)?): int -> (if f != null then (f(x)) else (x))
+def applyDef = fn (x: int, f: fn (int): int = fn (n: int): int -> (n + 1)): int -> (f(x))
+def run = fn (flag: bool): int -> (def cb: (fn (int): int)? = if flag then (fn (n: int): int -> (n * 2)) else (null); applyN(3, cb) + applyDef(3))
+assert(run(true) == 10 and run(false) == 7)
+```
+
+## Calling HOF invoked with io callback does not retain pure or algebraic effects
+
+```babble
+var ticks = 0
+def bump = fn io (x: int): int -> (ticks += 1; x + ticks)
+def apply = fn calling f (x: int, f: fn (int): int): int -> (f(x))
+def run = fn io (): int -> (apply(10, bump) + apply(10, bump))
+assert(run() == 23)
+```

@@ -1,6 +1,5 @@
 package org.babblelang.analysis;
 
-import java.lang.reflect.Constructor;
 import java.lang.reflect.Method;
 import java.util.ArrayList;
 import java.util.EnumSet;
@@ -13,6 +12,7 @@ import org.babblelang.analysis.typed.BindingInfo;
 import org.babblelang.analysis.typed.SourceSpan;
 import org.babblelang.analysis.typed.TypedCallable;
 import org.babblelang.analysis.typed.TypedExpr;
+import org.babblelang.analysis.typed.TypedOverloadResolution;
 import org.babblelang.analysis.typed.TypedParam;
 import org.babblelang.effects.Effect;
 import org.babblelang.ir.egraph.EGraph;
@@ -571,7 +571,7 @@ final class AlgebraicTermExtractor {
         if (hasNamedOrSpread(callArgs)) {
             return null;
         }
-        EffectSet fx = calleeIntrinsicOrResolvedEffects(call);
+        EffectSet fx = ctx.resolveCallEffects(call);
         if (fx == null || !fx.isPure() || !fx.isDeterministic()) {
             return null;
         }
@@ -872,7 +872,7 @@ final class AlgebraicTermExtractor {
             Map<BindingId, Integer> paramIndex,
             Map<BindingId, AlgebraicVerifier.Term> locals,
             int[] budget) {
-        EffectSet calleeFx = calleeIntrinsicOrResolvedEffects(call);
+        EffectSet calleeFx = ctx.resolveCallEffects(call);
         if (calleeFx == null
                 || (!calleeFx.has(Effect.IDEMPOTENT) && !calleeFx.has(Effect.COMMUTATIVE))) {
             return null;
@@ -991,8 +991,38 @@ final class AlgebraicTermExtractor {
             }
             return "babble:fn@" + cb.targetCallableId();
         }
-        if (call instanceof TypedExpr.CallMethod cm && cm.targetCallableId() > 0) {
-            return "babble:fn@" + cm.targetCallableId();
+        if (call instanceof TypedExpr.CallMethod cm) {
+            if (cm.targetCallableId() > 0) {
+                return "babble:fn@" + cm.targetCallableId();
+            }
+            if (cm.calleeType() instanceof Type.Overloaded) {
+                TypedOverloadResolution ov =
+                        ctx.tree().typingFacts().resolvedOverloadCall(cm.nodeId());
+                if (ov != null && !ov.isSplit() && ov.altType() != null) {
+                    int cid =
+                            ov.directCallableId() > 0
+                                    ? ov.directCallableId()
+                                    : ctx.callableIdOf(ov.altType());
+                    if (cid > 0) {
+                        return "babble:fn@" + cid;
+                    }
+                    if (cm.ownerType() != null) {
+                        return "babble:method@"
+                                + cm.ownerType().id()
+                                + "."
+                                + cm.methodName()
+                                + ":"
+                                + ov.altType();
+                    }
+                }
+            } else if (cm.ownerType() != null) {
+                return "babble:method@"
+                        + cm.ownerType().id()
+                        + "."
+                        + cm.methodName()
+                        + ":"
+                        + argCount;
+            }
         }
         if (call instanceof TypedExpr.InvokeValue iv) {
             Type calleeType = iv.calleeExpr().type();
@@ -1016,66 +1046,6 @@ final class AlgebraicTermExtractor {
                 if (bi != null && !bi.isReassigned()) {
                     return "babble:decl@" + vr.binding().id();
                 }
-            }
-        }
-        return null;
-    }
-
-    EffectSet calleeIntrinsicOrResolvedEffects(TypedExpr call) {
-        if (call == null) {
-            return null;
-        }
-        if (call instanceof TypedExpr.CallJava cj) {
-            Method rm = cj.member().method();
-            if (rm != null) {
-                return ctx.javaResolver()
-                        .resolveJavaMethodProfile(rm.getDeclaringClass(), rm.getName(), rm)
-                        .effects();
-            }
-            Constructor<?> rc = cj.member().constructor();
-            if (rc != null) {
-                return ctx.javaResolver()
-                        .resolveJavaConstructorProfile(rc.getDeclaringClass(), rc)
-                        .effects();
-            }
-            return ctx.javaResolver()
-                    .resolveJavaMethodProfile(cj.member().owner(), cj.member().name(), null)
-                    .effects();
-        }
-        if (call instanceof TypedExpr.CallBabble cb && cb.targetCallableId() > 0) {
-            EffectChecker.CallableSummary s = ctx.summaryOf(cb.targetCallableId());
-            if (s != null) {
-                return s.effects();
-            }
-            if (cb.calleeExpr() != null && cb.calleeExpr().type() instanceof Type.Function fn) {
-                return fn.effects();
-            }
-        }
-        if (call instanceof TypedExpr.CallMethod cm && cm.targetCallableId() > 0) {
-            EffectChecker.CallableSummary s = ctx.summaryOf(cm.targetCallableId());
-            if (s != null) {
-                return s.effects();
-            }
-        }
-        if (call instanceof TypedExpr.InvokeValue iv) {
-            Type callee = iv.calleeExpr().type();
-            if (callee instanceof Type.JavaMethod jm) {
-                return ctx.javaResolver()
-                        .resolveJavaMethodProfile(jm.owner(), jm.name(), null)
-                        .effects();
-            }
-            if (callee instanceof Type.JavaClassValue jcv) {
-                return ctx.javaResolver().resolveJavaConstructorProfile(jcv.type(), null).effects();
-            }
-            if (callee instanceof Type.Function fn) {
-                int cid = ctx.callableIdOf(fn);
-                if (cid > 0) {
-                    EffectChecker.CallableSummary s = ctx.summaryOf(cid);
-                    if (s != null) {
-                        return s.effects();
-                    }
-                }
-                return fn.effects();
             }
         }
         return null;

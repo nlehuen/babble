@@ -713,3 +713,41 @@ fn run (v:obj, k:double, n:int) -> double {nothrow unique}
           (set i += 1:int)))))
   var(acc)
 ```
+
+## InterfaceCall GVN: unannotated interface default body must not leak commutativity at -O2
+
+```babble
+def DefOp = interface (def combine = fn (a: int, b: int): int -> (a + b))
+def Sub = record () implements DefOp (def combine = fn (a: int, b: int): int -> (a - b))
+def noCse = fn (o: frozen DefOp): int -> (o.combine(3, 10) * 100 + o.combine(10, 3))
+assert(noCse(freeze(Sub())) == -693)
+```
+
+```hir
+;; hir -O0,-O1,-O2 fn=noCse
+fn noCse (o:obj) -> int {pure unique}
+  (+:int (*:int (call-iface var(o).combine 3:int 10:int) 100:int) (call-iface var(o).combine 10:int 3:int))
+```
+
+## InterfaceCall GVN: abstract interface declared commutative CSEs swapped args at -O2
+
+```babble
+def CommOp = interface (def combine: fn commutative (a: int, b: int): int)
+def Add = record () implements CommOp (def combine = fn commutative (a: int, b: int): int -> (a + b))
+def doCse = fn (o: frozen CommOp): int -> (o.combine(3, 10) * 100 + o.combine(10, 3))
+assert(doCse(freeze(Add())) == 1313)
+```
+
+```hir
+;; hir -O0,-O1 fn=doCse
+fn doCse (o:obj) -> int {pure unique}
+  (+:int (*:int (call-iface var(o).combine 3:int 10:int) 100:int) (call-iface var(o).combine 10:int 3:int))
+```
+
+```hir
+;; hir -O2 fn=doCse
+fn doCse (o:obj) -> int {pure unique}
+  (block
+    (def $cse0 (call-iface var(o).combine 3:int 10:int))
+    (+:int (*:int var($cse0) 100:int) var($cse0)))
+```

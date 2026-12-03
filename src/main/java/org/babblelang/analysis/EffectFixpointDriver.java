@@ -107,6 +107,29 @@ final class EffectFixpointDriver {
         return out;
     }
 
+    /**
+     * Flattens {@code wto} in bottom-up order (callees before callers, component bodies before
+     * their heads) so summary finalization sees already-finalized callees ({@code BIP053} §6.4).
+     */
+    static <N> List<N> bottomUpNodes(List<WtoElement<N>> wto) {
+        List<N> out = new ArrayList<>();
+        for (WtoElement<N> el : wto) {
+            collectBottomUp(el, out);
+        }
+        return out;
+    }
+
+    private static <N> void collectBottomUp(WtoElement<N> el, List<N> out) {
+        if (el instanceof Vertex<N> v) {
+            out.add(v.node());
+        } else if (el instanceof Component<N> comp) {
+            for (WtoElement<N> child : comp.body()) {
+                collectBottomUp(child, out);
+            }
+            out.add(comp.head());
+        }
+    }
+
     private static <N> void collectComponentNodesList(Component<N> comp, List<N> out) {
         out.add(comp.head());
         for (WtoElement<N> child : comp.body()) {

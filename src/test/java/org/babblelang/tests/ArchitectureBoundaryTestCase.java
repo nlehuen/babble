@@ -72,6 +72,7 @@ public class ArchitectureBoundaryTestCase {
                     "org/babblelang/analysis/CoreEffectAnalyzer",
                     "org/babblelang/analysis/CallTargetResolver",
                     "org/babblelang/analysis/BabbleCallContracts",
+                    "org/babblelang/analysis/CalleeEffectResolver",
                     "org/babblelang/analysis/JavaCallLowering",
                     "org/babblelang/analysis/InitEffectAnalyzer",
                     "org/babblelang/analysis/MatchEffectAnalyzer",

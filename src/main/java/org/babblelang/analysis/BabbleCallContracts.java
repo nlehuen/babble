@@ -12,6 +12,7 @@ import org.babblelang.analysis.typed.ParsedEffectPrefix;
 import org.babblelang.analysis.typed.TypedCallable;
 import org.babblelang.analysis.typed.TypedExpr;
 import org.babblelang.analysis.typed.TypedParam;
+import org.babblelang.analysis.typed.TypedProgramTree;
 import org.babblelang.analysis.typed.TypedTypeDecl;
 import org.babblelang.effects.Effect;
 
@@ -347,7 +348,15 @@ final class BabbleCallContracts {
         int cid = w.tree.typingFacts().functionLiteralId(fn);
         boolean immRet = ec.javaResolver.isDeeplyImmutable(fn.result());
         if (cid > 0 && ec.summaries.containsKey(cid)) {
-            EffectChecker.CallableSummary sum = ec.summaries.get(cid);
+            EffectChecker.CallableSummary base = ec.summaries.get(cid);
+            TypedCallable target = w.tree.callable(cid);
+            EffectChecker.CallableSummary sum =
+                    target != null
+                                    && (target.isInterfaceDefault()
+                                            || target.declaredEffects().io()
+                                            || target.declaredEffects().explicitVolatile())
+                            ? visibleOrBuilt(ec, target, base)
+                            : ec.visibleSummaries.getOrDefault(cid, base);
             Reachability.Origin retOrig =
                     immRet
                             ? Reachability.Origin.IMMUTABLE
@@ -714,49 +723,24 @@ final class BabbleCallContracts {
                     new EffectChecker.CallableSummary(fn.effects(), mp, bp, up), null, -1);
         }
 
-        int targetCid = resolveConcreteBabbleTarget(fn, receiverExpr);
-        TypedCallable targetCallable = targetCid > 0 ? w.tree.callable(targetCid) : null;
-        if (targetCallable != null && !targetCallable.pseudoForwarded().isEmpty()) {
-            targetCallable = null;
-            targetCid = -1;
-        } else if (targetCallable != null) {
-            ParsedEffectPrefix targetPrefix = targetCallable.declaredEffects();
-            SymbolicEffectSummary sym = ec.symbolicSummaries.get(targetCid);
-            if (!targetPrefix.axiom()
-                    && !targetPrefix.explicitVolatile()
-                    && !targetPrefix.io()
-                    && fn.forwardedEffectParams().isEmpty()
-                    && sym != null
-                    && sym.isParametric()) {
-                return new ResolvedBabbleTarget(residualSummaryOf(sym), sym, -1);
-            }
-            EffectChecker.CallableSummary base = ec.summaries.get(targetCid);
-            if (base != null) {
-                EffectChecker.CallableSummary resolved;
-                if (targetCid != w.ownerCallableId
-                        && (targetPrefix.io() || targetPrefix.explicitVolatile())) {
-                    EffectChecker.CallableSummary vis = ec.visibleSummaries.get(targetCid);
-                    resolved = vis != null ? vis : ec.buildVisibleSummary(targetCallable, base);
-                } else {
-                    resolved = ec.visibleSummaries.getOrDefault(targetCid, base);
-                }
-                return new ResolvedBabbleTarget(resolved, sym, -1);
-            }
-        } else if (!(receiverExpr != null
-                && w.effectiveType(receiverExpr) instanceof Type.Instance inst
-                && inst.node().isInterface())) {
-            EffectChecker.CallableSummary sessionSum = ec.host.externalSummaryOf(fn);
-            if (sessionSum != null) {
-                return new ResolvedBabbleTarget(sessionSum, null, -1);
-            }
-            TypedModuleSummary.CallableEffectTemplate template = ec.host.remoteCallableTemplate(fn);
-            if (template != null) {
-                SymbolicEffectSummary sym = template.summary();
-                if (sym.isParametric() && fn.forwardedEffectParams().isEmpty()) {
-                    return new ResolvedBabbleTarget(residualSummaryOf(sym), sym, -1);
-                }
-                return new ResolvedBabbleTarget(template.base(), sym, -1);
-            }
+        boolean isSuperReceiver = receiverExpr instanceof TypedExpr.SuperRef;
+        boolean interfaceDispatch =
+                receiverExpr != null
+                        && !isSuperReceiver
+                        && isInterfaceReceiverType(w.effectiveType(receiverExpr));
+        boolean hasConcreteReceiver = receiverExpr != null && !interfaceDispatch;
+        ResolvedBabbleTarget known =
+                resolveKnownBabbleTarget(
+                        ec,
+                        w.tree,
+                        fn,
+                        -1,
+                        interfaceDispatch,
+                        hasConcreteReceiver,
+                        isSuperReceiver,
+                        w.ownerCallableId);
+        if (known != null) {
+            return known;
         }
 
         int n = fn.parameters().size();
@@ -793,6 +777,120 @@ final class BabbleCallContracts {
         return new ResolvedBabbleTarget(sigSum, null, -1);
     }
 
+    /**
+     * Single shared callee-target resolver for concrete Babble functions and methods ({@code
+     * BIP053} §6.4 item 7). Returns {@code null} when the call must fall back to the declared
+     * signature contract (interface dispatch, bound interface default methods without a concrete
+     * receiver, pseudo-forwarded callables, or unknown dynamic function values).
+     */
+    static ResolvedBabbleTarget resolveKnownBabbleTarget(
+            EffectChecker ec,
+            TypedProgramTree tree,
+            Type.Function fn,
+            int targetCidHint,
+            boolean interfaceDispatch,
+            boolean hasConcreteReceiver,
+            boolean isSuperCall,
+            int ownerCallableId) {
+        if (interfaceDispatch) {
+            return null;
+        }
+        int targetCid =
+                targetCidHint > 0 ? targetCidHint : tree.typingFacts().functionLiteralId(fn);
+        TypedCallable targetCallable = targetCid > 0 ? tree.callable(targetCid) : null;
+        if (targetCallable != null) {
+            if (!targetCallable.pseudoForwarded().isEmpty()) {
+                return null;
+            }
+            if (targetCallable.isInterfaceDefault() && !hasConcreteReceiver) {
+                return null;
+            }
+            ParsedEffectPrefix targetPrefix = targetCallable.declaredEffects();
+            SymbolicEffectSummary sym = ec.symbolicSummaries.get(targetCid);
+            boolean canUseParametric =
+                    !targetCallable.isInterfaceDefault()
+                            && !targetPrefix.axiom()
+                            && !targetPrefix.explicitVolatile()
+                            && !targetPrefix.io()
+                            && fn.forwardedEffectParams().isEmpty()
+                            && sym != null
+                            && sym.isParametric();
+            if (canUseParametric) {
+                return new ResolvedBabbleTarget(residualSummaryOf(sym), sym, -1);
+            }
+            EffectChecker.CallableSummary base = ec.summaries.get(targetCid);
+            if (base != null) {
+                boolean maskIfaceDefault = targetCallable.isInterfaceDefault() && !isSuperCall;
+                boolean maskVisibility =
+                        ownerCallableId < 0
+                                || maskIfaceDefault
+                                || (targetCid != ownerCallableId
+                                        && (targetPrefix.io() || targetPrefix.explicitVolatile()));
+                EffectChecker.CallableSummary resolved;
+                if (isSuperCall
+                        && targetCallable.isInterfaceDefault()
+                        && !targetPrefix.io()
+                        && !targetPrefix.explicitVolatile()) {
+                    resolved = base;
+                } else {
+                    resolved =
+                            maskVisibility
+                                    ? visibleOrBuilt(ec, targetCallable, base)
+                                    : ec.visibleSummaries.getOrDefault(targetCid, base);
+                }
+                return new ResolvedBabbleTarget(resolved, sym, -1);
+            }
+            return null;
+        }
+        EffectChecker.CallableSummary sessionSum = ec.host.externalSummaryOf(fn);
+        if (sessionSum != null) {
+            return new ResolvedBabbleTarget(sessionSum, null, -1);
+        }
+        TypedModuleSummary.CallableEffectTemplate template = ec.host.remoteCallableTemplate(fn);
+        if (template != null) {
+            SymbolicEffectSummary sym = template.summary();
+            if (sym.isParametric() && fn.forwardedEffectParams().isEmpty()) {
+                return new ResolvedBabbleTarget(residualSummaryOf(sym), sym, -1);
+            }
+            return new ResolvedBabbleTarget(template.base(), sym, -1);
+        }
+        return null;
+    }
+
+    private static EffectChecker.CallableSummary visibleOrBuilt(
+            EffectChecker ec, TypedCallable target, EffectChecker.CallableSummary base) {
+        EffectChecker.CallableSummary vis = ec.visibleSummaries.get(target.id());
+        return vis != null ? vis : ec.buildVisibleSummary(target, base);
+    }
+
+    static boolean isInterfaceReceiverType(Type recvType) {
+        Type unwrapped = TypeAlgebra.unwrapFrozen(Type.withoutNull(recvType));
+        if (unwrapped instanceof Type.Instance inst) {
+            return inst.node().isInterface();
+        }
+        if (unwrapped instanceof Type.Union u) {
+            for (Type m : u.members()) {
+                if (isInterfaceReceiverType(m)) {
+                    return true;
+                }
+            }
+            return false;
+        }
+        if (unwrapped instanceof Type.Intersection inter) {
+            boolean anyIface = false;
+            for (Type m : inter.members()) {
+                if (TypeAlgebra.unwrapFrozen(Type.withoutNull(m)) instanceof Type.Instance inst) {
+                    if (!inst.node().isInterface()) {
+                        return false;
+                    }
+                    anyIface = true;
+                }
+            }
+            return anyIface;
+        }
+        return false;
+    }
+
     private static EffectChecker.CallableSummary residualSummaryOf(SymbolicEffectSummary sym) {
         return new EffectChecker.CallableSummary(
                 sym.residualEffects,
@@ -810,16 +908,6 @@ final class BabbleCallContracts {
                 sym.residualReadParams,
                 sym.residualReadsThis,
                 sym.base.throwsJavaError());
-    }
-
-    private int resolveConcreteBabbleTarget(Type.Function fn, TypedExpr receiverExpr) {
-        if (receiverExpr != null) {
-            Type recvType = w.effectiveType(receiverExpr);
-            if (recvType instanceof Type.Instance inst && inst.node().isInterface()) {
-                return -1;
-            }
-        }
-        return w.tree.typingFacts().functionLiteralId(fn);
     }
 
     boolean isLexicallyEnclosedInWalker(int targetCid) {
