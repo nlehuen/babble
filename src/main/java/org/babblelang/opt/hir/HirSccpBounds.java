@@ -1375,6 +1375,16 @@ final class HirSccpBounds {
                             dc.args(),
                             dc.binding(),
                             newMeta);
+            case HirExpr.DirectStaticMethodCall sc ->
+                    new HirExpr.DirectStaticMethodCall(
+                            sc.receiver(),
+                            sc.memberName(),
+                            sc.overloadAltIndex(),
+                            sc.targetFunctionId(),
+                            sc.externalTarget(),
+                            sc.args(),
+                            sc.binding(),
+                            newMeta);
             case HirExpr.DirectThisMethodCall mc ->
                     new HirExpr.DirectThisMethodCall(
                             mc.receiver(),

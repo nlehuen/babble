@@ -1,0 +1,281 @@
+# Static method and exported overload soundness
+
+References: BIP014, BIP021, BIP032; targets `DispatchTargetDeriver`, `HirCallLowerer`,
+`InlinePass`, `CallEmitter`, `WasmCallEmitter`, `BabbleType`
+
+Adversarial soundness cases for direct static method and exported overload lowering: TDZ
+enforcement inside class and interface `static` blocks, cyclic module static calls, local
+per-evaluation closures, mutable static function fields, optional/named/rest argument binding,
+throwing static methods under GVN/LICM, and `same()` parity on static factories.
+
+```babble
+;; babble module=ssbox.ba
+def m = import("std/math")
+export def Box = record (minX: double, maxX: double) () static (
+    def enclose = fn (a: Box, b: Box): Box -> (
+        this(m.min(a.minX, b.minX), m.max(a.maxX, b.maxX))
+    )
+    def opt = fn (a: int, b: int = 10): int -> ( a + b )
+    def restSum = fn (xs: int...): int -> ( var s = 0; for x in xs then ( s += x ); s )
+    def many = fn (a: int, b: int, c: int, d: int, e: int, f: int, g: int, h: int, i: int): int -> (
+        a + b + c + d + e + f + g + h + i
+    )
+)
+```
+
+```babble
+;; babble module=sstag.ba
+export def Tagged = class (v: int) () static (
+    def make = fn (x: int): Tagged -> ( this(x) )
+    def sub = fn (a: int, b: int): int -> ( a - b )
+    def pair = fn (a: string, b: string): string -> ( a + ":" + b )
+    def bigPair = fn (a: string, b: string): string -> ( if a == "" then ( return b ); a + ":" + b )
+    def id = fn of T (x: T): T -> ( x )
+)
+export def MutCell = class (var x: int) () static (
+    def bump = fn (mut b: MutCell): int -> ( b.x += 1; b.x )
+)
+export def ovIo = overload (
+    fn (x: int): int -> ( x + 1 ),
+    fn io (s: string): any? -> ( println("IO:" + s) )
+)
+```
+
+```babble
+;; babble module=sscyc_b.ba
+def a = import("sscyc_a.ba")
+export def B = class () () static (
+    def val = fn (): int -> ( 11 )
+)
+```
+
+```babble
+;; babble module=sscyc_a.ba
+def b = import("sscyc_b.ba")
+export def A = class () () static (
+    def fromB = fn (): int -> ( b.B.val() )
+)
+```
+
+## Cross-module static method with optional, named, rest, and >8 arguments
+
+```babble
+def sb = import("ssbox.ba")
+def r1 = sb.Box.opt(5)
+def r2 = sb.Box.opt(b: 3, a: 4)
+def r3 = sb.Box.restSum(1, 2, 3, 4)
+def r4 = sb.Box.many(1, 2, 3, 4, 5, 6, 7, 8, 9)
+println(string(r1) + "," + string(r2) + "," + string(r3) + "," + string(r4))
+```
+
+```stdout
+15,7,10,45
+```
+
+## Forward-reference TDZ inside class static block
+
+```babble
+def A = class () () static (
+    def x = this.mk()
+    def mk = fn (): int -> ( 42 )
+)
+println(A.x)
+```
+
+```error
+Member used before definition: mk
+```
+
+## Forward-reference TDZ inside interface static block
+
+```babble
+def I = interface () static (
+    def x = this.mk()
+    def mk = fn (): int -> ( 42 )
+)
+println(I.x)
+```
+
+```error
+Member used before definition: mk
+```
+
+## Indirect TDZ via helper called from static block
+
+```babble
+def A = class () () static (
+    def callMk = fn (): int -> ( this.mk() )
+    def x = this.callMk()
+    def mk = fn (): int -> ( 42 )
+)
+println(A.x)
+```
+
+```error
+Member used before definition: mk
+```
+
+## Cyclic module static methods stay sound
+
+```babble
+def a = import("sscyc_a.ba")
+def b = import("sscyc_b.ba")
+println(string(a.A.fromB()) + "," + string(b.B.val()))
+```
+
+```stdout
+11,11
+```
+
+## Local per-evaluation class static methods keep separate captures
+
+```babble
+def makeAdder = fn (k: int) -> (
+    def Local = class () () static (
+        def add = fn (x: int): int -> ( x + k )
+    )
+    Local.add(10)
+)
+println(string(makeAdder(1)) + "," + string(makeAdder(20)))
+```
+
+```stdout
+11,30
+```
+
+## Mutable private static var function is never devirtualized
+
+```babble
+def M = class () () static (
+    private var f: fn (int): int = fn (x: int): int -> ( x + 1 )
+    def run = fn io (x: int): int -> ( this.f(x) )
+    def swap = fn io () -> ( this.f = fn (x: int): int -> ( x * 10 ) )
+)
+def r1 = M.run(5)
+M.swap()
+def r2 = M.run(5)
+println(string(r1) + "," + string(r2))
+```
+
+```stdout
+6,50
+```
+
+## Throwing static method is not hoisted or duplicated
+
+```babble
+var hits = 0
+def Boom = class () () static (
+    def check = fn (x: int): int -> ( 10 // x )
+)
+def ok = try (
+    var s = 0
+    for i in list(2, 0, 5) then (
+        hits += 1
+        s += Boom.check(i)
+    )
+    s
+) catch e then ( -1 )
+println(string(ok) + "," + string(hits))
+```
+
+```stdout
+-1,2
+```
+
+## same() parity on static factories returning record vs class
+
+```babble
+def sb = import("ssbox.ba")
+def st = import("sstag.ba")
+def r1 = sb.Box.enclose(sb.Box(0.0, 1.0), sb.Box(1.0, 2.0))
+def r2 = sb.Box.enclose(sb.Box(0.0, 1.0), sb.Box(1.0, 2.0))
+def c1 = st.Tagged.make(5)
+def c2 = st.Tagged.make(5)
+println(string(same(r1, r2)) + "," + string(same(c1, c2)) + "," + string(same(c1, c1)))
+```
+
+```stdout
+true,false,true
+```
+
+## Side-effecting receiver runs once before args even when inlined
+
+```babble
+def st = import("sstag.ba")
+var log = ""
+def getT = fn io () -> ( log += "R"; st.Tagged )
+def getA = fn io (): int -> ( log += "A"; 10 )
+def getB = fn io (): int -> ( log += "B"; 3 )
+def r = getT().sub(getA(), getB())
+println(log + ":" + string(r))
+```
+
+```stdout
+RAB:7
+```
+
+## Mutable field and reassigned record var args are not substituted past writes
+
+```babble
+def st = import("sstag.ba")
+def b = st.MutCell(1)
+def mutate = fn io (mut x: st.MutCell): int -> ( x.x = 99; 2 )
+def r1 = st.Tagged.sub(b.x, mutate(b))
+def P = record (x: int) ()
+var p = P(10)
+def r2 = st.Tagged.sub(p.x, (p = P(99); 3))
+println(string(r1) + "," + string(b.x) + "," + string(r2) + "," + string(p.x))
+```
+
+```stdout
+-1,99,7,99
+```
+
+## Static method with mut parameter is not CSEd at -O2
+
+```babble
+def st = import("sstag.ba")
+def b = st.MutCell(0)
+def r1 = st.MutCell.bump(b)
+def r2 = st.MutCell.bump(b)
+println(string(r1) + "," + string(r2) + "," + string(b.x))
+```
+
+```stdout
+1,2,2
+```
+
+## Try expressions inside DirectStaticMethodCall arguments normalize cleanly
+
+```babble
+def st = import("sstag.ba")
+def f = fn (k: int): int -> (
+    st.Tagged.sub(
+        try ( 10 // k ) catch e then ( 100 ),
+        try ( 20 // (k - 1) ) catch e then ( 200 )
+    )
+)
+println(string(f(0)) + "," + string(f(1)) + "," + string(f(2)))
+```
+
+```stdout
+120,-190,-15
+```
+
+## Recursive, generic, all-object non-spec, and io-overload static calls
+
+```babble
+def st = import("sstag.ba")
+def Rec = class () () static (
+    def fact = fn (n: int): int -> ( if n <= 1 then ( 1 ) else ( n * this.fact(n - 1) ) )
+)
+def n = st.ovIo(5)
+st.ovIo("hi")
+println(string(Rec.fact(5)) + "," + string(st.Tagged.id(7)) + "," + st.Tagged.pair("a", "b") + "," + st.Tagged.bigPair("c", "d") + "," + string(n))
+```
+
+```stdout
+IO:hi
+120,7,a:b,c:d,6
+```

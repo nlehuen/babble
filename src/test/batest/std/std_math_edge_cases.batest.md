@@ -198,3 +198,31 @@ assert(m.atan(1e-10) == 1e-10 and near(m.atan(0.2), 0.19739556, 1e-7) and near(m
 assert(1.0 / m.atan2(nz, 2.0) == NINF and 1.0 / m.atan2(0.0, 2.0) == INF and near(m.atan2(1.0, NINF), m.PI, 1e-12))
 assert(near(m.atan2(-1.0, 2.0), -0.4636476, 1e-6) and m.asin(0.0) == 0.0 and near(m.asin(0.2), 0.20135792, 1e-7))
 ```
+
+## First-class indirect calls to `clamp` (`int` and `long`)
+
+```babble
+var cl = m.clamp
+assert(cl(0, 1, 5) == 1 and cl(9, 1, 5) == 5 and cl(3, 1, 5) == 3)
+assert(cl(0L, 1L, 5L) == 1L and cl(9L, 1L, 5L) == 5L and cl(3L, 1L, 5L) == 3L)
+```
+
+## First-class indirect calls to `clamp` (`float` and `double`)
+
+```babble
+var cl = m.clamp
+assert(cl(0.0f, 1.0f, 5.0f) == 1.0f and cl(9.0f, 1.0f, 5.0f) == 5.0f and cl(3.0f, 1.0f, 5.0f) == 3.0f)
+assert(cl(-1.0, 0.0, 1.0) == 0.0 and cl(2.0, 0.0, 1.0) == 1.0 and cl(0.5, 0.0, 1.0) == 0.5)
+```
+
+## First-class indirect calls to `signum`, `trunc`, and `smoothstep`
+
+```babble
+var sg = m.signum
+var tr = m.trunc
+var sm = m.smoothstep
+assert(m.isNaN(sg(float(NAN))) and sg(0.0f) == 0.0f and sg(2.0f) == 1.0f and sg(-2.0f) == -1.0f)
+assert(nan(sg(NAN)) and sg(0.0) == 0.0 and sg(2.0) == 1.0 and sg(-2.0) == -1.0)
+assert(tr(-2.7) == -2.0 and tr(2.7) == 2.0)
+assert(sm(0.0, 1.0, -1.0) == 0.0 and sm(0.0, 1.0, 2.0) == 1.0 and sm(0.0, 1.0, 0.5) == 0.5)
+```

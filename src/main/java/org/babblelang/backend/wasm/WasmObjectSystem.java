@@ -48,6 +48,8 @@ public final class WasmObjectSystem {
         public final Map<String, ITableSlot> slotByName = new LinkedHashMap<>();
         public final List<ClassInfo> implementers = new ArrayList<>();
         public final Set<String> allSuperIfaceIds = new LinkedHashSet<>();
+        public final Map<String, WasmProgramLinker.FuncInfo> immutableStaticMethods =
+                new LinkedHashMap<>();
         public final List<HirVar> capturedVars = new ArrayList<>();
         public int capStructTypeIdx = -1;
         public int capSlotIdx = -1;
@@ -838,6 +840,8 @@ public final class WasmObjectSystem {
                     exprEscapesThis(c.callee()) || anyCallArgsEscapeThis(c.args());
             case HirExpr.DirectBabbleCall c ->
                     exprEscapesThis(c.callee()) || anyEscapesThis(c.args());
+            case HirExpr.DirectStaticMethodCall c ->
+                    exprEscapesThis(c.receiver()) || anyEscapesThis(c.args());
             case HirExpr.DirectThisMethodCall c ->
                     exprEscapesThis(c.receiver()) || anyCallArgsEscapeThis(c.args());
             case HirExpr.CoreMethodCall c ->

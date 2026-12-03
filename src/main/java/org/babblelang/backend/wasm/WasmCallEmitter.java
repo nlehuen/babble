@@ -55,7 +55,11 @@ public final class WasmCallEmitter {
                 extMod = linker.moduleByKey(ext.ownerJvmName());
             }
             if (extMod != null) {
-                fi = extMod.immutableTopLevelFuncs.get(ext.exportName());
+                String lookupKey =
+                        ext.overloadAltIndex() >= 0
+                                ? ext.exportName() + "$" + ext.overloadAltIndex()
+                                : ext.exportName();
+                fi = extMod.immutableTopLevelFuncs.get(lookupKey);
             }
         } else {
             fi = ctx.modInfo.functions.get(call.targetFunctionId());
@@ -74,6 +78,76 @@ public final class WasmCallEmitter {
             fe.emitVoid(call.callee());
         }
         emitBoundDirectArgs(fi, envTemp, call.args(), null, call.binding(), call.meta().line());
+        c.call(fi.directFuncIdx);
+        ctx.stackKind = fi.hir.returnKind();
+    }
+
+    public void emitDirectStaticMethodCall(HirExpr.DirectStaticMethodCall call) {
+        WasmFuncEmitter.EmitCtx ctx = fe.ctx();
+        WasmCodeBuilder c = ctx.code;
+        int line = call.meta().line();
+        WasmProgramLinker.FuncInfo fi = null;
+        if (call.externalTarget() != null) {
+            LoweringTargets.ExportedFunctionTarget ext = call.externalTarget();
+            String key =
+                    ext.overloadAltIndex() >= 0
+                            ? ext.staticMemberName() + "$" + ext.overloadAltIndex()
+                            : ext.staticMemberName();
+            WasmObjectSystem.ClassInfo ci = linker.objects().classByTypeId(ext.staticOwnerTypeId());
+            if (ci != null) {
+                fi = ci.immutableStaticMethods.get(key);
+            } else {
+                WasmObjectSystem.IfaceInfo ii =
+                        linker.objects().ifaceByTypeId(ext.staticOwnerTypeId());
+                if (ii != null) {
+                    fi = ii.immutableStaticMethods.get(key);
+                }
+            }
+        } else {
+            fi = ctx.modInfo.functions.get(call.targetFunctionId());
+        }
+        if (fi == null || fi.hasEnvParam || fi.hasThisParam) {
+            HirExpr sel =
+                    new HirExpr.DynamicSelect(
+                            call.receiver(),
+                            null,
+                            call.memberName(),
+                            false,
+                            org.babblelang.ir.hir.ExprMeta.of(line, PrimitiveKind.NONE));
+            HirExpr callee =
+                    call.overloadAltIndex() >= 0
+                            ? new HirExpr.OverloadSelect(
+                                    sel,
+                                    call.overloadAltIndex(),
+                                    "",
+                                    true,
+                                    org.babblelang.ir.hir.ExprMeta.of(line, PrimitiveKind.NONE))
+                            : sel;
+            List<HirCallArg> callArgs = new java.util.ArrayList<>(call.args().size());
+            for (HirExpr a : call.args()) {
+                callArgs.add(new HirCallArg(null, a));
+            }
+            emitGenericCallWithCallArgs(callee, callArgs, call.binding(), call.meta().kind(), line);
+            return;
+        }
+        boolean mayHitTdz =
+                call.externalTarget() == null
+                        && !(call.receiver() instanceof HirExpr.NameRead nr
+                                && nr.finalBinding()
+                                && nr.definitelyDefined());
+        if (mayHitTdz) {
+            // Preserve static-block TDZ check (`Used before definition`) by evaluating member read.
+            fe.emitVoid(
+                    new HirExpr.DynamicSelect(
+                            call.receiver(),
+                            null,
+                            call.memberName(),
+                            false,
+                            org.babblelang.ir.hir.ExprMeta.of(line, PrimitiveKind.NONE)));
+        } else if (call.receiver() != null && !isGuaranteedDefinedPureRef(call.receiver())) {
+            fe.emitVoid(call.receiver());
+        }
+        emitBoundDirectArgs(fi, -1, call.args(), null, call.binding(), line);
         c.call(fi.directFuncIdx);
         ctx.stackKind = fi.hir.returnKind();
     }

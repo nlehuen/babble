@@ -286,6 +286,24 @@ final class HirCallLowerer {
                                 target.exactSet(),
                                 ExprMeta.of(line, PrimitiveKind.NONE));
                 TypedCallable directFn = directCid > 0 ? builder.tree.callable(directCid) : null;
+                boolean isStaticDirect = builder.lowering.isStaticMethodDirectCall(nodeId);
+                if (directFn != null
+                        && isStaticDirect
+                        && directFn.isStaticMethod()
+                        && sel != null
+                        && target.binding() != null
+                        && target.binding().paramCount() == directFn.params().size()
+                        && (hasSpec(directFn) || isSpread(directFn))) {
+                    return new HirExpr.DirectStaticMethodCall(
+                            builder.lowerExpr(sel.receiver()),
+                            sel.methodName(),
+                            target.altIndex(),
+                            builder.functionIds.get(directCid),
+                            null,
+                            lowerPositionalArgs(args, spreadAdapts),
+                            target.binding(),
+                            meta);
+                }
                 if (directFn != null
                         && !isMemberMethod(directFn)
                         && target.binding() != null
@@ -297,6 +315,40 @@ final class HirCallLowerer {
                             lowerPositionalArgs(args, spreadAdapts),
                             target.binding(),
                             meta);
+                }
+                LoweringTargets.ExportedFunctionTarget ovExtFn =
+                        builder.lowering.externalFunctionTarget(nodeId);
+                if (ovExtFn != null
+                        && target.binding() != null
+                        && target.binding().paramCount()
+                                == ovExtFn.signature().parameterKinds().length
+                        && (ovExtFn.signature().hasSpec() || ovExtFn.signature().isSpread())) {
+                    ExprMeta extMeta =
+                            ovExtFn.returnBounds() != null
+                                            && IntBounds.isDiscreteIntegral(meta.kind())
+                                            && meta.wideningRank() < 0
+                                    ? meta.withBounds(ovExtFn.returnBounds())
+                                    : meta;
+                    if (isStaticDirect && ovExtFn.isStaticMethod() && sel != null) {
+                        return new HirExpr.DirectStaticMethodCall(
+                                builder.lowerExpr(sel.receiver()),
+                                sel.methodName(),
+                                target.altIndex(),
+                                -1,
+                                ovExtFn,
+                                lowerPositionalArgs(args, spreadAdapts),
+                                target.binding(),
+                                extMeta);
+                    }
+                    if (!ovExtFn.isStaticMethod()) {
+                        return new HirExpr.DirectBabbleCall(
+                                selectedCallee,
+                                -1,
+                                ovExtFn,
+                                lowerPositionalArgs(args, spreadAdapts),
+                                target.binding(),
+                                extMeta);
+                    }
                 }
                 return new HirExpr.DynamicCall(
                         selectedCallee,
@@ -342,13 +394,24 @@ final class HirCallLowerer {
                     meta);
         }
 
-        // 5. Direct free Babble function call
+        // 5. Direct free Babble function or same-module static method call
         int targetCid = builder.lowering.babbleCallTarget(nodeId);
         if (targetCid > 0 && binding != null) {
             TypedCallable targetFn = builder.tree.callable(targetCid);
             if (targetFn != null
                     && binding.paramCount() == targetFn.params().size()
                     && (hasSpec(targetFn) || isSpread(targetFn))) {
+                if (builder.lowering.isStaticMethodDirectCall(nodeId) && sel != null) {
+                    return new HirExpr.DirectStaticMethodCall(
+                            builder.lowerExpr(sel.receiver()),
+                            sel.methodName(),
+                            -1,
+                            builder.functionIds.get(targetCid),
+                            null,
+                            lowerPositionalArgs(args, spreadAdapts),
+                            binding,
+                            meta);
+                }
                 return new HirExpr.DirectBabbleCall(
                         lowerCalleeExpr(call),
                         builder.functionIds.get(targetCid),
@@ -358,7 +421,7 @@ final class HirCallLowerer {
             }
         }
 
-        // 5b. Direct cross-module exported Babble function call
+        // 5b. Direct cross-module exported Babble function or static method call
         LoweringTargets.ExportedFunctionTarget extFn =
                 builder.lowering.externalFunctionTarget(nodeId);
         if (extFn != null
@@ -371,13 +434,28 @@ final class HirCallLowerer {
                                     && meta.wideningRank() < 0
                             ? meta.withBounds(extFn.returnBounds())
                             : meta;
-            return new HirExpr.DirectBabbleCall(
-                    lowerCalleeExpr(call),
-                    -1,
-                    extFn,
-                    lowerPositionalArgs(args, spreadAdapts),
-                    binding,
-                    extMeta);
+            if (builder.lowering.isStaticMethodDirectCall(nodeId)
+                    && extFn.isStaticMethod()
+                    && sel != null) {
+                return new HirExpr.DirectStaticMethodCall(
+                        builder.lowerExpr(sel.receiver()),
+                        sel.methodName(),
+                        extFn.overloadAltIndex(),
+                        -1,
+                        extFn,
+                        lowerPositionalArgs(args, spreadAdapts),
+                        binding,
+                        extMeta);
+            }
+            if (!extFn.isStaticMethod()) {
+                return new HirExpr.DirectBabbleCall(
+                        lowerCalleeExpr(call),
+                        -1,
+                        extFn,
+                        lowerPositionalArgs(args, spreadAdapts),
+                        binding,
+                        extMeta);
+            }
         }
 
         // 6. Direct this.m(...) on compiled class

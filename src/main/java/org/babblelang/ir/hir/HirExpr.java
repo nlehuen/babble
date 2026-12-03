@@ -58,6 +58,7 @@ public sealed interface HirExpr
                 HirExpr.SelfRecurseCall,
                 HirExpr.SelfTailCall,
                 HirExpr.DirectBabbleCall,
+                HirExpr.DirectStaticMethodCall,
                 HirExpr.DirectThisMethodCall,
                 HirExpr.InterfaceCall,
                 HirExpr.JavaConstructorCall,
@@ -709,6 +710,26 @@ public sealed interface HirExpr
                 LoweringTargets.ArgumentBinding binding,
                 ExprMeta meta) {
             this(callee, targetFunctionId, null, args, binding, meta);
+        }
+    }
+
+    /**
+     * Direct call to an immutable static method (plain or overloaded) on a top-level compiled
+     * Babble class, record, or interface, either within the current module ({@code targetFunctionId
+     * >= 0}) or across a non-cyclic imported module ({@code externalTarget != null}).
+     */
+    record DirectStaticMethodCall(
+            HirExpr receiver,
+            String memberName,
+            int overloadAltIndex,
+            int targetFunctionId,
+            LoweringTargets.ExportedFunctionTarget externalTarget,
+            List<HirExpr> args,
+            LoweringTargets.ArgumentBinding binding,
+            ExprMeta meta)
+            implements HirExpr {
+        public DirectStaticMethodCall {
+            args = List.copyOf(args);
         }
     }
 

@@ -589,6 +589,7 @@ public final class WasmFuncEmitter {
             case HirExpr.SelfRecurseCall c -> calls.emitSelfRecurseCall(c);
             case HirExpr.SelfTailCall c -> calls.emitSelfTailCall(c);
             case HirExpr.DirectBabbleCall c -> calls.emitDirectBabbleCall(c);
+            case HirExpr.DirectStaticMethodCall c -> calls.emitDirectStaticMethodCall(c);
             case HirExpr.DirectThisMethodCall c -> members.emitDirectThisMethodCall(c);
             case HirExpr.InterfaceCall c -> members.emitInterfaceCall(c);
             case HirExpr.SuperCall c -> members.emitSuperCall(c);

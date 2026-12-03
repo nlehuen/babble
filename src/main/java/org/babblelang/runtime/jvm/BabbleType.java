@@ -32,6 +32,22 @@ public abstract class BabbleType implements HasMembers {
         return value;
     }
 
+    /**
+     * Looks up a compiled static method function (or raw {@link OverloadSet}) without allocating a
+     * {@link BoundMethod}, preserving the TDZ check ({@code Used before definition}).
+     */
+    public Object staticMethodRaw(String name) {
+        int index = shape.staticIndex(name);
+        if (index < 0) {
+            throw Members.noSuchMember(name);
+        }
+        Object value = statics[index];
+        if (value == Undefined.UNDEFINED) {
+            throw Members.usedBeforeDefinition(name);
+        }
+        return value;
+    }
+
     @Override
     public Object getMember(String name, boolean own) {
         int index = shape.staticIndex(name);

@@ -289,6 +289,26 @@ public final class HirTryNormalize {
                 }
                 yield c;
             }
+            case HirExpr.DirectStaticMethodCall c -> {
+                int lastTry = lastTryIndex(c.args());
+                if (lastTry >= 0) {
+                    Spill s = new Spill(ownerId, nextVarId);
+                    HirExpr nr = s.hoist(c.receiver());
+                    List<HirExpr> na = s.hoistPrefix(c.args(), lastTry);
+                    yield s.wrap(
+                            new HirExpr.DirectStaticMethodCall(
+                                    nr,
+                                    c.memberName(),
+                                    c.overloadAltIndex(),
+                                    c.targetFunctionId(),
+                                    c.externalTarget(),
+                                    na,
+                                    c.binding(),
+                                    c.meta()),
+                            c.meta());
+                }
+                yield c;
+            }
             case HirExpr.DirectThisMethodCall c -> {
                 int lastTry = lastTryCallArgIndex(c.args());
                 if (lastTry >= 0) {
@@ -721,6 +741,8 @@ public final class HirTryNormalize {
             case HirExpr.SelfRecurseCall c -> anyContainsTry(c.args());
             case HirExpr.SelfTailCall c -> anyCallArgContainsTry(c.args());
             case HirExpr.DirectBabbleCall c -> containsTry(c.callee()) || anyContainsTry(c.args());
+            case HirExpr.DirectStaticMethodCall c ->
+                    containsTry(c.receiver()) || anyContainsTry(c.args());
             case HirExpr.DirectThisMethodCall c ->
                     containsTry(c.receiver()) || anyCallArgContainsTry(c.args());
             case HirExpr.InterfaceCall c -> containsTry(c.receiver()) || anyContainsTry(c.args());

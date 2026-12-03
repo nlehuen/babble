@@ -1,0 +1,530 @@
+package org.babblelang.opt.hir;
+
+import java.util.HashSet;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import org.babblelang.analysis.EffectSet;
+import org.babblelang.analysis.LoweringTargets;
+import org.babblelang.analysis.ModuleInterface;
+import org.babblelang.analysis.PrimitiveKind;
+import org.babblelang.common.ClassShape;
+import org.babblelang.ir.hir.ExprMeta;
+import org.babblelang.ir.hir.HirClass;
+import org.babblelang.ir.hir.HirExpr;
+import org.babblelang.ir.hir.HirFunction;
+import org.babblelang.ir.hir.HirInterface;
+import org.babblelang.ir.hir.HirModule;
+import org.babblelang.ir.hir.HirPattern;
+import org.babblelang.ir.hir.HirStaticBlock;
+import org.babblelang.opt.HirPurity;
+import org.babblelang.opt.HirRewriter;
+import org.babblelang.runtime.jvm.JavaTypes;
+
+/**
+ * Collects self-contained, pure {@code nothrow @TERMINATING} cross-module inline snapshots for
+ * {@link InlinePass}: exported free functions, exported {@code overload (...)} alternatives,
+ * exported {@code fastRecord} instance methods, and top-level class/record/interface static
+ * methods.
+ */
+final class CrossModuleInlineExporter {
+    static final String METHOD_KEY_PREFIX = "@method:";
+
+    private CrossModuleInlineExporter() {}
+
+    static Map<String, HirFunction> collectCrossModuleExports(HirModule module, String moduleKey) {
+        Set<String> exports = Set.of(module.exports());
+        if (exports.isEmpty()) {
+            return Map.of();
+        }
+        String keyPrefix = moduleKey != null ? moduleKey : module.sourceName();
+        Set<String> immutableTopDefs = new HashSet<>();
+        String[] topNames = module.topLevelDeclaredNames();
+        boolean[] topFinals = module.topLevelDeclaredFinals();
+        for (int i = 0; i < topNames.length && i < topFinals.length; i++) {
+            if (topFinals[i]) {
+                immutableTopDefs.add(topNames[i]);
+            }
+        }
+        Map<String, HirFunction> localFns = new LinkedHashMap<>();
+        Map<String, Map<Integer, HirFunction>> localOverloads = new LinkedHashMap<>();
+        Map<String, String> localAliases = new LinkedHashMap<>();
+        Map<String, HirFunction> result = new LinkedHashMap<>();
+        for (HirExpr stmt : module.topLevelStatements()) {
+            HirExpr unwrapped = HirRewriter.unwrapTransparent(stmt);
+            if (!(unwrapped instanceof HirExpr.Def d)
+                    || d.var() != null
+                    || !immutableTopDefs.contains(d.name())) {
+                continue;
+            }
+            HirExpr val = HirRewriter.unwrapTransparent(d.value());
+            if (val instanceof HirExpr.FunctionRef ref) {
+                HirFunction fn = module.function(ref.functionId());
+                if (isCrossModuleInlineCandidate(fn, module)) {
+                    localFns.put(d.name(), fn);
+                }
+            } else if (val instanceof HirExpr.MakeOverloadSet mos) {
+                for (int alt = 0; alt < mos.operands().size(); alt++) {
+                    HirExpr op = HirRewriter.unwrapTransparent(mos.operands().get(alt));
+                    if (op instanceof HirExpr.FunctionRef ref) {
+                        HirFunction fn = module.function(ref.functionId());
+                        if (isCrossModuleInlineCandidate(fn, module)) {
+                            localOverloads
+                                    .computeIfAbsent(d.name(), k -> new LinkedHashMap<>())
+                                    .put(alt, fn);
+                        }
+                    }
+                }
+            } else if (val instanceof HirExpr.NameRead nr && immutableTopDefs.contains(nr.name())) {
+                localAliases.put(d.name(), nr.name());
+            } else if (val instanceof HirExpr.ClassExpr ce) {
+                HirClass cls = module.clazz(ce.classId());
+                if (cls != null) {
+                    if (exports.contains(d.name()) && cls.fastRecord() && cls.jvmName() != null) {
+                        collectCrossModuleRecordMethods(cls, module, result);
+                    }
+                    if (cls.staticBlock() != null && cls.capturedVars().isEmpty()) {
+                        collectCrossModuleStaticMethods(
+                                cls.shape(), cls.staticBlock(), cls, module, result);
+                    }
+                }
+            } else if (val instanceof HirExpr.InterfaceExpr ie) {
+                HirInterface iface = module.iface(ie.interfaceId());
+                if (iface != null && iface.staticBlock() != null) {
+                    collectCrossModuleStaticMethods(
+                            iface.shape(), iface.staticBlock(), null, module, result);
+                }
+            }
+        }
+        for (String exp : exports) {
+            String resolved = resolveLocalAlias(exp, localFns, localOverloads, localAliases);
+            HirFunction fn = resolved != null ? localFns.get(resolved) : null;
+            if (fn != null) {
+                result.put(keyPrefix + "#" + exp, fn);
+            }
+            Map<Integer, HirFunction> ovs = resolved != null ? localOverloads.get(resolved) : null;
+            if (ovs != null) {
+                for (Map.Entry<Integer, HirFunction> oe : ovs.entrySet()) {
+                    result.put(keyPrefix + "#" + exp + "$" + oe.getKey(), oe.getValue());
+                }
+            }
+        }
+        return result;
+    }
+
+    private static String resolveLocalAlias(
+            String name,
+            Map<String, HirFunction> localFns,
+            Map<String, Map<Integer, HirFunction>> localOverloads,
+            Map<String, String> localAliases) {
+        if (localFns.containsKey(name) || localOverloads.containsKey(name)) {
+            return name;
+        }
+        String cur = localAliases.get(name);
+        int steps = 0;
+        while (cur != null
+                && !localFns.containsKey(cur)
+                && !localOverloads.containsKey(cur)
+                && localAliases.containsKey(cur)
+                && steps++ < 16) {
+            cur = localAliases.get(cur);
+        }
+        return cur;
+    }
+
+    private static void collectCrossModuleRecordMethods(
+            HirClass cls, HirModule module, Map<String, HirFunction> out) {
+        for (Map.Entry<String, Integer> entry : cls.methodFunctionIds().entrySet()) {
+            HirFunction fn = module.function(entry.getValue());
+            HirFunction exported = prepareCrossModuleMethod(fn, cls, module);
+            if (exported != null) {
+                out.put(METHOD_KEY_PREFIX + cls.shape().id() + "#" + entry.getKey(), exported);
+            }
+        }
+        for (Map.Entry<String, List<Integer>> entry : cls.overloadMethodFunctionIds().entrySet()) {
+            List<Integer> ids = entry.getValue();
+            for (int alt = 0; alt < ids.size(); alt++) {
+                int fnId = ids.get(alt);
+                if (fnId >= 0) {
+                    HirFunction fn = module.function(fnId);
+                    HirFunction exported = prepareCrossModuleMethod(fn, cls, module);
+                    if (exported != null) {
+                        out.put(
+                                METHOD_KEY_PREFIX
+                                        + cls.shape().id()
+                                        + "#"
+                                        + entry.getKey()
+                                        + "$"
+                                        + alt,
+                                exported);
+                    }
+                }
+            }
+        }
+    }
+
+    private static void collectCrossModuleStaticMethods(
+            ClassShape shape,
+            HirStaticBlock staticBlock,
+            HirClass ownerCls,
+            HirModule module,
+            Map<String, HirFunction> out) {
+        if (shape == null || staticBlock == null) {
+            return;
+        }
+        for (HirExpr stmt : staticBlock.body()) {
+            HirExpr u = HirRewriter.unwrapTransparent(stmt);
+            if (!(u instanceof HirExpr.Def sd)
+                    || sd.target().kind() != LoweringTargets.DefKind.STATIC) {
+                continue;
+            }
+            int sIdx = shape.staticIndex(sd.name());
+            if (sIdx < 0
+                    || !shape.isStaticMethod(sIdx)
+                    || shape.isStaticPrivate(sIdx)
+                    || shape.isStaticMutable(sIdx)) {
+                continue;
+            }
+            HirExpr sv = HirRewriter.unwrapTransparent(sd.value());
+            if (sv instanceof HirExpr.FunctionRef ref) {
+                HirFunction fn = module.function(ref.functionId());
+                HirFunction exported = prepareCrossModuleStaticMethod(fn, ownerCls, module);
+                if (exported != null) {
+                    out.put(
+                            ModuleInterface.staticMethodExportKey(shape.id(), sd.name(), -1),
+                            exported);
+                }
+            } else if (sv instanceof HirExpr.MakeOverloadSet mos) {
+                for (int alt = 0; alt < mos.operands().size(); alt++) {
+                    HirExpr op = HirRewriter.unwrapTransparent(mos.operands().get(alt));
+                    if (!(op instanceof HirExpr.FunctionRef ref)) {
+                        continue;
+                    }
+                    HirFunction fn = module.function(ref.functionId());
+                    HirFunction exported = prepareCrossModuleStaticMethod(fn, ownerCls, module);
+                    if (exported != null) {
+                        out.put(
+                                ModuleInterface.staticMethodExportKey(shape.id(), sd.name(), alt),
+                                exported);
+                    }
+                }
+            }
+        }
+    }
+
+    private static HirFunction prepareCrossModuleMethod(
+            HirFunction fn, HirClass cls, HirModule module) {
+        if (!InlinePass.isMethodInlineCandidate(fn, module, InlinePass.MAX_CROSS_MODULE_NODES)) {
+            return null;
+        }
+        if (!HirPurity.isFunctionPureNothrowTerminating(
+                fn, EffectSet.EMPTY, module, new HashSet<>())) {
+            return null;
+        }
+        boolean[] ok = {true};
+        for (HirExpr stmt : fn.body()) {
+            scanCrossModuleSelfContained(stmt, cls.id(), ok);
+            if (!ok[0]) {
+                return null;
+            }
+        }
+        List<HirExpr> detachedBody =
+                HirRewriter.rewriteList(fn.body(), e -> detachMethodExprForCrossModule(e, cls));
+        return fn.withBody(detachedBody);
+    }
+
+    private static HirFunction prepareCrossModuleStaticMethod(
+            HirFunction fn, HirClass ownerCls, HirModule module) {
+        if (!InlinePass.isStaticMethodInlineCandidate(fn, -1, InlinePass.MAX_CROSS_MODULE_NODES)) {
+            return null;
+        }
+        if (!HirPurity.isFunctionPureNothrowTerminating(
+                fn, EffectSet.EMPTY, module, new HashSet<>())) {
+            return null;
+        }
+        boolean fastRec = ownerCls != null && ownerCls.fastRecord() && ownerCls.jvmName() != null;
+        int allowedClassId = fastRec ? ownerCls.id() : -1;
+        boolean[] ok = {true};
+        for (HirExpr stmt : fn.body()) {
+            scanCrossModuleSelfContained(stmt, allowedClassId, ok);
+            if (!ok[0]) {
+                return null;
+            }
+        }
+        HirClass detachCls = fastRec ? ownerCls : null;
+        List<HirExpr> detachedBody =
+                HirRewriter.rewriteList(
+                        fn.body(), e -> detachStaticMethodExprForCrossModule(e, detachCls));
+        return fn.withBody(detachedBody);
+    }
+
+    private static HirExpr detachMethodExprForCrossModule(HirExpr expr, HirClass cls) {
+        if (expr == null) {
+            return null;
+        }
+        HirExpr cur =
+                HirRewriter.rewriteChildren(
+                        expr, child -> detachMethodExprForCrossModule(child, cls));
+        if (cur instanceof HirExpr.ThisFieldGet g
+                && g.externalClassJvmName() == null
+                && g.classId() == cls.id()
+                && g.memberIndex() >= 0
+                && g.memberIndex() < cls.memberKinds().length) {
+            PrimitiveKind fk = cls.memberKinds()[g.memberIndex()];
+            return new HirExpr.ThisFieldGet(
+                    g.receiver(),
+                    g.receiverText() != null ? g.receiverText() : "this",
+                    -1,
+                    cls.jvmName(),
+                    g.memberIndex(),
+                    g.memberName(),
+                    fk,
+                    true,
+                    true,
+                    g.meta());
+        }
+        if (cur instanceof HirExpr.RecordNew r && r.classId() == cls.id()) {
+            HirExpr thisRef =
+                    new HirExpr.ThisRef(
+                            null, cls.id(), ExprMeta.of(r.meta().line(), PrimitiveKind.NONE));
+            return new HirExpr.RecordNew(
+                    -1,
+                    r.classTypeId(),
+                    cls.jvmName(),
+                    thisRef,
+                    true,
+                    r.paramKinds(),
+                    r.args(),
+                    r.binding(),
+                    r.meta());
+        }
+        return cur;
+    }
+
+    private static HirExpr detachStaticMethodExprForCrossModule(HirExpr expr, HirClass fastCls) {
+        if (expr == null) {
+            return null;
+        }
+        HirExpr cur =
+                HirRewriter.rewriteChildren(
+                        expr, child -> detachStaticMethodExprForCrossModule(child, fastCls));
+        if (cur instanceof HirExpr.ThisRef t) {
+            return new HirExpr.ThisRef(t.var(), -1, t.meta());
+        }
+        if (fastCls != null) {
+            if (cur instanceof HirExpr.ThisFieldGet g
+                    && g.externalClassJvmName() == null
+                    && g.classId() == fastCls.id()
+                    && g.memberIndex() >= 0
+                    && g.memberIndex() < fastCls.memberKinds().length) {
+                PrimitiveKind fk = fastCls.memberKinds()[g.memberIndex()];
+                return new HirExpr.ThisFieldGet(
+                        g.receiver(),
+                        g.receiverText() != null ? g.receiverText() : "this",
+                        -1,
+                        fastCls.jvmName(),
+                        g.memberIndex(),
+                        g.memberName(),
+                        fk,
+                        true,
+                        true,
+                        g.meta());
+            }
+            if (cur instanceof HirExpr.RecordNew r && r.classId() == fastCls.id()) {
+                HirExpr thisRef =
+                        new HirExpr.ThisRef(
+                                null, -1, ExprMeta.of(r.meta().line(), PrimitiveKind.NONE));
+                return new HirExpr.RecordNew(
+                        -1,
+                        r.classTypeId(),
+                        fastCls.jvmName(),
+                        thisRef,
+                        false,
+                        r.paramKinds(),
+                        r.args(),
+                        r.binding(),
+                        r.meta());
+            }
+        }
+        return cur;
+    }
+
+    static boolean isCrossModuleInlineCandidate(HirFunction fn, HirModule module) {
+        if (!InlinePass.isInlineCandidate(fn, InlinePass.MAX_CROSS_MODULE_NODES)
+                || !HirPurity.isFunctionPureNothrowTerminating(
+                        fn, EffectSet.EMPTY, module, new HashSet<>())) {
+            return false;
+        }
+        boolean[] ok = {true};
+        for (HirExpr stmt : fn.body()) {
+            scanCrossModuleSelfContained(stmt, -1, ok);
+            if (!ok[0]) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    private static void scanCrossModuleSelfContained(
+            HirExpr expr, int allowedClassId, boolean[] ok) {
+        if (expr == null || !ok[0]) {
+            return;
+        }
+        switch (expr) {
+            case HirExpr.NameRead n -> {
+                if (!"java".equals(n.name()) && !"javax".equals(n.name())) {
+                    ok[0] = false;
+                    return;
+                }
+            }
+            case HirExpr.NameAssign a -> {
+                ok[0] = false;
+                return;
+            }
+            case HirExpr.DirectBabbleCall c -> {
+                ok[0] = false;
+                return;
+            }
+            case HirExpr.DirectStaticMethodCall c -> {
+                ok[0] = false;
+                return;
+            }
+            case HirExpr.DirectThisMethodCall c -> {
+                ok[0] = false;
+                return;
+            }
+            case HirExpr.ThisFieldInit a -> {
+                ok[0] = false;
+                return;
+            }
+            case HirExpr.ThisFieldAssign a -> {
+                ok[0] = false;
+                return;
+            }
+            case HirExpr.SuperCall c -> {
+                ok[0] = false;
+                return;
+            }
+            case HirExpr.RecordReuse r -> {
+                ok[0] = false;
+                return;
+            }
+            case HirExpr.ThisFieldGet g -> {
+                if (g.externalClassJvmName() == null
+                        && (allowedClassId < 0 || g.classId() != allowedClassId)) {
+                    ok[0] = false;
+                    return;
+                }
+            }
+            case HirExpr.RecordNew r -> {
+                if (allowedClassId < 0) {
+                    if (r.classId() >= 0) {
+                        ok[0] = false;
+                        return;
+                    }
+                } else {
+                    if (r.classId() != allowedClassId) {
+                        ok[0] = false;
+                        return;
+                    }
+                    // Do not scan r.classRef() since detachment replaces it with ThisRef.
+                    for (HirExpr a : r.args()) {
+                        scanCrossModuleSelfContained(a, allowedClassId, ok);
+                    }
+                    return;
+                }
+            }
+            case HirExpr.ArrayCreate c -> {
+                if (c.componentClass() == null && !c.elemKind().isPrimitive()) {
+                    ok[0] = false;
+                    return;
+                }
+            }
+            case HirExpr.JavaSamAdapt j -> {
+                if (!isSamTargetCrossModuleAccessible(j.target())) {
+                    ok[0] = false;
+                    return;
+                }
+            }
+            case HirExpr.As a -> {
+                if (a.samTarget() != null && !isSamTargetCrossModuleAccessible(a.samTarget())) {
+                    ok[0] = false;
+                    return;
+                }
+            }
+            case HirExpr.For f -> {
+                if (f.elemSamTarget() != null
+                        && !isSamTargetCrossModuleAccessible(f.elemSamTarget())) {
+                    ok[0] = false;
+                    return;
+                }
+            }
+            case HirExpr.Match m -> {
+                for (HirExpr.MatchArm arm : m.arms()) {
+                    if (!isPatternCrossModuleSelfContained(arm.pattern())) {
+                        ok[0] = false;
+                        return;
+                    }
+                }
+            }
+            default -> {}
+        }
+        HirRewriter.rewriteChildren(
+                expr,
+                child -> {
+                    scanCrossModuleSelfContained(child, allowedClassId, ok);
+                    return child;
+                });
+    }
+
+    private static boolean isSamTargetCrossModuleAccessible(LoweringTargets.JavaSamTarget target) {
+        if (target == null || !JavaTypes.isAccessible(target.samInterface())) {
+            return false;
+        }
+        for (Class<?> m : target.markers()) {
+            if (!JavaTypes.isAccessible(m)) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    private static boolean isPatternCrossModuleSelfContained(HirPattern pat) {
+        if (pat == null) {
+            return true;
+        }
+        return switch (pat) {
+            case HirPattern.Const ignored -> true;
+            case HirPattern.Wildcard ignored -> true;
+            case HirPattern.ValueExpr ignored -> true;
+            case HirPattern.Relational ignored -> true;
+            case HirPattern.RangeTest ignored -> true;
+            case HirPattern.Membership ignored -> true;
+            case HirPattern.TypeTest t ->
+                    t.builtin() != null
+                            || (t.target() == null && t.intersectionTargets().isEmpty());
+            case HirPattern.Bind b -> isPatternCrossModuleSelfContained(b.inner());
+            case HirPattern.Or o -> {
+                for (HirPattern a : o.alternatives()) {
+                    if (!isPatternCrossModuleSelfContained(a)) {
+                        yield false;
+                    }
+                }
+                yield true;
+            }
+            case HirPattern.RecordDestructure rd -> false;
+            case HirPattern.SequenceDestructure sd -> {
+                if (sd.typeTest() != null && sd.typeTest().target() != null) {
+                    yield false;
+                }
+                for (HirPattern ep : sd.elemPatterns()) {
+                    if (!isPatternCrossModuleSelfContained(ep)) {
+                        yield false;
+                    }
+                }
+                yield true;
+            }
+        };
+    }
+}

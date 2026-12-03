@@ -777,6 +777,8 @@ final class HirDeclLowerer {
     Map<String, LoweringTargets.ExportedFunctionTarget> collectOwnExportedFunctions(
             List<HirExpr> topLevel,
             Map<Integer, HirFunction> hirFunctions,
+            Map<Integer, HirClass> hirClasses,
+            Map<Integer, HirInterface> hirInterfaces,
             String[] exports,
             String[] topDeclared,
             boolean[] topFinals) {
@@ -815,9 +817,14 @@ final class HirDeclLowerer {
                         ? selfMod.moduleKey()
                         : builder.sourceName;
 
-        // Pass 1: direct FunctionRef defs and cross-module ModuleExportGet re-exports.
+        // Pass 1: direct FunctionRef / MakeOverloadSet defs, top-level classes/interfaces with
+        // static blocks, and cross-module ModuleExportGet re-exports.
         Map<String, LoweringTargets.ExportedFunctionTarget> defTargets = new LinkedHashMap<>();
+        Map<String, Map<Integer, LoweringTargets.ExportedFunctionTarget>> overloadDefTargets =
+                new LinkedHashMap<>();
         Map<String, String> localAliases = new LinkedHashMap<>();
+        Map<String, LoweringTargets.ExportedFunctionTarget> staticMethodTargets =
+                new LinkedHashMap<>();
         for (HirExpr stmt : topLevel) {
             HirExpr u = unwrapTransparent(stmt);
             if (!(u instanceof HirExpr.Def d)
@@ -830,7 +837,32 @@ final class HirDeclLowerer {
             if (val instanceof HirExpr.FunctionRef ref) {
                 HirFunction fn = hirFunctions.get(ref.functionId());
                 if (fn != null && fn.capturedVars().isEmpty() && (fn.hasSpec() || fn.isSpread())) {
-                    defTargets.put(d.name(), buildExportedFunctionTarget(selfKey, d.name(), fn));
+                    defTargets.put(
+                            d.name(),
+                            buildExportedFunctionTarget(selfKey, d.name(), fn, null, null, -1));
+                }
+            } else if (val instanceof HirExpr.MakeOverloadSet mos) {
+                collectOverloadExports(
+                        selfKey, d.name(), mos, hirFunctions, null, null, overloadDefTargets);
+            } else if (val instanceof HirExpr.ClassExpr ce) {
+                HirClass cls = hirClasses.get(ce.classId());
+                if (cls != null && cls.staticBlock() != null && cls.capturedVars().isEmpty()) {
+                    collectStaticBlockExports(
+                            selfKey,
+                            cls.shape(),
+                            cls.staticBlock(),
+                            hirFunctions,
+                            staticMethodTargets);
+                }
+            } else if (val instanceof HirExpr.InterfaceExpr ie) {
+                HirInterface iface = hirInterfaces.get(ie.interfaceId());
+                if (iface != null && iface.staticBlock() != null) {
+                    collectStaticBlockExports(
+                            selfKey,
+                            iface.shape(),
+                            iface.staticBlock(),
+                            hirFunctions,
+                            staticMethodTargets);
                 }
             } else if (val instanceof HirExpr.ModuleExportGet meg) {
                 String depKey =
@@ -839,10 +871,23 @@ final class HirDeclLowerer {
                                 : meg.target().moduleName();
                 ModuleInterface depMod = depKey != null ? importedByKey.get(depKey) : null;
                 if (depMod != null) {
+                    String depExport = meg.target().name();
                     LoweringTargets.ExportedFunctionTarget reexp =
-                            depMod.exportedFunction(meg.target().name());
+                            depMod.exportedFunction(depExport);
                     if (reexp != null) {
                         defTargets.put(d.name(), reexp);
+                    }
+                    String ovPrefix = depExport + "$";
+                    for (Map.Entry<String, LoweringTargets.ExportedFunctionTarget> e :
+                            depMod.exportedFunctions().entrySet()) {
+                        LoweringTargets.ExportedFunctionTarget t = e.getValue();
+                        if (!t.isStaticMethod()
+                                && t.overloadAltIndex() >= 0
+                                && e.getKey().startsWith(ovPrefix)) {
+                            overloadDefTargets
+                                    .computeIfAbsent(d.name(), k -> new LinkedHashMap<>())
+                                    .put(t.overloadAltIndex(), t);
+                        }
                     }
                 }
             } else if (val instanceof HirExpr.NameRead nr && immutableTopDefs.contains(nr.name())) {
@@ -856,6 +901,7 @@ final class HirDeclLowerer {
             int steps = 0;
             while (cur != null
                     && !defTargets.containsKey(cur)
+                    && !overloadDefTargets.containsKey(cur)
                     && localAliases.containsKey(cur)
                     && steps++ < 16) {
                 cur = localAliases.get(cur);
@@ -863,22 +909,18 @@ final class HirDeclLowerer {
             LoweringTargets.ExportedFunctionTarget target =
                     cur != null ? defTargets.get(cur) : null;
             if (target != null) {
-                if (selfKey.equals(target.moduleKey())
-                        && builder.className.equals(target.ownerJvmName())) {
-                    defTargets.put(
-                            name,
-                            new LoweringTargets.ExportedFunctionTarget(
-                                    selfKey,
-                                    builder.sourceName,
-                                    name,
-                                    target.ownerJvmName(),
-                                    target.jvmMethodName(),
-                                    target.signature(),
-                                    target.hasMutParam(),
-                                    target.effects()));
-                } else {
-                    defTargets.put(name, target);
+                defTargets.put(name, rebindLocalAliasTarget(selfKey, name, target));
+            }
+            Map<Integer, LoweringTargets.ExportedFunctionTarget> ovTargets =
+                    cur != null ? overloadDefTargets.get(cur) : null;
+            if (ovTargets != null) {
+                Map<Integer, LoweringTargets.ExportedFunctionTarget> aliased =
+                        new LinkedHashMap<>();
+                for (Map.Entry<Integer, LoweringTargets.ExportedFunctionTarget> oe :
+                        ovTargets.entrySet()) {
+                    aliased.put(oe.getKey(), rebindLocalAliasTarget(selfKey, name, oe.getValue()));
                 }
+                overloadDefTargets.put(name, aliased);
             }
         }
         Map<String, LoweringTargets.ExportedFunctionTarget> result = new LinkedHashMap<>();
@@ -887,12 +929,131 @@ final class HirDeclLowerer {
             if (t != null) {
                 result.put(exp, t);
             }
+            Map<Integer, LoweringTargets.ExportedFunctionTarget> ovs = overloadDefTargets.get(exp);
+            if (ovs != null) {
+                for (Map.Entry<Integer, LoweringTargets.ExportedFunctionTarget> oe :
+                        ovs.entrySet()) {
+                    result.put(exp + "$" + oe.getKey(), oe.getValue());
+                }
+            }
         }
+        result.putAll(staticMethodTargets);
         return result;
     }
 
+    private LoweringTargets.ExportedFunctionTarget rebindLocalAliasTarget(
+            String selfKey, String aliasName, LoweringTargets.ExportedFunctionTarget target) {
+        if (selfKey.equals(target.moduleKey())
+                && builder.className.equals(target.ownerJvmName())
+                && !target.isStaticMethod()) {
+            return new LoweringTargets.ExportedFunctionTarget(
+                    selfKey,
+                    builder.sourceName,
+                    aliasName,
+                    target.ownerJvmName(),
+                    target.jvmMethodName(),
+                    target.signature(),
+                    target.hasMutParam(),
+                    target.effects(),
+                    target.returnBounds(),
+                    null,
+                    null,
+                    target.overloadAltIndex());
+        }
+        return target;
+    }
+
+    private void collectOverloadExports(
+            String selfKey,
+            String exportName,
+            HirExpr.MakeOverloadSet mos,
+            Map<Integer, HirFunction> hirFunctions,
+            String staticOwnerTypeId,
+            String staticMemberName,
+            Map<String, Map<Integer, LoweringTargets.ExportedFunctionTarget>> out) {
+        Map<Integer, LoweringTargets.ExportedFunctionTarget> alts = null;
+        for (int alt = 0; alt < mos.operands().size(); alt++) {
+            HirExpr op = unwrapTransparent(mos.operands().get(alt));
+            if (!(op instanceof HirExpr.FunctionRef ref)) {
+                continue;
+            }
+            HirFunction fn = hirFunctions.get(ref.functionId());
+            if (fn != null && fn.capturedVars().isEmpty() && (fn.hasSpec() || fn.isSpread())) {
+                if (alts == null) {
+                    alts = out.computeIfAbsent(exportName, k -> new LinkedHashMap<>());
+                }
+                alts.put(
+                        alt,
+                        buildExportedFunctionTarget(
+                                selfKey, exportName, fn, staticOwnerTypeId, staticMemberName, alt));
+            }
+        }
+    }
+
+    private void collectStaticBlockExports(
+            String selfKey,
+            ClassShape shape,
+            HirStaticBlock staticBlock,
+            Map<Integer, HirFunction> hirFunctions,
+            Map<String, LoweringTargets.ExportedFunctionTarget> out) {
+        if (shape == null || staticBlock == null) {
+            return;
+        }
+        for (HirExpr stmt : staticBlock.body()) {
+            HirExpr u = unwrapTransparent(stmt);
+            if (!(u instanceof HirExpr.Def sd)
+                    || sd.target().kind() != LoweringTargets.DefKind.STATIC) {
+                continue;
+            }
+            int sIdx = shape.staticIndex(sd.name());
+            if (sIdx < 0
+                    || !shape.isStaticMethod(sIdx)
+                    || shape.isStaticPrivate(sIdx)
+                    || shape.isStaticMutable(sIdx)) {
+                continue;
+            }
+            String displayExportName = shape.name() + "." + sd.name();
+            HirExpr sv = unwrapTransparent(sd.value());
+            if (sv instanceof HirExpr.FunctionRef ref) {
+                HirFunction fn = hirFunctions.get(ref.functionId());
+                if (fn != null && fn.capturedVars().isEmpty() && (fn.hasSpec() || fn.isSpread())) {
+                    out.put(
+                            ModuleInterface.staticMethodExportKey(shape.id(), sd.name(), -1),
+                            buildExportedFunctionTarget(
+                                    selfKey, displayExportName, fn, shape.id(), sd.name(), -1));
+                }
+            } else if (sv instanceof HirExpr.MakeOverloadSet mos) {
+                for (int alt = 0; alt < mos.operands().size(); alt++) {
+                    HirExpr op = unwrapTransparent(mos.operands().get(alt));
+                    if (!(op instanceof HirExpr.FunctionRef ref)) {
+                        continue;
+                    }
+                    HirFunction fn = hirFunctions.get(ref.functionId());
+                    if (fn != null
+                            && fn.capturedVars().isEmpty()
+                            && (fn.hasSpec() || fn.isSpread())) {
+                        out.put(
+                                ModuleInterface.staticMethodExportKey(shape.id(), sd.name(), alt),
+                                buildExportedFunctionTarget(
+                                        selfKey,
+                                        displayExportName,
+                                        fn,
+                                        shape.id(),
+                                        sd.name(),
+                                        alt));
+                    }
+                }
+            }
+        }
+    }
+
     private LoweringTargets.ExportedFunctionTarget buildExportedFunctionTarget(
-            String selfKey, String exportName, HirFunction fn) {
+            String selfKey,
+            String exportName,
+            HirFunction fn,
+            String staticOwnerTypeId,
+            String staticMemberName,
+            int overloadAltIndex) {
         PrimitiveKind[] paramKinds = new PrimitiveKind[fn.params().size()];
         boolean hasMutParam = false;
         for (int i = 0; i < fn.params().size(); i++) {
@@ -913,7 +1074,11 @@ final class HirDeclLowerer {
                 fn.jvmMethodName(),
                 sig,
                 hasMutParam,
-                fn.effects());
+                fn.effects(),
+                null,
+                staticOwnerTypeId,
+                staticMemberName,
+                overloadAltIndex);
     }
 
     private static HirExpr unwrapTransparent(HirExpr expr) {

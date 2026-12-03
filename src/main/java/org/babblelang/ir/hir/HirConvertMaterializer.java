@@ -481,6 +481,28 @@ final class HirConvertMaterializer {
                                 c.binding(),
                                 c.meta());
             }
+            case HirExpr.DirectStaticMethodCall c -> {
+                HirExpr nr = materializeExpr(c.receiver());
+                List<HirExpr> na = materializeList(c.args(), false);
+                HirFunction targetFn =
+                        c.targetFunctionId() >= 0 ? functions.get(c.targetFunctionId()) : null;
+                if (targetFn != null
+                        && (c.binding() == null || c.binding().isIdentityPositional())
+                        && na.size() == targetFn.params().size()) {
+                    na = convertArgsToParams(na, targetFn.params());
+                }
+                yield (nr == c.receiver() && na == c.args())
+                        ? c
+                        : new HirExpr.DirectStaticMethodCall(
+                                nr,
+                                c.memberName(),
+                                c.overloadAltIndex(),
+                                c.targetFunctionId(),
+                                c.externalTarget(),
+                                na,
+                                c.binding(),
+                                c.meta());
+            }
             case HirExpr.RecordNew r -> {
                 HirExpr nc = materializeExpr(r.classRef());
                 List<HirExpr> na = materializeList(r.args(), false);

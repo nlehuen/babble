@@ -366,6 +366,7 @@ public final class HirLicmPass implements HirPass {
 
     private static boolean isWorthHoisting(HirExpr expr, boolean inHeader, HirEffectAnalysis fx) {
         if (expr instanceof HirExpr.DirectBabbleCall
+                || expr instanceof HirExpr.DirectStaticMethodCall
                 || expr instanceof HirExpr.DirectThisMethodCall
                 || expr instanceof HirExpr.InterfaceCall
                 || expr instanceof HirExpr.CoreMethodCall
@@ -404,6 +405,7 @@ public final class HirLicmPass implements HirPass {
     private static boolean containsCallOrNestedOp(HirExpr expr) {
         return switch (expr) {
             case HirExpr.DirectBabbleCall ignored -> true;
+            case HirExpr.DirectStaticMethodCall ignored -> true;
             case HirExpr.DirectThisMethodCall ignored -> true;
             case HirExpr.InterfaceCall ignored -> true;
             case HirExpr.JavaMethodCall ignored -> true;

@@ -702,6 +702,10 @@ public final class WasmPortabilityChecker {
                 checkExpr(c.callee(), target, topLevelDefined, out);
                 checkList(c.args(), target, topLevelDefined, out);
             }
+            case HirExpr.DirectStaticMethodCall c -> {
+                checkExpr(c.receiver(), target, topLevelDefined, out);
+                checkList(c.args(), target, topLevelDefined, out);
+            }
             case HirExpr.DirectThisMethodCall c -> {
                 checkExpr(c.receiver(), target, topLevelDefined, out);
                 checkCallArgs(c.args(), target, topLevelDefined, out);

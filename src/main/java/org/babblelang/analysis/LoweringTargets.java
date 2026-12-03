@@ -59,7 +59,10 @@ public final class LoweringTargets {
             String moduleKey,
             boolean definitelyInitialized) {}
 
-    /** Direct static JVM target of a compiled top-level exported Babble function. */
+    /**
+     * Direct static JVM target of a compiled top-level exported Babble function, exported overload
+     * alternative, or exported class/record/interface static method.
+     */
     public record ExportedFunctionTarget(
             String moduleKey,
             String moduleName,
@@ -69,9 +72,37 @@ public final class LoweringTargets {
             FunctionSignature signature,
             boolean hasMutParam,
             EffectSet effects,
-            IntBounds returnBounds) {
+            IntBounds returnBounds,
+            String staticOwnerTypeId,
+            String staticMemberName,
+            int overloadAltIndex) {
         public ExportedFunctionTarget {
             effects = effects != null ? effects : EffectSet.EMPTY;
+        }
+
+        public ExportedFunctionTarget(
+                String moduleKey,
+                String moduleName,
+                String exportName,
+                String ownerJvmName,
+                String jvmMethodName,
+                FunctionSignature signature,
+                boolean hasMutParam,
+                EffectSet effects,
+                IntBounds returnBounds) {
+            this(
+                    moduleKey,
+                    moduleName,
+                    exportName,
+                    ownerJvmName,
+                    jvmMethodName,
+                    signature,
+                    hasMutParam,
+                    effects,
+                    returnBounds,
+                    null,
+                    null,
+                    -1);
         }
 
         public ExportedFunctionTarget(
@@ -92,7 +123,14 @@ public final class LoweringTargets {
                     signature,
                     hasMutParam,
                     effects,
-                    null);
+                    null,
+                    null,
+                    null,
+                    -1);
+        }
+
+        public boolean isStaticMethod() {
+            return staticOwnerTypeId != null;
         }
 
         public ExportedFunctionTarget withReturnBounds(IntBounds bounds) {
@@ -107,11 +145,18 @@ public final class LoweringTargets {
                             signature,
                             hasMutParam,
                             effects,
-                            bounds);
+                            bounds,
+                            staticOwnerTypeId,
+                            staticMemberName,
+                            overloadAltIndex);
         }
 
         public String canonicalKey() {
-            return (moduleKey != null ? moduleKey : moduleName) + "#" + exportName;
+            String base =
+                    staticOwnerTypeId != null
+                            ? "@static:" + staticOwnerTypeId + "#" + staticMemberName
+                            : (moduleKey != null ? moduleKey : moduleName) + "#" + exportName;
+            return overloadAltIndex >= 0 ? base + "$" + overloadAltIndex : base;
         }
     }
 

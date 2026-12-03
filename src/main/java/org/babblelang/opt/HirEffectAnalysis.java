@@ -179,6 +179,17 @@ public final class HirEffectAnalysis {
                     }
                 }
             }
+            case HirExpr.DirectStaticMethodCall c -> {
+                collectEscapedUniqueParams(c.receiver(), aliases, escaped);
+                boolean noEscape = isNonEscapingCall(c.meta());
+                for (HirExpr arg : c.args()) {
+                    if (noEscape) {
+                        visitNonEscaping(arg, aliases, escaped);
+                    } else {
+                        collectEscapedUniqueParams(arg, aliases, escaped);
+                    }
+                }
+            }
             case HirExpr.DirectThisMethodCall c -> {
                 boolean noEscape = isNonEscapingCall(c.meta());
                 if (noEscape) {
@@ -488,6 +499,46 @@ public final class HirEffectAnalysis {
                 }
                 yield callWriteBarrier(base, null, c.args());
             }
+            case HirExpr.DirectStaticMethodCall c -> {
+                EffectSet fx = c.meta().effects();
+                boolean staticInitDone =
+                        c.externalTarget() != null
+                                || (c.receiver() instanceof HirExpr.NameRead nr
+                                        && nr.finalBinding()
+                                        && nr.definitelyDefined());
+                boolean mayThrowCheck = hasCheck || !staticInitDone;
+                IrEffect base = callEffect(fx, mayThrowCheck);
+                boolean targetMut = c.externalTarget() != null && c.externalTarget().hasMutParam();
+                if (c.externalTarget() != null) {
+                    EffectSet extFx = c.externalTarget().effects();
+                    if (!extFx.isPure() || extFx.mutThis()) {
+                        base = IrEffect.combine(base, effectFromEffectSet(extFx, mayThrowCheck));
+                    }
+                } else if (c.targetFunctionId() >= 0) {
+                    HirFunction target = module.function(c.targetFunctionId());
+                    if (target != null) {
+                        if (hasMutParam(target) || target.effects().mutThis()) {
+                            targetMut = true;
+                        }
+                        if (!target.effects().isPure() || target.effects().mutThis()) {
+                            base =
+                                    IrEffect.combine(
+                                            base,
+                                            effectFromEffectSet(target.effects(), mayThrowCheck));
+                        }
+                    }
+                }
+                if (targetMut && base.kind() == IrEffect.Kind.PURE) {
+                    base =
+                            new IrEffect(
+                                    IrEffect.Kind.WRITE,
+                                    IrEffect.AliasClass.SHARED,
+                                    base.nothrow(),
+                                    base.terminates(),
+                                    base.deterministic());
+                }
+                yield callWriteBarrier(base, null, c.args());
+            }
             case HirExpr.DirectThisMethodCall c -> {
                 EffectSet fx = c.meta().effects();
                 IrEffect base = callEffect(fx, hasCheck);
@@ -617,10 +668,23 @@ public final class HirEffectAnalysis {
                 }
             }
             case HirExpr.DirectBabbleCall c -> {
-                if (!(c.callee() instanceof HirExpr.NameRead nr
+                if (c.externalTarget() != null
+                        && c.externalTarget().overloadAltIndex() >= 0
+                        && c.callee() instanceof HirExpr.OverloadSelect os
+                        && os.exactSet()
+                        && os.set() instanceof HirExpr.ModuleExportGet meg
+                        && meg.target().definitelyInitialized()) {
+                    acc[0] = IrEffect.combine(acc[0], effectOf(meg.receiver(), localDeclared));
+                } else if (!(c.callee() instanceof HirExpr.NameRead nr
                         && HirPurity.isDefinitelyInitializedTopLevelFn(nr.name(), module))) {
                     acc[0] = IrEffect.combine(acc[0], effectOf(c.callee(), localDeclared));
                 }
+                for (HirExpr a : c.args()) {
+                    acc[0] = IrEffect.combine(acc[0], effectOf(a, localDeclared));
+                }
+            }
+            case HirExpr.DirectStaticMethodCall c -> {
+                acc[0] = IrEffect.combine(acc[0], effectOf(c.receiver(), localDeclared));
                 for (HirExpr a : c.args()) {
                     acc[0] = IrEffect.combine(acc[0], effectOf(a, localDeclared));
                 }

@@ -565,6 +565,16 @@ public final class WasmProgramLinker {
                     if (fi != null && !fi.hasEnvParam && !fi.hasThisParam) {
                         info.immutableTopLevelFuncs.put(d.name(), fi);
                     }
+                } else if (val instanceof HirExpr.MakeOverloadSet mos) {
+                    for (int alt = 0; alt < mos.operands().size(); alt++) {
+                        HirExpr op = unwrapTypeApply(mos.operands().get(alt));
+                        if (op instanceof HirExpr.FunctionRef fr) {
+                            FuncInfo fi = info.functions.get(fr.functionId());
+                            if (fi != null && !fi.hasEnvParam && !fi.hasThisParam) {
+                                info.immutableTopLevelFuncs.put(d.name() + "$" + alt, fi);
+                            }
+                        }
+                    }
                 } else if (val instanceof HirExpr.ClassExpr ce) {
                     WasmObjectSystem.ClassInfo ci = objects.classByLocal(info.index, ce.classId());
                     if (ci != null && !ci.hasCaptures) {
@@ -620,6 +630,18 @@ public final class WasmProgramLinker {
                                 if (tfi != null) {
                                     info.immutableTopLevelFuncs.put(d.name(), tfi);
                                     changed = true;
+                                }
+                            }
+                            String ovPrefix = exportName + "$";
+                            for (Map.Entry<String, FuncInfo> oe :
+                                    targetMod.immutableTopLevelFuncs.entrySet()) {
+                                if (oe.getKey().startsWith(ovPrefix)) {
+                                    String localKey =
+                                            d.name() + oe.getKey().substring(exportName.length());
+                                    if (!info.immutableTopLevelFuncs.containsKey(localKey)) {
+                                        info.immutableTopLevelFuncs.put(localKey, oe.getValue());
+                                        changed = true;
+                                    }
                                 }
                             }
                             if (!info.immutableTopLevelClasses.containsKey(d.name())) {
@@ -709,11 +731,53 @@ public final class WasmProgramLinker {
                         if (fi != null && !fi.hasEnvParam && !fi.hasThisParam) {
                             ci.immutableStaticMethods.put(d.name(), fi);
                         }
+                    } else if (val instanceof HirExpr.MakeOverloadSet mos) {
+                        for (int alt = 0; alt < mos.operands().size(); alt++) {
+                            HirExpr op = unwrapTypeApply(mos.operands().get(alt));
+                            if (op instanceof HirExpr.FunctionRef fr) {
+                                FuncInfo fi = info.functions.get(fr.functionId());
+                                if (fi != null && !fi.hasEnvParam && !fi.hasThisParam) {
+                                    ci.immutableStaticMethods.put(d.name() + "$" + alt, fi);
+                                }
+                            }
+                        }
                     } else if (isImmutableStaticDef
                             && val instanceof HirExpr.Const cst
                             && isFoldableConst(cst.value())
                             && d.meta().wideningRank() < 0) {
                         ci.immutableStaticConsts.put(d.name(), cst.value());
+                    }
+                }
+            }
+            for (HirInterface hi : info.input.hir().interfaces().values()) {
+                if (hi.staticBlock() == null) continue;
+                WasmObjectSystem.IfaceInfo ii = objects.ifaceByLocal(info.index, hi.id());
+                if (ii == null) continue;
+                for (HirExpr e : hi.staticBlock().body()) {
+                    if (!(e instanceof HirExpr.Def d) || d.var() != null || d.value() == null)
+                        continue;
+                    int sIdx = hi.shape().staticIndex(d.name());
+                    if (sIdx < 0
+                            || !hi.shape().isStaticMethod(sIdx)
+                            || hi.shape().isStaticMutable(sIdx)) {
+                        continue;
+                    }
+                    HirExpr val = unwrapTypeApply(d.value());
+                    if (val instanceof HirExpr.FunctionRef fr) {
+                        FuncInfo fi = info.functions.get(fr.functionId());
+                        if (fi != null && !fi.hasEnvParam && !fi.hasThisParam) {
+                            ii.immutableStaticMethods.put(d.name(), fi);
+                        }
+                    } else if (val instanceof HirExpr.MakeOverloadSet mos) {
+                        for (int alt = 0; alt < mos.operands().size(); alt++) {
+                            HirExpr op = unwrapTypeApply(mos.operands().get(alt));
+                            if (op instanceof HirExpr.FunctionRef fr) {
+                                FuncInfo fi = info.functions.get(fr.functionId());
+                                if (fi != null && !fi.hasEnvParam && !fi.hasThisParam) {
+                                    ii.immutableStaticMethods.put(d.name() + "$" + alt, fi);
+                                }
+                            }
+                        }
                     }
                 }
             }
@@ -917,6 +981,10 @@ public final class WasmProgramLinker {
             }
             case HirExpr.DirectBabbleCall c -> {
                 walkExpr(c.callee(), visitor);
+                for (HirExpr a : c.args()) walkExpr(a, visitor);
+            }
+            case HirExpr.DirectStaticMethodCall c -> {
+                walkExpr(c.receiver(), visitor);
                 for (HirExpr a : c.args()) walkExpr(a, visitor);
             }
             case HirExpr.DirectThisMethodCall c -> {
