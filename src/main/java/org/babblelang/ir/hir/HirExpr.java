@@ -83,6 +83,23 @@ public sealed interface HirExpr
 
     ExprMeta meta();
 
+    /**
+     * Returns {@code true} when this node is a purely structural or compile-time-only wrapper that
+     * emits zero JVM bytecode or WebAssembly instructions (non-empty non-scope {@link Block},
+     * {@link Narrow}, {@link Move}, {@link Freeze}, {@link TypeApply}). Its child expressions still
+     * contribute their own cost in flattened node counts.
+     */
+    default boolean isZeroCostWrapper() {
+        return switch (this) {
+            case Block b -> !b.opensNamespaceScope() && !b.statements().isEmpty();
+            case Narrow n -> true;
+            case Move m -> true;
+            case Freeze f -> true;
+            case TypeApply t -> true;
+            default -> false;
+        };
+    }
+
     enum UnaryOp {
         NEGATE,
         NOT,

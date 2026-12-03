@@ -11,7 +11,6 @@ import java.util.Map;
 import org.babblelang.analysis.PrimitiveKind;
 import org.babblelang.analysis.Resolution;
 import org.babblelang.common.ClassShape;
-import org.babblelang.ir.hir.HirCallArg;
 import org.babblelang.ir.hir.HirClass;
 import org.babblelang.ir.hir.HirExpr;
 import org.babblelang.ir.hir.HirFunction;
@@ -297,122 +296,35 @@ final class HirEmitter {
         if (expr == null) {
             return 0;
         }
-        return switch (expr) {
-            case HirExpr.Const c -> 1;
-            case HirExpr.IntParseFallback f -> 1;
-            case HirExpr.CoreCollectionRef r -> 1;
-            case HirExpr.CoreExceptionRef r -> 1;
-            case HirExpr.VarRead v -> 1;
-            case HirExpr.NameRead n -> 1;
-            case HirExpr.ThisRef t -> 1;
-            case HirExpr.RecurseRef r -> 1;
-            case HirExpr.Continue c -> 1;
-            case HirExpr.FunctionRef f -> 1;
-            case HirExpr.ClassExpr c -> 2;
-            case HirExpr.InterfaceExpr i -> 2;
-            case HirExpr.Def d -> 1 + countNodes(d.value());
-            case HirExpr.VarAssign a -> 1 + countNodes(a.value());
-            case HirExpr.NameAssign a -> 1 + countNodes(a.value());
-            case HirExpr.ThisFieldInit a -> 1 + countNodes(a.value());
-            case HirExpr.ThisFieldAssign a -> 1 + countNodes(a.receiver()) + countNodes(a.value());
-            case HirExpr.JavaFieldAssign a -> 1 + countNodes(a.receiver()) + countNodes(a.value());
-            case HirExpr.DynamicFieldAssign a ->
-                    1 + countNodes(a.receiver()) + countNodes(a.value());
-            case HirExpr.ThisFieldGet g -> 1 + countNodes(g.receiver());
-            case HirExpr.JavaFieldGet g -> 1 + countNodes(g.receiver());
-            case HirExpr.ArrayCreate c -> 1 + countList(c.args());
-            case HirExpr.ArrayOp op -> 1 + countNodes(op.receiver()) + countList(op.args());
-            case HirExpr.ModuleExportGet g -> 1 + countNodes(g.receiver());
-            case HirExpr.DynamicSelect s -> 1 + countNodes(s.receiver());
-            case HirExpr.Unary u -> 1 + countNodes(u.operand());
-            case HirExpr.Binary b -> 1 + countNodes(b.left()) + countNodes(b.right());
-            case HirExpr.Range r -> 1 + countNodes(r.start()) + countNodes(r.end());
-            case HirExpr.Logic l -> 1 + countNodes(l.left()) + countNodes(l.right());
-            case HirExpr.Is i -> 1 + countNodes(i.left());
-            case HirExpr.As a -> 1 + countNodes(a.left());
-            case HirExpr.NonNull n -> 1 + countNodes(n.operand());
-            case HirExpr.SpreadAdapt s -> 1 + countNodes(s.value());
-            case HirExpr.JavaSamAdapt j -> 1 + countNodes(j.value());
-            case HirExpr.TypeApply t -> 1 + countNodes(t.inner());
-            case HirExpr.Break b -> 1 + countNodes(b.value());
-            case HirExpr.Return r -> 1 + countNodes(r.value());
-            case HirExpr.Throw th -> 1 + countNodes(th.value());
-            case HirExpr.Block b -> 1 + countList(b.statements());
-            case HirExpr.If i ->
-                    1
-                            + countNodes(i.cond())
-                            + countNodes(i.thenBranch())
-                            + countNodes(i.elseBranch());
-            case HirExpr.Match m -> {
-                int n = 1 + countNodes(m.scrutinee());
-                for (HirExpr.MatchArm arm : m.arms()) {
-                    n += 1 + countNodes(arm.guard()) + countNodes(arm.body());
-                }
-                if (m.elseArm() != null) {
-                    n += countNodes(m.elseArm().body());
-                }
-                yield n;
-            }
-            case HirExpr.While w -> 1 + countNodes(w.cond()) + countNodes(w.body());
-            case HirExpr.For f ->
-                    2
-                            + (f.countedRange() != null
-                                    ? countNodes(f.countedRange().start())
-                                            + countNodes(f.countedRange().end())
-                                            + countNodes(f.countedRange().step())
-                                    : countNodes(f.iterable()))
-                            + countList(f.body());
+        int[] total = {expr.isZeroCostWrapper() ? 0 : 1};
+        switch (expr) {
+            case HirExpr.ClassExpr ignored -> total[0] += 1;
+            case HirExpr.InterfaceExpr ignored -> total[0] += 1;
+            case HirExpr.For ignored -> total[0] += 1;
+            case HirExpr.Match m -> total[0] += m.arms().size();
+            case HirExpr.OverloadDispatch d -> total[0] += d.branches().size() * 2;
             case HirExpr.Try t -> {
-                int sum = 3 + countList(t.tryBody());
-                for (HirExpr.HirCatch cc : t.catches()) {
-                    sum += 2 + countList(cc.body());
-                }
+                total[0] += 2 + t.catches().size() * 2;
                 if (t.hasFinally()) {
-                    sum += (2 + t.catches().size()) * Math.max(1, countList(t.finallyBody()));
+                    int finallyCost = countList(t.finallyBody());
+                    total[0] += (2 + t.catches().size()) * Math.max(1, finallyCost) - finallyCost;
                 }
-                yield sum;
             }
-            case HirExpr.CoreCollectionCall c -> 1 + countCallArgs(c.args());
-            case HirExpr.SuperCall c -> 1 + countCallArgs(c.args());
-            case HirExpr.SelfRecurseCall c -> 1 + countList(c.args());
-            case HirExpr.SelfTailCall c -> 1 + countCallArgs(c.args());
-            case HirExpr.DirectBabbleCall c -> 1 + countNodes(c.callee()) + countList(c.args());
-            case HirExpr.DirectStaticMethodCall c ->
-                    1 + countNodes(c.receiver()) + countList(c.args());
-            case HirExpr.DirectThisMethodCall c ->
-                    1 + countNodes(c.receiver()) + countCallArgs(c.args());
-            case HirExpr.InterfaceCall c -> 1 + countNodes(c.receiver()) + countList(c.args());
-            case HirExpr.JavaConstructorCall c -> 1 + countNodes(c.callee()) + countList(c.args());
-            case HirExpr.JavaMethodCall c -> 1 + countNodes(c.receiver()) + countList(c.args());
-            case HirExpr.CoreMethodCall c -> 1 + countNodes(c.receiver()) + countList(c.args());
-            case HirExpr.SafeCall c -> 1 + countNodes(c.receiver()) + countCallArgs(c.args());
-            case HirExpr.DynamicCall c -> 1 + countNodes(c.callee()) + countCallArgs(c.args());
-            case HirExpr.MakeOverloadSet m -> 1 + countList(m.operands());
-            case HirExpr.OverloadSelect s -> 1 + countNodes(s.set());
-            case HirExpr.OverloadDispatch d ->
-                    1 + countNodes(d.callee()) + countList(d.args()) + d.branches().size() * 2;
-            case HirExpr.RecordNew r -> 1 + countNodes(r.classRef()) + countList(r.args());
-            case HirExpr.RecordReuse r -> 1 + countNodes(r.target()) + countList(r.args());
-            case HirExpr.Move m -> 1 + countNodes(m.operand());
-            case HirExpr.Freeze f -> 1 + countNodes(f.operand());
-            case HirExpr.Narrow n -> countNodes(n.operand());
-            case HirExpr.Convert cv -> 1 + countNodes(cv.operand());
-            case HirExpr.Widen w -> 1 + countNodes(w.operand());
-        };
+            default -> {}
+        }
+        org.babblelang.opt.HirRewriter.rewriteChildren(
+                expr,
+                child -> {
+                    total[0] += countNodes(child);
+                    return child;
+                });
+        return total[0];
     }
 
     private static int countList(List<HirExpr> list) {
         int sum = 0;
         for (HirExpr e : list) {
             sum += countNodes(e);
-        }
-        return sum;
-    }
-
-    private static int countCallArgs(List<HirCallArg> list) {
-        int sum = 0;
-        for (HirCallArg a : list) {
-            sum += countNodes(a.value());
         }
         return sum;
     }

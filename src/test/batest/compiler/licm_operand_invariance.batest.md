@@ -321,3 +321,165 @@ fn run (x:obj, arr:obj) -> int {pure unique}
       (set i += 1:int)))
   var(acc)
 ```
+
+## LICM hoists pure loop-invariant `Block` with local `def`s and `DirectStaticMethodCall`
+
+```babble
+def M = record (k: int) () static (
+    def f = fn (x: int): int -> (if x < 0 then (return 0); x * x + 1)
+)
+def run = fn (x: int, n: int): int -> (
+    var i = 0; var acc = 0
+    while i < n then (
+        acc += (def t = x * 2 + 1; t * t + t) + M.f(x)
+        i += 1
+    )
+    acc
+)
+assert(run(3, 4) == 264 and run(3, 0) == 0)
+```
+
+```hir
+;; hir -O0 fn=run
+fn run (x:int, n:int) -> int {nothrow unique}
+  (def i 0:int)
+  (def acc 0:int)
+  (while (<:bool var(i) var(n))
+    (block
+      (set acc += (+:int (block
+            (def t (+:int (*:int var(x) 2:int) 1:int))
+            (+:int (*:int var(t) var(t)) var(t))) (call-static name(M).f f var(x))))
+      (set i += 1:int)))
+  var(acc)
+```
+
+```hir
+;; hir -O1 fn=run
+fn run (x:int, n:int) -> int {nothrow unique}
+  (def i 0:int)
+  (def acc 0:int)
+  (block
+    (def $licm0 (+:int (block
+          (def t (+:int (*:int var(x) 2:int) 1:int))
+          (+:int (*:int var(t) var(t)) var(t))) (call-static name(M).f f var(x))))
+    (while (<:bool var(i) var(n))
+      (block
+        (set acc += var($licm0))
+        (set i += 1:int))))
+  var(acc)
+```
+
+```hir
+;; hir -O2 fn=run
+fn run (x:int, n:int) -> int {nothrow unique}
+  (def i 0:int)
+  (def acc 0:int)
+  (block
+    (def $licm0 (+:int (block
+          (def t (+:int (*:int var(x) 2:int) 1:int))
+          (+:int (*:int var(t) var(t)) var(t))) (call-static name(M).f f var(x))))
+    (while (<:bool var(i) var(n))
+      (block
+        (set acc += var($licm0))
+        (set i += 1:int))))
+  var(acc)
+```
+
+## LICM rejects `Block` with mutated, captured, or guarded-throwing local `def`
+
+```babble
+def run = fn (d: int, n: int): int -> (
+    var i = 0; var acc = 0
+    while i < n then (
+        def m = (var v = d; v = v + 1; v * 2)
+        def c = (def z = d + 1; def f = fn (): int -> (z); f())
+        def g = if d != 0 then (def q = 10 // d; q + 1) else (0)
+        acc += m + c + g; i += 1
+    )
+    acc
+)
+assert(run(0, 0) == 0 and run(2, 3) == 45)
+```
+
+```hir
+;; hir -O0 fn=run
+fn run (d:int, n:int) -> int {pure unique}
+  (def i 0:int)
+  (def acc 0:int)
+  (while (<:bool var(i) var(n))
+    (block
+      (def m
+        (block
+          (def v var(d))
+          (set v (+:int var(v) 1:int))
+          (*:int var(v) 2:int)))
+      (def c
+        (block
+          (def z (+:int var(d) 1:int))
+          (def f (fn-ref f))
+          (call-fn f)))
+      (def g
+        (if (<>:bool var(d) 0:int)
+          (block
+            (def q (//:int 10:int var(d)))
+            (+:int var(q) 1:int))
+          (block 0:int)))
+      (set acc += (+:int (+:int var(m) var(c)) var(g)))
+      (set i += 1:int)))
+  var(acc)
+```
+
+```hir
+;; hir -O1 fn=run
+fn run (d:int, n:int) -> int {pure unique}
+  (def i 0:int)
+  (def acc 0:int)
+  (while (<:bool var(i) var(n))
+    (block
+      (def m
+        (block
+          (def v var(d))
+          (set v (+:int var(v) 1:int))
+          (*:int var(v) 2:int)))
+      (def c
+        (block
+          (def z (+:int var(d) 1:int))
+          (def f (fn-ref f))
+          (call-fn f)))
+      (def g
+        (if (<>:bool var(d) 0:int)
+          (block
+            (def q (//:int 10:int var(d)))
+            (+:int var(q) 1:int))
+          0:int))
+      (set acc += (+:int (+:int var(m) var(c)) var(g)))
+      (set i += 1:int)))
+  var(acc)
+```
+
+```hir
+;; hir -O2 fn=run
+fn run (d:int, n:int) -> int {pure unique}
+  (def i 0:int)
+  (def acc 0:int)
+  (while (<:bool var(i) var(n))
+    (block
+      (def m
+        (block
+          (set v (+:int var(d) 1:int))
+          (*:int var(v) 2:int)))
+      (def c
+        (block
+          (def z (+:int var(d) 1:int))
+          (def f (fn-ref f))
+          (call-fn f)))
+      (def g
+        (if (<>:bool var(d) 0:int)
+          (block
+            (def q (//:int 10:int var(d)))
+            (+:int var(q) 1:int))
+          0:int))
+      (set acc += (+:int (+:int var(m) var(c)) var(g)))
+      (set i += 1:int)))
+  var(acc)
+```
