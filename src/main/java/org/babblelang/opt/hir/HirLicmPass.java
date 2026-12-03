@@ -92,6 +92,9 @@ public final class HirLicmPass implements HirPass {
             HirEffectAnalysis fx,
             int[] nextVarId,
             int[] rewrites) {
+        if (expr instanceof HirExpr.Literally) {
+            return expr; // BIP048-D5: loops inside keep their -O0 HIR
+        }
         // Recurse inner loops first (bottom-up), then hoist out of this loop.
         HirExpr cur =
                 HirRewriter.rewriteChildren(
@@ -282,6 +285,9 @@ public final class HirLicmPass implements HirPass {
             List<HirExpr> hoistedDefs) {
         if (expr == null) {
             return null;
+        }
+        if (expr instanceof HirExpr.Literally) {
+            return expr; // BIP048-D5: neither it nor anything inside it is hoisted
         }
         if (isWorthHoisting(expr, inHeader, fx)
                 && isLoopInvariant(

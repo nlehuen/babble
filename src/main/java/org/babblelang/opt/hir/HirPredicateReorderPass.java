@@ -71,8 +71,8 @@ public final class HirPredicateReorderPass implements HirPass {
     }
 
     private static HirExpr reorderExpr(HirExpr expr, HirEffectAnalysis fx, int[] rewrites) {
-        if (expr == null) {
-            return null;
+        if (expr == null || expr instanceof HirExpr.Literally) {
+            return expr; // BIP048-D5: predicates inside keep their order
         }
         // Only flatten at the root of a same-operator Logic chain so nested chains aren't re-walked
         // redundantly; children of non-same-op nodes are rewritten first.

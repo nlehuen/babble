@@ -235,8 +235,45 @@ public final class HirSccpPass implements HirPass {
                 case HirExpr.DirectThisMethodCall mc ->
                         evalDirectThisMethodCall(mc, flow, rewriting);
                 case HirExpr.ModuleExportGet meg -> evalModuleExportGet(meg, flow, rewriting);
+                case HirExpr.Literally l -> evalLiterally(l, flow);
                 default -> new Eval(evalChildren(expr, flow, rewriting), Lat.BOTTOM);
             };
+        }
+
+        /**
+         * {@code literally (...)} ({@code BIP048-D5}, {@code D6}): its body is analyzed (so what it
+         * does to the flow stays sound) but never rewritten, its value is unknown, every variable
+         * it touches is forgotten afterwards, and a return inside it leaves the function's return
+         * bounds unknown.
+         */
+        private Eval evalLiterally(HirExpr.Literally l, Flow flow) {
+            eval(l.body(), flow, false);
+            Set<Integer> touched = new HashSet<>();
+            HirPurity.collectModifiedVars(l.body(), touched);
+            flow.removeAll(touched);
+            if (containsReturn(l.body())) {
+                accReturnUnknown = true;
+            }
+            return new Eval(l, Lat.BOTTOM);
+        }
+
+        private static boolean containsReturn(HirExpr expr) {
+            if (expr == null) {
+                return false;
+            }
+            if (expr instanceof HirExpr.Return) {
+                return true;
+            }
+            boolean[] found = {false};
+            HirRewriter.rewriteChildren(
+                    expr,
+                    c -> {
+                        if (!found[0] && containsReturn(c)) {
+                            found[0] = true;
+                        }
+                        return c;
+                    });
+            return found[0];
         }
 
         private Eval evalModuleExportGet(HirExpr.ModuleExportGet g, Flow flow, boolean rewriting) {

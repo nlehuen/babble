@@ -510,6 +510,9 @@ public final class InlinePass implements HirPass {
             int[] nextVarId,
             int[] budget,
             int[] rewrites) {
+        if (expr instanceof HirExpr.Literally) {
+            return expr; // BIP048-D7: calls inside literally (...) are never inlined
+        }
         HirExpr cur =
                 HirRewriter.rewriteChildren(
                         expr,
@@ -741,6 +744,12 @@ public final class InlinePass implements HirPass {
         for (HirExpr a : args) {
             collectAssignedVars(a, assignedInCallArgs);
         }
+        // BIP048-D7: a parameter read inside literally (...) is bound to a fresh local, never
+        // replaced by its argument there.
+        Set<Integer> readInLiterally = new HashSet<>();
+        for (HirExpr s : calleeFn.body()) {
+            collectVarReadsInLiterally(s, false, readInLiterally);
+        }
 
         List<HirVar> blockDeclared = new ArrayList<>();
         List<HirExpr> stmts = new ArrayList<>();
@@ -822,6 +831,7 @@ public final class InlinePass implements HirPass {
                     p.wideningRank() < 0 || isNoOpWidening(p.kind(), p.wideningRank());
             if (p.var() != null
                     && !assignedInCallee.contains(p.var().id())
+                    && !readInLiterally.contains(p.var().id())
                     && noOpParamWiden
                     && arg.meta().wideningRank() < 0
                     && arg.meta().kind() == p.kind()) {
@@ -1009,6 +1019,23 @@ public final class InlinePass implements HirPass {
 
     private static boolean isNoOpWidening(PrimitiveKind kind, int rank) {
         return rank >= 1 && kind.numericRank() == rank;
+    }
+
+    private static void collectVarReadsInLiterally(
+            HirExpr expr, boolean inLiterally, Set<Integer> out) {
+        if (expr == null) {
+            return;
+        }
+        if (inLiterally && expr instanceof HirExpr.VarRead vr) {
+            out.add(vr.var().id());
+        }
+        boolean childIn = inLiterally || expr instanceof HirExpr.Literally;
+        HirRewriter.rewriteChildren(
+                expr,
+                child -> {
+                    collectVarReadsInLiterally(child, childIn, out);
+                    return child;
+                });
     }
 
     private static void collectAssignedVars(HirExpr expr, Set<Integer> out) {

@@ -11,6 +11,7 @@ import org.babblelang.ir.hir.HirExpr;
 import org.babblelang.ir.hir.HirFunction;
 import org.babblelang.ir.hir.HirModule;
 import org.babblelang.ir.hir.HirParam;
+import org.babblelang.opt.HirLiterally;
 import org.babblelang.opt.HirPass;
 import org.babblelang.opt.HirPurity;
 import org.babblelang.opt.HirRewriter;
@@ -84,6 +85,9 @@ public final class FbipReusePass implements HirPass {
     // reuse
 
     private HirExpr rewriteCollections(HirExpr expr, int[] rewrites) {
+        if (expr instanceof HirExpr.Literally) {
+            return expr; // BIP048-D5
+        }
         HirExpr cur = HirRewriter.rewriteChildren(expr, c -> rewriteCollections(c, rewrites));
         if (!(cur instanceof HirExpr.CoreCollectionCall c)) {
             return cur;
@@ -181,6 +185,14 @@ public final class FbipReusePass implements HirPass {
     private static void checkUniqueParamEscapes(
             HirExpr expr, Set<Integer> uniqueVarIds, Set<Integer> disqualified) {
         if (expr == null) return;
+        if (expr instanceof HirExpr.Literally l) {
+            // BIP048-D6: a unique record a literally (...) body touches is not reused in place.
+            Set<Integer> touched = new HashSet<>();
+            HirLiterally.collectVarIds(l.body(), touched);
+            touched.retainAll(uniqueVarIds);
+            disqualified.addAll(touched);
+            return;
+        }
         if (expr instanceof HirExpr.ThisFieldGet g
                 && g.receiver() instanceof HirExpr.VarRead vr
                 && uniqueVarIds.contains(vr.var().id())) {

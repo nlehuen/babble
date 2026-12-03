@@ -661,7 +661,10 @@ final class CoreEffectAnalyzer implements EffectDiagnosticPort {
                 && stmtTerminating
                 && !hadError
                 && !hasPriorDiagnostic(stmt)
-                && !(unwrapped instanceof TypedExpr.CallBabble cb && cb.isDelegatingThis())) {
+                && !(unwrapped instanceof TypedExpr.CallBabble cb && cb.isDelegatingThis())
+                // literally (...) asks for its body to run even when its value is unused
+                // (BIP048-D5).
+                && !(unwrapped instanceof TypedExpr.Literally)) {
             Type stmtType = stmt.type();
             if (stmtType != Type.ERROR) {
                 reportOnce("Unused pure expression", stmt);

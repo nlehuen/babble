@@ -17,6 +17,7 @@ import org.babblelang.ir.hir.HirModule;
 import org.babblelang.ir.hir.HirParam;
 import org.babblelang.ir.hir.HirPattern;
 import org.babblelang.ir.hir.HirVar;
+import org.babblelang.opt.HirLiterally;
 import org.babblelang.opt.HirPass;
 import org.babblelang.opt.HirPurity;
 import org.babblelang.opt.HirRewriter;
@@ -519,6 +520,16 @@ public final class ScalarReplacePass implements HirPass {
                 }
                 verifyBodyStatements(t.finallyBody(), false, candidates, localLayouts, module, bad);
             }
+            case HirExpr.Literally l -> {
+                // BIP048-D6: a record a literally (...) body touches escapes.
+                Set<Integer> touched = new HashSet<>();
+                HirLiterally.collectVarIds(l.body(), touched);
+                for (Integer vid : touched) {
+                    if (candidates.containsKey(vid)) {
+                        bad.add(vid);
+                    }
+                }
+            }
             default ->
                     HirRewriter.rewriteChildren(
                             expr,
@@ -714,6 +725,9 @@ public final class ScalarReplacePass implements HirPass {
             int[] nextVarId) {
         if (expr == null) {
             return null;
+        }
+        if (expr instanceof HirExpr.Literally) {
+            return expr; // BIP048-D5: no candidate is touched inside (see verifyExpr)
         }
         if (expr instanceof HirExpr.ThisFieldGet g && g.receiver() instanceof HirExpr.VarRead vr) {
             HirVar[] scalars = scalarVars.get(vr.var().id());
