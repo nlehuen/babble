@@ -460,3 +460,161 @@ fn widenAs (x:int) -> obj {injective unique}
 fn nc (x:obj) -> int {pure}
   (if (<>:bool var(x) null) (as (narrow.nonnull var(x)) int|int|) -1:int)
 ```
+
+## InterfaceCall GVN: pure primitive and string calls on frozen receiver CSE across writes
+
+```babble
+def B = class (var v: int) ()
+def M = interface (def f: fn (x: int): int; def s: fn (): string)
+def L = record (k: int) implements M (def f = fn (x: int): int -> (this.k * x); def s = fn (): string -> ("ok"))
+def run = fn (m: frozen M, x: int, mut b: B): int -> (
+    def a = m.f(x + 1); b.v = 9; a + m.f(x + 1) + (m.s() + m.s()).length() + b.v
+)
+assert(run(freeze(L(3)), 4, B(0)) == 43)
+```
+
+```hir
+;; hir -O0 fn=run
+fn run (m:obj, x:int, b:obj) -> int {unique}
+  (def a (call-iface var(m).f (+:int var(x) 1:int)))
+  (set-field var(b).v 9:int)
+  (+:int (+:int (+:int var(a) (call-iface var(m).f (+:int var(x) 1:int))) (jcall String.length (block (+:obj (call-iface var(m).s) (call-iface var(m).s))))) (get-field var(b).v))
+```
+
+```hir
+;; hir -O1 fn=run
+fn run (m:obj, x:int, b:obj) -> int {unique}
+  (def a (call-iface var(m).f (+:int var(x) 1:int)))
+  (set-field var(b).v 9:int)
+  (+:int (+:int (+:int var(a) (call-iface var(m).f (+:int var(x) 1:int))) (jcall String.length (+:obj (call-iface var(m).s) (call-iface var(m).s)))) (get-field var(b).v))
+```
+
+```hir
+;; hir -O2 fn=run
+fn run (m:obj, x:int, b:obj) -> int {unique}
+  (block
+    (def $cse0 (+:int var(x) 1:int))
+    (def a (call-iface var(m).f var($cse0)))
+    (set-field var(b).v 9:int)
+    (def $cse1 (call-iface var(m).s))
+    (+:int (+:int (+:int var(a) var(a)) (jcall String.length (+:obj var($cse1) var($cse1)))) (get-field var(b).v)))
+```
+
+## InterfaceCall GVN: exception order preserved when two throwing calls share a statement
+
+```babble
+def E = record (t: int) ()
+def Bomb = interface (def f: fn (t: int): int)
+def Impl = record () implements Bomb (def f = fn (t: int): int -> (throw E(t)))
+def run = fn (b: frozen Bomb): int -> (
+    try (def x = b.f(1) + b.f(2); x + b.f(2)) catch e: E then (e.t)
+)
+assert(run(freeze(Impl())) == 1)
+```
+
+```hir
+;; hir -O0 fn=run
+fn run (b:obj) -> int {pure unique}
+  (try
+    (block
+      (def x (+:int (call-iface var(b).f 1:int) (call-iface var(b).f 2:int)))
+      (+:int var(x) (call-iface var(b).f 2:int)))
+    (catch e:babble|E
+      (get-field var(e).t)))
+```
+
+```hir
+;; hir -O1 fn=run
+fn run (b:obj) -> int {pure unique}
+  (try
+    (block
+      (def x (+:int (call-iface var(b).f 1:int) (call-iface var(b).f 2:int)))
+      (+:int var(x) (call-iface var(b).f 2:int)))
+    (catch e:babble|E
+      (get-field var(e).t)))
+```
+
+```hir
+;; hir -O2 fn=run
+fn run (b:obj) -> int {pure unique}
+  (try
+    (block
+      (def x (+:int (call-iface var(b).f 1:int) (call-iface var(b).f 2:int)))
+      (+:int var(x) (call-iface var(b).f 2:int)))
+    (catch e:babble|E
+      (get-field var(e).t)))
+```
+
+## InterfaceCall GVN: mutable receiver and mutable argument calls are not CSE'd across writes
+
+```babble
+def C = class (var v: int) ()
+def G = interface (def get: fn (): int; def peek: fn (c: C): int)
+def B = class (var x: int) implements G (def get = fn (): int -> (this.x); def peek = fn (c: C): int -> (c.v))
+def run = fn (mut b: B, mut c: C): int -> (
+    def g: G = b; def a = g.get(); b.x = 20; def p = g.peek(c); c.v = 40; a + g.get() + p + g.peek(c)
+)
+assert(run(B(1), C(2)) == 63)
+```
+
+```hir
+;; hir -O0 fn=run
+fn run (b:obj, c:obj) -> int {unique}
+  (def g var(b))
+  (def a (call-iface var(g).get))
+  (set-field var(b).x 20:int)
+  (def p (call-iface var(g).peek var(c)))
+  (set-field var(c).v 40:int)
+  (+:int (+:int (+:int var(a) (call-iface var(g).get)) var(p)) (call-iface var(g).peek var(c)))
+```
+
+```hir
+;; hir -O1 fn=run
+fn run (b:obj, c:obj) -> int {unique}
+  (def g var(b))
+  (def a (call-iface var(g).get))
+  (set-field var(b).x 20:int)
+  (def p (call-iface var(g).peek var(c)))
+  (set-field var(c).v 40:int)
+  (+:int (+:int (+:int var(a) (call-iface var(g).get)) var(p)) (call-iface var(g).peek var(c)))
+```
+
+```hir
+;; hir -O2 fn=run
+fn run (b:obj, c:obj) -> int {unique}
+  (def a (call-iface var(b).get))
+  (set-field var(b).x 20:int)
+  (def p (call-iface var(b).peek var(c)))
+  (set-field var(c).v 40:int)
+  (+:int (+:int (+:int var(a) (call-iface var(b).get)) var(p)) (call-iface var(b).peek var(c)))
+```
+
+## InterfaceCall GVN: object-returning and mut interface calls are not CSE'd
+
+```babble
+def P = record (x: int) ()
+def M = interface (def mk: fn (): P; def inc: fn mut (): int)
+def I = class (var n: int) implements M (def mk = fn (): P -> (P(1)); def inc = fn mut (): int -> (this.n += 1; this.n))
+def run = fn (m: frozen M, mut c: M): int -> (
+    (if not same(m.mk(), m.mk()) then (10) else (0)) + c.inc() + c.inc()
+)
+assert(run(freeze(I(0)), I(0)) == 13)
+```
+
+```hir
+;; hir -O0 fn=run
+fn run (m:obj, c:obj) -> int {unique}
+  (+:int (+:int (block (if (not (call name(same) (call-iface var(m).mk) (call-iface var(m).mk))) (block 10:int) (block 0:int))) (call-iface var(c).inc)) (call-iface var(c).inc))
+```
+
+```hir
+;; hir -O1 fn=run
+fn run (m:obj, c:obj) -> int {unique}
+  (+:int (+:int (if (not (call name(same) (call-iface var(m).mk) (call-iface var(m).mk))) 10:int 0:int) (call-iface var(c).inc)) (call-iface var(c).inc))
+```
+
+```hir
+;; hir -O2 fn=run
+fn run (m:obj, c:obj) -> int {unique}
+  (+:int (+:int (if (not (call name(same) (call-iface var(m).mk) (call-iface var(m).mk))) 10:int 0:int) (call-iface var(c).inc)) (call-iface var(c).inc))
+```

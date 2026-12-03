@@ -144,6 +144,7 @@ final class AeGraphBuilder {
             case HirExpr.JavaMethodCall jm -> visitJavaMethodCall(jm, state);
             case HirExpr.DirectBabbleCall dc -> visitDirectBabbleCall(dc, state);
             case HirExpr.DirectThisMethodCall mc -> visitDirectThisMethodCall(mc, state);
+            case HirExpr.InterfaceCall ic -> visitInterfaceCall(ic, state);
             default -> visitGeneric(expr, state);
         };
     }
@@ -962,6 +963,75 @@ final class AeGraphBuilder {
         }
         noteEffect(eff, state);
         return new Res(cur, state.internFresh());
+    }
+
+    private Res visitInterfaceCall(HirExpr.InterfaceCall ic, AeGraphState state) {
+        Res recv = visit(ic.receiver(), state);
+        List<Integer> argIds = new ArrayList<>(ic.args().size());
+        List<HirExpr> newArgs = null;
+        for (int i = 0; i < ic.args().size(); i++) {
+            HirExpr old = ic.args().get(i);
+            Res ar = visit(old, state);
+            argIds.add(ar.valId());
+            if (ar.expr() != old) {
+                if (newArgs == null) newArgs = new ArrayList<>(ic.args());
+                newArgs.set(i, ar.expr());
+            }
+        }
+        HirExpr.InterfaceCall cur =
+                (recv.expr() != ic.receiver() || newArgs != null)
+                        ? new HirExpr.InterfaceCall(
+                                recv.expr(),
+                                ic.receiverText(),
+                                ic.selectorLine(),
+                                ic.interfaceTypeId(),
+                                ic.memberName(),
+                                ic.signature(),
+                                newArgs != null ? newArgs : ic.args(),
+                                ic.binding(),
+                                ic.meta())
+                        : ic;
+        IrEffect eff = fx.shallowEffectOf(cur);
+        boolean nonNullRecv =
+                state.shared.nonNullVals.contains(recv.valId())
+                        || cur.receiver() instanceof HirExpr.VarRead
+                        || cur.receiver() instanceof HirExpr.Narrow;
+        if (eff.kind() == IrEffect.Kind.PURE
+                && eff.deterministic()
+                && nonNullRecv
+                && AeGraphExtractor.isCseReturnable(cur.meta())
+                && cur.meta().checkedType() == null
+                && cur.meta().wideningRank() < 0
+                && (cur.binding() == null || cur.binding().isIdentityPositional())
+                && allImmutableInputs(cur.receiver(), cur.args())
+                && !state.shared.overBudget()) {
+            boolean comm = cur.meta().isCommutative();
+            List<PrimitiveKind> paramKinds =
+                    cur.signature() != null ? List.of(cur.signature().parameterKinds()) : List.of();
+            AeGraphState.ValueKey key =
+                    new AeGraphState.CallInterfaceKey(
+                            recv.valId(),
+                            cur.interfaceTypeId(),
+                            cur.memberName(),
+                            paramKinds,
+                            cur.meta().kind(),
+                            AeGraphExtractor.canonicalArgs(argIds, comm));
+            return finishValueNumbered(cur, key, eff, state);
+        }
+        noteEffect(eff, state);
+        return new Res(cur, state.internFresh());
+    }
+
+    private boolean allImmutableInputs(HirExpr recv, List<HirExpr> args) {
+        if (!(fx.aliasOf(recv) instanceof IrEffect.AliasClass.Frozen)) {
+            return false;
+        }
+        for (HirExpr arg : args) {
+            if (!(fx.aliasOf(arg) instanceof IrEffect.AliasClass.Frozen)) {
+                return false;
+            }
+        }
+        return true;
     }
 
     // ---------------------------------------------------------------- structured control flow
