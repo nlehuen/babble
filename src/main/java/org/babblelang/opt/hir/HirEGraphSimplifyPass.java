@@ -249,6 +249,15 @@ public final class HirEGraphSimplifyPass implements HirPass {
                 HirRewriter.rewriteChildren(
                         expr, child -> simplifyExpr(child, env, assigned, module, rewrites));
 
+        // Constant-propagate immutable primitive exports from non-cyclic modules
+        if (cur instanceof HirExpr.ModuleExportGet meg) {
+            HirExpr.Const folded = HirConstFolder.tryFoldModuleExportGet(meg, module);
+            if (folded != null) {
+                rewrites[0]++;
+                return folded;
+            }
+        }
+
         // Canonicalize Const with pending wideningRank
         if (cur instanceof HirExpr.Const c && c.meta().wideningRank() >= 0) {
             HirExpr.Const widened =

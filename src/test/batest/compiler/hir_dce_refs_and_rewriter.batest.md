@@ -90,13 +90,13 @@ fn run (arr:obj) -> int {io}
 ```hir
 ;; hir -O1 fn=run
 fn run (arr:obj) -> int {io}
-  (+:int (+:int (export name(m).val) (call-fn sumV var(arr))) (call (type-apply name(idG)) 3:int))
+  (+:int (+:int 10:int (call-fn sumV var(arr))) (call (type-apply name(idG)) 3:int))
 ```
 
 ```hir
 ;; hir -O2 fn=run
 fn run (arr:obj) -> int {io}
-  (+:int (+:int (export name(m).val) (call-fn sumV var(arr))) (call (type-apply name(idG)) 3:int))
+  (+:int (+:int 10:int (call-fn sumV var(arr))) (call (type-apply name(idG)) 3:int))
 ```
 
 ## HirRewriter: For iterable and SelfRecurseCall argument rewrites

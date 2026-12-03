@@ -135,6 +135,10 @@ public final class JvmCompiler {
         } catch (ReflectiveOperationException e) {
             throw new BabbleException("Cannot load the compiled script", e);
         }
+        Map<String, Object> ownExportedConstants =
+                hirRes.passCtx().optLevel() > 0
+                        ? InlinePass.collectExportedConstants(hir)
+                        : Map.of();
         Map<String, HirFunction> ownInlineExports =
                 moduleKey != null ? InlinePass.collectCrossModuleExports(hir, moduleKey) : Map.of();
         CompiledBabbleScript.AotUsage aotUsage = RuntimeShaker.analyzeAotUsage(hir);
@@ -149,6 +153,7 @@ public final class JvmCompiler {
                 hir.ownInterfaceJvmNames(),
                 hir.ownClassJvmNames(),
                 hir.ownExportedFunctions(),
+                ownExportedConstants,
                 ownInlineExports,
                 aotUsage);
     }

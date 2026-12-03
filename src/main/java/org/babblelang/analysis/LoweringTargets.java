@@ -57,7 +57,17 @@ public final class LoweringTargets {
             String name,
             String moduleName,
             String moduleKey,
-            boolean definitelyInitialized) {}
+            boolean definitelyInitialized,
+            Object constantValue) {
+        public ModuleExportTarget(
+                int index,
+                String name,
+                String moduleName,
+                String moduleKey,
+                boolean definitelyInitialized) {
+            this(index, name, moduleName, moduleKey, definitelyInitialized, null);
+        }
+    }
 
     /**
      * Direct static JVM target of a compiled top-level exported Babble function, exported overload

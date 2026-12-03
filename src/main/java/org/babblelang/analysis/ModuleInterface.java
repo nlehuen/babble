@@ -31,6 +31,7 @@ public final class ModuleInterface {
     private volatile Map<String, String> classJvmNames = Map.of();
     private volatile Map<String, LoweringTargets.ExportedFunctionTarget> exportedFunctions =
             Map.of();
+    private volatile Map<String, Object> exportedConstants = Map.of();
     private volatile Map<String, LoweringTargets.TypeHierarchyInfo> typeHierarchies = Map.of();
 
     ModuleInterface(BlockScopes pass) {
@@ -160,13 +161,20 @@ public final class ModuleInterface {
             ClassLoader classLoader,
             Map<String, String> interfaceJvmNames,
             Map<String, String> classJvmNames,
-            Map<String, LoweringTargets.ExportedFunctionTarget> exportedFunctions) {
+            Map<String, LoweringTargets.ExportedFunctionTarget> exportedFunctions,
+            Map<String, Object> exportedConstants) {
         this.compiledClassLoader = classLoader;
         this.interfaceJvmNames =
                 interfaceJvmNames != null ? Map.copyOf(interfaceJvmNames) : Map.of();
         this.classJvmNames = classJvmNames != null ? Map.copyOf(classJvmNames) : Map.of();
         this.exportedFunctions =
                 exportedFunctions != null ? Map.copyOf(exportedFunctions) : Map.of();
+        this.exportedConstants =
+                exportedConstants != null ? Map.copyOf(exportedConstants) : Map.of();
+    }
+
+    public Object exportedConstant(String exportName) {
+        return exportName != null ? exportedConstants.get(exportName) : null;
     }
 
     public ClassLoader compiledClassLoader() {

@@ -75,6 +75,36 @@ final class HirConstFolder {
         return null;
     }
 
+    static PrimitiveKind primitiveKindOf(Object value) {
+        return switch (value) {
+            case Boolean ignored -> PrimitiveKind.BOOL;
+            case Byte ignored -> PrimitiveKind.BYTE;
+            case Short ignored -> PrimitiveKind.SHORT;
+            case Integer ignored -> PrimitiveKind.INT;
+            case Long ignored -> PrimitiveKind.LONG;
+            case Float ignored -> PrimitiveKind.FLOAT;
+            case Double ignored -> PrimitiveKind.DOUBLE;
+            case Character ignored -> PrimitiveKind.CHAR;
+            case null, default -> PrimitiveKind.NONE;
+        };
+    }
+
+    static HirExpr.Const tryFoldModuleExportGet(HirExpr.ModuleExportGet g, HirModule module) {
+        LoweringTargets.ModuleExportTarget target = g.target();
+        Object val = target.constantValue();
+        if (val == null
+                || !target.definitelyInitialized()
+                || g.meta().checkedType() != null
+                || !HirPurity.isPureNothrowTerminating(g.receiver(), module)) {
+            return null;
+        }
+        PrimitiveKind kind = primitiveKindOf(val);
+        if (!kind.isPrimitive() || g.meta().kind() != kind) {
+            return null;
+        }
+        return applyWidening(val, kind, g.meta());
+    }
+
     static HirExpr tryFoldUnary(HirExpr.Unary u) {
         HirExpr op = HirRewriter.unwrapTransparent(u.operand());
         if (!(op instanceof HirExpr.Const c)) {
