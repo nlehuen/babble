@@ -2,14 +2,17 @@ package org.babblelang.crib;
 
 import java.io.BufferedReader;
 import java.io.BufferedWriter;
+import java.io.ByteArrayOutputStream;
 import java.io.FileDescriptor;
 import java.io.FileInputStream;
-import java.io.FileOutputStream;
+import java.io.IOException;
 import java.io.InputStream;
 import java.io.InputStreamReader;
 import java.io.OutputStream;
 import java.io.OutputStreamWriter;
 import java.io.PrintStream;
+import java.net.InetAddress;
+import java.net.Socket;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.Locale;
@@ -23,10 +26,12 @@ import org.babblelang.runtime.wasm.WasmExecWorker;
  * Isolated warm worker JVM entrypoint managed by {@link CribWorkerPool} ({@code BIP041-D1}, {@code
  * BIP041-D7}).
  *
- * <p>Binds its NDJSON protocol channel to the original {@link FileDescriptor#in} and {@link
- * FileDescriptor#out} before redirecting {@code System.in}, {@code System.out}, and {@code
- * System.err} so user Babble code invoking {@code java.lang.System.out.println(...)} can never
- * corrupt IPC framing. Pre-warms ANTLR, {@code BuiltinAxioms}, and the HIR compiler, captures a
+ * <p>Speaks its NDJSON protocol over a loopback socket to the coordinator ({@value
+ * #IPC_PORT_OPTION}), authenticated by the token the coordinator writes on its standard input, and
+ * keeps that socket in local variables only: a trial can't reach it, and what it writes to {@code
+ * System.out}, {@link FileDescriptor#out}, or a child process with inherited I/O goes nowhere (the
+ * coordinator discards the worker's standard streams). Every answer echoes the sequence number of
+ * the frame it answers. Pre-warms ANTLR, {@code BuiltinAxioms}, and the HIR compiler, captures a
  * JVM-global baseline snapshot, and audits post-trial invariants ({@code System.getProperties()},
  * {@code Locale}, {@code TimeZone}, {@code System.out}/{@code System.err} identities, heap
  * headroom) after every trial.
@@ -42,19 +47,41 @@ public final class CribWorkerMain {
             ```
             """;
 
+    /** The option naming the coordinator's loopback port for the protocol socket. */
+    static final String IPC_PORT_OPTION = "--ipc-port";
+
+    private static final int MAX_TOKEN_LENGTH = 256;
+
     private CribWorkerMain() {}
 
     public static void main(String[] args) throws Exception {
-        // Detach IPC channel onto raw FileDescriptors so System.out/System.err writes from
-        // adversarial Babble code cannot corrupt framed JSON messages.
+        boolean wasmEnabled = true;
+        int ipcPort = -1;
+        for (int i = 0; i < args.length; i++) {
+            if ("--no-wasm".equals(args[i])) {
+                wasmEnabled = false;
+            } else if (IPC_PORT_OPTION.equals(args[i]) && i + 1 < args.length) {
+                ipcPort = Integer.parseInt(args[++i]);
+            }
+        }
+        if (ipcPort <= 0) {
+            throw new IllegalArgumentException(
+                    "CribWorkerMain is started by CribWorkerPool with " + IPC_PORT_OPTION);
+        }
+
+        // The protocol socket lives in this frame's locals only, out of reach of trial code;
+        // standard output and error are discarded by the coordinator.
+        String token = readToken(new FileInputStream(FileDescriptor.in));
+        Socket socket = new Socket(InetAddress.getLoopbackAddress(), ipcPort);
+        socket.setTcpNoDelay(true);
+        OutputStream socketOut = socket.getOutputStream();
+        socketOut.write((token + "\n").getBytes(StandardCharsets.US_ASCII));
+        socketOut.flush();
         BufferedReader protocolIn =
                 new BufferedReader(
-                        new InputStreamReader(
-                                new FileInputStream(FileDescriptor.in), StandardCharsets.UTF_8));
+                        new InputStreamReader(socket.getInputStream(), StandardCharsets.UTF_8));
         BufferedWriter protocolOut =
-                new BufferedWriter(
-                        new OutputStreamWriter(
-                                new FileOutputStream(FileDescriptor.out), StandardCharsets.UTF_8));
+                new BufferedWriter(new OutputStreamWriter(socketOut, StandardCharsets.UTF_8));
 
         PrintStream sinkOut =
                 new PrintStream(OutputStream.nullOutputStream(), true, StandardCharsets.UTF_8);
@@ -63,13 +90,6 @@ public final class CribWorkerMain {
         System.setIn(InputStream.nullInputStream());
         System.setOut(sinkOut);
         System.setErr(sinkErr);
-
-        boolean wasmEnabled = true;
-        for (String arg : args) {
-            if ("--no-wasm".equals(arg)) {
-                wasmEnabled = false;
-            }
-        }
 
         WasmExecWorker wasmWorker =
                 wasmEnabled && WasmExecWorker.isNodeAvailable() ? new WasmExecWorker() : null;
@@ -109,8 +129,12 @@ public final class CribWorkerMain {
                 }
                 CribProtocol.TrialResponse response;
                 String poisonReason = null;
+                // An unnumbered or unreadable frame is answered as -1, which the coordinator
+                // takes for a desynchronized worker.
+                long seq = -1;
                 try {
                     Map<String, Object> frame = CribProtocol.parseObject(line);
+                    seq = CribProtocol.seqOf(frame);
                     String kind = CribProtocol.frameOf(frame);
                     if ("begin".equals(kind)) {
                         CribProtocol.TrialRequest req = CribProtocol.decodeRequest(line);
@@ -127,6 +151,7 @@ public final class CribWorkerMain {
                                                     req.batestContent(), req.sourceName());
                             send(
                                     protocolOut,
+                                    seq,
                                     CribProtocol.encodeBegun(
                                             new CribProtocol.Begun(
                                                     trial.windows(),
@@ -147,6 +172,7 @@ public final class CribWorkerMain {
                         CribEvaluator.probeWindowClose();
                         send(
                                 protocolOut,
+                                seq,
                                 CribProtocol.encodeWindowDone(
                                         index, verdict.status(), trial.poisonReason()));
                         continue;
@@ -186,7 +212,7 @@ public final class CribWorkerMain {
                                     List.of());
                 }
 
-                send(protocolOut, CribProtocol.encodeResponse(response));
+                send(protocolOut, seq, CribProtocol.encodeResponse(response));
 
                 if (poisonReason != null) {
                     // Exit promptly after delivering the response so the coordinator spawns a fresh
@@ -198,15 +224,29 @@ public final class CribWorkerMain {
             if (wasmWorker != null) {
                 wasmWorker.close();
             }
+            // Force exit so any daemon or leaked user thread cannot linger after IPC closes,
+            // or after the coordinator's socket breaks.
+            Runtime.getRuntime().halt(0);
         }
-        // Force exit so any daemon or leaked user thread cannot linger after IPC closes.
-        Runtime.getRuntime().halt(0);
     }
 
-    private static void send(BufferedWriter out, String message) throws java.io.IOException {
-        out.write(message);
+    private static void send(BufferedWriter out, long seq, String message) throws IOException {
+        out.write(CribProtocol.withSeq(seq, message));
         out.write('\n');
         out.flush();
+    }
+
+    /** Reads the coordinator's token: the first line of standard input. */
+    private static String readToken(InputStream in) throws IOException {
+        ByteArrayOutputStream token = new ByteArrayOutputStream();
+        int b;
+        while ((b = in.read()) >= 0 && b != '\n') {
+            if (token.size() >= MAX_TOKEN_LENGTH) {
+                throw new IOException("Coordinator token too long");
+            }
+            token.write(b);
+        }
+        return token.toString(StandardCharsets.US_ASCII);
     }
 
     @SuppressWarnings("unchecked")

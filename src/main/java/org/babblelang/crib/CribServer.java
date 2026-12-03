@@ -17,10 +17,17 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Semaphore;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.regex.Pattern;
 
 /**
  * Lightweight loopback HTTP server serving {@code POST /crib?<options>}, {@code GET /health}, and
  * {@code POST /recycle} over JDK's built-in {@code jdk.httpserver} ({@code BIP041-D1}–{@code D5}).
+ *
+ * <p>A trial runs arbitrary code, so the server refuses what a web page could send it ({@code
+ * BIP041-D5}): any request carrying an {@code Origin} header (browsers send one with every {@code
+ * POST}) or a cross-site {@code Sec-Fetch-Site}, and any request whose {@code Host} header names
+ * neither {@code localhost}, an IP address, nor the bound host, with the server's port (which
+ * defeats DNS rebinding).
  */
 public final class CribServer implements Closeable {
 
@@ -83,22 +90,121 @@ public final class CribServer implements Closeable {
         return pool.isProbesAvailable();
     }
 
+    // ------------------------------------------------------------------ Request guard
+
+    private static final Pattern IPV4 = Pattern.compile("\\d{1,3}(\\.\\d{1,3}){3}");
+    private static final Pattern BRACKETED_IPV6 = Pattern.compile("\\[[0-9a-f:.]+\\]");
+
+    /**
+     * Answers {@code 403} and returns {@code true} when {@code exchange} may come from a web page:
+     * it carries an {@code Origin} header or a cross-site {@code Sec-Fetch-Site}, or its {@code
+     * Host} header fails {@link #hostRejection}.
+     */
+    private boolean refuseUntrusted(HttpExchange exchange) throws IOException {
+        String origin = exchange.getRequestHeaders().getFirst("Origin");
+        if (origin != null) {
+            sendError(
+                    exchange,
+                    403,
+                    "Requests from web pages are refused (Origin: " + origin + ")",
+                    false);
+            return true;
+        }
+        String fetchSite = exchange.getRequestHeaders().getFirst("Sec-Fetch-Site");
+        if (fetchSite != null && !"none".equalsIgnoreCase(fetchSite.trim())) {
+            sendError(
+                    exchange,
+                    403,
+                    "Requests from web pages are refused (Sec-Fetch-Site: " + fetchSite + ")",
+                    false);
+            return true;
+        }
+        String hostProblem =
+                hostRejection(exchange.getRequestHeaders().getFirst("Host"), config.host(), port());
+        if (hostProblem != null) {
+            sendError(exchange, 403, hostProblem, false);
+            return true;
+        }
+        return false;
+    }
+
+    /**
+     * Why a request with this {@code Host} header is refused, or {@code null}: it must name {@code
+     * localhost}, an IP address, or {@code boundHost}, and {@code port}. A DNS name that a web page
+     * rebinds to the loopback address fails it.
+     */
+    static String hostRejection(String host, String boundHost, int port) {
+        if (host == null || host.isBlank()) {
+            return "Missing Host header";
+        }
+        String value = host.trim();
+        String name;
+        String portPart;
+        if (value.startsWith("[")) {
+            int close = value.indexOf(']');
+            if (close < 0) {
+                return "Malformed Host header: " + value;
+            }
+            name = value.substring(0, close + 1);
+            portPart = value.substring(close + 1);
+        } else {
+            int colon = value.lastIndexOf(':');
+            name = colon >= 0 ? value.substring(0, colon) : value;
+            portPart = colon >= 0 ? value.substring(colon) : "";
+        }
+        int named = 80;
+        if (!portPart.isEmpty()) {
+            try {
+                named = portPart.startsWith(":") ? Integer.parseInt(portPart.substring(1)) : -1;
+            } catch (NumberFormatException e) {
+                named = -1;
+            }
+            if (named < 0) {
+                return "Malformed Host header: " + value;
+            }
+        }
+        if (named != port) {
+            return "Host header " + value + " doesn't name this server's port " + port;
+        }
+        String lower = name.toLowerCase(Locale.ROOT);
+        String bound = boundHost.trim().toLowerCase(Locale.ROOT);
+        if (lower.equals("localhost")
+                || IPV4.matcher(lower).matches()
+                || BRACKETED_IPV6.matcher(lower).matches()
+                || lower.equals(bound)
+                || ("[" + bound + "]").equals(lower)) {
+            return null;
+        }
+        return "Host header "
+                + value
+                + " is refused: only localhost, an IP address, or the bound host "
+                + boundHost
+                + " are accepted";
+    }
+
     // ------------------------------------------------------------------ Handlers
 
     private void handleHealth(HttpExchange exchange) throws IOException {
         try {
+            if (refuseUntrusted(exchange)) {
+                return;
+            }
             if (!"GET".equalsIgnoreCase(exchange.getRequestMethod())) {
                 sendError(exchange, 405, "Method not allowed: expected GET", false);
                 return;
             }
             CribWorkerPool.HealthStats stats = pool.health();
             StringBuilder sb = new StringBuilder(256);
-            sb.append("{\"status\":\"ok\",\"host\":");
+            sb.append("{\"status\":\"").append(stats.degraded() ? "degraded" : "ok");
+            sb.append("\",\"host\":");
             CribProtocol.appendJsonString(sb, config.host());
             sb.append(",\"port\":").append(port());
             sb.append(",\"workers\":{\"configured\":").append(stats.configuredWorkers());
             sb.append(",\"idle\":").append(stats.idleWorkers());
             sb.append(",\"busy\":").append(stats.busyWorkers());
+            sb.append(",\"respawning\":").append(stats.respawningWorkers());
+            sb.append(",\"lastSpawnError\":");
+            CribProtocol.appendNullableString(sb, stats.lastSpawnError());
             sb.append("},\"wasmAvailable\":").append(stats.wasmAvailable());
             sb.append(",\"asmVerifyAvailable\":").append(stats.asmVerifyAvailable());
             sb.append(",\"probesAvailable\":").append(stats.probesAvailable());
@@ -114,6 +220,9 @@ public final class CribServer implements Closeable {
 
     private void handleRecycle(HttpExchange exchange) throws IOException {
         try {
+            if (refuseUntrusted(exchange)) {
+                return;
+            }
             if (!"POST".equalsIgnoreCase(exchange.getRequestMethod())) {
                 sendError(exchange, 405, "Method not allowed: expected POST", false);
                 return;
@@ -138,6 +247,9 @@ public final class CribServer implements Closeable {
     private void handleCrib(HttpExchange exchange) throws IOException {
         boolean textFormat = false;
         try {
+            if (refuseUntrusted(exchange)) {
+                return;
+            }
             if (!"POST".equalsIgnoreCase(exchange.getRequestMethod())) {
                 sendError(exchange, 405, "Method not allowed: expected POST", false);
                 return;
