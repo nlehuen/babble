@@ -86,7 +86,7 @@ export def LinkedHashSet of T = class () implements Iterable of T (
             if encoded == 0 then (return -1)
             if encoded > 0 then (
                 def idx = encoded - 1
-                if this.keys.get(idx)!.value == value then (return slot)
+                if colList.keyEq(this.keys.get(idx)!.value, value) then (return slot)
             )
             slot = (slot + 1) & mask
         )
@@ -115,7 +115,7 @@ export def LinkedHashSet of T = class () implements Iterable of T (
                 if firstTomb < 0 then (firstTomb = slot)
             ) else (
                 def idx = encoded - 1
-                if this.keys.get(idx)!.value == value then (return false)
+                if colList.keyEq(this.keys.get(idx)!.value, value) then (return false)
             )
             slot = (slot + 1) & mask
         )
@@ -268,7 +268,7 @@ export def LinkedHashMap of (K, V) = class () implements Iterable of (colList.Ma
             if encoded == 0 then (return -1)
             if encoded > 0 then (
                 def idx = encoded - 1
-                if this.keys.get(idx)!.value == key then (return slot)
+                if colList.keyEq(this.keys.get(idx)!.value, key) then (return slot)
             )
             slot = (slot + 1) & mask
         )
@@ -282,7 +282,7 @@ export def LinkedHashMap of (K, V) = class () implements Iterable of (colList.Ma
     def containsValue = fn (value: any?): bool -> (
         var cur = this.head
         while cur >= 0 then (
-            if this.vals.get(cur)!.value == value then (return true)
+            if colList.keyEq(this.vals.get(cur)!.value, value) then (return true)
             cur = this.nextOrd.get(cur)
         )
         false
@@ -318,7 +318,7 @@ export def LinkedHashMap of (K, V) = class () implements Iterable of (colList.Ma
                 if firstTomb < 0 then (firstTomb = slot)
             ) else (
                 def idx = encoded - 1
-                if this.keys.get(idx)!.value == key then (
+                if colList.keyEq(this.keys.get(idx)!.value, key) then (
                     def prev = this.vals.get(idx)!.value
                     this.vals.set(idx, colList.Box(value))
                     return prev

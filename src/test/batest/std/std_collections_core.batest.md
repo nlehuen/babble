@@ -208,3 +208,40 @@ var i = 0; while i < 12 then (m.put(i, i * 10); i += 1)
 assert(not m.isEmpty() and m.containsKey(5) and m.remove(0) == 0 and m.remove(6) == 60 and m.remove(11) == 110)
 m.put(0, 1); m.put(12, 120); assert(m.get(0) == 1 and m.size() == 11)
 ```
+
+## Hash set keys of different numeric kinds stay distinct like java.util (BIP032 round 23)
+
+The portable hash tables compared keys with Babble's numeric `==`, merging `1`, `1L`, `byte(1)` and `1.0` on WebAssembly; they now compare like `Object.equals` (`col_list.keyEq`).
+
+```babble
+def s = col.linkedHashSet of any()
+s.add(1); s.add(1L); s.add(byte(1)); s.add(short(1)); s.add(1.0f); s.add(1.0); s.add(0); s.add(0.0)
+assert(s.size() == 8)
+```
+
+## Hash map keys of different numeric kinds stay distinct like java.util (BIP032 round 23)
+
+```babble
+def m = col.linkedHashMap of (any, int)()
+m.put(1, 1); m.put(1L, 2)
+assert(m.size() == 2 and m.get(1) == 1 and m.get(1L) == 2)
+```
+
+## List search matches neither another numeric kind nor -0.0 for 0.0, but matches NaN (BIP032 round 23)
+
+```babble
+def l = col.arrayList of any?()
+def nan = 0.0 / 0.0
+l.add(1); l.add(1.0); l.add(-0.0); l.add(nan)
+assert(l.indexOf(1L) == -1 and not l.contains(1.0f) and l.indexOf(1.0) == 1)
+assert(l.indexOf(0.0) == -1 and l.indexOf(nan) == 3 and not l.contains(null))
+```
+
+## Hash set holds one NaN, and 0.0 apart from -0.0 (BIP032 round 23)
+
+```babble
+def s = col.linkedHashSet of any?()
+def nan = 0.0 / 0.0
+s.add(nan); s.add(nan); s.add(0.0); s.add(-0.0); s.add(null); s.add(null); s.add("1"); s.add('1')
+assert(s.size() == 6 and s.contains(nan) and not s.contains(1))
+```

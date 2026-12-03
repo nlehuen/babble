@@ -416,7 +416,7 @@ export def LruCache of (K, V) = class (cap: int) (
     private def findIdx = fn (key: K): int -> (
         var cur = this.head
         while cur >= 0 then (
-            if this.keys.get(cur)!.value == key then (return cur)
+            if colList.keyEq(this.keys.get(cur)!.value, key) then (return cur)
             cur = this.nextOrd.get(cur)
         )
         -1

@@ -22,6 +22,8 @@ export def detHash = fn (v: any?): int -> (
             def x = int(((n ^ (n >>> 32)) << 32) >> 32)
             x ^ (x >>> 16)
         )
+        case def n: byte then (int(n))
+        case def n: short then (int(n))
         case def b: bool then (if b then (1231) else (1237))
         case def c: char then (int(c))
         case def d: double then (
@@ -34,6 +36,32 @@ export def detHash = fn (v: any?): int -> (
             x ^ (x >>> 16)
         )
         else (0)
+)
+
+;; Element equality of java.util collections (Object.equals): numbers of different kinds differ, as
+;; do 0.0 and -0.0, while NaN equals NaN; other values compare with == (BIP032 round 23).
+export def keyEq = fn (a: any?, b: any?): bool -> (
+    match a
+        case def x: int then (match b case def y: int then (x == y) else (false))
+        case def x: long then (match b case def y: long then (x == y) else (false))
+        case def x: double then (
+            match b
+                case def y: double then (java.lang.Double.doubleToLongBits(x) == java.lang.Double.doubleToLongBits(y))
+                else (false)
+        )
+        case def x: float then (
+            match b
+                case def y: float then (java.lang.Float.floatToIntBits(x) == java.lang.Float.floatToIntBits(y))
+                else (false)
+        )
+        case def x: short then (match b case def y: short then (x == y) else (false))
+        case def x: byte then (match b case def y: byte then (x == y) else (false))
+        case def x: char then (match b case def y: char then (x == y) else (false))
+        else (
+            match b
+                case def y: int | long | double | float | short | byte | char then (false)
+                else (a == b)
+        )
 )
 
 export def MapEntry of (K, V) = record (
@@ -151,7 +179,7 @@ export def ArrayList of T = class (initialCapacity: int = 8) implements Iterable
     def indexOf = fn (value: any?): int -> (
         var i = 0
         while i < this.len then (
-            if this.data.get(i)!.value == value then (return i)
+            if keyEq(this.data.get(i)!.value, value) then (return i)
             i += 1
         )
         -1
@@ -160,7 +188,7 @@ export def ArrayList of T = class (initialCapacity: int = 8) implements Iterable
     def lastIndexOf = fn (value: any?): int -> (
         var i = this.len - 1
         while i >= 0 then (
-            if this.data.get(i)!.value == value then (return i)
+            if keyEq(this.data.get(i)!.value, value) then (return i)
             i -= 1
         )
         -1
