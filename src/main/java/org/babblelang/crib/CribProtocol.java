@@ -317,6 +317,28 @@ public final class CribProtocol {
         return "{\"frame\":\"end\"}";
     }
 
+    /**
+     * The start of every frame numbered {@code seq} ({@code BIP041-D7}): the coordinator numbers
+     * the frames it sends, the worker answers each with the same number, and an answer that doesn't
+     * start with it means the two are out of step.
+     */
+    public static String seqPrefix(long seq) {
+        return "{\"seq\":" + seq + ",";
+    }
+
+    /** {@code frame}, a non-empty JSON object, numbered {@code seq}. */
+    public static String withSeq(long seq, String frame) {
+        if (frame.length() < 2 || frame.charAt(0) != '{' || frame.charAt(1) == '}') {
+            throw new IllegalArgumentException("Not a non-empty JSON object frame: " + frame);
+        }
+        return seqPrefix(seq) + frame.substring(1);
+    }
+
+    /** The sequence number of a parsed frame, or {@code -1}. */
+    public static long seqOf(Map<String, Object> map) {
+        return asLong(map.get("seq"), -1L);
+    }
+
     /** The frame type of a message, or {@code null} for a plain request or response. */
     public static String frameOf(Map<String, Object> map) {
         return asNullableString(map.get("frame"));

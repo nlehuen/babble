@@ -2,28 +2,37 @@ package org.babblelang.crib;
 
 import java.io.BufferedReader;
 import java.io.BufferedWriter;
+import java.io.ByteArrayOutputStream;
 import java.io.Closeable;
 import java.io.IOException;
+import java.io.InputStream;
 import java.io.InputStreamReader;
+import java.io.OutputStream;
 import java.io.OutputStreamWriter;
+import java.net.InetAddress;
+import java.net.ServerSocket;
+import java.net.Socket;
+import java.net.SocketTimeoutException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
+import java.security.MessageDigest;
+import java.security.SecureRandom;
 import java.util.ArrayList;
+import java.util.HexFormat;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ArrayBlockingQueue;
 import java.util.concurrent.ConcurrentHashMap;
-import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
-import java.util.concurrent.Future;
+import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.TimeUnit;
-import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
+import org.babblelang.common.TestOnly;
 
 /**
  * Manages a bounded pool of warm {@link CribWorkerMain} JVM subprocesses ({@code BIP041-D1}).
@@ -32,6 +41,18 @@ import java.util.concurrent.atomic.AtomicLong;
  * in-process inside a warm pre-JITted worker (~10–50 ms), while hung, crashed, OOM'd, {@code
  * System.exit}'d, or poison-flagged workers are forcibly killed ({@link Process#destroyForcibly()})
  * and transparently replaced.
+ *
+ * <p>Each worker talks to the coordinator over its own loopback socket, authenticated by a token
+ * the coordinator hands it on its standard input; the worker's standard output and error go
+ * nowhere, so a trial writing to {@code FileDescriptor.out}, or a child process it starts with
+ * inherited I/O, cannot reach the protocol. Every frame carries a sequence number the other side
+ * checks, so a desynchronized worker is killed instead of answering the wrong request ({@code
+ * BIP041-D7}).
+ *
+ * <p>The pool keeps {@code workers} slots, each idle, busy, or being respawned. A respawn that
+ * fails is retried in the background with backoff, so a worker that can't start for a while (its
+ * jar being rebuilt, say) never loses its slot; a request that finds no worker idle, none busy, and
+ * a respawn failing gets {@code 503} instead of waiting forever.
  */
 public final class CribWorkerPool implements Closeable {
 
@@ -39,90 +60,132 @@ public final class CribWorkerPool implements Closeable {
     private static final long DEBUGGER_ACCEPT_TIMEOUT_MS = 20_000L;
     private static final long FRAME_TIMEOUT_MS = 30_000L;
     private static final long WINDOW_SLACK_MS = 10_000L;
+    private static final long BORROW_POLL_MS = 100L;
+    private static final long RESPAWN_BACKOFF_MIN_MS = 200L;
+    private static final long RESPAWN_BACKOFF_MAX_MS = 5_000L;
+    private static final int TOKEN_BYTES = 32;
+    private static final SecureRandom RANDOM = new SecureRandom();
 
     public record HealthStats(
             int configuredWorkers,
             int idleWorkers,
             int busyWorkers,
+            int respawningWorkers,
+            String lastSpawnError,
             boolean wasmAvailable,
             boolean asmVerifyAvailable,
             boolean probesAvailable,
             long trialsServed,
             long workersRecycled,
-            long uptimeMs) {}
+            long uptimeMs) {
+
+        /** Whether a worker slot is waiting on a respawn that keeps failing. */
+        public boolean degraded() {
+            return respawningWorkers > 0 && lastSpawnError != null;
+        }
+    }
 
     private static final class WorkerHandle {
         final Process process;
+        final Socket socket;
         final BufferedWriter in;
         final BufferedReader out;
-        final ExecutorService readerExec;
         final boolean asmVerifyAvailable;
         final boolean wasmAvailable;
         final CribDebugSession debug;
+        final long generation;
         int requestsServed;
+        long seq;
+        boolean destroyed;
 
-        WorkerHandle(CribConfig config, Set<Process> liveProcesses, boolean withProbes)
+        private WorkerHandle(
+                Process process,
+                Socket socket,
+                BufferedReader out,
+                boolean asmVerifyAvailable,
+                boolean wasmAvailable,
+                CribDebugSession debug,
+                long generation)
                 throws IOException {
-            List<String> cmd = new ArrayList<>();
-            cmd.add(resolveJavaBinary());
-            CribDebugSession.Listener listener = withProbes ? CribDebugSession.listen() : null;
-            if (listener != null) {
-                // The worker's JDWP agent connects out to this single-use listener (BIP041-D10).
-                cmd.add(listener.agentOption());
-            }
-            cmd.add("-Xmx" + config.workerXmx());
-            cmd.add("-XX:MaxMetaspaceSize=" + config.workerMetaspace());
-            // A warm worker would otherwise throw message-less preallocated exceptions from hot
-            // sites, a spurious difference for cross-mode error parity.
-            cmd.add("-XX:-OmitStackTraceInFastThrow");
-            cmd.add("-Djava.awt.headless=true");
-            cmd.add("-cp");
-            cmd.add(System.getProperty("java.class.path"));
-            cmd.add(CribWorkerMain.class.getName());
-            if (!config.wasmEnabled()) {
-                cmd.add("--no-wasm");
-            }
-
-            ProcessBuilder pb = new ProcessBuilder(cmd);
-            pb.redirectError(ProcessBuilder.Redirect.DISCARD);
-            try {
-                this.process = pb.start();
-            } catch (IOException e) {
-                if (listener != null) {
-                    listener.close();
-                }
-                throw e;
-            }
-            liveProcesses.add(this.process);
-            CribDebugSession session = null;
-            if (listener != null) {
-                try {
-                    session = listener.accept(DEBUGGER_ACCEPT_TIMEOUT_MS);
-                } catch (IOException e) {
-                    liveProcesses.remove(process);
-                    process.destroyForcibly();
-                    throw e;
-                }
-            }
-            this.debug = session;
+            this.process = process;
+            this.socket = socket;
             this.in =
                     new BufferedWriter(
                             new OutputStreamWriter(
-                                    process.getOutputStream(), StandardCharsets.UTF_8));
-            this.out =
-                    new BufferedReader(
-                            new InputStreamReader(
-                                    process.getInputStream(), StandardCharsets.UTF_8));
-            this.readerExec =
-                    Executors.newSingleThreadExecutor(r -> {
-                        Thread t = new Thread(r, "crib-worker-io");
-                        t.setDaemon(true);
-                        return t;
-                    });
+                                    socket.getOutputStream(), StandardCharsets.UTF_8));
+            this.out = out;
+            this.asmVerifyAvailable = asmVerifyAvailable;
+            this.wasmAvailable = wasmAvailable;
+            this.debug = debug;
+            this.generation = generation;
+        }
 
-            try {
-                Future<String> readyFuture = readerExec.submit(out::readLine);
-                String readyLine = readyFuture.get(WORKER_START_TIMEOUT_MS, TimeUnit.MILLISECONDS);
+        /** Starts a worker JVM, waits for its authenticated connection, then for its warmup. */
+        static WorkerHandle start(
+                CribConfig config, Set<Process> liveProcesses, boolean withProbes, long generation)
+                throws IOException {
+            String token = HexFormat.of().formatHex(randomBytes(TOKEN_BYTES));
+            Process process = null;
+            Socket socket = null;
+            CribDebugSession session = null;
+            boolean started = false;
+            try (ServerSocket ipc = new ServerSocket(0, 4, InetAddress.getLoopbackAddress())) {
+                CribDebugSession.Listener listener = withProbes ? CribDebugSession.listen() : null;
+                try {
+                    List<String> cmd = new ArrayList<>();
+                    cmd.add(resolveJavaBinary());
+                    if (listener != null) {
+                        // The worker's JDWP agent connects out to this single-use listener
+                        // (BIP041-D10).
+                        cmd.add(listener.agentOption());
+                    }
+                    cmd.add("-Xmx" + config.workerXmx());
+                    cmd.add("-XX:MaxMetaspaceSize=" + config.workerMetaspace());
+                    // A warm worker would otherwise throw message-less preallocated exceptions
+                    // from hot sites, a spurious difference for cross-mode error parity.
+                    cmd.add("-XX:-OmitStackTraceInFastThrow");
+                    cmd.add("-Djava.awt.headless=true");
+                    cmd.add("-cp");
+                    cmd.add(System.getProperty("java.class.path"));
+                    cmd.add(CribWorkerMain.class.getName());
+                    cmd.add(CribWorkerMain.IPC_PORT_OPTION);
+                    cmd.add(String.valueOf(ipc.getLocalPort()));
+                    if (!config.wasmEnabled()) {
+                        cmd.add("--no-wasm");
+                    }
+                    ProcessBuilder pb = new ProcessBuilder(cmd);
+                    // Nothing a trial writes to the worker's standard streams reaches anyone.
+                    pb.redirectOutput(ProcessBuilder.Redirect.DISCARD);
+                    pb.redirectError(ProcessBuilder.Redirect.DISCARD);
+                    process = pb.start();
+                    liveProcesses.add(process);
+                    if (listener != null) {
+                        session = listener.accept(DEBUGGER_ACCEPT_TIMEOUT_MS);
+                    }
+                } finally {
+                    if (listener != null) {
+                        listener.close();
+                    }
+                }
+                try (OutputStream stdin = process.getOutputStream()) {
+                    stdin.write((token + "\n").getBytes(StandardCharsets.US_ASCII));
+                }
+                socket = acceptWorker(ipc, token, process);
+                socket.setTcpNoDelay(true);
+                socket.setSoTimeout((int) WORKER_START_TIMEOUT_MS);
+                BufferedReader out =
+                        new BufferedReader(
+                                new InputStreamReader(
+                                        socket.getInputStream(), StandardCharsets.UTF_8));
+                String readyLine;
+                try {
+                    readyLine = out.readLine();
+                } catch (SocketTimeoutException e) {
+                    throw new IOException(
+                            "Worker JVM did not signal ready within "
+                                    + WORKER_START_TIMEOUT_MS
+                                    + "ms");
+                }
                 if (readyLine == null) {
                     throw new IOException(
                             "Worker JVM exited before signaling ready (exit="
@@ -133,36 +196,136 @@ public final class CribWorkerPool implements Closeable {
                 if (!Boolean.TRUE.equals(ready.get("ready"))) {
                     throw new IOException("Unexpected worker ready payload: " + readyLine);
                 }
-                this.asmVerifyAvailable = Boolean.TRUE.equals(ready.get("asmVerifyAvailable"));
-                this.wasmAvailable = Boolean.TRUE.equals(ready.get("wasmAvailable"));
-            } catch (Exception e) {
-                destroy(liveProcesses);
-                if (e instanceof IOException io) {
-                    throw io;
-                }
+                WorkerHandle worker =
+                        new WorkerHandle(
+                                process,
+                                socket,
+                                out,
+                                Boolean.TRUE.equals(ready.get("asmVerifyAvailable")),
+                                Boolean.TRUE.equals(ready.get("wasmAvailable")),
+                                session,
+                                generation);
+                started = true;
+                return worker;
+            } catch (RuntimeException e) {
                 throw new IOException("Failed to initialize worker JVM: " + e.getMessage(), e);
+            } finally {
+                if (!started) {
+                    closeQuietly(socket);
+                    if (process != null) {
+                        liveProcesses.remove(process);
+                        process.destroyForcibly();
+                    }
+                    if (session != null) {
+                        session.close();
+                    }
+                }
             }
         }
 
         boolean isAlive() {
-            return process.isAlive();
+            return !destroyed && process.isAlive();
         }
 
         void destroy(Set<Process> liveProcesses) {
+            if (destroyed) {
+                return;
+            }
+            destroyed = true;
             liveProcesses.remove(process);
             if (process.isAlive()) {
                 process.destroyForcibly();
             }
-            readerExec.shutdownNow();
+            closeQuietly(socket);
             if (debug != null) {
                 debug.close();
             }
         }
 
-        void send(String message) throws IOException {
-            in.write(message);
-            in.write('\n');
-            in.flush();
+        /** Sends the next frame, numbered for the worker to echo back. */
+        void send(String message) throws WorkerFailure {
+            seq++;
+            try {
+                in.write(CribProtocol.withSeq(seq, message));
+                in.write('\n');
+                in.flush();
+            } catch (IOException e) {
+                throw new WorkerFailure(
+                        CribProtocol.STATUS_WORKER_CRASHED, "Worker I/O failure: " + e);
+            }
+        }
+    }
+
+    /**
+     * Accepts the worker's protocol connection: the first one that presents {@code token}, so
+     * another local process connecting first is turned away.
+     */
+    private static Socket acceptWorker(ServerSocket ipc, String token, Process process)
+            throws IOException {
+        byte[] expected = token.getBytes(StandardCharsets.US_ASCII);
+        long deadline = System.nanoTime() + WORKER_START_TIMEOUT_MS * 1_000_000L;
+        while (true) {
+            long remainingMs = (deadline - System.nanoTime()) / 1_000_000L;
+            if (remainingMs <= 0) {
+                throw new IOException(
+                        "Worker JVM did not connect within " + WORKER_START_TIMEOUT_MS + "ms");
+            }
+            if (!process.isAlive()) {
+                throw new IOException(
+                        "Worker JVM exited before connecting (exit=" + safeExitCode(process) + ")");
+            }
+            ipc.setSoTimeout((int) Math.min(remainingMs, 250L));
+            Socket candidate;
+            try {
+                candidate = ipc.accept();
+            } catch (SocketTimeoutException e) {
+                continue;
+            }
+            try {
+                candidate.setSoTimeout((int) Math.min(Math.max(remainingMs, 1L), 5_000L));
+                byte[] presented = readTokenLine(candidate.getInputStream(), expected.length);
+                if (presented != null && MessageDigest.isEqual(presented, expected)) {
+                    candidate.setSoTimeout(0);
+                    return candidate;
+                }
+            } catch (IOException e) {
+                // Not the worker: fall through and keep listening.
+            }
+            closeQuietly(candidate);
+        }
+    }
+
+    /** Reads one line of at most {@code max} bytes without buffering past it, else null. */
+    private static byte[] readTokenLine(InputStream in, int max) throws IOException {
+        ByteArrayOutputStream line = new ByteArrayOutputStream(max);
+        while (true) {
+            int b = in.read();
+            if (b < 0) {
+                return null;
+            }
+            if (b == '\n') {
+                return line.toByteArray();
+            }
+            if (line.size() >= max) {
+                return null;
+            }
+            line.write(b);
+        }
+    }
+
+    private static byte[] randomBytes(int n) {
+        byte[] bytes = new byte[n];
+        RANDOM.nextBytes(bytes);
+        return bytes;
+    }
+
+    private static void closeQuietly(Closeable c) {
+        if (c != null) {
+            try {
+                c.close();
+            } catch (IOException ignored) {
+                // Already closed.
+            }
         }
     }
 
@@ -177,14 +340,19 @@ public final class CribWorkerPool implements Closeable {
             });
     private final AtomicBoolean closed = new AtomicBoolean(false);
     private final AtomicInteger busyCount = new AtomicInteger(0);
+    private final AtomicInteger respawning = new AtomicInteger(0);
+    private final AtomicLong spawnFailures = new AtomicLong(0);
+    private final AtomicLong generation = new AtomicLong(0);
     private final AtomicLong trialsServed = new AtomicLong(0);
     private final AtomicLong workersRecycled = new AtomicLong(0);
+    private final AtomicInteger injectedSpawnFailures = new AtomicInteger(0);
     private final long startedAtNanos = System.nanoTime();
     private final Thread shutdownHook;
 
     private volatile boolean asmVerifyAvailable;
     private volatile boolean wasmAvailable;
     private volatile boolean probesAvailable;
+    private volatile String lastSpawnError;
 
     public CribWorkerPool(CribConfig config) throws IOException {
         this.config = config;
@@ -228,20 +396,41 @@ public final class CribWorkerPool implements Closeable {
         return probesAvailable;
     }
 
+    /** Makes the next {@code count} worker spawns fail, as if the worker JVM couldn't start. */
+    @TestOnly
+    void failSpawnsForTest(int count) {
+        injectedSpawnFailures.set(count);
+    }
+
     /**
-     * Spawns a worker, with the JDWP agent while probes are available. A worker that can't be
-     * started with the agent (a runtime without {@code jdk.jdwp.agent}, say) is started without it,
-     * and probes become unavailable for the pool.
+     * Spawns a worker, with the JDWP agent while probes are available. Probes become unavailable
+     * for the pool only when a worker can't start with the agent but starts without it (a runtime
+     * without {@code jdk.jdwp.agent}, say); a worker that can't start at all leaves them be.
      */
     private WorkerHandle spawn() throws IOException {
-        if (probesAvailable) {
-            try {
-                return new WorkerHandle(config, liveProcesses, true);
-            } catch (IOException e) {
-                probesAvailable = false;
+        try {
+            if (injectedSpawnFailures.getAndUpdate(n -> Math.max(0, n - 1)) > 0) {
+                throw new IOException("injected spawn failure");
             }
+            long gen = generation.get();
+            WorkerHandle worker;
+            if (probesAvailable) {
+                try {
+                    worker = WorkerHandle.start(config, liveProcesses, true, gen);
+                } catch (IOException withAgent) {
+                    worker = WorkerHandle.start(config, liveProcesses, false, gen);
+                    probesAvailable = false;
+                }
+            } else {
+                worker = WorkerHandle.start(config, liveProcesses, false, gen);
+            }
+            lastSpawnError = null;
+            return worker;
+        } catch (IOException e) {
+            lastSpawnError = e.getMessage();
+            spawnFailures.incrementAndGet();
+            throw e;
         }
-        return new WorkerHandle(config, liveProcesses, false);
     }
 
     public HealthStats health() {
@@ -249,6 +438,8 @@ public final class CribWorkerPool implements Closeable {
                 config.workers(),
                 idlePool.size(),
                 busyCount.get(),
+                respawning.get(),
+                lastSpawnError,
                 isWasmAvailable(),
                 asmVerifyAvailable,
                 probesAvailable,
@@ -260,112 +451,15 @@ public final class CribWorkerPool implements Closeable {
     /** Executes one trial on an isolated warm worker JVM with hard timeout and poison recovery. */
     public CribProtocol.TrialResponse evaluate(CribProtocol.TrialRequest req)
             throws IOException, InterruptedException {
-        if (closed.get()) {
-            throw new IllegalStateException("CribWorkerPool is closed");
-        }
         long startNanos = System.nanoTime();
         WorkerHandle worker = borrowWorker(req.fresh());
-        busyCount.incrementAndGet();
-        boolean returnHealthy = false;
-        boolean recycled = req.fresh();
-        String recycleReason = req.fresh() ? "fresh worker requested" : null;
+        boolean healthy = false;
         try {
-            if (!worker.isAlive()) {
-                worker.destroy(liveProcesses);
-                workersRecycled.incrementAndGet();
-                recycled = true;
-                worker = spawn();
-            }
-
-            String encoded = CribProtocol.encodeRequest(req);
-            worker.in.write(encoded);
-            worker.in.write('\n');
-            worker.in.flush();
-
-            long outerDeadlineMs = computeOuterDeadlineMs(req);
-            Future<String> readFuture = worker.readerExec.submit(worker.out::readLine);
-            String respLine;
-            try {
-                respLine = readFuture.get(outerDeadlineMs, TimeUnit.MILLISECONDS);
-            } catch (TimeoutException te) {
-                readFuture.cancel(true);
-                worker.destroy(liveProcesses);
-                workersRecycled.incrementAndGet();
-                trialsServed.incrementAndGet();
-                long elapsedMs = Math.max(0L, (System.nanoTime() - startNanos) / 1_000_000L);
-                return syntheticFailure(
-                        req,
-                        CribProtocol.STATUS_TIMEOUT,
-                        "Coordinator watchdog timed out after " + outerDeadlineMs + "ms",
-                        elapsedMs);
-            } catch (ExecutionException ee) {
-                worker.destroy(liveProcesses);
-                workersRecycled.incrementAndGet();
-                trialsServed.incrementAndGet();
-                long elapsedMs = Math.max(0L, (System.nanoTime() - startNanos) / 1_000_000L);
-                return syntheticFailure(
-                        req,
-                        CribProtocol.STATUS_WORKER_CRASHED,
-                        "Worker I/O failure: " + ee.getCause(),
-                        elapsedMs);
-            }
-
-            if (respLine == null) {
-                int exit = safeExitCode(worker.process);
-                worker.destroy(liveProcesses);
-                workersRecycled.incrementAndGet();
-                trialsServed.incrementAndGet();
-                long elapsedMs = Math.max(0L, (System.nanoTime() - startNanos) / 1_000_000L);
-                return syntheticFailure(
-                        req,
-                        CribProtocol.STATUS_WORKER_CRASHED,
-                        "Worker JVM terminated unexpectedly (exit=" + exit + ")",
-                        elapsedMs);
-            }
-
-            CribProtocol.TrialResponse resp = CribProtocol.decodeResponse(respLine);
-            worker.requestsServed++;
-            trialsServed.incrementAndGet();
-
-            boolean mustRecycle =
-                    resp.workerRecycled()
-                            || resp.poisonReason() != null
-                            || !worker.isAlive()
-                            || (config.maxRequestsPerWorker() > 0
-                                    && worker.requestsServed >= config.maxRequestsPerWorker());
-
-            if (mustRecycle) {
-                String finalReason =
-                        resp.poisonReason() != null
-                                ? resp.poisonReason()
-                                : (config.maxRequestsPerWorker() > 0
-                                                && worker.requestsServed
-                                                        >= config.maxRequestsPerWorker()
-                                        ? "maxRequestsPerWorker ("
-                                                + config.maxRequestsPerWorker()
-                                                + ") reached"
-                                        : recycleReason);
-                worker.destroy(liveProcesses);
-                workersRecycled.incrementAndGet();
-                long elapsedMs = Math.max(0L, (System.nanoTime() - startNanos) / 1_000_000L);
-                return resp.withWorkerStatus(true, finalReason, elapsedMs);
-            }
-
-            returnHealthy = true;
-            long elapsedMs = Math.max(0L, (System.nanoTime() - startNanos) / 1_000_000L);
-            return resp.withWorkerStatus(recycled, recycleReason, elapsedMs);
+            Finished finished = evaluateOn(worker, req, startNanos);
+            healthy = finished.healthy();
+            return finished.response();
         } finally {
-            busyCount.decrementAndGet();
-            if (returnHealthy && !closed.get() && worker.isAlive()) {
-                if (!idlePool.offer(worker)) {
-                    worker.destroy(liveProcesses);
-                }
-            } else {
-                worker.destroy(liveProcesses);
-                if (!closed.get()) {
-                    scheduleReplacement();
-                }
-            }
+            release(worker, healthy);
         }
     }
 
@@ -386,22 +480,21 @@ public final class CribWorkerPool implements Closeable {
         }
     }
 
+    /**
+     * Reads the worker's answer to the last frame sent: a frame numbered like it, within {@code
+     * deadlineMs}. Anything else means the worker is out of step, and it is killed.
+     */
     private static String readFrame(WorkerHandle worker, long deadlineMs) throws WorkerFailure {
-        Future<String> readFuture = worker.readerExec.submit(worker.out::readLine);
         String line;
         try {
-            line = readFuture.get(deadlineMs, TimeUnit.MILLISECONDS);
-        } catch (TimeoutException te) {
-            readFuture.cancel(true);
+            worker.socket.setSoTimeout((int) Math.min(Integer.MAX_VALUE, Math.max(1L, deadlineMs)));
+            line = worker.out.readLine();
+        } catch (SocketTimeoutException te) {
             throw new WorkerFailure(
                     CribProtocol.STATUS_TIMEOUT,
                     "Coordinator watchdog timed out after " + deadlineMs + "ms");
-        } catch (ExecutionException ee) {
-            throw new WorkerFailure(
-                    CribProtocol.STATUS_WORKER_CRASHED, "Worker I/O failure: " + ee.getCause());
-        } catch (InterruptedException ie) {
-            Thread.currentThread().interrupt();
-            throw new WorkerFailure(CribProtocol.STATUS_WORKER_CRASHED, "Interrupted");
+        } catch (IOException e) {
+            throw new WorkerFailure(CribProtocol.STATUS_WORKER_CRASHED, "Worker I/O failure: " + e);
         }
         if (line == null) {
             throw new WorkerFailure(
@@ -410,7 +503,19 @@ public final class CribWorkerPool implements Closeable {
                             + safeExitCode(worker.process)
                             + ")");
         }
+        if (!line.startsWith(CribProtocol.seqPrefix(worker.seq))) {
+            throw new WorkerFailure(
+                    CribProtocol.STATUS_WORKER_CRASHED,
+                    "Worker protocol desynchronized: expected the answer to frame "
+                            + worker.seq
+                            + ", got "
+                            + abbreviate(line));
+        }
         return line;
+    }
+
+    private static String abbreviate(String line) {
+        return line.length() <= 120 ? line : line.substring(0, 120) + "...";
     }
 
     /**
@@ -422,12 +527,8 @@ public final class CribWorkerPool implements Closeable {
     public ProbedOutcome evaluateProbed(
             CribProtocol.TrialRequest req, List<CribProbeResolver.ResolvedProbe> probes)
             throws IOException, InterruptedException {
-        if (closed.get()) {
-            throw new IllegalStateException("CribWorkerPool is closed");
-        }
         long startNanos = System.nanoTime();
         WorkerHandle worker = borrowWorker(req.fresh());
-        busyCount.incrementAndGet();
         boolean returnHealthy = false;
         boolean recycled = req.fresh();
         String recycleReason = req.fresh() ? "fresh worker requested" : null;
@@ -435,18 +536,12 @@ public final class CribWorkerPool implements Closeable {
         List<CribDebugSession.WindowKey> keys = List.of();
         boolean trialStarted = false;
         try {
-            if (!worker.isAlive()) {
-                worker.destroy(liveProcesses);
-                workersRecycled.incrementAndGet();
-                recycled = true;
-                worker = spawn();
-            }
             CribDebugSession debug = worker.debug;
             if (debug == null || !debug.isConnected()) {
-                CribProtocol.TrialResponse resp = evaluateOn(worker, req, startNanos);
-                returnHealthy = !resp.workerRecycled();
+                Finished finished = evaluateOn(worker, req, startNanos);
+                returnHealthy = finished.healthy();
                 return new ProbedOutcome(
-                        resp,
+                        finished.response(),
                         null,
                         List.of(),
                         new CribDebugSession.ProbeRun(
@@ -533,7 +628,6 @@ public final class CribWorkerPool implements Closeable {
                 }
             }
         } finally {
-            busyCount.decrementAndGet();
             release(worker, returnHealthy);
         }
     }
@@ -570,84 +664,166 @@ public final class CribWorkerPool implements Closeable {
         return resp.withWorkerStatus(recycled, recycleReason, elapsedMs);
     }
 
-    private void release(WorkerHandle worker, boolean healthy) {
-        if (healthy && !closed.get() && worker.isAlive()) {
-            if (!idlePool.offer(worker)) {
-                worker.destroy(liveProcesses);
-            }
-        } else {
-            worker.destroy(liveProcesses);
-            if (!closed.get()) {
-                scheduleReplacement();
-            }
-        }
-    }
+    /** A plain trial's response, and whether its worker may serve again. */
+    private record Finished(CribProtocol.TrialResponse response, boolean healthy) {}
 
     /** Runs a plain trial on {@code worker}, outside the pool's borrowing. */
-    private CribProtocol.TrialResponse evaluateOn(
-            WorkerHandle worker, CribProtocol.TrialRequest req, long startNanos)
-            throws IOException {
-        worker.send(CribProtocol.encodeRequest(req));
+    private Finished evaluateOn(
+            WorkerHandle worker, CribProtocol.TrialRequest req, long startNanos) {
         String line;
         try {
+            worker.send(CribProtocol.encodeRequest(req));
             line = readFrame(worker, computeOuterDeadlineMs(req));
         } catch (WorkerFailure failure) {
             workersRecycled.incrementAndGet();
             trialsServed.incrementAndGet();
             long elapsedMs = Math.max(0L, (System.nanoTime() - startNanos) / 1_000_000L);
-            return syntheticFailure(req, failure.status, failure.getMessage(), elapsedMs);
+            return new Finished(
+                    syntheticFailure(req, failure.status, failure.getMessage(), elapsedMs), false);
         }
         CribProtocol.TrialResponse resp = CribProtocol.decodeResponse(line);
         worker.requestsServed++;
         trialsServed.incrementAndGet();
-        return finishResponse(worker, resp, req.fresh(), null, startNanos);
+        boolean healthy = !mustRecycle(worker, resp);
+        String reason = req.fresh() ? "fresh worker requested" : null;
+        return new Finished(finishResponse(worker, resp, req.fresh(), reason, startNanos), healthy);
     }
 
-    /** Drains all idle workers and replaces them with fresh warm worker JVMs. */
+    /**
+     * Returns a borrowed worker: to the idle pool when it may serve again, else kills it and
+     * respawns its slot. A worker spawned before the last {@link #recycleAll()} is replaced.
+     */
+    private void release(WorkerHandle worker, boolean healthy) {
+        busyCount.decrementAndGet();
+        boolean current = worker.generation == generation.get();
+        if (healthy && current && !closed.get() && worker.isAlive()) {
+            if (!idlePool.offer(worker)) {
+                worker.destroy(liveProcesses);
+            }
+            return;
+        }
+        if (healthy && !current) {
+            workersRecycled.incrementAndGet();
+        }
+        worker.destroy(liveProcesses);
+        scheduleReplacement();
+    }
+
+    /**
+     * Replaces every worker with a fresh warm worker JVM: idle ones now, busy ones once their trial
+     * ends (after a rebuild, say). A replacement that can't start is retried in the background, and
+     * the first failure is rethrown.
+     *
+     * @return the number of idle workers replaced now
+     */
     public int recycleAll() throws IOException {
+        generation.incrementAndGet();
         List<WorkerHandle> drained = new ArrayList<>();
         idlePool.drainTo(drained);
-        int count = 0;
         for (WorkerHandle w : drained) {
             w.destroy(liveProcesses);
             workersRecycled.incrementAndGet();
-            count++;
-            if (!closed.get()) {
-                idlePool.offer(spawn());
-            }
         }
-        return count;
-    }
-
-    private WorkerHandle borrowWorker(boolean fresh) throws IOException, InterruptedException {
-        WorkerHandle w = idlePool.take();
-        if (fresh && w.requestsServed > 0) {
-            w.destroy(liveProcesses);
-            workersRecycled.incrementAndGet();
-            return spawn();
-        }
-        if (!w.isAlive()) {
-            w.destroy(liveProcesses);
-            workersRecycled.incrementAndGet();
-            return spawn();
-        }
-        return w;
-    }
-
-    private void scheduleReplacement() {
-        respawnExec.submit(() -> {
-            if (closed.get()) {
-                return;
-            }
-            try {
-                WorkerHandle replacement = spawn();
-                if (closed.get() || !idlePool.offer(replacement)) {
-                    replacement.destroy(liveProcesses);
+        IOException failure = null;
+        for (int i = 0; i < drained.size() && !closed.get(); i++) {
+            if (failure == null) {
+                try {
+                    WorkerHandle w = spawn();
+                    if (!idlePool.offer(w)) {
+                        w.destroy(liveProcesses);
+                    }
+                    continue;
+                } catch (IOException e) {
+                    failure = e;
                 }
-            } catch (IOException ignored) {
-                // Will be retried lazily if needed.
             }
-        });
+            scheduleReplacement();
+        }
+        if (failure != null) {
+            throw failure;
+        }
+        return drained.size();
+    }
+
+    /**
+     * Takes an idle worker, waiting while the others are busy or respawning. Gives up with {@link
+     * IllegalStateException} (HTTP {@code 503}) when no worker is busy and a respawn has failed
+     * since the wait began: no worker is coming back soon.
+     */
+    private WorkerHandle borrowWorker(boolean fresh) throws InterruptedException {
+        long failuresAtStart = spawnFailures.get();
+        while (true) {
+            if (closed.get()) {
+                throw new IllegalStateException("CribWorkerPool is closed");
+            }
+            WorkerHandle w = idlePool.poll(BORROW_POLL_MS, TimeUnit.MILLISECONDS);
+            if (w != null) {
+                busyCount.incrementAndGet();
+                return prepare(w, fresh);
+            }
+            if (busyCount.get() == 0
+                    && idlePool.isEmpty()
+                    && spawnFailures.get() != failuresAtStart) {
+                throw new IllegalStateException(
+                        "No worker JVM available: "
+                                + lastSpawnError
+                                + " (respawn retried in the background)");
+            }
+        }
+    }
+
+    /** Swaps a borrowed worker for a new one when it is dead, stale, or {@code fresh} is asked. */
+    private WorkerHandle prepare(WorkerHandle w, boolean fresh) {
+        boolean stale = w.generation != generation.get();
+        if (!(fresh && w.requestsServed > 0) && !stale && w.isAlive()) {
+            return w;
+        }
+        w.destroy(liveProcesses);
+        workersRecycled.incrementAndGet();
+        try {
+            return spawn();
+        } catch (IOException e) {
+            busyCount.decrementAndGet();
+            scheduleReplacement();
+            throw new IllegalStateException(
+                    "No worker JVM available: "
+                            + e.getMessage()
+                            + " (respawn retried in the background)");
+        }
+    }
+
+    /** Respawns one slot in the background, retrying with backoff until it starts. */
+    private void scheduleReplacement() {
+        if (closed.get()) {
+            return;
+        }
+        respawning.incrementAndGet();
+        try {
+            respawnExec.submit(() -> {
+                long backoff = RESPAWN_BACKOFF_MIN_MS;
+                try {
+                    while (!closed.get()) {
+                        try {
+                            WorkerHandle replacement = spawn();
+                            if (closed.get() || !idlePool.offer(replacement)) {
+                                replacement.destroy(liveProcesses);
+                            }
+                            return;
+                        } catch (IOException e) {
+                            // Recorded by spawn(); retried below.
+                        }
+                        Thread.sleep(backoff);
+                        backoff = Math.min(backoff * 2, RESPAWN_BACKOFF_MAX_MS);
+                    }
+                } catch (InterruptedException ie) {
+                    Thread.currentThread().interrupt();
+                } finally {
+                    respawning.decrementAndGet();
+                }
+            });
+        } catch (RejectedExecutionException e) {
+            respawning.decrementAndGet();
+        }
     }
 
     private long computeOuterDeadlineMs(CribProtocol.TrialRequest req) {
