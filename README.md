@@ -370,7 +370,7 @@ assert(Point(1, 2).plus(Point(3, 4)) == Point(4, 6))
 assert(Point(1, 2) + Point(3, 4) * 2 == Point(7, 10))
 assert(Point(2, 3) * Point(4, 5) == Point(8, 15))
 assert(Point(1, 2) == Point(1.0, 2.0))        ;; ints widen to double
-assert(not same(Point(1, 2), Point(1, 2)))    ;; same() tests identity
+assert(same(Point(1, 2), Point(1, 2)))        ;; same() is value-based on records and ranges
 assert("" + Point(1, 2) == "Point(x: 1.0, y: 2.0)")
 ```
 

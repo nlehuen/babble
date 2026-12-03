@@ -348,6 +348,46 @@ public final class BabbleObjects {
         return null;
     }
 
+    /**
+     * Value-based structural identity for Babble {@code record}s ({@link Values#same}): same
+     * runtime {@link BabbleClass} and all non-method fields pairwise {@link Values#same}.
+     */
+    static boolean sameRecord(Object a, Object b) {
+        if (a instanceof DynamicInstance da) {
+            if (!(b instanceof DynamicInstance db) || da.babbleClass() != db.babbleClass()) {
+                return false;
+            }
+            ClassShape shape = da.babbleClass().shape();
+            if (!shape.isValue()) {
+                return false;
+            }
+            for (int i = 0; i < shape.memberCount(); i++) {
+                if (!shape.isMethod(i) && !Values.same(da.rawField(i), db.rawField(i))) {
+                    return false;
+                }
+            }
+            return true;
+        }
+        if (a.getClass() != b.getClass()) {
+            return false;
+        }
+        CompiledInfo info = compiledInfo(a);
+        if (info == null) {
+            return false;
+        }
+        BabbleClass cls = babbleClass(a, info);
+        if (cls != babbleClass(b, info) || !cls.shape().isValue()) {
+            return false;
+        }
+        ClassShape shape = cls.shape();
+        for (int i = 0; i < shape.memberCount(); i++) {
+            if (!shape.isMethod(i) && !Values.same(field(info, a, i), field(info, b, i))) {
+                return false;
+            }
+        }
+        return true;
+    }
+
     /** Generated {@code toString()} target for plain compiled classes. */
     public static String toString(Object instance) {
         if (instance instanceof DynamicInstance interpreted) {

@@ -567,7 +567,11 @@ public final class HirTryNormalize {
                             null,
                             EffectSet.EMPTY,
                             expr.meta().deeplyImmutable(),
-                            expr.meta().stringType());
+                            expr.meta().stringType(),
+                            expr.meta().frozen(),
+                            expr.meta().unique(),
+                            null,
+                            expr.meta().valueIdentity());
             defs.add(
                     new HirExpr.Def(
                             name,
@@ -583,7 +587,11 @@ public final class HirTryNormalize {
                             null,
                             EffectSet.EMPTY,
                             expr.meta().deeplyImmutable(),
-                            expr.meta().stringType());
+                            expr.meta().stringType(),
+                            expr.meta().frozen(),
+                            expr.meta().unique(),
+                            null,
+                            expr.meta().valueIdentity());
             return new HirExpr.VarRead(var, readMeta);
         }
 

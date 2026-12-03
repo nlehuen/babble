@@ -227,7 +227,11 @@ final class RecordBetaReducer {
                         null,
                         EffectSet.EMPTY,
                         g.meta().deeplyImmutable(),
-                        g.meta().stringType());
+                        g.meta().stringType(),
+                        g.meta().frozen(),
+                        g.meta().unique(),
+                        null,
+                        g.meta().valueIdentity());
         stmts.add(
                 new HirExpr.Def(
                         tmp.name(),
@@ -248,7 +252,11 @@ final class RecordBetaReducer {
                         null,
                         EffectSet.EMPTY,
                         g.meta().deeplyImmutable(),
-                        g.meta().stringType());
+                        g.meta().stringType(),
+                        g.meta().frozen(),
+                        g.meta().unique(),
+                        null,
+                        g.meta().valueIdentity());
         stmts.add(new HirExpr.VarRead(tmp, readMeta));
         return new HirExpr.Block(stmts, false, new String[0], temps, -1, g.meta());
     }
@@ -276,7 +284,9 @@ final class RecordBetaReducer {
                         getMeta.deeplyImmutable(),
                         getMeta.stringType(),
                         arg.meta().frozen(),
-                        arg.meta().unique());
+                        arg.meta().unique(),
+                        null,
+                        getMeta.valueIdentity());
         return new HirExpr.Block(List.of(arg), false, new String[0], List.of(), -1, wrapMeta);
     }
 

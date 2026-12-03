@@ -257,8 +257,9 @@ final class WasmValueRuntimeGen {
         c.i32Const(0);
     }
 
-    void emitSame(WasmModule.FuncDef fn) {
+    void emitSame(WasmModule.FuncDef fn, int fnRangeEq) {
         WasmCodeBuilder c = fn.code();
+        int sameFn = fn.addLocal("sfn", WasmValType.refNull(ts.eqFnSigType), 2);
         c.localGet(0).localGet(1).refEq().if_().i32Const(1).return_().end();
         c.localGet(0)
                 .refIsNull()
@@ -301,6 +302,39 @@ final class WasmValueRuntimeGen {
                 .localGet(0)
                 .localGet(1)
                 .call(rt.fnEquals)
+                .return_()
+                .end()
+                .end();
+        // Ranges compare by value
+        if (fnRangeEq >= 0) {
+            c.localGet(0)
+                    .refTest(ts.rangeBaseType)
+                    .if_()
+                    .localGet(0)
+                    .refCast(ts.rangeBaseType)
+                    .localGet(1)
+                    .call(fnRangeEq)
+                    .return_()
+                    .end();
+        }
+        // Babble records compare structurally via recursive same() on each field
+        c.localGet(0)
+                .refTest(ts.objectType)
+                .if_()
+                .localGet(0)
+                .refCast(ts.objectType)
+                .structGet(ts.objectType, 0)
+                .structGet(ts.vtableType, 15)
+                .localTee(sameFn)
+                .refIsNull()
+                .op(WasmInstr.SimpleOp.I32_EQZ)
+                .if_()
+                .localGet(0)
+                .refCast(ts.objectType)
+                .localGet(1)
+                .localGet(sameFn)
+                .refAsNonNull()
+                .callRef(ts.eqFnSigType)
                 .return_()
                 .end()
                 .end();

@@ -26,7 +26,69 @@ assert(string(p1) == "Point(x: 3, y: 4.0, flag: true)")
 assert(p1 == p2)
 assert(not (p1 == p3))
 assert(p1 != p3)
-assert(not same(p1, p2))
+assert(same(p1, p2))
+assert(not same(p1, p3))
+assert(same(p1, p1))
+```
+
+## Case 1b: same() on records with mutable and frozen fields
+
+```babble
+def Holder = record (xs: list of int) ()
+def Wrap = record (xs: frozen list of int) ()
+def a = list(1, 2); def b = list(1, 2)
+assert(same(Holder(a), Holder(a)) and not same(Holder(a), Holder(b)))
+def fa = freeze(list(1, 2)); def fb = freeze(list(1, 2))
+assert(same(Wrap(fa), Wrap(fa)) and not same(Wrap(fa), Wrap(fb)))
+assert(same(fa, fa) and not same(fa, fb))
+```
+
+## Case 1c: same() on float/double record fields (NaN and -0.0)
+
+```babble
+def FloatRec = record (x: double, y: float) ()
+def nan = 0.0 / 0.0; def fnan = float(0.0) / float(0.0)
+assert(same(FloatRec(nan, fnan), FloatRec(nan, fnan)))
+assert(not same(FloatRec(-0.0, float(0.0)), FloatRec(0.0, float(0.0))))
+```
+
+## Case 1d: same() on ranges
+
+```babble
+assert(same(1..5, 1..5) and not same(1..5, 1..<6))
+assert(same((1..5).step(2), (1..5).step(2)) and not same((1..5).reversed(), 1..5))
+assert(same(0.0..1.0, 0.0..1.0) and not same(-0.0..1.0, 0.0..1.0))
+assert(same("a".."z", "a".."z") and not same("a".."z", "a"..<"z") and not same("a".."z", 1..5))
+assert(not same(byte(1)..byte(5), 1..5))
+```
+
+## Case 1e: same() distinguishes different record types and non-record classes
+
+```babble
+def A = record (x: int) ()
+def B = record (x: int) ()
+def C = class (def x: int) ()
+assert(not same(A(1), B(1)) and not same(A(1), C(1)) and not same(C(1), C(1)))
+assert(not same(A(1), 1) and not same(null, A(1)) and not same(A(1), null) and not same(A(1), 1..5))
+```
+
+## Case 1f: nested and generic records wrapping frozen collections keep reference identity
+
+```babble
+def Leaf = record (xs: frozen list of int) ()
+def Top = record (l: Leaf) ()
+def Box of T = record (v: T) ()
+def mkT = fn (): Top -> ( Top(Leaf(freeze(list(1)))) )
+def mkB = fn (): Box of (frozen list of int) -> ( Box(freeze(list(1))) )
+def mkI = fn (): Box of int -> ( Box(1) )
+assert(not same(mkT(), mkT()) and not same(mkB(), mkB()) and same(mkI(), mkI()))
+```
+
+## Case 1g: immutable Java classes like Optional keep reference identity
+
+```babble
+def mkOpt = fn (k: int): java.util.Optional of int -> ( java.util.Optional.of(k) )
+assert(not same(mkOpt(1), mkOpt(1)))
 ```
 
 ## Case 2

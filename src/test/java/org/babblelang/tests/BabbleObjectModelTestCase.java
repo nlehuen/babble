@@ -370,7 +370,14 @@ public class BabbleObjectModelTestCase extends BabbleTestBase {
                 true,
                 interpret(
                         "same(1000, 1000) and same(1, 1.0) and same(\"a\", \"a\") and same(null, null)"));
-        Assertions.assertEquals(false, interpret("def P = record (x: int) (); same(P(1), P(1))"));
+        Assertions.assertEquals(true, interpret("def P = record (x: int) (); same(P(1), P(1))"));
+        Assertions.assertEquals(
+                false,
+                interpret("def B = record (xs: list of int) (); same(B(list(1)), B(list(1)))"));
+        Assertions.assertEquals(
+                true,
+                interpret(
+                        "def B = record (xs: list of int) (); def l = list(1); same(B(l), B(l))"));
     }
 
     // ---------------------------------------------------------------- toString

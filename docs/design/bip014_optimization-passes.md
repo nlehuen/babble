@@ -150,7 +150,7 @@ Every optimization below is strictly gated on `BIP007` static contracts and must
   def a = ($cse0.x + $cse0.y) * scale   ;; (or $cse0.x * scale + $cse0.y * scale for double)
   ```
 * **Soundness rules:**
-  * Result must have **no observable identity**: a primitive or a `string`, which `same` compares by value (`AeGraphExtractor.isCseReturnable`). A `frozen T`, deep `record` or deep `entry` is deeply immutable but not identity-free: a pure call may allocate it, and `same` tells two allocations apart, so `-O2` once merged `same(mk(1), mk(1))` into `true` (`BIP032` round 16). Never CSE a call returning a reference object!
+  * Result must have **value identity** (`ExprMeta.valueIdentity`, `AeGraphExtractor.isCseReturnable`): a primitive, `string`, `range`, or top-level deeply immutable `record` whose fields recursively have value identity — types that `same` compares by value. A mutable `class`/`object`, `frozen` mutable collection (where `freeze` is zero-cost at runtime), record holding a `frozen` mutable reference, or local generative `record` retains reference identity under `same` and is never CSE'd or hoisted (`BIP032` rounds 16 & 20).
   * If arguments are deeply immutable, the value remains valid across arbitrary intervening code (even impure calls).
   * If an argument is a mutable reference (e.g., `list of int`), the cached value is invalidated at any intervening call that may mutate it—*unless* the intervening call is `pure`, or mutates only a `unique mut` parameter provably disjoint from the argument (`O7`).
   * `commutative` functions canonicalize `(b, a)` to `(a, b)` in the GVN table.

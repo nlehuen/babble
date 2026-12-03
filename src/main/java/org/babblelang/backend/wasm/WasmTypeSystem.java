@@ -483,7 +483,13 @@ public final class WasmTypeSystem {
                                         field("ifaceCaps", refAnyArrNull, false),
                                         // The class value of a class expression evaluated more
                                         // than once (BIP032 round 19), for classof.
-                                        field("classVal", refAnyNull, true)))));
+                                        field("classVal", refAnyNull, true),
+                                        // Structural value-identity hook for records (null for
+                                        // classes/objects, which compare by reference in same()).
+                                        field(
+                                                "sameFn",
+                                                WasmValType.refNull(eqFnSigType),
+                                                false)))));
         rec.add(
                 new WasmTypeDef.SubType(
                         objectType,

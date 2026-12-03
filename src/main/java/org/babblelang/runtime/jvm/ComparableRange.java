@@ -57,4 +57,12 @@ public record ComparableRange<T extends Comparable<? super T>>(T start, T end, b
     public int hashCode() {
         return Range.hash(start, end, inclusive, 1L, false);
     }
+
+    @Override
+    public boolean sameRange(Range<?> other) {
+        return other instanceof ComparableRange<?> o
+                && inclusive == o.inclusive
+                && Values.same(start, o.start)
+                && Values.same(end, o.end);
+    }
 }

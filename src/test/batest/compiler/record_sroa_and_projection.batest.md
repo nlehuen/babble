@@ -287,7 +287,7 @@ def run = fn (): bool -> (
     def a = make(1.0)
     def b = Vec3(1.0, 2.0, 3.0)
     def xs = list(a)
-    a == b and not same(a, b) and xs.get(0) == b
+    a == b and same(a, b) and xs.get(0) == b
 )
 assert(run())
 ```
@@ -298,7 +298,7 @@ fn run () -> bool {pure unique}
   (def a (call-fn make 1.0:double))
   (def b (record-new Vec3 1.0:double 2.0:double 3.0:double))
   (def xs (core-new list var(a)))
-  (and (and (==:bool var(a) var(b)) (not (call name(same) var(a) var(b)))) (==:bool (jcall List.get var(xs) 0:int) var(b)))
+  (and (and (==:bool var(a) var(b)) (call name(same) var(a) var(b))) (==:bool (jcall List.get var(xs) 0:int) var(b)))
 ```
 
 ```hir
@@ -307,7 +307,7 @@ fn run () -> bool {pure unique}
   (def a (record-new Vec3 1.0:double 2.0:double 3.0:double))
   (def b (record-new Vec3 1.0:double 2.0:double 3.0:double))
   (def xs (core-new list var(a)))
-  (and (and (==:bool var(a) var(b)) (not (call name(same) var(a) var(b)))) (==:bool (jcall List.get var(xs) 0:int) var(b)))
+  (and (and (==:bool var(a) var(b)) (call name(same) var(a) var(b))) (==:bool (jcall List.get var(xs) 0:int) var(b)))
 ```
 
 ```hir
@@ -316,7 +316,7 @@ fn run () -> bool {pure unique}
   (def a (record-new Vec3 1.0:double 2.0:double 3.0:double))
   (def b (record-new Vec3 1.0:double 2.0:double 3.0:double))
   (def xs (core-new list var(a)))
-  (and (and (==:bool var(a) var(b)) (not (call name(same) var(a) var(b)))) (==:bool (jcall List.get var(xs) 0:int) var(b)))
+  (and (and (==:bool var(a) var(b)) (call name(same) var(a) var(b))) (==:bool (jcall List.get var(xs) 0:int) var(b)))
 ```
 
 ## Scalarized record locals inside for and try/catch/finally scopes

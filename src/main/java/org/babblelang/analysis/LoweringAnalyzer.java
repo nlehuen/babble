@@ -231,6 +231,9 @@ final class LoweringAnalyzer {
                 lowering.markExprDeeplyImmutable(nid);
                 sink.onExpressionDeeplyImmutable(origin);
             }
+            if (ctx.hasValueIdentity(type)) {
+                lowering.markExprValueIdentity(nid);
+            }
             if (type == Type.STRING) {
                 lowering.markExprString(nid);
                 sink.onExpressionString(origin);

@@ -5,8 +5,16 @@ import java.util.BitSet;
 import java.util.EnumSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
+import org.babblelang.common.ClassShape;
 import org.babblelang.effects.Effect;
+import org.babblelang.runtime.jvm.CharRange;
+import org.babblelang.runtime.jvm.ComparableRange;
+import org.babblelang.runtime.jvm.DoubleRange;
+import org.babblelang.runtime.jvm.IntRange;
+import org.babblelang.runtime.jvm.LongRange;
+import org.babblelang.runtime.jvm.Range;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
 
@@ -89,6 +97,134 @@ public class ModalKindsAndPurityTestCase {
         Assertions.assertEquals(Set.of(a, b), ka.meet(kb).deps());
         Assertions.assertSame(ka, ka.meet(ModalKindTable.ModalKind.ALWAYS));
         Assertions.assertTrue(ka.meet(ModalKindTable.ModalKind.NEVER).isNever());
+    }
+
+    @Test
+    public void testHasValueIdentity() {
+        Type sb = new Type.JavaInstance(StringBuilder.class);
+        Type.TypeVar tv = new Type.TypeVar(new Type.SymbolId("Box"), "T", 0);
+
+        TypeNode topRec =
+                new TypeNode(null, "TopRec", ClassShape.Kind.VALUE_CLASS, "TopRec", null, null);
+        topRec.members.put("x", new TypeNode.Member("x", 0, 0, null, null, false, null));
+        topRec.members.put(
+                "m", new TypeNode.Member("m", ClassShape.METHOD, 1, null, null, false, null));
+
+        TypeNode recSelf =
+                new TypeNode(null, "Node", ClassShape.Kind.VALUE_CLASS, "Node", null, null);
+        recSelf.members.put("v", new TypeNode.Member("v", 0, 0, null, null, false, null));
+        recSelf.members.put("next", new TypeNode.Member("next", 0, 1, null, null, false, null));
+
+        TypeNode genRec = new TypeNode(null, "Box", ClassShape.Kind.VALUE_CLASS, "Box", null, null);
+        genRec.members.put("v", new TypeNode.Member("v", 0, 0, null, null, false, null));
+
+        ScopeNode fnScope = new ScopeNode(ScopeNode.Kind.FUNCTION, null, null, null);
+        TypeNode localRec =
+                new TypeNode(
+                        null, "LocalRec", ClassShape.Kind.VALUE_CLASS, "LocalRec", fnScope, null);
+        localRec.members.put("x", new TypeNode.Member("x", 0, 0, null, null, false, null));
+
+        TypeNode capRec =
+                new TypeNode(null, "CapRec", ClassShape.Kind.VALUE_CLASS, "CapRec", null, null);
+        capRec.members.put("x", new TypeNode.Member("x", 0, 0, null, null, false, null));
+
+        TypeNode mutCls = new TypeNode(null, "Mut", ClassShape.Kind.CLASS, "Mut", null, null);
+        TypeNode objNode = new TypeNode(null, "Obj", ClassShape.Kind.OBJECT, "Obj", null, null);
+        TypeNode errRec =
+                new TypeNode(null, "ErrRec", ClassShape.Kind.VALUE_CLASS, "ErrRec", null, null);
+        errRec.members.put("x", new TypeNode.Member("x", 0, 0, null, null, false, null));
+
+        Type.Instance recSelfInst = new Type.Instance(recSelf);
+        Type.Instance genInt = new Type.Instance(genRec, List.of(Type.INT));
+        Type.Instance genFrozenSb = new Type.Instance(genRec, List.of(new Type.Frozen(sb)));
+        Type.Instance genOpen = new Type.Instance(genRec, List.of(tv));
+
+        ModalKindTable kinds =
+                new ModalKindTable(
+                        new ModalKindTable.Types() {
+                            @Override
+                            public boolean isJavaClassImmutable(Class<?> cls) {
+                                return cls == Optional.class || Range.class.isAssignableFrom(cls);
+                            }
+
+                            @Override
+                            public Type memberType(TypeNode node, TypeNode.Member member) {
+                                if (node == topRec || node == localRec || node == capRec) {
+                                    return Type.INT;
+                                }
+                                if (node == recSelf) {
+                                    return member.name.equals("v")
+                                            ? Type.INT
+                                            : new Type.Union(List.of(recSelfInst, Type.NULL));
+                                }
+                                if (node == genRec) {
+                                    return tv;
+                                }
+                                return Type.ERROR;
+                            }
+
+                            @Override
+                            public Map<Type.TypeVar, Type> instanceEnv(Type.Instance instance) {
+                                if (instance == genInt) return Map.of(tv, Type.INT);
+                                if (instance == genFrozenSb) return Map.of(tv, new Type.Frozen(sb));
+                                return Map.of();
+                            }
+
+                            @Override
+                            public boolean capturesEnclosing(TypeNode node) {
+                                return node == capRec;
+                            }
+                        });
+        kinds.setCaching(true);
+
+        // Positive cases: scalars, null, primitive/value ranges, frozen value types, unions,
+        // top-level/recursive/generic records with value-identity components.
+        for (Type t :
+                List.of(
+                        Type.INT,
+                        Type.DOUBLE,
+                        Type.STRING,
+                        Type.NULL,
+                        new Type.Frozen(Type.STRING),
+                        new Type.Frozen(new Type.Instance(topRec)),
+                        new Type.Union(List.of(new Type.Instance(topRec), Type.NULL)),
+                        new Type.JavaInstance(IntRange.class),
+                        new Type.JavaInstance(LongRange.class),
+                        new Type.JavaInstance(CharRange.class),
+                        new Type.JavaInstance(DoubleRange.class),
+                        new Type.JavaInstance(Range.class, List.of(Type.STRING)),
+                        new Type.JavaInstance(ComparableRange.class, List.of(Type.STRING)),
+                        new Type.Instance(topRec),
+                        recSelfInst,
+                        genInt)) {
+            Assertions.assertTrue(kinds.hasValueIdentity(t), t.toString());
+        }
+        // Cache hit on second lookup
+        Assertions.assertTrue(kinds.hasValueIdentity(new Type.Instance(topRec)));
+        Assertions.assertFalse(kinds.hasValueIdentity(new Type.Instance(localRec)));
+
+        // Negative cases: null/ERROR/NOTHING, TypeVar, frozen mutable ref, Optional, raw Range,
+        // Range of mutable, local/capturing/error records, class, object, generic with frozen/open.
+        for (Type t :
+                List.of(
+                        Type.ERROR,
+                        Type.NOTHING,
+                        tv,
+                        new Type.Frozen(sb),
+                        new Type.Union(List.of(Type.INT, sb)),
+                        new Type.JavaInstance(Optional.class, List.of(Type.INT)),
+                        new Type.JavaInstance(Range.class),
+                        new Type.JavaInstance(ComparableRange.class, List.of(sb)),
+                        new Type.Instance(localRec),
+                        new Type.Instance(capRec),
+                        new Type.Instance(mutCls),
+                        new Type.Instance(objNode),
+                        new Type.Instance(errRec),
+                        genFrozenSb,
+                        genOpen)) {
+            Assertions.assertFalse(kinds.hasValueIdentity(t), t.toString());
+        }
+        Assertions.assertFalse(kinds.hasValueIdentity(null));
     }
 
     // ---------------------------------------------------------------- Shallow modality

@@ -290,6 +290,7 @@ public final class HirBuilder {
         boolean str = lowering.isExprString(nodeId);
         boolean frozen = lowering.isExprFrozen(nodeId);
         boolean unique = lowering.isExprUnique(nodeId);
+        boolean valId = kind.isPrimitive() || str || lowering.isExprValueIdentity(nodeId);
         return new ExprMeta(
                 expr.span().line(),
                 kind,
@@ -299,7 +300,9 @@ public final class HirBuilder {
                 imm,
                 str,
                 frozen,
-                unique);
+                unique,
+                null,
+                valId);
     }
 
     HirExpr lowerExpr(TypedExpr expr) {
@@ -881,6 +884,7 @@ public final class HirBuilder {
         }
         int nodeId = ifExpr.nodeId();
         PrimitiveKind kind = lowering.exprKind(nodeId);
+        boolean str = lowering.isExprString(nodeId);
         ExprMeta meta =
                 new ExprMeta(
                         ifExpr.span().line(),
@@ -889,7 +893,11 @@ public final class HirBuilder {
                         lowering.checkedType(nodeId),
                         EffectSet.EMPTY,
                         kind.isPrimitive() || lowering.isExprDeeplyImmutable(nodeId),
-                        lowering.isExprString(nodeId));
+                        str,
+                        lowering.isExprFrozen(nodeId),
+                        lowering.isExprUnique(nodeId),
+                        null,
+                        kind.isPrimitive() || str || lowering.isExprValueIdentity(nodeId));
         return new HirExpr.If(cond, thenBr, elseBr, meta);
     }
 

@@ -119,6 +119,7 @@ public final class WasmObjectSystem {
         public boolean ctorHasOptMask;
 
         public WasmModule.FuncDef equalsDef;
+        public WasmModule.FuncDef sameDef;
         public WasmModule.FuncDef hashDef;
         public WasmModule.FuncDef toStringDef;
         public WasmModule.FuncDef getMemberDef;
@@ -741,6 +742,10 @@ public final class WasmObjectSystem {
 
         // VTable virtual hooks
         ci.equalsDef = mod.addFunction(cname + "$equals", ts.eqFnSigType, List.of("self", "other"));
+        if (ci.shape.isValue()) {
+            ci.sameDef = mod.addFunction(cname + "$same", ts.eqFnSigType, List.of("self", "other"));
+            mod.declareFuncRef(ci.sameDef.funcIndex());
+        }
         ci.hashDef = mod.addFunction(cname + "$hashCode", ts.hashFnSigType, List.of("self"));
         ci.toStringDef = mod.addFunction(cname + "$toString", ts.toStrFnSigType, List.of("self"));
         ci.getMemberDef =
@@ -922,6 +927,9 @@ public final class WasmObjectSystem {
             fe.constructors().emitClassConstructors(ci);
             fe.constructors().emitGenericCtorTrampoline(ci);
             emitEqualsHook(ci);
+            if (ci.sameDef != null) {
+                emitRecordCompare(ci, ci.sameDef, rt.fnSame);
+            }
             emitHashCodeHook(ci);
             emitToStringHook(ci);
             emitGetMemberHook(ci);
@@ -1029,8 +1037,13 @@ public final class WasmObjectSystem {
                 return;
             }
         }
+        emitRecordCompare(ci, ci.equalsDef, rt.fnEquals);
+    }
+
+    private void emitRecordCompare(ClassInfo ci, WasmModule.FuncDef fn, int refCmpFn) {
+        WasmCodeBuilder c = fn.code();
         c.localGet(0).localGet(1).refEq().if_().i32Const(1).return_().end();
-        // Structural record equality
+        // Structural record comparison (equals uses rt.fnEquals, same uses rt.fnSame)
         c.localGet(1)
                 .refTest(ci.structTypeIdx)
                 .op(WasmInstr.SimpleOp.I32_EQZ)
@@ -1041,8 +1054,8 @@ public final class WasmObjectSystem {
         if (ci.perEval) {
             WasmConstructorEmitter.emitSameEvaluationCheck(c, ts);
         }
-        int a = ci.equalsDef.addLocal("a", WasmValType.refNull(ci.structTypeIdx), 2);
-        int b = ci.equalsDef.addLocal("b", WasmValType.refNull(ci.structTypeIdx), 2);
+        int a = fn.addLocal("a", WasmValType.refNull(ci.structTypeIdx), 2);
+        int b = fn.addLocal("b", WasmValType.refNull(ci.structTypeIdx), 2);
         c.localGet(0).refCast(ci.structTypeIdx).localSet(a);
         c.localGet(1).refCast(ci.structTypeIdx).localSet(b);
         for (int i = 0; i < ci.shape.memberCount(); i++) {
@@ -1060,7 +1073,7 @@ public final class WasmObjectSystem {
                 case LONG -> c.op(WasmInstr.SimpleOp.I64_NE);
                 case FLOAT -> c.call(rt.fnF32Compare).i32Const(0).op(WasmInstr.SimpleOp.I32_NE);
                 case DOUBLE -> c.call(rt.fnF64Compare).i32Const(0).op(WasmInstr.SimpleOp.I32_NE);
-                case NONE -> c.call(rt.fnEquals).op(WasmInstr.SimpleOp.I32_EQZ);
+                case NONE -> c.call(refCmpFn).op(WasmInstr.SimpleOp.I32_EQZ);
             }
             c.if_().i32Const(0).return_().end();
         }
@@ -1715,6 +1728,11 @@ public final class WasmObjectSystem {
             rt.emitStringLit(c, ci.shape.id() != null ? ci.shape.id() : ci.shape.name());
             c.refNull(ts.anyArrType); // ifaceCaps (field 13)
             c.refNull(ts.anyType); // classVal (field 14)
+            if (ci.sameDef != null) {
+                c.refFunc(ci.sameDef.funcIndex()); // sameFn (field 15)
+            } else {
+                c.refNull(ts.eqFnSigType);
+            }
             c.structNew(ts.vtableType).globalSet(ci.vtableGlobalIdx);
 
             // $ClassVal (statics slots initialized to $G_UNDEFINED)

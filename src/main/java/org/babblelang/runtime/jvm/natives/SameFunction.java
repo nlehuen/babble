@@ -7,8 +7,9 @@ import org.babblelang.runtime.jvm.ScriptRuntime;
 import org.babblelang.runtime.jvm.Values;
 
 /**
- * {@code same(a, b)}: identity, except for numbers, booleans and strings, for which it is {@code
- * ==}.
+ * {@code same(a, b)}: reference identity (returning {@code true} immediately for equal references),
+ * with value-based semantics for numbers, booleans, characters, strings, ranges, and Babble {@code
+ * record}s (recursively comparing fields with {@code same}).
  */
 public class SameFunction implements Callable {
     @Override

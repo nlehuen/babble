@@ -71,6 +71,7 @@ public final class TypedLoweringData {
     // Expression-level facts (keyed by TypedExpr.nodeId())
     private final Map<Integer, PrimitiveKind> exprKinds = new HashMap<>();
     private final Set<Integer> exprDeeplyImmutable = new HashSet<>();
+    private final Set<Integer> exprValueIdentity = new HashSet<>();
     private final Set<Integer> exprStrings = new HashSet<>();
     private final Set<Integer> exprFrozen = new HashSet<>();
     private final Set<Integer> exprUnique = new HashSet<>();
@@ -180,6 +181,14 @@ public final class TypedLoweringData {
 
     public boolean isExprDeeplyImmutable(int nodeId) {
         return exprDeeplyImmutable.contains(nodeId);
+    }
+
+    public void markExprValueIdentity(int nodeId) {
+        exprValueIdentity.add(nodeId);
+    }
+
+    public boolean isExprValueIdentity(int nodeId) {
+        return exprValueIdentity.contains(nodeId);
     }
 
     public void markExprString(int nodeId) {

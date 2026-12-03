@@ -589,10 +589,10 @@ fn run (b:obj, c:obj) -> int {unique}
   (+:int (+:int (+:int var(a) (call-iface var(b).get)) var(p)) (call-iface var(b).peek var(c)))
 ```
 
-## InterfaceCall GVN: object-returning and mut interface calls are not CSE'd
+## InterfaceCall GVN: reference-identity class-returning and mut interface calls are not CSE'd
 
 ```babble
-def P = record (x: int) ()
+def P = class (def x: int) ()
 def M = interface (def mk: fn (): P; def inc: fn mut (): int)
 def I = class (var n: int) implements M (def mk = fn (): P -> (P(1)); def inc = fn mut (): int -> (this.n += 1; this.n))
 def run = fn (m: frozen M, mut c: M): int -> (
@@ -617,4 +617,99 @@ fn run (m:obj, c:obj) -> int {unique}
 ;; hir -O2 fn=run
 fn run (m:obj, c:obj) -> int {unique}
   (+:int (+:int (if (not (call name(same) (call-iface var(m).mk) (call-iface var(m).mk))) 10:int 0:int) (call-iface var(c).inc)) (call-iface var(c).inc))
+```
+
+## InterfaceCall GVN: deeply immutable record-returning interface call on frozen receiver is CSE'd at -O2
+
+```babble
+def P = record (x: int, y: int) ()
+def M = interface (def mk: fn (a: int): P)
+def I = class (def k: int) implements M (def mk = fn (a: int): P -> (P(a + this.k, a - this.k)))
+def run = fn (m: frozen M, a: int): int -> (
+    m.mk(a).x + m.mk(a).y
+)
+assert(run(freeze(I(5)), 10) == 20)
+```
+
+```hir
+;; hir -O0 fn=run
+fn run (m:obj, a:int) -> int {pure unique}
+  (+:int (get-field (call-iface var(m).mk var(a)).x) (get-field (call-iface var(m).mk var(a)).y))
+```
+
+```hir
+;; hir -O1 fn=run
+fn run (m:obj, a:int) -> int {pure unique}
+  (+:int (get-field (call-iface var(m).mk var(a)).x) (get-field (call-iface var(m).mk var(a)).y))
+```
+
+```hir
+;; hir -O2 fn=run
+fn run (m:obj, a:int) -> int {pure unique}
+  (block
+    (def $cse0 (call-iface var(m).mk var(a)))
+    (+:int (get-field var($cse0).x) (get-field var($cse0).y)))
+```
+
+## Value-identity record and range calls are CSE'd at -O2 and hoisted by LICM
+
+```babble
+def Vec = record (x: double, y: double) ()
+def scale = fn nothrow (v: Vec, k: double): Vec -> (
+    if k == -9.0 then ( return Vec(0.0, 0.0) ); Vec(v.x * k, v.y * k)
+)
+def run = fn (v: Vec, k: double, n: int): double -> (
+    var acc = 0.0; var i = 0
+    while i < n then (
+        acc += scale(v, k).x + scale(v, k).y
+        i += 1
+    )
+    acc
+)
+assert(run(Vec(2.0, 3.0), 4.0, 3) == 60.0)
+```
+
+```hir
+;; hir -O0 fn=run
+fn run (v:obj, k:double, n:int) -> double {nothrow unique}
+  (def acc 0.0:double)
+  (def i 0:int)
+  (while (<:bool var(i) var(n))
+    (block
+      (set acc += (+:double (get-field (call-fn scale var(v) var(k)).x) (get-field (call-fn scale var(v) var(k)).y)))
+      (set i += 1:int)))
+  var(acc)
+```
+
+```hir
+;; hir -O1 fn=run
+fn run (v:obj, k:double, n:int) -> double {nothrow unique}
+  (def acc 0.0:double)
+  (def i 0:int)
+  (block
+    (def $licm0 (call-fn scale$unboxed (get-field var(v).x) (get-field var(v).y) var(k)))
+    (def $licm1 (call-fn scale$unboxed (get-field var(v).x) (get-field var(v).y) var(k)))
+    (block
+      (def $licm2 (+:double (get-field var($licm0).x) (get-field var($licm1).y)))
+      (while (<:bool var(i) var(n))
+        (block
+          (set acc += var($licm2))
+          (set i += 1:int)))))
+  var(acc)
+```
+
+```hir
+;; hir -O2 fn=run
+fn run (v:obj, k:double, n:int) -> double {nothrow unique}
+  (def acc 0.0:double)
+  (def i 0:int)
+  (block
+    (def $licm0 (call-fn scale$unboxed (get-field var(v).x) (get-field var(v).y) var(k)))
+    (block
+      (def $licm1 (+:double (get-field var($licm0).x) (get-field var($licm0).y)))
+      (while (<:bool var(i) var(n))
+        (block
+          (set acc += var($licm1))
+          (set i += 1:int)))))
+  var(acc)
 ```

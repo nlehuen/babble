@@ -65,7 +65,7 @@ public class DifferentialTestCase {
                 "def mk = fn () -> ( def hidden = 5; object ( def v = 1 ) ); mk().hidden",
                 "def o = object ( var v = 1; def up = fn () -> ( this.v = this.v + 1 ) ); o.up(); o.up()",
                 "def P = record (x: int, y: int) ( def plus = fn (o: P): P -> ( P(this.x + o.x, this.y + o.y) ) ); P(1, 2).plus(P(3, 4))",
-                "def P = record (x: double, y: double) (); P(1, 2) == P(1.0, 2.0) and not same(P(1, 2), P(1, 2))",
+                "def P = record (x: double, y: double) (); P(1, 2) == P(1.0, 2.0) and same(P(1, 2), P(1, 2))",
                 "def C = class (private var n = 0) ( def next = fn () -> ( this.n = this.n + 1 ) ); def c = C(); c.next(); def d = c; d.n",
                 "def C = class () ( def a = this.b; def b = 1 ); C()",
                 "def S = interface ( def area: fn (): double\n def describe = fn () -> ( \"area \" + this.area() ) )\n"

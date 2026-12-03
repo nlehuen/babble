@@ -30,6 +30,15 @@ public interface Range<T> {
     boolean contains(Object value);
 
     /**
+     * Value-based identity for {@link Values#same}, matching {@code ==} except comparing object
+     * bounds with {@link Values#same} so mutable {@link Comparable} bounds retain reference
+     * identity.
+     */
+    default boolean sameRange(Range<?> other) {
+        return equals(other);
+    }
+
+    /**
      * A range's hash, the same in every backend (the JDK leaves a record's unspecified): the Java
      * hashes of its boxed bounds, then {@code inclusive}, its step ({@code 1} when it has none) and
      * {@code descending}, each folded as {@code 31 * h + x} (BIP032 round 17).
