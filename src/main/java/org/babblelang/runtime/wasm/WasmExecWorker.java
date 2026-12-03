@@ -1,5 +1,6 @@
 package org.babblelang.runtime.wasm;
 
+import com.fasterxml.jackson.jr.ob.JSON;
 import java.io.BufferedReader;
 import java.io.BufferedWriter;
 import java.io.Closeable;
@@ -8,6 +9,7 @@ import java.io.InputStreamReader;
 import java.io.OutputStreamWriter;
 import java.nio.charset.StandardCharsets;
 import java.util.Base64;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ExecutionException;
@@ -163,21 +165,13 @@ public final class WasmExecWorker implements Closeable {
             byte[] wasmBytes, String mjsSource, List<String> args, long timeoutMs) {
         try {
             ensureAlive();
-            StringBuilder json = new StringBuilder(512);
-            json.append("{\"wasmBase64\":\"")
-                    .append(Base64.getEncoder().encodeToString(wasmBytes))
-                    .append("\",\"mjsSource\":");
-            appendJsonString(json, mjsSource);
-            json.append(",\"args\":[");
-            if (args != null) {
-                for (int i = 0; i < args.size(); i++) {
-                    if (i > 0) json.append(',');
-                    appendJsonString(json, args.get(i));
-                }
-            }
-            json.append("]}");
+            Map<String, Object> request = new LinkedHashMap<>();
+            request.put("wasmBase64", Base64.getEncoder().encodeToString(wasmBytes));
+            request.put("mjsSource", mjsSource);
+            request.put("args", args != null ? args : List.of());
+            String json = JSON.std.asString(request);
 
-            in.write(json.toString());
+            in.write(json);
             in.write('\n');
             in.flush();
 
@@ -211,7 +205,14 @@ public final class WasmExecWorker implements Closeable {
                                 : "Wasm worker exited unexpectedly";
                 return new RunOutcome(false, false, "", "", detail);
             }
-            Map<String, Object> map = parseFlatJsonObject(line);
+            Map<String, Object> map;
+            try {
+                map = JSON.std.mapFrom(line);
+            } catch (IOException e) {
+                destroyProcess();
+                return new RunOutcome(
+                        false, false, "", "", "Unreadable Wasm worker answer: " + e.getMessage());
+            }
             boolean ok = Boolean.TRUE.equals(map.get("ok"));
             String stdout = map.get("stdout") instanceof String s ? s : "";
             String stderr = map.get("stderr") instanceof String s ? s : "";
@@ -288,128 +289,5 @@ public final class WasmExecWorker implements Closeable {
     public synchronized void close() {
         destroyProcess();
         readerExec.shutdownNow();
-    }
-
-    private static void appendJsonString(StringBuilder sb, String s) {
-        sb.append('"');
-        if (s != null) {
-            for (int i = 0; i < s.length(); i++) {
-                char c = s.charAt(i);
-                switch (c) {
-                    case '"' -> sb.append("\\\"");
-                    case '\\' -> sb.append("\\\\");
-                    case '\b' -> sb.append("\\b");
-                    case '\f' -> sb.append("\\f");
-                    case '\n' -> sb.append("\\n");
-                    case '\r' -> sb.append("\\r");
-                    case '\t' -> sb.append("\\t");
-                    default -> {
-                        if (c < 0x20) {
-                            sb.append(String.format("\\u%04x", (int) c));
-                        } else {
-                            sb.append(c);
-                        }
-                    }
-                }
-            }
-        }
-        sb.append('"');
-    }
-
-    private static Map<String, Object> parseFlatJsonObject(String json) {
-        Map<String, Object> map = new java.util.LinkedHashMap<>();
-        int len = json.length();
-        int[] idx = {0};
-        skipWs(json, idx, len);
-        if (idx[0] >= len || json.charAt(idx[0]) != '{') {
-            return map;
-        }
-        idx[0]++;
-        while (idx[0] < len) {
-            skipWs(json, idx, len);
-            if (idx[0] >= len || json.charAt(idx[0]) == '}') {
-                break;
-            }
-            String key = readJsonString(json, idx, len);
-            skipWs(json, idx, len);
-            if (idx[0] < len && json.charAt(idx[0]) == ':') {
-                idx[0]++;
-            }
-            skipWs(json, idx, len);
-            Object value = readJsonValue(json, idx, len);
-            map.put(key, value);
-            skipWs(json, idx, len);
-            if (idx[0] < len && json.charAt(idx[0]) == ',') {
-                idx[0]++;
-            }
-        }
-        return map;
-    }
-
-    private static void skipWs(String s, int[] idx, int len) {
-        while (idx[0] < len && Character.isWhitespace(s.charAt(idx[0]))) {
-            idx[0]++;
-        }
-    }
-
-    private static Object readJsonValue(String s, int[] idx, int len) {
-        if (idx[0] >= len) {
-            return null;
-        }
-        char c = s.charAt(idx[0]);
-        if (c == '"') {
-            return readJsonString(s, idx, len);
-        }
-        if (s.startsWith("true", idx[0])) {
-            idx[0] += 4;
-            return Boolean.TRUE;
-        }
-        if (s.startsWith("false", idx[0])) {
-            idx[0] += 5;
-            return Boolean.FALSE;
-        }
-        if (s.startsWith("null", idx[0])) {
-            idx[0] += 4;
-            return null;
-        }
-        int start = idx[0];
-        while (idx[0] < len && s.charAt(idx[0]) != ',' && s.charAt(idx[0]) != '}') {
-            idx[0]++;
-        }
-        return s.substring(start, idx[0]).trim();
-    }
-
-    private static String readJsonString(String s, int[] idx, int len) {
-        StringBuilder sb = new StringBuilder();
-        if (idx[0] < len && s.charAt(idx[0]) == '"') {
-            idx[0]++;
-        }
-        while (idx[0] < len) {
-            char c = s.charAt(idx[0]++);
-            if (c == '"') {
-                break;
-            }
-            if (c == '\\' && idx[0] < len) {
-                char esc = s.charAt(idx[0]++);
-                switch (esc) {
-                    case '"', '\\', '/' -> sb.append(esc);
-                    case 'b' -> sb.append('\b');
-                    case 'f' -> sb.append('\f');
-                    case 'n' -> sb.append('\n');
-                    case 'r' -> sb.append('\r');
-                    case 't' -> sb.append('\t');
-                    case 'u' -> {
-                        if (idx[0] + 4 <= len) {
-                            sb.append((char) Integer.parseInt(s.substring(idx[0], idx[0] + 4), 16));
-                            idx[0] += 4;
-                        }
-                    }
-                    default -> sb.append(esc);
-                }
-            } else {
-                sb.append(c);
-            }
-        }
-        return sb.toString();
     }
 }

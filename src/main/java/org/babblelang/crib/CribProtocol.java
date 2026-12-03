@@ -1,5 +1,8 @@
 package org.babblelang.crib;
 
+import com.fasterxml.jackson.core.JsonParser;
+import com.fasterxml.jackson.jr.ob.JSON;
+import java.io.IOException;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -7,7 +10,7 @@ import java.util.Locale;
 import java.util.Map;
 
 /**
- * Framed NDJSON protocol records and zero-dependency JSON codec shared by {@link CribServer},
+ * Framed NDJSON protocol records and their JSON encoding (Jackson jr) shared by {@link CribServer},
  * {@link CribWorkerPool}, and {@link CribWorkerMain} ({@code BIP041-D3}, {@code BIP041-D7}).
  */
 public final class CribProtocol {
@@ -246,10 +249,11 @@ public final class CribProtocol {
      * worker loads and links before any window so their breakpoints can be set in advance.
      */
     public static String encodeBegin(TrialRequest req, List<String> preload) {
-        StringBuilder sb = new StringBuilder("{\"frame\":\"begin\",\"preload\":");
-        appendStringList(sb, preload);
-        sb.append(',').append(encodeRequest(req).substring(1));
-        return sb.toString();
+        Map<String, Object> json = new LinkedHashMap<>();
+        json.put("frame", "begin");
+        json.put("preload", preload);
+        json.putAll(requestJson(req));
+        return toJson(json);
     }
 
     /** The worker's answer to a {@code begin} frame. */
@@ -260,23 +264,21 @@ public final class CribProtocol {
             List<String> preloadFailures) {}
 
     public static String encodeBegun(Begun begun) {
-        StringBuilder sb = new StringBuilder("{\"frame\":\"begun\",\"windows\":[");
-        for (int i = 0; i < begun.windows().size(); i++) {
-            CribEvaluator.Window w = begun.windows().get(i);
-            if (i > 0) sb.append(',');
-            sb.append("{\"case\":").append(w.caseIndex()).append(",\"name\":");
-            appendJsonString(sb, w.caseName());
-            sb.append(",\"mode\":");
-            appendJsonString(sb, w.mode().label());
-            sb.append('}');
+        Map<String, Object> json = new LinkedHashMap<>();
+        json.put("frame", "begun");
+        List<Object> windows = new ArrayList<>(begun.windows().size());
+        for (CribEvaluator.Window w : begun.windows()) {
+            Map<String, Object> window = new LinkedHashMap<>();
+            window.put("case", w.caseIndex());
+            window.put("name", w.caseName());
+            window.put("mode", w.mode().label());
+            windows.add(window);
         }
-        sb.append("],\"commitReady\":").append(begun.commitReady());
-        sb.append(",\"budgetViolations\":");
-        appendStringList(sb, begun.budgetViolations());
-        sb.append(",\"preloadFailures\":");
-        appendStringList(sb, begun.preloadFailures());
-        sb.append('}');
-        return sb.toString();
+        json.put("windows", windows);
+        json.put("commitReady", begun.commitReady());
+        json.put("budgetViolations", begun.budgetViolations());
+        json.put("preloadFailures", begun.preloadFailures());
+        return toJson(json);
     }
 
     @SuppressWarnings("unchecked")
@@ -300,21 +302,23 @@ public final class CribProtocol {
     }
 
     public static String encodeWindow(int index) {
-        return "{\"frame\":\"window\",\"index\":" + index + "}";
+        Map<String, Object> json = new LinkedHashMap<>();
+        json.put("frame", "window");
+        json.put("index", index);
+        return toJson(json);
     }
 
     public static String encodeWindowDone(int index, String status, String poisonReason) {
-        StringBuilder sb = new StringBuilder("{\"frame\":\"windowDone\",\"index\":");
-        sb.append(index).append(",\"status\":");
-        appendJsonString(sb, status);
-        sb.append(",\"poisonReason\":");
-        appendNullableString(sb, poisonReason);
-        sb.append('}');
-        return sb.toString();
+        Map<String, Object> json = new LinkedHashMap<>();
+        json.put("frame", "windowDone");
+        json.put("index", index);
+        json.put("status", status);
+        json.put("poisonReason", poisonReason);
+        return toJson(json);
     }
 
     public static String encodeEnd() {
-        return "{\"frame\":\"end\"}";
+        return toJson(Map.of("frame", "end"));
     }
 
     /**
@@ -352,41 +356,28 @@ public final class CribProtocol {
         return asNullableString(map.get(key));
     }
 
-    private static void appendStringList(StringBuilder sb, List<String> items) {
-        sb.append('[');
-        for (int i = 0; i < items.size(); i++) {
-            if (i > 0) sb.append(',');
-            appendJsonString(sb, items.get(i));
-        }
-        sb.append(']');
-    }
-
     private CribProtocol() {}
 
     // ------------------------------------------------------------------ Request JSON
 
     public static String encodeRequest(TrialRequest req) {
-        StringBuilder sb = new StringBuilder(req.batestContent().length() + 256);
-        sb.append("{\"batestContent\":");
-        appendJsonString(sb, req.batestContent());
-        sb.append(",\"sourceName\":");
-        appendJsonString(sb, req.sourceName());
-        sb.append(",\"modes\":[");
-        for (int i = 0; i < req.modes().size(); i++) {
-            if (i > 0) sb.append(',');
-            appendJsonString(sb, req.modes().get(i).label());
-        }
-        sb.append("],\"verify\":").append(req.verify());
-        sb.append(",\"parity\":").append(req.parity());
-        sb.append(",\"strict\":").append(req.strict());
-        sb.append(",\"checkIr\":").append(req.checkIr());
-        sb.append(",\"timeoutMs\":").append(req.timeoutMs());
-        sb.append(",\"filter\":");
-        appendJsonString(sb, req.filter());
-        sb.append(",\"fresh\":").append(req.fresh());
-        sb.append(",\"forcePortable\":").append(req.forcePortable());
-        sb.append('}');
-        return sb.toString();
+        return toJson(requestJson(req));
+    }
+
+    private static Map<String, Object> requestJson(TrialRequest req) {
+        Map<String, Object> json = new LinkedHashMap<>();
+        json.put("batestContent", req.batestContent());
+        json.put("sourceName", req.sourceName());
+        json.put("modes", req.modes().stream().map(CribMode::label).toList());
+        json.put("verify", req.verify());
+        json.put("parity", req.parity());
+        json.put("strict", req.strict());
+        json.put("checkIr", req.checkIr());
+        json.put("timeoutMs", req.timeoutMs());
+        json.put("filter", req.filter());
+        json.put("fresh", req.fresh());
+        json.put("forcePortable", req.forcePortable());
+        return json;
     }
 
     @SuppressWarnings("unchecked")
@@ -426,162 +417,127 @@ public final class CribProtocol {
     // ------------------------------------------------------------------ Response JSON
 
     public static String encodeResponse(TrialResponse resp) {
-        StringBuilder sb = new StringBuilder(512);
-        sb.append("{\"ok\":").append(resp.ok());
-        sb.append(",\"elapsedMs\":").append(resp.elapsedMs());
-        sb.append(",\"requestedModes\":[");
-        for (int i = 0; i < resp.requestedModes().size(); i++) {
-            if (i > 0) sb.append(',');
-            appendJsonString(sb, resp.requestedModes().get(i));
-        }
-        sb.append("],\"verify\":").append(resp.verify());
-        sb.append(",\"parity\":").append(resp.parity());
-        sb.append(",\"strict\":").append(resp.strict());
-        sb.append(",\"workerRecycled\":").append(resp.workerRecycled());
-        sb.append(",\"poisonReason\":");
-        appendNullableString(sb, resp.poisonReason());
+        Map<String, Object> json = new LinkedHashMap<>();
+        json.put("ok", resp.ok());
+        json.put("elapsedMs", resp.elapsedMs());
+        json.put("requestedModes", resp.requestedModes());
+        json.put("verify", resp.verify());
+        json.put("parity", resp.parity());
+        json.put("strict", resp.strict());
+        json.put("workerRecycled", resp.workerRecycled());
+        json.put("poisonReason", resp.poisonReason());
         if (resp.parseError() != null) {
-            sb.append(",\"parseError\":");
-            appendJsonString(sb, resp.parseError());
+            json.put("parseError", resp.parseError());
         }
         if (resp.summary() != null) {
             TrialSummary s = resp.summary();
-            sb.append(",\"summary\":{\"cases\":").append(s.cases());
-            sb.append(",\"passed\":").append(s.passed());
-            sb.append(",\"failed\":").append(s.failed());
-            sb.append(",\"parityDivergences\":").append(s.parityDivergences());
-            sb.append(",\"internalCrashes\":").append(s.internalCrashes());
-            sb.append(",\"timeouts\":").append(s.timeouts());
+            Map<String, Object> summary = new LinkedHashMap<>();
+            summary.put("cases", s.cases());
+            summary.put("passed", s.passed());
+            summary.put("failed", s.failed());
+            summary.put("parityDivergences", s.parityDivergences());
+            summary.put("internalCrashes", s.internalCrashes());
+            summary.put("timeouts", s.timeouts());
             if (resp.probes() != null) {
                 ProbeReport p = resp.probes();
-                sb.append(",\"probes\":").append(p.probes().size());
-                sb.append(",\"probesCredited\":").append(p.credited());
-                sb.append(",\"probesPartial\":").append(p.partial());
-                sb.append(",\"probesNotCredited\":").append(p.notCredited());
+                summary.put("probes", p.probes().size());
+                summary.put("probesCredited", p.credited());
+                summary.put("probesPartial", p.partial());
+                summary.put("probesNotCredited", p.notCredited());
             }
-            sb.append('}');
+            json.put("summary", summary);
         }
         if (resp.probes() != null) {
-            appendProbeReport(sb, resp.probes());
+            putProbeReport(json, resp.probes());
         }
-        sb.append(",\"cases\":[");
-        for (int i = 0; i < resp.cases().size(); i++) {
-            if (i > 0) sb.append(',');
-            appendCaseVerdict(sb, resp.cases().get(i));
+        List<Object> cases = new ArrayList<>(resp.cases().size());
+        for (CaseVerdict c : resp.cases()) {
+            cases.add(caseVerdictJson(c));
         }
-        sb.append("]}");
-        return sb.toString();
+        json.put("cases", cases);
+        return toJson(json);
     }
 
-    private static void appendProbeReport(StringBuilder sb, ProbeReport p) {
-        sb.append(",\"commitReady\":").append(p.commitReady());
-        sb.append(",\"budgetViolations\":");
-        appendStringList(sb, p.budgetViolations());
-        sb.append(",\"probesFailed\":").append(p.probesFailed());
+    private static void putProbeReport(Map<String, Object> json, ProbeReport p) {
+        json.put("commitReady", p.commitReady());
+        json.put("budgetViolations", p.budgetViolations());
+        json.put("probesFailed", p.probesFailed());
         if (p.probesFailedReason() != null) {
-            sb.append(",\"probesFailedReason\":");
-            appendJsonString(sb, p.probesFailedReason());
+            json.put("probesFailedReason", p.probesFailedReason());
         }
-        sb.append(",\"confirmedFresh\":").append(p.confirmedFresh());
-        sb.append(",\"probes\":[");
-        for (int i = 0; i < p.probes().size(); i++) {
-            ProbeResult r = p.probes().get(i);
-            if (i > 0) sb.append(',');
-            sb.append("{\"location\":");
-            appendJsonString(sb, r.location());
-            sb.append(",\"scope\":");
-            appendJsonString(sb, r.scope());
-            sb.append(",\"credited\":");
-            if (r.credited() instanceof String str) {
-                appendJsonString(sb, str);
-                long creditedArms = r.arms().stream().filter(ArmResult::credited).count();
-                sb.append(",\"armsCredited\":").append(creditedArms);
-                sb.append(",\"armsTotal\":").append(r.arms().size());
-            } else {
-                sb.append(r.credited());
+        json.put("confirmedFresh", p.confirmedFresh());
+        List<Object> probes = new ArrayList<>(p.probes().size());
+        for (ProbeResult r : p.probes()) {
+            Map<String, Object> probe = new LinkedHashMap<>();
+            probe.put("location", r.location());
+            probe.put("scope", r.scope());
+            probe.put("credited", r.credited());
+            boolean branch = r.credited() instanceof String;
+            if (branch) {
+                probe.put("armsCredited", r.arms().stream().filter(ArmResult::credited).count());
+                probe.put("armsTotal", r.arms().size());
             }
             if (r.onceOnly()) {
-                sb.append(",\"onceOnly\":true");
+                probe.put("onceOnly", true);
             }
-            sb.append(",\"reachedIn\":");
-            appendReach(sb, r.reachedIn());
-            if (r.credited() instanceof String) {
-                sb.append(",\"arms\":[");
-                for (int a = 0; a < r.arms().size(); a++) {
-                    ArmResult arm = r.arms().get(a);
-                    if (a > 0) sb.append(',');
-                    sb.append("{\"arm\":");
-                    appendJsonString(sb, arm.arm());
-                    sb.append(",\"site\":").append(arm.site());
-                    sb.append(",\"bci\":").append(arm.bci());
-                    sb.append(",\"reachedIn\":");
-                    appendReach(sb, arm.reachedIn());
+            probe.put("reachedIn", reachJson(r.reachedIn()));
+            if (branch) {
+                List<Object> arms = new ArrayList<>(r.arms().size());
+                for (ArmResult arm : r.arms()) {
+                    Map<String, Object> a = new LinkedHashMap<>();
+                    a.put("arm", arm.arm());
+                    a.put("site", arm.site());
+                    a.put("bci", arm.bci());
+                    a.put("reachedIn", reachJson(arm.reachedIn()));
                     if (arm.budgetExhausted()) {
-                        sb.append(",\"budgetExhausted\":true");
+                        a.put("budgetExhausted", true);
                     }
-                    sb.append('}');
+                    arms.add(a);
                 }
-                sb.append(']');
+                probe.put("arms", arms);
             }
-            sb.append('}');
+            probes.add(probe);
         }
-        sb.append(']');
+        json.put("probes", probes);
     }
 
-    private static void appendReach(StringBuilder sb, Map<Integer, List<String>> reach) {
-        sb.append('{');
-        int n = 0;
+    /** Case index to mode labels, with the index as a string key. */
+    private static Map<String, Object> reachJson(Map<Integer, List<String>> reach) {
+        Map<String, Object> json = new LinkedHashMap<>();
         for (Map.Entry<Integer, List<String>> e : reach.entrySet()) {
-            if (n++ > 0) sb.append(',');
-            appendJsonString(sb, String.valueOf(e.getKey()));
-            sb.append(':');
-            appendStringList(sb, e.getValue());
+            json.put(String.valueOf(e.getKey()), e.getValue());
         }
-        sb.append('}');
+        return json;
     }
 
-    private static void appendCaseVerdict(StringBuilder sb, CaseVerdict c) {
-        sb.append("{\"name\":");
-        appendJsonString(sb, c.name());
-        sb.append(",\"index\":").append(c.index());
-        sb.append(",\"line\":").append(c.line());
-        sb.append(",\"passed\":").append(c.passed());
-        sb.append(",\"parityOk\":").append(c.parityOk());
-        sb.append(",\"parityDiff\":");
-        appendNullableString(sb, c.parityDiff());
-        sb.append(",\"modes\":{");
-        int idx = 0;
+    private static Map<String, Object> caseVerdictJson(CaseVerdict c) {
+        Map<String, Object> json = new LinkedHashMap<>();
+        json.put("name", c.name());
+        json.put("index", c.index());
+        json.put("line", c.line());
+        json.put("passed", c.passed());
+        json.put("parityOk", c.parityOk());
+        json.put("parityDiff", c.parityDiff());
+        Map<String, Object> modes = new LinkedHashMap<>();
         for (Map.Entry<String, ModeVerdict> e : c.modes().entrySet()) {
-            if (idx++ > 0) sb.append(',');
-            appendJsonString(sb, e.getKey());
-            sb.append(':');
-            appendModeVerdict(sb, e.getValue());
+            modes.put(e.getKey(), modeVerdictJson(e.getValue()));
         }
-        sb.append("}}");
+        json.put("modes", modes);
+        return json;
     }
 
-    private static void appendModeVerdict(StringBuilder sb, ModeVerdict m) {
-        sb.append("{\"status\":");
-        appendJsonString(sb, m.status());
-        sb.append(",\"kind\":");
-        appendNullableString(sb, m.kind());
-        sb.append(",\"stdout\":");
-        appendJsonString(sb, m.stdout());
-        sb.append(",\"stderr\":");
-        appendJsonString(sb, m.stderr());
-        sb.append(",\"error\":");
-        appendNullableString(sb, m.error());
-        sb.append(",\"behavioralError\":");
-        appendNullableString(sb, m.behavioralError());
-        sb.append(",\"irErrors\":[");
-        for (int i = 0; i < m.irErrors().size(); i++) {
-            if (i > 0) sb.append(',');
-            appendJsonString(sb, m.irErrors().get(i));
-        }
-        sb.append("],\"crash\":");
-        appendNullableString(sb, m.crash());
-        sb.append(",\"elapsedMs\":").append(m.elapsedMs());
-        sb.append('}');
+    private static Map<String, Object> modeVerdictJson(ModeVerdict m) {
+        Map<String, Object> json = new LinkedHashMap<>();
+        json.put("status", m.status());
+        json.put("kind", m.kind());
+        json.put("stdout", m.stdout());
+        json.put("stderr", m.stderr());
+        json.put("error", m.error());
+        json.put("behavioralError", m.behavioralError());
+        json.put("irErrors", m.irErrors());
+        json.put("crash", m.crash());
+        json.put("elapsedMs", m.elapsedMs());
+        return json;
     }
 
     @SuppressWarnings("unchecked")
@@ -806,42 +762,34 @@ public final class CribProtocol {
 
     // ------------------------------------------------------------------ JSON helpers
 
-    public static void appendNullableString(StringBuilder sb, String s) {
-        if (s == null) {
-            sb.append("null");
-        } else {
-            appendJsonString(sb, s);
+    /** Writes nulls too: absent and {@code null} fields read alike, but clients see every key. */
+    private static final JSON CODEC = JSON.std.with(JSON.Feature.WRITE_NULL_PROPERTIES);
+
+    /** Renders a tree of maps, lists, strings, numbers, booleans and nulls as one line of JSON. */
+    public static String toJson(Object tree) {
+        try {
+            return CODEC.asString(tree);
+        } catch (IOException e) {
+            throw new IllegalArgumentException("Cannot render JSON: " + e.getMessage(), e);
         }
     }
 
-    public static void appendJsonString(StringBuilder sb, String s) {
-        sb.append('"');
-        if (s != null) {
-            for (int i = 0; i < s.length(); i++) {
-                char c = s.charAt(i);
-                switch (c) {
-                    case '"' -> sb.append("\\\"");
-                    case '\\' -> sb.append("\\\\");
-                    case '\b' -> sb.append("\\b");
-                    case '\f' -> sb.append("\\f");
-                    case '\n' -> sb.append("\\n");
-                    case '\r' -> sb.append("\\r");
-                    case '\t' -> sb.append("\\t");
-                    default -> {
-                        if (c < 0x20) {
-                            sb.append(String.format("\\u%04x", (int) c));
-                        } else {
-                            sb.append(c);
-                        }
-                    }
-                }
-            }
-        }
-        sb.append('"');
-    }
-
+    /** Parses one JSON object, with nothing after it. */
     public static Map<String, Object> parseObject(String json) {
-        return new JsonParser(json).parseRootObject();
+        try (JsonParser parser = CODEC.getStreamingFactory().createParser(json)) {
+            Map<String, Object> map = CODEC.mapFrom(parser);
+            if (parser.nextToken() != null) {
+                throw new IllegalArgumentException(
+                        "Trailing characters in JSON at "
+                                + parser.currentTokenLocation().getCharOffset());
+            }
+            return map;
+        } catch (IOException e) {
+            throw new IllegalArgumentException(
+                    "Invalid JSON: "
+                            + String.valueOf(e.getMessage()).lines().findFirst().orElse(""),
+                    e);
+        }
     }
 
     private static String asString(Object o, String fallback) {
@@ -869,196 +817,5 @@ public final class CribProtocol {
             out.add(item == null ? "" : String.valueOf(item));
         }
         return out;
-    }
-
-    /** Zero-dependency recursive-descent JSON parser. */
-    private static final class JsonParser {
-        private final String s;
-        private int pos;
-
-        JsonParser(String s) {
-            this.s = s != null ? s : "";
-        }
-
-        Map<String, Object> parseRootObject() {
-            skipWs();
-            Map<String, Object> obj = readObject();
-            skipWs();
-            if (pos != s.length()) {
-                throw new IllegalArgumentException("Trailing characters in JSON at pos " + pos);
-            }
-            return obj;
-        }
-
-        private Map<String, Object> readObject() {
-            Map<String, Object> map = new LinkedHashMap<>();
-            expect('{');
-            skipWs();
-            if (peek() == '}') {
-                pos++;
-                return map;
-            }
-            while (true) {
-                skipWs();
-                String key = readString();
-                skipWs();
-                expect(':');
-                skipWs();
-                map.put(key, readValue());
-                skipWs();
-                char c = peek();
-                if (c == ',') {
-                    pos++;
-                } else if (c == '}') {
-                    pos++;
-                    return map;
-                } else {
-                    throw new IllegalArgumentException(
-                            "Expected ',' or '}' in JSON at pos " + pos + ", got '" + c + "'");
-                }
-            }
-        }
-
-        private List<Object> readArray() {
-            List<Object> list = new ArrayList<>();
-            expect('[');
-            skipWs();
-            if (peek() == ']') {
-                pos++;
-                return list;
-            }
-            while (true) {
-                skipWs();
-                list.add(readValue());
-                skipWs();
-                char c = peek();
-                if (c == ',') {
-                    pos++;
-                } else if (c == ']') {
-                    pos++;
-                    return list;
-                } else {
-                    throw new IllegalArgumentException(
-                            "Expected ',' or ']' in JSON at pos " + pos + ", got '" + c + "'");
-                }
-            }
-        }
-
-        private Object readValue() {
-            char c = peek();
-            return switch (c) {
-                case '{' -> readObject();
-                case '[' -> readArray();
-                case '"' -> readString();
-                case 't' -> {
-                    expectLiteral("true");
-                    yield Boolean.TRUE;
-                }
-                case 'f' -> {
-                    expectLiteral("false");
-                    yield Boolean.FALSE;
-                }
-                case 'n' -> {
-                    expectLiteral("null");
-                    yield null;
-                }
-                default -> readNumber();
-            };
-        }
-
-        private Number readNumber() {
-            int start = pos;
-            if (pos < s.length() && s.charAt(pos) == '-') {
-                pos++;
-            }
-            boolean isFloat = false;
-            while (pos < s.length()) {
-                char c = s.charAt(pos);
-                if (c >= '0' && c <= '9') {
-                    pos++;
-                } else if (c == '.' || c == 'e' || c == 'E' || c == '+' || c == '-') {
-                    isFloat = true;
-                    pos++;
-                } else {
-                    break;
-                }
-            }
-            String token = s.substring(start, pos);
-            if (token.isEmpty()) {
-                throw new IllegalArgumentException("Expected JSON value at pos " + start);
-            }
-            return isFloat ? Double.parseDouble(token) : Long.parseLong(token);
-        }
-
-        private String readString() {
-            expect('"');
-            StringBuilder sb = new StringBuilder();
-            while (pos < s.length()) {
-                char c = s.charAt(pos++);
-                if (c == '"') {
-                    return sb.toString();
-                }
-                if (c == '\\') {
-                    if (pos >= s.length()) {
-                        throw new IllegalArgumentException("Unterminated escape in JSON string");
-                    }
-                    char esc = s.charAt(pos++);
-                    switch (esc) {
-                        case '"', '\\', '/' -> sb.append(esc);
-                        case 'n' -> sb.append('\n');
-                        case 'r' -> sb.append('\r');
-                        case 't' -> sb.append('\t');
-                        case 'b' -> sb.append('\b');
-                        case 'f' -> sb.append('\f');
-                        case 'u' -> {
-                            int cp = Integer.parseInt(s.substring(pos, pos + 4), 16);
-                            pos += 4;
-                            sb.append((char) cp);
-                        }
-                        default ->
-                                throw new IllegalArgumentException(
-                                        "Invalid JSON escape '\\" + esc + "'");
-                    }
-                } else {
-                    sb.append(c);
-                }
-            }
-            throw new IllegalArgumentException("Unterminated JSON string");
-        }
-
-        private void expectLiteral(String lit) {
-            if (!s.startsWith(lit, pos)) {
-                throw new IllegalArgumentException("Expected '" + lit + "' in JSON at pos " + pos);
-            }
-            pos += lit.length();
-        }
-
-        private void skipWs() {
-            while (pos < s.length() && Character.isWhitespace(s.charAt(pos))) {
-                pos++;
-            }
-        }
-
-        private char peek() {
-            if (pos >= s.length()) {
-                throw new IllegalArgumentException("Unexpected end of JSON input");
-            }
-            return s.charAt(pos);
-        }
-
-        private void expect(char expected) {
-            char actual = peek();
-            if (actual != expected) {
-                throw new IllegalArgumentException(
-                        "Expected '"
-                                + expected
-                                + "' in JSON at pos "
-                                + pos
-                                + ", got '"
-                                + actual
-                                + "'");
-            }
-            pos++;
-        }
     }
 }

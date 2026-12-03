@@ -11,8 +11,10 @@ import java.net.InetSocketAddress;
 import java.net.URLDecoder;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Semaphore;
@@ -194,25 +196,24 @@ public final class CribServer implements Closeable {
                 return;
             }
             CribWorkerPool.HealthStats stats = pool.health();
-            StringBuilder sb = new StringBuilder(256);
-            sb.append("{\"status\":\"").append(stats.degraded() ? "degraded" : "ok");
-            sb.append("\",\"host\":");
-            CribProtocol.appendJsonString(sb, config.host());
-            sb.append(",\"port\":").append(port());
-            sb.append(",\"workers\":{\"configured\":").append(stats.configuredWorkers());
-            sb.append(",\"idle\":").append(stats.idleWorkers());
-            sb.append(",\"busy\":").append(stats.busyWorkers());
-            sb.append(",\"respawning\":").append(stats.respawningWorkers());
-            sb.append(",\"lastSpawnError\":");
-            CribProtocol.appendNullableString(sb, stats.lastSpawnError());
-            sb.append("},\"wasmAvailable\":").append(stats.wasmAvailable());
-            sb.append(",\"asmVerifyAvailable\":").append(stats.asmVerifyAvailable());
-            sb.append(",\"probesAvailable\":").append(stats.probesAvailable());
-            sb.append(",\"trialsServed\":").append(stats.trialsServed());
-            sb.append(",\"workersRecycled\":").append(stats.workersRecycled());
-            sb.append(",\"uptimeMs\":").append(stats.uptimeMs());
-            sb.append('}');
-            sendBody(exchange, 200, "application/json; charset=utf-8", sb.toString());
+            Map<String, Object> workers = new LinkedHashMap<>();
+            workers.put("configured", stats.configuredWorkers());
+            workers.put("idle", stats.idleWorkers());
+            workers.put("busy", stats.busyWorkers());
+            workers.put("respawning", stats.respawningWorkers());
+            workers.put("lastSpawnError", stats.lastSpawnError());
+            Map<String, Object> json = new LinkedHashMap<>();
+            json.put("status", stats.degraded() ? "degraded" : "ok");
+            json.put("host", config.host());
+            json.put("port", port());
+            json.put("workers", workers);
+            json.put("wasmAvailable", stats.wasmAvailable());
+            json.put("asmVerifyAvailable", stats.asmVerifyAvailable());
+            json.put("probesAvailable", stats.probesAvailable());
+            json.put("trialsServed", stats.trialsServed());
+            json.put("workersRecycled", stats.workersRecycled());
+            json.put("uptimeMs", stats.uptimeMs());
+            sendBody(exchange, 200, "application/json; charset=utf-8", CribProtocol.toJson(json));
         } finally {
             exchange.close();
         }
@@ -236,7 +237,7 @@ public final class CribServer implements Closeable {
                     exchange,
                     200,
                     "application/json; charset=utf-8",
-                    "{\"ok\":true,\"recycled\":" + recycled + "}");
+                    CribProtocol.toJson(Map.of("ok", true, "recycled", recycled)));
         } catch (IOException e) {
             sendError(exchange, 500, "Recycle failed: " + e.getMessage(), false);
         } finally {
@@ -594,11 +595,11 @@ public final class CribServer implements Closeable {
             sendBody(
                     exchange, status, "text/plain; charset=utf-8", "CRIB ERROR: " + message + "\n");
         } else {
-            StringBuilder sb = new StringBuilder(message.length() + 48);
-            sb.append("{\"ok\":false,\"parseError\":");
-            CribProtocol.appendJsonString(sb, message);
-            sb.append('}');
-            sendBody(exchange, status, "application/json; charset=utf-8", sb.toString());
+            Map<String, Object> json = new LinkedHashMap<>();
+            json.put("ok", false);
+            json.put("parseError", message);
+            sendBody(
+                    exchange, status, "application/json; charset=utf-8", CribProtocol.toJson(json));
         }
     }
 
