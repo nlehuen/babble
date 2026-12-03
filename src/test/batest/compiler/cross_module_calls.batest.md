@@ -18,6 +18,16 @@ export def P = record (x: double, y: double) () static (
 )
 def secretOffset = 10
 export def D = record (a: int, b: int = secretOffset, c: bool = true) ()
+export def K_BOOL: bool = true
+export def K_BYTE: byte = 3
+export def K_SHORT: short = 4
+export def K_INT: int = 10
+export def K_LONG: long = 100L
+export def K_FLOAT: float = 1.5f
+export def K_DOUBLE: double = 2
+export def K_CHAR: char = 'A'
+export def K_ALIAS: int = secretOffset
+export def K_NULLABLE: int? = 42
 ```
 
 ```babble
@@ -25,6 +35,7 @@ export def D = record (a: int, b: int = secretOffset, c: bool = true) ()
 def geo = import("geo.ba")
 export def sq = geo.sq
 export def bigSq = geo.bigSq
+export def K_INT: int = geo.K_INT
 ```
 
 ```babble
@@ -32,6 +43,7 @@ export def bigSq = geo.bigSq
 def pick = fn (): string -> ( "geo.ba" )
 def unused = fn io () -> ( import(pick()) )
 export def bigSq = fn (x: double): double -> ( if x < 0.0 then ( return x * x ); x * x )
+export def K_DYN: int = 7
 ```
 
 ## In-module function call
@@ -440,4 +452,111 @@ fn f (k:int) -> int {nothrow unique}
     (def $cse3 (get-field var(d1).b))
     (def $cse4 (+:int var($cse2) var($cse3)))
     (+:int (+:int (if var($cse1) 1:int 0:int) var($cse4)) 2:int))
+```
+
+## Cross-module std/math constant propagation
+
+```babble
+def math = import("std/math")
+def f = fn (x: double): double -> (
+    if x < math.INFINITY and x > math.NEG_INFINITY then ( x + 2.0 * math.PI ) else ( math.NAN )
+)
+println(f(1.0) > 7.28 and math.isNaN(f(math.INFINITY)))
+```
+
+```stdout
+true
+```
+
+```hir
+;; hir -O0 fn=f
+fn f (x:double) -> double {nothrow}
+  (if (and (<:bool var(x) (export name(math).INFINITY)) (>:bool var(x) (export name(math).NEG_INFINITY))) (block (+:double var(x) (*:double 2.0:double (export name(math).PI)))) (block (export name(math).NAN)))
+```
+
+```hir
+;; hir -O1 fn=f
+fn f (x:double) -> double {nothrow}
+  (if (and (<:bool var(x) Infinity:double) (>:bool var(x) -Infinity:double)) (+:double var(x) 6.283185307179586:double) NaN:double)
+```
+
+```hir
+;; hir -O2 fn=f
+fn f (x:double) -> double {nothrow}
+  (if (and (<:bool var(x) Infinity:double) (>:bool var(x) -Infinity:double)) (+:double var(x) 6.283185307179586:double) NaN:double)
+```
+
+## Cross-module primitive constant exports across all primitive kinds and aliases
+
+```babble
+def geo = import("geo.ba")
+def fac = import("facade.ba")
+def f = fn (): double -> (
+    def d: double = geo.K_INT
+    (if geo.K_BOOL then ( 1 ) else ( 0 )) + geo.K_BYTE + geo.K_SHORT + d + geo.K_LONG + geo.K_FLOAT + geo.K_DOUBLE + geo.K_ALIAS + fac.K_INT + (if geo.K_CHAR == 'A' then ( 1 ) else ( 0 ))
+)
+println(f())
+```
+
+```stdout
+142.5
+```
+
+```hir
+;; hir -O0 fn=f
+fn f () -> double {nothrow unique}
+  (def d (widen[double] (export name(geo).K_INT)))
+  (+:double (+:double (+:double (+:double (+:double (+:double (+:double (convert[double] (+:int (+:int (block (if (export name(geo).K_BOOL) (block 1:int) (block 0:int))) (convert[int] (export name(geo).K_BYTE))) (convert[int] (export name(geo).K_SHORT)))) var(d)) (convert[double] (export name(geo).K_LONG))) (convert[double] (export name(geo).K_FLOAT))) (export name(geo).K_DOUBLE)) (convert[double] (export name(geo).K_ALIAS))) (convert[double] (export name(fac).K_INT))) (convert[double] (block (if (==:bool (export name(geo).K_CHAR) 'A') (block 1:int) (block 0:int)))))
+```
+
+```hir
+;; hir -O1 fn=f
+fn f () -> double {nothrow unique}
+  142.5:double
+```
+
+```hir
+;; hir -O2 fn=f
+fn f () -> double {nothrow unique}
+  142.5:double
+```
+
+## Cross-module constant propagation preserves side-effecting receiver, dynamic-import barrier, and nullable exports
+
+```babble
+def geo = import("geo.ba")
+def dyn = import("dyn_mod.ba")
+def f = fn io (): int -> (
+    (println("side"); geo).K_INT + dyn.K_DYN + (if geo.K_NULLABLE != null then ( 1 ) else ( 0 ))
+)
+println(f())
+```
+
+```stdout
+side
+18
+```
+
+```hir
+;; hir -O0 fn=f
+fn f () -> int {io}
+  (+:int (+:int (export (block
+          (call name(println) "side")
+          name(geo)).K_INT) (export name(dyn).K_DYN)) (block (if (<>:bool (export name(geo).K_NULLABLE) null) (block 1:int) (block 0:int))))
+```
+
+```hir
+;; hir -O1 fn=f
+fn f () -> int {io}
+  (+:int (+:int (export (block
+          (call name(println) "side")
+          name(geo)).K_INT) (export name(dyn).K_DYN)) (if (<>:bool (export name(geo).K_NULLABLE) null) 1:int 0:int))
+```
+
+```hir
+;; hir -O2 fn=f
+fn f () -> int {io}
+  (+:int (+:int (export (block
+          (call name(println) "side")
+          name(geo)).K_INT) (export name(dyn).K_DYN)) (if (<>:bool (export name(geo).K_NULLABLE) null) 1:int 0:int))
 ```

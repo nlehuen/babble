@@ -40,6 +40,7 @@ public final class CompiledBabbleScript extends BabbleScript {
     private final Map<String, String> classJvmNames;
     private final Map<String, org.babblelang.analysis.LoweringTargets.ExportedFunctionTarget>
             exportedFunctions;
+    private final Map<String, Object> exportedConstants;
     private final Map<String, org.babblelang.ir.hir.HirFunction> crossModuleInlineExports;
     private final AotUsage aotUsage;
 
@@ -55,6 +56,7 @@ public final class CompiledBabbleScript extends BabbleScript {
             Map<String, String> classJvmNames,
             Map<String, org.babblelang.analysis.LoweringTargets.ExportedFunctionTarget>
                     exportedFunctions,
+            Map<String, Object> exportedConstants,
             Map<String, org.babblelang.ir.hir.HirFunction> crossModuleInlineExports,
             AotUsage aotUsage) {
         super(engine);
@@ -69,6 +71,8 @@ public final class CompiledBabbleScript extends BabbleScript {
         this.classJvmNames = classJvmNames != null ? Map.copyOf(classJvmNames) : Map.of();
         this.exportedFunctions =
                 exportedFunctions != null ? Map.copyOf(exportedFunctions) : Map.of();
+        this.exportedConstants =
+                exportedConstants != null ? Map.copyOf(exportedConstants) : Map.of();
         this.crossModuleInlineExports =
                 crossModuleInlineExports != null ? Map.copyOf(crossModuleInlineExports) : Map.of();
         this.aotUsage = aotUsage != null ? aotUsage : AotUsage.EMPTY;
@@ -118,6 +122,11 @@ public final class CompiledBabbleScript extends BabbleScript {
     public Map<String, org.babblelang.analysis.LoweringTargets.ExportedFunctionTarget>
             exportedFunctions() {
         return exportedFunctions;
+    }
+
+    /** Immutable primitive constant values exported by this script for cross-module folding. */
+    public Map<String, Object> exportedConstants() {
+        return exportedConstants;
     }
 
     /**

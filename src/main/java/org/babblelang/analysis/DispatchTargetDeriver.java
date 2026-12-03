@@ -320,13 +320,22 @@ final class DispatchTargetDeriver {
             ModuleInterface targetMod = module.module();
             int index = targetMod.exportIndex(name);
             if (targetMod.summary() != null && targetMod.exports().contains(name) && index >= 0) {
+                boolean defInit = ctx.isNonCyclicNonDynamicTarget(targetMod);
+                Type exportType = targetMod.summary().exportType(name);
+                Object constVal =
+                        (defInit
+                                        && exportType != null
+                                        && PrimitiveKind.of(exportType).isPrimitive())
+                                ? targetMod.exportedConstant(name)
+                                : null;
                 LoweringTargets.ModuleExportTarget target =
                         new LoweringTargets.ModuleExportTarget(
                                 index,
                                 name,
                                 targetMod.name(),
                                 targetMod.moduleKey(),
-                                ctx.isNonCyclicNonDynamicTarget(targetMod));
+                                defInit,
+                                constVal);
                 lowering.setModuleExportTarget(nodeId, target);
                 sink.onModuleExportTarget(astOrigin, target);
             }

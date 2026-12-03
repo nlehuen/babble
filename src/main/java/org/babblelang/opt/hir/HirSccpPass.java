@@ -234,8 +234,22 @@ public final class HirSccpPass implements HirPass {
                         evalDirectStaticMethodCall(sc, flow, rewriting);
                 case HirExpr.DirectThisMethodCall mc ->
                         evalDirectThisMethodCall(mc, flow, rewriting);
+                case HirExpr.ModuleExportGet meg -> evalModuleExportGet(meg, flow, rewriting);
                 default -> new Eval(evalChildren(expr, flow, rewriting), Lat.BOTTOM);
             };
+        }
+
+        private Eval evalModuleExportGet(HirExpr.ModuleExportGet g, Flow flow, boolean rewriting) {
+            Eval recv = eval(g.receiver(), flow, rewriting);
+            HirExpr.ModuleExportGet cur =
+                    (rewriting && recv.expr() != g.receiver())
+                            ? new HirExpr.ModuleExportGet(recv.expr(), g.target(), g.meta())
+                            : g;
+            HirExpr.Const folded = HirConstFolder.tryFoldModuleExportGet(cur, module);
+            if (folded != null) {
+                return commitFold(cur, folded, rewriting);
+            }
+            return new Eval(cur, Lat.BOTTOM);
         }
 
         private Eval evalConst(HirExpr.Const c, boolean rewriting) {

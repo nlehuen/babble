@@ -613,7 +613,8 @@ public class BabbleScriptEngine extends AbstractScriptEngine implements Compilab
                                 compiled.getScriptClass().getClassLoader(),
                                 compiled.interfaceJvmNames(),
                                 compiled.classJvmNames(),
-                                compiled.exportedFunctions());
+                                compiled.exportedFunctions(),
+                                compiled.exportedConstants());
             }
             CompiledModule module =
                     new CompiledModule(
@@ -843,11 +844,17 @@ public class BabbleScriptEngine extends AbstractScriptEngine implements Compilab
                         org.babblelang.opt.hir.InlinePass.collectCrossModuleExports(hir, id.key()));
                 ModuleInterface mi = scopes.moduleInterface();
                 if (mi != null) {
+                    Map<String, Object> ownConstExports =
+                            BabbleCompiler.resolveOptLevel(BabbleScriptEngine.this) > 0
+                                    ? org.babblelang.opt.hir.InlinePass.collectExportedConstants(
+                                            hir)
+                                    : Map.of();
                     mi.setCompilation(
                             null,
                             hir.ownInterfaceJvmNames(),
                             hir.ownClassJvmNames(),
-                            hir.ownExportedFunctions());
+                            hir.ownExportedFunctions(),
+                            ownConstExports);
                 }
                 interfaces.put(id.key(), mi);
                 built.put(id.key(), new HirProgramModule(id, hir.exports(), hir, staticImports));

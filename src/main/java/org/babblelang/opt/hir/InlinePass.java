@@ -198,6 +198,10 @@ public final class InlinePass implements HirPass {
         }
     }
 
+    public static Map<String, Object> collectExportedConstants(HirModule module) {
+        return CrossModuleInlineExporter.collectExportedConstants(module);
+    }
+
     public static Map<String, HirFunction> collectCrossModuleExports(
             HirModule module, String moduleKey) {
         return CrossModuleInlineExporter.collectCrossModuleExports(module, moduleKey);

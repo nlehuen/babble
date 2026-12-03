@@ -33,6 +33,63 @@ final class CrossModuleInlineExporter {
 
     private CrossModuleInlineExporter() {}
 
+    static Map<String, Object> collectExportedConstants(HirModule module) {
+        Set<String> exports = Set.of(module.exports());
+        if (exports.isEmpty()) {
+            return Map.of();
+        }
+        Set<String> immutableTopDefs = new HashSet<>();
+        String[] topNames = module.topLevelDeclaredNames();
+        boolean[] topFinals = module.topLevelDeclaredFinals();
+        for (int i = 0; i < topNames.length && i < topFinals.length; i++) {
+            if (topFinals[i]) {
+                immutableTopDefs.add(topNames[i]);
+            }
+        }
+        Map<String, Object> localConstDefs = new LinkedHashMap<>();
+        for (HirExpr stmt : module.topLevelStatements()) {
+            HirExpr unwrapped = HirRewriter.unwrapTransparent(stmt);
+            if (!(unwrapped instanceof HirExpr.Def d)
+                    || d.var() != null
+                    || d.value() == null
+                    || d.meta().wideningRank() >= 0
+                    || !immutableTopDefs.contains(d.name())) {
+                continue;
+            }
+            HirExpr val = HirRewriter.unwrapTransparent(d.value());
+            if (val instanceof HirExpr.Const c
+                    && c.value() != null
+                    && c.meta().kind().isPrimitive()
+                    && c.meta().checkedType() == null
+                    && c.meta().wideningRank() < 0
+                    && d.value().meta().wideningRank() < 0
+                    && HirConstFolder.primitiveKindOf(c.value()) == c.meta().kind()) {
+                localConstDefs.put(d.name(), c.value());
+            } else if (val instanceof HirExpr.NameRead nr
+                    && nr.finalBinding()
+                    && nr.meta().kind().isPrimitive()
+                    && nr.meta().wideningRank() < 0
+                    && d.value().meta().wideningRank() < 0) {
+                Object aliased = localConstDefs.get(nr.name());
+                if (aliased != null
+                        && HirConstFolder.primitiveKindOf(aliased) == nr.meta().kind()) {
+                    localConstDefs.put(d.name(), aliased);
+                }
+            }
+        }
+        if (localConstDefs.isEmpty()) {
+            return Map.of();
+        }
+        Map<String, Object> result = new LinkedHashMap<>();
+        for (String exp : exports) {
+            Object val = localConstDefs.get(exp);
+            if (val != null) {
+                result.put(exp, val);
+            }
+        }
+        return result.isEmpty() ? Map.of() : result;
+    }
+
     static Map<String, HirFunction> collectCrossModuleExports(HirModule module, String moduleKey) {
         Set<String> exports = Set.of(module.exports());
         if (exports.isEmpty()) {
