@@ -145,7 +145,7 @@ final class HirPipelineLifter {
         if (lp != null) {
             // BIP048-D5: a loop that holds a literally (...) is never lifted.
             for (int k = startIdx; k <= lp.endIdx && k < stmts.size(); k++) {
-                if (org.babblelang.opt.HirLiterally.contains(stmts.get(k))) {
+                if (containsLiterally(stmts.get(k))) {
                     return null;
                 }
             }
@@ -966,5 +966,25 @@ final class HirPipelineLifter {
             List<HirExpr.For> producers, List<HirVar> tempVars, HirExpr.For consumer) {
         return HirPipelineAnalysis.areProducersDisjointFromConsumer(
                 module, fx, freshLocalLists, freshLocalSets, producers, tempVars, consumer);
+    }
+
+    /** True if {@code expr} contains a {@link HirExpr.Literally} anywhere. */
+    private static boolean containsLiterally(HirExpr expr) {
+        if (expr == null) {
+            return false;
+        }
+        if (expr instanceof HirExpr.Literally) {
+            return true;
+        }
+        boolean[] found = {false};
+        HirRewriter.rewriteChildren(
+                expr,
+                child -> {
+                    if (!found[0] && containsLiterally(child)) {
+                        found[0] = true;
+                    }
+                    return child;
+                });
+        return found[0];
     }
 }

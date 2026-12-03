@@ -562,9 +562,6 @@ public final class HirPurity {
         if (expr == null) {
             return true;
         }
-        if (expr instanceof HirExpr.Literally) {
-            return false; // BIP048-D5: never CSE'd, hoisted or folded
-        }
         if (expr instanceof HirExpr.DirectBabbleCall c) {
             EffectSet fx;
             if (c.externalTarget() != null) {

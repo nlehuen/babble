@@ -49,26 +49,6 @@ public final class HirLiterally {
                 });
     }
 
-    /** True if {@code expr} contains a {@link HirExpr.Literally} anywhere. */
-    public static boolean contains(HirExpr expr) {
-        if (expr == null) {
-            return false;
-        }
-        if (expr instanceof HirExpr.Literally) {
-            return true;
-        }
-        boolean[] found = {false};
-        HirRewriter.rewriteChildren(
-                expr,
-                child -> {
-                    if (!found[0] && contains(child)) {
-                        found[0] = true;
-                    }
-                    return child;
-                });
-        return found[0];
-    }
-
     private static void addVar(HirVar v, Set<Integer> out) {
         if (v != null) {
             out.add(v.id());
