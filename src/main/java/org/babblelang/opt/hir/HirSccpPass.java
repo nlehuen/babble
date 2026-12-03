@@ -112,6 +112,7 @@ public final class HirSccpPass implements HirPass {
         private PrimitiveKind trackingReturnKind;
         private IntBounds accReturnBounds;
         private boolean accReturnUnknown;
+        private int literallyDepth;
 
         Runner(HirModule module, Map<Integer, IntBounds> fnReturnBounds, int[] rewrites) {
             this.module = module;
@@ -244,36 +245,16 @@ public final class HirSccpPass implements HirPass {
          * {@code literally (...)} ({@code BIP048-D5}, {@code D6}): its body is analyzed (so what it
          * does to the flow stays sound) but never rewritten, its value is unknown, every variable
          * it touches is forgotten afterwards, and a return inside it leaves the function's return
-         * bounds unknown.
+         * bounds unknown (see {@code evalReturn}).
          */
         private Eval evalLiterally(HirExpr.Literally l, Flow flow) {
+            literallyDepth++;
             eval(l.body(), flow, false);
+            literallyDepth--;
             Set<Integer> touched = new HashSet<>();
             HirPurity.collectModifiedVars(l.body(), touched);
             flow.removeAll(touched);
-            if (containsReturn(l.body())) {
-                accReturnUnknown = true;
-            }
             return new Eval(l, Lat.BOTTOM);
-        }
-
-        private static boolean containsReturn(HirExpr expr) {
-            if (expr == null) {
-                return false;
-            }
-            if (expr instanceof HirExpr.Return) {
-                return true;
-            }
-            boolean[] found = {false};
-            HirRewriter.rewriteChildren(
-                    expr,
-                    c -> {
-                        if (!found[0] && containsReturn(c)) {
-                            found[0] = true;
-                        }
-                        return c;
-                    });
-            return found[0];
         }
 
         private Eval evalModuleExportGet(HirExpr.ModuleExportGet g, Flow flow, boolean rewriting) {
@@ -549,35 +530,8 @@ public final class HirSccpPass implements HirPass {
                             : new Eval(null, Lat.ofConst(null, PrimitiveKind.NONE));
             Lat resLat = HirSccpBounds.coerceResultLat(chosen.lat(), -1, i.meta());
             if (!rewriting) return new Eval(i, resLat);
-            HirExpr adapted = HirConstFolder.adaptIfBranch(chosen.expr(), i.meta());
-            if (adapted != null) {
-                if (cond.expr() instanceof HirExpr.Const
-                        || HirPurity.isPureNothrowTerminating(cond.expr(), module)) {
-                    rewrites[0]++;
-                    return new Eval(adapted, resLat);
-                }
-                if (adapted.meta().kind() == i.meta().kind()
-                        && adapted.meta().wideningRank() < 0
-                        && i.meta().wideningRank() < 0) {
-                    rewrites[0]++;
-                    return new Eval(
-                            new HirExpr.Block(
-                                    List.of(cond.expr(), adapted),
-                                    false,
-                                    new String[0],
-                                    List.of(),
-                                    -1,
-                                    i.meta()),
-                            resLat);
-                }
-            }
-            HirExpr nt = takeThen ? chosen.expr() : i.thenBranch();
-            HirExpr ne = takeThen ? i.elseBranch() : chosen.expr();
-            HirExpr.If rebuilt =
-                    (cond.expr() == i.cond() && nt == i.thenBranch() && ne == i.elseBranch())
-                            ? i
-                            : new HirExpr.If(cond.expr(), nt, ne, i.meta());
-            return new Eval(rebuilt, resLat);
+            return HirSccpBounds.rebuildKnownIf(
+                    i, cond, chosen, takeThen, resLat, module, rewrites);
         }
 
         private Eval evalMatch(HirExpr.Match m, Flow flow, boolean rewriting) {
@@ -1278,6 +1232,7 @@ public final class HirSccpPass implements HirPass {
             Eval v = eval(r.value(), flow, rewriting);
             if (flow.reachable) {
                 recordReturnLat(v.lat(), -1);
+                accReturnUnknown |= literallyDepth > 0; // BIP048-D5: no bounds out of literally
             }
             flow.reachable = false;
             return new Eval(
