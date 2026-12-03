@@ -839,7 +839,7 @@ final class HirDeclLowerer {
                 if (fn != null && fn.capturedVars().isEmpty() && (fn.hasSpec() || fn.isSpread())) {
                     defTargets.put(
                             d.name(),
-                            buildExportedFunctionTarget(selfKey, d.name(), fn, null, null, -1));
+                            buildExportedFunctionTarget(selfKey, d.name(), fn, null, null, -1, -1));
                 }
             } else if (val instanceof HirExpr.MakeOverloadSet mos) {
                 collectOverloadExports(
@@ -958,6 +958,7 @@ final class HirDeclLowerer {
                     target.returnBounds(),
                     null,
                     null,
+                    -1,
                     target.overloadAltIndex());
         }
         return target;
@@ -985,7 +986,13 @@ final class HirDeclLowerer {
                 alts.put(
                         alt,
                         buildExportedFunctionTarget(
-                                selfKey, exportName, fn, staticOwnerTypeId, staticMemberName, alt));
+                                selfKey,
+                                exportName,
+                                fn,
+                                staticOwnerTypeId,
+                                staticMemberName,
+                                -1,
+                                alt));
             }
         }
     }
@@ -1020,7 +1027,13 @@ final class HirDeclLowerer {
                     out.put(
                             ModuleInterface.staticMethodExportKey(shape.id(), sd.name(), -1),
                             buildExportedFunctionTarget(
-                                    selfKey, displayExportName, fn, shape.id(), sd.name(), -1));
+                                    selfKey,
+                                    displayExportName,
+                                    fn,
+                                    shape.id(),
+                                    sd.name(),
+                                    sIdx,
+                                    -1));
                 }
             } else if (sv instanceof HirExpr.MakeOverloadSet mos) {
                 for (int alt = 0; alt < mos.operands().size(); alt++) {
@@ -1040,6 +1053,7 @@ final class HirDeclLowerer {
                                         fn,
                                         shape.id(),
                                         sd.name(),
+                                        sIdx,
                                         alt));
                     }
                 }
@@ -1053,6 +1067,7 @@ final class HirDeclLowerer {
             HirFunction fn,
             String staticOwnerTypeId,
             String staticMemberName,
+            int staticSlotIndex,
             int overloadAltIndex) {
         PrimitiveKind[] paramKinds = new PrimitiveKind[fn.params().size()];
         boolean hasMutParam = false;
@@ -1078,6 +1093,7 @@ final class HirDeclLowerer {
                 null,
                 staticOwnerTypeId,
                 staticMemberName,
+                staticSlotIndex,
                 overloadAltIndex);
     }
 
