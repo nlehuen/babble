@@ -103,6 +103,10 @@ sumTo(1000000, 0)
 ;; code that can never end and cannot throw is an error, unless forever says it is intended
 def spin = fn (n: int): int -> (forever (recurse(n + 1)))
 
+;; literally (...) keeps the -O1/-O2 optimizer out: the block is compiled as at -O0,
+;; and its value is opaque to the code around it (never folded, shared, hoisted or dropped)
+def bench = fn (): int -> (literally (3 + 4) + 1)
+
 ;; default values, including function literals
 def apply = fn (a: int, f: fn (v: int): int = fn (v) -> (v)) -> ( f(a) )
 
@@ -957,7 +961,8 @@ Language features:
 - [x] first-class iterators, `for ... in ... then (...)` loops, and uniform `break [expr]` / `continue` across `while` and `for` loops, plus parameterized static factories `(list of int).of(...)` / `list.of(...)` (`RM009`, see [BIP013](docs/design/bip013_iterators.md)).
 - [x] first-class ranges, modulo and integer division (`RM019`, see [BIP031](docs/design/bip031_ranges.md)): immutable covariant `range of T` (`lo..hi`, `lo..<hi`), discrete progressions with `(lo..hi).step(k)` and `.reversed()`, floored `mod`, `//`, and `//=` (`-1 mod 5 == 4`, `-7 // 2 == -4`, `def mod`/`def floorDiv` operator methods), `@TERMINATING` certification, allocation-free counted `for` loops and `.contains()` deforestation across JVM (`-O0`/`-O1`/`-O2`) and WebAssembly 3.0, power-of-two bitmask/shift and non-negative-dividend `IREM`/`IDIV` lowering, and E-graph algebraic laws.
 - [x] functions (`fn (...) -> (...)`), supporting recursion (`recurse`) and closures.
-- [x] self tail calls (`recurse(...)`, a function's own `def`, `this.m(...)`) run in constant stack space in every mode, and code that never ends must say so with `forever` (`docs/design/bip024_tail-calls.md`).
+- [x] self tail calls (`recurse(...)`, a function's own `def`, `this.m(...)`) run in constant stack space in every mode, and code that never ends must say so with `forever (...)` (`docs/design/bip024_tail-calls.md`).
+- [x] the `literally (...)` optimization barrier (`RM026`, see [BIP048](docs/design/bip048_literally-optimization-guard.md)): its block keeps its `-O0` HIR under `-O1`/`-O2` and is an opaque value to the code around it, transparent to types and effects, printed as `(literally ...)` in `hir` goldens, with no run-time cost in any backend.
 - [x] first-class function objects, functions are stored in variables and can be passed around as parameters.
 - [x] positional, statically bound named, optional (`= ...` in function types & interfaces, with `$spec` missing-argument masks), keyword-only (`...`), and variadic rest (`xs: T...`, a generic `Iterable of T` backed by `ArgumentsView` and primitive variants) parameters, plus `...e` spread arguments into any sequence parameter (`BIP021-I1`, `BIP021-I4`, see [BIP021](docs/design/bip021_optional-variadic-overloaded-arguments.md)).
 - [x] closed overload sets (`overload (f, g, ...)`) and set types (`overload (fn ..., fn ...)`): static ambiguity checking with witnesses where sets are built, most-specific resolution with numeric widening ranks, union/nullable runtime splits, overloaded class/record/object/static/interface methods, Java interface overload bridges, and overloaded operator methods (`BIP021-I5`–`I6`, see [BIP021](docs/design/bip021_optional-variadic-overloaded-arguments.md)).

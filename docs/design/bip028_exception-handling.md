@@ -146,7 +146,7 @@ expression:
           | EXCEPTION                                       # coreExceptionRef
           ...
           | RETURN expression                               # returnExpression
-          | FOREVER expression                              # foreverExpression
+          | FOREVER NL* block                               # foreverExpression
           | BREAK expression?                               # breakExpression
           | CONTINUE                                        # continueExpression
           | THROW expression                                # throwExpression

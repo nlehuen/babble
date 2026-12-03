@@ -57,7 +57,7 @@ Babble already has `recurse`, a name for the running function, so it is closest 
 
 * **`BIP024-D8` — Loops without an exit.** A `while true` (the literal, in parentheses or not) whose body has no `break` of that loop and no `return`, and whose test and body cannot throw (as inferred by `EffectChecker` for the loop itself), never ends either: `Loop without an exit: while true. If this is intended, wrap the expression with forever`, at the `while`. A condition other than `true` is not analysed. §8 describes how this could later cover any constant condition.
 
-* **`BIP024-D9` — `forever`.** A new keyword acknowledges an expression that never ends: `forever e` is `e`, with its type and value, and runs as `e` does in both backends (`HirBuilder` lowers it to `e`). `forever recurse(n + 1)`, `forever if … then (…) else (…)` (any expression on the tail paths of a function counts, `D7`), and `forever while true then (…)` (`D8`) are accepted. It is a prefix alternative after `return`, so `forever a + b` is `forever (a + b)`; it keeps tail and statement position (`D3`); and it stays a member name after `.` and `?.`. `forever` on an expression that does end is accepted too.
+* **`BIP024-D9` — `forever`.** *(Amended by `BIP048-D10`: `forever` now takes a parenthesized block, `forever ( ... )`, like `literally ( ... )`, and binds tighter than any operator around it; the prefix form below is gone.)* A new keyword acknowledges an expression that never ends: `forever e` is `e`, with its type and value, and runs as `e` does in both backends (`HirBuilder` lowers it to `e`). `forever recurse(n + 1)`, `forever if … then (…) else (…)` (any expression on the tail paths of a function counts, `D7`), and `forever while true then (…)` (`D8`) are accepted. It is a prefix alternative after `return`, so `forever a + b` is `forever (a + b)`; it keeps tail and statement position (`D3`); and it stays a member name after `.` and `?.`. `forever` on an expression that does end is accepted too.
 
 ---
 
@@ -66,7 +66,7 @@ Babble already has `recurse`, a name for the running function, so it is closest 
 ```antlr
 expression: …
           | RETURN expression                    # returnExpression
-          | FOREVER expression                   # foreverExpression
+          | FOREVER expression                   # foreverExpression   (now FOREVER NL* block, BIP048-D10)
           …
 memberName: … | FOREVER ;
 FOREVER: 'forever' ;
