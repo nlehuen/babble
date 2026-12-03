@@ -6,14 +6,21 @@ import static org.objectweb.asm.Opcodes.*;
 
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import org.babblelang.analysis.LoweringTargets;
 import org.babblelang.analysis.PrimitiveKind;
+import org.babblelang.common.ClassShape;
 import org.babblelang.ir.hir.ExprMeta;
 import org.babblelang.ir.hir.HirCallArg;
+import org.babblelang.ir.hir.HirClass;
 import org.babblelang.ir.hir.HirExpr;
 import org.babblelang.ir.hir.HirFunction;
+import org.babblelang.ir.hir.HirInterface;
 import org.babblelang.ir.hir.HirParam;
+import org.babblelang.ir.hir.HirStaticBlock;
+import org.babblelang.opt.HirRewriter;
 import org.objectweb.asm.Label;
 import org.objectweb.asm.MethodVisitor;
 
@@ -35,6 +42,7 @@ final class CallEmitter {
     private final CoreCollectionEmitter coreCollections;
     private final OverloadAndSpreadEmitter overloads;
     private final JavaCallEmitter javaCalls;
+    private Map<Integer, Integer> localStaticSlotIndex;
 
     CallEmitter(HirEmitter emitter) {
         this.emitter = emitter;
@@ -406,6 +414,7 @@ final class CallEmitter {
         String specDesc;
         String directDesc;
         PrimitiveKind returnKind;
+        int staticSlotIndex;
         if (c.externalTarget() != null) {
             LoweringTargets.ExportedFunctionTarget ext = c.externalTarget();
             LoweringTargets.FunctionSignature sig = ext.signature();
@@ -418,6 +427,7 @@ final class CallEmitter {
             specDesc = hasSpec ? functionSpecDescriptor(sig) : null;
             directDesc = hasSpec ? null : functionDirectDescriptor(sig);
             returnKind = sig.returnKind();
+            staticSlotIndex = ext.staticSlotIndex();
         } else {
             HirFunction fn = emitter.module.function(c.targetFunctionId());
             emitter.ensureFunctionScheduled(fn);
@@ -430,19 +440,20 @@ final class CallEmitter {
             specDesc = hasSpec ? functionSpecDescriptor(fn) : null;
             directDesc = hasSpec ? null : functionDirectDescriptor(fn);
             returnKind = fn.returnKind();
+            staticSlotIndex = resolveLocalStaticSlotIndex(c.targetFunctionId());
         }
 
         int count = paramKinds.length;
         emitter.emitBoxed(c.receiver());
         mv.visitTypeInsn(CHECKCAST, RUNTIME + "BabbleType");
         mv.visitInsn(DUP);
-        mv.visitLdcInsn(c.memberName());
+        ConstantPool.pushInt(mv, staticSlotIndex);
         mc.line(ln);
         mv.visitMethodInsn(
                 INVOKEVIRTUAL,
                 RUNTIME + "BabbleType",
                 "staticMethodRaw",
-                "(Ljava/lang/String;)Ljava/lang/Object;",
+                "(I)Ljava/lang/Object;",
                 false);
         if (c.overloadAltIndex() >= 0) {
             ConstantPool.pushInt(mv, c.overloadAltIndex());
@@ -473,6 +484,47 @@ final class CallEmitter {
             mc.stackKind = PrimitiveKind.NONE;
         }
         finishCallCheck(c.meta());
+    }
+
+    private int resolveLocalStaticSlotIndex(int fnId) {
+        if (localStaticSlotIndex == null) {
+            localStaticSlotIndex = new HashMap<>();
+            for (HirClass cls : emitter.module.classes().values()) {
+                indexStaticBlockSlots(cls.shape(), cls.staticBlock(), localStaticSlotIndex);
+            }
+            for (HirInterface iface : emitter.module.interfaces().values()) {
+                indexStaticBlockSlots(iface.shape(), iface.staticBlock(), localStaticSlotIndex);
+            }
+        }
+        return localStaticSlotIndex.get(fnId);
+    }
+
+    private static void indexStaticBlockSlots(
+            ClassShape shape, HirStaticBlock block, Map<Integer, Integer> out) {
+        if (shape == null || block == null) {
+            return;
+        }
+        for (HirExpr stmt : block.body()) {
+            HirExpr u = HirRewriter.unwrapTransparent(stmt);
+            if (!(u instanceof HirExpr.Def sd)
+                    || sd.target().kind() != LoweringTargets.DefKind.STATIC) {
+                continue;
+            }
+            int sIdx = shape.staticIndex(sd.name());
+            if (sIdx < 0) {
+                continue;
+            }
+            HirExpr sv = HirRewriter.unwrapTransparent(sd.value());
+            if (sv instanceof HirExpr.FunctionRef ref) {
+                out.put(ref.functionId(), sIdx);
+            } else if (sv instanceof HirExpr.MakeOverloadSet mos) {
+                for (HirExpr op : mos.operands()) {
+                    if (HirRewriter.unwrapTransparent(op) instanceof HirExpr.FunctionRef ref) {
+                        out.put(ref.functionId(), sIdx);
+                    }
+                }
+            }
+        }
     }
 
     void emitDirectThisMethodCall(HirExpr.DirectThisMethodCall c) {

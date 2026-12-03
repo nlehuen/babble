@@ -75,6 +75,7 @@ public final class LoweringTargets {
             IntBounds returnBounds,
             String staticOwnerTypeId,
             String staticMemberName,
+            int staticSlotIndex,
             int overloadAltIndex) {
         public ExportedFunctionTarget {
             effects = effects != null ? effects : EffectSet.EMPTY;
@@ -102,6 +103,7 @@ public final class LoweringTargets {
                     returnBounds,
                     null,
                     null,
+                    -1,
                     -1);
         }
 
@@ -126,6 +128,7 @@ public final class LoweringTargets {
                     null,
                     null,
                     null,
+                    -1,
                     -1);
         }
 
@@ -148,6 +151,7 @@ public final class LoweringTargets {
                             bounds,
                             staticOwnerTypeId,
                             staticMemberName,
+                            staticSlotIndex,
                             overloadAltIndex);
         }
 
