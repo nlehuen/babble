@@ -143,6 +143,7 @@ final class AeGraphBuilder {
             case HirExpr.Binary b -> visitBinary(b, state);
             case HirExpr.JavaMethodCall jm -> visitJavaMethodCall(jm, state);
             case HirExpr.DirectBabbleCall dc -> visitDirectBabbleCall(dc, state);
+            case HirExpr.DirectStaticMethodCall sc -> visitDirectStaticMethodCall(sc, state);
             case HirExpr.DirectThisMethodCall mc -> visitDirectThisMethodCall(mc, state);
             case HirExpr.InterfaceCall ic -> visitInterfaceCall(ic, state);
             default -> visitGeneric(expr, state);
@@ -909,6 +910,51 @@ final class AeGraphBuilder {
                             inj));
         }
         return new Res(cur, freshId);
+    }
+
+    private Res visitDirectStaticMethodCall(HirExpr.DirectStaticMethodCall sc, AeGraphState state) {
+        HirExpr newRecv = visit(sc.receiver(), state).expr();
+        List<Integer> argIds = new ArrayList<>(sc.args().size());
+        List<HirExpr> newArgs = null;
+        for (int i = 0; i < sc.args().size(); i++) {
+            HirExpr old = sc.args().get(i);
+            Res ar = visit(old, state);
+            argIds.add(ar.valId());
+            if (ar.expr() != old) {
+                if (newArgs == null) newArgs = new ArrayList<>(sc.args());
+                newArgs.set(i, ar.expr());
+            }
+        }
+        HirExpr.DirectStaticMethodCall cur =
+                (newRecv != sc.receiver() || newArgs != null)
+                        ? new HirExpr.DirectStaticMethodCall(
+                                newRecv,
+                                sc.memberName(),
+                                sc.overloadAltIndex(),
+                                sc.targetFunctionId(),
+                                sc.externalTarget(),
+                                newArgs != null ? newArgs : sc.args(),
+                                sc.binding(),
+                                sc.meta())
+                        : sc;
+        IrEffect eff = fx.shallowEffectOf(cur);
+        if (eff.isPureFloatable()
+                && AeGraphExtractor.isCseReturnable(cur.meta())
+                && cur.meta().checkedType() == null
+                && cur.meta().wideningRank() < 0
+                && (cur.binding() == null || cur.binding().isIdentityPositional())
+                && !state.shared.overBudget()) {
+            boolean comm = HirPurity.isCommutativeCall(cur, module);
+            List<Integer> canonArgs = AeGraphExtractor.canonicalArgs(argIds, comm);
+            String extKey =
+                    cur.externalTarget() != null ? cur.externalTarget().canonicalKey() : null;
+            AeGraphState.ValueKey key =
+                    new AeGraphState.CallBabbleKey(
+                            cur.targetFunctionId(), extKey, cur.meta().kind(), canonArgs);
+            return finishValueNumbered(cur, key, eff, state);
+        }
+        noteEffect(eff, state);
+        return new Res(cur, state.internFresh());
     }
 
     private Res visitDirectThisMethodCall(HirExpr.DirectThisMethodCall mc, AeGraphState state) {

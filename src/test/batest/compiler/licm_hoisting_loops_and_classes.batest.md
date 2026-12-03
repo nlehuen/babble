@@ -292,13 +292,10 @@ fn Box.run (n:int) -> double {nothrow unique}
   (def a 0.0:double)
   (def i 0:int)
   (block
-    (def $licm0 (+:double (/:double (jcall Math.sin (get-this-field x)) 2.0:double) (neg (jcall Math.toRadians (get-this-field x)))))
-    (def $licm1 (get-this-field x))
+    (def $licm0 (+:double (+:double (/:double (jcall Math.sin (get-this-field x)) 2.0:double) (neg (jcall Math.toRadians (get-this-field x)))) (jcall Math.sin (get-this-field x))))
     (while (<:bool var(i) var(n))
       (block
-        (set a += (+:double var($licm0) (block
-              (def z var($licm1))
-              (jcall Math.sin var(z)))))
+        (set a += var($licm0))
         (set i += 1:int))))
   var(a)
 ```

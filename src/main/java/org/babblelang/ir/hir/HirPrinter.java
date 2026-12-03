@@ -486,8 +486,29 @@ public final class HirPrinter {
                             .append(c.externalTarget().moduleName())
                             .append('#')
                             .append(c.externalTarget().exportName());
+                    if (c.externalTarget().overloadAltIndex() >= 0) {
+                        sb.append('$').append(c.externalTarget().overloadAltIndex());
+                    }
                 } else {
                     sb.append("(call-fn #").append(c.targetFunctionId());
+                }
+                printArgs(sb, c.args(), depth + 1);
+                sb.append(')');
+            }
+            case HirExpr.DirectStaticMethodCall c -> {
+                sb.append("(call-static ");
+                printExpr(sb, c.receiver(), depth + 1);
+                sb.append('.').append(c.memberName());
+                if (c.externalTarget() != null) {
+                    sb.append(' ')
+                            .append(c.externalTarget().moduleName())
+                            .append('#')
+                            .append(c.externalTarget().exportName());
+                    if (c.externalTarget().overloadAltIndex() >= 0) {
+                        sb.append('$').append(c.externalTarget().overloadAltIndex());
+                    }
+                } else if (c.targetFunctionId() >= 0) {
+                    sb.append(" #").append(c.targetFunctionId());
                 }
                 printArgs(sb, c.args(), depth + 1);
                 sb.append(')');

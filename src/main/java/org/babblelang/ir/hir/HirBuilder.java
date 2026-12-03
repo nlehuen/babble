@@ -159,7 +159,13 @@ public final class HirBuilder {
         boolean[] topFinals = tree.topLevelDeclaredFinals();
         Map<String, LoweringTargets.ExportedFunctionTarget> ownExportedFunctions =
                 declLowerer.collectOwnExportedFunctions(
-                        topLevel, hirFunctions, exports, topDeclared, topFinals);
+                        topLevel,
+                        hirFunctions,
+                        hirClasses,
+                        hirInterfaces,
+                        exports,
+                        topDeclared,
+                        topFinals);
 
         return new HirModule(
                 className,

@@ -391,6 +391,90 @@ final class CallEmitter {
         finishCallCheck(c.meta());
     }
 
+    void emitDirectStaticMethodCall(HirExpr.DirectStaticMethodCall c) {
+        MethodEmitContext mc = ctx();
+        MethodVisitor mv = mc.mv;
+        int ln = c.meta().line();
+        LoweringTargets.ArgumentBinding binding = c.binding();
+
+        String ownerJvm;
+        String methodName;
+        boolean hasSpec;
+        boolean hasOptionalMask;
+        int optionalParamBits;
+        PrimitiveKind[] paramKinds;
+        String specDesc;
+        String directDesc;
+        PrimitiveKind returnKind;
+        if (c.externalTarget() != null) {
+            LoweringTargets.ExportedFunctionTarget ext = c.externalTarget();
+            LoweringTargets.FunctionSignature sig = ext.signature();
+            ownerJvm = ext.ownerJvmName();
+            methodName = ext.jvmMethodName();
+            hasSpec = sig.hasSpec();
+            hasOptionalMask = sig.hasOptionalMask();
+            optionalParamBits = sig.optionalParamBits();
+            paramKinds = sig.parameterKinds();
+            specDesc = hasSpec ? functionSpecDescriptor(sig) : null;
+            directDesc = hasSpec ? null : functionDirectDescriptor(sig);
+            returnKind = sig.returnKind();
+        } else {
+            HirFunction fn = emitter.module.function(c.targetFunctionId());
+            emitter.ensureFunctionScheduled(fn);
+            ownerJvm = emitter.className;
+            methodName = fn.jvmMethodName();
+            hasSpec = fn.hasSpec();
+            hasOptionalMask = fn.hasOptionalMask();
+            optionalParamBits = fn.optionalParamBits();
+            paramKinds = paramKindsOf(fn);
+            specDesc = hasSpec ? functionSpecDescriptor(fn) : null;
+            directDesc = hasSpec ? null : functionDirectDescriptor(fn);
+            returnKind = fn.returnKind();
+        }
+
+        int count = paramKinds.length;
+        emitter.emitBoxed(c.receiver());
+        mv.visitTypeInsn(CHECKCAST, RUNTIME + "BabbleType");
+        mv.visitInsn(DUP);
+        mv.visitLdcInsn(c.memberName());
+        mc.line(ln);
+        mv.visitMethodInsn(
+                INVOKEVIRTUAL,
+                RUNTIME + "BabbleType",
+                "staticMethodRaw",
+                "(Ljava/lang/String;)Ljava/lang/Object;",
+                false);
+        if (c.overloadAltIndex() >= 0) {
+            ConstantPool.pushInt(mv, c.overloadAltIndex());
+            mv.visitMethodInsn(
+                    INVOKESTATIC,
+                    RUNTIME + "OverloadSet",
+                    "memberOf",
+                    "(Ljava/lang/Object;I)L" + RUNTIME + "Callable;",
+                    false);
+        }
+        mv.visitTypeInsn(CHECKCAST, COMPILED_FUNCTION);
+        mv.visitInsn(SWAP);
+        mv.visitVarInsn(ALOAD, mc.rtLocal);
+        if (hasSpec) {
+            emitBoundTypedArgs(c.args(), binding, paramKinds);
+            if (hasOptionalMask) {
+                ConstantPool.pushInt(
+                        mv, binding != null ? binding.specMaskFor(optionalParamBits, count) : 0);
+            }
+            mc.line(ln);
+            mv.visitMethodInsn(INVOKESTATIC, ownerJvm, methodName + "$spec", specDesc, false);
+            mc.stackKind = returnKind;
+        } else {
+            mv.visitInsn(ACONST_NULL);
+            emitBoundBoxedArgs(c.args(), binding, count);
+            mc.line(ln);
+            mv.visitMethodInsn(INVOKESTATIC, ownerJvm, methodName, directDesc, false);
+            mc.stackKind = PrimitiveKind.NONE;
+        }
+        finishCallCheck(c.meta());
+    }
+
     void emitDirectThisMethodCall(HirExpr.DirectThisMethodCall c) {
         MethodEmitContext mc = ctx();
         MethodVisitor mv = mc.mv;

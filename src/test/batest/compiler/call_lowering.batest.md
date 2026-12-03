@@ -151,19 +151,12 @@ top-level:
   (def revStr (fn-ref revStr))
   (def m (call name(import) "ext_ops.ba"))
   (def v (record-new ext_ops$ba$C0$Vec 10:int))
+  (call name(assert) (==:bool (+:int (get-field name(v).x) 5:int) 15:int))
   (call name(assert) (==:bool (block
-        (def $this#1 name(v))
-        (+:int (get-field var($this#1).x) 5:int)) 15:int))
-  (call name(assert) (==:bool (block
-        (def $this#2 name(v))
         (def o (record-new ext_ops$ba$C0$Vec 3:int))
-        (+:int (get-field var($this#2).x) (get-field var(o).x))) 13:int))
-  (call name(assert) (and (==:bool (block
-          (def $this#3 name(v))
-          (+:int (get-field var($this#3).x) 3:int)) 13:int) (==:bool (call-method name(v).inc 2:int) 17:int)))
-  (call name(assert) (==:bool (block
-        (def $this#4 name(v))
-        (+:obj "v:" (get-field var($this#4).x))) "v:10"))
+        (+:int (get-field name(v).x) (get-field var(o).x))) 13:int))
+  (call name(assert) (and (==:bool (call-method name(v).inc 2:int) 17:int) (==:bool (+:int (+:int (get-field name(v).x) 2:int) 1:int) 13:int)))
+  (call name(assert) (==:bool (+:obj "v:" (get-field name(v).x)) "v:10"))
   (call name(assert) (==:bool (call (select name(v).sum9) 1:int 2:int 3:int 4:int 5:int 6:int 7:int 8:int 9:int) 55:int))
 ```
 
@@ -177,20 +170,13 @@ top-level:
   (block
     (def $cse0 (export name(m).Vec))
     (def v (record-new ext_ops$ba$C0$Vec 10:int))
+    (def $cse1 (get-field name(v).x))
+    (call name(assert) (==:bool (+:int var($cse1) 5:int) 15:int))
     (call name(assert) (==:bool (block
-          (def $this#1 name(v))
-          (+:int (get-field var($this#1).x) 5:int)) 15:int))
-    (call name(assert) (==:bool (block
-          (def $this#2 name(v))
           (def o (record-new ext_ops$ba$C0$Vec 3:int))
-          (+:int (get-field var($this#2).x) (get-field var(o).x))) 13:int)))
-  (call name(assert) (and (==:bool (block
-          (def $this#3 name(v))
-          (def $cse1 (get-field var($this#3).x))
-          (+:int var($cse1) 3:int)) 13:int) (==:bool (call-method name(v).inc 2:int) 17:int)))
-  (call name(assert) (==:bool (block
-        (def $this#4 name(v))
-        (+:obj "v:" (get-field var($this#4).x))) "v:10"))
+          (+:int var($cse1) (get-field var(o).x))) 13:int)))
+  (call name(assert) (and (==:bool (call-method name(v).inc 2:int) 17:int) (==:bool (+:int (+:int (get-field name(v).x) 2:int) 1:int) 13:int)))
+  (call name(assert) (==:bool (+:obj "v:" (get-field name(v).x)) "v:10"))
   (call name(assert) (==:bool (call (select name(v).sum9) 1:int 2:int 3:int 4:int 5:int 6:int 7:int 8:int 9:int) 55:int))
 ```
 

@@ -118,6 +118,7 @@ public final class TypedLoweringData {
     private final Map<Integer, LoweringTargets.FunctionSignature> babbleCallSignatures =
             new HashMap<>();
     private final Map<Integer, Integer> babbleCallTargets = new HashMap<>();
+    private final Set<Integer> staticMethodDirectCalls = new HashSet<>();
     private final Map<Integer, LoweringTargets.ArgumentBinding> argumentBindings = new HashMap<>();
     private final Map<Integer, LoweringTargets.SpreadAdapt[]> spreadAdapts = new HashMap<>();
     private final Map<Integer, LoweringTargets.OverloadSelection> overloadSelections =
@@ -600,6 +601,14 @@ public final class TypedLoweringData {
 
     public boolean isSelfTailCall(int nodeId) {
         return selfTailCalls.contains(nodeId);
+    }
+
+    public void markStaticMethodDirectCall(int nodeId) {
+        staticMethodDirectCalls.add(nodeId);
+    }
+
+    public boolean isStaticMethodDirectCall(int nodeId) {
+        return staticMethodDirectCalls.contains(nodeId);
     }
 
     public void markDefinitelyDefined(int nodeId) {

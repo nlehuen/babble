@@ -279,6 +279,15 @@ public final class HirVerifier {
                 verifyExpr(module, c.callee(), inFunction, loopDepth);
                 verifyStatements(module, c.args(), inFunction, loopDepth);
             }
+            case HirExpr.DirectStaticMethodCall c -> {
+                if (c.externalTarget() == null && module.function(c.targetFunctionId()) == null) {
+                    throw new IllegalStateException(
+                            "HirVerifier: unknown DirectStaticMethodCall targetFunctionId "
+                                    + c.targetFunctionId());
+                }
+                verifyExpr(module, c.receiver(), inFunction, loopDepth);
+                verifyStatements(module, c.args(), inFunction, loopDepth);
+            }
             case HirExpr.DirectThisMethodCall c -> {
                 if (c.externalClassJvmName() == null) {
                     if (module.clazz(c.classId()) == null) {

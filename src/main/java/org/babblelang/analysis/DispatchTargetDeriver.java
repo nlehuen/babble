@@ -3,9 +3,13 @@ package org.babblelang.analysis;
 import java.lang.reflect.Constructor;
 import java.lang.reflect.Method;
 import java.lang.reflect.Modifier;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.HashSet;
+import java.util.IdentityHashMap;
 import java.util.List;
+import java.util.Queue;
 import java.util.Set;
 import org.babblelang.analysis.typed.BindingInfo;
 import org.babblelang.analysis.typed.LoweringSink;
@@ -560,15 +564,89 @@ final class DispatchTargetDeriver {
             return;
         }
         if (function.typeParameters().isEmpty()) {
-            deriveBabbleCall(function, binding, cm.nodeId(), cm.astOrigin(), null);
-            deriveDirectClassMethodCall(
-                    cm.nodeId(), cm.astOrigin(), cm.receiver(), cm.methodName(), binding);
-            deriveInterfaceCall(
-                    cm.nodeId(), cm.astOrigin(), cm.receiver(), cm.methodName(), binding);
-        } else if (cm.type() != Type.ERROR) {
+            if (cm.isStatic()) {
+                if (!deriveStaticMethodCall(cm, function, binding)) {
+                    deriveBabbleCall(function, binding, cm.nodeId(), cm.astOrigin(), null);
+                }
+            } else {
+                deriveBabbleCall(function, binding, cm.nodeId(), cm.astOrigin(), null);
+                deriveDirectClassMethodCall(
+                        cm.nodeId(), cm.astOrigin(), cm.receiver(), cm.methodName(), binding);
+                deriveInterfaceCall(
+                        cm.nodeId(), cm.astOrigin(), cm.receiver(), cm.methodName(), binding);
+            }
+        } else if (cm.type() != Type.ERROR && !cm.isStatic()) {
             deriveInterfaceCall(
                     cm.nodeId(), cm.astOrigin(), cm.receiver(), cm.methodName(), binding);
         }
+    }
+
+    private boolean deriveStaticMethodCall(
+            TypedExpr.CallMethod cm,
+            Type.Function function,
+            LoweringTargets.ArgumentBinding binding) {
+        if (binding == null || cm.ownerType() == null || !cm.ownerType().staticTopLevel) {
+            return false;
+        }
+        TypeNode.Member sm = cm.ownerType().statics.get(cm.methodName());
+        if (sm == null || !sm.isMethod() || sm.isMutable()) {
+            return false;
+        }
+        if (cm.targetCallableId() > 0) {
+            TypedCallable tc = tree.callable(cm.targetCallableId());
+            if (tc != null
+                    && tc.inFile()
+                    && tc.isStaticMethod()
+                    && tc.params().size() == binding.paramCount()) {
+                LoweringTargets.FunctionSignature sig =
+                        TypeHierarchyIndex.uninstantiatedSignature(function);
+                lowering.setBabbleCallTarget(cm.nodeId(), cm.targetCallableId(), sig);
+                lowering.markStaticMethodDirectCall(cm.nodeId());
+                sink.onBabbleCallTarget(cm.astOrigin(), cm.targetCallableId(), sig, tree);
+                return true;
+            }
+        }
+        LoweringTargets.ExportedFunctionTarget ext =
+                findExportedStaticMethod(cm.ownerType().id, cm.methodName(), -1);
+        if (ext != null
+                && binding.paramCount() == ext.signature().parameterKinds().length
+                && (ext.signature().hasSpec() || ext.signature().isSpread())) {
+            lowering.setExternalFunctionTarget(cm.nodeId(), ext);
+            lowering.markStaticMethodDirectCall(cm.nodeId());
+            sink.onExternalFunctionTarget(cm.astOrigin(), ext);
+            return true;
+        }
+        return false;
+    }
+
+    private LoweringTargets.ExportedFunctionTarget findExportedStaticMethod(
+            String typeId, String memberName, int overloadAltIndex) {
+        if (typeId == null || memberName == null || tree.importedModules().isEmpty()) {
+            return null;
+        }
+        Queue<ModuleInterface> queue = new ArrayDeque<>();
+        Set<ModuleInterface> visited = Collections.newSetFromMap(new IdentityHashMap<>());
+        for (ModuleInterface mod : tree.importedModules()) {
+            if (mod != null && visited.add(mod)) {
+                queue.add(mod);
+            }
+        }
+        while (!queue.isEmpty()) {
+            ModuleInterface mod = queue.poll();
+            LoweringTargets.ExportedFunctionTarget found =
+                    overloadAltIndex >= 0
+                            ? mod.exportedStaticMethodOverload(typeId, memberName, overloadAltIndex)
+                            : mod.exportedStaticMethod(typeId, memberName);
+            if (found != null) {
+                return ctx.isNonCyclicModule(mod) ? found : null;
+            }
+            for (ModuleInterface dep : mod.dependencies()) {
+                if (dep != null && visited.add(dep)) {
+                    queue.add(dep);
+                }
+            }
+        }
+        return null;
     }
 
     private void deriveCallJava(TypedExpr.CallJava cj) {
@@ -748,15 +826,59 @@ final class DispatchTargetDeriver {
                             resolved.directCallableId(),
                             resolved.directTargetInFile(),
                             binding);
-            if (target.directCallableId() > 0
-                    && alt.typeParameters().isEmpty()
-                    && binding != null) {
-                TypedCallable tc = tree.callable(target.directCallableId());
-                if (tc != null && tc.ownerTypeDeclId() < 0) {
-                    lowering.setBabbleCallTarget(
-                            nodeId, target.directCallableId(), target.signature());
-                    sink.onBabbleCallTarget(
-                            astOrigin, target.directCallableId(), target.signature(), tree);
+            if (alt.typeParameters().isEmpty() && binding != null) {
+                if (target.directCallableId() > 0) {
+                    TypedCallable tc = tree.callable(target.directCallableId());
+                    if (tc != null && tc.ownerTypeDeclId() < 0) {
+                        lowering.setBabbleCallTarget(
+                                nodeId, target.directCallableId(), target.signature());
+                        sink.onBabbleCallTarget(
+                                astOrigin, target.directCallableId(), target.signature(), tree);
+                    } else if (tc != null
+                            && tc.inFile()
+                            && tc.isStaticMethod()
+                            && receiver != null
+                            && memberName != null
+                            && rawType(receiver) instanceof Type.ClassValue cv
+                            && cv.node().staticTopLevel) {
+                        TypeNode.Member sm = cv.node().statics.get(memberName);
+                        if (sm != null && sm.isMethod() && !sm.isMutable()) {
+                            lowering.setBabbleCallTarget(
+                                    nodeId, target.directCallableId(), target.signature());
+                            lowering.markStaticMethodDirectCall(nodeId);
+                            sink.onBabbleCallTarget(
+                                    astOrigin, target.directCallableId(), target.signature(), tree);
+                        }
+                    }
+                } else if (receiver != null && memberName != null) {
+                    Type recvType = rawType(receiver);
+                    if (recvType instanceof Type.Module modType
+                            && ctx.isNonCyclicModule(modType.module())) {
+                        LoweringTargets.ExportedFunctionTarget ext =
+                                modType.module()
+                                        .exportedFunctionOverload(memberName, resolved.altIndex());
+                        if (ext != null
+                                && binding.paramCount() == ext.signature().parameterKinds().length
+                                && (ext.signature().hasSpec() || ext.signature().isSpread())) {
+                            lowering.setExternalFunctionTarget(nodeId, ext);
+                            sink.onExternalFunctionTarget(astOrigin, ext);
+                        }
+                    } else if (recvType instanceof Type.ClassValue cv && cv.node().staticTopLevel) {
+                        TypeNode.Member sm = cv.node().statics.get(memberName);
+                        if (sm != null && sm.isMethod() && !sm.isMutable()) {
+                            LoweringTargets.ExportedFunctionTarget ext =
+                                    findExportedStaticMethod(
+                                            cv.node().id, memberName, resolved.altIndex());
+                            if (ext != null
+                                    && binding.paramCount()
+                                            == ext.signature().parameterKinds().length
+                                    && (ext.signature().hasSpec() || ext.signature().isSpread())) {
+                                lowering.setExternalFunctionTarget(nodeId, ext);
+                                lowering.markStaticMethodDirectCall(nodeId);
+                                sink.onExternalFunctionTarget(astOrigin, ext);
+                            }
+                        }
+                    }
                 }
             }
             deriveOverloadedInterfaceCallTarget(

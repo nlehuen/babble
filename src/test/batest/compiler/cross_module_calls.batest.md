@@ -345,19 +345,19 @@ println(f(2.0))
 ```hir
 ;; hir -O0 fn=f
 fn f (k:double) -> double {nothrow unique}
-  (get-field (call (select name(P).make) var(k)).x)
+  (get-field (call-static name(P).make make var(k)).x)
 ```
 
 ```hir
 ;; hir -O1 fn=f
 fn f (k:double) -> double {nothrow unique}
-  (get-field (call (select name(P).make) var(k)).x)
+  var(k)
 ```
 
 ```hir
 ;; hir -O2 fn=f
 fn f (k:double) -> double {nothrow unique}
-  (get-field (call (select name(P).make) var(k)).x)
+  var(k)
 ```
 
 ## Cross-module static method
@@ -375,17 +375,17 @@ println(f(2.0))
 ```hir
 ;; hir -O0 fn=f
 fn f (k:double) -> double {nothrow unique}
-  (get-field (call (select (export name(geo).P).make) var(k)).x)
+  (get-field (call-static (export name(geo).P).make geo.ba#P.make var(k)).x)
 ```
 
 ```hir
 ;; hir -O1 fn=f
 fn f (k:double) -> double {nothrow unique}
-  (get-field (call (select (export name(geo).P).make) var(k)).x)
+  var(k)
 ```
 
 ```hir
 ;; hir -O2 fn=f
 fn f (k:double) -> double {nothrow unique}
-  (get-field (call (select (export name(geo).P).make) var(k)).x)
+  var(k)
 ```

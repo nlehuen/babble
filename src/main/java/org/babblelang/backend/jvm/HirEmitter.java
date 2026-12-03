@@ -377,6 +377,8 @@ final class HirEmitter {
             case HirExpr.SelfRecurseCall c -> 1 + countList(c.args());
             case HirExpr.SelfTailCall c -> 1 + countCallArgs(c.args());
             case HirExpr.DirectBabbleCall c -> 1 + countNodes(c.callee()) + countList(c.args());
+            case HirExpr.DirectStaticMethodCall c ->
+                    1 + countNodes(c.receiver()) + countList(c.args());
             case HirExpr.DirectThisMethodCall c ->
                     1 + countNodes(c.receiver()) + countCallArgs(c.args());
             case HirExpr.InterfaceCall c -> 1 + countNodes(c.receiver()) + countList(c.args());
@@ -644,6 +646,7 @@ final class HirEmitter {
             case HirExpr.SelfRecurseCall c -> calls.emitSelfRecurseCall(c);
             case HirExpr.SelfTailCall c -> calls.emitSelfTailCall(c);
             case HirExpr.DirectBabbleCall c -> calls.emitDirectBabbleCall(c);
+            case HirExpr.DirectStaticMethodCall c -> calls.emitDirectStaticMethodCall(c);
             case HirExpr.DirectThisMethodCall c -> calls.emitDirectThisMethodCall(c);
             case HirExpr.InterfaceCall c -> calls.emitInterfaceCall(c);
             case HirExpr.JavaConstructorCall c -> calls.emitJavaConstructorCall(c);

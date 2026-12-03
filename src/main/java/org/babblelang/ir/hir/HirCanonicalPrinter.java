@@ -830,13 +830,41 @@ public final class HirCanonicalPrinter {
                 sb.append(')');
             }
             case HirExpr.DirectBabbleCall c -> {
-                String targetName =
-                        c.externalTarget() != null
-                                ? c.externalTarget().moduleName()
-                                        + "#"
-                                        + c.externalTarget().exportName()
-                                : norm.fnRef(c.targetFunctionId());
+                String targetName;
+                if (c.externalTarget() != null) {
+                    String ov =
+                            c.externalTarget().overloadAltIndex() >= 0
+                                    ? "$" + c.externalTarget().overloadAltIndex()
+                                    : "";
+                    targetName =
+                            c.externalTarget().moduleName()
+                                    + "#"
+                                    + c.externalTarget().exportName()
+                                    + ov;
+                } else {
+                    targetName = norm.fnRef(c.targetFunctionId());
+                }
                 sb.append("(call-fn ").append(targetName);
+                printArgs(sb, c.args(), norm, indent + 1);
+                sb.append(')');
+            }
+            case HirExpr.DirectStaticMethodCall c -> {
+                sb.append("(call-static ");
+                printExpr(sb, c.receiver(), norm, indent + 1);
+                sb.append('.').append(c.memberName());
+                if (c.externalTarget() != null) {
+                    String ov =
+                            c.externalTarget().overloadAltIndex() >= 0
+                                    ? "$" + c.externalTarget().overloadAltIndex()
+                                    : "";
+                    sb.append(' ')
+                            .append(c.externalTarget().moduleName())
+                            .append('#')
+                            .append(c.externalTarget().exportName())
+                            .append(ov);
+                } else if (c.targetFunctionId() >= 0) {
+                    sb.append(' ').append(norm.fnRef(c.targetFunctionId()));
+                }
                 printArgs(sb, c.args(), norm, indent + 1);
                 sb.append(')');
             }
@@ -1440,6 +1468,11 @@ public final class HirCanonicalPrinter {
                 }
                 case HirExpr.DirectBabbleCall c -> {
                     seenFnRefs.add(c.targetFunctionId());
+                    scanList(c.args());
+                }
+                case HirExpr.DirectStaticMethodCall c -> {
+                    if (c.receiver() != null) scanExpr(c.receiver());
+                    if (c.targetFunctionId() >= 0) seenFnRefs.add(c.targetFunctionId());
                     scanList(c.args());
                 }
                 case HirExpr.DirectThisMethodCall c -> {

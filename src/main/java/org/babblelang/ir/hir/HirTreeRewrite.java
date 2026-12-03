@@ -565,6 +565,21 @@ final class HirTreeRewrite {
                                 c.binding(),
                                 c.meta());
             }
+            case HirExpr.DirectStaticMethodCall c -> {
+                HirExpr nr = fn.apply(c.receiver());
+                List<HirExpr> na = rewriteList(c.args(), fn);
+                yield (nr == c.receiver() && na == c.args())
+                        ? c
+                        : new HirExpr.DirectStaticMethodCall(
+                                nr,
+                                c.memberName(),
+                                c.overloadAltIndex(),
+                                c.targetFunctionId(),
+                                c.externalTarget(),
+                                na,
+                                c.binding(),
+                                c.meta());
+            }
             case HirExpr.DirectThisMethodCall c -> {
                 HirExpr nr = fn.apply(c.receiver());
                 List<HirCallArg> na = rewriteCallArgs(c.args(), fn);
@@ -942,6 +957,16 @@ final class HirTreeRewrite {
             case HirExpr.DirectBabbleCall c ->
                     new HirExpr.DirectBabbleCall(
                             c.callee(),
+                            c.targetFunctionId(),
+                            c.externalTarget(),
+                            c.args(),
+                            c.binding(),
+                            meta);
+            case HirExpr.DirectStaticMethodCall c ->
+                    new HirExpr.DirectStaticMethodCall(
+                            c.receiver(),
+                            c.memberName(),
+                            c.overloadAltIndex(),
                             c.targetFunctionId(),
                             c.externalTarget(),
                             c.args(),

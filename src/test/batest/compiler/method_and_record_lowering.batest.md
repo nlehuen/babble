@@ -222,22 +222,16 @@ top-level:
   (def v (call name(Vec) 10:int))
   (def c (call name(Vec) 5:int))
   (set-name c += 3:int)
-  (call name(assert) (and (and (and (==:bool (get-field (block
-                (def $this#1 name(v))
-                (call name(Vec) (neg (get-field var($this#1).n)))).n) -10:int) true:bool) (==:bool (get-field (block
-              (def $this#2 name(v))
+  (call name(assert) (and (and (and (==:bool (get-field (call name(Vec) (neg (get-field name(v).n))).n) -10:int) true:bool) (==:bool (get-field (block
               (def o#1 2:int)
-              (call name(Vec) (+:int (get-field var($this#2).n) (as var(o#1) int|int|)))).n) 12:int)) (==:bool (get-field (block
-            (def $this#3 name(v))
+              (call name(Vec) (+:int (get-field name(v).n) (as var(o#1) int|int|)))).n) 12:int)) (==:bool (get-field (block
             (def o#2 3:int)
-            (call name(Vec) (-:int (get-field var($this#3).n) (as var(o#2) int|int|)))).n) 7:int)))
+            (call name(Vec) (-:int (get-field name(v).n) (as var(o#2) int|int|)))).n) 7:int)))
   (call name(assert) (and (and (==:bool (get-field (block
-              (def $this#4 name(v))
               (def o#3 4:int)
-              (call name(Vec) (*:int (get-field var($this#4).n) (as var(o#3) int|int|)))).n) 40:int) (==:bool (get-field (block
-              (def $this#5 name(v))
+              (call name(Vec) (*:int (get-field name(v).n) (as var(o#3) int|int|)))).n) 40:int) (==:bool (get-field (block
               (def o#4 2:int)
-              (call name(Vec) (call name(int) (/:double (convert[double] (get-field var($this#5).n)) (convert[double] (as var(o#4) int|int|)))))).n) 5:int)) (==:bool (get-field name(c).n) 8:int)))
+              (call name(Vec) (call name(int) (/:double (convert[double] (get-field name(v).n)) (convert[double] (as var(o#4) int|int|)))))).n) 5:int)) (==:bool (get-field name(c).n) 8:int)))
 ```
 
 ```hir
@@ -247,22 +241,18 @@ top-level:
   (def v (call name(Vec) 10:int))
   (def c (call name(Vec) 5:int))
   (set-name c += 3:int)
-  (call name(assert) (and (and (==:bool (get-field (block
-              (def $this#1 name(v))
-              (call name(Vec) (neg (get-field var($this#1).n)))).n) -10:int) (==:bool (get-field (block
-              (def $this#2 name(v))
-              (def o#1 2:int)
-              (call name(Vec) (+:int (get-field var($this#2).n) (as var(o#1) int|int|)))).n) 12:int)) (==:bool (get-field (block
-            (def $this#3 name(v))
-            (def o#2 3:int)
-            (call name(Vec) (-:int (get-field var($this#3).n) (as var(o#2) int|int|)))).n) 7:int)))
-  (call name(assert) (and (and (==:bool (get-field (block
-              (def $this#4 name(v))
-              (def o#3 4:int)
-              (call name(Vec) (*:int (get-field var($this#4).n) (as var(o#3) int|int|)))).n) 40:int) (==:bool (get-field (block
-              (def $this#5 name(v))
-              (def o#4 2:int)
-              (call name(Vec) (call name(int) (/:double (convert[double] (get-field var($this#5).n)) (convert[double] (as var(o#4) int|int|)))))).n) 5:int)) (==:bool (get-field name(c).n) 8:int)))
+  (block
+    (def $cse0 (get-field name(v).n))
+    (call name(assert) (and (and (==:bool (get-field (call name(Vec) (neg var($cse0))).n) -10:int) (==:bool (get-field (block
+                (def o#1 2:int)
+                (call name(Vec) (+:int var($cse0) (as var(o#1) int|int|)))).n) 12:int)) (==:bool (get-field (block
+              (def o#2 3:int)
+              (call name(Vec) (-:int var($cse0) (as var(o#2) int|int|)))).n) 7:int)))
+    (call name(assert) (and (and (==:bool (get-field (block
+                (def o#3 4:int)
+                (call name(Vec) (*:int var($cse0) (as var(o#3) int|int|)))).n) 40:int) (==:bool (get-field (block
+                (def o#4 2:int)
+                (call name(Vec) (call name(int) (/:double (convert[double] var($cse0)) (convert[double] (as var(o#4) int|int|)))))).n) 5:int)) (==:bool (get-field name(c).n) 8:int))))
 ```
 
 ## Non-tail recurse in reference-only function and class method

@@ -450,6 +450,21 @@ public final class HirRewriter {
                                 c.binding(),
                                 c.meta());
             }
+            case HirExpr.DirectStaticMethodCall c -> {
+                HirExpr nr = transform.apply(c.receiver());
+                List<HirExpr> na = rewriteList(c.args(), transform);
+                yield (nr == c.receiver() && na == c.args())
+                        ? c
+                        : new HirExpr.DirectStaticMethodCall(
+                                nr,
+                                c.memberName(),
+                                c.overloadAltIndex(),
+                                c.targetFunctionId(),
+                                c.externalTarget(),
+                                na,
+                                c.binding(),
+                                c.meta());
+            }
             case HirExpr.DirectThisMethodCall c -> {
                 HirExpr nr = transform.apply(c.receiver());
                 List<HirCallArg> na = rewriteCallArgs(c.args(), transform);

@@ -1,6 +1,5 @@
 package org.babblelang.opt.hir;
 
-import java.lang.reflect.Method;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Deque;
@@ -231,6 +230,8 @@ public final class HirSccpPass implements HirPass {
                 case HirExpr.JavaMethodCall jm -> evalJavaMethodCall(jm, flow, rewriting);
                 case HirExpr.CoreMethodCall cm -> evalCoreMethodCall(cm, flow, rewriting);
                 case HirExpr.DirectBabbleCall dc -> evalDirectBabbleCall(dc, flow, rewriting);
+                case HirExpr.DirectStaticMethodCall sc ->
+                        evalDirectStaticMethodCall(sc, flow, rewriting);
                 case HirExpr.DirectThisMethodCall mc ->
                         evalDirectThisMethodCall(mc, flow, rewriting);
                 default -> new Eval(evalChildren(expr, flow, rewriting), Lat.BOTTOM);
@@ -1750,26 +1751,17 @@ public final class HirSccpPass implements HirPass {
                     jm.receiver() != null && (!jm.target().isStatic() || !jm.pureStaticReceiver())
                             ? eval(jm.receiver(), flow, rewriting)
                             : new Eval(jm.receiver(), Lat.BOTTOM);
-            List<HirExpr> newArgs = null;
             List<Eval> argEvals = new ArrayList<>(jm.args().size());
-            for (int i = 0; i < jm.args().size(); i++) {
-                HirExpr old = jm.args().get(i);
-                Eval ev = eval(old, flow, rewriting);
-                argEvals.add(ev);
-                if (rewriting && ev.expr() != old) {
-                    if (newArgs == null) newArgs = new ArrayList<>(jm.args());
-                    newArgs.set(i, ev.expr());
-                }
-            }
+            List<HirExpr> na = evalExprList(jm.args(), argEvals, flow, rewriting);
             HirExpr.JavaMethodCall call =
-                    (rewriting && (recvEval.expr() != jm.receiver() || newArgs != null))
+                    (rewriting && (recvEval.expr() != jm.receiver() || na != jm.args()))
                             ? new HirExpr.JavaMethodCall(
                                     recvEval.expr(),
                                     jm.receiverText(),
                                     jm.selectorLine(),
                                     jm.pureStaticReceiver(),
                                     jm.target(),
-                                    newArgs != null ? newArgs : jm.args(),
+                                    na,
                                     jm.meta())
                             : jm;
             HirExpr folded = HirConstFolder.tryFoldJavaCall(call, module);
@@ -1781,14 +1773,11 @@ public final class HirSccpPass implements HirPass {
                 }
                 return new Eval(call, lat);
             }
-            // Range method calls resolved via JavaMethodCall
-            // (start/end/contains/isEmpty/step/reversed).
             if (recvEval.lat().state() == LatState.RANGE_VAL) {
-                Method m = call.target().method();
                 Eval rangeRes =
                         HirSccpBounds.evalRangeMethodCall(
                                 call,
-                                m.getName(),
+                                call.target().method().getName(),
                                 recvEval.lat().rangeBounds(),
                                 argEvals,
                                 flow,
@@ -1796,47 +1785,27 @@ public final class HirSccpPass implements HirPass {
                                 rewriting,
                                 rewrites,
                                 nextGuardId);
-                if (rangeRes != null) {
-                    return rangeRes;
-                }
+                if (rangeRes != null) return rangeRes;
             }
-            // Math.abs / Math.min / Math.max on integral scalars.
             Eval mathRes =
                     HirSccpBounds.evalIntegralMathCall(call, argEvals, module, rewriting, rewrites);
-            if (mathRes != null) {
-                return mathRes;
-            }
-            // Preserve any front-end axiom return bounds attached during HirBuilder (BIP047-I4).
-            PrimitiveKind rk = call.meta().kind();
-            if (IntBounds.isDiscreteIntegral(rk)) {
-                IntBounds axB = call.meta().bounds();
-                return new Eval(call, Lat.ofBounds(axB != null ? axB : IntBounds.full(rk), rk));
-            }
-            return new Eval(call, Lat.BOTTOM);
+            if (mathRes != null) return mathRes;
+            return finishIntegralMetaEval(call);
         }
 
         private Eval evalCoreMethodCall(HirExpr.CoreMethodCall cm, Flow flow, boolean rewriting) {
             Eval recvEval = eval(cm.receiver(), flow, rewriting);
-            List<HirExpr> newArgs = null;
             List<Eval> argEvals = new ArrayList<>(cm.args().size());
-            for (int i = 0; i < cm.args().size(); i++) {
-                HirExpr old = cm.args().get(i);
-                Eval ev = eval(old, flow, rewriting);
-                argEvals.add(ev);
-                if (rewriting && ev.expr() != old) {
-                    if (newArgs == null) newArgs = new ArrayList<>(cm.args());
-                    newArgs.set(i, ev.expr());
-                }
-            }
+            List<HirExpr> na = evalExprList(cm.args(), argEvals, flow, rewriting);
             HirExpr.CoreMethodCall call =
-                    (rewriting && (recvEval.expr() != cm.receiver() || newArgs != null))
+                    (rewriting && (recvEval.expr() != cm.receiver() || na != cm.args()))
                             ? new HirExpr.CoreMethodCall(
                                     recvEval.expr(),
                                     cm.receiverText(),
                                     cm.selectorLine(),
                                     cm.coreKind(),
                                     cm.memberName(),
-                                    newArgs != null ? newArgs : cm.args(),
+                                    na,
                                     cm.meta())
                             : cm;
             if (recvEval.lat().state() == LatState.RANGE_VAL) {
@@ -1851,10 +1820,12 @@ public final class HirSccpPass implements HirPass {
                                 rewriting,
                                 rewrites,
                                 nextGuardId);
-                if (rangeRes != null) {
-                    return rangeRes;
-                }
+                if (rangeRes != null) return rangeRes;
             }
+            return finishIntegralMetaEval(call);
+        }
+
+        private Eval finishIntegralMetaEval(HirExpr call) {
             PrimitiveKind rk = call.meta().kind();
             if (IntBounds.isDiscreteIntegral(rk)) {
                 IntBounds axB = call.meta().bounds();
@@ -1863,44 +1834,79 @@ public final class HirSccpPass implements HirPass {
             return new Eval(call, Lat.BOTTOM);
         }
 
-        private Eval evalDirectBabbleCall(
-                HirExpr.DirectBabbleCall dc, Flow flow, boolean rewriting) {
-            Eval calleeEval = eval(dc.callee(), flow, rewriting);
+        private List<HirExpr> evalExprList(
+                List<HirExpr> args, List<Eval> outEvals, Flow flow, boolean rewriting) {
             List<HirExpr> newArgs = null;
-            for (int i = 0; i < dc.args().size(); i++) {
-                HirExpr old = dc.args().get(i);
+            for (int i = 0; i < args.size(); i++) {
+                HirExpr old = args.get(i);
                 Eval ev = eval(old, flow, rewriting);
+                if (outEvals != null) outEvals.add(ev);
                 if (rewriting && ev.expr() != old) {
-                    if (newArgs == null) newArgs = new ArrayList<>(dc.args());
+                    if (newArgs == null) newArgs = new ArrayList<>(args);
                     newArgs.set(i, ev.expr());
                 }
             }
-            HirExpr.DirectBabbleCall call =
-                    (rewriting && (calleeEval.expr() != dc.callee() || newArgs != null))
-                            ? new HirExpr.DirectBabbleCall(
-                                    calleeEval.expr(),
-                                    dc.targetFunctionId(),
-                                    dc.externalTarget(),
-                                    newArgs != null ? newArgs : dc.args(),
-                                    dc.binding(),
-                                    dc.meta())
-                            : dc;
+            return newArgs != null ? newArgs : args;
+        }
+
+        private Eval finishDirectCallEval(
+                HirExpr call,
+                LoweringTargets.ExportedFunctionTarget ext,
+                int targetFnId,
+                boolean rewriting) {
             PrimitiveKind rk = call.meta().kind();
             if (IntBounds.isDiscreteIntegral(rk) && call.meta().wideningRank() < 0) {
                 IntBounds retB =
-                        call.externalTarget() != null
-                                ? call.externalTarget().returnBounds()
-                                : fnReturnBounds.get(call.targetFunctionId());
-                if (retB == null) {
-                    retB = call.meta().bounds();
-                }
+                        ext != null
+                                ? ext.returnBounds()
+                                : (targetFnId >= 0 ? fnReturnBounds.get(targetFnId) : null);
+                if (retB == null) retB = call.meta().bounds();
                 if (retB != null) {
-                    HirExpr annotated = HirSccpBounds.attachBounds(call, retB, rk, rewriting);
-                    return new Eval(annotated, Lat.ofBounds(retB, rk));
+                    return new Eval(
+                            HirSccpBounds.attachBounds(call, retB, rk, rewriting),
+                            Lat.ofBounds(retB, rk));
                 }
                 return new Eval(call, Lat.ofBounds(IntBounds.full(rk), rk));
             }
             return new Eval(call, Lat.BOTTOM);
+        }
+
+        private Eval evalDirectBabbleCall(
+                HirExpr.DirectBabbleCall dc, Flow flow, boolean rewriting) {
+            Eval calleeEval = eval(dc.callee(), flow, rewriting);
+            List<HirExpr> na = evalExprList(dc.args(), null, flow, rewriting);
+            HirExpr.DirectBabbleCall call =
+                    (rewriting && (calleeEval.expr() != dc.callee() || na != dc.args()))
+                            ? new HirExpr.DirectBabbleCall(
+                                    calleeEval.expr(),
+                                    dc.targetFunctionId(),
+                                    dc.externalTarget(),
+                                    na,
+                                    dc.binding(),
+                                    dc.meta())
+                            : dc;
+            return finishDirectCallEval(
+                    call, call.externalTarget(), call.targetFunctionId(), rewriting);
+        }
+
+        private Eval evalDirectStaticMethodCall(
+                HirExpr.DirectStaticMethodCall sc, Flow flow, boolean rewriting) {
+            Eval recvEval = eval(sc.receiver(), flow, rewriting);
+            List<HirExpr> na = evalExprList(sc.args(), null, flow, rewriting);
+            HirExpr.DirectStaticMethodCall call =
+                    (rewriting && (recvEval.expr() != sc.receiver() || na != sc.args()))
+                            ? new HirExpr.DirectStaticMethodCall(
+                                    recvEval.expr(),
+                                    sc.memberName(),
+                                    sc.overloadAltIndex(),
+                                    sc.targetFunctionId(),
+                                    sc.externalTarget(),
+                                    na,
+                                    sc.binding(),
+                                    sc.meta())
+                            : sc;
+            return finishDirectCallEval(
+                    call, call.externalTarget(), call.targetFunctionId(), rewriting);
         }
 
         private Eval evalDirectThisMethodCall(
@@ -1932,19 +1938,7 @@ public final class HirSccpPass implements HirPass {
                                     mc.callSite(),
                                     mc.meta())
                             : mc;
-            PrimitiveKind rk = call.meta().kind();
-            if (IntBounds.isDiscreteIntegral(rk) && call.meta().wideningRank() < 0) {
-                IntBounds retB =
-                        call.targetFunctionId() >= 0
-                                ? fnReturnBounds.get(call.targetFunctionId())
-                                : call.meta().bounds();
-                if (retB != null) {
-                    HirExpr annotated = HirSccpBounds.attachBounds(call, retB, rk, rewriting);
-                    return new Eval(annotated, Lat.ofBounds(retB, rk));
-                }
-                return new Eval(call, Lat.ofBounds(IntBounds.full(rk), rk));
-            }
-            return new Eval(call, Lat.BOTTOM);
+            return finishDirectCallEval(call, null, call.targetFunctionId(), rewriting);
         }
 
         private Eval commitFold(HirExpr cur, HirExpr.Const fc, boolean rewriting) {

@@ -181,8 +181,38 @@ public final class ModuleInterface {
         return classJvmNames;
     }
 
+    public Map<String, LoweringTargets.ExportedFunctionTarget> exportedFunctions() {
+        return exportedFunctions;
+    }
+
     public LoweringTargets.ExportedFunctionTarget exportedFunction(String exportName) {
         return exportName != null ? exportedFunctions.get(exportName) : null;
+    }
+
+    public LoweringTargets.ExportedFunctionTarget exportedFunctionOverload(
+            String exportName, int altIndex) {
+        return exportName != null && altIndex >= 0
+                ? exportedFunctions.get(exportName + "$" + altIndex)
+                : null;
+    }
+
+    public LoweringTargets.ExportedFunctionTarget exportedStaticMethod(
+            String typeId, String memberName) {
+        return typeId != null && memberName != null
+                ? exportedFunctions.get(staticMethodExportKey(typeId, memberName, -1))
+                : null;
+    }
+
+    public LoweringTargets.ExportedFunctionTarget exportedStaticMethodOverload(
+            String typeId, String memberName, int altIndex) {
+        return typeId != null && memberName != null && altIndex >= 0
+                ? exportedFunctions.get(staticMethodExportKey(typeId, memberName, altIndex))
+                : null;
+    }
+
+    public static String staticMethodExportKey(String typeId, String memberName, int altIndex) {
+        String base = "@static:" + typeId + "#" + memberName;
+        return altIndex >= 0 ? base + "$" + altIndex : base;
     }
 
     void setTypeHierarchies(Map<String, LoweringTargets.TypeHierarchyInfo> hierarchies) {

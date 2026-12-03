@@ -178,6 +178,33 @@ public final class HirPurity {
                         && isFunctionPureNothrowTerminating(
                                 fn, c.meta().effects(), module, visitingFns);
             }
+            case HirExpr.DirectStaticMethodCall c -> {
+                if (!isPureNothrowTerminating(c.receiver(), module, visitingFns)
+                        || !allPureNothrowTerminating(c.args(), module, visitingFns)) {
+                    yield false;
+                }
+                if (c.externalTarget() != null) {
+                    LoweringTargets.ExportedFunctionTarget ext = c.externalTarget();
+                    EffectSet callFx = c.meta().effects();
+                    EffectSet fnFx = ext.effects();
+                    yield !ext.hasMutParam()
+                            && callFx.isPure()
+                            && callFx.isNothrow()
+                            && callFx.terminating()
+                            && (fnFx == null
+                                    || (fnFx.isPure() && fnFx.isNothrow() && fnFx.terminating()));
+                }
+                if (!(c.receiver() instanceof HirExpr.NameRead nr
+                        && nr.finalBinding()
+                        && nr.definitelyDefined())) {
+                    yield false;
+                }
+                HirFunction fn = module.function(c.targetFunctionId());
+                yield fn != null
+                        && isCallSitePure(fn, c.meta().effects())
+                        && isFunctionPureNothrowTerminating(
+                                fn, c.meta().effects(), module, visitingFns);
+            }
             case HirExpr.JavaMethodCall c -> {
                 if (c.target().isStatic()) {
                     if (!c.pureStaticReceiver()
@@ -538,6 +565,20 @@ public final class HirPurity {
                     return false;
                 }
             }
+        } else if (expr instanceof HirExpr.DirectStaticMethodCall c) {
+            EffectSet fx;
+            if (c.externalTarget() != null) {
+                fx = c.externalTarget().effects();
+                if (!fx.isDeterministic() || !c.meta().effects().isDeterministic()) {
+                    return false;
+                }
+            } else {
+                HirFunction fn = module.function(c.targetFunctionId());
+                fx = fn != null ? fn.effects() : c.meta().effects();
+                if (!fx.isDeterministic()) {
+                    return false;
+                }
+            }
         } else if (expr instanceof HirExpr.DirectThisMethodCall c) {
             HirFunction fn =
                     c.targetFunctionId() >= 0 ? module.function(c.targetFunctionId()) : null;
@@ -604,6 +645,22 @@ public final class HirPurity {
 
     private static boolean hasAlgebraicCallEffect(HirExpr expr, Effect prop, HirModule module) {
         if (expr instanceof HirExpr.DirectBabbleCall c) {
+            EffectSet calleeFx;
+            if (c.externalTarget() != null) {
+                if (c.externalTarget().hasMutParam()) {
+                    return false;
+                }
+                calleeFx = c.externalTarget().effects();
+            } else {
+                HirFunction fn = module.function(c.targetFunctionId());
+                if (fn == null) {
+                    return false;
+                }
+                calleeFx = fn.effects();
+            }
+            return hasPureDetProp(calleeFx, prop) || hasPureDetProp(c.meta().effects(), prop);
+        }
+        if (expr instanceof HirExpr.DirectStaticMethodCall c) {
             EffectSet calleeFx;
             if (c.externalTarget() != null) {
                 if (c.externalTarget().hasMutParam()) {
