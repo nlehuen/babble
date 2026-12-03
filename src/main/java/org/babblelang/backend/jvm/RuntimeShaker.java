@@ -135,6 +135,9 @@ final class RuntimeShaker {
                                 apply(a.value());
                                 return expr;
                             }
+                            case HirExpr.SuperCall sc -> {
+                                recordTypeRef(sc.superTypeRef(), used, flags);
+                            }
                             default -> {}
                         }
                         HirRewriter.rewriteChildren(expr, this);
@@ -149,7 +152,31 @@ final class RuntimeShaker {
                     }
                     return stmts;
                 });
+        for (org.babblelang.ir.hir.HirClass cls : hir.classes().values()) {
+            for (org.babblelang.ir.hir.HirTypeRef tr : cls.implementedTypes()) {
+                recordTypeRef(tr, used, flags);
+            }
+        }
+        for (org.babblelang.ir.hir.HirInterface iface : hir.interfaces().values()) {
+            for (org.babblelang.ir.hir.HirTypeRef tr : iface.extendedTypes()) {
+                recordTypeRef(tr, used, flags);
+            }
+        }
         return new CompiledBabbleScript.AotUsage(flags[0], flags[1], used);
+    }
+
+    private static void recordTypeRef(
+            org.babblelang.ir.hir.HirTypeRef tr, Set<String> used, boolean[] flags) {
+        if (tr == null || tr.rootVar() != null || tr.path().isEmpty()) {
+            return;
+        }
+        String root = tr.path().get(0);
+        if (Implicits.isImplicit(root)) {
+            used.add(root);
+            if ("java".equals(root) || "javax".equals(root)) {
+                flags[1] = true;
+            }
+        }
     }
 
     /**

@@ -14,7 +14,7 @@ export def SkyBackground = class (
 ) implements Background (
     def sample = fn (r: Ray): Vec3 -> (
         def a: double = 0.5 * (r.dir.unit().y + 1.0)
-        this.bottom * (1.0 - a) + this.top * a
+        this.bottom.lerp(this.top, a)
     )
 )
 

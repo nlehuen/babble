@@ -3,15 +3,15 @@
 def Scene = import("../core/scene.ba").Scene
 
 export def PixelSink = interface (
-    def begin: fn io (width: int, height: int): null
-    def setPixel: fn io (x: int, y: int, r: int, g: int, b: int): null
-    def endRow = fn io (y: int): null -> (null)
-    def finish = fn io (): null -> (null)
+    def begin: fn io mut (width: int, height: int): null
+    def setPixel: fn io mut (x: int, y: int, r: int, g: int, b: int): null
+    def endRow = fn io mut (y: int): null -> (null)
+    def finish = fn io mut (): null -> (null)
 )
 
 export def renderSequential = fn io (
     scene: Scene,
-    sink: PixelSink,
+    mut sink: PixelSink,
     seed: int = scene.defaultSeed
 ): null -> (
     def cam = scene.camera

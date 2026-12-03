@@ -4,7 +4,8 @@
 def math = import("std/math")
 def Vec3 = import("vec3.ba").Vec3
 def Ray = import("ray.ba").Ray
-def Interval = import("interval.ba").Interval
+
+export def Interval = record (min: double, max: double) ()
 
 export def AABB = record (
     minX: double, maxX: double,

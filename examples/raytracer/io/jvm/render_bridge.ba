@@ -2,9 +2,9 @@
 ;; Dispatches Scene, Hittable, and HittableList targets, applies HTTP camera/render
 ;; overrides, and returns java.awt.image.BufferedImage directly to Java.
 
+def math = import("std/math")
 def core = import("../../core/core.ba")
 def png = import("png.ba")
-def math = core.math
 def Vec3 = core.Vec3
 def Camera = core.Camera
 def Scene = core.Scene

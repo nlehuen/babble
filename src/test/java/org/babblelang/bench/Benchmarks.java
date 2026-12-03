@@ -44,6 +44,7 @@ public final class Benchmarks {
      */
     private static final String ARGON =
             """
+            def Rng = import("std/sys").Lcg32
             def core = import("core/core.ba")
             def cover = import("scenes/weekend_cover.ba")
             def run = fn (): double -> (
@@ -51,7 +52,7 @@ public final class Benchmarks {
                 def cam = scene.camera
                 var sum: double = 0.0
                 for j in 0..<cam.imageHeight then (
-                    def rng: core.Rng = core.Rng.forRow(scene.defaultSeed, j)
+                    def rng: Rng = Rng.forRow(scene.defaultSeed, j)
                     for i in 0..<cam.imageWidth then (
                         def c: core.Vec3 = cam.renderPixel(i, j, scene.world, rng)
                         sum += c.x + c.y + c.z

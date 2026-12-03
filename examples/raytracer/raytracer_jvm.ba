@@ -15,28 +15,18 @@
         java -jar target/babble-1.0-SNAPSHOT.jar examples/raytracer/raytracer_jvm.ba sdf-cube sdf_cube.png 800 96 16
 ;;)
 
+def io = import("std/io")
+def sys = import("std/sys")
+def cli = import("io/cli.ba")
 def registry = import("scenes/registry.ba")
 def png = import("io/jvm/png.ba")
 
-def argStr = fn (index: int, fallback: string): string -> (
-    if index < args.size() then (
-        def raw = args.get(index)
-        if raw != null then (raw) else (fallback)
-    ) else (
-        fallback
-    )
-)
-
-def argInt = fn (index: int, fallback: int): int -> (
-    if index < args.size() then (int(args.get(index))) else (fallback)
-)
-
-def sceneName: string = argStr(0, "cover")
-def defaultOut: string = "examples/raytracer/assets/" + sceneName + ".png"
-def outputPath: string = argStr(1, defaultOut)
-def width: int = argInt(2, 0)
-def samples: int = argInt(3, 0)
-def threads: int = argInt(4, 16)
+def sceneName: string = cli.argStr(0, "cover")
+def defaultOut: string = io.Path("examples/raytracer/assets").join(sceneName + ".png").raw
+def outputPath: string = cli.argStr(1, defaultOut)
+def width: int = cli.argInt(2, 0)
+def samples: int = cli.argInt(3, 0)
+def threads: int = cli.argInt(4, sys.runtimeInfo().cpuCount)
 
 def scene = registry.buildScene(
     name: sceneName,

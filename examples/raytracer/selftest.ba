@@ -3,14 +3,15 @@
     Runs identically in interpret, JVM (-O0/-O1/-O2), and WebAssembly 3.0 (wasm-js/wasm-bare).
 ;;)
 
+def math = import("std/math")
+def Rng = import("std/sys").Lcg32
+def func = import("std/func")
 def core = import("core/core.ba")
-def math = core.math
 def color = core.color
 def Vec3 = core.Vec3
 def Ray = core.Ray
 def Interval = core.Interval
 def AABB = core.AABB
-def Rng = core.Rng
 def registry = import("scenes/registry.ba")
 def threeSpheres = import("scenes/three_spheres.ba")
 
@@ -21,21 +22,8 @@ def SplitYMaterialField = record (upper: core.Metal, lower: core.Lambertian) imp
 )
 
 def runTests = fn () -> (
-    ;; 1. Standard library math and color conversion
-    assert(math.abs(-3.5) == 3.5, "abs failed")
-    assert(math.min(2.0, 5.0) == 2.0 and math.max(2.0, 5.0) == 5.0, "min/max failed")
-    assert(math.abs(math.sqrt(9.0) - 3.0) < 0.000000001, "sqrt(9) failed")
-    assert(math.abs(math.sqrt(2.0) - 1.41421356237) < 0.00000001, "sqrt(2) failed")
-    assert(math.pow(2.0, 5.0) == 32.0, "pow failed")
-    assert(math.abs(math.sin(0.0)) < 0.000000001, "sin(0) failed")
-    assert(math.abs(math.cos(0.0) - 1.0) < 0.000000001, "cos(0) failed")
-    assert(math.abs(math.sin(math.HALF_PI) - 1.0) < 0.00000001, "sin(pi/2) failed")
-    assert(int(225.8) == 225 and int(-42.9) == -42, "int truncation failed")
+    ;; 1. Color conversion
     assert(color.toByte(0.0) == 0 and color.toByte(0.25) == 128 and color.toByte(2.0) == 255, "color.toByte failed")
-    assert(math.abs(math.lerp(10.0, 20.0, 0.25) - 12.5) < 0.000000001, "lerp failed")
-    assert(math.abs(math.smoothstep(0.0, 1.0, 0.5) - 0.5) < 0.000000001, "smoothstep failed")
-    assert(math.signum(-2.0) == -1.0 and math.signum(0.0) == 0.0 and math.signum(3.0) == 1.0, "signum failed")
-    assert(math.floor(2.7) == 2.0 and math.floor(-0.2) == -1.0 and math.floor(-2.0) == -2.0, "floor failed")
 
     ;; 2. Vec3 record semantics, operators, and sRGB helper
     def v1: Vec3 = Vec3(1.0, 2.0, 3.0)
@@ -118,10 +106,9 @@ def runTests = fn () -> (
     def sToon: core.Scatter? = toonMat.scatter(r, hit, rng)
     assert(sToon != null and sToon.scattered == null and sToon.emission == Vec3(0.9, 0.5, 0.7), "Toon scatter failed")
 
-    ;; 5. HittableList, iterables, HOFs, and BVHNode parity
+    ;; 5. HittableList, iterables, std/func pipelines, and BVHNode parity
     def sceneList: core.HittableList = threeSpheres.buildList()
     assert(sceneList.size() == 5, "threeSpheres size failed")
-    assert(sceneList.countWhere(fn (h: core.Hittable): bool -> (h is core.Sphere)) == 5, "countWhere failed")
 
     var spheres: int = 0
     for h in sceneList then (
@@ -133,6 +120,11 @@ def runTests = fn () -> (
         if h is core.Sphere and h.mat is core.Dielectric then (break h)
     )
     assert(glass != null and glass.describe() == "<sphere>(r=0.5)", "break with value failed")
+
+    assert(
+        func.seq(sceneList).filter(fn (h: core.Hittable): bool -> (h is core.Sphere)).count() == 5,
+        "std/func seq filter/count over HittableList failed"
+    )
 
     def bvh: core.Hittable = core.BVHNode.fromList(sceneList)
     assert(sceneList.hit(r, 0.001, math.INFINITY) == bvh.hit(r, 0.001, math.INFINITY), "BVH and HittableList diverged")

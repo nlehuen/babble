@@ -15,28 +15,16 @@
     Then open http://127.0.0.1:8080/wasm_canvas.html.
 ;;)
 
+def cli = import("io/cli.ba")
 def registry = import("scenes/registry.ba")
 def sink = import("io/sink.ba")
 def CanvasSink = import("io/wasm/canvas.ba").CanvasSink
 
-def argStr = fn (index: int, fallback: string): string -> (
-    if index < args.size() then (
-        def raw = args.get(index)
-        if raw != null then (raw) else (fallback)
-    ) else (
-        fallback
-    )
-)
-
-def argInt = fn (index: int, fallback: int): int -> (
-    if index < args.size() then (int(args.get(index))) else (fallback)
-)
-
-def sceneName: string = argStr(0, "cover")
-def width: int = argInt(1, 200)
-def samples: int = argInt(2, 8)
-def maxDepth: int = argInt(3, 12)
-def gridRadius: int = argInt(4, 3)
+def sceneName: string = cli.argStr(0, "cover")
+def width: int = cli.argInt(1, 200)
+def samples: int = cli.argInt(2, 8)
+def maxDepth: int = cli.argInt(3, 12)
+def gridRadius: int = cli.argInt(4, 3)
 
 def scene = registry.buildScene(
     name: sceneName,
@@ -46,6 +34,7 @@ def scene = registry.buildScene(
     gridRadius: gridRadius
 )
 
-sink.renderSequential(scene, CanvasSink())
+def canvas = CanvasSink()
+sink.renderSequential(scene, canvas)
 
 "" + scene.camera.imageWidth + "x" + scene.camera.imageHeight

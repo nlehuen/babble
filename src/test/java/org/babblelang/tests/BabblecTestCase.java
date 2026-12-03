@@ -466,6 +466,34 @@ public class BabblecTestCase {
         }
     }
 
+    @Test
+    public void aotShakerRetainsJavaImplicitForImplementedJavaInterfaces() throws Exception {
+        file(
+                "main.ba",
+                """
+                def SingleIter = class () implements Iterator of int (
+                    private var done: bool = false
+                    def hasNext = fn (): bool -> (not this.done)
+                    def next = fn mut (): int -> (
+                        this.done = true
+                        42
+                    )
+                )
+                def SingleBox = class () implements Iterable of int (
+                    def iterator = fn (): Iterator of int -> (SingleIter())
+                )
+                var total = 0
+                for x in SingleBox() then (
+                    total += x
+                )
+                println(total)
+                """);
+        ProgramIndex index = compile("main.ba", "iter.jar");
+        Assertions.assertEquals("babble.$Implicits", index.implicitsClass());
+        Run out = run("iter.jar");
+        Assertions.assertEquals(new Run(0, "42\n", ""), out);
+    }
+
     private static boolean hasLocalVariableTable(Path jarPath, String entryName) throws Exception {
         boolean[] found = {false};
         try (JarFile jar = new JarFile(jarPath.toFile())) {

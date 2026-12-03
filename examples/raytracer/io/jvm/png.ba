@@ -1,6 +1,8 @@
 ;; Thin JVM-only IO & multi-threaded execution adapter (BufferedImage, ImageIO, Thread).
 ;; This is the only module in the raytracer that calls java.* / javax.* APIs.
 
+def sys = import("std/sys")
+def time = import("std/time")
 def color = import("../../core/color.ba")
 def Scene = import("../../core/scene.ba").Scene
 
@@ -53,11 +55,11 @@ export def renderBufferedImage = fn io (
 export def renderPng = fn io (
     shared scene: Scene,
     outputPath: string,
-    threads: int = 16,
+    threads: int = sys.runtimeInfo().cpuCount,
     seed: int = scene.defaultSeed
 ): long -> (
-    def started: long = java.lang.System.currentTimeMillis()
+    def started = time.clock.now()
     def image = renderBufferedImage(scene, threads, seed)
     javax.imageio.ImageIO.write(image, "png", java.io.File(outputPath))
-    java.lang.System.currentTimeMillis() - started
+    time.clock.now().since(started).inMillis()
 )

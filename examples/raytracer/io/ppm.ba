@@ -1,17 +1,35 @@
-;; Portable ASCII P3 PPM pixel sink (works across interpret, JVM, AOT jar, and Wasm Node.js).
+;; Portable ASCII P3 PPM pixel sink backed by std/io.BufferedWriter and std/text.StringBuilder.
+;; Works identically across interpret, JVM, AOT jar, and Wasm Node.js.
 
+def io = import("std/io")
+def text = import("std/text")
 def PixelSink = import("sink.ba").PixelSink
 
-export def PpmSink = class (def out: java.lang.Appendable = STDOUT) implements PixelSink (
-    def begin = fn io (width: int, height: int): null -> (
-        println("P3", to: this.out)
-        println(width, " ", height, to: this.out)
-        println(255, to: this.out)
+export def PpmSink = class (shared out: io.Writer = io.stdout) implements PixelSink (
+    private def writer: io.BufferedWriter = io.BufferedWriter(out, 8192)
+    private def rowBuf: text.StringBuilder = text.StringBuilder(2048)
+
+    def begin = fn io mut (width: int, height: int): null -> (
+        this.writer.writeLine("P3")
+        this.writer.writeLine("" + width + " " + height)
+        this.writer.writeLine("255")
         null
     )
 
-    def setPixel = fn io (x: int, y: int, r: int, g: int, b: int): null -> (
-        println("" + r + " " + g + " " + b, to: this.out)
+    def setPixel = fn io mut (x: int, y: int, r: int, g: int, b: int): null -> (
+        this.rowBuf.append("" + r + " " + g + " " + b)
+        this.rowBuf.appendChar('\n')
+        null
+    )
+
+    def endRow = fn io mut (y: int): null -> (
+        this.writer.writeString(this.rowBuf.toString())
+        this.rowBuf.clear()
+        null
+    )
+
+    def finish = fn io mut (): null -> (
+        this.writer.flush()
         null
     )
 )

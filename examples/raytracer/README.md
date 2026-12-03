@@ -14,10 +14,10 @@ Every scene renders **byte-for-byte identically** across `interpret`, compiled J
 
 ```mermaid
 flowchart LR
-    Core["core/<br/>100% pure Babble (WASM_BARE)<br/>math, rng, vec3, ray, aabb,<br/>materials, geometry/, camera, scene"]
+    Core["core/<br/>100% pure Babble (WASM_BARE)<br/>std/math, std/sys, std/collections, std/func,<br/>vec3, ray, aabb, materials, geometry/, camera, scene"]
     Scenes["scenes/<br/>100% pure Babble (WASM_BARE)<br/>weekend_cover, three_spheres,<br/>triceratops, cornell_box, sdf_cube, registry"]
-    IO_PPM["io/sink.ba + io/ppm.ba<br/>Portable STDOUT PPM (JVM + Wasm)"]
-    IO_JVM["io/jvm/png.ba<br/>JVM Thread pool + BufferedImage + PNG"]
+    IO_PPM["io/cli.ba + io/sink.ba + io/ppm.ba<br/>Portable std/sys + std/text + std/io PPM (JVM + Wasm)"]
+    IO_JVM["io/jvm/png.ba<br/>std/time + std/sys + JVM Thread pool + BufferedImage + PNG"]
     IO_WASM["io/wasm/canvas.ba<br/>axiom wasm.canvas.*"]
 
     Scenes --> Core
@@ -29,10 +29,10 @@ flowchart LR
 ### Layers
 
 1. **`core/` — Rendering engine, materials, and geometries (`WASM_BARE`-clean)**
-   - **Numerics & RNG (`std/math`, `std/sys.Lcg32`)**: Uses the portable standard library directly — `std/math` (`StrictMath`/IEEE-754 on JVM, bit-exact `fdlibm` on Wasm) and `std/sys.Lcg32` (deterministic 32-bit LCG with per-scanline `Lcg32.forRow(seed, y)` so 1-thread and 16-thread renders match bit-for-bit).
-   - **Math & Interfaces**: `vec3.ba` (`record Vec3` with `Vec3.srgb`), `ray.ba`, `interval.ba`, flat 6-double `aabb.ba`, `interfaces.ba` (`Describable`, `Scatter`, `AreaLight`, `Material`, `HitRecord`, `Hittable`, `emptyHittable`), `color.ba`, `background.ba` (`SkyBackground`, `SolidBackground`).
+   - **Standard Library (`std/math`, `std/sys`, `std/collections`, `std/func`, `std/atoms`)**: Uses Babble's portable standard library directly — `std/math` (`StrictMath`/IEEE-754 on JVM, bit-exact `fdlibm` on Wasm), `std/sys.Lcg32` (deterministic 32-bit LCG with per-scanline `Lcg32.forRow(seed, y)` so single- and multi-threaded renders match bit-for-bit), `std/collections.copyOf`, `std/func.partition`, and auto-imported `Iterable`.
+   - **Math & Interfaces**: `vec3.ba` (`record Vec3` with `Vec3.srgb`), `ray.ba`, flat 6-double `aabb.ba` (with unboxed `Interval` slab span), `interfaces.ba` (`Describable`, `Scatter`, `AreaLight`, `Material`, `HitRecord`, `Hittable`, `emptyHittable`), `color.ba`, `background.ba` (`SkyBackground`, `SolidBackground`).
    - **Core Material Library (`materials.ba`)**: Immutable `record` materials implementing `Material` — `Lambertian`, `Metal`, `Dielectric`, `Emissive`, and `Toon`.
-   - **Core Geometry Library (`geometry/`)**: `Sphere`, planar `Quad` & 6-sided `Box`, rigid-body `Translate` & `RotateY` transforms, oriented `Ellipsoid`, analytic tapered `RoundCone` (+ `addQuadraticBezierTube`), Fourier-contoured 3D `SculptedLobe`, Signed Distance Fields ([Inigo Quilez — Distance Functions](https://iquilezles.org/articles/distfunctions/), `sdf.ba`: `SdfSphere`, `SdfEllipsoid`, `SdfRoundCone`, `SdfBox`, `SdfRoundBox`, `SdfBoxFrame`, `SdfTorus`, `SdfCapsule`, `SdfCylinder`, `SdfOctahedron`, `SdfFn`; `sdf_ops.ba`: exact & C1 smooth CSG Booleans, `SdfRound`, `SdfOnion`, rigid/scale/twist transforms), sphere-tracing `RaymarchedSdf` ([Inigo Quilez — Raymarching Distance Fields](https://iquilezles.org/articles/raymarchingdf/), `raymarched_sdf.ba`, with AABB slab clipping, signed interior refraction, 4-tap [tetrahedral SDF normals](https://iquilezles.org/articles/normalsSDF/), zero-allocation per-hit `MaterialField`, and optional view-independent 3D near-miss cartoon silhouette outlining via `outlineMat` / `outlineWidth`), pure-Babble `HittableList`, and pure-Babble `BVHNode`.
+   - **Core Geometry Library (`geometry/`)**: `Sphere`, planar `Quad` & 6-sided `Box`, rigid-body `Translate` & `RotateY` transforms, oriented `Ellipsoid`, analytic tapered `RoundCone` (+ `addQuadraticBezierTube`), Fourier-contoured 3D `SculptedLobe`, Signed Distance Fields ([Inigo Quilez — Distance Functions](https://iquilezles.org/articles/distfunctions/), `sdf.ba`: `SdfSphere`, `SdfEllipsoid`, `SdfRoundCone`, `SdfBox`, `SdfRoundBox`, `SdfBoxFrame`, `SdfTorus`, `SdfCapsule`, `SdfCylinder`, `SdfOctahedron`, `SdfFn`; `sdf_ops.ba`: exact & C1 smooth CSG Booleans, `SdfRound`, `SdfOnion`, rigid/scale/twist transforms), sphere-tracing `RaymarchedSdf` ([Inigo Quilez — Raymarching Distance Fields](https://iquilezles.org/articles/raymarchingdf/), `raymarched_sdf.ba`, with AABB slab clipping, signed interior refraction, 4-tap [tetrahedral SDF normals](https://iquilezles.org/articles/normalsSDF/), zero-allocation per-hit `MaterialField`, and optional view-independent 3D near-miss cartoon silhouette outlining via `outlineMat` / `outlineWidth`), pure-Babble `HittableList` (`implements Hittable, Iterable of Hittable`), and pure-Babble `BVHNode`.
    - **Rendering (`camera.ba`, `scene.ba`, `core.ba`)**: Pure thin-lens `Camera` with optional direct area-light sampling (Next Event Estimation) and `BIP017` effect-polymorphic `renderRow` (`fn calling emit`), plus `Scene` record bundling world, camera, and seed.
 2. **`scenes/` — Pure scene definitions (`WASM_BARE`-clean)**
    - `weekend_cover.ba` (*Ray Tracing in One Weekend* Ch. 14 22×22 marble cover scene)
@@ -42,8 +42,8 @@ flowchart LR
    - `sdf_cube.ba` (Sculpted CSG Cube Hero — sphere-traced carved rounded cube with smooth Boolean cutouts, chrome box-frame ribs, gold-inlaid cavity via `MaterialField`, nested refractive glass crystal & glowing core, smooth-blended copper torus sculpture, and twisted metallic pillar on a procedural studio tile floor)
    - `registry.ba` (`match`-based lookup by scene name)
 3. **`io/` — Thin target-specific IO & execution adapters**
-   - `io/sink.ba` & `io/ppm.ba`: Pure-Babble `PixelSink` interface, sequential scanline driver, and portable ASCII `P3` PPM writer (`STDOUT`).
-   - `io/jvm/png.ba`: Thin JVM-only adapter (~60 lines) — the **only** module using `java.*`/`javax.*` (`Thread`, `AtomicInteger`, `BufferedImage`, `ImageIO`).
+   - `io/cli.ba`, `io/sink.ba`, and `io/ppm.ba`: Shared `std/sys.args` + `std/text.parseInt` CLI parsing, `PixelSink` interface, sequential scanline driver, and portable buffered ASCII `P3` PPM writer (`std/io.BufferedWriter(io.stdout)` + `std/text.StringBuilder`).
+   - `io/jvm/png.ba`: Thin JVM-only adapter (~65 lines) using `std/time.clock` and `std/sys.runtimeInfo().cpuCount` — the **only** module using `java.*`/`javax.*` (`Thread`, `AtomicInteger`, `BufferedImage`, `ImageIO`).
    - `io/wasm/canvas.ba`: Thin Wasm-only adapter (~20 lines) — the **only** module declaring `axiom wasm.canvas.*`.
 
 ## Running
