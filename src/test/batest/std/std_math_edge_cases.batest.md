@@ -226,3 +226,59 @@ assert(nan(sg(NAN)) and sg(0.0) == 0.0 and sg(2.0) == 1.0 and sg(-2.0) == -1.0)
 assert(tr(-2.7) == -2.0 and tr(2.7) == 2.0)
 assert(sm(0.0, 1.0, -1.0) == 0.0 and sm(0.0, 1.0, 2.0) == 1.0 and sm(0.0, 1.0, 0.5) == 0.5)
 ```
+
+## Huge trigonometric arguments reduce like StrictMath without throwing (BIP032 round 23)
+
+The portable reduction overflowed `long` past `2^63` inside `nothrow` code and lost all precision past `2^20 * pi/2`; it now runs fdlibm's Payne-Hanek `__kernel_rem_pio2`.
+
+```babble
+def safe = fn nothrow (x: double): double -> (m.sin(x) + m.cos(x) + m.tan(x))
+assert(m.doubleToRawBits(m.sin(1.0e22)) == -4617520874450586729L)
+assert(m.doubleToRawBits(m.cos(1.0e300)) == -4620014199950687039L)
+assert(m.doubleToRawBits(m.tan(-1.7976931348623157e308)) == 4572370836961531012L)
+assert(m.doubleToRawBits(m.sin(1.0e18)) == -4616252944783745746L and m.abs(safe(1.0e19)) < 1.0e6)
+```
+
+## Trigonometric functions return StrictMath's bits (BIP032 round 23)
+
+```babble
+assert(m.doubleToRawBits(m.sin(1000.0)) == 4605623088326516843L)
+assert(m.doubleToRawBits(m.tan(1.5)) == 4624128011757193079L)
+assert(m.doubleToRawBits(m.tan(1.5707963267948966)) == 4849535219099880885L)
+```
+
+## Inverse trigonometric functions return StrictMath's bits (BIP032 round 23)
+
+```babble
+assert(m.doubleToRawBits(m.acos(0.5)) == 4607394977673999206L)
+assert(m.doubleToRawBits(m.asin(6.418598516290971e-6)) == 4529191769505112345L)
+assert(m.doubleToRawBits(m.atan2(4.9e-324, 1.0e-310)) == 4407845618597259666L)
+```
+
+## pow returns StrictMath's bits, signed-zero exponents included (BIP032 round 23)
+
+Babble's `==` tells `-0.0` from `0.0`, so the port tests zeros by their bits, as fdlibm's C `==` would not need to.
+
+```babble
+assert(m.doubleToRawBits(m.pow(1.1, 10.0)) == 4613023007588418110L)
+assert(m.doubleToRawBits(m.pow(123.456, 100.5)) == 7751581486904838252L)
+assert(m.doubleToRawBits(m.pow(0.7, -13.0)) == 4636963236928741751L)
+assert(m.pow(-1.0, -0.0) == 1.0 and m.pow(0.0, -0.0) == 1.0 and m.doubleToRawBits(m.pow(2.0, -1074.5)) == 1L)
+assert(m.pow(1.0000004768371582, 3.0e9) == INF)
+```
+
+## Logarithms return StrictMath's bits (BIP032 round 23)
+
+```babble
+assert(m.doubleToRawBits(m.log(0.999999)) == -4706042841385348560L)
+assert(m.doubleToRawBits(m.log10(1.0e-310)) == -4579210842989395968L)
+assert(m.doubleToRawBits(m.log1p(-0.2929)) == -4623456929408966052L)
+```
+
+## cbrt and hypot return StrictMath's bits (BIP032 round 23)
+
+```babble
+assert(m.doubleToRawBits(m.cbrt(165.5222652833911)) == 4617867870241127493L)
+assert(m.doubleToRawBits(m.cbrt(-0.0)) == -9223372036854775808L)
+assert(m.doubleToRawBits(m.hypot(1.0e-310, 1.0e-310)) == 28624001168207L)
+```

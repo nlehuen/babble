@@ -440,3 +440,20 @@ def e: (java.util.Map.Entry of (string, int))? = entry("x", 1)
 assert(l?.get(1) == 20 and n?.get(1) == null and l?.indexOf(30) == 2)
 assert(s?.contains("a") == true and e?.getKey() == "x" and e?.getValue() == 1)
 ```
+
+## Wasm safe navigation picks list overloads by arity and argument type (BIP032 round 23)
+
+```babble
+def f = fn (mut v: (list of int)?): string -> (
+    v?.add(0, 5)
+    v?.add(7)
+    def r = v?.remove(0)
+    v?.set(0, 9)
+    "" + r + v
+)
+print(f(list(1, 2)) + "|" + f(null))
+```
+
+```stdout
+5[9, 2, 7]|nullnull
+```
