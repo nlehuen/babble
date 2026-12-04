@@ -1,0 +1,269 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>babblebabble — Self-Hosted Babble Playground (WebAssembly 3.0)</title>
+  <style>
+    :root {
+      color-scheme: dark;
+      --bg: #0f1117;
+      --panel: #171b24;
+      --border: #2a3142;
+      --text: #e6edf3;
+      --muted: #8b949e;
+      --accent: #58a6ff;
+      --err: #f85149;
+      --ok: #3fb950;
+    }
+    body {
+      margin: 0;
+      min-height: 100vh;
+      font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      padding: 24px;
+      gap: 16px;
+    }
+    header {
+      text-align: center;
+      max-width: 820px;
+    }
+    h1 {
+      margin: 0 0 6px;
+      font-size: 1.5rem;
+    }
+    p {
+      margin: 0;
+      color: var(--muted);
+      font-size: 0.95rem;
+    }
+    main {
+      width: 100%;
+      max-width: 860px;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+    .toolbar {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+      align-items: center;
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 10px 14px;
+    }
+    select, button {
+      padding: 6px 12px;
+      border-radius: 6px;
+      font-size: 0.9rem;
+    }
+    select {
+      border: 1px solid var(--border);
+      background: var(--bg);
+      color: var(--text);
+    }
+    button {
+      border: none;
+      background: var(--accent);
+      color: #0b0e14;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    button:disabled {
+      opacity: 0.5;
+      cursor: not-allowed;
+    }
+    #status {
+      margin-left: auto;
+      font-size: 0.85rem;
+      color: var(--muted);
+    }
+    textarea {
+      width: 100%;
+      min-height: 240px;
+      box-sizing: border-box;
+      padding: 14px;
+      border-radius: 10px;
+      border: 1px solid var(--border);
+      background: var(--panel);
+      color: var(--text);
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 0.92rem;
+      line-height: 1.45;
+      resize: vertical;
+    }
+    .output {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 14px;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 0.9rem;
+      white-space: pre-wrap;
+      min-height: 90px;
+    }
+    .result-line { color: var(--ok); }
+    .error-line { color: var(--err); }
+    footer {
+      max-width: 860px;
+      color: var(--muted);
+      font-size: 0.82rem;
+      line-height: 1.5;
+    }
+    code {
+      background: var(--panel);
+      padding: 2px 6px;
+      border-radius: 4px;
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>babblebabble — Self-Hosted Babble Playground</h1>
+    <p>Babble's portable interpreter written in Babble, compiled to WebAssembly 3.0 (WasmGC) and running live in your browser.</p>
+  </header>
+
+  <main>
+    <div class="toolbar">
+      <select id="preset" aria-label="Example program">
+        <option value="hello">Records, Match &amp; Tail Recursion</option>
+        <option value="bitwise">Bitwise &amp; Closures (BIP051)</option>
+        <option value="exceptions">Try / Catch / Finally (BIP028)</option>
+      </select>
+      <button id="runBtn" disabled>Run (Ctrl+Enter)</button>
+      <span id="status">Loading babblebabble.wasm...</span>
+    </div>
+
+    <textarea id="editor" spellcheck="false"></textarea>
+    <div id="output" class="output"></div>
+  </main>
+
+  <footer>
+    Build the Wasm bundle and launch locally with Babble's dev server:<br />
+    <code>java -jar target/babble-1.0-SNAPSHOT.jar -compile -O2 -target wasm-js src/main/babble/babblebabble/wasm_playground.ba -o examples/babblebabble/babblebabble.wasm</code><br />
+    <code>java -jar target/babble-1.0-SNAPSHOT.jar -dev-server examples/babblebabble</code>
+  </footer>
+
+  <script type="module">
+    const PRESETS = {
+      hello: `def Point = record (x: int, y: int) (
+    def norm2 = fn (): int -> (this.x * this.x + this.y * this.y)
+)
+
+def sumTail = fn (n: int, acc: int): int -> (
+    if n == 0 then (acc) else (recurse(n - 1, acc + n))
+)
+
+def p = Point(3, 4)
+def tag = match p
+    case is Point(3, def y) then ("x=3, y=" + y)
+    else ("other")
+
+println("Point:", p, "norm2=", p.norm2(), "match=", tag)
+println("sumTail(100) =", sumTail(100, 0))
+p.norm2() + sumTail(10, 0)`,
+      bitwise: `def makeAdder = fn (base: int): fn (int): int -> (
+    fn (x: int): int -> (base + x)
+)
+def add10 = makeAdder(10)
+def mask = ((240 & 60) | 5) ^ 1
+println("add10(32) =", add10(32), "mask =", mask, "shifted =", mask << 2)
+add10(mask)`,
+      exceptions: `var log = list()
+try (
+    log.add("try")
+    throw exception("handled in Wasm!")
+) catch e: exception then (
+    log.add("catch:" + e.getMessage())
+) finally (
+    log.add("finally")
+)
+println(log)
+log.size()`
+    };
+
+    const editor = document.getElementById('editor');
+    const output = document.getElementById('output');
+    const status = document.getElementById('status');
+    const runBtn = document.getElementById('runBtn');
+    const preset = document.getElementById('preset');
+
+    editor.value = PRESETS.hello;
+    preset.addEventListener('change', () => {
+      editor.value = PRESETS[preset.value];
+    });
+
+    let loader = null;
+    let wasmBytes = null;
+
+    async function init() {
+      try {
+        loader = await import('./babblebabble.mjs');
+        const resp = await fetch('./babblebabble.wasm');
+        if (!resp.ok) throw new Error('HTTP ' + resp.status + ' fetching babblebabble.wasm');
+        wasmBytes = new Uint8Array(await resp.arrayBuffer());
+        status.textContent = 'Ready (' + Math.round(wasmBytes.byteLength / 1024) + ' KB Wasm 3.0)';
+        runBtn.disabled = false;
+      } catch (err) {
+        status.textContent = 'Build babblebabble.wasm first (see footer)';
+        output.textContent = String(err);
+      }
+    }
+
+    async function runCode() {
+      if (!loader || !wasmBytes) return;
+      output.textContent = '';
+      const stdoutChunks = [];
+      let resultText = '';
+      let errorText = '';
+      const t0 = performance.now();
+      try {
+        await loader.runWasmBytes(wasmBytes, {
+          host: {
+            playground: {
+              getSource: () => editor.value,
+              writeOut: (s) => stdoutChunks.push(s),
+              writeResult: (s) => { resultText = s; },
+              writeError: (s) => { errorText = s; }
+            }
+          }
+        });
+      } catch (err) {
+        errorText = err && err.message ? err.message : String(err);
+      }
+      const ms = (performance.now() - t0).toFixed(1);
+      if (stdoutChunks.length > 0) {
+        output.appendChild(document.createTextNode(stdoutChunks.join('')));
+      }
+      if (errorText) {
+        const div = document.createElement('div');
+        div.className = 'error-line';
+        div.textContent = 'Error: ' + errorText;
+        output.appendChild(div);
+      } else {
+        const div = document.createElement('div');
+        div.className = 'result-line';
+        div.textContent = '=> ' + resultText;
+        output.appendChild(div);
+      }
+      status.textContent = 'Ran in ' + ms + ' ms';
+    }
+
+    runBtn.addEventListener('click', runCode);
+    editor.addEventListener('keydown', (e) => {
+      if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
+        e.preventDefault();
+        runCode();
+      }
+    });
+
+    init();
+  </script>
+</body>
+</html>

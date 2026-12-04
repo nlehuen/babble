@@ -633,6 +633,11 @@ export def makeIterator = fn io (shared v: Val, shared hook: CallHook): vals.Gue
     TableGuestIter(allocIter(IterState(IK_LIST, 0L, 0L, 1L, false, true, list(), 0)))
 )
 
+export def decodeUtf8Bytes = fn (bytes: array of byte): string -> (
+    def s = text.decodeUtf8(bytes)
+    if s != null then (s) else ("")
+)
+
 export def evalIteratorMethod = fn io (shared it: vals.IteratorVal, name: string): Val -> (
     match name
         case "hasNext" then (vals.boolVal(it.iter.hasNext()))

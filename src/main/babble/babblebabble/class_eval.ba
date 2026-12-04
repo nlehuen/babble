@@ -443,7 +443,7 @@ def runInitBody = fn io (
             if targetInit == null then (
                 runPrimaryInit(cls, inst, dArgs, dNames, hook)
             ) else (
-                runInitBody(cls, inst, targetInit!, dArgs, dNames, hook)
+                runInitBody(cls, inst, targetInit, dArgs, dNames, hook)
             )
             var j = delegIdx + 1
             while j < stmts.size() then (
@@ -501,7 +501,7 @@ export def constructInstance = fn io (
         if chosen == null then (
             runPrimaryInit(cls, inst, args, names, hook)
         ) else (
-            runInitBody(cls, inst, chosen!, args, names, hook)
+            runInitBody(cls, inst, chosen, args, names, hook)
         )
     )
     inst

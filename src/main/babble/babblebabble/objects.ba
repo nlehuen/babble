@@ -502,7 +502,7 @@ def findIfaceParamIndex = fn (iface: vals.InterfaceVal, methodName: string, para
                     var i = 0
                     while i < ta.params.size() then (
                         def pn = ta.params.get(i).name
-                        if pn != null and pn! == paramName then (return i)
+                        if pn != null and pn == paramName then (return i)
                         i += 1
                     )
                 )
@@ -526,7 +526,7 @@ def findIfaceParamIndex = fn (iface: vals.InterfaceVal, methodName: string, para
 def findClassIfaceParamIndex = fn (cls: vals.ClassVal?, methodName: string?, paramName: string): int -> (
     if cls == null or methodName == null then (return -1)
     for iface in cls.interfaces then (
-        def idx = findIfaceParamIndex(iface, methodName!, paramName)
+        def idx = findIfaceParamIndex(iface, methodName, paramName)
         if idx >= 0 then (return idx)
     )
     -1
@@ -677,7 +677,7 @@ def unwrapType = fn io (shared t: ast.TypeAst, env: Env): ast.TypeAst -> (
 
 def canAdaptSpreadToParam = fn io (shared pt: ast.TypeAst?, env: Env): bool -> (
     if pt == null then (return false)
-    def u = unwrapType(pt!, env)
+    def u = unwrapType(pt, env)
     if u is ast.SimpleTypeAst then (
         if u.name == "list" or u.name == "set" or u.name == "sortedset" or u.name == "array" or u.name == "Iterable" or u.name == "java.lang.Iterable" then (
             return true
@@ -732,7 +732,7 @@ export def tryAdaptSpreads = fn io (
     var j = 0
     while j < rawVals.size() then (
         def nm: string? = if j < rawNames.size() then (rawNames.get(j)) else (null)
-        def pi = if nm != null then (findParamIndex(params, nm!)) else (posIdx)
+        def pi = if nm != null then (findParamIndex(params, nm)) else (posIdx)
         if pi < 0 or pi >= params.size() then (return null)
         if nm == null then (posIdx += 1)
         if rawSpreads.get(j) then (
@@ -759,11 +759,11 @@ export def countExactSpreadMatches = fn io (
     var j = 0
     while j < rawVals.size() then (
         def nm: string? = if j < rawNames.size() then (rawNames.get(j)) else (null)
-        def pi = if nm != null then (findParamIndex(params, nm!)) else (posIdx)
+        def pi = if nm != null then (findParamIndex(params, nm)) else (posIdx)
         if nm == null then (posIdx += 1)
         if pi >= 0 and pi < params.size() and rawSpreads.get(j) then (
             def pt = params.get(pi).paramType
-            if pt != null and checkType(rawVals.get(j), pt!, defEnv) then (
+            if pt != null and checkType(rawVals.get(j), pt, defEnv) then (
                 bonus += 1
             )
         )
@@ -795,7 +795,7 @@ export def invokeAdaptedFn = fn io (
         null
     )
     if innerFn != null then (
-        def iparams = innerFn!.expr.params
+        def iparams = innerFn.expr.params
         var fRestIdx = -1
         var ri = 0
         while ri < n then (
@@ -813,18 +813,18 @@ export def invokeAdaptedFn = fn io (
                 var k = 0
                 while k < n then (
                     def pn = fparams.get(k).name
-                    if pn != null and pn! == nm! then (pi = k; break)
+                    if pn != null and pn == nm then (pi = k; break)
                     k += 1
                 )
                 if pi < 0 then (
-                    vals.runtimeError("Unknown named argument: " + nm!)
+                    vals.runtimeError("Unknown named argument: " + nm)
                 )
                 if fRestIdx >= 0 and pi > fRestIdx then (
-                    mappedNames.add(nm!)
+                    mappedNames.add(nm)
                 ) else if pi < iparams.size() then (
                     mappedNames.add(iparams.get(pi).name)
                 ) else (
-                    mappedNames.add(nm!)
+                    mappedNames.add(nm)
                 )
             )
             j += 1
@@ -854,11 +854,11 @@ export def invokeAdaptedFn = fn io (
             var k = 0
             while k < n then (
                 def pn = fparams.get(k).name
-                if pn != null and pn! == nm! then (pi = k; break)
+                if pn != null and pn == nm then (pi = k; break)
                 k += 1
             )
             if pi < 0 then (
-                vals.runtimeError("Unknown named argument: " + nm!)
+                vals.runtimeError("Unknown named argument: " + nm)
             )
             slotVals.set(pi, args.get(j))
             slotSet.set(pi, true)

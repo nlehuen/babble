@@ -133,15 +133,13 @@ public class BabbleBabbleParityTestCase {
     public void portableBatestCoreSuitesParity() throws Exception {
         // Test core pure-Babble .batest.md files across syntax, expressions, control, functions,
         // objects, collections, modules, stdlib.
-        String filter = System.getProperty("babblebabble.filter", "");
+        String rawFilter = System.getProperty("babblebabble.filter", "");
         boolean fullParity =
                 Boolean.getBoolean("babblebabble.fullParity")
-                        || !filter.isEmpty()
+                        || !rawFilter.isEmpty()
                         || ("compile".equals(System.getProperty("babble.mode", "compile"))
                                 && "1".equals(System.getProperty("babble.opt", "1")));
-        if (!fullParity) {
-            filter = "expressions/";
-        }
+        String filter = fullParity ? rawFilter : "expressions/";
         List<Path> files = new ArrayList<>();
         try (var stream = Files.walk(BATEST_ROOT)) {
             stream.filter(p -> p.toString().endsWith(".batest.md"))
