@@ -16,49 +16,131 @@ final class CribProbeReport {
 
     private CribProbeReport() {}
 
-    /** Builds the probe report of a probed trial. */
+    /** Builds the probe report of a probed trial without a suite baseline. */
     static CribProtocol.ProbeReport build(
             List<CribProbeResolver.ResolvedProbe> probes,
             CribWorkerPool.ProbedOutcome outcome,
             CribDebugSession.ProbeRun run,
             boolean confirmedFresh) {
+        return build(probes, outcome, run, null, confirmedFresh);
+    }
+
+    /**
+     * Builds the probe report of a probed trial, optionally adjusting branch credit and marking
+     * already-covered targets against a suite {@code baseline} ({@code BIP041-I6}).
+     */
+    static CribProtocol.ProbeReport build(
+            List<CribProbeResolver.ResolvedProbe> probes,
+            CribWorkerPool.ProbedOutcome outcome,
+            CribDebugSession.ProbeRun run,
+            CribProbeBaseline.BaselineSnapshot baseline,
+            boolean confirmedFresh) {
         CribProtocol.Begun begun = outcome.begun();
         boolean commitReady = begun == null || begun.commitReady();
         List<String> violations = begun == null ? List.of() : begun.budgetViolations();
         String failure = run == null ? "the trial ended before its windows ran" : run.failure();
+        if (failure == null && baseline != null && baseline.failure() != null) {
+            failure = baseline.failure();
+        }
 
         List<CribProtocol.ProbeResult> results = new ArrayList<>(probes.size());
         for (CribProbeResolver.ResolvedProbe probe : probes) {
-            results.add(result(probe, run));
+            CribProbeBaseline.ProbeBaseline pb =
+                    baseline != null && baseline.failure() == null
+                            ? baseline.byLocation().get(probe.location())
+                            : null;
+            results.add(result(probe, run, pb));
+        }
+        if (baseline != null) {
+            return new CribProtocol.ProbeReport(
+                    commitReady,
+                    violations,
+                    failure != null,
+                    failure,
+                    confirmedFresh,
+                    results,
+                    baseline.glob(),
+                    baseline.fileCount(),
+                    baseline.elapsedMs(),
+                    baseline.cached());
         }
         return new CribProtocol.ProbeReport(
                 commitReady, violations, failure != null, failure, confirmedFresh, results);
     }
 
     private static CribProtocol.ProbeResult result(
-            CribProbeResolver.ResolvedProbe probe, CribDebugSession.ProbeRun run) {
+            CribProbeResolver.ResolvedProbe probe,
+            CribDebugSession.ProbeRun run,
+            CribProbeBaseline.ProbeBaseline baseline) {
         CoverageScopes.Scope scope = probe.scope();
         int p = probe.index();
         if (probe.spec().kind() != CribProbeSpec.Kind.BRANCH) {
             Map<Integer, Set<String>> reach =
                     run != null && p < run.reachedIn().size() ? run.reachedIn().get(p) : Map.of();
+            boolean baseReached = baseline != null && baseline.reached();
+            boolean credited = !baseReached && credits(scope, reach);
             return new CribProtocol.ProbeResult(
                     probe.location(),
                     scope.label(),
-                    credits(scope, reach),
+                    credited,
                     copy(reach),
                     probe.onceOnly(),
-                    List.of());
+                    List.of(),
+                    0,
+                    0,
+                    baseReached);
         }
         List<CribDebugSession.Arm> arms =
                 run != null && p < run.arms().size() ? run.arms().get(p) : List.of();
+        List<CribProbeBaseline.ArmBaseline> baseArms =
+                baseline != null ? baseline.arms() : List.of();
+
+        // If a dynamic stdlib probe was loaded by the baseline but not by the candidate trial,
+        // synthesize unreached arms from the baseline so missed counts and (baseline) markers show.
+        if (arms.isEmpty() && !baseArms.isEmpty()) {
+            List<CribProtocol.ArmResult> armResults = new ArrayList<>(baseArms.size());
+            int missedTotal = 0;
+            for (CribProbeBaseline.ArmBaseline ba : baseArms) {
+                if (!ba.reached()) {
+                    missedTotal++;
+                }
+                armResults.add(
+                        new CribProtocol.ArmResult(
+                                ba.name(),
+                                ba.site(),
+                                ba.bci(),
+                                Map.of(),
+                                false,
+                                false,
+                                ba.reached()));
+            }
+            boolean alreadyCovered = !armResults.isEmpty() && missedTotal == 0;
+            return new CribProtocol.ProbeResult(
+                    probe.location(),
+                    scope.label(),
+                    "none",
+                    Map.of(),
+                    probe.onceOnly(),
+                    armResults,
+                    0,
+                    missedTotal,
+                    alreadyCovered);
+        }
+
         List<CribProtocol.ArmResult> armResults = new ArrayList<>(arms.size());
         Map<Integer, Set<String>> union = new TreeMap<>();
-        int credited = 0;
-        for (CribDebugSession.Arm arm : arms) {
-            boolean armCredited = credits(scope, arm.reachedIn());
-            if (armCredited) {
-                credited++;
+        int missedTotal = 0;
+        int missedCredited = 0;
+        for (int a = 0; a < arms.size(); a++) {
+            CribDebugSession.Arm arm = arms.get(a);
+            CribProbeBaseline.ArmBaseline baseArm = matchBaselineArm(baseArms, a, arm);
+            boolean armBaseReached = baseArm != null && baseArm.reached();
+            boolean armCredited = !armBaseReached && credits(scope, arm.reachedIn());
+            if (!armBaseReached) {
+                missedTotal++;
+                if (armCredited) {
+                    missedCredited++;
+                }
             }
             boolean exhausted = !arm.exhaustedIn().isEmpty() && arm.reachedIn().isEmpty();
             armResults.add(
@@ -68,16 +150,49 @@ final class CribProbeReport {
                             arm.bci(),
                             copy(arm.reachedIn()),
                             armCredited,
-                            exhausted));
+                            exhausted,
+                            armBaseReached));
             arm.reachedIn()
                     .forEach((k, v) -> union.computeIfAbsent(k, x -> new TreeSet<>()).addAll(v));
         }
+        boolean alreadyCovered = baseline != null && !armResults.isEmpty() && missedTotal == 0;
         String credit =
-                arms.isEmpty() || credited == 0
+                missedTotal == 0 || missedCredited == 0
                         ? "none"
-                        : (credited == arms.size() ? "all" : "partial");
+                        : (missedCredited == missedTotal ? "all" : "partial");
         return new CribProtocol.ProbeResult(
-                probe.location(), scope.label(), credit, copy(union), probe.onceOnly(), armResults);
+                probe.location(),
+                scope.label(),
+                credit,
+                copy(union),
+                probe.onceOnly(),
+                armResults,
+                missedCredited,
+                missedTotal,
+                alreadyCovered);
+    }
+
+    private static CribProbeBaseline.ArmBaseline matchBaselineArm(
+            List<CribProbeBaseline.ArmBaseline> baseArms, int index, CribDebugSession.Arm arm) {
+        if (baseArms.isEmpty()) {
+            return null;
+        }
+        if (index < baseArms.size()) {
+            CribProbeBaseline.ArmBaseline candidate = baseArms.get(index);
+            if (candidate.name().equals(arm.name())
+                    && candidate.site() == arm.site()
+                    && candidate.bci() == arm.bci()) {
+                return candidate;
+            }
+        }
+        for (CribProbeBaseline.ArmBaseline candidate : baseArms) {
+            if (candidate.name().equals(arm.name())
+                    && candidate.site() == arm.site()
+                    && candidate.bci() == arm.bci()) {
+                return candidate;
+            }
+        }
+        return null;
     }
 
     private static boolean credits(CoverageScopes.Scope scope, Map<Integer, Set<String>> reach) {

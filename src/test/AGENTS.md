@@ -97,10 +97,11 @@ mvn -q verify -Pbatest
 
 # Aim a new case at an uncovered hotspot of babble-tests/target/batest-report/uncovered.txt in milliseconds
 # (BIP041 §9): start `java -jar babble-crib/target/babble-crib-1.0-SNAPSHOT.jar` once (POST /recycle after
-# each rebuild), then probe the line, method or branch arms while editing the case
-curl -sS -X POST "http://127.0.0.1:7331/crib?format=text&probe=org.babblelang.opt.HirPurity:840&probe=org.babblelang.opt.HirPurity:812:br" --data-binary @probe.batest.md
+# each rebuild), then probe the line, method or branch arms while editing the case (add probeBaseline=src/test/batest/**
+# for exact net-new branch credit over suite-missed arms and already-covered detection)
+curl -sS -X POST "http://127.0.0.1:7331/crib?format=text&probeBaseline=src/test/batest/**&probe=org.babblelang.opt.HirPurity:840&probe=org.babblelang.opt.HirPurity:812:br" --data-binary @probe.batest.md
 # Stop at full credit (true, or "all" for a branch) with commitReady; rerun misses on caches with probeConfirm=fresh
-# The batest-coverage skill (.agents/skills/batest-coverage/SKILL.md) wraps this loop (probe.py); uncovered.txt lists each line as its probe location
+# The batest-coverage skill (.agents/skills/batest-coverage/SKILL.md) wraps this loop (probe.py --baseline); uncovered.txt lists each line as its probe location
 
 # Formatter cleanliness check on all remaining .ba files
 java -jar babble-cli/target/babble-cli-1.0-SNAPSHOT.jar -format -check examples babble-core/src/main/java/org/babblelang/axioms babble-core/src/main/resources/org/babblelang/std

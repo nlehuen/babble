@@ -182,6 +182,47 @@ public final class CribWorkerMain {
                         trial = null;
                         response = eval.response();
                         poisonReason = eval.poisonReason();
+                    } else if ("baselineBegin".equals(kind)) {
+                        List<String> failures = CribEvaluator.preload(stringList(frame));
+                        CribEvaluator.probeWindowClose();
+                        send(protocolOut, seq, CribProtocol.encodeBaselineBegun(failures));
+                        continue;
+                    } else if ("baselineFile".equals(kind)) {
+                        String content = CribProtocol.stringField(frame, "batestContent");
+                        String sourceName = CribProtocol.stringField(frame, "sourceName");
+                        CribMode mode = CribMode.parseOne(CribProtocol.stringField(frame, "mode"));
+                        boolean verify = CribProtocol.boolField(frame, "verify", true);
+                        long timeoutMs =
+                                CribProtocol.longField(
+                                        frame, "timeoutMs", CribConfig.DEFAULT_TIMEOUT_MS);
+                        boolean forcePortable =
+                                CribProtocol.boolField(frame, "forcePortable", false);
+                        CribEvaluator.BaselineFileResult res =
+                                evaluator.runBaselineFile(
+                                        content != null ? content : "",
+                                        sourceName != null ? sourceName : "baseline.batest.md",
+                                        mode,
+                                        verify,
+                                        timeoutMs,
+                                        forcePortable);
+                        CribEvaluator.probeWindowClose();
+                        String filePoison = res.poisonReason();
+                        String envPoison = baseline.audit();
+                        if (filePoison == null && envPoison != null) {
+                            filePoison = envPoison;
+                        }
+                        send(
+                                protocolOut,
+                                seq,
+                                CribProtocol.encodeBaselineFileDone(
+                                        res.casesRun(), res.parseError(), filePoison));
+                        if (filePoison != null) {
+                            break;
+                        }
+                        continue;
+                    } else if ("baselineEnd".equals(kind)) {
+                        send(protocolOut, seq, CribProtocol.encodeBaselineEnded());
+                        continue;
                     } else {
                         CribProtocol.TrialRequest req = CribProtocol.decodeRequest(line);
                         CribEvaluator.EvalResult eval = evaluator.evaluate(req);

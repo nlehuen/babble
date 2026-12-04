@@ -11,9 +11,10 @@ credited (true, or "all" for a branch) and the draft fits the commit budgets.
   probe.py --start ...        # start a crib from target/ first if none answers
   probe.py --recycle ...      # recycle the workers first: always after rebuilding Babble
   probe.py --confirm ...      # recheck misses on a fresh worker (cache-miss paths)
+  probe.py --baseline 'src/test/batest/**' ...  # exact branch credit vs suite baseline
 
-Exit status : 0 done, 1 not yet (a case fails, a probe isn't fully credited, or the draft is over
-budget), 2 the crib or the request failed.
+Exit status : 0 done, 1 not yet (a case fails, a probe isn't covered, nothing newly credited, or
+the draft is over budget), 2 the crib or the request failed.
 """
 
 import argparse
@@ -65,7 +66,16 @@ def start_crib(base):
         os.path.join("babble-crib", "target", "lib", "*"),
     ])
     subprocess.Popen(
-        ["java", "-cp", classpath, "org.babblelang.crib.CribMain", "--port", str(port)],
+        [
+            "java",
+            "-cp",
+            classpath,
+            "org.babblelang.crib.CribMain",
+            "--port",
+            str(port),
+            "--root",
+            os.getcwd(),
+        ],
         stdout=log,
         stderr=subprocess.STDOUT,
         start_new_session=True,
@@ -87,6 +97,7 @@ def main():
     ap.add_argument("--filter", help="BatestFilter selector: @case-name, #N or :line")
     ap.add_argument("--timeout", type=int, help="per-(case, mode) timeout in ms")
     ap.add_argument("--confirm", action="store_true", help="probeConfirm=fresh")
+    ap.add_argument("--baseline", help="probeBaseline=<glob> relative to the crib's --root")
     ap.add_argument("--portable", action="store_true", help="forcePortable=true (pure-Babble std/*.ba)")
     ap.add_argument("--start", action="store_true", help="start a crib if none answers")
     ap.add_argument("--recycle", action="store_true", help="POST /recycle first")
@@ -102,11 +113,21 @@ def main():
         info = health(base)
     if args.probes and not info.get("probesAvailable", False):
         die("This crib can't probe (started with --no-probes, or no jdk.jdi / jdk.jdwp.agent)")
+    if args.baseline and info.get("root"):
+        crib_root = os.path.realpath(info["root"])
+        cwd_real = os.path.realpath(os.getcwd())
+        if crib_root != cwd_real:
+            print(
+                f"Warning: crib --root is {crib_root}, current directory is {cwd_real}",
+                file=sys.stderr,
+            )
     if args.recycle:
         request(base + "/recycle", data=b"")
 
     query = [("modes", args.modes), ("format", "json" if args.json else "text")]
     query += [("probe", p) for p in args.probes]
+    if args.baseline:
+        query.append(("probeBaseline", args.baseline))
     if args.filter:
         query.append(("filter", args.filter))
     if args.timeout:
@@ -130,15 +151,38 @@ def main():
     if args.json:
         answer = json.loads(text)
         report = answer.get("summary", {})
+        total_probes = report.get("probes", 0)
+        newly_credited = report.get("probesCredited", 0)
+        partial = report.get("probesPartial", 0)
+        not_covered = report.get("probesNotCovered", 0)
+        probes_ok = (
+            total_probes == 0
+            or (not_covered == 0 and partial == 0 and newly_credited > 0)
+        )
         done = (
             answer.get("ok")
-            and report.get("probes", 0) == report.get("probesCredited", 0)
+            and not answer.get("probesFailed", False)
+            and probes_ok
             and answer.get("commitReady", True)
         )
         sys.exit(0 if done else 1)
     passed = text.startswith("CRIB PASS")
-    probes = re.search(r"^PROBES: (\d+)/(\d+) credited", text, re.M)
-    credited = probes is None or probes.group(1) == probes.group(2)
+    header = re.search(
+        r"^PROBES: (\d+)/(\d+) credited \((\d+) partial(?:, (\d+) already covered)?, (\d+) not covered\)",
+        text,
+        re.M,
+    )
+    if header is None:
+        credited = True
+    else:
+        newly_credited = int(header.group(1))
+        total_probes = int(header.group(2))
+        partial = int(header.group(3))
+        not_covered = int(header.group(5))
+        credited = (
+            total_probes == 0
+            or (not_covered == 0 and partial == 0 and newly_credited > 0)
+        )
     ready = "NOT COMMIT READY" not in text and "PROBES FAILED" not in text
     sys.exit(0 if passed and credited and ready else 1)
 

@@ -263,7 +263,24 @@ final class CribDebugSession implements Closeable {
             List<CribProbeResolver.ResolvedProbe> probes,
             List<WindowKey> windows,
             int eventBudget) {
-        TrialState state = new TrialState(probes, windows, eventBudget);
+        beginObservation(probes, new ArrayList<>(windows), eventBudget, false);
+    }
+
+    /**
+     * Starts a baseline pass over suite files ({@code BIP041-I6}): line/method probes stay expired
+     * once hit, branch sites accumulate seen arms across files (resetting only per-file event
+     * budgets), and {@link #allBaselineTargetsReached()} enables early exit.
+     */
+    void beginBaseline(List<CribProbeResolver.ResolvedProbe> probes, int eventBudget) {
+        beginObservation(probes, new ArrayList<>(), eventBudget, true);
+    }
+
+    private void beginObservation(
+            List<CribProbeResolver.ResolvedProbe> probes,
+            List<WindowKey> windows,
+            int eventBudget,
+            boolean baseline) {
+        TrialState state = new TrialState(probes, windows, eventBudget, baseline);
         try {
             if (closeRequest == null) {
                 closeRequest = createCloseRequest();
@@ -422,6 +439,123 @@ final class CribDebugSession implements Closeable {
             deleteAll(created);
             state.fail("Debugger error while arming window " + w + ": " + e.getMessage());
         }
+    }
+
+    /**
+     * Arms one baseline file window ({@code BIP041-I6}): skips line/method probes already hit and
+     * branch sites whose arms have all been seen, keeping still-open branch sites armed across
+     * files while resetting their per-file event budget.
+     */
+    void armBaselineWindow(int fileIndex, String modeLabel) {
+        TrialState state = trial;
+        if (state == null || state.failure != null) {
+            return;
+        }
+        List<EventRequest> created = new ArrayList<>();
+        try {
+            state.pending.clear();
+            while (state.windows.size() <= fileIndex) {
+                state.windows.add(new WindowKey(state.windows.size() + 1, modeLabel));
+            }
+            for (LineUnit unit : state.lines) {
+                if (!state.reachedIn.get(unit.probe).isEmpty()) {
+                    continue;
+                }
+                if (unit.request == null || unit.fired) {
+                    BreakpointRequest req = erm.createBreakpointRequest(unit.location);
+                    req.setSuspendPolicy(EventRequest.SUSPEND_NONE);
+                    req.addCountFilter(1);
+                    req.putProperty(HANDLER, unit);
+                    unit.request = req;
+                    unit.fired = false;
+                    created.add(req);
+                }
+            }
+            for (SiteState site : state.sites) {
+                if (site.allSeen()) {
+                    continue;
+                }
+                site.resetBudget();
+                if (site.requests.isEmpty() || site.deleted) {
+                    site.requests.clear();
+                    site.deleted = false;
+                    BreakpointRequest at = erm.createBreakpointRequest(site.site.location);
+                    at.setSuspendPolicy(EventRequest.SUSPEND_NONE);
+                    at.putProperty(HANDLER, new SiteHit(site));
+                    site.requests.add(at);
+                    for (int a = 0; a < site.site.armLocations.size(); a++) {
+                        BreakpointRequest entry =
+                                erm.createBreakpointRequest(site.site.armLocations.get(a));
+                        entry.setSuspendPolicy(EventRequest.SUSPEND_NONE);
+                        entry.putProperty(HANDLER, new ArmHit(site, a));
+                        site.requests.add(entry);
+                    }
+                    created.addAll(site.requests);
+                }
+            }
+            state.current = fileIndex;
+            for (EventRequest req : created) {
+                req.enable();
+            }
+        } catch (RuntimeException e) {
+            state.current = -1;
+            deleteAll(created);
+            state.fail(
+                    "Debugger error while arming baseline file "
+                            + fileIndex
+                            + ": "
+                            + e.getMessage());
+        }
+    }
+
+    /**
+     * Whether every probe and every branch arm in the active baseline run has already been reached,
+     * allowing the remaining baseline files to be skipped ({@code BIP041-I6}).
+     */
+    boolean allBaselineTargetsReached() {
+        TrialState state = trial;
+        if (state == null || state.failure != null || state.probes.isEmpty()) {
+            return false;
+        }
+        for (int p = 0; p < state.probes.size(); p++) {
+            CribProbeResolver.ResolvedProbe probe = state.probes.get(p);
+            if (probe.spec().kind() != CribProbeSpec.Kind.BRANCH) {
+                if (state.reachedIn.get(p).isEmpty()) {
+                    return false;
+                }
+                continue;
+            }
+            if (probe.dynamic()) {
+                synchronized (state) {
+                    if (!state.preparedDynamicClasses.containsAll(probe.classes())) {
+                        return false;
+                    }
+                    List<Arm> dynArms = state.arms.get(p);
+                    if (dynArms.isEmpty()) {
+                        return false;
+                    }
+                    for (Arm arm : dynArms) {
+                        if (arm.reachedIn().isEmpty()) {
+                            return false;
+                        }
+                    }
+                }
+                continue;
+            }
+            boolean hasSite = false;
+            for (SiteState site : state.sites) {
+                if (site.probe == p) {
+                    hasSite = true;
+                    if (!site.allSeen()) {
+                        return false;
+                    }
+                }
+            }
+            if (!hasSite) {
+                return false;
+            }
+        }
+        return true;
     }
 
     /**
@@ -678,6 +812,9 @@ final class CribDebugSession implements Closeable {
             if (watchers == null || watchers.isEmpty()) {
                 continue;
             }
+            synchronized (state) {
+                state.preparedDynamicClasses.add(type.name());
+            }
             for (int p : watchers) {
                 CribProbeResolver.ResolvedProbe probe = state.probes.get(p);
                 CribProbeSpec spec = probe.spec();
@@ -688,6 +825,9 @@ final class CribDebugSession implements Closeable {
                         }
                         armDynamicBranch(state, p, type, spec.line());
                     } else {
+                        if (state.baseline && !state.reachedIn.get(p).isEmpty()) {
+                            continue;
+                        }
                         armDynamicLineOrMethod(state, p, type, spec);
                     }
                 } catch (RuntimeException e) {
@@ -785,6 +925,16 @@ final class CribDebugSession implements Closeable {
                         }
                     }
                     SiteState ss = new SiteState(probeIndex, armBase, site);
+                    if (state.baseline) {
+                        for (int a = 0; a < site.armNames.size(); a++) {
+                            if (!probeArms.get(armBase + a).reachedIn().isEmpty()) {
+                                ss.seen[a] = true;
+                            }
+                        }
+                        if (ss.allSeen()) {
+                            continue;
+                        }
+                    }
                     BreakpointRequest at = erm.createBreakpointRequest(site.location);
                     at.setSuspendPolicy(EventRequest.SUSPEND_NONE);
                     at.putProperty(HANDLER, new SiteHit(ss));
@@ -1048,6 +1198,11 @@ final class CribDebugSession implements Closeable {
             exhausted = false;
         }
 
+        void resetBudget() {
+            events = 0;
+            exhausted = false;
+        }
+
         boolean allSeen() {
             for (boolean s : seen) {
                 if (!s) {
@@ -1062,9 +1217,11 @@ final class CribDebugSession implements Closeable {
         final List<CribProbeResolver.ResolvedProbe> probes;
         final List<WindowKey> windows;
         final int eventBudget;
+        final boolean baseline;
         final List<LineUnit> lines = new ArrayList<>();
         final List<SiteState> sites = new ArrayList<>();
         final Map<String, List<Integer>> dynamicWatchers = new LinkedHashMap<>();
+        final Set<String> preparedDynamicClasses = new java.util.HashSet<>();
         final List<ClassPrepareRequest> classPrepareRequests = new ArrayList<>();
         final List<LineUnit> windowDynamicLines = new ArrayList<>();
         final List<SiteState> windowDynamicSites = new ArrayList<>();
@@ -1080,10 +1237,12 @@ final class CribDebugSession implements Closeable {
         TrialState(
                 List<CribProbeResolver.ResolvedProbe> probes,
                 List<WindowKey> windows,
-                int eventBudget) {
+                int eventBudget,
+                boolean baseline) {
             this.probes = probes;
             this.windows = windows;
             this.eventBudget = Math.max(1, eventBudget);
+            this.baseline = baseline;
             for (int i = 0; i < probes.size(); i++) {
                 reachedIn.add(newReach());
             }

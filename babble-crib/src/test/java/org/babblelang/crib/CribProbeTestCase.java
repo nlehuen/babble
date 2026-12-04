@@ -18,6 +18,7 @@ import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.TestInstance;
+import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.api.parallel.Execution;
 import org.junit.jupiter.api.parallel.ExecutionMode;
 
@@ -178,7 +179,7 @@ public class CribProbeTestCase {
         @SuppressWarnings("unchecked")
         Map<String, Object> summary = (Map<String, Object>) json.get("summary");
         Assertions.assertEquals(5L, num(summary.get("probes")));
-        Assertions.assertEquals(5L, num(summary.get("probesNotCredited")));
+        Assertions.assertEquals(5L, num(summary.get("probesNotCovered")));
     }
 
     @Test
@@ -189,10 +190,10 @@ public class CribProbeTestCase {
                         batest("assert(F.classify(1) == 1)"));
         Assertions.assertEquals(200, resp.statusCode(), resp.body());
         Assertions.assertTrue(
-                resp.body().contains("PROBES: 0/1 credited (0 partial, 1 not credited)"),
+                resp.body().contains("PROBES: 0/1 credited (0 partial, 1 not covered)"),
                 resp.body());
         Assertions.assertTrue(
-                resp.body().contains("[NOT CREDITED] " + at("classify-then") + " [Excluded]"),
+                resp.body().contains("[NOT COVERED ] " + at("classify-then") + " [Excluded]"),
                 resp.body());
         Assertions.assertTrue(resp.body().contains("case 1 (interpret)"), resp.body());
     }
@@ -514,5 +515,297 @@ public class CribProbeTestCase {
                         mathBody);
         Assertions.assertEquals(
                 Boolean.TRUE, probe(portable, 0).get("credited"), portable.toString());
+    }
+
+    // ------------------------------------------------------------------ Suite baselines
+    // (BIP041-I6)
+
+    private static int findCharRangeLine(String needle) throws IOException {
+        Path p =
+                Path.of(
+                        "../babble-runtime/src/main/java/org/babblelang/runtime/jvm/CharRange.java");
+        if (!Files.isRegularFile(p)) {
+            p = Path.of("babble-runtime/src/main/java/org/babblelang/runtime/jvm/CharRange.java");
+        }
+        List<String> lines = Files.readAllLines(p);
+        for (int i = 0; i < lines.size(); i++) {
+            if (lines.get(i).contains(needle)) {
+                return i + 1;
+            }
+        }
+        throw new AssertionError("No line containing '" + needle + "' in " + p);
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    public void baselineExactBranchCreditAlreadyCoveredAndCacheLifecycle(@TempDir Path root)
+            throws Exception {
+        Path suiteDir = root.resolve("suite");
+        Files.createDirectories(suiteDir);
+        Path baselineFile = suiteDir.resolve("base.batest.md");
+        // Baseline hits only ONE arm of CharRange.containsChar (value < startChar == true)
+        // and only ONE arm of std/text StringBuilder.isEmpty (len == 0 == true).
+        Files.writeString(
+                baselineFile,
+                """
+                # Baseline
+
+                ## CharRange below start
+                ```babble
+                assert(not ('a' in ('c'..'f')))
+                ```
+
+                ## Empty StringBuilder
+                ```babble
+                def text = import("std/text")
+                def sb = text.StringBuilder()
+                assert(sb.isEmpty())
+                ```
+                """);
+
+        CribConfig cfg =
+                new CribConfig(
+                        "127.0.0.1",
+                        0,
+                        1,
+                        5_000L,
+                        30_000L,
+                        100,
+                        65_536,
+                        "384m",
+                        "192m",
+                        false,
+                        16,
+                        true,
+                        8,
+                        EVENT_BUDGET,
+                        root);
+        String charRangeBranch =
+                "org.babblelang.runtime.jvm.CharRange:"
+                        + findCharRangeLine("if (value < startChar)")
+                        + ":br";
+        String charRangeLine =
+                "org.babblelang.runtime.jvm.CharRange:"
+                        + findCharRangeLine("if (value < startChar)");
+        String stdBranch = "babble.std.text.ba:31:br";
+
+        try (CribServer baseServer = new CribServer(cfg)) {
+            baseServer.start();
+            String url = "http://127.0.0.1:" + baseServer.port();
+
+            // 1. Draft hits ONLY the arm already covered by the baseline -> credited="none" (0/1).
+            String hitBaselineArmOnly =
+                    """
+                    # Draft 1
+                    ## Same arm as baseline
+                    ```babble
+                    assert(not ('b' in ('c'..'f')))
+                    def text = import("std/text")
+                    def sb = text.StringBuilder()
+                    assert(sb.isEmpty())
+                    ```
+                    """;
+            HttpResponse<String> r1 =
+                    client.send(
+                            HttpRequest.newBuilder(
+                                            URI.create(
+                                                    url
+                                                            + "/crib?modes=O1&timeout=20000&probeBaseline="
+                                                            + URLEncoder.encode(
+                                                                    "suite/**",
+                                                                    StandardCharsets.UTF_8)
+                                                            + probes(charRangeBranch, stdBranch)))
+                                    .timeout(Duration.ofSeconds(60))
+                                    .POST(HttpRequest.BodyPublishers.ofString(hitBaselineArmOnly))
+                                    .build(),
+                            HttpResponse.BodyHandlers.ofString());
+            Assertions.assertEquals(200, r1.statusCode(), r1.body());
+            Map<String, Object> j1 = CribProtocol.parseObject(r1.body());
+            Assertions.assertEquals(Boolean.FALSE, j1.get("probesFailed"), r1.body());
+            Assertions.assertEquals(Boolean.FALSE, j1.get("baselineCached"), r1.body());
+            Assertions.assertEquals(1L, num(j1.get("baselineFiles")), r1.body());
+            for (int i = 0; i < 2; i++) {
+                Map<String, Object> p = probe(j1, i);
+                Assertions.assertEquals("none", p.get("credited"), p.toString());
+                Assertions.assertEquals(0L, num(p.get("armsCredited")), p.toString());
+                Assertions.assertEquals(1L, num(p.get("armsTotal")), p.toString());
+                List<Map<String, Object>> arms = (List<Map<String, Object>>) p.get("arms");
+                long baseHitArms =
+                        arms.stream()
+                                .filter(a -> Boolean.TRUE.equals(a.get("baselineReached")))
+                                .count();
+                Assertions.assertEquals(1L, baseHitArms, p.toString());
+            }
+
+            // 2. Draft hits ONLY the baseline-missed arm -> credited="all" (1/1) & cache hit!
+            String hitMissedArm =
+                    """
+                    # Draft 2
+                    ## Missed arm
+                    ```babble
+                    assert('d' in ('c'..'f'))
+                    def text = import("std/text")
+                    def sb = text.StringBuilder()
+                    sb.append("hi")
+                    assert(not sb.isEmpty())
+                    ```
+                    """;
+            HttpResponse<String> r2 =
+                    client.send(
+                            HttpRequest.newBuilder(
+                                            URI.create(
+                                                    url
+                                                            + "/crib?modes=O1&timeout=20000&probeBaseline="
+                                                            + URLEncoder.encode(
+                                                                    "suite/**",
+                                                                    StandardCharsets.UTF_8)
+                                                            + probes(charRangeBranch, stdBranch)))
+                                    .timeout(Duration.ofSeconds(60))
+                                    .POST(HttpRequest.BodyPublishers.ofString(hitMissedArm))
+                                    .build(),
+                            HttpResponse.BodyHandlers.ofString());
+            Assertions.assertEquals(200, r2.statusCode(), r2.body());
+            Map<String, Object> j2 = CribProtocol.parseObject(r2.body());
+            Assertions.assertEquals(Boolean.TRUE, j2.get("baselineCached"), r2.body());
+            for (int i = 0; i < 2; i++) {
+                Map<String, Object> p = probe(j2, i);
+                Assertions.assertEquals("all", p.get("credited"), p.toString());
+                Assertions.assertEquals(1L, num(p.get("armsCredited")), p.toString());
+                Assertions.assertEquals(1L, num(p.get("armsTotal")), p.toString());
+            }
+            Map<String, Object> summary2 = (Map<String, Object>) j2.get("summary");
+            Assertions.assertEquals(2L, num(summary2.get("probesCredited")), r2.body());
+            Assertions.assertEquals(0L, num(summary2.get("probesAlreadyCovered")), r2.body());
+            Assertions.assertEquals(0L, num(summary2.get("probesNotCovered")), r2.body());
+
+            // /health exposes root and non-zero baselineCacheEntries.
+            HttpResponse<String> h1 =
+                    client.send(
+                            HttpRequest.newBuilder(URI.create(url + "/health")).GET().build(),
+                            HttpResponse.BodyHandlers.ofString());
+            Map<String, Object> health1 = CribProtocol.parseObject(h1.body());
+            Assertions.assertEquals(
+                    root.toAbsolutePath().normalize().toString(), health1.get("root"));
+            Assertions.assertTrue(num(health1.get("baselineCacheEntries")) >= 2L, h1.body());
+
+            // 3. Edit the baseline file to cover BOTH arms -> auto-invalidates cache and reports
+            //    already-covered line & branch (baselineReached=true, [ALREADY COVERED]).
+            Files.writeString(
+                    baselineFile,
+                    """
+                    # Baseline covering both arms
+
+                    ## Both arms
+                    ```babble
+                    assert(not ('a' in ('c'..'f')))
+                    assert('d' in ('c'..'f'))
+                    ```
+                    """);
+            HttpResponse<String> r3 =
+                    client.send(
+                            HttpRequest.newBuilder(
+                                            URI.create(
+                                                    url
+                                                            + "/crib?modes=O1&timeout=20000&probeBaseline="
+                                                            + URLEncoder.encode(
+                                                                    "suite/**",
+                                                                    StandardCharsets.UTF_8)
+                                                            + probes(
+                                                                    charRangeBranch,
+                                                                    charRangeLine)))
+                                    .timeout(Duration.ofSeconds(60))
+                                    .POST(HttpRequest.BodyPublishers.ofString(hitMissedArm))
+                                    .build(),
+                            HttpResponse.BodyHandlers.ofString());
+            Assertions.assertEquals(200, r3.statusCode(), r3.body());
+            Map<String, Object> j3 = CribProtocol.parseObject(r3.body());
+            Assertions.assertEquals(Boolean.FALSE, j3.get("baselineCached"), r3.body());
+            Map<String, Object> brCovered = probe(j3, 0);
+            Assertions.assertEquals("none", brCovered.get("credited"), brCovered.toString());
+            Assertions.assertEquals(0L, num(brCovered.get("armsCredited")), brCovered.toString());
+            Assertions.assertEquals(0L, num(brCovered.get("armsTotal")), brCovered.toString());
+            Assertions.assertEquals(
+                    Boolean.TRUE, brCovered.get("baselineReached"), brCovered.toString());
+
+            Map<String, Object> lnCovered = probe(j3, 1);
+            Assertions.assertEquals(Boolean.FALSE, lnCovered.get("credited"), lnCovered.toString());
+            Assertions.assertEquals(
+                    Boolean.TRUE, lnCovered.get("baselineReached"), lnCovered.toString());
+
+            Map<String, Object> summary3 = (Map<String, Object>) j3.get("summary");
+            Assertions.assertEquals(0L, num(summary3.get("probesCredited")), r3.body());
+            Assertions.assertEquals(2L, num(summary3.get("probesAlreadyCovered")), r3.body());
+            Assertions.assertEquals(0L, num(summary3.get("probesNotCovered")), r3.body());
+
+            // Text format shows [ALREADY COVERED] and (baseline).
+            HttpResponse<String> r3Text =
+                    client.send(
+                            HttpRequest.newBuilder(
+                                            URI.create(
+                                                    url
+                                                            + "/crib?format=text&modes=O1&timeout=20000&probeBaseline="
+                                                            + URLEncoder.encode(
+                                                                    "suite/**",
+                                                                    StandardCharsets.UTF_8)
+                                                            + probes(
+                                                                    charRangeBranch,
+                                                                    charRangeLine)))
+                                    .timeout(Duration.ofSeconds(60))
+                                    .POST(HttpRequest.BodyPublishers.ofString(hitMissedArm))
+                                    .build(),
+                            HttpResponse.BodyHandlers.ofString());
+            Assertions.assertEquals(200, r3Text.statusCode(), r3Text.body());
+            Assertions.assertTrue(r3Text.body().contains("[ALREADY COVERED]"), r3Text.body());
+            Assertions.assertTrue(r3Text.body().contains("(baseline)"), r3Text.body());
+            Assertions.assertTrue(
+                    r3Text.body().contains("2 already covered, 0 not covered"), r3Text.body());
+
+            // 4. POST /recycle clears the baseline cache.
+            HttpResponse<String> rec =
+                    client.send(
+                            HttpRequest.newBuilder(URI.create(url + "/recycle"))
+                                    .POST(HttpRequest.BodyPublishers.noBody())
+                                    .build(),
+                            HttpResponse.BodyHandlers.ofString());
+            Assertions.assertEquals(200, rec.statusCode(), rec.body());
+            HttpResponse<String> h2 =
+                    client.send(
+                            HttpRequest.newBuilder(URI.create(url + "/health")).GET().build(),
+                            HttpResponse.BodyHandlers.ofString());
+            Assertions.assertEquals(
+                    0L,
+                    num(CribProtocol.parseObject(h2.body()).get("baselineCacheEntries")),
+                    h2.body());
+        }
+    }
+
+    @Test
+    public void baselineInvalidQueriesReturn400() throws Exception {
+        String body = batest("assert(F.classify(1) == 1)");
+        // probeBaseline without probe=
+        HttpResponse<String> noProbe = post("modes=O1&probeBaseline=src/test/batest/**", body);
+        Assertions.assertEquals(400, noProbe.statusCode(), noProbe.body());
+        Assertions.assertTrue(
+                noProbe.body().contains("requires at least one probe="), noProbe.body());
+
+        // Duplicate probeBaseline=
+        HttpResponse<String> dup =
+                post(
+                        "modes=O1&probeBaseline=a/**&probeBaseline=b/**"
+                                + probes(at("classify-then")),
+                        body);
+        Assertions.assertEquals(400, dup.statusCode(), dup.body());
+        Assertions.assertTrue(dup.body().contains("Duplicate probeBaseline"), dup.body());
+
+        // Traversal, absolute path, and non-matching glob
+        for (String bad : List.of("../escape/**", "/etc/**", "does/not/exist/**")) {
+            HttpResponse<String> resp =
+                    post(
+                            "modes=O1&probeBaseline="
+                                    + URLEncoder.encode(bad, StandardCharsets.UTF_8)
+                                    + probes(at("classify-then")),
+                            body);
+            Assertions.assertEquals(400, resp.statusCode(), bad + ": " + resp.body());
+        }
     }
 }

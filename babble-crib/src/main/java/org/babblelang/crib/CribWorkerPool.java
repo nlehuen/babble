@@ -518,6 +518,158 @@ public final class CribWorkerPool implements Closeable {
         return line.length() <= 120 ? line : line.substring(0, 120) + "...";
     }
 
+    /** One suite file to run during a baseline pass ({@code BIP041-I6}). */
+    public record BaselineFile(String relativePath, String content) {}
+
+    /**
+     * Runs {@code probes} over {@code files} in {@code mode} inside a warm worker JVM using the
+     * file-batched baseline protocol ({@code BIP041-I6}). Early-exits as soon as every probe and
+     * branch arm has been reached; recovers transparently from mid-baseline worker crashes/poison.
+     */
+    public CribDebugSession.ProbeRun evaluateBaseline(
+            CribMode mode,
+            List<BaselineFile> files,
+            List<CribProbeResolver.ResolvedProbe> probes,
+            boolean verify,
+            long timeoutMs,
+            boolean forcePortable)
+            throws IOException, InterruptedException {
+        if (files.isEmpty() || probes.isEmpty()) {
+            return new CribDebugSession.ProbeRun(List.of(), List.of(), null);
+        }
+        List<String> preload = collectPreloadClasses(probes);
+        long fileFrameTimeoutMs = Math.max(60_000L, timeoutMs * 10L);
+        CribDebugSession.ProbeRun accumulated = null;
+        int nextFile = 0;
+        int consecutiveFailures = 0;
+
+        while (nextFile < files.size()) {
+            WorkerHandle worker = borrowWorker(false);
+            boolean returnHealthy = false;
+            boolean trialStarted = false;
+            CribDebugSession debug = worker.debug;
+            try {
+                if (debug == null || !debug.isConnected()) {
+                    return new CribDebugSession.ProbeRun(
+                            List.of(), List.of(), "worker has no debugger connection");
+                }
+                debug.startBarrier();
+                worker.send(CribProtocol.encodeBaselineBegin(preload));
+                readFrame(worker, FRAME_TIMEOUT_MS);
+                debug.beginBaseline(probes, config.probeEventBudget());
+                trialStarted = true;
+
+                boolean poisoned = false;
+                String parseFailure = null;
+                while (nextFile < files.size()) {
+                    int idx = nextFile;
+                    BaselineFile bf = files.get(idx);
+                    debug.armBaselineWindow(idx, mode.label());
+                    worker.send(
+                            CribProtocol.encodeBaselineFile(
+                                    bf.content(),
+                                    bf.relativePath(),
+                                    mode,
+                                    verify,
+                                    timeoutMs,
+                                    forcePortable));
+                    Map<String, Object> done =
+                            CribProtocol.parseObject(readFrame(worker, fileFrameTimeoutMs));
+                    debug.closeWindow(idx);
+                    nextFile++;
+                    consecutiveFailures = 0;
+
+                    String parseErr = CribProtocol.stringField(done, "parseError");
+                    if (parseErr != null) {
+                        parseFailure = parseErr;
+                        break;
+                    }
+                    String poison = CribProtocol.stringField(done, "poisonReason");
+                    if (poison != null) {
+                        poisoned = true;
+                        if (poison.startsWith("Uninterruptible")) {
+                            debug.abandon("a timed-out baseline thread is still running");
+                        }
+                        break;
+                    }
+                    if (debug.allBaselineTargetsReached()) {
+                        nextFile = files.size();
+                        break;
+                    }
+                }
+
+                if (!poisoned) {
+                    worker.send(CribProtocol.encodeBaselineEnd());
+                    readFrame(worker, FRAME_TIMEOUT_MS);
+                }
+                CribDebugSession.ProbeRun run = debug.endTrial();
+                trialStarted = false;
+                if (parseFailure != null) {
+                    run = new CribDebugSession.ProbeRun(run.reachedIn(), run.arms(), parseFailure);
+                }
+                accumulated = CribProbeReport.merge(accumulated, run);
+                if (!poisoned) {
+                    worker.requestsServed++;
+                    boolean recycle =
+                            !worker.isAlive()
+                                    || (config.maxRequestsPerWorker() > 0
+                                            && worker.requestsServed
+                                                    >= config.maxRequestsPerWorker());
+                    if (recycle) {
+                        workersRecycled.incrementAndGet();
+                    }
+                    returnHealthy = !recycle;
+                } else {
+                    workersRecycled.incrementAndGet();
+                }
+                if (parseFailure != null
+                        || (accumulated != null && accumulated.failure() != null)) {
+                    return accumulated;
+                }
+            } catch (WorkerFailure failure) {
+                worker.process.destroyForcibly();
+                if (trialStarted && debug != null) {
+                    debug.awaitDisconnect(CribDebugSession.CLOSE_WAIT_MS);
+                    accumulated = CribProbeReport.merge(accumulated, debug.endTrial());
+                    trialStarted = false;
+                }
+                workersRecycled.incrementAndGet();
+                nextFile++;
+                if (++consecutiveFailures >= 3) {
+                    return new CribDebugSession.ProbeRun(
+                            accumulated != null ? accumulated.reachedIn() : List.of(),
+                            accumulated != null ? accumulated.arms() : List.of(),
+                            "Baseline aborted after repeated worker failures: "
+                                    + failure.getMessage());
+                }
+            } finally {
+                if (trialStarted && debug != null) {
+                    debug.endTrial();
+                }
+                release(worker, returnHealthy);
+            }
+        }
+        return accumulated != null
+                ? accumulated
+                : new CribDebugSession.ProbeRun(List.of(), List.of(), null);
+    }
+
+    private static List<String> collectPreloadClasses(
+            List<CribProbeResolver.ResolvedProbe> probes) {
+        List<String> preload = new ArrayList<>();
+        for (CribProbeResolver.ResolvedProbe probe : probes) {
+            if (probe.dynamic()) {
+                continue;
+            }
+            for (String cls : probe.classes()) {
+                if (!preload.contains(cls)) {
+                    preload.add(cls);
+                }
+            }
+        }
+        return preload;
+    }
+
     /**
      * Executes a trial with coverage probes ({@code BIP041-D11}): the worker receives a {@code
      * begin} frame, then one {@code window} frame per {@code (case, mode)}, then {@code end}. Each

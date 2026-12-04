@@ -2,6 +2,7 @@ package org.babblelang.crib;
 
 import java.io.IOException;
 import java.io.PrintWriter;
+import java.nio.file.Path;
 import java.util.concurrent.CountDownLatch;
 
 /**
@@ -27,6 +28,7 @@ public final class CribCli {
               --no-probes                      launch workers without the JDWP agent (no probe=)
               --max-probes <n>                 maximum probe= locations per request (default: 64)
               --probe-event-budget <n>         events per branch probe and window (default: 10000)
+              --root <dir>                     base directory for probeBaseline=<glob> (default: .)
               -help                            this text\
             """;
 
@@ -53,6 +55,7 @@ public final class CribCli {
         boolean probesEnabled = true;
         int maxProbes = CribConfig.DEFAULT_MAX_PROBES;
         int probeEventBudget = CribConfig.DEFAULT_PROBE_EVENT_BUDGET;
+        Path root = CribConfig.defaultRoot();
 
         for (int i = 0; i < args.length; i++) {
             String opt = args[i];
@@ -66,6 +69,8 @@ public final class CribCli {
                         maxProbes = parseInt(requireValue(args, ++i, opt), opt);
                 case "--probe-event-budget", "-probe-event-budget" ->
                         probeEventBudget = parseInt(requireValue(args, ++i, opt), opt);
+                case "--root", "-root" ->
+                        root = Path.of(requireValue(args, ++i, opt)).toAbsolutePath().normalize();
                 case "--host", "-host" -> host = requireValue(args, ++i, opt);
                 case "--port", "-port" -> port = parseInt(requireValue(args, ++i, opt), opt);
                 case "--workers", "-workers" ->
@@ -98,7 +103,8 @@ public final class CribCli {
                 Math.max(8, workers * 8),
                 probesEnabled,
                 maxProbes,
-                probeEventBudget);
+                probeEventBudget,
+                root);
     }
 
     public static int run(String[] args, PrintWriter out, PrintWriter err) {
