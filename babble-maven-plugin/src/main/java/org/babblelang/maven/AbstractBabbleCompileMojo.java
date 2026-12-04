@@ -2,13 +2,16 @@ package org.babblelang.maven;
 
 import java.io.IOException;
 import java.io.StringWriter;
+import java.io.Writer;
 import java.net.URLClassLoader;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.TreeMap;
 import java.util.TreeSet;
 import javax.script.ScriptContext;
 import javax.script.ScriptException;
@@ -17,11 +20,13 @@ import org.apache.maven.plugin.MojoFailureException;
 import org.apache.maven.plugins.annotations.Parameter;
 import org.babblelang.compiler.AotResult;
 import org.babblelang.compiler.Babblec;
+import org.babblelang.engine.FileModuleSource;
 import org.babblelang.runtime.jvm.ProgramIndex;
 
 /**
  * Shared directory-compilation workflow for {@code babble:compile} and {@code babble:test-compile}
- * with fingerprinted no-op skip and stale {@code .class} pruning ({@code BIP055} §4.3–§4.4).
+ * supporting Phase A fingerprinted skips & stale pruning and Phase B per-module reverse-dependency
+ * incremental recompilation ({@code BIP055} §4.3–§4.4, {@code BIP055-P5}).
  */
 abstract class AbstractBabbleCompileMojo extends AbstractBabbleMojo {
 
@@ -80,51 +85,81 @@ abstract class AbstractBabbleCompileMojo extends AbstractBabbleMojo {
                             searchFp,
                             classpathFp,
                             sourceHashes,
-                            Set.of());
-            if (previous != null
-                    && candidate.matchesInputs(previous)
-                    && previous.outputsExist(outputDir)) {
+                            Map.of());
+
+            CompileManifest.BuildPlan plan =
+                    CompileManifest.plan(previous, candidate, sources, outputDir);
+            if (plan.kind() == CompileManifest.PlanKind.UP_TO_DATE) {
                 getLog().info("Nothing to compile - all Babble classes are up to date");
                 return;
             }
-            if (previous != null && !previous.emittedClasses.isEmpty()) {
-                CompileManifest.pruneFiles(outputDir, previous.emittedClasses);
+
+            if (!plan.filesToPrune().isEmpty()) {
+                CompileManifest.pruneFiles(outputDir, plan.filesToPrune());
             }
-            getLog().info(
-                            "Compiling "
-                                    + sources.size()
-                                    + " Babble source file"
-                                    + (sources.size() == 1 ? "" : "s")
-                                    + " to "
-                                    + outputDir);
-            StringWriter errorBuffer = new StringWriter();
-            ScriptContext context = newDiagnosticContext(errorBuffer);
-            AotResult result;
-            try (URLClassLoader projectLoader =
-                    ProjectClassLoaderFactory.create(classpathEntries)) {
-                result =
-                        Babblec.compileDirectory(
+
+            Map<String, CompileManifest.ModuleRecord> finalModules;
+            if (plan.kind() == CompileManifest.PlanKind.FULL_RECOMPILE) {
+                getLog().info(
+                                "Compiling "
+                                        + sources.size()
+                                        + " Babble source file"
+                                        + (sources.size() == 1 ? "" : "s")
+                                        + " to "
+                                        + outputDir);
+                AotResult result =
+                        invokeCompile(
                                 sourceDir,
                                 outputDir,
                                 sources,
                                 mainKey,
-                                context,
-                                optLevel,
-                                debug,
-                                verify,
                                 allSearchPaths,
-                                allowStdOverride,
-                                projectLoader,
+                                classpathEntries,
                                 null);
-            } catch (ScriptException e) {
-                logCapturedDiagnostics(errorBuffer, true);
-                throw new MojoFailureException("Babble compilation failed: " + e.getMessage(), e);
+                finalModules = CompileManifest.recordsFromResult(result);
+            } else {
+                // Phase B partial incremental recompilation: compile only dirty modules and their
+                // reverse transitive dependents; leave unrelated sibling .class files untouched.
+                AotResult partialResult = null;
+                if (!plan.dirtySources().isEmpty()) {
+                    getLog().info(
+                                    "Incrementally compiling "
+                                            + plan.dirtySources().size()
+                                            + " of "
+                                            + sources.size()
+                                            + " Babble source file"
+                                            + (sources.size() == 1 ? "" : "s")
+                                            + " to "
+                                            + outputDir);
+                    Set<String> modulesToEmit = new TreeSet<>(plan.dirtySources());
+                    partialResult =
+                            invokeCompile(
+                                    sourceDir,
+                                    outputDir,
+                                    plan.dirtySources(),
+                                    mainKey,
+                                    allSearchPaths,
+                                    classpathEntries,
+                                    modulesToEmit);
+                } else {
+                    getLog().info(
+                                    "Pruned "
+                                            + plan.removedModuleKeys().size()
+                                            + " removed Babble module"
+                                            + (plan.removedModuleKeys().size() == 1 ? "" : "s")
+                                            + " in "
+                                            + outputDir);
+                }
+                CompileManifest.MergeResult merged =
+                        CompileManifest.mergeModules(
+                                plan.survivingModules(), partialResult, sourceHashes.keySet());
+                if (!merged.orphanClassFiles().isEmpty()) {
+                    CompileManifest.pruneFiles(outputDir, merged.orphanClassFiles());
+                }
+                finalModules = merged.modules();
+                writeDeterministicIndex(sourceDir, outputDir, mainKey, finalModules);
             }
-            logCapturedDiagnostics(errorBuffer, false);
-            Set<String> allEmitted = new TreeSet<>();
-            for (Set<String> files : result.emittedClassesByModule().values()) {
-                allEmitted.addAll(files);
-            }
+
             CompileManifest updated =
                     new CompileManifest(
                             CompileManifest.SCHEMA_VERSION,
@@ -137,10 +172,73 @@ abstract class AbstractBabbleCompileMojo extends AbstractBabbleMojo {
                             searchFp,
                             classpathFp,
                             sourceHashes,
-                            allEmitted);
+                            finalModules);
             updated.write(manifestFile);
         } catch (IOException e) {
             throw new MojoExecutionException("I/O error during Babble compilation", e);
+        }
+    }
+
+    private AotResult invokeCompile(
+            Path sourceDir,
+            Path outputDir,
+            List<String> filesToCompile,
+            String mainKey,
+            List<Path> allSearchPaths,
+            List<Path> classpathEntries,
+            Set<String> modulesToEmit)
+            throws IOException, MojoFailureException {
+        StringWriter errorBuffer = new StringWriter();
+        ScriptContext context = newDiagnosticContext(errorBuffer);
+        AotResult result;
+        try (URLClassLoader projectLoader = ProjectClassLoaderFactory.create(classpathEntries)) {
+            result =
+                    Babblec.compileDirectory(
+                            sourceDir,
+                            outputDir,
+                            filesToCompile,
+                            mainKey,
+                            context,
+                            optLevel,
+                            debug,
+                            verify,
+                            allSearchPaths,
+                            allowStdOverride,
+                            projectLoader,
+                            modulesToEmit);
+        } catch (ScriptException e) {
+            logCapturedDiagnostics(errorBuffer, true);
+            throw new MojoFailureException("Babble compilation failed: " + e.getMessage(), e);
+        }
+        logCapturedDiagnostics(errorBuffer, false);
+        return result;
+    }
+
+    private static void writeDeterministicIndex(
+            Path sourceDir,
+            Path outputDir,
+            String mainKey,
+            Map<String, CompileManifest.ModuleRecord> modules)
+            throws IOException, MojoFailureException {
+        Map<String, ProgramIndex.Entry> entries = new TreeMap<>();
+        for (Map.Entry<String, CompileManifest.ModuleRecord> e : modules.entrySet()) {
+            entries.put(e.getKey(), e.getValue().toIndexEntry());
+        }
+        String resolvedMain = null;
+        if (mainKey != null && !mainKey.isBlank()) {
+            FileModuleSource src = FileModuleSource.rooted(sourceDir.toAbsolutePath().normalize());
+            var id = src.identify(mainKey);
+            resolvedMain = id != null ? id.key() : mainKey;
+            if (!entries.containsKey(resolvedMain)) {
+                throw new MojoFailureException(
+                        "Main script '" + mainKey + "' was not compiled under " + sourceDir);
+            }
+        }
+        ProgramIndex index = new ProgramIndex(resolvedMain, null, entries, null);
+        Path indexPath = outputDir.resolve(ProgramIndex.RESOURCE);
+        Files.createDirectories(indexPath.getParent());
+        try (Writer writer = Files.newBufferedWriter(indexPath, StandardCharsets.UTF_8)) {
+            index.write(writer);
         }
     }
 
@@ -151,7 +249,7 @@ abstract class AbstractBabbleCompileMojo extends AbstractBabbleMojo {
             return;
         }
         try {
-            List<String> toDelete = new ArrayList<>(previous.emittedClasses);
+            List<String> toDelete = new ArrayList<>(previous.allEmittedClasses());
             toDelete.add(ProgramIndex.RESOURCE);
             CompileManifest.pruneFiles(outputDir, toDelete);
             Files.deleteIfExists(manifestFile);
