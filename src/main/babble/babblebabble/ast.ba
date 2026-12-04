@@ -1,0 +1,426 @@
+;; Immutable AST hierarchy for babblebabble (BIP035-P1, BIP035-D4).
+;; Nominal interfaces (Expr, PatternAst, TypeAst) with immutable record variants carrying Spans.
+;; Covers full Babble.g4 including BIP048 (literally/forever) and BIP051 (bitwise ops).
+;; Pure portable Babble (WASM_BARE-clean).
+
+def tok = import("token.ba")
+def Span = tok.Span
+
+export def Expr = interface (
+    def span: Span
+)
+
+export def PatternAst = interface (
+    def span: Span
+)
+
+export def TypeAst = interface (
+    def span: Span
+)
+
+;; Visibility constants for DefExpr
+export def VIS_LOCAL = 0
+export def VIS_EXPORT = 1
+export def VIS_PRIVATE = 2
+
+;; Nullability modifier constants for TypeAst
+export def NULL_NONE = 0
+export def NULL_NULLABLE = 1
+export def NULL_NONNULL = 2
+
+;; Rest parameter constants for ParamAst / FnTypeParamAst
+export def REST_NONE = 0
+export def REST_VARIADIC = 1
+export def REST_OPTIONAL_VARIADIC = 2
+
+;; --- Type AST nodes ---
+
+export def TypeParamAst = record (name: string, bound: TypeAst?, span: Span) ()
+
+export def FnTypeParamAst = record (
+    modifiers: list of string,
+    name: string?,
+    paramType: TypeAst,
+    restKind: int,
+    optional: bool,
+    span: Span
+) ()
+
+export def EffectPrefixAst = record (
+    words: list of string,
+    callingNames: list of string,
+    span: Span
+) ()
+
+export def SimpleTypeAst = record (
+    frozenMod: bool,
+    name: string,
+    typeArgs: list of TypeAst,
+    nullMod: int,
+    span: Span
+) implements TypeAst ()
+
+export def ParenTypeAst = record (
+    frozenMod: bool,
+    inner: TypeAst,
+    nullMod: int,
+    span: Span
+) implements TypeAst ()
+
+export def UnionTypeAst = record (
+    members: list of TypeAst,
+    span: Span
+) implements TypeAst ()
+
+export def IntersectionTypeAst = record (
+    members: list of TypeAst,
+    span: Span
+) implements TypeAst ()
+
+export def FnTypeAst = record (
+    typeParams: list of TypeParamAst,
+    effects: EffectPrefixAst?,
+    params: list of FnTypeParamAst,
+    kwOnlyStart: int,
+    returnUnique: bool,
+    returnType: TypeAst?,
+    span: Span
+) implements TypeAst ()
+
+export def OverloadTypeAst = record (
+    alts: list of TypeAst,
+    span: Span
+) implements TypeAst ()
+
+export def NullTypeAst = record (span: Span) implements TypeAst ()
+
+;; --- Pattern AST nodes (BIP038) ---
+
+export def PatternArgAst = record (
+    label: string?,
+    pattern: PatternAst,
+    span: Span
+) ()
+
+export def RestPatternAst = record (
+    bindingName: string?,
+    span: Span
+) ()
+
+export def PatternArgsAst = record (
+    args: list of PatternArgAst,
+    rest: RestPatternAst?,
+    span: Span
+) ()
+
+export def BindingPattern = record (
+    name: string,
+    bindingType: TypeAst?,
+    args: PatternArgsAst?,
+    span: Span
+) implements PatternAst ()
+
+export def TypeOrDestructurePattern = record (
+    targetType: TypeAst,
+    args: PatternArgsAst?,
+    span: Span
+) implements PatternAst ()
+
+export def RelationalPattern = record (
+    op: string,
+    rhs: Expr,
+    span: Span
+) implements PatternAst ()
+
+export def MembershipPattern = record (
+    container: Expr,
+    span: Span
+) implements PatternAst ()
+
+export def ValuePattern = record (
+    expr: Expr,
+    span: Span
+) implements PatternAst ()
+
+export def OrPattern = record (
+    alternatives: list of PatternAst,
+    span: Span
+) implements PatternAst ()
+
+;; --- Helper clause / parameter AST nodes ---
+
+export def BlockExpr = record (
+    exprs: list of Expr,
+    span: Span
+) implements Expr ()
+
+export def ParamAst = record (
+    isVar: bool,
+    modifiers: list of string,
+    name: string,
+    paramType: TypeAst?,
+    restKind: int,
+    defaultValue: Expr?,
+    span: Span
+) ()
+
+export def ClassParamAst = record (
+    isPrivate: bool,
+    hasBinding: bool,
+    isVar: bool,
+    modifiers: list of string,
+    name: string,
+    paramType: TypeAst?,
+    defaultValue: Expr?,
+    span: Span
+) ()
+
+export def CallArgAst = record (
+    label: string?,
+    spread: bool,
+    value: Expr,
+    span: Span
+) ()
+
+export def CatchAst = record (
+    name: string?,
+    catchType: TypeAst?,
+    body: BlockExpr,
+    span: Span
+) ()
+
+export def CaseClauseAst = record (
+    pattern: PatternAst,
+    guard: Expr?,
+    body: BlockExpr,
+    span: Span
+) ()
+
+export def ElseClauseAst = record (
+    bindingName: string?,
+    body: BlockExpr,
+    span: Span
+) ()
+
+;; --- Expression AST nodes ---
+
+export def IfExpr = record (
+    test: Expr,
+    thenBlock: BlockExpr,
+    elseBranch: Expr?,
+    span: Span
+) implements Expr ()
+
+export def MatchExpr = record (
+    scrutinee: Expr,
+    cases: list of CaseClauseAst,
+    elseClause: ElseClauseAst?,
+    span: Span
+) implements Expr ()
+
+export def DefExpr = record (
+    visibility: int,
+    isVar: bool,
+    name: string,
+    typeParams: list of TypeParamAst,
+    typeAnn: TypeAst?,
+    value: Expr?,
+    span: Span
+) implements Expr ()
+
+export def InitExpr = record (
+    isPrivate: bool,
+    effects: EffectPrefixAst?,
+    params: (list of ParamAst)?,
+    kwOnlyStart: int,
+    body: BlockExpr,
+    span: Span
+) implements Expr ()
+
+export def AxiomExpr = record (
+    isExport: bool,
+    target: string,
+    typeParams: list of TypeParamAst,
+    span: Span
+) implements Expr ()
+
+export def TypeAliasExpr = record (
+    aliased: TypeAst,
+    span: Span
+) implements Expr ()
+
+export def WhileExpr = record (
+    test: Expr,
+    body: BlockExpr,
+    span: Span
+) implements Expr ()
+
+export def ForExpr = record (
+    varName: string,
+    varType: TypeAst?,
+    iterable: Expr,
+    body: BlockExpr,
+    span: Span
+) implements Expr ()
+
+export def ForeverExpr = record (
+    body: BlockExpr,
+    span: Span
+) implements Expr ()
+
+export def LiterallyExpr = record (
+    body: BlockExpr,
+    span: Span
+) implements Expr ()
+
+export def TryExpr = record (
+    tryBlock: BlockExpr,
+    catches: list of CatchAst,
+    finallyBlock: BlockExpr?,
+    span: Span
+) implements Expr ()
+
+export def ClassExpr = record (
+    isRecord: bool,
+    params: list of ClassParamAst,
+    kwOnlyStart: int,
+    implementsList: list of TypeAst,
+    body: BlockExpr,
+    staticBody: BlockExpr?,
+    span: Span
+) implements Expr ()
+
+export def InterfaceExpr = record (
+    extendsList: list of TypeAst,
+    body: BlockExpr,
+    staticBody: BlockExpr?,
+    span: Span
+) implements Expr ()
+
+export def ObjectExpr = record (
+    implementsList: list of TypeAst,
+    body: BlockExpr,
+    span: Span
+) implements Expr ()
+
+export def FnExpr = record (
+    typeParams: list of TypeParamAst,
+    effects: EffectPrefixAst?,
+    params: list of ParamAst,
+    kwOnlyStart: int,
+    returnUnique: bool,
+    returnType: TypeAst?,
+    body: BlockExpr,
+    span: Span
+) implements Expr ()
+
+export def OverloadExpr = record (
+    alts: list of Expr,
+    span: Span
+) implements Expr ()
+
+export def ThisExpr = record (span: Span) implements Expr ()
+
+export def SuperExpr = record (qualifier: TypeAst?, span: Span) implements Expr ()
+
+export def IdentExpr = record (name: string, span: Span) implements Expr ()
+
+export def MemberExpr = record (
+    target: Expr,
+    member: string,
+    safe: bool,
+    span: Span
+) implements Expr ()
+
+export def NonNullExpr = record (target: Expr, span: Span) implements Expr ()
+
+export def CoreCollectionRef = record (kind: string, span: Span) implements Expr ()
+
+export def CoreScalarRef = record (kind: string, span: Span) implements Expr ()
+
+export def CoreExceptionRef = record (span: Span) implements Expr ()
+
+export def TypeApplyExpr = record (
+    target: Expr,
+    typeArgs: list of TypeAst,
+    span: Span
+) implements Expr ()
+
+export def CallExpr = record (
+    callee: Expr,
+    args: list of CallArgAst,
+    span: Span
+) implements Expr ()
+
+export def NegateExpr = record (operand: Expr, span: Span) implements Expr ()
+
+export def BitNotExpr = record (operand: Expr, span: Span) implements Expr ()
+
+export def AsExpr = record (expr: Expr, targetType: TypeAst, span: Span) implements Expr ()
+
+export def RangeExpr = record (
+    lo: Expr,
+    hi: Expr,
+    inclusive: bool,
+    span: Span
+) implements Expr ()
+
+export def BinaryExpr = record (
+    op: string,
+    left: Expr,
+    right: Expr,
+    span: Span
+) implements Expr ()
+
+export def IsExpr = record (expr: Expr, targetType: TypeAst, span: Span) implements Expr ()
+
+export def InExpr = record (
+    left: Expr,
+    right: Expr,
+    negated: bool,
+    span: Span
+) implements Expr ()
+
+export def NotExpr = record (operand: Expr, span: Span) implements Expr ()
+
+export def BoolOpExpr = record (
+    op: string,
+    left: Expr,
+    right: Expr,
+    span: Span
+) implements Expr ()
+
+export def AssignExpr = record (
+    op: string,
+    lhs: Expr,
+    value: Expr,
+    span: Span
+) implements Expr ()
+
+export def NullLit = record (span: Span) implements Expr ()
+
+export def BoolLit = record (value: bool, span: Span) implements Expr ()
+
+export def RecurseExpr = record (span: Span) implements Expr ()
+
+export def IntLit = record (text: string, span: Span) implements Expr ()
+
+export def LongLit = record (text: string, span: Span) implements Expr ()
+
+export def FloatLit = record (text: string, span: Span) implements Expr ()
+
+export def DoubleLit = record (text: string, span: Span) implements Expr ()
+
+export def CharLit = record (value: char, span: Span) implements Expr ()
+
+export def StringLit = record (value: string, span: Span) implements Expr ()
+
+export def ReturnExpr = record (value: Expr, span: Span) implements Expr ()
+
+export def BreakExpr = record (value: Expr?, span: Span) implements Expr ()
+
+export def ContinueExpr = record (span: Span) implements Expr ()
+
+export def ThrowExpr = record (value: Expr, span: Span) implements Expr ()
+
+export def FileAst = record (exprs: list of Expr, source: string) ()
