@@ -1,0 +1,8 @@
+def sum = fn (n: int): int -> (
+    var acc = 0
+    for i in 1..n then (
+        acc = acc + i
+    )
+    acc
+)
+print("Wasm sum: " + sum(10))

@@ -1,0 +1,4 @@
+def app = import("app.ba")
+export def check = fn (): int -> (
+    app.compute(2)
+)

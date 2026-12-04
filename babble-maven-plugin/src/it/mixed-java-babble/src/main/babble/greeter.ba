@@ -1,0 +1,12 @@
+def demo = import("demo")
+
+export def BabbleGreeter = class (prefix: string) implements demo.Greeter (
+    def greet = fn (who: string?): string? -> (
+        def name = if who != null then (who) else ("world")
+        demo.JavaHelper.decorate(prefix + ", " + name)
+    )
+)
+
+export def makeGreeter = fn (prefix: string): demo.Greeter -> (
+    BabbleGreeter(prefix)
+)

@@ -1,0 +1,126 @@
+package org.babblelang.maven;
+
+import java.io.File;
+import java.io.IOException;
+import java.io.StringWriter;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.List;
+import javax.script.ScriptContext;
+import javax.script.ScriptException;
+import org.apache.maven.plugin.MojoExecutionException;
+import org.apache.maven.plugin.MojoFailureException;
+import org.apache.maven.plugins.annotations.LifecyclePhase;
+import org.apache.maven.plugins.annotations.Mojo;
+import org.apache.maven.plugins.annotations.Parameter;
+import org.babblelang.analysis.CompilationTarget;
+import org.babblelang.compiler.AotRequest;
+import org.babblelang.compiler.AotResult;
+import org.babblelang.compiler.Babblec;
+
+/**
+ * Compiles {@code mainScript} into a WebAssembly 3.0 {@code .wasm} module (plus sibling {@code
+ * .mjs} loader for {@code wasm-js}) ({@code BIP055} §4.2).
+ */
+@Mojo(name = "compile-wasm", defaultPhase = LifecyclePhase.PACKAGE, threadSafe = true)
+public final class CompileWasmMojo extends AbstractBabbleMojo {
+
+    /** Root directory for main {@code .ba} modules. */
+    @Parameter(
+            property = "babble.sourceDirectory",
+            defaultValue = "${project.basedir}/src/main/babble")
+    private File sourceDirectory;
+
+    /** Entrypoint {@code .ba} script path (relative to {@code sourceDirectory} or absolute). */
+    @Parameter(property = "babble.mainScript", required = true)
+    private String mainScript;
+
+    /** Output {@code .wasm} file path. */
+    @Parameter(
+            property = "babble.outputWasm",
+            defaultValue = "${project.build.directory}/${project.build.finalName}.wasm")
+    private File outputFile;
+
+    /** WebAssembly target ({@code wasm-js} or {@code wasm-bare}). */
+    @Parameter(property = "babble.wasmTarget", defaultValue = "wasm-js")
+    private String wasmTarget = "wasm-js";
+
+    /** Run Binaryen {@code wasm-opt -O3} post-processing. */
+    @Parameter(property = "babble.wasmOpt", defaultValue = "false")
+    private boolean wasmOpt;
+
+    @Override
+    public void execute() throws MojoExecutionException, MojoFailureException {
+        if (skip) {
+            getLog().info("Skipping Babble WebAssembly compilation (babble.skip=true)");
+            return;
+        }
+        validateOptLevel();
+        CompilationTarget target = parseWasmTarget(wasmTarget);
+        Path sourceRoot =
+                sourceDirectory != null
+                        ? sourceDirectory.toPath().toAbsolutePath().normalize()
+                        : project.getBasedir().toPath().toAbsolutePath().normalize();
+        Path mainPath = resolveMainScript(sourceRoot, mainScript);
+        if (!Files.isRegularFile(mainPath)) {
+            throw new MojoFailureException("Babble mainScript not found: " + mainPath);
+        }
+        Path outWasm = outputFile.toPath().toAbsolutePath().normalize();
+        StringWriter errorBuffer = new StringWriter();
+        ScriptContext context = newDiagnosticContext(errorBuffer);
+        try {
+            Files.createDirectories(outWasm.getParent());
+            AotRequest request =
+                    AotRequest.wasmModule(
+                            target,
+                            mainPath,
+                            sourceRoot,
+                            outWasm,
+                            context,
+                            optLevel,
+                            wasmOpt,
+                            resolvedSearchPaths(List.of()),
+                            allowStdOverride);
+            AotResult result = Babblec.compile(request);
+            logCapturedDiagnostics(errorBuffer, false);
+            getLog().info(
+                            "Compiled Babble WebAssembly module ("
+                                    + result.moduleCount()
+                                    + " module"
+                                    + (result.moduleCount() == 1 ? "" : "s")
+                                    + ", target="
+                                    + wasmTarget
+                                    + "): "
+                                    + outWasm);
+        } catch (ScriptException e) {
+            logCapturedDiagnostics(errorBuffer, true);
+            throw new MojoFailureException(
+                    "Babble WebAssembly compilation failed: " + e.getMessage(), e);
+        } catch (IOException e) {
+            throw new MojoExecutionException("I/O error compiling Babble WebAssembly module", e);
+        }
+    }
+
+    private static CompilationTarget parseWasmTarget(String value) throws MojoExecutionException {
+        if (value == null || value.equalsIgnoreCase("wasm-js")) {
+            return CompilationTarget.WASM_JS;
+        }
+        if (value.equalsIgnoreCase("wasm-bare")) {
+            return CompilationTarget.WASM_BARE;
+        }
+        throw new MojoExecutionException(
+                "wasmTarget must be 'wasm-js' or 'wasm-bare', got: " + value);
+    }
+
+    private Path resolveMainScript(Path sourceRoot, String script) {
+        Path direct = Path.of(script);
+        if (direct.isAbsolute()) {
+            return direct.normalize();
+        }
+        Path underSource = sourceRoot.resolve(script).normalize();
+        if (Files.isRegularFile(underSource)) {
+            return underSource;
+        }
+        return project.getBasedir().toPath().resolve(script).toAbsolutePath().normalize();
+    }
+}

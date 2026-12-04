@@ -1,0 +1,2 @@
+def target = if args.size() > 0 then (args.get(0)) else ("nobody")
+print("Hello standalone " + target)
