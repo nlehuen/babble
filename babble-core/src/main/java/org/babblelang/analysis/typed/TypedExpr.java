@@ -97,16 +97,13 @@ public sealed interface TypedExpr {
         }
     }
 
-    /**
-     * One argument at a call site with resolved name, spread adaptation, widening, and SAM wrap.
-     */
+    /** One argument at a call site with resolved name, spread adaptation, and SAM wrap. */
     record CallArg(
             String namedParam,
             boolean isSpread,
             TypedExpr expr,
             SourceSpan argSpan,
             LoweringTargets.SpreadAdapt spreadAdapt,
-            int widenRank,
             LoweringTargets.JavaSamTarget samTarget,
             String checkedType,
             Object astOrigin) {}
@@ -148,7 +145,6 @@ public sealed interface TypedExpr {
             List<BindingId> boundVars,
             TypedExpr guard,
             TypedExpr body,
-            int bodyWidenRank,
             SourceSpan span,
             Object astOrigin) {
         public TypedMatchArm {
@@ -157,12 +153,7 @@ public sealed interface TypedExpr {
     }
 
     /** Optional {@code else} arm in a {@link Match} expression. */
-    record TypedMatchElse(
-            BindingId binding,
-            TypedExpr body,
-            int bodyWidenRank,
-            SourceSpan span,
-            Object astOrigin) {}
+    record TypedMatchElse(BindingId binding, TypedExpr body, SourceSpan span, Object astOrigin) {}
 
     // ---------------------------------------------------------------- atoms & literals
 
@@ -323,7 +314,6 @@ public sealed interface TypedExpr {
             int nodeId,
             List<TypedExpr> statements,
             boolean isExprBlock,
-            int innerBlockWidenRank,
             boolean opensScope,
             List<BindingId> declaredFrameBindings,
             List<String> declaredNames,
@@ -355,7 +345,6 @@ public sealed interface TypedExpr {
                     nodeId,
                     statements,
                     false,
-                    0,
                     opensScope,
                     declaredFrameBindings,
                     declaredNames,

@@ -252,7 +252,7 @@ final class HirDeclLowerer {
                                 p.isVar(),
                                 p.span().line()));
             }
-            TypedExpr.Block fnBlock = (TypedExpr.Block) fn.body();
+            TypedExpr.Block fnBlock = HirBuilder.unwrapBlock(fn.body());
             List<HirExpr> body = new ArrayList<>(fnBlock.statements().size());
             for (TypedExpr e : fnBlock.statements()) {
                 body.add(builder.lowerExpr(e));
@@ -285,7 +285,7 @@ final class HirDeclLowerer {
                     fn.keywordOnlyStart(),
                     fn.restIndex(),
                     builder.lowering.callableReturnKind(cid),
-                    builder.normalizeWidenRank(fn.bodyWidenRank()),
+                    builder.normalizeWidenRank(HirBuilder.outerWidenRank(fn.body())),
                     builder.lowering.callableEffects(cid),
                     body,
                     fn.span().line());

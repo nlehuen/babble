@@ -283,6 +283,18 @@ public final class HirBuilder {
         return rank > 0 ? rank : -1;
     }
 
+    static TypedExpr.Block unwrapBlock(TypedExpr expr) {
+        TypedExpr cur = expr;
+        while (cur instanceof TypedExpr.Widen w) {
+            cur = w.expr();
+        }
+        return (TypedExpr.Block) cur;
+    }
+
+    static int outerWidenRank(TypedExpr expr) {
+        return expr instanceof TypedExpr.Widen w ? w.targetRank() : -1;
+    }
+
     // ---------------------------------------------------------------- Pass 2: expressions
 
     ExprMeta metaOf(TypedExpr expr) {
@@ -313,6 +325,11 @@ public final class HirBuilder {
 
     HirExpr lowerExpr(TypedExpr expr) {
         if (expr instanceof TypedExpr.Widen w) {
+            if (w.expr() instanceof TypedExpr.Widen innerW
+                    && innerW.expr() instanceof TypedExpr.Block blk
+                    && blk.isExprBlock()) {
+                return lowerExprBlock(blk, innerW.targetRank(), w.targetRank());
+            }
             return lowerExpr(w.expr());
         }
         HirExpr lowered = lowerExprCore(expr);
@@ -409,10 +426,7 @@ public final class HirBuilder {
             case TypedExpr.If ifExpr -> lowerIfExpr(ifExpr);
             case TypedExpr.Match m -> matchLowerer.lowerMatch(m);
             case TypedExpr.While w ->
-                    new HirExpr.While(
-                            lowerExpr(w.condition()),
-                            lowerBlock((TypedExpr.Block) w.body()),
-                            metaOf(w));
+                    new HirExpr.While(lowerExpr(w.condition()), lowerExpr(w.body()), metaOf(w));
             case TypedExpr.For f -> lowerFor(f);
             case TypedExpr.Try t -> lowerTryExpr(t);
             case TypedExpr.Break b ->
@@ -731,6 +745,10 @@ public final class HirBuilder {
     }
 
     HirExpr lowerBlock(TypedExpr.Block block) {
+        return lowerExprBlock(block, -1, widenRank(block.nodeId()));
+    }
+
+    private HirExpr lowerExprBlock(TypedExpr.Block block, int innerWiden, int outerWiden) {
         List<HirExpr> stmts = new ArrayList<>(block.statements().size());
         for (TypedExpr e : block.statements()) {
             stmts.add(lowerExpr(e));
@@ -739,13 +757,12 @@ public final class HirBuilder {
         boolean opensNs = declVars.isEmpty() && block.opensScope();
         String[] declNames = opensNs ? block.declaredNames().toArray(new String[0]) : new String[0];
         if (block.isExprBlock()) {
+            ExprMeta meta = metaOf(block);
+            if (outerWiden != meta.wideningRank()) {
+                meta = meta.withWideningRank(outerWiden);
+            }
             return new HirExpr.Block(
-                    stmts,
-                    opensNs,
-                    declNames,
-                    declVars,
-                    normalizeWidenRank(block.innerBlockWidenRank()),
-                    metaOf(block));
+                    stmts, opensNs, declNames, declVars, normalizeWidenRank(innerWiden), meta);
         }
         return wrapJavaSam(
                 new HirExpr.Block(stmts, opensNs, declNames, declVars, -1, metaOf(block)),
@@ -753,7 +770,7 @@ public final class HirBuilder {
     }
 
     private HirExpr lowerFor(TypedExpr.For f) {
-        TypedExpr.Block bodyBlock = (TypedExpr.Block) f.body();
+        TypedExpr.Block bodyBlock = unwrapBlock(f.body());
         List<HirExpr> body = new ArrayList<>(bodyBlock.statements().size());
         for (TypedExpr e : bodyBlock.statements()) {
             body.add(lowerExpr(e));
@@ -764,7 +781,7 @@ public final class HirBuilder {
         }
         LoweringTargets.ForLoopTarget target = lowering.forLoopTarget(f.nodeId());
         TypedExpr.TypedCountedRange crs = lowering.countedRangeSource(f.nodeId());
-        int bodyWiden = normalizeWidenRank(bodyBlock.innerBlockWidenRank());
+        int bodyWiden = normalizeWidenRank(outerWidenRank(f.body()));
         if (target != null
                 && target.kind() == LoweringTargets.ForKind.COUNTED_RANGE
                 && crs != null) {
@@ -799,7 +816,7 @@ public final class HirBuilder {
     }
 
     private HirExpr lowerTryExpr(TypedExpr.Try t) {
-        TypedExpr.Block tryBlk = (TypedExpr.Block) t.tryBody();
+        TypedExpr.Block tryBlk = unwrapBlock(t.tryBody());
         List<HirExpr> tryBody = new ArrayList<>(tryBlk.statements().size());
         for (TypedExpr e : tryBlk.statements()) {
             tryBody.add(lowerExpr(e));
@@ -812,11 +829,11 @@ public final class HirBuilder {
         boolean tryOpensNs = tryDeclVars.isEmpty() && tryBlk.opensScope();
         String[] tryDeclNames =
                 tryOpensNs ? tryBlk.declaredNames().toArray(new String[0]) : new String[0];
-        int tryWiden = normalizeWidenRank(tryBlk.innerBlockWidenRank());
+        int tryWiden = normalizeWidenRank(outerWidenRank(t.tryBody()));
 
         List<HirExpr.HirCatch> catches = new ArrayList<>(t.catches().size());
         for (TypedExpr.TypedCatch cc : t.catches()) {
-            TypedExpr.Block catchBlk = (TypedExpr.Block) cc.body();
+            TypedExpr.Block catchBlk = unwrapBlock(cc.body());
             List<HirExpr> catchBody = new ArrayList<>(catchBlk.statements().size());
             for (TypedExpr e : catchBlk.statements()) {
                 catchBody.add(lowerExpr(e));
@@ -831,7 +848,7 @@ public final class HirBuilder {
                     catchOpensNs ? catchBlk.declaredNames().toArray(new String[0]) : new String[0];
             HirVar catchVar = cc.binding() != null ? hirVar(cc.binding()) : null;
             LoweringTargets.CatchTarget target = lowering.catchTarget(cc.catchId());
-            int catchWiden = normalizeWidenRank(catchBlk.innerBlockWidenRank());
+            int catchWiden = normalizeWidenRank(outerWidenRank(cc.body()));
             catches.add(
                     new HirExpr.HirCatch(
                             catchVar,
@@ -851,7 +868,7 @@ public final class HirBuilder {
         String[] finallyDeclNames = new String[0];
         boolean finallyNothrow = true;
         if (hasFinally) {
-            TypedExpr.Block finBlk = (TypedExpr.Block) t.finallyBody();
+            TypedExpr.Block finBlk = unwrapBlock(t.finallyBody());
             finallyBody = new ArrayList<>(finBlk.statements().size());
             for (TypedExpr e : finBlk.statements()) {
                 finallyBody.add(lowerExpr(e));
@@ -881,15 +898,8 @@ public final class HirBuilder {
 
     private HirExpr lowerIfExpr(TypedExpr.If ifExpr) {
         HirExpr cond = lowerExpr(ifExpr.condition());
-        HirExpr thenBr = lowerBlock((TypedExpr.Block) ifExpr.thenBranch());
-        HirExpr elseBr = null;
-        if (ifExpr.elseBranch() instanceof TypedExpr.Block elseBlk) {
-            elseBr = lowerBlock(elseBlk);
-        } else if (ifExpr.elseBranch() instanceof TypedExpr.If elseIf) {
-            elseBr = wrapJavaSam(lowerIfExpr(elseIf), elseIf.nodeId());
-        } else if (ifExpr.elseBranch() != null) {
-            elseBr = lowerExpr(ifExpr.elseBranch());
-        }
+        HirExpr thenBr = lowerExpr(ifExpr.thenBranch());
+        HirExpr elseBr = ifExpr.elseBranch() != null ? lowerExpr(ifExpr.elseBranch()) : null;
         int nodeId = ifExpr.nodeId();
         PrimitiveKind kind = lowering.exprKind(nodeId);
         boolean str = lowering.isExprString(nodeId);

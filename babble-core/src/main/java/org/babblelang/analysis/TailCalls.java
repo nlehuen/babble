@@ -93,12 +93,14 @@ final class TailCalls {
         if (fn.isInterfaceMember() || fn.body() == null) {
             return;
         }
+        TypedExpr rawBody = fn.body();
+        TypedExpr innerBody = rawBody instanceof TypedExpr.Widen w ? w.expr() : rawBody;
         boolean bodyClean =
-                fn.bodyWidenRank() == 0
-                        && lowering.samTarget(fn.body().nodeId()) == null
-                        && lowering.checkedType(fn.body().nodeId()) == null;
-        walkBlock(fn, fn.body(), bodyClean, false);
-        TypedExpr tail = lastExpression(fn.body());
+                !(rawBody instanceof TypedExpr.Widen)
+                        && lowering.samTarget(innerBody.nodeId()) == null
+                        && lowering.checkedType(innerBody.nodeId()) == null;
+        walkBlock(fn, rawBody, bodyClean, false);
+        TypedExpr tail = lastExpression(rawBody);
         if (tail != null
                 && alwaysRecurses(tail)
                 && !returnsOtherwise(fn.body())
@@ -132,6 +134,9 @@ final class TailCalls {
     }
 
     private static TypedExpr lastExpression(TypedExpr expr) {
+        if (expr instanceof TypedExpr.Widen w) {
+            expr = w.expr();
+        }
         if (expr instanceof TypedExpr.Block blk) {
             List<TypedExpr> stmts = blk.statements();
             return stmts.isEmpty() ? null : stmts.get(stmts.size() - 1);
@@ -331,13 +336,17 @@ final class TailCalls {
             }
             case TypedExpr.Match m -> {
                 for (TypedExpr.TypedMatchArm arm : m.arms()) {
-                    walkBlock(fn, arm.body(), clean && arm.bodyWidenRank() == 0, inHandler);
+                    walkBlock(
+                            fn,
+                            arm.body(),
+                            clean && !(arm.body() instanceof TypedExpr.Widen),
+                            inHandler);
                 }
                 if (m.elseArm() != null) {
                     walkBlock(
                             fn,
                             m.elseArm().body(),
-                            clean && m.elseArm().bodyWidenRank() == 0,
+                            clean && !(m.elseArm().body() instanceof TypedExpr.Widen),
                             inHandler);
                 }
             }
@@ -356,7 +365,10 @@ final class TailCalls {
             case TypedExpr.Return r -> walkStatement(fn, r.value(), !inHandler, inHandler);
             case TypedExpr.Forever f -> walkStatement(fn, f.body(), clean, inHandler);
             case TypedExpr.Literally lit -> walkStatement(fn, lit.body(), clean, inHandler);
-            case TypedExpr.Widen ignored -> {} // widened value cannot be a self tail call
+            case TypedExpr.Widen w ->
+                    walkStatement(
+                            fn, w.expr(), false,
+                            inHandler); // widened value cannot be a self tail call
             case TypedExpr.CallBabble cb -> {
                 if (clean && isSelfTailBabble(fn, cb)) {
                     markTail(cb);

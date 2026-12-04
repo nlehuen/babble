@@ -43,7 +43,6 @@ public record TypedCallable(
         List<String> declaredScopeNames,
         boolean[] declaredScopeFinals,
         TypedExpr body,
-        int bodyWidenRank,
         SourceSpan span,
         Object astOrigin) {
 

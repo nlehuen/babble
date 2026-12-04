@@ -60,14 +60,6 @@ final class AlgebraicTermExtractor {
         if (!anyMut && effs.contains(Effect.PURE) && effs.contains(Effect.DETERMINISTIC)) {
             AlgebraicVerifier.Term body =
                     extractPureBlock(callable.body(), paramDecls, null, -1, null);
-            if (body != null && result != null) {
-                body =
-                        widenIfNeeded(
-                                body,
-                                result,
-                                AlgebraicVerifier.primitiveKindOf(result),
-                                new int[] {1});
-            }
             AlgebraicVerifier.verifyPureProperties(
                     body, params, result, this::sameDomainType, nothrow, effs);
         } else if (anyMut && effs.contains(Effect.HERMETIC)) {
@@ -107,7 +99,8 @@ final class AlgebraicTermExtractor {
             StateField stateField,
             int budgetOverride,
             Map<BindingId, AlgebraicVerifier.Term> seedLocals) {
-        List<TypedExpr> stmts = statementsOf(body);
+        TypedExpr.Widen outerWiden = body instanceof TypedExpr.Widen w ? w : null;
+        List<TypedExpr> stmts = statementsOf(outerWiden != null ? outerWiden.expr() : body);
         if (stmts.isEmpty()) {
             return null;
         }
@@ -120,7 +113,17 @@ final class AlgebraicTermExtractor {
         Map<BindingId, AlgebraicVerifier.Term> locals =
                 seedLocals != null ? new HashMap<>(seedLocals) : new HashMap<>();
         int[] budget = {budgetOverride > 0 ? budgetOverride : MAX_TERM_NODES};
-        return extractStatements(stmts, 0, paramIndex, locals, stateField, budget, true);
+        AlgebraicVerifier.Term term =
+                extractStatements(stmts, 0, paramIndex, locals, stateField, budget, true);
+        if (term != null && outerWiden != null) {
+            term =
+                    widenIfNeeded(
+                            term,
+                            outerWiden.type(),
+                            AlgebraicVerifier.primitiveKindOf(outerWiden.type()),
+                            budget);
+        }
+        return term;
     }
 
     private AlgebraicVerifier.Term extractStatements(
@@ -155,16 +158,6 @@ final class AlgebraicTermExtractor {
                 if (val == null) {
                     return null;
                 }
-                BindingInfo bi = ctx.tree().bindingInfo(def.binding());
-                Type declType = bi != null ? bi.type() : def.type();
-                if (declType != null) {
-                    val =
-                            widenIfNeeded(
-                                    val,
-                                    declType,
-                                    AlgebraicVerifier.primitiveKindOf(declType),
-                                    budget);
-                }
                 locals.put(def.binding(), val);
                 continue;
             }
@@ -179,9 +172,9 @@ final class AlgebraicTermExtractor {
                     return null;
                 }
                 AlgebraicVerifier.Term nextVal = rhs;
-                BindingInfo bi = ctx.tree().bindingInfo(decl);
-                Type targetDeclType = bi != null ? bi.type() : assign.type();
                 if (assign.compoundOp() != null) {
+                    BindingInfo bi = ctx.tree().bindingInfo(decl);
+                    Type targetDeclType = bi != null ? bi.type() : assign.type();
                     AlgebraicVerifier.Term cur =
                             locals.containsKey(decl)
                                     ? locals.get(decl)
@@ -190,14 +183,6 @@ final class AlgebraicTermExtractor {
                     if (nextVal == null) {
                         return null;
                     }
-                }
-                if (targetDeclType != null) {
-                    nextVal =
-                            widenIfNeeded(
-                                    nextVal,
-                                    targetDeclType,
-                                    AlgebraicVerifier.primitiveKindOf(targetDeclType),
-                                    budget);
                 }
                 locals.put(decl, nextVal);
                 if (isLast) {
@@ -404,24 +389,20 @@ final class AlgebraicTermExtractor {
         return switch (lit.kind()) {
             case NULL -> new AlgebraicVerifier.Const(null, Type.NULL, PrimitiveKind.NONE);
             case BOOL -> new AlgebraicVerifier.Const(lit.value(), Type.BOOL, PrimitiveKind.BOOL);
-            case BYTE, SHORT, INT -> {
-                if (!(lit.value() instanceof Number n)) {
-                    yield null;
-                }
-                if (kind == PrimitiveKind.LONG) {
-                    yield new AlgebraicVerifier.Const(n.longValue(), Type.LONG, PrimitiveKind.LONG);
-                }
-                if (kind == PrimitiveKind.DOUBLE) {
-                    yield new AlgebraicVerifier.Const(
-                            n.doubleValue(), Type.DOUBLE, PrimitiveKind.DOUBLE);
-                }
-                if (kind == PrimitiveKind.FLOAT) {
-                    yield new AlgebraicVerifier.Const(
-                            n.floatValue(), Type.FLOAT, PrimitiveKind.FLOAT);
-                }
-                yield new AlgebraicVerifier.Const(
-                        n.intValue(), type, kind == PrimitiveKind.NONE ? PrimitiveKind.INT : kind);
-            }
+            case BYTE ->
+                    lit.value() instanceof Number n
+                            ? new AlgebraicVerifier.Const(
+                                    n.intValue(), Type.BYTE, PrimitiveKind.BYTE)
+                            : null;
+            case SHORT ->
+                    lit.value() instanceof Number n
+                            ? new AlgebraicVerifier.Const(
+                                    n.intValue(), Type.SHORT, PrimitiveKind.SHORT)
+                            : null;
+            case INT ->
+                    lit.value() instanceof Number n
+                            ? new AlgebraicVerifier.Const(n.intValue(), Type.INT, PrimitiveKind.INT)
+                            : null;
             case LONG ->
                     lit.value() instanceof Number n
                             ? new AlgebraicVerifier.Const(
@@ -459,40 +440,15 @@ final class AlgebraicTermExtractor {
         if (cond == null || ifExpr.thenBranch() == null) {
             return null;
         }
-        Map<BindingId, AlgebraicVerifier.Term> thenLocals = new HashMap<>(locals);
         AlgebraicVerifier.Term thenTerm =
-                extractStatements(
-                        statementsOf(ifExpr.thenBranch()),
-                        0,
-                        paramIndex,
-                        thenLocals,
-                        stateField,
-                        budget,
-                        false);
-        if (thenTerm == null
-                || AlgebraicVerifier.mutatesOuterLocals(locals, thenLocals, paramIndex)) {
+                extractExpr(ifExpr.thenBranch(), paramIndex, locals, stateField, budget);
+        if (thenTerm == null) {
             return null;
         }
-        AlgebraicVerifier.Term elseTerm;
-        if (ifExpr.elseBranch() instanceof TypedExpr.If nestedIf) {
-            elseTerm = extractIf(nestedIf, paramIndex, locals, stateField, budget);
-        } else if (ifExpr.elseBranch() != null) {
-            Map<BindingId, AlgebraicVerifier.Term> elseLocals = new HashMap<>(locals);
-            elseTerm =
-                    extractStatements(
-                            statementsOf(ifExpr.elseBranch()),
-                            0,
-                            paramIndex,
-                            elseLocals,
-                            stateField,
-                            budget,
-                            false);
-            if (AlgebraicVerifier.mutatesOuterLocals(locals, elseLocals, paramIndex)) {
-                return null;
-            }
-        } else {
-            elseTerm = new AlgebraicVerifier.Const(null, Type.NULL, PrimitiveKind.NONE);
-        }
+        AlgebraicVerifier.Term elseTerm =
+                ifExpr.elseBranch() != null
+                        ? extractExpr(ifExpr.elseBranch(), paramIndex, locals, stateField, budget)
+                        : new AlgebraicVerifier.Const(null, Type.NULL, PrimitiveKind.NONE);
         if (elseTerm == null) {
             return null;
         }
@@ -501,12 +457,7 @@ final class AlgebraicTermExtractor {
             resType = thenTerm.type();
         }
         PrimitiveKind kind = AlgebraicVerifier.primitiveKindOf(resType);
-        return new AlgebraicVerifier.Ite(
-                cond,
-                widenIfNeeded(thenTerm, resType, kind, budget),
-                widenIfNeeded(elseTerm, resType, kind, budget),
-                resType,
-                kind);
+        return new AlgebraicVerifier.Ite(cond, thenTerm, elseTerm, resType, kind);
     }
 
     private AlgebraicVerifier.Term extractNewBabble(
@@ -770,7 +721,7 @@ final class AlgebraicTermExtractor {
             List<Type.Parameter> params,
             boolean[] mutParams,
             boolean mutThis) {
-        List<TypedExpr> stmts = statementsOf(body);
+        List<TypedExpr> stmts = statementsOf(body instanceof TypedExpr.Widen w ? w.expr() : body);
         if (stmts.isEmpty()) {
             return null;
         }

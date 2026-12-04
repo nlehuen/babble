@@ -29,8 +29,8 @@ final class HirMatchLowerer {
             HirPattern pattern = lowerPattern(arm.pattern());
             List<HirVar> boundVars = builder.hirVars(arm.boundVars());
             HirExpr guard = arm.guard() != null ? builder.lowerExpr(arm.guard()) : null;
-            HirExpr body = builder.lowerBlock((TypedExpr.Block) arm.body());
-            int bodyWiden = builder.normalizeWidenRank(arm.bodyWidenRank());
+            HirExpr body = builder.lowerBlock(HirBuilder.unwrapBlock(arm.body()));
+            int bodyWiden = builder.normalizeWidenRank(HirBuilder.outerWidenRank(arm.body()));
             arms.add(
                     new HirExpr.MatchArm(
                             pattern, boundVars, guard, body, bodyWiden, arm.span().line()));
@@ -39,8 +39,8 @@ final class HirMatchLowerer {
         if (m.elseArm() != null) {
             TypedExpr.TypedMatchElse ec = m.elseArm();
             HirVar elseVar = ec.binding() != null ? builder.hirVar(ec.binding()) : null;
-            HirExpr elseBody = builder.lowerBlock((TypedExpr.Block) ec.body());
-            int elseWiden = builder.normalizeWidenRank(ec.bodyWidenRank());
+            HirExpr elseBody = builder.lowerBlock(HirBuilder.unwrapBlock(ec.body()));
+            int elseWiden = builder.normalizeWidenRank(HirBuilder.outerWidenRank(ec.body()));
             elseArm = new HirExpr.MatchElse(elseVar, elseBody, elseWiden, ec.span().line());
         }
         boolean exhaustive = m.exhaustive() || builder.lowering.isMatchExhaustive(m.nodeId());

@@ -216,7 +216,9 @@ final class LoweringAnalyzer {
         if (expr instanceof TypedExpr.Widen w) {
             lowering.setExprKind(nid, PrimitiveKind.of(w.type()));
             lowering.setNumericWidening(nid, w.targetRank());
-            lowering.setNumericWidening(w.expr().nodeId(), w.targetRank());
+            if (!(w.expr() instanceof TypedExpr.Widen)) {
+                lowering.setNumericWidening(w.expr().nodeId(), w.targetRank());
+            }
             sink.onNumericWidening(origin, w.targetRank());
             visitExpr(w.expr(), visited);
             return;
@@ -244,11 +246,6 @@ final class LoweringAnalyzer {
             }
         }
 
-        Integer widen = facts.exprWidenRanks().get(nid);
-        if (widen != null && widen > 0) {
-            lowering.setNumericWidening(nid, widen);
-            sink.onNumericWidening(origin, widen);
-        }
         Object resolvedLit = facts.resolvedLiterals().get(nid);
         if (resolvedLit != null) {
             lowering.setResolvedLiteral(nid, resolvedLit);
