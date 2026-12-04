@@ -227,7 +227,7 @@ Evaluates constant scrutinees against scalar, wildcard, `def` bind, `|`-or, rela
 
 ### Z1.9 — Conditional Value-Range & Hole Propagation (CVRP)
 
-*Level: `-O2` | Targets: JVM, Wasm | Pass: [`HirSccpPass.java`](../../babble-core/src/main/java/org/babblelang/opt/hir/HirSccpPass.java), [`IntBounds.java`](../../babble-core/src/main/java/org/babblelang/analysis/IntBounds.java)*
+*Level: `-O2` | Targets: JVM, Wasm | Pass: [`HirSccpPass.java`](../../babble-core/src/main/java/org/babblelang/opt/hir/HirSccpPass.java), [`IntBounds.java`](../../babble-core/src/main/java/org/babblelang/analysis/model/IntBounds.java)*
 
 Tracks wraparound-sound canonical disjoint closed intervals (`[l0, u0] ∪ ... ∪ [lk-1, uk-1]`, up to 16 intervals) across `if`/`else`, `match` arms, discrete `BIP031` range loops, `nonneg`/`positive` curated axioms, and intra-/cross-module function return bounds. Prunes dead comparisons/branches, simplifies `Math.abs(x)` on non-negative or symmetric values, folds `0 <= x < c` `mod`/`//`, and shifts excluded holes bijectively across `x - 1` so `100 // (x - 1)` in an `else` branch of `x == 1` becomes `nothrow` and hoists via LICM!
 
@@ -241,7 +241,7 @@ Tracks wraparound-sound canonical disjoint closed intervals (`[l0, u0] ∪ ... �
 
 ### Z1.10 — Discrete Value-Set & Multi-Subrange `match` Pruning
 
-*Level: `-O2` | Targets: JVM, Wasm | Pass: [`HirSccpPass.java`](../../babble-core/src/main/java/org/babblelang/opt/hir/HirSccpPass.java), [`IntBounds.java`](../../babble-core/src/main/java/org/babblelang/analysis/IntBounds.java), [`IntBoundsArithmetic.java`](../../babble-core/src/main/java/org/babblelang/analysis/IntBoundsArithmetic.java)*
+*Level: `-O2` | Targets: JVM, Wasm | Pass: [`HirSccpPass.java`](../../babble-core/src/main/java/org/babblelang/opt/hir/HirSccpPass.java), [`IntBounds.java`](../../babble-core/src/main/java/org/babblelang/analysis/model/IntBounds.java), [`IntBoundsArithmetic.java`](../../babble-core/src/main/java/org/babblelang/analysis/model/IntBoundsArithmetic.java)*
 
 Because `IntBounds` stores up to 16 canonical disjoint closed intervals (`BIP047-D18`–`D20`), unions of widely separated constants (`{1, 42, 1337}`), wide excluded ranges (`INT_FULL \ [0, 100]`), exact small stepped progressions (`(0..20).step(5)`), and partial two's-complement wraparound splits are all represented without collapsing to their convex hull. Impossible comparisons fold to `false`, exhaustive `match` `case` or-patterns eliminate unreachable `else` arms, and `Math.abs` on symmetric discrete sets (`{-5, 5}`) collapses to a compile-time constant!
 

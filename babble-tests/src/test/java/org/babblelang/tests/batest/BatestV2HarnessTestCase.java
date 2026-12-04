@@ -189,7 +189,7 @@ public class BatestV2HarnessTestCase {
                 ```hir
                 ;; hir -O0 fn=f
                 fn f (x:int) -> int {nothrow idempotent unique}
-                  (+:int (*:int (block (+:int var(x) 0:int)) 1:int) (block (-:int var(x) var(x))))
+                  (+:int (*:int (+:int var(x) 0:int) 1:int) (-:int var(x) var(x)))
                 ```
 
                 ```hir

@@ -28,31 +28,6 @@ public final class ModuleInterface {
         this.descriptor = new ModuleDescriptor(pass.analysis.exports(), pass.moduleKey());
     }
 
-    private ModuleInterface(String name, Map<String, Type> members) {
-        this.descriptor = ModuleDescriptor.synthetic(name, members);
-        this.summary =
-                new TypedModuleSummary(
-                        Map.copyOf(members),
-                        Map.of(),
-                        Map.of(),
-                        Map.of(),
-                        Map.of(),
-                        Map.of(),
-                        Map.of(),
-                        Map.of(),
-                        Map.of(),
-                        AxiomData.AxiomTable.EMPTY,
-                        null);
-    }
-
-    /**
-     * Synthetic typed namespace (e.g. {@code wasm} / {@code wasm.<mod>} host imports, {@code
-     * BIP025-D9}).
-     */
-    static ModuleInterface synthetic(String name, Map<String, Type> members) {
-        return new ModuleInterface(name, members);
-    }
-
     /** The AST-free module descriptor carried by {@link Type.Module} and {@code TypedTree}. */
     public ModuleDescriptor descriptor() {
         return descriptor;
@@ -80,32 +55,8 @@ public final class ModuleInterface {
         descriptor.setInitHermetic(initHermetic);
     }
 
-    /**
-     * Whether this module's top-level initialization expressions and top-level {@code static}
-     * blocks perform no ambient {@code io} (hermetic module initialization).
-     */
-    public boolean isInitHermetic() {
-        return descriptor.isInitHermetic();
-    }
-
-    /**
-     * Whether this module or any transitive static dependency uses a non-static {@code import}
-     * reference.
-     */
-    public boolean transitivelyHasDynamicImport() {
-        return descriptor.transitivelyHasDynamicImport();
-    }
-
     public Set<String> exports() {
         return descriptor.exports();
-    }
-
-    /**
-     * The declaration-order index of an export in {@link
-     * org.babblelang.runtime.jvm.Module#exportAt}, or -1.
-     */
-    public int exportIndex(String name) {
-        return descriptor.exportIndex(name);
     }
 
     void addDependency(ModuleInterface dependency) {
@@ -137,10 +88,6 @@ public final class ModuleInterface {
                 exportedConstants);
     }
 
-    public Object exportedConstant(String exportName) {
-        return descriptor.exportedConstant(exportName);
-    }
-
     public ClassLoader compiledClassLoader() {
         return descriptor.compiledClassLoader();
     }
@@ -153,39 +100,8 @@ public final class ModuleInterface {
         return descriptor.classJvmNames();
     }
 
-    public Map<String, LoweringTargets.ExportedFunctionTarget> exportedFunctions() {
-        return descriptor.exportedFunctions();
-    }
-
-    public LoweringTargets.ExportedFunctionTarget exportedFunction(String exportName) {
-        return descriptor.exportedFunction(exportName);
-    }
-
-    public LoweringTargets.ExportedFunctionTarget exportedFunctionOverload(
-            String exportName, int altIndex) {
-        return descriptor.exportedFunctionOverload(exportName, altIndex);
-    }
-
-    public LoweringTargets.ExportedFunctionTarget exportedStaticMethod(
-            String typeId, String memberName) {
-        return descriptor.exportedStaticMethod(typeId, memberName);
-    }
-
-    public LoweringTargets.ExportedFunctionTarget exportedStaticMethodOverload(
-            String typeId, String memberName, int altIndex) {
-        return descriptor.exportedStaticMethodOverload(typeId, memberName, altIndex);
-    }
-
-    public static String staticMethodExportKey(String typeId, String memberName, int altIndex) {
-        return ModuleDescriptor.staticMethodExportKey(typeId, memberName, altIndex);
-    }
-
     void setTypeHierarchies(Map<String, LoweringTargets.TypeHierarchyInfo> hierarchies) {
         descriptor.setTypeHierarchies(hierarchies);
-    }
-
-    public LoweringTargets.TypeHierarchyInfo typeHierarchy(String id) {
-        return descriptor.typeHierarchy(id);
     }
 
     void complete(TypeChecks checks) {
