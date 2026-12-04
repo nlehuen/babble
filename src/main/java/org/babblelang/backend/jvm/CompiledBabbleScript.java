@@ -2,10 +2,10 @@ package org.babblelang.backend.jvm;
 
 import java.lang.invoke.MethodHandle;
 import java.util.Map;
-import java.util.Set;
 import javax.script.ScriptException;
 import org.babblelang.common.TestOnly;
-import org.babblelang.compiler.Babblec;
+import org.babblelang.compiler.AotUsage;
+import org.babblelang.compiler.CompiledJvmScript;
 import org.babblelang.engine.BabbleScript;
 import org.babblelang.engine.BabbleScriptEngine;
 import org.babblelang.runtime.jvm.ArraySupport;
@@ -15,21 +15,7 @@ import org.babblelang.runtime.jvm.ScriptRuntime;
  * A script compiled to a JVM class. The class holds no state of its own, so it serves every eval:
  * each one gets fresh namespaces and its own ScriptRuntime.
  */
-public final class CompiledBabbleScript extends BabbleScript {
-    /**
-     * Static summary of root implicit and {@code import} usage observed in the final compiled HIR,
-     * used by {@link Babblec} to generate a minimal {@code babble/$Implicits} and tree-shake unused
-     * runtime classes.
-     */
-    public record AotUsage(
-            boolean hasDynamicImport, boolean hasJavaImport, Set<String> usedImplicits) {
-        public static final AotUsage EMPTY = new AotUsage(false, false, Set.of());
-
-        public AotUsage {
-            usedImplicits = usedImplicits != null ? Set.copyOf(usedImplicits) : Set.of();
-        }
-    }
-
+public final class CompiledBabbleScript extends BabbleScript implements CompiledJvmScript {
     private final Class<?> scriptClass;
     private final Map<String, byte[]> classes;
     private final MethodHandle run;
@@ -79,6 +65,7 @@ public final class CompiledBabbleScript extends BabbleScript {
     }
 
     /** Static implicit and import usage recorded from the compiled HIR for AOT jar trimming. */
+    @Override
     public AotUsage aotUsage() {
         return aotUsage;
     }

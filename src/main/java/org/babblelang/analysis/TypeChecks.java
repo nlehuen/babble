@@ -317,9 +317,9 @@ final class TypeChecks {
         return null;
     }
 
-    private static Class<?> loadJava(
-            String name, BabbleParser.TypeContext type, boolean forInterface) {
-        ClassLoader loader = TypeChecks.class.getClassLoader();
+    private Class<?> loadJava(String name, BabbleParser.TypeContext type, boolean forInterface) {
+        ClassLoader configured = pass.hostEffects.classLoader();
+        ClassLoader loader = configured != null ? configured : TypeChecks.class.getClassLoader();
         String candidate = name;
         while (true) {
             try {

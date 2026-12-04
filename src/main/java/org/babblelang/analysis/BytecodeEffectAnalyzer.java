@@ -261,6 +261,10 @@ public final class BytecodeEffectAnalyzer {
 
     /** Analyzes a Java {@link Method} or {@link Constructor} using {@code axioms}. */
     public static Result analyze(Executable exec, BuiltinAxioms axioms) {
+        return analyze(exec, axioms, null);
+    }
+
+    public static Result analyze(Executable exec, BuiltinAxioms axioms, ClassLoader targetLoader) {
         if (exec == null || !isAnalyzableRootExecutable(exec)) {
             return Result.UNCONSTRAINED;
         }
@@ -273,12 +277,13 @@ public final class BytecodeEffectAnalyzer {
                         : Type.getMethodDescriptor((Method) exec);
         MethodKey root = new MethodKey(ownerInternal, name, desc);
         BuiltinAxioms effectiveAxioms = axioms != null ? axioms : BuiltinAxioms.standard();
-        Map<MethodKey, Result> cache = cacheFor(effectiveAxioms, owner.getClassLoader());
+        ClassLoader loader = targetLoader != null ? targetLoader : owner.getClassLoader();
+        Map<MethodKey, Result> cache = cacheFor(effectiveAxioms, loader);
         Result cached = cache.get(root);
         if (cached != null) {
             return cached;
         }
-        Session session = new Session(effectiveAxioms, owner.getClassLoader(), cache, false);
+        Session session = new Session(effectiveAxioms, loader, cache, false);
         return session.solveRoot(root);
     }
 
@@ -288,6 +293,11 @@ public final class BytecodeEffectAnalyzer {
      * {@code -axioms} dumps (§5.1).
      */
     public static Result analyzeRaw(Executable exec, BuiltinAxioms axioms) {
+        return analyzeRaw(exec, axioms, null);
+    }
+
+    public static Result analyzeRaw(
+            Executable exec, BuiltinAxioms axioms, ClassLoader targetLoader) {
         if (exec == null || !isAnalyzableRootExecutable(exec)) {
             return Result.UNCONSTRAINED;
         }
@@ -300,8 +310,9 @@ public final class BytecodeEffectAnalyzer {
                         : Type.getMethodDescriptor((Method) exec);
         MethodKey root = new MethodKey(ownerInternal, name, desc);
         BuiltinAxioms effectiveAxioms = axioms != null ? axioms : BuiltinAxioms.standard();
-        Map<MethodKey, Result> cache = cacheFor(effectiveAxioms, owner.getClassLoader());
-        Session session = new Session(effectiveAxioms, owner.getClassLoader(), cache, true);
+        ClassLoader loader = targetLoader != null ? targetLoader : owner.getClassLoader();
+        Map<MethodKey, Result> cache = cacheFor(effectiveAxioms, loader);
+        Session session = new Session(effectiveAxioms, loader, cache, true);
         return session.solveRoot(root);
     }
 

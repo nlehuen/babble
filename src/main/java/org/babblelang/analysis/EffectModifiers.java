@@ -605,8 +605,9 @@ final class EffectModifiers {
         exportedAxioms = exportedBuilder.build();
     }
 
-    private static Class<?> resolveAxiomClassPath(List<String> path, ScopeNode scope) {
-        Class<?> direct = JavaTypeBridge.loadClass(String.join(".", path));
+    private Class<?> resolveAxiomClassPath(List<String> path, ScopeNode scope) {
+        ClassLoader loader = pass.hostEffects.classLoader();
+        Class<?> direct = JavaTypeBridge.loadClass(String.join(".", path), loader);
         if (direct != null) {
             return direct;
         }
@@ -618,13 +619,13 @@ final class EffectModifiers {
                         path.size() == 1
                                 ? pkg
                                 : pkg + "." + String.join(".", path.subList(1, path.size()));
-                return JavaTypeBridge.loadClass(joined);
+                return JavaTypeBridge.loadClass(joined, loader);
             }
             List<String> selectorPath = staticSelectorPath(def.value);
             if (selectorPath != null) {
                 List<String> full = new ArrayList<>(selectorPath);
                 full.addAll(path.subList(1, path.size()));
-                return JavaTypeBridge.loadClass(String.join(".", full));
+                return JavaTypeBridge.loadClass(String.join(".", full), loader);
             }
         }
         return null;

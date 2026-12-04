@@ -340,7 +340,10 @@ final class TypeChecker {
         }
         if (pass.hostEffects.bytecodeEffectAnalysis()) {
             BytecodeEffectAnalyzer.Result r =
-                    BytecodeEffectAnalyzer.analyze(method, pass.hostEffects.builtinAxioms());
+                    BytecodeEffectAnalyzer.analyze(
+                            method,
+                            pass.hostEffects.builtinAxioms(),
+                            pass.hostEffects.classLoader());
             return !r.effects().isUnconstrained() && r.effects().mutThis();
         }
         return false;

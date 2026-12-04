@@ -444,6 +444,29 @@ public class ArchitectureBoundaryTestCase {
         Assertions.assertEquals(List.of(), violations);
     }
 
+    @Test
+    public void coreEngineAndCompilerFreeOfBackendsAndBabbleBabble() throws Exception {
+        Path root = classesDirectory();
+        List<String> classes = new ArrayList<>();
+        classes.addAll(compiledClassesUnder(root, "org/babblelang/engine"));
+        classes.addAll(compiledClassesUnder(root, "org/babblelang/compiler"));
+        Assertions.assertFalse(classes.isEmpty());
+        List<String> violations = new ArrayList<>();
+        for (String name : classes) {
+            try (InputStream in = Files.newInputStream(root.resolve(name + ".class"))) {
+                for (String ref : RuntimeBoundaryTestCase.referencedClasses(in)) {
+                    if (ref.startsWith("org/babblelang/backend/jvm/")
+                            || ref.startsWith("org/babblelang/backend/wasm/")
+                            || ref.startsWith("org/babblelang/runtime/wasm/")
+                            || ref.startsWith("org/babblelang/babblebabble/")) {
+                        violations.add(name + " -> " + ref);
+                    }
+                }
+            }
+        }
+        Assertions.assertEquals(List.of(), violations);
+    }
+
     private static final String TEST_ONLY = Type.getDescriptor(TestOnly.class);
 
     /**

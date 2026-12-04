@@ -30,12 +30,8 @@ public class JavaPackage implements Scope<Scope> {
             return true;
         }
         String qualified = name + '.' + key;
-        ClassLoader loader = JavaPackage.class.getClassLoader();
-        try {
-            Class.forName(qualified, false, loader);
+        if (findClass(qualified, false) != null) {
             return true;
-        } catch (ClassNotFoundException | LinkageError e) {
-            // Not a class: maybe a package.
         }
         String prefix = qualified + '.';
         for (Module module : ModuleLayer.boot().modules()) {
@@ -45,7 +41,30 @@ public class JavaPackage implements Scope<Scope> {
                 }
             }
         }
-        return loader != null && loader.getResource(qualified.replace('.', '/') + '/') != null;
+        String dir = qualified.replace('.', '/') + '/';
+        ClassLoader loader = JavaPackage.class.getClassLoader();
+        if (loader != null && loader.getResource(dir) != null) {
+            return true;
+        }
+        ClassLoader tccl = Thread.currentThread().getContextClassLoader();
+        return tccl != null && tccl != loader && tccl.getResource(dir) != null;
+    }
+
+    private static Class<?> findClass(String className, boolean initialize) {
+        ClassLoader own = JavaPackage.class.getClassLoader();
+        try {
+            return Class.forName(className, initialize, own);
+        } catch (ClassNotFoundException | LinkageError e) {
+            ClassLoader tccl = Thread.currentThread().getContextClassLoader();
+            if (tccl != null && tccl != own) {
+                try {
+                    return Class.forName(className, initialize, tccl);
+                } catch (ClassNotFoundException | LinkageError ignored) {
+                    return null;
+                }
+            }
+            return null;
+        }
     }
 
     public Slot<Scope> define(String key, boolean isFinal) {
@@ -63,12 +82,8 @@ public class JavaPackage implements Scope<Scope> {
                 k -> {
                     Slot<Scope> result = new Slot<>(k, true);
                     String name2 = name + '.' + k;
-                    Scope value;
-                    try {
-                        value = JavaClass.of(Class.forName(name2));
-                    } catch (ClassNotFoundException cnfe) {
-                        value = importer.getPackage(name2);
-                    }
+                    Class<?> found = findClass(name2, true);
+                    Scope value = found != null ? JavaClass.of(found) : importer.getPackage(name2);
                     result.set(value);
                     return result;
                 });

@@ -44,6 +44,13 @@ public final class HostEffects {
      */
     private final Boolean verify;
 
+    /**
+     * Optional target project {@link ClassLoader} for resolving Java types and bytecode effects
+     * (used by {@code babble-maven-plugin} and hosts compiling against an isolated classpath; null
+     * falls back to the compiler's own class loader).
+     */
+    private final ClassLoader classLoader;
+
     HostEffects(
             boolean allowAxioms,
             boolean allowTopLevelIO,
@@ -73,6 +80,7 @@ public final class HostEffects {
                 hostAxioms,
                 builtinAxioms,
                 hostBindings,
+                null,
                 null);
     }
 
@@ -83,8 +91,10 @@ public final class HostEffects {
             AxiomData.AxiomTable hostAxioms,
             BuiltinAxioms builtinAxioms,
             Set<String> hostBindings,
-            Boolean verify) {
+            Boolean verify,
+            ClassLoader classLoader) {
         this.verify = verify;
+        this.classLoader = classLoader;
         this.allowAxioms = allowAxioms;
         this.allowTopLevelIO = allowTopLevelIO;
         this.bytecodeEffectAnalysis = bytecodeEffectAnalysis;
@@ -133,7 +143,8 @@ public final class HostEffects {
                 hostAxioms,
                 builtinAxioms,
                 next,
-                verify);
+                verify,
+                classLoader);
     }
 
     /** {@code babble.verify} for this analysis: the host's setting, else the system property. */
@@ -153,7 +164,29 @@ public final class HostEffects {
                 hostAxioms,
                 builtinAxioms,
                 hostBindings,
-                verify);
+                verify,
+                classLoader);
+    }
+
+    /** Optional target {@link ClassLoader} for Java type/effect resolution, or null for default. */
+    public ClassLoader classLoader() {
+        return classLoader;
+    }
+
+    /** Returns a copy of this policy resolving Java classes through {@code classLoader}. */
+    public HostEffects withClassLoader(ClassLoader classLoader) {
+        if (this.classLoader == classLoader) {
+            return this;
+        }
+        return new HostEffects(
+                allowAxioms,
+                allowTopLevelIO,
+                bytecodeEffectAnalysis,
+                hostAxioms,
+                builtinAxioms,
+                hostBindings,
+                verify,
+                classLoader);
     }
 
     /** The host's assumptions, as axioms. */

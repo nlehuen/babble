@@ -77,9 +77,13 @@ public final class JvmCompiler {
         HirModule hir = hirRes.hir();
         String internalName = hir.className();
         ClassLoader runtimeLoader = JvmCompiler.class.getClassLoader();
+        ClassLoader targetLoader = engine.getTargetClassLoader();
         ClassLoader tccl = Thread.currentThread().getContextClassLoader();
         List<ClassLoader> delegates = new ArrayList<>();
-        if (tccl != null && tccl != runtimeLoader) {
+        if (targetLoader != null && targetLoader != runtimeLoader) {
+            delegates.add(targetLoader);
+        }
+        if (tccl != null && tccl != runtimeLoader && tccl != targetLoader) {
             delegates.add(tccl);
         }
         if (dependencyLoaders != null) {
@@ -141,7 +145,7 @@ public final class JvmCompiler {
                         : Map.of();
         Map<String, HirFunction> ownInlineExports =
                 moduleKey != null ? InlinePass.collectCrossModuleExports(hir, moduleKey) : Map.of();
-        CompiledBabbleScript.AotUsage aotUsage = RuntimeShaker.analyzeAotUsage(hir);
+        org.babblelang.compiler.AotUsage aotUsage = RuntimeShaker.analyzeAotUsage(hir);
         return new CompiledBabbleScript(
                 engine,
                 scriptClass,
