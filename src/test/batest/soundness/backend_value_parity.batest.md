@@ -457,3 +457,24 @@ print(f(list(1, 2)) + "|" + f(null))
 ```stdout
 5[9, 2, 7]|nullnull
 ```
+
+## Wasm safe navigation lowers user methods named like collection methods at their own arity (BIP032 round 23)
+
+A `?.` call tests its receiver for each portable collection kind only when that collection method takes as many arguments (`WasmCollectionEmitter.acceptsArity`), so `b?.get()` reaches `Box.get` and every argument is evaluated once.
+
+```babble
+def Box = class (v: int) (
+    def get = fn (): int -> (v)
+    def add = fn (a: int, b: int, c: int): int -> (a + b + c + v)
+    def put = fn (k: int): int -> (k * v)
+)
+def b: Box? = Box(2)
+def n: Box? = null
+var calls = 0
+def tick = fn io (x: int): int -> (calls += 1; x)
+print("" + b?.get() + b?.add(tick(1), tick(2), tick(3)) + b?.put(5) + n?.get() + calls)
+```
+
+```stdout
+2810null3
+```

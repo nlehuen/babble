@@ -326,10 +326,19 @@ public final class WasmCoreEmitter {
     /**
      * Emits a portable collection method whose receiver {@code recv} pushes (a {@code ?.} call
      * reads it from a local); returns {@code false}, with nothing left on the stack, when the
-     * collection has no such method.
+     * collection has no such method or not with that many arguments.
      */
     boolean dispatchCollectionMethod(
             String kind, String name, Runnable recv, List<HirExpr> args, int line) {
+        String base =
+                switch (kind) {
+                    case "sortedset" -> "set";
+                    case "sortedmap" -> "map";
+                    default -> kind;
+                };
+        if (!WasmCollectionEmitter.acceptsArity(base, name, args.size())) {
+            return false;
+        }
         return switch (kind) {
             case "list" -> collections.emitListMethod(name, recv, args, line);
             case "set", "sortedset" -> collections.emitSetMethod(name, recv, args, line);

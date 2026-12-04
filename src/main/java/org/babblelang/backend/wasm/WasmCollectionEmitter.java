@@ -1,6 +1,7 @@
 package org.babblelang.backend.wasm;
 
 import java.util.List;
+import java.util.Map;
 import org.babblelang.analysis.PrimitiveKind;
 import org.babblelang.ir.hir.ExprMeta;
 import org.babblelang.ir.hir.HirCallArg;
@@ -300,6 +301,77 @@ public final class WasmCollectionEmitter {
     }
 
     // ---------------------------------------------------------------- Portable collection methods
+
+    /**
+     * Argument counts each portable collection method below accepts, keyed {@code kind.name}
+     * ({@code "a"} for any count the emitter takes); the emitters read their arguments by index,
+     * trusting the type checker, which a dynamic {@code ?.} receiver bypasses (BIP032 round 23).
+     */
+    private static final Map<String, String> ARITIES =
+            Map.ofEntries(
+                    Map.entry("list.size", "0"),
+                    Map.entry("list.isEmpty", "0"),
+                    Map.entry("list.add", "12"),
+                    Map.entry("list.get", "1"),
+                    Map.entry("list.getFirst", "0"),
+                    Map.entry("list.getLast", "0"),
+                    Map.entry("list.set", "2"),
+                    Map.entry("list.remove", "1"),
+                    Map.entry("list.indexOf", "1"),
+                    Map.entry("list.lastIndexOf", "1"),
+                    Map.entry("list.contains", "1"),
+                    Map.entry("list.clear", "0"),
+                    Map.entry("list.addAll", "1"),
+                    Map.entry("list.subList", "2"),
+                    Map.entry("list.iterator", "0"),
+                    Map.entry("set.size", "0"),
+                    Map.entry("set.isEmpty", "0"),
+                    Map.entry("set.add", "1"),
+                    Map.entry("set.contains", "1"),
+                    Map.entry("set.remove", "1"),
+                    Map.entry("set.clear", "0"),
+                    Map.entry("set.first", "0"),
+                    Map.entry("set.getFirst", "0"),
+                    Map.entry("set.last", "0"),
+                    Map.entry("set.getLast", "0"),
+                    Map.entry("set.addAll", "1"),
+                    Map.entry("set.iterator", "0"),
+                    Map.entry("collection.size", "0"),
+                    Map.entry("collection.isEmpty", "0"),
+                    Map.entry("collection.contains", "1"),
+                    Map.entry("collection.add", "1"),
+                    Map.entry("collection.remove", "1"),
+                    Map.entry("collection.addAll", "1"),
+                    Map.entry("collection.clear", "0"),
+                    Map.entry("collection.iterator", "0"),
+                    Map.entry("map.size", "0"),
+                    Map.entry("map.isEmpty", "0"),
+                    Map.entry("map.put", "2"),
+                    Map.entry("map.get", "1"),
+                    Map.entry("map.getOrDefault", "2"),
+                    Map.entry("map.containsKey", "1"),
+                    Map.entry("map.containsValue", "1"),
+                    Map.entry("map.remove", "1"),
+                    Map.entry("map.clear", "0"),
+                    Map.entry("map.keySet", "0"),
+                    Map.entry("map.values", "0"),
+                    Map.entry("map.entrySet", "0"),
+                    Map.entry("map.firstKey", "0"),
+                    Map.entry("map.lastKey", "0"),
+                    Map.entry("map.putAll", "1"),
+                    Map.entry("entry.getKey", "0"),
+                    Map.entry("entry.getValue", "0"),
+                    Map.entry("entry.setValue", "1"));
+
+    /**
+     * Whether the {@code kind} ({@code list}, {@code set}, {@code collection}, {@code map} or
+     * {@code entry}) emitter below can lower a call of {@code name} with {@code argc} arguments; a
+     * name it does not list falls to the object methods, which check their own arity.
+     */
+    static boolean acceptsArity(String kind, String name, int argc) {
+        String counts = ARITIES.get(kind + "." + name);
+        return counts == null || (argc < 10 && counts.indexOf((char) ('0' + argc)) >= 0);
+    }
 
     boolean emitListMethod(String name, Runnable recv, List<HirExpr> args, int line) {
         WasmFuncEmitter.EmitCtx ctx = fe.ctx();
