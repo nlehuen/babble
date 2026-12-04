@@ -5,7 +5,7 @@ import static org.babblelang.backend.jvm.MethodEntryEmitter.callArgNames;
 import static org.objectweb.asm.Opcodes.*;
 
 import java.util.List;
-import org.babblelang.analysis.PrimitiveKind;
+import org.babblelang.analysis.model.PrimitiveKind;
 import org.babblelang.ir.hir.HirCallArg;
 import org.babblelang.ir.hir.HirExpr;
 import org.objectweb.asm.MethodVisitor;

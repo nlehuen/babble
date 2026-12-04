@@ -22,6 +22,7 @@ import java.util.TreeSet;
 import java.util.jar.JarEntry;
 import java.util.jar.JarFile;
 import java.util.stream.Stream;
+import org.babblelang.analysis.model.EffectSet;
 import org.babblelang.effects.Effect;
 import org.objectweb.asm.Type;
 

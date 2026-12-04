@@ -12,6 +12,10 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import org.antlr.v4.runtime.ParserRuleContext;
+import org.babblelang.analysis.model.LoweringTargets;
+import org.babblelang.analysis.model.PrimitiveKind;
+import org.babblelang.analysis.model.Type;
+import org.babblelang.analysis.model.TypeDescriptor;
 import org.babblelang.common.ClassShape;
 import org.babblelang.parser.BabbleLexer;
 import org.babblelang.parser.BabbleParser;
@@ -24,7 +28,7 @@ import org.babblelang.parser.StringLiterals;
 final class MatchTyper {
     record RecordDestructureInfo(
             boolean isJavaRecord,
-            TypeNode babbleNode,
+            TypeDescriptor babbleNode,
             Class<?> javaRecordClass,
             List<String> fieldNames,
             int[] babbleMemberIndices,
@@ -397,7 +401,7 @@ final class MatchTyper {
                 || u == Type.STRING
                 || u == Type.CHAR
                 || (u instanceof Type.Instance inst
-                        && !inst.node().isInterface()
+                        && !inst.descriptor().isInterface()
                         && inst.typeArguments().isEmpty());
     }
 
@@ -807,7 +811,7 @@ final class MatchTyper {
             return typeListDestructure(owner, target, args, domain, remaining, bindCtx);
         }
         if (baseTarget instanceof Type.Instance inst
-                && inst.node().kind == ClassShape.Kind.VALUE_CLASS) {
+                && inst.descriptor().kind == ClassShape.Kind.VALUE_CLASS) {
             return typeBabbleRecordDestructure(
                     owner, target, inst, args, domain, remaining, bindCtx);
         }
@@ -851,7 +855,7 @@ final class MatchTyper {
         }
         patternTargetTypes.put(owner, target);
 
-        TypeNode node = inst.node();
+        TypeDescriptor node = inst.descriptor();
         boolean isFrozen = hasFrozenMember(matched);
         Map<Type.TypeVar, Type> genericSubst = inferBabbleRecordSubst(node, inst, matched);
 
@@ -912,7 +916,7 @@ final class MatchTyper {
                 seenFields.add(fieldName);
                 posIdx++;
             }
-            TypeNode.Member member = node.members.get(fieldName);
+            TypeDescriptor.Member member = node.members.get(fieldName);
             Type rawFieldType =
                     member != null ? checker.memberType(node, member) : Type.NULLABLE_ANY;
             if (rawFieldType == Type.ERROR) {
@@ -971,7 +975,7 @@ final class MatchTyper {
     }
 
     private Type substituteBabbleRecordField(
-            TypeNode node,
+            TypeDescriptor node,
             Type.Instance explicitInst,
             Type matched,
             Type rawFieldType,
@@ -984,7 +988,7 @@ final class MatchTyper {
         for (Type m : Type.membersOf(TypeAlgebra.unwrapFrozen(matched))) {
             Type um = TypeAlgebra.unwrapFrozen(m);
             if (um instanceof Type.Instance mi
-                    && mi.node() == node
+                    && mi.descriptor() == node
                     && mi.typeArguments().size() == tVars.size()) {
                 matchingInsts.add(mi);
             }
@@ -1006,7 +1010,7 @@ final class MatchTyper {
     }
 
     private Map<Type.TypeVar, Type> inferBabbleRecordSubst(
-            TypeNode node, Type.Instance explicitInst, Type matched) {
+            TypeDescriptor node, Type.Instance explicitInst, Type matched) {
         List<Type.TypeVar> tVars = checker.annotator.typeVarsOf(node);
         if (tVars.isEmpty()) {
             return Map.of();
@@ -1016,7 +1020,7 @@ final class MatchTyper {
         for (Type m : Type.membersOf(TypeAlgebra.unwrapFrozen(matched))) {
             Type um = TypeAlgebra.unwrapFrozen(m);
             if (um instanceof Type.Instance mi
-                    && mi.node() == node
+                    && mi.descriptor() == node
                     && mi.typeArguments().size() == tVars.size()) {
                 matchingInsts.add(mi);
             }
@@ -1751,12 +1755,13 @@ final class MatchTyper {
     private List<Type> recordFieldTypesForExhaustiveness(Type recordType) {
         boolean isFrozen = recordType instanceof Type.Frozen;
         Type base = TypeAlgebra.unwrapFrozen(recordType);
-        if (base instanceof Type.Instance inst && inst.node().kind == ClassShape.Kind.VALUE_CLASS) {
-            TypeNode node = inst.node();
+        if (base instanceof Type.Instance inst
+                && inst.descriptor().kind == ClassShape.Kind.VALUE_CLASS) {
+            TypeDescriptor node = inst.descriptor();
             Map<Type.TypeVar, Type> subst = inferBabbleRecordSubst(node, inst, recordType);
             List<Type> out = new ArrayList<>(node.parameters.size());
             for (String p : node.parameters) {
-                TypeNode.Member m = node.members.get(p);
+                TypeDescriptor.Member m = node.members.get(p);
                 Type raw = m != null ? checker.memberType(node, m) : Type.NULLABLE_ANY;
                 if (raw == Type.ERROR) {
                     raw = Type.NULLABLE_ANY;

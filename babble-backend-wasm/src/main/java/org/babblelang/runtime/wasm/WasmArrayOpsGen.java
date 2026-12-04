@@ -1,7 +1,7 @@
 package org.babblelang.runtime.wasm;
 
 import java.util.List;
-import org.babblelang.analysis.PrimitiveKind;
+import org.babblelang.analysis.model.PrimitiveKind;
 import org.babblelang.backend.wasm.WasmCodeBuilder;
 import org.babblelang.backend.wasm.WasmFuncEmitter;
 import org.babblelang.backend.wasm.WasmInstr;

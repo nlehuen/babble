@@ -1,5 +1,6 @@
 package org.babblelang.analysis;
 
+import org.babblelang.analysis.model.EffectSet;
 import org.babblelang.common.TestOnly;
 
 /**

@@ -5,7 +5,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
-import org.babblelang.analysis.LoweringTargets;
+import org.babblelang.analysis.model.LoweringTargets;
 import org.babblelang.ir.hir.HirCallArg;
 import org.babblelang.ir.hir.HirExpr;
 import org.babblelang.ir.hir.HirFunction;

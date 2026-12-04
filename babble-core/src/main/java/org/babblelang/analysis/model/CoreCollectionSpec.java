@@ -1,4 +1,4 @@
-package org.babblelang.analysis;
+package org.babblelang.analysis.model;
 
 import java.util.List;
 import java.util.Map;
@@ -8,8 +8,8 @@ import java.util.SortedSet;
 
 /**
  * Declarative specification of Babble's core collection factories ({@code list}, {@code set},
- * {@code sortedset}, {@code map}, {@code sortedmap}, {@code entry}), shared between {@link
- * CollectionCallChecker} and {@link CollectionEffectAnalyzer}.
+ * {@code sortedset}, {@code map}, {@code sortedmap}, {@code entry}), shared between {@code
+ * CollectionCallChecker} and {@code CollectionEffectAnalyzer}.
  *
  * <p>AST-free.
  */
@@ -21,18 +21,18 @@ public enum CoreCollectionSpec {
     SORTEDMAP("sortedmap", SortedMap.class, 2, true, KeyProtocol.COMPARE, true),
     ENTRY("entry", Map.Entry.class, 2, false, KeyProtocol.NONE, false);
 
-    enum KeyProtocol {
+    public enum KeyProtocol {
         NONE,
         HASH_EQ,
         COMPARE
     }
 
-    final String kind;
-    final Class<?> backingInterface;
-    final int typeArity;
-    final boolean isMap;
-    final KeyProtocol keyProtocol;
-    final boolean throwsOnElements;
+    public final String kind;
+    public final Class<?> backingInterface;
+    public final int typeArity;
+    public final boolean isMap;
+    public final KeyProtocol keyProtocol;
+    public final boolean throwsOnElements;
 
     CoreCollectionSpec(
             String kind,
@@ -53,11 +53,11 @@ public enum CoreCollectionSpec {
         return kind;
     }
 
-    boolean isSorted() {
+    public boolean isSorted() {
         return keyProtocol == KeyProtocol.COMPARE;
     }
 
-    static CoreCollectionSpec of(String kind) {
+    public static CoreCollectionSpec of(String kind) {
         return switch (kind) {
             case "list" -> LIST;
             case "set" -> SET;

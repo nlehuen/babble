@@ -4,6 +4,10 @@ import java.util.ArrayList;
 import java.util.EnumSet;
 import java.util.List;
 import java.util.Set;
+import org.babblelang.analysis.model.EffectSet;
+import org.babblelang.analysis.model.LoweringTargets;
+import org.babblelang.analysis.model.Type;
+import org.babblelang.analysis.model.TypeDescriptor;
 import org.babblelang.analysis.typed.BindingId;
 import org.babblelang.analysis.typed.TypedExpr;
 import org.babblelang.analysis.typed.TypedOverloadResolution;
@@ -237,7 +241,7 @@ final class OperatorAndLoopEffectAnalyzer {
                         ? w.tree.typingFacts().resolvedOverloadCall(e.nodeId())
                         : null;
         if (roc != null && !roc.isSplit() && roc.altType() != null) {
-            boolean iface = insts.size() == 1 && insts.get(0).node().isInterface();
+            boolean iface = insts.size() == 1 && insts.get(0).descriptor().isInterface();
             return applyOperatorFnEffects(
                     w,
                     at,
@@ -253,12 +257,12 @@ final class OperatorAndLoopEffectAnalyzer {
         }
         Reachability.Origin joined = null;
         for (Type.Instance inst : insts) {
-            TypeNode.Member member = ec.host.findMember(inst.node(), methodName);
+            TypeDescriptor.Member member = ec.host.findMember(inst.descriptor(), methodName);
             if (member == null) {
                 continue;
             }
-            boolean iface = inst.node().isInterface();
-            Type mt = ec.host.memberType(inst.node(), member);
+            boolean iface = inst.descriptor().isInterface();
+            Type mt = ec.host.memberType(inst.descriptor(), member);
             if (mt instanceof Type.Function tf) {
                 int cid = -1;
                 if (!iface) {

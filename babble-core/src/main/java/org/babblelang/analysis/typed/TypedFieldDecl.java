@@ -1,7 +1,7 @@
 package org.babblelang.analysis.typed;
 
 import java.util.List;
-import org.babblelang.analysis.Type;
+import org.babblelang.analysis.model.Type;
 
 /** A resolved instance or static field/method member of a {@link TypedTypeDecl}. */
 public record TypedFieldDecl(

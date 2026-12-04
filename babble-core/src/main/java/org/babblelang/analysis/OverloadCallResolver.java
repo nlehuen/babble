@@ -10,6 +10,10 @@ import java.util.PriorityQueue;
 import java.util.Set;
 import java.util.function.BiPredicate;
 import org.antlr.v4.runtime.ParserRuleContext;
+import org.babblelang.analysis.model.LoweringTargets;
+import org.babblelang.analysis.model.PrimitiveKind;
+import org.babblelang.analysis.model.Type;
+import org.babblelang.analysis.model.TypeDescriptor;
 import org.babblelang.parser.BabbleParser;
 
 /**
@@ -67,8 +71,9 @@ final class OverloadCallResolver {
         }
         boolean exactSet = false;
         List<BabbleParser.FunctionLiteralContext> altLiterals = null;
-        if (receiver instanceof Type.Instance inst && !inst.node().isInterface()) {
-            TypeNode.Member member = inst.node().members.get(method);
+        if (receiver instanceof Type.Instance inst && !inst.descriptor().isInterface()) {
+            TypeNode tn = checker.pass.typeNode(inst.descriptor());
+            TypeNode.Member member = tn != null ? tn.members.get(method) : null;
             if (member != null
                     && member.declaration instanceof BabbleParser.DefExpressionContext def
                     && ScopeAnalysis.unwrap(def.value)
@@ -375,7 +380,7 @@ final class OverloadCallResolver {
     // (BIP021-D11)
 
     Type overloadedConstructorCall(
-            TypeNode node,
+            TypeDescriptor node,
             List<Type.TypeVar> classVars,
             List<Type> explicitTypeArgs,
             List<BabbleParser.CallParameterContext> arguments,
@@ -1381,7 +1386,7 @@ final class OverloadCallResolver {
                 Comparator.comparing(Type::toString)
                         .thenComparingInt(m ->
                                 m instanceof Type.Instance inst
-                                        ? System.identityHashCode(inst.node())
+                                        ? System.identityHashCode(inst.descriptor())
                                         : (m instanceof Type.JavaInstance ji
                                                 ? System.identityHashCode(ji.type())
                                                 : 0)));
@@ -1431,7 +1436,7 @@ final class OverloadCallResolver {
     private static boolean isRuntimeInterfaceLike(Type t) {
         Type u = TypeAlgebra.unwrapFrozen(t);
         if (u instanceof Type.Instance i) {
-            return i.node().isInterface();
+            return i.descriptor().isInterface();
         }
         if (u instanceof Type.JavaInstance j) {
             return j.type().isInterface();

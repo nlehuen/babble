@@ -1,4 +1,4 @@
-package org.babblelang.analysis;
+package org.babblelang.analysis.model;
 
 import java.util.Arrays;
 import java.util.List;

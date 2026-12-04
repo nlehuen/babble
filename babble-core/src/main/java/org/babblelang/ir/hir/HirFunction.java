@@ -1,8 +1,8 @@
 package org.babblelang.ir.hir;
 
 import java.util.List;
-import org.babblelang.analysis.EffectSet;
-import org.babblelang.analysis.PrimitiveKind;
+import org.babblelang.analysis.model.EffectSet;
+import org.babblelang.analysis.model.PrimitiveKind;
 
 /**
  * Compiled function literal, class/object method, or interface default method in {@link HirModule}

@@ -9,6 +9,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.function.Function;
+import org.babblelang.analysis.model.Type;
+import org.babblelang.analysis.model.TypeDescriptor;
 
 /**
  * What a file reads of other files ({@code BIP010-D3}): the detached summaries of the earlier
@@ -80,28 +82,28 @@ final class ImportedSummaries {
         return members != null ? members.get(name) : null;
     }
 
-    List<Type.TypeVar> typeVars(TypeNode node) {
+    List<Type.TypeVar> typeVars(TypeDescriptor node) {
         return find(s -> s.typeNodeVars.get(node), s -> s.typeVarsOf(node));
     }
 
-    Type parentType(TypeNode node, int index) {
+    Type parentType(TypeDescriptor node, int index) {
         return find(s -> at(s.parentTypes.get(node), index), s -> at(s.parentTypesOf(node), index));
     }
 
-    Type memberType(TypeNode owner, String name) {
+    Type memberType(TypeDescriptor owner, String name) {
         return find(
                 s -> member(s.typeMemberTypes.get(owner), name), s -> s.memberType(owner, name));
     }
 
-    List<Type.Parameter> constructorParams(TypeNode node) {
+    List<Type.Parameter> constructorParams(TypeDescriptor node) {
         return find(s -> s.constructorParams.get(node), s -> s.constructorParams(node));
     }
 
-    EffectChecker.CallableSummary constructorSummary(TypeNode node) {
+    EffectChecker.CallableSummary constructorSummary(TypeDescriptor node) {
         return find(s -> s.constructorSummaries.get(node), s -> s.constructorSummary(node));
     }
 
-    List<TypedModuleSummary.ConstructorSignature> constructorSignatures(TypeNode node) {
+    List<TypedModuleSummary.ConstructorSignature> constructorSignatures(TypeDescriptor node) {
         return find(s -> s.constructorSignatures.get(node), s -> s.constructorSignatures(node));
     }
 

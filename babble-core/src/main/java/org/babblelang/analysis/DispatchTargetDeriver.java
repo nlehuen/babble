@@ -11,6 +11,11 @@ import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Queue;
 import java.util.Set;
+import org.babblelang.analysis.model.LoweringTargets;
+import org.babblelang.analysis.model.ModuleDescriptor;
+import org.babblelang.analysis.model.PrimitiveKind;
+import org.babblelang.analysis.model.Type;
+import org.babblelang.analysis.model.TypeDescriptor;
 import org.babblelang.analysis.typed.BindingInfo;
 import org.babblelang.analysis.typed.LoweringSink;
 import org.babblelang.analysis.typed.TypedCallable;
@@ -257,14 +262,14 @@ final class DispatchTargetDeriver {
             return;
         }
         Type left = TypeAlgebra.unwrapFrozen(rawType(recvExpr));
-        if (!(left instanceof Type.Instance inst) || inst.node().isInterface()) {
+        if (!(left instanceof Type.Instance inst) || inst.descriptor().isInterface()) {
             return;
         }
-        TypeNode.Member member = inst.node().members.get(method);
+        TypeDescriptor.Member member = inst.descriptor().members.get(method);
         if (member == null || !member.isMethod() || member.isOverload) {
             return;
         }
-        LoweringTargets.FunctionSignature sig = inst.node().methodSignatures.get(method);
+        LoweringTargets.FunctionSignature sig = inst.descriptor().methodSignatures.get(method);
         if (sig == null
                 || sig.parameterKinds().length != expectedArity
                 || (requireFixedPositional && (sig.hasOptionalMask() || sig.restIndex() >= 0))) {
@@ -272,12 +277,12 @@ final class DispatchTargetDeriver {
         }
         LoweringTargets.DirectMethodTarget target =
                 new LoweringTargets.DirectMethodTarget(
-                        inst.node().id,
+                        inst.descriptor().id,
                         method,
                         -1,
                         sig,
-                        inst.node().kind == ClassShape.Kind.VALUE_CLASS);
-        int directCid = findInFileMethodCallableId(inst.node().id, method);
+                        inst.descriptor().kind == ClassShape.Kind.VALUE_CLASS);
+        int directCid = findInFileMethodCallableId(inst.descriptor().id, method);
         lowering.setDirectMethodTarget(siteNodeId, target);
         if (directCid > 0) {
             lowering.setDirectMethodCallableId(siteNodeId, directCid);
@@ -318,11 +323,11 @@ final class DispatchTargetDeriver {
             return;
         }
         if (receiver instanceof Type.Module module) {
-            ModuleInterface targetMod = module.module();
+            ModuleDescriptor targetMod = module.module();
             int index = targetMod.exportIndex(name);
-            if (targetMod.summary() != null && targetMod.exports().contains(name) && index >= 0) {
+            if (targetMod.isTyped() && targetMod.exports().contains(name) && index >= 0) {
                 boolean defInit = ctx.isNonCyclicNonDynamicTarget(targetMod);
-                Type exportType = targetMod.summary().exportType(name);
+                Type exportType = targetMod.exportedType(name);
                 Object constVal =
                         (defInit
                                         && exportType != null
@@ -341,7 +346,7 @@ final class DispatchTargetDeriver {
                 sink.onModuleExportTarget(astOrigin, target);
             }
         } else if (receiver instanceof Type.ClassValue cv) {
-            TypeNode.Member sm = cv.node().statics.get(name);
+            TypeDescriptor.Member sm = cv.descriptor().statics.get(name);
             if (sm != null && !sm.isPrivate() && !sm.isMutable()) {
                 lowering.markPublicStaticDefSelect(nodeId);
                 sink.onPublicStaticDefSelect(astOrigin);
@@ -355,18 +360,20 @@ final class DispatchTargetDeriver {
             }
             if (!(unwrapWiden(receiverExpr) instanceof TypedExpr.ThisRef)) {
                 Type unwrapped = TypeAlgebra.unwrapFrozen(receiver);
-                if (unwrapped instanceof Type.Instance inst && !inst.node().isInterface()) {
-                    TypeNode.Member member = inst.node().members.get(name);
+                if (unwrapped instanceof Type.Instance inst && !inst.descriptor().isInterface()) {
+                    TypeDescriptor.Member member = inst.descriptor().members.get(name);
                     if (member != null && !member.isMethod()) {
                         PrimitiveKind fk =
-                                inst.node().memberKinds.getOrDefault(name, PrimitiveKind.NONE);
+                                inst.descriptor()
+                                        .memberKinds
+                                        .getOrDefault(name, PrimitiveKind.NONE);
                         boolean immutableField =
-                                inst.node().kind == ClassShape.Kind.VALUE_CLASS
+                                inst.descriptor().kind == ClassShape.Kind.VALUE_CLASS
                                         || !member.isMutable();
-                        boolean defDefined = inst.node().definiteFields.contains(name);
+                        boolean defDefined = inst.descriptor().definiteFields.contains(name);
                         LoweringTargets.ClassFieldTarget cft =
                                 new LoweringTargets.ClassFieldTarget(
-                                        inst.node().id,
+                                        inst.descriptor().id,
                                         name,
                                         member.index,
                                         fk,
@@ -464,9 +471,9 @@ final class DispatchTargetDeriver {
                 cur = TypeAlgebra.unwrapFrozen(Type.withoutNull(nestedArr.element()));
             }
             if (cur instanceof Type.Instance inst) {
-                babbleTypeId = inst.node().id;
-                babbleDisplayName = inst.node().name;
-                babbleConformIds = hierarchy.conformIds(inst.node());
+                babbleTypeId = inst.descriptor().id;
+                babbleDisplayName = inst.descriptor().name;
+                babbleConformIds = hierarchy.conformIds(inst.descriptor());
                 nestedDims = dims;
             } else {
                 componentClass = JavaTypeBridge.checkedArrayClass(resultArr).getComponentType();
@@ -501,11 +508,11 @@ final class DispatchTargetDeriver {
                 && binding != null
                 && !binding.hasRest()
                 && !binding.hasSpreads()) {
-            TypeNode.FastCtor fc = cv.node().fastCtor(nb.ctorIndex());
+            TypeDescriptor.FastCtor fc = cv.descriptor().fastCtor(nb.ctorIndex());
             if (fc != null && binding.paramCount() == fc.paramKinds().length) {
                 LoweringTargets.RecordNewTarget rnt =
                         new LoweringTargets.RecordNewTarget(
-                                cv.node().id,
+                                cv.descriptor().id,
                                 fc.index(),
                                 fc.paramKinds(),
                                 fc.optionalBits(),
@@ -547,7 +554,7 @@ final class DispatchTargetDeriver {
 
     private void deriveCallMethod(TypedExpr.CallMethod cm) {
         if (!cm.safeNull() && rawType(cm.receiver()) instanceof Type.ClassValue cv) {
-            TypeNode.Member sm = cv.node().statics.get(cm.methodName());
+            TypeDescriptor.Member sm = cv.descriptor().statics.get(cm.methodName());
             if (sm != null && !sm.isPrivate() && !sm.isMutable()) {
                 lowering.markPublicStaticDefSelect(cm.nodeId());
                 sink.onPublicStaticDefSelect(cm.calleeAstOrigin());
@@ -601,7 +608,7 @@ final class DispatchTargetDeriver {
         if (binding == null || cm.ownerType() == null || !cm.ownerType().staticTopLevel) {
             return false;
         }
-        TypeNode.Member sm = cm.ownerType().statics.get(cm.methodName());
+        TypeDescriptor.Member sm = cm.ownerType().statics.get(cm.methodName());
         if (sm == null || !sm.isMethod() || sm.isMutable()) {
             return false;
         }
@@ -637,15 +644,15 @@ final class DispatchTargetDeriver {
         if (typeId == null || memberName == null || tree.importedModules().isEmpty()) {
             return null;
         }
-        Queue<ModuleInterface> queue = new ArrayDeque<>();
-        Set<ModuleInterface> visited = Collections.newSetFromMap(new IdentityHashMap<>());
-        for (ModuleInterface mod : tree.importedModules()) {
+        Queue<ModuleDescriptor> queue = new ArrayDeque<>();
+        Set<ModuleDescriptor> visited = Collections.newSetFromMap(new IdentityHashMap<>());
+        for (ModuleDescriptor mod : tree.importedModules()) {
             if (mod != null && visited.add(mod)) {
                 queue.add(mod);
             }
         }
         while (!queue.isEmpty()) {
-            ModuleInterface mod = queue.poll();
+            ModuleDescriptor mod = queue.poll();
             LoweringTargets.ExportedFunctionTarget found =
                     overloadAltIndex >= 0
                             ? mod.exportedStaticMethodOverload(typeId, memberName, overloadAltIndex)
@@ -653,7 +660,7 @@ final class DispatchTargetDeriver {
             if (found != null) {
                 return ctx.isNonCyclicModule(mod) ? found : null;
             }
-            for (ModuleInterface dep : mod.dependencies()) {
+            for (ModuleDescriptor dep : mod.dependencies()) {
                 if (dep != null && visited.add(dep)) {
                     queue.add(dep);
                 }
@@ -859,8 +866,8 @@ final class DispatchTargetDeriver {
                             && receiver != null
                             && memberName != null
                             && rawType(receiver) instanceof Type.ClassValue cv
-                            && cv.node().staticTopLevel) {
-                        TypeNode.Member sm = cv.node().statics.get(memberName);
+                            && cv.descriptor().staticTopLevel) {
+                        TypeDescriptor.Member sm = cv.descriptor().statics.get(memberName);
                         if (sm != null && sm.isMethod() && !sm.isMutable()) {
                             lowering.setBabbleCallTarget(
                                     nodeId, target.directCallableId(), target.signature());
@@ -882,12 +889,13 @@ final class DispatchTargetDeriver {
                             lowering.setExternalFunctionTarget(nodeId, ext);
                             sink.onExternalFunctionTarget(astOrigin, ext);
                         }
-                    } else if (recvType instanceof Type.ClassValue cv && cv.node().staticTopLevel) {
-                        TypeNode.Member sm = cv.node().statics.get(memberName);
+                    } else if (recvType instanceof Type.ClassValue cv
+                            && cv.descriptor().staticTopLevel) {
+                        TypeDescriptor.Member sm = cv.descriptor().statics.get(memberName);
                         if (sm != null && sm.isMethod() && !sm.isMutable()) {
                             LoweringTargets.ExportedFunctionTarget ext =
                                     findExportedStaticMethod(
-                                            cv.node().id, memberName, resolved.altIndex());
+                                            cv.descriptor().id, memberName, resolved.altIndex());
                             if (ext != null
                                     && binding.paramCount()
                                             == ext.signature().parameterKinds().length
@@ -940,7 +948,7 @@ final class DispatchTargetDeriver {
             return;
         }
         int ifaceAltIdx =
-                (recvType instanceof Type.Instance ri && ri.node() == found.owner())
+                (recvType instanceof Type.Instance ri && ri.descriptor() == found.owner())
                         ? resolved.altIndex()
                         : OverloadSolver.selectAlternativeForFunction(
                                 ctx.algebra(), ifaceOv, alt, false);
@@ -981,9 +989,9 @@ final class DispatchTargetDeriver {
                 Type left = TypeAlgebra.unwrapFrozen(rawType(bin.left()));
                 if (method != null
                         && left instanceof Type.Instance inst
-                        && !inst.node().isInterface()) {
+                        && !inst.descriptor().isInterface()) {
                     LoweringTargets.FunctionSignature ovSig =
-                            inst.node()
+                            inst.descriptor()
                                     .overloadMethodSignatures
                                     .get(method + "$" + resolved.altIndex());
                     if (ovSig != null
@@ -992,11 +1000,11 @@ final class DispatchTargetDeriver {
                             && ovSig.restIndex() < 0) {
                         LoweringTargets.DirectMethodTarget dmt =
                                 new LoweringTargets.DirectMethodTarget(
-                                        inst.node().id,
+                                        inst.descriptor().id,
                                         method,
                                         resolved.altIndex(),
                                         ovSig,
-                                        inst.node().kind == ClassShape.Kind.VALUE_CLASS);
+                                        inst.descriptor().kind == ClassShape.Kind.VALUE_CLASS);
                         lowering.setDirectMethodTarget(site.nodeId(), dmt);
                         sink.onDirectMethodTarget(site.astOrigin(), dmt, -1, tree);
                     }
@@ -1071,16 +1079,16 @@ final class DispatchTargetDeriver {
             TypedTypeDecl ownerDecl = tree.typeDecl(ownerTypeDeclId);
             if (ownerDecl != null) {
                 List<Type.Parameter> params =
-                        ctx.constructorParameters(ownerDecl.typeNode(), ctorIndex);
+                        ctx.constructorParameters(ownerDecl.typeDescriptor(), ctorIndex);
                 return params != null
                         ? ArgumentBinder.computeArgumentBinding(
                                 params, arguments, restKind, spreadAdapts)
                         : null;
             }
         }
-        if (callee instanceof Type.ClassValue cv && !cv.node().isInterface()) {
+        if (callee instanceof Type.ClassValue cv && !cv.descriptor().isInterface()) {
             int cIdx = Math.max(0, ctorIndex);
-            List<Type.Parameter> params = ctx.constructorParameters(cv.node(), cIdx);
+            List<Type.Parameter> params = ctx.constructorParameters(cv.descriptor(), cIdx);
             return params != null
                     ? ArgumentBinder.computeArgumentBinding(
                             params, arguments, restKind, spreadAdapts)
@@ -1245,9 +1253,10 @@ final class DispatchTargetDeriver {
                                     m instanceof Type.JavaInstance
                                             || m instanceof Type.Instance inst
                                                     && TypeAlgebra.implementsJava(
-                                                            inst.node(), best.getDeclaringClass()));
+                                                            inst.descriptor(),
+                                                            best.getDeclaringClass()));
         } else if (!isJavaLike && receiverType instanceof Type.Instance inst) {
-            isJavaLike = TypeAlgebra.implementsJava(inst.node(), best.getDeclaringClass());
+            isJavaLike = TypeAlgebra.implementsJava(inst.descriptor(), best.getDeclaringClass());
         }
         if (!isJavaLike) {
             return;
@@ -1328,7 +1337,7 @@ final class DispatchTargetDeriver {
                     && !fr.safeNull()
                     && fr.receiver() != null
                     && rawType(fr.receiver()) instanceof Type.Module modType) {
-                ModuleInterface targetMod = modType.module();
+                ModuleDescriptor targetMod = modType.module();
                 if (ctx.isNonCyclicModule(targetMod)) {
                     LoweringTargets.ExportedFunctionTarget ext =
                             targetMod.exportedFunction(fr.fieldName());
@@ -1393,9 +1402,9 @@ final class DispatchTargetDeriver {
             recv = tv.bound();
         }
         recv = TypeAlgebra.unwrapFrozen(recv);
-        if (recv instanceof Type.Instance recvInst && recvInst.node().isInterface()) {
+        if (recv instanceof Type.Instance recvInst && recvInst.descriptor().isInterface()) {
             TypeHierarchyIndex.OwnerMember found =
-                    hierarchy.findDeclaringInterfaceMember(recvInst.node(), memberName);
+                    hierarchy.findDeclaringInterfaceMember(recvInst.descriptor(), memberName);
             if (found == null) {
                 return null;
             }
@@ -1445,11 +1454,11 @@ final class DispatchTargetDeriver {
 
     LoweringTargets.InterfaceCallTarget deriveZeroArgInterfaceTarget(
             Type.Instance inst, String memberName) {
-        if (inst == null || !inst.node().isInterface()) {
+        if (inst == null || !inst.descriptor().isInterface()) {
             return null;
         }
         return buildInterfaceCallTarget(
-                hierarchy.findDeclaringInterfaceMember(inst.node(), memberName), 0);
+                hierarchy.findDeclaringInterfaceMember(inst.descriptor(), memberName), 0);
     }
 
     private LoweringTargets.InterfaceCallTarget buildInterfaceCallTarget(

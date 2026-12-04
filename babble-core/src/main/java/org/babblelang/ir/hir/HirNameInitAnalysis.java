@@ -8,7 +8,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.function.UnaryOperator;
-import org.babblelang.analysis.LoweringTargets;
+import org.babblelang.analysis.model.LoweringTargets;
 
 /**
  * Inductive non-escaping module header and self-class definite-initialization analysis ({@code

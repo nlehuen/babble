@@ -1,7 +1,7 @@
 package org.babblelang.ir.hir;
 
 import java.util.List;
-import org.babblelang.analysis.LoweringTargets;
+import org.babblelang.analysis.model.LoweringTargets;
 
 /**
  * One compiled constructor of an {@link HirClass} ({@code BIP040-D10}): either the primary header

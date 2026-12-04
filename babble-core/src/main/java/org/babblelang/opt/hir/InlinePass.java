@@ -6,9 +6,9 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
-import org.babblelang.analysis.LoweringTargets;
-import org.babblelang.analysis.PrimitiveKind;
-import org.babblelang.analysis.Resolution;
+import org.babblelang.analysis.model.LoweringTargets;
+import org.babblelang.analysis.model.PrimitiveKind;
+import org.babblelang.analysis.model.VariableKind;
 import org.babblelang.common.ClassShape;
 import org.babblelang.ir.hir.ExprMeta;
 import org.babblelang.ir.hir.HirCallArg;
@@ -779,7 +779,7 @@ public final class InlinePass implements HirPass {
                         new HirVar(
                                 nextVarId[0]++,
                                 "$this",
-                                Resolution.Variable.Kind.DEFINITION,
+                                VariableKind.DEFINITION,
                                 ownerMethodId,
                                 PrimitiveKind.NONE,
                                 false,
@@ -869,8 +869,7 @@ public final class InlinePass implements HirPass {
         // Alpha-rename remaining declared variables (parameters + body locals) of calleeFn.
         Map<Integer, HirVar> varMap = new HashMap<>();
         for (HirVar v : calleeFn.declaredVars()) {
-            if (v.kind() == Resolution.Variable.Kind.THIS
-                    || v.kind() == Resolution.Variable.Kind.RECURSE) {
+            if (v.kind() == VariableKind.THIS || v.kind() == VariableKind.RECURSE) {
                 continue;
             }
             if (substParamIds.contains(v.id())) {
@@ -880,7 +879,7 @@ public final class InlinePass implements HirPass {
                     new HirVar(
                             nextVarId[0]++,
                             v.name(),
-                            Resolution.Variable.Kind.DEFINITION,
+                            VariableKind.DEFINITION,
                             ownerMethodId,
                             v.primitiveKind(),
                             false,
@@ -905,7 +904,7 @@ public final class InlinePass implements HirPass {
                         new HirVar(
                                 nextVarId[0]++,
                                 p.name(),
-                                Resolution.Variable.Kind.DEFINITION,
+                                VariableKind.DEFINITION,
                                 ownerMethodId,
                                 p.kind(),
                                 false,

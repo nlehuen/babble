@@ -11,6 +11,8 @@ import java.util.Map;
 import java.util.Set;
 import org.antlr.v4.runtime.ParserRuleContext;
 import org.antlr.v4.runtime.Token;
+import org.babblelang.analysis.model.LoweringTargets;
+import org.babblelang.analysis.model.TypeDescriptor;
 import org.babblelang.common.ClassShape;
 import org.babblelang.parser.BabbleBaseVisitor;
 import org.babblelang.parser.BabbleParser;
@@ -79,6 +81,18 @@ public final class BlockScopes extends BabbleBaseVisitor<Void> {
     final List<PendingAssignment> assignments = new ArrayList<>();
     final Map<ParserRuleContext, ScopeNode> definitionScopes = new HashMap<>();
     final Map<ParserRuleContext, TypeNode> typeNodes = new HashMap<>();
+    final Map<TypeDescriptor, TypeNode> nodesByDescriptor = new java.util.IdentityHashMap<>();
+    final Map<TypeDescriptor.Member, TypeNode.Member> membersByDescriptor =
+            new java.util.IdentityHashMap<>();
+
+    TypeNode typeNode(TypeDescriptor descriptor) {
+        return descriptor != null ? nodesByDescriptor.get(descriptor) : null;
+    }
+
+    TypeNode.Member memberNode(TypeDescriptor.Member descriptor) {
+        return descriptor != null ? membersByDescriptor.get(descriptor) : null;
+    }
+
     final Map<ParserRuleContext, ScopeNode> scopeNodes = new HashMap<>();
     final List<Occurrence> occurrences = new ArrayList<>();
     final List<PendingImport> imports = new ArrayList<>();
@@ -150,6 +164,15 @@ public final class BlockScopes extends BabbleBaseVisitor<Void> {
         if (session != null) {
             // What earlier inputs defined is found like what the file defines.
             typeNodes.putAll(session.typeNodes);
+            for (TypeNode tn : session.typeNodes.values()) {
+                nodesByDescriptor.put(tn.descriptor, tn);
+                for (TypeNode.Member m : tn.members.values()) {
+                    membersByDescriptor.put(m.descriptor, m);
+                }
+                for (TypeNode.Member m : tn.statics.values()) {
+                    membersByDescriptor.put(m.descriptor, m);
+                }
+            }
             definitionScopes.putAll(session.definitionScopes);
             modules.putAll(session.modules);
             preludeAtoms = session.preludeAtoms;
@@ -267,8 +290,8 @@ public final class BlockScopes extends BabbleBaseVisitor<Void> {
         if (pass.analysis.typedTree() != null) {
             var typedLowering = pass.analysis.typedTree().lowering();
             for (var decl : pass.analysis.typedTree().types()) {
-                if (decl.typeNode() != null) {
-                    typedLowering.setShape(decl.id(), decl.typeNode().shape());
+                if (decl.typeDescriptor() != null) {
+                    typedLowering.setShape(decl.id(), decl.typeDescriptor().shape());
                 }
             }
         }
@@ -360,23 +383,26 @@ public final class BlockScopes extends BabbleBaseVisitor<Void> {
         }
     }
 
-    private static TypeNode.Member addMember(
-            Map<String, TypeNode.Member> members,
+    private TypeNode.Member addMember(
+            TypeNode owner,
+            boolean isStatic,
             Token name,
             int flags,
             ParserRuleContext declaration,
             BabbleParser.FunctionLiteralContext function) {
-        return addMember(members, name, flags, declaration, function, false, List.of());
+        return addMember(owner, isStatic, name, flags, declaration, function, false, List.of());
     }
 
-    private static TypeNode.Member addMember(
-            Map<String, TypeNode.Member> members,
+    private TypeNode.Member addMember(
+            TypeNode owner,
+            boolean isStatic,
             Token name,
             int flags,
             ParserRuleContext declaration,
             BabbleParser.FunctionLiteralContext function,
             boolean isOverload,
             List<BabbleParser.FunctionLiteralContext> overloadFunctions) {
+        Map<String, TypeNode.Member> members = isStatic ? owner.statics : owner.members;
         String text = name.getText();
         if (members.containsKey(text)) {
             throw error("Member already defined: " + text, name);
@@ -390,7 +416,12 @@ public final class BlockScopes extends BabbleBaseVisitor<Void> {
                         function,
                         isOverload,
                         overloadFunctions);
-        members.put(text, member);
+        if (isStatic) {
+            owner.addStatic(member);
+        } else {
+            owner.addMember(member);
+        }
+        membersByDescriptor.put(member.descriptor, member);
         return member;
     }
 
@@ -463,6 +494,7 @@ public final class BlockScopes extends BabbleBaseVisitor<Void> {
         TypeNode type = new TypeNode(ctx, typeId(name), kind, name, current(), parentTypes);
         types.add(type);
         typeNodes.put(ctx, type);
+        nodesByDescriptor.put(type.descriptor, type);
         return type;
     }
 
@@ -661,7 +693,7 @@ public final class BlockScopes extends BabbleBaseVisitor<Void> {
                                 if (ctx.classParameters() != null) {
                                     int kwStart =
                                             ScopeAnalysis.keywordOnlyStart(ctx.classParameters());
-                                    type.keywordOnlyStart = kwStart;
+                                    type.setKeywordOnlyStart(kwStart);
                                     boolean seenOptional = false;
                                     List<BabbleParser.ClassParamContext> classParams =
                                             ctx.classParameters().classParam();
@@ -706,11 +738,8 @@ public final class BlockScopes extends BabbleBaseVisitor<Void> {
                                                             | (isVar ? ClassShape.MUTABLE : 0);
                                             type.parameterMembers.add(
                                                     addMember(
-                                                                    type.members,
-                                                                    name,
-                                                                    flags,
-                                                                    parameter,
-                                                                    null)
+                                                                    type, false, name, flags,
+                                                                    parameter, null)
                                                             .index);
                                         } else {
                                             type.parameterMembers.add(-1);
@@ -728,7 +757,8 @@ public final class BlockScopes extends BabbleBaseVisitor<Void> {
                                                                 + name.getText(),
                                                         name);
                                             }
-                                            type.requiredParameters++;
+                                            type.setRequiredParameters(
+                                                    type.requiredParameters() + 1);
                                         }
                                     }
                                 }
@@ -736,7 +766,7 @@ public final class BlockScopes extends BabbleBaseVisitor<Void> {
                                     visit(def);
                                 }
                                 if (hasHeaderParams || isValue || paramInits.isEmpty()) {
-                                    type.constructors.add(
+                                    type.addConstructor(
                                             new TypeNode.Constructor(
                                                     0,
                                                     true,
@@ -744,9 +774,9 @@ public final class BlockScopes extends BabbleBaseVisitor<Void> {
                                                             && primaryInitBlock.PRIVATE() != null,
                                                     type.parameters,
                                                     type.parameterMembers,
-                                                    type.requiredParameters,
-                                                    type.keywordOnlyStart >= 0
-                                                            ? type.keywordOnlyStart
+                                                    type.requiredParameters(),
+                                                    type.keywordOnlyStart() >= 0
+                                                            ? type.keywordOnlyStart()
                                                             : type.parameters.size(),
                                                     -1,
                                                     ctx,
@@ -781,8 +811,8 @@ public final class BlockScopes extends BabbleBaseVisitor<Void> {
                         for (int i = 0; i < only.parameters.size(); i++) {
                             type.parameterMembers.add(-1);
                         }
-                        type.requiredParameters = only.requiredParameters;
-                        type.keywordOnlyStart = only.keywordOnlyStart;
+                        type.setRequiredParameters(only.requiredParameters);
+                        type.setKeywordOnlyStart(only.keywordOnlyStart);
                     }
                     if (ctx.staticBlock != null) {
                         inScope(
@@ -873,7 +903,7 @@ public final class BlockScopes extends BabbleBaseVisitor<Void> {
                                             required++;
                                         }
                                     }
-                                    type.constructors.add(
+                                    type.addConstructor(
                                             new TypeNode.Constructor(
                                                     type.constructors.size(),
                                                     false,
@@ -1134,7 +1164,8 @@ public final class BlockScopes extends BabbleBaseVisitor<Void> {
                 }
                 TypeNode.Member member =
                         addMember(
-                                scope.type.members,
+                                scope.type,
+                                false,
                                 ctx.name,
                                 flags,
                                 ctx,
@@ -1159,7 +1190,8 @@ public final class BlockScopes extends BabbleBaseVisitor<Void> {
                 }
                 TypeNode.Member member =
                         addMember(
-                                scope.type.statics,
+                                scope.type,
+                                true,
                                 ctx.name,
                                 flags,
                                 ctx,
@@ -1193,7 +1225,8 @@ public final class BlockScopes extends BabbleBaseVisitor<Void> {
                 }
                 TypeNode.Member member =
                         addMember(
-                                scope.type.members,
+                                scope.type,
+                                false,
                                 ctx.name,
                                 flags,
                                 ctx,

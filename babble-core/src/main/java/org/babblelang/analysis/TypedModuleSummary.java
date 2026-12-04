@@ -7,6 +7,8 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import org.antlr.v4.runtime.ParserRuleContext;
+import org.babblelang.analysis.model.Type;
+import org.babblelang.analysis.model.TypeDescriptor;
 import org.babblelang.parser.BabbleParser;
 
 /**
@@ -65,12 +67,12 @@ final class TypedModuleSummary {
 
     private final Map<String, Type> exports;
     private final Map<String, Object> staticSingletons;
-    private final Map<TypeNode, List<Type.TypeVar>> typeNodeVars;
-    private final Map<TypeNode, List<Type>> parentTypes;
-    private final Map<TypeNode, Map<String, Type>> memberTypes;
-    private final Map<TypeNode, List<Type.Parameter>> constructorParams;
-    private final Map<TypeNode, EffectChecker.CallableSummary> constructorSummaries;
-    private final Map<TypeNode, List<ConstructorSignature>> constructorSignatures;
+    private final Map<TypeDescriptor, List<Type.TypeVar>> typeNodeVars;
+    private final Map<TypeDescriptor, List<Type>> parentTypes;
+    private final Map<TypeDescriptor, Map<String, Type>> memberTypes;
+    private final Map<TypeDescriptor, List<Type.Parameter>> constructorParams;
+    private final Map<TypeDescriptor, EffectChecker.CallableSummary> constructorSummaries;
+    private final Map<TypeDescriptor, List<ConstructorSignature>> constructorSignatures;
     private final Map<Type.Function, CallableEffectTemplate> callableTemplates;
     private final AxiomData.AxiomTable exportedAxioms;
     private final Session session;
@@ -78,12 +80,12 @@ final class TypedModuleSummary {
     TypedModuleSummary(
             Map<String, Type> exports,
             Map<String, Object> staticSingletons,
-            Map<TypeNode, List<Type.TypeVar>> typeNodeVars,
-            Map<TypeNode, List<Type>> parentTypes,
-            Map<TypeNode, Map<String, Type>> memberTypes,
-            Map<TypeNode, List<Type.Parameter>> constructorParams,
-            Map<TypeNode, EffectChecker.CallableSummary> constructorSummaries,
-            Map<TypeNode, List<ConstructorSignature>> constructorSignatures,
+            Map<TypeDescriptor, List<Type.TypeVar>> typeNodeVars,
+            Map<TypeDescriptor, List<Type>> parentTypes,
+            Map<TypeDescriptor, Map<String, Type>> memberTypes,
+            Map<TypeDescriptor, List<Type.Parameter>> constructorParams,
+            Map<TypeDescriptor, EffectChecker.CallableSummary> constructorSummaries,
+            Map<TypeDescriptor, List<ConstructorSignature>> constructorSignatures,
             Map<Type.Function, CallableEffectTemplate> callableTemplates,
             AxiomData.AxiomTable exportedAxioms,
             Session session) {
@@ -124,65 +126,68 @@ final class TypedModuleSummary {
                 }
             }
         }
-        Map<TypeNode, List<Type.TypeVar>> typeNodeVars = new IdentityHashMap<>();
-        Map<TypeNode, List<Type>> parentTypes = new IdentityHashMap<>();
-        Map<TypeNode, Map<String, Type>> memberTypes = new IdentityHashMap<>();
-        Map<TypeNode, List<Type.Parameter>> constructorParams = new IdentityHashMap<>();
-        Map<TypeNode, EffectChecker.CallableSummary> constructorSummaries = new IdentityHashMap<>();
-        Map<TypeNode, List<ConstructorSignature>> constructorSignatures = new IdentityHashMap<>();
+        Map<TypeDescriptor, List<Type.TypeVar>> typeNodeVars = new IdentityHashMap<>();
+        Map<TypeDescriptor, List<Type>> parentTypes = new IdentityHashMap<>();
+        Map<TypeDescriptor, Map<String, Type>> memberTypes = new IdentityHashMap<>();
+        Map<TypeDescriptor, List<Type.Parameter>> constructorParams = new IdentityHashMap<>();
+        Map<TypeDescriptor, EffectChecker.CallableSummary> constructorSummaries =
+                new IdentityHashMap<>();
+        Map<TypeDescriptor, List<ConstructorSignature>> constructorSignatures =
+                new IdentityHashMap<>();
         for (TypeNode node : pass.types) {
-            List<Type.TypeVar> vars = checker.annotator.typeVarsOf(node);
+            TypeDescriptor desc = node.descriptor;
+            List<Type.TypeVar> vars = checker.annotator.typeVarsOf(desc);
             if (!vars.isEmpty()) {
-                typeNodeVars.put(node, vars);
+                typeNodeVars.put(desc, vars);
             }
-            if (!node.parents.isEmpty()) {
-                List<Type> parents = new ArrayList<>(node.parents.size());
-                for (int i = 0; i < node.parents.size(); i++) {
-                    parents.add(checker.annotator.parentAnnotation(node, i));
+            if (!desc.parents.isEmpty()) {
+                List<Type> parents = new ArrayList<>(desc.parents.size());
+                for (int i = 0; i < desc.parents.size(); i++) {
+                    parents.add(checker.annotator.parentAnnotation(desc, i));
                 }
-                parentTypes.put(node, List.copyOf(parents));
+                parentTypes.put(desc, List.copyOf(parents));
             }
             Map<String, Type> members = new LinkedHashMap<>();
-            for (TypeNode.Member m : node.members.values()) {
-                Type t = checker.memberType(node, m);
+            for (TypeDescriptor.Member m : desc.members.values()) {
+                Type t = checker.memberType(desc, m);
                 if (t != null) {
                     members.put(m.name, t);
                 }
             }
-            for (TypeNode.Member m : node.statics.values()) {
-                Type t = checker.memberType(node, m);
+            for (TypeDescriptor.Member m : desc.statics.values()) {
+                Type t = checker.memberType(desc, m);
                 if (t != null) {
                     members.put(m.name, t);
                 }
             }
             if (!members.isEmpty()) {
-                memberTypes.put(node, Map.copyOf(members));
+                memberTypes.put(desc, Map.copyOf(members));
             }
             if (node.ctx instanceof BabbleParser.ClassExpressionContext) {
-                List<Type.Parameter> params = checker.constructorParameters(node, 0);
+                List<Type.Parameter> params = checker.constructorParameters(desc, 0);
                 if (params != null) {
-                    constructorParams.put(node, List.copyOf(params));
+                    constructorParams.put(desc, List.copyOf(params));
                 }
                 if (checker.effectChecker != null) {
                     EffectChecker.CallableSummary cs =
-                            checker.effectChecker.constructorSummary(node, 0);
+                            checker.effectChecker.constructorSummary(desc, 0);
                     if (cs != null) {
-                        constructorSummaries.put(node, cs);
+                        constructorSummaries.put(desc, cs);
                     }
                 }
-                int ctorCount = node.constructors.size();
+                int ctorCount = desc.constructors.size();
                 if (ctorCount > 0) {
                     List<ConstructorSignature> sigs = new ArrayList<>(ctorCount);
                     for (int ci = 0; ci < ctorCount; ci++) {
-                        TypeNode.Constructor c = node.constructors.get(ci);
-                        List<Type.Parameter> cp = checker.constructorParameters(node, ci);
+                        TypeDescriptor.Constructor c = desc.constructors.get(ci);
+                        List<Type.Parameter> cp = checker.constructorParameters(desc, ci);
                         EffectChecker.CallableSummary csum =
                                 checker.effectChecker != null
-                                        ? checker.effectChecker.constructorSummary(node, ci)
+                                        ? checker.effectChecker.constructorSummary(desc, ci)
                                         : null;
                         sigs.add(new ConstructorSignature(c.isPrimary, c.isPrivate, cp, csum));
                     }
-                    constructorSignatures.put(node, List.copyOf(sigs));
+                    constructorSignatures.put(desc, List.copyOf(sigs));
                 }
             }
         }
@@ -278,11 +283,15 @@ final class TypedModuleSummary {
             TypeNode.Member member,
             Map<ParserRuleContext, Type> frozen) {
         if (checker.inFile(member.declaration)) {
-            Type type = checker.memberType(owner, member);
+            Type type = checker.memberType(owner.descriptor, member.descriptor);
             if (!TypeChecker.isUnresolved(type) && type != Type.NULL) {
                 frozen.put(member.declaration, type);
             }
         }
+    }
+
+    Map<String, Type> exports() {
+        return exports;
     }
 
     /** The session part, or null when the file isn't a session input. */
@@ -298,28 +307,28 @@ final class TypedModuleSummary {
         return staticSingletons.get(name);
     }
 
-    List<Type.TypeVar> typeVarsOf(TypeNode node) {
+    List<Type.TypeVar> typeVarsOf(TypeDescriptor node) {
         return typeNodeVars.get(node);
     }
 
-    List<Type> parentTypesOf(TypeNode node) {
+    List<Type> parentTypesOf(TypeDescriptor node) {
         return parentTypes.get(node);
     }
 
-    Type memberType(TypeNode node, String name) {
+    Type memberType(TypeDescriptor node, String name) {
         Map<String, Type> map = memberTypes.get(node);
         return map != null ? map.get(name) : null;
     }
 
-    List<Type.Parameter> constructorParams(TypeNode node) {
+    List<Type.Parameter> constructorParams(TypeDescriptor node) {
         return constructorParams.get(node);
     }
 
-    EffectChecker.CallableSummary constructorSummary(TypeNode node) {
+    EffectChecker.CallableSummary constructorSummary(TypeDescriptor node) {
         return constructorSummaries.get(node);
     }
 
-    List<ConstructorSignature> constructorSignatures(TypeNode node) {
+    List<ConstructorSignature> constructorSignatures(TypeDescriptor node) {
         return constructorSignatures.get(node);
     }
 
@@ -331,27 +340,27 @@ final class TypedModuleSummary {
         return exportedAxioms;
     }
 
-    Map<TypeNode, List<Type.TypeVar>> typeNodeVarsMap() {
+    Map<TypeDescriptor, List<Type.TypeVar>> typeNodeVarsMap() {
         return typeNodeVars;
     }
 
-    Map<TypeNode, List<Type>> parentTypesMap() {
+    Map<TypeDescriptor, List<Type>> parentTypesMap() {
         return parentTypes;
     }
 
-    Map<TypeNode, Map<String, Type>> memberTypesMap() {
+    Map<TypeDescriptor, Map<String, Type>> memberTypesMap() {
         return memberTypes;
     }
 
-    Map<TypeNode, List<Type.Parameter>> constructorParamsMap() {
+    Map<TypeDescriptor, List<Type.Parameter>> constructorParamsMap() {
         return constructorParams;
     }
 
-    Map<TypeNode, EffectChecker.CallableSummary> constructorSummariesMap() {
+    Map<TypeDescriptor, EffectChecker.CallableSummary> constructorSummariesMap() {
         return constructorSummaries;
     }
 
-    Map<TypeNode, List<ConstructorSignature>> constructorSignaturesMap() {
+    Map<TypeDescriptor, List<ConstructorSignature>> constructorSignaturesMap() {
         return constructorSignatures;
     }
 

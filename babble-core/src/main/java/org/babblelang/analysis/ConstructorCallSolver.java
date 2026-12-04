@@ -6,6 +6,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import org.antlr.v4.runtime.ParserRuleContext;
+import org.babblelang.analysis.model.Type;
+import org.babblelang.analysis.model.TypeDescriptor;
 import org.babblelang.parser.BabbleParser;
 
 /**
@@ -24,7 +26,7 @@ final class ConstructorCallSolver {
     }
 
     Type callClassConstructor(
-            TypeNode node,
+            TypeDescriptor node,
             List<Type> explicitTypeArgs,
             List<BabbleParser.CallParameterContext> arguments,
             BabbleParser.CallContext ctx,
@@ -43,7 +45,7 @@ final class ConstructorCallSolver {
     }
 
     Type callDelegatingConstructor(
-            TypeNode node,
+            TypeDescriptor node,
             List<Type.TypeVar> classVars,
             BabbleParser.CallContext ctx,
             Type expected) {
@@ -52,12 +54,14 @@ final class ConstructorCallSolver {
                 node, rigidArgs, ctx.callParameters().callParameter(), ctx, expected, true);
     }
 
-    void checkConstructorVisibility(TypeNode node, int ctorIndex, BabbleParser.CallContext ctx) {
+    void checkConstructorVisibility(
+            TypeDescriptor node, int ctorIndex, BabbleParser.CallContext ctx) {
         if (!checker.constructorIsPrivate(node, ctorIndex)) {
             return;
         }
         for (ScopeNode s = checker.occurrenceScopeOf(ctx); s != null; s = s.parent) {
-            if (s.type == node || s.memberOf == node) {
+            if ((s.type != null && s.type.descriptor == node)
+                    || (s.memberOf != null && s.memberOf.descriptor == node)) {
                 return;
             }
         }
@@ -65,7 +69,7 @@ final class ConstructorCallSolver {
     }
 
     Type bindSingleConstructor(
-            TypeNode node,
+            TypeDescriptor node,
             int ctorIndex,
             List<Type.TypeVar> classVars,
             List<Type> explicitTypeArgs,
@@ -114,7 +118,9 @@ final class ConstructorCallSolver {
                 expected);
     }
 
-    private List<? extends ParserRuleContext> constructorParamDecls(TypeNode node, int ctorIndex) {
+    private List<? extends ParserRuleContext> constructorParamDecls(
+            TypeDescriptor desc, int ctorIndex) {
+        TypeNode node = checker.pass.typeNode(desc);
         if (node == null || ctorIndex < 0 || ctorIndex >= node.constructors.size()) {
             return null;
         }
@@ -131,7 +137,8 @@ final class ConstructorCallSolver {
     }
 
     private Set<Integer> constructorForwardedParams(
-            TypeNode node, int ctorIndex, List<Type.Parameter> parameters) {
+            TypeDescriptor desc, int ctorIndex, List<Type.Parameter> parameters) {
+        TypeNode node = checker.pass.typeNode(desc);
         if (node == null || ctorIndex < 0 || ctorIndex >= node.constructors.size()) {
             return Set.of();
         }

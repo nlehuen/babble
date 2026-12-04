@@ -12,6 +12,11 @@ import java.util.Objects;
 import org.antlr.v4.runtime.ParserRuleContext;
 import org.antlr.v4.runtime.Token;
 import org.antlr.v4.runtime.tree.ParseTree;
+import org.babblelang.analysis.model.LoweringTargets;
+import org.babblelang.analysis.model.ModuleDescriptor;
+import org.babblelang.analysis.model.PrimitiveKind;
+import org.babblelang.analysis.model.Type;
+import org.babblelang.analysis.model.TypeDescriptor;
 import org.babblelang.analysis.typed.BindingId;
 import org.babblelang.analysis.typed.BindingInfo;
 import org.babblelang.analysis.typed.LoopId;
@@ -51,7 +56,7 @@ final class TypedTreeEmitter {
 
     final Map<ParserRuleContext, Integer> callableIds = new IdentityHashMap<>();
     final Map<ParserRuleContext, Integer> typeDeclIds = new IdentityHashMap<>();
-    final Map<TypeNode, Integer> typeNodeIds = new IdentityHashMap<>();
+    final Map<TypeDescriptor, Integer> typeNodeIds = new IdentityHashMap<>();
     final Map<Object, BindingId> bindingIds = new IdentityHashMap<>();
     final Map<ParserRuleContext, BindingId> declBindings = new IdentityHashMap<>();
     final Map<BindingId, BindingInfo> bindingInfos = new LinkedHashMap<>();
@@ -71,7 +76,7 @@ final class TypedTreeEmitter {
     final Map<Type.Function, Integer> functionLiteralIds = new IdentityHashMap<>();
     final java.util.Set<Integer> moduleImportNodeIds = new java.util.HashSet<>();
     final java.util.Set<Integer> nonCyclicStaticImportNodeIds = new java.util.HashSet<>();
-    final Map<Integer, ModuleInterface> staticImportedModules = new java.util.HashMap<>();
+    final Map<Integer, ModuleDescriptor> staticImportedModules = new java.util.HashMap<>();
     final Map<Integer, LoweringTargets.JavaFieldTarget> exprJavaFieldTargets =
             new java.util.HashMap<>();
     final Map<Integer, TypedExpr> exprByNodeId = new java.util.HashMap<>();
@@ -118,7 +123,7 @@ final class TypedTreeEmitter {
         sourceTokens = sourceTokensOf(file);
         for (TypeNode node : pass.types) {
             int tid = nextTypeDeclId++;
-            typeNodeIds.put(node, tid);
+            typeNodeIds.put(node.descriptor, tid);
             if (node.ctx != null) {
                 typeDeclIds.put(node.ctx, tid);
             }
@@ -178,12 +183,17 @@ final class TypedTreeEmitter {
                         exprByNodeId);
         int fileStartLine = file.getStart() != null ? file.getStart().getLine() : 1;
         AnalysisSession session = pass.analysis.session();
+        ModuleInterface selfMi = pass.analysis.moduleInterface();
+        List<ModuleDescriptor> importedDescs =
+                pass.analysis.importedModules().stream()
+                        .map(m -> m != null ? m.descriptor() : null)
+                        .toList();
         TypedProgramTree tree =
                 new TypedProgramTree(
                         fileStartLine,
                         sourceTokens,
-                        pass.analysis.moduleInterface(),
-                        pass.analysis.importedModules(),
+                        selfMi != null ? selfMi.descriptor() : null,
+                        importedDescs,
                         session != null ? session::typeHierarchy : null,
                         builtTypes,
                         builtCallables,
@@ -331,7 +341,7 @@ final class TypedTreeEmitter {
             ModuleInterface importedMod = pass.modules.get(call);
             if (importedMod != null) {
                 moduleImportNodeIds.add(nid);
-                staticImportedModules.put(nid, importedMod);
+                staticImportedModules.put(nid, importedMod.descriptor());
             }
             if (pass.analysis.isNonCyclicStaticImport(call)) {
                 nonCyclicStaticImportNodeIds.add(nid);
@@ -892,16 +902,16 @@ final class TypedTreeEmitter {
         int fieldIdx = -1;
         List<Type> fieldLhsTypes = new ArrayList<>();
         if (Type.withoutNull(recv.type()) instanceof Type.Instance inst) {
-            ownerTid = typeNodeIds.getOrDefault(inst.node(), -1);
-            TypeNode.Member m = MemberTypes.findMember(inst.node(), name);
+            ownerTid = typeNodeIds.getOrDefault(inst.descriptor(), -1);
+            TypeDescriptor.Member m = MemberTypes.findMember(inst.descriptor(), name);
             fieldIdx = m != null ? m.index : -1;
         }
         if (compoundMethodName != null) {
             for (Type m : Type.membersOf(TypeAlgebra.unwrapFrozen(recv.type()))) {
                 if (m instanceof Type.Instance inst) {
-                    TypeNode.Member mem = MemberTypes.findMember(inst.node(), name);
+                    TypeDescriptor.Member mem = MemberTypes.findMember(inst.descriptor(), name);
                     if (mem != null) {
-                        fieldLhsTypes.add(checker.memberType(inst.node(), mem));
+                        fieldLhsTypes.add(checker.memberType(inst.descriptor(), mem));
                     }
                 }
             }
@@ -952,7 +962,7 @@ final class TypedTreeEmitter {
                         || p instanceof BabbleParser.ObjectExpressionContext) {
                     TypeNode node = pass.typeNodes.get(p);
                     if (node != null && node.id.equals(info.ownerTypeId())) {
-                        enclosingTid = typeNodeIds.getOrDefault(node, -1);
+                        enclosingTid = typeNodeIds.getOrDefault(node.descriptor, -1);
                         break;
                     }
                 }
@@ -961,7 +971,7 @@ final class TypedTreeEmitter {
         return new TypedExpr.SuperRef(
                 nextNodeId++,
                 t,
-                t instanceof Type.Instance inst ? inst.node() : null,
+                t instanceof Type.Instance inst ? inst.descriptor() : null,
                 t instanceof Type.JavaInstance ji ? ji.type() : null,
                 enclosingTid,
                 info,
@@ -1018,26 +1028,27 @@ final class TypedTreeEmitter {
                         origin(ctx));
             }
         }
-        TypeNode ownerNode = null;
+        TypeDescriptor ownerNode = null;
         int fieldIdx = -1;
         boolean isStatic = false;
         int methodCid = -1;
         boolean isMethod = false;
         Type recvType = TypeAlgebra.unwrapFrozen(Type.withoutNull(recv.type()));
-        TypeNode.Member member = null;
+        TypeDescriptor.Member member = null;
         if (recvType instanceof Type.Instance inst) {
-            ownerNode = inst.node();
+            ownerNode = inst.descriptor();
             member = MemberTypes.findMember(ownerNode, name);
         } else if (recvType instanceof Type.ClassValue cv) {
-            ownerNode = cv.node();
+            ownerNode = cv.descriptor();
             isStatic = true;
             member = ownerNode.statics.get(name);
         }
         if (member != null) {
             fieldIdx = member.index;
             isMethod = member.isMethod();
-            if (member.function != null) {
-                methodCid = callableIds.getOrDefault(member.function, -1);
+            TypeNode.Member astMem = pass.memberNode(member);
+            if (astMem != null && astMem.function != null) {
+                methodCid = callableIds.getOrDefault(astMem.function, -1);
             }
         }
         boolean isCalleeOfCall =

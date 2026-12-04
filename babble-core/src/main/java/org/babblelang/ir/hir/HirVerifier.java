@@ -1,7 +1,7 @@
 package org.babblelang.ir.hir;
 
 import java.util.List;
-import org.babblelang.analysis.PrimitiveKind;
+import org.babblelang.analysis.model.PrimitiveKind;
 
 /**
  * Structural and semantic invariant verifier for {@link HirModule} (BIP014-I1).

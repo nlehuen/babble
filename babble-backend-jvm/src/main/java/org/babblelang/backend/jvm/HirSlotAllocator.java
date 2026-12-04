@@ -7,8 +7,8 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
-import org.babblelang.analysis.PrimitiveKind;
-import org.babblelang.analysis.Resolution;
+import org.babblelang.analysis.model.PrimitiveKind;
+import org.babblelang.analysis.model.VariableKind;
 import org.babblelang.ir.hir.HirExpr;
 import org.babblelang.ir.hir.HirFunction;
 import org.babblelang.ir.hir.HirParam;
@@ -80,7 +80,7 @@ final class HirSlotAllocator {
             if (tryLive.get(i)
                     || v.cell()
                     || v.isCaptured()
-                    || v.kind() != Resolution.Variable.Kind.DEFINITION
+                    || v.kind() != VariableKind.DEFINITION
                     || (v.mayBeUndefined() && !v.definitelyDefined())) {
                 pinnedIds.add(v.id());
             }

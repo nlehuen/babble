@@ -5,6 +5,8 @@ import java.util.BitSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import org.babblelang.analysis.model.EffectSet;
+import org.babblelang.analysis.model.Type;
 
 /**
  * AST-free, reflection-free unified 8-step call transfer function ({@code BIP052-D1}, {@code

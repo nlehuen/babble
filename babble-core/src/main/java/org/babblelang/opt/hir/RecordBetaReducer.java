@@ -5,10 +5,10 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
-import org.babblelang.analysis.EffectSet;
-import org.babblelang.analysis.LoweringTargets;
-import org.babblelang.analysis.PrimitiveKind;
-import org.babblelang.analysis.Resolution;
+import org.babblelang.analysis.model.EffectSet;
+import org.babblelang.analysis.model.LoweringTargets;
+import org.babblelang.analysis.model.PrimitiveKind;
+import org.babblelang.analysis.model.VariableKind;
 import org.babblelang.common.ClassShape;
 import org.babblelang.ir.hir.ExprMeta;
 import org.babblelang.ir.hir.HirExpr;
@@ -214,7 +214,7 @@ final class RecordBetaReducer {
                 new HirVar(
                         tmpId,
                         "$sr_p" + tmpId,
-                        Resolution.Variable.Kind.DEFINITION,
+                        VariableKind.DEFINITION,
                         ownerFnId,
                         fieldKind,
                         false,

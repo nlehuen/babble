@@ -1,5 +1,7 @@
 package org.babblelang.analysis;
 
+import org.babblelang.analysis.model.Type;
+
 /**
  * AST-free diagnostic, case-purity, and immutability callback port used by {@link
  * EffectEscapeRules} and {@link CallTransfer} ({@code BIP052-I1}).

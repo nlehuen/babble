@@ -9,8 +9,8 @@ import java.util.Map;
 import java.util.Queue;
 import java.util.Set;
 import java.util.function.Function;
-import org.babblelang.analysis.LoweringTargets;
-import org.babblelang.analysis.ModuleInterface;
+import org.babblelang.analysis.model.LoweringTargets;
+import org.babblelang.analysis.model.ModuleDescriptor;
 
 /**
  * Root canonical, AST-free typed program representation ({@code BIP053-I1}, {@code BIP053-D8}).
@@ -23,8 +23,8 @@ import org.babblelang.analysis.ModuleInterface;
 public final class TypedProgramTree {
     private final int fileStartLine;
     private final SourceTokens sourceTokens;
-    private final ModuleInterface moduleInterface;
-    private final List<ModuleInterface> importedModules;
+    private final ModuleDescriptor moduleInterface;
+    private final List<ModuleDescriptor> importedModules;
     private final Function<String, LoweringTargets.TypeHierarchyInfo> sessionHierarchyLookup;
     private final List<TypedTypeDecl> types;
     private final List<TypedCallable> callables;
@@ -71,8 +71,8 @@ public final class TypedProgramTree {
     public TypedProgramTree(
             int fileStartLine,
             SourceTokens sourceTokens,
-            ModuleInterface moduleInterface,
-            List<ModuleInterface> importedModules,
+            ModuleDescriptor moduleInterface,
+            List<ModuleDescriptor> importedModules,
             Function<String, LoweringTargets.TypeHierarchyInfo> sessionHierarchyLookup,
             List<TypedTypeDecl> types,
             List<TypedCallable> callables,
@@ -160,11 +160,11 @@ public final class TypedProgramTree {
         };
     }
 
-    public ModuleInterface moduleInterface() {
+    public ModuleDescriptor moduleInterface() {
         return moduleInterface;
     }
 
-    public List<ModuleInterface> importedModules() {
+    public List<ModuleDescriptor> importedModules() {
         return importedModules;
     }
 
@@ -240,20 +240,20 @@ public final class TypedProgramTree {
             }
         }
         if (!importedModules.isEmpty()) {
-            Queue<ModuleInterface> queue = new ArrayDeque<>();
-            Set<ModuleInterface> visited = Collections.newSetFromMap(new IdentityHashMap<>());
-            for (ModuleInterface mod : importedModules) {
+            Queue<ModuleDescriptor> queue = new ArrayDeque<>();
+            Set<ModuleDescriptor> visited = Collections.newSetFromMap(new IdentityHashMap<>());
+            for (ModuleDescriptor mod : importedModules) {
                 if (mod != null && visited.add(mod)) {
                     queue.add(mod);
                 }
             }
             while (!queue.isEmpty()) {
-                ModuleInterface mod = queue.poll();
+                ModuleDescriptor mod = queue.poll();
                 LoweringTargets.TypeHierarchyInfo fromModule = mod.typeHierarchy(id);
                 if (fromModule != null) {
                     return fromModule;
                 }
-                for (ModuleInterface dep : mod.dependencies()) {
+                for (ModuleDescriptor dep : mod.dependencies()) {
                     if (dep != null && visited.add(dep)) {
                         queue.add(dep);
                     }

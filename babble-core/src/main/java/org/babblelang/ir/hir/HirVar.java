@@ -1,7 +1,8 @@
 package org.babblelang.ir.hir;
 
-import org.babblelang.analysis.PrimitiveKind;
 import org.babblelang.analysis.Resolution;
+import org.babblelang.analysis.model.PrimitiveKind;
+import org.babblelang.analysis.model.VariableKind;
 
 /**
  * AST-free frame variable identity in {@link HirModule} (BIP014-I1).
@@ -13,7 +14,7 @@ import org.babblelang.analysis.Resolution;
 public record HirVar(
         int id,
         String name,
-        Resolution.Variable.Kind kind,
+        VariableKind kind,
         int ownerMethodId,
         PrimitiveKind primitiveKind,
         boolean cell,
@@ -29,7 +30,7 @@ public record HirVar(
     public HirVar(
             int id,
             String name,
-            Resolution.Variable.Kind kind,
+            VariableKind kind,
             int ownerMethodId,
             PrimitiveKind primitiveKind,
             boolean cell,
@@ -54,7 +55,7 @@ public record HirVar(
     public HirVar(
             int id,
             String name,
-            Resolution.Variable.Kind kind,
+            VariableKind kind,
             int ownerMethodId,
             PrimitiveKind primitiveKind,
             boolean cell,

@@ -1,9 +1,9 @@
 package org.babblelang.analysis.typed;
 
 import java.util.List;
-import org.babblelang.analysis.LoweringTargets;
-import org.babblelang.analysis.PrimitiveKind;
-import org.babblelang.analysis.Type;
+import org.babblelang.analysis.model.LoweringTargets;
+import org.babblelang.analysis.model.PrimitiveKind;
+import org.babblelang.analysis.model.Type;
 
 /**
  * AST-free resolution result for a call or operator targeting an overload set ({@code BIP021},

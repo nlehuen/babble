@@ -3,11 +3,11 @@ package org.babblelang.analysis.typed;
 import java.lang.reflect.Constructor;
 import java.lang.reflect.Method;
 import java.util.List;
-import org.babblelang.analysis.CoreCollectionSpec;
-import org.babblelang.analysis.LoweringTargets;
-import org.babblelang.analysis.PrimitiveKind;
-import org.babblelang.analysis.Type;
-import org.babblelang.analysis.TypeNode;
+import org.babblelang.analysis.model.CoreCollectionSpec;
+import org.babblelang.analysis.model.LoweringTargets;
+import org.babblelang.analysis.model.PrimitiveKind;
+import org.babblelang.analysis.model.Type;
+import org.babblelang.analysis.model.TypeDescriptor;
 
 /**
  * Canonical, AST-free structured typed expression hierarchy ({@code BIP053-I1}, {@code BIP053-D8}).
@@ -93,7 +93,7 @@ public sealed interface TypedExpr {
             List<Integer> targetCallableIds,
             boolean isOverload,
             int overloadAltIndex,
-            TypeNode ownerType,
+            TypeDescriptor ownerType,
             Method javaMethod) {
         public ResolvedOperator {
             targetCallableIds = TypedTreeWalk.copyList(targetCallableIds);
@@ -218,7 +218,7 @@ public sealed interface TypedExpr {
     record SuperRef(
             int nodeId,
             Type qualifierType,
-            TypeNode targetInterface,
+            TypeDescriptor targetInterface,
             Class<?> targetJavaInterface,
             int enclosingTypeDeclId,
             LoweringTargets.SuperTargetInfo superTargetInfo,
@@ -518,7 +518,7 @@ public sealed interface TypedExpr {
             TypedExpr receiver,
             boolean safeNull,
             String methodName,
-            TypeNode ownerType,
+            TypeDescriptor ownerType,
             int targetCallableId,
             boolean isStatic,
             boolean isPublicStaticDef,
@@ -634,7 +634,7 @@ public sealed interface TypedExpr {
 
     record NewBabble(
             int nodeId,
-            TypeNode typeNode,
+            TypeDescriptor typeDescriptor,
             int typeDeclId,
             int ctorIndex,
             boolean isRecord,
@@ -740,7 +740,7 @@ public sealed interface TypedExpr {
             TypedExpr receiver,
             boolean safeNull,
             String fieldName,
-            TypeNode ownerType,
+            TypeDescriptor ownerType,
             int ownerTypeDeclId,
             int fieldIndex,
             boolean isStatic,
@@ -772,7 +772,7 @@ public sealed interface TypedExpr {
             TypedExpr receiver,
             boolean safeNull,
             String methodName,
-            TypeNode ownerType,
+            TypeDescriptor ownerType,
             int targetCallableId,
             boolean isStatic,
             SourceSpan receiverSpan,

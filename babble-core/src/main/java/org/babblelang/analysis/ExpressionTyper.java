@@ -8,6 +8,9 @@ import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 import org.antlr.v4.runtime.ParserRuleContext;
+import org.babblelang.analysis.model.LoweringTargets;
+import org.babblelang.analysis.model.Type;
+import org.babblelang.analysis.model.TypeDescriptor;
 import org.babblelang.parser.BabbleLexer;
 import org.babblelang.parser.BabbleParser;
 import org.babblelang.runtime.jvm.Operators;
@@ -418,11 +421,11 @@ final class ExpressionTyper {
         TypeNode node = checker.pass.typeNodes.get(ctx);
         if (node != null) {
             for (int i = 0; i < node.constructors.size(); i++) {
-                checker.constructorParameters(node, i);
+                checker.constructorParameters(node.descriptor, i);
             }
             checker.checkConstructorOverloadConflicts(node);
         }
-        return new Type.ClassValue(node);
+        return new Type.ClassValue(node.descriptor);
     }
 
     private Type visitInitExpression(BabbleParser.InitExpressionContext ctx) {
@@ -430,7 +433,7 @@ final class ExpressionTyper {
         if (initScope != null && initScope.type != null) {
             for (TypeNode.Constructor c : initScope.type.constructors) {
                 if (c.ctx == ctx) {
-                    checker.constructorParameters(initScope.type, c.index);
+                    checker.constructorParameters(initScope.type.descriptor, c.index);
                     break;
                 }
             }
@@ -447,22 +450,24 @@ final class ExpressionTyper {
 
     private Type visitInterfaceExpression(
             BabbleParser.InterfaceExpressionContext ctx, Type expected, TypeChecker.Role role) {
-        return new Type.ClassValue(checker.pass.typeNodes.get(ctx));
+        return new Type.ClassValue(checker.pass.typeNodes.get(ctx).descriptor);
     }
 
     private Type visitObjectExpression(
             BabbleParser.ObjectExpressionContext ctx, Type expected, TypeChecker.Role role) {
-        return new Type.Instance(checker.pass.typeNodes.get(ctx));
+        return new Type.Instance(checker.pass.typeNodes.get(ctx).descriptor);
     }
 
     private Type visitThisExpression(
             BabbleParser.ThisExpressionContext ctx, Type expected, TypeChecker.Role role) {
         Type result = checker.callableTyper.thisType(checker.facts.occurrenceScopes.get(ctx));
-        if (result instanceof Type.ClassValue cv
-                && cv.node().ctx instanceof BabbleParser.ClassExpressionContext cls
-                && checker.inFile(cls)
-                && !role.isClassSafe()) {
-            checker.walk.nextEscapingTargets.add(cls);
+        if (result instanceof Type.ClassValue cv && !role.isClassSafe()) {
+            TypeNode tn = checker.pass.typeNode(cv.descriptor());
+            if (tn != null
+                    && tn.ctx instanceof BabbleParser.ClassExpressionContext cls
+                    && checker.inFile(cls)) {
+                checker.walk.nextEscapingTargets.add(cls);
+            }
         }
         return result;
     }
@@ -562,7 +567,8 @@ final class ExpressionTyper {
                                     ? checker.memberType(parentNode, defaultMember)
                                     : Type.ERROR;
                     if (selfType instanceof Type.Instance selfInst) {
-                        Type projected = checker.algebra.projectToBabble(selfInst, parentNode);
+                        Type projected =
+                                checker.algebra.projectToBabble(selfInst, parentNode.descriptor);
                         if (projected instanceof Type.Instance projInst) {
                             return checker.algebra.substitute(
                                     fnType, checker.algebra.instanceEnv(projInst));
@@ -628,11 +634,12 @@ final class ExpressionTyper {
                 List<Type.TypeVar> vars = checker.annotator.typeVarsOf(node);
                 Type classVal =
                         vars.isEmpty()
-                                ? new Type.ClassValue(node)
-                                : new Type.ClassValue(node, List.copyOf(vars));
+                                ? new Type.ClassValue(node.descriptor)
+                                : new Type.ClassValue(node.descriptor, List.copyOf(vars));
                 checker.walk.types.put(thisExpr, classVal);
                 Type result =
-                        checker.callSolver.callDelegatingConstructor(node, vars, ctx, expected);
+                        checker.callSolver.callDelegatingConstructor(
+                                node.descriptor, vars, ctx, expected);
                 for (BabbleParser.CallParameterContext argument :
                         ctx.callParameters().callParameter()) {
                     checker.synth(argument.expression());
@@ -648,7 +655,7 @@ final class ExpressionTyper {
                     ctx.callParameters().callParameter()) {
                 checker.synth(argument.expression());
             }
-            result = new Type.Module(module);
+            result = new Type.Module(module.descriptor());
         } else if (isUnshadowedImport(ctx.nonOrExpr())
                 && ctx.callParameters().callParameter().size() == 1
                 && ScopeAnalysis.callParamName(ctx.callParameters().callParameter(0)) == null
@@ -1245,31 +1252,33 @@ final class ExpressionTyper {
         }
         boolean own = receiverExpr instanceof BabbleParser.ThisExpressionContext;
         Type declared = checker.members.assignedMemberType(receiver, name, own, ctx);
-        TypeNode.Member member = checker.members.assignedBabbleMember(receiver, name, own);
-        if (member != null && member.function != null && checker.inFile(member.function)) {
-            checker.walk.nextEscapingTargets.add(member.function);
+        TypeDescriptor.Member member = checker.members.assignedBabbleMember(receiver, name, own);
+        TypeNode.Member astMember = checker.pass.memberNode(member);
+        if (astMember != null && astMember.function != null && checker.inFile(astMember.function)) {
+            checker.walk.nextEscapingTargets.add(astMember.function);
         }
+        TypeDescriptor ownerDesc =
+                receiver instanceof Type.Instance inst
+                        ? inst.descriptor()
+                        : (receiver instanceof Type.ClassValue cv ? cv.descriptor() : null);
         Type current = Type.ERROR;
         if (readCurrent) {
             if (declared != null) {
                 current = declared;
             } else if (member != null) {
-                TypeNode ownerNode =
-                        receiver instanceof Type.Instance inst
-                                ? inst.node()
-                                : (receiver instanceof Type.ClassValue cv ? cv.node() : null);
                 current =
                         receiver instanceof Type.Instance inst
                                 ? checker.algebra.substitute(
-                                        checker.memberType(ownerNode, member),
+                                        checker.memberType(ownerDesc, member),
                                         checker.algebra.instanceEnv(inst))
-                                : checker.memberType(ownerNode, member);
+                                : checker.memberType(ownerDesc, member);
             }
         }
         if (declared == null
                 && member != null
                 && !member.hasFunction
-                && member.declaration instanceof BabbleParser.DefExpressionContext def
+                && astMember != null
+                && astMember.declaration instanceof BabbleParser.DefExpressionContext def
                 && checker.isLocal(def)
                 && checker.inFile(def)) {
             return new LValue.Member(def, null, current, true);

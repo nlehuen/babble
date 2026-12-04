@@ -116,7 +116,7 @@ public final class WasmProgramLinker {
 
     /** Unboxed primitive Wasm global backing an immutable top-level primitive {@code def}. */
     public record PrimitiveGlobal(
-            int ownerModIndex, int globalIdx, org.babblelang.analysis.PrimitiveKind kind) {}
+            int ownerModIndex, int globalIdx, org.babblelang.analysis.model.PrimitiveKind kind) {}
 
     /** Per-module linked state: top-level globals, ModuleVal, init function, and function table. */
     public static final class ModuleLinkInfo {
@@ -167,7 +167,7 @@ public final class WasmProgramLinker {
      * BIP025-D9}).
      */
     public record WasmImportBinding(
-            org.babblelang.analysis.LoweringTargets.WasmImportSpec spec, int funcIdx) {}
+            org.babblelang.analysis.model.LoweringTargets.WasmImportSpec spec, int funcIdx) {}
 
     private final List<ModuleInput> inputs;
     private final CompilationTarget target;
@@ -230,7 +230,8 @@ public final class WasmProgramLinker {
                 for (int i = 0; i < spec.paramKinds().length; i++) {
                     if (spec.paramIsString()[i]) {
                         params.add(WasmValType.EXTERNREF);
-                    } else if (spec.paramKinds()[i] != org.babblelang.analysis.PrimitiveKind.NONE) {
+                    } else if (spec.paramKinds()[i]
+                            != org.babblelang.analysis.model.PrimitiveKind.NONE) {
                         params.add(ts.valTypeFor(spec.paramKinds()[i]));
                     } else {
                         params.add(WasmValType.EXTERNREF);
@@ -241,7 +242,7 @@ public final class WasmProgramLinker {
                     results = List.of();
                 } else if (spec.returnIsString()) {
                     results = List.of(WasmValType.EXTERNREF);
-                } else if (spec.returnKind() != org.babblelang.analysis.PrimitiveKind.NONE) {
+                } else if (spec.returnKind() != org.babblelang.analysis.model.PrimitiveKind.NONE) {
                     results = List.of(ts.valTypeFor(spec.returnKind()));
                 } else {
                     results = List.of(WasmValType.EXTERNREF);
@@ -585,7 +586,7 @@ public final class WasmProgramLinker {
                         && d.meta().wideningRank() < 0) {
                     info.immutableTopLevelConsts.put(d.name(), cst.value());
                 } else if (d.value().meta().kind().isPrimitive() && d.meta().wideningRank() < 0) {
-                    org.babblelang.analysis.PrimitiveKind pk = d.value().meta().kind();
+                    org.babblelang.analysis.model.PrimitiveKind pk = d.value().meta().kind();
                     int pg =
                             mod.addGlobal(
                                     "M" + info.index + "_gp_" + sanitizeName(d.name()),

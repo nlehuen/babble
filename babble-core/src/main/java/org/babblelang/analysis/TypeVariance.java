@@ -12,6 +12,8 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import org.babblelang.analysis.model.Type;
+import org.babblelang.analysis.model.TypeDescriptor;
 import org.babblelang.common.ClassShape;
 
 /**
@@ -36,11 +38,11 @@ import org.babblelang.common.ClassShape;
  */
 final class TypeVariance {
     interface Lookup {
-        List<Type.TypeVar> typeParameters(TypeNode node);
+        List<Type.TypeVar> typeParameters(TypeDescriptor node);
 
-        Type parentType(TypeNode node, int index);
+        Type parentType(TypeDescriptor node, int index);
 
-        Type memberType(TypeNode owner, TypeNode.Member member);
+        Type memberType(TypeDescriptor owner, TypeDescriptor.Member member);
 
         boolean isJavaMethodMut(Class<?> owner, Method method);
     }
@@ -88,7 +90,7 @@ final class TypeVariance {
         this.lookup = lookup;
     }
 
-    boolean isBabbleParamCovariant(TypeNode node, int paramIndex, boolean readOnly) {
+    boolean isBabbleParamCovariant(TypeDescriptor node, int paramIndex, boolean readOnly) {
         return isBabbleParamCovariant(node, paramIndex, readOnly, new HashSet<>(), new boolean[1]);
     }
 
@@ -97,7 +99,11 @@ final class TypeVariance {
     }
 
     private boolean isBabbleParamCovariant(
-            TypeNode node, int paramIndex, boolean readOnly, Set<Key> active, boolean[] hitCycle) {
+            TypeDescriptor node,
+            int paramIndex,
+            boolean readOnly,
+            Set<Key> active,
+            boolean[] hitCycle) {
         if (node == null || paramIndex < 0) {
             return false;
         }
@@ -120,7 +126,7 @@ final class TypeVariance {
                 result = false;
             } else {
                 Type.TypeVar tv = typeParams.get(paramIndex);
-                for (TypeNode.Member m : node.members.values()) {
+                for (TypeDescriptor.Member m : node.members.values()) {
                     if (!memberAllowsCovariance(node, m, tv, readOnly, active, hitCycle)) {
                         result = false;
                         break;
@@ -146,8 +152,8 @@ final class TypeVariance {
     }
 
     private boolean memberAllowsCovariance(
-            TypeNode node,
-            TypeNode.Member member,
+            TypeDescriptor node,
+            TypeDescriptor.Member member,
             Type.TypeVar tv,
             boolean readOnly,
             Set<Key> active,
@@ -264,7 +270,8 @@ final class TypeVariance {
                     continue;
                 }
                 if (polarity == 0
-                        || !isBabbleParamCovariant(inst.node(), i, readOnly, active, hitCycle)) {
+                        || !isBabbleParamCovariant(
+                                inst.descriptor(), i, readOnly, active, hitCycle)) {
                     return false;
                 }
                 if (!isBabbleTypeCovariantIn(arg, tv, polarity, readOnly, active, hitCycle)) {

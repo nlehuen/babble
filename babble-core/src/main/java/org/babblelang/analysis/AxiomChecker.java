@@ -16,6 +16,9 @@ import java.util.SortedSet;
 import java.util.TreeMap;
 import java.util.TreeSet;
 import java.util.function.Function;
+import org.babblelang.analysis.model.EffectSet;
+import org.babblelang.analysis.model.Type;
+import org.babblelang.analysis.model.TypeDescriptor;
 import org.babblelang.common.ClassShape;
 import org.babblelang.common.TestOnly;
 import org.babblelang.effects.Effect;
@@ -452,14 +455,15 @@ public final class AxiomChecker {
             }
             return customGenerators.containsKey(cls.getName());
         }
-        if (t instanceof Type.Instance inst && inst.node().kind == ClassShape.Kind.VALUE_CLASS) {
-            if (customGenerators.containsKey(inst.node().name)) {
+        if (t instanceof Type.Instance inst
+                && inst.descriptor().kind == ClassShape.Kind.VALUE_CLASS) {
+            if (customGenerators.containsKey(inst.descriptor().name)) {
                 return true;
             }
-            if (!(lookupTopLevel(rt, inst.node().name) instanceof BabbleClass)) {
+            if (!(lookupTopLevel(rt, inst.descriptor().name) instanceof BabbleClass)) {
                 return false;
             }
-            List<Type> paramTypes = recordParamTypes(inst.node(), analysis);
+            List<Type> paramTypes = recordParamTypes(inst.descriptor(), analysis);
             if (paramTypes == null) {
                 return false;
             }
@@ -473,14 +477,14 @@ public final class AxiomChecker {
         return false;
     }
 
-    private List<Type> recordParamTypes(TypeNode node, ScopeAnalysis analysis) {
+    private List<Type> recordParamTypes(TypeDescriptor node, ScopeAnalysis analysis) {
         TypedModuleSummary summary = analysis.pass().summary;
         if (summary == null) {
             return null;
         }
         List<Type> out = new ArrayList<>(node.parameters.size());
         for (String paramName : node.parameters) {
-            TypeNode.Member m = node.members.get(paramName);
+            TypeDescriptor.Member m = node.members.get(paramName);
             if (m == null) {
                 return null;
             }
@@ -681,13 +685,14 @@ public final class AxiomChecker {
                         generate(vt, sampleIdx + 1, analysis, rt, rng, depth + 1));
             }
         }
-        if (t instanceof Type.Instance inst && inst.node().kind == ClassShape.Kind.VALUE_CLASS) {
-            Function<Random, Object> recGen = customGenerators.get(inst.node().name);
+        if (t instanceof Type.Instance inst
+                && inst.descriptor().kind == ClassShape.Kind.VALUE_CLASS) {
+            Function<Random, Object> recGen = customGenerators.get(inst.descriptor().name);
             if (recGen != null) {
                 return recGen.apply(rng);
             }
-            BabbleClass cls = (BabbleClass) lookupTopLevel(rt, inst.node().name);
-            List<Type> pTypes = recordParamTypes(inst.node(), analysis);
+            BabbleClass cls = (BabbleClass) lookupTopLevel(rt, inst.descriptor().name);
+            List<Type> pTypes = recordParamTypes(inst.descriptor(), analysis);
             Object[] ctorArgs = new Object[pTypes.size()];
             for (int k = 0; k < pTypes.size(); k++) {
                 ctorArgs[k] = generate(pTypes.get(k), sampleIdx + k, analysis, rt, rng, depth + 1);

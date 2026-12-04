@@ -5,6 +5,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import org.babblelang.analysis.model.Type;
 
 /**
  * The bounds a call-site relation puts on the type variables it solves, with lazy lower-bound

@@ -7,6 +7,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import org.antlr.v4.runtime.ParserRuleContext;
+import org.babblelang.analysis.model.VariableKind;
 
 /**
  * What the compiler needs to resolve names statically (compiler phase 2): the variable each name
@@ -23,22 +24,19 @@ import org.antlr.v4.runtime.ParserRuleContext;
 public final class Resolution {
     /** A variable of a frame scope. */
     public static final class Variable {
-        public enum Kind {
-            PARAMETER,
-            DEFINITION,
-            THIS,
-            RECURSE
-        }
-
         private final String name;
-        private final Kind kind;
+        private final VariableKind kind;
         private final ParserRuleContext method;
         private final ParserRuleContext declaration;
         private boolean cell;
         private boolean capturedByValue;
         private boolean used;
 
-        Variable(String name, Kind kind, ParserRuleContext method, ParserRuleContext declaration) {
+        Variable(
+                String name,
+                VariableKind kind,
+                ParserRuleContext method,
+                ParserRuleContext declaration) {
             this.name = name;
             this.kind = kind;
             this.method = method;
@@ -54,7 +52,7 @@ public final class Resolution {
             return name;
         }
 
-        public Kind kind() {
+        public VariableKind kind() {
             return kind;
         }
 
@@ -100,7 +98,7 @@ public final class Resolution {
          * earlier default can capture it. This and recurse are always defined.
          */
         public boolean mayBeUndefined() {
-            return kind == Kind.DEFINITION || kind == Kind.PARAMETER && cell;
+            return kind == VariableKind.DEFINITION || kind == VariableKind.PARAMETER && cell;
         }
 
         void markCell() {

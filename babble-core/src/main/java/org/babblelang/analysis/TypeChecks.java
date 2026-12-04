@@ -10,6 +10,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import org.antlr.v4.runtime.ParserRuleContext;
+import org.babblelang.analysis.model.LoweringTargets;
 import org.babblelang.common.ClassShape;
 import org.babblelang.parser.BabbleParser;
 import org.babblelang.runtime.jvm.JavaTypes;
@@ -354,7 +355,7 @@ final class TypeChecks {
             if (parent instanceof TypeNode node && !node.isInterface()) {
                 throw notStatic(parentType);
             }
-            type.parents.add(parent);
+            type.addParent(parent);
         }
     }
 
@@ -384,7 +385,7 @@ final class TypeChecks {
                                 min,
                                 max,
                                 member.function.getStart().getLine()));
-            } else if (member.isOverload) {
+            } else if (member.isOverload()) {
                 result.put(
                         member.name,
                         new Provider(
@@ -399,7 +400,7 @@ final class TypeChecks {
             }
         }
         iface.resolving = false;
-        iface.defaults = result;
+        iface.setDefaults(result);
         return result;
     }
 
@@ -467,7 +468,7 @@ final class TypeChecks {
         }
         if (parent instanceof TypeNode node) {
             for (TypeNode.Member member : node.members.values()) {
-                if (!member.hasFunction) {
+                if (!member.hasFunction()) {
                     result.add(new Requirement(node, member.name, null));
                 }
             }
@@ -534,7 +535,7 @@ final class TypeChecks {
         for (TypeNode.Member member : type.members.values()) {
             if (member.function != null) {
                 methods.put(member.name, member.function);
-            } else if (member.isOverload) {
+            } else if (member.isOverload()) {
                 overloadedMethods.add(member.name);
             }
         }
@@ -732,8 +733,8 @@ final class TypeChecks {
                             access.member() + " is not a member of " + thisScope.type.name, line);
                 }
                 if (access.assignment()) {
-                    TypeNode.Member member =
-                            MemberTypes.findMember(thisScope.type, access.member());
+                    org.babblelang.analysis.model.TypeDescriptor.Member member =
+                            MemberTypes.findMember(thisScope.type.descriptor, access.member());
                     if (member == null || member.isMethod()) {
                         throw new AnalysisException(
                                 "Cannot assign method: " + access.member(), line);

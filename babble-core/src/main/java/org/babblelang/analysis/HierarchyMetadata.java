@@ -4,6 +4,7 @@ import java.util.LinkedHashMap;
 import java.util.Map;
 import org.antlr.v4.runtime.ParserRuleContext;
 import org.antlr.v4.runtime.tree.ParseTreeProperty;
+import org.babblelang.analysis.model.LoweringTargets;
 import org.babblelang.common.ClassShape;
 import org.babblelang.parser.BabbleParser;
 

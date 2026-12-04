@@ -1,4 +1,4 @@
-package org.babblelang.analysis;
+package org.babblelang.analysis.model;
 
 /**
  * Unboxed JVM primitive storage/expression kind published by {@code LoweringAnalyzer} and consumed
@@ -86,7 +86,7 @@ public enum PrimitiveKind {
         return NONE;
     }
 
-    static PrimitiveKind of(Type type) {
+    public static PrimitiveKind of(Type type) {
         if (type == Type.BYTE) {
             return BYTE;
         }

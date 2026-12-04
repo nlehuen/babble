@@ -1,11 +1,11 @@
 package org.babblelang.analysis.typed;
 
-import org.babblelang.analysis.PrimitiveKind;
-import org.babblelang.analysis.Resolution;
-import org.babblelang.analysis.Type;
+import org.babblelang.analysis.model.PrimitiveKind;
+import org.babblelang.analysis.model.Type;
+import org.babblelang.analysis.model.VariableKind;
 
 /**
- * Resolved declaration and frame-capture metadata for a {@link BindingId}, replacing {@link
+ * Resolved declaration and frame-capture metadata for a {@link BindingId}, replacing {@code
  * Resolution.Variable} and {@code TypingResults.declarationTypes} downstream.
  */
 public record BindingInfo(
@@ -27,7 +27,7 @@ public record BindingInfo(
         boolean isStaticBodyScope,
         boolean isClassOrInterfaceBodyScope,
         boolean isFrameVar,
-        Resolution.Variable.Kind resolutionKind,
+        VariableKind resolutionKind,
         boolean isCell,
         boolean isCapturedByValue,
         boolean isUsed,
@@ -39,7 +39,7 @@ public record BindingInfo(
     }
 
     public boolean mayBeUndefined() {
-        return resolutionKind == Resolution.Variable.Kind.DEFINITION
-                || (resolutionKind == Resolution.Variable.Kind.PARAMETER && isCell);
+        return resolutionKind == VariableKind.DEFINITION
+                || (resolutionKind == VariableKind.PARAMETER && isCell);
     }
 }

@@ -8,7 +8,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.BitSet;
 import java.util.List;
-import org.babblelang.analysis.Type;
+import org.babblelang.analysis.model.Type;
 import org.junit.jupiter.api.Test;
 
 /** Unit tests for {@link StructuredFlow} ({@code BIP053-I1}, {@code BIP053-P2}). */

@@ -6,6 +6,10 @@ import java.lang.reflect.Modifier;
 import java.util.ArrayList;
 import java.util.List;
 import org.antlr.v4.runtime.ParserRuleContext;
+import org.babblelang.analysis.model.CoreCollectionSpec;
+import org.babblelang.analysis.model.LoweringTargets;
+import org.babblelang.analysis.model.Type;
+import org.babblelang.analysis.model.TypeDescriptor;
 import org.babblelang.analysis.typed.BindingId;
 import org.babblelang.analysis.typed.SourceSpan;
 import org.babblelang.analysis.typed.TypedExpr;
@@ -242,10 +246,10 @@ final class TypedCallAndPatternEmitter {
             int ctorIdx = b.results.resolvedConstructorIndices.getOrDefault(ctx, 0);
             return new TypedExpr.NewBabble(
                     b.nextNodeId++,
-                    cv.node(),
-                    b.typeNodeIds.getOrDefault(cv.node(), -1),
+                    cv.descriptor(),
+                    b.typeNodeIds.getOrDefault(cv.descriptor(), -1),
                     ctorIdx,
-                    cv.node().kind == ClassShape.Kind.VALUE_CLASS,
+                    cv.descriptor().kind == ClassShape.Kind.VALUE_CLASS,
                     b.buildExpr(ctx.nonOrExpr()),
                     calleeSpan,
                     args,
@@ -260,20 +264,23 @@ final class TypedCallAndPatternEmitter {
             TypedExpr recv = b.buildExpr(sel.nonOrExpr());
             String mName = ScopeAnalysis.selectorName(sel);
             Type recvNonNull = TypeAlgebra.unwrapFrozen(Type.withoutNull(recv.type()));
-            TypeNode ownerNode = null;
-            TypeNode.Member m = null;
+            TypeDescriptor ownerNode = null;
+            TypeDescriptor.Member m = null;
             boolean isStatic = false;
             if (recvNonNull instanceof Type.Instance inst) {
-                ownerNode = inst.node();
+                ownerNode = inst.descriptor();
                 m = MemberTypes.findMember(ownerNode, mName);
             } else if (recvNonNull instanceof Type.ClassValue cv) {
-                ownerNode = cv.node();
+                ownerNode = cv.descriptor();
                 isStatic = true;
                 m = ownerNode.statics.get(mName);
             }
             if (m != null && m.isMethod()) {
+                TypeNode.Member astMem = b.pass.memberNode(m);
                 int targetCid =
-                        m.function != null ? b.callableIds.getOrDefault(m.function, -1) : -1;
+                        astMem != null && astMem.function != null
+                                ? b.callableIds.getOrDefault(astMem.function, -1)
+                                : -1;
                 return new TypedExpr.CallMethod(
                         b.nextNodeId++,
                         recv,
@@ -347,10 +354,11 @@ final class TypedCallAndPatternEmitter {
             return false;
         }
         if (recvType instanceof Type.Instance inst
-                && MemberTypes.findMember(inst.node(), selName) != null) {
+                && MemberTypes.findMember(inst.descriptor(), selName) != null) {
             return false;
         }
-        if (recvType instanceof Type.ClassValue cv && cv.node().statics.containsKey(selName)) {
+        if (recvType instanceof Type.ClassValue cv
+                && cv.descriptor().statics.containsKey(selName)) {
             return false;
         }
         return true;

@@ -4,19 +4,27 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.concurrent.atomic.AtomicLong;
+import java.util.Set;
 import org.antlr.v4.runtime.ParserRuleContext;
+import org.babblelang.analysis.model.LoweringTargets;
+import org.babblelang.analysis.model.PrimitiveKind;
+import org.babblelang.analysis.model.TypeDescriptor;
 import org.babblelang.common.ClassShape;
 import org.babblelang.parser.BabbleParser;
 
-/** A class, object or interface expression, as the analysis sees it. */
-public final class TypeNode {
+/**
+ * Front-end AST-bearing wrapper around an AST-free {@link TypeDescriptor}.
+ *
+ * <p>Holds parse-tree pointers ({@code ctx}, {@code scope}, {@code parentTypes}, {@code
+ * objectInit}, member/constructor AST contexts) needed only during front-end resolution, type
+ * checking, and {@code TypedTree} emission. All AST-free passes operate directly on {@link
+ * #descriptor()}.
+ */
+final class TypeNode {
     static final class Member {
+        final TypeDescriptor.Member descriptor;
         final String name;
-        int flags;
         final int index;
-        boolean hasFunction;
-        boolean isOverload;
         ParserRuleContext declaration;
 
         /** The function literal of a method or default, or null. */
@@ -36,11 +44,11 @@ public final class TypeNode {
                 BabbleParser.FunctionLiteralContext function,
                 boolean isOverload,
                 List<BabbleParser.FunctionLiteralContext> overloadFunctions) {
+            boolean hasFunction = function != null || isOverload;
+            this.descriptor =
+                    new TypeDescriptor.Member(name, flags, index, hasFunction, isOverload);
             this.name = name;
-            this.flags = flags;
             this.index = index;
-            this.isOverload = isOverload;
-            this.hasFunction = function != null || isOverload;
             this.declaration = declaration;
             this.function = function;
             this.overloadFunctions =
@@ -48,23 +56,33 @@ public final class TypeNode {
         }
 
         void demoteSamField() {
-            this.flags &= ~ClassShape.METHOD;
-            this.hasFunction = false;
-            this.isOverload = false;
+            this.descriptor.demoteSamField();
             this.function = null;
             this.overloadFunctions = List.of();
         }
 
+        int flags() {
+            return descriptor.flags;
+        }
+
+        boolean hasFunction() {
+            return descriptor.hasFunction;
+        }
+
+        boolean isOverload() {
+            return descriptor.isOverload;
+        }
+
         boolean isMethod() {
-            return (flags & ClassShape.METHOD) != 0;
+            return descriptor.isMethod();
         }
 
         boolean isPrivate() {
-            return (flags & ClassShape.PRIVATE) != 0;
+            return descriptor.isPrivate();
         }
 
         boolean isMutable() {
-            return (flags & ClassShape.MUTABLE) != 0;
+            return descriptor.isMutable();
         }
 
         void detachAst() {
@@ -75,11 +93,11 @@ public final class TypeNode {
     }
 
     /**
-     * One constructor of a class or record ({@code BIP040}): either the primary header constructor
-     * (optionally with a parameterless {@code init (...)} block) or an explicit/secondary
-     * parameterized {@code init (params) -> (...)} constructor.
+     * One constructor of a class or record ({@code BIP040}): front-end AST wrapper around {@link
+     * TypeDescriptor.Constructor}.
      */
     static final class Constructor {
+        final TypeDescriptor.Constructor descriptor;
         final int index;
         final boolean isPrimary;
         final boolean isPrivate;
@@ -88,14 +106,11 @@ public final class TypeNode {
         final int requiredParameters;
         final int keywordOnlyStart;
         final int restIndex;
+        final String[] paramTypes;
         ParserRuleContext ctx;
         BabbleParser.InitExpressionContext initBlock;
         List<? extends ParserRuleContext> paramDecls;
-        final String[] paramTypes;
-        int delegateIndex = -1;
-        int delegateStmtIndex = -1;
         BabbleParser.CallContext delegateCall;
-        boolean allDefFieldsFinalSafe = true;
 
         Constructor(
                 int index,
@@ -109,18 +124,28 @@ public final class TypeNode {
                 ParserRuleContext ctx,
                 BabbleParser.InitExpressionContext initBlock,
                 List<? extends ParserRuleContext> paramDecls) {
+            this.descriptor =
+                    new TypeDescriptor.Constructor(
+                            index,
+                            isPrimary,
+                            isPrivate,
+                            parameters,
+                            parameterMembers,
+                            requiredParameters,
+                            keywordOnlyStart,
+                            restIndex);
             this.index = index;
             this.isPrimary = isPrimary;
             this.isPrivate = isPrivate;
-            this.parameters = List.copyOf(parameters);
-            this.parameterMembers = List.copyOf(parameterMembers);
+            this.parameters = this.descriptor.parameters;
+            this.parameterMembers = this.descriptor.parameterMembers;
             this.requiredParameters = requiredParameters;
             this.keywordOnlyStart = keywordOnlyStart;
             this.restIndex = restIndex;
+            this.paramTypes = this.descriptor.paramTypes;
             this.ctx = ctx;
             this.initBlock = initBlock;
             this.paramDecls = paramDecls != null ? List.copyOf(paramDecls) : List.of();
-            this.paramTypes = new String[this.parameters.size()];
         }
 
         void detachAst() {
@@ -131,91 +156,40 @@ public final class TypeNode {
         }
     }
 
-    private static final AtomicLong IDS = new AtomicLong();
-
-    /** An id unique within the JVM, for a type of a script that is not a module. */
     static String nextId() {
-        return "T" + IDS.incrementAndGet();
+        return TypeDescriptor.nextId();
     }
 
+    final TypeDescriptor descriptor;
     ParserRuleContext ctx;
-
-    /**
-     * The nominal type the expression defines (T9). In a module, its key and the type's name,
-     * {@code lib/vec3.ba#Vec3}, the same every time the module is compiled; elsewhere, unique
-     * within the JVM (docs/design/bip006_module-sources-and-aot.md §5.2).
-     */
     final String id;
-
     final ClassShape.Kind kind;
     final String name;
-
-    /** Where the expression is evaluated. */
     ScopeNode scope;
-
     List<BabbleParser.TypeContext> parentTypes;
     final List<String> typeParameters;
 
     final Map<String, Member> members = new LinkedHashMap<>();
     final Map<String, Member> statics = new LinkedHashMap<>();
-    final List<String> parameters = new ArrayList<>();
-    final List<Integer> parameterMembers = new ArrayList<>();
-    int requiredParameters = 0;
-    int keywordOnlyStart = -1;
-
-    /** Constructors of this class or record ({@code BIP040}). */
+    final List<String> parameters;
+    final List<Integer> parameterMembers;
     final List<Constructor> constructors = new ArrayList<>();
-
-    /** Optional parameterless {@code init (...)} of an {@code object} literal ({@code BIP040}). */
     BabbleParser.InitExpressionContext objectInit;
+    final Set<String> uninitializedFields;
 
-    /** Field names declared without an inline {@code = expr} initializer ({@code BIP040-D6}). */
-    final java.util.Set<String> uninitializedFields = new java.util.LinkedHashSet<>();
-
-    /** Resolved parents: TypeNode interfaces or Java interface classes. */
+    /** Resolved parents: {@link TypeNode} interfaces or Java interface {@link Class}es. */
     final List<Object> parents = new ArrayList<>();
 
     /** For interfaces: the defaults it provides, its own and inherited ones. */
     Map<String, TypeChecks.Provider> defaults;
 
-    /** The declared types of members and statics, by name, as Types descriptors. */
-    final Map<String, String> memberTypes = new LinkedHashMap<>();
-
-    final Map<String, String> staticTypes = new LinkedHashMap<>();
-
-    /**
-     * Per-constructor direct fast-factory metadata preserved across {@code detachAst()} for
-     * cross-module {@code RecordNew} dispatch ({@code BIP014-I4}).
-     */
-    public record FastCtor(int index, PrimitiveKind[] paramKinds, int optionalBits, boolean plain) {
-        public FastCtor {
-            paramKinds = paramKinds != null ? paramKinds.clone() : new PrimitiveKind[0];
-        }
-    }
-
-    /**
-     * Converged lowering facts preserved across {@code detachAst()} for cross-module direct
-     * dispatch ({@code BIP014-I4}).
-     */
-    boolean fastRecord;
-
-    final Map<Integer, FastCtor> fastCtors = new LinkedHashMap<>();
-    final Map<String, PrimitiveKind> memberKinds = new LinkedHashMap<>();
-
-    public FastCtor fastCtor(int index) {
-        return fastCtors.get(index);
-    }
-
-    public boolean hasFastConstructors() {
-        return !fastCtors.isEmpty();
-    }
-
-    final java.util.Set<String> definiteFields = new java.util.LinkedHashSet<>();
-    final Map<String, LoweringTargets.FunctionSignature> methodSignatures = new LinkedHashMap<>();
-    final Map<String, LoweringTargets.FunctionSignature> overloadMethodSignatures =
-            new LinkedHashMap<>();
-    final boolean staticTopLevel;
-    boolean detached;
+    final Map<String, String> memberTypes;
+    final Map<String, String> staticTypes;
+    final Map<Integer, TypeDescriptor.FastCtor> fastCtors;
+    final Map<String, PrimitiveKind> memberKinds;
+    final Set<String> definiteFields;
+    final Map<String, LoweringTargets.FunctionSignature> methodSignatures;
+    final Map<String, LoweringTargets.FunctionSignature> overloadMethodSignatures;
     boolean resolving;
 
     TypeNode(
@@ -226,50 +200,129 @@ public final class TypeNode {
             ScopeNode scope,
             List<BabbleParser.TypeContext> parentTypes) {
         this.ctx = ctx;
-        this.id = id;
-        this.kind = kind;
-        this.name = name;
         this.scope = scope;
         this.parentTypes = parentTypes;
-        this.staticTopLevel = ctx == null || StaticRefs.isStaticTopLevelTypeExpr(ctx);
+        boolean staticTopLevel = ctx == null || StaticRefs.isStaticTopLevelTypeExpr(ctx);
+        List<String> tps;
         if (ScopeAnalysis.parent(ctx) instanceof BabbleParser.DefExpressionContext def
                 && ScopeAnalysis.isDefValue(def, ctx)
                 && def.typeParameters() != null) {
-            this.typeParameters =
+            tps =
                     ScopeAnalysis.typeParamIds(def.typeParameters()).stream()
                             .map(Object::toString)
                             .toList();
         } else {
-            this.typeParameters = List.of();
+            tps = List.of();
+        }
+        boolean fileScope = scope == null || scope.kind == ScopeNode.Kind.FILE;
+        this.descriptor = new TypeDescriptor(id, kind, name, tps, staticTopLevel, fileScope);
+        this.id = descriptor.id;
+        this.kind = descriptor.kind;
+        this.name = descriptor.name;
+        this.typeParameters = descriptor.typeParameters;
+        this.parameters = descriptor.parameters;
+        this.parameterMembers = descriptor.parameterMembers;
+        this.uninitializedFields = descriptor.uninitializedFields;
+        this.memberTypes = descriptor.memberTypes;
+        this.staticTypes = descriptor.staticTypes;
+        this.fastCtors = descriptor.fastCtors;
+        this.memberKinds = descriptor.memberKinds;
+        this.definiteFields = descriptor.definiteFields;
+        this.methodSignatures = descriptor.methodSignatures;
+        this.overloadMethodSignatures = descriptor.overloadMethodSignatures;
+    }
+
+    TypeDescriptor descriptor() {
+        return descriptor;
+    }
+
+    void addMember(Member member) {
+        members.put(member.name, member);
+        descriptor.members.put(member.name, member.descriptor);
+    }
+
+    void addStatic(Member member) {
+        statics.put(member.name, member);
+        descriptor.statics.put(member.name, member.descriptor);
+    }
+
+    void addConstructor(Constructor ctor) {
+        constructors.add(ctor);
+        descriptor.constructors.add(ctor.descriptor);
+    }
+
+    void addParent(Object parent) {
+        parents.add(parent);
+        descriptor.parents.add(parent instanceof TypeNode pn ? pn.descriptor : parent);
+    }
+
+    void setDefaults(Map<String, TypeChecks.Provider> providers) {
+        this.defaults = providers;
+        if (providers == null) {
+            descriptor.defaults = null;
+        } else {
+            Map<String, TypeDescriptor.DefaultProvider> mapped =
+                    new LinkedHashMap<>(providers.size());
+            for (Map.Entry<String, TypeChecks.Provider> e : providers.entrySet()) {
+                TypeChecks.Provider p = e.getValue();
+                Object owner = p.owner() instanceof TypeNode pn ? pn.descriptor : p.owner();
+                mapped.put(
+                        e.getKey(),
+                        new TypeDescriptor.DefaultProvider(
+                                owner,
+                                p.name(),
+                                p.hasFunction(),
+                                p.minParams(),
+                                p.maxParams(),
+                                p.line(),
+                                p.isOverload()));
+            }
+            descriptor.defaults = mapped;
         }
     }
 
+    int requiredParameters() {
+        return descriptor.requiredParameters;
+    }
+
+    void setRequiredParameters(int count) {
+        descriptor.requiredParameters = count;
+    }
+
+    int keywordOnlyStart() {
+        return descriptor.keywordOnlyStart;
+    }
+
+    void setKeywordOnlyStart(int index) {
+        descriptor.keywordOnlyStart = index;
+    }
+
     public String id() {
-        return id;
+        return descriptor.id;
     }
 
     public ClassShape.Kind kind() {
-        return kind;
+        return descriptor.kind;
     }
 
     public String name() {
-        return name;
+        return descriptor.name;
     }
 
     public List<String> typeParameters() {
-        return typeParameters;
+        return descriptor.typeParameters;
     }
 
     public boolean isInterface() {
-        return kind == ClassShape.Kind.INTERFACE;
+        return descriptor.isInterface();
     }
 
     public boolean isRecord() {
-        return kind == ClassShape.Kind.VALUE_CLASS;
+        return descriptor.isRecord();
     }
 
     public boolean isStaticTopLevel() {
-        return detached || staticTopLevel;
+        return descriptor.isStaticTopLevel();
     }
 
     int line() {
@@ -289,7 +342,7 @@ public final class TypeNode {
     }
 
     void detachAst() {
-        this.detached = true;
+        this.descriptor.detached = true;
         this.ctx = null;
         this.scope = null;
         this.parentTypes = List.of();
@@ -306,54 +359,6 @@ public final class TypeNode {
     }
 
     ClassShape shape() {
-        String[] memberNames = new String[members.size()];
-        int[] flags = new int[members.size()];
-        String[] memberTypeDescriptors = new String[members.size()];
-        for (Member member : members.values()) {
-            memberNames[member.index] = member.name;
-            flags[member.index] = member.flags;
-            memberTypeDescriptors[member.index] = memberTypes.get(member.name);
-        }
-        String[] staticNames = new String[statics.size()];
-        int[] staticFlags = new int[statics.size()];
-        String[] staticTypeDescriptors = new String[statics.size()];
-        for (Member member : statics.values()) {
-            staticNames[member.index] = member.name;
-            staticFlags[member.index] = member.flags;
-            staticTypeDescriptors[member.index] = staticTypes.get(member.name);
-        }
-        int kwStart = keywordOnlyStart >= 0 ? keywordOnlyStart : parameters.size();
-        ClassShape.ConstructorShape[] ctorShapes = null;
-        if (!constructors.isEmpty()) {
-            ctorShapes = new ClassShape.ConstructorShape[constructors.size()];
-            for (int i = 0; i < constructors.size(); i++) {
-                Constructor c = constructors.get(i);
-                ctorShapes[i] =
-                        new ClassShape.ConstructorShape(
-                                c.isPrimary,
-                                c.isPrivate,
-                                c.parameters.toArray(new String[0]),
-                                c.parameterMembers.stream().mapToInt(Integer::intValue).toArray(),
-                                c.requiredParameters,
-                                c.keywordOnlyStart >= 0 ? c.keywordOnlyStart : c.parameters.size(),
-                                c.restIndex,
-                                c.paramTypes.clone());
-            }
-        }
-        return new ClassShape(
-                kind,
-                name,
-                memberNames,
-                flags,
-                parameters.toArray(new String[0]),
-                parameterMembers.stream().mapToInt(Integer::intValue).toArray(),
-                requiredParameters,
-                kwStart,
-                staticNames,
-                staticFlags,
-                id,
-                memberTypeDescriptors,
-                staticTypeDescriptors,
-                ctorShapes);
+        return descriptor.shape();
     }
 }

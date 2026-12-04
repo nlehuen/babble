@@ -2,6 +2,8 @@ package org.babblelang.analysis;
 
 import java.util.List;
 import java.util.Set;
+import org.babblelang.analysis.model.Type;
+import org.babblelang.analysis.model.TypeDescriptor;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
 
@@ -14,12 +16,12 @@ public class TypeAlgebraTestCase {
             new TypeAlgebra(
                     new TypeAlgebra.Env() {
                         @Override
-                        public List<Type.TypeVar> typeParameters(TypeNode node) {
+                        public List<Type.TypeVar> typeParameters(TypeDescriptor node) {
                             return List.of();
                         }
 
                         @Override
-                        public Type parentType(TypeNode node, int index) {
+                        public Type parentType(TypeDescriptor node, int index) {
                             return Type.ERROR;
                         }
 

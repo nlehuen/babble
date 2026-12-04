@@ -5,6 +5,10 @@ import java.util.BitSet;
 import java.util.EnumSet;
 import java.util.List;
 import java.util.Set;
+import org.babblelang.analysis.model.CoreCollectionSpec;
+import org.babblelang.analysis.model.EffectSet;
+import org.babblelang.analysis.model.Type;
+import org.babblelang.analysis.model.TypeDescriptor;
 import org.babblelang.analysis.typed.BindingInfo;
 import org.babblelang.analysis.typed.TypedExpr;
 import org.babblelang.effects.Effect;
@@ -443,7 +447,7 @@ final class CollectionEffectAnalyzer {
             Type um = TypeAlgebra.unwrapFrozen(m);
             if (um instanceof Type.Instance inst) {
                 for (String method : new String[] {"getKey", "getValue"}) {
-                    TypeNode.Member mem = ec.host.findMember(inst.node(), method);
+                    TypeDescriptor.Member mem = ec.host.findMember(inst.descriptor(), method);
                     if (mem != null && mem.hasFunction) {
                         int mcid = ec.host.memberCallableId(mem);
                         EffectChecker.CallableSummary cs = mcid > 0 ? ec.summaries.get(mcid) : null;
@@ -451,7 +455,7 @@ final class CollectionEffectAnalyzer {
                             eff = CallContract.joinEffects(eff, cs.effects());
                             continue;
                         }
-                        Type mt = ec.host.memberType(inst.node(), mem);
+                        Type mt = ec.host.memberType(inst.descriptor(), mem);
                         if (mt instanceof Type.Function tf) {
                             eff = CallContract.joinEffects(eff, tf.effects());
                             continue;
@@ -571,11 +575,11 @@ final class CollectionEffectAnalyzer {
             Type rawFrom,
             Reachability.Origin fromOrig,
             TypedExpr fromExpr) {
-        TypeNode.Member iterMem = ec.host.findMember(inst.node(), "iterator");
+        TypeDescriptor.Member iterMem = ec.host.findMember(inst.descriptor(), "iterator");
         if (iterMem == null) {
             return;
         }
-        Type mt = ec.host.memberType(inst.node(), iterMem);
+        Type mt = ec.host.memberType(inst.descriptor(), iterMem);
         if (!(mt instanceof Type.Function tf)) {
             return;
         }
@@ -633,8 +637,9 @@ final class CollectionEffectAnalyzer {
         boolean mut = false;
         boolean shared = false;
         for (String step : new String[] {"hasNext", "next"}) {
-            TypeNode.Member m = ec.host.findMember(iterInst.node(), step);
-            if (m != null && ec.host.memberType(iterInst.node(), m) instanceof Type.Function fn) {
+            TypeDescriptor.Member m = ec.host.findMember(iterInst.descriptor(), step);
+            if (m != null
+                    && ec.host.memberType(iterInst.descriptor(), m) instanceof Type.Function fn) {
                 int cid = ec.host.memberCallableId(m);
                 if (cid <= 0) {
                     cid = w.tree.typingFacts().functionLiteralId(fn);
@@ -961,17 +966,18 @@ final class CollectionEffectAnalyzer {
     static Reachability.Origin evalRangeMethodCall(
             EffectChecker ec,
             CoreEffectAnalyzer w,
-            TypedExpr call,
+            TypedExpr.CallJava call,
             TypedExpr receiverExpr,
             Reachability.Origin recvOrig,
             Type elemType,
             String methodName,
-            java.lang.reflect.Method resolvedMethod,
             TypedExpr[] argExprs,
             Type resType) {
         if (resType == Type.ERROR) {
             return Reachability.Origin.IMMUTABLE;
         }
+        java.lang.reflect.Method resolvedMethod =
+                call.member() != null ? call.member().method() : null;
         Class<?> ownerClass =
                 resolvedMethod != null
                         ? resolvedMethod.getDeclaringClass()

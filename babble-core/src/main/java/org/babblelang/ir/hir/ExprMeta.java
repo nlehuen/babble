@@ -1,8 +1,8 @@
 package org.babblelang.ir.hir;
 
-import org.babblelang.analysis.EffectSet;
-import org.babblelang.analysis.IntBounds;
-import org.babblelang.analysis.PrimitiveKind;
+import org.babblelang.analysis.model.EffectSet;
+import org.babblelang.analysis.model.IntBounds;
+import org.babblelang.analysis.model.PrimitiveKind;
 import org.babblelang.effects.Effect;
 
 /**

@@ -3,7 +3,7 @@ package org.babblelang.tests;
 import java.lang.reflect.Method;
 import org.babblelang.analysis.BytecodeEffectAnalyzer;
 import org.babblelang.analysis.CuratedAxiomValidation;
-import org.babblelang.analysis.EffectSet;
+import org.babblelang.analysis.model.EffectSet;
 import org.babblelang.engine.BabbleScriptEngine;
 import org.babblelang.engine.BabbleScriptEngineFactory;
 import org.junit.jupiter.api.Assertions;

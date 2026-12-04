@@ -10,6 +10,11 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import org.antlr.v4.runtime.ParserRuleContext;
+import org.babblelang.analysis.model.EffectSet;
+import org.babblelang.analysis.model.LoweringTargets;
+import org.babblelang.analysis.model.ModuleDescriptor;
+import org.babblelang.analysis.model.Type;
+import org.babblelang.analysis.model.TypeDescriptor;
 import org.babblelang.effects.Effect;
 import org.babblelang.parser.BabbleParser;
 
@@ -51,7 +56,8 @@ final class MemberTypes {
         this.checker = checker;
     }
 
-    record ResolvedMember(TypeNode owner, TypeNode.Member member, Map<Type.TypeVar, Type> env) {}
+    record ResolvedMember(
+            TypeDescriptor owner, TypeDescriptor.Member member, Map<Type.TypeVar, Type> env) {}
 
     /** {@code receiver.name}, read. */
     Type member(
@@ -144,19 +150,19 @@ final class MemberTypes {
             return Type.ERROR;
         }
         if (receiver instanceof Type.ClassValue value) {
-            TypeNode.Member member = value.node().statics.get(name);
+            TypeDescriptor.Member member = value.descriptor().statics.get(name);
             if (member != null) {
                 if (member.isPrivate() && !own) {
                     checker.warn(name + " is private", at);
                     return Type.ERROR;
                 }
-                return checker.memberType(value.node(), member);
+                return checker.memberType(value.descriptor(), member);
             }
             checker.warn("No such member: " + name, at);
             return Type.ERROR;
         }
         if (receiver instanceof Type.Module module) {
-            if (module.module().summary() == null && module.module().exports().contains(name)) {
+            if (!module.module().isTyped() && module.module().exports().contains(name)) {
                 checker.warn(
                         "Missing type: "
                                 + name
@@ -463,7 +469,7 @@ final class MemberTypes {
             return findMember(instance, name) != null || inheritedMember(instance, name) != null;
         }
         if (operand instanceof Type.ClassValue cv) {
-            return cv.node().statics.containsKey(name);
+            return cv.descriptor().statics.containsKey(name);
         }
         if (operand instanceof Type.Module mod) {
             return mod.module().exports().contains(name);
@@ -515,8 +521,8 @@ final class MemberTypes {
             checker.warn("Cannot assign to field of frozen value", at);
             return null;
         }
-        TypeNode ownerNode = null;
-        TypeNode.Member member = null;
+        TypeDescriptor ownerNode = null;
+        TypeDescriptor.Member member = null;
         Map<Type.TypeVar, Type> env = Map.of();
         Type.Instance receiverInstance = null;
         if (receiver instanceof Type.Instance instance) {
@@ -532,8 +538,8 @@ final class MemberTypes {
                 checker.warn("No such member: " + name, at);
             }
         } else if (receiver instanceof Type.ClassValue value) {
-            ownerNode = value.node();
-            member = value.node().statics.get(name);
+            ownerNode = value.descriptor();
+            member = value.descriptor().statics.get(name);
             if (member == null) {
                 checker.warn("No such member: " + name, at);
             }
@@ -577,23 +583,33 @@ final class MemberTypes {
             checker.warn("Cannot assign to def member: " + name, at);
             return null;
         }
-        if (!checker.isLocal(member.declaration)
-                || (!checker.inFile(member.declaration) && checker.pass.session != null)) {
+        TypeNode astOwner = checker.pass.typeNode(ownerNode);
+        TypeNode.Member astMember =
+                astOwner != null
+                        ? (receiver instanceof Type.ClassValue
+                                ? astOwner.statics.get(name)
+                                : astOwner.members.get(name))
+                        : null;
+        if (astMember == null
+                || !checker.isLocal(astMember.declaration)
+                || (!checker.inFile(astMember.declaration) && checker.pass.session != null)) {
             Type closed = checker.memberType(ownerNode, member);
             return closed == Type.ERROR ? null : checker.algebra.substitute(closed, env);
         }
-        if (ScopeAnalysis.isParamDecl(member.declaration)) {
-            Type type = checker.typeOfDeclaration(member.declaration);
+        if (ScopeAnalysis.isParamDecl(astMember.declaration)) {
+            Type type = checker.typeOfDeclaration(astMember.declaration);
             return type == Type.ERROR ? null : checker.algebra.substitute(type, env);
         }
         if (member.hasFunction) {
             return checker.algebra.substitute(checker.memberType(ownerNode, member), env);
         }
-        Type declared = checker.annotator.declaredType(member.declaration);
+        Type declared = checker.annotator.declaredType(astMember.declaration);
         if (declared != null) {
             return checker.algebra.substitute(declared, env);
         }
-        if (receiverInstance != null && !receiverInstance.node().typeParameters.isEmpty() && !own) {
+        if (receiverInstance != null
+                && !receiverInstance.descriptor().typeParameters.isEmpty()
+                && !own) {
             Type closed = checker.memberType(ownerNode, member);
             if (closed != Type.ERROR && closed.hasTypeVar()) {
                 return checker.algebra.substitute(closed, env);
@@ -602,29 +618,29 @@ final class MemberTypes {
         return null;
     }
 
-    static TypeNode.Member assignedBabbleMember(Type receiver, String name, boolean own) {
+    static TypeDescriptor.Member assignedBabbleMember(Type receiver, String name, boolean own) {
         while (receiver instanceof Type.TypeVar tv
                 && tv.bound() != null
                 && tv.bound() != Type.ERROR) {
             receiver = tv.bound();
         }
-        TypeNode.Member member = null;
+        TypeDescriptor.Member member = null;
         if (receiver instanceof Type.Instance instance) {
-            member = findMember(instance.node(), name);
+            member = findMember(instance.descriptor(), name);
         } else if (receiver instanceof Type.ClassValue value) {
-            member = value.node().statics.get(name);
+            member = value.descriptor().statics.get(name);
         }
         return member != null && (!member.isPrivate() || own) ? member : null;
     }
 
     /** A member of a class or object, or for an interface, of it or the interfaces it extends. */
-    static TypeNode.Member findMember(TypeNode node, String name) {
-        TypeNode.Member member = node.members.get(name);
+    static TypeDescriptor.Member findMember(TypeDescriptor node, String name) {
+        TypeDescriptor.Member member = node.members.get(name);
         if (member != null || !node.isInterface()) {
             return member;
         }
         for (Object parent : node.parents) {
-            if (parent instanceof TypeNode parentNode) {
+            if (parent instanceof TypeDescriptor parentNode) {
                 member = findMember(parentNode, name);
                 if (member != null) {
                     return member;
@@ -635,9 +651,9 @@ final class MemberTypes {
     }
 
     ResolvedMember findMember(Type.Instance instance, String name) {
-        TypeNode node = instance.node();
+        TypeDescriptor node = instance.descriptor();
         Map<Type.TypeVar, Type> env = checker.algebra.instanceEnv(instance);
-        TypeNode.Member member = node.members.get(name);
+        TypeDescriptor.Member member = node.members.get(name);
         if (member != null || !node.isInterface()) {
             return member != null ? new ResolvedMember(node, member, env) : null;
         }
@@ -659,16 +675,16 @@ final class MemberTypes {
      * any method of a Java interface. Null when there is none.
      */
     Type inheritedMember(Type.Instance instance, String name) {
-        TypeNode node = instance.node();
+        TypeDescriptor node = instance.descriptor();
         Map<Type.TypeVar, Type> env = checker.algebra.instanceEnv(instance);
         for (int i = 0; i < node.parents.size(); i++) {
             Type parent =
                     checker.algebra.substitute(checker.annotator.parentAnnotation(node, i), env);
             if (parent instanceof Type.Instance parentInst) {
-                TypeNode.Member member = parentInst.node().members.get(name);
+                TypeDescriptor.Member member = parentInst.descriptor().members.get(name);
                 if (member != null && (member.hasFunction || node.isInterface())) {
                     return checker.algebra.substitute(
-                            checker.memberType(parentInst.node(), member),
+                            checker.memberType(parentInst.descriptor(), member),
                             checker.algebra.instanceEnv(parentInst));
                 }
                 Type inherited = inheritedMember(parentInst, name);
@@ -684,18 +700,17 @@ final class MemberTypes {
     }
 
     /**
-     * The type of a module's export: from its published {@link TypedModuleSummary}. Null when the
-     * module doesn't export the name; error when its file can't be typed (a cycle).
+     * The type of a module's export: from its published descriptor. Null when the module doesn't
+     * export the name; error when its file can't be typed (a cycle).
      */
-    static Type exportType(ModuleInterface module, String name) {
+    static Type exportType(ModuleDescriptor module, String name) {
         if (!module.exports().contains(name)) {
             return null;
         }
-        TypedModuleSummary summary = module.summary();
-        if (summary == null) {
+        if (!module.isTyped()) {
             return Type.ERROR;
         }
-        Type t = summary.exportType(name);
+        Type t = module.exportedType(name);
         return t != null ? t : Type.ERROR;
     }
 
@@ -721,12 +736,12 @@ final class MemberTypes {
         return found.type();
     }
 
-    static TypeNode.Member targetMember(Type receiver, String name) {
+    static TypeDescriptor.Member targetMember(Type receiver, String name) {
         if (receiver instanceof Type.Instance instance) {
-            return findMember(instance.node(), name);
+            return findMember(instance.descriptor(), name);
         }
         if (receiver instanceof Type.ClassValue value) {
-            return value.node().statics.get(name);
+            return value.descriptor().statics.get(name);
         }
         return null;
     }
@@ -743,8 +758,8 @@ final class MemberTypes {
             List<Type.TypeVar> vars = checker.annotator.typeVarsOf(type);
             Type.Instance selfInst =
                     vars.isEmpty()
-                            ? new Type.Instance(type)
-                            : new Type.Instance(type, List.copyOf(vars));
+                            ? new Type.Instance(type.descriptor)
+                            : new Type.Instance(type.descriptor, List.copyOf(vars));
             Map<String, TypeChecks.Provider> defaults = inheritedDefaults(type);
             Set<TypeNode> seen = Collections.newSetFromMap(new IdentityHashMap<>());
             for (Object parent : type.parents) {
@@ -792,7 +807,8 @@ final class MemberTypes {
                     if (provider != null && provider.owner() instanceof TypeNode owner) {
                         TypeNode.Member defMember = owner.members.get(jm.getName());
                         if (defMember != null) {
-                            Type projectedOwner = checker.algebra.projectToBabble(selfInst, owner);
+                            Type projectedOwner =
+                                    checker.algebra.projectToBabble(selfInst, owner.descriptor);
                             Map<Type.TypeVar, Type> ownerEnv =
                                     projectedOwner instanceof Type.Instance proj
                                             ? checker.algebra.instanceEnv(proj)
@@ -1013,14 +1029,14 @@ final class MemberTypes {
         if (!seen.add(iface)) {
             return;
         }
-        Type projectedIface = checker.algebra.projectToBabble(selfInst, iface);
+        Type projectedIface = checker.algebra.projectToBabble(selfInst, iface.descriptor);
         Map<Type.TypeVar, Type> ifaceEnv =
                 projectedIface instanceof Type.Instance proj
                         ? checker.algebra.instanceEnv(proj)
                         : Map.of();
         for (TypeNode.Member req : iface.members.values()) {
             if (req.declaration != null
-                    && !req.hasFunction
+                    && !req.hasFunction()
                     && checker.annotator.declaredType(req.declaration) == null) {
                 continue;
             }
@@ -1045,7 +1061,8 @@ final class MemberTypes {
                         && (!type.isInterface() || owner != iface)) {
                     TypeNode.Member defaultMember = owner.members.get(req.name);
                     if (defaultMember != null) {
-                        Type projectedOwner = checker.algebra.projectToBabble(selfInst, owner);
+                        Type projectedOwner =
+                                checker.algebra.projectToBabble(selfInst, owner.descriptor);
                         Map<Type.TypeVar, Type> ownerEnv =
                                 projectedOwner instanceof Type.Instance proj
                                         ? checker.algebra.instanceEnv(proj)

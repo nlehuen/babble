@@ -5,6 +5,7 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Objects;
 import java.util.Set;
+import org.babblelang.analysis.model.Type;
 
 /**
  * AST-free, reflection-free abstract ownership, mutation, escape, and branch-join transitions over

@@ -5,7 +5,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import org.babblelang.analysis.BuiltinAxioms;
-import org.babblelang.analysis.PrimitiveKind;
+import org.babblelang.analysis.model.PrimitiveKind;
 import org.babblelang.ir.egraph.AlgebraicRules;
 import org.babblelang.ir.egraph.EGraph;
 import org.babblelang.ir.egraph.ENode;
@@ -423,7 +423,7 @@ final class HirEGraphCodec {
     private static boolean isCalleeNothrowTerminating(
             HirExpr.DirectBabbleCall c, HirModule module) {
         if (c.externalTarget() != null) {
-            org.babblelang.analysis.EffectSet fx = c.externalTarget().effects();
+            org.babblelang.analysis.model.EffectSet fx = c.externalTarget().effects();
             return fx != null && fx.isNothrow() && fx.terminating();
         }
         org.babblelang.ir.hir.HirFunction fn = module.function(c.targetFunctionId());

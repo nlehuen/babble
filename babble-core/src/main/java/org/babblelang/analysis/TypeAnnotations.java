@@ -10,6 +10,9 @@ import org.antlr.v4.runtime.ParserRuleContext;
 import org.antlr.v4.runtime.Token;
 import org.antlr.v4.runtime.tree.ParseTree;
 import org.antlr.v4.runtime.tree.TerminalNode;
+import org.babblelang.analysis.model.EffectSet;
+import org.babblelang.analysis.model.Type;
+import org.babblelang.analysis.model.TypeDescriptor;
 import org.babblelang.parser.BabbleLexer;
 import org.babblelang.parser.BabbleParser;
 
@@ -27,7 +30,7 @@ final class TypeAnnotations {
     private final Map<ParserRuleContext, Type.SymbolId> ownerSymbolIds = new IdentityHashMap<>();
     private final java.util.Set<ParserRuleContext> boundsResolved =
             Collections.newSetFromMap(new IdentityHashMap<>());
-    private final java.util.Set<TypeNode> activeArrayChecks =
+    private final java.util.Set<TypeDescriptor> activeArrayChecks =
             Collections.newSetFromMap(new IdentityHashMap<>());
 
     TypeAnnotations(TypeChecker checker) {
@@ -165,11 +168,16 @@ final class TypeAnnotations {
     }
 
     List<Type.TypeVar> typeVarsOf(TypeNode node) {
-        if (node == null || node.typeParameters.isEmpty()) {
+        return node != null ? typeVarsOf(node.descriptor) : List.of();
+    }
+
+    List<Type.TypeVar> typeVarsOf(TypeDescriptor desc) {
+        if (desc == null || desc.typeParameters.isEmpty()) {
             return List.of();
         }
-        if (!checker.isLocal(node.ctx)) {
-            List<Type.TypeVar> imported = checker.imported().typeVars(node);
+        TypeNode node = checker.pass.typeNode(desc);
+        if (node == null || !checker.isLocal(node.ctx)) {
+            List<Type.TypeVar> imported = checker.imported().typeVars(desc);
             return imported != null ? imported : List.of();
         }
         if (ScopeAnalysis.parent(node.ctx) instanceof BabbleParser.DefExpressionContext def
@@ -234,11 +242,16 @@ final class TypeAnnotations {
     }
 
     Type parentAnnotation(TypeNode node, int index) {
-        if (node == null || index < 0) {
+        return node != null ? parentAnnotation(node.descriptor, index) : Type.ERROR;
+    }
+
+    Type parentAnnotation(TypeDescriptor desc, int index) {
+        if (desc == null || index < 0) {
             return Type.ERROR;
         }
-        if (!checker.isLocal(node.ctx)) {
-            Type imported = checker.imported().parentType(node, index);
+        TypeNode node = checker.pass.typeNode(desc);
+        if (node == null || !checker.isLocal(node.ctx)) {
+            Type imported = checker.imported().parentType(desc, index);
             return imported != null ? imported : Type.ERROR;
         }
         if (index >= node.parentTypes.size()) {
@@ -439,7 +452,7 @@ final class TypeAnnotations {
             return true;
         }
         if (type instanceof Type.Instance instance) {
-            return instance.node().isInterface();
+            return instance.descriptor().isInterface();
         }
         if (type instanceof Type.JavaInstance java) {
             return java.type().isInterface() || java.type() == Object.class;
@@ -826,10 +839,10 @@ final class TypeAnnotations {
                     && checker.pass.preludeAtoms.summary() != null) {
                 Type exported = checker.pass.preludeAtoms.summary().exportType(path.get(0));
                 if (exported instanceof Type.ClassValue cv) {
-                    return instantiateBabbleType(cv.node(), type, scope, allowRaw);
+                    return instantiateBabbleType(cv.descriptor(), type, scope, allowRaw);
                 }
                 if (exported instanceof Type.Instance inst) {
-                    return instantiateBabbleType(inst.node(), type, scope, allowRaw);
+                    return instantiateBabbleType(inst.descriptor(), type, scope, allowRaw);
                 }
                 if (exported instanceof Type.TypeAlias alias) {
                     return instantiateAlias(alias, type, scope, allowRaw);
@@ -876,7 +889,7 @@ final class TypeAnnotations {
                 if (!checker.isReassigned(def)) {
                     TypeNode node = classNode(def.value, checker.scopeOf(def), 0);
                     if (node != null) {
-                        return instantiateBabbleType(node, type, scope, allowRaw);
+                        return instantiateBabbleType(node.descriptor, type, scope, allowRaw);
                     }
                 }
             } else {
@@ -895,7 +908,7 @@ final class TypeAnnotations {
                     return through;
                 }
                 if (through instanceof Type.Instance inst) {
-                    return instantiateBabbleType(inst.node(), type, scope, allowRaw);
+                    return instantiateBabbleType(inst.descriptor(), type, scope, allowRaw);
                 }
                 if (through instanceof Type.TypeAlias alias) {
                     return instantiateAlias(alias, type, scope, allowRaw);
@@ -1011,7 +1024,7 @@ final class TypeAnnotations {
     }
 
     private Type instantiateBabbleType(
-            TypeNode node,
+            TypeDescriptor node,
             BabbleParser.SimpleTypeContext simple,
             ScopeNode scope,
             boolean allowRaw) {
@@ -1085,15 +1098,15 @@ final class TypeAnnotations {
      * array element in constructor parameters, members, or parent interfaces.
      */
     JavaTypeBridge.BadJavaArrayTypeArg checkBabbleNodeArrayTypeArgs(
-            TypeNode node, List<Type> args) {
-        if (node == null
+            TypeDescriptor desc, List<Type> args) {
+        if (desc == null
                 || args.isEmpty()
                 || args.stream().noneMatch(Type::isPrimitiveScalar)
-                || !activeArrayChecks.add(node)) {
+                || !activeArrayChecks.add(desc)) {
             return null;
         }
         try {
-            List<Type.TypeVar> vars = typeVarsOf(node);
+            List<Type.TypeVar> vars = typeVarsOf(desc);
             if (vars.size() != args.size()) {
                 return null;
             }
@@ -1101,9 +1114,10 @@ final class TypeAnnotations {
             for (int i = 0; i < vars.size(); i++) {
                 env.put(vars.get(i), args.get(i));
             }
-            if (!node.isInterface()) {
-                if (!checker.isLocal(node.ctx)) {
-                    List<Type.Parameter> importedCtor = checker.imported().constructorParams(node);
+            TypeNode node = checker.pass.typeNode(desc);
+            if (!desc.isInterface()) {
+                if (node == null || !checker.isLocal(node.ctx)) {
+                    List<Type.Parameter> importedCtor = checker.imported().constructorParams(desc);
                     if (importedCtor != null) {
                         for (Type.Parameter p : importedCtor) {
                             TypeAlgebra.BadArraySubstitution bad =
@@ -1151,16 +1165,16 @@ final class TypeAnnotations {
                     }
                 }
             }
-            for (TypeNode.Member member : node.members.values()) {
-                Type mt = memberPatternForArrayCheck(node, member);
+            for (TypeDescriptor.Member member : desc.members.values()) {
+                Type mt = memberPatternForArrayCheck(desc, node, member);
                 TypeAlgebra.BadArraySubstitution bad =
                         checker.algebra.findPrimitiveArraySubstitution(mt, env);
                 if (bad != null) {
                     return toBadArg(vars, bad);
                 }
             }
-            for (int i = 0; i < node.parents.size(); i++) {
-                Type pt = parentAnnotation(node, i);
+            for (int i = 0; i < desc.parents.size(); i++) {
+                Type pt = parentAnnotation(desc, i);
                 TypeAlgebra.BadArraySubstitution bad =
                         checker.algebra.findPrimitiveArraySubstitution(pt, env);
                 if (bad != null) {
@@ -1173,7 +1187,7 @@ final class TypeAnnotations {
                                     .map(a -> checker.algebra.substitute(a, env))
                                     .toList();
                     JavaTypeBridge.BadJavaArrayTypeArg parentBad =
-                            checkBabbleNodeArrayTypeArgs(parentInst.node(), subParentArgs);
+                            checkBabbleNodeArrayTypeArgs(parentInst.descriptor(), subParentArgs);
                     if (parentBad != null) {
                         return parentBad;
                     }
@@ -1193,13 +1207,15 @@ final class TypeAnnotations {
             }
             return null;
         } finally {
-            activeArrayChecks.remove(node);
+            activeArrayChecks.remove(desc);
         }
     }
 
-    private Type memberPatternForArrayCheck(TypeNode node, TypeNode.Member member) {
-        if (!checker.isLocal(member.declaration)) {
-            return checker.imported().memberType(node, member.name);
+    private Type memberPatternForArrayCheck(
+            TypeDescriptor desc, TypeNode node, TypeDescriptor.Member memberDesc) {
+        TypeNode.Member member = node != null ? node.members.get(memberDesc.name) : null;
+        if (member == null || !checker.isLocal(member.declaration)) {
+            return checker.imported().memberType(desc, memberDesc.name);
         }
         Type declared = declaredType(member.declaration);
         if (declared != null) {
@@ -1274,7 +1290,7 @@ final class TypeAnnotations {
         return new Type.JavaInstance(java, args);
     }
 
-    static Type.Instance rawInstance(TypeNode node) {
+    static Type.Instance rawInstance(TypeDescriptor node) {
         if (node.typeParameters.isEmpty()) {
             return new Type.Instance(node);
         }
@@ -1321,8 +1337,7 @@ final class TypeAnnotations {
     private Type typeThroughModule(Type type, List<String> path, ParserRuleContext at) {
         for (int i = 1; i < path.size() && type != null && type != Type.ERROR; i++) {
             if (type instanceof Type.Module module) {
-                if (module.module().summary() == null
-                        && module.module().exports().contains(path.get(i))) {
+                if (!module.module().isTyped() && module.module().exports().contains(path.get(i))) {
                     checker.warn(
                             "Missing type: "
                                     + path.get(i)
@@ -1343,7 +1358,7 @@ final class TypeAnnotations {
         if (type instanceof Type.TypeAlias alias) {
             return alias;
         }
-        return type instanceof Type.ClassValue value ? new Type.Instance(value.node()) : null;
+        return type instanceof Type.ClassValue value ? new Type.Instance(value.descriptor()) : null;
     }
 
     private final Map<BabbleParser.DefExpressionContext, Type> aliases = new IdentityHashMap<>();

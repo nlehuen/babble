@@ -4,6 +4,8 @@ import java.util.ArrayList;
 import java.util.EnumSet;
 import java.util.List;
 import org.antlr.v4.runtime.ParserRuleContext;
+import org.babblelang.analysis.model.EffectSet;
+import org.babblelang.analysis.model.Type;
 import org.babblelang.effects.Effect;
 import org.babblelang.parser.BabbleLexer;
 import org.babblelang.parser.BabbleParser;

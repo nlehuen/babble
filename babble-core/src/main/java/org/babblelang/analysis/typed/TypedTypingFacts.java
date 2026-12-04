@@ -6,10 +6,10 @@ import java.util.HashSet;
 import java.util.IdentityHashMap;
 import java.util.Map;
 import java.util.Set;
-import org.babblelang.analysis.LoweringTargets;
-import org.babblelang.analysis.ModuleInterface;
-import org.babblelang.analysis.PrimitiveKind;
-import org.babblelang.analysis.Type;
+import org.babblelang.analysis.model.LoweringTargets;
+import org.babblelang.analysis.model.ModuleDescriptor;
+import org.babblelang.analysis.model.PrimitiveKind;
+import org.babblelang.analysis.model.Type;
 
 /**
  * AST-free side facts computed during typing and consumed by {@code EffectChecker}, {@code
@@ -31,7 +31,7 @@ public final class TypedTypingFacts {
     private final Map<Type.Function, Integer> functionLiteralIds;
     private final Set<Integer> moduleImportNodeIds;
     private final Set<Integer> nonCyclicStaticImportNodeIds;
-    private final Map<Integer, ModuleInterface> staticImportedModules;
+    private final Map<Integer, ModuleDescriptor> staticImportedModules;
     private final Map<Integer, LoweringTargets.JavaFieldTarget> exprJavaFieldTargets;
     private final Map<Integer, TypedExpr> exprByNodeId;
 
@@ -46,7 +46,7 @@ public final class TypedTypingFacts {
             Map<Type.Function, Integer> functionLiteralIds,
             Set<Integer> moduleImportNodeIds,
             Set<Integer> nonCyclicStaticImportNodeIds,
-            Map<Integer, ModuleInterface> staticImportedModules,
+            Map<Integer, ModuleDescriptor> staticImportedModules,
             Map<Integer, LoweringTargets.JavaFieldTarget> exprJavaFieldTargets,
             Map<Integer, TypedExpr> exprByNodeId) {
         this.resolvedLiterals = copyMap(resolvedLiterals);
@@ -126,7 +126,7 @@ public final class TypedTypingFacts {
         return nonCyclicStaticImportNodeIds.contains(nodeId);
     }
 
-    public ModuleInterface staticImportedModule(int nodeId) {
+    public ModuleDescriptor staticImportedModule(int nodeId) {
         return staticImportedModules.get(nodeId);
     }
 

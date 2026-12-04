@@ -4,6 +4,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.function.BiConsumer;
 import java.util.function.IntPredicate;
+import org.babblelang.analysis.model.LoweringTargets;
 import org.babblelang.analysis.typed.LoopId;
 import org.babblelang.analysis.typed.LoweringSink;
 import org.babblelang.analysis.typed.SourceSpan;

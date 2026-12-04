@@ -3,6 +3,8 @@ package org.babblelang.analysis;
 import java.util.BitSet;
 import java.util.EnumSet;
 import java.util.List;
+import org.babblelang.analysis.model.EffectSet;
+import org.babblelang.analysis.model.Type;
 import org.babblelang.effects.Effect;
 
 /**

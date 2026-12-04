@@ -6,7 +6,7 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
-import org.babblelang.analysis.LoweringTargets;
+import org.babblelang.analysis.model.LoweringTargets;
 
 /**
  * Pass 4 of {@link HirBuilder} ({@code BIP039-D3}): attaches explicit zero-cost {@link

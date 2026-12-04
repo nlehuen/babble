@@ -5,10 +5,10 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
-import org.babblelang.analysis.EffectSet;
-import org.babblelang.analysis.LoweringTargets;
-import org.babblelang.analysis.ModuleInterface;
-import org.babblelang.analysis.PrimitiveKind;
+import org.babblelang.analysis.model.EffectSet;
+import org.babblelang.analysis.model.LoweringTargets;
+import org.babblelang.analysis.model.ModuleDescriptor;
+import org.babblelang.analysis.model.PrimitiveKind;
 import org.babblelang.common.ClassShape;
 import org.babblelang.ir.hir.ExprMeta;
 import org.babblelang.ir.hir.HirClass;
@@ -252,7 +252,7 @@ final class CrossModuleInlineExporter {
                 HirFunction exported = prepareCrossModuleStaticMethod(fn, ownerCls, module);
                 if (exported != null) {
                     out.put(
-                            ModuleInterface.staticMethodExportKey(shape.id(), sd.name(), -1),
+                            ModuleDescriptor.staticMethodExportKey(shape.id(), sd.name(), -1),
                             exported);
                 }
             } else if (sv instanceof HirExpr.MakeOverloadSet mos) {
@@ -265,7 +265,7 @@ final class CrossModuleInlineExporter {
                     HirFunction exported = prepareCrossModuleStaticMethod(fn, ownerCls, module);
                     if (exported != null) {
                         out.put(
-                                ModuleInterface.staticMethodExportKey(shape.id(), sd.name(), alt),
+                                ModuleDescriptor.staticMethodExportKey(shape.id(), sd.name(), alt),
                                 exported);
                     }
                 }

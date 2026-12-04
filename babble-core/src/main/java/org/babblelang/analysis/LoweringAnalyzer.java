@@ -7,6 +7,11 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import org.babblelang.analysis.model.LoweringTargets;
+import org.babblelang.analysis.model.PrimitiveKind;
+import org.babblelang.analysis.model.Type;
+import org.babblelang.analysis.model.TypeDescriptor;
+import org.babblelang.analysis.model.VariableKind;
 import org.babblelang.analysis.typed.BindingId;
 import org.babblelang.analysis.typed.BindingInfo;
 import org.babblelang.analysis.typed.LoweringSink;
@@ -62,8 +67,8 @@ final class LoweringAnalyzer {
 
     private void run() {
         for (TypedTypeDecl decl : tree.types()) {
-            if (decl.typeNode() != null) {
-                lowering.setShape(decl.id(), decl.typeNode().shape());
+            if (decl.typeDescriptor() != null) {
+                lowering.setShape(decl.id(), decl.typeDescriptor().shape());
             }
         }
         publishDeclarationKinds();
@@ -171,12 +176,12 @@ final class LoweringAnalyzer {
             if (callable.isPrimaryConstructor()) {
                 TypedTypeDecl clsDecl = tree.typeDecl(callable.ownerTypeDeclId());
                 if (clsDecl != null) {
-                    TypeNode clsNode = clsDecl.typeNode();
+                    TypeDescriptor clsNode = clsDecl.typeDescriptor();
                     if (param.isFieldParam() || clsNode.kind == ClassShape.Kind.VALUE_CLASS) {
                         putType(clsNode.memberTypes, param.name(), desc);
                     }
                     if (!clsNode.constructors.isEmpty() && clsNode.constructors.get(0).isPrimary) {
-                        TypeNode.Constructor primary = clsNode.constructors.get(0);
+                        TypeDescriptor.Constructor primary = clsNode.constructors.get(0);
                         if (param.index() >= 0 && param.index() < primary.paramTypes.length) {
                             primary.paramTypes[param.index()] = desc;
                         }
@@ -185,8 +190,8 @@ final class LoweringAnalyzer {
             } else if (callable.kind() == TypedCallable.CallableKind.SECONDARY_CTOR) {
                 TypedTypeDecl clsDecl = tree.typeDecl(callable.ownerTypeDeclId());
                 if (clsDecl != null) {
-                    TypeNode clsNode = clsDecl.typeNode();
-                    for (TypeNode.Constructor ctor : clsNode.constructors) {
+                    TypeDescriptor clsNode = clsDecl.typeDescriptor();
+                    for (TypeDescriptor.Constructor ctor : clsNode.constructors) {
                         if (ctor.index == callable.ctorIndex()
                                 && param.index() >= 0
                                 && param.index() < ctor.paramTypes.length) {
@@ -395,12 +400,12 @@ final class LoweringAnalyzer {
             if (kind == LoweringTargets.DefKind.MEMBER) {
                 TypedTypeDecl owner = tree.typeDecl(def.ownerTypeDeclId());
                 if (owner != null) {
-                    putType(owner.typeNode().memberTypes, def.name(), desc);
+                    putType(owner.typeDescriptor().memberTypes, def.name(), desc);
                 }
             } else if (kind == LoweringTargets.DefKind.STATIC) {
                 TypedTypeDecl owner = tree.typeDecl(def.ownerTypeDeclId());
                 if (owner != null) {
-                    putType(owner.typeNode().staticTypes, def.name(), desc);
+                    putType(owner.typeDescriptor().staticTypes, def.name(), desc);
                 }
             }
         }
@@ -473,9 +478,10 @@ final class LoweringAnalyzer {
                 String recTypeId = null;
                 Type unwrapped = TypeAlgebra.unwrapFrozen(tp.type());
                 if (unwrapped instanceof Type.Instance inst
-                        && inst.node().kind == ClassShape.Kind.VALUE_CLASS
-                        && (inst.node().isStaticTopLevel() || isTypeInFile(inst.node().id))) {
-                    recTypeId = inst.node().id;
+                        && inst.descriptor().kind == ClassShape.Kind.VALUE_CLASS
+                        && (inst.descriptor().isStaticTopLevel()
+                                || isTypeInFile(inst.descriptor().id))) {
+                    recTypeId = inst.descriptor().id;
                 }
                 boolean borrow = tp.borrow() || (!tp.explicitShared() && !tp.unique());
                 LoweringTargets.ParamOwnership ownership =
@@ -494,8 +500,8 @@ final class LoweringAnalyzer {
 
     private static LoweringTargets.IsTarget staticIsTarget(
             Type target, boolean includeJavaInstance) {
-        if (target instanceof Type.Instance inst && inst.node().isStaticTopLevel()) {
-            return new LoweringTargets.IsTarget(inst.node().id, inst.node().kind);
+        if (target instanceof Type.Instance inst && inst.descriptor().isStaticTopLevel()) {
+            return new LoweringTargets.IsTarget(inst.descriptor().id, inst.descriptor().kind);
         }
         if (includeJavaInstance
                 && target instanceof Type.JavaInstance ji
@@ -516,9 +522,10 @@ final class LoweringAnalyzer {
         List<LoweringTargets.IsTarget> targets = new ArrayList<>(inter.members().size());
         for (Type member : inter.members()) {
             if (member instanceof Type.Instance inst
-                    && inst.node().isInterface()
-                    && inst.node().isStaticTopLevel()) {
-                targets.add(new LoweringTargets.IsTarget(inst.node().id, inst.node().kind));
+                    && inst.descriptor().isInterface()
+                    && inst.descriptor().isStaticTopLevel()) {
+                targets.add(
+                        new LoweringTargets.IsTarget(inst.descriptor().id, inst.descriptor().kind));
             } else if (member instanceof Type.JavaInstance ji
                     && ji.type().isInterface()
                     && JavaTypeBridge.isBytecodeAccessible(ji.type())) {
@@ -781,7 +788,7 @@ final class LoweringAnalyzer {
             allDefs.add(def);
             BindingInfo bi = tree.bindingInfo(def.binding());
             if (bi != null
-                    && bi.resolutionKind() == Resolution.Variable.Kind.DEFINITION
+                    && bi.resolutionKind() == VariableKind.DEFINITION
                     && def.span().hasOffsets()) {
                 defSpans.put(def.binding(), def.span());
             }
@@ -868,7 +875,7 @@ final class LoweringAnalyzer {
             return "fn|" + type + "|";
         }
         if (type instanceof Type.Instance instance) {
-            return "babble|" + instance.node().name + "|" + instance.node().id;
+            return "babble|" + instance.descriptor().name + "|" + instance.descriptor().id;
         }
         if (type instanceof Type.JavaInstance java) {
             return "java|" + java.type().getName() + "|" + java.type().getName();
@@ -1007,7 +1014,7 @@ final class LoweringAnalyzer {
                     memberIndices[i] = f.fieldIndex();
                 }
                 if (!rd.isJavaRecord()) {
-                    TypeNode node = rd.typeNode();
+                    TypeDescriptor node = rd.typeDescriptor();
                     TypedTypeDecl ownerDecl = node != null ? tree.typeDeclByNodeId(node.id) : null;
                     for (int i = 0; i < fieldCount; i++) {
                         String fn = fieldNames[i];
@@ -1033,7 +1040,7 @@ final class LoweringAnalyzer {
                 LoweringTargets.RecordDestructureTarget rdt =
                         new LoweringTargets.RecordDestructureTarget(
                                 rd.isJavaRecord(),
-                                rd.typeNode() != null ? rd.typeNode().id : null,
+                                rd.typeDescriptor() != null ? rd.typeDescriptor().id : null,
                                 rd.javaRecordClass(),
                                 fieldNames,
                                 rd.isJavaRecord() ? null : memberIndices,
@@ -1128,9 +1135,10 @@ final class LoweringAnalyzer {
                 }
             } else if (m instanceof Type.Instance inst) {
                 catchesBabble = true;
-                if (inst.node().isStaticTopLevel()) {
+                if (inst.descriptor().isStaticTopLevel()) {
                     babbleTargets.add(
-                            new LoweringTargets.IsTarget(inst.node().id, inst.node().kind));
+                            new LoweringTargets.IsTarget(
+                                    inst.descriptor().id, inst.descriptor().kind));
                 } else {
                     allBabbleStatic = false;
                 }

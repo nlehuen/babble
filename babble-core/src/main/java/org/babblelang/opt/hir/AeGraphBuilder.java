@@ -5,8 +5,8 @@ import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
-import org.babblelang.analysis.LoweringTargets;
-import org.babblelang.analysis.PrimitiveKind;
+import org.babblelang.analysis.model.LoweringTargets;
+import org.babblelang.analysis.model.PrimitiveKind;
 import org.babblelang.effects.Effect;
 import org.babblelang.ir.hir.HirCallArg;
 import org.babblelang.ir.hir.HirExpr;
@@ -1284,12 +1284,13 @@ final class AeGraphBuilder {
         state.bumpVars(loopMod);
         if (f.countedRange() == null
                 && f.target() != null
-                && f.target().kind() != org.babblelang.analysis.LoweringTargets.ForKind.ARRAY
+                && f.target().kind() != org.babblelang.analysis.model.LoweringTargets.ForKind.ARRAY
                 && f.target().kind()
-                        != org.babblelang.analysis.LoweringTargets.ForKind.COUNTED_RANGE
+                        != org.babblelang.analysis.model.LoweringTargets.ForKind.COUNTED_RANGE
                 && (!f.meta().effects().isHermetic()
                         || f.target().kind()
-                                != org.babblelang.analysis.LoweringTargets.ForKind.JAVA_ITERABLE)) {
+                                != org.babblelang.analysis.model.LoweringTargets.ForKind
+                                        .JAVA_ITERABLE)) {
             noteEffect(IrEffect.IMPURE_THROW, state);
         }
         for (HirExpr s : f.body()) AeGraphExtractor.applySubtreeWriteBarriers(s, fx, state);

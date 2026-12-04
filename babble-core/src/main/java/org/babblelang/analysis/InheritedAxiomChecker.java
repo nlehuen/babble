@@ -9,6 +9,9 @@ import java.util.IdentityHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
+import org.babblelang.analysis.model.EffectSet;
+import org.babblelang.analysis.model.Type;
+import org.babblelang.analysis.model.TypeDescriptor;
 import org.babblelang.analysis.typed.SourceSpan;
 import org.babblelang.analysis.typed.TypedCallable;
 import org.babblelang.analysis.typed.TypedExpr;
@@ -35,7 +38,7 @@ final class InheritedAxiomChecker {
             return;
         }
         TypedTypeDecl owner = tree.typeDecl(fn.ownerTypeDeclId());
-        if (owner == null || owner.typeNode() == null) {
+        if (owner == null || owner.typeDescriptor() == null) {
             return;
         }
         String methodName = fn.memberName() != null ? fn.memberName() : fn.displayName();
@@ -43,12 +46,12 @@ final class InheritedAxiomChecker {
             return;
         }
         int[] range = callableArityRange(fn);
-        verifyFor(ec, owner.typeNode(), methodName, range[0], range[1], verified, fn.span());
+        verifyFor(ec, owner.typeDescriptor(), methodName, range[0], range[1], verified, fn.span());
     }
 
     static void verifyInheritedInterfaceDefaults(EffectChecker ec, TypedProgramTree tree) {
         for (TypedTypeDecl td : tree.types()) {
-            TypeNode node = td.typeNode();
+            TypeDescriptor node = td.typeDescriptor();
             if (node == null || td.isInterface() || !td.inFile()) {
                 continue;
             }
@@ -72,21 +75,21 @@ final class InheritedAxiomChecker {
                     verifyNonLiteralMemberArm(ec, tree, node, f.name(), v, f.initializer().span());
                 }
             }
-            Set<TypeNode> visited = Collections.newSetFromMap(new IdentityHashMap<>());
-            ArrayDeque<TypeNode> queue = new ArrayDeque<>();
+            Set<TypeDescriptor> visited = Collections.newSetFromMap(new IdentityHashMap<>());
+            ArrayDeque<TypeDescriptor> queue = new ArrayDeque<>();
             for (Object parent : node.parents) {
-                if (parent instanceof TypeNode iface && visited.add(iface)) {
+                if (parent instanceof TypeDescriptor iface && visited.add(iface)) {
                     queue.add(iface);
                 }
             }
             while (!queue.isEmpty()) {
-                TypeNode iface = queue.poll();
+                TypeDescriptor iface = queue.poll();
                 for (Object gp : iface.parents) {
-                    if (gp instanceof TypeNode gIface && visited.add(gIface)) {
+                    if (gp instanceof TypeDescriptor gIface && visited.add(gIface)) {
                         queue.add(gIface);
                     }
                 }
-                for (TypeNode.Member m : iface.members.values()) {
+                for (TypeDescriptor.Member m : iface.members.values()) {
                     if (m.isPrivate() || node.members.containsKey(m.name)) {
                         continue;
                     }
@@ -99,7 +102,7 @@ final class InheritedAxiomChecker {
     private static void verifyNonLiteralMemberArm(
             EffectChecker ec,
             TypedProgramTree tree,
-            TypeNode node,
+            TypeDescriptor node,
             String methodName,
             TypedExpr arm,
             SourceSpan reportAt) {
@@ -125,9 +128,9 @@ final class InheritedAxiomChecker {
             EffectChecker ec,
             TypedProgramTree tree,
             TypedTypeDecl td,
-            TypeNode node,
-            TypeNode iface,
-            TypeNode.Member m) {
+            TypeDescriptor node,
+            TypeDescriptor iface,
+            TypeDescriptor.Member m) {
         TypedTypeDecl ifaceDecl = tree.typeDeclByNodeId(iface.id);
         if (ifaceDecl != null) {
             TypedFieldDecl matched = null;
@@ -232,7 +235,7 @@ final class InheritedAxiomChecker {
 
     private static void verifyFor(
             EffectChecker ec,
-            TypeNode memberOf,
+            TypeDescriptor memberOf,
             String methodName,
             int minArity,
             int maxArity,
@@ -284,7 +287,7 @@ final class InheritedAxiomChecker {
 
     private static boolean checkContract(
             EffectChecker ec,
-            TypeNode memberOf,
+            TypeDescriptor memberOf,
             SourceSpan fnSpan,
             EffectChecker.CallableSummary verified,
             AxiomData.MemberAxiom contract,
@@ -387,11 +390,11 @@ final class InheritedAxiomChecker {
         return violated;
     }
 
-    private static boolean hasMutNextMethod(EffectChecker ec, TypeNode memberOf) {
+    private static boolean hasMutNextMethod(EffectChecker ec, TypeDescriptor memberOf) {
         if (memberOf == null) {
             return false;
         }
-        TypeNode.Member nextMember = ec.host.findMember(memberOf, "next");
+        TypeDescriptor.Member nextMember = ec.host.findMember(memberOf, "next");
         if (nextMember == null) {
             return false;
         }

@@ -8,10 +8,10 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.Set;
-import org.babblelang.analysis.IntBounds;
-import org.babblelang.analysis.IntBounds.CmpOp;
-import org.babblelang.analysis.PrimitiveKind;
-import org.babblelang.analysis.Resolution;
+import org.babblelang.analysis.model.IntBounds;
+import org.babblelang.analysis.model.IntBounds.CmpOp;
+import org.babblelang.analysis.model.PrimitiveKind;
+import org.babblelang.analysis.model.VariableKind;
 import org.babblelang.ir.hir.ExprMeta;
 import org.babblelang.ir.hir.HirExpr;
 import org.babblelang.ir.hir.HirVar;
@@ -34,23 +34,14 @@ public class HirSccpBoundsTestCase {
 
     private static HirVar var(int id, PrimitiveKind kind) {
         return new HirVar(
-                id,
-                "v" + id,
-                Resolution.Variable.Kind.DEFINITION,
-                0,
-                kind,
-                false,
-                true,
-                false,
-                true,
-                true);
+                id, "v" + id, VariableKind.DEFINITION, 0, kind, false, true, false, true, true);
     }
 
     private static HirVar capturedVar(int id) {
         return new HirVar(
                 id,
                 "c" + id,
-                Resolution.Variable.Kind.DEFINITION,
+                VariableKind.DEFINITION,
                 0,
                 PrimitiveKind.INT,
                 false,

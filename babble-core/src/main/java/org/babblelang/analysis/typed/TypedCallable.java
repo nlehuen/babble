@@ -1,7 +1,7 @@
 package org.babblelang.analysis.typed;
 
 import java.util.List;
-import org.babblelang.analysis.Type;
+import org.babblelang.analysis.model.Type;
 
 /**
  * A resolved callable in {@link TypedProgramTree}: function literal, primary class/record

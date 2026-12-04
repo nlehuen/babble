@@ -1,4 +1,4 @@
-package org.babblelang.analysis;
+package org.babblelang.analysis.model;
 
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -192,7 +192,7 @@ public sealed interface Type {
      */
     private static boolean impliesNominally(Type sub, Type sup) {
         if (sub instanceof Instance s && sup instanceof Instance t && t.typeArguments().isEmpty()) {
-            return s.node() != t.node() && TypeAlgebra.isSubtype(s.node(), t.node());
+            return s.descriptor() != t.descriptor() && s.descriptor().isSubtypeOf(t.descriptor());
         }
         if (sub instanceof JavaInstance s
                 && sup instanceof JavaInstance t
@@ -230,10 +230,10 @@ public sealed interface Type {
     }
 
     /** Opaque identity key for type variables without retaining AST nodes. */
-    static final class SymbolId {
+    final class SymbolId {
         private final String label;
 
-        SymbolId(String label) {
+        public SymbolId(String label) {
             this.label = label;
         }
 
@@ -253,41 +253,41 @@ public sealed interface Type {
         private final int index;
         private volatile Type bound;
 
-        TypeVar(SymbolId owner, String name, int index) {
+        public TypeVar(SymbolId owner, String name, int index) {
             this(owner, name, index, null);
         }
 
-        TypeVar(SymbolId owner, String name, int index, Type bound) {
+        public TypeVar(SymbolId owner, String name, int index, Type bound) {
             this.owner = owner;
             this.name = name;
             this.index = index;
             this.bound = bound;
         }
 
-        SymbolId owner() {
+        public SymbolId owner() {
             return owner;
         }
 
-        String name() {
+        public String name() {
             return name;
         }
 
-        int index() {
+        public int index() {
             return index;
         }
 
         /**
          * Declared upper bound, or null when unbounded (effective bound {@link Type#NULLABLE_ANY}).
          */
-        Type bound() {
+        public Type bound() {
             return bound;
         }
 
-        Type effectiveBound() {
+        public Type effectiveBound() {
             return bound != null ? bound : NULLABLE_ANY;
         }
 
-        void setBound(Type bound) {
+        public void setBound(Type bound) {
             this.bound = bound;
         }
 
@@ -364,11 +364,11 @@ public sealed interface Type {
             boolean borrow,
             boolean explicitShared,
             boolean unique) {
-        Parameter(String name, Type type, boolean optional) {
+        public Parameter(String name, Type type, boolean optional) {
             this(name, type, optional, false, false, false, false, false, false);
         }
 
-        Parameter(
+        public Parameter(
                 String name,
                 Type type,
                 boolean optional,
@@ -378,7 +378,7 @@ public sealed interface Type {
             this(name, type, optional, false, false, mut, borrow, explicitShared, false);
         }
 
-        Parameter(
+        public Parameter(
                 String name,
                 Type type,
                 boolean optional,
@@ -389,7 +389,7 @@ public sealed interface Type {
             this(name, type, optional, false, false, mut, borrow, explicitShared, unique);
         }
 
-        Parameter(
+        public Parameter(
                 String name,
                 Type type,
                 boolean optional,
@@ -401,7 +401,7 @@ public sealed interface Type {
             this(name, type, optional, keywordOnly, false, mut, borrow, explicitShared, unique);
         }
 
-        Parameter withType(Type newType) {
+        public Parameter withType(Type newType) {
             return new Parameter(
                     name,
                     newType,
@@ -414,7 +414,7 @@ public sealed interface Type {
                     unique);
         }
 
-        Parameter withModifiers(boolean newMut, boolean newBorrow) {
+        public Parameter withModifiers(boolean newMut, boolean newBorrow) {
             return new Parameter(
                     name,
                     type,
@@ -431,7 +431,7 @@ public sealed interface Type {
          * This parameter with its ownership and mutation modes replaced, keeping its name, type,
          * optionality, keyword-only and {@code rest} flags.
          */
-        Parameter withModes(
+        public Parameter withModes(
                 boolean newMut, boolean newBorrow, boolean newExplicitShared, boolean newUnique) {
             return new Parameter(
                     name,
@@ -458,7 +458,7 @@ public sealed interface Type {
             return t.toString();
         }
 
-        String format(boolean showInferredShared) {
+        public String format(boolean showInferredShared) {
             boolean showShared = !unique && (explicitShared || (showInferredShared && !borrow));
             return (unique ? "unique " : "")
                     + (mut ? "mut " : "")
@@ -502,7 +502,7 @@ public sealed interface Type {
                                     new java.util.TreeSet<>(capturedCallings));
         }
 
-        Function(
+        public Function(
                 List<TypeVar> typeParameters,
                 List<Parameter> parameters,
                 Type result,
@@ -512,7 +512,7 @@ public sealed interface Type {
         }
 
         /** Index of the single rest parameter ({@code xs: T...}), or {@code -1} if none. */
-        int restIndex() {
+        public int restIndex() {
             for (int i = 0; i < parameters.size(); i++) {
                 if (parameters.get(i).rest()) {
                     return i;
@@ -522,7 +522,7 @@ public sealed interface Type {
         }
 
         /** This type with a different return type (and the same everything else). */
-        Function withResult(Type newResult) {
+        public Function withResult(Type newResult) {
             return new Function(
                     typeParameters,
                     parameters,
@@ -535,7 +535,7 @@ public sealed interface Type {
         /**
          * The names of the enclosing function's parameters that {@code type} (a result) forwards.
          */
-        static Set<String> capturedCallingsOf(Type type) {
+        public static Set<String> capturedCallingsOf(Type type) {
             Set<String> names = new java.util.TreeSet<>();
             for (Type member : membersOf(type)) {
                 if (member instanceof Function fn) {
@@ -546,19 +546,19 @@ public sealed interface Type {
             return names;
         }
 
-        Function(List<Parameter> parameters, Type result) {
+        public Function(List<Parameter> parameters, Type result) {
             this(List.of(), parameters, result, EffectSet.EMPTY, Set.of());
         }
 
-        Function(List<Parameter> parameters, Type result, EffectSet effects) {
+        public Function(List<Parameter> parameters, Type result, EffectSet effects) {
             this(List.of(), parameters, result, effects, Set.of());
         }
 
-        Function(List<TypeVar> typeParameters, List<Parameter> parameters, Type result) {
+        public Function(List<TypeVar> typeParameters, List<Parameter> parameters, Type result) {
             this(typeParameters, parameters, result, EffectSet.EMPTY, Set.of());
         }
 
-        Function(
+        public Function(
                 List<TypeVar> typeParameters,
                 List<Parameter> parameters,
                 Type result,
@@ -566,7 +566,7 @@ public sealed interface Type {
             this(typeParameters, parameters, result, effects, Set.of());
         }
 
-        Function withEffects(EffectSet newEffects) {
+        public Function withEffects(EffectSet newEffects) {
             return new Function(
                     typeParameters,
                     parameters,
@@ -576,7 +576,7 @@ public sealed interface Type {
                     capturedCallings);
         }
 
-        Function withEffects(EffectSet newEffects, List<Parameter> newParameters) {
+        public Function withEffects(EffectSet newEffects, List<Parameter> newParameters) {
             return new Function(
                     typeParameters,
                     newParameters,
@@ -589,7 +589,7 @@ public sealed interface Type {
         /**
          * The names a {@code calling} clause lists: own callback parameters, then captured ones.
          */
-        List<String> callingNames() {
+        public List<String> callingNames() {
             List<String> names =
                     new ArrayList<>(
                             forwardedEffectParams.stream()
@@ -634,7 +634,7 @@ public sealed interface Type {
         }
 
         /** Formats this function type highlighting guarantees relevant to {@code expected}. */
-        String describeAgainst(Function expected) {
+        public String describeAgainst(Function expected) {
             java.util.EnumSet<org.babblelang.effects.Effect> shown =
                     EffectSet.copySet(effects.declared());
             for (org.babblelang.effects.Effect req : expected.effects().effects()) {
@@ -742,16 +742,16 @@ public sealed interface Type {
     }
 
     /** An instance of a class, object literal or interface: nominal. */
-    record Instance(TypeNode node, List<Type> typeArguments) implements Type {
-        Instance(TypeNode node) {
-            this(node, List.of());
+    record Instance(TypeDescriptor descriptor, List<Type> typeArguments) implements Type {
+        public Instance(TypeDescriptor descriptor) {
+            this(descriptor, List.of());
         }
 
         @Override
         public String toString() {
             return typeArguments.isEmpty()
-                    ? node.name
-                    : node.name
+                    ? descriptor.name
+                    : descriptor.name
                             + typeArguments.stream()
                                     .map(Type::toString)
                                     .collect(Collectors.joining(", ", "(", ")"));
@@ -773,14 +773,14 @@ public sealed interface Type {
      * The value of a class or interface expression: its constructor and statics, optionally
      * specialized via {@code of}.
      */
-    record ClassValue(TypeNode node, List<Type> typeArguments) implements Type {
-        ClassValue(TypeNode node) {
-            this(node, List.of());
+    record ClassValue(TypeDescriptor descriptor, List<Type> typeArguments) implements Type {
+        public ClassValue(TypeDescriptor descriptor) {
+            this(descriptor, List.of());
         }
 
         @Override
         public String toString() {
-            String base = (node.isInterface() ? "interface " : "class ") + node.name;
+            String base = (descriptor.isInterface() ? "interface " : "class ") + descriptor.name;
             return typeArguments.isEmpty()
                     ? base
                     : base
@@ -795,7 +795,7 @@ public sealed interface Type {
      * (string, int)}, etc.).
      */
     record CoreCollection(String kind, List<Type> typeArguments) implements Type {
-        CoreCollection(String kind) {
+        public CoreCollection(String kind) {
             this(kind, List.of());
         }
 
@@ -825,7 +825,7 @@ public sealed interface Type {
      * A module imported statically: its exports are its members (docs/design/bip005_modules.md
      * §8.2).
      */
-    record Module(ModuleInterface module) implements Type {
+    record Module(ModuleDescriptor module) implements Type {
         @Override
         public String toString() {
             return "module " + module.name();
@@ -844,7 +844,7 @@ public sealed interface Type {
      * specialized via {@code of}.
      */
     record JavaClassValue(Class<?> type, List<Type> typeArguments) implements Type {
-        JavaClassValue(Class<?> type) {
+        public JavaClassValue(Class<?> type) {
             this(type, List.of());
         }
 
@@ -862,7 +862,7 @@ public sealed interface Type {
 
     /** An instance of a Java class, as a constructor returns it. */
     record JavaInstance(Class<?> type, List<Type> typeArguments) implements Type {
-        JavaInstance(Class<?> type) {
+        public JavaInstance(Class<?> type) {
             this(type, List.of());
         }
 
@@ -915,11 +915,11 @@ public sealed interface Type {
             boolean frozenReceiver)
             implements Type {
 
-        JavaMethod(Class<?> owner, List<Type> typeArguments, String name) {
+        public JavaMethod(Class<?> owner, List<Type> typeArguments, String name) {
             this(owner, typeArguments, name, List.of(), false);
         }
 
-        JavaMethod(
+        public JavaMethod(
                 Class<?> owner,
                 List<Type> typeArguments,
                 String name,
@@ -927,7 +927,7 @@ public sealed interface Type {
             this(owner, typeArguments, name, methodTypeArguments, false);
         }
 
-        JavaMethod withFrozenReceiver() {
+        public JavaMethod withFrozenReceiver() {
             return frozenReceiver
                     ? this
                     : new JavaMethod(owner, typeArguments, name, methodTypeArguments, true);
@@ -1152,7 +1152,9 @@ public sealed interface Type {
             }
             case Instance inst -> {
                 List<Type> mapped = mapList(inst.typeArguments(), mapper);
-                yield mapped != inst.typeArguments() ? new Instance(inst.node(), mapped) : inst;
+                yield mapped != inst.typeArguments()
+                        ? new Instance(inst.descriptor(), mapped)
+                        : inst;
             }
             case JavaInstance ji -> {
                 List<Type> mapped = mapList(ji.typeArguments(), mapper);
@@ -1186,7 +1188,7 @@ public sealed interface Type {
         while (u instanceof Frozen f) {
             u = withoutNull(f.of());
         }
-        return u instanceof Instance inst && inst.node().isRecord();
+        return u instanceof Instance inst && inst.descriptor().isRecord();
     }
 
     private static List<Type> mapList(List<Type> src, UnaryOperator<Type> mapper) {

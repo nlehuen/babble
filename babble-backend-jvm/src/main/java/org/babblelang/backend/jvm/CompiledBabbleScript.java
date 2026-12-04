@@ -24,7 +24,7 @@ public final class CompiledBabbleScript extends BabbleScript implements Compiled
     private final String[] exports;
     private final Map<String, String> interfaceJvmNames;
     private final Map<String, String> classJvmNames;
-    private final Map<String, org.babblelang.analysis.LoweringTargets.ExportedFunctionTarget>
+    private final Map<String, org.babblelang.analysis.model.LoweringTargets.ExportedFunctionTarget>
             exportedFunctions;
     private final Map<String, Object> exportedConstants;
     private final Map<String, org.babblelang.ir.hir.HirFunction> crossModuleInlineExports;
@@ -40,7 +40,7 @@ public final class CompiledBabbleScript extends BabbleScript implements Compiled
             String[] exports,
             Map<String, String> interfaceJvmNames,
             Map<String, String> classJvmNames,
-            Map<String, org.babblelang.analysis.LoweringTargets.ExportedFunctionTarget>
+            Map<String, org.babblelang.analysis.model.LoweringTargets.ExportedFunctionTarget>
                     exportedFunctions,
             Map<String, Object> exportedConstants,
             Map<String, org.babblelang.ir.hir.HirFunction> crossModuleInlineExports,
@@ -106,7 +106,7 @@ public final class CompiledBabbleScript extends BabbleScript implements Compiled
     }
 
     /** Direct static JVM targets of top-level exported Babble functions compiled by this script. */
-    public Map<String, org.babblelang.analysis.LoweringTargets.ExportedFunctionTarget>
+    public Map<String, org.babblelang.analysis.model.LoweringTargets.ExportedFunctionTarget>
             exportedFunctions() {
         return exportedFunctions;
     }

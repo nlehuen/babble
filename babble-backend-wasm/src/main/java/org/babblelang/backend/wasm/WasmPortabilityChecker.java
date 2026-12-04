@@ -6,7 +6,7 @@ import java.util.List;
 import java.util.Set;
 import org.babblelang.analysis.CompilationTarget;
 import org.babblelang.analysis.CoreRuntimeTypes;
-import org.babblelang.analysis.LoweringTargets;
+import org.babblelang.analysis.model.LoweringTargets;
 import org.babblelang.ir.hir.HirArrayElementType;
 import org.babblelang.ir.hir.HirCallArg;
 import org.babblelang.ir.hir.HirClass;
@@ -344,7 +344,7 @@ public final class WasmPortabilityChecker {
             }
             boolean badAbi = false;
             for (int i = 0; i < spec.paramKinds().length; i++) {
-                if (spec.paramKinds()[i] == org.babblelang.analysis.PrimitiveKind.NONE
+                if (spec.paramKinds()[i] == org.babblelang.analysis.model.PrimitiveKind.NONE
                         && !spec.paramIsString()[i]) {
                     badAbi = true;
                     break;
@@ -352,7 +352,7 @@ public final class WasmPortabilityChecker {
             }
             if (!badAbi
                     && !spec.returnIsVoid()
-                    && spec.returnKind() == org.babblelang.analysis.PrimitiveKind.NONE
+                    && spec.returnKind() == org.babblelang.analysis.model.PrimitiveKind.NONE
                     && !spec.returnIsString()) {
                 badAbi = true;
             }

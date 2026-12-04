@@ -9,6 +9,9 @@ import java.util.EnumSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import org.babblelang.analysis.model.EffectSet;
+import org.babblelang.analysis.model.Type;
+import org.babblelang.analysis.model.TypeDescriptor;
 import org.babblelang.analysis.typed.BindingId;
 import org.babblelang.analysis.typed.TypedExpr;
 import org.babblelang.effects.Effect;
@@ -800,7 +803,7 @@ final class JavaCallLowering {
                     EffectChecker.EMPTY_SUMMARY_BITS);
         }
         if (unwrapped instanceof Type.Instance inst && sam != null) {
-            TypeNode.Member impl = ec.host.findMember(inst.node(), sam.getName());
+            TypeDescriptor.Member impl = ec.host.findMember(inst.descriptor(), sam.getName());
             int implCid = impl != null ? ec.host.memberCallableId(impl) : 0;
             if (implCid > 0 && ec.summaries.containsKey(implCid)) {
                 EffectChecker.CallableSummary sum = ec.summaries.get(implCid);
@@ -823,7 +826,8 @@ final class JavaCallLowering {
                         sum.returnKnown(),
                         sum.returnParams());
             }
-            if (impl != null && ec.host.memberType(inst.node(), impl) instanceof Type.Function tf) {
+            if (impl != null
+                    && ec.host.memberType(inst.descriptor(), impl) instanceof Type.Function tf) {
                 boolean immRet = ec.javaResolver.isDeeplyImmutable(tf.result());
                 return new CallTransfer.CallbackCandidate(
                         false,

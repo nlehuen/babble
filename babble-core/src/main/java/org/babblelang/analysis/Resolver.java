@@ -8,6 +8,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import org.antlr.v4.runtime.ParserRuleContext;
+import org.babblelang.analysis.model.VariableKind;
 import org.babblelang.parser.BabbleParser;
 
 /**
@@ -136,10 +137,10 @@ final class Resolver {
         ParserRuleContext method = method(scope).owner;
         Map<String, Resolution.Variable> declaredHere = new LinkedHashMap<>();
         for (Map.Entry<String, ParserRuleContext> name : scope.names.entrySet()) {
-            Resolution.Variable.Kind kind =
+            VariableKind kind =
                     name.getValue() instanceof BabbleParser.DefExpressionContext
-                            ? Resolution.Variable.Kind.DEFINITION
-                            : Resolution.Variable.Kind.PARAMETER;
+                            ? VariableKind.DEFINITION
+                            : VariableKind.PARAMETER;
             declaredHere.put(
                     name.getKey(),
                     new Resolution.Variable(name.getKey(), kind, method, name.getValue()));
@@ -151,14 +152,12 @@ final class Resolver {
                         || scope.kind == ScopeNode.Kind.FUNCTION && scope.memberOf != null;
         if (hasThis) {
             declaredHere.put(
-                    "this",
-                    new Resolution.Variable("this", Resolution.Variable.Kind.THIS, method, null));
+                    "this", new Resolution.Variable("this", VariableKind.THIS, method, null));
         }
         if (scope.kind == ScopeNode.Kind.FUNCTION) {
             declaredHere.put(
                     "$recurse",
-                    new Resolution.Variable(
-                            "$recurse", Resolution.Variable.Kind.RECURSE, method, null));
+                    new Resolution.Variable("$recurse", VariableKind.RECURSE, method, null));
         }
         variables.put(scope, declaredHere);
         resolution.declared.put(scope.owner, new ArrayList<>(declaredHere.values()));
@@ -201,7 +200,7 @@ final class Resolver {
      */
     private static boolean notBoundYet(
             ParserRuleContext occurrence, ScopeNode scope, Resolution.Variable variable) {
-        if (variable.kind() != Resolution.Variable.Kind.PARAMETER) {
+        if (variable.kind() != VariableKind.PARAMETER) {
             return false;
         }
         for (ParserRuleContext p = occurrence; p != null && p != scope.owner; p = p.getParent()) {
@@ -248,15 +247,15 @@ final class Resolver {
 
     private static boolean canCaptureByValue(
             Resolution.Variable variable, ScopeNode declScope, ParserRuleContext captureSite) {
-        Resolution.Variable.Kind kind = variable.kind();
-        if (kind == Resolution.Variable.Kind.THIS || kind == Resolution.Variable.Kind.RECURSE) {
+        VariableKind kind = variable.kind();
+        if (kind == VariableKind.THIS || kind == VariableKind.RECURSE) {
             return true;
         }
         ParserRuleContext decl = variable.declaration();
         if (decl == null || ScopeAnalysis.isVar(decl)) {
             return false;
         }
-        if (kind == Resolution.Variable.Kind.PARAMETER) {
+        if (kind == VariableKind.PARAMETER) {
             if (decl instanceof BabbleParser.ForExpressionContext
                     || decl instanceof BabbleParser.CatchClauseContext
                     || decl instanceof BabbleParser.BindingPatternContext
@@ -283,8 +282,7 @@ final class Resolver {
             }
             return false;
         }
-        if (kind == Resolution.Variable.Kind.DEFINITION
-                && decl instanceof BabbleParser.DefExpressionContext) {
+        if (kind == VariableKind.DEFINITION && decl instanceof BabbleParser.DefExpressionContext) {
             return strictlyPrecedesInScope(decl, captureSite, declScope);
         }
         return false;

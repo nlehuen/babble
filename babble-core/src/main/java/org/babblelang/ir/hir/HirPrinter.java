@@ -1,8 +1,8 @@
 package org.babblelang.ir.hir;
 
 import java.util.List;
-import org.babblelang.analysis.LoweringTargets;
-import org.babblelang.analysis.PrimitiveKind;
+import org.babblelang.analysis.model.LoweringTargets;
+import org.babblelang.analysis.model.PrimitiveKind;
 
 /**
  * Human-readable deterministic textual printer for {@link HirModule} (BIP014-I1).

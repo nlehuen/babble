@@ -12,6 +12,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import org.babblelang.analysis.model.EffectSet;
 import org.babblelang.analysis.typed.StructuredFlow;
 
 /**

@@ -1,9 +1,9 @@
 package org.babblelang.opt.hir;
 
 import java.util.Map;
-import org.babblelang.analysis.IntBounds;
-import org.babblelang.analysis.LoweringTargets;
-import org.babblelang.analysis.PrimitiveKind;
+import org.babblelang.analysis.model.IntBounds;
+import org.babblelang.analysis.model.LoweringTargets;
+import org.babblelang.analysis.model.PrimitiveKind;
 import org.babblelang.ir.hir.HirExpr;
 import org.babblelang.opt.HirRewriter;
 

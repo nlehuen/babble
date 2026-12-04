@@ -1,6 +1,7 @@
 package org.babblelang.analysis;
 
 import java.util.List;
+import org.babblelang.analysis.model.Type;
 
 /**
  * The evidence of an assignability derivation ({@code

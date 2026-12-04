@@ -6,6 +6,7 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
 import org.antlr.v4.runtime.ParserRuleContext;
+import org.babblelang.analysis.model.Type;
 import org.babblelang.analysis.typed.BindingId;
 import org.babblelang.analysis.typed.ParsedEffectPrefix;
 import org.babblelang.analysis.typed.SourceSpan;
@@ -32,7 +33,7 @@ final class TypedDeclEmitter {
     }
 
     int ensureTypeDeclBuilt(TypeNode node) {
-        int tid = b.typeNodeIds.computeIfAbsent(node, k -> b.nextTypeDeclId++);
+        int tid = b.typeNodeIds.computeIfAbsent(node.descriptor, k -> b.nextTypeDeclId++);
         for (TypedTypeDecl existing : b.builtTypes) {
             if (existing.id() == tid) {
                 return tid;
@@ -113,11 +114,11 @@ final class TypedDeclEmitter {
                         node.id,
                         node.kind,
                         node.name,
-                        node,
+                        node.descriptor,
                         inFile,
                         isStaticTopLevel,
                         node.typeParameters,
-                        node.parents,
+                        node.descriptor.parents,
                         parentTypeRefs,
                         fields,
                         staticFields,
@@ -205,7 +206,7 @@ final class TypedDeclEmitter {
                 TypedCallable mc = buildFunctionCallable(m.function, tid, m.name, isStatic);
                 methodCid = mc.id();
                 outMethods.add(mc);
-            } else if (m.isOverload && m.overloadFunctions != null) {
+            } else if (m.isOverload() && m.overloadFunctions != null) {
                 List<Integer> ids = new ArrayList<>(m.overloadFunctions.size());
                 for (BabbleParser.FunctionLiteralContext ovFn : m.overloadFunctions) {
                     TypedCallable mc = buildFunctionCallable(ovFn, tid, m.name, isStatic);
@@ -240,7 +241,7 @@ final class TypedDeclEmitter {
                             isStatic,
                             !isStatic && node.parameterMembers.contains(m.index),
                             m.isMethod(),
-                            m.isOverload,
+                            m.isOverload(),
                             initExpr,
                             methodCid,
                             ovCids,

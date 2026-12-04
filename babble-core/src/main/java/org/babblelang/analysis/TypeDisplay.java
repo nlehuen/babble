@@ -2,6 +2,7 @@ package org.babblelang.analysis;
 
 import java.util.List;
 import java.util.stream.Collectors;
+import org.babblelang.analysis.model.Type;
 
 /**
  * Types as Babble source writes them (docs/design/bip012_grammar-improvements.md): {@code list of
@@ -41,10 +42,11 @@ final class TypeDisplay {
                                     .map(TypeDisplay::function)
                                     .collect(Collectors.joining(", "))
                             + ")";
-            case Type.Instance instance -> instance.node().name + of(instance.typeArguments());
+            case Type.Instance instance ->
+                    instance.descriptor().name + of(instance.typeArguments());
             case Type.ClassValue value ->
-                    (value.node().isInterface() ? "interface " : "class ")
-                            + value.node().name
+                    (value.descriptor().isInterface() ? "interface " : "class ")
+                            + value.descriptor().name
                             + of(value.typeArguments());
             case Type.CoreCollection collection ->
                     collection.kind() + of(collection.typeArguments());

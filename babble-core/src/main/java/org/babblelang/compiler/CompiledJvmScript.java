@@ -1,7 +1,7 @@
 package org.babblelang.compiler;
 
 import java.util.Map;
-import org.babblelang.analysis.LoweringTargets;
+import org.babblelang.analysis.model.LoweringTargets;
 import org.babblelang.ir.hir.HirFunction;
 
 /**

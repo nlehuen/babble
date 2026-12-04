@@ -41,8 +41,8 @@ public record ParsedEffectPrefix(
         forwardedParamIndices = TypedTreeWalk.copySet(forwardedParamIndices);
     }
 
-    public org.babblelang.analysis.EffectSet toEffectSet() {
-        return org.babblelang.analysis.EffectSet.ofDeclared(
+    public org.babblelang.analysis.model.EffectSet toEffectSet() {
+        return org.babblelang.analysis.model.EffectSet.ofDeclared(
                 effects,
                 mutThis,
                 borrowThis,
