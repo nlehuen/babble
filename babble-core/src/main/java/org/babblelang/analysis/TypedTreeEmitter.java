@@ -1056,15 +1056,29 @@ final class TypedTreeEmitter {
                     spanOf(ctx),
                     origin(ctx));
         }
+        int ownerTid = ownerNode != null ? typeNodeIds.getOrDefault(ownerNode, -1) : -1;
+        boolean isRecordField =
+                !isStatic
+                        && ownerNode != null
+                        && ownerNode.isRecord()
+                        && member != null
+                        && !member.isMethod()
+                        && !member.hasFunction;
+        boolean isMutable = member != null && member.isMutable();
+        boolean isPrivate = member != null && member.isPrivate();
         return new TypedExpr.FieldRead(
                 nextNodeId++,
                 recv,
                 safe,
                 name,
                 ownerNode,
+                ownerTid,
                 fieldIdx,
                 isStatic,
                 false,
+                isRecordField,
+                isMutable,
+                isPrivate,
                 recvSpan,
                 typeOf(ctx),
                 spanOf(ctx),
