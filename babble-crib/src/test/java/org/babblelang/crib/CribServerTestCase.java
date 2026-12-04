@@ -92,6 +92,8 @@ public class CribServerTestCase {
         Assertions.assertEquals("127.0.0.1", json.get("host"));
         Assertions.assertEquals((long) server.port(), ((Number) json.get("port")).longValue());
         Assertions.assertEquals(Boolean.TRUE, json.get("asmVerifyAvailable"));
+        Assertions.assertEquals(CribConfig.defaultRoot().toString(), json.get("root"));
+        Assertions.assertEquals(0L, ((Number) json.get("baselineCacheEntries")).longValue());
     }
 
     @Test
@@ -637,13 +639,16 @@ public class CribServerTestCase {
                             "256m",
                             "--worker-metaspace",
                             "128m",
-                            "--no-wasm"
+                            "--no-wasm",
+                            "--root",
+                            "."
                         });
         Assertions.assertNotNull(parsed);
         Assertions.assertEquals(8080, parsed.port());
         Assertions.assertEquals(2, parsed.workers());
         Assertions.assertEquals(3000L, parsed.defaultTimeoutMs());
         Assertions.assertFalse(parsed.wasmEnabled());
+        Assertions.assertEquals(CribConfig.defaultRoot(), parsed.root());
 
         StringWriter out = new StringWriter();
         StringWriter err = new StringWriter();
@@ -654,6 +659,7 @@ public class CribServerTestCase {
                         new PrintWriter(err, true));
         Assertions.assertEquals(0, helpCode);
         Assertions.assertTrue(out.toString().contains("POST /crib"), out.toString());
+        Assertions.assertTrue(out.toString().contains("--root"), out.toString());
 
         int badCode =
                 CribCli.run(

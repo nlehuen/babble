@@ -1,5 +1,7 @@
 package org.babblelang.crib;
 
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -7,6 +9,7 @@ import java.util.TreeMap;
 import org.babblelang.batest.CoverageScopes;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 
 /** Unit tests of probe parsing, gate credit and bytecode decoding ({@code BIP041-I5}). */
 public class CribProbeUnitTestCase {
@@ -176,5 +179,270 @@ public class CribProbeUnitTestCase {
         Assertions.assertThrows(
                 IllegalArgumentException.class,
                 () -> resolver.resolveAll(List.of("babble.std.text.ba:30:br")));
+    }
+
+    @Test
+    public void baselineExactBranchCreditAndAlreadyCoveredPartition() {
+        CribProbeResolver.ResolvedProbe branchProbe =
+                new CribProbeResolver.ResolvedProbe(
+                        0,
+                        CribProbeSpec.parse("org.babblelang.opt.HirPurity:3:br"),
+                        "org.babblelang.opt.HirPurity",
+                        List.of("org.babblelang.opt.HirPurity"),
+                        CoverageScopes.Scope.OPTIMIZER,
+                        false);
+        CribProbeResolver.ResolvedProbe lineProbe =
+                new CribProbeResolver.ResolvedProbe(
+                        1,
+                        CribProbeSpec.parse("org.babblelang.opt.HirPurity:10"),
+                        "org.babblelang.opt.HirPurity",
+                        List.of("org.babblelang.opt.HirPurity"),
+                        CoverageScopes.Scope.OPTIMIZER,
+                        false);
+
+        // Baseline covers arm 0 ("case 1") of a 3-arm switch and already covers line 10.
+        CribProbeBaseline.ProbeBaseline branchBase =
+                new CribProbeBaseline.ProbeBaseline(
+                        false,
+                        List.of(
+                                new CribProbeBaseline.ArmBaseline("case 1", 4, 10, true),
+                                new CribProbeBaseline.ArmBaseline("case 2", 4, 20, false),
+                                new CribProbeBaseline.ArmBaseline("default", 4, 30, false)));
+        CribProbeBaseline.ProbeBaseline lineBase =
+                new CribProbeBaseline.ProbeBaseline(true, List.of());
+        CribProbeBaseline.BaselineSnapshot snapshot =
+                new CribProbeBaseline.BaselineSnapshot(
+                        "src/test/batest/**",
+                        12,
+                        45L,
+                        false,
+                        Map.of(
+                                branchProbe.location(), branchBase,
+                                lineProbe.location(), lineBase),
+                        null);
+
+        // Draft hits only baseline-covered arm ("case 1") + already-covered line 10.
+        CribDebugSession.ProbeRun hitCoveredOnly =
+                new CribDebugSession.ProbeRun(
+                        List.of(reach(1), reach(1, "O1")),
+                        List.of(
+                                List.of(
+                                        new CribDebugSession.Arm(
+                                                "case 1", 4, 10, reach(1, "O1"), reach(1)),
+                                        new CribDebugSession.Arm(
+                                                "case 2", 4, 20, reach(1), reach(1)),
+                                        new CribDebugSession.Arm(
+                                                "default", 4, 30, reach(1), reach(1))),
+                                List.of()),
+                        null);
+        CribWorkerPool.ProbedOutcome outcome =
+                new CribWorkerPool.ProbedOutcome(null, null, List.of(), hitCoveredOnly);
+        CribProtocol.ProbeReport rep1 =
+                CribProbeReport.build(
+                        List.of(branchProbe, lineProbe), outcome, hitCoveredOnly, snapshot, false);
+        CribProtocol.ProbeResult br1 = rep1.probes().get(0);
+        Assertions.assertEquals("none", br1.credited());
+        Assertions.assertEquals(0, br1.armsCredited());
+        Assertions.assertEquals(2, br1.armsTotal());
+        Assertions.assertFalse(br1.baselineReached());
+        Assertions.assertTrue(br1.arms().get(0).baselineReached());
+        Assertions.assertFalse(br1.arms().get(1).baselineReached());
+
+        CribProtocol.ProbeResult ln1 = rep1.probes().get(1);
+        Assertions.assertEquals(Boolean.FALSE, ln1.credited());
+        Assertions.assertTrue(ln1.baselineReached());
+        Assertions.assertEquals(0, rep1.credited());
+        Assertions.assertEquals(0, rep1.partial());
+        Assertions.assertEquals(1, rep1.alreadyCovered());
+        Assertions.assertEquals(1, rep1.notCovered());
+
+        // Draft hits one of two missed arms ("case 2") -> partial 1/2.
+        CribDebugSession.ProbeRun hitOneMissed =
+                new CribDebugSession.ProbeRun(
+                        List.of(reach(1), reach(1)),
+                        List.of(
+                                List.of(
+                                        new CribDebugSession.Arm(
+                                                "case 1", 4, 10, reach(1), reach(1)),
+                                        new CribDebugSession.Arm(
+                                                "case 2", 4, 20, reach(1, "O1"), reach(1)),
+                                        new CribDebugSession.Arm(
+                                                "default", 4, 30, reach(1), reach(1))),
+                                List.of()),
+                        null);
+        CribProtocol.ProbeReport rep2 =
+                CribProbeReport.build(
+                        List.of(branchProbe, lineProbe), outcome, hitOneMissed, snapshot, false);
+        Assertions.assertEquals("partial", rep2.probes().get(0).credited());
+        Assertions.assertEquals(1, rep2.probes().get(0).armsCredited());
+        Assertions.assertEquals(2, rep2.probes().get(0).armsTotal());
+
+        // Draft hits both missed arms ("case 2" & "default"), never touching "case 1" -> "all" 2/2.
+        CribDebugSession.ProbeRun hitAllMissed =
+                new CribDebugSession.ProbeRun(
+                        List.of(reach(1), reach(1)),
+                        List.of(
+                                List.of(
+                                        new CribDebugSession.Arm(
+                                                "case 1", 4, 10, reach(1), reach(1)),
+                                        new CribDebugSession.Arm(
+                                                "case 2", 4, 20, reach(1, "O1"), reach(1)),
+                                        new CribDebugSession.Arm(
+                                                "default", 4, 30, reach(1, "O1"), reach(1))),
+                                List.of()),
+                        null);
+        CribProtocol.ProbeReport rep3 =
+                CribProbeReport.build(
+                        List.of(branchProbe, lineProbe), outcome, hitAllMissed, snapshot, false);
+        Assertions.assertEquals("all", rep3.probes().get(0).credited());
+        Assertions.assertEquals(2, rep3.probes().get(0).armsCredited());
+        Assertions.assertEquals(2, rep3.probes().get(0).armsTotal());
+        Assertions.assertEquals(1, rep3.credited());
+        Assertions.assertEquals(1, rep3.alreadyCovered());
+        Assertions.assertEquals(0, rep3.notCovered());
+
+        // All arms already covered by baseline -> "none" 0/0 + baselineReached=true.
+        CribProbeBaseline.BaselineSnapshot allCoveredSnapshot =
+                new CribProbeBaseline.BaselineSnapshot(
+                        "src/test/batest/**",
+                        12,
+                        0L,
+                        true,
+                        Map.of(
+                                branchProbe.location(),
+                                new CribProbeBaseline.ProbeBaseline(
+                                        true,
+                                        List.of(
+                                                new CribProbeBaseline.ArmBaseline(
+                                                        "case 1", 4, 10, true),
+                                                new CribProbeBaseline.ArmBaseline(
+                                                        "case 2", 4, 20, true),
+                                                new CribProbeBaseline.ArmBaseline(
+                                                        "default", 4, 30, true)))),
+                        null);
+        CribProtocol.ProbeReport rep4 =
+                CribProbeReport.build(
+                        List.of(branchProbe), outcome, hitAllMissed, allCoveredSnapshot, false);
+        CribProtocol.ProbeResult br4 = rep4.probes().get(0);
+        Assertions.assertEquals("none", br4.credited());
+        Assertions.assertEquals(0, br4.armsCredited());
+        Assertions.assertEquals(0, br4.armsTotal());
+        Assertions.assertTrue(br4.baselineReached());
+
+        CribProtocol.TrialResponse fakeResp =
+                new CribProtocol.TrialResponse(
+                                true,
+                                5L,
+                                List.of("O1"),
+                                true,
+                                true,
+                                false,
+                                false,
+                                null,
+                                null,
+                                new CribProtocol.TrialSummary(1, 1, 0, 0, 0, 0),
+                                List.of())
+                        .withProbes(rep4);
+        String text = CribProtocol.formatText(fakeResp);
+        Assertions.assertTrue(text.contains("1 already covered, 0 not covered"), text);
+        Assertions.assertTrue(
+                text.contains("baseline: src/test/batest/** (12 files, cached)"), text);
+        Assertions.assertTrue(text.contains("[ALREADY COVERED]"), text);
+        Assertions.assertTrue(text.contains("case 1 (baseline)"), text);
+    }
+
+    @Test
+    public void baselineGlobMatchingSecurityAndFingerprinting(@TempDir Path root) throws Exception {
+        Path a = root.resolve("suite/types/a.batest.md");
+        Path b = root.resolve("suite/compiler/b.batest.md");
+        Path top = root.resolve("suite/top.batest.md");
+        Path jail = root.resolve("suite/jailbreaks/escape.batest.md");
+        Path ignored = root.resolve("suite/types/notes.md");
+        Files.createDirectories(a.getParent());
+        Files.createDirectories(b.getParent());
+        Files.createDirectories(jail.getParent());
+        Files.writeString(a, "# a\n");
+        Files.writeString(b, "# b\n");
+        Files.writeString(top, "# top\n");
+        Files.writeString(jail, "# jail\n");
+        Files.writeString(ignored, "# notes\n");
+
+        // Standard recursive glob excludes jailbreaks/ and non-.batest.md files.
+        CribProbeBaseline.FileMatch all = CribProbeBaseline.matchFiles(root, "suite/**");
+        Assertions.assertEquals(
+                List.of(
+                        "suite/compiler/b.batest.md",
+                        "suite/top.batest.md",
+                        "suite/types/a.batest.md"),
+                all.files().stream().map(CribProbeBaseline.MatchedFile::relativePath).toList());
+
+        // "**/" matches zero or more intermediate directories.
+        CribProbeBaseline.FileMatch starStarSlash =
+                CribProbeBaseline.matchFiles(root, "suite/**/*.batest.md");
+        Assertions.assertEquals(all.files().size(), starStarSlash.files().size());
+
+        // Directory shorthand expands to dir/**.
+        CribProbeBaseline.FileMatch dirShort = CribProbeBaseline.matchFiles(root, "suite");
+        Assertions.assertEquals(all.files().size(), dirShort.files().size());
+
+        // Multi-directory brace glob.
+        CribProbeBaseline.FileMatch brace =
+                CribProbeBaseline.matchFiles(root, "suite/{types,compiler}/*.batest.md");
+        Assertions.assertEquals(
+                List.of("suite/compiler/b.batest.md", "suite/types/a.batest.md"),
+                brace.files().stream().map(CribProbeBaseline.MatchedFile::relativePath).toList());
+
+        // Explicitly naming jailbreaks includes them.
+        CribProbeBaseline.FileMatch jailMatch =
+                CribProbeBaseline.matchFiles(root, "suite/jailbreaks/*.batest.md");
+        Assertions.assertEquals(
+                List.of("suite/jailbreaks/escape.batest.md"),
+                jailMatch.files().stream()
+                        .map(CribProbeBaseline.MatchedFile::relativePath)
+                        .toList());
+
+        // Fingerprint changes when a matched file changes.
+        String fpBefore = all.fingerprint();
+        Files.writeString(a, "# a modified content\n");
+        String fpAfter = CribProbeBaseline.matchFiles(root, "suite/**").fingerprint();
+        Assertions.assertNotEquals(fpBefore, fpAfter);
+
+        // Security & validation rejections.
+        for (String bad :
+                List.of("", "  ", "/etc/**", "../suite/**", "suite/../suite/**", "missing/**")) {
+            Assertions.assertThrows(
+                    IllegalArgumentException.class,
+                    () -> CribProbeBaseline.matchFiles(root, bad),
+                    bad);
+        }
+
+        // Symlink pointing outside --root is rejected/ignored.
+        Path outside = Files.createTempFile("crib-outside-", ".batest.md");
+        try {
+            Files.writeString(outside, "# outside\n");
+            Path link = root.resolve("suite/types/escape_link.batest.md");
+            Files.createSymbolicLink(link, outside);
+            CribProbeBaseline.FileMatch afterLink = CribProbeBaseline.matchFiles(root, "suite/**");
+            Assertions.assertFalse(
+                    afterLink.files().stream()
+                            .anyMatch(f -> f.relativePath().contains("escape_link")));
+            Assertions.assertThrows(
+                    IllegalArgumentException.class,
+                    () -> CribProbeBaseline.matchFiles(root, "suite/types/escape_link.batest.md"));
+        } finally {
+            Files.deleteIfExists(outside);
+        }
+    }
+
+    @Test
+    public void cliParsesRootAndRejectsNonExistentRoot(@TempDir Path dir) {
+        CribConfig cfg = CribCli.parseArgs(new String[] {"--root", dir.toString()});
+        Assertions.assertNotNull(cfg);
+        Assertions.assertEquals(dir.toAbsolutePath().normalize(), cfg.root());
+
+        Path missing = dir.resolve("does_not_exist");
+        Assertions.assertThrows(
+                IllegalArgumentException.class,
+                () -> CribCli.parseArgs(new String[] {"--root", missing.toString()}));
     }
 }

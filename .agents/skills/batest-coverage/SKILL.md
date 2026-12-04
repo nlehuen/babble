@@ -50,7 +50,7 @@ grep -oE 'org\.babblelang\.opt\.HirPurity:[0-9]+(:br)?' babble-tests/target/bate
     | xargs python3 .agents/skills/batest-coverage/scripts/probe.py --start target/coverage-drafts/purity.batest.md
 ```
 
-`probe.py` starts a crib if none answers (`--start`), posts the draft with one `probe=` per location across `interpret,O0,O1,O2`, prints the crib's report, and exits `0` once every case passes, every probe is fully credited and the draft fits its budgets (`1`: not yet; `2`: the crib or the request failed). For `Stdlib (std/**/*.ba)` targets, paste `babble.std.<mod>.ba:<line>[:br]` directly from `uncovered.txt` and pass `--portable` (`forcePortable=true`) when probing portable implementations shadowed by JVM overlays (e.g. `std/internal/fdlibm_*.ba`, `std/internal/col_tree.ba`). Keep the crib fresh (below): a stale one answers about code you no longer have.
+`probe.py` starts a crib if none answers (`--start`), posts the draft with one `probe=` per location across `interpret,O0,O1,O2`, prints the crib's report, and exits `0` once every case passes, every remaining uncovered probe is newly credited (with at least one probe newly credited), and the draft fits its budgets (`1`: not yet; `2`: the crib or the request failed). Pass `--baseline 'src/test/batest/**'` (`probeBaseline=src/test/batest/**`) on partial branch hotspots so `:br` credit counts strictly over suite-missed arms and already-covered lines or arms are flagged immediately (cached per probe with automatic refresh when `.batest.md` files change; `POST /recycle` clears the cache). For `Stdlib (std/**/*.ba)` targets, paste `babble.std.<mod>.ba:<line>[:br]` directly from `uncovered.txt` and pass `--portable` (`forcePortable=true`) when probing portable implementations shadowed by JVM overlays (e.g. `std/internal/fdlibm_*.ba`, `std/internal/col_tree.ba`). Keep the crib fresh (below): a stale one answers about code you no longer have.
 
 ### Keep the crib fresh
 
@@ -64,10 +64,11 @@ When results look wrong, rerun an existing spec of the same feature through the 
 
 Reading a probe line:
 
-- **`CREDITED`**: the gate will count it once the case lands.
-- **`NOT CREDITED`, reached**: the path is taken, but only in modes the scope isn't measured from (step 2.5). Shape the input so the crediting mode takes it too.
-- **`NOT CREDITED`, unreached**: the input misses the path. Bisect with probes: add the enclosing method (`Class::method`) and the branch lines leading to the target (`Class:line:br`) to see where execution turns away, then adjust the input. `-Dbabble.dumpIr=hir` on a script shows what the optimizer did to it.
-- **`PARTIAL k/n`**: the arms listed as reached are the ones the case took (`next` falls through, `jump` takes the jump, `case k` / `default` for a switch; `@site` tells branches of one line apart). The report doesn't say which arm the suite misses, so cover every arm, usually one case per arm, until the probe reads `CREDITED`.
+- **`CREDITED`**: the gate will count it once the case lands (with `--baseline`, every suite-missed arm was covered).
+- **`ALREADY COVERED`** (`"baselineReached": true`): the baseline suite already covers this line or every arm of this branch; skip it instead of writing a redundant spec.
+- **`NOT COVERED`**, reached: the path is taken, but only in modes the scope isn't measured from (step 2.5), or (with `--baseline`) only on arms the suite already covers (`(baseline)`). Shape the input so the crediting mode takes a missed path.
+- **`NOT COVERED`**, unreached: the input misses the path. Bisect with probes: add the enclosing method (`Class::method`) and the branch lines leading to the target (`Class:line:br`) to see where execution turns away, then adjust the input. `-Dbabble.dumpIr=hir` on a script shows what the optimizer did to it.
+- **`PARTIAL k/n`**: the arms listed as reached are the ones the case took (`next` falls through, `jump` takes the jump, `case k` / `default` for a switch; `@site` tells branches of one line apart; `(baseline)` marks arms the suite already covers when `--baseline` is active). Without `--baseline`, cover every arm until the probe reads `CREDITED`; with `--baseline`, `k/n` counts strictly over suite-missed arms, so both `PARTIAL` and `CREDITED` guarantee a coverage gain.
 - **`(static initializer: runs once per worker JVM)`** (`"onceOnly": true` in JSON): a warm worker ran it before your trial, and the suite already credits it to whichever spec ran first; move on.
 - **`event budget exhausted`**: a hot branch that keeps taking one arm; its other arms are unseen, not proven missed.
 - **`PROBES FAILED`**: the debugger gave up (its reason follows); `--recycle` and retry.

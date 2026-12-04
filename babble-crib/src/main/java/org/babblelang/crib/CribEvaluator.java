@@ -80,6 +80,182 @@ public final class CribEvaluator {
     }
 
     /**
+     * Result of running one suite {@code .batest.md} file during a baseline pass ({@code
+     * BIP041-I6}).
+     */
+    public record BaselineFileResult(int casesRun, String parseError, String poisonReason) {}
+
+    /**
+     * Runs every case of one baseline {@code .batest.md} file in {@code mode} inside isolated
+     * thread groups with per-case timeouts, skipping behavioral/IR diffing ({@code BIP041-I6}).
+     */
+    public BaselineFileResult runBaselineFile(
+            String batestContent,
+            String sourceName,
+            CribMode mode,
+            boolean verify,
+            long timeoutMs,
+            boolean forcePortable) {
+        BatestFile file;
+        try {
+            file =
+                    BatestParser.parseString(
+                            batestContent, sourceName, BatestParser.ParseOptions.RELAXED);
+        } catch (IllegalArgumentException e) {
+            return new BaselineFileResult(
+                    0, "Baseline file " + sourceName + " failed to parse: " + e.getMessage(), null);
+        }
+        boolean needsAsmVerify =
+                verify
+                        && !mode.isWasm()
+                        && mode != CribMode.INTERPRET
+                        && mode != CribMode.BABBLEBABBLE;
+        if (needsAsmVerify && !isAsmVerifyAvailable()) {
+            return new BaselineFileResult(
+                    0,
+                    "verify=true requested but org.objectweb.asm.util.CheckClassAdapter"
+                            + " (asm-util) is not on the classpath",
+                    null);
+        }
+        String poison = null;
+        List<BatestFile.BatestCase> cases = file.cases();
+        int parallelism =
+                mode == CribMode.INTERPRET || cases.size() <= 1
+                        ? 1
+                        : Math.min(4, Math.max(1, Runtime.getRuntime().availableProcessors()));
+        if (parallelism <= 1) {
+            int casesRun = 0;
+            for (BatestFile.BatestCase testCase : cases) {
+                if (poison != null && poison.startsWith("Uninterruptible")) {
+                    break;
+                }
+                String casePoison =
+                        executeBaselineCase(file, testCase, mode, verify, timeoutMs, forcePortable);
+                casesRun++;
+                if (casePoison != null && poison == null) {
+                    poison = casePoison;
+                }
+            }
+            return new BaselineFileResult(casesRun, null, poison);
+        }
+
+        // Compiled modes (O0/O1/O2) are thread-safe (matching Surefire's concurrent
+        // BatestTestCase);
+        // run a file's cases concurrently on a small bounded pool and join all before returning.
+        AtomicInteger next = new AtomicInteger(0);
+        AtomicInteger ran = new AtomicInteger(0);
+        AtomicReference<String> sharedPoison = new AtomicReference<>();
+        Thread[] workers = new Thread[Math.min(parallelism, cases.size())];
+        for (int t = 0; t < workers.length; t++) {
+            workers[t] =
+                    new Thread(
+                            () -> {
+                                while (true) {
+                                    String p = sharedPoison.get();
+                                    if (p != null && p.startsWith("Uninterruptible")) {
+                                        return;
+                                    }
+                                    int idx = next.getAndIncrement();
+                                    if (idx >= cases.size()) {
+                                        return;
+                                    }
+                                    String casePoison =
+                                            executeBaselineCase(
+                                                    file,
+                                                    cases.get(idx),
+                                                    mode,
+                                                    verify,
+                                                    timeoutMs,
+                                                    forcePortable);
+                                    ran.incrementAndGet();
+                                    if (casePoison != null) {
+                                        sharedPoison.compareAndSet(null, casePoison);
+                                    }
+                                }
+                            },
+                            "crib-base-pool-" + t);
+            workers[t].setDaemon(true);
+            workers[t].start();
+        }
+        for (Thread w : workers) {
+            try {
+                w.join();
+            } catch (InterruptedException ie) {
+                Thread.currentThread().interrupt();
+            }
+        }
+        return new BaselineFileResult(ran.get(), null, sharedPoison.get());
+    }
+
+    private String executeBaselineCase(
+            BatestFile file,
+            BatestFile.BatestCase testCase,
+            CribMode mode,
+            boolean verify,
+            long timeoutMs,
+            boolean forcePortable) {
+        ThreadGroup group = new ThreadGroup("crib-base-" + TRIAL_GROUP_SEQ.incrementAndGet());
+        AtomicReference<String> poisonRef = new AtomicReference<>();
+        ClassLoader baseTccl = CribEvaluator.class.getClassLoader();
+        Boolean verifyOverride =
+                mode == CribMode.INTERPRET || mode == CribMode.BABBLEBABBLE ? null : verify;
+
+        Thread execThread =
+                new Thread(
+                        group,
+                        () -> {
+                            Thread.currentThread().setContextClassLoader(baseTccl);
+                            try {
+                                BatestRunner.runWithIr(
+                                        file,
+                                        testCase,
+                                        mode.engineMode(),
+                                        mode.optLevelOrNull(),
+                                        verifyOverride,
+                                        forcePortable);
+                            } catch (ExecutionInterruptedError ignored) {
+                                // Handled by timeout below.
+                            } catch (OutOfMemoryError oom) {
+                                poisonRef.compareAndSet(null, "OutOfMemoryError during baseline");
+                            } catch (Throwable ignored) {
+                                // Baseline only observes coverage; runtime errors don't abort it.
+                            } finally {
+                                Thread.currentThread().setContextClassLoader(baseTccl);
+                                Thread.interrupted();
+                            }
+                        },
+                        "crib-base-" + mode.label());
+        execThread.setDaemon(true);
+        execThread.start();
+
+        try {
+            execThread.join(timeoutMs);
+            if (execThread.isAlive()) {
+                execThread.interrupt();
+                execThread.join(INTERRUPT_GRACE_MS);
+                if (execThread.isAlive()) {
+                    poisonRef.compareAndSet(
+                            null,
+                            "Uninterruptible timed-out thread in baseline "
+                                    + mode.label()
+                                    + " after "
+                                    + timeoutMs
+                                    + "ms");
+                }
+            }
+        } catch (InterruptedException ie) {
+            Thread.currentThread().interrupt();
+            execThread.interrupt();
+        }
+
+        String strayPoison = auditAndCleanThreadGroup(group, execThread);
+        if (strayPoison != null) {
+            poisonRef.compareAndSet(null, strayPoison);
+        }
+        return poisonRef.get();
+    }
+
+    /**
      * Marks the end of a probed {@code (case, mode)} window ({@code BIP041-D11}). The coordinator's
      * debugger keeps a non-suspending breakpoint here: the worker calls it on the evaluator thread
      * once the window's trial thread is done, so the agent queues its event after every hit of the

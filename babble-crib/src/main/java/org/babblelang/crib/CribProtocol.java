@@ -188,19 +188,31 @@ public final class CribProtocol {
 
     // ------------------------------------------------------------------ Coverage probes
 
-    /** One branch arm of a {@code :br} probe ({@code BIP041} §9.6). */
+    /** One branch arm of a {@code :br} probe ({@code BIP041} §9.6, §9.10). */
     public record ArmResult(
             String arm,
             long site,
             long bci,
             Map<Integer, List<String>> reachedIn,
             boolean credited,
-            boolean budgetExhausted) {}
+            boolean budgetExhausted,
+            boolean baselineReached) {
+
+        public ArmResult(
+                String arm,
+                long site,
+                long bci,
+                Map<Integer, List<String>> reachedIn,
+                boolean credited,
+                boolean budgetExhausted) {
+            this(arm, site, bci, reachedIn, credited, budgetExhausted, false);
+        }
+    }
 
     /**
-     * One probe's answer ({@code BIP041-D14}, {@code BIP041-D16}): {@code credited} is {@code true}
-     * / {@code false} for lines and methods and {@code "all"} / {@code "partial"} / {@code "none"}
-     * for branches.
+     * One probe's answer ({@code BIP041-D14}, {@code BIP041-D16}, §9.10): {@code credited} is
+     * {@code true} / {@code false} for lines and methods and {@code "all"} / {@code "partial"} /
+     * {@code "none"} for branches.
      */
     public record ProbeResult(
             String location,
@@ -208,7 +220,29 @@ public final class CribProtocol {
             Object credited,
             Map<Integer, List<String>> reachedIn,
             boolean onceOnly,
-            List<ArmResult> arms) {
+            List<ArmResult> arms,
+            int armsCredited,
+            int armsTotal,
+            boolean baselineReached) {
+
+        public ProbeResult(
+                String location,
+                String scope,
+                Object credited,
+                Map<Integer, List<String>> reachedIn,
+                boolean onceOnly,
+                List<ArmResult> arms) {
+            this(
+                    location,
+                    scope,
+                    credited,
+                    reachedIn,
+                    onceOnly,
+                    arms,
+                    (int) arms.stream().filter(ArmResult::credited).count(),
+                    arms.size(),
+                    false);
+        }
 
         /** Whether the probe earns the gate everything it can: {@code true} or {@code "all"}. */
         public boolean fullyCredited() {
@@ -220,14 +254,38 @@ public final class CribProtocol {
         }
     }
 
-    /** The probe part of a {@code POST /crib} answer ({@code BIP041} §9.4). */
+    /** The probe part of a {@code POST /crib} answer ({@code BIP041} §9.4, §9.10). */
     public record ProbeReport(
             boolean commitReady,
             List<String> budgetViolations,
             boolean probesFailed,
             String probesFailedReason,
             boolean confirmedFresh,
-            List<ProbeResult> probes) {
+            List<ProbeResult> probes,
+            String probeBaseline,
+            int baselineFiles,
+            long baselineElapsedMs,
+            boolean baselineCached) {
+
+        public ProbeReport(
+                boolean commitReady,
+                List<String> budgetViolations,
+                boolean probesFailed,
+                String probesFailedReason,
+                boolean confirmedFresh,
+                List<ProbeResult> probes) {
+            this(
+                    commitReady,
+                    budgetViolations,
+                    probesFailed,
+                    probesFailedReason,
+                    confirmedFresh,
+                    probes,
+                    null,
+                    0,
+                    0L,
+                    false);
+        }
 
         public int credited() {
             return (int) probes.stream().filter(ProbeResult::fullyCredited).count();
@@ -237,8 +295,12 @@ public final class CribProtocol {
             return (int) probes.stream().filter(ProbeResult::partiallyCredited).count();
         }
 
-        public int notCredited() {
-            return probes.size() - credited() - partial();
+        public int alreadyCovered() {
+            return (int) probes.stream().filter(ProbeResult::baselineReached).count();
+        }
+
+        public int notCovered() {
+            return probes.size() - credited() - partial() - alreadyCovered();
         }
     }
 
@@ -319,6 +381,66 @@ public final class CribProtocol {
 
     public static String encodeEnd() {
         return toJson(Map.of("frame", "end"));
+    }
+
+    // ------------------------------------------------------------------ Baseline frames
+
+    public static String encodeBaselineBegin(List<String> preload) {
+        Map<String, Object> json = new LinkedHashMap<>();
+        json.put("frame", "baselineBegin");
+        json.put("preload", preload);
+        return toJson(json);
+    }
+
+    public static String encodeBaselineBegun(List<String> preloadFailures) {
+        Map<String, Object> json = new LinkedHashMap<>();
+        json.put("frame", "baselineBegun");
+        json.put("preloadFailures", preloadFailures);
+        return toJson(json);
+    }
+
+    public static String encodeBaselineFile(
+            String batestContent,
+            String sourceName,
+            CribMode mode,
+            boolean verify,
+            long timeoutMs,
+            boolean forcePortable) {
+        Map<String, Object> json = new LinkedHashMap<>();
+        json.put("frame", "baselineFile");
+        json.put("batestContent", batestContent);
+        json.put("sourceName", sourceName);
+        json.put("mode", mode.label());
+        json.put("verify", verify);
+        json.put("timeoutMs", timeoutMs);
+        json.put("forcePortable", forcePortable);
+        return toJson(json);
+    }
+
+    public static String encodeBaselineFileDone(
+            int casesRun, String parseError, String poisonReason) {
+        Map<String, Object> json = new LinkedHashMap<>();
+        json.put("frame", "baselineFileDone");
+        json.put("casesRun", casesRun);
+        json.put("parseError", parseError);
+        json.put("poisonReason", poisonReason);
+        return toJson(json);
+    }
+
+    public static String encodeBaselineEnd() {
+        return toJson(Map.of("frame", "baselineEnd"));
+    }
+
+    public static String encodeBaselineEnded() {
+        return toJson(Map.of("frame", "baselineEnded"));
+    }
+
+    public static boolean boolField(Map<String, Object> map, String key, boolean fallback) {
+        return asBool(map.get(key), fallback);
+    }
+
+    public static long longField(Map<String, Object> map, String key, long fallback) {
+        return asLong(map.get(key), fallback);
     }
 
     /**
@@ -443,7 +565,10 @@ public final class CribProtocol {
                 summary.put("probes", p.probes().size());
                 summary.put("probesCredited", p.credited());
                 summary.put("probesPartial", p.partial());
-                summary.put("probesNotCredited", p.notCredited());
+                if (p.probeBaseline() != null) {
+                    summary.put("probesAlreadyCovered", p.alreadyCovered());
+                }
+                summary.put("probesNotCovered", p.notCovered());
             }
             json.put("summary", summary);
         }
@@ -466,6 +591,12 @@ public final class CribProtocol {
             json.put("probesFailedReason", p.probesFailedReason());
         }
         json.put("confirmedFresh", p.confirmedFresh());
+        if (p.probeBaseline() != null) {
+            json.put("probeBaseline", p.probeBaseline());
+            json.put("baselineFiles", p.baselineFiles());
+            json.put("baselineElapsedMs", p.baselineElapsedMs());
+            json.put("baselineCached", p.baselineCached());
+        }
         List<Object> probes = new ArrayList<>(p.probes().size());
         for (ProbeResult r : p.probes()) {
             Map<String, Object> probe = new LinkedHashMap<>();
@@ -474,8 +605,11 @@ public final class CribProtocol {
             probe.put("credited", r.credited());
             boolean branch = r.credited() instanceof String;
             if (branch) {
-                probe.put("armsCredited", r.arms().stream().filter(ArmResult::credited).count());
-                probe.put("armsTotal", r.arms().size());
+                probe.put("armsCredited", r.armsCredited());
+                probe.put("armsTotal", r.armsTotal());
+            }
+            if (r.baselineReached()) {
+                probe.put("baselineReached", true);
             }
             if (r.onceOnly()) {
                 probe.put("onceOnly", true);
@@ -488,6 +622,9 @@ public final class CribProtocol {
                     a.put("arm", arm.arm());
                     a.put("site", arm.site());
                     a.put("bci", arm.bci());
+                    if (arm.baselineReached()) {
+                        a.put("baselineReached", true);
+                    }
                     a.put("reachedIn", reachJson(arm.reachedIn()));
                     if (arm.budgetExhausted()) {
                         a.put("budgetExhausted", true);
@@ -686,9 +823,20 @@ public final class CribProtocol {
                 .append(p.probes().size())
                 .append(" credited (")
                 .append(p.partial())
-                .append(" partial, ")
-                .append(p.notCredited())
-                .append(" not credited)");
+                .append(" partial");
+        if (p.probeBaseline() != null) {
+            sb.append(", ").append(p.alreadyCovered()).append(" already covered");
+        }
+        sb.append(", ").append(p.notCovered()).append(" not covered)");
+        if (p.probeBaseline() != null) {
+            sb.append("; baseline: ")
+                    .append(p.probeBaseline())
+                    .append(" (")
+                    .append(p.baselineFiles())
+                    .append(p.baselineFiles() == 1 ? " file, " : " files, ")
+                    .append(p.baselineCached() ? "cached" : p.baselineElapsedMs() + "ms")
+                    .append(')');
+        }
         if (!p.commitReady()) {
             sb.append("; NOT COMMIT READY: ").append(String.join("; ", p.budgetViolations()));
         }
@@ -701,22 +849,26 @@ public final class CribProtocol {
         sb.append('\n');
         for (ProbeResult r : p.probes()) {
             String tag;
-            if (r.credited() instanceof String) {
-                long creditedArms = r.arms().stream().filter(ArmResult::credited).count();
+            if (r.baselineReached()) {
+                tag = "ALREADY COVERED";
+            } else if (r.credited() instanceof String) {
                 tag =
                         r.fullyCredited()
                                 ? "CREDITED"
                                 : (r.partiallyCredited()
-                                        ? "PARTIAL " + creditedArms + "/" + r.arms().size()
-                                        : "NOT CREDITED");
+                                        ? "PARTIAL " + r.armsCredited() + "/" + r.armsTotal()
+                                        : "NOT COVERED");
             } else {
-                tag = r.fullyCredited() ? "CREDITED" : "NOT CREDITED";
+                tag = r.fullyCredited() ? "CREDITED" : "NOT COVERED";
             }
             sb.append(String.format(Locale.ROOT, "  [%-12s] ", tag))
                     .append(r.location())
                     .append(" [")
                     .append(r.scope())
                     .append("]");
+            if (r.baselineReached()) {
+                sb.append(" (already covered by baseline)");
+            }
             if (r.onceOnly()) {
                 sb.append(" (static initializer: runs once per worker JVM)");
             }
@@ -731,6 +883,9 @@ public final class CribProtocol {
                     sb.append(arm.arm());
                     if (sites) {
                         sb.append('@').append(arm.site());
+                    }
+                    if (arm.baselineReached()) {
+                        sb.append(" (baseline)");
                     }
                     sb.append(": ").append(reachText(arm.reachedIn()));
                     if (arm.budgetExhausted() && arm.reachedIn().isEmpty()) {
