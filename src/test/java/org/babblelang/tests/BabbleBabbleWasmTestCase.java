@@ -19,7 +19,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 /**
- * WebAssembly 3.0 self-hosting tests for {@code babblebabble} ({@code BIP035-P5} / M5): compiles
+ * WebAssembly 3.0 self-hosting tests for {@code babblebabble} ({@code BIP035-I5} / M5): compiles
  * {@code src/main/babble/babblebabble/wasm_playground.ba} with {@code -target wasm-js} at both
  * {@code -O1} and {@code -O2} (passing {@code WasmVerifier}), executes guest Babble scripts inside
  * Node.js (V8), and verifies the static browser playground HTML is served by {@link DevServer}.

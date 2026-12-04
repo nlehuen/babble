@@ -23,7 +23,7 @@ import org.junit.jupiter.api.Test;
 /**
  * End-to-end tests for {@link BabbleScriptEngine.Mode#BABBLEBABBLE}, {@link BabbleBabbleHost},
  * portable {@code std/...} execution, and differential parity against the reference Java {@link
- * BabbleScriptEngine.Mode#INTERPRET} on portable {@code .batest.md} suites ({@code BIP035-P4}).
+ * BabbleScriptEngine.Mode#INTERPRET} on portable {@code .batest.md} suites ({@code BIP035-I4}).
  */
 public class BabbleBabbleParityTestCase {
     private static final Path BATEST_ROOT = Path.of("src/test/batest");
@@ -38,7 +38,8 @@ public class BabbleBabbleParityTestCase {
                     "soundness",
                     "effects",
                     "java",
-                    "caches");
+                    "caches",
+                    "jailbreaks");
 
     /**
      * Cases whose assertions specifically depend on static-type-driven dispatch or unannotated

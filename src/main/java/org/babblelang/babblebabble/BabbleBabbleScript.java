@@ -6,7 +6,7 @@ import javax.script.ScriptEngine;
 import javax.script.ScriptException;
 import org.babblelang.engine.BabbleScriptEngine;
 
-/** {@link CompiledScript} backed by {@link BabbleBabbleHost} ({@code BIP035-P4}). */
+/** {@link CompiledScript} backed by {@link BabbleBabbleHost} ({@code BIP035-I4}). */
 public final class BabbleBabbleScript extends CompiledScript {
     private final BabbleScriptEngine engine;
     private final String source;

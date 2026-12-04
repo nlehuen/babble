@@ -2,7 +2,7 @@ package org.babblelang.babblebabble;
 
 import javax.script.ScriptException;
 
-/** Persistent REPL/script session backed by {@code babblebabble/session.ba} ({@code BIP035-P4}). */
+/** Persistent REPL/script session backed by {@code babblebabble/session.ba} ({@code BIP035-I4}). */
 public final class BabbleBabbleSession implements AutoCloseable {
     private final BabbleBabbleHost.CompiledHost host;
     private final Object sessionHandle;

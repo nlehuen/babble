@@ -1,4 +1,4 @@
-;; Token cursor, parse errors, and type/effect/axiom parsing for babblebabble (BIP035-P1).
+;; Token cursor, parse errors, and type/effect/axiom parsing for babblebabble (BIP035-I1).
 ;; Pure portable Babble (WASM_BARE-clean).
 
 def tok = import("token.ba")

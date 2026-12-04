@@ -155,7 +155,8 @@ public class BatestHarnessTestCase {
         Assertions.assertFalse(output.expectedStdout().matches("JDK x\ndone"));
         Assertions.assertFalse(output.expectedStdout().matches("JDK 27\ndone!"));
         for (BatestFile.BatestCase c : file.cases()) {
-            for (Mode mode : Mode.values()) {
+            // JDK-specific ArrayIndexOutOfBoundsException regex applies to Java-hosted modes.
+            for (Mode mode : List.of(Mode.INTERPRET, Mode.COMPILE)) {
                 BatestRunner.CaseOutcome outcome = BatestRunner.run(file, c, mode);
                 Assertions.assertNull(
                         BatestRunner.evaluateBehavioral(c, outcome),

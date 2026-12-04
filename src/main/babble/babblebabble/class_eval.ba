@@ -1,5 +1,5 @@
 ;; Class, record, interface, object creation, static blocks, and BIP040 init constructors
-;; with this(...) delegation for babblebabble (BIP035-P3).
+;; with this(...) delegation for babblebabble (BIP035-I3).
 ;; Immutable records allocate directly as GC-managed InstanceVals (zero heap-table overhead);
 ;; mutable classes use arena-backed InstanceVals. Pure portable Babble (WASM_BARE-clean).
 

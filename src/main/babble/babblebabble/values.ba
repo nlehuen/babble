@@ -1,5 +1,5 @@
 ;; Guest runtime value model, arena-backed mutable cells, flow control, and host interfaces
-;; for babblebabble (BIP035-P2/P3). Pure portable Babble (WASM_BARE-clean, zero java.* references).
+;; for babblebabble (BIP035-I2/I3). Pure portable Babble (WASM_BARE-clean, zero java.* references).
 
 def tok = import("token.ba")
 def ast = import("ast.ba")

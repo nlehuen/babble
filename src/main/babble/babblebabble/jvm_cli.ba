@@ -1,4 +1,4 @@
-;; Standalone JVM CLI wrapper for babblebabble (BIP035-P4).
+;; Standalone JVM CLI wrapper for babblebabble (BIP035-I4).
 ;; Usage: java -cp ... org.babblelang.Main -I src/main/babble/babblebabble src/main/babble/babblebabble/jvm_cli.ba <script.ba> [args...]
 
 def api = import("api.ba")

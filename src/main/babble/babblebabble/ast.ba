@@ -1,4 +1,4 @@
-;; Immutable AST hierarchy for babblebabble (BIP035-P1, BIP035-D4).
+;; Immutable AST hierarchy for babblebabble (BIP035-I1, BIP035-D4).
 ;; Nominal interfaces (Expr, PatternAst, TypeAst) with immutable record variants carrying Spans.
 ;; Covers full Babble.g4 including BIP048 (literally/forever) and BIP051 (bitwise ops).
 ;; Pure portable Babble (WASM_BARE-clean).

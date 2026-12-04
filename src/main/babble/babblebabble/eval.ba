@@ -1,4 +1,4 @@
-;; Tree-walking evaluator for babblebabble (BIP035-P2/P3).
+;; Tree-walking evaluator for babblebabble (BIP035-I2/I3).
 ;; Supports full portable Babble: blocks/hoisting, BIP024 self-tail-call trampoline,
 ;; BIP028 try/catch/finally + suppressed exceptions, BIP038 match, BIP040 init + this(...),
 ;; BIP048 literally/forever, BIP051 bitwise + std/... modules + Wasm-portable intrinsics.
@@ -589,9 +589,34 @@ def evalExpr = fn io (rtId: int, shared e: ast.Expr, env: Env, nameHint: string?
     )
 
     if e is ast.BoolOpExpr then (
+        def op = e.op
+        ;; Flatten left-nested chains of the same boolean operator iteratively to avoid deep stack frames
+        def firstLeft = e.left
+        if firstLeft is ast.BoolOpExpr and firstLeft.op == op then (
+            def chain: list of ast.Expr = list()
+            var cur: ast.Expr = e
+            while cur is ast.BoolOpExpr and cur.op == op then (
+                chain.add(cur.right)
+                cur = cur.left
+            )
+            chain.add(cur)
+            var idx = chain.size() - 1
+            while idx >= 0 then (
+                def item = evalExpr(rtId, chain.get(idx), env, null)
+                if rt.state.sig != vals.SIG_NONE then (return item)
+                def tr = ops.isTruthy(item)
+                if op == "and" then (
+                    if not tr then (return vals.FALSE_VAL)
+                ) else (
+                    if tr then (return vals.TRUE_VAL)
+                )
+                idx -= 1
+            )
+            return if op == "and" then (vals.TRUE_VAL) else (vals.FALSE_VAL)
+        )
         def lv = evalExpr(rtId, e.left, env, null)
         if rt.state.sig != vals.SIG_NONE then (return lv)
-        if e.op == "and" then (
+        if op == "and" then (
             if not ops.isTruthy(lv) then (return vals.FALSE_VAL)
             def rv = evalExpr(rtId, e.right, env, null)
             if rt.state.sig != vals.SIG_NONE then (return rv)
@@ -802,7 +827,7 @@ def selectMember = fn io (rtId: int, shared target: Val, name: string, callerCla
     if target is vals.InstanceVal then (
         def isOwn = callerClass != null and callerClass.id == target.cls.id
         if not isOwn and target.cls.privateMembers.contains(name) then (
-            vals.runtimeError("Cannot access private member: " + name)
+            vals.runtimeError(name + " is private")
         )
         if target.cls.fieldIndex.containsKey(name) then (
             def idx = target.cls.fieldIndex.get(name)!

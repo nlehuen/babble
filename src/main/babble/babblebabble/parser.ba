@@ -1,4 +1,4 @@
-;; Hand-written LL(1)/LL(2) recursive-descent + 18-level Pratt parser for Babble.g4 (BIP035-P1).
+;; Hand-written LL(1)/LL(2) recursive-descent + 18-level Pratt parser for Babble.g4 (BIP035-I1).
 ;; Implements BIP051-D21 expression/nonOrExpr split, BIP051-D13 contextual io, and BIP048 literally/forever.
 ;; Pure portable Babble (WASM_BARE-clean).
 

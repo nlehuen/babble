@@ -1,5 +1,5 @@
 ;; Ranges (int/long/char/double/Comparable), portable string/scalar methods, and iterators
-;; for babblebabble (BIP035-P3). Pure portable Babble (WASM_BARE-clean).
+;; for babblebabble (BIP035-I3). Pure portable Babble (WASM_BARE-clean).
 
 def math = import("std/math")
 def text = import("std/text")

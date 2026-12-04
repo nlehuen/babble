@@ -1,4 +1,4 @@
-;; Token kinds, source spans, and keyword classification for babblebabble (BIP035-P1).
+;; Token kinds, source spans, and keyword classification for babblebabble (BIP035-I1).
 ;; Covers the full 414-line Babble.g4 including BIP048 (literally/forever) and BIP051
 ;; (bitwise operators, contextual io). Pure portable Babble (WASM_BARE-clean).
 

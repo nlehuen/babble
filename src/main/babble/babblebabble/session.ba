@@ -1,4 +1,4 @@
-;; Persistent REPL/script session and multi-line input classification for babblebabble (BIP035-P4).
+;; Persistent REPL/script session and multi-line input classification for babblebabble (BIP035-I4).
 ;; Pure portable Babble (WASM_BARE-clean).
 
 def lexMod = import("lexer.ba")

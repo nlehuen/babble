@@ -1,4 +1,4 @@
-;; Pre-evaluation hoisting, BIP024 tail-call marking, and structural checks for babblebabble (BIP035-P2).
+;; Pre-evaluation hoisting, BIP024 tail-call marking, and structural checks for babblebabble (BIP035-I2).
 ;; Pure portable Babble (WASM_BARE-clean).
 
 def tok = import("token.ba")

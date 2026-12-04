@@ -15,10 +15,11 @@ import org.babblelang.engine.BabbleSession;
 import org.babblelang.engine.FileModuleSource;
 import org.babblelang.runtime.jvm.natives.java.JavaObject;
 import org.junit.jupiter.api.Assertions;
+import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.Test;
 
 /**
- * Self-hosting proof points for {@code babblebabble} ({@code BIP035-P5}):
+ * Self-hosting proof points for {@code babblebabble} ({@code BIP035-I5}):
  *
  * <ul>
  *   <li><b>M2:</b> Running the unified ray tracer ({@code examples/raytracer/selftest.ba} and
@@ -53,8 +54,18 @@ public class BabbleBabbleSelfHostTestCase {
         return out.toString();
     }
 
+    private static void assumeRunInThisSurefireLeg() {
+        boolean runHere =
+                Boolean.getBoolean("babblebabble.fullParity")
+                        || ("compile".equals(System.getProperty("babble.mode", "compile"))
+                                && "1".equals(System.getProperty("babble.opt", "1")));
+        Assumptions.assumeTrue(
+                runHere, "Run once per test suite invocation (compile -O1 or -Pbabblebabble)");
+    }
+
     @Test
     public void m2RaytracerSelftestAndByteIdenticalPpm() throws Exception {
+        assumeRunInThisSurefireLeg();
         Path selftest = Path.of("examples/raytracer/selftest.ba");
         runScriptFile(BabbleScriptEngine.Mode.BABBLEBABBLE, selftest, List.of());
 
@@ -76,6 +87,7 @@ public class BabbleBabbleSelfHostTestCase {
 
     @Test
     public void m3MetaCircularLevel2BabbleBabbleBabble() throws Exception {
+        assumeRunInThisSurefireLeg();
         String guestProgram =
                 """
                 def text = import("std/text")
@@ -152,11 +164,38 @@ public class BabbleBabbleSelfHostTestCase {
                         + "if not res.ok then (throw exception(\"Level-2 error: \" + res.error))\n"
                         + "print(sink.contents())\n";
 
-        String level2 =
-                evalStdout(
-                        BabbleScriptEngine.Mode.BABBLEBABBLE,
-                        level2DriverWithStd,
-                        Path.of("src/main/babble/babblebabble"));
+        // Run Level-2 meta-circular evaluation with an explicit 8 MB stack so JUnit
+        // ForkJoinPool worker thread stack limits cannot cause spurious StackOverflowError.
+        String[] level2Holder = new String[1];
+        Throwable[] errHolder = new Throwable[1];
+        Thread t =
+                new Thread(
+                        null,
+                        () -> {
+                            try {
+                                level2Holder[0] =
+                                        evalStdout(
+                                                BabbleScriptEngine.Mode.BABBLEBABBLE,
+                                                level2DriverWithStd,
+                                                Path.of("src/main/babble/babblebabble"));
+                            } catch (Throwable ex) {
+                                errHolder[0] = ex;
+                            }
+                        },
+                        "babblebabble-level2",
+                        8L * 1024L * 1024L);
+        t.start();
+        t.join();
+        if (errHolder[0] != null) {
+            if (errHolder[0] instanceof Exception ex) {
+                throw ex;
+            }
+            if (errHolder[0] instanceof Error err) {
+                throw err;
+            }
+            throw new RuntimeException(errHolder[0]);
+        }
+        String level2 = level2Holder[0];
         Assertions.assertEquals(
                 level0, level2, "Level-0 vs Level-2 (babblebabblebabble) mismatch!");
         Assertions.assertEquals(

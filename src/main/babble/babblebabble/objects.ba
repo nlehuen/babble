@@ -1,5 +1,5 @@
 ;; Runtime type checks (is/as), BIP021 argument binding, dynamic overload dispatch,
-;; and class/record/interface/object member dispatch for babblebabble (BIP035-P3).
+;; and class/record/interface/object member dispatch for babblebabble (BIP035-I3).
 ;; Pure portable Babble (WASM_BARE-clean).
 
 def ast = import("ast.ba")
@@ -1003,7 +1003,7 @@ export def getInstanceMember = fn io (
 ): Val -> (
     def isOwn = callerClass != null and callerClass.id == inst.cls.id
     if not isOwn and inst.cls.privateMembers.contains(name) then (
-        vals.runtimeError("Cannot access private member: " + name)
+        vals.runtimeError(name + " is private")
     )
     if inst.cls.fieldIndex.containsKey(name) then (
         def idx = inst.cls.fieldIndex.get(name)!
@@ -1028,7 +1028,7 @@ export def setInstanceMember = fn io (
 ): null -> (
     def isOwn = callerClass != null and callerClass.id == inst.cls.id
     if not isOwn and inst.cls.privateMembers.contains(name) then (
-        vals.runtimeError("Cannot access private member: " + name)
+        vals.runtimeError(name + " is private")
     )
     if not inst.cls.fieldIndex.containsKey(name) then (
         vals.runtimeError("No such member: " + name + " on " + inst.cls.name)

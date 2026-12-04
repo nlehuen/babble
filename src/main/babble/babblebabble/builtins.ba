@@ -1,5 +1,5 @@
 ;; Core builtins, std/atoms prelude markers, and Wasm-portable java.lang.* intrinsics
-;; (backed by host std/math & std/text, zero java.* imports) for babblebabble (BIP035-P2).
+;; (backed by host std/math & std/text, zero java.* imports) for babblebabble (BIP035-I2).
 ;; Pure portable Babble (WASM_BARE-clean).
 
 def math = import("std/math")

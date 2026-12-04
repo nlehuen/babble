@@ -1,5 +1,5 @@
 ;; Operators, JLS numeric promotion, BIP051 bitwise ops, equality, same(), truthiness,
-;; formatting, and scalar conversions for babblebabble (BIP035-P2).
+;; formatting, and scalar conversions for babblebabble (BIP035-I2).
 ;; Pure portable Babble (WASM_BARE-clean).
 
 def math = import("std/math")
