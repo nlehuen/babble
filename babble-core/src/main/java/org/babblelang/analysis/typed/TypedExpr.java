@@ -76,14 +76,29 @@ public sealed interface TypedExpr {
         AXIOM
     }
 
+    enum CollectionReceiverKind {
+        LIST,
+        SET,
+        SORTEDSET,
+        MAP,
+        SORTEDMAP,
+        ENTRY,
+        COLLECTION
+    }
+
     /** Resolved operator method dispatch (when an operator like {@code a + b} invokes a method). */
     record ResolvedOperator(
             String methodName,
             int targetCallableId,
+            List<Integer> targetCallableIds,
             boolean isOverload,
             int overloadAltIndex,
             TypeNode ownerType,
-            Method javaMethod) {}
+            Method javaMethod) {
+        public ResolvedOperator {
+            targetCallableIds = TypedTreeWalk.copyList(targetCallableIds);
+        }
+    }
 
     /** Resolved Java method or constructor reference. */
     record JavaMemberRef(
@@ -546,6 +561,37 @@ public sealed interface TypedExpr {
             Object astOrigin)
             implements TypedExpr {
         public CallJava {
+            args = TypedTreeWalk.copyList(args);
+        }
+    }
+
+    /**
+     * Core collection instance method call ({@code list}, {@code set}, {@code sortedset}, {@code
+     * map}, {@code sortedmap}, {@code entry}, or {@code java.util.Collection}, including safe-null
+     * {@code ?.}, {@code BIP053} §3 & §6.4 item 3c).
+     */
+    record CallCollection(
+            int nodeId,
+            TypedExpr receiver,
+            boolean safeNull,
+            CollectionReceiverKind receiverKind,
+            CoreCollectionSpec spec,
+            String methodName,
+            JavaMemberRef backingMethod,
+            boolean isVarArgs,
+            Type calleeType,
+            Object calleeAstOrigin,
+            SourceSpan calleeSpan,
+            int calleeLine,
+            String calleeCheckedType,
+            List<CallArg> args,
+            String checkedType,
+            SourceSpan receiverSpan,
+            Type type,
+            SourceSpan span,
+            Object astOrigin)
+            implements TypedExpr {
+        public CallCollection {
             args = TypedTreeWalk.copyList(args);
         }
     }

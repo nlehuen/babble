@@ -966,6 +966,19 @@ final class FieldInitAnalysis {
                             inClosure,
                             thisUsedBeforeAll,
                             defFinalSafe);
+            case TypedExpr.CallCollection cc ->
+                    walkCallWithReceiver(
+                            decl,
+                            fm,
+                            cc.receiver(),
+                            cc.safeNull(),
+                            cc.args(),
+                            cc.span(),
+                            state,
+                            loopDepth,
+                            inClosure,
+                            thisUsedBeforeAll,
+                            defFinalSafe);
             case TypedExpr.If ifExpr ->
                     walkIf(
                             decl,

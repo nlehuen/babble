@@ -201,6 +201,7 @@ final class DispatchTargetDeriver {
             case TypedExpr.CallBabble cb -> deriveCallBabble(cb);
             case TypedExpr.CallMethod cm -> deriveCallMethod(cm);
             case TypedExpr.CallJava cj -> deriveCallJava(cj);
+            case TypedExpr.CallCollection cc -> deriveCallCollection(cc);
             case TypedExpr.CallSuper cs -> deriveCallSuper(cs);
             case TypedExpr.InvokeValue iv -> deriveInvokeValue(iv);
             case TypedExpr.BinaryOp bin -> {
@@ -661,13 +662,22 @@ final class DispatchTargetDeriver {
         return null;
     }
 
+    private void deriveCallCollection(TypedExpr.CallCollection cc) {
+        recordSpreadAdapts(cc.nodeId(), cc.astOrigin());
+        if (cc.backingMethod() != null && cc.backingMethod().method() != null && !cc.safeNull()) {
+            deriveJavaMethodCall(
+                    cc.backingMethod().method(),
+                    cc.isVarArgs(),
+                    cc.receiver(),
+                    cc.args(),
+                    cc.nodeId(),
+                    cc.astOrigin());
+        }
+    }
+
     private void deriveCallJava(TypedExpr.CallJava cj) {
         if (!cj.safeNull() && cj.hasReceiverSelector() && cj.receiver() != null) {
             if (deriveArrayOp(
-                    cj.nodeId(), cj.astOrigin(), cj.receiver(), cj.member().name(), cj.args())) {
-                return;
-            }
-            if (deriveRangeCall(
                     cj.nodeId(), cj.astOrigin(), cj.receiver(), cj.member().name(), cj.args())) {
                 return;
             }
@@ -744,9 +754,6 @@ final class DispatchTargetDeriver {
         }
         if (!safe && selRecv != null) {
             if (deriveArrayOp(iv.nodeId(), iv.astOrigin(), selRecv, selName, iv.args())) {
-                return;
-            }
-            if (deriveRangeCall(iv.nodeId(), iv.astOrigin(), selRecv, selName, iv.args())) {
                 return;
             }
         }
@@ -1416,36 +1423,7 @@ final class DispatchTargetDeriver {
         return null;
     }
 
-    private boolean deriveRangeCall(
-            int nodeId,
-            Object astOrigin,
-            TypedExpr receiver,
-            String name,
-            List<TypedExpr.CallArg> arguments) {
-        if (receiver == null || name == null) {
-            return false;
-        }
-        Type elem = Type.rangeElement(rawType(receiver));
-        if (elem == null) {
-            return false;
-        }
-        for (TypedExpr.CallArg arg : arguments) {
-            if (arg.isSpread()) {
-                return false;
-            }
-        }
-        Method target = resolveRangeJavaMethod(elem, name, arguments.size());
-        if (target == null) {
-            return false;
-        }
-        LoweringTargets.JavaCallTarget jct =
-                new LoweringTargets.JavaCallTarget(target, false, false);
-        lowering.setJavaCallTarget(nodeId, jct);
-        sink.onJavaCallTarget(astOrigin, jct);
-        return true;
-    }
-
-    private static Method resolveRangeJavaMethod(Type elem, String name, int argCount) {
+    static Method resolveRangeJavaMethod(Type elem, String name, int argCount) {
         RangeOps ops = RangeOps.of(elem);
         Method m =
                 switch (name) {

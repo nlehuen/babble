@@ -83,6 +83,31 @@ final class TypedCallAndPatternEmitter {
                                     Modifier.isStatic(javaMethod.getModifiers()))
                             : new TypedExpr.JavaMemberRef(
                                     javaCtor.getDeclaringClass(), "<init>", null, javaCtor, false);
+            if (javaMethod != null && !Modifier.isStatic(javaMethod.getModifiers()) && hasRecvSel) {
+                TypedExpr.CollectionReceiverKind colKind = classifyCollectionReceiver(recv.type());
+                if (colKind != null) {
+                    return new TypedExpr.CallCollection(
+                            b.nextNodeId++,
+                            recv,
+                            safe,
+                            colKind,
+                            specForReceiverKind(colKind),
+                            javaMethod.getName(),
+                            ref,
+                            b.checker.callSolver.isResolvedVarArgs(ctx),
+                            calleeType,
+                            b.origin(ctx.nonOrExpr()),
+                            calleeSpan,
+                            calleeLine,
+                            calleeCheckedType,
+                            args,
+                            checkedType,
+                            recvSpan,
+                            callType,
+                            TypedTreeEmitter.spanOf(ctx),
+                            b.origin(ctx));
+                }
+            }
             return new TypedExpr.CallJava(
                     b.nextNodeId++,
                     recv,
@@ -101,6 +126,46 @@ final class TypedCallAndPatternEmitter {
                     callType,
                     TypedTreeEmitter.spanOf(ctx),
                     b.origin(ctx));
+        }
+
+        if (ctx.nonOrExpr() instanceof BabbleParser.SelectorContext sel
+                && sel.nonOrExpr() != null
+                && !hasSpreadArg(args)) {
+            Type recvRaw = b.typeOf(sel.nonOrExpr());
+            Type rangeElem = Type.rangeElement(TypeAlgebra.unwrapFrozen(Type.withoutNull(recvRaw)));
+            if (rangeElem != null) {
+                String mName = ScopeAnalysis.selectorName(sel);
+                Method rangeMethod =
+                        DispatchTargetDeriver.resolveRangeJavaMethod(rangeElem, mName, args.size());
+                if (rangeMethod != null) {
+                    TypedExpr recv = b.buildExpr(sel.nonOrExpr());
+                    TypedExpr.JavaMemberRef ref =
+                            new TypedExpr.JavaMemberRef(
+                                    rangeMethod.getDeclaringClass(),
+                                    mName,
+                                    rangeMethod,
+                                    null,
+                                    false);
+                    return new TypedExpr.CallJava(
+                            b.nextNodeId++,
+                            recv,
+                            true,
+                            sel.safe != null,
+                            ref,
+                            false,
+                            calleeType,
+                            b.origin(ctx.nonOrExpr()),
+                            calleeSpan,
+                            calleeLine,
+                            calleeCheckedType,
+                            args,
+                            checkedType,
+                            TypedTreeEmitter.spanOf(sel.nonOrExpr()),
+                            callType,
+                            TypedTreeEmitter.spanOf(ctx),
+                            b.origin(ctx));
+                }
+            }
         }
 
         if (calleeType instanceof Type.ArrayOfFactory aof) {
@@ -289,6 +354,59 @@ final class TypedCallAndPatternEmitter {
             return false;
         }
         return true;
+    }
+
+    private static boolean hasSpreadArg(List<TypedExpr.CallArg> args) {
+        for (TypedExpr.CallArg arg : args) {
+            if (arg.isSpread()) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static TypedExpr.CollectionReceiverKind classifyCollectionReceiver(Type recvType) {
+        if (recvType == null) {
+            return null;
+        }
+        Type base = TypeAlgebra.unwrapFrozen(Type.withoutNull(recvType));
+        if (base instanceof Type.JavaInstance ji) {
+            Class<?> c = ji.type();
+            if (java.util.List.class.isAssignableFrom(c)) {
+                return TypedExpr.CollectionReceiverKind.LIST;
+            }
+            if (java.util.SortedSet.class.isAssignableFrom(c)) {
+                return TypedExpr.CollectionReceiverKind.SORTEDSET;
+            }
+            if (java.util.Set.class.isAssignableFrom(c)) {
+                return TypedExpr.CollectionReceiverKind.SET;
+            }
+            if (java.util.SortedMap.class.isAssignableFrom(c)) {
+                return TypedExpr.CollectionReceiverKind.SORTEDMAP;
+            }
+            if (java.util.Map.class.isAssignableFrom(c)) {
+                return TypedExpr.CollectionReceiverKind.MAP;
+            }
+            if (java.util.Map.Entry.class.isAssignableFrom(c)) {
+                return TypedExpr.CollectionReceiverKind.ENTRY;
+            }
+            if (java.util.Collection.class.isAssignableFrom(c)) {
+                return TypedExpr.CollectionReceiverKind.COLLECTION;
+            }
+        }
+        return null;
+    }
+
+    private static CoreCollectionSpec specForReceiverKind(TypedExpr.CollectionReceiverKind kind) {
+        return switch (kind) {
+            case LIST -> CoreCollectionSpec.LIST;
+            case SET -> CoreCollectionSpec.SET;
+            case SORTEDSET -> CoreCollectionSpec.SORTEDSET;
+            case MAP -> CoreCollectionSpec.MAP;
+            case SORTEDMAP -> CoreCollectionSpec.SORTEDMAP;
+            case ENTRY -> CoreCollectionSpec.ENTRY;
+            case COLLECTION -> null;
+        };
     }
 
     private List<TypedExpr.CallArg> buildCallArgs(BabbleParser.CallContext ctx) {

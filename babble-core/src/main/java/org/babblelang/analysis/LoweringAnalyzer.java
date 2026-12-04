@@ -444,6 +444,7 @@ final class LoweringAnalyzer {
         return expr instanceof TypedExpr.CallBabble
                 || expr instanceof TypedExpr.CallMethod
                 || expr instanceof TypedExpr.CallJava
+                || expr instanceof TypedExpr.CallCollection
                 || expr instanceof TypedExpr.CallSuper
                 || expr instanceof TypedExpr.InvokeValue
                 || expr instanceof TypedExpr.NewBabble
@@ -640,16 +641,19 @@ final class LoweringAnalyzer {
         TypedExpr cur = expr;
         while (true) {
             cur = DispatchTargetDeriver.unwrapSingleExprBlock(cur);
-            if (cur instanceof TypedExpr.InvokeValue iv
-                    && DispatchTargetDeriver.unwrapWiden(iv.calleeExpr())
-                            instanceof TypedExpr.FieldRead fr
-                    && !fr.safeNull()
-                    && fr.receiver() != null) {
-                String name = fr.fieldName();
-                List<TypedExpr.CallArg> args = iv.args();
+            if (cur instanceof TypedExpr.CallJava cj
+                    && cj.hasReceiverSelector()
+                    && !cj.safeNull()
+                    && cj.receiver() != null
+                    && Type.rangeElement(
+                                    TypeAlgebra.unwrapFrozen(
+                                            Type.withoutNull(cj.receiver().type())))
+                            != null) {
+                String name = cj.member().name();
+                List<TypedExpr.CallArg> args = cj.args();
                 if ("reversed".equals(name) && args.isEmpty()) {
                     descending = !descending;
-                    cur = fr.receiver();
+                    cur = cj.receiver();
                     continue;
                 }
                 if ("step".equals(name)
@@ -657,7 +661,7 @@ final class LoweringAnalyzer {
                         && args.size() == 1
                         && !args.get(0).isSpread()) {
                     stepExpr = args.get(0).expr();
-                    cur = fr.receiver();
+                    cur = cj.receiver();
                     continue;
                 }
             }

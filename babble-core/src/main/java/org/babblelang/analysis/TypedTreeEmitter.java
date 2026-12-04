@@ -851,12 +851,16 @@ final class TypedTreeEmitter {
                 rhs = maybeWrapWiden(rhs, assignWiden, ctx);
             }
         }
-        TypedExpr.ResolvedOperator resolvedOp = bindings.resolveOperatorDispatch(ctx, compoundOp);
-
+        String compoundMethodName = compoundOp != null ? Operators.method(compoundOp) : null;
         if (recvCtx == null) {
+            BindingId assignBinding = bindings.resolveRefBinding(ctx, name);
+            BindingInfo bi = assignBinding != null ? bindingInfos.get(assignBinding) : null;
+            Type lhsType = bi != null && bi.type() != null ? bi.type() : typeOf(ctx);
+            TypedExpr.ResolvedOperator resolvedOp =
+                    bindings.resolveOperatorDispatch(ctx, compoundMethodName, lhsType, typeOf(ctx));
             return new TypedExpr.Assign(
                     nextNodeId++,
-                    bindings.resolveRefBinding(ctx, name),
+                    assignBinding,
                     name,
                     compoundOp,
                     resolvedOp,
@@ -886,11 +890,26 @@ final class TypedTreeEmitter {
         }
         int ownerTid = -1;
         int fieldIdx = -1;
+        List<Type> fieldLhsTypes = new ArrayList<>();
         if (Type.withoutNull(recv.type()) instanceof Type.Instance inst) {
             ownerTid = typeNodeIds.getOrDefault(inst.node(), -1);
             TypeNode.Member m = MemberTypes.findMember(inst.node(), name);
             fieldIdx = m != null ? m.index : -1;
         }
+        if (compoundMethodName != null) {
+            for (Type m : Type.membersOf(TypeAlgebra.unwrapFrozen(recv.type()))) {
+                if (m instanceof Type.Instance inst) {
+                    TypeNode.Member mem = MemberTypes.findMember(inst.node(), name);
+                    if (mem != null) {
+                        fieldLhsTypes.add(checker.memberType(inst.node(), mem));
+                    }
+                }
+            }
+            fieldLhsTypes.add(typeOf(ctx));
+        }
+        TypedExpr.ResolvedOperator resolvedOp =
+                bindings.resolveOperatorDispatch(
+                        ctx, compoundMethodName, fieldLhsTypes.toArray(new Type[0]));
         return new TypedExpr.FieldWrite(
                 nextNodeId++,
                 recv,
@@ -1093,17 +1112,18 @@ final class TypedTreeEmitter {
                         : (ctx instanceof BabbleParser.BitNotContext bitNot
                                 ? bitNot.operand
                                 : ((BabbleParser.BooleanNotContext) ctx).nonOrExpr());
-        String opStr =
+        String opMethod =
                 switch (kind) {
-                    case NEGATE -> "-";
-                    case BIT_NOT -> "~";
-                    case NOT -> "not";
+                    case NEGATE -> Operators.NEGATE;
+                    case BIT_NOT -> Operators.BIT_NOT;
+                    case NOT -> null;
                 };
+        TypedExpr operand = buildExpr(operandCtx);
         return new TypedExpr.UnaryOp(
                 nextNodeId++,
                 kind,
-                buildExpr(operandCtx),
-                bindings.resolveOperatorDispatch(ctx, opStr),
+                operand,
+                bindings.resolveOperatorDispatch(ctx, opMethod, operand.type()),
                 spanOf(operandCtx),
                 typeOf(ctx),
                 spanOf(ctx),
@@ -1112,12 +1132,14 @@ final class TypedTreeEmitter {
 
     private TypedExpr buildBinaryOp(BabbleParser.BinaryOpContext ctx) {
         String op = ctx.op.getText();
+        TypedExpr left = buildExpr(ctx.left);
+        TypedExpr right = buildExpr(ctx.right);
         return new TypedExpr.BinaryOp(
                 nextNodeId++,
                 op,
-                buildExpr(ctx.left),
-                buildExpr(ctx.right),
-                bindings.resolveOperatorDispatch(ctx, op),
+                left,
+                right,
+                bindings.resolveOperatorDispatch(ctx, Operators.method(op), left.type()),
                 spanOf(ctx.left),
                 spanOf(ctx.right),
                 typeOf(ctx),
@@ -1126,12 +1148,14 @@ final class TypedTreeEmitter {
     }
 
     private TypedExpr buildBitOrOp(BabbleParser.BitOrOpContext ctx) {
+        TypedExpr left = buildExpr(ctx.left);
+        TypedExpr right = buildExpr(ctx.right);
         return new TypedExpr.BinaryOp(
                 nextNodeId++,
                 "|",
-                buildExpr(ctx.left),
-                buildExpr(ctx.right),
-                bindings.resolveOperatorDispatch(ctx, "|"),
+                left,
+                right,
+                bindings.resolveOperatorDispatch(ctx, Operators.method("|"), left.type()),
                 spanOf(ctx.left),
                 spanOf(ctx.right),
                 typeOf(ctx),

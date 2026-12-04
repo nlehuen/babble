@@ -358,6 +358,7 @@ final class ScpTerminationExtractor {
                 case TypedExpr.CallMethod cm -> walkCallMethod(cm, env);
                 case TypedExpr.InvokeValue iv -> walkInvokeValue(iv, env);
                 case TypedExpr.CallJava cj -> walkGenericCall(cj.receiver(), cj.args(), env);
+                case TypedExpr.CallCollection cc -> walkGenericCall(cc.receiver(), cc.args(), env);
                 case TypedExpr.CallSuper cs -> walkGenericCall(cs.superRef(), cs.args(), env);
                 case TypedExpr.NewBabble nb -> walkGenericCall(nb.classExpr(), nb.args(), env);
                 case TypedExpr.VarRef vr -> !varRefTargetsComponent(vr);
