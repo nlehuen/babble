@@ -29,23 +29,6 @@ export def isActiveInitTarget = fn io (inst: vals.InstanceVal): bool -> (
     same(activeInitStack.get(activeInitStack.size() - 1), inst)
 )
 
-def maybeWidenAnnotated = fn (shared v: Val, t: ast.TypeAst): Val -> (
-    if t is ast.SimpleTypeAst and ops.isNumber(v) then (
-        def vr = ops.numericRank(v)
-        def tr = match t.name
-            case "short" then (1)
-            case "int" then (2)
-            case "long" then (3)
-            case "float" then (4)
-            case "double" then (5)
-            else (-1)
-        if tr > vr and vr >= 0 then (
-            return ops.widenNumericToRank(v, tr)
-        )
-    )
-    v
-)
-
 def resolveInterfaceList = fn io (typeAsts: list of ast.TypeAst, env: Env): list of vals.InterfaceVal -> (
     def out: list of vals.InterfaceVal = list()
     for t in typeAsts then (
@@ -62,20 +45,51 @@ def resolveInterfaceList = fn io (typeAsts: list of ast.TypeAst, env: Env): list
     out
 )
 
-def evalStaticBlock = fn io (
+def tagMethodOwner = fn (shared v: Val, ownerClassId: int, ownerIfaceId: int): Val -> (
+    if v is vals.FnVal then (
+        return vals.FnVal(v.name, v.expr, v.closure, true, ownerClassId, ownerIfaceId, v.sourcePath)
+    )
+    if v is vals.OverloadVal then (
+        def tagged: list of Val = list()
+        for alt in v.alts then (
+            tagged.add(tagMethodOwner(alt, ownerClassId, ownerIfaceId))
+        )
+        return vals.OverloadVal(v.name, tagged)
+    )
+    v
+)
+
+def evalStaticBlockInto = fn io (
     shared block: ast.BlockExpr,
     env: Env,
+    shared thisVal: Val,
+    shared thisClass: vals.ClassVal?,
+    staticId: int,
     shared hook: CallHook,
     sourcePath: string?
-): int -> (
-    def staticEnv = env.childWithSource(sourcePath)
-    scopes.hoistExprs(block.exprs, staticEnv, false, sourcePath)
-    for stmt in block.exprs then (
-        hook.evalExprIn(stmt, staticEnv)
+): null -> (
+    def srcEnv = env.childWithSource(sourcePath)
+    def staticEnv = srcEnv.childWithThis(thisVal, thisClass)
+    try (
+        scopes.hoistExprs(block.exprs, staticEnv, false, sourcePath, true)
+        def sm = vals.getStaticMap(staticId)
+        for stmt in block.exprs then (
+            hook.evalExprIn(stmt, staticEnv)
+            if stmt is ast.DefExpr then (
+                def slot = staticEnv.findSlot(stmt.name)
+                if slot != null and slot.isSet then (
+                    sm.put(stmt.name, slot.value)
+                )
+            )
+        )
+        for e in staticEnv.collectAllSet().entrySet() then (
+            sm.put(e.getKey(), e.getValue())
+        )
+    ) finally (
+        envMod.releaseIfUncaptured(staticEnv)
+        envMod.releaseIfUncaptured(srcEnv)
     )
-    def statics = staticEnv.collectAllSet()
-    envMod.releaseIfUncaptured(staticEnv)
-    vals.allocStatics(statics)
+    null
 )
 
 def collectStaticMut = fn (block: ast.BlockExpr): set of string -> (
@@ -99,28 +113,25 @@ export def evalInterfaceExpr = fn io (
     def parents = resolveInterfaceList(ie.extendsList, env)
     def methods: map of (string, Val) = map()
     def absMethods: set of string = set()
-    for stmt in ie.body.exprs then (
-        if stmt is ast.DefExpr then (
-            if stmt.value == null then (
-                absMethods.add(stmt.name)
-            ) else (
-                def mv = hook.evalExprIn(stmt.value!, env)
-                methods.put(stmt.name, mv)
-            )
-        )
-    )
-    def staticId = if ie.staticBody != null then (
-        evalStaticBlock(ie.staticBody!, env, hook, sourcePath)
-    ) else (
-        vals.allocStatics(map())
-    )
+    def staticId = vals.allocStatics(map())
     def staticMut: set of string = if ie.staticBody != null then (
         collectStaticMut(ie.staticBody!)
     ) else (
         set()
     )
-    vals.InterfaceVal(
-        allocTypeId(),
+    def ifaceId = allocTypeId()
+    for stmt in ie.body.exprs then (
+        if stmt is ast.DefExpr then (
+            if stmt.value == null then (
+                absMethods.add(stmt.name)
+            ) else (
+                def mv = tagMethodOwner(hook.evalExprNamed(stmt.value!, env, stmt.name), -1, ifaceId)
+                methods.put(stmt.name, mv)
+            )
+        )
+    )
+    def iface = vals.InterfaceVal(
+        ifaceId,
         if nameHint != null then (nameHint) else ("<interface>"),
         ie,
         env,
@@ -131,6 +142,11 @@ export def evalInterfaceExpr = fn io (
         staticMut,
         sourcePath
     )
+    vals.registerInterface(iface)
+    if ie.staticBody != null then (
+        evalStaticBlockInto(ie.staticBody!, env, iface, null, staticId, hook, sourcePath)
+    )
+    iface
 )
 
 def buildClassMeta = fn io (
@@ -155,6 +171,8 @@ def buildClassMeta = fn io (
     def methods: map of (string, Val) = map()
     def privateMembers: set of string = set()
     def inits: list of vals.InitDecl = list()
+    def bodyInits: list of vals.InitDecl = list()
+    var hasNonFieldHeader = false
 
     ;; Header params that declare fields (records implicitly declare all params as def fields)
     for hp in headerParams then (
@@ -163,10 +181,13 @@ def buildClassMeta = fn io (
             fieldDecls.add(vals.FieldDecl(hp.name, hp.isVar and not isRecord, hp.isPrivate, hp.paramType, null, true))
             fieldIndex.put(hp.name, idx)
             if hp.isPrivate then (privateMembers.add(hp.name))
+        ) else (
+            hasNonFieldHeader = true
         )
     )
 
-    ;; Body declarations (fields, methods, inits)
+    ;; First pass: collect field decls, private members, and init decls
+    def methodStmts: list of ast.DefExpr = list()
     for stmt in body.exprs then (
         if stmt is ast.DefExpr then (
             if stmt.visibility == ast.VIS_EXPORT then (
@@ -176,8 +197,7 @@ def buildClassMeta = fn io (
                 privateMembers.add(stmt.name)
             )
             if not stmt.isVar and stmt.value != null and (stmt.value is ast.FnExpr or stmt.value is ast.OverloadExpr) then (
-                def mv = hook.evalExprIn(stmt.value!, env)
-                methods.put(stmt.name, mv)
+                methodStmts.add(stmt)
             ) else (
                 if fieldIndex.containsKey(stmt.name) then (
                     vals.runtimeErrorAt("Duplicate member: " + stmt.name, stmt.span, sourcePath)
@@ -187,23 +207,29 @@ def buildClassMeta = fn io (
                 fieldIndex.put(stmt.name, idx)
             )
         ) else if stmt is ast.InitExpr then (
-            inits.add(vals.InitDecl(stmt.isPrivate, stmt))
+            if stmt.params == null then (
+                bodyInits.add(vals.InitDecl(stmt.isPrivate, stmt))
+            ) else (
+                inits.add(vals.InitDecl(stmt.isPrivate, stmt))
+            )
         )
     )
 
-    def staticId = if staticBody != null then (
-        evalStaticBlock(staticBody, env, hook, sourcePath)
-    ) else (
-        vals.allocStatics(map())
-    )
+    def staticId = vals.allocStatics(map())
     def staticMut: set of string = if staticBody != null then (
         collectStaticMut(staticBody)
     ) else (
         set()
     )
 
-    vals.ClassVal(
-        allocTypeId(),
+    def clsId = allocTypeId()
+    for ms in methodStmts then (
+        def mv = tagMethodOwner(hook.evalExprNamed(ms.value!, env, ms.name), clsId, -1)
+        methods.put(ms.name, mv)
+    )
+
+    def cls = vals.ClassVal(
+        clsId,
         name,
         isRecord,
         isObject,
@@ -218,10 +244,18 @@ def buildClassMeta = fn io (
         methods,
         privateMembers,
         inits,
+        bodyInits,
+        hasNonFieldHeader,
         staticId,
         staticMut,
         sourcePath
     )
+
+    if staticBody != null then (
+        evalStaticBlockInto(staticBody, env, cls, cls, staticId, hook, sourcePath)
+    )
+
+    cls
 )
 
 export def evalClassExpr = fn io (
@@ -300,11 +334,57 @@ def runFieldInitializers = fn io (
         if not fd.fromHeader and not vals.instIsFieldSet(inst, i) and fd.initExpr != null then (
             var v = hook.evalExprIn(fd.initExpr!, initEnv)
             if fd.typeAnn != null then (
-                v = maybeWidenAnnotated(v, fd.typeAnn!)
+                v = objs.maybeWidenAnnotated(v, fd.typeAnn!, initEnv)
+                v = objs.maybeWrapAdaptedFn(v, fd.typeAnn!, initEnv)
             )
             vals.instSetField(inst, i, v)
         )
         i += 1
+    )
+    null
+)
+
+def runPrimaryInit = fn io (
+    shared cls: vals.ClassVal,
+    shared inst: vals.InstanceVal,
+    shared args: list of Val,
+    names: list of string?,
+    shared hook: CallHook
+): null -> (
+    def closureEnv = envMod.asEnv(cls.closure)
+    def fnParams = classParamsToFnParams(cls.headerParams)
+    def initEnv = objs.createCallEnv(fnParams, cls.headerKwOnlyStart, args, names, closureEnv, inst, cls, null, hook)
+    if cls.hasNonFieldHeaderParams then (
+        envMod.markCaptured(initEnv)
+        vals.instSetEnv(inst, initEnv)
+    )
+    activeInitStack.add(inst)
+    try (
+        var fi = 0
+        while fi < cls.fieldDecls.size() then (
+            def fd = cls.fieldDecls.get(fi)
+            if fd.fromHeader then (
+                vals.instSetField(inst, fi, initEnv.getVal(fd.name))
+            )
+            fi += 1
+        )
+        runFieldInitializers(cls, inst, initEnv, hook)
+        for bInit in cls.bodyInits then (
+            def bEnv = initEnv.childWithSource(cls.sourcePath)
+            try (
+                scopes.hoistExprs(bInit.expr.body.exprs, bEnv, false, cls.sourcePath)
+                for stmt in bInit.expr.body.exprs then (
+                    hook.evalExprIn(stmt, bEnv)
+                )
+            ) finally (
+                envMod.releaseIfUncaptured(bEnv)
+            )
+        )
+    ) finally (
+        if not activeInitStack.isEmpty() then (
+            activeInitStack.remove(activeInitStack.size() - 1)
+        )
+        envMod.releaseIfUncaptured(initEnv)
     )
     null
 )
@@ -359,8 +439,12 @@ def runInitBody = fn io (
                     dNames.add(ca.label)
                 )
             )
-            def targetInit = objs.resolveInitOverload(cls, dArgs, dNames)
-            runInitBody(cls, inst, targetInit, dArgs, dNames, hook)
+            def targetInit = objs.resolveCtorChoice(cls, dArgs, dNames)
+            if targetInit == null then (
+                runPrimaryInit(cls, inst, dArgs, dNames, hook)
+            ) else (
+                runInitBody(cls, inst, targetInit!, dArgs, dNames, hook)
+            )
             var j = delegIdx + 1
             while j < stmts.size() then (
                 hook.evalExprIn(stmts.get(j), initEnv)
@@ -383,7 +467,7 @@ def runInitBody = fn io (
 )
 
 def hasOnlyHeaderRecordFields = fn (cls: vals.ClassVal): bool -> (
-    if not cls.isRecord or not cls.inits.isEmpty() then (return false)
+    if not cls.isRecord or not cls.inits.isEmpty() or not cls.bodyInits.isEmpty() then (return false)
     for fd in cls.fieldDecls then (
         if not fd.fromHeader or fd.isVar then (return false)
     )
@@ -410,25 +494,14 @@ export def constructInstance = fn io (
     )
 
     def inst = vals.newMutableInstance(cls, cls.fieldDecls.size())
-    if not cls.inits.isEmpty() then (
-        def chosen = objs.resolveInitOverload(cls, args, names)
-        runInitBody(cls, inst, chosen, args, names, hook)
+    if cls.inits.isEmpty() then (
+        runPrimaryInit(cls, inst, args, names, hook)
     ) else (
-        def closureEnv = envMod.asEnv(cls.closure)
-        def fnParams = classParamsToFnParams(cls.headerParams)
-        def initEnv = objs.createCallEnv(fnParams, cls.headerKwOnlyStart, args, names, closureEnv, inst, cls, null, hook)
-        try (
-            var fi = 0
-            while fi < cls.fieldDecls.size() then (
-                def fd = cls.fieldDecls.get(fi)
-                if fd.fromHeader then (
-                    vals.instSetField(inst, fi, initEnv.getVal(fd.name))
-                )
-                fi += 1
-            )
-            runFieldInitializers(cls, inst, initEnv, hook)
-        ) finally (
-            envMod.releaseIfUncaptured(initEnv)
+        def chosen = objs.resolveCtorChoice(cls, args, names)
+        if chosen == null then (
+            runPrimaryInit(cls, inst, args, names, hook)
+        ) else (
+            runInitBody(cls, inst, chosen!, args, names, hook)
         )
     )
     inst

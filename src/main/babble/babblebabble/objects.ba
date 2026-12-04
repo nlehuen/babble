@@ -34,10 +34,10 @@ export def classImplements = fn (cls: vals.ClassVal, targetId: int): bool -> (
 export def resolveNamedType = fn io (name: string, env: Env): Val? -> (
     def dot = name.indexOf(".")
     if dot < 0 then (
-        return env.lookup(name)
+        return env.lookupIfSet(name)
     )
     def parts = vals.splitLiteral(name, ".")
-    var cur: Val? = env.lookup(parts.get(0))
+    var cur: Val? = env.lookupIfSet(parts.get(0))
     var i = 1
     while i < parts.size() and cur != null then (
         def seg = parts.get(i)
@@ -59,27 +59,35 @@ export def resolveNamedType = fn io (name: string, env: Env): Val? -> (
     cur
 )
 
-export def makeArrayCtor = fn io (elemType: ast.TypeAst, env: Env): vals.ArrayCtorVal -> (
+export def makeArrayCtor = fn io (shared elemType: ast.TypeAst, env: Env): vals.ArrayCtorVal -> (
     if elemType is ast.SimpleTypeAst then (
+        def nullable = elemType.nullMod == ast.NULL_NULLABLE
         if elemType.name == "array" and not elemType.typeArgs.isEmpty() then (
             def inner = makeArrayCtor(elemType.typeArgs.get(0), env)
-            return vals.ArrayCtorVal(elemType, "array of " + inner.elemTag, inner.elemTypeVal, inner.nestedDims + 1)
+            return vals.ArrayCtorVal(elemType, "array of " + inner.elemTag, inner.elemTypeVal, inner.nestedDims + 1, nullable)
         )
         def resolved = resolveNamedType(elemType.name, env)
         if resolved != null and resolved is vals.TypeVal then (
-            return makeArrayCtor(resolved.typeAst, envMod.asEnv(resolved.env))
+            def inner = makeArrayCtor(resolved.typeAst, envMod.asEnv(resolved.env))
+            return vals.ArrayCtorVal(inner.elemType, inner.elemTag, inner.elemTypeVal, inner.nestedDims, nullable or inner.elemNullable)
         )
-        return vals.ArrayCtorVal(elemType, elemType.name, resolved, 0)
+        return vals.ArrayCtorVal(elemType, elemType.name, resolved, 0, nullable)
     )
-    vals.ArrayCtorVal(elemType, "any", null, 0)
+    vals.ArrayCtorVal(elemType, "any", null, 0, true)
+)
+
+def isKnownBuiltinTypeName = fn (name: string): bool -> (
+    match name
+        case "byte" | "short" | "int" | "long" | "float" | "double" | "bool" | "char" | "string" | "any" | "null" | "nothing" | "list" | "set" | "sortedset" | "map" | "sortedmap" | "entry" | "range" | "exception" | "array" then (true)
+        else (false)
 )
 
 def isCallableVal = fn (v: Val): bool -> (
     v is vals.FnVal or v is vals.BoundMethodVal or v is vals.OverloadVal or v is vals.NativeVal or
-        (v is vals.ClassVal and not v.isObject) or v is vals.CoreCtorVal or v is vals.ArrayCtorVal
+        v is vals.AdaptedFnVal or (v is vals.ClassVal and not v.isObject) or v is vals.CoreCtorVal or v is vals.ArrayCtorVal
 )
 
-export def checkType = fn io (v: Val, t: ast.TypeAst, env: Env): bool -> (
+export def checkType = fn io (v: Val, shared t: ast.TypeAst, env: Env): bool -> (
     if t is ast.NullTypeAst then (
         return v is vals.NullVal
     )
@@ -135,6 +143,10 @@ export def checkType = fn io (v: Val, t: ast.TypeAst, env: Env): bool -> (
                 if t.typeArgs.isEmpty() then (return true)
                 def expected = makeArrayCtor(t.typeArgs.get(0), env)
                 if expected.elemTag == "any" then (return true)
+                if expected.elemTypeVal == null and not isKnownBuiltinTypeName(expected.elemTag) then (
+                    return true
+                )
+                if v.elemTag == "any" and vals.arrayItems(v).isEmpty() then (return true)
                 return v.elemTag == expected.elemTag and v.nestedDims == expected.nestedDims
             )
             else (
@@ -195,7 +207,7 @@ def targetNumericRank = fn (t: ast.TypeAst): int -> (
     ) else (-1)
 )
 
-export def castValue = fn io (v: Val, t: ast.TypeAst, env: Env): Val -> (
+export def castValue = fn io (v: Val, shared t: ast.TypeAst, env: Env): Val -> (
     if checkType(v, t, env) then (
         return v
     )
@@ -228,29 +240,194 @@ def findRestIndex = fn (params: list of ast.ParamAst): int -> (
     -1
 )
 
-def scoreArgType = fn io (v: Val, pt: ast.TypeAst?, env: Env): int -> (
-    if pt == null then (return 1)
-    if pt is ast.SimpleTypeAst and pt.name == "any" then (
-        if pt.nullMod == ast.NULL_NULLABLE or not (v is vals.NullVal) then (return 1)
+export def maybeWidenAnnotated = fn io (shared v: Val, shared t: ast.TypeAst, env: Env): Val -> (
+    if t is ast.ParenTypeAst then (
+        return maybeWidenAnnotated(v, t.inner, env)
+    )
+    if t is ast.SimpleTypeAst then (
+        if ops.isNumber(v) then (
+            def vr = ops.numericRank(v)
+            def tr = targetNumericRank(t)
+            if tr > vr and vr >= 0 then (
+                return ops.widenNumericToRank(v, tr)
+            )
+        )
+        if not isKnownBuiltinTypeName(t.name) then (
+            def resolved = resolveNamedType(t.name, env)
+            if resolved != null and resolved is vals.TypeVal then (
+                return maybeWidenAnnotated(v, resolved.typeAst, envMod.asEnv(resolved.env))
+            )
+        )
+        return v
+    )
+    if t is ast.UnionTypeAst then (
+        if checkType(v, t, env) then (return v)
+        if ops.isNumber(v) then (
+            for m in t.members then (
+                def widened = maybeWidenAnnotated(v, m, env)
+                if not same(widened, v) then (
+                    return widened
+                )
+            )
+        )
+        return v
+    )
+    v
+)
+
+export def maybeWrapAdaptedFn = fn io (shared v: Val, shared t: ast.TypeAst, env: Env): Val -> (
+    if t is ast.ParenTypeAst then (
+        return maybeWrapAdaptedFn(v, t.inner, env)
+    )
+    if t is ast.SimpleTypeAst and not isKnownBuiltinTypeName(t.name) then (
+        def resolved = resolveNamedType(t.name, env)
+        if resolved != null and resolved is vals.TypeVal then (
+            return maybeWrapAdaptedFn(v, resolved.typeAst, envMod.asEnv(resolved.env))
+        )
+    )
+    if t is ast.FnTypeAst and isCallableVal(v) then (
+        var hasNamed = false
+        for p in t.params then (
+            if p.name != null then (
+                hasNamed = true
+                break
+            )
+        )
+        if hasNamed then (
+            return vals.AdaptedFnVal(v, t)
+        )
+    )
+    v
+)
+
+export def resolveArrayCtorForType = fn io (shared t: ast.TypeAst, env: Env): vals.ArrayCtorVal? -> (
+    if t is ast.ParenTypeAst then (
+        return resolveArrayCtorForType(t.inner, env)
+    )
+    if t is ast.SimpleTypeAst then (
+        if t.name == "array" and not t.typeArgs.isEmpty() then (
+            return makeArrayCtor(t.typeArgs.get(0), env)
+        )
+        if not isKnownBuiltinTypeName(t.name) then (
+            def resolved = resolveNamedType(t.name, env)
+            if resolved != null and resolved is vals.TypeVal then (
+                return resolveArrayCtorForType(resolved.typeAst, envMod.asEnv(resolved.env))
+            )
+        )
+    )
+    null
+)
+
+def unionSize = fn io (t: ast.TypeAst, env: Env): int -> (
+    if t is ast.ParenTypeAst then (return unionSize(t.inner, env))
+    if t is ast.UnionTypeAst then (
+        var sum = 0
+        for m in t.members then (sum += unionSize(m, env))
+        return sum
+    )
+    if t is ast.SimpleTypeAst and not isKnownBuiltinTypeName(t.name) then (
+        def resolved = resolveNamedType(t.name, env)
+        if resolved != null and resolved is vals.TypeVal then (
+            return unionSize(resolved.typeAst, envMod.asEnv(resolved.env))
+        )
+    )
+    1
+)
+
+def scoreArgType = fn io (v: Val, shared pt: ast.TypeAst?, env: Env): int -> (
+    if pt == null then (return 10)
+    if pt is ast.ParenTypeAst then (
+        if pt.nullMod == ast.NULL_NULLABLE and v is vals.NullVal then (return 90)
+        return scoreArgType(v, pt.inner, env)
+    )
+    if pt is ast.UnionTypeAst then (
+        var best = -1
+        for m in pt.members then (
+            def sc = scoreArgType(v, m, env)
+            if sc > best then (best = sc)
+        )
+        if best < 0 then (return -1)
+        def us = unionSize(pt, env)
+        if best >= 50 then (return best - us)
+        return best
+    )
+    if pt is ast.SimpleTypeAst then (
+        if pt.name == "any" then (
+            if pt.nullMod == ast.NULL_NULLABLE or not (v is vals.NullVal) then (return 10)
+            return -1
+        )
+        if pt.name == "array" then (
+            if not checkType(v, pt, env) then (return -1)
+            if pt.typeArgs.isEmpty() then (return 70)
+            def expected = makeArrayCtor(pt.typeArgs.get(0), env)
+            if expected.elemTag == "any" then (return 75)
+            if expected.elemTypeVal == null and not isKnownBuiltinTypeName(expected.elemTag) then (return 80)
+            return 100
+        )
+        if not isKnownBuiltinTypeName(pt.name) then (
+            def resolved = resolveNamedType(pt.name, env)
+            if resolved == null then (
+                if pt.nullMod == ast.NULL_NULLABLE or not (v is vals.NullVal) then (return 20)
+                return -1
+            )
+            if resolved is vals.TypeVal then (
+                if pt.nullMod == ast.NULL_NULLABLE and v is vals.NullVal then (return 90)
+                return scoreArgType(v, resolved.typeAst, envMod.asEnv(resolved.env))
+            )
+            if resolved is vals.InterfaceVal then (
+                if checkType(v, pt, env) then (return 50)
+                return -1
+            )
+        )
+        if checkType(v, pt, env) then (
+            if pt.name == "list" and v is vals.ListVal and not pt.typeArgs.isEmpty() then (
+                def items = vals.listItems(v)
+                if not items.isEmpty() then (
+                    if not checkType(items.get(0), pt.typeArgs.get(0), env) then (return -1)
+                ) else (
+                    return 85
+                )
+            )
+            if (pt.name == "set" or pt.name == "sortedset") and v is vals.SetVal and not pt.typeArgs.isEmpty() then (
+                def items = vals.setItems(v)
+                if not items.isEmpty() then (
+                    if not checkType(items.get(0), pt.typeArgs.get(0), env) then (return -1)
+                ) else (
+                    return 85
+                )
+            )
+            if pt.name == "entry" and v is vals.EntryVal and pt.typeArgs.size() == 2 then (
+                def pair = vals.entryPair(v)
+                if not checkType(pair.key, pt.typeArgs.get(0), env) or not checkType(pair.value, pt.typeArgs.get(1), env) then (
+                    return -1
+                )
+            )
+            return 100
+        )
+        def tr = targetNumericRank(pt)
+        def vr = ops.numericRank(v)
+        if tr >= 0 and vr >= 0 and vr < tr then (
+            return 40 - (tr - vr)
+        )
         return -1
     )
-    if checkType(v, pt, env) then (
-        if pt is ast.SimpleTypeAst then (
-            def resolved = resolveNamedType(pt.name, env)
-            if resolved != null and resolved is vals.InterfaceVal then (return 2)
+    if pt is ast.FnTypeAst then (
+        if not isCallableVal(v) then (return -1)
+        if v is vals.FnVal then (
+            def expectedArity = pt.params.size()
+            def actualArity = v.expr.params.size()
+            if actualArity == expectedArity then (return 100)
+            if findRestIndex(v.expr.params) >= 0 then (return 80)
+            return -1
         )
-        return 3
+        return 90
     )
-    def tr = targetNumericRank(pt)
-    def vr = ops.numericRank(v)
-    if tr >= 0 and vr >= 0 and vr < tr then (
-        return 2
-    )
+    if checkType(v, pt, env) then (return 100)
     -1
 )
 
 export def scoreCallFit = fn io (
-    params: list of ast.ParamAst,
+    shared params: list of ast.ParamAst,
     kwOnlyStart: int,
     args: list of Val,
     names: list of string?,
@@ -316,6 +493,45 @@ export def scoreCallFit = fn io (
     if restIdx < 0 then (totalScore * 10 + 5) else (totalScore * 10)
 )
 
+def findIfaceParamIndex = fn (iface: vals.InterfaceVal, methodName: string, paramName: string): int -> (
+    for stmt in iface.expr.body.exprs then (
+        if stmt is ast.DefExpr and stmt.name == methodName then (
+            if stmt.typeAnn != null then (
+                def ta = stmt.typeAnn!
+                if ta is ast.FnTypeAst then (
+                    var i = 0
+                    while i < ta.params.size() then (
+                        def pn = ta.params.get(i).name
+                        if pn != null and pn! == paramName then (return i)
+                        i += 1
+                    )
+                )
+            )
+            if stmt.value != null then (
+                def sv = stmt.value!
+                if sv is ast.FnExpr then (
+                    def idx = findParamIndex(sv.params, paramName)
+                    if idx >= 0 then (return idx)
+                )
+            )
+        )
+    )
+    for p in iface.parents then (
+        def idx = findIfaceParamIndex(p, methodName, paramName)
+        if idx >= 0 then (return idx)
+    )
+    -1
+)
+
+def findClassIfaceParamIndex = fn (cls: vals.ClassVal?, methodName: string?, paramName: string): int -> (
+    if cls == null or methodName == null then (return -1)
+    for iface in cls.interfaces then (
+        def idx = findIfaceParamIndex(iface, methodName!, paramName)
+        if idx >= 0 then (return idx)
+    )
+    -1
+)
+
 export def createCallEnv = fn io (
     shared params: list of ast.ParamAst,
     kwOnlyStart: int,
@@ -325,10 +541,45 @@ export def createCallEnv = fn io (
     shared thisVal: Val?,
     shared thisClass: vals.ClassVal?,
     shared recurseVal: Val?,
-    shared hook: CallHook
+    shared hook: CallHook,
+    shared thisIface: vals.InterfaceVal? = null,
+    methodName: string? = null
 ): Env -> (
     def n = params.size()
     def restIdx = findRestIndex(params)
+
+    ;; Fast path: exact positional call with no named args, no rest param, no kw-only
+    if restIdx < 0 and kwOnlyStart < 0 and args.size() == n then (
+        var anyNamed = false
+        var ni = 0
+        while ni < names.size() then (
+            if names.get(ni) != null then (anyNamed = true; break)
+            ni += 1
+        )
+        if not anyNamed then (
+            def callEnv = if thisVal != null then (
+                parentEnv.childWithThisIface(thisVal, thisClass, thisIface)
+            ) else (
+                parentEnv.child()
+            )
+            if recurseVal != null then (
+                callEnv.defineLocal("recurse", recurseVal, true, false)
+            )
+            var k = 0
+            while k < n then (
+                def p = params.get(k)
+                var v = args.get(k)
+                if p.paramType != null then (
+                    v = maybeWidenAnnotated(v, p.paramType!, parentEnv)
+                    v = maybeWrapAdaptedFn(v, p.paramType!, parentEnv)
+                )
+                callEnv.defineLocal(p.name, v, not p.isVar, false)
+                k += 1
+            )
+            return callEnv
+        )
+    )
+
     def bound: list of int = list()
     var i = 0
     while i < n then (
@@ -362,8 +613,11 @@ export def createCallEnv = fn io (
             bound.set(posIdx, j)
             posIdx += 1
         ) else (
-            def pi = findParamIndex(params, nm)
-            if pi < 0 or pi == restIdx then (
+            var pi = findParamIndex(params, nm)
+            if pi < 0 then (
+                pi = findClassIfaceParamIndex(thisClass, methodName, nm)
+            )
+            if pi < 0 or pi >= n or pi == restIdx then (
                 vals.runtimeError("Unknown named argument: " + nm)
             )
             if bound.get(pi) >= 0 then (
@@ -380,7 +634,7 @@ export def createCallEnv = fn io (
     )
 
     def callEnv = if thisVal != null then (
-        parentEnv.childWithThis(thisVal, thisClass)
+        parentEnv.childWithThisIface(thisVal, thisClass, thisIface)
     ) else (
         parentEnv.child()
     )
@@ -395,11 +649,8 @@ export def createCallEnv = fn io (
         ) else if bound.get(k) >= 0 then (
             var v = args.get(bound.get(k))
             if p.paramType != null then (
-                def tr = targetNumericRank(p.paramType!)
-                def vr = ops.numericRank(v)
-                if tr >= 0 and vr >= 0 and vr < tr then (
-                    v = ops.widenNumericToRank(v, tr)
-                )
+                v = maybeWidenAnnotated(v, p.paramType!, parentEnv)
+                v = maybeWrapAdaptedFn(v, p.paramType!, parentEnv)
             )
             callEnv.defineLocal(p.name, v, not p.isVar, false)
         ) else if p.defaultValue != null then (
@@ -413,7 +664,224 @@ export def createCallEnv = fn io (
     callEnv
 )
 
-export def resolveOverload = fn io (ov: vals.OverloadVal, args: list of Val, names: list of string?): Val -> (
+def unwrapType = fn io (shared t: ast.TypeAst, env: Env): ast.TypeAst -> (
+    if t is ast.ParenTypeAst then (return unwrapType(t.inner, env))
+    if t is ast.SimpleTypeAst and not isKnownBuiltinTypeName(t.name) then (
+        def resolved = resolveNamedType(t.name, env)
+        if resolved != null and resolved is vals.TypeVal then (
+            return unwrapType(resolved.typeAst, envMod.asEnv(resolved.env))
+        )
+    )
+    t
+)
+
+def canAdaptSpreadToParam = fn io (shared pt: ast.TypeAst?, env: Env): bool -> (
+    if pt == null then (return false)
+    def u = unwrapType(pt!, env)
+    if u is ast.SimpleTypeAst then (
+        if u.name == "list" or u.name == "set" or u.name == "sortedset" or u.name == "array" or u.name == "Iterable" or u.name == "java.lang.Iterable" then (
+            return true
+        )
+    )
+    false
+)
+
+def adaptSpreadToType = fn io (shared v: Val, shared pt: ast.TypeAst, env: Env, shared hook: CallHook): Val -> (
+    def u = unwrapType(pt, env)
+    if u is ast.SimpleTypeAst then (
+        if u.name == "list" then (
+            return cols.evalCoreCtorMethod("list", "from", list(v), hook)
+        )
+        if u.name == "set" then (
+            return cols.evalCoreCtorMethod("set", "from", list(v), hook)
+        )
+        if u.name == "sortedset" then (
+            return cols.evalCoreCtorMethod("sortedset", "from", list(v), hook)
+        )
+        if u.name == "array" then (
+            def ctor = if not u.typeArgs.isEmpty() then (
+                makeArrayCtor(u.typeArgs.get(0), env)
+            ) else (
+                vals.ArrayCtorVal(u, "any", null, 0, true)
+            )
+            return cols.evalArrayCtorMethod(ctor, "from", list(v), hook)
+        )
+        if u.name == "Iterable" or u.name == "java.lang.Iterable" then (
+            if v is vals.ListVal or v is vals.SetVal or v is vals.ArrayVal or v is vals.RangeVal or v is vals.InstanceVal then (
+                return v
+            )
+            return cols.evalCoreCtorMethod("list", "from", list(v), hook)
+        )
+    )
+    v
+)
+
+export def tryAdaptSpreads = fn io (
+    shared params: list of ast.ParamAst,
+    kwOnlyStart: int,
+    shared rawVals: list of Val,
+    rawNames: list of string?,
+    rawSpreads: list of bool,
+    defEnv: Env,
+    shared hook: CallHook
+): (list of Val)? -> (
+    if findRestIndex(params) >= 0 then (return null)
+    if rawVals.size() > params.size() then (return null)
+    def out: list of Val = list()
+    var posIdx = 0
+    var j = 0
+    while j < rawVals.size() then (
+        def nm: string? = if j < rawNames.size() then (rawNames.get(j)) else (null)
+        def pi = if nm != null then (findParamIndex(params, nm!)) else (posIdx)
+        if pi < 0 or pi >= params.size() then (return null)
+        if nm == null then (posIdx += 1)
+        if rawSpreads.get(j) then (
+            def pt = params.get(pi).paramType
+            if not canAdaptSpreadToParam(pt, defEnv) then (return null)
+            out.add(adaptSpreadToType(rawVals.get(j), pt!, defEnv, hook))
+        ) else (
+            out.add(rawVals.get(j))
+        )
+        j += 1
+    )
+    out
+)
+
+export def countExactSpreadMatches = fn io (
+    shared params: list of ast.ParamAst,
+    shared rawVals: list of Val,
+    rawNames: list of string?,
+    rawSpreads: list of bool,
+    defEnv: Env
+): int -> (
+    var bonus = 0
+    var posIdx = 0
+    var j = 0
+    while j < rawVals.size() then (
+        def nm: string? = if j < rawNames.size() then (rawNames.get(j)) else (null)
+        def pi = if nm != null then (findParamIndex(params, nm!)) else (posIdx)
+        if nm == null then (posIdx += 1)
+        if pi >= 0 and pi < params.size() and rawSpreads.get(j) then (
+            def pt = params.get(pi).paramType
+            if pt != null and checkType(rawVals.get(j), pt!, defEnv) then (
+                bonus += 1
+            )
+        )
+        j += 1
+    )
+    bonus
+)
+
+export def invokeAdaptedFn = fn io (
+    shared adapted: vals.AdaptedFnVal,
+    shared args: list of Val,
+    names: list of string?,
+    shared hook: CallHook
+): Val -> (
+    var hasNamed = false
+    for nm in names then (
+        if nm != null then (hasNamed = true; break)
+    )
+    if not hasNamed then (
+        return hook.invoke(adapted.inner, args, names)
+    )
+    def fparams = adapted.fnType.params
+    def n = fparams.size()
+    def innerFn: vals.FnVal? = if adapted.inner is vals.FnVal then (
+        adapted.inner as vals.FnVal
+    ) else if adapted.inner is vals.BoundMethodVal and (adapted.inner as vals.BoundMethodVal).method is vals.FnVal then (
+        (adapted.inner as vals.BoundMethodVal).method as vals.FnVal
+    ) else (
+        null
+    )
+    if innerFn != null then (
+        def iparams = innerFn!.expr.params
+        var fRestIdx = -1
+        var ri = 0
+        while ri < n then (
+            if fparams.get(ri).restKind != ast.REST_NONE then (fRestIdx = ri; break)
+            ri += 1
+        )
+        def mappedNames: list of string? = list()
+        var j = 0
+        while j < args.size() then (
+            def nm: string? = if j < names.size() then (names.get(j)) else (null)
+            if nm == null then (
+                mappedNames.add(null)
+            ) else (
+                var pi = -1
+                var k = 0
+                while k < n then (
+                    def pn = fparams.get(k).name
+                    if pn != null and pn! == nm! then (pi = k; break)
+                    k += 1
+                )
+                if pi < 0 then (
+                    vals.runtimeError("Unknown named argument: " + nm!)
+                )
+                if fRestIdx >= 0 and pi > fRestIdx then (
+                    mappedNames.add(nm!)
+                ) else if pi < iparams.size() then (
+                    mappedNames.add(iparams.get(pi).name)
+                ) else (
+                    mappedNames.add(nm!)
+                )
+            )
+            j += 1
+        )
+        return hook.invoke(adapted.inner, args, mappedNames)
+    )
+    def slotVals: list of Val = list()
+    def slotSet: list of bool = list()
+    var i = 0
+    while i < n then (
+        slotVals.add(vals.NULL_VAL)
+        slotSet.add(false)
+        i += 1
+    )
+    var posIdx = 0
+    var j = 0
+    while j < args.size() then (
+        def nm: string? = if j < names.size() then (names.get(j)) else (null)
+        if nm == null then (
+            if posIdx < n then (
+                slotVals.set(posIdx, args.get(j))
+                slotSet.set(posIdx, true)
+                posIdx += 1
+            )
+        ) else (
+            var pi = -1
+            var k = 0
+            while k < n then (
+                def pn = fparams.get(k).name
+                if pn != null and pn! == nm! then (pi = k; break)
+                k += 1
+            )
+            if pi < 0 then (
+                vals.runtimeError("Unknown named argument: " + nm!)
+            )
+            slotVals.set(pi, args.get(j))
+            slotSet.set(pi, true)
+            if pi == posIdx then (posIdx += 1)
+        )
+        j += 1
+    )
+    var lastSet = n - 1
+    while lastSet >= 0 and not slotSet.get(lastSet) then (
+        lastSet -= 1
+    )
+    def outArgs: list of Val = list()
+    def outNames: list of string? = list()
+    var m = 0
+    while m <= lastSet then (
+        outArgs.add(slotVals.get(m))
+        outNames.add(null)
+        m += 1
+    )
+    hook.invoke(adapted.inner, outArgs, outNames)
+)
+
+export def resolveOverload = fn io (shared ov: vals.OverloadVal, args: list of Val, names: list of string?): Val -> (
     var best: Val? = null
     var bestScore = -1
     var tied = false
@@ -440,11 +908,29 @@ export def resolveOverload = fn io (ov: vals.OverloadVal, args: list of Val, nam
     best!
 )
 
-export def resolveInitOverload = fn io (cls: vals.ClassVal, args: list of Val, names: list of string?): vals.InitDecl -> (
+def classParamsAsFnParams = fn (shared cparams: list of ast.ClassParamAst): list of ast.ParamAst -> (
+    def out: list of ast.ParamAst = list()
+    for cp in cparams then (
+        out.add(ast.ParamAst(cp.isVar, cp.modifiers, cp.name, cp.paramType, ast.REST_NONE, cp.defaultValue, cp.span))
+    )
+    out
+)
+
+export def resolveCtorChoice = fn io (shared cls: vals.ClassVal, args: list of Val, names: list of string?): vals.InitDecl? -> (
     var best: vals.InitDecl? = null
+    var bestIsPrimary = false
     var bestScore = -1
     var tied = false
     def defEnv = envMod.asEnv(cls.closure)
+    def hasPrimary = not cls.headerParams.isEmpty() or not cls.bodyInits.isEmpty() or cls.inits.isEmpty()
+    if hasPrimary then (
+        def primaryParams = classParamsAsFnParams(cls.headerParams)
+        def psc = scoreCallFit(primaryParams, cls.headerKwOnlyStart, args, names, defEnv)
+        if psc >= 0 then (
+            bestScore = psc
+            bestIsPrimary = true
+        )
+    )
     for decl in cls.inits then (
         def pList: list of ast.ParamAst = if decl.expr.params != null then (decl.expr.params!) else (list())
         def sc = scoreCallFit(pList, decl.expr.kwOnlyStart, args, names, defEnv)
@@ -452,19 +938,20 @@ export def resolveInitOverload = fn io (cls: vals.ClassVal, args: list of Val, n
             if sc > bestScore then (
                 bestScore = sc
                 best = decl
+                bestIsPrimary = false
                 tied = false
             ) else if sc == bestScore then (
                 tied = true
             )
         )
     )
-    if best == null then (
+    if bestScore < 0 then (
         vals.runtimeError("No matching init constructor for " + cls.name)
     )
     if tied then (
         vals.runtimeError("Ambiguous init constructor for " + cls.name)
     )
-    best!
+    if bestIsPrimary then (null) else (best)
 )
 
 ;; --- Method & Member Lookup for Class/Interface/Instance ---
@@ -491,9 +978,16 @@ export def findClassMethod = fn (cls: vals.ClassVal, name: string): Val? -> (
     null
 )
 
-export def findSuperMethod = fn (cls: vals.ClassVal, qual: vals.InterfaceVal?, name: string): Val? -> (
+export def findSuperMethod = fn (cls: vals.ClassVal, fromIface: vals.InterfaceVal?, qual: vals.InterfaceVal?, name: string): Val? -> (
     if qual != null then (
         return findInterfaceMethod(qual, name)
+    )
+    if fromIface != null then (
+        for p in fromIface.parents then (
+            def m = findInterfaceMethod(p, name)
+            if m != null then (return m)
+        )
+        return null
     )
     for iface in cls.interfaces then (
         def m = findInterfaceMethod(iface, name)

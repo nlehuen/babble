@@ -24,7 +24,7 @@ def PrintImpl = class (
     private def newLine: bool,
     private def defaultSink: vals.OutputSink
 ) implements vals.NativeFn (
-    def call = fn io (shared args: list of Val, names: list of string?, shared hook: CallHook): Val -> (
+    def call = fn io shared (shared args: list of Val, names: list of string?, shared hook: CallHook): Val -> (
         var target: Val? = null
         var redirected = false
         var i = 0
@@ -429,10 +429,12 @@ export def createGlobalEnv = fn io (
         env.defineLocal(sc, vals.NativeVal(sc, ConvertImpl(sc)), true, false)
     )
 
-    ;; Core collection constructors
+    ;; Core collection constructors + bare array constructor
     for cc in list("list", "set", "sortedset", "map", "sortedmap", "entry") then (
         env.defineLocal(cc, vals.CoreCtorVal(cc), true, false)
     )
+    def sp0 = tok.Span(0, 0, 0, 0)
+    env.defineLocal("array", vals.ArrayCtorVal(ast.SimpleTypeAst(false, "any", list(), ast.NULL_NONE, sp0), "any", null, 0, true), true, false)
 
     ;; Wasm-portable java.* intrinsic namespace
     def javaNs = buildJavaNamespace(state, env)

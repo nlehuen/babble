@@ -31,11 +31,20 @@ export def makeRange = fn io (shared lo: Val, shared hi: Val, inclusive: bool, s
         def rlo = ops.numericRank(lo)
         def rhi = ops.numericRank(hi)
         def mr = if rlo > rhi then (rlo) else (rhi)
-        if mr <= 2 then (
+        if mr == 0 then (
+            return vals.RangeVal(vals.RK_INT, lo, hi, inclusive, vals.IntVal(1), false)
+        )
+        if mr == 1 then (
+            return vals.RangeVal(vals.RK_INT, vals.ShortVal(short(ops.asInt(lo))), vals.ShortVal(short(ops.asInt(hi))), inclusive, vals.IntVal(1), false)
+        )
+        if mr == 2 then (
             return vals.RangeVal(vals.RK_INT, vals.IntVal(ops.asInt(lo)), vals.IntVal(ops.asInt(hi)), inclusive, vals.IntVal(1), false)
         )
         if mr == 3 then (
             return vals.RangeVal(vals.RK_LONG, vals.LongVal(ops.asLong(lo)), vals.LongVal(ops.asLong(hi)), inclusive, vals.LongVal(1L), false)
+        )
+        if mr == 4 then (
+            return vals.RangeVal(vals.RK_DOUBLE, vals.FloatVal(ops.asFloat(lo)), vals.FloatVal(ops.asFloat(hi)), inclusive, vals.FloatVal(1.0f), false)
         )
         return vals.RangeVal(vals.RK_DOUBLE, vals.DoubleVal(ops.asDouble(lo)), vals.DoubleVal(ops.asDouble(hi)), inclusive, vals.DoubleVal(1.0), false)
     )
@@ -75,41 +84,48 @@ export def rangeIsEmpty = fn io (shared r: vals.RangeVal, shared hook: CallHook?
         )
 )
 
-export def rangeContains = fn io (shared r: vals.RangeVal, shared v: Val, shared hook: CallHook?): bool -> (
+export def rangeContains = fn io (shared r: vals.RangeVal, shared v: Val, shared hook: CallHook?, widenMatch: bool = false): bool -> (
     if rangeIsEmpty(r, hook) then (
         return false
     )
     match r.rangeKind
         case vals.RK_INT then (
-            if not ops.isNumber(v) then (return false)
+            if widenMatch and ops.isIntegral(v) then (
+                def s = long(ops.asInt(r.startVal))
+                def e = long(ops.asInt(r.endVal))
+                def ix = ops.asLong(v)
+                if ix < s then (return false)
+                if r.inclusive then (if ix > e then (return false)) else (if ix >= e then (return false))
+                def st = long(ops.asInt(r.stepVal))
+                if st == 1L then (return true)
+                return ((ix - s) mod st) == 0L
+            )
+            if r.startVal is vals.ByteVal then (
+                if not (v is vals.ByteVal) then (return false)
+            ) else if r.startVal is vals.ShortVal then (
+                if not (v is vals.ShortVal) then (return false)
+            ) else (
+                if not (v is vals.IntVal) then (return false)
+            )
             def s = ops.asInt(r.startVal)
             def e = ops.asInt(r.endVal)
-            def x = ops.asDouble(v)
-            if math.isNaN(x) then (return false)
-            if x < double(s) then (return false)
-            if r.inclusive then (if x > double(e) then (return false)) else (if x >= double(e) then (return false))
+            def ix = ops.asInt(v)
+            if ix < s then (return false)
+            if r.inclusive then (if ix > e then (return false)) else (if ix >= e then (return false))
             def st = ops.asInt(r.stepVal)
             if st == 1 then (return true)
-            def ix = ops.asLong(v)
-            if double(ix) != x then (return false)
-            ((ix - long(s)) mod long(st)) == 0L
+            ((long(ix) - long(s)) mod long(st)) == 0L
         )
         case vals.RK_LONG then (
-            if not ops.isNumber(v) then (return false)
+            if not (v is vals.LongVal) then (return false)
             def s = ops.asLong(r.startVal)
             def e = ops.asLong(r.endVal)
             def st = ops.asLong(r.stepVal)
-            if ops.isIntegral(v) then (
-                def x = ops.asLong(v)
-                if x < s then (return false)
-                if r.inclusive then (if x > e then (return false)) else (if x >= e then (return false))
-                if st == 1L then (return true)
-                return ((x - s) mod st) == 0L
-            )
-            def dx = ops.asDouble(v)
-            if math.isNaN(dx) then (return false)
-            if dx < double(s) then (return false)
-            if r.inclusive then (dx <= double(e)) else (dx < double(e))
+            def x = v.v
+            if x < s then (return false)
+            if r.inclusive then (if x > e then (return false)) else (if x >= e then (return false))
+            if st == 1L then (return true)
+            ((x - s) mod st) == 0L
         )
         case vals.RK_CHAR then (
             if not (v is vals.CharVal) then (return false)
@@ -122,7 +138,11 @@ export def rangeContains = fn io (shared r: vals.RangeVal, shared v: Val, shared
             ((x - s) mod st) == 0
         )
         case vals.RK_DOUBLE then (
-            if not ops.isNumber(v) then (return false)
+            if r.startVal is vals.FloatVal then (
+                if not (v is vals.FloatVal) then (return false)
+            ) else (
+                if not (v is vals.DoubleVal) then (return false)
+            )
             def s = ops.asDouble(r.startVal)
             def e = ops.asDouble(r.endVal)
             def x = ops.asDouble(v)
@@ -131,10 +151,15 @@ export def rangeContains = fn io (shared r: vals.RangeVal, shared v: Val, shared
             if r.inclusive then (x <= e) else (x < e)
         )
         else (
-            def c1 = ops.valCompare(v, r.startVal, hook)
-            if c1 < 0 then (return false)
-            def c2 = ops.valCompare(v, r.endVal, hook)
-            if r.inclusive then (c2 <= 0) else (c2 < 0)
+            if v is vals.NullVal then (return false)
+            try (
+                def c1 = ops.valCompare(v, r.startVal, hook)
+                if c1 < 0 then (return false)
+                def c2 = ops.valCompare(v, r.endVal, hook)
+                if r.inclusive then (c2 <= 0) else (c2 < 0)
+            ) catch gt: vals.GuestThrow then (
+                false
+            )
         )
 )
 
@@ -153,6 +178,8 @@ def IK_INT = 0
 def IK_LONG = 1
 def IK_CHAR = 2
 def IK_LIST = 3
+def IK_BYTE = 4
+def IK_SHORT = 5
 
 def iterTable: map of (int, IterState) = map()
 var nextIterId: int = 1
@@ -169,7 +196,7 @@ def TableGuestIter = record (id: int) implements vals.GuestIterator (
         if not iterTable.containsKey(this.id) then (return false)
         def st = iterTable.get(this.id)!
         def more = match st.kind
-            case IK_INT | IK_CHAR then (
+            case IK_INT | IK_CHAR | IK_BYTE | IK_SHORT then (
                 if st.descending then (st.curLong >= st.endLong) else (st.curLong <= st.endLong)
             )
             case IK_LONG then (not st.done)
@@ -190,6 +217,16 @@ def TableGuestIter = record (id: int) implements vals.GuestIterator (
                 def v = int(st.curLong)
                 st.curLong = if st.descending then (st.curLong - st.stepLong) else (st.curLong + st.stepLong)
                 vals.IntVal(v)
+            )
+            case IK_BYTE then (
+                def v = byte(int(st.curLong))
+                st.curLong = if st.descending then (st.curLong - st.stepLong) else (st.curLong + st.stepLong)
+                vals.ByteVal(v)
+            )
+            case IK_SHORT then (
+                def v = short(int(st.curLong))
+                st.curLong = if st.descending then (st.curLong - st.stepLong) else (st.curLong + st.stepLong)
+                vals.ShortVal(v)
             )
             case IK_CHAR then (
                 def v = char(int(st.curLong))
@@ -217,8 +254,9 @@ export def makeRangeIterator = fn io (shared r: vals.RangeVal, shared hook: Call
     def empty = rangeIsEmpty(r, hook)
     match r.rangeKind
         case vals.RK_INT then (
+            def ik = if r.startVal is vals.ByteVal then (IK_BYTE) else if r.startVal is vals.ShortVal then (IK_SHORT) else (IK_INT)
             if empty then (
-                return TableGuestIter(allocIter(IterState(IK_INT, 1L, 0L, 1L, false, true, list(), 0)))
+                return TableGuestIter(allocIter(IterState(ik, 1L, 0L, 1L, false, true, list(), 0)))
             )
             def s = long(ops.asInt(r.startVal))
             def rawEnd = long(ops.asInt(r.endVal))
@@ -226,9 +264,9 @@ export def makeRangeIterator = fn io (shared r: vals.RangeVal, shared hook: Call
             def st = long(ops.asInt(r.stepVal))
             def alignedLast = s + ((lastInc - s) // st) * st
             if r.reversed then (
-                TableGuestIter(allocIter(IterState(IK_INT, alignedLast, s, st, true, false, list(), 0)))
+                TableGuestIter(allocIter(IterState(ik, alignedLast, s, st, true, false, list(), 0)))
             ) else (
-                TableGuestIter(allocIter(IterState(IK_INT, s, alignedLast, st, false, false, list(), 0)))
+                TableGuestIter(allocIter(IterState(ik, s, alignedLast, st, false, false, list(), 0)))
             )
         )
         case vals.RK_LONG then (
@@ -541,6 +579,22 @@ export def UserGuestIter = class (
     )
 )
 
+def ifaceHasMethod = fn (iface: vals.InterfaceVal, name: string): bool -> (
+    if iface.methods.containsKey(name) then (return true)
+    for p in iface.parents then (
+        if ifaceHasMethod(p, name) then (return true)
+    )
+    false
+)
+
+def clsHasMethod = fn (cls: vals.ClassVal, name: string): bool -> (
+    if cls.methods.containsKey(name) then (return true)
+    for iface in cls.interfaces then (
+        if ifaceHasMethod(iface, name) then (return true)
+    )
+    false
+)
+
 export def makeIterator = fn io (shared v: Val, shared hook: CallHook): vals.GuestIterator -> (
     if v is vals.ArrayVal then (
         def snap: list of Val = list()
@@ -570,6 +624,9 @@ export def makeIterator = fn io (shared v: Val, shared hook: CallHook): vals.Gue
                 return itObj.iter
             )
             return UserGuestIter(itObj, hook)
+        )
+        if clsHasMethod(v.cls, "hasNext") and clsHasMethod(v.cls, "next") then (
+            return UserGuestIter(v, hook)
         )
     )
     vals.runtimeError("Not iterable: " + ops.describeVal(v))

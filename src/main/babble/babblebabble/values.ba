@@ -36,6 +36,7 @@ export def VK_CORE_CTOR = 27
 export def VK_ARRAY_CTOR = 28
 export def VK_ITERATOR = 29
 export def VK_TYPE_VAL = 30
+export def VK_ADAPTED = 31
 
 ;; --- Flow signal tags (zero-exception return/break/continue/tail-call) ---
 export def SIG_NONE = 0
@@ -111,14 +112,14 @@ export def EnvRef = interface (
 ;; --- Output sink & module loader interfaces ---
 
 export def OutputSink = interface (
-    def writeText: fn io (text: string): null
+    def writeText: fn io shared (text: string): null
 )
 
 def bufferHeap: map of (int, list of string) = map()
 var nextBufferId: int = 1
 
 export def BufferSink = record (id: int) implements OutputSink (
-    def writeText = fn io (text: string): null -> (
+    def writeText = fn io shared (text: string): null -> (
         if bufferHeap.containsKey(this.id) then (
             bufferHeap.get(this.id)!.add(text)
         )
@@ -160,7 +161,7 @@ export def LoadedModule = record (
 ) ()
 
 export def ModuleLoader = interface (
-    def loadSource: fn io (spec: string, fromPath: string?): LoadedModule?
+    def loadSource: fn io shared (spec: string, fromPath: string?): LoadedModule?
 )
 
 def mapLoaderHeap: map of (int, map of (string, string)) = map()
@@ -172,7 +173,7 @@ export def MapModuleLoader = record (id: int) implements ModuleLoader (
         null
     )
 
-    def loadSource = fn io (spec: string, fromPath: string?): LoadedModule? -> (
+    def loadSource = fn io shared (spec: string, fromPath: string?): LoadedModule? -> (
         def files = mapLoaderHeap.get(this.id)!
         def resolved = resolveRelative(spec, fromPath)
         if files.containsKey(resolved) then (
@@ -302,13 +303,14 @@ export def CallHook = interface (
     def invoke: fn io (shared callee: Val, shared args: list of Val, names: list of string?): Val
     def invokeMethod: fn io (shared target: Val, methodName: string, shared args: list of Val, names: list of string?): Val?
     def evalExprIn: fn io (shared expr: ast.Expr, env: EnvRef): Val
+    def evalExprNamed: fn io (shared expr: ast.Expr, env: EnvRef, nameHint: string?): Val
     def evalBlockIn: fn io (shared block: ast.BlockExpr, env: EnvRef): Val
 )
 
 ;; --- Native / Sink / Module / Namespace / Type values ---
 
 export def NativeFn = interface (
-    def call: fn io (shared args: list of Val, names: list of string?, shared hook: CallHook): Val
+    def call: fn io shared (shared args: list of Val, names: list of string?, shared hook: CallHook): Val
 )
 
 export def NativeVal = class (
@@ -350,7 +352,8 @@ export def ArrayCtorVal = class (
     def elemType: ast.TypeAst,
     def elemTag: string,
     def elemTypeVal: Val?,
-    def nestedDims: int
+    def nestedDims: int,
+    def elemNullable: bool
 ) implements Val (
     def kind = fn (): int -> (VK_ARRAY_CTOR)
 )
@@ -370,8 +373,8 @@ export def FnVal = class (
     def expr: ast.FnExpr,
     def closure: EnvRef,
     def isMethod: bool,
-    def ownerClass: Val?,
-    def ownerIface: Val?,
+    def ownerClassId: int,
+    def ownerIfaceId: int,
     def sourcePath: string?
 ) implements Val (
     def kind = fn (): int -> (VK_FN)
@@ -390,6 +393,13 @@ export def OverloadVal = class (
     def alts: list of Val
 ) implements Val (
     def kind = fn (): int -> (VK_OVERLOAD)
+)
+
+export def AdaptedFnVal = class (
+    def inner: Val,
+    def fnType: ast.FnTypeAst
+) implements Val (
+    def kind = fn (): int -> (VK_ADAPTED)
 )
 
 ;; --- Class, Interface, Instance values (records GC'd directly, mutable classes use instHeap) ---
@@ -420,6 +430,17 @@ export def allocStatics = fn io (shared m: map of (string, Val)): int -> (
 
 export def getStaticMap = fn io (staticId: int): map of (string, Val) -> (
     staticHeap.get(staticId)!
+)
+
+def ifaceRegistry: map of (int, InterfaceVal) = map()
+
+export def registerInterface = fn io (shared iface: InterfaceVal): null -> (
+    ifaceRegistry.put(iface.id, iface)
+    null
+)
+
+export def lookupInterface = fn io (id: int): InterfaceVal? -> (
+    if id >= 0 and ifaceRegistry.containsKey(id) then (ifaceRegistry.get(id)) else (null)
 )
 
 export def InterfaceVal = class (
@@ -453,6 +474,8 @@ export def ClassVal = class (
     def methods: map of (string, Val),
     def privateMembers: set of string,
     def inits: list of InitDecl,
+    def bodyInits: list of InitDecl,
+    def hasNonFieldHeaderParams: bool,
     def staticId: int,
     def staticMut: set of string,
     def sourcePath: string?
@@ -462,7 +485,8 @@ export def ClassVal = class (
 
 def InstBox = class (
     def fieldValues: list of Val,
-    def fieldSet: list of bool
+    def fieldSet: list of bool,
+    var instEnv: EnvRef?
 ) ()
 
 def instHeap: map of (int, InstBox) = map()
@@ -491,8 +515,20 @@ export def newMutableInstance = fn io (shared cls: ClassVal, count: int): Instan
     )
     def id = nextInstId
     nextInstId += 1
-    instHeap.put(id, InstBox(fv, fs))
+    instHeap.put(id, InstBox(fv, fs, null))
     InstanceVal(cls, id, list())
+)
+
+export def instSetEnv = fn io (inst: InstanceVal, shared env: EnvRef): null -> (
+    if inst.mutId >= 0 then (
+        instHeap.get(inst.mutId)!.instEnv = env
+    )
+    null
+)
+
+export def instGetEnv = fn io (inst: InstanceVal): EnvRef? -> (
+    if inst.mutId < 0 then (return null)
+    instHeap.get(inst.mutId)!.instEnv
 )
 
 export def instIsFieldSet = fn io (inst: InstanceVal, idx: int): bool -> (
@@ -536,13 +572,14 @@ export def ArrayVal = class (
     def heapId: int,
     def elemTag: string,
     def elemTypeVal: Val?,
-    def nestedDims: int
+    def nestedDims: int,
+    def elemNullable: bool
 ) implements Val (
     def kind = fn (): int -> (VK_ARRAY)
 )
 
-export def newArrayVal = fn io (elemTag: string, shared elemTypeVal: Val?, nestedDims: int, shared items: list of Val): ArrayVal -> (
-    ArrayVal(allocValList(items), elemTag, elemTypeVal, nestedDims)
+export def newArrayVal = fn io (elemTag: string, shared elemTypeVal: Val?, nestedDims: int, shared items: list of Val, elemNullable: bool = false): ArrayVal -> (
+    ArrayVal(allocValList(items), elemTag, elemTypeVal, nestedDims, elemNullable)
 )
 
 export def arrayItems = fn io (arr: ArrayVal): list of Val -> (
@@ -565,13 +602,14 @@ export def listItems = fn io (l: ListVal): list of Val -> (
 
 export def SetVal = class (
     def heapId: int,
-    def isSorted: bool
+    def isSorted: bool,
+    def comparator: Val?
 ) implements Val (
     def kind = fn (): int -> (VK_SET)
 )
 
-export def newSetVal = fn io (isSorted: bool, shared items: list of Val): SetVal -> (
-    SetVal(allocValList(items), isSorted)
+export def newSetVal = fn io (isSorted: bool, shared items: list of Val, shared comparator: Val? = null): SetVal -> (
+    SetVal(allocValList(items), isSorted, comparator)
 )
 
 export def setItems = fn io (s: SetVal): list of Val -> (
@@ -588,16 +626,17 @@ var nextMapId: int = 1
 
 export def MapVal = class (
     def heapId: int,
-    def isSorted: bool
+    def isSorted: bool,
+    def comparator: Val?
 ) implements Val (
     def kind = fn (): int -> (VK_MAP)
 )
 
-export def newMapVal = fn io (isSorted: bool, shared entries: list of MapEntryPair): MapVal -> (
+export def newMapVal = fn io (isSorted: bool, shared entries: list of MapEntryPair, shared comparator: Val? = null): MapVal -> (
     def id = nextMapId
     nextMapId += 1
     mapHeap.put(id, entries)
-    MapVal(id, isSorted)
+    MapVal(id, isSorted, comparator)
 )
 
 export def mapEntries = fn io (m: MapVal): list of MapEntryPair -> (

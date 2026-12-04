@@ -150,7 +150,10 @@ public final class CribEvaluator {
         boolean needsAsmVerify =
                 req.verify()
                         && req.modes().stream()
-                                .anyMatch(m -> !m.isWasm() && m != CribMode.INTERPRET);
+                                .anyMatch(m ->
+                                        !m.isWasm()
+                                                && m != CribMode.INTERPRET
+                                                && m != CribMode.BABBLEBABBLE);
         if (needsAsmVerify && !isAsmVerifyAvailable()) {
             return Trial.early(
                     earlyFailure(
@@ -556,7 +559,9 @@ public final class CribEvaluator {
                         testCase,
                         mode.engineMode(),
                         mode.optLevelOrNull(),
-                        mode == CribMode.INTERPRET ? null : req.verify(),
+                        mode == CribMode.INTERPRET || mode == CribMode.BABBLEBABBLE
+                                ? null
+                                : req.verify(),
                         req.forcePortable());
         BatestRunner.CaseOutcome outcome = run.outcome();
         long elapsedMs = nanosToMs(System.nanoTime() - startNanos);
