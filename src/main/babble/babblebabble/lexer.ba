@@ -1,4 +1,4 @@
-;; Hand-written scanner for Babble.g4 (414 lines, incl. BIP048 & BIP051) (BIP035-P1).
+;; Hand-written scanner for Babble.g4 (414 lines, incl. BIP048 & BIP051) (BIP035-I1).
 ;; Pure portable Babble (WASM_BARE-clean, dogfoods std/text).
 
 def text = import("std/text")

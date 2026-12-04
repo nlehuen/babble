@@ -1,4 +1,4 @@
-;; Public embeddable API for babblebabble (BIP035-P4).
+;; Public embeddable API for babblebabble (BIP035-I4).
 ;; Single entry point used by JVM host adapter, CLI, Wasm 3.0 playground, and meta-circular self-hosting.
 ;; Pure portable Babble (WASM_BARE-clean, zero java.* references).
 

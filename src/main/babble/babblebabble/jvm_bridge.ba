@@ -1,4 +1,4 @@
-;; JVM host adapter bridge for org.babblelang.babblebabble.BabbleBabbleHost (BIP035-P4).
+;; JVM host adapter bridge for org.babblelang.babblebabble.BabbleBabbleHost (BIP035-I4).
 ;; Bridges java.io.Writer and a Java module-source callback to api.ba's portable interfaces.
 
 def api = import("api.ba")

@@ -1,4 +1,4 @@
-;; BIP038 pattern matching and destructuring engine for babblebabble (BIP035-P2/P3).
+;; BIP038 pattern matching and destructuring engine for babblebabble (BIP035-I2/I3).
 ;; Pure portable Babble (WASM_BARE-clean).
 
 def ast = import("ast.ba")

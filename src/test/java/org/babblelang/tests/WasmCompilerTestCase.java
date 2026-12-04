@@ -382,7 +382,7 @@ public class WasmCompilerTestCase {
 
         // Execute generated hello.mjs directly with `node`
         Process p =
-                new ProcessBuilder("node", mjsOut.toString()).redirectErrorStream(false).start();
+                NodeWasmRunner.nodeProcess(mjsOut.toString()).redirectErrorStream(false).start();
         String stdout = new String(p.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
         String stderr = new String(p.getErrorStream().readAllBytes(), StandardCharsets.UTF_8);
         int exit = p.waitFor();
@@ -708,7 +708,7 @@ public class WasmCompilerTestCase {
         Assertions.assertEquals(0, status, "Multi-module compile failed: " + errBuf);
 
         Process p =
-                new ProcessBuilder("node", mjsOut.toString()).redirectErrorStream(false).start();
+                NodeWasmRunner.nodeProcess(mjsOut.toString()).redirectErrorStream(false).start();
         String stdout = new String(p.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
         String stderr = new String(p.getErrorStream().readAllBytes(), StandardCharsets.UTF_8);
         int exit = p.waitFor();
@@ -974,7 +974,7 @@ public class WasmCompilerTestCase {
                     0, jvmStatus, "JVM " + scene + " mini render failed: " + jvmErr);
 
             Process p =
-                    new ProcessBuilder("node", mjsOut.toString(), scene, w, spp, depth, grid)
+                    NodeWasmRunner.nodeProcess(mjsOut.toString(), scene, w, spp, depth, grid)
                             .redirectErrorStream(false)
                             .start();
             String wasmStdout =
@@ -1136,7 +1136,7 @@ public class WasmCompilerTestCase {
         Assertions.assertEquals(0, status, "Compile failed: " + errBuf);
 
         Process p =
-                new ProcessBuilder("node", mjsOut.toString(), "alpha", "beta", "gamma")
+                NodeWasmRunner.nodeProcess(mjsOut.toString(), "alpha", "beta", "gamma")
                         .redirectErrorStream(false)
                         .start();
         String stdout = new String(p.getInputStream().readAllBytes(), StandardCharsets.UTF_8);

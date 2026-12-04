@@ -185,17 +185,29 @@ public final class NodeWasmRunner {
         }
     }
 
+    /**
+     * Builds a {@link ProcessBuilder} for {@code node} with {@code --experimental-wasm-exnref}
+     * appended automatically on Node versions that require it (such as Node 24).
+     */
+    public static ProcessBuilder nodeProcess(String... args) {
+        List<String> cmd = new ArrayList<>(args.length + 2);
+        cmd.add("node");
+        if (hasExnrefFlag()) {
+            cmd.add("--experimental-wasm-exnref");
+        }
+        for (String a : args) {
+            cmd.add(a);
+        }
+        return new ProcessBuilder(cmd);
+    }
+
     private static final class Worker {
         final Process process;
         final BufferedWriter in;
         final BufferedReader out;
 
         Worker() throws IOException {
-            ProcessBuilder pb =
-                    hasExnrefFlag()
-                            ? new ProcessBuilder(
-                                    "node", "--experimental-wasm-exnref", "-e", WORKER_JS)
-                            : new ProcessBuilder("node", "-e", WORKER_JS);
+            ProcessBuilder pb = nodeProcess("-e", WORKER_JS);
             pb.redirectError(ProcessBuilder.Redirect.INHERIT);
             this.process = pb.start();
             LIVE_PROCESSES.add(this.process);

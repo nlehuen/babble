@@ -21,7 +21,7 @@ import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 
 /**
- * Verifies {@code BIP035-P1}: {@code babblebabble}'s hand-written lexer, JEP 378 string decoder,
+ * Verifies {@code BIP035-I1}: {@code babblebabble}'s hand-written lexer, JEP 378 string decoder,
  * and LL(1)/LL(2) Pratt parser achieve 100% parse parity with ANTLR4 across every {@code .ba} file
  * ({@code examples/}, {@code std/}, {@code babblebabble/}) and every {@code .batest.md} snippet.
  */

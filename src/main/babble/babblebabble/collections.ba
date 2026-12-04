@@ -1,5 +1,5 @@
 ;; Arrays (array of T), core collections (list/set/sortedset/map/sortedmap/entry),
-;; rest-slicing, and in/not-in membership for babblebabble (BIP035-P3).
+;; rest-slicing, and in/not-in membership for babblebabble (BIP035-I3).
 ;; Pure portable Babble (WASM_BARE-clean).
 
 def vals = import("values.ba")

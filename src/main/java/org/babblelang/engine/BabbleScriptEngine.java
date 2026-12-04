@@ -1204,7 +1204,13 @@ public class BabbleScriptEngine extends AbstractScriptEngine implements Compilab
     private CompiledScript compile(
             Reader script, String sourceName, ScriptContext context, boolean seedHostBindings)
             throws ScriptException {
-        if (getMode() == Mode.BABBLEBABBLE) {
+        Mode mode;
+        try {
+            mode = getMode();
+        } catch (BabbleException e) {
+            throw new ScriptException(e);
+        }
+        if (mode == Mode.BABBLEBABBLE) {
             return org.babblelang.babblebabble.BabbleBabbleHost.compile(
                     this, script, sourceName, context);
         }

@@ -27,7 +27,7 @@ import org.babblelang.runtime.jvm.ScriptRuntime;
 
 /**
  * JVM host adapter that compiles {@code babblebabble/jvm_bridge.ba} once per optimization level and
- * executes guest Babble scripts and sessions through it ({@code BIP035-D2}, {@code BIP035-P4}).
+ * executes guest Babble scripts and sessions through it ({@code BIP035-D2}, {@code BIP035-I4}).
  */
 public final class BabbleBabbleHost {
     /** System property overriding the optimization level used to compile babblebabble itself. */
