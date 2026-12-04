@@ -1655,6 +1655,9 @@ public final class WasmMemberEmitter {
             String[] kinds = {"list", "set", "map", "entry"};
             int[] types = {ts.listType, ts.setType, ts.mapType, ts.entryType};
             for (int k = 0; k < kinds.length; k++) {
+                if (!WasmCollectionEmitter.acceptsArity(kinds[k], m, argVals.size())) {
+                    continue;
+                }
                 c.localGet(recv).refTest(types[k]).if_(ts.anyRef());
                 ctx.pushBlock("sc_col_" + kinds[k]);
                 if (fe.core()
