@@ -1,4 +1,4 @@
-package org.babblelang.tests;
+package org.babblelang.babblebabble;
 
 import java.io.StringWriter;
 import java.nio.file.Files;
@@ -15,7 +15,6 @@ import org.babblelang.engine.BabbleSession;
 import org.babblelang.engine.FileModuleSource;
 import org.babblelang.runtime.jvm.natives.java.JavaObject;
 import org.junit.jupiter.api.Assertions;
-import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.Test;
 
 /**
@@ -54,22 +53,12 @@ public class BabbleBabbleSelfHostTestCase {
         return out.toString();
     }
 
-    private static void assumeRunInThisSurefireLeg() {
-        boolean runHere =
-                Boolean.getBoolean("babblebabble.fullParity")
-                        || ("compile".equals(System.getProperty("babble.mode", "compile"))
-                                && "1".equals(System.getProperty("babble.opt", "1")));
-        Assumptions.assumeTrue(
-                runHere, "Run once per test suite invocation (compile -O1 or -Pbabblebabble)");
-    }
-
     @Test
     public void m2RaytracerSelftestAndByteIdenticalPpm() throws Exception {
-        assumeRunInThisSurefireLeg();
-        Path selftest = RepoPaths.resolve("examples/raytracer/selftest.ba");
+        Path selftest = BabbleBabblePaths.resolve("examples/raytracer/selftest.ba");
         runScriptFile(BabbleScriptEngine.Mode.BABBLEBABBLE, selftest, List.of());
 
-        Path ppmScript = RepoPaths.resolve("examples/raytracer/raytracer_ppm.ba");
+        Path ppmScript = BabbleBabblePaths.resolve("examples/raytracer/raytracer_ppm.ba");
         List<String> threeSpheresArgs = List.of("three-spheres", "32", "2", "8");
         String refThree =
                 runScriptFile(BabbleScriptEngine.Mode.COMPILE, ppmScript, threeSpheresArgs);
@@ -87,7 +76,6 @@ public class BabbleBabbleSelfHostTestCase {
 
     @Test
     public void m3MetaCircularLevel2BabbleBabbleBabble() throws Exception {
-        assumeRunInThisSurefireLeg();
         String guestProgram =
                 """
                 def text = import("std/text")
@@ -147,11 +135,11 @@ public class BabbleBabbleSelfHostTestCase {
         // Level 2: babblebabble interpreted by babblebabble ("babblebabblebabble")!
         String textSrc =
                 Files.readString(
-                        RepoPaths.resolve(
+                        BabbleBabblePaths.resolve(
                                 "babble-core/src/main/resources/org/babblelang/std/text.ba"));
         String atomsSrc =
                 Files.readString(
-                        RepoPaths.resolve(
+                        BabbleBabblePaths.resolve(
                                 "babble-core/src/main/resources/org/babblelang/std/atoms.ba"));
         String level2DriverWithStd =
                 "def bb = import(\"api.ba\")\n"
@@ -182,8 +170,8 @@ public class BabbleBabbleSelfHostTestCase {
                                         evalStdout(
                                                 BabbleScriptEngine.Mode.BABBLEBABBLE,
                                                 level2DriverWithStd,
-                                                RepoPaths.resolve(
-                                                        "babble-tests/src/main/babble/babblebabble"));
+                                                BabbleBabblePaths.resolve(
+                                                        "examples/babblebabble/src/main/babble/babblebabble"));
                             } catch (Throwable ex) {
                                 errHolder[0] = ex;
                             }

@@ -1,4 +1,4 @@
-package org.babblelang.tests;
+package org.babblelang.babblebabble;
 
 import com.sun.net.httpserver.SimpleFileServer;
 import java.net.URI;
@@ -22,25 +22,22 @@ import org.junit.jupiter.api.io.TempDir;
 
 /**
  * WebAssembly 3.0 self-hosting tests for {@code babblebabble} ({@code BIP035-I5} / M5): compiles
- * {@code src/main/babble/babblebabble/wasm_playground.ba} with {@code -target wasm-js} at both
- * {@code -O1} and {@code -O2} (passing {@code WasmVerifier}), executes guest Babble scripts inside
- * Node.js (V8), and verifies the static browser playground HTML is served by {@link DevServer}.
+ * {@code examples/babblebabble/src/main/babble/babblebabble/wasm_playground.ba} with {@code -target
+ * wasm-js} at both {@code -O1} and {@code -O2} (passing {@code WasmVerifier}), executes guest
+ * Babble scripts inside Node.js (V8), and verifies the static browser playground HTML is served by
+ * {@link DevServer}.
  */
 public class BabbleBabbleWasmTestCase {
     private static final Path PLAYGROUND_ENTRY =
-            RepoPaths.resolve("babble-tests/src/main/babble/babblebabble/wasm_playground.ba");
+            BabbleBabblePaths.resolve(
+                    "examples/babblebabble/src/main/babble/babblebabble/wasm_playground.ba");
 
-    private static final Path PLAYGROUND_HTML_DIR = RepoPaths.resolve("examples/babblebabble");
+    private static final Path PLAYGROUND_HTML_DIR =
+            BabbleBabblePaths.resolve("examples/babblebabble");
 
     @Test
     public void compilesAndExecutesGuestBabbleInWasmAtO1AndO2(@TempDir Path tmp) throws Exception {
-        Assumptions.assumeTrue(NodeWasmRunner.isNodeAvailable(), "Node.js with Wasm 3.0 required");
-        // Only run once per mvn test (in compile -O1 or when -Pbabblebabble is active)
-        boolean runHere =
-                Boolean.getBoolean("babblebabble.fullParity")
-                        || ("compile".equals(System.getProperty("babble.mode", "compile"))
-                                && "1".equals(System.getProperty("babble.opt", "1")));
-        Assumptions.assumeTrue(runHere, "Run once per test suite invocation");
+        Assumptions.assumeTrue(isNodeAvailable(), "Node.js with Wasm 3.0 required");
 
         for (int opt : new int[] {1, 2}) {
             Path outWasm = tmp.resolve("bb_o" + opt + ".wasm");
@@ -128,14 +125,14 @@ public class BabbleBabbleWasmTestCase {
         List<String> nodeArgs = new ArrayList<>();
         // Node 22 (V8 12.4) has a TurboFan --wasm-opt SIGSEGV on large multi-module WasmGC
         // modules (fixed in Node 24 / V8 13.6); disable only --wasm-opt on Node < 24.
-        int major = NodeWasmRunner.nodeMajorVersion();
+        int major = nodeMajorVersion();
         if (major > 0 && major < 24) {
             nodeArgs.add("--no-wasm-opt");
         }
         nodeArgs.add("-e");
         nodeArgs.add(runnerJs);
         Process p =
-                NodeWasmRunner.nodeProcess(nodeArgs.toArray(String[]::new))
+                nodeProcess(nodeArgs.toArray(String[]::new))
                         .redirectErrorStream(false)
                         .start();
         String stdout = new String(p.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
@@ -189,5 +186,32 @@ public class BabbleBabbleWasmTestCase {
         }
         sb.append('"');
         return sb.toString();
+    }
+
+    private static boolean isNodeAvailable() {
+        return nodeMajorVersion() >= 22;
+    }
+
+    private static int nodeMajorVersion() {
+        try {
+            Process p = new ProcessBuilder("node", "-v").redirectErrorStream(true).start();
+            String v = new String(p.getInputStream().readAllBytes(), StandardCharsets.UTF_8).trim();
+            if (p.waitFor() != 0 || !v.startsWith("v")) {
+                return -1;
+            }
+            int dot = v.indexOf('.');
+            return Integer.parseInt(dot > 1 ? v.substring(1, dot) : v.substring(1));
+        } catch (Exception e) {
+            return -1;
+        }
+    }
+
+    private static ProcessBuilder nodeProcess(String... args) {
+        List<String> cmd = new ArrayList<>(args.length + 1);
+        cmd.add("node");
+        for (String arg : args) {
+            cmd.add(arg);
+        }
+        return new ProcessBuilder(cmd);
     }
 }

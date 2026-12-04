@@ -1,4 +1,4 @@
-package org.babblelang.tests;
+package org.babblelang.babblebabble;
 
 import java.io.StringWriter;
 import java.nio.file.Files;
@@ -9,7 +9,6 @@ import java.util.Set;
 import javax.script.ScriptContext;
 import javax.script.ScriptException;
 import javax.script.SimpleScriptContext;
-import org.babblelang.babblebabble.BabbleBabbleHost;
 import org.babblelang.batest.BatestFile;
 import org.babblelang.batest.BatestParser;
 import org.babblelang.batest.BatestRunner;
@@ -26,7 +25,7 @@ import org.junit.jupiter.api.Test;
  * BabbleScriptEngine.Mode#INTERPRET} on portable {@code .batest.md} suites ({@code BIP035-I4}).
  */
 public class BabbleBabbleParityTestCase {
-    private static final Path BATEST_ROOT = RepoPaths.resolve("src/test/batest");
+    private static final Path BATEST_ROOT = BabbleBabblePaths.resolve("src/test/batest");
 
     private static final Set<String> NON_PORTABLE_DIRS =
             Set.of(
@@ -135,12 +134,7 @@ public class BabbleBabbleParityTestCase {
         // Test core pure-Babble .batest.md files across syntax, expressions, control, functions,
         // objects, collections, modules, stdlib.
         String rawFilter = System.getProperty("babblebabble.filter", "");
-        boolean fullParity =
-                Boolean.getBoolean("babblebabble.fullParity")
-                        || !rawFilter.isEmpty()
-                        || ("compile".equals(System.getProperty("babble.mode", "compile"))
-                                && "1".equals(System.getProperty("babble.opt", "1")));
-        String filter = fullParity ? rawFilter : "expressions/";
+        String filter = rawFilter;
         List<Path> files = new ArrayList<>();
         try (var stream = Files.walk(BATEST_ROOT)) {
             stream.filter(p -> p.toString().endsWith(".batest.md"))

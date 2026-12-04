@@ -67,19 +67,6 @@
     </dependencies>
 
     <build>
-        <resources>
-            <resource>
-                <directory>src/main/resources</directory>
-            </resource>
-            <!-- Temporarily holds babblebabble sources until BIP055-P4 extracts them into
-                 standalone examples/babblebabble/pom.xml. -->
-            <resource>
-                <directory>src/main/babble</directory>
-                <includes>
-                    <include>babblebabble/**/*.ba</include>
-                </includes>
-            </resource>
-        </resources>
         <plugins>
             <plugin>
                 <groupId>com.diffplug.spotless</groupId>
@@ -159,37 +146,6 @@
             </build>
         </profile>
         <profile>
-            <id>babblebabble</id>
-            <build>
-                <plugins>
-                    <plugin>
-                        <groupId>org.apache.maven.plugins</groupId>
-                        <artifactId>maven-surefire-plugin</artifactId>
-                        <executions>
-                            <execution>
-                                <id>babblebabble-tests</id>
-                                <goals>
-                                    <goal>test</goal>
-                                </goals>
-                                <configuration>
-                                    <reportsDirectory>${project.build.directory}/surefire-reports-babblebabble</reportsDirectory>
-                                    <includes>
-                                        <include>**/BabbleBabble*TestCase.java</include>
-                                    </includes>
-                                    <systemPropertyVariables>
-                                        <babble.mode>compile</babble.mode>
-                                        <babble.opt>2</babble.opt>
-                                        <babblebabble.fullParity>true</babblebabble.fullParity>
-                                        <babble.repoRoot>${babble.repoRoot}</babble.repoRoot>
-                                    </systemPropertyVariables>
-                                </configuration>
-                            </execution>
-                        </executions>
-                    </plugin>
-                </plugins>
-            </build>
-        </profile>
-        <profile>
             <id>batest</id>
             <build>
                 <plugins>
@@ -217,7 +173,6 @@
                                         <exclude>org.babblelang.batest.*</exclude>
                                         <exclude>org.babblelang.crib.*</exclude>
                                         <exclude>org.babblelang.devserver.*</exclude>
-                                        <exclude>org.babblelang.babblebabble.*</exclude>
                                         <exclude>org.babblelang.compiler.*</exclude>
                                         <exclude>org.babblelang.backend.jvm.*</exclude>
                                         <exclude>org.babblelang.backend.wasm.*</exclude>
@@ -247,7 +202,6 @@
                                         <exclude>org.babblelang.batest.*</exclude>
                                         <exclude>org.babblelang.crib.*</exclude>
                                         <exclude>org.babblelang.devserver.*</exclude>
-                                        <exclude>org.babblelang.babblebabble.*</exclude>
                                     </excludes>
                                 </configuration>
                             </execution>
@@ -271,7 +225,6 @@
                                         <exclude>org.babblelang.batest.*</exclude>
                                         <exclude>org.babblelang.crib.*</exclude>
                                         <exclude>org.babblelang.devserver.*</exclude>
-                                        <exclude>org.babblelang.babblebabble.*</exclude>
                                         <exclude>org.babblelang.opt.*</exclude>
                                     </excludes>
                                 </configuration>
@@ -296,7 +249,6 @@
                                         <exclude>org.babblelang.batest.*</exclude>
                                         <exclude>org.babblelang.crib.*</exclude>
                                         <exclude>org.babblelang.devserver.*</exclude>
-                                        <exclude>org.babblelang.babblebabble.*</exclude>
                                     </excludes>
                                 </configuration>
                             </execution>
@@ -320,7 +272,6 @@
                                         <exclude>org.babblelang.batest.*</exclude>
                                         <exclude>org.babblelang.crib.*</exclude>
                                         <exclude>org.babblelang.devserver.*</exclude>
-                                        <exclude>org.babblelang.babblebabble.*</exclude>
                                     </excludes>
                                 </configuration>
                             </execution>
@@ -437,7 +388,6 @@
                                         <exclude>org/babblelang/batest/**</exclude>
                                         <exclude>org/babblelang/crib/**</exclude>
                                         <exclude>org/babblelang/devserver/**</exclude>
-                                        <exclude>org/babblelang/babblebabble/**</exclude>
                                         <exclude>org/babblelang/backend/wasm/**</exclude>
                                         <exclude>org/babblelang/runtime/wasm/**</exclude>
                                         <exclude>org/babblelang/compiler/**</exclude>
@@ -464,7 +414,6 @@
                                         <exclude>org/babblelang/batest/**</exclude>
                                         <exclude>org/babblelang/crib/**</exclude>
                                         <exclude>org/babblelang/devserver/**</exclude>
-                                        <exclude>org/babblelang/babblebabble/**</exclude>
                                         <exclude>org/babblelang/backend/wasm/**</exclude>
                                         <exclude>org/babblelang/runtime/wasm/**</exclude>
                                         <exclude>org/babblelang/engine/impl/*</exclude>
@@ -527,7 +476,6 @@
                                         <exclude>org/babblelang/batest/**</exclude>
                                         <exclude>org/babblelang/crib/**</exclude>
                                         <exclude>org/babblelang/devserver/**</exclude>
-                                        <exclude>org/babblelang/babblebabble/**</exclude>
                                         <exclude>org/babblelang/backend/wasm/**</exclude>
                                         <exclude>org/babblelang/runtime/wasm/**</exclude>
                                         <exclude>org/babblelang/engine/impl/*</exclude>
@@ -579,7 +527,6 @@
                                         <exclude>org/babblelang/batest/**</exclude>
                                         <exclude>org/babblelang/crib/**</exclude>
                                         <exclude>org/babblelang/devserver/**</exclude>
-                                        <exclude>org/babblelang/babblebabble/**</exclude>
                                         <exclude>org/babblelang/backend/wasm/**</exclude>
                                         <exclude>org/babblelang/runtime/wasm/**</exclude>
                                     </excludes>
@@ -601,7 +548,6 @@
                                         <exclude>org/babblelang/batest/**</exclude>
                                         <exclude>org/babblelang/crib/**</exclude>
                                         <exclude>org/babblelang/devserver/**</exclude>
-                                        <exclude>org/babblelang/babblebabble/**</exclude>
                                         <exclude>org/babblelang/backend/wasm/**</exclude>
                                         <exclude>org/babblelang/runtime/wasm/**</exclude>
                                         <exclude>org/babblelang/compiler/**</exclude>
@@ -628,7 +574,6 @@
                                         <exclude>org/babblelang/batest/**</exclude>
                                         <exclude>org/babblelang/crib/**</exclude>
                                         <exclude>org/babblelang/devserver/**</exclude>
-                                        <exclude>org/babblelang/babblebabble/**</exclude>
                                         <exclude>org/babblelang/backend/wasm/**</exclude>
                                         <exclude>org/babblelang/runtime/wasm/**</exclude>
                                         <exclude>org/babblelang/engine/impl/*</exclude>
@@ -691,7 +636,6 @@
                                         <exclude>org/babblelang/batest/**</exclude>
                                         <exclude>org/babblelang/crib/**</exclude>
                                         <exclude>org/babblelang/devserver/**</exclude>
-                                        <exclude>org/babblelang/babblebabble/**</exclude>
                                         <exclude>org/babblelang/backend/wasm/**</exclude>
                                         <exclude>org/babblelang/runtime/wasm/**</exclude>
                                         <exclude>org/babblelang/engine/impl/*</exclude>

@@ -146,7 +146,7 @@ public class WasmBatestTestCase {
                                 + testCase.displayName()
                                 + " [wasm-frontend]\n"
                                 + behavioralError,
-                        outcome.cause());
+                        t);
             }
             return;
         }

@@ -730,10 +730,13 @@ run_job_cmd() {
             ;;
         argon)
             (
-                java -jar babble-cli/target/babble-cli-1.0-SNAPSHOT.jar -compile \
-                    examples/raytracer/raytracer_ppm.ba -o "${LOG_DIR}/raytracer.jar"
-                java -jar "${LOG_DIR}/raytracer.jar" > "${LOG_DIR}/raytracer.ppm"
-                cmp -s "${LOG_DIR}/raytracer.ppm" examples/raytracer/assets/scene.ppm
+                mvn -B -f examples/raytracer/pom.xml package
+                java -jar examples/raytracer/target/raytracer-ppm.jar > "${LOG_DIR}/raytracer-jar.ppm"
+                cmp -s "${LOG_DIR}/raytracer-jar.ppm" examples/raytracer/assets/scene.ppm
+                if [[ "${SKIP_WASM}" -eq 0 ]]; then
+                    node examples/raytracer/target/raytracer-ppm.mjs > "${LOG_DIR}/raytracer-wasm.ppm"
+                    cmp -s "${LOG_DIR}/raytracer-wasm.ppm" examples/raytracer/assets/scene.ppm
+                fi
             ) >"${log}" 2>&1 || rc=$?
             ;;
         *)

@@ -70,10 +70,10 @@ public final class Benchmarks {
             org.babblelang.tests.RepoPaths.resolve("examples/raytracer/raytracer_ppm.ba");
     private static final Path BABBLEBABBLE_MAIN =
             org.babblelang.tests.RepoPaths.resolve(
-                    "babble-tests/src/main/babble/babblebabble/api.ba");
+                    "examples/babblebabble/src/main/babble/babblebabble/api.ba");
     private static final Path BABBLEBABBLE_BENCH_FILE =
             org.babblelang.tests.RepoPaths.resolve(
-                    "babble-tests/src/main/babble/babblebabble/benchmark.ba");
+                    "examples/babblebabble/src/main/babble/babblebabble/benchmark.ba");
     private static final String BABBLEBABBLE_EVAL =
             """
             def api = import("api.ba")
