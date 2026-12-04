@@ -238,6 +238,16 @@ def loadModuleImpl = fn io (rtId: int, spec: string): Val -> (
         for me in modEnv.collectAllSet().entrySet() then (
             modVal.allBindings.put(me.getKey(), me.getValue())
         )
+        if resolved == "std/sys" then (
+            modVal.exports.put("args", rt.rootEnv.getVal("args"))
+        ) else if resolved == "std/io" then (
+            if not modVal.exports.containsKey("stdout") then (
+                modVal.exports.put("stdout", vals.SinkVal("stdout", rt.stdoutSink))
+            )
+            if not modVal.exports.containsKey("stderr") then (
+                modVal.exports.put("stderr", vals.SinkVal("stderr", rt.stderrSink))
+            )
+        )
     ) finally (
         rt.currentPath = prevPath
         if not rt.loadingStack.isEmpty() then (
@@ -284,7 +294,7 @@ def evalDefExpr = fn io (rtId: int, shared d: ast.DefExpr, env: Env): Val -> (
         ;; Handle typed bare `array(size)` / `array(from: ...)` where typeAnn resolves to `array of T`
         var handledTypedArray = false
         if d.typeAnn != null and valExpr is ast.CallExpr then (
-            def ce = valExpr as ast.CallExpr
+            def ce = valExpr
             def ceCallee = ce.callee
             if (ceCallee is ast.CoreCollectionRef and ceCallee.kind == "array") or (ceCallee is ast.IdentExpr and ceCallee.name == "array") then (
                 def ctor = objs.resolveArrayCtorForType(d.typeAnn!, env)
@@ -297,7 +307,7 @@ def evalDefExpr = fn io (rtId: int, shared d: ast.DefExpr, env: Env): Val -> (
                         aVals.add(av)
                         aNames.add(ca.label)
                     )
-                    v = cols.createArray(ctor!, aVals, aNames, hook)
+                    v = cols.createArray(ctor, aVals, aNames, hook)
                     handledTypedArray = true
                 )
             )
@@ -872,12 +882,12 @@ def evalCallExpr = fn io (rtId: int, shared call: ast.CallExpr, env: Env): Val -
         var adapted: (list of Val)? = null
         if targetFn != null then (
             adapted = objs.tryAdaptSpreads(
-                targetFn!.expr.params,
-                targetFn!.expr.kwOnlyStart,
+                targetFn.expr.params,
+                targetFn.expr.kwOnlyStart,
                 rawVals,
                 rawNames,
                 rawSpreads,
-                envMod.asEnv(targetFn!.closure),
+                envMod.asEnv(targetFn.closure),
                 hook
             )
         ) else if callee is vals.OverloadVal then (
@@ -897,7 +907,7 @@ def evalCallExpr = fn io (rtId: int, shared call: ast.CallExpr, env: Env): Val -
                         hook
                     )
                     if cand != null then (
-                        def sc = objs.scoreCallFit(alt.expr.params, alt.expr.kwOnlyStart, cand!, rawNames, envMod.asEnv(alt.closure)) +
+                        def sc = objs.scoreCallFit(alt.expr.params, alt.expr.kwOnlyStart, cand, rawNames, envMod.asEnv(alt.closure)) +
                             objs.countExactSpreadMatches(alt.expr.params, rawVals, rawNames, rawSpreads, envMod.asEnv(alt.closure)) * 50
                         if sc > bestScore then (
                             bestScore = sc
@@ -908,11 +918,11 @@ def evalCallExpr = fn io (rtId: int, shared call: ast.CallExpr, env: Env): Val -
                 )
             )
             if bestAlt != null and bestAdapted != null then (
-                return invokeVal(rtId, bestAlt!, bestAdapted!, rawNames)
+                return invokeVal(rtId, bestAlt, bestAdapted, rawNames)
             )
         )
         if adapted != null then (
-            argVals = adapted!
+            argVals = adapted
             argNames = rawNames
         ) else (
             def expVals: list of Val = list()
@@ -1046,6 +1056,32 @@ def invokeBuiltinMethod = fn io (rtId: int, shared recv: Val, name: string, shar
             recv.sink.writeText(ops.formatVal(args.get(0), hook))
             return recv
         )
+        if name == "writeString" then (
+            recv.sink.writeText(ops.formatVal(args.get(0), hook))
+            return vals.NULL_VAL
+        )
+        if name == "writeLine" then (
+            def line = if args.size() >= 1 then (ops.formatVal(args.get(0), hook)) else ("")
+            recv.sink.writeText(line + "\n")
+            return vals.NULL_VAL
+        )
+        if name == "write" then (
+            def arr = args.get(0) as vals.ArrayVal
+            def items = vals.arrayItems(arr)
+            def off = if args.size() >= 2 then (ops.asInt(args.get(1))) else (0)
+            def len = if args.size() >= 3 then (ops.asInt(args.get(2))) else (items.size() - off)
+            def bytes = array of byte (len)
+            var i = 0
+            while i < len then (
+                bytes.set(i, byte(ops.asInt(items.get(off + i))))
+                i += 1
+            )
+            recv.sink.writeText(rs.decodeUtf8Bytes(bytes))
+            return vals.IntVal(len)
+        )
+        if name == "flush" or name == "close" then (
+            return vals.NULL_VAL
+        )
     )
     if recv is vals.InstanceVal then (
         if name == "equals" then (return vals.boolVal(ops.valEqual(recv, args.get(0), hook)))
@@ -1094,11 +1130,17 @@ def invokeFn = fn io (
         null
     )
     def closureEnv: Env = if instEnvOpt != null then (
-        envMod.asEnv(instEnvOpt!)
+        envMod.asEnv(instEnvOpt)
     ) else (
         envMod.asEnv(fnVal.closure)
     )
     def ownerIface: vals.InterfaceVal? = vals.lookupInterface(fnVal.ownerIfaceId)
+
+    def recurseBinding: Val = if thisVal != null then (
+        vals.BoundMethodVal(thisVal, fnVal, thisClass)
+    ) else (
+        fnVal
+    )
 
     try (
         while true then (
@@ -1110,7 +1152,7 @@ def invokeFn = fn io (
                 closureEnv,
                 thisVal,
                 thisClass,
-                fnVal,
+                recurseBinding,
                 hook,
                 ownerIface,
                 fnVal.name

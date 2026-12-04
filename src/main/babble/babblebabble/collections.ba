@@ -268,7 +268,7 @@ def compareWith = fn io (shared a: Val, shared b: Val, shared cmp: Val?, shared 
         cn.add(null)
         if cmp is vals.InstanceVal then (
             def res = hook.invokeMethod(cmp, "compare", ca, cn)
-            if res != null then (return ops.asInt(res!))
+            if res != null then (return ops.asInt(res))
         )
         return ops.asInt(hook.invoke(cmp, ca, cn))
     )
@@ -335,14 +335,14 @@ export def constructCoreCollection = fn io (
         if args.size() != 2 then (
             vals.runtimeError("entry() takes 2 arguments, " + string(args.size()) + " given")
         )
-        if n0 != null and n0! == "value" and n1 != null and n1! == "key" then (
+        if n0 != null and n0 == "value" and n1 != null and n1 == "key" then (
             return vals.newEntryVal(vals.MapEntryPair(args.get(1), args.get(0)))
         )
         return vals.newEntryVal(vals.MapEntryPair(args.get(0), args.get(1)))
     )
     ;; Check named capacity: / comparator: / from: forms
     if args.size() == 1 and n0 != null then (
-        def nm = n0!
+        def nm = n0
         if nm == "capacity" then (
             def cap = ops.asInt(args.get(0))
             if cap < 0 then (vals.runtimeError("Illegal Capacity: " + string(cap)))
@@ -364,9 +364,9 @@ export def constructCoreCollection = fn io (
         )
     )
     if args.size() == 2 and n0 != null and n1 != null then (
-        if (n0! == "from" and n1! == "comparator") or (n0! == "comparator" and n1! == "from") then (
-            def src = if n0! == "from" then (args.get(0)) else (args.get(1))
-            def cmp = if n0! == "comparator" then (args.get(0)) else (args.get(1))
+        if (n0 == "from" and n1 == "comparator") or (n0 == "comparator" and n1 == "from") then (
+            def src = if n0 == "from" then (args.get(0)) else (args.get(1))
+            def cmp = if n0 == "comparator" then (args.get(0)) else (args.get(1))
             return coreFrom(kind, src, cmp, hook)
         )
     )

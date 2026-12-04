@@ -66,6 +66,32 @@ public final class Benchmarks {
     private static final Path ARGON_FILE = Path.of("examples/raytracer/benchmark.ba");
 
     private static final Path ARGON_MAIN = Path.of("examples/raytracer/raytracer_ppm.ba");
+    private static final Path BABBLEBABBLE_MAIN = Path.of("src/main/babble/babblebabble/api.ba");
+    private static final Path BABBLEBABBLE_BENCH_FILE =
+            Path.of("src/main/babble/babblebabble/benchmark.ba");
+    private static final String BABBLEBABBLE_EVAL =
+            """
+            def api = import("api.ba")
+            def guest = "def fib = fn (n: int): int -> (if n <= 1 then (n) else (recurse(n - 1) + recurse(n - 2)))\\n" +
+                "def Point = record (x: int, y: int) (def sum = fn (): int -> (this.x + this.y))\\n" +
+                "var acc = 0\\n" +
+                "for i in 1..20 then (acc += match Point(i, i * 2) case is Point(def a, def b) then (a + b) else (0))\\n" +
+                "fib(16) + acc"
+            def res = api.run(guest)
+            assert(res.ok)
+            api.asIntVal(res.value)
+            """;
+    private static final String BABBLEBABBLE_PARSE =
+            """
+            def api = import("api.ba")
+            def snippet = "def f = fn (x: int, y: int = 1): int -> (match x case 1..10 then (x * y + 2) else (x - y))\\n"
+            var src = ""
+            var i = 0
+            while i < 20 then (src = src + snippet; i += 1)
+            def pr = api.parseFile(src)
+            assert(pr.error == null)
+            pr.file!.exprs.size()
+            """;
     private static final int COMPILE_WARMUP = 10;
     private static final int COMPILE_RUNS = 10;
 
@@ -403,6 +429,16 @@ public final class Benchmarks {
         // What -O2 costs before the first pixel: the analysis and the passes of its modules.
         benches.put(
                 "argon ray tracer: compile its modules", new Bench(null, ARGON_MAIN, false, true));
+        // Self-hosted portable interpreter (BIP035-I5 / M4): parser, evaluator, and full compile.
+        benches.put(
+                "babblebabble: parse 20 functions",
+                new Bench(BABBLEBABBLE_PARSE, BABBLEBABBLE_BENCH_FILE, false, false));
+        benches.put(
+                "babblebabble: eval fib(16) + match",
+                new Bench(BABBLEBABBLE_EVAL, BABBLEBABBLE_BENCH_FILE, false, false));
+        benches.put(
+                "babblebabble: compile its modules",
+                new Bench(null, BABBLEBABBLE_MAIN, false, true));
 
         String filter = args.length > 0 ? args[0] : "";
         List<String> modes =

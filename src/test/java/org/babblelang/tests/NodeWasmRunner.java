@@ -161,6 +161,29 @@ public final class NodeWasmRunner {
     }
 
     private static volatile Boolean nodeAvailable;
+    private static volatile Boolean supportsExnrefFlag;
+
+    private static boolean hasExnrefFlag() {
+        Boolean cached = supportsExnrefFlag;
+        if (cached != null) {
+            return cached;
+        }
+        synchronized (NodeWasmRunner.class) {
+            if (supportsExnrefFlag != null) {
+                return supportsExnrefFlag;
+            }
+            try {
+                Process p =
+                        new ProcessBuilder("node", "--experimental-wasm-exnref", "-e", "")
+                                .redirectErrorStream(true)
+                                .start();
+                supportsExnrefFlag = (p.waitFor() == 0);
+            } catch (Exception e) {
+                supportsExnrefFlag = false;
+            }
+            return supportsExnrefFlag;
+        }
+    }
 
     private static final class Worker {
         final Process process;
@@ -168,7 +191,11 @@ public final class NodeWasmRunner {
         final BufferedReader out;
 
         Worker() throws IOException {
-            ProcessBuilder pb = new ProcessBuilder("node", "-e", WORKER_JS);
+            ProcessBuilder pb =
+                    hasExnrefFlag()
+                            ? new ProcessBuilder(
+                                    "node", "--experimental-wasm-exnref", "-e", WORKER_JS)
+                            : new ProcessBuilder("node", "-e", WORKER_JS);
             pb.redirectError(ProcessBuilder.Redirect.INHERIT);
             this.process = pb.start();
             LIVE_PROCESSES.add(this.process);

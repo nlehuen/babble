@@ -251,6 +251,7 @@ public final class BabbleBabbleHost {
         if (raw == null) {
             raw = engine.get("args");
         }
+        raw = org.babblelang.runtime.jvm.Values.unwrap(raw);
         List<String> out = new ArrayList<>();
         if (raw instanceof Iterable<?> it) {
             for (Object o : it) {
