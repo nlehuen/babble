@@ -496,19 +496,19 @@ public class FormatterTestCase {
     @Test
     public void testEveryScript() throws Exception {
         Path stdRoot = RepoPaths.resolve("babble-core/src/main/resources/org/babblelang/std");
-        Path babbleRoot = RepoPaths.resolve("babble-tests/src/main/babble");
         List<Path> scripts = new ArrayList<>();
         for (Path root :
                 List.of(
                         RepoPaths.resolve("examples"),
                         RepoPaths.resolve("babble-core/src/main/java/org/babblelang/axioms"),
-                        stdRoot,
-                        babbleRoot)) {
+                        stdRoot)) {
             if (!Files.exists(root)) {
                 continue;
             }
             try (Stream<Path> walk = Files.walk(root)) {
-                walk.filter(path -> path.toString().endsWith(".ba")).forEach(scripts::add);
+                walk.filter(path -> path.toString().endsWith(".ba"))
+                        .filter(path -> !path.toString().replace('\\', '/').contains("/target/"))
+                        .forEach(scripts::add);
             }
         }
         scripts.sort(java.util.Comparator.naturalOrder());

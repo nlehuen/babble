@@ -1,4 +1,4 @@
-package org.babblelang.tests;
+package org.babblelang.babblebabble;
 
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -16,13 +16,14 @@ import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
 
 /**
- * Verifies {@code BIP035-D10} portability invariants for {@code src/main/babble/babblebabble/}:
- * zero {@code java.*} / {@code javax.*} references in core modules, and full {@link
- * WasmPortabilityChecker} compliance under {@link CompilationTarget#WASM_BARE}.
+ * Verifies {@code BIP035-D10} portability invariants for {@code
+ * examples/babblebabble/src/main/babble/babblebabble/}: zero {@code java.*} / {@code javax.*}
+ * references in core modules, and full {@link WasmPortabilityChecker} compliance under {@link
+ * CompilationTarget#WASM_BARE}.
  */
 public class BabbleBabblePortabilityTestCase {
     private static final Path CORE_DIR =
-            RepoPaths.resolve("babble-tests/src/main/babble/babblebabble");
+            BabbleBabblePaths.resolve("examples/babblebabble/src/main/babble/babblebabble");
     private static final Set<String> HOST_WRAPPERS =
             Set.of("jvm_bridge.ba", "jvm_cli.ba", "wasm_playground.ba");
 

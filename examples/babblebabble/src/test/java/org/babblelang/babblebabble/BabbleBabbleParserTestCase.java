@@ -1,4 +1,4 @@
-package org.babblelang.tests;
+package org.babblelang.babblebabble;
 
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -15,7 +15,6 @@ import org.babblelang.engine.ClassPathModuleSource;
 import org.babblelang.runtime.jvm.BabbleFunction;
 import org.babblelang.runtime.jvm.Members;
 import org.babblelang.runtime.jvm.ScriptRuntime;
-import org.babblelang.tests.batest.BatestTestCase;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
@@ -67,14 +66,17 @@ public class BabbleBabbleParserTestCase {
         int checked = 0;
         for (Path root :
                 List.of(
-                        RepoPaths.resolve("examples"),
-                        RepoPaths.resolve("babble-core/src/main/resources/org/babblelang/std"),
-                        RepoPaths.resolve("babble-tests/src/main/babble"))) {
+                        BabbleBabblePaths.resolve("examples"),
+                        BabbleBabblePaths.resolve("babble-core/src/main/resources/org/babblelang/std"))) {
             if (!Files.exists(root)) {
                 continue;
             }
             try (Stream<Path> walk = Files.walk(root)) {
-                for (Path file : walk.filter(p -> p.toString().endsWith(".ba")).sorted().toList()) {
+                for (Path file :
+                        walk.filter(p -> p.toString().endsWith(".ba"))
+                                .filter(p -> !p.toString().replace('\\', '/').contains("/target/"))
+                                .sorted()
+                                .toList()) {
                     checked++;
                     String source = Files.readString(file, StandardCharsets.UTF_8);
                     String err = parseWithBabbleBabble(source);
@@ -93,13 +95,13 @@ public class BabbleBabbleParserTestCase {
 
     @Test
     public void matchesAntlrOnAllBatestSnippets() throws Exception {
-        Path batestRoot = RepoPaths.resolve("src/test/batest");
+        Path batestRoot = BabbleBabblePaths.resolve("src/test/batest");
         List<String> failures = new ArrayList<>();
         int checked = 0;
         try (Stream<Path> walk = Files.walk(batestRoot)) {
             for (Path file :
                     walk.filter(p -> p.toString().endsWith(".batest.md"))
-                            .filter(p -> !BatestTestCase.isQuarantinedJailbreak(p))
+                            .filter(p -> !p.toString().replace('\\', '/').contains("/jailbreaks/"))
                             .sorted()
                             .toList()) {
                 String rel = batestRoot.relativize(file).toString().replace('\\', '/');

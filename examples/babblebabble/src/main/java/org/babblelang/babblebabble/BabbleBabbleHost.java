@@ -176,6 +176,12 @@ public final class BabbleBabbleHost {
     }
 
     private static CompiledHost compileBridge(int optLevel) {
+        if (optLevel == 2) {
+            CompiledHost precompiled = tryLoadPrecompiledBridge();
+            if (precompiled != null) {
+                return precompiled;
+            }
+        }
         try {
             BabbleScriptEngine hostEngine =
                     (BabbleScriptEngine) BabbleScriptEngineFactory.INSTANCE.getScriptEngine();
@@ -186,18 +192,39 @@ public final class BabbleBabbleHost {
                     new ClassPathModuleSource(
                             BabbleBabbleHost.class.getClassLoader(), "babblebabble"));
             Object mod = hostEngine.eval("import(\"jvm_bridge.ba\")");
-            ScriptRuntime rt = new ScriptRuntime(null, null, null);
-            return new CompiledHost(
-                    (Callable) Members.select(mod, "evalScript", "jvm_bridge"),
-                    (Callable) Members.select(mod, "openSession", "jvm_bridge"),
-                    (Callable) Members.select(mod, "evalInSession", "jvm_bridge"),
-                    (Callable) Members.select(mod, "closeSession", "jvm_bridge"),
-                    (Callable) Members.select(mod, "classifyInput", "jvm_bridge"),
-                    (Callable) Members.select(mod, "toJavaValue", "jvm_bridge"),
-                    rt);
+            return wrapBridgeModule(mod);
         } catch (ScriptException e) {
             throw new IllegalStateException("Failed to compile babblebabble host bridge", e);
         }
+    }
+
+    private static CompiledHost tryLoadPrecompiledBridge() {
+        try {
+            org.babblelang.runtime.jvm.Launcher launcher =
+                    org.babblelang.runtime.jvm.Launcher.open(
+                            BabbleBabbleHost.class.getClassLoader(),
+                            new java.io.StringWriter(),
+                            List.of());
+            if (!launcher.index().modules().containsKey("babblebabble/jvm_bridge.ba")) {
+                return null;
+            }
+            Object mod = launcher.loadModule("babblebabble/jvm_bridge.ba");
+            return wrapBridgeModule(mod);
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    private static CompiledHost wrapBridgeModule(Object mod) {
+        ScriptRuntime rt = new ScriptRuntime(null, null, null);
+        return new CompiledHost(
+                (Callable) Members.select(mod, "evalScript", "jvm_bridge"),
+                (Callable) Members.select(mod, "openSession", "jvm_bridge"),
+                (Callable) Members.select(mod, "evalInSession", "jvm_bridge"),
+                (Callable) Members.select(mod, "closeSession", "jvm_bridge"),
+                (Callable) Members.select(mod, "classifyInput", "jvm_bridge"),
+                (Callable) Members.select(mod, "toJavaValue", "jvm_bridge"),
+                rt);
     }
 
     private static BiFunction<String, String, String[]> moduleResolver(

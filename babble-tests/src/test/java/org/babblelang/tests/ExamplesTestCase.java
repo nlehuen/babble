@@ -25,7 +25,10 @@ import org.junit.jupiter.params.provider.MethodSource;
 public class ExamplesTestCase {
     static List<Path> scripts() throws IOException {
         try (Stream<Path> files = Files.walk(RepoPaths.resolve("examples"))) {
-            return files.filter(path -> path.toString().endsWith(".ba")).sorted().toList();
+            return files.filter(path -> path.toString().endsWith(".ba"))
+                    .filter(path -> !path.toString().replace('\\', '/').contains("/target/"))
+                    .sorted()
+                    .toList();
         }
     }
 
@@ -35,7 +38,12 @@ public class ExamplesTestCase {
         if (file.startsWith(examplesRoot)) {
             Path relative = examplesRoot.relativize(file);
             if (relative.getNameCount() >= 2) {
-                return examplesRoot.resolve(relative.getName(0));
+                Path exampleDir = examplesRoot.resolve(relative.getName(0));
+                Path babbleRoot = exampleDir.resolve("src/main/babble");
+                if (file.startsWith(babbleRoot)) {
+                    return babbleRoot;
+                }
+                return exampleDir;
             }
         }
         return file.getParent();
