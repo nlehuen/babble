@@ -667,3 +667,24 @@ def exits = fn (n: int): int -> (
 )
 assert(exits(1) == 0)
 ```
+
+## SCP StructuredFlow alwaysExits with match, literally, and throw
+
+```babble
+def em = fn (n: int): int -> (
+    if n <= 0 then ( match n case 0 then ( return 0 ) else ( return -1 ) )
+    if n == 1 then ( match n case 1 then ( discard(1) ) else ( return 1 ) )
+    if n == 2 then ( match n case 2 then ( return 2 ) else ( discard(2) ) )
+    if n < 0 then ( literally ( throw exception("neg") ) )
+    em(n - 1)
+)
+assert(em(3) == 2)
+```
+
+## Collection values view CallCollection dispatch
+
+```babble
+def mp = map(entry("a", 1), entry("b", 2))
+def vals = mp.values()
+assert(vals.size() == 2 and vals.contains(1))
+```

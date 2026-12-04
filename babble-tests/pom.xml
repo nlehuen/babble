@@ -394,7 +394,7 @@
                                         <exclude>org/babblelang/backend/jvm/**</exclude>
                                         <exclude>org/babblelang/ir/**</exclude>
                                         <exclude>org/babblelang/opt/**</exclude>
-                                        <exclude>org/babblelang/analysis/IntBounds*</exclude>
+                                        <exclude>org/babblelang/analysis/model/IntBounds*</exclude>
                                     </excludes>
                                 </configuration>
                             </execution>
@@ -417,7 +417,7 @@
                                         <exclude>org/babblelang/backend/wasm/**</exclude>
                                         <exclude>org/babblelang/runtime/wasm/**</exclude>
                                         <exclude>org/babblelang/engine/impl/*</exclude>
-                                        <exclude>org/babblelang/analysis/IntBounds*</exclude>
+                                        <exclude>org/babblelang/analysis/model/IntBounds*</exclude>
                                         <exclude>org/babblelang/opt/hir/HirSccpPass*</exclude>
                                         <exclude>org/babblelang/opt/hir/HirSccpBounds*</exclude>
                                         <exclude>org/babblelang/opt/hir/HirRangeBounds*</exclude>
@@ -479,7 +479,7 @@
                                         <exclude>org/babblelang/backend/wasm/**</exclude>
                                         <exclude>org/babblelang/runtime/wasm/**</exclude>
                                         <exclude>org/babblelang/engine/impl/*</exclude>
-                                        <exclude>org/babblelang/analysis/IntBounds*</exclude>
+                                        <exclude>org/babblelang/analysis/model/IntBounds*</exclude>
                                         <exclude>org/babblelang/opt/**</exclude>
                                         <exclude>org/babblelang/ir/hir/IrEffect*</exclude>
                                         <exclude>org/babblelang/backend/jvm/HirSlotAllocator*</exclude>
@@ -498,7 +498,7 @@
                                     </dataFileIncludes>
                                     <outputDirectory>${project.build.directory}/site/jacoco-opt-O2</outputDirectory>
                                     <includes>
-                                        <include>org/babblelang/analysis/IntBounds*</include>
+                                        <include>org/babblelang/analysis/model/IntBounds*</include>
                                         <include>org/babblelang/opt/hir/HirSccpPass*</include>
                                         <include>org/babblelang/opt/hir/HirSccpBounds*</include>
                                         <include>org/babblelang/opt/hir/HirRangeBounds*</include>
@@ -554,7 +554,7 @@
                                         <exclude>org/babblelang/backend/jvm/**</exclude>
                                         <exclude>org/babblelang/ir/**</exclude>
                                         <exclude>org/babblelang/opt/**</exclude>
-                                        <exclude>org/babblelang/analysis/IntBounds*</exclude>
+                                        <exclude>org/babblelang/analysis/model/IntBounds*</exclude>
                                     </excludes>
                                 </configuration>
                             </execution>
@@ -577,7 +577,7 @@
                                         <exclude>org/babblelang/backend/wasm/**</exclude>
                                         <exclude>org/babblelang/runtime/wasm/**</exclude>
                                         <exclude>org/babblelang/engine/impl/*</exclude>
-                                        <exclude>org/babblelang/analysis/IntBounds*</exclude>
+                                        <exclude>org/babblelang/analysis/model/IntBounds*</exclude>
                                         <exclude>org/babblelang/opt/hir/HirSccpPass*</exclude>
                                         <exclude>org/babblelang/opt/hir/HirSccpBounds*</exclude>
                                         <exclude>org/babblelang/opt/hir/HirRangeBounds*</exclude>
@@ -639,7 +639,7 @@
                                         <exclude>org/babblelang/backend/wasm/**</exclude>
                                         <exclude>org/babblelang/runtime/wasm/**</exclude>
                                         <exclude>org/babblelang/engine/impl/*</exclude>
-                                        <exclude>org/babblelang/analysis/IntBounds*</exclude>
+                                        <exclude>org/babblelang/analysis/model/IntBounds*</exclude>
                                         <exclude>org/babblelang/opt/**</exclude>
                                         <exclude>org/babblelang/ir/hir/IrEffect*</exclude>
                                         <exclude>org/babblelang/backend/jvm/HirSlotAllocator*</exclude>
@@ -658,7 +658,7 @@
                                     </dataFileIncludes>
                                     <outputDirectory>${project.build.directory}/site/jacoco-combined-opt-O2</outputDirectory>
                                     <includes>
-                                        <include>org/babblelang/analysis/IntBounds*</include>
+                                        <include>org/babblelang/analysis/model/IntBounds*</include>
                                         <include>org/babblelang/opt/hir/HirSccpPass*</include>
                                         <include>org/babblelang/opt/hir/HirSccpBounds*</include>
                                         <include>org/babblelang/opt/hir/HirRangeBounds*</include>
