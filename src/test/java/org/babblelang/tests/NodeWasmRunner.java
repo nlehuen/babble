@@ -162,6 +162,35 @@ public final class NodeWasmRunner {
 
     private static volatile Boolean nodeAvailable;
     private static volatile Boolean supportsExnrefFlag;
+    private static volatile Integer nodeMajorVersion;
+
+    /** Returns the major version of {@code node} on PATH, or {@code -1} if unavailable. */
+    public static int nodeMajorVersion() {
+        Integer cached = nodeMajorVersion;
+        if (cached != null) {
+            return cached;
+        }
+        synchronized (NodeWasmRunner.class) {
+            if (nodeMajorVersion != null) {
+                return nodeMajorVersion;
+            }
+            int parsed = -1;
+            try {
+                Process p = new ProcessBuilder("node", "-v").redirectErrorStream(true).start();
+                String out =
+                        new String(p.getInputStream().readAllBytes(), StandardCharsets.UTF_8)
+                                .trim();
+                if (p.waitFor() == 0 && out.startsWith("v")) {
+                    int dot = out.indexOf('.');
+                    parsed = Integer.parseInt(dot > 1 ? out.substring(1, dot) : out.substring(1));
+                }
+            } catch (Exception ignored) {
+                parsed = -1;
+            }
+            nodeMajorVersion = parsed;
+            return parsed;
+        }
+    }
 
     private static boolean hasExnrefFlag() {
         Boolean cached = supportsExnrefFlag;
