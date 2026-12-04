@@ -691,6 +691,13 @@ final class DispatchTargetDeriver {
         }
         recordSpreadAdapts(cj.nodeId(), cj.astOrigin());
         if (cj.member().method() != null && !cj.safeNull() && cj.hasReceiverSelector()) {
+            if (Type.rangeElement(TypeAlgebra.unwrapFrozen(rawType(cj.receiver()))) != null) {
+                LoweringTargets.JavaCallTarget jct =
+                        new LoweringTargets.JavaCallTarget(cj.member().method(), false, false);
+                lowering.setJavaCallTarget(cj.nodeId(), jct);
+                sink.onJavaCallTarget(cj.astOrigin(), jct);
+                return;
+            }
             deriveJavaMethodCall(
                     cj.member().method(),
                     cj.isVarArgs(),

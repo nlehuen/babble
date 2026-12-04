@@ -115,29 +115,7 @@ public final class TypeDescriptor {
             int minParams,
             int maxParams,
             int line,
-            boolean isOverload) {
-        public String ownerName() {
-            if (owner instanceof TypeDescriptor td) {
-                return td.name;
-            }
-            if (owner instanceof Class<?> cls) {
-                return cls.getName();
-            }
-            return String.valueOf(owner);
-        }
-
-        @Override
-        public boolean equals(Object o) {
-            return o instanceof DefaultProvider other
-                    && other.owner == owner
-                    && other.name.equals(name);
-        }
-
-        @Override
-        public int hashCode() {
-            return System.identityHashCode(owner) * 31 + name.hashCode();
-        }
-    }
+            boolean isOverload) {}
 
     private static final AtomicLong IDS = new AtomicLong();
 
@@ -229,14 +207,6 @@ public final class TypeDescriptor {
         return kind;
     }
 
-    public String name() {
-        return name;
-    }
-
-    public List<String> typeParameters() {
-        return typeParameters;
-    }
-
     public boolean isInterface() {
         return kind == ClassShape.Kind.INTERFACE;
     }
@@ -251,10 +221,6 @@ public final class TypeDescriptor {
 
     public FastCtor fastCtor(int index) {
         return fastCtors.get(index);
-    }
-
-    public boolean hasFastConstructors() {
-        return !fastCtors.isEmpty();
     }
 
     /** Whether {@code this} is nominally equal to or implements/extends {@code target}. */

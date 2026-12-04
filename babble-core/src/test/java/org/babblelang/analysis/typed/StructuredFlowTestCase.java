@@ -8,6 +8,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.BitSet;
 import java.util.List;
+import java.util.Objects;
 import org.babblelang.analysis.model.Type;
 import org.junit.jupiter.api.Test;
 
@@ -26,6 +27,16 @@ class StructuredFlowTestCase {
                 public BitSet copy(BitSet s) {
                     return (BitSet) s.clone();
                 }
+
+                @Override
+                public BitSet widen(BitSet prev, BitSet next, int iteration) {
+                    return join(prev, next);
+                }
+
+                @Override
+                public boolean same(BitSet a, BitSet b) {
+                    return Objects.equals(a, b);
+                }
             };
 
     private static final StructuredFlow.Domain<BitSet> INTERSECT_DOMAIN =
@@ -40,6 +51,16 @@ class StructuredFlowTestCase {
                 @Override
                 public BitSet copy(BitSet s) {
                     return (BitSet) s.clone();
+                }
+
+                @Override
+                public BitSet widen(BitSet prev, BitSet next, int iteration) {
+                    return join(prev, next);
+                }
+
+                @Override
+                public boolean same(BitSet a, BitSet b) {
+                    return Objects.equals(a, b);
                 }
             };
 
@@ -63,42 +84,16 @@ class StructuredFlowTestCase {
     }
 
     @Test
-    void testJoinNullableAndJoinAll() {
+    void testJoinCopyAndSameNullable() {
         StructuredFlow<BitSet> flow = new StructuredFlow<>(INTERSECT_DOMAIN);
         assertNull(flow.joinNullable(null, null));
         assertEquals(bits(0, 1), flow.joinNullable(null, bits(0, 1)));
         assertEquals(bits(0, 1), flow.joinNullable(bits(0, 1), null));
         assertEquals(bits(1), flow.joinNullable(bits(0, 1), bits(1, 2)));
-        assertNull(flow.joinAll(List.of()));
-        assertEquals(bits(1), flow.joinAll(List.of(bits(0, 1), bits(1, 2), bits(1, 3))));
         assertNull(flow.copyNullable(null));
         assertTrue(flow.sameNullable(null, null));
         assertFalse(flow.sameNullable(null, bits(1)));
         assertFalse(flow.sameNullable(bits(1), null));
-    }
-
-    @Test
-    void testRunSequenceShortCircuitsOnBottomAndUnwrapsLiterally() {
-        StructuredFlow<BitSet> flow = new StructuredFlow<>(UNION_DOMAIN);
-        TypedExpr s1 = litInt(1, 1);
-        TypedExpr s2 = new TypedExpr.Literally(2, litInt(3, 2), Type.INT, SourceSpan.UNKNOWN, null);
-        TypedExpr s3 = litInt(4, 3);
-        int[] visited = {0};
-        BitSet out =
-                flow.runSequence(
-                        List.of(s1, s2, s3),
-                        bits(0),
-                        (expr, st) -> {
-                            visited[0]++;
-                            if (expr.nodeId() == 3) {
-                                return null; // jump
-                            }
-                            BitSet next = (BitSet) st.clone();
-                            next.set(expr.nodeId());
-                            return next;
-                        });
-        assertNull(out);
-        assertEquals(2, visited[0]);
     }
 
     @Test
@@ -143,17 +138,13 @@ class StructuredFlowTestCase {
     @Test
     void testTryScopeAndMayThrowPropagatesToAllEnclosingTries() {
         StructuredFlow<BitSet> flow = new StructuredFlow<>(UNION_DOMAIN);
-        assertFalse(flow.inTry());
         StructuredFlow.TryScope<BitSet> outer = flow.enterTry(bits(0));
         StructuredFlow.TryScope<BitSet> inner = flow.enterTry(null);
-        assertTrue(flow.inTry());
-        assertSame(inner, flow.currentTry());
 
         flow.mayThrow(bits(1));
-        assertNull(flow.recordThrow(bits(2)));
+        flow.mayThrow(bits(2));
         assertEquals(bits(1, 2), flow.exitTry(inner));
         assertEquals(bits(0, 1, 2), flow.exitTry(outer));
-        assertFalse(flow.inTry());
     }
 
     @Test
@@ -198,15 +189,5 @@ class StructuredFlowTestCase {
                 StructuredFlow.alwaysExits(
                         new TypedExpr.If(
                                 9, inner, ret, null, Type.NULL, SourceSpan.UNKNOWN, null)));
-        assertTrue(
-                StructuredFlow.alwaysExits(
-                        new TypedExpr.Try(
-                                10,
-                                inner,
-                                List.of(),
-                                ret,
-                                Type.NOTHING,
-                                SourceSpan.UNKNOWN,
-                                null)));
     }
 }

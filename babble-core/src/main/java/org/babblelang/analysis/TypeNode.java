@@ -61,10 +61,6 @@ final class TypeNode {
             this.overloadFunctions = List.of();
         }
 
-        int flags() {
-            return descriptor.flags;
-        }
-
         boolean hasFunction() {
             return descriptor.hasFunction;
         }
@@ -232,10 +228,6 @@ final class TypeNode {
         this.overloadMethodSignatures = descriptor.overloadMethodSignatures;
     }
 
-    TypeDescriptor descriptor() {
-        return descriptor;
-    }
-
     void addMember(Member member) {
         members.put(member.name, member);
         descriptor.members.put(member.name, member.descriptor);
@@ -258,27 +250,22 @@ final class TypeNode {
 
     void setDefaults(Map<String, TypeChecks.Provider> providers) {
         this.defaults = providers;
-        if (providers == null) {
-            descriptor.defaults = null;
-        } else {
-            Map<String, TypeDescriptor.DefaultProvider> mapped =
-                    new LinkedHashMap<>(providers.size());
-            for (Map.Entry<String, TypeChecks.Provider> e : providers.entrySet()) {
-                TypeChecks.Provider p = e.getValue();
-                Object owner = p.owner() instanceof TypeNode pn ? pn.descriptor : p.owner();
-                mapped.put(
-                        e.getKey(),
-                        new TypeDescriptor.DefaultProvider(
-                                owner,
-                                p.name(),
-                                p.hasFunction(),
-                                p.minParams(),
-                                p.maxParams(),
-                                p.line(),
-                                p.isOverload()));
-            }
-            descriptor.defaults = mapped;
+        Map<String, TypeDescriptor.DefaultProvider> mapped = new LinkedHashMap<>(providers.size());
+        for (Map.Entry<String, TypeChecks.Provider> e : providers.entrySet()) {
+            TypeChecks.Provider p = e.getValue();
+            Object owner = p.owner() instanceof TypeNode pn ? pn.descriptor : p.owner();
+            mapped.put(
+                    e.getKey(),
+                    new TypeDescriptor.DefaultProvider(
+                            owner,
+                            p.name(),
+                            p.hasFunction(),
+                            p.minParams(),
+                            p.maxParams(),
+                            p.line(),
+                            p.isOverload()));
         }
+        descriptor.defaults = mapped;
     }
 
     int requiredParameters() {
@@ -297,32 +284,8 @@ final class TypeNode {
         descriptor.keywordOnlyStart = index;
     }
 
-    public String id() {
-        return descriptor.id;
-    }
-
-    public ClassShape.Kind kind() {
-        return descriptor.kind;
-    }
-
-    public String name() {
-        return descriptor.name;
-    }
-
-    public List<String> typeParameters() {
-        return descriptor.typeParameters;
-    }
-
     public boolean isInterface() {
         return descriptor.isInterface();
-    }
-
-    public boolean isRecord() {
-        return descriptor.isRecord();
-    }
-
-    public boolean isStaticTopLevel() {
-        return descriptor.isStaticTopLevel();
     }
 
     int line() {

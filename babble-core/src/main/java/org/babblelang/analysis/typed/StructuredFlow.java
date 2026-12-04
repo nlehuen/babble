@@ -3,28 +3,18 @@ package org.babblelang.analysis.typed;
 import java.util.ArrayDeque;
 import java.util.Deque;
 import java.util.HashMap;
-import java.util.List;
 import java.util.Map;
 import java.util.Objects;
-import java.util.function.BiFunction;
 import java.util.function.UnaryOperator;
 
 /**
  * Shared structured forward dataflow engine over {@link TypedExpr} ({@code BIP053-I1}, {@code
  * BIP053-P2} §6.3–§6.4).
  *
- * <p>Provides:
- *
- * <ul>
- *   <li>Null-safe lattice joins ({@code null} = unreachable bottom) and branch merges.
- *   <li>Sequential statement traversal with dead-after-jump propagation and transparent {@link
- *       TypedExpr.Literally} unwrapping ({@code BIP048}).
- *   <li>{@link LoopId}-keyed {@code break}/{@code continue} accumulators and monotone loop
- *       fixed-point iteration ({@code X_{k+1} = X_k ⊔ F(X_k)}).
- *   <li>Structured {@code try}/{@code catch}/{@code finally} exceptional-edge tracking via {@link
- *       #mayThrow} ({@code BIP053} §5.3 rule 8).
- *   <li>Shared structural non-fallthrough query {@link #alwaysExits(TypedExpr)}.
- * </ul>
+ * <p>Provides null-safe lattice joins ({@code null} = unreachable bottom), {@link LoopId}-keyed
+ * {@code break}/{@code continue} accumulators with monotone loop fixed-point iteration, structured
+ * {@code try}/{@code catch}/{@code finally} exceptional-edge tracking via {@link #mayThrow}, and
+ * shared structural utilities ({@link #unwrapTransparent}, {@link #alwaysExits}).
  */
 public final class StructuredFlow<S> {
 
@@ -34,9 +24,7 @@ public final class StructuredFlow<S> {
 
         S copy(S state);
 
-        /**
-         * Loop-head widening on iteration {@code iteration} (0-based); defaults to {@link #join}.
-         */
+        /** Loop-head widening on iteration {@code iteration} (0-based). */
         default S widen(S prev, S next, int iteration) {
             return join(prev, next);
         }
@@ -57,10 +45,6 @@ public final class StructuredFlow<S> {
         LoopScope(LoopId loopId, UnaryOperator<S> sanitizer) {
             this.loopId = loopId;
             this.sanitizer = sanitizer;
-        }
-
-        public LoopId loopId() {
-            return loopId;
         }
 
         public S breakState() {
@@ -113,15 +97,6 @@ public final class StructuredFlow<S> {
         return domain.join(a, b);
     }
 
-    /** Joins a sequence of nullable branch states, returning {@code null} if all are bottom. */
-    public S joinAll(List<S> states) {
-        S acc = null;
-        for (S s : states) {
-            acc = joinNullable(acc, s);
-        }
-        return acc;
-    }
-
     /** Copies a nullable state, preserving {@code null} (bottom). */
     public S copyNullable(S state) {
         return state == null ? null : domain.copy(state);
@@ -129,36 +104,10 @@ public final class StructuredFlow<S> {
 
     /** Null-safe lattice equality check. */
     public boolean sameNullable(S a, S b) {
-        if (a == b) {
-            return true;
-        }
-        if (a == null || b == null) {
-            return false;
-        }
-        return domain.same(a, b);
-    }
-
-    /**
-     * Evaluates a sequence of statements in order, unwrapping transparent {@link
-     * TypedExpr.Literally} wrappers and short-circuiting normal flow once a statement yields {@code
-     * null} (bottom / dead after jump).
-     */
-    public S runSequence(List<TypedExpr> stmts, S entry, BiFunction<TypedExpr, S, S> step) {
-        S cur = entry;
-        for (TypedExpr stmt : stmts) {
-            if (cur == null) {
-                return null;
-            }
-            cur = step.apply(unwrapTransparent(stmt), cur);
-        }
-        return cur;
+        return a == b || (a != null && b != null && domain.same(a, b));
     }
 
     // ---------------------------------------------------------------- loops (LoopId-keyed)
-
-    public LoopScope<S> enterLoop(LoopId loopId) {
-        return enterLoop(loopId, null);
-    }
 
     public LoopScope<S> enterLoop(LoopId loopId, UnaryOperator<S> sanitizer) {
         LoopScope<S> scope = new LoopScope<>(loopId, sanitizer);
@@ -170,24 +119,15 @@ public final class StructuredFlow<S> {
     }
 
     public void exitLoop(LoopScope<S> scope) {
-        if (!loopStack.isEmpty() && loopStack.peek() == scope) {
-            loopStack.pop();
-        } else {
-            loopStack.remove(scope);
-        }
+        loopStack.removeFirstOccurrence(scope);
         if (scope.loopId != null) {
             loopsById.remove(scope.loopId, scope);
         }
     }
 
     private LoopScope<S> resolveLoop(LoopId target) {
-        if (target != null) {
-            LoopScope<S> byId = loopsById.get(target);
-            if (byId != null) {
-                return byId;
-            }
-        }
-        return loopStack.peek();
+        LoopScope<S> byId = target != null ? loopsById.get(target) : null;
+        return byId != null ? byId : loopStack.peek();
     }
 
     /** Records a {@code break} state into {@code target}'s loop scope and returns bottom. */
@@ -225,16 +165,11 @@ public final class StructuredFlow<S> {
                 scope.clearContinue();
                 S before = copyNullable(cur);
                 S bodyExit = bodyRunner.apply(copyNullable(cur));
-                S sanitizedExit = scope.sanitize(bodyExit);
-                S backEdge = joinNullable(sanitizedExit, scope.continueState());
-                S merged;
-                if (backEdge == null) {
-                    merged = before;
-                } else if (before == null) {
-                    merged = backEdge;
-                } else {
-                    merged = domain.widen(before, backEdge, iter);
-                }
+                S backEdge = joinNullable(scope.sanitize(bodyExit), scope.continueState());
+                S merged =
+                        before == null || backEdge == null
+                                ? joinNullable(before, backEdge)
+                                : domain.widen(before, backEdge, iter);
                 iter++;
                 if (sameNullable(merged, before)) {
                     return joinNullable(merged, scope.breakState());
@@ -257,20 +192,8 @@ public final class StructuredFlow<S> {
 
     /** Exits the given {@code try} scope and returns the accumulated thrown state. */
     public S exitTry(TryScope<S> scope) {
-        if (!tryStack.isEmpty() && tryStack.peek() == scope) {
-            tryStack.pop();
-        } else {
-            tryStack.remove(scope);
-        }
+        tryStack.removeFirstOccurrence(scope);
         return scope.thrownState();
-    }
-
-    public boolean inTry() {
-        return !tryStack.isEmpty();
-    }
-
-    public TryScope<S> currentTry() {
-        return tryStack.peek();
     }
 
     /**
@@ -284,12 +207,6 @@ public final class StructuredFlow<S> {
         for (TryScope<S> scope : tryStack) {
             scope.thrownState = joinNullable(scope.thrownState, domain.copy(currentState));
         }
-    }
-
-    /** Records an unconditional {@code throw} via {@link #mayThrow} and returns bottom. */
-    public S recordThrow(S currentState) {
-        mayThrow(currentState);
-        return null;
     }
 
     // ---------------------------------------------------------------- structural utilities
@@ -320,9 +237,6 @@ public final class StructuredFlow<S> {
      * return}, {@code throw}, {@code break}, {@code continue}, or an exhaustive exiting branch).
      */
     public static boolean alwaysExits(TypedExpr expr) {
-        if (expr == null) {
-            return false;
-        }
         if (expr instanceof TypedExpr.Widen w) {
             return alwaysExits(w.expr());
         }
@@ -348,32 +262,12 @@ public final class StructuredFlow<S> {
                     && alwaysExits(ifExpr.thenBranch())
                     && alwaysExits(ifExpr.elseBranch());
         }
-        if (expr instanceof TypedExpr.Match m) {
-            if (m.elseArm() == null && !m.exhaustive()) {
-                return false;
-            }
-            if (m.elseArm() != null && !alwaysExits(m.elseArm().body())) {
-                return false;
-            }
-            if (m.arms().isEmpty() && m.elseArm() == null) {
+        if (expr instanceof TypedExpr.Match m && m.elseArm() != null) {
+            if (!alwaysExits(m.elseArm().body())) {
                 return false;
             }
             for (TypedExpr.TypedMatchArm arm : m.arms()) {
                 if (!alwaysExits(arm.body())) {
-                    return false;
-                }
-            }
-            return true;
-        }
-        if (expr instanceof TypedExpr.Try t) {
-            if (t.finallyBody() != null && alwaysExits(t.finallyBody())) {
-                return true;
-            }
-            if (!alwaysExits(t.tryBody())) {
-                return false;
-            }
-            for (TypedExpr.TypedCatch cc : t.catches()) {
-                if (!alwaysExits(cc.body())) {
                     return false;
                 }
             }
