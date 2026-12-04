@@ -25,7 +25,7 @@ import org.babblelang.runtime.jvm.ProgramIndex;
 /**
  * Fingerprinted per-module build manifest stored under {@code target/babble-status/} supporting
  * Phase A no-op skips & stale-class pruning plus Phase B per-module reverse-dependency incremental
- * recompilation ({@code BIP055-D6}, {@code BIP055-P5}).
+ * recompilation ({@code BIP055-D6}, {@code BIP055-I5}).
  */
 final class CompileManifest {
     static final String SCHEMA_VERSION = "2";
@@ -158,7 +158,7 @@ final class CompileManifest {
 
     /**
      * Plans whether this build can skip, partially recompile affected modules and their reverse
-     * transitive dependents, or must fall back to a clean full recompile ({@code BIP055-P5}).
+     * transitive dependents, or must fall back to a clean full recompile ({@code BIP055-I5}).
      */
     static BuildPlan plan(
             CompileManifest previous,

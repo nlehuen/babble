@@ -447,6 +447,7 @@ public final class AxiomDumper {
                     }
                 } else if ("jar".equals(url.getProtocol())) {
                     JarURLConnection conn = (JarURLConnection) url.openConnection();
+                    conn.setUseCaches(false);
                     try (JarFile jar = conn.getJarFile()) {
                         String prefix = pathRel + "/";
                         Enumeration<JarEntry> entries = jar.entries();

@@ -33,19 +33,19 @@ Read this reference before designing decompositions in Phase 2 or executing edit
 
 ## 3. Axioms Rule (`AxiomsTestCase`)
 
-- Built-in assumptions about Java classes/methods/constructors, nullability annotations, optimizer `foldable`/`idempotent` methods, and Babble built-ins belong strictly in `src/main/java/org/babblelang/axioms/`—never hardcoded in `analysis`, `opt`, or `compiler`.
+- Built-in assumptions about Java classes/methods/constructors, nullability annotations, optimizer `foldable`/`idempotent` methods, and Babble built-ins belong strictly in `babble-core/src/main/java/org/babblelang/axioms/`—never hardcoded in `analysis`, `opt`, or `compiler`.
 
 ## 4. Performance-Sensitive Hot Paths
 
 Treat these subsystems as performance-sensitive when simplifying or decomposing:
 
 - **Interpreter**: `org.babblelang.engine.impl.Interpreter`
-- **IR lowering & codegen**: `HirBuilder`, `MirLowerer`, `HirEmitter`, `MirEmitter`, `WasmFuncEmitter`
+- **IR lowering & codegen**: `HirBuilder`, `HirEmitter`, `WasmFuncEmitter`
 - **Runtime dispatch & collections**: `org.babblelang.runtime.jvm.*` and `org.babblelang.common.*`
 
 Avoid introducing unnecessary boxing, extra per-node/per-call allocations, deep virtual/megamorphic dispatch layers, or redundant map lookups inside hot loops. When restructuring compiler/IR/runtime hot paths:
 
-- Verify `examples/raytracer-argon/scene.ppm` still renders byte-for-byte identically.
+- Verify `examples/raytracer/assets/scene.ppm` still renders byte-for-byte identically.
 - Spot-check `org.babblelang.bench.Benchmarks` if hot-loop structure changed significantly.
 
 ## 5. Tiered Verification Ladder
@@ -54,13 +54,13 @@ Avoid introducing unnecessary boxing, extra per-node/per-call allocations, deep 
 
 ```bash
 # Boundary & architecture checks
-mvn -q test -Dtest=ArchitectureBoundaryTestCase,RuntimeBoundaryTestCase
+mvn -q -pl babble-tests test -Dtest=ArchitectureBoundaryTestCase,RuntimeBoundaryTestCase
 
 # Targeted .batest.md specs across interpret, -O0, -O1, -O2, and Wasm
-mvn -q test -PO2 -Dtest=BatestTestCase,WasmBatestTestCase -Dbatest.filter=<topic-or-file>
+mvn -q -pl babble-tests test -PO2 -Dtest=BatestTestCase,WasmBatestTestCase -Dbatest.filter=<topic-or-file>
 
 # Affected focused JUnit tests
-mvn -q test -Dtest=<AffectedTestCase>
+mvn -q -pl babble-tests test -Dtest=<AffectedTestCase>
 
 # Confirm src/test/batest is completely untouched
 git status -- src/test/batest
@@ -82,9 +82,9 @@ git status -- src/test/batest
 # Full 4-mode JVM + Wasm build & test suite
 mvn -B package -PO2
 
-# 6-scope >= 80% line & branch JaCoCo coverage gate
+# 7-scope >= 80% line & branch JaCoCo aggregate coverage gate
 mvn -q verify -Pbatest
 
 # Formatter cleanliness on repository .ba files
-java -jar target/babble-1.0-SNAPSHOT.jar -format -check examples src/main/java/org/babblelang/axioms
+java -jar babble-cli/target/babble-cli-1.0-SNAPSHOT.jar -format -check examples babble-core/src/main/java/org/babblelang/axioms babble-core/src/main/resources/org/babblelang/std
 ```

@@ -26,7 +26,7 @@ import org.babblelang.runtime.jvm.ProgramIndex;
 /**
  * Shared directory-compilation workflow for {@code babble:compile} and {@code babble:test-compile}
  * supporting Phase A fingerprinted skips & stale pruning and Phase B per-module reverse-dependency
- * incremental recompilation ({@code BIP055} §4.3–§4.4, {@code BIP055-P5}).
+ * incremental recompilation ({@code BIP055} §4.3–§4.4, {@code BIP055-I5}).
  */
 abstract class AbstractBabbleCompileMojo extends AbstractBabbleMojo {
 

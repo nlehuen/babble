@@ -63,16 +63,27 @@ def proguard_classpath():
     return os.pathsep.join(str(j) for j in jars)
 
 
+PROD_MODULES = [
+    "babble-runtime",
+    "babble-core",
+    "babble-backend-jvm",
+    "babble-backend-wasm",
+    "babble-cli",
+    "babble-crib",
+]
+
+
 def write_config(root):
     idents, classes = set(), set()
-    for f in glob.glob("src/main/java/**/*.java", recursive=True):
-        for lit in re.findall(r'"((?:[^"\\]|\\.)*)"', open(f, encoding="utf-8").read()):
-            if re.fullmatch(r"[A-Za-z_$][\w$]*", lit):
-                idents.add(lit)
-            for q in re.findall(r"org[./]babblelang[./][\w./$]+", lit):
-                q = q.replace("/", ".").rstrip(".;")
-                if re.fullmatch(r"[\w.$]+", q) and q[-1].isalnum():
-                    classes.add(q)
+    for mod in PROD_MODULES:
+        for f in glob.glob(f"{mod}/src/main/java/**/*.java", recursive=True):
+            for lit in re.findall(r'"((?:[^"\\]|\\.)*)"', open(f, encoding="utf-8").read()):
+                if re.fullmatch(r"[A-Za-z_$][\w$]*", lit):
+                    idents.add(lit)
+                for q in re.findall(r"org[./]babblelang[./][\w./$]+", lit):
+                    q = q.replace("/", ".").rstrip(".;")
+                    if re.fullmatch(r"[\w.$]+", q) and q[-1].isalnum():
+                        classes.add(q)
     settings = subprocess.run(
         ["java", "-XshowSettings:properties", "-version"], capture_output=True, text=True
     ).stderr
@@ -80,10 +91,16 @@ def write_config(root):
     jmods = Path(m.group(1).strip() if m else os.environ.get("JAVA_HOME", "")) / "jmods"
     if not jmods.is_dir():
         die(f"No jmods directory in this JDK ({jmods}): ProGuard needs the JDK's classes")
-    rules = [
-        f"-injars {root}/target/classes",
+    injars = [f"-injars {root}/{mod}/target/classes(!module-info.class)" for mod in PROD_MODULES]
+    lib_jars = sorted({
+        j
+        for mod in ("babble-cli", "babble-crib")
+        for j in glob.glob(f"{root}/{mod}/target/lib/*.jar")
+        if not os.path.basename(j).startswith("babble-")
+    })
+    rules = injars + [
         f"-libraryjars {jmods}(!**.jar;!module-info.class)",
-        f"-libraryjars {os.pathsep.join(sorted(glob.glob(f'{root}/target/lib/*.jar')))}",
+        f"-libraryjars {os.pathsep.join(lib_jars)}",
         "-dontobfuscate",
         "-dontoptimize",
         "-dontpreverify",
@@ -91,9 +108,13 @@ def write_config(root):
         "-dontnote",
         f"-printusage {root}/{OUT}/usage.txt",
         "-keep class org.babblelang.Main { public static void main(java.lang.String[]); }",
-        "-keep class org.babblelang.runtime.jvm.Launcher { public static void main(java.lang.String[]); }",
+        "-keep class org.babblelang.runtime.jvm.Launcher { public static void main(java.lang.String[]); public static ** open(...); public static ** loadModule(...); }",
+        "-keep class org.babblelang.crib.CribMain { public static void main(java.lang.String[]); }",
         "-keep class org.babblelang.crib.CribWorkerMain { public static void main(java.lang.String[]); }",
         "-keep class org.babblelang.backend.jvm.FileModuleCompiler { <init>(); }",
+        "-keep class * implements org.babblelang.compiler.JvmScriptBackend { <init>(); *; }",
+        "-keep class * implements org.babblelang.compiler.AotBackend { <init>(); *; }",
+        "-keep class * implements org.babblelang.engine.SelfHostedEngineBackend { <init>(); *; }",
         "-keep class org.babblelang.axioms.** { *; }",
         # The embedding API: ProGuard follows what BabbleScriptEngine reaches.
         "-keep public class org.babblelang.engine.BabbleScriptEngine { public protected *; }",
@@ -134,9 +155,9 @@ def unused_methods():
 
 def jacoco_methods():
     """JaCoCo method counters unioned over the reports, by (class, name): [(first line, counts)]."""
-    reports = glob.glob("target/site/jacoco-*/jacoco.xml")
+    reports = glob.glob("babble-tests/target/site/jacoco-*/jacoco.xml")
     if not reports:
-        die("No target/site/jacoco-*/jacoco.xml: run `mvn -q verify -Pbatest` first")
+        die("No babble-tests/target/site/jacoco-*/jacoco.xml: run `mvn -q verify -Pbatest` first")
     merged = {}
     for rep in reports:
         for c in ET.parse(rep).iter("class"):
@@ -159,7 +180,7 @@ def scopes():
     header = re.compile(
         r"^# SCOPE: (.+?) — branches [\d.]+% \((\d+)/(\d+), \d+ missed\), lines [\d.]+% \((\d+)/(\d+)"
     )
-    for line in Path("target/batest-report/uncovered.txt").read_text().splitlines():
+    for line in Path("babble-tests/target/batest-report/uncovered.txt").read_text().splitlines():
         m = header.match(line)
         if m:
             cur = m.group(1)
@@ -175,10 +196,16 @@ SOURCES = {}
 
 
 def source(cls):
-    path = "src/main/java/" + cls.split("$")[0].replace(".", "/") + ".java"
-    if path not in SOURCES:
-        SOURCES[path] = Path(path).read_text(encoding="utf-8") if Path(path).is_file() else ""
-    return path, SOURCES[path]
+    rel = cls.split("$")[0].replace(".", "/") + ".java"
+    if rel not in SOURCES:
+        found = ("", "")
+        for mod in PROD_MODULES:
+            candidate = f"{mod}/src/main/java/{rel}"
+            if Path(candidate).is_file():
+                found = (candidate, Path(candidate).read_text(encoding="utf-8"))
+                break
+        SOURCES[rel] = found
+    return SOURCES[rel]
 
 
 def is_record_accessor(row):
@@ -203,8 +230,8 @@ def short(sig):
 
 
 def main():
-    if not Path("target/classes").is_dir():
-        die("No target/classes: build first (`mvn -B -q package -DskipTests`)")
+    if not all(Path(f"{mod}/target/classes").is_dir() for mod in PROD_MODULES):
+        die("Missing module target/classes: build first (`mvn -B -q install -DskipTests`)")
     OUT.mkdir(parents=True, exist_ok=True)
     names, classes = write_config(Path.cwd())
     subprocess.run(
@@ -214,7 +241,10 @@ def main():
         stderr=subprocess.DEVNULL,
     )
     jac, (scope_of, totals) = jacoco_methods(), scopes()
-    tests = "\n".join(p.read_text(errors="replace") for p in Path("src/test/java").glob("**/*.java"))
+    tests = "\n".join(
+        p.read_text(errors="replace")
+        for p in Path(".").glob("babble-*/src/test/java/**/*.java")
+    )
     rows, executed = [], []
     for row in unused_methods():
         simple = row["class"].split(".")[-1].split("$")[-1]
