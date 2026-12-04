@@ -34,9 +34,9 @@ import org.babblelang.analysis.HostEffects;
 import org.babblelang.analysis.ModuleInterface;
 import org.babblelang.analysis.ModuleLoader;
 import org.babblelang.analysis.ScopeAnalysis;
-import org.babblelang.backend.jvm.CompiledBabbleScript;
-import org.babblelang.backend.jvm.JvmCompiler;
 import org.babblelang.compiler.BabbleCompiler;
+import org.babblelang.compiler.CompiledJvmScript;
+import org.babblelang.compiler.JvmScriptBackend;
 import org.babblelang.engine.impl.BabbleCompiledScript;
 import org.babblelang.parser.BabbleLexer;
 import org.babblelang.parser.BabbleParser;
@@ -103,6 +103,12 @@ public class BabbleScriptEngine extends AbstractScriptEngine implements Compilab
      * default; set to {@code false} for {@code --no-std-override}, {@code BIP051-D5}).
      */
     public static final String ALLOW_STD_OVERRIDE = "babble.std.allowOverride";
+
+    /**
+     * Engine attribute holding an optional target {@link ClassLoader} for resolving Java classes
+     * and bytecode effects during analysis and compilation ({@code BIP055}).
+     */
+    public static final String CLASS_LOADER = "babble.classLoader";
 
     private static final String DEFAULT_SOURCE_NAME = "<input>";
 
@@ -611,11 +617,11 @@ public class BabbleScriptEngine extends AbstractScriptEngine implements Compilab
             }
             loader.versions.put(id, text.version());
             BabbleScript compiledScript = script(file, scopes, sourceName, source, id);
-            if (compiledScript instanceof CompiledBabbleScript compiled
+            if (compiledScript instanceof CompiledJvmScript compiled
                     && scopes.moduleInterface() != null) {
                 scopes.moduleInterface()
                         .setCompilation(
-                                compiled.getScriptClass().getClassLoader(),
+                                compiled.getClassLoader(),
                                 compiled.interfaceJvmNames(),
                                 compiled.classJvmNames(),
                                 compiled.exportedFunctions(),
@@ -635,7 +641,16 @@ public class BabbleScriptEngine extends AbstractScriptEngine implements Compilab
     }
 
     /** A module of a program compiled ahead of time: what {@code babblec} writes into the jar. */
-    public record ProgramModule(ModuleId id, String[] exports, CompiledBabbleScript script) {}
+    public record ProgramModule(
+            ModuleId id, String[] exports, CompiledJvmScript script, Set<String> dependencyKeys) {
+        public ProgramModule(ModuleId id, String[] exports, CompiledJvmScript script) {
+            this(id, exports, script, Set.of());
+        }
+
+        public ProgramModule {
+            dependencyKeys = dependencyKeys != null ? Set.copyOf(dependencyKeys) : Set.of();
+        }
+    }
 
     /**
      * Compiles a program ahead of time (docs/design/bip006_module-sources-and-aot.md §5): its main
@@ -672,9 +687,54 @@ public class BabbleScriptEngine extends AbstractScriptEngine implements Compilab
         }
     }
 
+    /**
+     * Compiles a set of entry modules (and their transitive static imports) inside one shared
+     * engine cache ({@code BIP055} §4.3), returning all compiled modules sorted deterministically
+     * by {@link ModuleId#key()}.
+     */
+    public List<ProgramModule> compileModules(ModuleSource source, List<String> entryNames)
+            throws ScriptException {
+        if (getMode() != Mode.COMPILE) {
+            throw new ScriptException(
+                    "A program compiles to bytecode: " + MODE + " must be compile");
+        }
+        ModuleSource effective =
+                getEffectiveModuleSource(source, org.babblelang.analysis.CompilationTarget.JVM);
+        synchronized (moduleLock) {
+            Map<String, ModuleId> allIds = new java.util.TreeMap<>();
+            for (String entryName : entryNames) {
+                ModuleId id = effective.identify(entryName);
+                if (id == null) {
+                    throw new ScriptException(
+                            "Cannot compile " + entryName + ": not a module of " + source);
+                }
+                CompiledModule compiled;
+                try {
+                    compiled = compiledModule(effective, entryName, id, getContext());
+                } catch (BabbleException e) {
+                    throw new ScriptException(e.getMessage());
+                }
+                for (ModuleId dep : compiled.versions().keySet()) {
+                    allIds.putIfAbsent(dep.key(), dep);
+                }
+            }
+            List<ProgramModule> result = new ArrayList<>(allIds.size());
+            for (ModuleId id : allIds.values()) {
+                result.add(programModule(id, moduleCache.get(id.key())));
+            }
+            return result;
+        }
+    }
+
     private static ProgramModule programModule(ModuleId id, CompiledModule module) {
+        Set<String> deps = new java.util.TreeSet<>();
+        for (ModuleId dep : module.versions().keySet()) {
+            if (!dep.key().equals(id.key())) {
+                deps.add(dep.key());
+            }
+        }
         return new ProgramModule(
-                id, module.script().exports(), (CompiledBabbleScript) module.script());
+                id, module.script().exports(), (CompiledJvmScript) module.script(), deps);
     }
 
     /**
@@ -1201,6 +1261,49 @@ public class BabbleScriptEngine extends AbstractScriptEngine implements Compilab
         }
     }
 
+    /**
+     * Returns the optional target project {@link ClassLoader} configured via {@link #CLASS_LOADER},
+     * or null when using the default class loader ({@code BIP055}).
+     */
+    public ClassLoader getTargetClassLoader() {
+        Object value = get(CLASS_LOADER);
+        if (value == null) {
+            return null;
+        }
+        if (value instanceof ClassLoader cl) {
+            return cl;
+        }
+        throw new BabbleException(CLASS_LOADER + " must be a ClassLoader, got " + value);
+    }
+
+    static JvmScriptBackend loadJvmBackend() throws ScriptException {
+        ClassLoader cl = BabbleScriptEngine.class.getClassLoader();
+        return java.util.ServiceLoader.load(JvmScriptBackend.class, cl)
+                .findFirst()
+                .orElseThrow(() ->
+                        new ScriptException(
+                                "JVM compiler backend (babble-backend-jvm) is not on the"
+                                        + " classpath"));
+    }
+
+    static SelfHostedEngineBackend loadSelfHostedBackend() throws ScriptException {
+        ClassLoader cl = BabbleScriptEngine.class.getClassLoader();
+        java.util.Optional<SelfHostedEngineBackend> found =
+                java.util.ServiceLoader.load(SelfHostedEngineBackend.class, cl).findFirst();
+        if (found.isEmpty()) {
+            ClassLoader tccl = Thread.currentThread().getContextClassLoader();
+            if (tccl != null && tccl != cl) {
+                found =
+                        java.util.ServiceLoader.load(SelfHostedEngineBackend.class, tccl)
+                                .findFirst();
+            }
+        }
+        return found.orElseThrow(() ->
+                new ScriptException(
+                        "babblebabble interpreter (org.babblelang:babblebabble) is not on"
+                                + " the classpath"));
+    }
+
     private CompiledScript compile(
             Reader script, String sourceName, ScriptContext context, boolean seedHostBindings)
             throws ScriptException {
@@ -1211,8 +1314,7 @@ public class BabbleScriptEngine extends AbstractScriptEngine implements Compilab
             throw new ScriptException(e);
         }
         if (mode == Mode.BABBLEBABBLE) {
-            return org.babblelang.babblebabble.BabbleBabbleHost.compile(
-                    this, script, sourceName, context);
+            return loadSelfHostedBackend().compile(this, script, sourceName, context);
         }
         BabbleParser.FileContext file;
         try {
@@ -1272,11 +1374,13 @@ public class BabbleScriptEngine extends AbstractScriptEngine implements Compilab
         ScopeAnalysis scopes;
         ModuleSource source;
         Mode mode;
+        ClassLoader targetClassLoader;
         try {
             source =
                     getEffectiveModuleSource(
                             getModuleSource(), org.babblelang.analysis.CompilationTarget.JVM);
             mode = getMode();
+            targetClassLoader = getTargetClassLoader();
         } catch (BabbleException e) {
             throw new ScriptException(e);
         }
@@ -1284,7 +1388,8 @@ public class BabbleScriptEngine extends AbstractScriptEngine implements Compilab
                 (seedHostBindings
                                 ? hostEffects().withHostBindings(engineBindingNames(context))
                                 : hostEffects())
-                        .withVerify(BabbleCompiler.resolveVerify(this));
+                        .withVerify(BabbleCompiler.resolveVerify(this))
+                        .withClassLoader(targetClassLoader);
         try {
             scopes =
                     BlockScopes.analyze(
@@ -1338,6 +1443,7 @@ public class BabbleScriptEngine extends AbstractScriptEngine implements Compilab
                 case INTERPRET, BABBLEBABBLE ->
                         new BabbleCompiledScript(this, file, scopes, sourceName);
                 case COMPILE -> {
+                    JvmScriptBackend jvmBackend = loadJvmBackend();
                     List<ClassLoader> dependencyLoaders = new ArrayList<>();
                     Map<String, String> knownInterfaceJvmNames = new LinkedHashMap<>();
                     Map<String, String> knownClassJvmNames = new LinkedHashMap<>();
@@ -1355,7 +1461,7 @@ public class BabbleScriptEngine extends AbstractScriptEngine implements Compilab
                                     ? sms.embeddedStdPathOf(module)
                                     : null;
                     String internalName =
-                            JvmCompiler.internalNameFor(
+                            jvmBackend.internalNameFor(
                                     embeddedStdPath != null ? embeddedStdPath : moduleKey);
                     BabbleCompiler.HirPipelineResult hirRes =
                             BabbleCompiler.buildAndOptimizeHirWithContext(
@@ -1369,7 +1475,7 @@ public class BabbleScriptEngine extends AbstractScriptEngine implements Compilab
                                     knownClassJvmNames,
                                     crossModuleInlineExports,
                                     org.babblelang.analysis.CompilationTarget.JVM);
-                    yield JvmCompiler.compile(
+                    yield jvmBackend.compile(
                             this,
                             hirRes,
                             sourceName,
@@ -1419,7 +1525,7 @@ public class BabbleScriptEngine extends AbstractScriptEngine implements Compilab
                     CompiledModule cm = moduleCache.get(mod.moduleKey());
                     if (cm != null
                             && cm.moduleInterface() == mod
-                            && cm.script() instanceof CompiledBabbleScript compiled) {
+                            && cm.script() instanceof CompiledJvmScript compiled) {
                         crossModuleInlineExports.putAll(compiled.crossModuleInlineExports());
                     }
                 }

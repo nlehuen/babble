@@ -12,6 +12,7 @@ import java.util.TreeSet;
 import java.util.function.UnaryOperator;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import org.babblelang.compiler.AotUsage;
 import org.babblelang.compiler.Babblec;
 import org.babblelang.ir.hir.HirCallArg;
 import org.babblelang.ir.hir.HirExpr;
@@ -59,7 +60,7 @@ final class RuntimeShaker {
      * Walks the final compiled {@link HirModule} to determine which root implicits are referenced
      * at runtime and whether any dynamic {@code import(expr)} or Java package import is present.
      */
-    static CompiledBabbleScript.AotUsage analyzeAotUsage(HirModule hir) {
+    static AotUsage analyzeAotUsage(HirModule hir) {
         boolean[] flags = new boolean[2]; // [0] = hasDynamicImport, [1] = hasJavaImport
         Set<String> used = new TreeSet<>();
         UnaryOperator<HirExpr> walk =
@@ -162,7 +163,7 @@ final class RuntimeShaker {
                 recordTypeRef(tr, used, flags);
             }
         }
-        return new CompiledBabbleScript.AotUsage(flags[0], flags[1], used);
+        return new AotUsage(flags[0], flags[1], used);
     }
 
     private static void recordTypeRef(

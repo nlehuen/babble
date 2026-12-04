@@ -884,9 +884,8 @@ final class TypeAnnotations {
                 if (imported != null) {
                     Class<?> java =
                             JavaTypeBridge.loadClass(
-                                    imported
-                                            + "."
-                                            + String.join(".", path.subList(1, path.size())));
+                                    imported + "." + String.join(".", path.subList(1, path.size())),
+                                    checker.pass.hostEffects.classLoader());
                     return java != null ? instantiateJavaType(java, type, scope, allowRaw) : null;
                 }
             }
@@ -906,7 +905,9 @@ final class TypeAnnotations {
             return null;
         }
         if (resolved == null && (path.get(0).equals("java") || path.get(0).equals("javax"))) {
-            Class<?> java = JavaTypeBridge.loadClass(String.join(".", path));
+            Class<?> java =
+                    JavaTypeBridge.loadClass(
+                            String.join(".", path), checker.pass.hostEffects.classLoader());
             return java != null ? instantiateJavaType(java, type, scope, allowRaw) : null;
         }
         return null;

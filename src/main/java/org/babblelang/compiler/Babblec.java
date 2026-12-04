@@ -3,32 +3,55 @@ package org.babblelang.compiler;
 import java.io.IOException;
 import java.nio.file.Path;
 import java.util.List;
+import java.util.ServiceLoader;
+import java.util.Set;
 import javax.script.ScriptContext;
 import javax.script.ScriptException;
 import org.babblelang.analysis.CompilationTarget;
-import org.babblelang.backend.jvm.JvmAotCompiler;
-import org.babblelang.backend.wasm.WasmAotCompiler;
 import org.babblelang.runtime.jvm.ProgramIndex;
 
 /**
- * Target-neutral {@code babblec} ahead-of-time compilation facade: dispatches JVM JAR builds to
- * {@link JvmAotCompiler} ({@code org.babblelang.backend.jvm}) and WebAssembly 3.0 builds to {@link
- * WasmAotCompiler} ({@code org.babblelang.backend.wasm}).
+ * Target-neutral {@code babblec} ahead-of-time compilation facade: dispatches compilation requests
+ * to registered {@link AotBackend} providers via {@link ServiceLoader} ({@code BIP055-D2}).
  */
 public final class Babblec {
     private Babblec() {}
 
+    /** Dispatches an arbitrary {@link AotRequest} to the {@link AotBackend} for its target. */
+    public static AotResult compile(AotRequest request) throws ScriptException, IOException {
+        AotBackend backend = findBackend(request.target());
+        return backend.compile(request);
+    }
+
+    private static AotBackend findBackend(CompilationTarget target) throws ScriptException {
+        ClassLoader cl = Babblec.class.getClassLoader();
+        for (AotBackend backend : ServiceLoader.load(AotBackend.class, cl)) {
+            if (backend.supportedTargets().contains(target)) {
+                return backend;
+            }
+        }
+        ClassLoader tccl = Thread.currentThread().getContextClassLoader();
+        if (tccl != null && tccl != cl) {
+            for (AotBackend backend : ServiceLoader.load(AotBackend.class, tccl)) {
+                if (backend.supportedTargets().contains(target)) {
+                    return backend;
+                }
+            }
+        }
+        throw new ScriptException("No AOT backend on the classpath supports target " + target);
+    }
+
     /** Compiles a Babble program ahead of time into a standalone JVM jar. */
     public static ProgramIndex compile(Path main, Path root, Path jar, ScriptContext context)
             throws ScriptException, IOException {
-        return JvmAotCompiler.compile(main, root, jar, context);
+        return compile(main, root, jar, context, null);
     }
 
     /** Compiles a Babble program ahead of time into a standalone JVM jar at {@code optLevel}. */
     public static ProgramIndex compile(
             Path main, Path root, Path jar, ScriptContext context, Integer optLevel)
             throws ScriptException, IOException {
-        return JvmAotCompiler.compile(main, root, jar, context, optLevel);
+        return compile(main, root, jar, context, optLevel, false);
     }
 
     /**
@@ -38,7 +61,7 @@ public final class Babblec {
     public static ProgramIndex compile(
             Path main, Path root, Path jar, ScriptContext context, Integer optLevel, boolean debug)
             throws ScriptException, IOException {
-        return JvmAotCompiler.compile(main, root, jar, context, optLevel, debug);
+        return compile(main, root, jar, context, optLevel, debug, null, null);
     }
 
     /**
@@ -55,8 +78,52 @@ public final class Babblec {
             List<Path> searchPath,
             Boolean allowStdOverride)
             throws ScriptException, IOException {
-        return JvmAotCompiler.compile(
-                main, root, jar, context, optLevel, debug, searchPath, allowStdOverride);
+        return compile(
+                        AotRequest.standaloneJar(
+                                main,
+                                root,
+                                jar,
+                                context,
+                                optLevel,
+                                debug,
+                                searchPath,
+                                allowStdOverride,
+                                null))
+                .programIndex();
+    }
+
+    /**
+     * Compiles a directory of {@code .ba} modules into loose {@code .class} files and {@code
+     * babble/modules.index} under {@code outputDirectory} ({@code BIP055} §4.3).
+     */
+    public static AotResult compileDirectory(
+            Path sourceRoot,
+            Path outputDirectory,
+            List<String> sourceFiles,
+            String mainModuleKey,
+            ScriptContext context,
+            Integer optLevel,
+            boolean debug,
+            Boolean verify,
+            List<Path> searchPaths,
+            Boolean allowStdOverride,
+            ClassLoader targetClassLoader,
+            Set<String> modulesToEmit)
+            throws ScriptException, IOException {
+        return compile(
+                AotRequest.classDirectory(
+                        sourceRoot,
+                        outputDirectory,
+                        sourceFiles,
+                        mainModuleKey,
+                        context,
+                        optLevel,
+                        debug,
+                        verify,
+                        searchPaths,
+                        allowStdOverride,
+                        targetClassLoader,
+                        modulesToEmit));
     }
 
     /**
@@ -74,7 +141,7 @@ public final class Babblec {
             Integer optLevel,
             boolean wasmOpt)
             throws ScriptException, IOException {
-        return WasmAotCompiler.compile(main, root, outWasm, target, context, optLevel, wasmOpt);
+        return compileWasm(main, root, outWasm, target, context, optLevel, wasmOpt, null, null);
     }
 
     /**
@@ -92,15 +159,17 @@ public final class Babblec {
             List<Path> searchPath,
             Boolean allowStdOverride)
             throws ScriptException, IOException {
-        return WasmAotCompiler.compile(
-                main,
-                root,
-                outWasm,
-                target,
-                context,
-                optLevel,
-                wasmOpt,
-                searchPath,
-                allowStdOverride);
+        return compile(
+                        AotRequest.wasmModule(
+                                target,
+                                main,
+                                root,
+                                outWasm,
+                                context,
+                                optLevel,
+                                wasmOpt,
+                                searchPath,
+                                allowStdOverride))
+                .moduleCount();
     }
 }

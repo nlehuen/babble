@@ -7,7 +7,7 @@ import org.antlr.v4.runtime.CharStreams;
 import org.antlr.v4.runtime.Token;
 import org.babblelang.analysis.AnalysisSession;
 import org.babblelang.analysis.ScopeAnalysis;
-import org.babblelang.backend.jvm.CompiledBabbleScript;
+import org.babblelang.compiler.CompiledJvmScript;
 import org.babblelang.parser.BabbleLexer;
 import org.babblelang.parser.BabbleParser;
 import org.babblelang.runtime.jvm.Modules;
@@ -43,7 +43,7 @@ public final class BabbleSession {
     private final Modules modules;
 
     /** Optional self-hosted babblebabble session when running in {@code Mode.BABBLEBABBLE}. */
-    private final org.babblelang.babblebabble.BabbleBabbleSession babbleBabbleSession;
+    private SelfHostedSession selfHostedSession;
 
     BabbleSession(BabbleScriptEngine engine, ScriptContext context) {
         this.engine = engine;
@@ -51,10 +51,14 @@ public final class BabbleSession {
         ScriptRuntime first = engine.createRuntime(context);
         this.namespace = first.root();
         this.modules = first.modules();
-        this.babbleBabbleSession =
-                engine.getMode() == BabbleScriptEngine.Mode.BABBLEBABBLE
-                        ? org.babblelang.babblebabble.BabbleBabbleHost.openSession(engine, context)
-                        : null;
+        if (engine.getMode() == BabbleScriptEngine.Mode.BABBLEBABBLE) {
+            try {
+                this.selfHostedSession =
+                        BabbleScriptEngine.loadSelfHostedBackend().openSession(engine, context);
+            } catch (ScriptException e) {
+                throw new org.babblelang.runtime.jvm.BabbleException(e.getMessage(), e);
+            }
+        }
     }
 
     /**
@@ -106,8 +110,8 @@ public final class BabbleSession {
      * @param sourceName what errors call the input: a file's name, when it is one
      */
     public Object eval(String source, String sourceName) throws ScriptException {
-        if (babbleBabbleSession != null) {
-            return babbleBabbleSession.eval(source, sourceName);
+        if (selfHostedSession != null) {
+            return selfHostedSession.eval(source, sourceName);
         }
         BabbleParser.FileContext file = parse(source, sourceName);
         ScopeAnalysis scopes = engine.analyze(file, sourceName, context, analysis);
@@ -115,9 +119,9 @@ public final class BabbleSession {
         if (analysis.commit(scopes)) {
             namespace = namespace.enter();
         }
-        if (script instanceof CompiledBabbleScript compiled) {
+        if (script instanceof CompiledJvmScript compiled) {
             analysis.recordCompilation(
-                    compiled.getScriptClass().getClassLoader(),
+                    compiled.getClassLoader(),
                     compiled.interfaceJvmNames(),
                     compiled.classJvmNames());
         }

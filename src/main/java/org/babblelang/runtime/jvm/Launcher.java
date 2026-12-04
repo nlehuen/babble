@@ -44,6 +44,7 @@ public final class Launcher {
     /** The directory of the jar (or class directory) the index is in, if known. */
     private final Path location;
 
+    private final ClassLoader classLoader;
     private final JarModules modules;
     private final Namespace implicits;
     private final Writer out;
@@ -51,18 +52,99 @@ public final class Launcher {
     private final Object args;
 
     Launcher(ProgramIndex index, Path location, Writer out, List<String> args) {
+        this(index, location, Launcher.class.getClassLoader(), out, args);
+    }
+
+    Launcher(
+            ProgramIndex index,
+            Path location,
+            ClassLoader classLoader,
+            Writer out,
+            List<String> args) {
         this.index = index;
         this.location = location;
+        this.classLoader = classLoader != null ? classLoader : Launcher.class.getClassLoader();
         this.modules = new JarModules();
-        this.implicits = createImplicits(index.implicitsClass());
+        this.implicits = createImplicits(index.implicitsClass(), this.classLoader);
         this.out = out;
         this.args = new ArrayList<>(args);
     }
 
-    private static Namespace createImplicits(String className) {
+    /**
+     * Opens a compiled Babble module registry from all {@value ProgramIndex#RESOURCE} indices
+     * visible to {@code loader} ({@code BIP055}).
+     */
+    public static Launcher open(ClassLoader loader, Writer out, List<String> args)
+            throws java.io.IOException {
+        ClassLoader effective = loader != null ? loader : Launcher.class.getClassLoader();
+        java.util.Enumeration<URL> resources = effective.getResources(ProgramIndex.RESOURCE);
+        if (!resources.hasMoreElements()) {
+            throw new java.io.IOException(
+                    "Not a compiled Babble program or library, no " + ProgramIndex.RESOURCE);
+        }
+        String main = null;
+        String root = null;
+        String implicitsClass = null;
+        Path location = null;
+        Map<String, ProgramIndex.Entry> merged = new java.util.LinkedHashMap<>();
+        while (resources.hasMoreElements()) {
+            URL url = resources.nextElement();
+            if (location == null) {
+                location = locationOf(url);
+            }
+            ProgramIndex part;
+            try (InputStream in = url.openStream()) {
+                part = ProgramIndex.read(in);
+            }
+            if (main == null && part.main() != null) {
+                main = part.main();
+            }
+            if (root == null && part.root() != null) {
+                root = part.root();
+            }
+            if (implicitsClass == null && part.implicitsClass() != null) {
+                implicitsClass = part.implicitsClass();
+            }
+            for (Map.Entry<String, ProgramIndex.Entry> e : part.modules().entrySet()) {
+                merged.putIfAbsent(e.getKey(), e.getValue());
+            }
+        }
+        ProgramIndex combined = new ProgramIndex(main, root, merged, implicitsClass);
+        return new Launcher(
+                combined,
+                location,
+                effective,
+                out != null ? out : new PrintWriter(System.out, true),
+                args != null ? args : List.of());
+    }
+
+    /** Loads and initializes a pre-compiled Babble module by logical name from this launcher. */
+    public Module loadModule(String name) {
+        Thread current = Thread.currentThread();
+        ClassLoader prev = current.getContextClassLoader();
+        boolean switched = classLoader != prev;
+        if (switched) {
+            current.setContextClassLoader(classLoader);
+        }
+        try {
+            Namespace root = newRoot();
+            return modules.load(name, null, new ScriptRuntime(root, out, modules));
+        } finally {
+            if (switched) {
+                current.setContextClassLoader(prev);
+            }
+        }
+    }
+
+    /** Returns the merged {@link ProgramIndex} backing this launcher. */
+    public ProgramIndex index() {
+        return index;
+    }
+
+    private static Namespace createImplicits(String className, ClassLoader loader) {
         String target = className != null ? className : "org.babblelang.runtime.jvm.Implicits";
         try {
-            Class<?> cls = Class.forName(target, true, Launcher.class.getClassLoader());
+            Class<?> cls = Class.forName(target, true, loader);
             MethodHandle create =
                     MethodHandles.lookup()
                             .findStatic(cls, "create", MethodType.methodType(Namespace.class));
@@ -137,7 +219,19 @@ public final class Launcher {
 
     int run(PrintWriter err) {
         this.errOut = err != null ? err : new PrintWriter(System.err, true);
+        if (index.main() == null) {
+            this.errOut.println("Error: " + ProgramIndex.RESOURCE + " names no main module");
+            return FAILED;
+        }
         ProgramIndex.Entry main = index.modules().get(index.main());
+        if (main == null) {
+            this.errOut.println(
+                    "Error: "
+                            + ProgramIndex.RESOURCE
+                            + " names unknown main module: "
+                            + index.main());
+            return FAILED;
+        }
         try {
             Namespace root = newRoot();
             runModule(loadClass(main), new ScriptRuntime(root, out, modules), root);
@@ -175,8 +269,8 @@ public final class Launcher {
         return output.enter();
     }
 
-    private static Class<?> loadClass(ProgramIndex.Entry entry) throws ClassNotFoundException {
-        return Class.forName(entry.className(), true, Launcher.class.getClassLoader());
+    private Class<?> loadClass(ProgramIndex.Entry entry) throws ClassNotFoundException {
+        return Class.forName(entry.className(), true, classLoader);
     }
 
     private static void runModule(Class<?> script, ScriptRuntime runtime, Namespace root)

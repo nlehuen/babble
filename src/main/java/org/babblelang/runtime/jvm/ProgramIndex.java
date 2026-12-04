@@ -38,7 +38,9 @@ public record ProgramIndex(
     public record Entry(String key, String displayName, String className, String[] exports) {}
 
     public void write(Writer out) throws IOException {
-        out.write("main\t" + main + "\n");
+        if (main != null) {
+            out.write("main\t" + main + "\n");
+        }
         if (root != null) {
             out.write("root\t" + root + "\n");
         }
@@ -81,8 +83,8 @@ public record ProgramIndex(
                 throw new IOException("Not a line of " + RESOURCE + ": " + line);
             }
         }
-        if (main == null || !modules.containsKey(main)) {
-            throw new IOException(RESOURCE + " names no main module");
+        if (main != null && !modules.containsKey(main)) {
+            throw new IOException(RESOURCE + " names unknown main module: " + main);
         }
         return new ProgramIndex(main, root, modules, implicitsClass);
     }
@@ -98,6 +100,6 @@ public record ProgramIndex(
                                         + e.className()
                                         + " "
                                         + Arrays.toString(e.exports())));
-        return "main " + main + " " + lines;
+        return (main != null ? "main " + main + " " : "library ") + lines;
     }
 }

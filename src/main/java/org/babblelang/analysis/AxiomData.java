@@ -1243,10 +1243,7 @@ final class AxiomData {
             return null;
         }
         if (resolver != null) {
-            Class<?> resolved = resolver.resolve(path);
-            if (resolved != null) {
-                return resolved;
-            }
+            return resolver.resolve(path);
         }
         return JavaTypeBridge.loadClass(String.join(".", path));
     }

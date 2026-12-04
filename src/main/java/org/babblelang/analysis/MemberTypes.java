@@ -172,7 +172,8 @@ final class MemberTypes {
         }
         if (receiver instanceof Type.JavaPackage pkg) {
             String qualified = pkg.name() + "." + name;
-            Class<?> java = JavaTypeBridge.loadTopLevel(qualified);
+            Class<?> java =
+                    JavaTypeBridge.loadTopLevel(qualified, checker.pass.hostEffects.classLoader());
             return java != null ? new Type.JavaClassValue(java) : new Type.JavaPackage(qualified);
         }
         if (receiver instanceof Type.CoreCollection cc) {

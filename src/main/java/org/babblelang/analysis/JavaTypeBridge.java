@@ -1277,9 +1277,13 @@ final class JavaTypeBridge {
      * {@code a.B$C}); null if none.
      */
     static Class<?> loadClass(String name) {
+        return loadClass(name, null);
+    }
+
+    static Class<?> loadClass(String name, ClassLoader loader) {
         String candidate = name;
         while (true) {
-            Class<?> found = loadTopLevel(candidate);
+            Class<?> found = loadTopLevel(candidate, loader);
             if (found != null) {
                 return found;
             }
@@ -1293,8 +1297,13 @@ final class JavaTypeBridge {
 
     /** As {@code JavaPackage} finds them: a class with that exact name, or null. */
     static Class<?> loadTopLevel(String name) {
+        return loadTopLevel(name, null);
+    }
+
+    static Class<?> loadTopLevel(String name, ClassLoader loader) {
+        ClassLoader cl = loader != null ? loader : JavaTypeBridge.class.getClassLoader();
         try {
-            return Class.forName(name, false, JavaTypeBridge.class.getClassLoader());
+            return Class.forName(name, false, cl);
         } catch (ClassNotFoundException | LinkageError e) {
             return null;
         }

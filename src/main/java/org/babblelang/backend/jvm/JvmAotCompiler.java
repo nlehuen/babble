@@ -23,7 +23,11 @@ import java.util.jar.Manifest;
 import java.util.stream.Stream;
 import javax.script.ScriptContext;
 import javax.script.ScriptException;
+import org.babblelang.compiler.AotRequest;
+import org.babblelang.compiler.AotResult;
+import org.babblelang.compiler.AotUsage;
 import org.babblelang.compiler.BabbleCompiler;
+import org.babblelang.compiler.CompiledJvmScript;
 import org.babblelang.engine.BabbleScriptEngine;
 import org.babblelang.engine.BabbleScriptEngineFactory;
 import org.babblelang.engine.FileModuleSource;
@@ -35,7 +39,8 @@ import org.babblelang.runtime.jvm.ProgramIndex;
  * reproducible executable jar containing the compiled module classes, their {@link ProgramIndex}, a
  * tree-shaken copy of the JVM runtime ({@code org/babblelang/runtime/jvm/**} and {@code
  * org/babblelang/common/**}), and a manifest naming {@link Launcher}
- * (docs/design/bip006_module-sources-and-aot.md §5).
+ * (docs/design/bip006_module-sources-and-aot.md §5), or compiles a source tree of {@code .ba}
+ * modules into loose {@code .class} files and {@code babble/modules.index} ({@code BIP055} §4.3).
  */
 public final class JvmAotCompiler {
     /** Every entry's time: what makes two compilations of one program the same bytes. */
@@ -70,19 +75,63 @@ public final class JvmAotCompiler {
             List<Path> searchPath,
             Boolean allowStdOverride)
             throws ScriptException, IOException {
+        return compileJar(
+                AotRequest.standaloneJar(
+                        main,
+                        root,
+                        jar,
+                        context,
+                        optLevel,
+                        debug,
+                        searchPath,
+                        allowStdOverride,
+                        null));
+    }
+
+    /**
+     * Executes a JVM AOT compilation request ({@link AotRequest.Mode#STANDALONE_JAR} or {@link
+     * AotRequest.Mode#CLASS_DIRECTORY}).
+     */
+    public static AotResult compile(AotRequest request) throws ScriptException, IOException {
+        return switch (request.mode()) {
+            case STANDALONE_JAR -> AotResult.forJvmJar(compileJar(request));
+            case CLASS_DIRECTORY -> compileDirectory(request);
+            case WASM_MODULE ->
+                    throw new IllegalArgumentException(
+                            "JvmAotCompiler does not support mode " + request.mode());
+        };
+    }
+
+    private static BabbleScriptEngine configureEngine(AotRequest request) {
         BabbleScriptEngine engine =
                 (BabbleScriptEngine) BabbleScriptEngineFactory.INSTANCE.getScriptEngine();
-        engine.setContext(context);
+        if (request.context() != null) {
+            engine.setContext(request.context());
+        }
         engine.put(BabbleScriptEngine.MODE, "compile");
-        if (optLevel != null) {
-            engine.put(BabbleCompiler.OPT_LEVEL, optLevel);
+        if (request.optLevel() != null) {
+            engine.put(BabbleCompiler.OPT_LEVEL, request.optLevel());
         }
-        if (searchPath != null && !searchPath.isEmpty()) {
-            engine.put(BabbleScriptEngine.MODULE_PATH, searchPath);
+        if (request.verify() != null) {
+            engine.put(BabbleCompiler.VERIFY, request.verify());
         }
-        if (allowStdOverride != null) {
-            engine.put(BabbleScriptEngine.ALLOW_STD_OVERRIDE, allowStdOverride);
+        if (!request.searchPaths().isEmpty()) {
+            engine.put(BabbleScriptEngine.MODULE_PATH, request.searchPaths());
         }
+        if (request.allowStdOverride() != null) {
+            engine.put(BabbleScriptEngine.ALLOW_STD_OVERRIDE, request.allowStdOverride());
+        }
+        if (request.targetClassLoader() != null) {
+            engine.put(BabbleScriptEngine.CLASS_LOADER, request.targetClassLoader());
+        }
+        return engine;
+    }
+
+    private static ProgramIndex compileJar(AotRequest request) throws ScriptException, IOException {
+        Path main = request.mainScript();
+        Path root = request.sourceRoot();
+        Path jar = request.outputPath();
+        BabbleScriptEngine engine = configureEngine(request);
         FileModuleSource source = FileModuleSource.rooted(root);
         List<BabbleScriptEngine.ProgramModule> modules =
                 engine.compileProgram(source, main.toAbsolutePath().normalize().toString());
@@ -93,7 +142,7 @@ public final class JvmAotCompiler {
         boolean hasJavaImport = false;
         Set<String> usedImplicits = new TreeSet<>();
         for (BabbleScriptEngine.ProgramModule module : modules) {
-            CompiledBabbleScript script = module.script();
+            CompiledJvmScript script = module.script();
             String className = script.getScriptClass().getName();
             entries.put(
                     module.id().key(),
@@ -105,7 +154,7 @@ public final class JvmAotCompiler {
             for (Map.Entry<String, byte[]> file : script.getClasses().entrySet()) {
                 programFiles.put(file.getKey() + ".class", file.getValue());
             }
-            CompiledBabbleScript.AotUsage usage = script.aotUsage();
+            AotUsage usage = script.aotUsage();
             hasDynamicImport |= usage.hasDynamicImport();
             hasJavaImport |= usage.hasJavaImport();
             usedImplicits.addAll(usage.usedImplicits());
@@ -120,7 +169,7 @@ public final class JvmAotCompiler {
             implicitsClass = RuntimeShaker.AOT_IMPLICITS_BINARY;
             runtime = RuntimeShaker.shake(programFiles, runtime);
         }
-        if (!debug) {
+        if (!request.debug()) {
             Map<String, byte[]> stripped = new TreeMap<>();
             for (Map.Entry<String, byte[]> e : runtime.entrySet()) {
                 stripped.put(e.getKey(), RuntimeShaker.stripDebugLocals(e.getValue()));
@@ -137,6 +186,105 @@ public final class JvmAotCompiler {
         files.putAll(runtime);
         write(jar, index, files);
         return index;
+    }
+
+    /**
+     * Compiles a directory of {@code .ba} source modules into loose {@code .class} files under
+     * {@code request.outputPath()} plus {@code babble/modules.index}, without bundling {@code
+     * babble-runtime} ({@code BIP055} §4.3).
+     */
+    public static AotResult compileDirectory(AotRequest request)
+            throws ScriptException, IOException {
+        Path sourceRoot = request.sourceRoot().toAbsolutePath().normalize();
+        Path outputDir = request.outputPath().toAbsolutePath().normalize();
+        List<String> sourceFiles = request.sourceFiles();
+        if (sourceFiles.isEmpty()) {
+            sourceFiles = discoverSources(sourceRoot);
+        }
+        Files.createDirectories(outputDir);
+        if (sourceFiles.isEmpty()) {
+            ProgramIndex empty = new ProgramIndex(null, null, Map.of(), null);
+            return new AotResult(empty, 0, Map.of(), Map.of());
+        }
+        BabbleScriptEngine engine = configureEngine(request);
+        FileModuleSource source = FileModuleSource.rooted(sourceRoot);
+        List<BabbleScriptEngine.ProgramModule> modules = engine.compileModules(source, sourceFiles);
+
+        Set<String> modulesToEmit = request.modulesToEmit();
+        Map<String, ProgramIndex.Entry> entries = new LinkedHashMap<>();
+        Map<String, Set<String>> moduleDeps = new TreeMap<>();
+        Map<String, Set<String>> emittedClasses = new TreeMap<>();
+
+        for (BabbleScriptEngine.ProgramModule module : modules) {
+            String key = module.id().key();
+            CompiledJvmScript script = module.script();
+            entries.put(
+                    key,
+                    new ProgramIndex.Entry(
+                            key,
+                            module.id().displayName(),
+                            script.getScriptClass().getName(),
+                            module.exports()));
+            moduleDeps.put(key, module.dependencyKeys());
+            Set<String> classPaths = new TreeSet<>();
+            boolean shouldEmit = modulesToEmit == null || modulesToEmit.contains(key);
+            for (Map.Entry<String, byte[]> cls : script.getClasses().entrySet()) {
+                String relClassPath = cls.getKey() + ".class";
+                classPaths.add(relClassPath);
+                Path target = outputDir.resolve(relClassPath);
+                if (shouldEmit || !Files.exists(target)) {
+                    Files.createDirectories(target.getParent());
+                    Files.write(target, cls.getValue());
+                }
+            }
+            emittedClasses.put(key, classPaths);
+        }
+
+        String mainKey = request.mainModuleKey();
+        if (mainKey != null && !mainKey.isBlank()) {
+            var mainId = source.identify(mainKey);
+            if (mainId != null) {
+                mainKey = mainId.key();
+            }
+            if (modulesToEmit == null && !entries.containsKey(mainKey)) {
+                throw new ScriptException(
+                        "Main script '"
+                                + request.mainModuleKey()
+                                + "' was not compiled under "
+                                + sourceRoot);
+            }
+        } else {
+            mainKey = null;
+        }
+
+        ProgramIndex index = new ProgramIndex(mainKey, null, entries, null);
+        if (modulesToEmit == null) {
+            Path indexPath = outputDir.resolve(ProgramIndex.RESOURCE);
+            Files.createDirectories(indexPath.getParent());
+            try (Writer writer = Files.newBufferedWriter(indexPath, StandardCharsets.UTF_8)) {
+                index.write(writer);
+            }
+        }
+        return new AotResult(index, modules.size(), moduleDeps, emittedClasses);
+    }
+
+    private static List<String> discoverSources(Path sourceRoot) throws IOException {
+        if (!Files.isDirectory(sourceRoot)) {
+            return List.of();
+        }
+        List<String> files = new java.util.ArrayList<>();
+        try (Stream<Path> walk = Files.walk(sourceRoot)) {
+            walk.filter(Files::isRegularFile)
+                    .filter(p -> p.getFileName().toString().endsWith(".ba"))
+                    .forEach(p ->
+                            files.add(
+                                    sourceRoot
+                                            .relativize(p)
+                                            .toString()
+                                            .replace(p.getFileSystem().getSeparator(), "/")));
+        }
+        java.util.Collections.sort(files);
+        return files;
     }
 
     /**

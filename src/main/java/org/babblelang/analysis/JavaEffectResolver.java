@@ -116,7 +116,9 @@ final class JavaEffectResolver {
                         && hostEffects.bytecodeEffectAnalysis()) {
                     BytecodeEffectAnalyzer.Result analyzed =
                             BytecodeEffectAnalyzer.analyzeRaw(
-                                    exactMethod, hostEffects.builtinAxioms());
+                                    exactMethod,
+                                    hostEffects.builtinAxioms(),
+                                    hostEffects.classLoader());
                     if (BytecodeEffectAnalyzer.isAtLeastAsStrongAs(
                             analyzed, curatedAx, exactMethod)) {
                         return analyzed.toProfile(exactMethod);
@@ -128,7 +130,8 @@ final class JavaEffectResolver {
         // Tier 7: ASM bytecode static analysis (on by default, BIP019 §5).
         if (exactMethod != null && hostEffects.bytecodeEffectAnalysis()) {
             BytecodeEffectAnalyzer.Result analyzed =
-                    BytecodeEffectAnalyzer.analyze(exactMethod, hostEffects.builtinAxioms());
+                    BytecodeEffectAnalyzer.analyze(
+                            exactMethod, hostEffects.builtinAxioms(), hostEffects.classLoader());
             if (!analyzed.effects().isUnconstrained()) {
                 return analyzed.toProfile(exactMethod);
             }
@@ -195,7 +198,8 @@ final class JavaEffectResolver {
         // Tier 7: ASM bytecode static analysis of constructors (on by default, BIP019 §5).
         if (exactCtor != null && hostEffects.bytecodeEffectAnalysis()) {
             BytecodeEffectAnalyzer.Result analyzed =
-                    BytecodeEffectAnalyzer.analyze(exactCtor, hostEffects.builtinAxioms());
+                    BytecodeEffectAnalyzer.analyze(
+                            exactCtor, hostEffects.builtinAxioms(), hostEffects.classLoader());
             if (!analyzed.effects().isUnconstrained()) {
                 return analyzed.toProfile(exactCtor);
             }
@@ -220,7 +224,8 @@ final class JavaEffectResolver {
             return;
         }
         BytecodeEffectAnalyzer.Result inferred =
-                BytecodeEffectAnalyzer.analyzeRaw(exec, hostEffects.builtinAxioms());
+                BytecodeEffectAnalyzer.analyzeRaw(
+                        exec, hostEffects.builtinAxioms(), hostEffects.classLoader());
         if (BytecodeEffectAnalyzer.isAtLeastAsStrongAs(inferred, curated, exec)) {
             System.err.println(
                     "Axiom report: " + key + " curated axiom can be inferred as is or stronger");
