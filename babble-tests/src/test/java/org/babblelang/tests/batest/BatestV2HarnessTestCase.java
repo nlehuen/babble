@@ -162,7 +162,9 @@ public class BatestV2HarnessTestCase {
         Assertions.assertTrue(file.cases().get(2).session());
         Assertions.assertEquals(2, file.cases().get(2).inputs().size());
 
-        for (Mode mode : Mode.values()) {
+        // Mode.BABBLEBABBLE is provided externally by examples/babblebabble (BIP055-I4) and
+        // exercised by its own BabbleBabbleBatestTestCase.
+        for (Mode mode : List.of(Mode.INTERPRET, Mode.COMPILE)) {
             for (BatestFile.BatestCase c : file.cases()) {
                 var o = BatestRunner.run(file, c, mode);
                 Assertions.assertNull(

@@ -76,32 +76,32 @@ Prefer **narrow tests first** while iterating; run the full multi-JVM Maven pass
 
 ```bash
 # Fast filtered .batest.md loop across interpret, -O0, -O1 (add -PO2 for -O2, add WasmBatestTestCase for Wasm)
-mvn -q test -Dtest=BatestTestCase -Dbatest.filter=types/arrays.batest.md
-mvn -q test -PO2 -Dtest=BatestTestCase,WasmBatestTestCase -Dbatest.filter=compiler/jvm_interfaces.batest.md
+mvn -q -pl babble-tests test -Dtest=BatestTestCase -Dbatest.filter=types/arrays.batest.md
+mvn -q -pl babble-tests test -PO2 -Dtest=BatestTestCase,WasmBatestTestCase -Dbatest.filter=compiler/jvm_interfaces.batest.md
 
 # Bless stale exact-golden HIR blocks after intentional changes, then inspect git diff and re-run without flag
-mvn -q test -PO2 -Dtest=BatestTestCase -Dbatest.filter=compiler/jvm_interfaces.batest.md -Dbatest.updateIr=true
+mvn -q -pl babble-tests test -PO2 -Dtest=BatestTestCase -Dbatest.filter=compiler/jvm_interfaces.batest.md -Dbatest.updateIr=true
 
 # Single Java JUnit class or method
-mvn -q test -Dtest=JvmClassAndInterfaceBytecodeTestCase
-mvn -q test -Dtest=ParserGrammarTestCase,FormatterTestCase
+mvn -q -pl babble-tests test -Dtest=JvmClassAndInterfaceBytecodeTestCase
+mvn -q -pl babble-tests test -Dtest=ParserGrammarTestCase,FormatterTestCase
 
 # Full CI parity build & 4-mode test suite (run once after narrow checks pass)
 mvn -B package -PO2
 
-# Full 4-JVM 7-scope JaCoCo coverage gate (>= 80% line & branch per scope from .batest.md alone,
+# Full 4-JVM 7-scope JaCoCo aggregate coverage gate (>= 80% line & branch per scope from .batest.md alone,
 # >= 90% combined with the unit-test coverage shard, or the scope's own target or branch floor in
 # src/test/coverage-gate.properties, 98% for the Interpreter); add -Dbatest.updateCoverageFloors=true
 # to raise the floors
 mvn -q verify -Pbatest
 
-# Aim a new case at an uncovered hotspot of target/batest-report/uncovered.txt in milliseconds
-# (BIP041 §9): start `java -jar target/babble-1.0-SNAPSHOT.jar -crib` once (POST /recycle after
+# Aim a new case at an uncovered hotspot of babble-tests/target/batest-report/uncovered.txt in milliseconds
+# (BIP041 §9): start `java -jar babble-crib/target/babble-crib-1.0-SNAPSHOT.jar` once (POST /recycle after
 # each rebuild), then probe the line, method or branch arms while editing the case
 curl -sS -X POST "http://127.0.0.1:7331/crib?format=text&probe=org.babblelang.opt.HirPurity:840&probe=org.babblelang.opt.HirPurity:812:br" --data-binary @probe.batest.md
-# Stop at full credit (true, or "all" for a branch) with commitReady ; rerun misses on caches with probeConfirm=fresh
-# The batest-coverage skill (.agents/skills/batest-coverage/SKILL.md) wraps this loop (probe.py) ; uncovered.txt lists each line as its probe location
+# Stop at full credit (true, or "all" for a branch) with commitReady; rerun misses on caches with probeConfirm=fresh
+# The batest-coverage skill (.agents/skills/batest-coverage/SKILL.md) wraps this loop (probe.py); uncovered.txt lists each line as its probe location
 
 # Formatter cleanliness check on all remaining .ba files
-java -jar target/babble-1.0-SNAPSHOT.jar -format -check examples src/main/java/org/babblelang/axioms
+java -jar babble-cli/target/babble-cli-1.0-SNAPSHOT.jar -format -check examples babble-core/src/main/java/org/babblelang/axioms babble-core/src/main/resources/org/babblelang/std
 ```

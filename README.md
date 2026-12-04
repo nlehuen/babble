@@ -770,14 +770,16 @@ Babble needs Java 21, Maven, and Node.js 22+ (for the WebAssembly 3.0 test suite
 mvn package
 ```
 
-That builds the jar, with its dependencies next to it in `target/lib`, and runs the test suite
-in all modes: interpreted, compiled to JVM bytecode (`-O1` and `-O0`), and compiled to WebAssembly 3.0
-(Node.js V8). The jar is Babble's command line:
+That builds the multi-module Maven reactor (`babble-runtime`, `babble-core`, `babble-backend-jvm`,
+`babble-backend-wasm`, `babble-cli`, `babble-crib`, `babble-maven-plugin`, and `babble-tests`), with
+the CLI jar and its dependencies in `babble-cli/target/`, and runs the test suite in all modes:
+interpreted, compiled to JVM bytecode (`-O1` and `-O0`), and compiled to WebAssembly 3.0 (Node.js
+V8). The CLI jar is Babble's command line:
 
 ```
-java -jar target/babble-1.0-SNAPSHOT.jar                              # the interactive mode
-java -jar target/babble-1.0-SNAPSHOT.jar script.ba [arguments...]     # runs a script
-java -jar target/babble-1.0-SNAPSHOT.jar -keep-alive script.ba ...    # runs it, then the interactive mode
+java -jar babble-cli/target/babble-cli-1.0-SNAPSHOT.jar                              # the interactive mode
+java -jar babble-cli/target/babble-cli-1.0-SNAPSHOT.jar script.ba [arguments...]     # runs a script
+java -jar babble-cli/target/babble-cli-1.0-SNAPSHOT.jar -keep-alive script.ba ...    # runs it, then the interactive mode
 ```
 
 A script finds its arguments in `args`, a `java.util.List of string`:
@@ -792,7 +794,7 @@ while i < args.size() then (
 ```
 
 ```
-$ java -jar target/babble-1.0-SNAPSHOT.jar hello.ba Ada Grace
+$ java -jar babble-cli/target/babble-cli-1.0-SNAPSHOT.jar hello.ba Ada Grace
 Hello, Ada
 Hello, Grace
 ```
@@ -807,19 +809,19 @@ A program can also be compiled ahead of time, with the modules it imports, into 
 on a plain JRE, without Babble, or into a WebAssembly 3.0 (`.wasm`) module:
 
 ```
-$ java -jar target/babble-1.0-SNAPSHOT.jar -compile hello.ba                           # or -o app.jar, -root dir, -dbg
+$ java -jar babble-cli/target/babble-cli-1.0-SNAPSHOT.jar -compile hello.ba                           # or -o app.jar, -root dir, -dbg
 Wrote /home/ada/hello.jar: 1 module
 $ java -jar hello.jar Ada
 Hello, Ada
 
-$ java -jar target/babble-1.0-SNAPSHOT.jar -compile -target wasm-js hello.ba           # writes hello.wasm + hello.mjs
+$ java -jar babble-cli/target/babble-cli-1.0-SNAPSHOT.jar -compile -target wasm-js hello.ba           # writes hello.wasm + hello.mjs
 Wrote /home/ada/hello.wasm: 1 module
 $ node hello.mjs Ada
 Hello, Ada
 
-$ java -jar target/babble-1.0-SNAPSHOT.jar -compile -target wasm-bare pure.ba          # zero-import standalone .wasm
-$ java -jar target/babble-1.0-SNAPSHOT.jar -compile -target wasm-js -wasm-opt hello.ba # optional Binaryen wasm-opt -O3
-$ java -jar target/babble-1.0-SNAPSHOT.jar -dev-server -d examples/raytracer -p 8080   # serve browser Wasm demos with proper MIME types
+$ java -jar babble-cli/target/babble-cli-1.0-SNAPSHOT.jar -compile -target wasm-bare pure.ba          # zero-import standalone .wasm
+$ java -jar babble-cli/target/babble-cli-1.0-SNAPSHOT.jar -compile -target wasm-js -wasm-opt hello.ba # optional Binaryen wasm-opt -O3
+$ java -jar babble-cli/target/babble-cli-1.0-SNAPSHOT.jar -dev-server -d examples/raytracer -p 8080   # serve browser Wasm demos with proper MIME types
 ```
 
 The jar holds the program's classes and a tree-shaken copy of Babble's runtime (with runtime
@@ -828,20 +830,27 @@ The jar holds the program's classes and a tree-shaken copy of Babble's runtime (
 time (a hello world in 100 to 140 ms, against 200 to 270 ms through the engine), compiling the
 same program twice gives the same bytes, and errors read as they do through the engine. A
 dynamic import only finds the modules the program imports statically. With Babble on the class path,
-`java -cp hello.jar:target/babble-1.0-SNAPSHOT.jar org.babblelang.runtime.jvm.Launcher Ada`, the
+`java -cp hello.jar:babble-cli/target/babble-cli-1.0-SNAPSHOT.jar:babble-cli/target/lib/* org.babblelang.runtime.jvm.Launcher Ada`, the
 others are compiled from their files when they are imported. Imports may not leave the root,
 the script's directory by default (`-Dbabble.root=dir` tells a jar moved away from it). See [BIP006](docs/design/bip006_module-sources-and-aot.md) (§5) and [BIP025](docs/design/bip025_compile-to-wasm.md) for WebAssembly 3.0 compilation, `axiom wasm.<mod>.<name>` host imports, and browser/Node.js embedding.
+
+For Maven projects mixing Java and Babble sources (or producing standalone JARs and WebAssembly 3.0
+bundles), add `org.babblelang:babble-maven-plugin` (`compile`, `test-compile`, `package-jar`,
+`compile-wasm`, `format`, `format-check`, with incremental per-module recompilation) alongside a
+regular `org.babblelang:babble-runtime` dependency; see [BIP055](docs/design/bip055_multi-module-maven-and-babble-plugin.md)
+and the standalone dogfood builds in [`examples/raytracer/pom.xml`](examples/raytracer/pom.xml) and
+[`examples/babblebabble/pom.xml`](examples/babblebabble/pom.xml).
 
 ### Formatting code
 
 `-format` formats Babble source files:
 
 ```
-java -jar target/babble-1.0-SNAPSHOT.jar -format < script.ba            # formats the standard input to the standard output
-java -jar target/babble-1.0-SNAPSHOT.jar -format script.ba              # prints the file, formatted
-java -jar target/babble-1.0-SNAPSHOT.jar -format -w script.ba examples  # rewrites the files that change ; a directory stands for its .ba files
-java -jar target/babble-1.0-SNAPSHOT.jar -format -l examples            # lists the files that would change
-java -jar target/babble-1.0-SNAPSHOT.jar -format -check examples        # lists them, and exits with status 1 if there are any
+java -jar babble-cli/target/babble-cli-1.0-SNAPSHOT.jar -format < script.ba            # formats the standard input to the standard output
+java -jar babble-cli/target/babble-cli-1.0-SNAPSHOT.jar -format script.ba              # prints the file, formatted
+java -jar babble-cli/target/babble-cli-1.0-SNAPSHOT.jar -format -w script.ba examples  # rewrites the files that change ; a directory stands for its .ba files
+java -jar babble-cli/target/babble-cli-1.0-SNAPSHOT.jar -format -l examples            # lists the files that would change
+java -jar babble-cli/target/babble-cli-1.0-SNAPSHOT.jar -format -check examples        # lists them, and exits with status 1 if there are any
 ```
 
 From Java, it is `org.babblelang.format.Formatter.format(source)`.
@@ -919,7 +928,7 @@ session.eval("double(21)");    // 42
 ### System properties
 
 Babble reads these system properties, given to the JVM as `-Dname=value` (`java -Dbabble.mode=interpret -jar
-target/babble-1.0-SNAPSHOT.jar script.ba`). Those marked *engine* can also be set on a script engine,
+babble-cli/target/babble-cli-1.0-SNAPSHOT.jar script.ba`). Those marked *engine* can also be set on a script engine,
 `engine.put(name, value)`, which wins over the property.
 
 |            Property             |                                                             Values                                                             |                                                                                                                                                                                                                                                                                                                        What it does                                                                                                                                                                                                                                                                                                                        |
@@ -984,19 +993,20 @@ Implementation features:
 - [x] interpreted mode running on the parse tree, like 1.8.x Ruby, A.K.A. SLOW MODE: no longer the default, it is the reference implementation the compiler is tested against, and runs scripts on one thread only.
 - [x] compiled mode, the default: scripts lower from the parse tree into a unified enriched typed `HIR` (`org.babblelang.ir.hir`, with `IrEffect`/`AliasClass`, `Narrow`, `Convert`, and `Widen`) decoupled from the parsed AST, pass through a `BIP007`/`BIP016`-gated Nanopass optimizer (`-O1` default, `-O0` to disable: `HirEGraphSimplifyPass` over `org.babblelang.ir.egraph` combining constant folding, strict IEEE-754 algebraic, `idempotent`, and `injective`/`monotone` comparison simplification, intra-module and `babblec` AOT cross-module function/`record`-method & `borrow`-lambda inlining, `ScalarReplacePass` projection beta-reduction / `$unboxed` `borrow` entry points / non-escaping local `record` SROA, `FbipReusePass` in-place reuse for `unique` + `move(...)` collections and mutable `record`s, backward-liveness `@TERMINATING`-aware `HirDcePass`, alias-aware header+body `HirLicmPass`, and `HirPredicateReorderPass`; at `-O2`, `HirSccpPass` (conditional value-range propagation over `[min, max] \ holes` with discrete range-literal derivation, symbolic `0 <= i < arr.size()` array BCE, axiom `nonneg`/`positive`/`nonzero` and intra-/cross-module inferred return bounds, and bounds-driven JVM/WebAssembly 3.0 `div`/`rem`/`validateStep`/bounds-check lowering; [BIP047](docs/design/bip047_scalar-bounds.md)), dominator-scoped `HirAeGraphPass` unifying algebraic rules, cross-statement `injective`/`monotone` cancellation, GVN/CSE, `idempotent` collapse, `Convert`/`Narrow` folding, and alias-aware store-to-load forwarding, and `PipelineRewritePass` lifting `for`/`list`/`set`/counted-range pipelines into `org.babblelang.ir.egraph` `PIPE_*` E-nodes for joint stream fusion, filter fusion/reordering, map–filter push-down, `injective` `distinct` push-down, `monotone` range clamping/early-exit/whole-range pruning, and `associative` pairwise loop reduction directly on structured `HIR`, shared by both JVM and WebAssembly 3.0; `RM010`/`RM012`/`RM013`/`RM015`, [BIP014](docs/design/bip014_optimization-passes.md), [BIP027](docs/design/bip027_tackling-complexity-in-the-compiler.md), [BIP039](docs/design/bip039_mir-deorbitation.md), [BIP042](docs/design/bip042_egraph-pipeline-rewrites.md), and [BIP045](docs/design/bip045_the-optimization-zoo.md)) before emitting compact JVM bytecode via `HirEmitter` + `HirSlotAllocator` with [ASM](https://asm.ow2.io/) (with name reads through caching `invokedynamic` sites from `-O1`, statement-position `valueNeeded` dead-result suppression, `IFNULL`/`IFNONNULL` null-comparison lowering, and `record` methods kept as per-class constants rather than instance fields), behind the same API. Names are resolved at compile time, so variables are JVM locals, compiled classes, records and objects are plain JVM classes extending `java.lang.Object` directly without a runtime base class (`BIP020-D18`) with direct `$new` factories and direct field/method dispatch (`BIP014-I4`), and interfaces are real JVM interfaces with direct `INVOKEINTERFACE` dispatch and exact-signature Java `implements` bridges (`RM003`, §20), other calls and member accesses are `invokedynamic` sites with inline caches (phases 1 to 3 of the [bytecode compiler design](docs/design/bip001_bytecode-compiler.md)), Java functional-interface callbacks use cached `LambdaMetafactory` adapters (`RM003`), and static types from `BIP008`/`BIP011` lower all 8 non-nullable JVM primitives (`byte`, `short`, `int`, `long`, `float`, `double`, `bool`, `char`) across locals, closure cells, class fields, arithmetic, comparisons, `$spec` calls, module exports, arrays (`NEWARRAY`/`ANEWARRAY`/`ARRAYLENGTH`/`<X>ALOAD`/`<X>ASTORE`), and resolved Java calls/fields directly to unboxed JVM instructions (`RM001`/`RM005`, §19): up to 6,600x faster than the interpreter in the benchmarks.
 - [x] errors found before running: redefined names, misplaced `return`, `this` or `super`, incomplete or conflicting interface implementations, private members reached from outside.
-- [x] clean, predicate-free ANTLR4 grammar with zero embedded target-language code and `PredictionMode.SLL` fast-path parsing (see [Babble.g4](src/main/antlr4/org/babblelang/parser/Babble.g4) and [BIP012](docs/design/bip012_grammar-improvements.md)).
+- [x] clean, predicate-free ANTLR4 grammar with zero embedded target-language code and `PredictionMode.SLL` fast-path parsing (see [Babble.g4](babble-core/src/main/antlr4/org/babblelang/parser/Babble.g4) and [BIP012](docs/design/bip012_grammar-improvements.md)).
 - [x] clean separation between grammar and implementation thanks to ANTLR4's parse tree & Visitor support. This allows the grammar to be reused in other contexts (IDEs ?) or by other languages (C# implementation ?).
 - [x] [JSR 223](http://www.jcp.org/en/jsr/detail?id=223) support: `javax.script` compatible API.
 - [x] interactive mode: a read-eval-print loop over sessions, in both modes and with the type checker, with line editing, history and completion on a terminal, `:type` and `:load` (see [BIP004](docs/design/bip004_repl.md)).
-- [x] command line: `java -jar babble.jar [-O0|-O1|-O2] script.ba arguments...` runs a script, and `-keep-alive` continues in the interactive mode.
+- [x] command line: `java -jar babble-cli/target/babble-cli-1.0-SNAPSHOT.jar [-O0|-O1|-O2] script.ba arguments...` runs a script, and `-keep-alive` continues in the interactive mode.
 - [x] ahead-of-time compilation: `-compile [-O0|-O1|-O2] script.ba` writes a jar of the program and the modules it imports, which runs on a plain JRE (see [BIP006](docs/design/bip006_module-sources-and-aot.md)), or with `-target wasm-js` / `-target wasm-bare` (plus optional `-wasm-opt`) compiles directly from target-neutral `HIR` to WebAssembly 3.0 (`WasmGC`, typed function references, `try_table`/`exnref` exceptions, `return_call` tail calls, closed-world interface bitsets & itables, strictly immutable `record` structs and `BIP034` header `def` fields, `Cell`-free value captures, portable strings/arrays/collections, and `axiom wasm.<mod>.<name>` host imports) with zero new Maven dependencies, `-O1`/`-O2` `.batest.md` parity + `wat` goldens, and byte-identical `examples/raytracer/assets/scene.ppm` rendering on Node.js V8 and browser `<canvas>` (see [BIP025](docs/design/bip025_compile-to-wasm.md) and [BIP039](docs/design/bip039_mir-deorbitation.md)).
+- [x] multi-module Maven architecture & `babble-maven-plugin` ([BIP055](docs/design/bip055_multi-module-maven-and-babble-plugin.md), `RM033`): 8-module reactor (`babble-runtime` with `java.base`-only JPMS `module-info.java`, `babble-core`, `babble-backend-jvm`, `babble-backend-wasm`, `babble-cli`, standalone `babble-crib`, `babble-maven-plugin`, `babble-tests`) connected through `ServiceLoader` backend SPIs; `babble-maven-plugin` provides `compile`, `test-compile`, `package-jar`, `compile-wasm`, `format`, and `format-check` goals with Phase A + Phase B reverse-dependency incremental per-module recompilation, filtered project classloading, and `Launcher.open(...)` / `Launcher.loadModule(...)` runtime entry points — dogfooded by standalone Maven projects [`examples/raytracer/pom.xml`](examples/raytracer/pom.xml) and [`examples/babblebabble/pom.xml`](examples/babblebabble/pom.xml).
 - [x] syntax errors that say what was unexpected, and where.
-- [x] a code formatter: `java -jar babble.jar -format`.
+- [x] a code formatter: `java -jar babble-cli/target/babble-cli-1.0-SNAPSHOT.jar -format`.
 - [x] `.batest.md` specifications run in every mode (interpret, `-O0`, `-O1`, `-O2`, WebAssembly 3.0), with canonical `HIR` and `wat` goldens and `babble equivalent` blocks, which state an optimization's result as a hand-written Babble program compiling to the same `HIR` (see [BIP029](docs/design/bip029_batest-v2-and-ir-goldens.md) §3.7).
-- [x] a fast, isolated HTTP `.batest.md` runner: `java -jar babble.jar -crib` serves `POST /crib?<options>`, `GET /health`, and `POST /recycle` over `jdk.httpserver` backed by a warm, poison-audited, killable worker JVM pool (~10–50 ms per 4-mode verified trial with automatic cross-mode parity diffing and optional isolated `wasm-O1`/`wasm-O2` execution; see [BIP041](docs/design/bip041_crib-server.md)).
+- [x] a fast, isolated HTTP `.batest.md` runner: standalone `java -jar babble-crib/target/babble-crib-1.0-SNAPSHOT.jar` serves `POST /crib?<options>`, `GET /health`, and `POST /recycle` over `jdk.httpserver` backed by a warm, poison-audited, killable worker JVM pool (~10–50 ms per 4-mode verified trial with automatic cross-mode parity diffing and optional isolated `wasm-O1`/`wasm-O2` execution; see [BIP041](docs/design/bip041_crib-server.md)).
 - [x] fast coverage probes in `-crib`: `POST /crib?probe=Class:line` (also `File.java:line`, `Class::method` and `Class:line:br`) reports in milliseconds whether each case reached given Java source lines, methods or branch arms, in each mode, and whether the `-Pbatest` coverage gate would credit them, through non-suspending one-shot JDWP breakpoints (see [BIP041](docs/design/bip041_crib-server.md) §9; exact branch credit from suite baselines is planned as `BIP041-P6`).
-- [x] a static HTTP dev server: `java -jar babble.jar -dev-server [-b addr] [-p port] [-d dir] [-o none|info|verbose] [dir]` wraps JDK 21's `SimpleFileServer` (`jdk.httpserver`), accepting relative directories and serving `.html`, `.js`, `.mjs`, `.wasm`, and other web assets with proper MIME types for browser WebAssembly demos.
-- [x] `babblebabble`, a 100% portable pure-Babble interpreter ([BIP035](docs/design/bip035_babblebabble.md), `BIP035-I1`–`I5`): 19 `WASM_BARE`-clean core modules (`src/main/babble/babblebabble/`, zero `java.*` imports, dogfooding `std/text`) with a hand-written lexer, JEP 378 string decoder, LL(1)/LL(2) Pratt parser, scope/declarative-body pass, and tree-walking evaluator wired into `babble.mode=babblebabble`, opt-in `-crib` (`modes=...,babblebabble`), and `-Pbabblebabble`; achieves 100% parse parity vs ANTLR4, 0 divergences across portable `.batest.md` specs, byte-identical `examples/raytracer/raytracer_ppm.ba` PPM rendering, Level-2 meta-circular "`babblebabblebabble`" self-hosting, and zero-modification `babblec -target wasm-js` compilation (`examples/babblebabble/playground.html` served via `-dev-server`).
+- [x] a static HTTP dev server: `java -jar babble-cli/target/babble-cli-1.0-SNAPSHOT.jar -dev-server [-b addr] [-p port] [-d dir] [-o none|info|verbose] [dir]` wraps JDK 21's `SimpleFileServer` (`jdk.httpserver`), accepting relative directories and serving `.html`, `.js`, `.mjs`, `.wasm`, and other web assets with proper MIME types for browser WebAssembly demos.
+- [x] `babblebabble`, a 100% portable pure-Babble interpreter ([BIP035](docs/design/bip035_babblebabble.md), `BIP035-I1`–`I5`; standalone dogfood Maven project in [`examples/babblebabble/pom.xml`](examples/babblebabble/pom.xml) via `BIP055-I4`): 19 `WASM_BARE`-clean core modules (`examples/babblebabble/src/main/babble/babblebabble/`, zero `java.*` imports, dogfooding `std/text`) with a hand-written lexer, JEP 378 string decoder, LL(1)/LL(2) Pratt parser, scope/declarative-body pass, and tree-walking evaluator pre-compiled at `-O2` by `babble-maven-plugin` and wired into `babble.mode=babblebabble` via `SelfHostedEngineBackend`; achieves 100% parse parity vs ANTLR4, 0 divergences across portable `.batest.md` specs, byte-identical `examples/raytracer/raytracer_ppm.ba` PPM rendering, Level-2 meta-circular "`babblebabblebabble`" self-hosting, and zero-modification `babble:compile-wasm` compilation (`examples/babblebabble/playground.html` served via `-dev-server`).
 
 Planned features
 ----------------
@@ -1008,10 +1018,6 @@ Language features:
 - [ ] destructuring definitions: `def (Circle, unit) = import("shapes.ba")` binds the named members of
   a module or an object, instead of one `def` per name.
 - [ ] `yield` keyword: transform functions/method into iterators.
-
-Implementation features:
-
-- [ ] a Maven goal for ahead-of-time compilation.
 
 TODO: lessons from the ray tracer
 ---------------------------------
@@ -1045,7 +1051,7 @@ order of how much each would improve that code:
   `object` as a name was reported as a bare `ParseCancellationException`. It is now
   `Syntax error: unexpected 'object'`, at its line and column.
 - [x] command-line launcher: a `main` class in the jar to run a `.ba` file, with script arguments,
-  instead of a launcher per project: `java -jar target/babble-1.0-SNAPSHOT.jar script.ba arguments...`,
+  instead of a launcher per project: `java -jar babble-cli/target/babble-cli-1.0-SNAPSHOT.jar script.ba arguments...`,
   see *Building and running*. The ray tracer runs that way, and its launchers are gone.
 - [ ] thread safety: the ray tracer found a race in the Java member caches, now fixed, but nothing
   tests scripts running on several threads. And the interpreter cannot run a script's functions

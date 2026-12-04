@@ -325,6 +325,7 @@ public final class CuratedAxiomValidation {
                 }
             } else if ("jar".equals(url.getProtocol())) {
                 JarURLConnection conn = (JarURLConnection) url.openConnection();
+                conn.setUseCaches(false);
                 try (JarFile jar = conn.getJarFile()) {
                     Enumeration<JarEntry> entries = jar.entries();
                     while (entries.hasMoreElements()) {

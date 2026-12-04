@@ -32,7 +32,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 /**
- * Unit tests for {@code BIP055-P1}: isolated {@code babble.classLoader} resolution, {@link
+ * Unit tests for {@code BIP055-I1}: isolated {@code babble.classLoader} resolution, {@link
  * Babblec#compileDirectory}, and library-mode {@link ProgramIndex} / {@link Launcher}.
  */
 public class AotDirectoryAndClassLoaderTestCase {

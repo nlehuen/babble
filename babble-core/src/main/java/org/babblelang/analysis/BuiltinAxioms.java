@@ -758,38 +758,46 @@ public final class BuiltinAxioms {
         if (cached != null) {
             return cached;
         }
-        Map<String, JavaNullability.Nullness> values = new HashMap<>();
-        Map<String, JavaNullability.Nullness> scopes = new HashMap<>();
-        try {
-            ClassLoader cl = BuiltinAxioms.class.getClassLoader();
-            for (String clsName : discoverAnnotationStubs()) {
-                Class<?> stub = Class.forName(clsName, false, cl);
-                org.babblelang.axioms.Axioms ax =
-                        stub.getAnnotation(org.babblelang.axioms.Axioms.class);
-                if (ax == null || ax.targetName().isEmpty()) {
-                    continue;
-                }
-                String target = ax.targetName();
-                if (stub.isAnnotationPresent(org.babblelang.axioms.MeansNonNull.class)) {
-                    values.put(target, JavaNullability.Nullness.NON_NULL);
-                } else if (stub.isAnnotationPresent(org.babblelang.axioms.MeansNullable.class)) {
-                    values.put(target, JavaNullability.Nullness.NULLABLE);
-                }
-                if (stub.isAnnotationPresent(org.babblelang.axioms.MeansNullMarked.class)) {
-                    scopes.put(target, JavaNullability.Nullness.NON_NULL);
-                } else if (stub.isAnnotationPresent(
-                        org.babblelang.axioms.MeansNullUnmarked.class)) {
-                    scopes.put(target, JavaNullability.Nullness.NULLABLE);
-                }
+        synchronized (this) {
+            cached = annotationStubs;
+            if (cached != null) {
+                return cached;
             }
-        } catch (IOException | ClassNotFoundException e) {
-            throw new IllegalStateException("Failed to discover annotation axiom stubs", e);
+            Map<String, JavaNullability.Nullness> values = new HashMap<>();
+            Map<String, JavaNullability.Nullness> scopes = new HashMap<>();
+            try {
+                ClassLoader cl = BuiltinAxioms.class.getClassLoader();
+                for (String clsName : discoverAnnotationStubs()) {
+                    Class<?> stub = Class.forName(clsName, false, cl);
+                    org.babblelang.axioms.Axioms ax =
+                            stub.getAnnotation(org.babblelang.axioms.Axioms.class);
+                    if (ax == null || ax.targetName().isEmpty()) {
+                        continue;
+                    }
+                    String target = ax.targetName();
+                    if (stub.isAnnotationPresent(org.babblelang.axioms.MeansNonNull.class)) {
+                        values.put(target, JavaNullability.Nullness.NON_NULL);
+                    } else if (stub.isAnnotationPresent(
+                            org.babblelang.axioms.MeansNullable.class)) {
+                        values.put(target, JavaNullability.Nullness.NULLABLE);
+                    }
+                    if (stub.isAnnotationPresent(org.babblelang.axioms.MeansNullMarked.class)) {
+                        scopes.put(target, JavaNullability.Nullness.NON_NULL);
+                    } else if (stub.isAnnotationPresent(
+                            org.babblelang.axioms.MeansNullUnmarked.class)) {
+                        scopes.put(target, JavaNullability.Nullness.NULLABLE);
+                    }
+                }
+            } catch (IOException | ClassNotFoundException e) {
+                throw new IllegalStateException("Failed to discover annotation axiom stubs", e);
+            }
+            AnnotationStubs built =
+                    new AnnotationStubs(
+                            Collections.unmodifiableMap(values),
+                            Collections.unmodifiableMap(scopes));
+            annotationStubs = built;
+            return built;
         }
-        AnnotationStubs built =
-                new AnnotationStubs(
-                        Collections.unmodifiableMap(values), Collections.unmodifiableMap(scopes));
-        annotationStubs = built;
-        return built;
     }
 
     /**
@@ -827,6 +835,7 @@ public final class BuiltinAxioms {
                 }
             } else if ("jar".equals(url.getProtocol())) {
                 JarURLConnection conn = (JarURLConnection) url.openConnection();
+                conn.setUseCaches(false);
                 try (JarFile jar = conn.getJarFile()) {
                     Enumeration<JarEntry> entries = jar.entries();
                     while (entries.hasMoreElements()) {

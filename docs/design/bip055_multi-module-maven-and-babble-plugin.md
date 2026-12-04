@@ -4,7 +4,7 @@
 |----------------|-----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
 | **BIP**        | 055                                                                                                                                                                                                                                                                                                                                                                                           |
 | **Date**       | 2026-12-03                                                                                                                                                                                                                                                                                                                                                                                    |
-| **Status**     | Decided (`BIP055-D1`–`BIP055-D9` settled; `BIP055-P1`–`BIP055-P5` planned)                                                                                                                                                                                                                                                                                                                    |
+| **Status**     | Implemented (`BIP055-D1`–`BIP055-D9` settled; `BIP055-I1`–`BIP055-I5` implemented)                                                                                                                                                                                                                                                                                                            |
 | **Depends on** | [bip006_module-sources-and-aot.md](bip006_module-sources-and-aot.md), [bip009_test-coverage.md](bip009_test-coverage.md), [bip025_compile-to-wasm.md](bip025_compile-to-wasm.md), [bip035_babblebabble.md](bip035_babblebabble.md), [bip041_crib-server.md](bip041_crib-server.md), [bip051_standard-library.md](bip051_standard-library.md)                                                  |
 | **Amends**     | [bip006_module-sources-and-aot.md](bip006_module-sources-and-aot.md) (`BIP006-D1`, `BIP006-D8`), [bip018_tracking-java-improvements.md](bip018_tracking-java-improvements.md) (`BIP018-P1`), [bip035_babblebabble.md](bip035_babblebabble.md) (`BIP035-D2`, standalone `examples/babblebabble` dogfood module), [bip041_crib-server.md](bip041_crib-server.md) (standalone `babble-crib` CLI) |
 | **Unblocks**   | First-class Maven builds for Babble and mixed Java/Babble projects (`babble-maven-plugin`), compile-time module boundary enforcement, clean `jlink`-ready `babble-runtime`, standalone `babble-crib`, and pluggable backends (`BIP018`, `BIP050`)                                                                                                                                             |
@@ -311,7 +311,7 @@ Today, `JvmAotCompiler.compile(main, root, jar, ...)` compiles only the transiti
 
 Incremental builds land in two clean phases:
 
-- **Phase A (`BIP055-P3`, with initial `babble-maven-plugin`):** whole-root input fingerprinting and stale-class pruning.
+- **Phase A (`BIP055-I3`, with initial `babble-maven-plugin`):** whole-root input fingerprinting and stale-class pruning.
   - After every successful `babble:compile`, write `target/babble-status/compile-manifest.properties` (and `test-compile-manifest.properties` for `test-compile`) containing:
     - Babble compiler version, `optLevel`, `debug`, `verify`, `allowStdOverride`, `mainScript`, and `searchPaths`;
     - a fingerprint of the compile classpath entries (JAR sizes + mtimes, and hash of `target/classes` Java `.class` files excluding `babble/**`);
@@ -319,7 +319,7 @@ Incremental builds land in two clean phases:
     - the exact set of emitted `.class` file paths under `outputDirectory`.
   - On subsequent invocations, if the manifest matches all current inputs and every listed `.class` file still exists, `babble:compile` logs `Nothing to compile - all Babble classes are up to date` and returns immediately.
   - When anything changes (including a deleted or renamed `.ba` file), the plugin deletes previously emitted `.class` files listed in the old manifest before recompiling cleanly, preventing ghost `.class` files from lingering in `target/classes`.
-- **Phase B (`BIP055-P5`, follow-up):** per-module reverse-dependency invalidation.
+- **Phase B (`BIP055-I5`, follow-up):** per-module reverse-dependency invalidation.
   - Extend the manifest to record each module's analyzed dependency set (the exact `ModuleId` set `BabbleScriptEngine`'s module cache already tracks for every compiled module, including transitive modules consulted by `-O1`/`-O2` AOT cross-module inlining).
   - When only a subset of `.ba` files changes (and options/classpath are unchanged), compute the reverse transitive closure of affected modules, delete only their old `.class` files, recompile only the affected set (loading unchanged upstream modules' `TypedModuleSummary`), and rewrite `babble/modules.index`.
   - Any change to compiler options, `searchPaths`, or the Java compile classpath falls back automatically to a clean full recompile.
@@ -508,7 +508,7 @@ Today (`BIP035-D2`), because `babble-maven-plugin` does not yet exist, `src/main
 
 Each phase lands with the full test suite green across all 4 JVM modes (`interpret`, `-O0`, `-O1`, `-O2`) and WebAssembly 3.0 (`-O1`, `-O2`), `spotless:check` clean, the 7-scope `-Pbatest` JaCoCo gate passing with zero floor regressions, and a byte-identical render of `examples/raytracer/assets/scene.ppm`.
 
-### `BIP055-P1`: SPI Decoupling and ClassLoader Plumbing (Single-Module Prep)
+### `BIP055-I1`: SPI Decoupling and ClassLoader Plumbing (Single-Module Prep)
 
 Prepare the codebase for splitting with zero behavioral change while still in one Maven module:
 
@@ -519,7 +519,7 @@ Prepare the codebase for splitting with zero behavioral change while still in on
 
 **Exit criteria:** `ArchitectureBoundaryTestCase` verifies zero reverse edges from `engine`/`compiler` into `backend.jvm`/`backend.wasm`/`babblebabble`; `compileDirectory` unit tests pass; full CI gate green.
 
-### `BIP055-P2`: Multi-Module Reactor Split (`babble-parent` + 7 Modules)
+### `BIP055-I2`: Multi-Module Reactor Split (`babble-parent` + 7 Modules)
 
 Convert `pom.xml` to `org.babblelang:babble-parent` and move sources into:
 
@@ -529,13 +529,13 @@ Convert `pom.xml` to `org.babblelang:babble-parent` and move sources into:
 - `babble-backend-wasm` (with Wasm unit tests),
 - `babble-cli` (dropping `-crib`, keeping manifest-classpath JAR + `target/lib/`),
 - `babble-crib` (standalone runnable JAR + `batest`/`crib` tests),
-- `babble-tests` (owning `.batest.md` runners reading repo-root `src/test/batest`, `ArchitectureBoundaryTestCase` across all modules including zero-split-package check, `ExamplesTestCase`, `-Pbatest` `jacoco:report-aggregate`, and holding `babblebabble` temporarily under `BIP035-D2` lazy loading until `BIP055-P4` extracts it to `examples/babblebabble/pom.xml`).
+- `babble-tests` (owning `.batest.md` runners reading repo-root `src/test/batest`, `ArchitectureBoundaryTestCase` across all modules including zero-split-package check, `ExamplesTestCase`, `-Pbatest` `jacoco:report-aggregate`, and holding `babblebabble` temporarily under `BIP035-D2` lazy loading until `BIP055-I4` extracts it to `examples/babblebabble/pom.xml`).
 
 Update `src/tools/ci_gate.sh`, `.github/workflows/maven.yml`, `AGENTS.md`, `README.md`, `docs/ARCHITECTURE.md`, `BIP041`, and `.agents/skills/batest-coverage/SKILL.md` for the new module paths and standalone `babble-crib` invocation.
 
 **Exit criteria:** `mvn -B verify -PO2` and `./src/tools/ci_gate.sh` green; all 7 `-Pbatest` coverage scopes meet their gates with zero lowered floors; `jdeps --check` / `jlink` smoke check succeeds on `babble-runtime`; zero split packages across all JARs.
 
-### `BIP055-P3`: `babble-maven-plugin` Core Goals & Fingerprinted Incremental Skip
+### `BIP055-I3`: `babble-maven-plugin` Core Goals & Fingerprinted Incremental Skip
 
 Add `babble-maven-plugin` (`packaging = maven-plugin`) to the reactor:
 
@@ -546,7 +546,7 @@ Add `babble-maven-plugin` (`packaging = maven-plugin`) to the reactor:
 
 **Exit criteria:** `mvn -B verify` executes all `maven-invoker-plugin` scenarios cleanly on a fresh local staging repo without touching `~/.m2`; `babble-maven-plugin` has no runtime dependency on `babble-cli` or `babble-crib`.
 
-### `BIP055-P4`: Dogfood `examples/raytracer` and `examples/babblebabble` via Standalone `pom.xml`s
+### `BIP055-I4`: Dogfood `examples/raytracer` and `examples/babblebabble` via Standalone `pom.xml`s
 
 - Add standalone `examples/raytracer/pom.xml` (outside `babble-parent`'s default `<modules>`) compiling `server/*.java` and `.ba` sources, verifying `.ba` formatting, packaging the standalone `raytracer_ppm.ba` JAR, and compiling the `raytracer_wasm.ba` WebAssembly bundle.
 - Extract `babblebabble` (`src/main/babble/babblebabble/*.ba`, `org.babblelang.babblebabble.*`, and `BabbleBabble*TestCase`) into standalone `examples/babblebabble/pom.xml` (`org.babblelang:babblebabble`, alongside `examples/babblebabble/playground.html`), pre-compiling the `.ba` modules at `-O2` via `babble:compile`, checking formatting via `babble:format-check`, registering `SelfHostedEngineBackend` via `META-INF/services`, packaging `jvm_cli.ba` via `babble:package-jar`, and compiling `wasm_playground.ba` via `babble:compile-wasm` (amending `BIP035-D2`).
@@ -554,7 +554,7 @@ Add `babble-maven-plugin` (`packaging = maven-plugin`) to the reactor:
 
 **Exit criteria:** both `examples/raytracer` and `examples/babblebabble` build and verify end-to-end via Maven on JVM and WebAssembly 3.0, and the core reactor contains zero `babblebabble` sources or JaCoCo exclusions.
 
-### `BIP055-P5`: Per-Module Incremental Recompilation
+### `BIP055-I5`: Per-Module Incremental Recompilation
 
 Upgrade `babble-maven-plugin`'s manifest and `JvmAotCompiler.compileDirectory(...)` to track per-module static-import and cross-module-inlining dependency edges:
 
