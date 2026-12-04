@@ -145,9 +145,9 @@
   </main>
 
   <footer>
-    Build the Wasm bundle and launch locally with Babble's dev server:<br />
-    <code>java -jar target/babble-1.0-SNAPSHOT.jar -compile -O2 -target wasm-js src/main/babble/babblebabble/wasm_playground.ba -o examples/babblebabble/babblebabble.wasm</code><br />
-    <code>java -jar target/babble-1.0-SNAPSHOT.jar -dev-server examples/babblebabble</code>
+    Build the Wasm bundle with Maven (or <code>babble-cli -compile</code>) and launch locally with Babble's dev server (see <code>README.md</code>):<br />
+    <code>mvn -B -f examples/babblebabble/pom.xml package -DskipTests</code><br />
+    <code>java -jar babble-cli/target/babble-cli-1.0-SNAPSHOT.jar -dev-server -d examples/babblebabble -p 8000</code>
   </footer>
 
   <script type="module">
@@ -203,17 +203,29 @@ log.size()`
     let wasmBytes = null;
 
     async function init() {
-      try {
-        loader = await import('./babblebabble.mjs');
-        const resp = await fetch('./babblebabble.wasm');
-        if (!resp.ok) throw new Error('HTTP ' + resp.status + ' fetching babblebabble.wasm');
-        wasmBytes = new Uint8Array(await resp.arrayBuffer());
-        status.textContent = 'Ready (' + Math.round(wasmBytes.byteLength / 1024) + ' KB Wasm 3.0)';
-        runBtn.disabled = false;
-      } catch (err) {
-        status.textContent = 'Build babblebabble.wasm first (see footer)';
-        output.textContent = String(err);
+      const candidates = [
+        { mjs: './target/babblebabble-playground.mjs', wasm: './target/babblebabble-playground.wasm' },
+        { mjs: './babblebabble.mjs', wasm: './babblebabble.wasm' }
+      ];
+      let lastErr = null;
+      for (const candidate of candidates) {
+        try {
+          const resp = await fetch(candidate.wasm);
+          if (!resp.ok) {
+            lastErr = new Error('HTTP ' + resp.status + ' fetching ' + candidate.wasm);
+            continue;
+          }
+          loader = await import(candidate.mjs);
+          wasmBytes = new Uint8Array(await resp.arrayBuffer());
+          status.textContent = 'Ready (' + Math.round(wasmBytes.byteLength / 1024) + ' KB Wasm 3.0)';
+          runBtn.disabled = false;
+          return;
+        } catch (err) {
+          lastErr = err;
+        }
       }
+      status.textContent = 'Build the Wasm playground first (see footer / README.md)';
+      output.textContent = String(lastErr);
     }
 
     async function runCode() {

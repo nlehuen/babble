@@ -1,0 +1,127 @@
+# `babblebabble`: Self-Hosted Pure-Babble Interpreter (`examples/babblebabble`)
+
+`babblebabble` is a complete Babble interpreter written in **100% portable pure Babble** ([`BIP035`](../../docs/design/bip035_babblebabble.md), `BIP035-I1`–`I5`) and packaged as a standalone Maven project dogfooding `org.babblelang:babble-maven-plugin` ([`BIP055`](../../docs/design/bip055_multi-module-maven-and-babble-plugin.md)).
+
+Its 19 core modules have **zero `java.*` imports**, pass `WasmPortabilityChecker` (`WASM_BARE`-clean), dogfood `std/text`, and run unmodified on both the JVM (pre-compiled at `-O2` to bytecode) and WebAssembly 3.0 (`WasmGC`) directly in the browser or Node.js.
+
+## Architecture
+
+```mermaid
+flowchart LR
+    Core["src/main/babble/babblebabble/<br/>19 pure-Babble core modules (WASM_BARE)<br/>lexer, strings, token, parser, ast, scopes,<br/>values, env, eval, session, api"]
+    JVMBridge["jvm_bridge.ba + org.babblelang.babblebabble<br/>SelfHostedEngineBackend SPI (Launcher.open)"]
+    JVMCli["jvm_cli.ba<br/>Standalone CLI JAR (babble:package-jar)"]
+    WasmPlay["wasm_playground.ba + playground.html<br/>axiom wasm.playground.* (babble:compile-wasm)"]
+
+    JVMBridge --> Core
+    JVMCli --> Core
+    WasmPlay --> Core
+```
+
+### Layers
+
+- **Portable core (`src/main/babble/babblebabble/`, 19 modules, `WASM_BARE`-clean)**:
+  - **Lexing & strings**: `token.ba`, `strings.ba` (strict JEP 378 multiline & raw string decoding), `lexer.ba`.
+  - **Parsing & scopes**: `ast.ba`, `parser_types.ba`, `parser.ba` (hand-written LL(1)/LL(2) recursive-descent + Pratt parser covering `Babble.g4` without ANTLR4), `scopes.ba`.
+  - **Evaluation & sessions**: `values.ba`, `env.ba`, `operators.ba`, `ranges_strings.ba`, `collections.ba`, `objects.ba`, `builtins.ba`, `match_eval.ba`, `class_eval.ba`, `eval.ba`, `session.ba`, `api.ba`.
+- **Thin host adapters**:
+  - **JVM engine SPI**: `jvm_bridge.ba` + `src/main/java/org/babblelang/babblebabble/` (`BabbleBabbleEngineBackend`, `BabbleBabbleHost`, `BabbleBabbleScript`, `BabbleBabbleSession`) registering `org.babblelang.engine.SelfHostedEngineBackend` via `META-INF/services`.
+  - **Standalone JVM CLI**: `jvm_cli.ba` packaged into an executable JAR (`target/babblebabble-cli.jar`).
+  - **Browser & Node.js WebAssembly 3.0 playground**: `wasm_playground.ba` (`axiom wasm.playground.*`) + `playground.html`.
+
+## Prerequisites
+
+- **JDK 21+** and **Maven 3.9+**
+- **Node.js 22+** (only needed to run the WebAssembly test in `mvn test`, not for the browser playground)
+- A browser with **WebAssembly 3.0** support (`WasmGC` + `try_table`/`exnref`: Chrome/Edge 119+, Firefox 120+, Safari 18.2+)
+
+## Building
+
+First install Babble's reactor modules (including `babble-runtime`, `babble-core`, `babble-cli`, and `babble-maven-plugin`) into your local Maven repository from the repository root:
+
+```bash
+mvn -B install -DskipTests
+```
+
+Then build `examples/babblebabble`:
+
+```bash
+# Fast build (skips the self-hosting/parity JUnit tests)
+mvn -B -f examples/babblebabble/pom.xml package -DskipTests
+
+# Full build + all 11 JUnit tests (portability, ANTLR4 parse parity, portable .batest.md parity,
+# M2 raytracer scene.ppm parity, M3 Level-2 meta-circular self-hosting, and M5 Wasm playground)
+mvn -B -f examples/babblebabble/pom.xml package
+```
+
+This produces:
+
+- `examples/babblebabble/target/babblebabble-1.0-SNAPSHOT.jar`: pre-compiled `-O2` classes, `.ba` sources, and `SelfHostedEngineBackend` SPI provider.
+- `examples/babblebabble/target/babblebabble-cli.jar`: standalone executable CLI JAR (`java -jar`).
+- `examples/babblebabble/target/babblebabble-playground.wasm` and `examples/babblebabble/target/babblebabble-playground.mjs`: WebAssembly 3.0 playground module and ES module loader compiled at `-O2`.
+
+To also run the exhaustive portable `.batest.md` parity suite:
+
+```bash
+mvn -B -f examples/babblebabble/pom.xml test -Pfull-parity
+```
+
+## Starting the Browser Playground
+
+The browser playground (`playground.html`) runs `babblebabble` compiled to WebAssembly 3.0 (`WasmGC`) completely client-side with zero backend server.
+
+### Option 1: Using the Maven build (recommended)
+
+1. Build the playground WebAssembly bundle (if you haven't already):
+
+   ```bash
+   mvn -B -f examples/babblebabble/pom.xml package -DskipTests
+   ```
+2. Start Babble's static dev server (which serves `.html`, `.mjs`, and `.wasm` with the proper MIME types and `Cache-Control: no-cache`) from the repository root:
+
+   ```bash
+   java -jar babble-cli/target/babble-cli-1.0-SNAPSHOT.jar -dev-server -d examples/babblebabble -p 8000
+   ```
+3. Open [http://127.0.0.1:8000/playground.html](http://127.0.0.1:8000/playground.html) in your browser, pick a preset or edit the code, and press **Run** (`Ctrl+Enter` / `Cmd+Enter`).
+
+`playground.html` automatically loads `./target/babblebabble-playground.mjs` and `./target/babblebabble-playground.wasm` (and falls back to `./babblebabble.mjs` / `./babblebabble.wasm` if compiled directly with `-compile`).
+
+### Option 2: Compiling directly with `babble-cli`
+
+If you prefer invoking `babble-cli` directly without running `examples/babblebabble/pom.xml`:
+
+```bash
+java -jar babble-cli/target/babble-cli-1.0-SNAPSHOT.jar -compile -O2 -target wasm-js \
+    examples/babblebabble/src/main/babble/babblebabble/wasm_playground.ba \
+    -o examples/babblebabble/babblebabble.wasm
+
+java -jar babble-cli/target/babble-cli-1.0-SNAPSHOT.jar -dev-server -d examples/babblebabble -p 8000
+```
+
+Then open [http://127.0.0.1:8000/playground.html](http://127.0.0.1:8000/playground.html).
+
+## Running on the JVM
+
+### Standalone CLI JAR
+
+Run pure-Babble scripts (with relative `.ba` imports, no Babble compiler or `std/` bundle required) using the standalone JAR produced by `babble:package-jar`:
+
+```bash
+java -jar examples/babblebabble/target/babblebabble-cli.jar path/to/script.ba [args...]
+```
+
+### As a `BabbleScriptEngine` backend (`-Dbabble.mode=babblebabble`)
+
+Add `babblebabble-1.0-SNAPSHOT.jar` to the classpath alongside `babble-cli` to enable `-Dbabble.mode=babblebabble` via `ServiceLoader` (including full portable `std/...` module resolution):
+
+```bash
+# Run the raytracer self-test under babblebabble
+java -Dbabble.mode=babblebabble \
+    -cp "examples/babblebabble/target/babblebabble-1.0-SNAPSHOT.jar:babble-cli/target/babble-cli-1.0-SNAPSHOT.jar:babble-cli/target/lib/*" \
+    org.babblelang.Main examples/raytracer/selftest.ba
+
+# Render the raytracer PPM scene byte-identically under babblebabble
+java -Dbabble.mode=babblebabble \
+    -cp "examples/babblebabble/target/babblebabble-1.0-SNAPSHOT.jar:babble-cli/target/babble-cli-1.0-SNAPSHOT.jar:babble-cli/target/lib/*" \
+    org.babblelang.Main examples/raytracer/raytracer_ppm.ba > scene.ppm
+```
