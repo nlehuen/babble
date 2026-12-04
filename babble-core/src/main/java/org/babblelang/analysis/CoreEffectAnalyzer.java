@@ -1329,7 +1329,14 @@ final class CoreEffectAnalyzer implements EffectDiagnosticPort {
                 }
             }
         }
-        if (readsMutableBabbleMember(recvType, fieldName, isFunctionType)) {
+        boolean readsMutableMember =
+                (sel instanceof TypedExpr.FieldRead fr
+                                && fr.ownerType() != null
+                                && fr.fieldIndex() >= 0
+                                && !fr.isStatic())
+                        ? (!isFunctionType && fr.isMutable())
+                        : readsMutableBabbleMember(recvType, fieldName, isFunctionType);
+        if (readsMutableMember) {
             recordTargetRead(recvOrig, recvType);
         }
         Reachability.Origin derived = recvOrig.deriveMember(fieldName, immRes);

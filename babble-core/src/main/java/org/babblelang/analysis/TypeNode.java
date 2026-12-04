@@ -264,6 +264,10 @@ public final class TypeNode {
         return kind == ClassShape.Kind.INTERFACE;
     }
 
+    public boolean isRecord() {
+        return kind == ClassShape.Kind.VALUE_CLASS;
+    }
+
     public boolean isStaticTopLevel() {
         return detached || staticTopLevel;
     }

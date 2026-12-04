@@ -18,7 +18,6 @@ import org.babblelang.analysis.typed.TypedPattern;
 import org.babblelang.analysis.typed.TypedProgramTree;
 import org.babblelang.analysis.typed.TypedTreeWalk;
 import org.babblelang.analysis.typed.TypedTypeDecl;
-import org.babblelang.common.ClassShape;
 import org.babblelang.runtime.jvm.Operators;
 
 /**
@@ -605,9 +604,7 @@ final class ScpTerminationExtractor {
             }
             if (expr instanceof TypedExpr.FieldRead fr) {
                 ParamDesc base = describeArg(fr.receiver(), env);
-                if (base != null
-                        && base.isRecord()
-                        && isRecordFieldAccess(fr.receiver().type(), fr.fieldName())) {
+                if (base != null && base.isRecord() && fr.isRecordField()) {
                     return new ParamDesc(
                             base.paramIdx(),
                             SizeChangeTermination.Relation.DOWN,
@@ -949,27 +946,13 @@ final class ScpTerminationExtractor {
         boolean hasRecord = false;
         for (Type m : Type.membersOf(unwrapped)) {
             Type um = TypeAlgebra.unwrapFrozen(m);
-            if (um instanceof Type.Instance inst
-                    && inst.node().kind() == ClassShape.Kind.VALUE_CLASS) {
+            if (Type.isRecord(um)) {
                 hasRecord = true;
             } else if (!Type.isCoreScalar(um) && um != Type.STRING) {
                 return false;
             }
         }
         return hasRecord;
-    }
-
-    private static boolean isRecordFieldAccess(Type recvType, String fieldName) {
-        if (recvType == null || fieldName == null) {
-            return false;
-        }
-        Type unwrapped = TypeAlgebra.unwrapFrozen(Type.withoutNull(recvType));
-        if (unwrapped instanceof Type.Instance inst
-                && inst.node().kind() == ClassShape.Kind.VALUE_CLASS) {
-            TypeNode.Member m = inst.node().members.get(fieldName);
-            return m != null && !m.isMethod() && !m.hasFunction;
-        }
-        return false;
     }
 
     private static Long evalIntConst(TypedExpr raw) {

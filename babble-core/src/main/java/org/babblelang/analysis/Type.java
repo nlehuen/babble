@@ -1175,6 +1175,20 @@ public sealed interface Type {
         };
     }
 
+    /**
+     * Whether {@code type} (unwrapping {@code frozen} and nullability) is a Babble {@code record}.
+     */
+    public static boolean isRecord(Type type) {
+        if (type == null) {
+            return false;
+        }
+        Type u = withoutNull(type);
+        while (u instanceof Frozen f) {
+            u = withoutNull(f.of());
+        }
+        return u instanceof Instance inst && inst.node().isRecord();
+    }
+
     private static List<Type> mapList(List<Type> src, UnaryOperator<Type> mapper) {
         return mapElements(src, t -> t.mapTypes(mapper));
     }
