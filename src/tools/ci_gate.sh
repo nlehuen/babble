@@ -594,7 +594,7 @@ if [[ "${FORMAT_APPLY}" -eq 1 ]]; then
 fi
 
 # ------------------------------------------------------------------ Phase 1: build once + hygiene
-banner "Phase 1: Build once (Spotless check + compile + package)"
+banner "Phase 1: Build once (Spotless check + compile + package + install)"
 P1_START="$(now_s)"
 
 # Run hard file-size audit alongside or just before packaging.
@@ -602,14 +602,14 @@ if command -v python3 >/dev/null 2>&1 && [[ -f .agents/skills/periodic-refactor/
     python3 .agents/skills/periodic-refactor/scripts/audit_file_sizes.py --check-hard-limit
 fi
 
-"${MVN_BASE[@]}" package -DskipTests
-java -jar target/babble-1.0-SNAPSHOT.jar -format -check examples src/main/java/org/babblelang/axioms src/main/resources/org/babblelang/std
+"${MVN_BASE[@]}" install -DskipTests
+java -jar babble-cli/target/babble-cli-1.0-SNAPSHOT.jar -format -check examples babble-core/src/main/java/org/babblelang/axioms babble-core/src/main/resources/org/babblelang/std
 P1_END="$(now_s)"
 echo "${C_GREEN}✓${C_RESET} Build + Spotless + Babblefmt passed ($(fmt_duration $((P1_END - P1_START))))"
 
 # Clean stale coverage/outcomes before parallel fan-out.
-rm -rf target/jacoco-*.exec target/batest-report target/batest-shards "${LOG_DIR}"
-mkdir -p target/batest-report "${LOG_DIR}"
+rm -rf babble-*/target/jacoco-*.exec babble-tests/target/batest-report babble-tests/target/batest-shards "${LOG_DIR}"
+mkdir -p babble-tests/target/batest-report "${LOG_DIR}"
 
 # ------------------------------------------------------------------ Phase 2: parallel fan-out
 banner "Phase 2: Running ${TOTAL_JOBS} test jobs in parallel (max ${MAX_CONCURRENT} concurrent)"
@@ -622,7 +622,8 @@ fi
 
 SUREFIRE_PLUGIN="org.apache.maven.plugins:maven-surefire-plugin"
 JACOCO_PLUGIN="org.jacoco:jacoco-maven-plugin"
-EXEC_PLUGIN="org.codehaus.mojo:exec-maven-plugin"
+SINGLE_MODE_MODULES="babble-runtime,babble-core,babble-backend-jvm,babble-backend-wasm,babble-crib"
+MULTI_MODE_MODULES="babble-cli,babble-tests"
 
 run_job_cmd() {
     local job="$1"
@@ -637,34 +638,40 @@ run_job_cmd() {
                 -Dsurefire.jvmArgs="${SUREFIRE_JVM_ARGS}" >"${log}" 2>&1 || rc=$?
             ;;
         unit-compiler-jvm-O1)
-            "${MVN_BASE[@]}" "${SUREFIRE_PLUGIN}:test@compiled-tests" \
+            "${MVN_BASE[@]}" -pl "${MULTI_MODE_MODULES}" "${SUREFIRE_PLUGIN}:test@compiled-tests" \
                 -Dtest="${UNIT_EXCLUDES}" \
                 -Dsurefire.jvmArgs="${SUREFIRE_JVM_ARGS}" >"${log}" 2>&1 || rc=$?
             ;;
         unit-compiler-jvm-O0)
-            "${MVN_BASE[@]}" "${SUREFIRE_PLUGIN}:test@compiled-tests-O0" \
+            "${MVN_BASE[@]}" -pl "${MULTI_MODE_MODULES}" "${SUREFIRE_PLUGIN}:test@compiled-tests-O0" \
                 -Dtest="${UNIT_EXCLUDES}" \
                 -Dsurefire.jvmArgs="${SUREFIRE_JVM_ARGS}" >"${log}" 2>&1 || rc=$?
             ;;
         unit-compiler-jvm-O2)
-            "${MVN_BASE[@]}" -PO2 "${SUREFIRE_PLUGIN}:test@compiled-tests-O2" \
+            "${MVN_BASE[@]}" -PO2 -pl "${MULTI_MODE_MODULES}" "${SUREFIRE_PLUGIN}:test@compiled-tests-O2" \
                 -Dtest="${UNIT_EXCLUDES}" \
                 -Dsurefire.jvmArgs="${SUREFIRE_JVM_ARGS}" >"${log}" 2>&1 || rc=$?
             ;;
         unit-coverage)
-            "${MVN_BASE[@]}" -Pbatest \
-                "${JACOCO_PLUGIN}:prepare-agent@prepare-agent-unit" \
-                "${SUREFIRE_PLUGIN}:test@unit-coverage" \
-                -Dsurefire.jvmArgs="${SUREFIRE_JVM_ARGS}" >"${log}" 2>&1 || rc=$?
+            (
+                "${MVN_BASE[@]}" -Pbatest -pl "${SINGLE_MODE_MODULES}" \
+                    "${JACOCO_PLUGIN}:prepare-agent@prepare-agent-unit" \
+                    "${SUREFIRE_PLUGIN}:test@default-test" \
+                    -Dsurefire.jvmArgs="${SUREFIRE_JVM_ARGS}"
+                "${MVN_BASE[@]}" -Pbatest -pl "${MULTI_MODE_MODULES}" \
+                    "${JACOCO_PLUGIN}:prepare-agent@prepare-agent-unit" \
+                    "${SUREFIRE_PLUGIN}:test@unit-coverage" \
+                    -Dsurefire.jvmArgs="${SUREFIRE_JVM_ARGS}"
+            ) >"${log}" 2>&1 || rc=$?
             ;;
         batest-interpreter)
             if [[ "${FAST_MODE}" -eq 1 || -n "${BATEST_FILTER}" ]]; then
-                "${MVN_BASE[@]}" "${SUREFIRE_PLUGIN}:test@default-test" \
+                "${MVN_BASE[@]}" -pl babble-tests "${SUREFIRE_PLUGIN}:test@default-test" \
                     -Dtest=BatestTestCase \
                     -Dbatest.filter="${BATEST_FILTER}" \
                     -Dsurefire.jvmArgs="${SUREFIRE_JVM_ARGS}" >"${log}" 2>&1 || rc=$?
             else
-                "${MVN_BASE[@]}" -Pbatest \
+                "${MVN_BASE[@]}" -Pbatest -pl babble-tests \
                     "${JACOCO_PLUGIN}:prepare-agent@prepare-agent-interpret" \
                     "${SUREFIRE_PLUGIN}:test@default-test" \
                     -Dsurefire.jvmArgs="${SUREFIRE_JVM_ARGS}" >"${log}" 2>&1 || rc=$?
@@ -672,12 +679,12 @@ run_job_cmd() {
             ;;
         batest-compiler-jvm-O1)
             if [[ "${FAST_MODE}" -eq 1 || -n "${BATEST_FILTER}" ]]; then
-                "${MVN_BASE[@]}" "${SUREFIRE_PLUGIN}:test@compiled-tests" \
+                "${MVN_BASE[@]}" -pl babble-tests "${SUREFIRE_PLUGIN}:test@compiled-tests" \
                     -Dtest=BatestTestCase \
                     -Dbatest.filter="${BATEST_FILTER}" \
                     -Dsurefire.jvmArgs="${SUREFIRE_JVM_ARGS}" >"${log}" 2>&1 || rc=$?
             else
-                "${MVN_BASE[@]}" -Pbatest \
+                "${MVN_BASE[@]}" -Pbatest -pl babble-tests \
                     "${JACOCO_PLUGIN}:prepare-agent@prepare-agent-compile" \
                     "${SUREFIRE_PLUGIN}:test@compiled-tests" \
                     -Dsurefire.jvmArgs="${SUREFIRE_JVM_ARGS}" >"${log}" 2>&1 || rc=$?
@@ -685,12 +692,12 @@ run_job_cmd() {
             ;;
         batest-compiler-jvm-O0)
             if [[ "${FAST_MODE}" -eq 1 || -n "${BATEST_FILTER}" ]]; then
-                "${MVN_BASE[@]}" "${SUREFIRE_PLUGIN}:test@compiled-tests-O0" \
+                "${MVN_BASE[@]}" -pl babble-tests "${SUREFIRE_PLUGIN}:test@compiled-tests-O0" \
                     -Dtest=BatestTestCase \
                     -Dbatest.filter="${BATEST_FILTER}" \
                     -Dsurefire.jvmArgs="${SUREFIRE_JVM_ARGS}" >"${log}" 2>&1 || rc=$?
             else
-                "${MVN_BASE[@]}" -Pbatest \
+                "${MVN_BASE[@]}" -Pbatest -pl babble-tests \
                     "${JACOCO_PLUGIN}:prepare-agent@prepare-agent-compile-O0" \
                     "${SUREFIRE_PLUGIN}:test@compiled-tests-O0" \
                     -Dsurefire.jvmArgs="${SUREFIRE_JVM_ARGS}" >"${log}" 2>&1 || rc=$?
@@ -698,32 +705,32 @@ run_job_cmd() {
             ;;
         batest-compiler-jvm-O2)
             if [[ "${FAST_MODE}" -eq 1 || -n "${BATEST_FILTER}" ]]; then
-                "${MVN_BASE[@]}" -PO2 "${SUREFIRE_PLUGIN}:test@compiled-tests-O2" \
+                "${MVN_BASE[@]}" -PO2 -pl babble-tests "${SUREFIRE_PLUGIN}:test@compiled-tests-O2" \
                     -Dtest=BatestTestCase \
                     -Dbatest.filter="${BATEST_FILTER}" \
                     -Dsurefire.jvmArgs="${SUREFIRE_JVM_ARGS}" >"${log}" 2>&1 || rc=$?
             else
-                "${MVN_BASE[@]}" -Pbatest \
+                "${MVN_BASE[@]}" -Pbatest -pl babble-tests \
                     "${JACOCO_PLUGIN}:prepare-agent@prepare-agent-compile-O2" \
                     "${SUREFIRE_PLUGIN}:test@compiled-tests-O2" \
                     -Dsurefire.jvmArgs="${SUREFIRE_JVM_ARGS}" >"${log}" 2>&1 || rc=$?
             fi
             ;;
         batest-compiler-wasm-O1)
-            "${MVN_BASE[@]}" "${SUREFIRE_PLUGIN}:test@compiled-tests" \
+            "${MVN_BASE[@]}" -pl babble-tests "${SUREFIRE_PLUGIN}:test@compiled-tests" \
                 -Dtest=WasmBatestTestCase \
                 -Dbatest.filter="${BATEST_FILTER}" \
                 -Dsurefire.jvmArgs="${SUREFIRE_JVM_ARGS}" >"${log}" 2>&1 || rc=$?
             ;;
         batest-compiler-wasm-O2)
-            "${MVN_BASE[@]}" -PO2 "${SUREFIRE_PLUGIN}:test@compiled-tests-O2" \
+            "${MVN_BASE[@]}" -PO2 -pl babble-tests "${SUREFIRE_PLUGIN}:test@compiled-tests-O2" \
                 -Dtest=WasmBatestTestCase \
                 -Dbatest.filter="${BATEST_FILTER}" \
                 -Dsurefire.jvmArgs="${SUREFIRE_JVM_ARGS}" >"${log}" 2>&1 || rc=$?
             ;;
         argon)
             (
-                java -jar target/babble-1.0-SNAPSHOT.jar -compile \
+                java -jar babble-cli/target/babble-cli-1.0-SNAPSHOT.jar -compile \
                     examples/raytracer/raytracer_ppm.ba -o "${LOG_DIR}/raytracer.jar"
                 java -jar "${LOG_DIR}/raytracer.jar" > "${LOG_DIR}/raytracer.ppm"
                 cmp -s "${LOG_DIR}/raytracer.ppm" examples/raytracer/assets/scene.ppm
@@ -797,23 +804,7 @@ if [[ "${RUN_REPORT}" -eq 1 ]]; then
     banner "Phase 3: 7-scope JaCoCo coverage (.batest >= 80%, combined >= 90%) & 4-way batest parity gate"
     P3_START="$(now_s)"
     REPORT_LOG="${LOG_DIR}/batest-report.log"
-    if "${MVN_BASE[@]}" -Pbatest \
-        "${JACOCO_PLUGIN}:merge@merge-combined-interpret" \
-        "${JACOCO_PLUGIN}:merge@merge-combined-compile" \
-        "${JACOCO_PLUGIN}:merge@merge-combined-compile-O0" \
-        "${JACOCO_PLUGIN}:merge@merge-combined-compile-O2" \
-        "${JACOCO_PLUGIN}:report@report-interpret" \
-        "${JACOCO_PLUGIN}:report@report-compile" \
-        "${JACOCO_PLUGIN}:report@report-opt" \
-        "${JACOCO_PLUGIN}:report@report-compile-O0" \
-        "${JACOCO_PLUGIN}:report@report-opt-O2" \
-        "${JACOCO_PLUGIN}:report@report-unit" \
-        "${JACOCO_PLUGIN}:report@report-combined-interpret" \
-        "${JACOCO_PLUGIN}:report@report-combined-compile" \
-        "${JACOCO_PLUGIN}:report@report-combined-opt" \
-        "${JACOCO_PLUGIN}:report@report-combined-compile-O0" \
-        "${JACOCO_PLUGIN}:report@report-combined-opt-O2" \
-        "${EXEC_PLUGIN}:java@batest-report" >"${REPORT_LOG}" 2>&1; then
+    if "${MVN_BASE[@]}" -Pbatest -DskipTests -Dspotless.check.skip=true verify >"${REPORT_LOG}" 2>&1; then
         REPORT_RC=0
     else
         REPORT_RC=$?
