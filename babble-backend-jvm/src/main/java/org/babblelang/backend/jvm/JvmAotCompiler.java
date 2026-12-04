@@ -211,7 +211,7 @@ public final class JvmAotCompiler {
         List<BabbleScriptEngine.ProgramModule> modules = engine.compileModules(source, sourceFiles);
 
         Set<String> modulesToEmit = request.modulesToEmit();
-        Map<String, ProgramIndex.Entry> entries = new LinkedHashMap<>();
+        Map<String, ProgramIndex.Entry> entries = new TreeMap<>();
         Map<String, Set<String>> moduleDeps = new TreeMap<>();
         Map<String, Set<String>> emittedClasses = new TreeMap<>();
 

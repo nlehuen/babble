@@ -1,0 +1,5 @@
+def base = import("base.ba")
+
+export def scale = fn (x: int): int -> (
+    x * base.factor()
+)

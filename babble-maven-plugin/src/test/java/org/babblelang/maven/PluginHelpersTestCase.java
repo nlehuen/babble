@@ -8,6 +8,7 @@ import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import org.babblelang.compiler.AotResult;
 import org.babblelang.runtime.jvm.ProgramIndex;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -70,18 +71,68 @@ class PluginHelpersTestCase {
     }
 
     @Test
-    void manifestRoundTripOutputChecksAndStalePruning(@TempDir Path dir) throws Exception {
+    void manifestV2RoundTripReverseClosureAndOrphanPruning(@TempDir Path dir) throws Exception {
         Path outDir = dir.resolve("classes");
         Path manifestFile = dir.resolve("status/compile-manifest.properties");
-        Path cls1 = outDir.resolve("babble/a$ba.class");
-        Path cls2 = outDir.resolve("babble/sub/b$ba.class");
-        Path idx = outDir.resolve(ProgramIndex.RESOURCE);
-        Files.createDirectories(cls2.getParent());
-        Files.write(cls1, new byte[] {1});
-        Files.write(cls2, new byte[] {2});
-        Files.writeString(idx, "1\n\n\n\n");
+        for (String rel :
+                List.of(
+                        "babble/base$ba.class",
+                        "babble/mid$ba.class",
+                        "babble/top$ba.class",
+                        "babble/sibling$ba.class",
+                        "babble/std/helper$ba.class",
+                        ProgramIndex.RESOURCE)) {
+            Path p = outDir.resolve(rel);
+            Files.createDirectories(p.getParent());
+            Files.write(p, new byte[] {1});
+        }
 
-        CompileManifest manifest =
+        Map<String, CompileManifest.ModuleRecord> records =
+                Map.of(
+                        "base.ba",
+                        new CompileManifest.ModuleRecord(
+                                "base.ba",
+                                "base.ba",
+                                "babble.base$ba",
+                                List.of("factor"),
+                                Set.of(),
+                                Set.of("babble/base$ba.class")),
+                        "mid.ba",
+                        new CompileManifest.ModuleRecord(
+                                "mid.ba",
+                                "mid.ba",
+                                "babble.mid$ba",
+                                List.of("scale"),
+                                Set.of("base.ba"),
+                                Set.of("babble/mid$ba.class")),
+                        "top.ba",
+                        new CompileManifest.ModuleRecord(
+                                "top.ba",
+                                "top.ba",
+                                "babble.top$ba",
+                                List.of("run"),
+                                Set.of("mid.ba", "std/helper.ba"),
+                                Set.of("babble/top$ba.class")),
+                        "sibling.ba",
+                        new CompileManifest.ModuleRecord(
+                                "sibling.ba",
+                                "sibling.ba",
+                                "babble.sibling$ba",
+                                List.of("other"),
+                                Set.of(),
+                                Set.of("babble/sibling$ba.class")),
+                        "std/helper.ba",
+                        new CompileManifest.ModuleRecord(
+                                "std/helper.ba",
+                                "std/helper.ba",
+                                "babble.std.helper$ba",
+                                List.of("h"),
+                                Set.of(),
+                                Set.of("babble/std/helper$ba.class")));
+
+        Map<String, String> hashes =
+                Map.of("base.ba", "h1", "mid.ba", "h2", "top.ba", "h3", "sibling.ba", "h4");
+        CompileManifest prev =
                 new CompileManifest(
                         CompileManifest.SCHEMA_VERSION,
                         "1.0-SNAPSHOT",
@@ -89,22 +140,100 @@ class PluginHelpersTestCase {
                         false,
                         true,
                         true,
-                        "a.ba",
+                        "",
                         "sfp",
                         "cfp",
-                        Map.of("a.ba", "h1", "sub/b.ba", "h2"),
-                        Set.of("babble/a$ba.class", "babble/sub/b$ba.class"));
-        manifest.write(manifestFile);
+                        hashes,
+                        records);
+        prev.write(manifestFile);
 
         CompileManifest loaded = CompileManifest.read(manifestFile);
         assertNotNull(loaded);
-        assertTrue(manifest.matchesInputs(loaded));
-        assertTrue(loaded.outputsExist(outDir));
+        assertEquals(records.keySet(), loaded.modules.keySet());
+        assertEquals(
+                Set.of("mid.ba", "std/helper.ba"), loaded.modules.get("top.ba").dependencies());
 
-        CompileManifest.pruneFiles(outDir, Set.of("babble/sub/b$ba.class"));
-        assertFalse(Files.exists(cls2));
-        assertFalse(Files.exists(cls2.getParent()), "empty subdirectory should be removed");
-        assertFalse(loaded.outputsExist(outDir), "missing emitted class must fail outputsExist");
-        assertTrue(Files.exists(cls1));
+        List<String> allSources = List.of("base.ba", "mid.ba", "sibling.ba", "top.ba");
+
+        // Unchanged -> UP_TO_DATE
+        CompileManifest.BuildPlan upToDate = CompileManifest.plan(loaded, prev, allSources, outDir);
+        assertEquals(CompileManifest.PlanKind.UP_TO_DATE, upToDate.kind());
+
+        // Edit base.ba -> reverse transitive closure hits base.ba, mid.ba, top.ba; sibling
+        // survives!
+        CompileManifest editedBase =
+                new CompileManifest(
+                        CompileManifest.SCHEMA_VERSION,
+                        "1.0-SNAPSHOT",
+                        2,
+                        false,
+                        true,
+                        true,
+                        "",
+                        "sfp",
+                        "cfp",
+                        Map.of(
+                                "base.ba",
+                                "h1-new",
+                                "mid.ba",
+                                "h2",
+                                "top.ba",
+                                "h3",
+                                "sibling.ba",
+                                "h4"),
+                        Map.of());
+        CompileManifest.BuildPlan partial =
+                CompileManifest.plan(loaded, editedBase, allSources, outDir);
+        assertEquals(CompileManifest.PlanKind.PARTIAL_RECOMPILE, partial.kind());
+        assertEquals(List.of("base.ba", "mid.ba", "top.ba"), partial.dirtySources());
+        assertTrue(partial.survivingModules().containsKey("sibling.ba"));
+        assertFalse(partial.filesToPrune().contains("babble/sibling$ba.class"));
+        assertTrue(partial.filesToPrune().contains("babble/top$ba.class"));
+
+        // Orphan pruning: if top.ba no longer imports std/helper.ba, std/helper.ba is pruned!
+        ProgramIndex partialIdx =
+                new ProgramIndex(
+                        null,
+                        null,
+                        Map.of(
+                                "top.ba",
+                                new ProgramIndex.Entry(
+                                        "top.ba", "top.ba", "babble.top$ba", new String[] {"run"})),
+                        null);
+        AotResult partialRes =
+                new AotResult(
+                        partialIdx,
+                        1,
+                        Map.of("top.ba", Set.of("mid.ba")),
+                        Map.of("top.ba", Set.of("babble/top$ba.class")));
+        CompileManifest.MergeResult merged =
+                CompileManifest.mergeModules(
+                        Map.of(
+                                "base.ba", records.get("base.ba"),
+                                "mid.ba", records.get("mid.ba"),
+                                "sibling.ba", records.get("sibling.ba"),
+                                "std/helper.ba", records.get("std/helper.ba")),
+                        partialRes,
+                        Set.of("base.ba", "mid.ba", "top.ba", "sibling.ba"));
+        assertFalse(merged.modules().containsKey("std/helper.ba"));
+        assertEquals(Set.of("babble/std/helper$ba.class"), merged.orphanClassFiles());
+
+        // Changing optLevel falls back to FULL_RECOMPILE.
+        CompileManifest changedOpt =
+                new CompileManifest(
+                        CompileManifest.SCHEMA_VERSION,
+                        "1.0-SNAPSHOT",
+                        1,
+                        false,
+                        true,
+                        true,
+                        "",
+                        "sfp",
+                        "cfp",
+                        hashes,
+                        Map.of());
+        assertEquals(
+                CompileManifest.PlanKind.FULL_RECOMPILE,
+                CompileManifest.plan(loaded, changedOpt, allSources, outDir).kind());
     }
 }

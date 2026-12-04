@@ -1,0 +1,5 @@
+def mid = import("mid.ba")
+
+export def compute = fn (x: int): int -> (
+    mid.scale(x) + 1
+)
